@@ -1139,7 +1139,7 @@ fn execute_until_event(
                     )
                 })?;
                 let text = at_instruction(
-                    heap.from_utf8_bytes(&raw).map_err(string_heap::error),
+                    heap.allocate_utf8_bytes(&raw).map_err(string_heap::error),
                     pc,
                 )?;
                 stack.push(Value::String(text));

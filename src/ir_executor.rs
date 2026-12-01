@@ -804,7 +804,7 @@ impl Executor<'_, '_> {
                 let arr = operand(values)?;
                 let raw = files::extract_bytes(&arr)
                     .ok_or_else(|| Fault::invalid("string_from_utf8_bytes expects [u8]"))?;
-                Value::String(self.heap.from_utf8_bytes(&raw).map_err(heap_error)?)
+                Value::String(self.heap.allocate_utf8_bytes(&raw).map_err(heap_error)?)
             }
             E::ArrayLength { .. } => {
                 let len = match operand(values)? {

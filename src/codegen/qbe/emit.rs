@@ -43,7 +43,15 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
 
     if let Some(limit) = module.array_heap_limit {
         output.push_str(&super::array::support(limit));
-        if let Some(str_limit) = module.string_heap_limit {
+        let uses_from_utf8 = module
+            .instructions
+            .iter()
+            .chain(module.functions.iter().flat_map(|f| f.instructions.iter()))
+            .any(|i| matches!(i, Instruction::StringFromUtf8Bytes { .. }));
+        if uses_from_utf8
+            && module.uses_strings
+            && let Some(str_limit) = module.string_heap_limit
+        {
             output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
         }
     }

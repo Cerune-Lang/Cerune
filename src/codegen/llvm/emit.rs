@@ -98,7 +98,16 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
             output.push_str("declare i32 @_setmode(i32, i32)\n");
         }
         output.push_str(&super::array::support(limit));
-        if module.uses_strings && module.string_heap_limit.is_some() {
+        let uses_from_utf8 = module
+            .instructions
+            .iter()
+            .chain(module.functions.iter().flat_map(|f| f.instructions.iter()))
+            .any(|i| matches!(i.instruction, Instruction::StringFromUtf8Bytes { .. }));
+        if uses_from_utf8
+            && module.uses_strings
+            && let Some(str_limit) = module.string_heap_limit
+        {
+            output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
             output.push_str(
                 "define internal %cerune.string @cerune.string.from.utf8.bytes(%cerune.array %arr, ptr %failure) {\n\
                  entry:\n\

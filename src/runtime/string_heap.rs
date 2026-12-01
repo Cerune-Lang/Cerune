@@ -95,7 +95,7 @@ impl StringHeap {
         bytes.push_str(&right);
         Ok(reservation.finish(bytes))
     }
-    pub(crate) fn from_utf8_bytes(&mut self, raw: &[u8]) -> HeapResult<StringValue> {
+    pub(crate) fn allocate_utf8_bytes(&mut self, raw: &[u8]) -> HeapResult<StringValue> {
         let text = std::str::from_utf8(raw).map_err(|_| HeapError::AllocationFailed)?;
         let size = allocation_size(text.len(), 0)?;
         if size == 0 {

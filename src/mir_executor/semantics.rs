@@ -548,7 +548,7 @@ fn operation<'a, R: Copy>(
             let arr = frame.get(*v)?;
             let raw = files::extract_bytes(&arr)
                 .ok_or_else(|| Fault::invalid("string_from_utf8_bytes expects [u8]"))?;
-            Value::String(executor.state().strings.from_utf8_bytes(&raw)?)
+            Value::String(executor.state().strings.allocate_utf8_bytes(&raw)?)
         }
         O::StringConcat { left, right } => Value::String(
             executor
