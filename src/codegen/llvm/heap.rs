@@ -121,4 +121,48 @@ allocation.fail:
   call void @cerune.runtime.fail(ptr %failure, i64 14)
   unreachable
 }
+define internal %cerune.string @cerune.string.from.raw.bytes(ptr %src, i64 %length, ptr %failure) {
+entry:
+  %empty = icmp sle i64 %length, 0
+  br i1 %empty, label %zero, label %check.overflow
+zero:
+  ret %cerune.string { ptr @cerune.string.empty, i64 0 }
+check.overflow:
+  %overflow = icmp ugt i64 %length, 9223372036854775783
+  br i1 %overflow, label %size.fail, label %budget
+budget:
+  %live = load i64, ptr @cerune.string.live
+  %available = sub i64 @LIMIT@, %live
+  %over = icmp ugt i64 %length, %available
+  br i1 %over, label %limit.fail, label %allocate
+allocate:
+  %size = add i64 %length, 24
+  %p = call ptr @malloc(i64 %size)
+  %failed = icmp eq ptr %p, null
+  br i1 %failed, label %allocation.fail, label %copy
+copy:
+  %head = load ptr, ptr @cerune.string.owners
+  store ptr %head, ptr %p
+  %ref = getelementptr i8, ptr %p, i64 8
+  store i64 1, ptr %ref
+  %lenptr = getelementptr i8, ptr %p, i64 16
+  store i64 %length, ptr %lenptr
+  %data = getelementptr i8, ptr %p, i64 24
+  call ptr @memcpy(ptr %data, ptr %src, i64 %length)
+  store ptr %p, ptr @cerune.string.owners
+  %total = add i64 %live, %length
+  store i64 %total, ptr @cerune.string.live
+  %result.data = insertvalue %cerune.string poison, ptr %data, 0
+  %result = insertvalue %cerune.string %result.data, i64 %length, 1
+  ret %cerune.string %result
+size.fail:
+  call void @cerune.runtime.fail(ptr %failure, i64 12)
+  unreachable
+limit.fail:
+  call void @cerune.runtime.fail(ptr %failure, i64 13)
+  unreachable
+allocation.fail:
+  call void @cerune.runtime.fail(ptr %failure, i64 14)
+  unreachable
+}
 "#;

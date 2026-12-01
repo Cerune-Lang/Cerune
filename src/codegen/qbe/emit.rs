@@ -43,6 +43,9 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
 
     if let Some(limit) = module.array_heap_limit {
         output.push_str(&super::array::support(limit));
+        if let Some(str_limit) = module.string_heap_limit {
+            output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
+        }
     }
 
     output.push('\n');
@@ -603,6 +606,20 @@ fn emit_instruction(
                 temp(*dest),
                 operand(left, slots),
                 operand(right, slots),
+                super::failure::arguments(*origin)
+            )
+            .unwrap();
+        }
+        Instruction::StringFromUtf8Bytes {
+            dest,
+            bytes,
+            origin,
+        } => {
+            writeln!(
+                output,
+                "  {} =l call $cerune_string_from_utf8_bytes(l {}, {})",
+                temp(*dest),
+                operand(bytes, slots),
                 super::failure::arguments(*origin)
             )
             .unwrap();

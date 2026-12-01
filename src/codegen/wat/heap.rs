@@ -34,6 +34,46 @@ pub(super) fn concat(origin: Origin, name: &str, output: &mut super::trace::WatT
     }
     output.push_str("    local.get $value\n    i32.const 8\n    i32.add\n    local.get $left\n    i32.const 8\n    i32.add\n    local.get $left\n    i64.load\n    i32.wrap_i64\n    memory.copy\n    local.get $value\n    i32.const 8\n    i32.add\n    local.get $left\n    i64.load\n    i32.wrap_i64\n    i32.add\n    local.get $right\n    i32.const 8\n    i32.add\n    local.get $right\n    i64.load\n    i32.wrap_i64\n    memory.copy\n    local.get $value\n  )\n");
 }
+pub(super) fn from_utf8_bytes(origin: Origin, name: &str, output: &mut super::trace::WatText) {
+    writeln!(
+        output,
+        "  (func \u{24}{name} (param \u{24}owner i32) (result i32)\n    (local \u{24}length i64) (local \u{24}value i32) (local \u{24}error i32) (local \u{24}i i32)"
+    )
+    .unwrap();
+    output.push_str(
+        "    local.get $owner\n    call $cerune_array_length\n    local.tee $length\n    call $cerune_string_allocate\n    local.set $error\n    local.set $value\n",
+    );
+    for (number, code) in [
+        (1, FailureCode::AllocationSizeOverflow),
+        (2, FailureCode::AllocationLimitExceeded),
+        (3, FailureCode::AllocationFailed),
+    ] {
+        writeln!(
+            output,
+            "    local.get \u{24}error\n    i32.const {number}\n    i32.eq\n    if"
+        )
+        .unwrap();
+        super::failure::emit(
+            RuntimeFailure {
+                code,
+                node_id: origin.node_id,
+                span: origin.span,
+            },
+            "      ",
+            output,
+        );
+        output.push_str("    end\n");
+    }
+    output.push_str(
+        "    (if (i64.gt_s (local.get $length) (i64.const 0)) (then\n\
+         \x20     (loop $pack\n\
+         \x20       (i64.store8 (i32.add (i32.add (local.get $value) (i32.const 8)) (local.get $i))\n\
+         \x20         (i64.load (call $cerune_array_element_address (local.get $owner) (i64.extend_i32_u (local.get $i)))))\n\
+         \x20       (local.set $i (i32.add (local.get $i) (i32.const 1)))\n\
+         \x20       (br_if $pack (i32.lt_u (local.get $i) (i32.wrap_i64 (local.get $length)))))))\n\
+         \x20   local.get $value\n  )\n",
+    );
+}
 const SOURCE: &str = r#"
   (global $cerune_heap_head (mut i32) (i32.const 0))
   (global $cerune_heap_end (mut i64) (i64.const @START@))

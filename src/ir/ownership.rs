@@ -12,6 +12,7 @@ pub(super) fn lower(program: &mut Program) {
                 needed |= matches!(
                     e.kind,
                     ExprKind::StringConcat { .. }
+                        | ExprKind::StringFromUtf8Bytes { .. }
                         | ExprKind::ArgumentGet { .. }
                         | ExprKind::ReadLine { .. }
                         | ExprKind::ProcessRun { .. }
@@ -28,6 +29,7 @@ pub(super) fn lower(program: &mut Program) {
             needed |= matches!(
                 e.kind,
                 ExprKind::StringConcat { .. }
+                    | ExprKind::StringFromUtf8Bytes { .. }
                     | ExprKind::ArgumentGet { .. }
                     | ExprKind::ReadLine { .. }
                     | ExprKind::ProcessRun { .. }
@@ -652,6 +654,7 @@ impl Lowerer {
             value.kind,
             ExprKind::Call { .. }
                 | ExprKind::StringConcat { .. }
+                | ExprKind::StringFromUtf8Bytes { .. }
                 | ExprKind::ArgumentGet { .. }
                 | ExprKind::ReadLine { .. }
                 | ExprKind::ProcessRun { .. }
@@ -687,6 +690,7 @@ impl Lowerer {
             | ExprKind::ArgumentGet { index: value }
             | ExprKind::ReadLine { max_bytes: value }
             | ExprKind::StringByteLength { value }
+            | ExprKind::StringFromUtf8Bytes { bytes: value }
             | ExprKind::ConvertNumeric { value, .. }
             | ExprKind::ConvertInteger { value, .. }
             | ExprKind::Unary { value, .. } => child(value, false, self, body),

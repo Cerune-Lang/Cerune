@@ -164,6 +164,7 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
         | ExprKind::ProcessRun { request: value }
         | ExprKind::ReadLine { max_bytes: value }
         | ExprKind::StringByteLength { value }
+        | ExprKind::StringFromUtf8Bytes { bytes: value }
         | ExprKind::ConvertNumeric { value, .. }
         | ExprKind::CheckIntegerRange { value, .. }
         | ExprKind::Unary { value, .. }
@@ -231,6 +232,7 @@ fn observable(expr: &Expr) -> bool {
         ExprKind::ArrayAllocate { .. }
         | ExprKind::ArrayReleaseOwner { .. }
         | ExprKind::StringConcat { .. }
+        | ExprKind::StringFromUtf8Bytes { .. }
         | ExprKind::ArgumentCount
         | ExprKind::ArgumentGet { .. }
         | ExprKind::FileReadBytes { .. }

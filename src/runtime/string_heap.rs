@@ -95,6 +95,20 @@ impl StringHeap {
         bytes.push_str(&right);
         Ok(reservation.finish(bytes))
     }
+    pub(crate) fn from_utf8_bytes(&mut self, raw: &[u8]) -> HeapResult<StringValue> {
+        let text = std::str::from_utf8(raw).map_err(|_| HeapError::AllocationFailed)?;
+        let size = allocation_size(text.len(), 0)?;
+        if size == 0 {
+            return Ok(String::new().into());
+        }
+        let reservation = self.reserve(size)?;
+        let mut bytes = String::new();
+        bytes
+            .try_reserve_exact(size)
+            .map_err(|_| HeapError::AllocationFailed)?;
+        bytes.push_str(text);
+        Ok(reservation.finish(bytes))
+    }
     pub(crate) fn available(&self) -> u64 {
         self.limit - self.live
     }

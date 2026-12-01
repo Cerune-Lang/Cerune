@@ -633,6 +633,7 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::Constant { value, .. }
         | E::ArrayLength { value }
         | E::StringByteLength { value }
+        | E::StringFromUtf8Bytes { bytes: value }
         | E::ConvertNumeric { value, .. }
         | E::ConvertInteger { value, .. }
         | E::FieldAccess { base: value, .. }

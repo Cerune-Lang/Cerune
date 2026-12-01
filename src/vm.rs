@@ -1125,6 +1125,25 @@ fn execute_until_event(
                 // 対応する32/64ビット環境のRust文字列はisize::MAXを超えません。
                 stack.push(Value::Integer(value.len() as i128, IntegerType::I64));
             }
+            InstructionKind::StringFromUtf8Bytes => {
+                let arr = at_instruction(pop_value(stack), pc)?;
+                let raw = files::extract_bytes(&arr).ok_or_else(|| {
+                    VmError::new(
+                        VmErrorKind::TypeMismatch {
+                            expected: Type::DynamicArray {
+                                element: Box::new(Type::Integer(IntegerType::U8)),
+                            },
+                            actual: arr.ty(),
+                        },
+                        pc,
+                    )
+                })?;
+                let text = at_instruction(
+                    heap.from_utf8_bytes(&raw).map_err(string_heap::error),
+                    pc,
+                )?;
+                stack.push(Value::String(text));
+            }
             InstructionKind::ConvertNumeric { from, to, mode } => {
                 let value = at_instruction(pop_value(stack), pc)?;
                 stack.push(at_instruction(

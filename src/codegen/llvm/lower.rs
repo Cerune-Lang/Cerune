@@ -740,6 +740,15 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
+            cerune_ir::ExprKind::StringFromUtf8Bytes { bytes } => {
+                let bytes = self.lower_expr(bytes).operand;
+                let dest = self.next_temp();
+                self.push(Instruction::StringFromUtf8Bytes { dest, bytes });
+                Value {
+                    ty: Type::String,
+                    operand: Operand::Temp(dest),
+                }
+            }
             cerune_ir::ExprKind::ProcessRun { request } => {
                 let request = self.lower_expr(request);
                 let Type::Named(request_type) = request.ty else {

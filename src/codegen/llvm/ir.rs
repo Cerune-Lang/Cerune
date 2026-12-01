@@ -177,6 +177,10 @@ pub enum Instruction {
         left: Operand,
         right: Operand,
     },
+    StringFromUtf8Bytes {
+        dest: Temp,
+        bytes: Operand,
+    },
     StringManage {
         value: Operand,
         retain: bool,

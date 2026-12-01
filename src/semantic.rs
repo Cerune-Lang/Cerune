@@ -1769,6 +1769,25 @@ fn check_call(
         }
         return Ok(ReturnType::Value(Type::Integer(IntegerType::I64)));
     }
+    if name == "$string_from_utf8_bytes" {
+        if arguments.len() != 1 {
+            return Err(Diagnostic::new(
+                "string_from_utf8_bytes expects 1 argument ([u8])",
+                name_span,
+            ));
+        }
+        let expected = Type::DynamicArray {
+            element: Box::new(Type::Integer(IntegerType::U8)),
+        };
+        if model.type_of_expr_expected(&arguments[0], bindings, Some(expected.clone()))? != expected
+        {
+            return Err(Diagnostic::new(
+                "string_from_utf8_bytes expects [u8]",
+                arguments[0].span,
+            ));
+        }
+        return Ok(ReturnType::Value(Type::String));
+    }
     if name == "$arg_count" {
         if !arguments.is_empty() {
             return Err(Diagnostic::new(

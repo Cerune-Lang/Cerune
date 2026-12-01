@@ -158,6 +158,7 @@ pub enum InstructionKind {
     ReadLine,
     StringByteAt,
     StringByteLength,
+    StringFromUtf8Bytes,
     StringConcat,
     StringManage {
         retain: bool,
@@ -950,6 +951,10 @@ impl Compiler {
                 self.emit_expr(value);
                 self.emit_source(InstructionKind::StringByteLength, expr.id, expr.span);
             }
+            ExprKind::StringFromUtf8Bytes { bytes } => {
+                self.emit_expr(bytes);
+                self.emit_source(InstructionKind::StringFromUtf8Bytes, expr.id, expr.span);
+            }
             ExprKind::ConvertNumeric {
                 value,
                 from,
@@ -1449,6 +1454,9 @@ fn format_instruction(
         }
         InstructionKind::StringByteLength => {
             writeln!(output, "byte_len.string").unwrap();
+        }
+        InstructionKind::StringFromUtf8Bytes => {
+            writeln!(output, "from_utf8_bytes.string").unwrap();
         }
         InstructionKind::PushString(value) => {
             writeln!(output, "push.string {value:?}").unwrap();

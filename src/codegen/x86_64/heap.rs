@@ -10,7 +10,16 @@ pub(super) fn support(limit: u64, linux: bool) -> String {
 }
 
 /// Construct allocation state and helpers with explicit target ABI.
+#[cfg(test)]
 pub(super) fn append(program: &mut super::machine::Program, limit: u64) {
+    append_with_options(program, limit, false);
+}
+
+pub(super) fn append_with_options(
+    program: &mut super::machine::Program,
+    limit: u64,
+    include_from_utf8: bool,
+) {
     use super::machine::*;
     use Opcode::*;
     use Operand::{Immediate as imm, RipRelative as rip, Symbol as sym};
@@ -158,6 +167,58 @@ pub(super) fn append(program: &mut super::machine::Program, limit: u64) {
     instruction(program, Add64, [imm(80), r64(4)]);
     instruction(program, Pop, [r64(5)]);
     instruction(program, Ret, []);
+
+    if !include_from_utf8 {
+        return;
+    }
+    let string_from_utf8 = program.declare("cerune_string_from_utf8_bytes", Linkage::Local);
+    let heap_from_utf8_loop = program.declare(".Lcerune_heap_from_utf8_loop", Linkage::Local);
+
+    // cerune_string_from_utf8_bytes(first = array_owner) -> (rax = string_ptr, rdx = err_code)
+    push(program, EntryKind::Label(string_from_utf8));
+    instruction(program, Push, [r64(5)]);
+    instruction(program, Mov64, [r64(4), r64(5)]);
+    instruction(program, Sub64, [imm(80), r64(4)]);
+    instruction(program, Test64, [r64(first), r64(first)]);
+    instruction(program, JumpE, [sym(heap_concat_empty)]);
+    instruction(program, Mov64, [r64(first), memory(5, None, -8)]);
+    instruction(program, Mov64, [memory(first, None, 8), r64(0)]);
+    instruction(program, Test64, [r64(0), r64(0)]);
+    instruction(program, JumpLe, [sym(heap_concat_empty)]);
+    instruction(program, Cmp64, [rip(heap_max), r64(0)]);
+    instruction(program, JumpA, [sym(heap_size_fail)]);
+    instruction(program, Mov64, [r64(0), memory(5, None, -24)]);
+    instruction(program, Mov64, [rip(heap_limit), r64(1)]);
+    instruction(program, Sub64, [rip(heap_live), r64(1)]);
+    instruction(program, Cmp64, [r64(1), r64(0)]);
+    instruction(program, JumpA, [sym(heap_limit_fail)]);
+    instruction(program, Lea64, [memory(0, None, 24), r64(first)]);
+    instruction(program, Call, [sym(malloc)]);
+    instruction(program, Test64, [r64(0), r64(0)]);
+    instruction(program, JumpE, [sym(heap_allocation_fail)]);
+    instruction(program, Mov64, [r64(0), memory(5, None, -40)]);
+    instruction(program, Mov64, [rip(heap_head), r64(1)]);
+    instruction(program, Mov64, [r64(1), memory(0, None, 0)]);
+    instruction(program, Mov64, [imm(1), memory(0, None, 8)]);
+    instruction(program, Mov64, [memory(5, None, -24), r64(9)]);
+    instruction(program, Mov64, [r64(9), memory(0, None, 16)]);
+    instruction(program, Lea64, [memory(0, None, 24), r64(11)]);
+    instruction(program, Mov64, [memory(5, None, -8), r64(10)]);
+    instruction(program, Mov64, [memory(10, None, 0), r64(10)]);
+    push(program, EntryKind::Label(heap_from_utf8_loop));
+    instruction(program, Mov64, [memory(10, None, 0), r64(0)]);
+    instruction(program, Mov8, [r8(0), memory(11, None, 0)]);
+    instruction(program, Sub64, [imm(8), r64(10)]);
+    instruction(program, Add64, [imm(1), r64(11)]);
+    instruction(program, Sub64, [imm(1), r64(9)]);
+    instruction(program, JumpNe, [sym(heap_from_utf8_loop)]);
+    instruction(program, Mov64, [memory(5, None, -40), r64(0)]);
+    instruction(program, Mov64, [r64(0), rip(heap_head)]);
+    instruction(program, Mov64, [memory(5, None, -24), r64(1)]);
+    instruction(program, Add64, [r64(1), rip(heap_live)]);
+    instruction(program, Add64, [imm(16), r64(0)]);
+    instruction(program, Xor32, [r32(2), r32(2)]);
+    instruction(program, Jump, [sym(heap_concat_done)]);
 }
 
 #[cfg(test)]

@@ -98,6 +98,24 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
             output.push_str("declare i32 @_setmode(i32, i32)\n");
         }
         output.push_str(&super::array::support(limit));
+        if module.uses_strings && module.string_heap_limit.is_some() {
+            output.push_str(
+                "define internal %cerune.string @cerune.string.from.utf8.bytes(%cerune.array %arr, ptr %failure) {\n\
+                 entry:\n\
+                 \x20 %len = extractvalue %cerune.array %arr, 1\n\
+                 \x20 %owner = extractvalue %cerune.array %arr, 0\n\
+                 \x20 %empty = icmp eq ptr %owner, null\n\
+                 \x20 br i1 %empty, label %zero, label %load\n\
+                 zero:\n\
+                 \x20 %z = call %cerune.string @cerune.string.from.raw.bytes(ptr null, i64 0, ptr %failure)\n\
+                 \x20 ret %cerune.string %z\n\
+                 load:\n\
+                 \x20 %data = load ptr, ptr %owner\n\
+                 \x20 %res = call %cerune.string @cerune.string.from.raw.bytes(ptr %data, i64 %len, ptr %failure)\n\
+                 \x20 ret %cerune.string %res\n\
+                 }\n",
+            );
+        }
     }
     if binary_stdout
         && !module.uses_strings
@@ -446,6 +464,15 @@ fn emit_instruction(
         Instruction::StringConcat { dest, left, right } => {
             writeln!(output, "  {} = call %cerune.string @cerune.string.concat(%cerune.string {}, %cerune.string {}, ptr {failure})",
                 temp(*dest), operand(*left), operand(*right)).unwrap();
+        }
+        Instruction::StringFromUtf8Bytes { dest, bytes } => {
+            writeln!(
+                output,
+                "  {} = call %cerune.string @cerune.string.from.utf8.bytes(%cerune.array {}, ptr {failure})",
+                temp(*dest),
+                operand(*bytes)
+            )
+            .unwrap();
         }
         Instruction::StringManage { value, retain } => {
             writeln!(

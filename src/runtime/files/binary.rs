@@ -39,6 +39,16 @@ pub(crate) fn byte_storage<V: ArrayIoValue>(value: &V) -> Option<&ArrayValue<V>>
     value.array(Element::Byte)
 }
 
+pub(crate) fn extract_bytes<V: ArrayIoValue>(value: &V) -> Option<Vec<u8>> {
+    let array = byte_storage(value)?;
+    let values = array.borrow_values().ok()?;
+    let mut bytes = Vec::with_capacity(values.len());
+    for v in values.iter() {
+        bytes.push(v.unsigned(IntegerType::U8)? as u8);
+    }
+    Some(bytes)
+}
+
 pub(crate) fn write_array<V: ArrayIoValue>(
     files: &mut dyn Access,
     name: &str,

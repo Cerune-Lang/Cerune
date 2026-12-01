@@ -143,6 +143,13 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     }
     if let Some(limit) = module.array_heap_limit {
         output.push_str(&super::array::support(limit));
+        if strings && module.string_heap_limit.is_some() {
+            output.push_str(
+                "static cerune_string cerune_string_from_utf8_bytes(cerune_dynamic_array arr, const char *origin) {\n\
+                 \x20   return cerune_string_from_raw_bytes(arr.owner ? arr.owner->data : NULL, arr.length, origin);\n\
+                 }\n",
+            );
+        }
     }
     if binary_files {
         output.push_str(super::files::BINARY);
@@ -866,6 +873,12 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
             super::failure::argument(expr.origin, output);
             output.push(')');
         }
+        ExprKind::StringFromUtf8Bytes { bytes } => {
+            output.push_str("cerune_string_from_utf8_bytes(");
+            emit_expr(bytes, module, output);
+            super::failure::argument(expr.origin, output);
+            output.push(')');
+        }
         ExprKind::StringByteAt { value, index } => {
             output.push_str("cerune_string_byte_at(");
             emit_expr(value, module, output);
@@ -1230,7 +1243,8 @@ impl RuntimeSupport {
             ExprKind::ArrayAllocate { length: value, .. }
             | ExprKind::ArrayReleaseOwner { value }
             | ExprKind::ArrayLength { value, .. }
-            | ExprKind::StringByteLength { value } => self.include_expr(value),
+            | ExprKind::StringByteLength { value }
+            | ExprKind::StringFromUtf8Bytes { bytes: value } => self.include_expr(value),
             ExprKind::Sequence { bindings, value } => {
                 for (_, value) in bindings {
                     self.include_expr(value);

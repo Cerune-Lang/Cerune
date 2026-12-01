@@ -339,6 +339,7 @@ fn emit_helper(
         }
         Instruction::StringByteAt => super::string::byte_at(name, output),
         Instruction::StringConcat => super::heap::concat(origin, name, output),
+        Instruction::StringFromUtf8Bytes => super::heap::from_utf8_bytes(origin, name, output),
         Instruction::ConvertNumeric { conversion } => {
             super::conversion::emit_support(*conversion, origin, name, output)
         }
@@ -497,6 +498,9 @@ fn emit_instruction(
         }
         Instruction::StringByteAt => unreachable!("byte access carries its source origin"),
         Instruction::StringConcat => unreachable!("concat carries its source origin"),
+        Instruction::StringFromUtf8Bytes => {
+            unreachable!("string_from_utf8_bytes carries its source origin")
+        }
         Instruction::StringManage { retain } => {
             writeln!(
                 output,

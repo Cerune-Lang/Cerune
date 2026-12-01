@@ -898,6 +898,11 @@ impl LoweringContext<'_> {
                 instructions.push(Instruction::StringConcat.at(expr));
                 Value::Scalar(Type::String)
             }
+            cerune_ir::ExprKind::StringFromUtf8Bytes { bytes } => {
+                self.lower_expr(bytes, instructions);
+                instructions.push(Instruction::StringFromUtf8Bytes.at(expr));
+                Value::Scalar(Type::String)
+            }
             cerune_ir::ExprKind::ProcessRun { request } => {
                 let Value::Aggregate {
                     type_id: request_id,

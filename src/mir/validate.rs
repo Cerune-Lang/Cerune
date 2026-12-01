@@ -288,6 +288,15 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             same(ty(*v)?, &T::String)?;
             same(dst, &I64)
         }
+        Operation::StringFromUtf8Bytes(v) => {
+            same(
+                ty(*v)?,
+                &T::DynamicArray {
+                    element: Box::new(T::Integer(crate::types::IntegerType::U8)),
+                },
+            )?;
+            same(dst, &T::String)
+        }
         Operation::ProcessRun {
             request,
             request_type,
@@ -463,6 +472,7 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
         | Operation::ArgumentGet(v)
         | Operation::ReadLine(v)
         | Operation::StringByteLength(v)
+        | Operation::StringFromUtf8Bytes(v)
         | Operation::ArrayReleaseOwner(v) => vec![*v],
         Operation::Unary { value, .. }
         | Operation::ConvertInteger { value, .. }

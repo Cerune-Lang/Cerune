@@ -184,6 +184,7 @@ fn body(
             | DynamicArrayAddress { label, .. }
             | LoadStringByte { label, .. }
             | StringConcat { label, .. }
+            | StringFromUtf8Bytes { label }
             | ConvertNumeric { label, .. }
             | IntegerBinary { label, .. }
             | CheckIntegerRange { label, .. }
@@ -440,7 +441,8 @@ fn body(
             | F32Binary(_)
             | F64Binary(_)
             | CompareF32(_)
-            | CompareF64(_) => {}
+            | CompareF64(_)
+            | StringFromUtf8Bytes { .. } => {}
         }
         if let Output { kind, .. } = i
             && !matches!(
@@ -471,6 +473,7 @@ fn body(
                 | FileReadText { .. }
                 | FileWriteNew { .. }
                 | StringConcat { .. }
+                | StringFromUtf8Bytes { .. }
                 | StringManage { .. }
         ) && m.string_heap_limit.is_none()
         {
