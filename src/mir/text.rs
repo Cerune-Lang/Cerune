@@ -215,6 +215,7 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
             format!("string.byte_at {} {}", value(*v), value(*index))
         }
         Operation::StringByteLength(v) => format!("string.byte_length {}", value(*v)),
+        Operation::StringFromUtf8Bytes(v) => format!("string.from_utf8_bytes {}", value(*v)),
         Operation::StringConcat { left, right } => {
             format!("string.concat {}, {}", value(*left), value(*right))
         }

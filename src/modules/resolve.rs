@@ -490,6 +490,7 @@ impl Resolver<'_> {
                         | "$arg_count"
                         | "$arg_get"
                         | "$string_byte_at"
+                        | "$string_from_utf8_bytes"
                         | "byte_len"
                         | "array_len"
                         | "concat"

@@ -42,7 +42,12 @@ pub(super) fn build_configured(
         super::string::append(&mut output.program);
     }
     if let Some(limit) = module.string_heap_limit {
-        super::heap::append(&mut output.program, limit);
+        let uses_from_utf8 = module
+            .instructions
+            .iter()
+            .chain(module.functions.iter().flat_map(|f| f.instructions.iter()))
+            .any(|i| matches!(i, Instruction::StringFromUtf8Bytes { .. }));
+        super::heap::append_with_options(&mut output.program, limit, uses_from_utf8);
     }
     if let Some(limit) = module.array_heap_limit {
         super::array::append(&mut output.program, limit);
@@ -389,6 +394,39 @@ fn emit_instruction(
                 let symbol = output.symbol("cerune_string_release", Linkage::Local);
                 output.emit(Opcode::Call, [Operand::Symbol(symbol)]);
             };
+        }
+        Instruction::StringFromUtf8Bytes { label } => {
+            if module.target.is_linux() {
+                output.emit(Opcode::Mov64, [r64(0), r64(7)]);
+            } else {
+                output.emit(Opcode::Mov64, [r64(0), r64(1)]);
+            }
+            let symbol = output.symbol("cerune_string_from_utf8_bytes", Linkage::Local);
+            output.emit(Opcode::Call, [Operand::Symbol(symbol)]);
+            output.emit(Opcode::Test64, [r64(2), r64(2)]);
+            let ok_sym = output.symbol(
+                &format!(".L{label_prefix}_from_utf8_ok_{label}"),
+                Linkage::Local,
+            );
+            output.emit(Opcode::JumpE, [Operand::Symbol(ok_sym)]);
+            output.emit(Opcode::Cmp64, [Operand::Immediate(1), r64(2)]);
+            let limit_sym = output.symbol(
+                &format!(".L{label_prefix}_from_utf8_limit_{label}"),
+                Linkage::Local,
+            );
+            output.emit(Opcode::JumpNe, [Operand::Symbol(limit_sym)]);
+            reporter.emit(Failure::AllocationSizeOverflow, output);
+            output.label(&format!(".L{label_prefix}_from_utf8_limit_{label}"));
+            output.emit(Opcode::Cmp64, [Operand::Immediate(2), r64(2)]);
+            let failed_sym = output.symbol(
+                &format!(".L{label_prefix}_from_utf8_failed_{label}"),
+                Linkage::Local,
+            );
+            output.emit(Opcode::JumpNe, [Operand::Symbol(failed_sym)]);
+            reporter.emit(Failure::AllocationLimitExceeded, output);
+            output.label(&format!(".L{label_prefix}_from_utf8_failed_{label}"));
+            reporter.emit(Failure::AllocationFailed, output);
+            output.label(&format!(".L{label_prefix}_from_utf8_ok_{label}"));
         }
         Instruction::StringConcat { left_offset, label } => {
             if module.target.is_linux() {

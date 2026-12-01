@@ -246,6 +246,7 @@ fn visit(
                 "std:io"
                     | "std:env"
                     | "std:num"
+                    | "std:string"
                     | "std:fs"
                     | "std:fs::bytes"
                     | "std:process"
@@ -282,6 +283,7 @@ fn visit(
                     "std:io" => ("std:io", include_str!("standard/io.ceru")),
                     "std:env" => ("std:env", include_str!("standard/env.ceru")),
                     "std:num" => ("std:num", include_str!("standard/num.ceru")),
+                    "std:string" => ("std:string", include_str!("standard/string.ceru")),
                     _ => unreachable!(),
                 };
                 let id = sources.add_standard(identifier, 1, text);
@@ -302,6 +304,10 @@ fn visit(
                             ("std:env", "__cerune_arg_count") => Some("$arg_count"),
                             ("std:env", "__cerune_arg_get") => Some("$arg_get"),
                             ("std:num", "__cerune_string_byte_at") => Some("$string_byte_at"),
+                            ("std:string", "__cerune_string_byte_at") => Some("$string_byte_at"),
+                            ("std:string", "__cerune_string_from_utf8_bytes") => {
+                                Some("$string_from_utf8_bytes")
+                            }
                             _ => None,
                         };
                         if let Some(internal) = internal {

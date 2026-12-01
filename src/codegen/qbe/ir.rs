@@ -197,6 +197,11 @@ pub enum Instruction {
         right: Operand,
         origin: FailureOrigin,
     },
+    StringFromUtf8Bytes {
+        dest: Temp,
+        bytes: Operand,
+        origin: FailureOrigin,
+    },
     StringManage {
         value: Operand,
         retain: bool,

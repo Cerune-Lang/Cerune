@@ -493,6 +493,12 @@ print(item.amount);
 
 全既存経路に対応します。判定処理は同梱のCeruneソースで、生成過程も観測できます。[詳細契約](../design/integer-parsing.ja.md)・[基本例](../../examples/integer_parsing/README.md)を参照してください。
 
+### 文字列のバイト読出しと厳密UTF-8復元
+
+`import "std:string" as str;`で文字列のバイト操作と厳密なUTF-8復元を使えます。バイト読出しは`str::byte_at(text: string, index: i64) -> u8`と`str::byte_at_i64(text: string, index: i64) -> i64`を提供し、範囲外の添字は共通の実行時検査で停止します。範囲外を値として受け取る場合は`str::try_byte_at(text: string, index: i64) -> str::ByteAt`（`Byte { value: u8 }`／`OutOfBounds {}`）を使い、全バイトを配列へ展開する場合は`str::to_bytes(text: string) -> [u8]`を使います。
+
+`[u8]`からの文字列復元は`str::try_from_utf8(bytes: [u8]) -> str::FromUtf8`（`Ok { text: string }`／`Invalid { offset: i64 }`）と、不正UTF-8時に停止する`str::from_utf8(bytes: [u8]) -> string`を提供します。RFC 3629の厳密検証（過長符号化・UTF-16サロゲート・`U+10FFFF`超過・途中切断・不正継続バイトの拒否、途中NULの保持）は`str::validate_utf8_offset(bytes: [u8]) -> i64`として同梱のCeruneソースで記述され、HIR・MIR・SSA・VM・生成C・LLVM・QBE・WAT・Nativeの全経路に対応します。生成文字列には既存の文字列ヒープ上限が適用されます。
+
 ### プログラム引数
 
 `import "std:env" as env;`で`env::arg_count() -> i64`と`env::arg(index: i64) -> env::Argument`を使えます。結果は`Value { text: string }`／`Missing {}`です。空文字はValue、0以上の範囲外はMissing、負添字は位置付き診断で停止します。文字列の内容を正規化・再分割しません。

@@ -271,6 +271,24 @@ fn emit_instruction(
                 "  callq cerune_string_release\n"
             });
         }
+        Instruction::StringFromUtf8Bytes { label } => {
+            if module.target.is_linux() {
+                output.push_str("  movq %rax, %rdi\n");
+            } else {
+                output.push_str("  movq %rax, %rcx\n");
+            }
+            output.push_str(&format!(
+                "  callq cerune_string_from_utf8_bytes\n  testq %rdx, %rdx\n  je .L{label_prefix}_from_utf8_ok_{label}\n  cmpq $1, %rdx\n  jne .L{label_prefix}_from_utf8_limit_{label}\n"
+            ));
+            reporter.emit(Failure::AllocationSizeOverflow, output);
+            output.push_str(&format!(
+                ".L{label_prefix}_from_utf8_limit_{label}:\n  cmpq $2, %rdx\n  jne .L{label_prefix}_from_utf8_failed_{label}\n"
+            ));
+            reporter.emit(Failure::AllocationLimitExceeded, output);
+            output.push_str(&format!(".L{label_prefix}_from_utf8_failed_{label}:\n"));
+            reporter.emit(Failure::AllocationFailed, output);
+            output.push_str(&format!(".L{label_prefix}_from_utf8_ok_{label}:\n"));
+        }
         Instruction::StringConcat { left_offset, label } => {
             if module.target.is_linux() {
                 output.push_str(&format!(

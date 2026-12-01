@@ -89,6 +89,7 @@ pub enum Instruction {
     FileWriteBytesNew,
     StringByteAt,
     StringConcat,
+    StringFromUtf8Bytes,
     StringManage {
         retain: bool,
     },

@@ -11,6 +11,7 @@ fn origin(instruction: &Instruction) -> Option<FailureOrigin> {
         | Instruction::ArrayRangeCheck { origin, .. }
         | Instruction::ArrayAddress { origin, .. }
         | Instruction::StringConcat { origin, .. }
+        | Instruction::StringFromUtf8Bytes { origin, .. }
         | Instruction::ConvertNumeric { origin, .. }
         | Instruction::IntegerBinary { origin, .. }
         | Instruction::CheckIntegerRange { origin, .. }

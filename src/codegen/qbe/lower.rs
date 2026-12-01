@@ -783,6 +783,22 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
+            cerune_ir::ExprKind::StringFromUtf8Bytes { bytes } => {
+                let (_, bytes) = self.lower_scalar_expr(bytes);
+                let dest = self.next_temp();
+                self.instructions.push(Instruction::StringFromUtf8Bytes {
+                    dest,
+                    bytes,
+                    origin: FailureOrigin {
+                        node: expr.id,
+                        span: expr.span,
+                    },
+                });
+                Value::Scalar {
+                    ty: Type::String,
+                    operand: Operand::Temp(dest),
+                }
+            }
             cerune_ir::ExprKind::ProcessRun { request } => {
                 let Value::Aggregate { address, type_id } = self.lower_expr(request) else {
                     unreachable!()

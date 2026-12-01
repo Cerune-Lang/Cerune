@@ -1,0 +1,303 @@
+//! Cross-route verification for `std:string` (`byte_at`, `byte_at_i64`, `try_byte_at`, `to_bytes`)
+//! across HIR, MIR, SSA, Bytecode VM, Native x86-64 (Windows/Linux LIR + Object), C, LLVM, QBE, and WAT.
+
+use cerune_lang::{
+    bytecode, codegen, ir, ir_executor, mir, mir_executor, modules, ssa_executor, vm,
+};
+
+fn compile_hir(source: &str) -> ir::Program {
+    modules::from_source(source)
+        .unwrap_or_else(|d| panic!("compile failed: {d:?}"))
+        .to_ir()
+        .unwrap_or_else(|d| panic!("hir failed: {d:?}"))
+}
+
+fn run_four_executors(program: &ir::Program) -> [Result<String, String>; 4] {
+    let r_ir = ir_executor::run(program).map_err(|e| format!("{e:?}"));
+
+    let m = mir::lower(program).expect("mir lower");
+    let r_mir = mir_executor::run(&m).map_err(|e| format!("{e:?}"));
+
+    let s = mir::ssa::construct(&m).expect("ssa construct");
+    let r_ssa = ssa_executor::run(&s).map_err(|e| format!("{e:?}"));
+
+    let bc = bytecode::lower(program).expect("bytecode lower");
+    let r_vm = vm::run(&bc).map_err(|e| format!("{e:?}"));
+
+    [r_ir, r_mir, r_ssa, r_vm]
+}
+
+#[test]
+fn std_string_byte_access_and_to_bytes_match_across_all_routes() {
+    let source = r#"
+import "std:string" as s;
+
+// 1. ASCII, Japanese (3-byte UTF-8), emoji (4-byte UTF-8), combining char, embedded NUL
+ascii: string = "AZ";
+jp: string = "日";
+emoji: string = "🚀";
+comb: string = "e\u{301}";
+nul: string = "A\0B";
+dyn_str: string = concat("日", "A");
+
+// u8 byte_at
+print(s::byte_at(ascii, 0));
+print(s::byte_at(ascii, 1));
+print(s::byte_at(jp, 0));
+print(s::byte_at(jp, 1));
+print(s::byte_at(jp, 2));
+print(s::byte_at(emoji, 0));
+print(s::byte_at(emoji, 3));
+print(s::byte_at(comb, 0));
+print(s::byte_at(comb, 1));
+print(s::byte_at(comb, 2));
+print(s::byte_at(nul, 1));
+
+// i64 byte_at_i64 (direct arithmetic without cast)
+print(s::byte_at_i64(dyn_str, 0) + s::byte_at_i64(dyn_str, 3));
+
+// try_byte_at (safe enum result on both valid and out-of-bounds indices)
+print(s::try_byte_at(ascii, 0));
+print(s::try_byte_at(ascii, -1));
+print(s::try_byte_at(ascii, 2));
+
+// to_bytes (empty and non-empty UTF-8)
+empty_b: [u8] = s::to_bytes("");
+print(array_len(empty_b));
+jp_b: [u8] = s::to_bytes(jp);
+print(array_len(jp_b));
+print(jp_b[0]);
+print(jp_b[1]);
+print(jp_b[2]);
+"#;
+
+    let expected = concat!(
+        "65\n",  // 'A'
+        "90\n",  // 'Z'
+        "230\n", // '日' byte 0 (0xE6)
+        "151\n", // '日' byte 1 (0x97)
+        "165\n", // '日' byte 2 (0xA5)
+        "240\n", // '🚀' byte 0 (0xF0)
+        "128\n", // '🚀' byte 3 (0x80)
+        "101\n", // 'e'
+        "204\n", // U+0301 byte 0 (0xCC)
+        "129\n", // U+0301 byte 1 (0x81)
+        "0\n",   // NUL
+        "295\n", // 230 + 65
+        "Byte{value: 65}\n",
+        "OutOfBounds{}\n",
+        "OutOfBounds{}\n",
+        "0\n",
+        "3\n",
+        "230\n",
+        "151\n",
+        "165\n",
+    );
+
+    let program = compile_hir(source);
+    let outputs = run_four_executors(&program);
+    for (route_idx, res) in outputs.iter().enumerate() {
+        let out = res
+            .as_ref()
+            .unwrap_or_else(|e| panic!("route {route_idx} failed: {e}"));
+        assert_eq!(out, expected, "route {route_idx} mismatch");
+    }
+
+    // Verify all codegen backends lower and emit cleanly without error
+    let m = mir::lower(&program).expect("mir lower");
+    let c_out = codegen::c::emit_c(&program).expect("C emit");
+    assert!(c_out.contains("cerune_string_byte_at"));
+
+    for target in [
+        codegen::llvm::Target::X86_64PcWindowsMsvc,
+        codegen::llvm::Target::X86_64UnknownLinuxGnu,
+    ] {
+        let ll = codegen::llvm::emit_llvm_with_target(&program, Some(target)).expect("LLVM emit");
+        assert!(!ll.is_empty());
+    }
+
+    for target in [
+        codegen::qbe::Target::X86_64PcWindowsMsvc,
+        codegen::qbe::Target::X86_64UnknownLinuxGnu,
+    ] {
+        let qbe = codegen::qbe::emit_qbe_with_target(&program, Some(target)).expect("QBE emit");
+        assert!(!qbe.is_empty());
+    }
+
+    let wat = codegen::wat::emit_wat(&program).expect("WAT emit");
+    assert!(!wat.is_empty());
+
+    for target in [
+        codegen::x86_64::Target::X86_64PcWindowsMsvc,
+        codegen::x86_64::Target::X86_64UnknownLinuxGnu,
+    ] {
+        let lir = codegen::x86_64::lower_mir(&m, target).expect("x86_64 LIR lower");
+        let asm = codegen::x86_64::emit_asm_from_lir(&lir, true).expect("x86_64 ASM emit");
+        assert!(!asm.is_empty());
+        let obj = codegen::x86_64::emit_object_from_lir(&lir, true).expect("x86_64 OBJ emit");
+        assert!(!obj.is_empty());
+    }
+}
+
+#[test]
+fn std_string_byte_at_out_of_bounds_traps_on_all_four_executors() {
+    for src in [
+        r#"import "std:string" as s; print(s::byte_at("A", -1));"#,
+        r#"import "std:string" as s; print(s::byte_at("A", 1));"#,
+        r#"import "std:string" as s; print(s::byte_at_i64("A", -1));"#,
+        r#"import "std:string" as s; print(s::byte_at_i64("A", 1));"#,
+    ] {
+        let program = compile_hir(src);
+        let outputs = run_four_executors(&program);
+        for (route_idx, res) in outputs.iter().enumerate() {
+            assert!(
+                res.is_err(),
+                "expected out-of-bounds trap on route {route_idx} for `{src}`, got {res:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn std_string_from_utf8_and_try_from_utf8_match_across_all_routes() {
+    let source = r#"
+import "std:string" as s;
+
+// Round-trip valid UTF-8: empty, ASCII, 2-byte, 3-byte Japanese, 4-byte emoji, combining, NUL
+samples: [string; 7] = ["", "Hello", "é", "日本語", "🚀", "e\u{301}", "A\0B"];
+for (mut i: i64 = 0; i < 7; i = i + 1) {
+    orig: string = samples[i];
+    raw: [u8] = s::to_bytes(orig);
+    restored: string = s::from_utf8(raw);
+    print(restored == orig);
+    match s::try_from_utf8(raw) {
+        s::FromUtf8::Ok { text: t } => { print(t == orig); },
+        s::FromUtf8::Invalid { offset: o } => { print(o); },
+    }
+}
+
+// Strict RFC 3629 rejection via try_from_utf8
+// 1. Overlong 2-byte (0xC0 0xAF)
+overlong2: [u8] = array_copy([192u8, 175u8]);
+print(s::try_from_utf8(overlong2));
+
+// 2. Overlong 3-byte (0xE0 0x80 0xAF)
+overlong3: [u8] = array_copy([224u8, 128u8, 175u8]);
+print(s::try_from_utf8(overlong3));
+
+// 3. UTF-16 surrogate U+D800 (0xED 0xA0 0x80)
+surrogate: [u8] = array_copy([237u8, 160u8, 128u8]);
+print(s::try_from_utf8(surrogate));
+
+// 4. Out-of-range > U+10FFFF (0xF4 0x90 0x80 0x80)
+too_high: [u8] = array_copy([244u8, 144u8, 128u8, 128u8]);
+print(s::try_from_utf8(too_high));
+
+// 5. Truncated 3-byte Japanese after 1-byte 'A' -> Invalid { offset: 1 }
+truncated: [u8] = array_copy([65u8, 230u8, 151u8]);
+print(s::try_from_utf8(truncated));
+
+// 6. Stray continuation byte (0x80)
+stray: [u8] = array_copy([128u8]);
+print(s::try_from_utf8(stray));
+"#;
+
+    let expected = format!(
+        "{}{}",
+        "true\ntrue\n".repeat(7),
+        concat!(
+            "Invalid{offset: 0}\n",
+            "Invalid{offset: 0}\n",
+            "Invalid{offset: 0}\n",
+            "Invalid{offset: 0}\n",
+            "Invalid{offset: 1}\n",
+            "Invalid{offset: 0}\n",
+        )
+    );
+
+    let program = compile_hir(source);
+    let outputs = run_four_executors(&program);
+    for (route_idx, res) in outputs.iter().enumerate() {
+        let out = res
+            .as_ref()
+            .unwrap_or_else(|e| panic!("route {route_idx} failed: {e}"));
+        assert_eq!(out, &expected, "route {route_idx} mismatch");
+    }
+
+    // Verify ALL codegen backends (C, LLVM, QBE, WAT, Native x86-64 Windows/Linux)
+    let m = mir::lower(&program).expect("mir lower");
+    let c_out = codegen::c::emit_c(&program).expect("C emit");
+    assert!(c_out.contains("cerune_string_from_utf8_bytes"));
+
+    for target in [
+        codegen::llvm::Target::X86_64PcWindowsMsvc,
+        codegen::llvm::Target::X86_64UnknownLinuxGnu,
+    ] {
+        let ll = codegen::llvm::emit_llvm_with_target(&program, Some(target)).expect("LLVM emit");
+        assert!(ll.contains("@cerune.string.from.utf8.bytes"));
+    }
+
+    for target in [
+        codegen::qbe::Target::X86_64PcWindowsMsvc,
+        codegen::qbe::Target::X86_64UnknownLinuxGnu,
+    ] {
+        let qbe = codegen::qbe::emit_qbe_with_target(&program, Some(target)).expect("QBE emit");
+        assert!(qbe.contains("$cerune_string_from_utf8_bytes"));
+    }
+
+    let wat = codegen::wat::emit_wat(&program).expect("WAT emit");
+    assert!(wat.contains("cerune_string_from_utf8_bytes"));
+
+    for target in [
+        codegen::x86_64::Target::X86_64PcWindowsMsvc,
+        codegen::x86_64::Target::X86_64UnknownLinuxGnu,
+    ] {
+        let lir = codegen::x86_64::lower_mir(&m, target).expect("x86_64 LIR lower");
+        let asm = codegen::x86_64::emit_asm_from_lir(&lir, true).expect("x86_64 ASM emit");
+        assert!(asm.contains("cerune_string_from_utf8_bytes"));
+        let obj = codegen::x86_64::emit_object_from_lir(&lir, true).expect("x86_64 OBJ emit");
+        assert!(!obj.is_empty());
+    }
+}
+
+#[test]
+fn std_string_from_utf8_traps_on_invalid_utf8_on_all_four_executors() {
+    for src in [
+        r#"import "std:string" as s; print(s::from_utf8(array_copy([192u8, 175u8])));"#,
+        r#"import "std:string" as s; print(s::from_utf8(array_copy([237u8, 160u8, 128u8])));"#,
+        r#"import "std:string" as s; print(s::from_utf8(array_copy([244u8, 144u8, 128u8, 128u8])));"#,
+        r#"import "std:string" as s; print(s::from_utf8(array_copy([65u8, 230u8, 151u8])));"#,
+    ] {
+        let program = compile_hir(src);
+        let outputs = run_four_executors(&program);
+        for (route_idx, res) in outputs.iter().enumerate() {
+            assert!(
+                res.is_err(),
+                "expected invalid UTF-8 trap on route {route_idx} for `{src}`, got {res:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn else_if_syntax_works_across_all_four_executors() {
+    let source = r#"
+fn classify(x: i64) -> i64 {
+    if x < 0 {
+        return -1;
+    } else if x == 0 {
+        return 0;
+    } else {
+        return 1;
+    }
+}
+print(classify(-5));
+print(classify(0));
+print(classify(7));
+"#;
+    let program = compile_hir(source);
+    let outputs = run_four_executors(&program);
+    for (route_idx, res) in outputs.iter().enumerate() {
+        assert_eq!(res.as_deref(), Ok("-1\n0\n1\n"), "route {route_idx}");
+    }
+}

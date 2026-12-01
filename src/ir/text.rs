@@ -542,6 +542,11 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             emit_expr(value, program, output);
             output.push(')');
         }
+        ExprKind::StringFromUtf8Bytes { bytes } => {
+            output.push_str("from_utf8_bytes.string(");
+            emit_expr(bytes, program, output);
+            output.push(')');
+        }
         ExprKind::ConvertNumeric {
             mode,
             value,

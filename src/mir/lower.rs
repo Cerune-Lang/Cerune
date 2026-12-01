@@ -637,6 +637,7 @@ impl<'a> Builder<'a> {
                 index: self.expr(index)?,
             },
             E::StringByteLength { value } => Operation::StringByteLength(self.expr(value)?),
+            E::StringFromUtf8Bytes { bytes } => Operation::StringFromUtf8Bytes(self.expr(bytes)?),
             E::StringConcat { left, right } => {
                 let left = self.expr(left)?;
                 let right = self.expr(right)?;

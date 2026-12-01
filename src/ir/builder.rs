@@ -681,6 +681,17 @@ impl Builder<'_> {
                     bindings,
                 )?),
             },
+            ast::ExprKind::Call {
+                name, arguments, ..
+            } if name == "$string_from_utf8_bytes" => ExprKind::StringFromUtf8Bytes {
+                bytes: Box::new(self.build_expr(
+                    &arguments[0],
+                    Some(semantic::Type::DynamicArray {
+                        element: Box::new(semantic::Type::Integer(IntegerType::U8)),
+                    }),
+                    bindings,
+                )?),
+            },
             ast::ExprKind::Convert {
                 value,
                 syntax,

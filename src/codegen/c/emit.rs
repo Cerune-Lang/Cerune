@@ -106,6 +106,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         output.push_str(&super::call::support(limit));
     }
     let string_byte_at = support.string_byte_at;
+    let string_from_utf8 = support.string_from_utf8;
     emit_i64_operation_support(support, &mut output);
     if strings {
         output.push_str(super::string::SUPPORT);
@@ -143,6 +144,17 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     }
     if let Some(limit) = module.array_heap_limit {
         output.push_str(&super::array::support(limit));
+        if string_from_utf8
+            && strings
+            && let Some(str_limit) = module.string_heap_limit
+        {
+            output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
+            output.push_str(
+                "static cerune_string cerune_string_from_utf8_bytes(cerune_dynamic_array arr, const char *origin) {\n\
+                 \x20   return cerune_string_from_raw_bytes(arr.owner ? arr.owner->data : NULL, arr.length, origin);\n\
+                 }\n",
+            );
+        }
     }
     if binary_files {
         output.push_str(super::files::BINARY);
@@ -866,6 +878,12 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
             super::failure::argument(expr.origin, output);
             output.push(')');
         }
+        ExprKind::StringFromUtf8Bytes { bytes } => {
+            output.push_str("cerune_string_from_utf8_bytes(");
+            emit_expr(bytes, module, output);
+            super::failure::argument(expr.origin, output);
+            output.push(')');
+        }
         ExprKind::StringByteAt { value, index } => {
             output.push_str("cerune_string_byte_at(");
             emit_expr(value, module, output);
@@ -1167,6 +1185,7 @@ struct RuntimeSupport {
     arguments: bool,
     input: bool,
     string_byte_at: bool,
+    string_from_utf8: bool,
     strings: bool,
     nonfinite: bool,
     conversions: std::collections::BTreeSet<crate::codegen::NumericConversion>,
@@ -1201,6 +1220,10 @@ impl RuntimeSupport {
                 self.string_byte_at = true;
                 self.include_expr(value);
                 self.include_expr(index);
+            }
+            ExprKind::StringFromUtf8Bytes { bytes } => {
+                self.string_from_utf8 = true;
+                self.include_expr(bytes);
             }
             ExprKind::ProcessRun { request } => {
                 let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {

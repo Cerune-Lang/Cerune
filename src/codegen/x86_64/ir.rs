@@ -185,6 +185,9 @@ pub enum Instruction {
         left_offset: isize,
         label: usize,
     },
+    StringFromUtf8Bytes {
+        label: usize,
+    },
     StringManage {
         retain: bool,
     },

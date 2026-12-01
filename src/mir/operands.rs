@@ -89,6 +89,7 @@ impl<R: Copy> O<R> {
                 index: f(*index),
             },
             O::StringByteLength(v) => O::StringByteLength(f(*v)),
+            O::StringFromUtf8Bytes(v) => O::StringFromUtf8Bytes(f(*v)),
             O::StringConcat { left, right } => O::StringConcat {
                 left: f(*left),
                 right: f(*right),

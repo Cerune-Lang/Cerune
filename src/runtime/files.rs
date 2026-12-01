@@ -360,6 +360,6 @@ fn close(handle: impl Handle, result: Result<(), Code>, details: &mut Details) -
 mod tests;
 
 mod binary;
-pub(crate) use binary::{byte_storage, read_array, write_array};
+pub(crate) use binary::{byte_storage, extract_bytes, read_array, write_array};
 mod access;
 pub(crate) use access::{Access, unconfigured};

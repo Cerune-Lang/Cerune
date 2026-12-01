@@ -218,6 +218,7 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::ArgumentGet { index: value }
         | ExprKind::ReadLine { max_bytes: value }
         | ExprKind::StringByteLength { value }
+        | ExprKind::StringFromUtf8Bytes { bytes: value }
         | ExprKind::ConvertNumeric { value, .. }
         | ExprKind::ConvertInteger { value, .. }
         | ExprKind::Unary { value, .. }

@@ -4,6 +4,66 @@ pub(super) fn support(limit: u64, section: &str) -> String {
         .replace("@LIMIT@", &limit.to_string())
         .replace("@READ_ONLY@", section)
 }
+pub(super) fn from_utf8_bytes_support(limit: u64) -> String {
+    FROM_UTF8_BYTES.replace("@LIMIT@", &limit.to_string())
+}
+const FROM_UTF8_BYTES: &str = r#"
+function l $cerune_string_from_utf8_bytes(l %owner, l %origin, l %origin_len) {
+@start
+  %length =l call $cerune_array_length(l %owner)
+  %empty =w cslel %length, 0
+  jnz %empty, @zero, @check_overflow
+@zero
+  ret $cerune_string_empty
+@check_overflow
+  %overflow =w cugtl %length, 9223372036854775783
+  jnz %overflow, @size_fail, @budget
+@budget
+  %live =l loadl $cerune_string_live
+  %available =l sub @LIMIT@, %live
+  %over =w cugtl %length, %available
+  jnz %over, @limit_fail, @allocate
+@allocate
+  %size =l add %length, 24
+  %p =l call $malloc(l %size)
+  %failed =w ceql %p, 0
+  jnz %failed, @allocation_fail, @copy
+@copy
+  %head =l loadl $cerune_string_owners
+  storel %head, %p
+  %ref =l add %p, 8
+  storel 1, %ref
+  %string =l add %p, 16
+  storel %length, %string
+  %data =l add %p, 24
+  %elements =l loadl %owner
+  jmp @pack
+@pack
+  %index =l phi @copy 0, @pack %next
+  %offset =l mul %index, 8
+  %slot =l add %elements, %offset
+  %val =l loadl %slot
+  %at =l add %data, %index
+  storeb %val, %at
+  %next =l add %index, 1
+  %complete =w ceql %next, %length
+  jnz %complete, @finish, @pack
+@finish
+  storel %p, $cerune_string_owners
+  %total =l add %live, %length
+  storel %total, $cerune_string_live
+  ret %string
+@size_fail
+  call $cerune_fail_allocation_size_overflow(l %origin, l %origin_len)
+  hlt
+@limit_fail
+  call $cerune_fail_allocation_limit_exceeded(l %origin, l %origin_len)
+  hlt
+@allocation_fail
+  call $cerune_fail_allocation_failed(l %origin, l %origin_len)
+  hlt
+}
+"#;
 const SOURCE: &str = r#"
 data $cerune_string_owners = align 8 { l 0 }
 data $cerune_string_live = align 8 { l 0 }

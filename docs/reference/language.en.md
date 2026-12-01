@@ -493,6 +493,12 @@ Import `"std:num" as num` and call `num::parse_i64(text: string) -> num::ParseI6
 
 All existing routes support it. Bundled Cerune source implements the checks and keeps their generation observable. See the [contract](../design/integer-parsing.en.md) and [basic example](../../examples/integer_parsing/README.en.md).
 
+### String byte access and strict UTF-8 decoding
+
+Import `"std:string" as str` to inspect UTF-8 bytes and decode validated byte arrays into strings. Byte reads are provided by `str::byte_at(text: string, index: i64) -> u8` and `str::byte_at_i64(text: string, index: i64) -> i64`, both of which stop via the runtime check on out-of-range indices. Use `str::try_byte_at(text: string, index: i64) -> str::ByteAt` (`Byte { value: u8 }` / `OutOfBounds {}`) to handle out-of-range indices as values, and `str::to_bytes(text: string) -> [u8]` to copy all UTF-8 bytes into a dynamic array.
+
+Decoding `[u8]` into `string` is provided by `str::try_from_utf8(bytes: [u8]) -> str::FromUtf8` (`Ok { text: string }` / `Invalid { offset: i64 }`) and `str::from_utf8(bytes: [u8]) -> string` (which stops on invalid UTF-8). Strict RFC 3629 validation (rejecting overlong encodings, UTF-16 surrogates, code points above `U+10FFFF`, truncated sequences, and stray continuation bytes, while preserving embedded NUL) is implemented in bundled Cerune source via `str::validate_utf8_offset(bytes: [u8]) -> i64` and supported across HIR, MIR, SSA, VM, C, LLVM, QBE, WAT, and Native. Decoded strings obey the existing string-heap limit.
+
 ### Program arguments
 
 Import `std:env` explicitly to use `env::arg_count() -> i64` and `env::arg(index: i64) -> env::Argument`. Results are `Value { text: string }` / `Missing {}`. Empty text is Value, nonnegative out-of-range indices are Missing, and negative indices stop with source diagnostics. Contents are neither normalized nor split again.

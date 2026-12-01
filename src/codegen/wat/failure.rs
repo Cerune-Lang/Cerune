@@ -26,6 +26,7 @@ pub(super) fn helper_name(instruction: &Instruction, origin: Origin) -> String {
         Instruction::FileWriteNew => "cerune_file_write_new".into(),
         Instruction::StringByteAt => "cerune_string_byte_at".into(),
         Instruction::StringConcat => "cerune_string_concat".into(),
+        Instruction::StringFromUtf8Bytes => "cerune_string_from_utf8_bytes".into(),
         Instruction::ConvertNumeric { conversion } => conversion.helper(),
         Instruction::IntegerBinary { op, ty } => op.helper(*ty),
         Instruction::CheckIntegerRange { ty, failure } => {
