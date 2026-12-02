@@ -38,6 +38,19 @@ impl Compilation {
         crate::ir::builder::build(&self.program)
     }
 
+    /// Resolve a source span, including the anonymous spans used by single-file programs.
+    pub fn source_position(
+        &self,
+        span: Span,
+    ) -> Option<(&crate::source::SourceFile, crate::source::SourceLocation)> {
+        let span = if !self.modular && span.source_id() == SourceId::ANONYMOUS {
+            span.with_source(self.entry)
+        } else {
+            span
+        };
+        self.sources.resolve(span)
+    }
+
     pub fn render(&self, diagnostic: &Diagnostic) -> String {
         render_diagnostic(diagnostic, &self.sources, self.entry)
     }

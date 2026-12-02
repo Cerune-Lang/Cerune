@@ -81,13 +81,49 @@ stdout="e\u0301\r\n"
 }
 
 #[test]
+fn stop_expectations_require_a_reason_and_one_based_source_position() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    let start = r#"schema=1
+[tests.stop]
+target="count"
+[tests.stop.expect]
+termination="runtime-stop"
+stdout=""
+"#;
+    let fields = r#"stop={family="runtime-v1",code="division-by-zero",source="src/test.ceru",line=1,column=2}"#;
+    for invalid in [
+        start.to_owned(),
+        start.replace("runtime-stop", "normal") + fields,
+        format!("{start}{}", fields.replace("column=2", "column=0")),
+        format!("{start}{}", fields.replace("line=1", "line=-1")),
+        format!(
+            "{start}{}",
+            fields.replace("src/test.ceru", "../outside.ceru")
+        ),
+        format!("{start}{}", fields.replace("runtime-v1", "typo")),
+        format!(
+            "{start}{}",
+            fields.replace("code=\"division-by-zero\",", "")
+        ),
+    ] {
+        w.put("cases.toml", &invalid);
+        let out = invoke(&w, "plan");
+        assert!(!out.status.success(), "{invalid}");
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
 fn invalid_cases_fail_before_any_listing_or_plan_is_printed() {
     let w = Workspace::new();
     w.put(
         "Cerune.toml",
         &PROJECT.replace("kind = \"test\"", "kind = \"experiment\""),
     );
-    let valid = TESTS.replace("target = \"count-test\"", "target = \"count\"");
+    let valid = TESTS
+        .replace("target = \"count-test\"", "target = \"count\"")
+        .replace("target = \"count-overflow\"", "target = \"count\"");
     for (cases, reason) in [
         (TESTS.to_owned(), "test or application"),
         (

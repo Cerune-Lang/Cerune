@@ -33,7 +33,7 @@ Tint-St tracks trace display and Symnexa tracks ELF linking. Record both reposit
 
 ## Project management priorities
 
-Start by [listing the declared entries](project-core.en.md), then validate source roots and `main` declarations with `project check`. Use `project test plan` to inspect the inputs and expectations of registered cases. Use `project test` to execute those cases and check normal termination and exact stdout. Next, let a case specify the expected runtime failure and output before the stop. The three items above continue to determine v0.3.0 readiness.
+Start by [listing the declared entries](project-core.en.md), then validate source roots and `main` declarations with `project check`. Use `project test plan` to inspect the inputs and expectations of registered cases. Use `project test` to compare exact stdout and termination. A case can require a particular runtime failure at a specified source file, line and column. The three items above continue to determine v0.3.0 readiness.
 
 ## K and Cranelift experiments
 

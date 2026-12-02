@@ -83,6 +83,105 @@ fn main() -> void {
     }
 }
 
+fn stop_case(name: &str, route: &str) -> String {
+    let normal = case(name, route, r"桜\u0000\r\n\n");
+    normal.replace(
+        "termination=\"normal\"",
+        r#"termination="runtime-stop"
+stop={family="runtime-v1",code="division-by-zero",source="src/math.ceru",line=2,column=12}"#,
+    )
+}
+
+#[test]
+fn stop_requires_exact_reason_source_location_and_prior_output() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    w.put(
+        "src/main.ceru",
+        r#"import "math.ceru" as math;
+fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
+    );
+    w.put(
+        "src/math.ceru",
+        "pub fn divide(n: i64) -> i64 {\r\n    return 7 / n;\r\n}",
+    );
+    let mut cases = ["hir", "mir", "ssa", "vm"]
+        .map(|r| stop_case(r, r))
+        .concat();
+    for (name, from, to) in [
+        ("family", "runtime-v1", "file-v1"),
+        ("reason", "division-by-zero", "integer-overflow"),
+        ("file", "src/math.ceru", "src/main.ceru"),
+        ("line", "line=2", "line=1"),
+        ("column", "column=12", "column=13"),
+        ("output", r#"stdout="桜"#, r#"stdout="松"#),
+    ] {
+        cases.push_str(&stop_case(name, "vm").replace(from, to));
+    }
+    let out = run(&w, &cases, ".");
+    assert!(!out.status.success());
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    for route in ["hir", "mir", "ssa", "vm"] {
+        let case = &report["tests"][route];
+        assert_eq!(case["result"]["status"], "PASS", "{case}");
+        assert_eq!(case["result"]["stop"], case["expected_stop"]);
+        assert_eq!(case["result"]["stdout_bytes"], 7);
+    }
+    for name in ["family", "reason", "file", "line", "column", "output"] {
+        assert_eq!(report["tests"][name]["result"]["status"], "FAIL", "{name}");
+    }
+    assert!(report["tests"]["output"]["result"]["first_difference"].is_number());
+    w.put(
+        "src/main.ceru",
+        r#"fn main() -> void { print("桜\0\r\n"); }"#,
+    );
+    let normal = run(&w, &stop_case("a", "ssa"), ".");
+    let report: Value = serde_json::from_slice(&normal.stdout).unwrap();
+    assert!(!normal.status.success());
+    assert_eq!(report["tests"]["a"]["result"]["status"], "FAIL");
+    assert_eq!(report["tests"]["a"]["result"]["termination"], "normal");
+}
+
+#[test]
+fn input_stop_points_to_the_bundled_module_and_single_file_columns_count_characters() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    w.put(
+        "src/main.ceru",
+        r#"import "std:io" as io;
+fn main() -> void { line: io::ReadLine = io::read_line(1); }"#,
+    );
+    let io_cases = ["hir", "mir", "ssa", "vm"]
+        .map(|r| {
+            stop_case(r, r)
+                .replace("runtime-v1", "io-v1")
+                .replace("division-by-zero", "limit-exceeded")
+                .replace("src/math.ceru", "std:io")
+                .replace("line=2,column=12", "line=8,column=20")
+                .replace(r#"stdout="桜\u0000\r\n\n""#, r#"stdout="""#)
+        })
+        .concat();
+    let run_io = run(&w, &io_cases, ".");
+    assert!(
+        run_io.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run_io.stdout)
+    );
+
+    let entry = "fn main() -> void {\r\n    print(\"桜\"); print(7 / 0);\r\n}";
+    w.put("src/main.ceru", entry);
+    let case = stop_case("unicode", "vm")
+        .replace("src/math.ceru", "src/main.ceru")
+        .replace("column=12", "column=23")
+        .replace(r#"stdout="桜\u0000\r\n\n""#, r#"stdout="桜\n""#);
+    let out = run(&w, &case, ".");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
 #[test]
 fn output_reports_first_changed_extra_or_missing_byte_and_continues() {
     let w = Workspace::new();
@@ -127,6 +226,7 @@ fn distinguishes_runtime_stop_prior_output_compile_errors_and_denied_source_read
         assert_eq!(result["status"], "FAIL");
         assert_eq!(result["stdout_bytes"], 2);
         assert!(result["first_difference"].is_null());
+        assert_eq!(result["stop"]["source"], "src/main.ceru");
         let record = result["diagnostic"].as_str().unwrap();
         assert!(
             record.contains("code=division-by-zero")
@@ -139,7 +239,7 @@ fn distinguishes_runtime_stop_prior_output_compile_errors_and_denied_source_read
     assert!(!denied.status.success());
     assert!(denied.stdout.is_empty());
     w.put("src/main.ceru", "print(123);");
-    let out = run(&w, &case("bad", "hir", ""), ".");
+    let out = run(&w, &stop_case("bad", "hir"), ".");
     assert!(!out.status.success());
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report["tests"]["bad"]["result"]["status"], "ERROR");
@@ -183,7 +283,7 @@ fn times_out_loop_then_executes_next_case_and_rejects_empty_suite() {
         r#"import "std:env" as env;
 fn main() -> void { while env::arg_count() == 1 {} print(1); }"#,
     );
-    let cases = case("a", "vm", "") + &case("b", "vm", r"1\n").replace("args=[\"-2\"]", "args=[]");
+    let cases = stop_case("a", "vm") + &case("b", "vm", r"1\n").replace("args=[\"-2\"]", "args=[]");
     let out = run(&w, &cases, ".");
     assert!(!out.status.success());
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();

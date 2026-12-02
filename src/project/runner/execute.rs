@@ -1,7 +1,7 @@
 use super::{Outcome, Status};
 use crate::{
     call_depth_cli,
-    project::testing::{Case, Route},
+    project::testing::{Case, Family, Route, Stop, Termination},
 };
 use cerune_lang::{
     modules::Compilation,
@@ -37,17 +37,88 @@ impl Write for Comparison<'_> {
     }
 }
 
+struct Failure {
+    family: Family,
+    code: &'static str,
+    span: Option<cerune_lang::source::Span>,
+    record: String,
+}
+
+impl Failure {
+    fn new(
+        family: Family,
+        code: &'static str,
+        span: Option<cerune_lang::source::Span>,
+        record: String,
+    ) -> Self {
+        Self {
+            family,
+            code,
+            span,
+            record,
+        }
+    }
+
+    fn resolve(self, compilation: &Compilation) -> (String, Option<Stop>) {
+        let stop =
+            self.span
+                .and_then(|s| compilation.source_position(s))
+                .map(|(file, position)| Stop {
+                    family: self.family,
+                    code: self.code.to_owned(),
+                    source: file.name().replace(std::path::MAIN_SEPARATOR, "/"),
+                    line: position.line().try_into().expect("one-based line"),
+                    column: position.column().try_into().expect("one-based column"),
+                });
+        (self.record, stop)
+    }
+}
+
 // Each executor exposes the same runtime records through its own error type.
 macro_rules! stop_record {
     ($error:expr, $kind:path, $runtime:expr, $diagnostic:expr) => {{
         use $kind as K;
         match $error.kind() {
-            K::Arguments(f) => Ok(f.record()),
-            K::CallDepth(f) => Ok(f.record()),
-            K::Files(f) => Ok(f.record()),
-            K::Input(f) => Ok(f.record()),
-            K::Output(f) => Ok(f.record()),
-            _ => $runtime.map(|f| f.record()).ok_or_else(|| $diagnostic),
+            K::Arguments(f) => Ok(Failure::new(
+                Family::Arguments,
+                f.code.name(),
+                Some(f.origin.span),
+                f.record(),
+            )),
+            K::CallDepth(f) => Ok(Failure::new(
+                Family::Call,
+                "depth-limit",
+                f.attempted().origin.map(|o| o.span),
+                f.record(),
+            )),
+            K::Files(f) => Ok(Failure::new(
+                Family::File,
+                f.code.name(),
+                Some(f.details.origin.span),
+                f.record(),
+            )),
+            K::Input(f) => Ok(Failure::new(
+                Family::Io,
+                f.code.name(),
+                Some(f.origin.span),
+                f.record(),
+            )),
+            K::Output(f) => {
+                use cerune_lang::runtime::output::Operation;
+                let code = match f.operation {
+                    Operation::Write => "write-failed",
+                    Operation::Flush => "flush-failed",
+                };
+                Ok(Failure::new(
+                    Family::Io,
+                    code,
+                    f.origin.map(|o| o.span),
+                    f.record(),
+                ))
+            }
+            _ => $runtime
+                .map(|f| Failure::new(Family::Runtime, f.code.name(), Some(f.span), f.record()))
+                .ok_or_else(|| $diagnostic),
         }
     }};
 }
@@ -144,14 +215,25 @@ pub(super) fn run(source: &Compilation, case: &Case) -> Result<Outcome, String> 
     if cmp.difference.is_none() && cmp.bytes < cmp.expected.len() as u64 {
         cmp.difference = Some(cmp.bytes);
     }
+    let (diagnostic, stop) = match result {
+        Some(failure) => {
+            let (record, stop) = failure.resolve(source);
+            (Some(record), stop)
+        }
+        None => (None, None),
+    };
+    let termination_matches = match case.expect.termination {
+        Termination::Normal => diagnostic.is_none(),
+        Termination::RuntimeStop => stop.is_some() && case.expect.stop == stop,
+    };
     Ok(Outcome {
-        status: if result.is_none() && cmp.difference.is_none() {
+        status: if termination_matches && cmp.difference.is_none() {
             Status::Pass
         } else {
             Status::Fail
         },
         termination: Some(
-            if result.is_none() {
+            if diagnostic.is_none() {
                 "normal"
             } else {
                 "runtime-stop"
@@ -160,7 +242,8 @@ pub(super) fn run(source: &Compilation, case: &Case) -> Result<Outcome, String> 
         ),
         stdout_bytes: Some(cmp.bytes),
         first_difference: cmp.difference,
-        diagnostic: result,
+        diagnostic,
+        stop,
         source_sha256: None,
     })
 }
