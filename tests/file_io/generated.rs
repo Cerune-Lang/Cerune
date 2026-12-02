@@ -474,8 +474,24 @@ fn llvm_target() -> llvm::Target {
         llvm::Target::X86_64UnknownLinuxGnu
     }
 }
+fn little_endian_fields(route: Route) {
+    let p = hir(super::field_example::SOURCE);
+    let emitted = route.emit(&p, Default::default());
+    let Some((dir, exe)) = route.build(&emitted, "-O2", &[]) else {
+        return;
+    };
+    let root = dir.join("root");
+    fs::create_dir(&root).unwrap();
+    super::field_example::check(&root, || connected(&dir, &exe, &root));
+    fs::remove_dir_all(dir).unwrap();
+}
+
 macro_rules! cases {
     ($route:expr) => {
+        #[test]
+        fn little_endian_fields() {
+            super::little_endian_fields($route);
+        }
         #[test]
         fn root_handle_survives_move_and_composes_with_stdin_arguments() {
             super::root_handle_survives_move_and_composes_with_stdin_arguments($route);

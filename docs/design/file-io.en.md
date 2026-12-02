@@ -63,8 +63,7 @@ The [ELF header example](../../examples/files/README.en.md) runs on HIR, MIR, SS
 | [Empty files, size limits and transfer failures](../../tests/file_io/binary.rs) | The four executors and each generated route, including a [WAT host with scripted responses](../../tests/file_io/wat.rs) | Empty files and reads exactly at the limit succeed. An extra byte and a connection error midway through a transfer each have an expected stop reason, source location and preceding output. For a partial write, the tests also check the bytes already saved. |
 | [ELF header truncated to 63 bytes](../../experiments/wat_host/tests/os.rs) | The four executors and the real-file WAT host | The 63-byte read succeeds. The example reports a short header and exits successfully. The destination file is absent. |
 | [Follow a relocation to its symbol name](../../tests/file_io/binary.rs) | The four executors | The example agrees with the Rust ELF reader `goblin` on the same object. Tests also cover invalid table offsets and a missing name terminator. |
-
-The next test for [issue #243](https://github.com/Cerune-Lang/Cerune/issues/243) is to write 16-, 32- and 64-bit values at specified offsets. For example, storing `0x1234` should place the bytes `34 12` at that offset. Write all three values into a copy of the byte array, save it to a new file, and compare the entire file with independently specified bytes. Check byte order, adjacent bytes and the original input file on each route.
+| [Write integers at byte offsets](../../examples/files/little_endian_fields.ceru) | The four executors, C, LLVM, QBE, the real-file WAT host, Native ASM and Object | A [shared test](../../tests/file_io/field_example.rs) checks every byte in the original and saved files. The final field fits exactly in 17 bytes. With 18 bytes the trailing `ff` survives. With 16 bytes the example reports the required length and exits before creating the destination. |
 
 ## Public API and executor connections
 

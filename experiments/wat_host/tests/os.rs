@@ -9,6 +9,8 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
+#[path = "../../../tests/file_io/field_example.rs"]
+mod field_example;
 #[path = "../../../tests/support/process.rs"]
 mod process;
 #[allow(dead_code)]
@@ -107,6 +109,14 @@ fn compare_program(p: language::ir::Program, initial: &[(&str, &[u8])], configur
     }
     assert_eq!(p, before);
 }
+#[test]
+fn real_little_endian_fields() {
+    let t = Temp::new();
+    let path = module(&t, &hir(field_example::SOURCE));
+    let root = t.root("host");
+    field_example::check(&root, || run(&t, &path, Some(&root)));
+}
+
 #[test]
 fn real_binary_elf_copy_matches_four_executors() {
     let source = include_str!("../../../examples/files/elf_header.ceru");
