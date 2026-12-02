@@ -83,7 +83,11 @@ sashimi-assembler = { git = "https://github.com/Cerune-Lang/SASHIMI.git", rev = 
 inherits = "release"
 lto = "thin"
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(unix, windows))'.dependencies]
+cap-std = { version = "3.4", default-features = false }
+cap-fs-ext = { version = "3.4", default-features = false, features = ["std"] }
+
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [features]

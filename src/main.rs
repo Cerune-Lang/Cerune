@@ -828,6 +828,7 @@ fn print_help() {
          USAGE:\n\
            cerune check <file>\n\
            cerune project list --manifest <path> [--json]\n\
+           cerune project check --manifest <path> --allow-read <project-directory> [--json]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\

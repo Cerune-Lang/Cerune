@@ -1,0 +1,77 @@
+use super::{LoadLimits, SourceAccess, SourceBudget, load_file};
+use crate::{
+    ast::{Item, ReturnTypeRef},
+    diagnostic::Diagnostic,
+    parser::Module,
+};
+use std::{
+    fs::File,
+    io,
+    path::{Path, PathBuf},
+};
+
+/// Resolve and open only files authorized for this project invocation.
+pub trait ProjectInput {
+    fn resolve(&self, path: &Path) -> io::Result<PathBuf>;
+    fn open(&self, path: &Path, entry: bool) -> io::Result<File>;
+}
+
+pub struct ProjectChecker<'a> {
+    files: &'a dyn ProjectInput,
+    budget: SourceBudget,
+}
+impl<'a> ProjectChecker<'a> {
+    pub fn new(files: &'a dyn ProjectInput) -> Self {
+        Self {
+            files,
+            budget: SourceBudget::new(LoadLimits::default()),
+        }
+    }
+    pub fn check(&mut self, entry: &Path) -> Result<(), String> {
+        let c = load_file(entry, SourceAccess::Project(self.files), &mut self.budget)
+            .map_err(|e| e.render())?;
+        crate::semantic::check(&c.program).map_err(|e| c.render(&e))?;
+        Ok(())
+    }
+}
+
+pub(super) fn validate_module(module: &Module, entry: bool) -> Result<(), Diagnostic> {
+    let mut found = false;
+    for item in &module.program.items {
+        match item {
+            Item::Statement(s) if entry => {
+                return Err(Diagnostic::new(
+                    "project entry cannot contain top-level statements",
+                    s.span,
+                ));
+            }
+            Item::FunctionDefinition(f) if f.name == "main" => {
+                if !entry {
+                    return Err(Diagnostic::new(
+                        "project library cannot declare main",
+                        f.name_span,
+                    ));
+                }
+                if found
+                    || module.exports.iter().any(|(name, _)| name == "main")
+                    || !f.generic_parameters.is_empty()
+                    || !f.parameters.is_empty()
+                    || !matches!(f.return_type, ReturnTypeRef::Void(_))
+                {
+                    return Err(Diagnostic::new(
+                        "project entry requires one private fn main() -> void",
+                        f.name_span,
+                    ));
+                }
+                found = true;
+            }
+            _ => {}
+        }
+    }
+    if entry && !found {
+        return Err(Diagnostic::without_span(
+            "project entry requires one private fn main() -> void",
+        ));
+    }
+    Ok(())
+}

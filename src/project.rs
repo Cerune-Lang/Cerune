@@ -58,6 +58,42 @@ fn identifier(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
+#[cfg(any(unix, windows))]
+mod files;
+
+#[cfg(not(any(unix, windows)))]
+pub fn check_targets(_: &Path, _: &Path) -> Result<TargetList, String> {
+    Err("project source checks require a supported host filesystem".into())
+}
+
+#[cfg(any(unix, windows))]
+pub fn check_targets(manifest: &Path, grant: &Path) -> Result<TargetList, String> {
+    let parent = manifest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let directory = grant
+        .canonicalize()
+        .map_err(|e| format!("source read permission: {e}"))?;
+    if parent.canonicalize().map_err(|e| e.to_string())? != directory {
+        return Err("--allow-read must identify the directory containing the manifest".into());
+    }
+    let list = read_targets(manifest)?;
+    let files = files::ProjectFiles::new(
+        &directory,
+        &list.roots,
+        list.targets.values().map(|t| t.entry.as_str()),
+    )
+    .map_err(|e| format!("project sources: {e}"))?;
+    let mut checker = cerune_lang::modules::ProjectChecker::new(&files);
+    for (name, target) in &list.targets {
+        checker
+            .check(Path::new(&target.entry))
+            .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
+    }
+    Ok(list)
+}
+
 pub fn read_targets(path: &Path) -> Result<TargetList, String> {
     let metadata = path.metadata().map_err(|e| format!("manifest: {e}"))?;
     if !metadata.is_file() || metadata.len() > MAX_BYTES {
