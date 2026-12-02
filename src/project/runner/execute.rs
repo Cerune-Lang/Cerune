@@ -123,7 +123,7 @@ macro_rules! stop_record {
     }};
 }
 
-pub(super) fn run(source: &Compilation, case: &Case) -> Result<Outcome, String> {
+pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Outcome, String> {
     let ir = source.to_ir().map_err(|e| source.render(&e))?;
     let args: Vec<_> = case.args.iter().map(String::as_bytes).collect();
     let args = Arguments::capture(&args, Limits::default()).map_err(|e| e.to_string())?;
@@ -135,7 +135,7 @@ pub(super) fn run(source: &Compilation, case: &Case) -> Result<Outcome, String> 
     };
     let mut output = Output::new(&mut cmp);
     let limit = call_depth_cli::DEFAULT;
-    let result = match case.route {
+    let result = match route {
         Route::Hir => cerune_lang::ir_executor::run_with_io_arguments_and_call_limit(
             &ir,
             &mut input,
@@ -154,7 +154,7 @@ pub(super) fn run(source: &Compilation, case: &Case) -> Result<Outcome, String> 
         }),
         Route::Mir | Route::Ssa => {
             let mir = cerune_lang::mir::lower(&ir).map_err(|e| source.render(&e.diagnostic()))?;
-            if matches!(case.route, Route::Ssa) {
+            if matches!(route, Route::Ssa) {
                 let ssa = crate::ssa_for(&mir, source)?;
                 cerune_lang::ssa_executor::run_with_io_arguments_and_call_limit(
                     &ssa,

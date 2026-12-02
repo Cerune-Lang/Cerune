@@ -1,7 +1,7 @@
 //! Execute registered cases sequentially with a wall-clock deadline for each worker.
 use super::{
     TargetList, authorized_files, read_targets,
-    testing::{TestPlan, plan_for},
+    testing::{PlannedCase, Route, TestPlan, plan_for},
 };
 use cerune_lang::modules::ProjectChecker;
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,7 @@ pub fn worker(
     tests: &Path,
     grant: &Path,
     name: &str,
+    route_name: &str,
     digest: &str,
 ) -> Result<(), String> {
     let run = || {
@@ -91,6 +92,12 @@ pub fn worker(
             return Err("test plan changed before case execution".into());
         }
         let planned = plan.tests.get(name).ok_or("unknown test case")?;
+        let route = planned
+            .case
+            .planned_routes()
+            .iter()
+            .find(|r| r.name() == route_name)
+            .ok_or("route is not in this case's test plan")?;
         let files = authorized_files(manifest, grant, &list)?;
         let source = ProjectChecker::new(&files).load_checked(Path::new(&planned.entry))?;
         let mut hasher = Sha256::new();
@@ -100,7 +107,7 @@ pub fn worker(
                 hasher.update(field.as_bytes());
             }
         }
-        let mut outcome = execute::run(&source, &planned.case)?;
+        let mut outcome = execute::run(&source, &planned.case, *route)?;
         outcome.source_sha256 = Some(
             hasher
                 .finalize()
@@ -157,6 +164,56 @@ fn supervise(command: &mut Command, deadline: Instant) -> std::io::Result<Outcom
     })
 }
 
+fn print_outcome(
+    name: &str,
+    planned: &PlannedCase,
+    route: Route,
+    outcome: &Outcome,
+    expanded: bool,
+) -> Result<(), String> {
+    if expanded {
+        println!(
+            "{}\t{name}\t{}\t{}",
+            outcome.status.label(),
+            planned.entry,
+            route.name()
+        );
+    } else {
+        println!("{}\t{name}\t{}", outcome.status.label(), planned.entry);
+    }
+    if outcome.status == Status::Fail
+        && let Some(expected) = &planned.case.expect.stop
+    {
+        println!(
+            "  expected stop: {}",
+            serde_json::to_string(expected).map_err(|e| e.to_string())?
+        );
+        if let Some(actual) = &outcome.stop {
+            println!(
+                "  observed stop: {}",
+                serde_json::to_string(actual).map_err(|e| e.to_string())?
+            );
+        } else if outcome.termination.as_deref() == Some("normal") {
+            println!("  observed normal termination");
+        }
+    }
+    if outcome.status == Status::Pass
+        && let Some(stop) = &outcome.stop
+    {
+        println!(
+            "  matched {} at {}:{}:{}",
+            stop.code, stop.source, stop.line, stop.column
+        );
+    } else if let Some(reason) = &outcome.diagnostic {
+        println!("  {reason}");
+    }
+    if let Some(offset) = outcome.first_difference {
+        println!("  stdout differs at byte {offset}");
+    }
+
+    Ok(())
+}
+
 pub fn suite(manifest: &Path, tests: &Path, grant: &Path, json: bool) -> Result<(), String> {
     let (list, plan, digest) = settings(manifest, tests)?;
     if plan.tests.is_empty() {
@@ -168,80 +225,64 @@ pub fn suite(manifest: &Path, tests: &Path, grant: &Path, json: bool) -> Result<
     let mut results = BTreeMap::new();
     let mut passed = true;
     let mut sources = BTreeMap::new();
+    let expanded = plan.tests.values().any(|p| p.case.routes.is_some());
     for (name, planned) in &plan.tests {
-        let start = Instant::now();
-        let mut outcome = if start >= until {
-            Outcome::incomplete(
-                Status::Cancelled,
-                "suite deadline reached before case start",
-            )
-        } else {
-            let mut cmd = Command::new(&exe);
-            cmd.args(["project", "test", "--case-worker", "--manifest"])
-                .arg(manifest)
-                .arg("--tests")
-                .arg(tests)
-                .arg("--allow-read")
-                .arg(grant)
-                .arg(name)
-                .arg(&digest);
-            supervise(&mut cmd, until.min(start + CASE_TIME))
-                .unwrap_or_else(|e| Outcome::incomplete(Status::Error, e.to_string()))
-        };
-        if let Some(stamp) = &outcome.source_sha256
-            && sources
-                .entry(&planned.case.target)
-                .or_insert_with(|| stamp.clone())
-                != stamp
-        {
-            outcome.status = Status::Error;
-            outcome.diagnostic = Some("target sources changed between cases".into());
-        }
-        passed &= outcome.status == Status::Pass;
-        if !json {
-            println!("{}\t{name}\t{}", outcome.status.label(), planned.entry);
-            if outcome.status == Status::Fail
-                && let Some(expected) = &planned.case.expect.stop
+        let mut case_passed = true;
+        let mut runs = Vec::new();
+        let mut report = serde_json::json!({"target":planned.case.target,"entry":planned.entry,
+            "expected_stdout_bytes":planned.case.expect.stdout.len(),"expected_stop":planned.case.expect.stop});
+        for &route in planned.case.planned_routes() {
+            let start = Instant::now();
+            let mut outcome = if start >= until {
+                Outcome::incomplete(
+                    Status::Cancelled,
+                    "suite deadline reached before route start",
+                )
+            } else {
+                let mut cmd = Command::new(&exe);
+                cmd.args(["project", "test", "--case-worker", "--manifest"])
+                    .arg(manifest)
+                    .arg("--tests")
+                    .arg(tests)
+                    .arg("--allow-read")
+                    .arg(grant)
+                    .arg(name)
+                    .arg(route.name())
+                    .arg(&digest);
+                supervise(&mut cmd, until.min(start + CASE_TIME))
+                    .unwrap_or_else(|e| Outcome::incomplete(Status::Error, e.to_string()))
+            };
+            if let Some(stamp) = &outcome.source_sha256
+                && sources
+                    .entry(&planned.case.target)
+                    .or_insert_with(|| stamp.clone())
+                    != stamp
             {
-                println!(
-                    "  expected stop: {}",
-                    serde_json::to_string(expected).map_err(|e| e.to_string())?
-                );
-                if let Some(actual) = &outcome.stop {
-                    println!(
-                        "  observed stop: {}",
-                        serde_json::to_string(actual).map_err(|e| e.to_string())?
-                    );
-                } else if outcome.termination.as_deref() == Some("normal") {
-                    println!("  observed normal termination");
-                }
+                outcome.status = Status::Error;
+                outcome.diagnostic = Some("target sources changed between runs".into());
             }
-            if outcome.status == Status::Pass
-                && let Some(stop) = &outcome.stop
-            {
-                println!(
-                    "  matched {} at {}:{}:{}",
-                    stop.code, stop.source, stop.line, stop.column
-                );
-            } else if let Some(reason) = &outcome.diagnostic {
-                println!("  {reason}");
+            case_passed &= outcome.status == Status::Pass;
+            if !json {
+                print_outcome(name, planned, route, &outcome, expanded)?;
             }
-            if let Some(offset) = outcome.first_difference {
-                println!("  stdout differs at byte {offset}");
+            if expanded {
+                runs.push(serde_json::json!({"route":route,"result":outcome}));
+            } else {
+                report["route"] = serde_json::json!(route);
+                report["result"] = serde_json::json!(outcome);
             }
         }
-        results.insert(
-            name,
-            serde_json::json!({
-                "route":planned.case.route,"target":planned.case.target,"entry":planned.entry,
-                "expected_stdout_bytes":planned.case.expect.stdout.len(),"expected_stop":planned.case.expect.stop,"result":outcome
-            }),
-        );
+        if expanded {
+            report["runs"] = runs.into();
+            report["passed"] = case_passed.into();
+        }
+        passed &= case_passed;
+        results.insert(name, report);
     }
     if json {
         println!(
             "{}",
-            serde_json::json!({"schema":"cerune-project-test-result-v1","project":plan.project,
+            serde_json::json!({"schema":if expanded { "cerune-project-test-result-v2" } else { "cerune-project-test-result-v1" },"project":plan.project,
             "plan_sha256":digest,"tests":results})
         );
     }

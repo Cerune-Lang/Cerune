@@ -84,6 +84,7 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
         allow,
         directory,
         name,
+        route,
         digest,
     ] = args
         && action == "--case-worker"
@@ -96,6 +97,7 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
             Path::new(cases),
             Path::new(directory),
             name,
+            route,
             digest,
         );
     }

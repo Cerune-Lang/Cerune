@@ -37,7 +37,11 @@ fn resolves_cases_from_two_explicit_files_without_opening_any_source() {
     let list: Value = serde_json::from_slice(&list.stdout).unwrap();
     let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
     assert_eq!(list["schema"], "cerune-project-test-list-v1");
-    assert_eq!(plan["schema"], "cerune-project-test-plan-v1");
+    assert_eq!(plan["schema"], "cerune-project-test-plan-v2");
+    assert_eq!(
+        plan["tests"]["next-overflow"]["routes"],
+        serde_json::json!(["hir", "mir", "ssa", "vm"])
+    );
     assert_eq!(
         list["tests"]["next-negative"],
         serde_json::json!({"target":"count","entry":"src/main.ceru"})
@@ -47,7 +51,14 @@ fn resolves_cases_from_two_explicit_files_without_opening_any_source() {
         serde_json::json!(["-2"])
     );
     assert_eq!(plan["tests"]["next-negative"]["expect"]["stdout"], "-1\n");
-    assert_eq!(plan["tests"]["count-unit"]["route"], "hir");
+    assert_eq!(
+        plan["tests"]["count-unit"]["routes"],
+        serde_json::json!(["hir"])
+    );
+    assert_eq!(
+        plan["tests"]["next-negative"]["routes"],
+        serde_json::json!(["vm"])
+    );
     assert_eq!(plan["tests"]["count-unit"]["stdin"], "");
     assert_eq!(plan["tests"]["count-unit"]["args"], serde_json::json!([]));
 }
@@ -74,6 +85,8 @@ stdout="e\u0301\r\n"
         String::from_utf8_lossy(&out.stderr)
     );
     let plan: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(plan["schema"], "cerune-project-test-plan-v1");
+    assert_eq!(plan["tests"]["bytes"]["route"], "ssa");
     let case = &plan["tests"]["bytes"];
     assert_eq!(case["args"], serde_json::json!(["", "a b"]));
     assert_eq!(case["stdin"], "桜\0\r\n");
@@ -126,6 +139,18 @@ fn invalid_cases_fail_before_any_listing_or_plan_is_printed() {
         .replace("target = \"count-overflow\"", "target = \"count\"");
     for (cases, reason) in [
         (TESTS.to_owned(), "test or application"),
+        (
+            valid.replace("route = \"vm\"", "routes = []"),
+            "at least one route",
+        ),
+        (
+            valid.replace("route = \"vm\"", "routes = [\"vm\", \"hir\", \"vm\"]"),
+            "duplicate route",
+        ),
+        (
+            valid.replace("route = \"vm\"", "route = \"vm\"\nroutes = [\"ssa\"]"),
+            "either route or routes",
+        ),
         (
             valid.replace("schema = 1", "schema = 2"),
             "unsupported test schema",

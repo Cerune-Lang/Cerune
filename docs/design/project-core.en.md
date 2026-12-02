@@ -55,17 +55,21 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 | --- | --- | --- |
 | `count-unit` | `tests/count.ceru` | HIR with no arguments. Expect the counting function check to print `true\n`. |
 | `next-negative` | `src/main.ceru` | VM with the product argument `-2`. Expect the next integer, `-1\n`. |
-| `next-overflow` | `tests/overflow.ceru` | SSA adds one to the largest `i64`. Check the prior output and the location of the addition. |
+| `next-overflow` | `tests/overflow.ceru` | All four routes add one to the largest `i64`. Check the prior output and the location of the addition. |
 
-Set `schema = 1`. In each `[tests.<case>]`, `target` names a declared `test` or `application` target. Case names follow target naming rules. Choose one `route` from `hir` (default), `mir`, `ssa`, or `vm`. The optional `args` string array defaults to an empty vector and the optional `stdin` string defaults to empty UTF-8 input followed by EOF. Arguments use the existing runtime count, byte and embedded-NUL checks.
+Set `schema = 1`. In each `[tests.<case>]`, `target` names a declared `test` or `application` target. Case names follow target naming rules. Use `route` for one executor (default `hir`), or list executors in execution order under `routes`. An empty list, duplicate routes, or supplying both fields is a configuration error. The optional `args` string array defaults to an empty vector and the optional `stdin` string defaults to empty UTF-8 input followed by EOF. Arguments use the existing runtime count, byte and embedded-NUL checks.
 
-For normal completion, set `termination = "normal"` and `stdout` in `[tests.<case>.expect]`. The expected bytes are the UTF-8 encoding of the decoded TOML string, including any final LF. For example, use `"true\n"`. Append `--json` for the `cerune-project-test-list-v1` inventory or the `cerune-project-test-plan-v1` plan with inputs and expectations. These commands report declarations only.
+For normal completion, set `termination = "normal"` and `stdout` in `[tests.<case>.expect]`. The expected bytes are the UTF-8 encoding of the decoded TOML string, including any final LF. For example, use `"true\n"`. Append `--json` for the `cerune-project-test-list-v1` inventory. The plan includes inputs and expectations. When any case uses `routes`, `cerune-project-test-plan-v2` shows an ordered array for every case. Existing single-route manifests produce `cerune-project-test-plan-v1` with a scalar `route`.
 
 ### Expect a runtime stop
 
 The `next-overflow` case prints `counting` and calls `next` with the largest `i64`. Adding one stops execution at `value + 1` in the imported module.
 
 ```toml
+[tests.next-overflow]
+target = "count-overflow"
+routes = ["hir", "mir", "ssa", "vm"]
+
 [tests.next-overflow.expect]
 termination = "runtime-stop"
 stdout = "counting\n"
@@ -84,9 +88,9 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 | --- | --- | --- | --- |
 | `count-unit` | HIR | `true\n` (5 bytes) | PASS |
 | `next-negative` | VM | `-1\n` (3 bytes) | PASS |
-| `next-overflow` | SSA | `counting\n` (9 bytes) before the expected stop | PASS |
+| `next-overflow` | HIR, MIR, SSA, VM | `counting\n` (9 bytes) before the expected stop | PASS |
 
-For each case, Cerune starts a fresh worker, checks the registered entry and its imports using the same source permissions as `project check`, and runs that compilation. The program receives the case’s arguments and UTF-8 stdin followed by EOF. Its file and subprocess connections are unconfigured. The worker compares stdout as bytes arrive. A mismatch records the first differing byte offset (counting from zero), including a missing or extra final LF.
+For each route of each case, Cerune starts a fresh worker, checks the registered entry and its imports using the same source permissions as `project check`, and runs that compilation. The program receives the case’s arguments and UTF-8 stdin followed by EOF. Its file and subprocess connections are unconfigured. The worker compares stdout as bytes arrive. A mismatch records the first differing byte offset (counting from zero), including a missing or extra final LF.
 
 | Result | Meaning |
 | --- | --- |
@@ -95,8 +99,8 @@ For each case, Cerune starts a fresh worker, checks the registered entry and its
 | ERROR | Cerune could not check or lower the program, a worker failed, or the plan or a repeated target’s sources changed. |
 | TIMEOUT / CANCELLED | A running worker reached its deadline, or the suite ran out of time before starting the case. |
 
-Cases run in name order, one at a time. The runner allows 10 seconds per worker (including source checks) and 120 seconds for all workers. It continues after a failed case while time remains. Exit status 0 requires at least one case and a PASS for every case.
+Cases run in name order. Each case runs its routes in declaration order. The runner allows 10 seconds per worker (including source checks) and 120 seconds for all workers. It continues with later routes and cases after a failure while time remains. Exit status 0 requires at least one case and a PASS on every requested route.
 
-Append `--json` for `cerune-project-test-result-v1`. The report includes the route, entry, expected and actual byte counts, first difference, and any diagnostic. SHA-256 values identify the resolved declarations and each executed target’s source names and contents. To repeat the second example outside the runner, use `cerune run-vm examples/project/src/main.ceru -- -2`.
+For manifests using `routes`, `--json` returns `cerune-project-test-result-v2`. Each case has an ordered `runs` array with the route and its result. The case has `passed = true` when every route meets its expectation. Existing single-route manifests retain `cerune-project-test-result-v1`. Both formats include the entry, expected and actual byte counts, first difference, and any diagnostic. SHA-256 values identify the resolved declarations and each executed target’s source names and contents. To repeat the second example outside the runner, use `cerune run-vm examples/project/src/main.ceru -- -2`.
 
 [Project management #338](https://github.com/Cerune-Lang/Cerune/issues/338) · [Testing #339](https://github.com/Cerune-Lang/Cerune/issues/339) · [CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)
