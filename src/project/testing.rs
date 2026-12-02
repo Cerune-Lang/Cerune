@@ -14,8 +14,10 @@ struct Manifest {
 #[serde(deny_unknown_fields)]
 pub struct Case {
     pub target: String,
-    #[serde(default)]
-    pub route: Route,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub route: Option<Route>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub routes: Option<Vec<Route>>,
     #[serde(default)]
     pub args: Vec<String>,
     #[serde(default)]
@@ -23,7 +25,38 @@ pub struct Case {
     pub expect: Expectation,
 }
 
-#[derive(Default, Deserialize, Serialize)]
+impl Case {
+    pub fn planned_routes(&self) -> &[Route] {
+        self.routes.as_deref().unwrap_or(self.route.as_slice())
+    }
+
+    fn resolve_routes(&mut self, expanded: bool) -> Result<(), &'static str> {
+        if let Some(routes) = &self.routes {
+            if self.route.is_some() {
+                return Err("choose either route or routes");
+            }
+            if routes.is_empty() {
+                return Err("routes requires at least one route");
+            }
+            for (i, route) in routes.iter().enumerate() {
+                if routes[..i].contains(route) {
+                    return Err("duplicate route");
+                }
+            }
+        } else {
+            let route = self.route.unwrap_or_default();
+            if expanded {
+                self.routes = Some(vec![route]);
+                self.route = None;
+            } else {
+                self.route = Some(route);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Route {
     #[default]
@@ -31,6 +64,17 @@ pub enum Route {
     Mir,
     Ssa,
     Vm,
+}
+
+impl Route {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hir => "hir",
+            Self::Mir => "mir",
+            Self::Ssa => "ssa",
+            Self::Vm => "vm",
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -124,7 +168,8 @@ pub(super) fn plan_for(project: &super::TargetList, tests_file: &Path) -> Result
         return Err("unsupported test schema (expected 1)".into());
     }
     let mut tests = BTreeMap::new();
-    for (name, case) in manifest.tests {
+    let expanded = manifest.tests.values().any(|case| case.routes.is_some());
+    for (name, mut case) in manifest.tests {
         if !identifier(&name) {
             return Err("invalid test name".into());
         }
@@ -135,6 +180,8 @@ pub(super) fn plan_for(project: &super::TargetList, tests_file: &Path) -> Result
         if !matches!(target.kind.as_str(), "application" | "test") {
             return Err(format!("test {name} requires a test or application target"));
         }
+        case.resolve_routes(expanded)
+            .map_err(|e| format!("test {name}: {e}"))?;
         case.expect
             .validate()
             .map_err(|e| format!("test {name}: {e}"))?;
@@ -149,7 +196,11 @@ pub(super) fn plan_for(project: &super::TargetList, tests_file: &Path) -> Result
         );
     }
     Ok(TestPlan {
-        schema: "cerune-project-test-plan-v1",
+        schema: if expanded {
+            "cerune-project-test-plan-v2"
+        } else {
+            "cerune-project-test-plan-v1"
+        },
         project: project.project.name.clone(),
         tests,
     })

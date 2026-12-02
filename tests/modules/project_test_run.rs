@@ -62,9 +62,8 @@ fn main() -> void {
     }
 }"#,
     );
-    let cases = ["hir", "mir", "ssa", "vm"]
-        .map(|r| case(r, r, r"桜\u0000\r\n\n-2\n"))
-        .concat();
+    let cases = case("echo", "hir", r"桜\u0000\r\n\n-2\n")
+        .replace("route=\"hir\"", r#"routes=["vm","ssa","hir","mir"]"#);
     let out = run(&w, &cases, ".");
     assert!(
         out.status.success(),
@@ -73,9 +72,12 @@ fn main() -> void {
         String::from_utf8_lossy(&out.stdout)
     );
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report["schema"], "cerune-project-test-result-v1");
-    for route in ["hir", "mir", "ssa", "vm"] {
-        let t = &report["tests"][route];
+    assert_eq!(report["schema"], "cerune-project-test-result-v2");
+    let echo = &report["tests"]["echo"];
+    assert_eq!(echo["passed"], true);
+    let runs = echo["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 4);
+    for (route, t) in ["vm", "ssa", "hir", "mir"].into_iter().zip(runs) {
         assert_eq!(t["route"], route);
         assert_eq!(t["result"]["status"], "PASS");
         assert_eq!(t["result"]["stdout_bytes"], 10);
@@ -105,9 +107,8 @@ fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
         "src/math.ceru",
         "pub fn divide(n: i64) -> i64 {\r\n    return 7 / n;\r\n}",
     );
-    let mut cases = ["hir", "mir", "ssa", "vm"]
-        .map(|r| stop_case(r, r))
-        .concat();
+    let mut cases =
+        stop_case("all", "hir").replace("route=\"hir\"", r#"routes=["hir","mir","ssa","vm"]"#);
     for (name, from, to) in [
         ("family", "runtime-v1", "file-v1"),
         ("reason", "division-by-zero", "integer-overflow"),
@@ -116,21 +117,37 @@ fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
         ("column", "column=12", "column=13"),
         ("output", r#"stdout="桜"#, r#"stdout="松"#),
     ] {
-        cases.push_str(&stop_case(name, "vm").replace(from, to));
+        let mut wrong = stop_case(name, "vm").replace(from, to);
+        if name == "output" {
+            wrong = wrong.replace("route=\"vm\"", r#"routes=["vm","ssa"]"#);
+        }
+        cases.push_str(&wrong);
     }
     let out = run(&w, &cases, ".");
     assert!(!out.status.success());
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    for route in ["hir", "mir", "ssa", "vm"] {
-        let case = &report["tests"][route];
-        assert_eq!(case["result"]["status"], "PASS", "{case}");
-        assert_eq!(case["result"]["stop"], case["expected_stop"]);
-        assert_eq!(case["result"]["stdout_bytes"], 7);
+    let matched = &report["tests"]["all"];
+    assert_eq!(matched["passed"], true);
+    let runs = matched["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 4);
+    for run in runs {
+        assert_eq!(run["result"]["status"], "PASS", "{run}");
+        assert_eq!(run["result"]["stop"], matched["expected_stop"]);
+        assert_eq!(run["result"]["stdout_bytes"], 7);
     }
     for name in ["family", "reason", "file", "line", "column", "output"] {
-        assert_eq!(report["tests"][name]["result"]["status"], "FAIL", "{name}");
+        assert_eq!(report["tests"][name]["passed"], false, "{name}");
+        assert_eq!(
+            report["tests"][name]["runs"][0]["result"]["status"], "FAIL",
+            "{name}"
+        );
     }
-    assert!(report["tests"]["output"]["result"]["first_difference"].is_number());
+    let failed_runs = report["tests"]["output"]["runs"].as_array().unwrap();
+    assert_eq!(failed_runs.len(), 2);
+    for run in failed_runs {
+        assert_eq!(run["result"]["status"], "FAIL");
+        assert!(run["result"]["first_difference"].is_number());
+    }
     w.put(
         "src/main.ceru",
         r#"fn main() -> void { print("桜\0\r\n"); }"#,
@@ -139,6 +156,7 @@ fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
     let report: Value = serde_json::from_slice(&normal.stdout).unwrap();
     assert!(!normal.status.success());
     assert_eq!(report["tests"]["a"]["result"]["status"], "FAIL");
+    assert_eq!(report["schema"], "cerune-project-test-result-v1");
     assert_eq!(report["tests"]["a"]["result"]["termination"], "normal");
 }
 

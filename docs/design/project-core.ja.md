@@ -55,17 +55,21 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 | --- | --- | --- |
 | `count-unit` | `tests/count.ceru` | HIRで引数なし。計算関数の検査結果として `true\n` を期待 |
 | `next-negative` | `src/main.ceru` | VMで製品に引数 `-2` を渡し、次の整数 `-1\n` を期待 |
-| `next-overflow` | `tests/overflow.ceru` | SSAで `i64` の上限に1を足し、停止前の出力と加算式の位置を確認 |
+| `next-overflow` | `tests/overflow.ceru` | 4経路で `i64` の上限に1を足し、停止前の出力と加算式の位置を確認 |
 
-テスト設定に `schema = 1` を指定し、`[tests.<ケース名>]` の `target` に登録済みの `test` または `application` ターゲットを指定します。ケース名はターゲット名と同じ文字が使えます。`route` は `hir`（既定）、`mir`、`ssa`、`vm` のいずれか1つです。`args` は文字列の配列（既定は空配列）、`stdin` はUTF-8で渡す文字列（既定は空入力でEOF）です。引数は既存の実行時の件数・バイト数上限とNUL検査に従います。
+テスト設定に `schema = 1` を指定し、`[tests.<ケース名>]` の `target` に登録済みの `test` または `application` ターゲットを指定します。ケース名はターゲット名と同じ文字が使えます。1経路なら `route = "vm"` のように指定します。省略時は `hir` です。複数経路では `routes` に実行順を書きます。`route` と `routes` の併記、空の配列、経路の重複は設定エラーです。`args` は文字列の配列（既定は空配列）、`stdin` はUTF-8で渡す文字列（既定は空入力でEOF）です。引数は既存の実行時の件数・バイト数上限とNUL検査に従います。
 
-正常終了を期待するケースでは `[tests.<ケース名>.expect]` に `termination = "normal"` と `stdout` を書きます。期待出力はTOML文字列を復号したUTF-8の全バイトです。末尾のLFも `"true\n"` のように書きます。JSON出力には末尾に `--json` を付けます。一覧の形式は `cerune-project-test-list-v1`、入力と期待値を含む計画の形式は `cerune-project-test-plan-v1` です。どちらもテストの実行結果や合否を含みません。
+正常終了を期待するケースでは `[tests.<ケース名>.expect]` に `termination = "normal"` と `stdout` を書きます。期待出力はTOML文字列を復号したUTF-8の全バイトです。末尾のLFも `"true\n"` のように書きます。末尾に `--json` を付けると、`list` は `cerune-project-test-list-v1` で登録したケースを表示します。`plan` は入力と期待値も表示します。`routes` を使う設定では `cerune-project-test-plan-v2` の各ケースに実行順の配列が入り、単一経路の従来の設定では `cerune-project-test-plan-v1` の `route` が読めます。
 
 ### 異常停止を期待値にする
 
 `next-overflow` は `counting` と表示してから、`i64` の最大値を `next` に渡します。import先の式 `value + 1` で上限を超えるので、次のように書けます。
 
 ```toml
+[tests.next-overflow]
+target = "count-overflow"
+routes = ["hir", "mir", "ssa", "vm"]
+
 [tests.next-overflow.expect]
 termination = "runtime-stop"
 stdout = "counting\n"
@@ -84,19 +88,19 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 | --- | --- | --- | --- |
 | `count-unit` | HIR | `true\n`（5バイト） | PASS |
 | `next-negative` | VM | `-1\n`（3バイト） | PASS |
-| `next-overflow` | SSA | 指定した位置で停止する前に `counting\n`（9バイト） | PASS |
+| `next-overflow` | HIR・MIR・SSA・VM | 指定した位置で停止する前に `counting\n`（9バイト） | PASS |
 
-Ceruneはケースごとに子プロセスを起動します。子プロセスは `project check` と同じ読取り許可で入口とimport先を検査し、そのソースから生成したプログラムを実行します。プログラムにはケースの引数とUTF-8の標準入力を渡し、入力が尽きるとEOFを返します。ファイル操作と外部プロセスの接続は未設定です。標準出力は届いた順にバイト単位で照合します。末尾の改行が足りない場合も、最初に異なる位置を先頭から0始まりで記録します。
+Ceruneはケースと経路の組ごとに子プロセスを起動します。子プロセスは `project check` と同じ読取り許可で入口とimport先を検査し、そのソースから生成したプログラムを実行します。プログラムにはケースの引数とUTF-8の標準入力を渡し、入力が尽きるとEOFを返します。ファイル操作と外部プロセスの接続は未設定です。標準出力は届いた順にバイト単位で照合します。末尾の改行が足りない場合も、最初に異なる位置を先頭から0始まりで記録します。
 
 | 判定 | 読み方 |
 | --- | --- |
 | PASS | 終了のしかたと標準出力の全バイトが一致した。異常停止を指定したケースでは、停止理由とソース位置も一致した。 |
 | FAIL | 出力、終了のしかた、停止理由、ソース位置のいずれかが期待と異なった。停止までに出力したバイト数も読める。 |
-| ERROR | ソースの検査や変換に失敗した、子プロセスが異常終了した、または設定や同じターゲットのソースがケース間で変わった。 |
+| ERROR | ソースの検査や変換に失敗した、子プロセスが異常終了した、または設定や同じターゲットのソースが実行の途中で変わった。 |
 | TIMEOUT / CANCELLED | 実行中のケースが制限時間に達した、または全体の制限時間に達してケースを開始できなかった。 |
 
-ケース名の順に1件ずつ実行します。制限時間はソース検査を含めて1件10秒、全件で120秒です。失敗したケースがあっても、時間内は後続のケースを検査します。1件以上を実行し全件がPASSなら終了コードは0です。
+ケース名の順に、各ケースの経路を指定順で実行します。制限時間はソース検査を含めて各経路10秒、全体で120秒です。経路の一つが失敗しても、時間内は後続の経路とケースを検査します。終了コードが0になる条件は、ケースが1件以上あり、すべてのケースで指定した全経路がPASSになることです。
 
-末尾に `--json` を付けると、`cerune-project-test-result-v1` で経路、入口、期待したバイト数、実際のバイト数、最初に異なる位置、診断を取得できます。解決した設定と、各ターゲットで実行に使ったソース名・本文をSHA-256で識別します。2件目を単独で試すには `cerune run-vm examples/project/src/main.ceru -- -2` を実行します。
+`routes` を使う設定のJSON結果は `cerune-project-test-result-v2` です。各ケースの `runs` に経路と判定が指定順で並び、全経路が期待値に一致すると `passed` が `true` になります。従来の単一経路の設定には `cerune-project-test-result-v1` を返します。どちらの形式でも出力バイト数、最初に異なる位置、診断を確認できます。解決した設定と、各ターゲットで実行に使ったソース名・本文をSHA-256で識別します。2件目を単独で試すには `cerune run-vm examples/project/src/main.ceru -- -2` を実行します。
 
 [プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338) · [テスト #339](https://github.com/Cerune-Lang/Cerune/issues/339) · [CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)

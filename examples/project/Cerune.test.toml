@@ -16,7 +16,7 @@ stdout = "-1\n"
 
 [tests.next-overflow]
 target = "count-overflow"
-route = "ssa"
+routes = ["hir", "mir", "ssa", "vm"]
 [tests.next-overflow.expect]
 termination = "runtime-stop"
 stdout = "counting\n"
