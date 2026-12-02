@@ -41,4 +41,24 @@ cerune project check --manifest examples/project/Cerune.toml --allow-read exampl
 
 今の例を動かすコマンドは `cerune run examples/project/src/main.ceru` と `cerune run examples/project/tests/count.ceru` です。それぞれ `5` と `true` を出力します。いずれも従来のStandalone実行です。
 
+## 登録したテストの計画を読む
+
+[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらもコマンドで指定した2個の設定ファイルを各65,536バイトまで読みます。ソースが未作成でも計画を確認できます。
+
+```sh
+cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
+cerune project test plan --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
+```
+
+| ケース | 入口 | 計画にある入力と期待値 |
+| --- | --- | --- |
+| `count-unit` | `tests/count.ceru` | HIRで引数なし。計算関数の検査結果として `true\n` を期待 |
+| `next-negative` | `src/main.ceru` | VMで製品に引数 `-2` を渡し、次の整数 `-1\n` を期待 |
+
+テスト設定に `schema = 1` を指定し、`[tests.<ケース名>]` の `target` に登録済みの `test` または `application` ターゲットを指定します。ケース名はターゲット名と同じ文字が使えます。`route` は `hir`（既定）、`mir`、`ssa`、`vm` のいずれか1つです。`args` は文字列の配列（既定は空配列）、`stdin` はUTF-8で渡す文字列（既定は空入力でEOF）です。引数は既存の実行時の件数・バイト数上限とNUL検査に従います。
+
+`[tests.<ケース名>.expect]` には `termination = "normal"` と `stdout` を書きます。期待出力はTOML文字列を復号したUTF-8の全バイトです。末尾のLFも `"true\n"` のように書きます。JSON出力には末尾に `--json` を付けます。一覧の形式は `cerune-project-test-list-v1`、入力と期待値を含む計画の形式は `cerune-project-test-plan-v1` です。どちらもテストの実行結果や合否を含みません。
+
+製品のケースを手元で試すには `cerune run-vm examples/project/src/main.ceru -- -2` を実行します。計画に沿って各ケースを起動し、期待値と照合する操作が次の作業です。
+
 [プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338) · [テスト #339](https://github.com/Cerune-Lang/Cerune/issues/339) · [CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)

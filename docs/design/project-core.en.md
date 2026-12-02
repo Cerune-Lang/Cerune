@@ -41,4 +41,24 @@ The report covers every declared entry and its reachable sources. Unreferenced-f
 
 Today, `cerune run examples/project/src/main.ceru` prints `5` and `cerune run examples/project/tests/count.ceru` prints `true`. Both commands use the standalone file entry.
 
+## Inspect declared test cases
+
+The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two explicitly supplied configuration files, up to 65,536 bytes each. You can inspect a plan before creating the sources.
+
+```sh
+cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
+cerune project test plan --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
+```
+
+| Case | Entry | Planned input and expectation |
+| --- | --- | --- |
+| `count-unit` | `tests/count.ceru` | HIR with no arguments. Expect the counting function check to print `true\n`. |
+| `next-negative` | `src/main.ceru` | VM with the product argument `-2`. Expect the next integer, `-1\n`. |
+
+Set `schema = 1`. In each `[tests.<case>]`, `target` names a declared `test` or `application` target. Case names follow target naming rules. Choose one `route` from `hir` (default), `mir`, `ssa`, or `vm`. The optional `args` string array defaults to an empty vector and the optional `stdin` string defaults to empty UTF-8 input followed by EOF. Arguments use the existing runtime count, byte and embedded-NUL checks.
+
+Each `[tests.<case>.expect]` requires `termination = "normal"` and `stdout`. The expected bytes are the UTF-8 encoding of the decoded TOML string, including any final LF. For example, use `"true\n"`. Append `--json` for the `cerune-project-test-list-v1` inventory or the `cerune-project-test-plan-v1` plan with inputs and expectations. These commands report declarations only.
+
+To try the product case, run `cerune run-vm examples/project/src/main.ceru -- -2`. Executing each planned case and checking its actual output is the next increment.
+
 [Project management #338](https://github.com/Cerune-Lang/Cerune/issues/338) · [Testing #339](https://github.com/Cerune-Lang/Cerune/issues/339) · [CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)
