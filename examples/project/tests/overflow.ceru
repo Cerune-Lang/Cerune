@@ -1,0 +1,6 @@
+import "../src/counter.ceru" as counter;
+
+fn main() -> void {
+    print("counting");
+    print(counter::next(9223372036854775807));
+}

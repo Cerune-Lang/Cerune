@@ -2,7 +2,7 @@
 
 [日本語](project-core.ja.md)
 
-A target names an application, example, experiment, or test. The [counter example](../../examples/project/Cerune.toml) declares a product and a test that import the same counting function.
+A target names an application, example, experiment, or test. The [counter example](../../examples/project/Cerune.toml) declares a product and two tests that import the same counting function.
 
 ```sh
 cerune project list --manifest examples/project/Cerune.toml
@@ -11,6 +11,7 @@ cerune project list --manifest examples/project/Cerune.toml
 | Target | Kind | Entry relative to the manifest |
 | --- | --- | --- |
 | count (default) | application | src/main.ceru |
+| count-overflow | test | tests/overflow.ceru |
 | count-test | test | tests/count.ceru |
 
 The command reads the specified UTF-8 TOML file, up to 65,536 bytes. Targets appear in name order. Append `--json` for the `cerune-project-list-v1` representation of the project, roots, and targets. Errors go to stderr and exit with status 1.
@@ -54,10 +55,24 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 | --- | --- | --- |
 | `count-unit` | `tests/count.ceru` | HIR with no arguments. Expect the counting function check to print `true\n`. |
 | `next-negative` | `src/main.ceru` | VM with the product argument `-2`. Expect the next integer, `-1\n`. |
+| `next-overflow` | `tests/overflow.ceru` | SSA adds one to the largest `i64`. Check the prior output and the location of the addition. |
 
 Set `schema = 1`. In each `[tests.<case>]`, `target` names a declared `test` or `application` target. Case names follow target naming rules. Choose one `route` from `hir` (default), `mir`, `ssa`, or `vm`. The optional `args` string array defaults to an empty vector and the optional `stdin` string defaults to empty UTF-8 input followed by EOF. Arguments use the existing runtime count, byte and embedded-NUL checks.
 
-Each `[tests.<case>.expect]` requires `termination = "normal"` and `stdout`. The expected bytes are the UTF-8 encoding of the decoded TOML string, including any final LF. For example, use `"true\n"`. Append `--json` for the `cerune-project-test-list-v1` inventory or the `cerune-project-test-plan-v1` plan with inputs and expectations. These commands report declarations only.
+For normal completion, set `termination = "normal"` and `stdout` in `[tests.<case>.expect]`. The expected bytes are the UTF-8 encoding of the decoded TOML string, including any final LF. For example, use `"true\n"`. Append `--json` for the `cerune-project-test-list-v1` inventory or the `cerune-project-test-plan-v1` plan with inputs and expectations. These commands report declarations only.
+
+### Expect a runtime stop
+
+The `next-overflow` case prints `counting` and calls `next` with the largest `i64`. Adding one stops execution at `value + 1` in the imported module.
+
+```toml
+[tests.next-overflow.expect]
+termination = "runtime-stop"
+stdout = "counting\n"
+stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 1, column = 41 }
+```
+
+Use the diagnostic family and reason code reported by `project test --json` in `result.stop`. Arithmetic uses `runtime-v1`, call depth uses `call-v1`, and arguments, file operations and standard I/O use `arguments-v1`, `file-v1` and `io-v1`. The source is the reported project-relative path with `/` separators, or a virtual module name such as `std:io`. Line and column identify the start of the failing expression, both counting from one. Columns count Unicode scalar values. The diagnostic also retains the runtime record with its NodeId and byte span when available.
 
 ## Run the registered cases
 
@@ -69,13 +84,14 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 | --- | --- | --- | --- |
 | `count-unit` | HIR | `true\n` (5 bytes) | PASS |
 | `next-negative` | VM | `-1\n` (3 bytes) | PASS |
+| `next-overflow` | SSA | `counting\n` (9 bytes) before the expected stop | PASS |
 
 For each case, Cerune starts a fresh worker, checks the registered entry and its imports using the same source permissions as `project check`, and runs that compilation. The program receives the case’s arguments and UTF-8 stdin followed by EOF. Its file and subprocess connections are unconfigured. The worker compares stdout as bytes arrive. A mismatch records the first differing byte offset (counting from zero), including a missing or extra final LF.
 
 | Result | Meaning |
 | --- | --- |
-| PASS | The program finished normally and every expected byte matched. |
-| FAIL | Output differed or the program stopped with a Cerune runtime diagnostic. The report includes the number of bytes written before the stop. |
+| PASS | Termination matched (including the specified reason and position for a stop), and every stdout byte matched. |
+| FAIL | Output, termination, stop reason or source position differed. The report includes the number of bytes written before the stop. |
 | ERROR | Cerune could not check or lower the program, a worker failed, or the plan or a repeated target’s sources changed. |
 | TIMEOUT / CANCELLED | A running worker reached its deadline, or the suite ran out of time before starting the case. |
 

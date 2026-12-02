@@ -50,6 +50,7 @@ struct Outcome {
     stdout_bytes: Option<u64>,
     first_difference: Option<u64>,
     diagnostic: Option<String>,
+    stop: Option<super::testing::Stop>,
 }
 
 impl Outcome {
@@ -61,6 +62,7 @@ impl Outcome {
             stdout_bytes: None,
             first_difference: None,
             diagnostic: Some(reason.into()),
+            stop: None,
         }
     }
 }
@@ -198,7 +200,30 @@ pub fn suite(manifest: &Path, tests: &Path, grant: &Path, json: bool) -> Result<
         passed &= outcome.status == Status::Pass;
         if !json {
             println!("{}\t{name}\t{}", outcome.status.label(), planned.entry);
-            if let Some(reason) = &outcome.diagnostic {
+            if outcome.status == Status::Fail
+                && let Some(expected) = &planned.case.expect.stop
+            {
+                println!(
+                    "  expected stop: {}",
+                    serde_json::to_string(expected).map_err(|e| e.to_string())?
+                );
+                if let Some(actual) = &outcome.stop {
+                    println!(
+                        "  observed stop: {}",
+                        serde_json::to_string(actual).map_err(|e| e.to_string())?
+                    );
+                } else if outcome.termination.as_deref() == Some("normal") {
+                    println!("  observed normal termination");
+                }
+            }
+            if outcome.status == Status::Pass
+                && let Some(stop) = &outcome.stop
+            {
+                println!(
+                    "  matched {} at {}:{}:{}",
+                    stop.code, stop.source, stop.line, stop.column
+                );
+            } else if let Some(reason) = &outcome.diagnostic {
                 println!("  {reason}");
             }
             if let Some(offset) = outcome.first_difference {
@@ -209,7 +234,7 @@ pub fn suite(manifest: &Path, tests: &Path, grant: &Path, json: bool) -> Result<
             name,
             serde_json::json!({
                 "route":planned.case.route,"target":planned.case.target,"entry":planned.entry,
-                "expected_stdout_bytes":planned.case.expect.stdout.len(),"result":outcome
+                "expected_stdout_bytes":planned.case.expect.stdout.len(),"expected_stop":planned.case.expect.stop,"result":outcome
             }),
         );
     }

@@ -14,3 +14,7 @@ entry = "src/main.ceru"
 [targets.count-test]
 kind = "test"
 entry = "tests/count.ceru"
+
+[targets.count-overflow]
+kind = "test"
+entry = "tests/overflow.ceru"

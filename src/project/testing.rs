@@ -38,12 +38,65 @@ pub enum Route {
 pub struct Expectation {
     pub termination: Termination,
     pub stdout: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<Stop>,
 }
 
 #[derive(Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Termination {
     Normal,
+    RuntimeStop,
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stop {
+    pub family: Family,
+    pub code: String,
+    pub source: String,
+    pub line: std::num::NonZeroUsize,
+    pub column: std::num::NonZeroUsize,
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum Family {
+    #[serde(rename = "runtime-v1")]
+    Runtime,
+    #[serde(rename = "arguments-v1")]
+    Arguments,
+    #[serde(rename = "call-v1")]
+    Call,
+    #[serde(rename = "file-v1")]
+    File,
+    #[serde(rename = "io-v1")]
+    Io,
+}
+
+impl Expectation {
+    fn validate(&self) -> Result<(), &'static str> {
+        match (&self.termination, &self.stop) {
+            (Termination::Normal, None) => Ok(()),
+            (Termination::Normal, Some(_)) => Err("normal termination cannot specify a stop"),
+            (Termination::RuntimeStop, None) => {
+                Err("runtime-stop requires a stop reason and source position")
+            }
+            (Termination::RuntimeStop, Some(stop)) => {
+                let virtual_name = stop
+                    .source
+                    .strip_prefix("std:")
+                    .is_some_and(|s| s.split("::").all(identifier));
+                if !identifier(&stop.code)
+                    || !(super::portable_relative(&stop.source) || virtual_name)
+                {
+                    return Err(
+                        "expected a stop code and a project-relative or virtual source name",
+                    );
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -82,6 +135,9 @@ pub(super) fn plan_for(project: &super::TargetList, tests_file: &Path) -> Result
         if !matches!(target.kind.as_str(), "application" | "test") {
             return Err(format!("test {name} requires a test or application target"));
         }
+        case.expect
+            .validate()
+            .map_err(|e| format!("test {name}: {e}"))?;
         let args: Vec<_> = case.args.iter().map(String::as_bytes).collect();
         Arguments::capture(&args, Limits::default()).map_err(|e| format!("test {name}: {e}"))?;
         tests.insert(

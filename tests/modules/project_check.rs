@@ -18,6 +18,10 @@ fn project() -> Workspace {
         "tests/count.ceru",
         include_str!("../../examples/project/tests/count.ceru"),
     );
+    w.put(
+        "tests/overflow.ceru",
+        include_str!("../../examples/project/tests/overflow.ceru"),
+    );
     w
 }
 
@@ -49,7 +53,7 @@ fn checks_all_entries_and_shared_imports_without_running_the_programs() {
     );
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report["schema"], "cerune-project-check-v1");
-    assert_eq!(report["checked"].as_object().unwrap().len(), 2);
+    assert_eq!(report["checked"].as_object().unwrap().len(), 3);
     assert!(!w.0.join("ran").exists());
     for args in [
         vec!["--manifest", "Cerune.toml"],

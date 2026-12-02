@@ -13,3 +13,11 @@ args = ["-2"]
 [tests.next-negative.expect]
 termination = "normal"
 stdout = "-1\n"
+
+[tests.next-overflow]
+target = "count-overflow"
+route = "ssa"
+[tests.next-overflow.expect]
+termination = "runtime-stop"
+stdout = "counting\n"
+stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 1, column = 41 }
