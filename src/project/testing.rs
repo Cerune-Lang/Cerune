@@ -62,6 +62,10 @@ pub struct TestPlan {
 
 pub fn plan(project_file: &Path, tests_file: &Path) -> Result<TestPlan, String> {
     let project = read_targets(project_file)?;
+    plan_for(&project, tests_file)
+}
+
+pub(super) fn plan_for(project: &super::TargetList, tests_file: &Path) -> Result<TestPlan, String> {
     let manifest: Manifest = read_manifest(tests_file, "test")?;
     if manifest.schema != 1 {
         return Err("unsupported test schema (expected 1)".into());
@@ -90,7 +94,7 @@ pub fn plan(project_file: &Path, tests_file: &Path) -> Result<TestPlan, String> 
     }
     Ok(TestPlan {
         schema: "cerune-project-test-plan-v1",
-        project: project.project.name,
+        project: project.project.name.clone(),
         tests,
     })
 }

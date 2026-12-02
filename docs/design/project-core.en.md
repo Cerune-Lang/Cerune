@@ -59,6 +59,28 @@ Set `schema = 1`. In each `[tests.<case>]`, `target` names a declared `test` or 
 
 Each `[tests.<case>.expect]` requires `termination = "normal"` and `stdout`. The expected bytes are the UTF-8 encoding of the decoded TOML string, including any final LF. For example, use `"true\n"`. Append `--json` for the `cerune-project-test-list-v1` inventory or the `cerune-project-test-plan-v1` plan with inputs and expectations. These commands report declarations only.
 
-To try the product case, run `cerune run-vm examples/project/src/main.ceru -- -2`. Executing each planned case and checking its actual output is the next increment.
+## Run the registered cases
+
+```sh
+cerune project test --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml --allow-read examples/project
+```
+
+| Case | Route | Expected and observed stdout | Result |
+| --- | --- | --- | --- |
+| `count-unit` | HIR | `true\n` (5 bytes) | PASS |
+| `next-negative` | VM | `-1\n` (3 bytes) | PASS |
+
+For each case, Cerune starts a fresh worker, checks the registered entry and its imports using the same source permissions as `project check`, and runs that compilation. The program receives the case’s arguments and UTF-8 stdin followed by EOF. Its file and subprocess connections are unconfigured. The worker compares stdout as bytes arrive. A mismatch records the first differing byte offset (counting from zero), including a missing or extra final LF.
+
+| Result | Meaning |
+| --- | --- |
+| PASS | The program finished normally and every expected byte matched. |
+| FAIL | Output differed or the program stopped with a Cerune runtime diagnostic. The report includes the number of bytes written before the stop. |
+| ERROR | Cerune could not check or lower the program, a worker failed, or the plan or a repeated target’s sources changed. |
+| TIMEOUT / CANCELLED | A running worker reached its deadline, or the suite ran out of time before starting the case. |
+
+Cases run in name order, one at a time. The runner allows 10 seconds per worker (including source checks) and 120 seconds for all workers. It continues after a failed case while time remains. Exit status 0 requires at least one case and a PASS for every case.
+
+Append `--json` for `cerune-project-test-result-v1`. The report includes the route, entry, expected and actual byte counts, first difference, and any diagnostic. SHA-256 values identify the resolved declarations and each executed target’s source names and contents. To repeat the second example outside the runner, use `cerune run-vm examples/project/src/main.ceru -- -2`.
 
 [Project management #338](https://github.com/Cerune-Lang/Cerune/issues/338) · [Testing #339](https://github.com/Cerune-Lang/Cerune/issues/339) · [CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)

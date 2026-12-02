@@ -63,6 +63,9 @@ impl Drop for Workspace {
 #[path = "modules/project_check.rs"]
 mod project_check;
 
+#[path = "modules/project_test_run.rs"]
+mod project_test_run;
+
 #[path = "modules/project_test_plan.rs"]
 mod project_test_plan;
 
