@@ -1,0 +1,3 @@
+import "counter.ceru" as counter;
+
+fn main() -> void { print(counter::next(4)); }

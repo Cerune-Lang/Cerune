@@ -60,6 +60,9 @@ impl Drop for Workspace {
     }
 }
 
+#[path = "modules/project_list.rs"]
+mod project_list;
+
 #[test]
 fn diamond_imports_share_nominal_types_and_do_not_execute_imported_main() {
     let w = Workspace::new();
