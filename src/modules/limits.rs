@@ -1,4 +1,7 @@
-use std::{fs::File, io::Read, path::Path};
+use std::{
+    fs::File,
+    io::{self, Read},
+};
 
 /// Limits on distinct filesystem sources, including the entry file.
 /// Bundled virtual standard modules are not filesystem sources.
@@ -32,7 +35,10 @@ impl SourceBudget {
         }
     }
 
-    pub(super) fn read(&mut self, path: &Path) -> Result<String, String> {
+    pub(super) fn read(
+        &mut self,
+        open: impl FnOnce() -> io::Result<File>,
+    ) -> Result<String, String> {
         if self.files >= self.limits.max_files {
             return Err(format!(
                 "source file count exceeds {}",
@@ -45,7 +51,7 @@ impl SourceBudget {
             .ok()
             .and_then(|n| n.checked_add(1))
             .ok_or("source byte limit is too large")?;
-        let file = File::open(path).map_err(|e| e.to_string())?;
+        let file = open().map_err(|e| e.to_string())?;
         let mut bytes = Vec::new();
         file.take(probe)
             .read_to_end(&mut bytes)

@@ -14,6 +14,8 @@ use std::{
 mod declarations;
 pub use declarations::FunctionDeclaration;
 mod limits;
+mod project;
+pub use project::{ProjectChecker, ProjectInput};
 mod resolve;
 pub use limits::LoadLimits;
 use limits::SourceBudget;
@@ -134,14 +136,48 @@ pub fn load(entry: &Path) -> Result<Compilation, LoadError> {
 
 /// Load with explicit filesystem-source budgets; path resolution is unchanged.
 pub fn load_with_limits(entry: &Path, limits: LoadLimits) -> Result<Compilation, LoadError> {
-    let mut budget = SourceBudget::new(limits);
+    load_file(
+        entry,
+        SourceAccess::Standalone,
+        &mut SourceBudget::new(limits),
+    )
+}
+
+#[derive(Clone, Copy)]
+enum SourceAccess<'a> {
+    Standalone,
+    Memory,
+    Project(&'a dyn ProjectInput),
+}
+
+impl SourceAccess<'_> {
+    fn resolve(self, path: &Path) -> std::io::Result<PathBuf> {
+        match self {
+            Self::Project(files) => files.resolve(path),
+            _ => fs::canonicalize(path),
+        }
+    }
+    fn open(self, path: &Path, entry: bool) -> std::io::Result<fs::File> {
+        match self {
+            Self::Project(files) => files.open(path, entry),
+            Self::Standalone => fs::File::open(path),
+            Self::Memory => Err(std::io::Error::other("file input unavailable")),
+        }
+    }
+}
+
+fn load_file(
+    entry: &Path,
+    access: SourceAccess<'_>,
+    budget: &mut SourceBudget,
+) -> Result<Compilation, LoadError> {
     let mut sources = SourceMap::new();
     let mut entry_id = None;
     let result = (|| {
-        let path = fs::canonicalize(entry).map_err(|e| {
+        let path = access.resolve(entry).map_err(|e| {
             Diagnostic::without_span(format!("failed to read {}: {e}", entry.display()))
         })?;
-        let text = budget.read(&path).map_err(|e| {
+        let text = budget.read(|| access.open(&path, true)).map_err(|e| {
             Diagnostic::without_span(format!("failed to read {}: {e}", entry.display()))
         })?;
         let id = sources.add(entry.to_string_lossy(), text);
@@ -158,6 +194,9 @@ pub fn load_with_limits(entry: &Path, limits: LoadLimits) -> Result<Compilation,
             }
         }
         let module = parser::parse_module(tokens)?;
+        if matches!(access, SourceAccess::Project(_)) {
+            project::validate_module(&module, true)?;
+        }
         if !modular {
             let declarations = declarations::private_functions(&module.program);
             return Ok((module.program, declarations, false));
@@ -170,15 +209,7 @@ pub fn load_with_limits(entry: &Path, limits: LoadLimits) -> Result<Compilation,
             complete: false,
         }];
         let mut paths = HashMap::from([(units[0].path.clone(), 0)]);
-        visit(
-            0,
-            &mut units,
-            &mut paths,
-            &mut sources,
-            0,
-            true,
-            &mut budget,
-        )?;
+        visit(0, &mut units, &mut paths, &mut sources, 0, access, budget)?;
         let (program, declarations) = resolve::resolve(&units)?;
         Ok((program, declarations, true))
     })();
@@ -204,7 +235,7 @@ fn visit(
     paths: &mut HashMap<PathBuf, usize>,
     sources: &mut SourceMap,
     depth: usize,
-    allow_files: bool,
+    access: SourceAccess<'_>,
     budget: &mut SourceBudget,
 ) -> Result<(), Diagnostic> {
     // Keep the existing depth-first registration order without nesting parser
@@ -333,7 +364,7 @@ fn visit(
             }
             continue;
         }
-        if !allow_files
+        if matches!(access, SourceAccess::Memory)
             || matches!(
                 sources.get(units[index].id).unwrap().kind(),
                 SourceKind::Standard { .. }
@@ -356,7 +387,7 @@ fn visit(
             ));
         }
         let requested = units[index].path.parent().unwrap().join(&import.path);
-        let path = fs::canonicalize(&requested).map_err(|e| {
+        let path = access.resolve(&requested).map_err(|e| {
             Diagnostic::new(format!("cannot import `{}`: {e}", import.path), import.span)
         })?;
         let mut descend = None;
@@ -369,13 +400,16 @@ fn visit(
             }
             target
         } else {
-            let text = budget.read(&path).map_err(|e| {
+            let text = budget.read(|| access.open(&path, false)).map_err(|e| {
                 Diagnostic::new(format!("cannot import `{}`: {e}", import.path), import.span)
             })?;
             // リンク名側の親へ結び付けず、診断も実際に読んだファイルを指します。
             let name = path.to_string_lossy().into_owned();
             let id = sources.add(name, text);
             let module = parser::parse_module(lexer::lex_source(sources.get(id).unwrap())?)?;
+            if matches!(access, SourceAccess::Project(_)) {
+                project::validate_module(&module, false)?;
+            }
             if let Some(statement) = module.program.items.iter().find_map(|item| {
                 if let Item::Statement(s) = item {
                     Some(s)
@@ -455,7 +489,7 @@ pub fn from_source(text: &str) -> Result<Compilation, LoadError> {
             &mut HashMap::new(),
             &mut sources,
             0,
-            false,
+            SourceAccess::Memory,
             &mut SourceBudget::new(LoadLimits::default()),
         )?;
         let (program, declarations) = resolve::resolve(&units)?;

@@ -7,6 +7,27 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
         Some("--json") => (&args[..args.len() - 1], true),
         _ => (&args[..], false),
     };
+    if let [command, option, file, allow, directory] = args
+        && command == "check"
+        && option == "--manifest"
+        && allow == "--allow-read"
+    {
+        let list = project::check_targets(Path::new(file), Path::new(directory))?;
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({"schema":"cerune-project-check-v1","project":list.project.name,"checked":list.targets})
+            );
+        } else {
+            for (name, target) in list.targets {
+                println!("OK\t{name}\t{}", target.entry);
+            }
+        }
+        return Ok(());
+    }
+    if args.first().is_some_and(|s| s == "check") {
+        return Err("usage: cerune project check --manifest <path> --allow-read <project-directory> [--json]".into());
+    }
     let [command, option, file] = args else {
         return Err("usage: cerune project list --manifest <path> [--json]".into());
     };

@@ -19,7 +19,25 @@ The command reads the specified UTF-8 TOML file, up to 65,536 bytes. Targets app
 
 - Supply `schema = 1`, `[project].name`, `[sources].roots`, and at least one `[targets.<name>]`. Project and target names use ASCII letters, digits, hyphens, and underscores. Optional `project.version` is a string. Optional `project.default-target` names a declared target.
 - Each target has a `kind` (`application`, `example`, `experiment`, or `test`) and an `entry`. Entries are relative `.ceru` paths inside a declared root. Use `/` between components and the root `.` for the manifest directory itself. Duplicate root or entry spellings, parent components, and unsupported keys produce errors.
-- Listing describes declarations even when the sources do not exist yet. Checking physical files, imports, symbolic links, and the declaration of `main` belongs to a future `project check`. The caller supplies permission to access files or tools at execution time.
+- Listing describes declarations even when the sources do not exist yet. Use `project check` to check files, imports, and entry declarations. The caller supplies permission to access files or tools at execution time.
+
+## Check all targets before execution
+
+```sh
+cerune project check --manifest examples/project/Cerune.toml --allow-read examples/project
+```
+
+Pass the manifest directory to `--allow-read` to authorize reading sources under its declared roots for this invocation. The common frontend follows relative imports and type-checks each target. Virtual standard modules use their bundled definitions.
+
+| Location | Check |
+| --- | --- |
+| Each entry | Exactly one private `fn main() -> void` and no top-level executable statements |
+| Imports | Direct and transitive imports cannot name a registered entry; a shared module cannot declare `main` |
+| Filesystem sources | Directory-relative handles restrict reads to regular files under declared roots. Multiple hard links to a source and duplicate physical entries produce errors. |
+
+On success the command prints each target and entry. Append `--json` for a `cerune-project-check-v1` result. Errors go to stderr with exit status 1. Reads have an 8 MiB per-file limit and a shared budget of 64 MiB and 1,024 file reads per invocation. Reading a shared module for another target counts again.
+
+The report covers every declared entry and its reachable sources. Unreferenced-file inventory and identifying edits after the check are future work. Running programs or external tools requires a separate operation.
 
 Today, `cerune run examples/project/src/main.ceru` prints `5` and `cerune run examples/project/tests/count.ceru` prints `true`. Both commands use the standalone file entry.
 
