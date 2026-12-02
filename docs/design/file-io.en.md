@@ -55,6 +55,17 @@ Before opening the file, the reader reserves a dynamic array for the maximum ele
 
 The [ELF header example](../../examples/files/README.en.md) runs on HIR, MIR, SSA, VM, generated C, LLVM, QBE, WAT and Native. Generated code reserves the array before reading. After a successful close it widens the bytes into eight-byte slots, starting from the end. A write packs the slots into contiguous bytes before creating the file. LLVM, QBE and Native take an explicit Windows or Linux x86-64 target. The [WAT file host](wat-file-host.en.md) transfers up to eight bytes per call.
 
+### What the binary I/O tests check
+
+| Test | Routes exercised | Expected result |
+| --- | --- | --- |
+| [Read and save an ELF64 header example](../../tests/file_io/generated.rs) | HIR, MIR, SSA, VM, C, LLVM, QBE, the real-file WAT host, Native ASM and Object | For the object built from `factorial.ceru`, the example prints the type, version and entry address as `1`, `1` and `0` on successive lines. Every saved byte matches the input. A second run stops and preserves the existing copy. |
+| [Empty files, size limits and transfer failures](../../tests/file_io/binary.rs) | The four executors and each generated route, including a [WAT host with scripted responses](../../tests/file_io/wat.rs) | Empty files and reads exactly at the limit succeed. An extra byte and a connection error midway through a transfer each have an expected stop reason, source location and preceding output. For a partial write, the tests also check the bytes already saved. |
+| [ELF header truncated to 63 bytes](../../experiments/wat_host/tests/os.rs) | The four executors and the real-file WAT host | The 63-byte read succeeds. The example reports a short header and exits successfully. The destination file is absent. |
+| [Follow a relocation to its symbol name](../../tests/file_io/binary.rs) | The four executors | The example agrees with the Rust ELF reader `goblin` on the same object. Tests also cover invalid table offsets and a missing name terminator. |
+
+The next test for [issue #243](https://github.com/Cerune-Lang/Cerune/issues/243) is to write 16-, 32- and 64-bit values at specified offsets. For example, storing `0x1234` should place the bytes `34 12` at that offset. Write all three values into a copy of the byte array, save it to a new file, and compare the entire file with independently specified bytes. Check byte order, adjacent bytes and the original input file on each route.
+
 ## Public API and executor connections
 
 Save generated text to a new file, read it back, and compare it with the original value. Preserve UTF-8, NUL, CR/LF, and combining characters exactly; do not normalize, translate newlines, or remove a BOM.
