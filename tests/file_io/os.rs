@@ -44,6 +44,16 @@ const ROUTES: &[&[&str]] = &[
     &["run-vm"],
 ];
 #[test]
+fn little_endian_fields() {
+    for route in ROUTES {
+        let temp = Temp::new();
+        super::field_example::check(&temp.0, || {
+            run(&temp, super::field_example::SOURCE, route, Some(&temp.0))
+        });
+    }
+}
+
+#[test]
 fn cli_binary_elf_example_reads_and_saves_the_actual_object() {
     let object = cerune_lang::compile_to_native_object(
         include_str!("../../examples/recursion/factorial.ceru"),

@@ -2,6 +2,21 @@
 
 [日本語](README.md)
 
+## Write integers at byte offsets
+
+[little_endian_fields.ceru](little_endian_fields.ceru) writes three values into a copy of `input.bin` and saves it as a new file, `fields.bin`. Counting from zero, it writes `0x1234` at offset 1, `0x89abcdef` at offset 4 and `0xfedcba9876543210` at offset 9. The least significant byte comes first, so the first value is stored as `34 12`.
+
+Try an 18-byte input on Linux.
+
+```sh
+field_dir=$(mktemp -d)
+printf '\000ab\rCDEF\n12345678\377' > "$field_dir/input.bin"
+cargo run --quiet -- run examples/files/little_endian_fields.ceru --file-root "$field_dir"
+od -An -tx1 -w18 "$field_dir/fields.bin"
+```
+
+The program prints `wrote fields.bin`. The saved bytes are `00 34 12 0d ef cd ab 89 0a 10 32 54 76 98 ba dc fe ff`. The initial NUL, the CR and LF between fields, and the trailing `ff` come from the input. The example saves inputs of 17 through 64 bytes. For shorter inputs it prints the required length and exits.
+
 ## Read an ELF64 header
 
 [elf_header.ceru](elf_header.ceru) uses `std:fs::bytes` to read `input.o`. It checks the minimum 64-byte header size, ELF magic, class and byte order, decodes 16-, 32- and 64-bit little-endian fields, and saves every byte to `copy.o`.

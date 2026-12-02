@@ -477,6 +477,8 @@ fn cli_observation_does_not_open_files_and_execution_reports_unconfigured() {
 }
 
 #[cfg(any(windows, target_os = "linux"))]
+mod field_example;
+#[cfg(any(windows, target_os = "linux"))]
 mod os;
 
 #[cfg(any(windows, target_os = "linux"))]

@@ -2,6 +2,21 @@
 
 [English](README.en.md)
 
+## 指定位置に整数を書き込む
+
+[little_endian_fields.ceru](little_endian_fields.ceru) は `input.bin` のコピーに3つの値を書き、`fields.bin` として新規保存します。先頭を0バイト目として、1バイト目に `0x1234`、4バイト目に `0x89abcdef`、9バイト目に `0xfedcba9876543210` を書きます。各値の下位バイトから順に並べるため、最初の値は `34 12` と保存されます。
+
+Linuxでは次の手順で18バイトの入力を試せます。
+
+```sh
+field_dir=$(mktemp -d)
+printf '\000ab\rCDEF\n12345678\377' > "$field_dir/input.bin"
+cargo run --quiet -- run examples/files/little_endian_fields.ceru --file-root "$field_dir"
+od -An -tx1 -w18 "$field_dir/fields.bin"
+```
+
+表示は `wrote fields.bin`、保存した全バイトは `00 34 12 0d ef cd ab 89 0a 10 32 54 76 98 ba dc fe ff` です。先頭のNUL、値の間のCRとLF、末尾の `ff` は入力から引き継ぎます。入力は17〜64バイトで保存でき、16バイト以下では必要な長さを表示して終了します。
+
 ## ELF64 ヘッダを読む
 
 [elf_header.ceru](elf_header.ceru) は `std:fs::bytes` で `input.o` を読み、先頭64バイトが揃っていることと ELF の識別子・ビット幅・バイト順を確認します。次に16・32・64ビットのリトルエンディアンのフィールドを整数に変換し、`copy.o` に全バイトを保存します。
