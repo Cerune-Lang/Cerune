@@ -31,6 +31,10 @@ The [milestone](https://github.com/Cerune-Lang/Cerune/milestone/1) tracks three 
 
 Tint-St tracks trace display and Symnexa tracks ELF linking. Record both repositories’ commits when testing them together. The next packaging feature is [saving and loading IR and VM images (#81)](https://github.com/Cerune-Lang/Cerune/issues/81).
 
+## Project management priorities
+
+Start by [listing the declared entries](project-core.en.md), then validate source roots and `main` declarations before planning explicitly registered tests. The three items above continue to determine v0.3.0 readiness.
+
 ## K and Cranelift experiments
 
 Use the [Lean branch example](../../experiments/lean/branch.ceru) throughout. The experiments inform a future adoption decision. The release criteria above govern v0.3.0.

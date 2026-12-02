@@ -1,0 +1,16 @@
+schema = 1
+
+[project]
+name = "counter"
+default-target = "count"
+
+[sources]
+roots = ["src", "tests"]
+
+[targets.count]
+kind = "application"
+entry = "src/main.ceru"
+
+[targets.count-test]
+kind = "test"
+entry = "tests/count.ceru"

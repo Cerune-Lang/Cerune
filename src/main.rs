@@ -6,6 +6,8 @@ mod native_release;
 mod observation_bundle;
 mod process_cli;
 mod program_arguments;
+mod project;
+mod project_cli;
 mod trace_cli;
 
 use cerune_lang::{diagnostic::Diagnostic, modules::Compilation};
@@ -42,6 +44,7 @@ fn run() -> Result<(), String> {
     let (rest, call_depth_limit) = call_depth_cli::parse(rest, &command)?;
     let mut args = rest.into_iter();
     match command.as_str() {
+        "project" => project_cli::run(args),
         "fmt" => format_cli::run(args),
         "release" => native_release::run(args),
         "build" => native_build::run(
@@ -824,6 +827,7 @@ fn print_help() {
          A small experimental language with observable code generation.\n\n\
          USAGE:\n\
            cerune check <file>\n\
+           cerune project list --manifest <path> [--json]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\
