@@ -1,0 +1,15 @@
+schema = 1
+
+[tests.count-unit]
+target = "count-test"
+[tests.count-unit.expect]
+termination = "normal"
+stdout = "true\n"
+
+[tests.next-negative]
+target = "count"
+route = "vm"
+args = ["-2"]
+[tests.next-negative.expect]
+termination = "normal"
+stdout = "-1\n"

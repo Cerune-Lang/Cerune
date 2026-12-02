@@ -1,0 +1,132 @@
+use super::Workspace;
+use serde_json::Value;
+use std::{path::Path, process::Output};
+
+const PROJECT: &str = include_str!("../../examples/project/Cerune.toml");
+const TESTS: &str = include_str!("../../examples/project/Cerune.test.toml");
+
+fn invoke(w: &Workspace, action: &str) -> Output {
+    w.cli(
+        "project",
+        Path::new("test"),
+        &[
+            action,
+            "--manifest",
+            "Cerune.toml",
+            "--tests",
+            "cases.toml",
+            "--json",
+        ],
+    )
+}
+
+#[test]
+fn resolves_cases_from_two_explicit_files_without_opening_any_source() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    w.put("cases.toml", TESTS);
+    let list = invoke(&w, "list");
+    let plan = invoke(&w, "plan");
+    for out in [&list, &plan] {
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let list: Value = serde_json::from_slice(&list.stdout).unwrap();
+    let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
+    assert_eq!(list["schema"], "cerune-project-test-list-v1");
+    assert_eq!(plan["schema"], "cerune-project-test-plan-v1");
+    assert_eq!(
+        list["tests"]["next-negative"],
+        serde_json::json!({"target":"count","entry":"src/main.ceru"})
+    );
+    assert_eq!(
+        plan["tests"]["next-negative"]["args"],
+        serde_json::json!(["-2"])
+    );
+    assert_eq!(plan["tests"]["next-negative"]["expect"]["stdout"], "-1\n");
+    assert_eq!(plan["tests"]["count-unit"]["route"], "hir");
+    assert_eq!(plan["tests"]["count-unit"]["stdin"], "");
+    assert_eq!(plan["tests"]["count-unit"]["args"], serde_json::json!([]));
+}
+
+#[test]
+fn plan_preserves_input_and_expectation_as_written() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    let cases = r#"schema=1
+[tests.bytes]
+target="count-test"
+route="ssa"
+stdin="桜\u0000\r\n"
+args=["","a b"]
+[tests.bytes.expect]
+termination="normal"
+stdout="e\u0301\r\n"
+"#;
+    w.put("cases.toml", cases);
+    let out = invoke(&w, "plan");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let plan: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let case = &plan["tests"]["bytes"];
+    assert_eq!(case["args"], serde_json::json!(["", "a b"]));
+    assert_eq!(case["stdin"], "桜\0\r\n");
+    assert_eq!(case["expect"]["stdout"], "e\u{0301}\r\n");
+}
+
+#[test]
+fn invalid_cases_fail_before_any_listing_or_plan_is_printed() {
+    let w = Workspace::new();
+    w.put(
+        "Cerune.toml",
+        &PROJECT.replace("kind = \"test\"", "kind = \"experiment\""),
+    );
+    let valid = TESTS.replace("target = \"count-test\"", "target = \"count\"");
+    for (cases, reason) in [
+        (TESTS.to_owned(), "test or application"),
+        (
+            valid.replace("schema = 1", "schema = 2"),
+            "unsupported test schema",
+        ),
+        (
+            valid.replace("target = \"count\"", "target = \"missing\""),
+            "undeclared target",
+        ),
+        (valid.replace("\"vm\"", "\"auto\""), "invalid test manifest"),
+        (
+            valid.replace("termination = \"normal\"", "termination = \"crash\""),
+            "invalid test manifest",
+        ),
+        (
+            valid.replace("args = [\"-2\"]", r#"args = ["\u0000"]"#),
+            "embedded-nul",
+        ),
+        (
+            valid.replace("[tests.next-negative]", "[tests.count-unit]"),
+            "invalid test manifest",
+        ),
+        (
+            valid.replace("stdout =", "unexpected ="),
+            "invalid test manifest",
+        ),
+        ("#".repeat(65537), "65536"),
+    ] {
+        w.put("cases.toml", &cases);
+        for action in ["list", "plan"] {
+            let out = invoke(&w, action);
+            assert!(!out.status.success());
+            assert!(out.stdout.is_empty());
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(reason),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+}

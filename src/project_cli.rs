@@ -7,6 +7,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
         Some("--json") => (&args[..args.len() - 1], true),
         _ => (&args[..], false),
     };
+    if args.first().is_some_and(|s| s == "test") {
+        return test(&args[1..], json);
+    }
     if let [command, option, file, allow, directory] = args
         && command == "check"
         && option == "--manifest"
@@ -49,6 +52,56 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
                 ""
             };
             println!("{name}\t{}\t{}{default}", target.kind, target.entry);
+        }
+    }
+    Ok(())
+}
+
+fn test(args: &[String], json: bool) -> Result<(), String> {
+    const USAGE: &str =
+        "usage: cerune project test <list|plan> --manifest <path> --tests <path> [--json]";
+    let [action, manifest_flag, project_file, tests_flag, tests_file] = args else {
+        return Err(USAGE.into());
+    };
+    if !matches!(action.as_str(), "list" | "plan")
+        || manifest_flag != "--manifest"
+        || tests_flag != "--tests"
+    {
+        return Err(USAGE.into());
+    }
+    let plan = project::testing::plan(Path::new(project_file), Path::new(tests_file))?;
+    if json {
+        if action == "plan" {
+            println!(
+                "{}",
+                serde_json::to_string(&plan).map_err(|e| e.to_string())?
+            );
+        } else {
+            let tests: std::collections::BTreeMap<_, _> = plan
+                .tests
+                .iter()
+                .map(|(name, t)| {
+                    (
+                        name,
+                        serde_json::json!({"target":t.case.target,"entry":t.entry}),
+                    )
+                })
+                .collect();
+            println!(
+                "{}",
+                serde_json::json!({"schema":"cerune-project-test-list-v1","project":plan.project,"tests":tests})
+            );
+        }
+    } else {
+        println!("project\t{}", plan.project);
+        for (name, t) in plan.tests {
+            println!("{name}\t{}\t{}", t.case.target, t.entry);
+            if action == "plan" {
+                println!(
+                    "  {}",
+                    serde_json::to_string(&t.case).map_err(|e| e.to_string())?
+                );
+            }
         }
     }
     Ok(())

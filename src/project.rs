@@ -5,6 +5,8 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
+pub mod testing;
+
 const MAX_BYTES: u64 = 65536;
 
 #[derive(Deserialize)]
@@ -94,7 +96,7 @@ pub fn check_targets(manifest: &Path, grant: &Path) -> Result<TargetList, String
     Ok(list)
 }
 
-pub fn read_targets(path: &Path) -> Result<TargetList, String> {
+fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path, kind: &str) -> Result<T, String> {
     let metadata = path.metadata().map_err(|e| format!("manifest: {e}"))?;
     if !metadata.is_file() || metadata.len() > MAX_BYTES {
         return Err("manifest must be a regular file of at most 65536 bytes".into());
@@ -107,11 +109,15 @@ pub fn read_targets(path: &Path) -> Result<TargetList, String> {
         return Err("manifest exceeds 65536 bytes".into());
     }
     let source = std::str::from_utf8(&bytes).map_err(|_| "manifest must be UTF-8")?;
-    let manifest: Manifest = toml::from_str(source).map_err(|e: toml::de::Error| {
+    toml::from_str(source).map_err(|e: toml::de::Error| {
         let at = e.span().map(|s| s.start).unwrap_or(0);
         // Report the location without echoing the configuration text.
-        format!("invalid project manifest at byte {at} (expected schema 1 fields and types)")
-    })?;
+        format!("invalid {kind} manifest at byte {at} (expected schema 1 fields and types)")
+    })
+}
+
+pub fn read_targets(path: &Path) -> Result<TargetList, String> {
+    let manifest: Manifest = read_manifest(path, "project")?;
     if manifest.schema != 1 {
         return Err("unsupported project schema (expected 1)".into());
     }
