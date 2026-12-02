@@ -5,6 +5,8 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
+#[cfg(any(unix, windows))]
+pub mod runner;
 pub mod testing;
 
 const MAX_BYTES: u64 = 65536;
@@ -70,6 +72,23 @@ pub fn check_targets(_: &Path, _: &Path) -> Result<TargetList, String> {
 
 #[cfg(any(unix, windows))]
 pub fn check_targets(manifest: &Path, grant: &Path) -> Result<TargetList, String> {
+    let list = read_targets(manifest)?;
+    let files = authorized_files(manifest, grant, &list)?;
+    let mut checker = cerune_lang::modules::ProjectChecker::new(&files);
+    for (name, target) in &list.targets {
+        checker
+            .check(Path::new(&target.entry))
+            .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
+    }
+    Ok(list)
+}
+
+#[cfg(any(unix, windows))]
+fn authorized_files(
+    manifest: &Path,
+    grant: &Path,
+    list: &TargetList,
+) -> Result<files::ProjectFiles, String> {
     let parent = manifest
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -80,20 +99,12 @@ pub fn check_targets(manifest: &Path, grant: &Path) -> Result<TargetList, String
     if parent.canonicalize().map_err(|e| e.to_string())? != directory {
         return Err("--allow-read must identify the directory containing the manifest".into());
     }
-    let list = read_targets(manifest)?;
-    let files = files::ProjectFiles::new(
+    files::ProjectFiles::new(
         &directory,
         &list.roots,
         list.targets.values().map(|t| t.entry.as_str()),
     )
-    .map_err(|e| format!("project sources: {e}"))?;
-    let mut checker = cerune_lang::modules::ProjectChecker::new(&files);
-    for (name, target) in &list.targets {
-        checker
-            .check(Path::new(&target.entry))
-            .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
-    }
-    Ok(list)
+    .map_err(|e| format!("project sources: {e}"))
 }
 
 fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path, kind: &str) -> Result<T, String> {

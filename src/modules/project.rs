@@ -28,10 +28,14 @@ impl<'a> ProjectChecker<'a> {
         }
     }
     pub fn check(&mut self, entry: &Path) -> Result<(), String> {
+        self.load_checked(entry).map(|_| ())
+    }
+
+    pub fn load_checked(&mut self, entry: &Path) -> Result<super::Compilation, String> {
         let c = load_file(entry, SourceAccess::Project(self.files), &mut self.budget)
             .map_err(|e| e.render())?;
         crate::semantic::check(&c.program).map_err(|e| c.render(&e))?;
-        Ok(())
+        Ok(c)
     }
 }
 

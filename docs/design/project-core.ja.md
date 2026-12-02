@@ -59,6 +59,28 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 
 `[tests.<ケース名>.expect]` には `termination = "normal"` と `stdout` を書きます。期待出力はTOML文字列を復号したUTF-8の全バイトです。末尾のLFも `"true\n"` のように書きます。JSON出力には末尾に `--json` を付けます。一覧の形式は `cerune-project-test-list-v1`、入力と期待値を含む計画の形式は `cerune-project-test-plan-v1` です。どちらもテストの実行結果や合否を含みません。
 
-製品のケースを手元で試すには `cerune run-vm examples/project/src/main.ceru -- -2` を実行します。計画に沿って各ケースを起動し、期待値と照合する操作が次の作業です。
+## 登録したケースを実行する
+
+```sh
+cerune project test --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml --allow-read examples/project
+```
+
+| ケース | 実行経路 | 期待値と一致した標準出力 | 判定 |
+| --- | --- | --- | --- |
+| `count-unit` | HIR | `true\n`（5バイト） | PASS |
+| `next-negative` | VM | `-1\n`（3バイト） | PASS |
+
+Ceruneはケースごとに子プロセスを起動します。子プロセスは `project check` と同じ読取り許可で入口とimport先を検査し、そのソースから生成したプログラムを実行します。プログラムにはケースの引数とUTF-8の標準入力を渡し、入力が尽きるとEOFを返します。ファイル操作と外部プロセスの接続は未設定です。標準出力は届いた順にバイト単位で照合します。末尾の改行が足りない場合も、最初に異なる位置を先頭から0始まりで記録します。
+
+| 判定 | 読み方 |
+| --- | --- |
+| PASS | 正常に終了し、標準出力の全バイトが一致した。 |
+| FAIL | 出力が異なった、または実行中にCeruneが異常を検出して停止した。停止までに出力したバイト数も読める。 |
+| ERROR | ソースの検査や変換に失敗した、子プロセスが異常終了した、または設定や同じターゲットのソースがケース間で変わった。 |
+| TIMEOUT / CANCELLED | 実行中のケースが制限時間に達した、または全体の制限時間に達してケースを開始できなかった。 |
+
+ケース名の順に1件ずつ実行します。制限時間はソース検査を含めて1件10秒、全件で120秒です。失敗したケースがあっても、時間内は後続のケースを検査します。1件以上を実行し全件がPASSなら終了コードは0です。
+
+末尾に `--json` を付けると、`cerune-project-test-result-v1` で経路、入口、期待したバイト数、実際のバイト数、最初に異なる位置、診断を取得できます。解決した設定と、各ターゲットで実行に使ったソース名・本文をSHA-256で識別します。2件目を単独で試すには `cerune run-vm examples/project/src/main.ceru -- -2` を実行します。
 
 [プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338) · [テスト #339](https://github.com/Cerune-Lang/Cerune/issues/339) · [CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)

@@ -1,0 +1,166 @@
+use super::{Outcome, Status};
+use crate::{
+    call_depth_cli,
+    project::testing::{Case, Route},
+};
+use cerune_lang::{
+    modules::Compilation,
+    runtime::{
+        arguments::{Arguments, Limits},
+        input::Input,
+        output::Output,
+    },
+};
+use std::io::{self, Write};
+
+struct Comparison<'a> {
+    expected: &'a [u8],
+    bytes: u64,
+    difference: Option<u64>,
+}
+
+impl Write for Comparison<'_> {
+    fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
+        if self.difference.is_none() {
+            let start = self.bytes as usize;
+            let rest = &self.expected[start..];
+            let matched = rest.iter().zip(chunk).take_while(|(a, b)| a == b).count();
+            if matched < chunk.len() {
+                self.difference = Some(self.bytes + matched as u64);
+            }
+        }
+        self.bytes += chunk.len() as u64;
+        Ok(chunk.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+// Each executor exposes the same runtime records through its own error type.
+macro_rules! stop_record {
+    ($error:expr, $kind:path, $runtime:expr, $diagnostic:expr) => {{
+        use $kind as K;
+        match $error.kind() {
+            K::Arguments(f) => Ok(f.record()),
+            K::CallDepth(f) => Ok(f.record()),
+            K::Files(f) => Ok(f.record()),
+            K::Input(f) => Ok(f.record()),
+            K::Output(f) => Ok(f.record()),
+            _ => $runtime.map(|f| f.record()).ok_or_else(|| $diagnostic),
+        }
+    }};
+}
+
+pub(super) fn run(source: &Compilation, case: &Case) -> Result<Outcome, String> {
+    let ir = source.to_ir().map_err(|e| source.render(&e))?;
+    let args: Vec<_> = case.args.iter().map(String::as_bytes).collect();
+    let args = Arguments::capture(&args, Limits::default()).map_err(|e| e.to_string())?;
+    let mut input = Input::new(case.stdin.as_bytes());
+    let mut cmp = Comparison {
+        expected: case.expect.stdout.as_bytes(),
+        bytes: 0,
+        difference: None,
+    };
+    let mut output = Output::new(&mut cmp);
+    let limit = call_depth_cli::DEFAULT;
+    let result = match case.route {
+        Route::Hir => cerune_lang::ir_executor::run_with_io_arguments_and_call_limit(
+            &ir,
+            &mut input,
+            &mut output,
+            &args,
+            limit,
+        )
+        .err()
+        .map(|e| {
+            stop_record!(
+                e,
+                cerune_lang::ir_executor::ErrorKind,
+                e.runtime_failure(),
+                source.render(&e.diagnostic())
+            )
+        }),
+        Route::Mir | Route::Ssa => {
+            let mir = cerune_lang::mir::lower(&ir).map_err(|e| source.render(&e.diagnostic()))?;
+            if matches!(case.route, Route::Ssa) {
+                let ssa = crate::ssa_for(&mir, source)?;
+                cerune_lang::ssa_executor::run_with_io_arguments_and_call_limit(
+                    &ssa,
+                    &mut input,
+                    &mut output,
+                    &args,
+                    limit,
+                )
+                .err()
+                .map(|e| {
+                    stop_record!(
+                        e,
+                        cerune_lang::mir_executor::ErrorKind,
+                        e.runtime_failure(),
+                        source.render(&e.diagnostic())
+                    )
+                })
+            } else {
+                cerune_lang::mir_executor::run_with_io_arguments_and_call_limit(
+                    &mir,
+                    &mut input,
+                    &mut output,
+                    &args,
+                    limit,
+                )
+                .err()
+                .map(|e| {
+                    stop_record!(
+                        e,
+                        cerune_lang::mir_executor::ErrorKind,
+                        e.runtime_failure(),
+                        source.render(&e.diagnostic())
+                    )
+                })
+            }
+        }
+        Route::Vm => {
+            let bytecode = cerune_lang::bytecode::lower(&ir).map_err(|e| source.render(&e))?;
+            cerune_lang::run_bytecode_with_io_arguments_and_call_limit(
+                &bytecode,
+                &mut input,
+                &mut output,
+                &args,
+                limit,
+            )
+            .err()
+            .map(|e| {
+                stop_record!(
+                    e.vm_error(),
+                    cerune_lang::vm::VmErrorKind,
+                    e.runtime_failure(),
+                    source.render_execution(&e)
+                )
+            })
+        }
+    }
+    .transpose()?;
+    if cmp.difference.is_none() && cmp.bytes < cmp.expected.len() as u64 {
+        cmp.difference = Some(cmp.bytes);
+    }
+    Ok(Outcome {
+        status: if result.is_none() && cmp.difference.is_none() {
+            Status::Pass
+        } else {
+            Status::Fail
+        },
+        termination: Some(
+            if result.is_none() {
+                "normal"
+            } else {
+                "runtime-stop"
+            }
+            .into(),
+        ),
+        stdout_bytes: Some(cmp.bytes),
+        first_difference: cmp.difference,
+        diagnostic: result,
+        source_sha256: None,
+    })
+}

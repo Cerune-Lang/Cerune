@@ -58,8 +58,47 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
 }
 
 fn test(args: &[String], json: bool) -> Result<(), String> {
-    const USAGE: &str =
-        "usage: cerune project test <list|plan> --manifest <path> --tests <path> [--json]";
+    const USAGE: &str = "usage: cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--json] or cerune project test <list|plan> --manifest <path> --tests <path> [--json]";
+    if let [manifest, file, tests, cases, allow, directory] = args
+        && manifest == "--manifest"
+        && tests == "--tests"
+        && allow == "--allow-read"
+    {
+        #[cfg(any(unix, windows))]
+        return project::runner::suite(
+            Path::new(file),
+            Path::new(cases),
+            Path::new(directory),
+            json,
+        );
+        #[cfg(not(any(unix, windows)))]
+        return Err("project tests require a supported host filesystem".into());
+    }
+    #[cfg(any(unix, windows))]
+    if let [
+        action,
+        manifest,
+        file,
+        tests,
+        cases,
+        allow,
+        directory,
+        name,
+        digest,
+    ] = args
+        && action == "--case-worker"
+        && manifest == "--manifest"
+        && tests == "--tests"
+        && allow == "--allow-read"
+    {
+        return project::runner::worker(
+            Path::new(file),
+            Path::new(cases),
+            Path::new(directory),
+            name,
+            digest,
+        );
+    }
     let [action, manifest_flag, project_file, tests_flag, tests_file] = args else {
         return Err(USAGE.into());
     };
