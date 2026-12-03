@@ -10,6 +10,7 @@ Each document links to its Japanese counterpart.
 
 ### Overview and development direction
 
+- [Project entries, source read permissions and tests](design/project-core.en.md)
 - [Compiler architecture](design/architecture.en.md)
 - [Language features and roadmap](design/language-roadmap.en.md)
 - [Execution routes and unfinished work](design/development-status.en.md)
@@ -103,6 +104,7 @@ Each document links to its Japanese counterpart.
 
 ### Build and distribution
 
+- [v0.3.0 release notes and distribution targets](distribution/v0.3.0-notes.en.md)
 - [v0.2.0 distribution test record](distribution/release-readiness.en.md)
 - [v0.2.0 release notes](distribution/v0.2.0-notes.en.md)
 

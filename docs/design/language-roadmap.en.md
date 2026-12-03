@@ -2,42 +2,30 @@
 
 [日本語](language-roadmap.ja.md)
 
-This roadmap covers the Cerune compiler as of 2026-11-24. See the [language reference](../reference/language.en.md) for implemented syntax and the [project inventory](ecosystem.en.md) for uses outside the compiler.
+This roadmap covers Cerune v0.3.0 and proposals for the next changes. [Language reference](../reference/language.en.md) · [Related projects](ecosystem.en.md)
 
-## Available in v0.2.0
+## Available in v0.3.0
 
 | Task | Implementation and examples |
 | --- | --- |
-| Write programs | [Optional let and fmt](formatting.en.md), [inferred binding shorthand](infer-omission.en.md), and [recursion](../../examples/recursion/README.en.md) |
-| Handle input and output | [Arguments](../../examples/arguments/README.en.md), [integer parsing](../../examples/integer_parsing/README.en.md), [line input](line-input.en.md), and [UTF-8 file reads and exclusive creation](../../examples/files/README.en.md) |
-| Run a child process | [Start a registered program](../../examples/process_execution/README.en.md) and inspect its output, termination status and failures. Tests cover four executors and generated C, LLVM, QBE, WAT and Native on Windows and Linux |
-| Build a native executable | [Sashimi](native-encoder.en.md) emits assembly and objects. [Native build](native-build.en.md) links with the selected Clang. [Native release](native-release.en.md) packages the files and records for distribution |
+| Write a program | [Bindings and formatting](formatting.en.md), [inferred binding shorthand](infer-omission.en.md), and [recursion](../../examples/recursion/README.en.md) |
+| Handle input and output | [Arguments](../../examples/arguments/README.en.md), [integer parsing](../../examples/integer_parsing/README.en.md), [line input](line-input.en.md), [text and binary file reads and exclusive creation](../../examples/files/README.en.md), and [child processes](../../examples/process_execution/README.en.md) |
+| Trace execution | `run <file> --trace <new-file>` records calls, branches, returns and stops with the locations of their source expressions. [CLI examples](../reference/cli.en.md) |
+| Check a project | Inspect entries with `project list` and `project check`, preview expectations with `project test plan`, and compare each route with them using `project test`. [Configuration and counter example](project-core.en.md) |
+| Distribute a native executable | [Sashimi](native-encoder.en.md) generates the object. [Link it with the selected Clang](native-build.en.md) and [package it for distribution](native-release.en.md). |
 
-Compiler downloads cover Windows x64 and both x64 and ARM64 on Linux and macOS. The child-process runtime for linking generated programs ships for Windows x64 and Linux x64. [v0.2.0 release notes](../distribution/v0.2.0-notes.en.md) · [Distribution tests](../distribution/release-readiness.en.md)
+The tag workflow unpacked and ran five compiler packages and two child-process runtime packages. The published files were checked against their SHA-256 digests. [v0.3.0 release notes](../distribution/v0.3.0-notes.en.md) · [Merge checks #262](https://github.com/Cerune-Lang/Cerune/issues/262) · [Execution tracing #282](https://github.com/Cerune-Lang/Cerune/issues/282) · [Distribution test results #312](https://github.com/Cerune-Lang/Cerune/issues/312)
 
-See the [generated-route design](subprocess-generated.en.md) for subprocess tests by route and the [October 11 inventory](development-status.en.md) for the earlier baseline.
+## Proposed next work
 
-## Completion criteria for v0.3.0
+1. **Run a registered target by name.** The counter example has an application entry and separate test entries. First, design how a developer selecting `count` can inspect its entry `src/main.ceru`, the sources allowed for reading and the execution route before launch. Run that entry with the existing IR executor. With argument `-2`, the first comparison should produce the same `-1` as the current standalone command, `cerune run examples/project/src/main.ceru -- -2`. [Entry points and distribution targets #337](https://github.com/Cerune-Lang/Cerune/issues/337) · [Project CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)
+2. **For packaging, start with a saved IR program.** Use a small example to decide how to store its entry, types and source locations, and how to check versions, references and resource limits when loading it. Compare output and stopping location before and after saving, then identify the checks the VM image needs. [IR and VM images #81](https://github.com/Cerune-Lang/Cerune/issues/81)
 
-The [milestone](https://github.com/Cerune-Lang/Cerune/milestone/1) tracks three issues. Each feature PR records the bilingual specification, a runnable example, and comparisons using the same inputs.
-
-| Order | Work | Acceptance tests |
-| --- | --- | --- |
-| 1 | Merge checks [#262](https://github.com/Cerune-Lang/Cerune/issues/262) | Pass `ci-gate` when every CI job, including the Linux, Windows and macOS matrices, succeeds. Test failed, cancelled and skipped prerequisite jobs. OS-specific steps can be skipped within a successful job. Require the gate and Dependency Review on `master` and record the CodeQL decision. |
-| 2 | Execution traces [#282](https://github.com/Cerune-Lang/Cerune/issues/282) | Compare event order, NodeId and source locations for calls, branches, returns and stops in the same example across four executors and generated C, LLVM, QBE, WAT and Native. Compare output, exit status and external operation counts with tracing on and off. Test event and byte limits and a failed trace write. |
-| 3 | Binary file I/O [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | Read bytes containing NUL and invalid UTF-8 under the configured root and compare the newly saved file byte for byte. Check empty input, the exact limit, oversized input, read failures and an existing destination across routes. Include a small example reading known fields from an ELF header. |
-
-**Publication**. Extract and run archives for five compiler targets and two child-process runtime targets at the candidate commit that passed the three checks above. Record changes, upgrade instructions and supported hosts in both languages. Verify the tag workflow and the version and SHA-256 of the published files before closing the milestone. [v0.3.0 release notes](../distribution/v0.3.0-notes.en.md) · [Previous distribution tests](../distribution/release-readiness.en.md)
-
-Tint-St tracks trace display and Symnexa tracks ELF linking. Record both repositories’ commits when testing them together. The next packaging feature is [saving and loading IR and VM images (#81)](https://github.com/Cerune-Lang/Cerune/issues/81).
-
-## Project management priorities
-
-Start by [listing the declared entries](project-core.en.md), then validate source roots and `main` declarations with `project check`. Use `project test plan` to inspect the inputs and expectations of registered cases. Use `project test` to check each selected route (HIR, MIR, SSA, VM) against the same expected stdout and termination. A case can require a particular runtime failure at a specified source file, line and column. The three items above continue to determine v0.3.0 readiness.
+Tint-St tracks trace display and Symnexa tracks ELF linking. Record both repositories’ commits when comparing either project with Cerune. Cerune v0.3.0 provides the binary file operations. [Symnexa use case #243](https://github.com/Cerune-Lang/Cerune/issues/243)
 
 ## K and Cranelift experiments
 
-Use the [Lean branch example](../../experiments/lean/branch.ceru) throughout. The experiments inform a future adoption decision. The release criteria above govern v0.3.0.
+Use the [Lean branch example](../../experiments/lean/branch.ceru) throughout. The experiments inform a future adoption decision.
 
 | Order | Work | Evidence for the next decision |
 | --- | --- | --- |
@@ -106,7 +94,7 @@ Language features are tracked separately from compiler stages, distribution, and
 
 ## Implementation order, technical dependencies, and later candidates
 
-The opening table sets development priorities. Technical prerequisites are listed below. Features outside that sequence, such as array growth, do not yet have an assigned implementation order.
+Technical prerequisites are listed below. Features outside that sequence, such as array growth, do not yet have an assigned implementation order.
 
 | Start condition | Work and status | Completion criteria and decisions |
 | --- | --- | --- |
@@ -144,7 +132,7 @@ Separate existing behavior from decisions for the next design.
 | Standard output | `print` displays values; `run`/`run-mir`/`run-vm` deliver output during execution and flush at completion; captured Rust APIs remain | `flush();` is implemented; C/LLVM/QBE/WAT/Native write failures are also implemented; dialogue tests already verify prompts before waiting for input |
 | Standard error | Used for compiler/runtime diagnostics; no general program-facing write API | Distinguish program output from runtime diagnostics and define write failures |
 | Standard input/arguments | io::read_line and the line/EOF enum work in four executors, CLI, generated C/LLVM/QBE/Native, and versioned WAT hosts | Windows console support remains; arguments work in four executors, CLI and generated C/LLVM/QBE/WAT/Native; see the v0.2.0 table above for file I/O; FFI and networking follow separately |
-| Standard library | std:io, std:env, std:num, std:fs, std:process and std:process::run are bundled virtual sources with observable types, text, and origins; no file lookup | Distinguish language built-ins, runtime connections to external resources, and libraries written in Cerune |
+| Standard library | The compiler bundles `std:io`, `std:env`, `std:num`, `std:string`, `std:fs`, `std:fs::bytes`, `std:process`, and `std:process::run`. Use `emit-sources` to inspect their text and origins | Distinguish language built-ins, runtime connections to external resources, and libraries written in Cerune |
 
 The [standard I/O design](standard-io.en.md) records responsibilities and implementation order. The [input-value branching example](../../examples/io_protocol/README.en.md) runs today but does not use stdin. The [line-input contract and shared Rust connection](line-input.en.md) are added. The initial API returns a line or EOF and stops on errors; existing enums suffice without generic Result. Virtual std:io read_line/ReadLine are connected to four executors. CLI/C/LLVM/QBE/Native stdin is implemented within the [initial scope](stdin-connections.en.md); versioned WAT input hosts are implemented; Native input is implemented. Compare with identical inputs and controlled output destinations, testing real connections separately. A general record/replay or effect system is not a prerequisite.
 
@@ -156,17 +144,19 @@ This is not a commitment to implement everything together. GPU experiments need 
 
 ## Open issues
 
-This inventory covers the 31 issues open on 2026-11-24. Some track follow-up work on features already shipped.
+The table groups outstanding work by use. [Open GitHub issues](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
 | Area | Issues | Remaining work |
 | --- | --- | --- |
-| Compilation and execution records | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94), [#282](https://github.com/Cerune-Lang/Cerune/issues/282) | `observe` saves compiler representations. #282 proposes recording the path taken at run time. |
+| Compilation and execution records | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | Inspect compile-time representations and the results of MIR and LIR transformations. |
+| Project management | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Running and building declared entries, selecting tests and routes, and designing the project CLI. |
+| Standard library and errors | [#341](https://github.com/Cerune-Lang/Cerune/issues/341), [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Public APIs for standard modules, recoverable failures and runtime stops. |
 | I/O and repeatable inputs | [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#104](https://github.com/Cerune-Lang/Cerune/issues/104), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | UTF-8 files and child processes are available. HIR, MIR, SSA, VM, Native, generated C, LLVM, QBE and WAT support binary I/O. Comparisons that avoid repeating external effects remain open. |
 | Arithmetic and source syntax | [#88](https://github.com/Cerune-Lang/Cerune/issues/88), [#105](https://github.com/Cerune-Lang/Cerune/issues/105), [#198](https://github.com/Cerune-Lang/Cerune/issues/198), [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | Proposals for explicit wrapping, inference in array iteration and conditional expressions, block comments, and indentation-based blocks. |
 | Artifacts and targets | [#81](https://github.com/Cerune-Lang/Cerune/issues/81), [#92](https://github.com/Cerune-Lang/Cerune/issues/92), [#284](https://github.com/Cerune-Lang/Cerune/issues/284) | IR/VM artifacts, rechecking Windows QBE argument passing, and RV64 Linux instruction selection. |
-| Compiler maintenance and testing | [#103](https://github.com/Cerune-Lang/Cerune/issues/103), [#118](https://github.com/Cerune-Lang/Cerune/issues/118), [#131](https://github.com/Cerune-Lang/Cerune/issues/131), [#133](https://github.com/Cerune-Lang/Cerune/issues/133), [#153](https://github.com/Cerune-Lang/Cerune/issues/153), [#262](https://github.com/Cerune-Lang/Cerune/issues/262), [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | Code organization, observation files, generated differential tests, memory use, input checks, CI and compiler costs. |
+| Compiler maintenance and testing | [#103](https://github.com/Cerune-Lang/Cerune/issues/103), [#118](https://github.com/Cerune-Lang/Cerune/issues/118), [#131](https://github.com/Cerune-Lang/Cerune/issues/131), [#133](https://github.com/Cerune-Lang/Cerune/issues/133), [#153](https://github.com/Cerune-Lang/Cerune/issues/153), [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | Code organization, observation files, generated differential tests, memory use, input checks and compiler costs. |
 | Calls from the web | [#161](https://github.com/Cerune-Lang/Cerune/issues/161), [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | WAT exports i32/f64. Strings, arrays and a dedicated CLI are candidates. Tarot owns its UI and application tests. |
-| Research | [#93](https://github.com/Cerune-Lang/Cerune/issues/93), [#235](https://github.com/Cerune-Lang/Cerune/issues/235), [#244](https://github.com/Cerune-Lang/Cerune/issues/244), [#249](https://github.com/Cerune-Lang/Cerune/issues/249), [#254](https://github.com/Cerune-Lang/Cerune/issues/254), [#255](https://github.com/Cerune-Lang/Cerune/issues/255), [#256](https://github.com/Cerune-Lang/Cerune/issues/256), [#257](https://github.com/Cerune-Lang/Cerune/issues/257) | FPGA, testing a self-hosted compiler across routes, hardware I/O for an OS, and GUI APIs and event handling. |
+| Research | [#325](https://github.com/Cerune-Lang/Cerune/issues/325), [#93](https://github.com/Cerune-Lang/Cerune/issues/93), [#235](https://github.com/Cerune-Lang/Cerune/issues/235), [#244](https://github.com/Cerune-Lang/Cerune/issues/244), [#249](https://github.com/Cerune-Lang/Cerune/issues/249), [#254](https://github.com/Cerune-Lang/Cerune/issues/254), [#255](https://github.com/Cerune-Lang/Cerune/issues/255), [#256](https://github.com/Cerune-Lang/Cerune/issues/256), [#257](https://github.com/Cerune-Lang/Cerune/issues/257) | FPGA, testing a self-hosted compiler across routes, hardware I/O for an OS, GUI APIs and event handling, and object-code optimization. |
 
 ## GPU direction
 
