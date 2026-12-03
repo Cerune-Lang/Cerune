@@ -16,6 +16,17 @@ Cerune is an experimental programming language with static typing, direct IR exe
 
 </div>
 
+## Supported and Recommended Environments
+
+| Use case | Supported / recommended environment |
+| --- | --- |
+| Prebuilt release (v0.3.0) | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
+| Basic execution (`run` / `run-mir` / `run-vm`) | Cerune prebuilt binary for your platform; Clang, Node.js, and WABT are not required |
+| Building from source / development | Git and Rust / Cargo; this repository pins Rust 1.98.0 in `rust-toolchain.toml` |
+| Compiling / running generated code | Route-dependent tools such as Clang / GCC, QBE 1.3, WABT, or an OS linker / SDK (see [External Tools](#external-tools)) |
+
+These are release targets and task-specific recommendations, not guarantees about minimum OS versions, CPU specifications, or RAM. Supported targets differ by code generation backend.
+
 ## Installation
 
 Prebuilt Cerune v0.3.0 binaries for Windows, Linux, and macOS are available from [GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.3.0).
@@ -93,34 +104,28 @@ During development, replace `cerune` with `cargo run --quiet --`.
 
 ### Project management
 
-[Cerune.toml](examples/project/Cerune.toml) names the entry file for each target. In the counter example, the `count` application has its `main` in `src/main.ceru`, and each of the two test targets has its own `main` under `tests/`. [Cerune.test.toml](examples/project/Cerune.test.toml) specifies each case's input, execution routes, expected output and termination.
+1. Copy the [counter template](examples/project) to a new directory named `my-counter`, then run `cd my-counter`.
+2. Write your application in `fn main() -> void` in `src/main.ceru`. The `[targets.count]` table in `Cerune.toml` names the app and its entry file. `Cerune.test.toml` holds test inputs and expected results.
 
-Try these commands from the repository root. In the development version, `project plan count` shows the entry and `project run count` starts the app. `--allow-read .` authorizes source reads. The app receives `-2` after `--` and prints `-1`.
+Try these commands in the copied project. `--allow-read .` lets the compiler read project sources under the declared roots.
 
-```sh
-cd examples/project
-cerune project list --manifest Cerune.toml
-cerune project check --manifest Cerune.toml --allow-read .
-cerune project plan count --manifest Cerune.toml
-cerune project run count --manifest Cerune.toml --allow-read . -- -2
-cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml
-cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
-```
-
-The `next-overflow` case passes on HIR, MIR, SSA and VM when each prints `counting\n` and then stops with `integer-overflow` at line 1, column 41 of `src/counter.ceru`. [Project configuration](docs/design/project-core.en.md)
-
-## Supported and Recommended Environments
-
-| Use case | Supported / recommended environment |
+| Command | Purpose |
 | --- | --- |
-| Prebuilt release (v0.3.0) | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
-| Basic execution (`run` / `run-mir` / `run-vm`) | Cerune prebuilt binary for your platform; Clang, Node.js, and WABT are not required |
-| Building from source / development | Git and Rust / Cargo; this repository pins Rust 1.98.0 in `rust-toolchain.toml` |
-| Compiling / running generated code | Route-dependent tools such as Clang / GCC, QBE 1.3, WABT, or an OS linker / SDK (see [External Tools](#external-tools)) |
+| `cerune project list --manifest Cerune.toml` | List registered targets and their entry files |
+| `cerune project check --manifest Cerune.toml --allow-read .` | Check entry files, imports and types for all targets |
+| `cerune project plan count --manifest Cerune.toml` | Show the entry, source read permissions and execution route for `count` (development version) |
+| `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | Run `count` with `-2`. It prints `-1` (development version) |
+| `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | List test cases and their entry files |
+| `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | Show arguments, stdin, routes and expected results for each test |
+| `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | Run the tests and check output, termination and expected stop locations |
 
-These are release targets and task-specific recommendations, not guarantees about minimum OS versions, CPU specifications, or RAM. Supported targets differ by code generation backend.
+[Manifest fields and worked test cases](docs/design/project-core.en.md)
 
 ## Execution and Output
+
+The frontend reads `value: i64 = 42;` and `let value: i64 = 42;` as the same variable declaration. Both require `:`. Use `fmt` to choose whether to show `let`. [Source formatting](docs/design/formatting.en.md)
+
+With either spelling, `emit-ir` shows the type and initial value. `run` executes that IR directly. The backends translate the common IR into bytecode, C, LLVM IR and other formats.
 
 | Command | Result / artifact | Use / target |
 | --- | --- | --- |
@@ -162,7 +167,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 | Feature | Support |
 | --- | --- |
-| Variables | Optional `let`, explicit types or inference with `infer` / `: =`; immutable by default, reassignable with `mut` |
+| Variables | Explicit types or inference with `infer` / `: =`; immutable by default, reassignable with `mut` |
 | Operators | Arithmetic, remainder, comparisons, bit operations, logical negation, short-circuit evaluation; aggregate `==` / `!=` |
 | Numeric conversion | `convert<T>(x)` / `T(x)` preserve values; float-to-integer conversions offer explicit rounding and saturation |
 | Structs | Named types, field access and defaults, updates that create new values, nesting, value copies |
@@ -184,28 +189,6 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 - **Language:** Public string indexing, character counting and numeric parsing beyond i64, dynamic-array growth and borrowing, catching runtime stops, and generic `Option`/`Result`.
 - **I/O and modules:** Network I/O APIs, module re-exports, and package management.
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
-
-### Optional `let`: three styles
-
-The `let` prefix is optional for bindings. Omit it in short code or add it to make bindings easier to spot in longer code. Both forms have the same semantics.
-
-| Style | Example | Description |
-| --- | --- | --- |
-| **Minimal** | `value: i64 = 42;` | Without `let` |
-| **Classic** | `let value: i64 = 42;` | Explicit `let` |
-| **Freeform** | Mix both forms | Choose as needed |
-
-These are writing styles, not separate language modes. The `:` in a binding is required.
-
-```sh
-cerune fmt example.ceru --let hide      # Remove let prefixes
-cerune fmt example.ceru --let show      # Add let prefixes
-cerune fmt example.ceru --let preserve  # Preserve existing usage (default)
-```
-
-Formatting prints to standard output. Use `--write` or another explicit output option to save changes.
-
-See [Optional let and formatting](docs/design/formatting.en.md) for details.
 
 ## Examples and Development
 

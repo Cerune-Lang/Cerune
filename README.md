@@ -16,6 +16,17 @@ Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコ�
 
 </div>
 
+## 対応・推奨環境
+
+| 用途 | 対応・推奨環境 |
+| --- | --- |
+| 配布版（v0.3.0） | Windows x64、Linux x64 / ARM64、macOS Intel（x64）/ Apple Silicon（ARM64）向けのバイナリを提供 |
+| 基本的な実行（`run` / `run-mir` / `run-vm`） | 対応する配布版のCerune本体。Clang・Node.js・WABTは不要 |
+| ソースからのビルド・開発 | Git、Rust / Cargo。リポジトリは `rust-toolchain.toml` で Rust 1.98.0 を指定 |
+| コード生成結果のコンパイル・実行 | 経路に応じたClang / GCC、QBE 1.3、WABT、OSのリンカ・SDKなど（[外部ツール](#外部ツール)参照） |
+
+※ これは配布対象と用途別の推奨構成です。最低OSバージョンやCPU・メモリ容量の動作保証ではありません。生成バックエンドの対応ターゲットは経路により異なります。
+
 ## インストール
 
 Cerune v0.3.0は、Windows・Linux・macOS向けのビルド済みバイナリを[GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.3.0)からインストールできます。
@@ -93,34 +104,28 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 ### プロジェクト管理
 
-[Cerune.toml](examples/project/Cerune.toml) にターゲットごとの入口を登録します。カウンタの例では、アプリの `count` は `src/main.ceru`、テスト用の2ターゲットはそれぞれ `tests/` 内のファイルに `main` を持ちます。[Cerune.test.toml](examples/project/Cerune.test.toml) で各ケースの入力・実行経路・期待する出力と終了結果を指定します。
+1. [カウンタのひな形](examples/project)をディレクトリごと `my-counter` にコピーし、`cd my-counter` で移動します。
+2. `src/main.ceru` の `fn main() -> void` に処理を書きます。アプリ名と入口は `Cerune.toml` の `[targets.count]`、テストの入力と期待値は `Cerune.test.toml` にあります。
 
-リポジトリのルートから試せます。開発版では `project plan count` で入口を確認し、`project run count` で起動できます。`--allow-read .` はソースを読む許可です。`--` の後の `-2` がアプリに渡り、`-1` が表示されます。
+ひな形は次のコマンドで試せます。`--allow-read .` は、コンパイラがこのディレクトリの宣言済みソースを読むための許可です。
 
-```sh
-cd examples/project
-cerune project list --manifest Cerune.toml
-cerune project check --manifest Cerune.toml --allow-read .
-cerune project plan count --manifest Cerune.toml
-cerune project run count --manifest Cerune.toml --allow-read . -- -2
-cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml
-cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
-```
-
-`next-overflow` はHIR・MIR・SSA・VMの4経路で、停止前の出力が `counting\n`、停止理由が `integer-overflow`、位置が `src/counter.ceru` の1行41列と一致すれば合格です。[設定の書き方](docs/design/project-core.ja.md)
-
-## 対応・推奨環境
-
-| 用途 | 対応・推奨環境 |
+| コマンド | 用途 |
 | --- | --- |
-| 配布版（v0.3.0） | Windows x64、Linux x64 / ARM64、macOS Intel（x64）/ Apple Silicon（ARM64）向けのバイナリを提供 |
-| 基本的な実行（`run` / `run-mir` / `run-vm`） | 対応する配布版のCerune本体。Clang・Node.js・WABTは不要 |
-| ソースからのビルド・開発 | Git、Rust / Cargo。リポジトリは `rust-toolchain.toml` で Rust 1.98.0 を指定 |
-| コード生成結果のコンパイル・実行 | 経路に応じたClang / GCC、QBE 1.3、WABT、OSのリンカ・SDKなど（[外部ツール](#外部ツール)参照） |
+| `cerune project list --manifest Cerune.toml` | 登録名と入口を一覧表示する |
+| `cerune project check --manifest Cerune.toml --allow-read .` | 全ターゲットの入口・import・型を検査する |
+| `cerune project plan count --manifest Cerune.toml` | `count` の入口・読取り範囲・実行経路を表示する（開発版） |
+| `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | `count` に `-2` を渡して起動する。出力は `-1`（開発版） |
+| `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | テスト名と対象の入口を一覧表示する |
+| `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | 各テストの引数・入力・実行経路・期待値を表示する |
+| `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | テストを実行し、出力・終了結果・停止位置を期待値と照合する |
 
-※ これは配布対象と用途別の推奨構成です。最低OSバージョンやCPU・メモリ容量の動作保証ではありません。生成バックエンドの対応ターゲットは経路により異なります。
+[設定ファイルの書き方とテストの判定例](docs/design/project-core.ja.md)
 
 ## 実行と出力
+
+フロントエンドは `value: i64 = 42;` と `let value: i64 = 42;` を同じ変数宣言として読み取ります。宣言には `:` が必要で、`let` の表示は `fmt` で選べます。[ソース整形](docs/design/formatting.ja.md)
+
+どちらの書き方でも `emit-ir` で宣言の型と初期値を確認できます。`run` はそのIRを直接実行し、各バックエンドは共通のIRからバイトコードやC、LLVM IRなどを生成します。
 
 | コマンド | 結果・成果物 | 用途・対象 |
 | --- | --- | --- |
@@ -162,7 +167,7 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 | 機能 | 対応内容 |
 | --- | --- |
-| 変数 | 任意の`let`、型指定・`infer`または`: =`による型推論。既定は再代入不可、`mut`で再代入可 |
+| 変数 | 型を指定するか、`infer` または `: =` で推論。既定は再代入不可、`mut`で再代入可 |
 | 演算 | 算術・剰余・比較・ビット演算、論理否定、短絡評価。複合値の`==`・`!=` |
 | 数値変換 | `convert<T>(x)` / `T(x)`で値を保持。整数化は丸め方と飽和を明示して選択 |
 | 構造体 | 名前付きの型、フィールド参照・既定値、部分変更で新しい値を作る更新式、入れ子、値コピー |
@@ -184,28 +189,6 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 - **言語機能：** 文字列の公開添字参照・文字数取得・i64以外の数値読取り、動的配列の伸長・借用、実行時停止の捕捉、汎用`Option`/`Result`。
 - **入出力・モジュール：** ネットワークI/O、モジュールの再エクスポート、パッケージ管理。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
-
-### 任意の`let`（Optional let）
-
-束縛の`let`は任意です。短いコードでは省き、長いコードでは束縛の目印として付けられます。`let`の有無でプログラムの意味は変わりません。
-
-| スタイル | 例 | 特徴 |
-| --- | --- | --- |
-| **Minimal** | `value: i64 = 42;` | `let`なし |
-| **Classic** | `let value: i64 = 42;` | `let`を明示 |
-| **Freeform** | 両方を混在 | 必要に応じて使い分け |
-
-これらは表記スタイルの例であり、別の言語モードではありません。束縛の`:`は必須です。
-
-```sh
-cerune fmt example.ceru --let hide      # letを外す
-cerune fmt example.ceru --let show      # letを付ける
-cerune fmt example.ceru --let preserve  # 元の表記を保持（既定）
-```
-
-整形結果は標準出力に表示されます。保存には`--write`などを指定します。
-
-詳しくは[Optional letとソース整形](docs/design/formatting.ja.md)を参照してください。
 
 ## サンプルと開発
 
