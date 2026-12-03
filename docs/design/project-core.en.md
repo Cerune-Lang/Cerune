@@ -159,4 +159,14 @@ node scripts/verify-project-counter.cjs <cerune-path> <project-directory> <nativ
 
 The script checks that the required counter cases are registered and runs every case on every declared route, including additional cases. It compares the source SHA-256 for `count` with the build record and runs a copy of the executable with `-2`. Exit code 0, the three stdout bytes `-1\n`, and empty stderr produce a JSON receipt containing the full suite results and the SHA-256 of the executable that ran.
 
+### Package the counter and run the extracted executable
+
+```sh
+node scripts/verify-project-counter.cjs <cerune-path> <project-directory> <native-build-directory> --package count.tar.gz
+```
+
+On x64 Windows or Linux, the script runs the candidate checks above and uses `cerune release native` to create the distribution directory. The host's `tar` compresses the whole directory and extracts it into a fresh directory. The script checks the extracted files against the original `SHA256SUMS`. It compares the executable and build manifest hashes with the candidate receipt before running the extracted counter with `-2`.
+
+Exit code 0, stdout `-1\n`, and empty stderr complete the check. The script saves the archive to the specified new file and prints a JSON report containing the full candidate test results, the extracted run, and the hashes of the executable and archive. The Windows and Linux Native CI jobs save this report as `counter-distribution.json`.
+
 [Project management #338](https://github.com/Cerune-Lang/Cerune/issues/338) · [Testing #339](https://github.com/Cerune-Lang/Cerune/issues/339) · [CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)

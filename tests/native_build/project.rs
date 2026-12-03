@@ -134,20 +134,19 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
     );
     success(&release);
 
-    let verify = || {
-        output(
-            Command::new("node")
-                .arg(
-                    Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("scripts/verify-project-counter.cjs"),
-                )
-                .arg(env!("CARGO_BIN_EXE_cerune"))
-                .arg(&root)
-                .arg(&built),
-            &scratch.0,
-        )
+    let archive = root.join("count release.tar.gz");
+    let verify = |package: bool| {
+        let mut cmd = Command::new("node");
+        cmd.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-project-counter.cjs"))
+            .arg(env!("CARGO_BIN_EXE_cerune"))
+            .arg(&root)
+            .arg(&built);
+        if package {
+            cmd.arg("--package").arg(&archive);
+        }
+        output(&mut cmd, &scratch.0)
     };
-    let verified = verify();
+    let verified = verify(false);
     success(&verified);
     let receipt: Value = serde_json::from_slice(&verified.stdout).unwrap();
     assert_eq!(receipt["suite"], report);
@@ -168,14 +167,45 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
     let entry = root.join("src/main.ceru");
     let original = fs::read_to_string(&entry).unwrap();
     fs::write(&entry, format!("{original}\n")).unwrap();
-    let stale = verify();
+    let stale = verify(true);
+    assert!(!archive.exists());
     assert!(!stale.status.success());
     assert!(stale.stdout.is_empty());
     assert!(String::from_utf8_lossy(&stale.stderr).contains("different sources"));
     fs::write(entry, original).unwrap();
 
+    let distributed = verify(true);
+    success(&distributed);
+    let distribution: Value = serde_json::from_slice(&distributed.stdout).unwrap();
+    assert_eq!(distribution["schema"], "cerune-counter-distribution-v1");
+    assert_eq!(distribution["verification"], receipt);
+    let unpacked = &distribution["distribution"];
+    assert_eq!(unpacked["executable_sha256"], candidate["sha256"]);
+    assert_eq!(
+        unpacked["build_manifest_sha256"],
+        candidate["build_manifest_sha256"]
+    );
+    assert_eq!(unpacked["stdout"], "-1\n");
+    assert_eq!(unpacked["stderr"], "");
+    assert_eq!(unpacked["exit_code"], 0);
+    let archive_bytes = fs::read(&archive).unwrap();
+    assert_eq!(
+        unpacked["archive_sha256"],
+        Sha256::digest(&archive_bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    );
+    let retry = verify(true);
+    assert!(!retry.status.success());
+    assert!(retry.stdout.is_empty());
+    assert_eq!(fs::read(&archive).unwrap(), archive_bytes);
+    if let Some(path) = std::env::var_os("CERUNE_TEST_COUNTER_RECEIPT") {
+        fs::write(path, &distributed.stdout).unwrap();
+    }
+
     fs::write(exe(&built), b"invalid executable").unwrap();
-    let invalid = verify();
+    let invalid = verify(false);
     assert!(!invalid.status.success());
     assert!(invalid.stdout.is_empty());
 }
