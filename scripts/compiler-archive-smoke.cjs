@@ -62,11 +62,11 @@ function smoke(plan, target, inputDir, outputDir) {
     const selected = selectArchive(plan, target);
     const out = path.resolve(outputDir), input = path.resolve(inputDir);
     fs.mkdirSync(out);
-    const observation = {schema: 'cerune-compiler-archive-smoke-v1', target, version: selected.version, archive: selected.archive, commands: [], success: false};
+    const observation = {schema: 'cerune-compiler-archive-smoke-v1', target, version: selected.version, commit: process.env.GITHUB_SHA, archive: selected.archive, commands: [], success: false};
     const save = () => fs.writeFileSync(path.join(out, 'observations.json'), JSON.stringify(observation, null, 2) + '\n');
-    function run(exe, args, env) {
-        const r = spawnSync(exe, args, {cwd: out, env, encoding: 'utf8', timeout: 60000, maxBuffer: 4 * 1024 * 1024});
-        observation.commands.push({exe, args, status: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr, error: r.error?.message});
+    function run(exe, args, env, cwd = out) {
+        const r = spawnSync(exe, args, {cwd, env, encoding: 'utf8', timeout: 60000, maxBuffer: 4 * 1024 * 1024});
+        observation.commands.push({exe, args, cwd, status: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr, error: r.error?.message});
         save();
         assert(!r.error && r.status === 0, `${exe} failed: ${r.error?.message || r.stderr}`);
         return r;
@@ -96,6 +96,16 @@ function smoke(plan, target, inputDir, outputDir) {
         const execution = run(exe, ['run', path.join(out, 'minimal.ceru')], env);
         assert.equal(execution.stdout, '7\n', 'minimal source output');
         assert.equal(execution.stderr, '', 'minimal source diagnostics');
+        const projectDir = path.resolve(__dirname, '../examples/project');
+        const planResult = run(exe, ['project', 'plan', 'count', '--manifest', 'Cerune.toml'], env, projectDir);
+        assert.equal(planResult.stdout, [
+            'target\tcount', 'entry\tsrc/main.ceru', 'route\thir', 'allow-read\t.',
+            'source-root\tsrc', 'source-root\ttests', '',
+        ].join('\n'), 'packaged project plan');
+        assert.equal(planResult.stderr, '', 'project plan diagnostics');
+        const count = run(exe, ['project', 'run', 'count', '--manifest', 'Cerune.toml', '--allow-read', '.', '--', '-2'], env, projectDir);
+        assert.equal(count.stdout, '-1\n', 'packaged counter output');
+        assert.equal(count.stderr, '', 'counter diagnostics');
         observation.success = true;
         save();
         return observation;
@@ -111,7 +121,7 @@ if (require.main === module) {
         assert(planFile && target && !extra.length, 'usage: node compiler-archive-smoke.cjs <plan.json> <validate-plan|target> [artifacts new-output]');
         const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
         if (target === 'validate-plan') { assert(!input && !output); validatePlan(plan); console.log('Five native compiler archive targets planned'); }
-        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler help and print(7) passed`); }
+        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project plan and project run passed`); }
     } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 module.exports = {selectArchive, validatePlan, smoke, hosts};
