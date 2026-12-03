@@ -95,12 +95,14 @@ During development, replace `cerune` with `cargo run --quiet --`.
 
 [Cerune.toml](examples/project/Cerune.toml) names the entry file for each target. In the counter example, the `count` application has its `main` in `src/main.ceru`, and each of the two test targets has its own `main` under `tests/`. [Cerune.test.toml](examples/project/Cerune.test.toml) specifies each case's input, execution routes, expected output and termination.
 
-From the repository root, list the entry points, check the source files, inspect the test plan, then run it. `--allow-read .` grants access to the example directory for reading project sources.
+Try these commands from the repository root. In the development version, `project plan count` shows the entry and `project run count` starts the app. `--allow-read .` authorizes source reads. The app receives `-2` after `--` and prints `-1`.
 
 ```sh
 cd examples/project
 cerune project list --manifest Cerune.toml
 cerune project check --manifest Cerune.toml --allow-read .
+cerune project plan count --manifest Cerune.toml
+cerune project run count --manifest Cerune.toml --allow-read . -- -2
 cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
 ```

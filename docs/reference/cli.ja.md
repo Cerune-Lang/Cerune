@@ -149,6 +149,8 @@ cerune check <file>
 ## Cerune IRの直接実行
 
 ```sh
+cerune project plan count --manifest examples/project/Cerune.toml
+cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project -- -2
 cerune run examples/ir_execution.ceru
 cerune run-ir examples/modules/failure.ceru --diagnostic-format runtime-v1
 ```

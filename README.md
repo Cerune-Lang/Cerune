@@ -95,12 +95,14 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 [Cerune.toml](examples/project/Cerune.toml) にターゲットごとの入口を登録します。カウンタの例では、アプリの `count` は `src/main.ceru`、テスト用の2ターゲットはそれぞれ `tests/` 内のファイルに `main` を持ちます。[Cerune.test.toml](examples/project/Cerune.test.toml) で各ケースの入力・実行経路・期待する出力と終了結果を指定します。
 
-リポジトリのルートから、入口の一覧表示、ソースの検査、テスト計画の表示、実行の順に試せます。`--allow-read .` は、この例のソースを読むディレクトリを指定します。
+リポジトリのルートから試せます。開発版では `project plan count` で入口を確認し、`project run count` で起動できます。`--allow-read .` はソースを読む許可です。`--` の後の `-2` がアプリに渡り、`-1` が表示されます。
 
 ```sh
 cd examples/project
 cerune project list --manifest Cerune.toml
 cerune project check --manifest Cerune.toml --allow-read .
+cerune project plan count --manifest Cerune.toml
+cerune project run count --manifest Cerune.toml --allow-read . -- -2
 cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
 ```

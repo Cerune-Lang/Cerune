@@ -89,10 +89,7 @@ fn authorized_files(
     grant: &Path,
     list: &TargetList,
 ) -> Result<files::ProjectFiles, String> {
-    let parent = manifest
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let parent = manifest_directory(manifest);
     let directory = grant
         .canonicalize()
         .map_err(|e| format!("source read permission: {e}"))?;
@@ -105,6 +102,52 @@ fn authorized_files(
         list.targets.values().map(|t| t.entry.as_str()),
     )
     .map_err(|e| format!("project sources: {e}"))
+}
+
+pub fn manifest_directory(manifest: &Path) -> &Path {
+    manifest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+impl TargetList {
+    pub fn application(&self, name: &str) -> Result<&Target, String> {
+        let target = self
+            .targets
+            .get(name)
+            .ok_or_else(|| format!("unknown project target: {name}"))?;
+        if target.kind != "application" {
+            return Err(format!(
+                "target {name} has kind {}, expected application",
+                target.kind
+            ));
+        }
+        Ok(target)
+    }
+}
+
+#[cfg(any(unix, windows))]
+pub fn load_application(
+    manifest: &Path,
+    grant: &Path,
+    name: &str,
+) -> Result<cerune_lang::modules::Compilation, String> {
+    let list = read_targets(manifest)?;
+    let target = list.application(name)?;
+    let files = authorized_files(manifest, grant, &list)?;
+    cerune_lang::modules::ProjectChecker::new(&files)
+        .load_checked(Path::new(&target.entry))
+        .map_err(|e| format!("target {name} ({}): {e}", target.entry))
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn load_application(
+    _: &Path,
+    _: &Path,
+    _: &str,
+) -> Result<cerune_lang::modules::Compilation, String> {
+    Err("project execution requires a supported host filesystem".into())
 }
 
 fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path, kind: &str) -> Result<T, String> {
