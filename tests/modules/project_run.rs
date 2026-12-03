@@ -170,10 +170,20 @@ fn main() -> void { fs::write_new("out.txt", "hello", 16); }"#,
     assert!(!denied.status.success());
     assert!(!w.0.join("out.txt").exists());
     let allowed = run(&w, "count", ".", &["--file-root", "."]);
-    assert!(
-        allowed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&allowed.stderr)
-    );
-    assert_eq!(std::fs::read(w.0.join("out.txt")).unwrap(), b"hello");
+    if cfg!(any(windows, target_os = "linux")) {
+        assert!(
+            allowed.status.success(),
+            "{}",
+            String::from_utf8_lossy(&allowed.stderr)
+        );
+        assert_eq!(std::fs::read(w.0.join("out.txt")).unwrap(), b"hello");
+    } else {
+        assert_eq!(allowed.status.code(), Some(1));
+        assert_eq!(
+            String::from_utf8_lossy(&allowed.stderr).trim(),
+            "cerune: file-v1 operation=connect phase=open-root code=unsupported-platform origin=host"
+        );
+        assert!(allowed.stdout.is_empty());
+        assert!(!w.0.join("out.txt").exists());
+    }
 }
