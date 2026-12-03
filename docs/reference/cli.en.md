@@ -153,6 +153,8 @@ A successful `check` does not guarantee that every output route supports the pro
 ## Direct Cerune IR execution
 
 ```sh
+cerune project plan count --manifest examples/project/Cerune.toml
+cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project -- -2
 cerune run examples/ir_execution.ceru
 cerune run-ir examples/modules/failure.ceru --diagnostic-format runtime-v1
 ```

@@ -21,7 +21,7 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let mut args = env::args_os().skip(1);
+    let mut args = env::args_os().skip(1).peekable();
 
     let Some(command) = args.next() else {
         print_help();
@@ -31,6 +31,17 @@ fn run() -> Result<(), String> {
     let command = command
         .into_string()
         .map_err(|_| "invalid Unicode in Cerune command")?;
+    let (command, application) = if command == "project" {
+        if args.next_if(|s| s == "run").is_none() {
+            return project_cli::run(args);
+        }
+        (
+            "run".to_owned(),
+            Some(project_cli::Application::parse(&mut args)?),
+        )
+    } else {
+        (command, None)
+    };
     let (compiler_args, user_args) = program_arguments::split(&command, args)?;
     let (compiler_args, trace_config) =
         if matches!(command.as_str(), "run" | "run-ir" | "run-mir" | "run-vm") {
@@ -44,7 +55,6 @@ fn run() -> Result<(), String> {
     let (rest, call_depth_limit) = call_depth_cli::parse(rest, &command)?;
     let mut args = rest.into_iter();
     match command.as_str() {
-        "project" => project_cli::run(args),
         "fmt" => format_cli::run(args),
         "release" => native_release::run(args),
         "build" => native_build::run(
@@ -407,7 +417,14 @@ fn run() -> Result<(), String> {
 
         // 同じ完成済みIRから、明示された実行経路を選びます。
         "run" | "run-ir" | "run-vm" | "run-mir" => {
-            let input = required_path(args.next(), "missing input file")?;
+            enum Entry {
+                Project(project_cli::Application),
+                File(PathBuf),
+            }
+            let entry = match application {
+                Some(app) => Entry::Project(app),
+                None => Entry::File(required_path(args.next(), "missing input file")?),
+            };
             let rest: Vec<_> = args.collect();
             let (rest, ssa) = if command == "run-mir" {
                 parse_ssa_option(rest)?
@@ -419,6 +436,9 @@ fn run() -> Result<(), String> {
             let runtime_format = match rest.as_slice() {
                 [] => false,
                 [flag, format] if flag == "--diagnostic-format" && format == "runtime-v1" => true,
+                _ if matches!(entry, Entry::Project(_)) => {
+                    return Err(project_cli::Application::USAGE.into());
+                }
                 _ => {
                     return Err(format!(
                         "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1]"
@@ -426,7 +446,12 @@ fn run() -> Result<(), String> {
                 }
             };
 
-            let source = read_source(&input)?;
+            let source = match entry {
+                Entry::Project(app) => {
+                    project::load_application(&app.manifest, &app.grant, &app.name)?
+                }
+                Entry::File(file) => read_source(&file)?,
+            };
 
             let ir = ir_for(&source, string_heap_limit, array_heap_limit)?;
             let mut files = file_cli::connect(file_root)?;
@@ -827,6 +852,8 @@ fn print_help() {
          A small experimental language with observable code generation.\n\n\
          USAGE:\n\
            cerune check <file>\n\
+           cerune project plan <name> --manifest <path> [--json]\n\
+           cerune project run <name> --manifest <path> --allow-read <project-directory> [run options] [-- <arguments...>]\n\
            cerune project list --manifest <path> [--json]\n\
            cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--json]\n\
            cerune project test <list|plan> --manifest <path> --tests <path> [--json]\n\

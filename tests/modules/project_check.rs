@@ -3,7 +3,7 @@ use std::{fs, path::Path, process::Output};
 
 const MANIFEST: &str = include_str!("../../examples/project/Cerune.toml");
 
-fn project() -> Workspace {
+pub(super) fn project() -> Workspace {
     let w = Workspace::new();
     w.put("Cerune.toml", MANIFEST);
     w.put(

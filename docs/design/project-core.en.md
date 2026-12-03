@@ -40,7 +40,18 @@ On success the command prints each target and entry. Append `--json` for a `ceru
 
 The report covers every declared entry and its reachable sources. Unreferenced-file inventory and identifying edits after the check are future work. Running programs or external tools requires a separate operation.
 
-Today, `cerune run examples/project/src/main.ceru` prints `5` and `cerune run examples/project/tests/count.ceru` prints `true`. Both commands use the standalone file entry.
+## Run an application by name (development version)
+
+```sh
+cerune project plan count --manifest examples/project/Cerune.toml
+cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project -- -2
+```
+
+`plan` reads only the manifest. It shows the entry `src/main.ceru` for `count`, the `hir` route, the directory to grant for source reads, and the declared roots `src` and `tests`. Append `--json` for the `cerune-project-run-plan-v1` report.
+
+Pass a registered target of `kind = "application"` to `run`. It reads the manifest afresh, checks the physical files for all registered entries, then checks the selected entry and its imports and passes that compilation to the IR executor. The example prints `-1`, or `5` with no arguments.
+
+`--allow-read` authorizes compiler source reads. Use `--file-root` for application file access and `--process-config` for subprocesses. As with standalone `run`, `--trace` records execution and everything after the first `--` is an application argument.
 
 ## Inspect declared test cases
 

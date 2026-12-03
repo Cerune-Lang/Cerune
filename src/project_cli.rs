@@ -1,12 +1,61 @@
 use crate::project;
-use std::path::Path;
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
-pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
-    let args: Vec<_> = args.collect();
+pub struct Application {
+    pub name: String,
+    pub manifest: PathBuf,
+    pub grant: PathBuf,
+}
+
+impl Application {
+    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [run options] [-- <arguments...>]";
+    pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<Self, String> {
+        let name = args
+            .next()
+            .ok_or(Self::USAGE)?
+            .into_string()
+            .map_err(|_| "invalid Unicode in project target")?;
+        if args.next().as_deref() != Some(std::ffi::OsStr::new("--manifest")) {
+            return Err(Self::USAGE.into());
+        }
+        let manifest = args
+            .next()
+            .filter(|p| !p.is_empty())
+            .ok_or(Self::USAGE)?
+            .into();
+        if args.next().as_deref() != Some(std::ffi::OsStr::new("--allow-read")) {
+            return Err(Self::USAGE.into());
+        }
+        let grant = args
+            .next()
+            .filter(|p| !p.is_empty())
+            .ok_or(Self::USAGE)?
+            .into();
+        Ok(Self {
+            name,
+            manifest,
+            grant,
+        })
+    }
+}
+
+pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
+    let args = args
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| "invalid Unicode in Cerune command line")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let (args, json) = match args.last().map(String::as_str) {
         Some("--json") => (&args[..args.len() - 1], true),
         _ => (&args[..], false),
     };
+    if args.first().is_some_and(|s| s == "plan") {
+        return plan(&args[1..], json);
+    }
     if args.first().is_some_and(|s| s == "test") {
         return test(&args[1..], json);
     }
@@ -52,6 +101,44 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
                 ""
             };
             println!("{name}\t{}\t{}{default}", target.kind, target.entry);
+        }
+    }
+    Ok(())
+}
+
+fn plan(args: &[String], json: bool) -> Result<(), String> {
+    const USAGE: &str = "usage: cerune project plan <name> --manifest <path> [--json]";
+    let [name, flag, manifest] = args else {
+        return Err(USAGE.into());
+    };
+    if flag != "--manifest" {
+        return Err(USAGE.into());
+    }
+    let manifest = Path::new(manifest);
+    let list = project::read_targets(manifest)?;
+    let app = list.application(name)?;
+    let directory = project::manifest_directory(manifest);
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "schema": "cerune-project-run-plan-v1",
+                "project": list.project.name,
+                "target": name,
+                "entry": app.entry,
+                "route": "hir",
+                "allow_read": directory,
+                "roots": list.roots,
+            })
+        );
+    } else {
+        println!(
+            "target\t{name}\nentry\t{}\nroute\thir\nallow-read\t{}",
+            app.entry,
+            directory.display()
+        );
+        for root in list.roots {
+            println!("source-root\t{root}");
         }
     }
     Ok(())

@@ -40,7 +40,18 @@ cerune project check --manifest examples/project/Cerune.toml --allow-read exampl
 
 この検査が対象とするのは登録した各入口と、そこから到達できるソースです。未参照ファイルの棚卸しや、検査後に変更されたソースの照合は今後の課題です。実行例や外部ツールを起動する権限は別の操作で指定します。
 
-今の例を動かすコマンドは `cerune run examples/project/src/main.ceru` と `cerune run examples/project/tests/count.ceru` です。それぞれ `5` と `true` を出力します。いずれも従来のStandalone実行です。
+## 登録名でアプリを起動する（開発版）
+
+```sh
+cerune project plan count --manifest examples/project/Cerune.toml
+cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project -- -2
+```
+
+`plan` は設定ファイルだけを読み、`count` の入口 `src/main.ceru`、実行経路 `hir`、起動時に指定する読取り許可のディレクトリ、宣言されたルート `src`・`tests` を表示します。末尾に `--json` を付けると `cerune-project-run-plan-v1` 形式で取得できます。
+
+`run` には `kind = "application"` の登録名を指定します。指定した設定を読み直し、全入口の実ファイルを確認してから、選んだ入口とそのimport先を検査します。その結果をIR実行器に渡します。上の例は `-1`、引数を省くと `5` を表示します。
+
+`--allow-read` はコンパイラがソースを読む許可です。アプリからのファイル操作には `--file-root`、子プロセスの起動には `--process-config` を明示します。通常の `run` と同じく、`--trace` で実行を記録でき、最初の `--` より後はすべてアプリの引数になります。
 
 ## 登録したテストの計画を読む
 
