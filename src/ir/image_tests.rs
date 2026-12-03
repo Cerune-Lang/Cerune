@@ -1,4 +1,5 @@
-//! Private round-trip experiment for scalar bindings, print and checked i64 addition.
+//! Private round-trip experiment for scalar IR programs.
+mod functions;
 use super::{
     AssignmentTarget, BinaryOp, BindingId, Expr, ExprKind, NodeId, Program, Statement,
     StatementKind, Type,
@@ -8,6 +9,7 @@ use crate::{
     source::{SourceFile, SourceMap, Span},
     types::IntegerType,
 };
+use functions::{Call, SavedFunction, Signature, checked_span};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -29,6 +31,8 @@ struct Image {
     string_heap_limit: u64,
     array_heap_limit: u64,
     call_depth_limit: NonZeroU32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    functions: Vec<SavedFunction>,
     entry: Entry,
 }
 
@@ -51,6 +55,7 @@ struct Node<T> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
+    Return(Node<Value>),
     Assign {
         target: Binding,
         value: Node<Value>,
@@ -88,7 +93,7 @@ impl Scalar {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Binding {
     id: u32,
@@ -109,6 +114,7 @@ impl Binding {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Value {
+    Call(Call),
     I64(i64),
     AddI64(Box<[Node<Value>; 2]>),
     Bool(bool),
@@ -128,6 +134,19 @@ fn node<T>(id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
 
 fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
     let op = match &expr.kind {
+        ExprKind::Call {
+            function_id,
+            function_name,
+            arguments,
+        } => Value::Call(Call {
+            id: u32::try_from(function_id.0).map_err(|_| "function id exceeds u32")?,
+            name: function_name.clone(),
+            result: Scalar::from_ir(&expr.ty)?,
+            arguments: arguments
+                .iter()
+                .map(encode_value)
+                .collect::<Result<_, _>>()?,
+        }),
         ExprKind::Variable { id, name } => Value::Read(Binding::encode(*id, name, &expr.ty)?),
         ExprKind::Boolean(b) if expr.ty == Type::Bool => Value::Bool(*b),
         ExprKind::Integer(n) if expr.ty == I64 => {
@@ -143,21 +162,11 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
     node(expr.id, expr.span, op)
 }
 
-fn encode(
-    program: &Program,
-    source: &SourceFile,
-    limit: NonZeroU32,
-) -> Result<Image, &'static str> {
-    if source.id().index() != 1
-        || !program.function_definitions.is_empty()
-        || !program.type_definitions.is_empty()
-        || !program.constant_definitions.is_empty()
-    {
-        return Err("expected one source and top-level statements only");
-    }
+fn encode_body(body: &[Statement]) -> Result<Vec<Node<Operation>>, &'static str> {
     let mut statements = Vec::new();
-    for statement in &program.statements {
+    for statement in body {
         let op = match &statement.kind {
+            StatementKind::Return { value: Some(value) } => Operation::Return(encode_value(value)?),
             StatementKind::Print { value } => match Scalar::from_ir(&value.ty)? {
                 Scalar::I64 => Operation::PrintI64(encode_value(value)?),
                 Scalar::Bool => Operation::PrintBool(encode_value(value)?),
@@ -186,15 +195,34 @@ fn encode(
         };
         statements.push(node(statement.id, statement.span, op)?);
     }
+    Ok(statements)
+}
+
+fn encode(
+    program: &Program,
+    source: &SourceFile,
+    limit: NonZeroU32,
+) -> Result<Image, &'static str> {
+    if source.id().index() != 1
+        || !program.type_definitions.is_empty()
+        || !program.constant_definitions.is_empty()
+    {
+        return Err("expected a single source with scalar types and no constant definitions");
+    }
     Ok(Image {
-        format_version: 3,
+        format_version: 4,
         semantics_version: 1,
         source_name: source.name().into(),
         source_text: source.text().into(),
         string_heap_limit: program.string_heap_limit,
         array_heap_limit: program.array_heap_limit,
         call_depth_limit: limit,
-        entry: Entry::TopLevel(statements),
+        functions: program
+            .function_definitions
+            .iter()
+            .map(SavedFunction::encode)
+            .collect::<Result<_, _>>()?,
+        entry: Entry::TopLevel(encode_body(&program.statements)?),
     })
 }
 
@@ -202,6 +230,8 @@ struct Decoder<'a> {
     format_version: u16,
     source: &'a SourceFile,
     ids: HashSet<NodeId>,
+    signatures: &'a [Signature],
+    binding_ids: HashSet<BindingId>,
     bindings: HashMap<BindingId, (Binding, bool)>,
 }
 
@@ -211,16 +241,22 @@ impl Decoder<'_> {
         if id.0 >= MAX_NODES || !self.ids.insert(id) {
             return Err("invalid or duplicate NodeId");
         }
-        let range = node.start as usize..node.end as usize;
-        if node.file as usize != self.source.id().index()
-            || self.source.text().get(range.clone()).is_none()
-        {
-            return Err("invalid source reference or UTF-8 span");
-        }
         Ok((
             id,
-            Span::in_source(self.source.id(), range.start, range.end),
+            checked_span(self.source, node.file, node.start, node.end)?,
         ))
+    }
+
+    fn register(&mut self, binding: Binding, mutable: bool) -> Result<BindingId, &'static str> {
+        let id = BindingId(binding.id as usize);
+        if id.0 >= MAX_NODES {
+            return Err("binding id exceeds experiment limit");
+        }
+        if !self.binding_ids.insert(id) {
+            return Err("duplicate binding id");
+        }
+        self.bindings.insert(id, (binding, mutable));
+        Ok(id)
     }
 
     fn resolve(&self, reference: &Binding) -> Result<(BindingId, bool), &'static str> {
@@ -246,6 +282,7 @@ impl Decoder<'_> {
     fn value(&mut self, node: Node<Value>) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
+            Value::Call(call) => self.call(call)?,
             Value::I64(n) => (I64, ExprKind::Integer(n.into())),
             Value::Bool(b) => (Type::Bool, ExprKind::Boolean(b)),
             Value::Read(reference) => {
@@ -273,12 +310,19 @@ impl Decoder<'_> {
         Ok(Expr { id, span, ty, kind })
     }
 
-    fn statement(&mut self, node: Node<Operation>) -> Result<Statement, &'static str> {
+    fn statement(
+        &mut self,
+        node: Node<Operation>,
+        result: Option<Scalar>,
+    ) -> Result<Statement, &'static str> {
         let (id, span) = self.check(&node)?;
         if self.format_version == 1 && !matches!(node.op, Operation::PrintI64(_)) {
             return Err("unsupported version 1 statement");
         }
         let kind = match node.op {
+            Operation::Return(expr) => StatementKind::Return {
+                value: Some(self.typed_value(expr, result.ok_or("return outside function")?)?),
+            },
             Operation::PrintI64(value) => StatementKind::Print {
                 value: self.typed_value(value, Scalar::I64)?,
             },
@@ -310,27 +354,17 @@ impl Decoder<'_> {
                 mutable,
                 value,
             } => {
-                let binding = BindingId(declaration.id as usize);
-                if binding.0 >= MAX_NODES {
-                    return Err("binding id exceeds experiment limit");
-                }
                 let value = self.typed_value(value, declaration.ty)?;
-                let kind = StatementKind::Binding {
+                let name = declaration.name.clone();
+                let ty = declaration.ty.ir();
+                StatementKind::Binding {
                     borrowed: false,
-                    id: binding,
+                    id: self.register(declaration, mutable)?,
                     mutable,
-                    name: declaration.name.clone(),
-                    ty: declaration.ty.ir(),
+                    name,
+                    ty,
                     value,
-                };
-                if self
-                    .bindings
-                    .insert(binding, (declaration, mutable))
-                    .is_some()
-                {
-                    return Err("duplicate binding id");
                 }
-                kind
             }
         };
         Ok(Statement { id, span, kind })
@@ -347,7 +381,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         return Err("image too large");
     }
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=3) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=4) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     if image.string_heap_limit > super::DEFAULT_STRING_HEAP_LIMIT
@@ -358,16 +392,32 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     }
     let mut sources = SourceMap::new();
     let source = sources.add(image.source_name, image.source_text);
+    if image.format_version < 4 && !image.functions.is_empty() {
+        return Err("functions require format 4");
+    }
+    let (signatures, bodies): (Vec<_>, Vec<_>) = image
+        .functions
+        .into_iter()
+        .map(|f| (f.signature, (f.span, f.body)))
+        .unzip();
+    functions::check_signatures(&signatures)?;
     let mut decoder = Decoder {
+        signatures: &signatures,
+        binding_ids: HashSet::new(),
         format_version: image.format_version,
         source: sources.get(source).unwrap(),
         ids: HashSet::new(),
         bindings: HashMap::new(),
     };
+    let function_definitions = signatures
+        .iter()
+        .zip(bodies)
+        .map(|(signature, (span, body))| decoder.function(signature, span, body))
+        .collect::<Result<_, _>>()?;
     let Entry::TopLevel(body) = image.entry;
     let statements = body
         .into_iter()
-        .map(|node| decoder.statement(node))
+        .map(|node| decoder.statement(node, None))
         .collect::<Result<_, _>>()?;
     Ok((
         Program {
@@ -375,7 +425,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
             array_heap_limit: image.array_heap_limit,
             constant_definitions: vec![],
             type_definitions: vec![],
-            function_definitions: vec![],
+            function_definitions,
             statements,
         },
         sources,
@@ -383,6 +433,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     ))
 }
 
+const NEXT: &str = "fn next(value: i64) -> i64 { return value + 1; }\nprint(next(41));";
 const REASSIGN: &str = "mut value: i64 = 40;\nvalue = value + 2;\nprint(value);\n";
 const BINDING_SUM: &str = "value: i64 = 40;\nprint(value + 2);\n";
 const SUM: &str = "print(7);\nprint(40 + 2);\n";
@@ -399,11 +450,37 @@ fn compiled(text: &str) -> (Image, Program) {
     (image, program)
 }
 
+fn reload_file(case: &str, image: &Image) -> (Program, SourceMap, NonZeroU32) {
+    use std::fs::File;
+    let path = std::env::temp_dir().join(format!(
+        "cerune-image-{case}-{}-{}.json",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    serde_json::to_writer(File::create_new(&path).unwrap(), image).unwrap();
+    let restored = load(File::open(&path).unwrap());
+    std::fs::remove_file(path).unwrap();
+    restored.unwrap()
+}
+
 #[test]
 fn saved_ir_preserves_output_stop_and_origins() {
-    use std::fs::File;
     for (case, text, stdout) in [
         ("sum", SUM, Some("7\n42\n")),
+        ("call", NEXT, Some("42\n")),
+        (
+            "argument-order",
+            "fn first(a: i64, b: i64) -> i64 { return a; }\nfn mark(n: i64) -> i64 { print(n); return n; }\nprint(first(mark(1), mark(2)));",
+            Some("1\n2\n1\n"),
+        ),
+        (
+            "forward",
+            "fn choose(x: bool) -> bool { return later(x); }\nfn later(x: bool) -> bool { return x; }\nprint(choose(true));",
+            Some("true\n"),
+        ),
         ("binding", BINDING_SUM, Some("42\n")),
         ("reassign", REASSIGN, Some("42\n")),
         (
@@ -420,18 +497,7 @@ fn saved_ir_preserves_output_stop_and_origins() {
     ] {
         let (image, program) = compiled(text);
         let expected = ir_executor::run_with_call_limit(&program, image.call_depth_limit);
-        let path = std::env::temp_dir().join(format!(
-            "cerune-image-{case}-{}-{}.json",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        serde_json::to_writer(File::create_new(&path).unwrap(), &image).unwrap();
-        let restored = load(File::open(&path).unwrap());
-        std::fs::remove_file(path).unwrap();
-        let (restored, sources, limit) = restored.unwrap();
+        let (restored, sources, limit) = reload_file(case, &image);
         assert_eq!(limit, image.call_depth_limit);
         assert_eq!(restored, program);
         let actual = ir_executor::run_with_call_limit(&restored, limit);
@@ -468,7 +534,7 @@ fn malformed_images_are_rejected_before_execution() {
     let (image, _) = compiled(OVERFLOW);
     let original = serde_json::to_value(&image).unwrap();
     for (field, invalid) in [
-        ("/format_version", json!(4)),
+        ("/format_version", json!(5)),
         ("/semantics_version", json!(2)),
         ("/entry", json!({"function": 0})),
         ("/call_depth_limit", json!(0)),
