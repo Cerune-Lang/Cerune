@@ -2,42 +2,30 @@
 
 [English](language-roadmap.en.md)
 
-2026-11-24時点のCerune本体のロードマップです。実装した文法は[言語リファレンス](../reference/language.ja.md)、利用側の用途は[関連プロジェクト一覧](ecosystem.ja.md)で確認できます。
+Cerune v0.3.0で使える機能と、次に検討する作業を示します。[言語仕様](../reference/language.ja.md)・[関連プロジェクト](ecosystem.ja.md)
 
-## v0.2.0で使える機能
+## v0.3.0で使える機能
 
-| 用途 | 実装と例 |
+| やりたいこと | 実装と例 |
 | --- | --- |
-| プログラムを書く | [optional letとfmt](formatting.ja.md)、[型推論の短縮表記](infer-omission.ja.md)、[再帰](../../examples/recursion/README.md) |
-| 入出力を扱う | [引数](../../examples/arguments/README.md)、[整数読取り](../../examples/integer_parsing/README.md)、[行入力](line-input.ja.md)、[UTF-8ファイルの読取り・新規保存](../../examples/files/README.md) |
-| 子プロセスを使う | [登録したプログラムを起動](../../examples/process_execution/README.md)し、出力・終了状態・失敗を受け取る。Windows/Linuxでは4実行器と生成C・LLVM・QBE・WAT・Nativeで比較済み |
-| Native実行ファイルを作る | [Sashimi](native-encoder.ja.md)がASMとObjectを生成し、[Native build](native-build.ja.md)が指定したClangでリンクする。[Native release](native-release.ja.md)は配布に必要なファイルと記録をまとめる |
+| プログラムを書く | [束縛と整形](formatting.ja.md)、[型推論の短縮表記](infer-omission.ja.md)、[再帰](../../examples/recursion/README.md) |
+| 入出力を扱う | [引数](../../examples/arguments/README.md)、[整数読取り](../../examples/integer_parsing/README.md)、[行入力](line-input.ja.md)、[テキストとバイナリの読取り・新規保存](../../examples/files/README.md)、[子プロセスの起動](../../examples/process_execution/README.md) |
+| 実行を追跡する | `run <file> --trace <new-file>` で呼出し・分岐・戻り・停止と元の式の位置を記録する。[CLIの使い方](../reference/cli.ja.md) |
+| プロジェクトを検査する | `project list` と `project check` で入口を確認し、`project test plan` と `project test` で期待値と各経路の結果を照合する。[設定とカウンタ例](project-core.ja.md) |
+| Native実行ファイルを配布する | [Sashimi](native-encoder.ja.md)で生成したObjectを[指定したClangでリンク](native-build.ja.md)し、[配布用にまとめる](native-release.ja.md) |
 
-コンパイラはWindows x64、LinuxとmacOSのx64/ARM64向けに公開しました。生成したプログラムにリンクする子プロセス用runtimeはWindows x64とLinux x64向けです。[v0.2.0の変更点](../distribution/v0.2.0-notes.ja.md)・[配布試験の記録](../distribution/release-readiness.ja.md)
+正式タグの配布試験では、コンパイラ5対象と子プロセスruntime 2対象を展開して実行し、公開ファイルのSHA-256を照合しました。[v0.3.0の変更点](../distribution/v0.3.0-notes.ja.md)・[マージ条件 #262](https://github.com/Cerune-Lang/Cerune/issues/262)・[実行トレース #282](https://github.com/Cerune-Lang/Cerune/issues/282)・[配布試験の結果 #312](https://github.com/Cerune-Lang/Cerune/issues/312)
 
-実行経路ごとの子プロセス試験は[生成経路の設計](subprocess-generated.ja.md)、以前の機能一覧は[10月11日の記録](development-status.ja.md)にあります。
+## 次の作業案
 
-## v0.3.0の完了条件
+1. **登録したターゲットを選んで実行する。** カウンタ例はアプリとテストにそれぞれ入口を持ちます。まず、開発者が指定した `count` から入口 `src/main.ceru`、読取りを許可したソース、実行経路を実行前に確認できる形を設計します。その入口を既存のIR実行器で動かし、引数 `-2` で単一ファイル実行と同じ `-1` が出ることを最初の比較にします。現在、アプリ単体の起動には `cerune run examples/project/src/main.ceru -- -2` を使います。[入口と配布対象 #337](https://github.com/Cerune-Lang/Cerune/issues/337)・[プロジェクトCLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)
+2. **配布では、保存したIRを読み戻す例から始める。** 小さなプログラムで、保存する入口・型・ソース位置と、読込み時に検査する版・参照・資源上限を決めます。保存前後で出力と停止位置を比較し、VM用の形式にも必要な検査を整理します。[IR・VM Imageの設計 #81](https://github.com/Cerune-Lang/Cerune/issues/81)
 
-[マイルストーン](https://github.com/Cerune-Lang/Cerune/milestone/1)で次の3件を追跡します。日英の仕様、実行できるexample、同じ入力を使った比較結果を対応するPRに残します。
-
-| 順 | 作業 | 完了を確かめる試験 |
-| --- | --- | --- |
-| 1 | マージ時のCI [#262](https://github.com/Cerune-Lang/Cerune/issues/262) | Linux・Windows・macOSを含むCIの全ジョブが成功したときに `ci-gate` が通る。必須ジョブの失敗・取消し・スキップでゲートが通らないことを試す。対象OSなどの条件による個々のステップの省略はジョブの成否に従う。`master` の必須チェックにゲートとDependency Reviewを指定し、CodeQLの扱いを記録する。 |
-| 2 | 実行順の観測 [#282](https://github.com/Cerune-Lang/Cerune/issues/282) | 同じexampleの呼出し・分岐・戻り・停止について、4実行器と生成C・LLVM・QBE・WAT・Nativeで順番、NodeId、ソース位置を照合する。記録の有無で出力・終了状態・外部操作の回数が一致する。件数・バイト上限と記録先への書込み失敗も試す。 |
-| 3 | バイナリファイル入出力 [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | 指定ディレクトリでNUL・不正UTF-8を含むバイト列を読み取り、新規保存した内容をバイト単位で照合する。空、上限ちょうど、超過、読取り失敗、同名保存も各経路で比較する。小さなELFのヘッダを読んで既知の値を照合する例を残す。 |
-
-**公開の判定**　3件の試験を通した候補コミットについて、コンパイラ5対象と子プロセスruntime 2対象のアーカイブを展開して実行する。日英の変更点・移行方法・対応環境を記録し、タグからの配布試験、公開したファイルの版・SHA-256を確認してマイルストーンを閉じる。[v0.3.0の変更点](../distribution/v0.3.0-notes.ja.md)・[前版の配布試験](../distribution/release-readiness.ja.md)
-
-Tint-Stでトレースを表示する作業と、SymnexaでELFをリンクする作業は各プロジェクトで追跡します。本体との比較には使用した両方のコミットを記録します。次の配布機能は [IR・VM Imageの保存と読込み（#81）](https://github.com/Cerune-Lang/Cerune/issues/81)です。
-
-## プロジェクト管理の着手順
-
-[宣言した入口の一覧](project-core.ja.md)から着手します。`project check` でソースルートと `main` を検査できます。`project test plan` で登録したケースの入力と期待値を確認できます。`project test` は同じケースを指定した経路（HIR・MIR・SSA・VM）で実行し、各経路の終了結果と標準出力の全バイトを期待値と照合します。異常停止のケースでは、停止理由とソースのファイル名・行・列も指定できます。v0.3.0の公開判定は上表の3件で追跡します。
+Tint-Stのトレース表示とSymnexaのELFリンクは、各プロジェクトで使用したCeruneのコミットと利用側のコミットを記録して検証します。Cerune本体のバイナリI/Oはv0.3.0で利用できます。[Symnexaでの利用 #243](https://github.com/Cerune-Lang/Cerune/issues/243)
 
 ## KとCraneliftを試す順序
 
-[Leanで検証している分岐例](../../experiments/lean/branch.ceru)を共通の題材にします。次の試験で採用を判断します。v0.3.0の公開は上の完了条件で判定します。
+[Leanで検証している分岐例](../../experiments/lean/branch.ceru)を共通の題材にします。次の試験で採用を判断します。
 
 | 順 | 試すこと | 次に進む判断材料 |
 | --- | --- | --- |
@@ -106,7 +94,7 @@ NativeはLIRからSASHIMIの型付きProgramを構築し、同じProgramからAS
 
 ## 着手順と技術的依存・後続候補
 
-冒頭の順序は開発上の優先順です。各機能の技術的な前提は次のとおりです。配列成長など、表に含めていない機能の着手順はまだ決めていません。
+各機能の技術的な前提は次のとおりです。配列成長など、表に含めていない機能の着手順はまだ決めていません。
 
 | 着手条件 | 作業・現在の状態 | 完了条件・判断すること |
 | --- | --- | --- |
@@ -144,7 +132,7 @@ SSAは構築・直接実行・Nativeへの変換・有限例のLean検証まで�
 | 標準出力 | `print`で値を表示できる。`run`／`run-mir`／`run-vm`は実行中に接続先へ出力し、最後にflush。収集型のRust APIも維持 | `flush();`は実装済み。C・LLVM・QBE・WAT・Nativeの書込み失敗も実装済み。質問を表示してから入力を待つ対話テストも実装済み |
 | 標準エラー | 処理系の診断に使用。プログラム用の一般的な書込みAPIはない | プログラムの出力と処理系の停止診断を区別し、書込み失敗も定義する |
 | 標準入力・引数 | io::read_lineと行／EOFのenumを4実行器・CLI・生成C・LLVM・QBE・Native、WATの版付きhostで利用可能 | Windows console対応が残る。引数は4実行器・CLI・生成C・LLVM・QBE・WAT・Nativeに接続済み。ファイル入出力の現在地は冒頭の機能表を参照。FFI・ネットワークは後続 |
-| 標準ライブラリ | std:io・std:env・std:num・std:fs・std:process・std:process::runは同梱仮想ソース。型・本文・出自を観測でき、ファイル探索しない | 言語の組込み、runtimeの外部接続、Ceruneで書くライブラリを区別する |
+| 標準ライブラリ | `std:io`・`std:env`・`std:num`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run` はコンパイラに同梱する。`emit-sources` で本文と出自を確認できる | 言語の組込み、runtimeの外部接続、Ceruneで書くライブラリを区別する |
 
 [標準入出力の設計](standard-io.ja.md)に責務と実装順を整理しました。[入力値の分岐例](../../examples/io_protocol/README.md)は実行できますが、標準入力は使いません。[行入力の契約と共通Rust接続](line-input.ja.md)を追加しました。初版は行／EOFを返し、異常時停止とします。既存enumで表現でき、汎用Resultは不要です。仮想std:ioのread_line／ReadLineを4実行器へ接続済みです。CLI/C/LLVM/QBE/Nativeの実stdin接続は[初版の範囲](stdin-connections.ja.md)で実装済み、WATの版付き入力hostは実装済み。Native入力も実装済みです。比較テストには同じ入力と制御できる出力先を使い、実環境での接続確認を分けます。record/replayや汎用effect systemの一括実装は前提にしません。
 
@@ -156,17 +144,19 @@ SSAは構築・直接実行・Nativeへの変換・有限例のLean検証まで�
 
 ## 未完了Issueの一覧
 
-2026-11-24に確認した31件です。初版を公開した機能も、各Issueで追跡している作業が残る間はこの表に含めます。
+未完了の作業を用途別に示します。[GitHubの未完了Issue](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
 | 分野 | Issue | 未完了の内容 |
 | --- | --- | --- |
-| 生成過程・実行順の観測 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94), [#282](https://github.com/Cerune-Lang/Cerune/issues/282) | `observe` はコンパイル時の表現を保存する。#282は実行中に通った箇所の記録。 |
+| 生成過程 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | コンパイル時の表現と、MIR・LIRでの変換前後を観測する。 |
+| プロジェクト管理 | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 登録した入口からの起動・ビルド、テスト対象と実行経路の選択、CLIの設計。 |
+| 標準ライブラリとエラー | [#341](https://github.com/Cerune-Lang/Cerune/issues/341), [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 標準モジュールの公開API、失敗を値で返す操作と停止する操作の設計。 |
 | 標準I/O・比較用入力 | [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#104](https://github.com/Cerune-Lang/Cerune/issues/104), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | UTF-8ファイルと子プロセスは利用可能。バイナリI/OはHIR・MIR・SSA・VM・Native・生成C・LLVM・QBE・WATで利用可能。外部操作を繰り返さずに経路を比較する方法が残る。 |
 | 演算・ソースの書き方 | [#88](https://github.com/Cerune-Lang/Cerune/issues/88), [#105](https://github.com/Cerune-Lang/Cerune/issues/105), [#198](https://github.com/Cerune-Lang/Cerune/issues/198), [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 明示的なwrapping演算、配列反復の型推論・条件式、ブロックコメント、インデント形式の各提案。 |
 | 配布形式・生成先 | [#81](https://github.com/Cerune-Lang/Cerune/issues/81), [#92](https://github.com/Cerune-Lang/Cerune/issues/92), [#284](https://github.com/Cerune-Lang/Cerune/issues/284) | IR/VMの配布、QBE Windowsでの引数受渡しの再検証、RV64 Linuxの命令選択。 |
-| 処理系の保守と検証 | [#103](https://github.com/Cerune-Lang/Cerune/issues/103), [#118](https://github.com/Cerune-Lang/Cerune/issues/118), [#131](https://github.com/Cerune-Lang/Cerune/issues/131), [#133](https://github.com/Cerune-Lang/Cerune/issues/133), [#153](https://github.com/Cerune-Lang/Cerune/issues/153), [#262](https://github.com/Cerune-Lang/Cerune/issues/262), [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | コード配置、観測ファイルの管理、型付き入力の差分試験、メモリ使用量、入力検査、CI、コンパイル時の処理量。 |
+| 処理系の保守と検証 | [#103](https://github.com/Cerune-Lang/Cerune/issues/103), [#118](https://github.com/Cerune-Lang/Cerune/issues/118), [#131](https://github.com/Cerune-Lang/Cerune/issues/131), [#133](https://github.com/Cerune-Lang/Cerune/issues/133), [#153](https://github.com/Cerune-Lang/Cerune/issues/153), [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | コード配置、観測ファイルの管理、型付き入力の差分試験、メモリ使用量、入力検査、コンパイル時の処理量。 |
 | Webからの関数呼出し | [#161](https://github.com/Cerune-Lang/Cerune/issues/161), [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | WATはi32/f64を公開済み。文字列・配列・専用CLIは候補。Tarot固有の表示・テストはTarot側で扱う。 |
-| 調査と将来案 | [#93](https://github.com/Cerune-Lang/Cerune/issues/93), [#235](https://github.com/Cerune-Lang/Cerune/issues/235), [#244](https://github.com/Cerune-Lang/Cerune/issues/244), [#249](https://github.com/Cerune-Lang/Cerune/issues/249), [#254](https://github.com/Cerune-Lang/Cerune/issues/254), [#255](https://github.com/Cerune-Lang/Cerune/issues/255), [#256](https://github.com/Cerune-Lang/Cerune/issues/256), [#257](https://github.com/Cerune-Lang/Cerune/issues/257) | FPGA、多経路セルフホストの検証、OSのハードウェアI/O、GUIのAPI・イベント処理を検討する。 |
+| 調査と将来案 | [#325](https://github.com/Cerune-Lang/Cerune/issues/325), [#93](https://github.com/Cerune-Lang/Cerune/issues/93), [#235](https://github.com/Cerune-Lang/Cerune/issues/235), [#244](https://github.com/Cerune-Lang/Cerune/issues/244), [#249](https://github.com/Cerune-Lang/Cerune/issues/249), [#254](https://github.com/Cerune-Lang/Cerune/issues/254), [#255](https://github.com/Cerune-Lang/Cerune/issues/255), [#256](https://github.com/Cerune-Lang/Cerune/issues/256), [#257](https://github.com/Cerune-Lang/Cerune/issues/257) | FPGA、多経路セルフホストの検証、OSのハードウェアI/O、GUIのAPI・イベント処理、オブジェクトコードの最適化を検討する。 |
 
 ## GPUをどう扱うか
 
