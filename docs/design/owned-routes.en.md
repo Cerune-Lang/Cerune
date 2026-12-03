@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-**[Native build](native-build.en.md) and [Native release](native-release.en.md) are implemented. IR/VM build/release, saved Image loading, and the Lean backend remain unimplemented.**
+**[Native build](native-build.en.md) and [Native release](native-release.en.md) are implemented. IR/VM build/release, loading distributed Images, and the Lean backend remain unimplemented.**
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -99,6 +99,34 @@ The running OS must not silently determine the target or output behavior. Missin
 
 Development tests invoking external tools do not expand the user-facing CLI contract.
 Retain known expectations, IR/VM comparisons, and Native execution tests on supported targets. An unexecuted route is not a successful test.
+
+## Saving and reloading a small IR program (#81)
+
+The test writes compiler-produced IR to a JSON file, loads its statements and expressions, and runs them with the existing IR executor. The entry is a sequence of top-level statements. The experiment encodes i64 and bool values, variable declarations, reads and assignments, i64 addition, print statements, `if` statements, and calls to functions that return a scalar.
+
+| Source calculation | Expected before and after loading |
+| --- | --- |
+| `print(7);` followed by `print(40 + 2);` | Print `7`, then `42`, and finish |
+| `value: i64 = 40; print(value + 2);` | Read the declared `value` and print `42`. The declaration and read retain their IDs, types and source locations. |
+| `mut value: i64 = 40; value = value + 2; print(value);` | Read the previous value `40` on the right-hand side and print the updated value `42`. |
+| Call `fn next(value: i64) -> i64 { return value + 1; }` from `print(next(41));` | Print `42`. Keep source locations for the definition, parameter, call and returned expression. |
+| Print `7`, then evaluate `9223372036854775807 + 1` | Keep `7\n` on stdout. Match `integer-overflow` and the addition's NodeId and Span. Resolve the saved source to line 3, column 7 of `sum.ceru`. |
+
+The reader checks format and semantics versions, entry kind, typed operations, unique NodeIds, SourceId, and UTF-8 byte ranges in the embedded source. The experiment accepts at most 16 KiB and NodeIds 0 through 63. It restores and checks the string and array budgets and the call depth limit. It uses the source text to locate diagnostics. Changing only the embedded text to `10 + 1` still gives `42` when the saved IR executes `40 + 2`. [Implementation and rejection tests](../../src/ir/image_tests.rs)
+
+The reader checks the initializer's type before registering the declaration's BindingId (0 through 63), name and type. At each read, it looks up the ID and checks the recorded name and type. For example, the reader rejects a bool variable used as the left operand of i64 addition. Tests also cover self-references, forward references and duplicate IDs.
+
+Format 3 stores the target ID, name, type and right-hand expression for each assignment. The reader checks the original declaration for `mut` and checks the type of the expression. If addition on the right overflows during execution, the program stops at that addition and retains prior output. The reader also accepts format 1 integer prints and additions and format 2 declarations and reads.
+
+Format 4 supports source-defined functions with `i64` or `bool` parameters and a straight-line body ending in a scalar return. The reader checks all function IDs, names, ordered parameter types and result types before validating the bodies and top-level calls. Each function can reference its own parameters and local bindings.
+
+When the sample prints `7` and calls `next(9223372036854775807)`, both executions retain `7\n` and stop with `integer-overflow` at `value + 1` inside the function (line 2, column 12). The tests also compare left-to-right argument evaluation and recursive calls at the saved call depth limit.
+
+Format 5 records the condition and both arms of an `if`. The reader checks that the condition has type `bool`, that each referenced variable is in scope, and that every path through a value-returning function reaches a `return`. When only one arm returns, the reader also checks the statements after the `if`.
+
+For example, one arm prints `1` and returns `n + 1`, and the other prints `2` and returns `1 + n`. With the largest `i64` as `n`, both the original and reloaded IR print the selected number and stop at the addition in that arm. [Branch tests](../../src/ir/image_tests/branches.rs)
+
+Run `cargo test --lib ir::image_tests` to reproduce the comparison. The distribution format and CLI also need rules for loops, void and aggregate functions, ownership operations, and multiple sources. A VM image additionally needs validated jump destinations and matching stack types on incoming paths.
 
 ## Image validation and observability
 
