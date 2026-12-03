@@ -100,21 +100,8 @@ pub fn worker(
             .ok_or("route is not in this case's test plan")?;
         let files = authorized_files(manifest, grant, &list)?;
         let source = ProjectChecker::new(&files).load_checked(Path::new(&planned.entry))?;
-        let mut hasher = Sha256::new();
-        for file in source.sources.files() {
-            for field in [file.name(), file.text()] {
-                hasher.update((field.len() as u64).to_le_bytes());
-                hasher.update(field.as_bytes());
-            }
-        }
         let mut outcome = execute::run(&source, &planned.case, *route)?;
-        outcome.source_sha256 = Some(
-            hasher
-                .finalize()
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect(),
-        );
+        outcome.source_sha256 = Some(super::source_sha256(&source));
         Ok(outcome)
     };
     let outcome = run().unwrap_or_else(|e: String| Outcome::incomplete(Status::Error, e));

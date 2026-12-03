@@ -31,16 +31,22 @@ fn run() -> Result<(), String> {
     let command = command
         .into_string()
         .map_err(|_| "invalid Unicode in Cerune command")?;
-    let (command, application) = if command == "project" {
-        if args.next_if(|s| s == "run").is_none() {
-            return project_cli::run(args);
-        }
+    let (command, application, project_build) = if command != "project" {
+        (command, None, None)
+    } else if args.next_if(|s| s == "run").is_some() {
         (
             "run".to_owned(),
             Some(project_cli::Application::parse(&mut args)?),
+            None,
+        )
+    } else if args.next_if(|s| s == "build").is_some() {
+        (
+            "build".to_owned(),
+            None,
+            Some(project_cli::Build::parse(&mut args)?),
         )
     } else {
-        (command, None)
+        return project_cli::run(args);
     };
     let (compiler_args, user_args) = program_arguments::split(&command, args)?;
     let (compiler_args, trace_config) =
@@ -59,6 +65,7 @@ fn run() -> Result<(), String> {
         "release" => native_release::run(args),
         "build" => native_build::run(
             args,
+            project_build,
             string_heap_limit,
             array_heap_limit,
             argument_limits,
@@ -447,9 +454,11 @@ fn run() -> Result<(), String> {
             };
 
             let source = match entry {
-                Entry::Project(app) => {
-                    project::load_application(&app.manifest, &app.grant, &app.name)?
-                }
+                Entry::Project(app) => project::read_targets(&app.manifest)?.load_application(
+                    &app.manifest,
+                    &app.grant,
+                    &app.name,
+                )?,
                 Entry::File(file) => read_source(&file)?,
             };
 
@@ -859,6 +868,7 @@ fn print_help() {
            cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--json]\n\
            cerune project test <list|plan> --manifest <path> --tests <path> [--json]\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--json]\n\
+           cerune project build native <name> --manifest <path> (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\

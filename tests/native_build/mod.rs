@@ -421,3 +421,5 @@ fn subprocess_build_rejects_unrecorded_runtime_dependency_before_output() {
         );
     }
 }
+
+mod project;

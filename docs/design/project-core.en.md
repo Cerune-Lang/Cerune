@@ -64,6 +64,20 @@ Pass a registered target of `kind = "application"` to `run`. It reads the manife
 
 `--allow-read` authorizes compiler source reads. Use `--file-root` for application file access and `--process-config` for subprocesses. As with standalone `run`, `--trace` records execution and everything after the first `--` is an application argument.
 
+## Build a native executable by application name (development version)
+
+From `my-counter`, preview the Linux x64 build, build it, then run the counter.
+
+```sh
+cerune project build native count --manifest Cerune.toml --plan --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project build native count --manifest Cerune.toml --allow-read . --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+./built/program -2
+```
+
+The preview reads only the manifest. Its JSON shows the entry, source roots, required read directory, target, linker, output directory and limits. The build rereads the manifest and checks the named application and its imports using the rules for `project run`. The last command runs the executable and prints `-1` followed by a newline. On Windows x64, select `--target x86_64-pc-windows-msvc`, supply the path to `clang.exe`, and run `.\built\program.exe -2`. Relative linker and output paths use the working directory of the command.
+
+The build manifest records the plan in `project.plan`. Compare its `project.source_sha256` to the `source_sha256` from `project test --json` for the same application sources. Inspect `source-index.json` for the source names and `link-plan.json` and `link-result.json` for the Clang invocation and result. [Generation stages and native build options](native-build.en.md)
+
 ## Inspect declared test cases
 
 The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two explicitly supplied configuration files, up to 65,536 bytes each. You can inspect a plan before creating the sources.

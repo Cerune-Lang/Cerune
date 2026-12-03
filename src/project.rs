@@ -135,29 +135,46 @@ impl TargetList {
         }
         Ok(target)
     }
+
+    #[cfg(any(unix, windows))]
+    pub fn load_application(
+        &self,
+        manifest: &Path,
+        grant: &Path,
+        name: &str,
+    ) -> Result<cerune_lang::modules::Compilation, String> {
+        let target = self.application(name)?;
+        let files = authorized_files(manifest, grant, self)?;
+        cerune_lang::modules::ProjectChecker::new(&files)
+            .load_checked(Path::new(&target.entry))
+            .map_err(|e| format!("target {name} ({}): {e}", target.entry))
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub fn load_application(
+        &self,
+        _: &Path,
+        _: &Path,
+        _: &str,
+    ) -> Result<cerune_lang::modules::Compilation, String> {
+        Err("project execution requires a supported host filesystem".into())
+    }
 }
 
-#[cfg(any(unix, windows))]
-pub fn load_application(
-    manifest: &Path,
-    grant: &Path,
-    name: &str,
-) -> Result<cerune_lang::modules::Compilation, String> {
-    let list = read_targets(manifest)?;
-    let target = list.application(name)?;
-    let files = authorized_files(manifest, grant, &list)?;
-    cerune_lang::modules::ProjectChecker::new(&files)
-        .load_checked(Path::new(&target.entry))
-        .map_err(|e| format!("target {name} ({}): {e}", target.entry))
-}
-
-#[cfg(not(any(unix, windows)))]
-pub fn load_application(
-    _: &Path,
-    _: &Path,
-    _: &str,
-) -> Result<cerune_lang::modules::Compilation, String> {
-    Err("project execution requires a supported host filesystem".into())
+pub fn source_sha256(source: &cerune_lang::modules::Compilation) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for file in source.sources.files() {
+        for field in [file.name(), file.text()] {
+            hasher.update((field.len() as u64).to_le_bytes());
+            hasher.update(field.as_bytes());
+        }
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path, kind: &str) -> Result<T, String> {
