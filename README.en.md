@@ -115,6 +115,7 @@ Try these commands in the new project. `--allow-read .` lets the compiler read p
 | `cerune project check --manifest Cerune.toml --allow-read .` | Check entry files, imports and types for all targets |
 | `cerune project plan count --manifest Cerune.toml` | Show the entry, source read permissions and execution route for `count` |
 | `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | Run `count` with `-2`. It prints `-1` |
+| `cerune project build native count …` | Build the registered application in the development version. Preview its entry, target, linker and output with `--plan`. [Example](docs/design/project-core.en.md) |
 | `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | List test cases and their entry files |
 | `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | Show arguments, stdin, routes and expected results for each test |
 | `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | Run the tests and check output, termination and expected stop locations |

@@ -7,7 +7,6 @@ use cerune_lang::{codegen::x86_64::Target, runtime::arguments::Limits};
 use std::{fs, path::PathBuf, time::Duration};
 
 struct Options {
-    input: PathBuf,
     output: PathBuf,
     target: Target,
     linker: PathBuf,
@@ -18,15 +17,6 @@ struct Options {
 }
 impl Options {
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
-        if args.next().as_deref() != Some("native") {
-            return Err(
-                "build requires the explicit route native; IR/VM images are not implemented".into(),
-            );
-        }
-        let input = args
-            .next()
-            .ok_or("build native requires a source file")?
-            .into();
         let (mut output, mut target, mut linker, mut timeout) = (None, None, None, None);
         let mut process_runtime = None;
         let (mut ssa, mut sources) = (false, false);
@@ -67,8 +57,23 @@ impl Options {
         let target = target.ok_or("build native requires --target")?;
         let linker = linker
             .ok_or("build native requires --linker <path-to-clang>; PATH discovery is not used")?;
-        let linker = fs::canonicalize(&linker)
-            .map_err(|e| format!("linker-unavailable: {}: {e}", linker.display()))?;
+        let output = output.ok_or("build native requires -o <new-directory>")?;
+        if linker.as_os_str().is_empty() || output.as_os_str().is_empty() {
+            return Err("expected nonempty linker and output paths".into());
+        }
+        Ok(Self {
+            output,
+            target,
+            linker,
+            process_runtime,
+            ssa,
+            sources,
+            timeout: timeout.unwrap_or(Duration::from_secs(60)),
+        })
+    }
+    fn validate_paths(&mut self) -> Result<(), String> {
+        let linker = fs::canonicalize(&self.linker)
+            .map_err(|e| format!("linker-unavailable: {}: {e}", self.linker.display()))?;
         #[cfg(windows)]
         if linker
             .extension()
@@ -79,34 +84,67 @@ impl Options {
         if !linker.is_file() {
             return Err("linker-unavailable: expected a Clang executable file".into());
         }
-        let output = output.ok_or("build native requires -o <new-directory>")?;
-        match fs::symlink_metadata(&output) {
+        match fs::symlink_metadata(&self.output) {
             Ok(_) => return Err("native build output already exists".into()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.to_string()),
         }
-        Ok(Self {
-            input,
-            output,
-            target,
-            linker,
-            process_runtime,
-            ssa,
-            sources,
-            timeout: timeout.unwrap_or(Duration::from_secs(60)),
-        })
+        self.linker = linker;
+        Ok(())
     }
 }
 
 pub(super) fn run(
-    args: impl Iterator<Item = String>,
+    mut args: impl Iterator<Item = String>,
+    project_build: Option<super::project_cli::Build>,
     string_limit: u64,
     array_limit: u64,
     limits: Limits,
     call_depth_limit: std::num::NonZeroU32,
 ) -> Result<(), String> {
-    let options = Options::parse(args)?;
-    let source = super::read_source(&options.input)?;
+    let (options, source, project_record) = if let Some(build) = project_build {
+        let mut options = Options::parse(args)?;
+        let list = super::project::read_targets(&build.manifest)?;
+        let target = list.application(&build.name)?;
+        let plan = serde_json::json!({
+            "schema": "cerune-project-native-build-plan-v1",
+            "project": list.project.name, "application": build.name, "entry": target.entry,
+            "manifest": build.manifest, "roots": list.roots,
+            "allow_read": super::project::manifest_directory(&build.manifest),
+            "route": "native", "target": options.target.triple(),
+            "linker": options.linker, "output": options.output,
+            "process_runtime": options.process_runtime, "ssa": options.ssa,
+            "include_sources": options.sources, "link_timeout_seconds": options.timeout.as_secs(),
+            "string_heap_limit": string_limit, "array_heap_limit": array_limit,
+            "argument_count_limit": limits.max_count, "argument_byte_limit": limits.max_bytes,
+            "call_depth_limit": call_depth_limit
+        });
+        let Some(grant) = build.grant else {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())?
+            );
+            return Ok(());
+        };
+        options.validate_paths()?;
+        let source = list.load_application(&build.manifest, &grant, &build.name)?;
+        let record = serde_json::json!({"plan": plan, "source_sha256": super::project::source_sha256(&source)});
+        (options, source, Some(record))
+    } else {
+        if args.next().as_deref() != Some("native") {
+            return Err(
+                "build requires the explicit route native; IR/VM images are not implemented".into(),
+            );
+        }
+        let input: PathBuf = args
+            .next()
+            .ok_or("build native requires a source file")?
+            .into();
+        let mut options = Options::parse(args)?;
+        options.validate_paths()?;
+        let source = super::read_source(&input)?;
+        (options, source, None)
+    };
     let hir = super::ir_for(&source, string_limit, array_limit)?;
     let process = match (hir.first_process_span(), options.process_runtime.as_deref()) {
         (Some(span),None)=>return Err(source.render(&cerune_lang::diagnostic::Diagnostic::new(
@@ -187,12 +225,17 @@ pub(super) fn run(
             generated.file_connection,
             error.map(json).unwrap_or("null".into())
         );
-        if let Some(process) = &process_record {
+        if project_record.is_some() || process_record.is_some() {
             let mut record: serde_json::Value =
                 serde_json::from_str(&text).expect("generated manifest JSON");
-            record["schema"] = serde_json::json!("cerune-native-build-v2");
-            record["runtime_policy"] = serde_json::json!(process_runtime::POLICY);
-            record["process_runtime"] = process.clone();
+            if let Some(project) = &project_record {
+                record["project"] = project.clone();
+            }
+            if let Some(process) = &process_record {
+                record["schema"] = serde_json::json!("cerune-native-build-v2");
+                record["runtime_policy"] = serde_json::json!(process_runtime::POLICY);
+                record["process_runtime"] = process.clone();
+            }
             serde_json::to_string_pretty(&record).expect("generated manifest")
         } else {
             text

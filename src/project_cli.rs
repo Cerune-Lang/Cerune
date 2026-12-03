@@ -13,19 +13,7 @@ pub struct Application {
 impl Application {
     pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [run options] [-- <arguments...>]";
     pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<Self, String> {
-        let name = args
-            .next()
-            .ok_or(Self::USAGE)?
-            .into_string()
-            .map_err(|_| "invalid Unicode in project target")?;
-        if args.next().as_deref() != Some(std::ffi::OsStr::new("--manifest")) {
-            return Err(Self::USAGE.into());
-        }
-        let manifest = args
-            .next()
-            .filter(|p| !p.is_empty())
-            .ok_or(Self::USAGE)?
-            .into();
+        let (name, manifest) = target_manifest(args, Self::USAGE)?;
         if args.next().as_deref() != Some(std::ffi::OsStr::new("--allow-read")) {
             return Err(Self::USAGE.into());
         }
@@ -34,6 +22,53 @@ impl Application {
             .filter(|p| !p.is_empty())
             .ok_or(Self::USAGE)?
             .into();
+        Ok(Self {
+            name,
+            manifest,
+            grant,
+        })
+    }
+}
+
+fn target_manifest(
+    args: &mut impl Iterator<Item = OsString>,
+    usage: &'static str,
+) -> Result<(String, PathBuf), String> {
+    let name = args
+        .next()
+        .ok_or(usage)?
+        .into_string()
+        .map_err(|_| "invalid Unicode in project target")?;
+    if args.next().as_deref() != Some(std::ffi::OsStr::new("--manifest")) {
+        return Err(usage.into());
+    }
+    let manifest = args.next().filter(|p| !p.is_empty()).ok_or(usage)?.into();
+    Ok((name, manifest))
+}
+
+pub struct Build {
+    pub name: String,
+    pub manifest: PathBuf,
+    pub grant: Option<PathBuf>,
+}
+
+impl Build {
+    pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<Self, String> {
+        const USAGE: &str = "usage: cerune project build native <name> --manifest <path> (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory>";
+        if args.next().as_deref() != Some(std::ffi::OsStr::new("native")) {
+            return Err(USAGE.into());
+        }
+        let (name, manifest) = target_manifest(args, USAGE)?;
+        manifest
+            .to_str()
+            .ok_or("project build manifest path must be UTF-8")?;
+        let grant = match args.next().as_deref().and_then(|arg| arg.to_str()) {
+            Some("--plan") => None,
+            Some("--allow-read") => {
+                Some(args.next().filter(|p| !p.is_empty()).ok_or(USAGE)?.into())
+            }
+            _ => return Err(USAGE.into()),
+        };
         Ok(Self {
             name,
             manifest,

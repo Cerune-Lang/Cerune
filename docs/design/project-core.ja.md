@@ -64,6 +64,20 @@ cerune project run count --manifest examples/project/Cerune.toml --allow-read ex
 
 `--allow-read` はコンパイラがソースを読む許可です。アプリからのファイル操作には `--file-root`、子プロセスの起動には `--process-config` を明示します。通常の `run` と同じく、`--trace` で実行を記録でき、最初の `--` より後はすべてアプリの引数になります。
 
+## 登録名からNative実行ファイルを作る（開発版）
+
+`my-counter` 内で、Linux x64用の計画を表示してからビルドする例です。
+
+```sh
+cerune project build native count --manifest Cerune.toml --plan --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project build native count --manifest Cerune.toml --allow-read . --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+./built/program -2
+```
+
+最初のコマンドは設定ファイルだけを読み、入口、ソースルート、必要な読取り許可、対象、リンカ、出力先、各上限をJSONで表示します。次のコマンドは設定を読み直し、`project run` と同じ規則で `count` とそのimport先を検査します。実行ファイルを起動するのは最後の行で、`-1` と改行を表示します。Windows x64では `--target x86_64-pc-windows-msvc` と実際の `clang.exe` のパスを指定し、`.\built\program.exe -2` で実行します。リンカと出力先の相対パスはコマンドを実行したディレクトリを基準にします。
+
+`built/manifest.json` の `project.plan` で実際に使った計画を、`project.source_sha256` でソース名と本文の組合せを確認できます。同じソースから実行した `project test --json` の `source_sha256` と照合できます。読み込んだファイルの一覧は `source-index.json`、Clangに渡した引数と結果は `link-plan.json` と `link-result.json` に残ります。[生成過程とNativeビルドオプション](native-build.ja.md)
+
 ## 登録したテストの計画を読む
 
 [テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらもコマンドで指定した2個の設定ファイルを各65,536バイトまで読みます。ソースが未作成でも計画を確認できます。
