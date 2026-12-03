@@ -24,6 +24,17 @@ Work on saved IR continues under #81. The experiment compares output, stop reaso
 
 Tint-St tracks trace display and Symnexa tracks ELF linking. Record both repositories’ commits when comparing either project with Cerune. Cerune v0.3.0 provides the binary file operations. [Symnexa use case #243](https://github.com/Cerune-Lang/Cerune/issues/243)
 
+## v0.5.0 release criteria
+
+| Step | What the counter example must demonstrate |
+| --- | --- |
+| 1. Create | Create a new project with `project init`, run the registered application, and run its tests. |
+| 2. Build | Build a native executable by the same application name. Inspect its entry, target, linker, and output beforehand, then trace the executable back to its sources and link record. |
+| 3. Test | Rerun selected cases and routes. For distribution, run all required tests and check the candidate executable's output. |
+| 4. Package | Package the selected application and extract it elsewhere. Match the executable's SHA-256 to the tested file and verify that passing `-2` to `count` prints `-1` followed by a newline. |
+
+Git dependency fetching and locking, persistent permissions, a separate CLI, and a GUI are proposals for later releases. [v0.5.0 release criteria #364](https://github.com/Cerune-Lang/Cerune/issues/364)
+
 ## K and Cranelift experiments
 
 Use the [Lean branch example](../../experiments/lean/branch.ceru) throughout. The experiments inform a future adoption decision.

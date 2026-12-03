@@ -49,6 +49,21 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
                 .map_err(|_| "invalid Unicode in Cerune command line")
         })
         .collect::<Result<Vec<_>, _>>()?;
+    if args.first().is_some_and(|s| s == "init") {
+        const USAGE: &str = "usage: cerune project init <new-directory>";
+        let [_, directory] = args.as_slice() else {
+            return Err(USAGE.into());
+        };
+        if directory.is_empty() || directory.starts_with('-') {
+            return Err(USAGE.into());
+        }
+        project::create_project(Path::new(directory))?;
+        println!(
+            "Created {}",
+            Path::new(directory).join("Cerune.toml").display()
+        );
+        return Ok(());
+    }
     let (args, json) = match args.last().map(String::as_str) {
         Some("--json") => (&args[..args.len() - 1], true),
         _ => (&args[..], false),

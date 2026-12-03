@@ -104,10 +104,10 @@ During development, replace `cerune` with `cargo run --quiet --`.
 
 ### Project management
 
-1. Copy the [counter template](examples/project) to a new directory named `my-counter`, then run `cd my-counter`.
+1. In the development version, run `cerune project init my-counter`. With v0.4.0, copy the [counter template](examples/project) into `my-counter`. Then run `cd my-counter`.
 2. Write your application in `fn main() -> void` in `src/main.ceru`. The `[targets.count]` table in `Cerune.toml` names the app and its entry file. `Cerune.test.toml` holds test inputs and expected results.
 
-Try these commands in the copied project. `--allow-read .` lets the compiler read project sources under the declared roots.
+Try these commands in the new project. `--allow-read .` lets the compiler read project sources under the declared roots.
 
 | Command | Purpose |
 | --- | --- |

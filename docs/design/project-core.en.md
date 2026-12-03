@@ -16,6 +16,17 @@ cerune project list --manifest examples/project/Cerune.toml
 
 The command reads the specified UTF-8 TOML file, up to 65,536 bytes. Targets appear in name order. Append `--json` for the `cerune-project-list-v1` representation of the project, roots, and targets. Errors go to stderr and exit with status 1.
 
+## Create a counter project (development version)
+
+```sh
+cerune project init my-counter
+cd my-counter
+cerune project run count --manifest Cerune.toml --allow-read . -- -2
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+```
+
+Choose a new directory under an existing parent. The CLI writes `src`, `tests`, and two TOML files from its bundled counter example. The directory can have any valid name. The template names the project `counter` and the application `count`. An existing file or directory produces an error before any write. The example prints `-1`, and all three test cases pass.
+
 ## Manifest fields
 
 - Supply `schema = 1`, `[project].name`, `[sources].roots`, and at least one `[targets.<name>]`. Project and target names use ASCII letters, digits, hyphens, and underscores. Optional `project.version` is a string. Optional `project.default-target` names a declared target.

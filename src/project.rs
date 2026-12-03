@@ -6,6 +6,16 @@ use std::io::Read;
 use std::path::Path;
 
 #[cfg(any(unix, windows))]
+mod init;
+#[cfg(any(unix, windows))]
+pub use init::create_project;
+
+#[cfg(not(any(unix, windows)))]
+pub fn create_project(_: &Path) -> Result<(), String> {
+    Err("project creation requires a supported host filesystem".into())
+}
+
+#[cfg(any(unix, windows))]
 pub mod runner;
 pub mod testing;
 
