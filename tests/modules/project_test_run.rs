@@ -311,3 +311,64 @@ fn main() -> void { while env::arg_count() == 1 {} print(1); }"#,
     assert!(!empty.status.success());
     assert!(String::from_utf8_lossy(&empty.stderr).contains("no registered test"));
 }
+
+#[test]
+fn selected_cases_and_routes_are_reported_as_partial_verification() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    w.put("src/main.ceru", "fn main() -> void { print(1); }");
+    let good = case("good", "vm", "1\\n").replace("route=\"vm\"", "routes=[\"vm\",\"hir\"]");
+    let bad = case("bad", "hir", "2\\n");
+    w.put("tests.toml", &format!("schema=1\n{good}{bad}"));
+    let run = |filters: &[&str]| {
+        let mut args = vec![
+            "--manifest",
+            "Cerune.toml",
+            "--tests",
+            "tests.toml",
+            "--allow-read",
+            ".",
+        ];
+        args.extend_from_slice(filters);
+        args.push("--json");
+        w.cli("project", Path::new("test"), &args)
+    };
+    let full = run(&[]);
+    assert!(!full.status.success());
+    let full: Value = serde_json::from_slice(&full.stdout).unwrap();
+    for (filters, routes) in [
+        (vec!["--case", "good"], vec!["vm", "hir"]),
+        (vec!["--route", "vm"], vec!["vm"]),
+        (vec!["--route", "hir", "--case", "good"], vec!["hir"]),
+    ] {
+        let out = run(&filters);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["schema"], "cerune-project-test-selection-v1");
+        assert_eq!(report["plan_sha256"], full["plan_sha256"]);
+        assert_eq!(report["registered_runs"], 3);
+        assert_eq!(report["selected_runs"], routes.len());
+        assert_eq!(report["tests"].as_object().unwrap().len(), 1);
+        let runs = report["tests"]["good"]["runs"].as_array().unwrap();
+        assert_eq!(
+            runs.iter()
+                .map(|r| r["route"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            routes
+        );
+    }
+    for filters in [
+        vec!["--case", "bad"],
+        vec!["--case", "missing"],
+        vec!["--route", "native"],
+        vec!["--case", "bad", "--route", "vm"],
+        vec!["--route", "vm", "--route", "hir"],
+        vec!["--case"],
+    ] {
+        assert!(!run(&filters).status.success(), "{filters:?}");
+    }
+}

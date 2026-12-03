@@ -133,4 +133,49 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
         &scratch.0,
     );
     success(&release);
+
+    let verify = || {
+        output(
+            Command::new("node")
+                .arg(
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("scripts/verify-project-counter.cjs"),
+                )
+                .arg(env!("CARGO_BIN_EXE_cerune"))
+                .arg(&root)
+                .arg(&built),
+            &scratch.0,
+        )
+    };
+    let verified = verify();
+    success(&verified);
+    let receipt: Value = serde_json::from_slice(&verified.stdout).unwrap();
+    assert_eq!(receipt["suite"], report);
+    let candidate = &receipt["candidate"];
+    assert_eq!(candidate["source_sha256"], digest);
+    assert_eq!(candidate["stdout"], "-1\n");
+    assert_eq!(candidate["stderr"], "");
+    assert_eq!(candidate["exit_code"], 0);
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        candidate["sha256"],
+        Sha256::digest(fs::read(exe(&built)).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    );
+
+    let entry = root.join("src/main.ceru");
+    let original = fs::read_to_string(&entry).unwrap();
+    fs::write(&entry, format!("{original}\n")).unwrap();
+    let stale = verify();
+    assert!(!stale.status.success());
+    assert!(stale.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("different sources"));
+    fs::write(entry, original).unwrap();
+
+    fs::write(exe(&built), b"invalid executable").unwrap();
+    let invalid = verify();
+    assert!(!invalid.status.success());
+    assert!(invalid.stdout.is_empty());
 }

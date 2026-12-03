@@ -47,7 +47,7 @@ cerune project build native <name> --manifest <path> (--plan | --allow-read <pro
 cerune project list --manifest <path> [--json]
 cerune project check --manifest <path> --allow-read <project-directory> [--json]
 cerune project test <list|plan> --manifest <path> --tests <path> [--json]
-cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--json]
+cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]
 cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>
 cerune emit-sources <file> [-o <sources.json>]
 cerune emit-ir <file> [-o <output.ceir>]

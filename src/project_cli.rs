@@ -195,8 +195,8 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
 }
 
 fn test(args: &[String], json: bool) -> Result<(), String> {
-    const USAGE: &str = "usage: cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--json] or cerune project test <list|plan> --manifest <path> --tests <path> [--json]";
-    if let [manifest, file, tests, cases, allow, directory] = args
+    const USAGE: &str = "usage: cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json] or cerune project test <list|plan> --manifest <path> --tests <path> [--json]";
+    if let [manifest, file, tests, cases, allow, directory, filters @ ..] = args
         && manifest == "--manifest"
         && tests == "--tests"
         && allow == "--allow-read"
@@ -206,6 +206,7 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
             Path::new(file),
             Path::new(cases),
             Path::new(directory),
+            project::runner::Selection::parse(filters)?,
             json,
         );
         #[cfg(not(any(unix, windows)))]

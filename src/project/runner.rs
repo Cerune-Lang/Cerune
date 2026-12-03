@@ -201,7 +201,41 @@ fn print_outcome(
     Ok(())
 }
 
-pub fn suite(manifest: &Path, tests: &Path, grant: &Path, json: bool) -> Result<(), String> {
+#[derive(Default, Serialize)]
+pub struct Selection<'a> {
+    case: Option<&'a str>,
+    route: Option<&'a str>,
+}
+
+impl<'a> Selection<'a> {
+    pub fn parse(args: &'a [String]) -> Result<Self, String> {
+        let mut selection = Self::default();
+        let mut args = args.iter();
+        while let Some(option) = args.next() {
+            let field = match option.as_str() {
+                "--case" => &mut selection.case,
+                "--route" => &mut selection.route,
+                _ => return Err(format!("unknown project test option {option}")),
+            };
+            let value = args
+                .next()
+                .filter(|s| !s.is_empty() && !s.starts_with('-'))
+                .ok_or_else(|| format!("{option} needs a value"))?;
+            if field.replace(value.as_str()).is_some() {
+                return Err(format!("duplicate {option}"));
+            }
+        }
+        Ok(selection)
+    }
+}
+
+pub fn suite(
+    manifest: &Path,
+    tests: &Path,
+    grant: &Path,
+    selection: Selection,
+    json: bool,
+) -> Result<(), String> {
     let (list, plan, digest) = settings(manifest, tests)?;
     if plan.tests.is_empty() {
         return Err("no registered test cases".into());
@@ -212,13 +246,30 @@ pub fn suite(manifest: &Path, tests: &Path, grant: &Path, json: bool) -> Result<
     let mut results = BTreeMap::new();
     let mut passed = true;
     let mut sources = BTreeMap::new();
-    let expanded = plan.tests.values().any(|p| p.case.routes.is_some());
+    let filtered = selection.case.is_some() || selection.route.is_some();
+    let expanded = filtered || plan.tests.values().any(|p| p.case.routes.is_some());
+    let registered_runs: usize = plan
+        .tests
+        .values()
+        .map(|p| p.case.planned_routes().len())
+        .sum();
+    let mut selected_runs = 0;
+    if filtered && !json {
+        println!("Selected project tests");
+    }
     for (name, planned) in &plan.tests {
+        if selection.case.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
         let mut case_passed = true;
         let mut runs = Vec::new();
         let mut report = serde_json::json!({"target":planned.case.target,"entry":planned.entry,
             "expected_stdout_bytes":planned.case.expect.stdout.len(),"expected_stop":planned.case.expect.stop});
         for &route in planned.case.planned_routes() {
+            if selection.route.is_some_and(|wanted| wanted != route.name()) {
+                continue;
+            }
+            selected_runs += 1;
             let start = Instant::now();
             let mut outcome = if start >= until {
                 Outcome::incomplete(
@@ -259,6 +310,9 @@ pub fn suite(manifest: &Path, tests: &Path, grant: &Path, json: bool) -> Result<
                 report["result"] = serde_json::json!(outcome);
             }
         }
+        if expanded && runs.is_empty() {
+            continue;
+        }
         if expanded {
             report["runs"] = runs.into();
             report["passed"] = case_passed.into();
@@ -266,12 +320,23 @@ pub fn suite(manifest: &Path, tests: &Path, grant: &Path, json: bool) -> Result<
         passed &= case_passed;
         results.insert(name, report);
     }
+    if selected_runs == 0 {
+        return Err("no registered case and route match the selection".into());
+    }
     if json {
-        println!(
-            "{}",
-            serde_json::json!({"schema":if expanded { "cerune-project-test-result-v2" } else { "cerune-project-test-result-v1" },"project":plan.project,
-            "plan_sha256":digest,"tests":results})
-        );
+        let mut report = serde_json::json!({
+            "schema": if expanded { "cerune-project-test-result-v2" } else { "cerune-project-test-result-v1" },
+            "project": plan.project, "plan_sha256": digest, "tests": results
+        });
+        if filtered {
+            report["schema"] = "cerune-project-test-selection-v1".into();
+            report["selection"] = serde_json::json!(selection);
+            report["selected_runs"] = selected_runs.into();
+            report["registered_runs"] = registered_runs.into();
+        }
+        println!("{report}");
+    } else if filtered {
+        println!("{selected_runs} of {registered_runs} registered runs selected");
     }
     if passed {
         Ok(())

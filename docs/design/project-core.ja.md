@@ -139,4 +139,24 @@ Ceruneはケースと経路の組ごとに子プロセスを起動します。�
 
 `routes` を使う設定のJSON結果は `cerune-project-test-result-v2` です。各ケースの `runs` に経路と判定が指定順で並び、全経路が期待値に一致すると `passed` が `true` になります。従来の単一経路の設定には `cerune-project-test-result-v1` を返します。どちらの形式でも出力バイト数、最初に異なる位置、診断を確認できます。解決した設定と、各ターゲットで実行に使ったソース名・本文をSHA-256で識別します。2件目を単独で試すには `cerune run-vm examples/project/src/main.ceru -- -2` を実行します。
 
+### ケースと経路を選んで再実行する
+
+たとえば、オーバーフロー時の停止位置をVMで確認するには、次のように指定します。
+
+```sh
+cerune project test --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml --allow-read examples/project --case next-overflow --route vm --json
+```
+
+`--case` だけを指定すると、そのケースの全経路を実行します。`--route` だけなら、その経路を登録した全ケースを実行します。一致する組が0件ならエラーです。結果の形式は `cerune-project-test-selection-v1` です。上の例では `selected_runs` が1、`registered_runs` が6になり、`plan_sha256` で全件実行と同じ設定をたどれます。
+
+### カウンタの配布候補を試す
+
+WindowsまたはLinuxのx64環境で、リポジトリのルートから次を実行します。第1引数には使うCerune CLI、第2引数には `project init` で作ったプロジェクト、第3引数にはその `count` を同じOS向けにビルドしたディレクトリを指定します。
+
+```sh
+node scripts/verify-project-counter.cjs <ceruneのパス> <プロジェクト> <ビルド先>
+```
+
+スクリプトはカウンタ例の必須ケースが登録されていることを確認し、追加分を含む全ケースを全登録経路で実行します。次に、`count` のソースSHA-256をビルド記録と照合し、実行ファイルのコピーに `-2` を渡します。終了コード0、標準出力の3バイト `-1\n`、空の標準エラーがそろうと、全件の結果と実行したファイルのSHA-256をJSONで出力します。
+
 [プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338) · [テスト #339](https://github.com/Cerune-Lang/Cerune/issues/339) · [CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)

@@ -139,4 +139,24 @@ Cases run in name order. Each case runs its routes in declaration order. The run
 
 For manifests using `routes`, `--json` returns `cerune-project-test-result-v2`. Each case has an ordered `runs` array with the route and its result. The case has `passed = true` when every route meets its expectation. Existing single-route manifests retain `cerune-project-test-result-v1`. Both formats include the entry, expected and actual byte counts, first difference, and any diagnostic. SHA-256 values identify the resolved declarations and each executed target’s source names and contents. To repeat the second example outside the runner, use `cerune run-vm examples/project/src/main.ceru -- -2`.
 
+### Rerun a case or route
+
+For example, check the overflow stop position on the VM with the following command.
+
+```sh
+cerune project test --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml --allow-read examples/project --case next-overflow --route vm --json
+```
+
+With only `--case`, the runner executes every route registered for that case. With only `--route`, it executes each case that declares that route. An empty selection is an error. The report uses `cerune-project-test-selection-v1`. In this example, `selected_runs` is 1 and `registered_runs` is 6. The `plan_sha256` identifies the same declarations as a full run.
+
+### Verify a counter release candidate
+
+On x64 Windows or Linux, run the following command from the repository root. Supply the Cerune CLI, the project created by `project init`, and the directory containing the native build of its `count` application for the current OS.
+
+```sh
+node scripts/verify-project-counter.cjs <cerune-path> <project-directory> <native-build-directory>
+```
+
+The script checks that the required counter cases are registered and runs every case on every declared route, including additional cases. It compares the source SHA-256 for `count` with the build record and runs a copy of the executable with `-2`. Exit code 0, the three stdout bytes `-1\n`, and empty stderr produce a JSON receipt containing the full suite results and the SHA-256 of the executable that ran.
+
 [Project management #338](https://github.com/Cerune-Lang/Cerune/issues/338) · [Testing #339](https://github.com/Cerune-Lang/Cerune/issues/339) · [CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)
