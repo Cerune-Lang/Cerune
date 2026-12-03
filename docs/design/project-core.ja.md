@@ -40,7 +40,7 @@ cerune project check --manifest examples/project/Cerune.toml --allow-read exampl
 
 この検査が対象とするのは登録した各入口と、そこから到達できるソースです。未参照ファイルの棚卸しや、検査後に変更されたソースの照合は今後の課題です。実行例や外部ツールを起動する権限は別の操作で指定します。
 
-## 登録名でアプリを起動する（開発版）
+## 登録名でアプリを起動する
 
 ```sh
 cerune project plan count --manifest examples/project/Cerune.toml

@@ -104,6 +104,7 @@
 
 ### ビルド・配布
 
+- [v0.4.0リリースノートと配布対象](distribution/v0.4.0-notes.ja.md)
 - [v0.3.0リリースノートと配布対象](distribution/v0.3.0-notes.ja.md)
 - [v0.2.0の配布試験記録](distribution/release-readiness.ja.md)
 - [v0.2.0リリースノート](distribution/v0.2.0-notes.ja.md)

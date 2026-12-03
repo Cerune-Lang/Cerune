@@ -40,7 +40,7 @@ On success the command prints each target and entry. Append `--json` for a `ceru
 
 The report covers every declared entry and its reachable sources. Unreferenced-file inventory and identifying edits after the check are future work. Running programs or external tools requires a separate operation.
 
-## Run an application by name (development version)
+## Run an application by name
 
 ```sh
 cerune project plan count --manifest examples/project/Cerune.toml

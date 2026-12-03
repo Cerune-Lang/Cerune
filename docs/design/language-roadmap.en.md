@@ -2,7 +2,7 @@
 
 [日本語](language-roadmap.ja.md)
 
-This roadmap covers Cerune v0.3.0 and proposals for the next changes. [Language reference](../reference/language.en.md) · [Related projects](ecosystem.en.md)
+This roadmap covers Cerune v0.4.0 and proposals for the next changes. [Language reference](../reference/language.en.md) · [Related projects](ecosystem.en.md)
 
 ## Available in v0.3.0
 
@@ -16,9 +16,9 @@ This roadmap covers Cerune v0.3.0 and proposals for the next changes. [Language 
 
 The tag workflow unpacked and ran five compiler packages and two child-process runtime packages. The published files were checked against their SHA-256 digests. [v0.3.0 release notes](../distribution/v0.3.0-notes.en.md) · [Merge checks #262](https://github.com/Cerune-Lang/Cerune/issues/262) · [Execution tracing #282](https://github.com/Cerune-Lang/Cerune/issues/282) · [Distribution test results #312](https://github.com/Cerune-Lang/Cerune/issues/312)
 
-## v0.4.0 release goal
+## Run a project application in v0.4.0
 
-Run a registered application by name with the packaged CLI. In the counter example, `project plan count` shows the entry `src/main.ceru`, the source read permissions and the execution route. Passing `-2` to `project run count` prints `-1`. Run both commands with each of the five compiler packages and record the results. [Release checks #360](https://github.com/Cerune-Lang/Cerune/issues/360) · [Implementation #358](https://github.com/Cerune-Lang/Cerune/pull/358)
+The packaged CLI runs a registered application by name. In the counter example, `project plan count` shows the entry `src/main.ceru`, the source read permissions and the execution route. Passing `-2` to `project run count` prints `-1`. All five compiler packages produced the same plan and output. [Release checks #360](https://github.com/Cerune-Lang/Cerune/issues/360) · [Implementation #358](https://github.com/Cerune-Lang/Cerune/pull/358)
 
 Work on saved IR continues under #81. The experiment compares output, stop reasons and source locations before and after loading. A public `build ir` command belongs to a later release. [IR and VM image design #81](https://github.com/Cerune-Lang/Cerune/issues/81) · [IR experiment #359](https://github.com/Cerune-Lang/Cerune/pull/359)
 
@@ -90,7 +90,7 @@ Language features are tracked separately from compiler stages, distribution, and
 | Partial experiment | [Lean verification](lean-verification.en.md) | HIR→Lean/HIR→MIR correspondence and properties checked for u8 increment/choose/advance, including if/short-circuiting/while/for/break/continue/nesting, update-failure origins, and completion within explicit bounds; no whole-language, general-lowering, or whole-compiler proof, or public `emit-lean` |
 | Partly implemented | [SSA construction](mir-ssa.en.md) and later optimization passes | Scalar SSA/residual-slot representation, structural validator, observation text, automatic construction, and direct execution through the Rust API implemented; public SSA CLI/bundle support also implemented; SSA→MIR/Native also implemented; finite-fixture Lean checks for MIR→SSA→MIR implemented; constant folding is designed but unimplemented and deferred; general proofs also remain future work |
 | Implemented | [LIR observation and validation](lir-observation.en.md) | `emit-lir`, `observe --lir`, validator, and example comparisons for both targets. Direct execution investigated and deferred |
-| Distributed | Compiler binaries v0.3.0 | Published for Windows x64, Linux x64/arm64, and macOS x64/arm64. Separate from Cerune program build/release and a Darwin Native backend |
+| Distributed | Compiler binaries v0.4.0 | Published for Windows x64, Linux x64/arm64, and macOS x64/arm64. Separate from Cerune program build/release and a Darwin Native backend |
 | Partially implemented | [IR/VM/Native build / release](owned-routes.en.md); Native build/initial release implemented | Follow [#81](https://github.com/Cerune-Lang/Cerune/issues/81), keeping completed artifacts and distribution separate from optimization |
 
 ## Implementation order, technical dependencies, and later candidates
@@ -150,7 +150,6 @@ The table groups outstanding work by use. [Open GitHub issues](https://github.co
 | Area | Issues | Remaining work |
 | --- | --- | --- |
 | Compilation and execution records | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | Inspect compile-time representations and the results of MIR and LIR transformations. |
-| v0.4.0 distribution | [#360](https://github.com/Cerune-Lang/Cerune/issues/360) | Inspect and run the counter example with the packaged CLI. |
 | Project management | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Running and building declared entries, selecting tests and routes, and designing the project CLI. |
 | Standard library and errors | [#341](https://github.com/Cerune-Lang/Cerune/issues/341), [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Public APIs for standard modules, recoverable failures and runtime stops. |
 | I/O and repeatable inputs | [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#104](https://github.com/Cerune-Lang/Cerune/issues/104), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | UTF-8 files and child processes are available. HIR, MIR, SSA, VM, Native, generated C, LLVM, QBE and WAT support binary I/O. Comparisons that avoid repeating external effects remain open. |
