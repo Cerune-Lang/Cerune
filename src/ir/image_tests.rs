@@ -1,4 +1,5 @@
 //! Private round-trip experiment for scalar IR programs.
+mod branches;
 mod functions;
 use super::{
     AssignmentTarget, BinaryOp, BindingId, Expr, ExprKind, NodeId, Program, Statement,
@@ -55,6 +56,11 @@ struct Node<T> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
+    If {
+        condition: Node<Value>,
+        then_body: Vec<Node<Operation>>,
+        else_body: Vec<Node<Operation>>,
+    },
     Return(Node<Value>),
     Assign {
         target: Binding,
@@ -166,6 +172,15 @@ fn encode_body(body: &[Statement]) -> Result<Vec<Node<Operation>>, &'static str>
     let mut statements = Vec::new();
     for statement in body {
         let op = match &statement.kind {
+            StatementKind::If {
+                condition,
+                then_body,
+                else_body,
+            } => Operation::If {
+                condition: encode_value(condition)?,
+                then_body: encode_body(then_body)?,
+                else_body: encode_body(else_body)?,
+            },
             StatementKind::Return { value: Some(value) } => Operation::Return(encode_value(value)?),
             StatementKind::Print { value } => match Scalar::from_ir(&value.ty)? {
                 Scalar::I64 => Operation::PrintI64(encode_value(value)?),
@@ -210,7 +225,7 @@ fn encode(
         return Err("expected a single source with scalar types and no constant definitions");
     }
     Ok(Image {
-        format_version: 4,
+        format_version: 5,
         semantics_version: 1,
         source_name: source.name().into(),
         source_text: source.text().into(),
@@ -320,6 +335,20 @@ impl Decoder<'_> {
             return Err("unsupported version 1 statement");
         }
         let kind = match node.op {
+            Operation::If {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                if self.format_version < 5 {
+                    return Err("if requires format 5");
+                }
+                StatementKind::If {
+                    condition: self.typed_value(condition, Scalar::Bool)?,
+                    then_body: self.branch(then_body, result)?,
+                    else_body: self.branch(else_body, result)?,
+                }
+            }
             Operation::Return(expr) => StatementKind::Return {
                 value: Some(self.typed_value(expr, result.ok_or("return outside function")?)?),
             },
@@ -381,7 +410,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         return Err("image too large");
     }
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=4) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=5) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     if image.string_heap_limit > super::DEFAULT_STRING_HEAP_LIMIT
@@ -534,7 +563,7 @@ fn malformed_images_are_rejected_before_execution() {
     let (image, _) = compiled(OVERFLOW);
     let original = serde_json::to_value(&image).unwrap();
     for (field, invalid) in [
-        ("/format_version", json!(5)),
+        ("/format_version", json!(6)),
         ("/semantics_version", json!(2)),
         ("/entry", json!({"function": 0})),
         ("/call_depth_limit", json!(0)),

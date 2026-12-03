@@ -166,13 +166,18 @@ impl Decoder<'_> {
                 span: p.span.decode(self.source)?,
             });
         }
-        if !matches!(body.last().map(|s| &s.op), Some(Operation::Return(_))) {
+        if self.format_version == 4
+            && !matches!(body.last().map(|s| &s.op), Some(Operation::Return(_)))
+        {
             return Err("missing final return");
         }
         let body = body
             .into_iter()
             .map(|s| self.statement(s, Some(signature.result)))
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
+        if self.format_version >= 5 && !super::branches::returns(&body) {
+            return Err("function may finish without returning");
+        }
         self.bindings.clear();
         Ok(FunctionDefinition {
             id: FunctionId(signature.id as usize),
@@ -261,7 +266,11 @@ fn check_call_signatures_and_function_scopes_before_execution() {
             json!({"bool": true}),
             "expression type mismatch",
         ),
-        ("/functions/0/body", json!([]), "missing final return"),
+        (
+            "/functions/0/body",
+            json!([]),
+            "function may finish without returning",
+        ),
         (
             "/entry/top_level/0/op/print_i64/op/call/arguments/0/op",
             json!({"read":parameter}),

@@ -102,7 +102,7 @@ Retain known expectations, IR/VM comparisons, and Native execution tests on supp
 
 ## Saving and reloading a small IR program (#81)
 
-The test writes compiler-produced IR to a JSON file, loads its statements and expressions, and runs them with the existing IR executor. The entry is a sequence of top-level statements. The experiment encodes i64 and bool values, variable declarations, reads and assignments, i64 addition, print statements, and calls to functions that return a scalar.
+The test writes compiler-produced IR to a JSON file, loads its statements and expressions, and runs them with the existing IR executor. The entry is a sequence of top-level statements. The experiment encodes i64 and bool values, variable declarations, reads and assignments, i64 addition, print statements, `if` statements, and calls to functions that return a scalar.
 
 | Source calculation | Expected before and after loading |
 | --- | --- |
@@ -122,7 +122,11 @@ Format 4 supports source-defined functions with `i64` or `bool` parameters and a
 
 When the sample prints `7` and calls `next(9223372036854775807)`, both executions retain `7\n` and stop with `integer-overflow` at `value + 1` inside the function (line 2, column 12). The tests also compare left-to-right argument evaluation and recursive calls at the saved call depth limit.
 
-Run `cargo test --lib ir::image_tests` to reproduce the comparison. The distribution format and CLI also need rules for branches, void and aggregate functions, ownership operations, and multiple sources. A VM image additionally needs validated jump destinations and matching stack types on incoming paths.
+Format 5 records the condition and both arms of an `if`. The reader checks that the condition has type `bool`, that each referenced variable is in scope, and that every path through a value-returning function reaches a `return`. When only one arm returns, the reader also checks the statements after the `if`.
+
+For example, one arm prints `1` and returns `n + 1`, and the other prints `2` and returns `1 + n`. With the largest `i64` as `n`, both the original and reloaded IR print the selected number and stop at the addition in that arm. [Branch tests](../../src/ir/image_tests/branches.rs)
+
+Run `cargo test --lib ir::image_tests` to reproduce the comparison. The distribution format and CLI also need rules for loops, void and aggregate functions, ownership operations, and multiple sources. A VM image additionally needs validated jump destinations and matching stack types on incoming paths.
 
 ## Image validation and observability
 
