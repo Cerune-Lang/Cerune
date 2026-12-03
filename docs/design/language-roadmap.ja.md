@@ -27,7 +27,7 @@
 | 2 | 実行順の観測 [#282](https://github.com/Cerune-Lang/Cerune/issues/282) | 同じexampleの呼出し・分岐・戻り・停止について、4実行器と生成C・LLVM・QBE・WAT・Nativeで順番、NodeId、ソース位置を照合する。記録の有無で出力・終了状態・外部操作の回数が一致する。件数・バイト上限と記録先への書込み失敗も試す。 |
 | 3 | バイナリファイル入出力 [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | 指定ディレクトリでNUL・不正UTF-8を含むバイト列を読み取り、新規保存した内容をバイト単位で照合する。空、上限ちょうど、超過、読取り失敗、同名保存も各経路で比較する。小さなELFのヘッダを読んで既知の値を照合する例を残す。 |
 
-**公開の判定**　3件の試験を通した候補コミットについて、コンパイラ5対象と子プロセスruntime 2対象のアーカイブを展開して実行する。日英の変更点・移行方法・対応環境を記録し、タグからの配布試験、公開したファイルの版・SHA-256を確認してマイルストーンを閉じる。[v0.3.0候補の変更点](../distribution/v0.3.0-notes.ja.md)・[前版の配布試験](../distribution/release-readiness.ja.md)
+**公開の判定**　3件の試験を通した候補コミットについて、コンパイラ5対象と子プロセスruntime 2対象のアーカイブを展開して実行する。日英の変更点・移行方法・対応環境を記録し、タグからの配布試験、公開したファイルの版・SHA-256を確認してマイルストーンを閉じる。[v0.3.0の変更点](../distribution/v0.3.0-notes.ja.md)・[前版の配布試験](../distribution/release-readiness.ja.md)
 
 Tint-Stでトレースを表示する作業と、SymnexaでELFをリンクする作業は各プロジェクトで追跡します。本体との比較には使用した両方のコミットを記録します。次の配布機能は [IR・VM Imageの保存と読込み（#81）](https://github.com/Cerune-Lang/Cerune/issues/81)です。
 
@@ -101,7 +101,7 @@ NativeはLIRからSASHIMIの型付きProgramを構築し、同じProgramからAS
 | 一部実験済み | [Lean検証](lean-verification.ja.md) | u8のincrement・choose・advanceでHIR→Lean／HIR→MIRの対応と性質を検証。if・短絡・while／for・break／continue・入れ子・更新停止出自と明示上限内の完了まで対象。全言語・全lowering・処理系全体の証明や公開`emit-lean`は未実装 |
 | 一部実装済み | [SSA変換](mir-ssa.ja.md)・後続の最適化pass | scalar SSAと残存slotの表現・構造検証・観測テキスト・自動変換・Rust APIでの直接実行を実装。公開CLI・bundleもSSAに対応。SSA→MIR／Nativeも対応。MIR→SSA→MIRの有限例のLean検証も対応。定数畳み込みは設計済み・未実装で当面保留。一般の証明も後続 |
 | 実装済み | [LIRの観測・構造検証](lir-observation.ja.md) | `emit-lir`・`observe --lir`・検証器・両targetのexample比較。直接実行は調査を終えて保留 |
-| 配布済み | コンパイラのバイナリ v0.2.0 | Windows x64、Linux x64/arm64、macOS x64/arm64向けに公開。Ceruneプログラムのbuild/releaseやDarwin Native backendの実装とは別 |
+| 配布済み | コンパイラのバイナリ v0.3.0 | Windows x64、Linux x64/arm64、macOS x64/arm64向けに公開。Ceruneプログラムのbuild/releaseやDarwin Native backendの実装とは別 |
 | 一部実装 | [IR・VM・Nativeのbuild / release](owned-routes.ja.md)。Native build/release初版を実装済み | [#81](https://github.com/Cerune-Lang/Cerune/issues/81)の責務整理を基準に、完成成果物・配布を最適化と分ける |
 
 ## 着手順と技術的依存・後続候補
