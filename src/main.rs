@@ -865,7 +865,7 @@ fn print_help() {
            cerune project run <name> --manifest <path> --allow-read <project-directory> [run options] [-- <arguments...>]\n\
            cerune project init <new-directory>\n\
            cerune project list --manifest <path> [--json]\n\
-           cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--json]\n\
+           cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]\n\
            cerune project test <list|plan> --manifest <path> --tests <path> [--json]\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--json]\n\
            cerune project build native <name> --manifest <path> (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
