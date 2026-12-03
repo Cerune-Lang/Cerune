@@ -16,6 +16,17 @@ cerune project list --manifest examples/project/Cerune.toml
 
 指定したUTF-8のTOMLファイル1個を読みます。上限は65,536バイトです。ターゲットは名前順で表示します。末尾に `--json` を指定すると、`cerune-project-list-v1` 形式でプロジェクト、ソースルート、ターゲットを取得できます。エラーは標準エラーと終了コード1で伝えます。
 
+## カウンタを新規作成する（開発版）
+
+```sh
+cerune project init my-counter
+cd my-counter
+cerune project run count --manifest Cerune.toml --allow-read . -- -2
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+```
+
+既存の親ディレクトリの下に、新しい名前を指定します。CLIに同梱したカウンタ例から `src`、`tests`、2つのTOMLファイルを作成します。ディレクトリ名は自由で、ひな形のプロジェクト名は `counter`、アプリ名は `count` です。既存のファイルやディレクトリを指定すると、書込み前にエラーで終了します。上の例は `-1` を表示し、続くテストでは3ケースが通ります。
+
 ## 設定の書き方
 
 - `schema = 1`、`[project].name`、`[sources].roots`、1件以上の `[targets.<名前>]` を指定します。プロジェクト名とターゲット名にはASCII英数字、ハイフン、アンダースコアが使えます。`project.version` は任意の文字列、`project.default-target` は登録済みの名前です。どちらも省略できます。

@@ -42,6 +42,7 @@ cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 cerune check <file>
+cerune project init <new-directory>
 cerune project list --manifest <path> [--json]
 cerune project check --manifest <path> --allow-read <project-directory> [--json]
 cerune project test <list|plan> --manifest <path> --tests <path> [--json]

@@ -96,7 +96,13 @@ function smoke(plan, target, inputDir, outputDir) {
         const execution = run(exe, ['run', path.join(out, 'minimal.ceru')], env);
         assert.equal(execution.stdout, '7\n', 'minimal source output');
         assert.equal(execution.stderr, '', 'minimal source diagnostics');
-        const projectDir = path.resolve(__dirname, '../examples/project');
+        const projectDir = path.join(out, 'counter');
+        run(exe, ['project', 'init', 'counter'], env);
+        const suite = run(exe, ['project', 'test', '--manifest', 'Cerune.toml', '--tests', 'Cerune.test.toml', '--allow-read', '.', '--json'], env, projectDir);
+        const cases = JSON.parse(suite.stdout).tests;
+        assert.deepEqual(Object.keys(cases).sort(), ['count-unit', 'next-negative', 'next-overflow']);
+        for (const result of Object.values(cases)) assert.equal(result.passed, true);
+        assert.equal(suite.stderr, '', 'project test diagnostics');
         const planResult = run(exe, ['project', 'plan', 'count', '--manifest', 'Cerune.toml'], env, projectDir);
         assert.equal(planResult.stdout, [
             'target\tcount', 'entry\tsrc/main.ceru', 'route\thir', 'allow-read\t.',
@@ -121,7 +127,7 @@ if (require.main === module) {
         assert(planFile && target && !extra.length, 'usage: node compiler-archive-smoke.cjs <plan.json> <validate-plan|target> [artifacts new-output]');
         const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
         if (target === 'validate-plan') { assert(!input && !output); validatePlan(plan); console.log('Five native compiler archive targets planned'); }
-        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project plan and project run passed`); }
+        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project init, test, plan and run passed`); }
     } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 module.exports = {selectArchive, validatePlan, smoke, hosts};

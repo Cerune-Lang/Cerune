@@ -854,6 +854,7 @@ fn print_help() {
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--json]\n\
            cerune project run <name> --manifest <path> --allow-read <project-directory> [run options] [-- <arguments...>]\n\
+           cerune project init <new-directory>\n\
            cerune project list --manifest <path> [--json]\n\
            cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--json]\n\
            cerune project test <list|plan> --manifest <path> --tests <path> [--json]\n\

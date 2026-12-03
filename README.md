@@ -104,7 +104,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 ### プロジェクト管理
 
-1. [カウンタのひな形](examples/project)をディレクトリごと `my-counter` にコピーし、`cd my-counter` で移動します。
+1. 開発版では `cerune project init my-counter` を実行します。v0.4.0では[カウンタのひな形](examples/project)を `my-counter` にコピーします。どちらも `cd my-counter` で移動します。
 2. `src/main.ceru` の `fn main() -> void` に処理を書きます。アプリ名と入口は `Cerune.toml` の `[targets.count]`、テストの入力と期待値は `Cerune.test.toml` にあります。
 
 ひな形は次のコマンドで試せます。`--allow-read .` は、コンパイラがこのディレクトリの宣言済みソースを読むための許可です。
