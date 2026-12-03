@@ -16,10 +16,11 @@ This roadmap covers Cerune v0.3.0 and proposals for the next changes. [Language 
 
 The tag workflow unpacked and ran five compiler packages and two child-process runtime packages. The published files were checked against their SHA-256 digests. [v0.3.0 release notes](../distribution/v0.3.0-notes.en.md) · [Merge checks #262](https://github.com/Cerune-Lang/Cerune/issues/262) · [Execution tracing #282](https://github.com/Cerune-Lang/Cerune/issues/282) · [Distribution test results #312](https://github.com/Cerune-Lang/Cerune/issues/312)
 
-## Proposed next work
+## v0.4.0 release goal
 
-1. **Run a registered target by name.** The counter example has an application entry and separate test entries. First, design how a developer selecting `count` can inspect its entry `src/main.ceru`, the sources allowed for reading and the execution route before launch. Run that entry with the existing IR executor. With argument `-2`, the first comparison should produce the same `-1` as the current standalone command, `cerune run examples/project/src/main.ceru -- -2`. [Entry points and distribution targets #337](https://github.com/Cerune-Lang/Cerune/issues/337) · [Project CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)
-2. **For packaging, start with a saved IR program.** Use a small example to decide how to store its entry, types and source locations, and how to check versions, references and resource limits when loading it. Compare output and stopping location before and after saving, then identify the checks the VM image needs. [IR and VM images #81](https://github.com/Cerune-Lang/Cerune/issues/81)
+Run a registered application by name with the packaged CLI. In the counter example, `project plan count` shows the entry `src/main.ceru`, the source read permissions and the execution route. Passing `-2` to `project run count` prints `-1`. Run both commands with each of the five compiler packages and record the results. [Release checks #360](https://github.com/Cerune-Lang/Cerune/issues/360) · [Implementation #358](https://github.com/Cerune-Lang/Cerune/pull/358)
+
+Work on saved IR continues under #81. The experiment compares output, stop reasons and source locations before and after loading. A public `build ir` command belongs to a later release. [IR and VM image design #81](https://github.com/Cerune-Lang/Cerune/issues/81) · [IR experiment #359](https://github.com/Cerune-Lang/Cerune/pull/359)
 
 Tint-St tracks trace display and Symnexa tracks ELF linking. Record both repositories’ commits when comparing either project with Cerune. Cerune v0.3.0 provides the binary file operations. [Symnexa use case #243](https://github.com/Cerune-Lang/Cerune/issues/243)
 
@@ -149,6 +150,7 @@ The table groups outstanding work by use. [Open GitHub issues](https://github.co
 | Area | Issues | Remaining work |
 | --- | --- | --- |
 | Compilation and execution records | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | Inspect compile-time representations and the results of MIR and LIR transformations. |
+| v0.4.0 distribution | [#360](https://github.com/Cerune-Lang/Cerune/issues/360) | Inspect and run the counter example with the packaged CLI. |
 | Project management | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Running and building declared entries, selecting tests and routes, and designing the project CLI. |
 | Standard library and errors | [#341](https://github.com/Cerune-Lang/Cerune/issues/341), [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Public APIs for standard modules, recoverable failures and runtime stops. |
 | I/O and repeatable inputs | [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#104](https://github.com/Cerune-Lang/Cerune/issues/104), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | UTF-8 files and child processes are available. HIR, MIR, SSA, VM, Native, generated C, LLVM, QBE and WAT support binary I/O. Comparisons that avoid repeating external effects remain open. |

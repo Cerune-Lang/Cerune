@@ -16,10 +16,11 @@ Cerune v0.3.0で使える機能と、次に検討する作業を示します。[
 
 正式タグの配布試験では、コンパイラ5対象と子プロセスruntime 2対象を展開して実行し、公開ファイルのSHA-256を照合しました。[v0.3.0の変更点](../distribution/v0.3.0-notes.ja.md)・[マージ条件 #262](https://github.com/Cerune-Lang/Cerune/issues/262)・[実行トレース #282](https://github.com/Cerune-Lang/Cerune/issues/282)・[配布試験の結果 #312](https://github.com/Cerune-Lang/Cerune/issues/312)
 
-## 次の作業案
+## v0.4.0の公開目標
 
-1. **登録したターゲットを選んで実行する。** カウンタ例はアプリとテストにそれぞれ入口を持ちます。まず、開発者が指定した `count` から入口 `src/main.ceru`、読取りを許可したソース、実行経路を実行前に確認できる形を設計します。その入口を既存のIR実行器で動かし、引数 `-2` で単一ファイル実行と同じ `-1` が出ることを最初の比較にします。現在、アプリ単体の起動には `cerune run examples/project/src/main.ceru -- -2` を使います。[入口と配布対象 #337](https://github.com/Cerune-Lang/Cerune/issues/337)・[プロジェクトCLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)
-2. **配布では、保存したIRを読み戻す例から始める。** 小さなプログラムで、保存する入口・型・ソース位置と、読込み時に検査する版・参照・資源上限を決めます。保存前後で出力と停止位置を比較し、VM用の形式にも必要な検査を整理します。[IR・VM Imageの設計 #81](https://github.com/Cerune-Lang/Cerune/issues/81)
+配布版のCLIで、登録したアプリを名前で起動できるようにします。カウンタ例では、`project plan count` で入口 `src/main.ceru`、ソースの読取り範囲、実行経路を確認します。`project run count` に引数 `-2` を渡すと `-1` を出力します。この2操作をコンパイラの配布5対象で試し、結果を記録します。[公開判定 #360](https://github.com/Cerune-Lang/Cerune/issues/360)・[実装 #358](https://github.com/Cerune-Lang/Cerune/pull/358)
+
+保存したIRの実行は #81 で研究を続けます。テスト内で、保存前後の出力・停止理由・ソース位置を比較します。公開用の `build ir` は後続リリースで扱います。[IR・VM Imageの設計 #81](https://github.com/Cerune-Lang/Cerune/issues/81)・[IRの保存実験 #359](https://github.com/Cerune-Lang/Cerune/pull/359)
 
 Tint-Stのトレース表示とSymnexaのELFリンクは、各プロジェクトで使用したCeruneのコミットと利用側のコミットを記録して検証します。Cerune本体のバイナリI/Oはv0.3.0で利用できます。[Symnexaでの利用 #243](https://github.com/Cerune-Lang/Cerune/issues/243)
 
@@ -149,6 +150,7 @@ SSAは構築・直接実行・Nativeへの変換・有限例のLean検証まで�
 | 分野 | Issue | 未完了の内容 |
 | --- | --- | --- |
 | 生成過程 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | コンパイル時の表現と、MIR・LIRでの変換前後を観測する。 |
+| v0.4.0の配布 | [#360](https://github.com/Cerune-Lang/Cerune/issues/360) | 配布したCLIでカウンタ例の計画と起動を確認する。 |
 | プロジェクト管理 | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 登録した入口からの起動・ビルド、テスト対象と実行経路の選択、CLIの設計。 |
 | 標準ライブラリとエラー | [#341](https://github.com/Cerune-Lang/Cerune/issues/341), [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 標準モジュールの公開API、失敗を値で返す操作と停止する操作の設計。 |
 | 標準I/O・比較用入力 | [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#104](https://github.com/Cerune-Lang/Cerune/issues/104), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | UTF-8ファイルと子プロセスは利用可能。バイナリI/OはHIR・MIR・SSA・VM・Native・生成C・LLVM・QBE・WATで利用可能。外部操作を繰り返さずに経路を比較する方法が残る。 |
