@@ -91,6 +91,22 @@ The program first prints `Hello, Cerune!` and the results for two floating-point
 
 During development, replace `cerune` with `cargo run --quiet --`.
 
+### Project management
+
+[Cerune.toml](examples/project/Cerune.toml) names the entry file for each target. In the counter example, the `count` application has its `main` in `src/main.ceru`, and each of the two test targets has its own `main` under `tests/`. [Cerune.test.toml](examples/project/Cerune.test.toml) specifies each case's input, execution routes, expected output and termination.
+
+From the repository root, list the entry points, check the source files, inspect the test plan, then run it. `--allow-read .` grants access to the example directory for reading project sources.
+
+```sh
+cd examples/project
+cerune project list --manifest Cerune.toml
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+```
+
+The `next-overflow` case passes on HIR, MIR, SSA and VM when each prints `counting\n` and then stops with `integer-overflow` at line 1, column 41 of `src/counter.ceru`. [Project configuration](docs/design/project-core.en.md)
+
 ## Supported and Recommended Environments
 
 | Use case | Supported / recommended environment |

@@ -91,6 +91,22 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 開発中は`cerune`を`cargo run --quiet --`に置き換えられます。
 
+### プロジェクト管理
+
+[Cerune.toml](examples/project/Cerune.toml) にターゲットごとの入口を登録します。カウンタの例では、アプリの `count` は `src/main.ceru`、テスト用の2ターゲットはそれぞれ `tests/` 内のファイルに `main` を持ちます。[Cerune.test.toml](examples/project/Cerune.test.toml) で各ケースの入力・実行経路・期待する出力と終了結果を指定します。
+
+リポジトリのルートから、入口の一覧表示、ソースの検査、テスト計画の表示、実行の順に試せます。`--allow-read .` は、この例のソースを読むディレクトリを指定します。
+
+```sh
+cd examples/project
+cerune project list --manifest Cerune.toml
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+```
+
+`next-overflow` はHIR・MIR・SSA・VMの4経路で、停止前の出力が `counting\n`、停止理由が `integer-overflow`、位置が `src/counter.ceru` の1行41列と一致すれば合格です。[設定の書き方](docs/design/project-core.ja.md)
+
 ## 対応・推奨環境
 
 | 用途 | 対応・推奨環境 |
