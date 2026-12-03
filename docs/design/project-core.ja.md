@@ -159,4 +159,14 @@ node scripts/verify-project-counter.cjs <ceruneのパス> <プロジェクト> <
 
 スクリプトはカウンタ例の必須ケースが登録されていることを確認し、追加分を含む全ケースを全登録経路で実行します。次に、`count` のソースSHA-256をビルド記録と照合し、実行ファイルのコピーに `-2` を渡します。終了コード0、標準出力の3バイト `-1\n`、空の標準エラーがそろうと、全件の結果と実行したファイルのSHA-256をJSONで出力します。
 
+### カウンタを梱包して展開先で試す
+
+```sh
+node scripts/verify-project-counter.cjs <ceruneのパス> <プロジェクト> <ビルド先> --package count.tar.gz
+```
+
+Windows・Linuxのx64で、上の配布候補試験に続けて `cerune release native` で配布ディレクトリを作ります。ホストの `tar` で全体を圧縮し、新しいディレクトリに展開して各ファイルを梱包前の `SHA256SUMS` と照合します。展開した実行ファイルとビルド記録のSHA-256が候補試験の値と一致したら、展開先で `count` に `-2` を渡します。
+
+終了コード0、標準出力 `-1\n`、標準エラー0バイトを確認すると、指定した新規ファイルにアーカイブを保存します。標準出力のJSONには候補の全件テスト、展開先の実行結果、実行ファイルとアーカイブのSHA-256が入ります。Windows・LinuxのNative CIでは、この記録を `counter-distribution.json` として保存します。
+
 [プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338) · [テスト #339](https://github.com/Cerune-Lang/Cerune/issues/339) · [CLI #340](https://github.com/Cerune-Lang/Cerune/issues/340)

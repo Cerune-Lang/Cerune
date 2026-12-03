@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { archiveTool } = require('./archive-tool.cjs');
 
 function run(executable, args, cwd, timeout) {
   const result = spawnSync(executable, args, {
@@ -20,8 +21,7 @@ function hash(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-function verify(compilerPath, projectPath, buildPath, scratch) {
-  const compiler = fs.realpathSync(compilerPath);
+function verify(compiler, projectPath, buildPath, scratch) {
   const project = fs.realpathSync(projectPath);
   const target = {win32: 'x86_64-pc-windows-msvc', linux: 'x86_64-unknown-linux-gnu'}[process.platform];
   assert.ok(process.arch === 'x64' && target, 'requires x64 Windows or Linux');
@@ -78,11 +78,66 @@ function verify(compilerPath, projectPath, buildPath, scratch) {
   };
 }
 
+function packageCounter(compiler, buildDir, output, scratch, candidate) {
+  const packed = path.join(scratch, 'release');
+  const archive = path.join(scratch, 'count.tar.gz');
+  const extracted = path.join(scratch, 'extracted');
+  run(compiler, ['release', 'native', buildDir, '-o', packed], scratch, 60_000);
+  const sums = fs.readFileSync(path.join(packed, 'SHA256SUMS'), 'utf8');
+  const tar = archiveTool();
+  run(tar, ['-czf', archive, '-C', packed, '.'], scratch, 60_000);
+  fs.mkdirSync(extracted);
+  run(tar, ['-xzf', archive, '-C', extracted], scratch, 60_000);
+
+  // Compare to the checksums written by release native before archiving.
+  assert.equal(fs.readFileSync(path.join(extracted, 'SHA256SUMS'), 'utf8'), sums);
+  for (const line of sums.trimEnd().split('\n')) {
+    const fields = /^([0-9a-f]{64})  (.+)$/.exec(line);
+    assert.ok(fields, 'invalid release checksum record');
+    const [, expected, file] = fields;
+    assert.equal(hash(fs.readFileSync(path.join(extracted, file))), expected, file);
+  }
+  const release = JSON.parse(fs.readFileSync(path.join(extracted, 'release.json'), 'utf8'));
+  const entry = 'build/' + candidate.executable;
+  assert.equal(release.entry, entry);
+  assert.equal(release.target, candidate.target);
+  const manifestHash = hash(fs.readFileSync(path.join(extracted, 'build', 'manifest.json')));
+  assert.equal(manifestHash, candidate.build_manifest_sha256, 'build record changed after candidate verification');
+  const executable = path.join(extracted, entry);
+  const exeHash = hash(fs.readFileSync(executable));
+  assert.equal(exeHash, candidate.sha256, 'executable changed after candidate verification');
+  const stdout = run(executable, candidate.args, extracted, 10_000);
+  assert.deepEqual(stdout, Buffer.from(candidate.stdout), 'extracted stdout differs');
+  const archiveHash = hash(fs.readFileSync(archive));
+  fs.copyFileSync(archive, output, fs.constants.COPYFILE_EXCL);
+  return {
+    archive: path.basename(output), archive_sha256: archiveHash, entry, executable_sha256: exeHash,
+    build_manifest_sha256: manifestHash, args: candidate.args, stdout: stdout.toString(), stderr: '', exit_code: 0,
+  };
+}
+
 function main(args) {
-  if (args.length !== 3) throw new Error('usage: node verify-project-counter.cjs <cerune> <project-directory> <native-build-directory>');
+  const [cliPath, project, buildPath, option, archivePath] = args;
+  if (args.length !== 3 && !(args.length === 5 && option === '--package' && archivePath.endsWith('.tar.gz'))) {
+    throw new Error('usage: node verify-project-counter.cjs <cerune> <project-directory> <native-build-directory> [--package <new-file.tar.gz>]');
+  }
+  const compiler = fs.realpathSync(cliPath);
+  const build = fs.realpathSync(buildPath);
+  let output;
+  if (archivePath) {
+    output = path.join(fs.realpathSync(path.dirname(archivePath)), path.basename(archivePath));
+    const relative = path.relative(build, output);
+    assert.ok(relative.startsWith('..' + path.sep) || path.isAbsolute(relative), 'archive must be outside the build directory');
+    assert.ok(!fs.existsSync(output), 'output archive already exists');
+  }
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cerune-counter-'));
   try {
-    console.log(JSON.stringify(verify(...args, scratch), null, 2));
+    const verification = verify(compiler, project, build, scratch);
+    const report = output ? {
+      schema: 'cerune-counter-distribution-v1', verification,
+      distribution: packageCounter(compiler, build, output, scratch, verification.candidate),
+    } : verification;
+    console.log(JSON.stringify(report, null, 2));
   } finally {
     fs.rmSync(scratch, {recursive: true, force: true});
   }

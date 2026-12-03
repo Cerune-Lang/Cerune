@@ -141,6 +141,7 @@ jobs:
           set -o pipefail
           timeout --kill-after=10s 20m cargo test ${{ matrix.tests }} 2>&1 | tee "target/linux-${{ matrix.suite }}.log"
         env:
+          CERUNE_TEST_COUNTER_RECEIPT: target/counter-distribution.json
           CERUNE_TEST_TRACE: "1"
           CERUNE_TEST_CC: clang
           CERUNE_TEST_ASM_CLANG: clang
@@ -197,6 +198,7 @@ jobs:
           name: linux-${{ matrix.suite }}-observations
           path: |
             target/linux-${{ matrix.suite }}.log
+            target/counter-distribution.json
             target/linux-native-arguments.log
             target/linux-native-files.log
             target/linux-native-files-os.log
@@ -357,6 +359,7 @@ jobs:
           cargo test @testArgs 2>&1 | Tee-Object "target/windows-${{ matrix.suite }}.log"
           exit $LASTEXITCODE
         env:
+          CERUNE_TEST_COUNTER_RECEIPT: target/counter-distribution.json
           CERUNE_TEST_TRACE: "1"
           CERUNE_TEST_CC: clang
           CERUNE_TEST_LLVM_CLANG: clang
@@ -423,6 +426,7 @@ jobs:
           name: windows-${{ matrix.suite }}-observations
           path: |
             target/windows-${{ matrix.suite }}.log
+            target/counter-distribution.json
             target/windows-native-arguments.log
             target/windows-native-files.log
             target/windows-native-files-os.log
