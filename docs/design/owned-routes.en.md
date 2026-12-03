@@ -102,19 +102,22 @@ Retain known expectations, IR/VM comparisons, and Native execution tests on supp
 
 ## Saving and reloading a small IR program (#81)
 
-The test writes compiler-produced IR to a JSON file, loads its statements and expressions, and runs them with the existing IR executor. The entry is a sequence of top-level statements. The experiment encodes i64 and bool values, variable declarations and reads, i64 addition, and print statements.
+The test writes compiler-produced IR to a JSON file, loads its statements and expressions, and runs them with the existing IR executor. The entry is a sequence of top-level statements. The experiment encodes i64 and bool values, variable declarations, reads and assignments, i64 addition, and print statements.
 
 | Source calculation | Expected before and after loading |
 | --- | --- |
 | `print(7);` followed by `print(40 + 2);` | Print `7`, then `42`, and finish |
 | `value: i64 = 40; print(value + 2);` | Read the declared `value` and print `42`. The declaration and read retain their IDs, types and source locations. |
+| `mut value: i64 = 40; value = value + 2; print(value);` | Read the previous value `40` on the right-hand side and print the updated value `42`. |
 | Print `7`, then evaluate `9223372036854775807 + 1` | Keep `7\n` on stdout. Match `integer-overflow` and the addition's NodeId and Span. Resolve the saved source to line 3, column 7 of `sum.ceru`. |
 
 The reader checks format and semantics versions, entry kind, typed operations, unique NodeIds, SourceId, and UTF-8 byte ranges in the embedded source. The experiment accepts at most 16 KiB and NodeIds 0 through 63. It restores and checks the string and array budgets and the call depth limit. It uses the source text to locate diagnostics. Changing only the embedded text to `10 + 1` still gives `42` when the saved IR executes `40 + 2`. [Implementation and rejection tests](../../src/ir/image_tests.rs)
 
-The format 2 reader checks the initializer's type before registering the declaration's BindingId (0 through 63), name and type. At each read, it looks up the ID and checks the recorded name and type. For example, the reader rejects a bool variable used as the left operand of i64 addition. Tests also cover self-references, forward references and duplicate IDs. The reader still accepts integer prints and additions saved in format 1.
+The reader checks the initializer's type before registering the declaration's BindingId (0 through 63), name and type. At each read, it looks up the ID and checks the recorded name and type. For example, the reader rejects a bool variable used as the left operand of i64 addition. Tests also cover self-references, forward references and duplicate IDs.
 
-Run `cargo test --lib ir::image_tests` to reproduce the comparison. A next step is to check that an assignment targets a mutable variable and supplies a value of its declared type. The distribution format and CLI also need rules for functions, ownership operations, and multiple sources. A VM image additionally needs validated jump destinations and matching stack types on incoming paths.
+Format 3 stores the target ID, name, type and right-hand expression for each assignment. The reader checks the original declaration for `mut` and checks the type of the expression. If addition on the right overflows during execution, the program stops at that addition and retains prior output. The reader also accepts format 1 integer prints and additions and format 2 declarations and reads.
+
+Run `cargo test --lib ir::image_tests` to reproduce the comparison. The distribution format and CLI also need rules for functions, ownership operations, and multiple sources. A VM image additionally needs validated jump destinations and matching stack types on incoming paths.
 
 ## Image validation and observability
 

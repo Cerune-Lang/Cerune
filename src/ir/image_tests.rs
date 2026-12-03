@@ -1,5 +1,8 @@
 //! Private round-trip experiment for scalar bindings, print and checked i64 addition.
-use super::{BinaryOp, BindingId, Expr, ExprKind, NodeId, Program, Statement, StatementKind, Type};
+use super::{
+    AssignmentTarget, BinaryOp, BindingId, Expr, ExprKind, NodeId, Program, Statement,
+    StatementKind, Type,
+};
 use crate::{
     ir_executor,
     source::{SourceFile, SourceMap, Span},
@@ -48,6 +51,10 @@ struct Node<T> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
+    Assign {
+        target: Binding,
+        value: Node<Value>,
+    },
     PrintI64(Node<Value>),
     PrintBool(Node<Value>),
     Bind {
@@ -167,12 +174,20 @@ fn encode(
                 mutable: *mutable,
                 value: encode_value(value)?,
             },
+            StatementKind::Assignment { target, value }
+                if target.projections.is_empty() && target.root_ty == target.ty =>
+            {
+                Operation::Assign {
+                    target: Binding::encode(target.id, &target.name, &target.ty)?,
+                    value: encode_value(value)?,
+                }
+            }
             _ => return Err("unsupported statement"),
         };
         statements.push(node(statement.id, statement.span, op)?);
     }
     Ok(Image {
-        format_version: 2,
+        format_version: 3,
         semantics_version: 1,
         source_name: source.name().into(),
         source_text: source.text().into(),
@@ -187,7 +202,7 @@ struct Decoder<'a> {
     format_version: u16,
     source: &'a SourceFile,
     ids: HashSet<NodeId>,
-    bindings: HashMap<BindingId, Binding>,
+    bindings: HashMap<BindingId, (Binding, bool)>,
 }
 
 impl Decoder<'_> {
@@ -208,6 +223,18 @@ impl Decoder<'_> {
         ))
     }
 
+    fn resolve(&self, reference: &Binding) -> Result<(BindingId, bool), &'static str> {
+        let id = BindingId(reference.id as usize);
+        let (declared, mutable) = self.bindings.get(&id).ok_or("unknown binding id")?;
+        if reference.ty != declared.ty {
+            return Err("binding reference type mismatch");
+        }
+        if reference.name != declared.name {
+            return Err("binding reference name mismatch");
+        }
+        Ok((id, *mutable))
+    }
+
     fn typed_value(&mut self, node: Node<Value>, expected: Scalar) -> Result<Expr, &'static str> {
         let expr = self.value(node)?;
         if expr.ty != expected.ir() {
@@ -222,16 +249,9 @@ impl Decoder<'_> {
             Value::I64(n) => (I64, ExprKind::Integer(n.into())),
             Value::Bool(b) => (Type::Bool, ExprKind::Boolean(b)),
             Value::Read(reference) => {
-                let binding = BindingId(reference.id as usize);
-                let declared = self.bindings.get(&binding).ok_or("unknown binding id")?;
-                if reference.ty != declared.ty {
-                    return Err("binding reference type mismatch");
-                }
-                if reference.name != declared.name {
-                    return Err("binding reference name mismatch");
-                }
+                let (binding, _) = self.resolve(&reference)?;
                 (
-                    declared.ty.ir(),
+                    reference.ty.ir(),
                     ExprKind::Variable {
                         id: binding,
                         name: reference.name,
@@ -265,6 +285,26 @@ impl Decoder<'_> {
             Operation::PrintBool(value) => StatementKind::Print {
                 value: self.typed_value(value, Scalar::Bool)?,
             },
+            Operation::Assign { target, value } => {
+                if self.format_version < 3 {
+                    return Err("assignment requires format 3");
+                }
+                let (id, mutable) = self.resolve(&target)?;
+                if !mutable {
+                    return Err("assignment to immutable binding");
+                }
+                let value = self.typed_value(value, target.ty)?;
+                StatementKind::Assignment {
+                    target: AssignmentTarget {
+                        id,
+                        name: target.name,
+                        root_ty: target.ty.ir(),
+                        projections: Vec::new(),
+                        ty: target.ty.ir(),
+                    },
+                    value,
+                }
+            }
             Operation::Bind {
                 declaration,
                 mutable,
@@ -283,7 +323,11 @@ impl Decoder<'_> {
                     ty: declaration.ty.ir(),
                     value,
                 };
-                if self.bindings.insert(binding, declaration).is_some() {
+                if self
+                    .bindings
+                    .insert(binding, (declaration, mutable))
+                    .is_some()
+                {
                     return Err("duplicate binding id");
                 }
                 kind
@@ -303,7 +347,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         return Err("image too large");
     }
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1 | 2) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=3) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     if image.string_heap_limit > super::DEFAULT_STRING_HEAP_LIMIT
@@ -339,6 +383,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     ))
 }
 
+const REASSIGN: &str = "mut value: i64 = 40;\nvalue = value + 2;\nprint(value);\n";
 const BINDING_SUM: &str = "value: i64 = 40;\nprint(value + 2);\n";
 const SUM: &str = "print(7);\nprint(40 + 2);\n";
 const OVERFLOW: &str = "// 加算\r\nprint(7);\r\nprint(9223372036854775807 + 1);\r\nprint(9);\r\n";
@@ -360,6 +405,12 @@ fn saved_ir_preserves_output_stop_and_origins() {
     for (case, text, stdout) in [
         ("sum", SUM, Some("7\n42\n")),
         ("binding", BINDING_SUM, Some("42\n")),
+        ("reassign", REASSIGN, Some("42\n")),
+        (
+            "copy_before_assignment",
+            "mut flag: bool = false; saved: bool = flag; flag = true; print(saved); print(flag); flag = saved; print(flag);",
+            Some("false\ntrue\nfalse\n"),
+        ),
         (
             "references",
             "on: bool = true; mut a: i64 = 40; b: i64 = a; print(on); print(b + 2);",
@@ -417,7 +468,7 @@ fn malformed_images_are_rejected_before_execution() {
     let (image, _) = compiled(OVERFLOW);
     let original = serde_json::to_value(&image).unwrap();
     for (field, invalid) in [
-        ("/format_version", json!(3)),
+        ("/format_version", json!(4)),
         ("/semantics_version", json!(2)),
         ("/entry", json!({"function": 0})),
         ("/call_depth_limit", json!(0)),
@@ -544,4 +595,67 @@ fn version_one_accepts_its_original_print_programs() {
         load(bytes.as_slice()).unwrap_err(),
         "unsupported version 1 statement"
     );
+}
+
+#[test]
+fn validate_assignment_against_the_declaration_and_format_version() {
+    use serde_json::json;
+    let (image, _) = compiled(REASSIGN);
+    let original = serde_json::to_value(image).unwrap();
+    for (field, replacement, reason) in [
+        (
+            "/entry/top_level/0/op/bind/mutable",
+            json!(false),
+            "assignment to immutable binding",
+        ),
+        (
+            "/entry/top_level/1/op/assign/target/id",
+            json!(63),
+            "unknown binding id",
+        ),
+        (
+            "/entry/top_level/1/op/assign/target/name",
+            json!("other"),
+            "binding reference name mismatch",
+        ),
+        (
+            "/entry/top_level/1/op/assign/target/ty",
+            json!("bool"),
+            "binding reference type mismatch",
+        ),
+        (
+            "/entry/top_level/1/op/assign/value/op",
+            json!({"bool": true}),
+            "expression type mismatch",
+        ),
+        ("/format_version", json!(2), "assignment requires format 3"),
+    ] {
+        let mut damaged = original.clone();
+        *damaged.pointer_mut(field).unwrap() = replacement;
+        let bytes = serde_json::to_vec(&damaged).unwrap();
+        assert_eq!(load(bytes.as_slice()).unwrap_err(), reason, "{field}");
+    }
+    let (mut older, expected) = compiled(BINDING_SUM);
+    older.format_version = 2;
+    let bytes = serde_json::to_vec(&older).unwrap();
+    assert_eq!(load(bytes.as_slice()).unwrap().0, expected);
+}
+
+#[test]
+fn failing_assignment_stops_at_the_rhs_and_keeps_prior_output() {
+    let (image, original) =
+        compiled("mut n: i64 = 9223372036854775807;\nprint(n);\nn = n + 1;\nprint(0);");
+    let bytes = serde_json::to_vec(&image).unwrap();
+    let (restored, sources, limit) = load(bytes.as_slice()).unwrap();
+    let stop = ir_executor::run_with_call_limit(&restored, limit).unwrap_err();
+    assert_eq!(
+        stop,
+        ir_executor::run_with_call_limit(&original, limit).unwrap_err()
+    );
+    assert_eq!(stop.output(), "9223372036854775807\n");
+    let failure = stop.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "integer-overflow");
+    let (file, pos) = sources.resolve(failure.span).unwrap();
+    assert_eq!((file.name(), pos.line(), pos.column()), ("sum.ceru", 3, 5));
+    assert_eq!(sources.slice(failure.span), Some("n + 1"));
 }
