@@ -1,4 +1,6 @@
 mod aggregates;
+#[cfg(test)]
+mod image_tests;
 mod input;
 mod ownership;
 pub(crate) mod string_usage;

@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-**[Native build](native-build.en.md) and [Native release](native-release.en.md) are implemented. IR/VM build/release, saved Image loading, and the Lean backend remain unimplemented.**
+**[Native build](native-build.en.md) and [Native release](native-release.en.md) are implemented. IR/VM build/release, loading distributed Images, and the Lean backend remain unimplemented.**
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -99,6 +99,19 @@ The running OS must not silently determine the target or output behavior. Missin
 
 Development tests invoking external tools do not expand the user-facing CLI contract.
 Retain known expectations, IR/VM comparisons, and Native execution tests on supported targets. An unexecuted route is not a successful test.
+
+## Saving and reloading a small IR program (#81)
+
+The test writes compiler-produced IR to a JSON file, loads its statements and expressions, and runs them with the existing IR executor. The entry is a sequence of top-level statements. The experiment encodes printing, i64 literals, and i64 addition.
+
+| Source calculation | Expected before and after loading |
+| --- | --- |
+| `print(7);` followed by `print(40 + 2);` | Print `7`, then `42`, and finish |
+| Print `7`, then evaluate `9223372036854775807 + 1` | Keep `7\n` on stdout. Match `integer-overflow` and the addition's NodeId and Span. Resolve the saved source to line 3, column 7 of `sum.ceru`. |
+
+The reader checks format and semantics versions, entry kind, typed operations, unique NodeIds, SourceId, and UTF-8 byte ranges in the embedded source. The experiment accepts at most 16 KiB and NodeIds 0 through 63. It restores and checks the string and array budgets and the call depth limit. It uses the source text to locate diagnostics. Changing only the embedded text to `10 + 1` still gives `42` when the saved IR executes `40 + 2`. [Implementation and rejection tests](../../src/ir/image_tests.rs)
+
+Run `cargo test --lib ir::image_tests` to reproduce the comparison. The next check is that a variable refers to a declared binding of the expected type. The distribution format and CLI also need rules for functions, ownership operations, and multiple sources. A VM image additionally needs validated jump destinations and matching stack types on incoming paths.
 
 ## Image validation and observability
 

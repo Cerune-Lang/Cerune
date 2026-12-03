@@ -9,7 +9,7 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 実行方式や暗黙の最適化を選ぶ操作ではありません。
 
 現行実装には`run`／`run-ir`、`run-mir`、`run-vm`、各`emit-*`と、[観測bundleを保存する`observe`](observation-bundle.ja.md)があります。
-**[Native build](native-build.ja.md)と[Native release](native-release.ja.md)は実装済みです。IR/VMのbuild・release、Imageの保存・読み込み、Lean backendは未実装です。**
+**[Native build](native-build.ja.md)と[Native release](native-release.ja.md)は実装済みです。IR/VMのbuild・release、配布用Imageの読み込み、Lean backendは未実装です。**
 以下の図の破線は計画を示します。言語機能の対応状況は経路ごとに別途管理します。
 動的配列はIR・MIR・VM・C・LLVM・QBE・WAT・Windows/Linux ASM・自前Objectで対応済みです。[IR段階設計](ir-stages.ja.md)のMIR生成・独立実行は実装済みです。これは新しいbuild／releaseの配布routeを確定するものではありません。
 
@@ -100,6 +100,19 @@ Nativeは外部リンカを使ってもCerune-ownedです。Ceruneが明示し�
 
 開発用テストが外部ツールを起動することと、利用者向けCLIの責務は別です。
 既知の期待値、IR・VMとの比較、対象環境でのNative実行を継続します。未実行の経路を成功とは数えません。
+
+## 小さなIRを保存して読み戻す実験（#81）
+
+試験ではコンパイラが作ったIRをJSONファイルに保存し、読み戻した文と式を既存のIR実行器で実行します。入口はトップレベルの文列です。保存する操作は `print`、`i64` リテラル、`i64` 加算の3つです。
+
+| ソースで試す計算 | 保存前後で照合する結果 |
+| --- | --- |
+| `print(7);` の後に `print(40 + 2);` | 順に `7`、`42` を表示して終了 |
+| `7` を表示し、`9223372036854775807 + 1` を計算 | 表示済みの `7\n`、停止理由 `integer-overflow`、加算のNodeIdとSpanが一致。保存した本文から `sum.ceru` の3行7列を復元 |
+
+読み手は形式と意味の版、入口、型付きの操作、重複するNodeId、SourceId、本文内のUTF-8バイト範囲を確認します。実験用の上限はファイル16 KiB、NodeIdは0〜63です。文字列・配列の予算と呼出し深さも保存し、読込み時に検査します。本文は診断位置の照合に使います。保存した本文だけを `10 + 1` に書き換えても、読み戻したIRの `40 + 2` は `42` を返します。[実装と異常系テスト](../../src/ir/image_tests.rs)
+
+`cargo test --lib ir::image_tests` で再現できます。次の検証対象は、変数参照が宣言済みの束縛を指し、その型と一致することです。配布用の形式とCLIは、関数・所有操作・複数ソースの検証を含めて決めます。VMではさらに命令のジャンプ先と各経路のスタック型を照合します。
 
 ## Imageの検証と可観測性
 
