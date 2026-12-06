@@ -122,6 +122,8 @@ cerune project run count --manifest examples/project/Cerune.toml --allow-read ex
 
 For this counter, `plan` reads only the manifest. It shows the entry `src/main.ceru` for `count`, the `hir` route, the directory to grant for source reads, and the declared roots `src` and `tests`. Append `--json` for the `cerune-project-run-plan-v1` report.
 
+Both `project plan` and `project run` accept `--route hir|mir|ssa|vm`. HIR is the default. For example, `cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project --route vm -- -2` executes the registered entry on the bytecode VM and prints `-1`. Each invocation runs the application once. File requests, process registrations and source positions apply on every route.
+
 Pass a registered target of `kind = "application"` to `run`. It reads the manifest afresh, checks the physical files for all registered entries, then checks the selected entry and its imports and passes that compilation to the IR executor. The example prints `-1`, or `5` with no arguments.
 
 `--allow-read` authorizes compiler source reads. Use `--file-root` for application file access and `--process-config` for subprocesses. As with standalone `run`, `--trace` records execution and everything after the first `--` is an application argument.

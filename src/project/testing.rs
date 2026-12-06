@@ -67,6 +67,13 @@ pub enum Route {
 }
 
 impl Route {
+    pub fn parse(name: &str) -> Result<Self, String> {
+        [Self::Hir, Self::Mir, Self::Ssa, Self::Vm]
+            .into_iter()
+            .find(|route| route.name() == name)
+            .ok_or_else(|| "expected a project execution route: hir, mir, ssa, or vm".into())
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Hir => "hir",

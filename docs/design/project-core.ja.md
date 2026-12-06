@@ -122,6 +122,8 @@ cerune project run count --manifest examples/project/Cerune.toml --allow-read ex
 
 `plan` は設定ファイルだけを読み、`count` の入口 `src/main.ceru`、実行経路 `hir`、起動時に指定する読取り許可のディレクトリ、宣言されたルート `src`・`tests` を表示します。末尾に `--json` を付けると `cerune-project-run-plan-v1` 形式で取得できます。
 
+`project plan` と `project run` は `--route hir|mir|ssa|vm` で経路を選べます。既定は HIR です。たとえば `cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project --route vm -- -2` は登録済みの入口をバイトコード VM で1回実行し、`-1` を表示します。どの経路でも同じファイル名と子プロセス名を照合し、停止したソース位置を記録します。
+
 `run` には `kind = "application"` の登録名を指定します。指定した設定を読み直し、全入口の実ファイルを確認してから、選んだ入口とそのimport先を検査します。その結果をIR実行器に渡します。上の例は `-1`、引数を省くと `5` を表示します。
 
 `--allow-read` はコンパイラがソースを読む許可です。アプリからのファイル操作には `--file-root`、子プロセスの起動には `--process-config` を明示します。通常の `run` と同じく、`--trace` で実行を記録でき、最初の `--` より後はすべてアプリの引数になります。
