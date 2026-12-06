@@ -11,7 +11,7 @@
 | 順 | 作業 | 何を実行して確かめるか |
 | --- | --- | --- |
 | 1 | 文字列はバイト添字で読み、[Unicodeスカラー値の個数](../../examples/string_scalar_count.ceru)も取得できる。標準モジュールは文字列を各幅の符号付き・符号なし整数や f32・f64 に変換する。 | 同じ UTF-8 入力を各経路に渡し、結合文字、NUL、数値の上下限、書式不正の結果を比較する。 |
-| 2 | ローカル依存と固定Git依存に[必要なパッケージ名・版](project-core.ja.md)を指定し、公開名・再エクスポートを使える。登録アプリのテストでは空のSQLite DBと[ローカルのTCP相手](../../examples/network/README.md)を指定し、Nativeの候補と展開後にも同じ入力を渡せる。 | 温度変換例ではアプリとライブラリを別の場所に移し、Nativeで再ビルドする。入口、依存ロック、読み込んだソース、実行結果を移動前と照合する。[プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338) |
+| 2 | [依存するライブラリ](project-core.ja.md)をローカルのディレクトリ、固定 Git コミット、ソースパッケージから読み込める。配布一覧から名前と版の範囲で選び、`Cerune.lock` に固定できる。登録アプリの試験では SQLite の初期行・期待行と [TCP の相手](../../examples/network/README.md) を指定できる。 | 温度変換例ではアプリとライブラリを別の場所に移し、Nativeで再ビルドする。入口、依存ロック、読み込んだソース、実行結果を移動前と照合する。[プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338) |
 | 3 | [満杯時の予約と再試行](../../examples/dynamic_arrays/reserve_retry.ceru)、ループ中の[読み取り専用の借用](../../examples/dynamic_arrays/borrowed_range.ceru)、[関数への読み取り専用スライスの受け渡し](slice-parameters.ja.md)、汎用 `Option` / `Result` は実装済み。実行時停止の捕捉が残る。 | コピー後の独立性、借用中の操作、評価順、失敗直前までの出力・停止理由・ソース位置を比較する。[エラーと回復 #341](https://github.com/Cerune-Lang/Cerune/issues/341) |
 | 4 | 起動時に指定した [SQLite データベースでパラメーター付きSQLを実行](sqlite.ja.md)できる。[TCPの受信例](../../examples/sqlite/app/tcp_blob.ceru)では、受信した4バイトをBLOBとして保存し、コミット後に返信する。 | 経路ごとに新しい試験用 DB で同じ処理を行い、返った行の値・型・順序、取り消し後に残った行、`--trace-db` が示すSQLの呼出し位置と実行順を照合する。 |
 | 5 | [TCPクライアント](tcp-client.ja.md)はHIR・MIR・SSA・VM・生成C・LLVM・QBE・WAT・Nativeで登録先へ接続し、送受信・切断できる。[待受けの例](../../examples/network/echo_server.ceru)は同じ名前で順番に接続を受け取る。Nativeのビルド・配布記録から、リンクしたTCPランタイムの対象OSとSHA-256を照合できる。 | ローカルの試験用サーバーで分割受信・切断を再現する。各経路に同じ入力を与え、出力と `--trace-tcp` の呼出し位置・転送数・EOF・成否を照合する。 |
