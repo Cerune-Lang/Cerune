@@ -157,7 +157,7 @@ jobs:
           CERUNE_TEST_TCP_CLANG: clang
           CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
         run: |
-          cargo rustc --locked --lib --features tcp-c-abi --crate-type staticlib
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
           cargo test --locked --test tcp_client -- --include-ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
@@ -385,7 +385,7 @@ jobs:
           CERUNE_TEST_TCP_CLANG: clang
           CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
         run: |
-          cargo rustc --locked --lib --features tcp-c-abi --crate-type staticlib
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --test tcp_client -- --include-ignored
       - name: Compare QBE arguments and files

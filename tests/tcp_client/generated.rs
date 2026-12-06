@@ -16,8 +16,14 @@ fn checked(cmd: &mut Command) -> Output {
 }
 
 #[test]
-#[ignore = "requires an explicit target, Clang and a tcp-c-abi static library"]
-fn c_client_links_and_matches_the_interpreted_exchange() {
+#[ignore = "requires a target, Clang and a static library with tcp-c-abi and process-c-abi"]
+fn c_and_llvm_clients_match_the_interpreted_exchange() {
+    for (emit, ext) in [("emit-c", "c"), ("emit-llvm", "ll")] {
+        check_client(emit, ext);
+    }
+}
+
+fn check_client(emit: &str, extension: &str) {
     let target = env::var("CERUNE_TEST_TCP_TARGET").unwrap();
     let windows = match target.as_str() {
         "x86_64-unknown-linux-gnu" => false,
@@ -51,10 +57,25 @@ fn c_client_links_and_matches_the_interpreted_exchange() {
     };
     let dir = tempfile::tempdir().unwrap();
     let executable = dir.path().join(if windows { "echo.exe" } else { "echo" });
-    let c = dir.path().join("echo.c");
-    let link = |source: &Path, exe: &Path| {
+    let c = dir.path().join(format!("echo.{extension}"));
+    let probe_file = dir.path().join("probe.c");
+    let link = |source: &Path, exe: &Path, trace_runtime: Option<&Path>| {
+        let mut compiler = Command::new(&clang);
+        if extension == "ll" && windows {
+            // Clang appends the installed MSVC version to the specified triple.
+            let module = fs::read_to_string(source).unwrap();
+            assert!(
+                module
+                    .lines()
+                    .any(|line| line == format!("target triple = \"{target}\""))
+            );
+            compiler.arg("-Wno-override-module");
+        }
+        if let Some(runtime) = trace_runtime {
+            compiler.arg(runtime);
+        }
         checked(
-            Command::new(&clang)
+            compiler
                 .args([
                     "-target",
                     &target,
@@ -63,6 +84,9 @@ fn c_client_links_and_matches_the_interpreted_exchange() {
                     "-D_CRT_SECURE_NO_WARNINGS",
                 ])
                 .arg(source)
+                .arg(&probe_file)
+                .arg("-I")
+                .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/net/abi"))
                 .arg(&archive)
                 .args(libs)
                 .arg("-o")
@@ -71,7 +95,7 @@ fn c_client_links_and_matches_the_interpreted_exchange() {
     };
     checked(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
-            .args(["emit-c", EXAMPLE, "--target", &target, "-o"])
+            .args([emit, EXAMPLE, "--target", &target, "-o"])
             .arg(&c),
     );
     // Read the last operation before the generated entry closes its context.
@@ -93,16 +117,40 @@ fn c_client_links_and_matches_the_interpreted_exchange() {
         })
         .expect("disconnect call in the example's bytecode");
 
-    let close = "    cerune_tcp_v1_destroy(cerune_tcp_context);";
-    assert_eq!(text.matches(close).count(), 1);
     let probe = format!(
-        "    cerune_tcp_report_v1 r;\n    if (cerune_tcp_v1_last_report(cerune_tcp_context,&r) || cerune_array_live_bytes) return 96;\n    if (argc>1 && (r.operation!=CERUNE_TCP_DISCONNECT || r.endpoint!=0 || r.result.status!=0 || r.origin.node!={node} || r.origin.source!={source_id} || r.origin.start!={start} || r.origin.end!={end})) {{ fprintf(stderr, \"TCP report op=%llu node=%llu (expected {node}) source=%llu start=%llu end=%llu\\n\",(unsigned long long)r.operation,(unsigned long long)r.origin.node,(unsigned long long)r.origin.source,(unsigned long long)r.origin.start,(unsigned long long)r.origin.end); return 97; }}\n{close}",
+        r#"#include "cerune_tcp_v1.h"
+#include <stdlib.h>
+void check_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, int argc) {{
+    cerune_tcp_report_v1 r;
+    if (cerune_tcp_v1_last_report(ctx, &r) || live) exit(96);
+    if (argc > 1 && (r.operation != CERUNE_TCP_DISCONNECT || r.endpoint != 0 ||
+        r.result.status != 0 || r.origin.node != {node} || r.origin.source != {source} ||
+        r.origin.start != {start} || r.origin.end != {end})) exit(97);
+}}
+"#,
+        source = span.source_id().index(),
         start = span.start(),
-        end = span.end(),
-        source_id = span.source_id().index()
+        end = span.end()
     );
-    fs::write(&c, text.replace(close, &probe)).unwrap();
-    link(&c, &executable);
+    fs::write(&probe_file, probe).unwrap();
+    let (close, observe) = if extension == "c" {
+        (
+            "    cerune_tcp_v1_destroy(cerune_tcp_context);",
+            "    extern void check_tcp(cerune_tcp_context_v1 *, uint64_t, int);\n    check_tcp(cerune_tcp_context,cerune_array_live_bytes,argc);",
+        )
+    } else {
+        (
+            "  call void @cerune_tcp_v1_destroy(ptr %tcp.ctx)",
+            "  %live = load i64, ptr @cerune.array.live\n  call void @check_tcp(ptr %tcp.ctx, i64 %live, i32 %argc)",
+        )
+    };
+    assert_eq!(text.matches(close).count(), 1);
+    let mut observed = text.replace(close, &format!("{observe}\n{close}"));
+    if extension == "ll" {
+        observed.push_str("\ndeclare void @check_tcp(ptr, i64, i32)\n");
+    }
+    fs::write(&c, observed).unwrap();
+    link(&c, &executable, None);
     for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
         echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
     }
@@ -110,26 +158,103 @@ fn c_client_links_and_matches_the_interpreted_exchange() {
         checked(&mut Command::new(&executable)).stdout,
         b"Unregistered{}\n"
     );
-    for args in [
-        &["--cerune-runtime-v1", "--tcp-config", "--"][..],
-        &[
-            "--cerune-runtime-v1",
-            "--tcp-config",
-            "one",
-            "--tcp-config",
-            "two",
-            "--",
-        ],
+    for (reason, args) in [
+        (
+            "missing-value",
+            &["--cerune-runtime-v1", "--tcp-config", "--"][..],
+        ),
+        (
+            "duplicate-setting",
+            &[
+                "--cerune-runtime-v1",
+                "--tcp-config",
+                "one",
+                "--tcp-config",
+                "two",
+                "--",
+            ],
+        ),
     ] {
         let out = Command::new(&executable).args(args).output().unwrap();
         assert!(!out.status.success());
         assert!(out.stdout.is_empty());
+        let diagnostic = String::from_utf8(out.stderr).unwrap();
         assert!(
-            String::from_utf8(out.stderr)
-                .unwrap()
-                .contains("cerune-tcp-startup-v1")
+            diagnostic.contains("cerune-tcp-startup-v1") && diagnostic.contains(reason),
+            "{diagnostic}"
         );
     }
+    checked(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .args([emit, EXAMPLE, "--target", &target, "--with-trace", "-o"])
+            .arg(&c),
+    );
+    let runtime = dir.path().join("trace-runtime.c");
+    if extension == "ll" {
+        checked(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .args(["emit-trace-runtime", "-o"])
+                .arg(&runtime),
+        );
+    }
+    link(
+        &c,
+        &executable,
+        (extension == "ll").then_some(runtime.as_path()),
+    );
+    let trace = dir.path().join("events.jsonl");
+    echo_exchange(
+        Command::new(&executable)
+            .arg("--cerune-runtime-v1")
+            .arg("--trace")
+            .arg(&trace),
+        Reply::EarlyEof,
+    );
+    assert!(fs::metadata(trace).unwrap().len() > 0);
+
+    // One entry parses file and TCP settings, initializes the subprocess context,
+    // and hands the arguments after the delimiter to the Cerune program.
+    let mixed = dir.path().join("mixed.ceru");
+    fs::write(
+        &mixed,
+        r#"import "std:fs" as fs;
+import "std:env" as env;
+import "std:process::run" as process;
+import "std:net::tcp" as tcp;
+print(fs::read_text("note", 8));
+print(env::arg_count());
+print(tcp::disconnect("unused").status);
+"#,
+    )
+    .unwrap();
+    fs::write(dir.path().join("note"), "mixed").unwrap();
+    let config = dir.path().join("empty.json");
+    fs::write(
+        &config,
+        r#"{"schema":"cerune-tcp-config-v1","endpoints":[]}"#,
+    )
+    .unwrap();
+    checked(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .arg(emit)
+            .arg(&mixed)
+            .args(["--target", &target, "-o"])
+            .arg(&c),
+    );
+    link(&c, &executable, None);
+    assert_eq!(
+        checked(
+            Command::new(&executable)
+                .args(["--cerune-runtime-v1", "--tcp-config"])
+                .arg(&config)
+                .arg("--file-root")
+                .arg(dir.path())
+                .args(["--", "--tcp-config"])
+        )
+        .stdout,
+        b"mixed\n1\nUnregistered{}\n"
+    );
+
     // A two-byte receive needs 16 logical array bytes. With only 15,
     // all routes must stop before consuming input from the peer.
     let entry = dir.path().join("budget.ceru");
@@ -146,14 +271,14 @@ print(result.status);
     .unwrap();
     checked(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
-            .arg("emit-c")
+            .arg(emit)
             .arg(&entry)
             .args(["--target", &target, "--array-heap-limit", "15", "-o"])
             .arg(&c),
     );
-    link(&c, &executable);
+    link(&c, &executable, None);
     let mut expected = None;
-    for route in ["run", "run-mir", "ssa", "run-vm", "c"] {
+    for route in ["run", "run-mir", "ssa", "run-vm", emit] {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let config = dir.path().join("budget.json");
         fs::write(
@@ -165,7 +290,7 @@ print(result.status);
             .unwrap(),
         )
         .unwrap();
-        let mut cmd = if route == "c" {
+        let mut cmd = if route == emit {
             let mut c = Command::new(&executable);
             c.arg("--cerune-runtime-v1");
             c

@@ -66,7 +66,8 @@ void cerune_trace_v1_stop(const char *code, const char *origin) {
 }
 extern const uint8_t cerune_trace_v1_files, cerune_trace_v1_processes;
 #define CERUNE_HAS_FILE_ROOT cerune_trace_v1_files
-#define CERUNE_HAS_PROCESS_CONFIG cerune_trace_v1_processes
+#define CERUNE_HAS_PROCESS_CONFIG (cerune_trace_v1_processes & 1)
+#define CERUNE_HAS_TCP_CONFIG (cerune_trace_v1_processes & 2)
 extern int cerune_trace_v1_program(int argc, cerune_trace_char **argv);
 "#,
     );

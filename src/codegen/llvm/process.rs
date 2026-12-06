@@ -35,10 +35,10 @@ pub(super) fn data(out: &mut String, name: &str, value: &str) {
     }
     out.push_str("\"\n");
 }
-fn definition(m: &Module, id: usize) -> &super::ir::TypeDefinition {
+pub(super) fn definition(m: &Module, id: usize) -> &super::ir::TypeDefinition {
     m.type_definitions.iter().find(|t| t.id == id).unwrap()
 }
-fn field(m: &Module, id: usize, name: &str) -> usize {
+pub(super) fn field(m: &Module, id: usize, name: &str) -> usize {
     definition(m, id)
         .field_names
         .iter()
@@ -105,7 +105,6 @@ pub(super) fn support(m: &Module, s: &mut String) {
             .replace("@LIMIT@", &m.array_heap_limit.unwrap().to_string()),
     );
     s.push_str(include_str!("process/perform.ll"));
-    entry::support(m, s);
     for (req, out) in types {
         emit_run(m, req, out, s);
     }

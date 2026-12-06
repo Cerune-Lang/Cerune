@@ -45,7 +45,8 @@ fn codes(instruction: &Instruction) -> Vec<Code> {
             Code::AllocationLimitExceeded,
             Code::AllocationFailed,
         ],
-        Instruction::ProcessRun { .. }
+        Instruction::Tcp { .. }
+        | Instruction::ProcessRun { .. }
         | Instruction::StringConcat { .. }
         | Instruction::StringFromUtf8Bytes { .. } => vec![
             Code::AllocationSizeOverflow,

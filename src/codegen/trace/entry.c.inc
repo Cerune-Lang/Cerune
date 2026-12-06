@@ -25,7 +25,8 @@ static int cerune_trace_configure(int *argc, cerune_trace_char **argv) {
         if (i + 1 >= *argc || !argv[i+1][0] || (argv[i+1][0] == '-' && argv[i+1][1] == '-')) return 0;
         if (option == 0) {
             if (!(CERUNE_HAS_FILE_ROOT && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--file-root"))) &&
-                !(CERUNE_HAS_PROCESS_CONFIG && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--process-config")))) return 0;
+                !(CERUNE_HAS_PROCESS_CONFIG && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--process-config"))) &&
+                !(CERUNE_HAS_TCP_CONFIG && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--tcp-config")))) return 0;
             argv[kept++] = argv[i];
             argv[kept++] = argv[i+1];
         } else {
@@ -38,7 +39,7 @@ static int cerune_trace_configure(int *argc, cerune_trace_char **argv) {
         }
     }
     if (i == *argc || (seen && !(seen & 1))) return 0;
-    if (!CERUNE_HAS_FILE_ROOT && !CERUNE_HAS_PROCESS_CONFIG) kept = 1;
+    if (!CERUNE_HAS_FILE_ROOT && !CERUNE_HAS_PROCESS_CONFIG && !CERUNE_HAS_TCP_CONFIG) kept = 1;
     else argv[kept++] = argv[i];
     ++i;
     while (i < *argc) argv[kept++] = argv[i++];

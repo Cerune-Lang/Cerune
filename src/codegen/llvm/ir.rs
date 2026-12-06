@@ -13,6 +13,7 @@ pub enum Type {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Module {
     pub call_limit: Option<std::num::NonZeroU32>,
+    pub has_tcp: bool,
     pub source_functions: Vec<bool>,
     pub argument_limits: crate::runtime::arguments::Limits,
     pub array_heap_limit: Option<u64>,
@@ -105,6 +106,12 @@ pub enum CompareOp {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
+    Tcp {
+        dest: Temp,
+        operation: crate::runtime::net::Operation,
+        arguments: Vec<Operand>,
+        outcome_type: usize,
+    },
     ProcessRun {
         dest: Temp,
         request: Operand,

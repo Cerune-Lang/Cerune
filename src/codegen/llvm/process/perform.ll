@@ -8,9 +8,9 @@ entry:
   %target.data = extractvalue %cerune.string %target, 0
   %target.len = extractvalue %cerune.string %target, 1
   %input.len = extractvalue %cerune.array %input, 1
-  %input.data = call ptr @cerune.process.pack(%cerune.array %input, ptr %failure)
+  %input.data = call ptr @cerune.array.pack.bytes(%cerune.array %input, ptr %failure)
   ; Strings and ABI Bytes both contain { ptr, i64 }; prepare copies these views.
-  %args.data = call ptr @cerune.process.array.data(%cerune.array %arguments)
+  %args.data = call ptr @cerune.array.data(%cerune.array %arguments)
   %args.len = extractvalue %cerune.array %arguments, 1
   %v0 = insertvalue %cerune.process.request zeroinitializer, i64 1, 0
   %v1 = insertvalue %cerune.process.request %v0, i64 120, 1
