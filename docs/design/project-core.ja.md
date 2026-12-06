@@ -349,7 +349,9 @@ stdout = "counting\n"
 stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 1, column = 41 }
 ```
 
-`family` と `code` は診断の種類と停止理由です。実測値は `project test --json` の `result.stop` で読めます。数値演算には `runtime-v1`、呼出し深さには `call-v1`、引数・ファイル・標準入出力にはそれぞれ `arguments-v1`、`file-v1`、`io-v1` を使います。`source` には表示されたプロジェクト相対パス（区切りは `/`）か、`std:io` などの仮想ソース名を指定します。`line` と `column` は停止した式の先頭を指し、どちらも1始まりです。列はUnicodeスカラー値で数えます。実行器が記録したNodeIdとバイト範囲も診断で確認できます。
+`family` と `code` は診断の種類と停止理由です。実測値は `project test --json` の `result.stop` で読めます。数値演算には `runtime-v1`、呼出し深さには `call-v1`、引数・ファイル・標準入出力にはそれぞれ `arguments-v1`、`file-v1`、`io-v1` を使います。`source` には表示されたプロジェクト相対パス（区切りは `/`）か、`std:io` などの仮想ソース名を指定します。`line` と `column` は停止した式の先頭を指し、どちらも1始まりです。列はUnicodeスカラー値で数えます。停止した式は `result.stop_origin` の `node_id`、`source_id` と UTF-8 のバイト範囲 `[byte_start, byte_end)` で確認できます。
+
+たとえば `(a + b) / c` のどの演算で止まったかを調べるには、各経路の `node_id` と範囲を照合します。同じケースで開始行・列が一致しても、異なる式を報告した経路は FAIL です。登録テスト、テスト行列、配布前の必須テストで同じ照合を行います。
 
 ## 登録したケースを実行する
 

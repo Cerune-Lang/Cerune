@@ -41,6 +41,25 @@ impl Status {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct StopOrigin {
+    node_id: usize,
+    source_id: usize,
+    byte_start: usize,
+    byte_end: usize,
+}
+
+impl StopOrigin {
+    fn new(node: cerune_lang::ir::NodeId, span: cerune_lang::source::Span) -> Self {
+        Self {
+            node_id: node.0,
+            source_id: span.source_id().index(),
+            byte_start: span.start(),
+            byte_end: span.end(),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Outcome {
     status: Status,
@@ -54,6 +73,8 @@ pub(super) struct Outcome {
     first_difference: Option<u64>,
     diagnostic: Option<String>,
     stop: Option<super::testing::Stop>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stop_origin: Option<StopOrigin>,
 }
 
 impl Outcome {
@@ -72,6 +93,7 @@ impl Outcome {
             first_difference: None,
             diagnostic: Some(reason.into()),
             stop: None,
+            stop_origin: None,
         }
     }
 }
@@ -303,13 +325,14 @@ impl<'a> Workers<'a> {
 }
 
 #[derive(Default)]
-pub(super) struct ComparedInputs {
+pub(super) struct ComparedRuns {
+    stop_origins: BTreeMap<String, StopOrigin>,
     sources: BTreeMap<String, String>,
     dependency_lock: Option<Option<String>>,
 }
 
-impl ComparedInputs {
-    pub(super) fn check(&mut self, target: &str, outcome: &mut Outcome) {
+impl ComparedRuns {
+    pub(super) fn check(&mut self, target: &str, case: &str, outcome: &mut Outcome) {
         let Some(stamp) = &outcome.source_sha256 else {
             return;
         };
@@ -330,6 +353,17 @@ impl ComparedInputs {
         if let Some(reason) = reason {
             outcome.status = Status::Error;
             outcome.diagnostic = Some(reason.into());
+        } else if outcome.passed()
+            && let Some(origin) = outcome.stop_origin
+        {
+            let first = self.stop_origins.entry(case.to_owned()).or_insert(origin);
+            if *first != origin {
+                outcome.status = Status::Fail;
+                let record = outcome.diagnostic.take().unwrap_or_default();
+                outcome.diagnostic = Some(format!(
+                    "{record}\nstop origin differs between routes: first {first:?}, observed {origin:?}"
+                ));
+            }
         }
     }
 }
@@ -348,7 +382,7 @@ pub fn suite(
     let workers = Workers::new(manifest, tests, grant, &digest, &list)?;
     let mut results = BTreeMap::new();
     let mut passed = true;
-    let mut inputs = ComparedInputs::default();
+    let mut inputs = ComparedRuns::default();
     let filtered = selection.case.is_some() || selection.route.is_some();
     let expanded = filtered || plan.tests.values().any(|p| p.case.routes.is_some());
     let registered_runs: usize = plan
@@ -375,7 +409,7 @@ pub fn suite(
             }
             selected_runs += 1;
             let mut outcome = workers.run(name, route, &planned.case);
-            inputs.check(&planned.case.target, &mut outcome);
+            inputs.check(&planned.case.target, name, &mut outcome);
             case_passed &= outcome.status == Status::Pass;
             if !json {
                 print_outcome(name, planned, route, &outcome, expanded)?;
@@ -427,6 +461,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn routes_must_identify_the_same_expression_within_each_case() {
+        let mut runs = ComparedRuns::default();
+        let first = StopOrigin {
+            node_id: 3,
+            source_id: 1,
+            byte_start: 20,
+            byte_end: 25,
+        };
+        let mut observe = |case, origin| {
+            let mut result = Outcome::incomplete(Status::Pass, "original runtime diagnostic");
+            result.source_sha256 = Some("same source".into());
+            result.stop_origin = Some(origin);
+            runs.check("app", case, &mut result);
+            result
+        };
+        assert!(observe("division", first).passed());
+        for other in [
+            StopOrigin {
+                node_id: 4,
+                ..first
+            },
+            StopOrigin {
+                byte_end: 29,
+                ..first
+            },
+        ] {
+            let result = observe("division", other);
+            assert_eq!(result.status, Status::Fail);
+            let diagnostic = result.diagnostic.unwrap();
+            assert!(diagnostic.contains("original runtime diagnostic"));
+            assert!(diagnostic.contains("stop origin differs between routes"));
+        }
+        assert!(
+            observe(
+                "overflow",
+                StopOrigin {
+                    node_id: 6,
+                    ..first
+                }
+            )
+            .passed()
+        );
+        assert!(observe("division", first).passed());
+    }
+
+    #[test]
     fn compared_runs_require_the_same_lock_and_same_sources_per_target() {
         fn observed(source: &str, lock: Option<&str>) -> Outcome {
             Outcome {
@@ -439,25 +519,26 @@ mod tests {
                 first_difference: None,
                 diagnostic: None,
                 stop: None,
+                stop_origin: None,
             }
         }
         for (first, second) in [(None, Some("a")), (Some("a"), None), (Some("a"), Some("b"))] {
-            let mut inputs = ComparedInputs::default();
-            inputs.check("a", &mut observed("code-a", first));
+            let mut inputs = ComparedRuns::default();
+            inputs.check("a", "case-a", &mut observed("code-a", first));
             let mut result = observed("code-b", second);
-            inputs.check("b", &mut result);
+            inputs.check("b", "case-b", &mut result);
             assert_eq!(result.status, Status::Error);
             assert_eq!(
                 result.diagnostic.as_deref(),
                 Some("dependency lock changed between runs")
             );
         }
-        let mut inputs = ComparedInputs::default();
-        inputs.check("a", &mut observed("code-a", None));
+        let mut inputs = ComparedRuns::default();
+        inputs.check("a", "case-a", &mut observed("code-a", None));
         let mut other = observed("code-b", None);
-        inputs.check("b", &mut other);
+        inputs.check("b", "case-b", &mut other);
         assert!(other.passed());
-        inputs.check("a", &mut other);
+        inputs.check("a", "case-a", &mut other);
         assert_eq!(
             other.diagnostic.as_deref(),
             Some("target sources changed between runs")

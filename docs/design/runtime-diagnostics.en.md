@@ -111,3 +111,20 @@ C, LLVM, QBE, and WAT run these 49 cases plus the expected-failure examples and 
 This failure test limits linking to 30 seconds and generated execution to 10 seconds. A timeout fails with the case name and captured output. Stdout/stderr use temporary files, separating child termination from pipe EOF. `CERUNE_TEST_TRACE=1` reports each case's start and end. Linux CI limits the full test command to eight minutes (with a ten-second termination grace period), limits the job to fifteen minutes, and preserves the test log as an artifact.
 
 Linux CI sets the disposable runner's `kernel.core_pattern` to a file pattern and applies `ulimit -c 0` in the test shell. Core size limits alone do not disable piped crash collection. This configures the CI observation environment; generated `ud2` instructions and diagnostic checks remain unchanged. Core files are not used by these assertions. Tracing also records successful comparisons and temporary-directory cleanup. The eight-minute deadline covers the entire pipeline, including the log collector `tee`.
+
+## What completed before a callee stopped?
+
+The [SQLite and TCP test](../../tests/sqlite/project.rs) runs the following program on HIR, MIR, SSA and VM. Each run gets a fresh TCP peer and a private database with the same initial row.
+
+```text
+receive 4 bytes → insert and commit → echo the 4 bytes → print 4 and LF
+  → call divide(0) → stop at 8 / n in divide.ceru
+```
+
+A passing run delivers the four bytes to the peer, leaves both expected rows in the database, writes exactly `4\n`, and reports division by zero at the expected expression. Changing the transaction to roll back makes the test fail on the missing second row.
+
+### Proposed behavior for catching a stop
+
+If a caller can receive a failure as a value, the failing operation supplies its original NodeId and Span. Returning through intermediate functions releases the locals and borrows of each discarded frame and restores the active call depth. The IR should identify the next operation on both success and failure so that generated code can take the recovery path before issuing a process trap.
+
+A caller that catches the division in this example would inherit both committed rows and the four bytes already sent. A recovery test should check that further output follows the original `4\n`, that the program calls `divide` once, and that the unhandled case still produces its original stop record. The public syntax and eligible failure codes remain under discussion.

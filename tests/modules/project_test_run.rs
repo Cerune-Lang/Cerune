@@ -103,10 +103,8 @@ fn stop_requires_exact_reason_source_location_and_prior_output() {
         r#"import "math.ceru" as math;
 fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
     );
-    w.put(
-        "src/math.ceru",
-        "pub fn divide(n: i64) -> i64 {\r\n    return 7 / n;\r\n}",
-    );
+    let math = "pub fn divide(n: i64) -> i64 {\r\n    return 7 / n;\r\n}";
+    w.put("src/math.ceru", math);
     let mut cases =
         stop_case("all", "hir").replace("route=\"hir\"", r#"routes=["hir","mir","ssa","vm"]"#);
     for (name, from, to) in [
@@ -132,6 +130,12 @@ fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
     assert_eq!(runs.len(), 4);
     for run in runs {
         assert_eq!(run["result"]["status"], "PASS", "{run}");
+        let origin = &run["result"]["stop_origin"];
+        assert!(origin["node_id"].is_u64() && origin["source_id"].is_u64());
+        let start = math.find("7 / n").unwrap();
+        assert_eq!(origin["byte_start"], start);
+        assert_eq!(origin["byte_end"], start + "7 / n".len());
+        assert_eq!(origin, &runs[0]["result"]["stop_origin"]);
         assert_eq!(run["result"]["stop"], matched["expected_stop"]);
         assert_eq!(run["result"]["stdout_bytes"], 7);
     }

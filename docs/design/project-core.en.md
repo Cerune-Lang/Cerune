@@ -349,7 +349,9 @@ stdout = "counting\n"
 stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 1, column = 41 }
 ```
 
-Use the diagnostic family and reason code reported by `project test --json` in `result.stop`. Arithmetic uses `runtime-v1`, call depth uses `call-v1`, and arguments, file operations and standard I/O use `arguments-v1`, `file-v1` and `io-v1`. The source is the reported project-relative path with `/` separators, or a virtual module name such as `std:io`. Line and column identify the start of the failing expression, both counting from one. Columns count Unicode scalar values. The diagnostic also retains the runtime record with its NodeId and byte span when available.
+Use the diagnostic family and reason code reported by `project test --json` in `result.stop`. Arithmetic uses `runtime-v1`, call depth uses `call-v1`, and arguments, file operations and standard I/O use `arguments-v1`, `file-v1` and `io-v1`. The source is the reported project-relative path with `/` separators, or a virtual module name such as `std:io`. Line and column identify the start of the failing expression, both counting from one. Columns count Unicode scalar values. Read `result.stop_origin` for the failing expression’s `node_id`, `source_id`, and half-open UTF-8 byte range `[byte_start, byte_end)`.
+
+For example, compare the node and range to see which operation in `(a + b) / c` failed. A route that identifies a different expression in the same case fails even when the starting line and column agree. Registered tests, the test matrix and required release tests all make this comparison.
 
 ## Run the registered cases
 

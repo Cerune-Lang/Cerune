@@ -135,6 +135,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
         expectation.validate()?;
         let bytes = expectation.stdout.len();
         let mut routes = BTreeSet::new();
+        let mut first_origin = None;
         for route in case["routes"].as_array().ok_or("missing required routes")? {
             let route = route.as_str().ok_or("invalid route")?;
             if !matches!(route, "hir" | "mir" | "ssa" | "vm") || !routes.insert(route) {
@@ -142,6 +143,14 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
             }
             let run = runs.next().ok_or("incomplete verification receipt")?;
             let result = &run["result"];
+            let origin: Option<crate::project::runner::StopOrigin> =
+                serde_json::from_value(result["stop_origin"].clone())
+                    .map_err(|e| format!("invalid stop origin for {name} on {route}: {e}"))?;
+            if (origin.is_some() && expected["termination"] != "runtime-stop")
+                || first_origin.get_or_insert(origin) != &origin
+            {
+                return Err(format!("inconsistent stop origin for {name} on {route}"));
+            }
             if run["case"] != name
                 || run["tcp"] != case["tcp"]
                 || run["sqlite"] != case["sqlite"]

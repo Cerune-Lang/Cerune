@@ -3,7 +3,7 @@ use super::super::runner;
 use crate::native_release;
 use cerune_lang::codegen::x86_64::Target;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, io::Write, path::Path};
+use std::{fs, io::Write, path::Path};
 
 pub(super) mod execute;
 
@@ -85,11 +85,12 @@ pub fn run(
 
     let workers = runner::Workers::new(project, tests, grant, &digest, &targets)?;
     let mut observations = Vec::new();
-    let mut sources = BTreeMap::new();
+    let mut compared = runner::ComparedRuns::default();
     for name in &native.required_tests {
         let case = &test_plan.tests[name];
         for &route in case.case.planned_routes() {
-            let result = workers.run(name, route, &case.case);
+            let mut result = workers.run(name, route, &case.case);
+            compared.check(&case.case.target, name, &mut result);
             if !result.passed() {
                 return Err(format!(
                     "required case {name} on {}: {}",
@@ -110,15 +111,6 @@ pub fn run(
             if case.case.target == native.application && stamp != source_hash {
                 return Err(format!(
                     "candidate was built from different sources than {name}"
-                ));
-            }
-            if sources
-                .insert(&case.case.target, stamp.to_owned())
-                .is_some_and(|prior| prior != stamp)
-            {
-                return Err(format!(
-                    "target sources changed during verification: {}",
-                    case.case.target
                 ));
             }
             let mut observation = json!({"case":name,"target":case.case.target,"entry":case.entry,"route":route,"result":result});

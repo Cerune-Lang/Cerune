@@ -622,6 +622,26 @@ fn check_package(root: &Path, app: &str, verification: &Value) {
             .success()
     );
     assert_eq!(archive, fs::read(root.join("app.tar.gz")).unwrap());
+    if app == "count" {
+        let mut edited = verification.clone();
+        let run = edited["required_runs"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|run| run["case"] == "next-overflow" && run["route"] == "vm")
+            .unwrap();
+        let node = run["result"]["stop_origin"]["node_id"].as_u64().unwrap();
+        run["result"]["stop_origin"]["node_id"] = (node + 1).into();
+        fs::write(
+            root.join("changed.json"),
+            serde_json::to_vec(&edited).unwrap(),
+        )
+        .unwrap();
+        let failed = package_command(root, "changed.json", "changed.tar.gz");
+        assert!(!failed.status.success());
+        assert!(String::from_utf8_lossy(&failed.stderr).contains("inconsistent stop origin"));
+        assert!(!root.join("changed.tar.gz").exists());
+    }
     if app == "line-size" {
         let reject = |receipt: &Value, message: &str| {
             fs::write(

@@ -1,8 +1,9 @@
-use super::{Outcome, Status};
+use super::{Outcome, Status, StopOrigin};
 use crate::{
     call_depth_cli,
     project::testing::{Case, Family, Route, Stop, Termination},
 };
+use cerune_lang::{ir::NodeId, source::Span};
 use cerune_lang::{
     modules::Compilation,
     runtime::{
@@ -41,7 +42,7 @@ impl Write for Comparison<'_> {
 struct Failure {
     family: Family,
     code: &'static str,
-    span: Option<cerune_lang::source::Span>,
+    origin: Option<(NodeId, Span)>,
     record: String,
 }
 
@@ -49,29 +50,33 @@ impl Failure {
     fn new(
         family: Family,
         code: &'static str,
-        span: Option<cerune_lang::source::Span>,
+        origin: Option<(NodeId, Span)>,
         record: String,
     ) -> Self {
         Self {
             family,
             code,
-            span,
+            origin,
             record,
         }
     }
 
-    fn resolve(self, compilation: &Compilation) -> (String, Option<Stop>) {
-        let stop =
-            self.span
-                .and_then(|s| compilation.source_position(s))
-                .map(|(file, position)| Stop {
-                    family: self.family,
-                    code: self.code.to_owned(),
-                    source: file.name().replace(std::path::MAIN_SEPARATOR, "/"),
-                    line: position.line().try_into().expect("one-based line"),
-                    column: position.column().try_into().expect("one-based column"),
-                });
-        (self.record, stop)
+    fn resolve(self, compilation: &Compilation) -> (String, Option<Stop>, Option<StopOrigin>) {
+        let stop = self
+            .origin
+            .and_then(|(_, span)| compilation.source_position(span))
+            .map(|(file, position)| Stop {
+                family: self.family,
+                code: self.code.to_owned(),
+                source: file.name().replace(std::path::MAIN_SEPARATOR, "/"),
+                line: position.line().try_into().expect("one-based line"),
+                column: position.column().try_into().expect("one-based column"),
+            });
+        (
+            self.record,
+            stop,
+            self.origin.map(|(node, span)| StopOrigin::new(node, span)),
+        )
     }
 }
 
@@ -83,25 +88,25 @@ macro_rules! stop_record {
             K::Arguments(f) => Ok(Failure::new(
                 Family::Arguments,
                 f.code.name(),
-                Some(f.origin.span),
+                Some((f.origin.node_id, f.origin.span)),
                 f.record(),
             )),
             K::CallDepth(f) => Ok(Failure::new(
                 Family::Call,
                 "depth-limit",
-                f.attempted().origin.map(|o| o.span),
+                f.attempted().origin.map(|o| (o.node_id, o.span)),
                 f.record(),
             )),
             K::Files(f) => Ok(Failure::new(
                 Family::File,
                 f.code.name(),
-                Some(f.details.origin.span),
+                Some((f.details.origin.node_id, f.details.origin.span)),
                 f.record(),
             )),
             K::Input(f) => Ok(Failure::new(
                 Family::Io,
                 f.code.name(),
-                Some(f.origin.span),
+                Some((f.origin.node_id, f.origin.span)),
                 f.record(),
             )),
             K::Output(f) => {
@@ -113,12 +118,19 @@ macro_rules! stop_record {
                 Ok(Failure::new(
                     Family::Io,
                     code,
-                    f.origin.map(|o| o.span),
+                    f.origin.map(|o| (o.node_id, o.span)),
                     f.record(),
                 ))
             }
             _ => $runtime
-                .map(|f| Failure::new(Family::Runtime, f.code.name(), Some(f.span), f.record()))
+                .map(|f| {
+                    Failure::new(
+                        Family::Runtime,
+                        f.code.name(),
+                        Some((f.node_id, f.span)),
+                        f.record(),
+                    )
+                })
                 .ok_or_else(|| $diagnostic),
         }
     }};
@@ -285,12 +297,12 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
     if cmp.difference.is_none() && cmp.bytes < cmp.expected.len() as u64 {
         cmp.difference = Some(cmp.bytes);
     }
-    let (diagnostic, stop) = match result {
+    let (diagnostic, stop, stop_origin) = match result {
         Some(failure) => {
-            let (record, stop) = failure.resolve(source);
-            (Some(record), stop)
+            let (record, stop, origin) = failure.resolve(source);
+            (Some(record), stop, origin)
         }
-        None => (None, None),
+        None => (None, None, None),
     };
     let termination_matches = match case.expect.termination {
         Termination::Normal => diagnostic.is_none(),
@@ -317,6 +329,7 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         first_difference: cmp.difference,
         diagnostic,
         stop,
+        stop_origin,
         source_sha256: None,
         dependency_lock_sha256: None,
     })

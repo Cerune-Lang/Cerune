@@ -107,13 +107,13 @@ pub fn command(args: &[String], as_json: bool) -> Result<(), String> {
         return Ok(());
     };
     let workers = runner::Workers::new(manifest, tests, grant, &digest, &targets)?;
-    let mut inputs = runner::ComparedInputs::default();
+    let mut inputs = runner::ComparedRuns::default();
     let mut passed = true;
     let mut results = Vec::new();
     for job in &matrix.jobs {
         let test = &cases.tests[&job.case];
         let mut result = workers.run(&job.case, job.route, &test.case);
-        inputs.check(&test.case.target, &mut result);
+        inputs.check(&test.case.target, &job.case, &mut result);
         passed &= result.passed();
         if !as_json {
             runner::print_outcome(&job.case, test, job.route, &result, true)?;

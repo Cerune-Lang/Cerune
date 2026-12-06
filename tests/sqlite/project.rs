@@ -367,6 +367,87 @@ fn project_sqlite_fixtures_are_isolated_and_declared_before_execution() {
 }
 
 #[test]
+fn nested_stop_preserves_the_committed_packet_peer_reply_and_prior_stdout() {
+    let dir = database_directory();
+    let root = dir.path();
+    write_packet_entry(root);
+    fs::write(root.join("app/table_count.ceru"), SOURCE).unwrap();
+    fs::write(root.join("Cerune.toml"), MANIFEST).unwrap();
+    fs::write(root.join("Cerune.permissions.toml"), POLICY).unwrap();
+    let divide = "pub fn divide(n: i64) -> i64 {\n    return 8 / n;\n}\n";
+    fs::write(root.join("app/divide.ceru"), divide).unwrap();
+    let program = root.join("app/tcp_blob.ceru");
+    let entry = fs::read_to_string(&program).unwrap().replace(
+        "print(reply.transferred);",
+        "print(reply.transferred); print(checked::divide(0));",
+    );
+    let entry = format!("import \"divide.ceru\" as checked;\n{entry}");
+    let cases = include_str!("../../examples/sqlite/Cerune.test.toml");
+    let (fixtures, _) = cases.split_once("[tests.store-packet.expect]").unwrap();
+    fs::write(
+        root.join("cases.toml"),
+        format!(
+            r#"{fixtures}[tests.store-packet.expect]
+termination = "runtime-stop"
+stdout = "4\n"
+stop = {{family="runtime-v1",code="division-by-zero",source="app/divide.ceru",line=2,column=12}}
+"#
+        ),
+    )
+    .unwrap();
+    for (finish, expected_status) in [("Commit", "PASS"), ("Rollback", "FAIL")] {
+        fs::write(
+            &program,
+            entry.replace("Finish::Commit", &format!("Finish::{finish}")),
+        )
+        .unwrap();
+        let output = cli(
+            root,
+            &[
+                "project",
+                "test",
+                "--manifest",
+                "Cerune.toml",
+                "--tests",
+                "cases.toml",
+                "--allow-read",
+                ".",
+                "--case",
+                "store-packet",
+                "--json",
+            ],
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(output.status.success(), finish == "Commit", "{report}");
+        let case = &report["tests"]["store-packet"];
+        let runs = case["runs"].as_array().unwrap();
+        assert_eq!(runs.len(), 4);
+        for run in runs {
+            let result = &run["result"];
+            assert_eq!(result["status"], expected_status, "{run}");
+            assert_eq!(result["stop"], case["expected_stop"]);
+            let origin = &result["stop_origin"];
+            assert_eq!(origin, &runs[0]["result"]["stop_origin"]);
+            let start = divide.find("8 / n").unwrap();
+            assert_eq!(origin["byte_start"], start);
+            assert_eq!(origin["byte_end"], start + "8 / n".len());
+            assert_eq!(result["stdout_bytes"], 2);
+            assert!(result["first_difference"].is_null());
+            if finish == "Rollback" {
+                assert!(
+                    result["diagnostic"]
+                        .as_str()
+                        .unwrap()
+                        .contains("SQLite table packets is missing row 2")
+                );
+            } else {
+                assert!(result["sqlite_rows_sha256"].is_string());
+            }
+        }
+    }
+}
+
+#[test]
 fn project_checks_committed_rows_even_when_the_reply_and_stdout_match() {
     let dir = database_directory();
     let root = dir.path();
