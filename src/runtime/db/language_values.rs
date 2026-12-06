@@ -215,8 +215,8 @@ fn failure_value<V: DbValue>(ty: &ir::Type, f: Option<db::Failure>) -> Result<V>
 pub(crate) fn execute<V: DbValue>(
     connection: &mut Connection<'_>,
     defs: &[ir::TypeDefinition],
-    heap: &mut StringHeap,
-    arrays: &mut ArrayHeap<V>,
+    heaps: (&mut StringHeap, &mut ArrayHeap<V>),
+    trace: Option<&mut crate::runtime::trace::Trace>,
     origin: Origin,
     request: V,
     outcome_ty: &ir::Type,
@@ -261,8 +261,8 @@ pub(crate) fn execute<V: DbValue>(
     let item = array_field(defs, outcome_ty, 1)?;
     let mut encoder = Results {
         definitions: defs,
-        heap,
-        arrays,
+        heap: heaps.0,
+        arrays: heaps.1,
     };
     let mut results = Vec::new();
     let mut complete = None;
@@ -293,6 +293,11 @@ pub(crate) fn execute<V: DbValue>(
             })
         });
     let report = connection.last_report.insert(outcome.report);
+    if connection.db.include_in_trace
+        && let Some(trace) = trace
+    {
+        trace.record_database(origin, report);
+    }
     if let Some(e) = fault {
         return Err(e);
     }

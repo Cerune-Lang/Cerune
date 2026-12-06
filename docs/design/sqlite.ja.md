@@ -4,6 +4,17 @@
 
 Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VM は同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。生成 LLVM と生成 QBE も同じ runtime を使います。生成 WAT は[参照ホスト](wat-database-host.ja.md)を通して同じ SQLite に接続します。Native の ASM と Object も同じターゲット用 runtime とリンクして実行できます。
 
+### 複数回のSQL呼出しを実行順に読む
+
+HIR・MIR・SSA・VMでは `--trace <新しいファイル> --trace-db` で `database::run` の記録を残せます。下の例の設定を用意し、`cerune run examples/sqlite/query.ceru --db-config db.json --trace query.jsonl --trace-db` を実行してください。各行のノード番号、ソースファイル番号、UTF-8のバイト範囲で呼出し位置を確認できます。
+
+| 記録 | 読み取れる内容 |
+| --- | --- |
+| `db-statement` | 0から数えた文番号、SQLを受け取った場合はそのSHA-256、パラメーター数、完了の有無、変更行数、取得した行数・セル数・バイト数。 |
+| `db-transaction` | 要求した文の数、最終的なトランザクションの状態、実行やロールバックで発生した失敗。 |
+
+文に変更行数があっても、後でロールバックされる場合があります。確定結果はトランザクションの行で確認してください。SQL本文・バインド値・結果の中身は記録に含めません。件数・バイト数の上限は記録全体に適用されます。上限に達した後もプログラムは実行を続けます。
+
 ### SELECT を試す
 
 v0.7.0 に向けたコンパイラ配布設定では、5対象の `cerune` に SQLite を組み込みます。アーカイブから展開した `cerune` では、以下の `cargo run --locked --features sqlite --` を `cerune` に置き換えて実行できます。配布試験では5種類の SQL 値と、登録アプリ `table-count` の HIR・MIR・SSA・VM での出力を確認します。

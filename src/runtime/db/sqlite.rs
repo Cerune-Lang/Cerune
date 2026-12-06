@@ -70,6 +70,7 @@ fn open_requested_config(bytes: &[u8], requested: Option<Permissions>) -> Result
 }
 
 pub struct Database {
+    pub(super) include_in_trace: bool,
     conn: Option<Connection>,
     limits: Limits,
     control: Arc<AtomicBool>,
@@ -358,6 +359,7 @@ impl Database {
         )?;
         Ok(Self {
             conn: Some(conn),
+            include_in_trace: false,
             limits,
             control,
             work,
@@ -377,6 +379,11 @@ impl Database {
     }
 
     /// Validate the lengths of a request before copying it from a guest.
+    /// Include statement metadata and transaction outcomes in an attached execution trace.
+    pub fn set_trace_enabled(&mut self, enabled: bool) {
+        self.include_in_trace = enabled;
+    }
+
     pub fn check_request(&self, count: usize) -> RequestCheck {
         RequestCheck::new(self.limits, count)
     }

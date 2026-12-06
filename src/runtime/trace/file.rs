@@ -15,6 +15,7 @@ const MIN_BYTES: usize = END_PREFIX.len() + "allocation-failed".len() + END_SUFF
 pub struct Config {
     path: PathBuf,
     pub events: usize,
+    pub database: bool,
     bytes: usize,
 }
 
@@ -23,8 +24,16 @@ pub struct Options {
     path: Option<PathBuf>,
     events: Option<usize>,
     bytes: Option<usize>,
+    database: bool,
 }
 impl Options {
+    pub fn include_database(&mut self) -> Result<(), String> {
+        if self.database {
+            return Err("duplicate --trace-db".into());
+        }
+        self.database = true;
+        Ok(())
+    }
     pub fn set(&mut self, arg: &str, value: &std::ffi::OsStr) -> Result<(), String> {
         if value.is_empty() || value.to_string_lossy().starts_with("--") {
             return Err(format!("missing value for {arg}"));
@@ -57,9 +66,13 @@ impl Options {
         if self.path.is_none() && (self.events.is_some() || self.bytes.is_some()) {
             return Err("trace limits require --trace <new-file>".into());
         }
+        if self.database && self.path.is_none() {
+            return Err("--trace-db requires --trace <new-file>".into());
+        }
         Ok(self.path.map(|path| Config {
             path,
             events: self.events.unwrap_or(DEFAULT_EVENTS),
+            database: self.database,
             bytes: self.bytes.unwrap_or(DEFAULT_BYTES),
         }))
     }
@@ -84,13 +97,65 @@ pub struct Fields<S> {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "lowercase")]
 enum Kind<S> {
-    Call { function: S },
-    Return { function: S },
-    Branch { taken: bool },
-    Stop { code: S },
+    Call {
+        function: S,
+    },
+    Return {
+        function: S,
+    },
+    Branch {
+        taken: bool,
+    },
+    Stop {
+        code: S,
+    },
+    #[serde(rename = "db-statement")]
+    DatabaseStatement {
+        index: usize,
+        sql_sha256: Option<S>,
+        #[serde(flatten)]
+        progress: super::StatementProgress,
+    },
+    #[serde(rename = "db-transaction")]
+    DatabaseTransaction {
+        requested_statements: usize,
+        transaction: crate::runtime::db::Transaction,
+        failure: Option<crate::runtime::db::Failure>,
+        rollback_failure: Option<crate::runtime::db::Failure>,
+    },
 }
-fn row(program: &Program, event: Event) -> Fields<&str> {
-    let (kind, site) = match event {
+fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
+    let (kind, site) = match *event {
+        Event::DatabaseStatement {
+            site,
+            index,
+            ref sql_sha256,
+            progress,
+        } => (
+            Kind::DatabaseStatement {
+                index,
+                sql_sha256: sql_sha256
+                    .as_ref()
+                    .map(|hash| std::str::from_utf8(hash).expect("hexadecimal SHA-256")),
+                progress,
+            },
+            site,
+        ),
+        Event::DatabaseTransaction {
+            site,
+            requested_statements,
+            transaction,
+            failure,
+            rollback_failure,
+        } => (
+            Kind::DatabaseTransaction {
+                requested_statements,
+                transaction,
+                failure,
+                rollback_failure,
+            },
+            site,
+        ),
         Event::Call { function, site } => (
             Kind::Call {
                 function: program.function_definitions[function.0].name.as_str(),
@@ -180,7 +245,7 @@ fn write_trace<T: Serialize>(
 impl Config {
     pub fn save(&self, program: &Program, trace: &Trace) -> Result<(), String> {
         self.save_rows(trace.events().len(), trace.incomplete(), |i| {
-            row(program, trace.events()[i])
+            row(program, &trace.events()[i])
         })
     }
     pub fn save_rows<T: Serialize>(
@@ -232,7 +297,7 @@ mod tests {
                 trace.events().len(),
                 trace.incomplete(),
                 1024,
-                |i| row(&program, trace.events()[i]),
+                |i| row(&program, &trace.events()[i]),
             )
             .unwrap_err();
             assert_eq!(err.to_string(), expected);

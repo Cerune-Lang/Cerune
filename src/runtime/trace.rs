@@ -15,10 +15,42 @@ pub struct Site {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    Call { function: FunctionId, site: Site },
-    Branch { taken: bool, site: Site },
-    Return { function: FunctionId, site: Site },
+    Call {
+        function: FunctionId,
+        site: Site,
+    },
+    Branch {
+        taken: bool,
+        site: Site,
+    },
+    Return {
+        function: FunctionId,
+        site: Site,
+    },
     Stop(RuntimeFailure),
+    DatabaseStatement {
+        site: Site,
+        index: usize,
+        sql_sha256: Option<[u8; 64]>,
+        progress: StatementProgress,
+    },
+    DatabaseTransaction {
+        site: Site,
+        requested_statements: usize,
+        transaction: super::db::Transaction,
+        failure: Option<super::db::Failure>,
+        rollback_failure: Option<super::db::Failure>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StatementProgress {
+    pub completed: bool,
+    pub parameters: usize,
+    pub changed_rows: u64,
+    pub rows: usize,
+    pub cells: usize,
+    pub result_bytes: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +68,45 @@ impl Trace {
     }
     pub(crate) fn record(&mut self, event: Event) {
         self.0.record(event);
+    }
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn record_database(
+        &mut self,
+        origin: super::output::Origin,
+        report: &super::db::Report,
+    ) {
+        let site = Site {
+            node: Some(origin.node_id),
+            span: origin.span,
+        };
+        for (index, statement) in report.statements.iter().enumerate() {
+            if self.incomplete().is_some() {
+                return;
+            }
+            self.record(Event::DatabaseStatement {
+                site,
+                index,
+                sql_sha256: statement
+                    .sql_sha256
+                    .as_ref()
+                    .map(|hex| hex.as_bytes().try_into().expect("SHA-256 is 64 hex digits")),
+                progress: StatementProgress {
+                    completed: statement.completed,
+                    parameters: statement.parameters,
+                    changed_rows: statement.changed_rows,
+                    rows: statement.rows,
+                    cells: statement.cells,
+                    result_bytes: statement.result_bytes,
+                },
+            });
+        }
+        self.record(Event::DatabaseTransaction {
+            site,
+            requested_statements: report.requested_statements,
+            transaction: report.transaction,
+            failure: report.failure,
+            rollback_failure: report.rollback_failure,
+        });
     }
     pub fn events(&self) -> &[Event] {
         self.0.events()

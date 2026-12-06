@@ -1095,8 +1095,8 @@ fn execute_until_event(
                     let value = language_values::execute(
                         connection,
                         &defs,
-                        heap,
-                        arrays,
+                        (heap, arrays),
+                        input.trace.as_mut(),
                         output::Origin { node_id, span },
                         request,
                         &crate::ir::Type::Named(crate::ir::TypeId(*outcome_type)),

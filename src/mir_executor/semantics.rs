@@ -358,8 +358,8 @@ fn operation<'a, R: Copy>(
                     return Ok(crate::runtime::db::language_values::execute(
                         connection,
                         &definitions,
-                        &mut state.strings,
-                        &mut state.arrays,
+                        (&mut state.strings, &mut state.arrays),
+                        state.trace.as_mut(),
                         output::Origin {
                             node_id: site.node_id,
                             span: site.span,

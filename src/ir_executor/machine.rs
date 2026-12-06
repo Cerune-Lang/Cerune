@@ -464,10 +464,12 @@ impl<'a, 't> Machine<'a, 't> {
                     } else {
                         None
                     };
-                    let frame = self.frame();
+                    let frame = self.active.last_mut().expect("active execution frame");
                     let value = executor.apply_expr(
                         e,
                         caller,
+                        #[cfg(feature = "sqlite")]
+                        self.trace.as_deref_mut(),
                         &frame.bindings,
                         &mut frame.values.drain(base..),
                     )?;

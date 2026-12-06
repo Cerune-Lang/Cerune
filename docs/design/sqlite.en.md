@@ -4,6 +4,17 @@
 
 Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. Generated LLVM and QBE use the same runtime. Generated WAT uses the same SQLite adapter through the [reference host](wat-database-host.en.md). Native assembly and object files link against the same target runtime.
 
+### Follow successive database calls
+
+With `--trace <new-file> --trace-db`, the HIR, MIR, SSA and VM executors record each `database::run` in execution order. For example, run `cerune run examples/sqlite/query.ceru --db-config db.json --trace query.jsonl --trace-db` with the configuration below. Each row identifies the calling expression by node, source file and UTF-8 byte range.
+
+| Event | What to read |
+| --- | --- |
+| `db-statement` | Zero-based statement index, SHA-256 of the SQL when available, parameter count, completion, changed rows, returned rows, cells and result bytes. |
+| `db-transaction` | Requested statement count, final transaction state, and any execution and rollback failures. |
+
+A statement can change rows that a later rollback discards. Read the transaction row to learn the outcome. The file contains metadata only. SQL text, bound values and returned cells stay out of the trace. The event and byte limits apply to the whole trace. A limit ends recording while the program continues.
+
 ### Try a SELECT
 
 The compiler packaging configuration for v0.7.0 includes SQLite in `cerune` for all five targets. When running an extracted compiler, replace `cargo run --locked --features sqlite --` below with `cerune`. The archive test checks five SQL value types and runs the registered `table-count` application on HIR, MIR, SSA and the VM.

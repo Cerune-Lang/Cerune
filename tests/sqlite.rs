@@ -790,3 +790,6 @@ mod project;
 
 #[path = "sqlite/tcp_blob.rs"]
 mod tcp_blob;
+
+#[path = "sqlite/trace.rs"]
+mod trace;

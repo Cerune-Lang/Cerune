@@ -668,6 +668,7 @@ impl Executor<'_, '_> {
         &mut self,
         e: &Expr,
         caller: Option<Origin>,
+        #[cfg(feature = "sqlite")] trace: Option<&mut Trace>,
         frame: &Frame,
         values: &mut impl Iterator<Item = Value>,
     ) -> Result<Value> {
@@ -788,8 +789,8 @@ impl Executor<'_, '_> {
                     return crate::runtime::db::language_values::execute(
                         connection,
                         &self.program.type_definitions,
-                        &mut self.heap,
-                        &mut self.arrays,
+                        (&mut self.heap, &mut self.arrays),
+                        trace,
                         output::Origin {
                             node_id: origin.node_id,
                             span: origin.span,
