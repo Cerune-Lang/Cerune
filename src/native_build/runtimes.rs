@@ -22,10 +22,14 @@ fn database_record(target: Target, source: &str, name: &str, bytes: &[u8]) -> Va
         "system_link_args": db_libraries(target), "executed_for_validation": false
     })
 }
-fn db_libraries(target: Target) -> Vec<&'static str> {
+pub(super) fn db_libraries(target: Target) -> Vec<&'static str> {
     let mut args = archive::rust_libraries(target);
     if target == Target::X86_64PcWindowsMsvc {
-        args.push("-llegacy_stdio_definitions");
+        args.extend([
+            "-Wl,/nodefaultlib:libcmt",
+            "-lmsvcrt",
+            "-llegacy_stdio_definitions",
+        ]);
     }
     args
 }

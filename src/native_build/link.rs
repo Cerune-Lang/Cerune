@@ -56,15 +56,16 @@ impl Request {
                 3..3,
                 runtimes.archives(target).into_iter().map(str::to_owned),
             );
-            args.extend(
+            let libraries = if runtimes.database.is_some() {
+                super::runtimes::db_libraries(target)
+            } else {
                 super::archive::rust_libraries(target)
-                    .into_iter()
-                    .map(str::to_owned),
-            );
+            };
+            args.extend(libraries.into_iter().map(str::to_owned));
         }
         // Generated diagnostics call the UCRT's out-of-line printf functions.
         // A Rust archive can change which CRT objects the driver extracts.
-        if target == Target::X86_64PcWindowsMsvc {
+        if target == Target::X86_64PcWindowsMsvc && runtimes.database.is_none() {
             args.push("-llegacy_stdio_definitions".into());
         }
         Self {
