@@ -40,3 +40,16 @@ cargo test --locked --manifest-path experiments/wat_host/Cargo.toml --test sqlit
 ```
 
 [SQL・値・権限の共通仕様](sqlite.ja.md)
+
+## SQLの実行順を保存する
+
+[SQLiteの実行例と設定ファイル](sqlite.ja.md)を使い、次の順に実行します。
+
+```sh
+cerune emit-wat examples/sqlite/query.ceru --with-trace -o query.wat
+cerune-wat-host query.wat --db-config db.json --trace query.jsonl --trace-db --
+```
+
+`db-statement` の行でSQLのダイジェスト、変更行数、結果の大きさを確認できます。`db-transaction` の行には、その呼出しで更新を確定したか、取り消したかが残ります。文の数が上限を超えた場合は、最初の文を実行する前に `not-started` と失敗理由が記録されます。
+
+ホストはSQLiteから受け取った報告を、関数呼出し・分岐・復帰と同じ順番と件数上限で記録します。SQL本文・引数・セルの内容は保存しません。

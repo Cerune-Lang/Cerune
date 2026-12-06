@@ -191,9 +191,7 @@ fn database_trace_options_are_checked_before_opening_the_source() {
     }
 }
 
-#[test]
-fn rollback_is_recorded_before_a_guest_heap_stop() {
-    let source = r#"import "std:db" as db;
+const HEAP_STOP: &str = r#"import "std:db" as db;
 import "std:db::run" as database;
 statement: = db::Statement { sql: "INSERT INTO t VALUES ('secret') RETURNING s", parameters: array_repeat::<db::Value>(db::Value::Null {}, 0) };
 request: = db::Request { statements: array_copy([statement]), finish: db::Finish::Commit {} };
@@ -201,6 +199,10 @@ print("before");
 result: = database::run(request);
 print("after");
 "#;
+
+#[test]
+fn rollback_is_recorded_before_a_guest_heap_stop() {
+    let source = HEAP_STOP;
     for (route, options) in [
         ("run", &[][..]),
         ("run-mir", &[]),
@@ -259,5 +261,107 @@ print("after");
                 .unwrap(),
             0
         );
+    }
+}
+
+const TOO_MANY_STATEMENTS: &str = r#"import "std:db" as db;
+import "std:db::run" as database;
+statement: = db::Statement { sql: "INSERT INTO t VALUES ('unexecuted')", parameters: array_repeat::<db::Value>(db::Value::Null {}, 0) };
+request: = db::Request { statements: array_copy([statement, statement]), finish: db::Finish::Commit {} };
+result: = database::run(request);
+print(result.failure.phase);
+"#;
+
+#[test]
+#[ignore = "requires CERUNE_TEST_WAT_HOST"]
+fn wat_database_trace_matches_hir() {
+    let compiler = env!("CARGO_BIN_EXE_cerune");
+    let host = std::env::var_os("CERUNE_TEST_WAT_HOST").unwrap();
+    for (source, heap_options) in [
+        (SOURCE, &[][..]),
+        (TOO_MANY_STATEMENTS, &[]),
+        (HEAP_STOP, &["--string-heap-limit", "4"]),
+    ] {
+        let dir = database_directory();
+        let app = dir.path().join("app.ceru");
+        let module = dir.path().join("app.wat");
+        fs::write(&app, source).unwrap();
+        let emit = Command::new(compiler)
+            .arg("emit-wat")
+            .arg(&app)
+            .args(heap_options)
+            .args(["--with-trace", "-o"])
+            .arg(&module)
+            .output()
+            .unwrap();
+        assert!(emit.status.success(), "{emit:?}");
+        for flags in [
+            &[][..],
+            &["--trace-db"],
+            &["--trace-db", "--trace-event-limit", "2"],
+            &["--trace-db", "--trace-byte-limit", "300"],
+        ] {
+            let mut reference = None;
+            for generated in [false, true] {
+                let run = database_directory();
+                let (conn, config) = configure(run.path());
+                let trace = run.path().join("events.jsonl");
+                let mut cmd = if generated {
+                    let mut cmd = Command::new(&host);
+                    cmd.arg(&module);
+                    cmd
+                } else {
+                    let mut cmd = Command::new(compiler);
+                    cmd.arg("run")
+                        .arg(&app)
+                        .args(heap_options)
+                        .args(["--diagnostic-format", "runtime-v1"]);
+                    cmd
+                };
+                cmd.arg("--db-config")
+                    .arg(config)
+                    .arg("--trace")
+                    .arg(&trace)
+                    .args(flags)
+                    .arg("--");
+                let out = cmd.output().unwrap();
+                assert_eq!(
+                    out.status.success(),
+                    heap_options.is_empty(),
+                    "{cmd:?}: {out:?}"
+                );
+                let raw = fs::read_to_string(trace).unwrap();
+                let events: Vec<Value> = raw
+                    .lines()
+                    .map(|line| serde_json::from_str(line).unwrap())
+                    .collect();
+                if source == TOO_MANY_STATEMENTS {
+                    assert_eq!(out.stdout, b"validate\n");
+                    if flags == ["--trace-db"] {
+                        let db_rows: Vec<_> = events
+                            .iter()
+                            .filter(|e| e["event"].as_str().unwrap().starts_with("db-"))
+                            .collect();
+                        assert_eq!(db_rows.len(), 1);
+                        assert_eq!(db_rows[0]["event"], "db-transaction");
+                        assert_eq!(db_rows[0]["transaction"], "not-started");
+                        assert_eq!(db_rows[0]["failure"]["phase"], "validate");
+                    }
+                }
+                let saved: Vec<String> = conn
+                    .prepare("SELECT s FROM t ORDER BY s")
+                    .unwrap()
+                    .query_map([], |r| r.get(0))
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+                let observation = (out.stdout, out.stderr, events, saved);
+                if let Some(expected) = &reference {
+                    assert_eq!(&observation, expected, "{cmd:?}");
+                } else {
+                    reference = Some(observation);
+                }
+            }
+        }
     }
 }

@@ -40,3 +40,16 @@ cargo test --locked --manifest-path experiments/wat_host/Cargo.toml --test sqlit
 ```
 
 [Common SQL, value and permission contract](sqlite.en.md)
+
+## Save SQL execution order
+
+Use the [SQLite example and database configuration](sqlite.en.md), then run these commands.
+
+```sh
+cerune emit-wat examples/sqlite/query.ceru --with-trace -o query.wat
+cerune-wat-host query.wat --db-config db.json --trace query.jsonl --trace-db --
+```
+
+Each `db-statement` row gives the SQL digest when available, changed rows and result size. The `db-transaction` row gives the outcome of that call. If the request exceeds the statement limit, the host records `not-started` and the failure before executing any statement.
+
+The host records SQLite reports in the same sequence and under the same event limit as calls, branches and returns. The trace omits SQL text, parameters and cell contents.

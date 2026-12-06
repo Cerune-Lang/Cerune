@@ -1,5 +1,5 @@
 use cerune_lang::runtime::trace::{
-    BoundedEvents,
+    BoundedEvents, DatabaseEvent,
     file::{Config, Fields},
 };
 use wasmi::{Error, Module};
@@ -7,7 +7,30 @@ use wasmi::{Error, Module};
 pub(super) struct Capture {
     config: Config,
     sites: Vec<Fields<String>>,
-    events: BoundedEvents<usize>,
+    events: Events,
+}
+
+enum Events {
+    Sites(BoundedEvents<usize>),
+    WithDatabase(BoundedEvents<Entry>),
+}
+
+enum Entry {
+    Site(usize),
+    Database(DatabaseEvent),
+}
+
+impl From<DatabaseEvent> for Entry {
+    fn from(event: DatabaseEvent) -> Self {
+        Self::Database(event)
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum Saved<'a> {
+    Site(&'a Fields<String>),
+    Database(Fields<&'a str>),
 }
 
 impl Capture {
@@ -28,12 +51,19 @@ impl Capture {
         let section =
             section.ok_or("--trace requires a module built with emit-wat --with-trace")?;
         let table = std::str::from_utf8(section.data()).map_err(|_| "invalid trace site table")?;
-        let sites = table
+        let sites: Vec<Fields<String>> = table
             .lines()
             .map(serde_json::from_str)
             .collect::<Result<_, _>>()
             .map_err(|_| "invalid trace site record")?;
-        let events = BoundedEvents::new(config.events);
+        if sites.iter().any(|site| !site.is_control_flow()) {
+            return Err("invalid trace site record: expected a control-flow event".into());
+        }
+        let events = if config.database {
+            Events::WithDatabase(BoundedEvents::new(config.events))
+        } else {
+            Events::Sites(BoundedEvents::new(config.events))
+        };
         Ok(Some(Self {
             config,
             sites,
@@ -45,13 +75,37 @@ impl Capture {
         if id >= self.sites.len() {
             return Err(Error::new("unknown trace site"));
         }
-        self.events.record(id);
+        match &mut self.events {
+            Events::Sites(events) => events.record(id),
+            Events::WithDatabase(events) => events.record(Entry::Site(id)),
+        }
         Ok(())
     }
+    pub fn record_database(
+        &mut self,
+        origin: cerune_lang::runtime::output::Origin,
+        report: &cerune_lang::runtime::db::Report,
+    ) {
+        if let Events::WithDatabase(events) = &mut self.events {
+            events.record_database(origin, report);
+        }
+    }
     pub fn save(&self) -> Result<(), String> {
-        self.config
-            .save_rows(self.events.events().len(), self.events.incomplete(), |i| {
-                &self.sites[self.events.events()[i]]
-            })
+        match &self.events {
+            Events::Sites(events) => {
+                self.config
+                    .save_rows(events.events().len(), events.incomplete(), |i| {
+                        &self.sites[events.events()[i]]
+                    })
+            }
+            Events::WithDatabase(events) => self.config.save_rows(
+                events.events().len(),
+                events.incomplete(),
+                |i| match &events.events()[i] {
+                    Entry::Site(id) => Saved::Site(&self.sites[*id]),
+                    Entry::Database(event) => Saved::Database(event.fields()),
+                },
+            ),
+        }
     }
 }

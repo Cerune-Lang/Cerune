@@ -13,7 +13,7 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
     let usage = concat!(
         "usage: cerune-wat-host <module.wat|module.wasm> ",
         "[--file-root <directory>] [--db-config <json>] [--process-target <triple>] ",
-        "[--process-config <json>] [--tcp-config <json>] [--trace <new-file> [--trace-event-limit <n>] [--trace-byte-limit <n>]] -- <program arguments>"
+        "[--process-config <json>] [--tcp-config <json>] [--trace <new-file> [--trace-db] [--trace-event-limit <n>] [--trace-byte-limit <n>]] -- <program arguments>"
     );
     let source = args.next().ok_or(usage)?.into();
     let mut trace = cerune_lang::runtime::trace::file::Options::default();
@@ -27,6 +27,10 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
         if option == "--" {
             delimited = true;
             break;
+        }
+        if option == "--trace-db" {
+            trace.include_database()?;
+            continue;
         }
         if let Some(key @ ("--trace" | "--trace-event-limit" | "--trace-byte-limit")) =
             option.to_str()
@@ -165,6 +169,15 @@ mod tests {
             ]
         );
         assert!(parse(&["--"]).unwrap().process_target.is_none());
+    }
+    #[test]
+    fn database_trace_requires_a_trace_destination_and_stops_at_the_separator() {
+        let options =
+            parse(&["--trace-db", "--trace", "history.jsonl", "--", "--trace-db"]).unwrap();
+        assert!(options.trace.unwrap().database);
+        assert_eq!(options.arguments, [b"--trace-db".to_vec()]);
+        assert!(parse(&["--trace-db", "--"]).is_err());
+        assert!(parse(&["--trace", "history.jsonl", "--trace-db", "--trace-db", "--"]).is_err());
     }
     #[test]
     fn rejects_missing_duplicate_and_invalid_settings() {

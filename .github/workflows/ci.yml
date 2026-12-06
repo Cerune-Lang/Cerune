@@ -220,6 +220,7 @@ jobs:
           export CERUNE_TEST_WAT_HOST="$PWD/target/wat-host/debug/cerune-wat-host"
           cargo test --locked --test tcp_client generated::wat_client -- --ignored
           cargo test --locked --features sqlite --test sqlite wat_client_stores_and_replies_after_commit -- --ignored
+          cargo test --locked --features sqlite --test sqlite wat_database_trace_matches_hir -- --ignored
           cargo test --locked --test execution_output_cli trace::
       - name: Compare generated WAT SQLite transactions with IR
         if: ${{ matrix.suite == 'wat' }}
@@ -509,6 +510,8 @@ jobs:
           cargo test --locked --test tcp_client generated::wat_client -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --features sqlite --test sqlite wat_client_stores_and_replies_after_commit -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --features sqlite --test sqlite wat_database_trace_matches_hir -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --test execution_output_cli trace::
           exit $LASTEXITCODE

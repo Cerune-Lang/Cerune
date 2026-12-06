@@ -297,7 +297,7 @@ fn run() -> Result<(), String> {
         arguments: options.arguments,
     };
     let mut store = Store::new(&engine, state);
-    let mut linker = Linker::new(&engine);
+    let mut linker = Linker::<State>::new(&engine);
     #[cfg(all(
         target_arch = "x86_64",
         any(
@@ -308,7 +308,12 @@ fn run() -> Result<(), String> {
     if store.data().process.is_some() {
         process::imports(&mut linker).map_err(|_| "cannot define subprocess imports")?;
     }
-    database::imports(&mut linker).map_err(|_| "cannot define db imports")?;
+    database::imports(&mut linker, |state, origin| {
+        if let (Some(trace), Some(report)) = (&mut state.trace, state.database.report()) {
+            trace.record_database(origin, report);
+        }
+    })
+    .map_err(|_| "cannot define db imports")?;
     tcp::imports(&mut linker).map_err(|_| "cannot define TCP imports")?;
     imports(&mut linker).map_err(|_| "cannot define host imports")?;
     let instance = linker

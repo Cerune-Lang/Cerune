@@ -15,26 +15,22 @@ pub struct Site {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    Call {
-        function: FunctionId,
-        site: Site,
-    },
-    Branch {
-        taken: bool,
-        site: Site,
-    },
-    Return {
-        function: FunctionId,
-        site: Site,
-    },
+    Call { function: FunctionId, site: Site },
+    Branch { taken: bool, site: Site },
+    Return { function: FunctionId, site: Site },
     Stop(RuntimeFailure),
-    DatabaseStatement {
+    Database(DatabaseEvent),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatabaseEvent {
+    Statement {
         site: Site,
         index: usize,
         sql_sha256: Option<[u8; 64]>,
         progress: StatementProgress,
     },
-    DatabaseTransaction {
+    Transaction {
         site: Site,
         requested_statements: usize,
         transaction: super::db::Transaction,
@@ -75,38 +71,7 @@ impl Trace {
         origin: super::output::Origin,
         report: &super::db::Report,
     ) {
-        let site = Site {
-            node: Some(origin.node_id),
-            span: origin.span,
-        };
-        for (index, statement) in report.statements.iter().enumerate() {
-            if self.incomplete().is_some() {
-                return;
-            }
-            self.record(Event::DatabaseStatement {
-                site,
-                index,
-                sql_sha256: statement
-                    .sql_sha256
-                    .as_ref()
-                    .map(|hex| hex.as_bytes().try_into().expect("SHA-256 is 64 hex digits")),
-                progress: StatementProgress {
-                    completed: statement.completed,
-                    parameters: statement.parameters,
-                    changed_rows: statement.changed_rows,
-                    rows: statement.rows,
-                    cells: statement.cells,
-                    result_bytes: statement.result_bytes,
-                },
-            });
-        }
-        self.record(Event::DatabaseTransaction {
-            site,
-            requested_statements: report.requested_statements,
-            transaction: report.transaction,
-            failure: report.failure,
-            rollback_failure: report.rollback_failure,
-        });
+        self.0.record_database(origin, report);
     }
     pub fn events(&self) -> &[Event] {
         self.0.events()
@@ -148,5 +113,55 @@ impl<T> BoundedEvents<T> {
         } else {
             self.events.push(event);
         }
+    }
+}
+
+impl From<DatabaseEvent> for Event {
+    fn from(event: DatabaseEvent) -> Self {
+        Self::Database(event)
+    }
+}
+
+#[cfg(feature = "sqlite")]
+impl<T: From<DatabaseEvent>> BoundedEvents<T> {
+    pub fn record_database(&mut self, origin: super::output::Origin, report: &super::db::Report) {
+        let site = Site {
+            node: Some(origin.node_id),
+            span: origin.span,
+        };
+        for (index, statement) in report.statements.iter().enumerate() {
+            if self.incomplete().is_some() {
+                return;
+            }
+            self.record(
+                DatabaseEvent::Statement {
+                    site,
+                    index,
+                    sql_sha256: statement
+                        .sql_sha256
+                        .as_ref()
+                        .and_then(|hex| hex.as_bytes().try_into().ok()),
+                    progress: StatementProgress {
+                        completed: statement.completed,
+                        parameters: statement.parameters,
+                        changed_rows: statement.changed_rows,
+                        rows: statement.rows,
+                        cells: statement.cells,
+                        result_bytes: statement.result_bytes,
+                    },
+                }
+                .into(),
+            );
+        }
+        self.record(
+            DatabaseEvent::Transaction {
+                site,
+                requested_statements: report.requested_statements,
+                transaction: report.transaction,
+                failure: report.failure,
+                rollback_failure: report.rollback_failure,
+            }
+            .into(),
+        );
     }
 }

@@ -111,6 +111,7 @@ name = "cerune-wat-host"
 version = "0.0.0"
 dependencies = [
  "cerune-lang",
+ "serde",
  "serde_json",
  "tempfile",
  "wasmi",

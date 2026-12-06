@@ -94,6 +94,16 @@ pub struct Fields<S> {
     start: usize,
     end: usize,
 }
+impl<S> Fields<S> {
+    /// Only control-flow records can be declared before the program runs.
+    pub fn is_control_flow(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Call { .. } | Kind::Return { .. } | Kind::Branch { .. } | Kind::Stop { .. }
+        )
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "lowercase")]
 enum Kind<S> {
@@ -124,38 +134,46 @@ enum Kind<S> {
         rollback_failure: Option<crate::runtime::db::Failure>,
     },
 }
-fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
-    let (kind, site) = match *event {
-        Event::DatabaseStatement {
-            site,
-            index,
-            ref sql_sha256,
-            progress,
-        } => (
-            Kind::DatabaseStatement {
+impl super::DatabaseEvent {
+    pub fn fields(&self) -> Fields<&str> {
+        let (kind, site) = match *self {
+            Self::Statement {
+                site,
                 index,
-                sql_sha256: sql_sha256
-                    .as_ref()
-                    .map(|hash| std::str::from_utf8(hash).expect("hexadecimal SHA-256")),
+                ref sql_sha256,
                 progress,
-            },
-            site,
-        ),
-        Event::DatabaseTransaction {
-            site,
-            requested_statements,
-            transaction,
-            failure,
-            rollback_failure,
-        } => (
-            Kind::DatabaseTransaction {
+            } => (
+                Kind::DatabaseStatement {
+                    index,
+                    sql_sha256: sql_sha256
+                        .as_ref()
+                        .and_then(|hash| std::str::from_utf8(hash).ok()),
+                    progress,
+                },
+                site,
+            ),
+            Self::Transaction {
+                site,
                 requested_statements,
                 transaction,
                 failure,
                 rollback_failure,
-            },
-            site,
-        ),
+            } => (
+                Kind::DatabaseTransaction {
+                    requested_statements,
+                    transaction,
+                    failure,
+                    rollback_failure,
+                },
+                site,
+            ),
+        };
+        positioned(kind, site)
+    }
+}
+fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
+    let (kind, site) = match *event {
+        Event::Database(ref event) => return event.fields(),
         Event::Call { function, site } => (
             Kind::Call {
                 function: program.function_definitions[function.0].name.as_str(),
@@ -179,6 +197,9 @@ fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
             },
         ),
     };
+    positioned(kind, site)
+}
+fn positioned<S>(kind: Kind<S>, site: Site) -> Fields<S> {
     Fields {
         kind,
         node: site.node.map(|n| n.0),
@@ -285,6 +306,15 @@ mod tests {
         }
         fn flush(&mut self) -> io::Result<()> {
             Err(io::Error::other("flush failed"))
+        }
+    }
+    #[test]
+    fn database_results_are_dynamic_trace_rows() {
+        let stmt = r#"{"event":"db-statement","index":0,"sql_sha256":null,"completed":false,"parameters":0,"changed_rows":0,"rows":0,"cells":0,"result_bytes":0,"node":7,"file":1,"start":4,"end":10}"#;
+        let txn = r#"{"event":"db-transaction","requested_statements":1,"transaction":"not-started","failure":null,"rollback_failure":null,"node":7,"file":1,"start":4,"end":10}"#;
+        for row in [stmt, txn] {
+            let fields: Fields<String> = serde_json::from_str(row).unwrap();
+            assert!(!fields.is_control_flow());
         }
     }
     #[test]

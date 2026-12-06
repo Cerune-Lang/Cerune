@@ -67,7 +67,7 @@ fn setup(limits: db::Limits) -> Host {
 fn run(store: &mut Store<Host>, source: &str) -> Result<(), wasmi::Error> {
     let module = Module::new(store.engine(), source.as_bytes())?;
     let mut linker = Linker::new(store.engine());
-    database::imports(&mut linker)?;
+    database::imports(&mut linker, |_, _| {})?;
     let instance = linker.instantiate_and_start(&mut *store, &module)?;
     instance
         .get_typed_func::<(), ()>(&*store, "main")?

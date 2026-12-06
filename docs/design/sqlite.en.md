@@ -13,7 +13,7 @@ With `--trace <new-file> --trace-db`, the HIR, MIR, SSA and VM executors record 
 | `db-statement` | Zero-based statement index, SHA-256 of the SQL when available, parameter count, completion, changed rows, returned rows, cells and result bytes. |
 | `db-transaction` | Requested statement count, final transaction state, and any execution and rollback failures. |
 
-A statement can change rows that a later rollback discards. Read the transaction row to learn the outcome. The file contains metadata only. SQL text, bound values and returned cells stay out of the trace. The event and byte limits apply to the whole trace. A limit ends recording while the program continues.
+A statement can change rows that a later rollback discards. Read the transaction row to learn the outcome. The file contains metadata only. SQL text, bound values and returned cells stay out of the trace. For generated WAT, use the [reference host](wat-database-host.en.md#save-sql-execution-order) to capture the same records. The event and byte limits apply to the whole trace. A limit ends recording while the program continues.
 
 ### Try a SELECT
 

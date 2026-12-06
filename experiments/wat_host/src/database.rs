@@ -221,19 +221,20 @@ fn outcome(report: &db::Report, part: i32, field: i32) -> Result<i64, Error> {
 }
 pub fn imports<T: 'static + AsMut<Connection> + AsRef<Connection>>(
     linker: &mut Linker<T>,
+    observe: fn(&mut T, Origin),
 ) -> Result<(), Error> {
     linker.func_wrap(
         "cerune",
         "db_run_v1",
-        |mut c: Caller<'_, T>,
-         node: i64,
-         source: i64,
-         start: i64,
-         end: i64,
-         count: i64,
-         finish: i32,
-         reader: Nullable<Func>,
-         writer: Nullable<Func>| {
+        move |mut c: Caller<'_, T>,
+              node: i64,
+              source: i64,
+              start: i64,
+              end: i64,
+              count: i64,
+              finish: i32,
+              reader: Nullable<Func>,
+              writer: Nullable<Func>| {
             if c.data().as_ref().running {
                 return Err(invalid());
             }
@@ -268,6 +269,7 @@ pub fn imports<T: 'static + AsMut<Connection> + AsRef<Connection>>(
             let state = c.data_mut().as_mut();
             state.database = Some(db);
             state.running = false;
+            observe(c.data_mut(), origin);
             result.map(|()| 0i32)
         },
     )?;
