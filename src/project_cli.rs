@@ -1,4 +1,4 @@
-use crate::project;
+use crate::project::{self, testing::Route};
 use cerune_lang::{modules::Compilation, project::permissions::Requests};
 use std::{
     ffi::OsString,
@@ -10,10 +10,11 @@ pub struct Application {
     manifest: PathBuf,
     grant: PathBuf,
     permissions_sha256: Option<String>,
+    pub route: Route,
 }
 
 impl Application {
-    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--permissions-sha256 <digest>] [run options] [-- <arguments...>]";
+    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--permissions-sha256 <digest>] [run options] [-- <arguments...>]";
     pub fn load(
         self,
         files: bool,
@@ -57,25 +58,39 @@ impl Application {
             .filter(|p| !p.is_empty())
             .ok_or(Self::USAGE)?
             .into();
-        let permissions_sha256 = if args.next_if(|s| s == "--permissions-sha256").is_some() {
-            let digest = args
+        let mut permissions_sha256 = None;
+        let mut route = None;
+        while let Some(option) = args.next_if(|s| s == "--route" || s == "--permissions-sha256") {
+            let value = args
                 .next()
                 .and_then(|s| s.into_string().ok())
-                .filter(|s| {
-                    s.len() == 64
-                        && s.bytes()
-                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                })
-                .ok_or("--permissions-sha256 requires the lowercase SHA-256 from project plan")?;
-            Some(digest)
-        } else {
-            None
-        };
+                .ok_or(Self::USAGE)?;
+            if option == "--route" {
+                if route.replace(Route::parse(&value)?).is_some() {
+                    return Err("duplicate --route".into());
+                }
+            } else {
+                if value.len() != 64
+                    || !value
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                {
+                    return Err(
+                        "--permissions-sha256 requires the lowercase SHA-256 from project plan"
+                            .into(),
+                    );
+                }
+                if permissions_sha256.replace(value).is_some() {
+                    return Err("duplicate --permissions-sha256".into());
+                }
+            }
+        }
         Ok(Self {
             name,
             manifest,
             grant,
             permissions_sha256,
+            route: route.unwrap_or_default(),
         })
     }
 }
@@ -267,13 +282,19 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
 }
 
 fn plan(args: &[String], json: bool) -> Result<(), String> {
-    const USAGE: &str = "usage: cerune project plan <name> --manifest <path> [--json]";
-    let [name, flag, manifest] = args else {
+    const USAGE: &str =
+        "usage: cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]";
+    let [name, flag, manifest, options @ ..] = args else {
         return Err(USAGE.into());
     };
     if flag != "--manifest" {
         return Err(USAGE.into());
     }
+    let route = match options {
+        [] => Route::default(),
+        [option, value] if option == "--route" => Route::parse(value)?,
+        _ => return Err(USAGE.into()),
+    };
     let manifest = Path::new(manifest);
     let list = project::read_targets(manifest)?;
     let app = list.application(name)?;
@@ -285,7 +306,7 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
             "project": list.project.name,
             "target": name,
             "entry": app.entry,
-            "route": "hir",
+            "route": route,
             "allow_read": directory,
             "roots": list.roots,
         });
@@ -296,8 +317,9 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
         println!("{plan}");
     } else {
         println!(
-            "target\t{name}\nentry\t{}\nroute\thir\nallow-read\t{}",
+            "target\t{name}\nentry\t{}\nroute\t{}\nallow-read\t{}",
             app.entry,
+            route.name(),
             directory.display()
         );
         if let Some(policy) = permissions {

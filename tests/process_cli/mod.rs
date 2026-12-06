@@ -283,43 +283,47 @@ fn os_connections_preserve_results_and_other_execution_resources() {
         assert!(plan.status.success(), "{plan:?}");
         let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
         let pin = plan["run_permissions"]["sha256"].as_str().unwrap();
-        let output = process::bounded_output(
-            Command::new(env!("CARGO_BIN_EXE_cerune"))
-                .current_dir(&w.0)
-                .args([
-                    "project",
-                    "run",
-                    "copy",
-                    "--manifest",
-                    "Cerune.toml",
-                    "--allow-read",
-                    ".",
-                    "--permissions-sha256",
-                    pin,
-                    "--process-config",
-                    "config.json",
-                ])
-                .env("CERUNE_PARENT_SENTINEL", "not inherited"),
-            &w.0,
-            "project child",
-            Duration::from_secs(30),
-        )
-        .unwrap();
-        assert!(
-            output.status.success() && output.stderr.is_empty(),
-            "{output:?}"
-        );
-        if name == "tool" {
-            assert_eq!(
-                output.stdout,
-                include_bytes!("../../examples/process_execution/registered.stdout")
-            );
-        } else {
-            let text = String::from_utf8(output.stdout).unwrap();
+        for route in ["hir", "mir", "ssa", "vm"] {
+            let output = process::bounded_output(
+                Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .current_dir(&w.0)
+                    .args([
+                        "project",
+                        "run",
+                        "copy",
+                        "--manifest",
+                        "Cerune.toml",
+                        "--allow-read",
+                        ".",
+                        "--route",
+                        route,
+                        "--permissions-sha256",
+                        pin,
+                        "--process-config",
+                        "config.json",
+                    ])
+                    .env("CERUNE_PARENT_SENTINEL", "not inherited"),
+                &w.0,
+                "project child",
+                Duration::from_secs(30),
+            )
+            .unwrap();
             assert!(
-                text.contains("Unregistered{}") && text.ends_with("continued\n"),
-                "{text}"
+                output.status.success() && output.stderr.is_empty(),
+                "{output:?}"
             );
+            if name == "tool" {
+                assert_eq!(
+                    output.stdout,
+                    include_bytes!("../../examples/process_execution/registered.stdout")
+                );
+            } else {
+                let text = String::from_utf8(output.stdout).unwrap();
+                assert!(
+                    text.contains("Unregistered{}") && text.ends_with("continued\n"),
+                    "{text}"
+                );
+            }
         }
     }
     // 起動後の資源とは別に、設定と要求の上限を検査します。

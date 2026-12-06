@@ -209,3 +209,83 @@ fn main() -> void {
     }
     assert!(!w.0.join("data/unlisted.bin").exists());
 }
+
+#[test]
+#[cfg(any(windows, target_os = "linux"))]
+fn named_routes_report_the_same_permissions_and_stop_at_the_same_file_operation() {
+    let w = project();
+    w.put("src/copy.ceru", SOURCE);
+    let digest = pin(&w);
+    let mut expected_error = None;
+    for route in ["hir", "mir", "ssa", "vm"] {
+        let out = w.cli(
+            "project",
+            Path::new("plan"),
+            &[
+                "copy",
+                "--manifest",
+                "Cerune.toml",
+                "--route",
+                route,
+                "--json",
+            ],
+        );
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(json["route"], route);
+        assert_eq!(json["run_permissions"]["sha256"], digest);
+        let input = "桜\0\r\n";
+        w.put(&format!("{route}/note.txt"), input);
+        let args = [
+            "--route",
+            route,
+            "--file-root",
+            route,
+            "--diagnostic-format",
+            "runtime-v1",
+        ];
+        let ok = run(&w, Some(&digest), &args);
+        assert!(ok.status.success(), "{route}: {ok:?}");
+        assert_eq!(ok.stdout, b"6\n");
+        assert_eq!(
+            std::fs::read(w.0.join(route).join("copy.txt")).unwrap(),
+            input.as_bytes()
+        );
+        w.put(
+            "src/copy.ceru",
+            &SOURCE.replace(
+                "fs::write_new(\"copy.txt\"",
+                "print(17);\n    fs::write_new(\"other.txt\"",
+            ),
+        );
+        let stopped = run(&w, Some(&digest), &args);
+        assert_eq!(stopped.stdout, b"17\n");
+        assert!(!stopped.status.success() && !w.0.join(route).join("other.txt").exists());
+        let error = String::from_utf8(stopped.stderr).unwrap();
+        assert!(
+            error.contains("permission-denied")
+                && error.contains("node=")
+                && error.contains("bytes="),
+            "{error}"
+        );
+        assert_eq!(
+            expected_error.get_or_insert_with(|| error.clone()),
+            &error,
+            "{route}"
+        );
+        w.put("src/copy.ceru", SOURCE);
+    }
+}
+
+#[test]
+fn invalid_project_routes_never_start_the_application() {
+    let w = project();
+    w.put("src/copy.ceru", "fn main() -> void { print(99); }");
+    for options in [
+        &["--route", "native"][..],
+        &["--route", "mir", "--route", "hir"],
+        &["--route"],
+    ] {
+        let out = run(&w, None, options);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+    }
+}

@@ -425,6 +425,7 @@ fn run() -> Result<(), String> {
 
         // 同じ完成済みIRから、明示された実行経路を選びます。
         "run" | "run-ir" | "run-vm" | "run-mir" => {
+            use project::testing::Route;
             enum Entry {
                 Project(project_cli::Application),
                 File(PathBuf),
@@ -434,10 +435,14 @@ fn run() -> Result<(), String> {
                 None => Entry::File(required_path(args.next(), "missing input file")?),
             };
             let rest: Vec<_> = args.collect();
-            let (rest, ssa) = if command == "run-mir" {
-                parse_ssa_option(rest)?
-            } else {
-                (rest, false)
+            let (rest, route) = match &entry {
+                Entry::Project(app) => (rest, app.route),
+                Entry::File(_) if command == "run-mir" => {
+                    let (rest, ssa) = parse_ssa_option(rest)?;
+                    (rest, if ssa { Route::Ssa } else { Route::Mir })
+                }
+                Entry::File(_) if command == "run-vm" => (rest, Route::Vm),
+                Entry::File(_) => (rest, Route::Hir),
             };
             let (rest, process_config) = process_cli::parse(rest)?;
             let (rest, file_root) = file_cli::parse(rest)?;
@@ -476,12 +481,12 @@ fn run() -> Result<(), String> {
                 trace_event_limit: trace_config.as_ref().map(|c| c.events),
             };
             let trace;
-            let mut result = if command == "run-mir" {
+            let mut result = if matches!(route, Route::Mir | Route::Ssa) {
                 let mir = render_compilation_result(
                     cerune_lang::mir::lower(&ir).map_err(|e| e.diagnostic()),
                     &source,
                 )?;
-                if ssa {
+                if route == Route::Ssa {
                     let ssa = ssa_for(&mir, &source)?;
                     let (outcome, recorded) = cerune_lang::ssa_executor::run_connected(
                         &ssa,
@@ -535,7 +540,7 @@ fn run() -> Result<(), String> {
                         source.render(&error.diagnostic())
                     })
                 }
-            } else if command != "run-vm" {
+            } else if route == Route::Hir {
                 let (outcome, recorded) = cerune_lang::ir_executor::run_connected(
                     &ir,
                     &mut stdin,
@@ -864,8 +869,8 @@ fn print_help() {
          A small experimental language with observable code generation.\n\n\
          USAGE:\n\
            cerune check <file>\n\
-           cerune project plan <name> --manifest <path> [--json]\n\
-           cerune project run <name> --manifest <path> --allow-read <project-directory> [--permissions-sha256 <digest>] [run options] [-- <arguments...>]\n\
+           cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\
+           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--permissions-sha256 <digest>] [run options] [-- <arguments...>]\n\
            cerune project init <new-directory>\n\
            cerune project list --manifest <path> [--json]\n\
            cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]\n\
