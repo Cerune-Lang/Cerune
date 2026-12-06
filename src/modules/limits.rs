@@ -1,7 +1,4 @@
-use std::{
-    fs::File,
-    io::{self, Read},
-};
+use std::io::{self, Read};
 
 /// Limits on distinct filesystem sources, including the entry file.
 /// Bundled virtual standard modules are not filesystem sources.
@@ -35,9 +32,9 @@ impl SourceBudget {
         }
     }
 
-    pub(super) fn read(
+    pub(super) fn read<R: Read>(
         &mut self,
-        open: impl FnOnce() -> io::Result<File>,
+        open: impl FnOnce() -> io::Result<R>,
     ) -> Result<String, String> {
         if self.files >= self.limits.max_files {
             return Err(format!(

@@ -10,7 +10,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod lock;
+
 struct Package {
+    name: String,
+    version: Option<String>,
+    manifest_sha256: String,
     files: ProjectFiles,
     dependencies: BTreeMap<String, PathBuf>,
 }
@@ -18,6 +23,8 @@ struct Package {
 pub(super) struct ProjectSources {
     // Keys and source names are relative to the selected manifest for relocatable build records.
     packages: BTreeMap<PathBuf, Package>,
+    snapshot: Option<lock::Snapshot>,
+    pub(super) lock_sha256: Option<String>,
 }
 
 fn directory_id(dir: &Dir) -> io::Result<(u64, u64)> {
@@ -37,12 +44,9 @@ fn ancestor_ids(parent: &Dir, path: &Path) -> io::Result<HashSet<(u64, u64)>> {
         .collect()
 }
 
-fn read_dependency(dir: &Dir) -> io::Result<TargetList> {
-    let path = "Cerune.toml";
+fn open_metadata(dir: &Dir, path: &str, limit: u64) -> io::Result<File> {
     if !dir.metadata(path)?.is_file() {
-        return Err(io::Error::other(
-            "dependency manifest must be a regular file",
-        ));
+        return Err(io::Error::other(format!("{path} must be a regular file")));
     }
     let mut options = OpenOptions::new();
     options.read(true);
@@ -53,14 +57,21 @@ fn read_dependency(dir: &Dir) -> io::Result<TargetList> {
     }
     let file = dir.open_with(path, &options)?;
     let metadata = file.metadata()?;
-    if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() > super::MAX_BYTES {
-        return Err(io::Error::other(
-            "expected a regular dependency manifest of at most 65536 bytes with one hard link",
-        ));
+    if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() > limit {
+        return Err(io::Error::other(format!(
+            "expected a regular {path} of at most {limit} bytes with one hard link"
+        )));
     }
-    parse_manifest(file.into_std(), "dependency project")
-        .and_then(validate_manifest)
-        .map_err(io::Error::other)
+    Ok(file.into_std())
+}
+
+fn read_dependency(dir: &Dir) -> io::Result<TargetList> {
+    parse_manifest(
+        open_metadata(dir, "Cerune.toml", super::MAX_BYTES)?,
+        "dependency project",
+    )
+    .and_then(validate_manifest)
+    .map_err(io::Error::other)
 }
 
 impl ProjectSources {
@@ -68,6 +79,8 @@ impl ProjectSources {
         let root = Dir::open_ambient_dir(directory, cap_std::ambient_authority())?;
         let mut sources = Self {
             packages: BTreeMap::new(),
+            snapshot: None,
+            lock_sha256: None,
         };
         let mut seen = HashMap::from([(directory_id(&root)?, PathBuf::new())]);
         let mut pending = Vec::new();
@@ -133,6 +146,9 @@ impl ProjectSources {
         self.packages.insert(
             base,
             Package {
+                name: list.project.name.clone(),
+                version: list.project.version.clone(),
+                manifest_sha256: lock::digest(&serde_json::to_vec(list)?),
                 files,
                 dependencies,
             },
@@ -158,6 +174,11 @@ impl ProjectInput for ProjectSources {
 
     fn resolve_import(&self, from: &Path, import: &str) -> io::Result<PathBuf> {
         let (base, package) = self.owner(from)?;
+        if !base.as_os_str().is_empty()
+            && let Some(snapshot) = &self.snapshot
+        {
+            return snapshot.resolve_import(from, import);
+        }
         if let Some(name) = import.strip_prefix("pkg:") {
             let (alias, library) = name
                 .split_once("::")
@@ -184,6 +205,15 @@ impl ProjectInput for ProjectSources {
             ));
         }
         Ok(path)
+    }
+
+    fn reader(&self, path: &Path, entry: bool) -> io::Result<Box<dyn io::Read>> {
+        if self.owner(path)?.0 != Path::new("")
+            && let Some(snapshot) = &self.snapshot
+        {
+            return snapshot.reader(path);
+        }
+        Ok(Box::new(self.open(path, entry)?))
     }
 
     fn open(&self, path: &Path, entry: bool) -> io::Result<File> {

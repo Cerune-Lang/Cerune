@@ -1,0 +1,15 @@
+schema = 1
+
+[project]
+lock-dependencies = true
+name = "weather"
+
+[sources]
+roots = ["src"]
+
+[dependencies.units]
+path = "packages/temperature"
+
+[targets.report]
+kind = "application"
+entry = "src/main.ceru"

@@ -113,6 +113,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | --- | --- |
 | `cerune project list --manifest Cerune.toml` | 登録名と入口を一覧表示する |
 | `cerune project check --manifest Cerune.toml --allow-read .` | 全ターゲットの入口・import・型を検査する |
+| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | 新しいロックファイルに依存の版・ソースの SHA-256 を記録する |
 | `cerune project plan count --manifest Cerune.toml` | `count` の入口・読取り範囲・実行経路を表示する |
 | `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | `count` に `-2` を渡して起動する。出力は `-1` |
 | `cerune project build native count …` | 登録したアプリをビルドする。`--plan` で入口・対象・リンカ・出力先を確認できる。[実行例](docs/design/project-core.ja.md) |

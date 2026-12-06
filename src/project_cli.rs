@@ -84,6 +84,32 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
                 .map_err(|_| "invalid Unicode in Cerune command line")
         })
         .collect::<Result<Vec<_>, _>>()?;
+    if args.first().is_some_and(|s| s == "lock") {
+        const USAGE: &str = "usage: cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>";
+        let [
+            _,
+            manifest_flag,
+            manifest,
+            grant_flag,
+            grant,
+            output_flag,
+            output,
+        ] = args.as_slice()
+        else {
+            return Err(USAGE.into());
+        };
+        if manifest_flag != "--manifest" || grant_flag != "--allow-read" || output_flag != "-o" {
+            return Err(USAGE.into());
+        }
+        #[cfg(any(unix, windows))]
+        return cerune_lang::project::write_dependency_lock(
+            Path::new(manifest),
+            Path::new(grant),
+            Path::new(output),
+        );
+        #[cfg(not(any(unix, windows)))]
+        return Err("project lock requires a supported host filesystem".into());
+    }
     if args.first().is_some_and(|s| s == "init") {
         const USAGE: &str = "usage: cerune project init <new-directory>";
         let [_, directory] = args.as_slice() else {
@@ -220,6 +246,9 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
             app.entry,
             directory.display()
         );
+        if list.project.lock_dependencies {
+            println!("dependency-lock\tCerune.lock");
+        }
         for (alias, dep) in &list.dependencies {
             println!("dependency\t{alias}\t{}", dep.path);
         }

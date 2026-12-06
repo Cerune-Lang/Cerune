@@ -68,6 +68,10 @@ pub fn run(receipt_path: &Path, build: &Path, output: &Path) -> Result<Value, St
     let build_record = &manifest["project"];
     if hash(&manifest_bytes) != candidate.build_manifest_sha256
         || build_record["executable_sha256"] != candidate.sha256
+        || build_record["plan"]["dependency_lock"]
+            != verification["plan"]["source_read"]["dependency_lock"]
+        || build_record["dependency_lock_sha256"]
+            != verification["candidate"]["dependency_lock_sha256"]
         || build_record["source_sha256"] != candidate.source_sha256
         || build_record["plan"]["application"] != candidate.application
         || build_record["plan"]["roots"] != verification["plan"]["source_read"]["roots"]
