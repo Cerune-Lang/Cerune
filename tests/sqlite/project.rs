@@ -387,10 +387,19 @@ expect_rows = [["null"], [{integer=7}], [{real=7.25}], [{text="水\u0000"}], [{b
     );
     let tests = root.join("cases.toml");
     fs::write(&tests, &fixture).unwrap();
+    #[cfg(unix)]
+    let temp_parent = database_directory();
+    #[cfg(unix)]
+    let temp_alias = temp_parent.path().join("temp-alias");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(temp_parent.path(), &temp_alias).unwrap();
     let run = || {
-        cli(
-            root,
-            &[
+        let mut command = Command::new(env!("CARGO_BIN_EXE_cerune"));
+        #[cfg(unix)]
+        command.env("TMPDIR", &temp_alias);
+        command
+            .current_dir(root)
+            .args([
                 "project",
                 "test",
                 "--manifest",
@@ -402,8 +411,9 @@ expect_rows = [["null"], [{integer=7}], [{real=7.25}], [{text="水\u0000"}], [{b
                 "--case",
                 "store-packet",
                 "--json",
-            ],
-        )
+            ])
+            .output()
+            .unwrap()
     };
     let record: Value = serde_json::from_slice(&success(run())).unwrap();
     let runs = record["tests"]["store-packet"]["runs"].as_array().unwrap();
