@@ -7,6 +7,7 @@ Run with IR/MIR/SSA Executors, VM, generated C, LLVM, QBE, WAT, Windows/Linux AS
 | Example | Checks |
 | --- | --- |
 | [borrowed_range.ceru](borrowed_range.ceru) | Print the last two readings with relative indices, then update the first reading and sum all three |
+| [reserve_retry.ceru](reserve_retry.ceru) | Try to add 20 to `[10]`, reserve three slots after `false`, then retry and print the saved copy |
 | [append.ceru](append.ceru) | Append two readings to an empty array and print the saved and updated values |
 | [repeat.ceru](repeat.ceru) | Build a table from a runtime row count; functions, updates, saved copies, and iteration |
 | [repeat_empty.ceru](repeat_empty.ceru) | Evaluate value then count even for zero; release the temporary and check empty length/iteration |

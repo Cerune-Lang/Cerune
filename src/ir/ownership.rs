@@ -841,6 +841,17 @@ impl Lowerer {
                     span,
                 });
             }
+            StatementKind::Assignment {
+                value:
+                    Expr {
+                        kind: ExprKind::ArrayReserve { total, .. },
+                        ..
+                    },
+                ..
+            } => {
+                // The reservation passes ownership of the existing elements to its result.
+                **total = self.wrap((**total).clone());
+            }
             StatementKind::Assignment { target, value } => {
                 let mut old = self.expr(
                     target.root_ty.clone(),

@@ -512,15 +512,18 @@ fn push_into_file_reservation(route: Route) {
 }
 
 fn short_read_capacity(route: Route) {
-    let mut p = hir(include_str!("../../examples/files/short_read.ceru"));
-    p.array_heap_limit = 40;
+    let mut p = hir(super::GROW_AFTER_SHORT_READ);
+    p.array_heap_limit = 56;
     let emitted = route.emit(&p, Default::default());
     let Some((dir, exe)) = route.build(&emitted, "-O2", &[]) else {
         return;
     };
     for (bytes, expected) in [
-        (&[][..], "0\n4\n0\n[]\n[]\n"),
-        (&[255][..], "1\n4\n1\n[0]\n[255]\n"),
+        (&[][..], "0\n4\n0\n[]\n[]\n0\n6\ntrue\n[7]\n[]\n"),
+        (
+            &[255][..],
+            "1\n4\n1\n[0]\n[255]\n1\n6\ntrue\n[0, 7]\n[255]\n",
+        ),
     ] {
         fs::write(dir.join("input.bin"), bytes).unwrap();
         let out = connected(&dir, &exe, &dir);

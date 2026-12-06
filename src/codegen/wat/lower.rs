@@ -879,6 +879,25 @@ impl LoweringContext<'_> {
             | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
             }
+            cerune_ir::ExprKind::ArrayReserve {
+                array,
+                total: length,
+                element_width,
+            } => {
+                let cerune_ir::Type::DynamicArray { element } = &expr.ty else {
+                    unreachable!()
+                };
+                self.lower_expr(array, instructions);
+                self.lower_expr(length, instructions);
+                instructions.push(
+                    Instruction::ArrayReserve {
+                        width: *element_width,
+                        stride: type_size(self.program, element),
+                    }
+                    .at(expr),
+                );
+                Value::Scalar(Type::DynamicArray)
+            }
             cerune_ir::ExprKind::ArrayAllocate {
                 length,
                 element_width,

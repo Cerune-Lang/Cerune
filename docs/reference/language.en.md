@@ -309,6 +309,7 @@ See the [syntax and evaluation design](../design/product-updates.en.md) and [exa
 | `array_append(values, item)` | Return an independent `[T]` containing the fixed or dynamic array’s elements followed by one item of the same type |
 | `array_len(values)`, indexing, display, equality, `for … in` | Existing array rules; compare the same type and iterate an independent entry snapshot |
 | `array_capacity(values)` | Evaluate a dynamic array `[T]` once and return its reserved slot count as `i64`. Reading one byte into four slots gives length 1 and capacity 4. |
+| `array_reserve(a, total);` | Grow a mutable dynamic array to `total` slots (`i64`). A smaller request preserves capacity. Length and elements stay the same. A negative request stops at the call. |
 | `array_try_push(a, item)` | Append one element to a mutable dynamic array variable with a spare slot. Return `true` on success or `false` when full. Evaluate `item` once in either case. |
 
 `[1, 2]` remains fixed; no implicit conversion is added. Create an empty array with `array_copy_range([1], 0, 0)`. Binding, argument, return, and aggregate copies are independent even when nested. A `mut` binding permits element updates and reassignment to a different length. Generic type arguments, modules, structs, and enums can contain dynamic arrays.

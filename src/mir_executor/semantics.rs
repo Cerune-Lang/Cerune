@@ -600,6 +600,24 @@ fn operation<'a, R: Copy>(
                 .strings
                 .concat(&frame.get(*left)?.string()?, &frame.get(*right)?.string()?)?,
         ),
+        O::ArrayReserve {
+            array,
+            total,
+            element_width,
+        } => {
+            let Value::DynamicArray { element, storage } = frame.get(*array)? else {
+                return Err(Fault::invalid("array reserve type"));
+            };
+            let total = u64::try_from(frame.get(*total)?.integer(IntegerType::I64)?)
+                .map_err(|_| Fault::failure(FailureCode::ArrayLengthOutOfRange))?;
+            Value::DynamicArray {
+                element,
+                storage: executor
+                    .state()
+                    .arrays
+                    .reserve(Some(&storage), total, *element_width)?,
+            }
+        }
         O::ArrayAllocate {
             length,
             element_width,

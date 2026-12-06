@@ -721,6 +721,30 @@ impl Lowerer<'_> {
             | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
             }
+            cerune_ir::ExprKind::ArrayReserve {
+                array,
+                total: length,
+                element_width,
+            } => {
+                let cerune_ir::Type::DynamicArray { element } = &expr.ty else {
+                    unreachable!()
+                };
+                let (_, array) = self.lower_scalar_expr(array);
+                let (_, length) = self.lower_scalar_expr(length);
+                let dest = self.next_temp();
+                self.instructions.push(Instruction::ArrayReserve {
+                    dest,
+                    array,
+                    length,
+                    width: *element_width,
+                    stride: type_size(self.program, element),
+                    origin: expr.into(),
+                });
+                Value::Scalar {
+                    ty: Type::DynamicArray,
+                    operand: Operand::Temp(dest),
+                }
+            }
             cerune_ir::ExprKind::ArrayAllocate {
                 length,
                 element_width,

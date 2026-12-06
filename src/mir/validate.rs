@@ -339,6 +339,11 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             same(ty(*right)?, &T::String)?;
             same(dst, &T::String)
         }
+        Operation::ArrayReserve { array, total, .. } => {
+            dynamic(dst, o)?;
+            same(dst, ty(*array)?)?;
+            same(ty(*total)?, &I64)
+        }
         Operation::ArrayAllocate { length, .. } => {
             same(ty(*length)?, &I64)?;
             dynamic(dst, o)?;
@@ -519,6 +524,7 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
         Operation::DatabaseRun { request, .. } | Operation::ProcessRun { request, .. } => {
             vec![*request]
         }
+        Operation::ArrayReserve { array, total, .. } => vec![*array, *total],
         Operation::ArrayAllocate { length, .. } => vec![*length],
     }
 }

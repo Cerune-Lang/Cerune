@@ -137,6 +137,11 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
             value: left,
             index: right,
         }
+        | ExprKind::ArrayReserve {
+            array: left,
+            total: right,
+            ..
+        }
         | ExprKind::StringConcat { left, right }
         | ExprKind::Binary { left, right, .. }
         | ExprKind::Index {
@@ -232,7 +237,8 @@ fn order(children: Vec<&mut Expr>, temporaries: &mut Vec<Type>, force: bool) -> 
 
 fn observable(expr: &Expr) -> bool {
     match &expr.kind {
-        ExprKind::ArrayAllocate { .. }
+        ExprKind::ArrayReserve { .. }
+        | ExprKind::ArrayAllocate { .. }
         | ExprKind::ArrayReleaseOwner { .. }
         | ExprKind::StringConcat { .. }
         | ExprKind::StringFromUtf8Bytes { .. }

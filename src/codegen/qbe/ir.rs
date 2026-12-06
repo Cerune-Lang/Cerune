@@ -132,6 +132,14 @@ pub enum Instruction {
         index: Operand,
         origin: FailureOrigin,
     },
+    ArrayReserve {
+        array: Operand,
+        dest: Temp,
+        length: Operand,
+        width: u64,
+        stride: usize,
+        origin: FailureOrigin,
+    },
     ArrayAllocate {
         dest: Temp,
         length: Operand,

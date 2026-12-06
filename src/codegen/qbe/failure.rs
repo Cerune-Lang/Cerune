@@ -8,6 +8,7 @@ fn origin(instruction: &Instruction) -> Option<FailureOrigin> {
     match instruction {
         Instruction::DatabaseRun { origin, .. }
         | Instruction::ProcessRun { origin, .. }
+        | Instruction::ArrayReserve { origin, .. }
         | Instruction::ArrayAllocate { origin, .. }
         | Instruction::ArrayRangeCheck { origin, .. }
         | Instruction::ArrayAddress { origin, .. }

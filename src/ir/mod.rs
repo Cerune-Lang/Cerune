@@ -302,6 +302,11 @@ pub enum ExprKind {
         source: Box<Expr>,
         item: Box<Expr>,
     },
+    ArrayReserve {
+        array: Box<Expr>,
+        total: Box<Expr>,
+        element_width: u64,
+    },
     ArrayAllocate {
         length: Box<Expr>,
         element_width: u64,

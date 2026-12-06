@@ -230,6 +230,15 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
         Operation::StringConcat { left, right } => {
             format!("string.concat {}, {}", value(*left), value(*right))
         }
+        Operation::ArrayReserve {
+            array,
+            total,
+            element_width,
+        } => format!(
+            "array.reserve {} {} element_width={element_width}",
+            value(*array),
+            value(*total)
+        ),
         Operation::ArrayAllocate {
             length,
             element_width,

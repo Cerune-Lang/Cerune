@@ -74,10 +74,10 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
 
     output.push_str("#include <stdint.h>\n");
     if module.array_heap_limit.is_some() {
-        output.push_str("#include <stddef.h>\n#include <assert.h>\n");
+        output.push_str("#include <stddef.h>\n#include <string.h>\n#include <assert.h>\n");
     }
     output.push_str("#include <stdio.h>\n");
-    if strings {
+    if strings && module.array_heap_limit.is_none() {
         output.push_str("#include <stddef.h>\n#include <string.h>\n");
     }
     if writes || strings || module.array_heap_limit.is_some() {
@@ -820,6 +820,27 @@ fn emit_output(
 
 fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
     match &expr.kind {
+        ExprKind::ArrayReserve {
+            array,
+            total,
+            element_width,
+        } => {
+            let Type::DynamicArray { element } = &expr.ty else {
+                unreachable!()
+            };
+            output.push_str("cerune_array_reserve(");
+            emit_expr(array, module, output);
+            output.push_str(", ");
+            emit_expr(total, module, output);
+            write!(
+                output,
+                ", UINT64_C({element_width}), sizeof({})",
+                c_type(element, module)
+            )
+            .unwrap();
+            super::failure::argument(expr.origin, output);
+            output.push(')');
+        }
         ExprKind::ArrayAllocate {
             length,
             element_width,
@@ -1322,6 +1343,10 @@ impl RuntimeSupport {
             ExprKind::ReadLine { max_bytes } => {
                 self.input = true;
                 self.include_expr(max_bytes);
+            }
+            ExprKind::ArrayReserve { array, total, .. } => {
+                self.include_expr(array);
+                self.include_expr(total);
             }
             ExprKind::ArrayAllocate { length: value, .. }
             | ExprKind::ArrayReleaseOwner { value }

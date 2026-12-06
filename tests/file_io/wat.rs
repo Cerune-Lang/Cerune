@@ -213,8 +213,8 @@ fn wat_push_into_file_reservation() {
 
 #[test]
 fn wat_short_read_capacity() {
-    let mut p = hir(include_str!("../../examples/files/short_read.ceru"));
-    p.array_heap_limit = 40;
+    let mut p = hir(super::GROW_AFTER_SHORT_READ);
+    p.array_heap_limit = 56;
     for input in [&[][..], &[255][..]] {
         compare(&p, json!({"files":[["input.bin",input]]}));
     }

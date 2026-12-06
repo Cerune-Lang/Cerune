@@ -21,15 +21,22 @@ pub(super) fn checked(
     out: &mut super::trace::WatText,
 ) {
     match instruction {
-        Instruction::ArrayAllocate { width, stride } => {
-            writeln!(out, "  (func \u{24}{name} (param $length i64) (result i32)\n    (local $value i32) (local $error i32)").unwrap();
+        Instruction::ArrayReserve { width, stride }
+        | Instruction::ArrayAllocate { width, stride } => {
+            let reserve = matches!(instruction, Instruction::ArrayReserve { .. });
+            let source_param = if reserve { "(param $old i32) " } else { "" };
+            writeln!(out, "  (func \u{24}{name} {source_param}(param $length i64) (result i32)\n    (local $value i32) (local $error i32)").unwrap();
             super::failure::emit_if(
                 "    local.get $length\n    i64.const 0\n    i64.lt_s\n",
                 FailureCode::ArrayLengthOutOfRange,
                 origin,
                 out,
             );
-            writeln!(out, "    local.get $length\n    i64.const {width}\n    i64.const {stride}\n    call $cerune_array_allocate\n    local.set $error\n    local.set $value").unwrap();
+            if reserve {
+                out.push_str("    local.get $old\n");
+            }
+            let helper = if reserve { "reserve" } else { "allocate" };
+            writeln!(out, "    local.get $length\n    i64.const {width}\n    i64.const {stride}\n    call $cerune_array_{helper}\n    local.set $error\n    local.set $value").unwrap();
             for (number, code) in [
                 (1, FailureCode::AllocationSizeOverflow),
                 (2, FailureCode::AllocationLimitExceeded),
@@ -80,6 +87,8 @@ const SOURCE: &str = r#"
   (global $cerune_array_head (mut i32) (i32.const 0))
   (global $cerune_array_live (mut i64) (i64.const 0))
   (func $cerune_array_allocate (param $length i64) (param $width i64) (param $stride i64) (result i32 i32)
+    (call $cerune_array_allocate_with_credit (local.get $length) (local.get $width) (local.get $stride) (i64.const 0)))
+  (func $cerune_array_allocate_with_credit (param $length i64) (param $width i64) (param $stride i64) (param $credit i64) (result i32 i32)
     (local $bytes i64) (local $physical i64) (local $size i64)
     (local $end i64) (local $pages i64) (local $p i32)
     ;; i32へ狭める前に論理サイズとWasm32の物理サイズを検査します。
@@ -93,7 +102,7 @@ const SOURCE: &str = r#"
       (then (return (i32.const 0) (i32.const 1))))
     (local.set $bytes (i64.mul (local.get $length) (local.get $width)))
     (local.set $physical (i64.mul (local.get $length) (local.get $stride)))
-    (if (i64.gt_u (local.get $bytes) (i64.sub (i64.const @LIMIT@) (global.get $cerune_array_live)))
+    (if (i64.gt_u (local.get $bytes) (i64.add (i64.sub (i64.const @LIMIT@) (global.get $cerune_array_live)) (local.get $credit)))
       (then (return (i32.const 0) (i32.const 2))))
     (local.set $p (global.get $cerune_array_head))
     (block $found
@@ -126,8 +135,27 @@ const SOURCE: &str = r#"
     (i64.store offset=56 (local.get $p) (local.get $length))
     (i64.store offset=32 (local.get $p) (local.get $bytes))
     (i64.store offset=40 (local.get $p) (local.get $stride))
-    (global.set $cerune_array_live (i64.add (global.get $cerune_array_live) (local.get $bytes)))
+    (global.set $cerune_array_live (i64.add (i64.sub (global.get $cerune_array_live) (local.get $credit)) (local.get $bytes)))
     (local.get $p) (i32.const 0))
+  (func $cerune_array_reserve (param $old i32) (param $total i64) (param $width i64) (param $stride i64) (result i32 i32)
+    (local $credit i64) (local $length i64) (local $new i32) (local $error i32)
+    (if (i64.le_u (local.get $total) (call $cerune_array_capacity (local.get $old)))
+      (then (return (local.get $old) (i32.const 0))))
+    (if (local.get $old) (then (local.set $credit (i64.load offset=32 (local.get $old)))))
+    (call $cerune_array_allocate_with_credit (local.get $total) (local.get $width) (local.get $stride) (local.get $credit))
+    local.set $error local.set $new
+    (if (local.get $error) (then (return (i32.const 0) (local.get $error))))
+    (if (local.get $old) (then
+      (local.set $length (call $cerune_array_length (local.get $old)))
+      (memory.copy (call $cerune_array_element_address (local.get $new) (i64.const 0))
+        (call $cerune_array_element_address (local.get $old) (i64.const 0))
+        (i32.wrap_i64 (i64.mul (local.get $length) (local.get $stride))))
+      (i64.store offset=8 (local.get $old) (i64.const 0))
+      (i64.store offset=32 (local.get $old) (i64.const 0))
+      (call $cerune_array_free (local.get $old))))
+    (i64.store offset=16 (local.get $new) (local.get $length))
+    (i64.store offset=24 (local.get $new) (local.get $length))
+    (local.get $new) (i32.const 0))
   (func $cerune_array_length (param $p i32) (result i64)
     (if (result i64) (i32.eqz (local.get $p))
       (then (i64.const 0)) (else (i64.load offset=24 (local.get $p)))))

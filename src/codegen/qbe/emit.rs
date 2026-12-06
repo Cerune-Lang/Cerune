@@ -439,6 +439,24 @@ fn emit_instruction(
                 origin.span.source_id().index(), origin.span.start(), origin.span.end(),
                 super::process::origin_name(*origin), super::failure::arguments(*origin)).unwrap();
         }
+        Instruction::ArrayReserve {
+            dest,
+            array,
+            length,
+            width,
+            stride,
+            origin,
+        } => {
+            writeln!(
+                output,
+                "  {} =l call $cerune_array_reserve(l {}, l {}, l {width}, l {stride}, {})",
+                temp(*dest),
+                operand(array, slots),
+                operand(length, slots),
+                super::failure::arguments(*origin)
+            )
+            .unwrap();
+        }
         Instruction::ArrayAllocate {
             dest,
             length,

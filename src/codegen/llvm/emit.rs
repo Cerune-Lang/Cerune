@@ -334,6 +334,16 @@ fn emit_instruction(
             };
             writeln!(output, "  call void @cerune.flush.{}()", node_id.0).unwrap();
         }
+        Instruction::ArrayReserve {
+            dest,
+            array,
+            length,
+            element,
+            element_width,
+        } => {
+            let ty = type_name(element, module);
+            writeln!(output,"  {} = call %cerune.array @cerune.array.reserve(%cerune.array {}, i64 {}, i64 {element_width}, i64 ptrtoint (ptr getelementptr ({ty}, ptr null, i64 1) to i64), ptr {failure})",temp(*dest),operand(*array),operand(*length)).unwrap();
+        }
         Instruction::ArrayAllocate {
             dest,
             element,

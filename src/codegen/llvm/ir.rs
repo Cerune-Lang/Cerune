@@ -118,6 +118,13 @@ pub enum Instruction {
         request_type: usize,
         outcome_type: usize,
     },
+    ArrayReserve {
+        array: Operand,
+        dest: Temp,
+        element: Type,
+        length: Operand,
+        element_width: u64,
+    },
     ArrayAllocate {
         dest: Temp,
         element: Type,

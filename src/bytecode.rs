@@ -135,6 +135,9 @@ pub enum InstructionKind {
     DynamicIndex {
         element: Type,
     },
+    ArrayReserve {
+        element_width: u64,
+    },
     ArrayAllocate {
         element: Type,
         element_width: u64,
@@ -389,7 +392,8 @@ pub fn format_program(program: &BytecodeProgram) -> String {
         .any(|i| {
             matches!(
                 i.kind,
-                InstructionKind::ArrayAllocate { .. }
+                InstructionKind::ArrayReserve { .. }
+                    | InstructionKind::ArrayAllocate { .. }
                     | InstructionKind::DatabaseRun { .. }
                     | InstructionKind::ProcessRun { .. }
             )
@@ -877,6 +881,21 @@ impl Compiler {
             | ExprKind::ArrayTryPush { .. }
             | ExprKind::ArrayAppend { .. } => {
                 unreachable!("copies are expanded in common IR")
+            }
+            ExprKind::ArrayReserve {
+                array,
+                total,
+                element_width,
+            } => {
+                self.emit_expr(array);
+                self.emit_expr(total);
+                self.emit_source(
+                    InstructionKind::ArrayReserve {
+                        element_width: *element_width,
+                    },
+                    expr.id,
+                    expr.span,
+                );
             }
             ExprKind::ArrayAllocate {
                 length,
@@ -1411,6 +1430,9 @@ fn format_instruction(
                 type_name(element, program)
             )
             .unwrap();
+        }
+        InstructionKind::ArrayReserve { element_width } => {
+            writeln!(output, "array.reserve width={element_width}").unwrap()
         }
         InstructionKind::ArrayAllocate {
             element,

@@ -269,6 +269,11 @@ fail:
 }
 define internal i32 @cerune.array.try.allocate(i64 %length, i64 %width, i64 %stride, ptr %out) {
 entry:
+  %code = call i32 @cerune.array.allocate.with.credit(i64 %length, i64 %width, i64 %stride, i64 0, ptr %out)
+  ret i32 %code
+}
+define internal i32 @cerune.array.allocate.with.credit(i64 %length, i64 %width, i64 %stride, i64 %credit, ptr %out) {
+entry:
   %negative = icmp slt i64 %length, 0
   br i1 %negative, label %length.fail, label %sizes
 sizes:
@@ -285,7 +290,8 @@ sizes:
   %bad.sizes = or i1 %bad.logical, %bad.physical
   br i1 %bad.sizes, label %size.fail, label %budget
 budget:
-  %live = load i64, ptr @cerune.array.live
+  %before = load i64, ptr @cerune.array.live
+  %live = sub i64 %before, %credit
   %available = sub i64 67108864, %live
   %over = icmp ugt i64 %bytes, %available
   br i1 %over, label %limit.fail, label %empty.check
@@ -344,6 +350,58 @@ initialize:
   ret %cerune.array %result
 allocation.fail:
   ret %cerune.array zeroinitializer
+}
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
+define internal %cerune.array @cerune.array.reserve(%cerune.array %array, i64 %total, i64 %width, i64 %stride, ptr %failure) {
+entry:
+  %out = alloca %cerune.array
+  %capacity = extractvalue %cerune.array %array, 1
+  %negative = icmp slt i64 %total, 0
+  br i1 %negative, label %length.fail, label %compare
+length.fail:
+  call void @cerune.runtime.fail(ptr %failure, i64 16)
+  unreachable
+compare:
+  %fits = icmp ule i64 %total, %capacity
+  br i1 %fits, label %unchanged, label %grow
+unchanged:
+  ret %cerune.array %array
+grow:
+  %old = extractvalue %cerune.array %array, 0
+  %empty = icmp eq ptr %old, null
+  br i1 %empty, label %allocate, label %read
+read:
+  %bytes.ptr = getelementptr %cerune.array.owner, ptr %old, i32 0, i32 2
+  %bytes = load i64, ptr %bytes.ptr
+  br label %allocate
+allocate:
+  %credit = phi i64 [0, %grow], [%bytes, %read]
+  %code = call i32 @cerune.array.allocate.with.credit(i64 %total, i64 %width, i64 %stride, i64 %credit, ptr %out)
+  %ok = icmp eq i32 %code, 0
+  br i1 %ok, label %transfer, label %fail
+fail:
+  %wide = zext i32 %code to i64
+  call void @cerune.runtime.fail(ptr %failure, i64 %wide)
+  unreachable
+transfer:
+  %result = load %cerune.array, ptr %out
+  %owner = extractvalue %cerune.array %result, 0
+  br i1 %empty, label %finish, label %move
+move:
+  %n = call i64 @cerune.array.length(%cerune.array %array)
+  %physical = mul i64 %n, %stride
+  %dst = load ptr, ptr %owner
+  %src = load ptr, ptr %old
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %src, i64 %physical, i1 false)
+  call void @free(ptr %src)
+  call void @free(ptr %old)
+  br label %finish
+finish:
+  %length = phi i64 [0, %transfer], [%n, %move]
+  %count = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 3
+  store i64 %length, ptr %count
+  call void @cerune.array.set.length(%cerune.array %result, i64 %length)
+  ret %cerune.array %result
 }
 define internal i64 @cerune.array.length(%cerune.array %value) {
 entry:

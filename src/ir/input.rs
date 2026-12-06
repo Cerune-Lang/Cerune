@@ -175,6 +175,11 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
             name: left,
             max_bytes: right,
         }
+        | ExprKind::ArrayReserve {
+            array: left,
+            total: right,
+            ..
+        }
         | ExprKind::StringConcat { left, right }
         | ExprKind::Logical { left, right, .. }
         | ExprKind::Binary { left, right, .. }

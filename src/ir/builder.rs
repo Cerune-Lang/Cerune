@@ -67,6 +67,7 @@ pub(crate) fn build_with_model(
         })
         .collect();
     let mut builder = Builder {
+        type_definitions: Vec::new(),
         scopes: vec![HashMap::new()],
         next_binding_id: Cell::new(0),
         expression_bindings: RefCell::new(Vec::new()),
@@ -85,7 +86,7 @@ pub(crate) fn build_with_model(
         .iter()
         .map(|value| value.as_ref().unwrap().0.clone())
         .collect();
-    let type_definitions = model
+    builder.type_definitions = model
         .type_definitions
         .iter()
         .map(|definition| builder.build_type_definition(definition))
@@ -120,7 +121,7 @@ pub(crate) fn build_with_model(
         string_heap_limit: super::DEFAULT_STRING_HEAP_LIMIT,
         array_heap_limit: super::DEFAULT_ARRAY_HEAP_LIMIT,
         constant_definitions,
-        type_definitions,
+        type_definitions: builder.type_definitions,
         function_definitions,
         statements,
     })
@@ -133,6 +134,7 @@ struct ResolvedBinding {
 }
 
 struct Builder<'a> {
+    type_definitions: Vec<TypeDefinition>,
     constant_sources: Vec<&'a ast::ConstantDefinition>,
     constant_cache: RefCell<Vec<Option<(super::ConstantDefinition, crate::vm::Value)>>>,
     constant_stack: RefCell<Vec<usize>>,
@@ -395,7 +397,42 @@ impl Builder<'_> {
                 else {
                     unreachable!("parser only creates call statements from calls")
                 };
-                if matches!(name.as_str(), "$file_write_new" | "$file_write_bytes_new") {
+                if name == "array_reserve" {
+                    let array = self.build_expr(&arguments[0], None, &bindings)?;
+                    let ExprKind::Variable { id, name } = &array.kind else {
+                        unreachable!()
+                    };
+                    let Type::DynamicArray { element } = &array.ty else {
+                        unreachable!()
+                    };
+                    let total = self.build_expr(
+                        &arguments[1],
+                        Some(semantic::Type::Integer(IntegerType::I64)),
+                        &bindings,
+                    )?;
+                    StatementKind::Assignment {
+                        target: AssignmentTarget {
+                            id: *id,
+                            name: name.clone(),
+                            root_ty: array.ty.clone(),
+                            ty: array.ty.clone(),
+                            projections: vec![],
+                        },
+                        value: Expr {
+                            id: self.allocate_node_id(),
+                            span: value.span,
+                            ty: array.ty.clone(),
+                            kind: ExprKind::ArrayReserve {
+                                element_width: super::element_width(
+                                    &self.type_definitions,
+                                    element,
+                                ),
+                                array: Box::new(array),
+                                total: Box::new(total),
+                            },
+                        },
+                    }
+                } else if matches!(name.as_str(), "$file_write_new" | "$file_write_bytes_new") {
                     let file_name =
                         self.build_expr(&arguments[0], Some(semantic::Type::String), &bindings)?;
                     let payload = self.build_expr(&arguments[1], None, &bindings)?;

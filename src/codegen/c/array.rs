@@ -22,8 +22,8 @@ static uint64_t cerune_array_live_bytes;
 static uint64_t cerune_array_available_bytes(void) {
     return UINT64_C(@LIMIT@) - cerune_array_live_bytes;
 }
-static const char *cerune_array_try_allocate(
-    int64_t length, uint64_t width, size_t element_size, cerune_dynamic_array *out) {
+static const char *cerune_array_allocate_with_credit(
+    int64_t length, uint64_t width, size_t element_size, uint64_t credit, cerune_dynamic_array *out) {
     *out = (cerune_dynamic_array){NULL, 0};
     if (length < 0) return "array-length-out-of-range";
     if ((width && (uint64_t)length > (uint64_t)INT64_MAX / width) ||
@@ -31,7 +31,7 @@ static const char *cerune_array_try_allocate(
         (element_size && (uint64_t)length > (uint64_t)PTRDIFF_MAX / element_size))
         return "allocation-size-overflow";
     uint64_t bytes = (uint64_t)length * width;
-    if (bytes > cerune_array_available_bytes())
+    if (bytes > cerune_array_available_bytes() + credit)
         return "allocation-limit-exceeded";
     if (!length) return NULL;
     cerune_array_owner *owner = malloc(sizeof(cerune_array_owner));
@@ -46,9 +46,31 @@ static const char *cerune_array_try_allocate(
     owner->bytes = bytes;
     owner->length = length;
     owner->initialized = 0;
-    cerune_array_live_bytes += bytes;
+    cerune_array_live_bytes += bytes - credit;
     *out = (cerune_dynamic_array){owner, length};
     return NULL;
+}
+static const char *cerune_array_try_allocate(
+    int64_t length, uint64_t width, size_t element_size, cerune_dynamic_array *out) {
+    return cerune_array_allocate_with_credit(length, width, element_size, 0, out);
+}
+static cerune_dynamic_array cerune_array_reserve(
+    cerune_dynamic_array array, int64_t total, uint64_t width, size_t stride, const char *origin) {
+    if (total < 0) cerune_runtime_fail("array-length-out-of-range", origin);
+    if (total <= array.capacity) return array;
+    cerune_dynamic_array result;
+    uint64_t credit = array.owner ? array.owner->bytes : 0;
+    const char *code = cerune_array_allocate_with_credit(total, width, stride, credit, &result);
+    if (code) cerune_runtime_fail(code, origin);
+    int64_t length = array.owner ? array.owner->length : 0;
+    if (array.owner) {
+        assert(array.owner->references == 1 && array.owner->initialized == length);
+        memcpy(result.owner->data, array.owner->data, (size_t)length * stride);
+        free(array.owner->data);
+        free(array.owner);
+    }
+    result.owner->initialized = result.owner->length = length;
+    return result;
 }
 static cerune_dynamic_array cerune_array_allocate_elements(
     int64_t length, uint64_t width, size_t element_size, const char *origin) {

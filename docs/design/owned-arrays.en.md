@@ -48,13 +48,13 @@ print(empty); // []
 
 Equality compares lengths and corresponding elements of dynamic arrays with the same element type. Comparing with a fixed array requires an explicit copy; ordering comparisons are not added. Display uses `[elements, ...]`, or `[]` when empty, with existing nested-string quoting. A zero-length `for … in` skips the body.
 
-Length ranges from 0 through i64::MAX. `array_copy`, `array_append` and `array_repeat` allocate one slot per result element. A binding can be reassigned an array of a different length with the same `[T]` type. Use [`in borrow values[start..end]`](array-iteration.en.md) to read a range in a loop. Capacity reservation and passing slices as values are planned.
+Length ranges from 0 through i64::MAX. `array_copy`, `array_append` and `array_repeat` allocate one slot per result element. A binding can be reassigned an array of a different length with the same `[T]` type. Use [`in borrow values[start..end]`](array-iteration.en.md) to read a range in a loop. Passing slices as values is planned.
 
 ## Reserving capacity and pushing elements
 
 **Implemented in the shared heap.** The HIR, MIR and SSA executors and the VM track the number of reserved slots and the length. A binary file read or child process output reserves its limit before collecting bytes. Reserving four slots and reading one byte produces a length of one. Index one is out of bounds.
 
-`array_capacity` and `array_try_push` are available on every execution route. The [reserved slots example](../../examples/files/fill_reserved.ceru) continues after a push into a full array returns `false`. Explicit growth with `array_reserve` is planned.
+`array_capacity` and `array_try_push` are available on every execution route. The [reserved slots example](../../examples/files/fill_reserved.ceru) continues after a push into a full array returns `false`. Use `array_reserve` to grow a full array, then retry the push.
 
 | Operation | Effect |
 | --- | --- |
@@ -66,18 +66,7 @@ Length ranges from 0 through i64::MAX. `array_copy`, `array_append` and `array_r
 
 For example, if adding 20 to `[10]` reports that the array is full, the caller can reserve three slots and retry with 20. Save a value produced by a side effect in a variable before retrying. A copy saved before the reservation still contains `[10]`.
 
-This example shows the planned source syntax.
-
-```cerune
-mut values: [i64] = array_copy([10]);
-saved: [i64] = values;
-if !array_try_push(values, 20) {
-    array_reserve(values, 3);
-    print(array_try_push(values, 20)); // true
-}
-print(values); // [10, 20]
-print(saved);  // [10]
-```
+Run the [reserve and retry example](../../examples/dynamic_arrays/reserve_retry.ceru) with `cerune run examples/dynamic_arrays/reserve_retry.ceru --array-heap-limit 32`. The saved array uses 8 bytes and the enlarged array uses 24. With a limit of 31 the program prints `false`, then stops at `array_reserve`.
 
 The current CLI can exercise a reservation and an independent copy with the [short file read](../../examples/files/short_read.ceru).
 
@@ -238,8 +227,8 @@ Native passes dynamic arrays as eight-byte references to ownership headers. One 
 | --- | --- |
 | 0 / 8 / 16 | Element base pointer / length / owner count |
 | 24 / 32 / 40 | Logical bytes / initialized count / element stride |
-| 48 | Reserved slot count in programs that query capacity. Otherwise element storage starts here. |
-| 56 onward | Element storage in programs that query capacity |
+| 48 | Reserved slot count in programs that query or change capacity. Otherwise element storage starts here. |
+| 56 onward | Element storage in programs that query or change capacity |
 
 Following the existing Native ABI, element slots and aggregate fields descend from the base address in eight-byte steps. An internal array reference occupies eight bytes but counts as sixteen bytes toward the memory limit. Logical size and physical size including the header (48 bytes, or 56 when the program queries capacity) are checked separately before allocation. The budget increases only after successful allocation and returns on `array.free-elements` after the final owner releases the elements. This does not expose a pointer API to users.
 

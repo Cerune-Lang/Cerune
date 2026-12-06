@@ -1,5 +1,6 @@
 //! 配列の要素は既存Native ABIと同じく、基準アドレスから8byteずつ下へ置きます。
 //! 共通IRが要素のコピー/逆順解放を展開し、ここでは保存領域と検査だけを生成します。
+mod reserve_support;
 use super::machine::{Linkage, Opcode, Operand, r64};
 use super::program::{NativeProgram, address, xmm};
 use super::{
@@ -25,13 +26,14 @@ pub(super) fn support(limit: u64, linux: bool) -> String {
 /// Construct allocation state and helpers with explicit target ABI.
 #[cfg(test)]
 pub(super) fn append(program: &mut super::machine::Program, limit: u64) {
-    append_configured(program, limit, false)
+    append_configured(program, limit, false, false)
 }
 
 pub(super) fn append_configured(
     program: &mut super::machine::Program,
     limit: u64,
     track_capacity: bool,
+    reserve: bool,
 ) {
     use super::machine::*;
     use Opcode::*;
@@ -78,10 +80,21 @@ pub(super) fn append_configured(
         EntryKind::Data64(i64::MAX as u64 - header_bytes as u64),
     );
     push(program, EntryKind::Section(Section::Text));
+    let fourth = if linux { 1 } else { 9 };
+    let frame_size = if reserve { 80 } else { 64 };
+    let with_credit =
+        reserve.then(|| program.declare("cerune_array_allocate_with_credit", Linkage::Local));
     push(program, EntryKind::Label(array_allocate));
+    if let Some(with_credit) = with_credit {
+        instruction(program, Xor32, [r32(fourth), r32(fourth)]);
+        push(program, EntryKind::Label(with_credit));
+    }
     instruction(program, Push, [r64(5)]);
     instruction(program, Mov64, [r64(4), r64(5)]);
-    instruction(program, Sub64, [imm(64), r64(4)]);
+    instruction(program, Sub64, [imm(frame_size), r64(4)]);
+    if reserve {
+        instruction(program, Mov64, [r64(fourth), memory(5, None, -40)]);
+    }
     instruction(program, Mov64, [r64(first), r64(0)]);
     instruction(program, Mov64, [r64(second), r64(10)]);
     instruction(program, Mov64, [r64(third), r64(11)]);
@@ -105,6 +118,9 @@ pub(super) fn append_configured(
     instruction(program, Mov64, [r64(0), memory(5, None, -24)]);
     instruction(program, Mov64, [rip(array_limit), r64(10)]);
     instruction(program, Sub64, [rip(array_live), r64(10)]);
+    if reserve {
+        instruction(program, Add64, [memory(5, None, -40), r64(10)]);
+    }
     instruction(program, Cmp64, [memory(5, None, -16), r64(10)]);
     instruction(program, JumpB, [sym(array_limit_fail)]);
     instruction(program, Lea64, [memory(0, None, header_bytes), r64(first)]);
@@ -127,6 +143,9 @@ pub(super) fn append_configured(
     instruction(program, Mov64, [imm(1), memory(0, None, 16)]);
     instruction(program, Mov64, [memory(5, None, -16), r64(10)]);
     instruction(program, Mov64, [r64(10), memory(0, None, 24)]);
+    if reserve {
+        instruction(program, Sub64, [memory(5, None, -40), r64(10)]);
+    }
     instruction(program, Add64, [r64(10), rip(array_live)]);
     instruction(program, Mov64, [imm(0), memory(0, None, 32)]);
     instruction(program, Mov64, [memory(5, None, -32), r64(10)]);
@@ -148,9 +167,12 @@ pub(super) fn append_configured(
     push(program, EntryKind::Label(array_allocation_fail));
     instruction(program, Mov32, [imm(3), r32(2)]);
     push(program, EntryKind::Label(array_allocate_done));
-    instruction(program, Add64, [imm(64), r64(4)]);
+    instruction(program, Add64, [imm(frame_size), r64(4)]);
     instruction(program, Pop, [r64(5)]);
     instruction(program, Ret, []);
+    if reserve {
+        reserve_support::append(program);
+    }
     if let Some(array_capacity) = array_capacity {
         push(program, EntryKind::Label(array_capacity));
         instruction(program, Xor32, [r32(0), r32(0)]);
@@ -239,7 +261,13 @@ pub(super) fn emit(
         (1, 2, 8)
     };
     match i {
-        Instruction::ArrayAllocate {
+        Instruction::ArrayReserve {
+            width,
+            stride,
+            label,
+            ..
+        }
+        | Instruction::ArrayAllocate {
             width,
             stride,
             label,
@@ -265,7 +293,17 @@ pub(super) fn emit(
                 [Operand::Immediate((stride).to_owned() as i128), r64(third)],
             );
 
-            let symbol = out.symbol("cerune_array_allocate", Linkage::Local);
+            let name = if let Instruction::ArrayReserve { owner_offset, .. } = i {
+                let fourth = if target.is_linux() { 1 } else { 9 };
+                out.emit(
+                    Opcode::Mov64,
+                    [address(5, None, *owner_offset as i128), r64(fourth)],
+                );
+                "cerune_array_reserve"
+            } else {
+                "cerune_array_allocate"
+            };
+            let symbol = out.symbol(name, Linkage::Local);
             out.emit(Opcode::Call, [Operand::Symbol(symbol)]);
 
             let done = format!(".L{prefix}_array_allocated_{label}");

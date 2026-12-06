@@ -236,7 +236,9 @@ fn emit_instruction(
         return;
     }
     match instruction {
-        Instruction::ArrayCapacity | Instruction::ArrayOpenSlot => {
+        Instruction::ArrayReserve { .. }
+        | Instruction::ArrayCapacity
+        | Instruction::ArrayOpenSlot => {
             panic!("reserved array slots were added after the reference emitter was frozen")
         }
         Instruction::DatabaseRun { .. }

@@ -329,7 +329,8 @@ fn emit_helper(
         Instruction::Output { kind, newline, .. } => {
             super::output::located(kind, *newline, origin, name, output)
         }
-        Instruction::ArrayAllocate { .. }
+        Instruction::ArrayReserve { .. }
+        | Instruction::ArrayAllocate { .. }
         | Instruction::ArrayAddress
         | Instruction::ArrayRangeCheck => super::array::checked(instruction, origin, name, output),
         Instruction::ArgumentCount | Instruction::ArgumentGet => {
@@ -494,7 +495,8 @@ fn emit_instruction(
         Instruction::I64LeU => writeln!(output, "{prefix}i64.le_u").unwrap(),
         Instruction::I64GtU => writeln!(output, "{prefix}i64.gt_u").unwrap(),
         Instruction::I64GeU => writeln!(output, "{prefix}i64.ge_u").unwrap(),
-        Instruction::ArrayAllocate { .. }
+        Instruction::ArrayReserve { .. }
+        | Instruction::ArrayAllocate { .. }
         | Instruction::ArrayAddress
         | Instruction::ArrayRangeCheck => unreachable!("checked arrays carry their source origin"),
         Instruction::ArrayInitAddress => {

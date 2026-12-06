@@ -907,6 +907,18 @@ fn execute_until_event(
             .try_reserve(1)
             .map_err(|_| VmError::new(VmErrorKind::AllocationFailed, pc))?;
         match &instruction.kind {
+            InstructionKind::ArrayReserve { element_width } => {
+                let n = u64::try_from(at_instruction(pop_i64(stack), pc)?)
+                    .map_err(|_| VmError::new(VmErrorKind::ArrayLengthOutOfRange, pc))?;
+                let (element, storage) = at_instruction(pop_dynamic_array(stack), pc)?;
+                let storage = at_instruction(
+                    arrays
+                        .reserve(Some(&storage), n, *element_width)
+                        .map_err(array_error),
+                    pc,
+                )?;
+                stack.push(Value::DynamicArray { element, storage });
+            }
             InstructionKind::ArrayAllocate {
                 element,
                 element_width,

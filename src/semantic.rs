@@ -275,6 +275,7 @@ pub(crate) fn analyze_lowered(program: &Program) -> SemanticResult<SemanticModel
                         | "array_copy_range"
                         | "array_append"
                         | "array_try_push"
+                        | "array_reserve"
                         | "array_repeat"
                 )
                 || model.function_names.contains_key(&d.name)
@@ -379,6 +380,7 @@ fn register_function_names(program: &Program) -> SemanticResult<HashMap<String, 
                 | "array_copy_range"
                 | "array_append"
                 | "array_try_push"
+                | "array_reserve"
                 | "array_repeat"
         ) {
             return Err(Diagnostic::new(
@@ -1800,33 +1802,33 @@ fn check_call(
             name_span,
         ));
     }
-    if name == "array_try_push" {
+    if matches!(name, "array_try_push" | "array_reserve") {
         let [array, item] = arguments else {
             return Err(Diagnostic::new(
-                "array_try_push expects a mutable dynamic array variable and one element",
+                format!("{name} expects two arguments"),
                 name_span,
             ));
         };
         let ExprKind::Variable(target) = &array.kind else {
             return Err(Diagnostic::new(
-                "array_try_push requires a mutable dynamic array variable",
+                format!("{name} requires a mutable dynamic array variable"),
                 array.span,
             ));
         };
         let ty = model.type_of_expr(array, bindings)?;
         let Type::DynamicArray { element } = ty else {
             return Err(Diagnostic::new(
-                "array_try_push requires a dynamic array",
+                format!("{name} requires a dynamic array"),
                 array.span,
             ));
         };
         let binding = bindings.get(target).ok_or_else(|| {
-            Diagnostic::new("array_try_push requires a mutable variable", array.span)
+            Diagnostic::new(format!("{name} requires a mutable variable"), array.span)
         })?;
         if let Some(span) = binding.borrowed_at {
             return Err(Diagnostic::new(
                 format!(
-                    "cannot append to borrowed array `{target}`; loop at source={} bytes={}..{}",
+                    "cannot call {name} on borrowed array `{target}`; loop at source={} bytes={}..{}",
                     span.source_id().index(),
                     span.start(),
                     span.end()
@@ -1836,22 +1838,31 @@ fn check_call(
         }
         if !binding.mutable {
             return Err(Diagnostic::new(
-                format!("cannot append to immutable binding `{target}`"),
+                format!("cannot call {name} on immutable binding `{target}`"),
                 array.span,
             ));
         }
-        let actual = model.type_of_expr_expected(item, bindings, Some(*element.clone()))?;
-        if actual != *element {
+        let expected = if name == "array_reserve" {
+            Type::Integer(IntegerType::I64)
+        } else {
+            *element
+        };
+        let actual = model.type_of_expr_expected(item, bindings, Some(expected.clone()))?;
+        if actual != expected {
             return Err(Diagnostic::new(
                 format!(
-                    "array_try_push expected {}, found {}",
-                    model.type_name(*element),
+                    "{name} expected {}, found {}",
+                    model.type_name(expected),
                     model.type_name(actual)
                 ),
                 item.span,
             ));
         }
-        return Ok(ReturnType::Value(Type::Bool));
+        return Ok(if name == "array_reserve" {
+            ReturnType::Void
+        } else {
+            ReturnType::Value(Type::Bool)
+        });
     }
     if matches!(name, "array_copy" | "array_copy_range" | "array_append") {
         let count = match name {

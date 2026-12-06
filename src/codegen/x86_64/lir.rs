@@ -180,7 +180,8 @@ fn body(
         };
         use Instruction::*;
         let helper = match i {
-            ArrayAllocate { label, .. }
+            ArrayReserve { label, .. }
+            | ArrayAllocate { label, .. }
             | ArrayRangeCheck { label, .. }
             | DynamicArrayAddress { label, .. }
             | LoadStringByte { label, .. }
@@ -258,6 +259,9 @@ fn body(
             | StoreAggregateReturnPointer { offset: o }
             | LoadFromPointer {
                 pointer_offset: o, ..
+            }
+            | ArrayReserve {
+                owner_offset: o, ..
             }
             | ArrayInitialized { owner_offset: o }
             | LoadStringByte {
@@ -502,6 +506,7 @@ fn body(
                 | DatabaseRun { .. }
                 | FileReadBytes { .. }
                 | FileWriteBytesNew { .. }
+                | ArrayReserve { .. }
                 | ArrayAllocate { .. }
                 | DynamicArrayAddress { .. }
                 | ArrayInitAddress { .. }

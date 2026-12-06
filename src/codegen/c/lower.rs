@@ -437,6 +437,15 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
         | cerune_ir::ExprKind::ArrayAppend { .. } => {
             unreachable!("array copies are expanded in common IR")
         }
+        cerune_ir::ExprKind::ArrayReserve {
+            array,
+            total,
+            element_width,
+        } => ExprKind::ArrayReserve {
+            array: Box::new(lower_expr(array)),
+            total: Box::new(lower_expr(total)),
+            element_width: *element_width,
+        },
         cerune_ir::ExprKind::ArrayAllocate {
             length,
             element_width,
@@ -702,7 +711,12 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
                     visit_expr(value, types);
                 }
             }
-            cerune_ir::ExprKind::FileReadBytes {
+            cerune_ir::ExprKind::ArrayReserve {
+                array: base,
+                total: index,
+                ..
+            }
+            | cerune_ir::ExprKind::FileReadBytes {
                 name: base,
                 max_bytes: index,
             }

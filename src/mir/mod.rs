@@ -256,6 +256,11 @@ pub enum Operation<R = LocalId> {
         left: R,
         right: R,
     },
+    ArrayReserve {
+        array: R,
+        total: R,
+        element_width: u64,
+    },
     ArrayAllocate {
         length: R,
         element_width: u64,

@@ -104,6 +104,15 @@ impl<R: Copy> O<R> {
                 left: f(*left),
                 right: f(*right),
             },
+            O::ArrayReserve {
+                array,
+                total,
+                element_width,
+            } => O::ArrayReserve {
+                array: f(*array),
+                total: f(*total),
+                element_width: *element_width,
+            },
             O::ArrayAllocate {
                 length,
                 element_width,

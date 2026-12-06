@@ -188,7 +188,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 **Main limitations / not yet implemented:**
 
-- **Language:** Array capacity reservation, passing slices as values, and catching runtime stops.
+- **Language:** Passing slices as values and catching runtime stops.
 - **I/O and modules:** Network I/O APIs and package management.
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
 

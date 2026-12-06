@@ -662,6 +662,11 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
             name: left,
             max_bytes: right,
         }
+        | E::ArrayReserve {
+            array: left,
+            total: right,
+            ..
+        }
         | E::StringConcat { left, right }
         | E::Logical { left, right, .. }
         | E::Binary { left, right, .. }

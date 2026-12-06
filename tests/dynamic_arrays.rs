@@ -1270,3 +1270,81 @@ fn try_push_checks_mutability_and_evaluates_even_when_full() {
         );
     }
 }
+
+#[test]
+fn reserve_retry_charges_only_added_slots_and_preserves_the_source_copy() {
+    let src = include_str!("../examples/dynamic_arrays/reserve_retry.ceru");
+    assert_eq!(
+        compare(src, 32).unwrap(),
+        "false\ntrue\n[10, 20]\n3\n[10]\n"
+    );
+    let error = compare(src, 31).unwrap_err();
+    let failure = error.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "allocation-limit-exceeded");
+    assert_eq!(error.output(), "false\n");
+    assert_eq!(
+        &src[failure.span.start()..failure.span.end()],
+        "array_reserve(values, 3)"
+    );
+    let p = compile_to_ir(src).unwrap();
+    assert!(ir::text::emit(&p).contains("array.reserve"));
+    assert!(bytecode::format_program(&bytecode::lower(&p).unwrap()).contains("array.reserve"));
+}
+
+#[test]
+fn reserve_moves_nested_owners_and_handles_empty_arrays_and_smaller_requests() {
+    let src = r#"
+        fn size(n:i64)->i64 {print(n);return n;}
+        mut data:[[string]]=array_copy_range([array_copy(["x"])],0,0);
+        array_reserve(data,size(0));
+        array_reserve(data,size(2));
+        print(array_len(data));
+        print(array_try_push(data,array_copy([concat("a","b")])));
+        print(array_try_push(data,array_copy(["other"])));
+        array_reserve(data,size(1));
+        array_reserve(data,size(2));
+        array_reserve(data,size(4));
+        print(array_capacity(data));
+        print(data);
+        copy:[[string]]=data;
+        data[0][0]="new";
+        print(copy[0][0]);
+        print(data[0][0]);
+    "#;
+    success(
+        src,
+        "0\n2\n0\ntrue\ntrue\n1\n2\n4\n4\n[[\"ab\"], [\"other\"]]\nab\nnew\n",
+    );
+}
+#[test]
+fn reserve_checks_requested_size_after_evaluation_and_before_later_statements() {
+    for (total, code) in [
+        ("-1", "array-length-out-of-range"),
+        ("9223372036854775807", "allocation-size-overflow"),
+    ] {
+        let src = format!(
+            "fn n()->i64 {{print(2);return {total};}} mut a:[i64]=array_copy([1]);print(1);array_reserve(a,n());print(3);"
+        );
+        failure(&src, 24, code, "1\n2\n");
+    }
+    for (src, message) in [
+        ("a:[i64]=array_copy([1]);array_reserve(a,2);", "immutable"),
+        ("mut a:[i64;1]=[1];array_reserve(a,2);", "dynamic array"),
+        (
+            "mut a:[i64]=array_copy([1]);array_reserve(a,true);",
+            "expected i64",
+        ),
+        (
+            "mut a:[i64]=array_copy([1]);for (x:infer in borrow a) {array_reserve(a,2);}",
+            "borrowed array",
+        ),
+        ("array_reserve(array_copy([1]),2);", "variable"),
+        (
+            "mut a:[i64]=array_copy([1]);print(array_reserve(a,2));",
+            "void",
+        ),
+    ] {
+        let e = compile_to_ir(src).unwrap_err();
+        assert!(e.message().contains(message), "{src}: {e:?}");
+    }
+}

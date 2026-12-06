@@ -483,6 +483,17 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             }
             output.push(')');
         }
+        ExprKind::ArrayReserve {
+            array,
+            total,
+            element_width,
+        } => {
+            write!(output, "array.reserve<width={element_width}>(").unwrap();
+            emit_expr(array, program, output);
+            output.push_str(", ");
+            emit_expr(total, program, output);
+            output.push(')');
+        }
         ExprKind::ArrayAllocate {
             length,
             element_width,

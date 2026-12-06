@@ -819,6 +819,23 @@ impl Lowerer<'_> {
                 let label = self.next_label();
                 self.push(Instruction::StringFromUtf8Bytes { label });
             }
+            Op::ArrayReserve {
+                array,
+                total,
+                element_width,
+            } => {
+                self.load(*total);
+                let hir::Type::DynamicArray { element } = &ty else {
+                    unreachable!()
+                };
+                let label = self.next_label();
+                self.push(Instruction::ArrayReserve {
+                    owner_offset: self.offset(*array),
+                    width: *element_width,
+                    stride: 8 * slots_for(self.program, element),
+                    label,
+                });
+            }
             Op::ArrayAllocate {
                 length,
                 element_width,

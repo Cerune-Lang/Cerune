@@ -182,6 +182,11 @@ fn string_expr(expr: &Expr) -> Option<Span> {
             name: left,
             max_bytes: right,
         }
+        | ExprKind::ArrayReserve {
+            array: left,
+            total: right,
+            ..
+        }
         | ExprKind::StringConcat { left, right }
         | ExprKind::Logical { left, right, .. }
         | ExprKind::Binary { left, right, .. }

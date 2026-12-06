@@ -667,6 +667,20 @@ impl Executor<'_, '_> {
             | E::ArrayAppend { .. } => {
                 return Err(Fault::invalid("array copy must be lowered"));
             }
+            E::ArrayReserve { element_width, .. } => {
+                let Value::DynamicArray { element, storage } = operand(values)? else {
+                    return Err(Fault::invalid("array reservation type"));
+                };
+                let n = u64::try_from(operand(values)?.integer(IntegerType::I64)?)
+                    .map_err(|_| Fault::failure(FailureCode::ArrayLengthOutOfRange))?;
+                Value::DynamicArray {
+                    element,
+                    storage: self
+                        .arrays
+                        .reserve(Some(&storage), n, *element_width)
+                        .map_err(array_error)?,
+                }
+            }
             E::ArrayAllocate { element_width, .. } => {
                 let ir::Type::DynamicArray { element } = &e.ty else {
                     return Err(Fault::invalid("array allocation type"));

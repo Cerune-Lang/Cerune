@@ -39,7 +39,7 @@ pub(super) fn index(code: Code) -> usize {
 fn codes(instruction: &Instruction) -> Vec<Code> {
     match instruction {
         Instruction::ArrayRangeCheck { .. } => vec![Code::ArrayRangeOutOfBounds],
-        Instruction::ArrayAllocate { .. } => vec![
+        Instruction::ArrayReserve { .. } | Instruction::ArrayAllocate { .. } => vec![
             Code::ArrayLengthOutOfRange,
             Code::AllocationSizeOverflow,
             Code::AllocationLimitExceeded,

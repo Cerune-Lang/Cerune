@@ -661,6 +661,15 @@ impl<'a> Builder<'a> {
                 let right = self.expr(right)?;
                 Operation::StringConcat { left, right }
             }
+            E::ArrayReserve {
+                array,
+                total,
+                element_width,
+            } => Operation::ArrayReserve {
+                array: self.expr(array)?,
+                total: self.expr(total)?,
+                element_width: *element_width,
+            },
             E::ArrayAllocate {
                 length,
                 element_width,
