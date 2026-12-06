@@ -163,7 +163,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 符号なし整数 | `u8`・`u16`・`u32`・`u64` |
 | 浮動小数点 | `f32`・`f64` |
 | 真偽値 | `bool`（`true` / `false`） |
-| 文字列 | 不変なUTF-8の`string`。表示、等値比較、バイト数・バイト添字、Unicodeスカラー値の個数、`concat`による連結 |
+| 文字列 | 不変なUTF-8の`string`。表示、等値比較、バイト数・`text[i]` によるバイト読取り、Unicodeスカラー値の個数、`concat`による連結 |
 
 ### 構文・操作
 
@@ -175,7 +175,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 構造体 | 名前付きの型、フィールド参照・既定値、部分変更で新しい値を作る更新式、入れ子、値コピー |
 | 直和型 | `enum`の選択肢と値、網羅的な`match`文・式、`if`ガード |
 | 配列 | 固定長配列（長さに定数も指定可）、`array_len`で要素数取得、入れ子、要素の参照・更新、値コピー |
-| 動的配列 | `[T]`、`array_copy`・`array_copy_range`・`array_repeat`、独立コピー、表示・比較・反復 |
+| 動的配列 | `[T]`、`array_copy`・`array_copy_range`・`array_repeat`・`array_append`、独立コピー、表示・比較・反復 |
 | 関数 | 型付き引数・戻り値、`void`、`return`、型・配列長のパラメーター、直接・相互再帰。複合値も受け渡し可能 |
 | 実行開始 | トップレベル実行文、または`fn main() -> void`（併用不可） |
 | 制御構文 | `if` / `else`、`while`・`for`・配列の`for … in`、`break` / `continue` |
@@ -188,7 +188,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 **主な未実装・制限：**
 
-- **言語機能：** 文字列の `text[i]` 構文、浮動小数点数の文字列からの読取り、動的配列の伸長・借用、実行時停止の捕捉、汎用`Option`/`Result`。
+- **言語機能：** 浮動小数点数の文字列からの読取り、動的配列の容量予約・借用、実行時停止の捕捉、汎用`Option`/`Result`。
 - **入出力・モジュール：** ネットワークI/O、パッケージ管理。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 

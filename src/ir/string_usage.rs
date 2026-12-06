@@ -156,7 +156,11 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         | ExprKind::ConvertInteger { value, .. }
         | ExprKind::Unary { value, .. }
         | ExprKind::FieldAccess { base: value, .. } => string_expr(value),
-        ExprKind::ArrayRepeat {
+        ExprKind::ArrayAppend {
+            source: left,
+            item: right,
+        }
+        | ExprKind::ArrayRepeat {
             value: left,
             count: right,
         }

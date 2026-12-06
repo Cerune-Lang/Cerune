@@ -1048,3 +1048,64 @@ fn floating_point_rounding_survives_owned_array_storage_across_routes() {
         "0\n0\n0\n0\n-0\n-0\ntrue\ntrue\n",
     );
 }
+
+#[test]
+fn append_grows_an_empty_array_and_preserves_saved_values() {
+    success(
+        include_str!("../examples/dynamic_arrays/append.ceru"),
+        "[18]\n[19, 21]\n",
+    );
+    success(
+        r#"
+        fn append<T>(a:[T], v:T)->[T] {return array_append(a,v);}
+        mut x:[string]=array_copy([concat("日","本")]);
+        mut result:[[string]]=append::<[string]>(array_copy([x]),x);
+        x[0]="orig";
+        result[0][0]="first";
+        print(result[1][0]);print(x[0]);print(result[0][0]);
+        print(array_append([1u8],255));"#,
+        "日本\norig\nfirst\n[1, 255]\n",
+    );
+}
+#[test]
+fn append_evaluates_operands_before_allocation_and_preserves_failure_origin() {
+    let source = r#"fn values()->[i64]{print(1);return array_copy([5]);}
+        fn item()->i64{print(2);return 7;}
+        print(array_append(values(),item()));"#;
+    assert_eq!(compare(source, 24).unwrap(), "1\n2\n[5, 7]\n");
+    let failure = compare(source, 23).unwrap_err();
+    assert_eq!(failure.output(), "1\n2\n");
+    assert_eq!(
+        failure.runtime_failure().unwrap().code.name(),
+        "allocation-limit-exceeded"
+    );
+    let span = failure.origin().unwrap().span;
+    assert_eq!(
+        &source[span.start()..span.end()],
+        "array_append(values(),item())"
+    );
+    let item_failure = r#"fn item()->i64{print(3);return 2/0;}
+        print(array_append([1],item()));"#;
+    let failure = compare(item_failure, 0).unwrap_err();
+    assert_eq!(failure.output(), "3\n");
+    assert_eq!(
+        failure.runtime_failure().unwrap().code.name(),
+        "division-by-zero"
+    );
+    let span = failure.origin().unwrap().span;
+    assert_eq!(&item_failure[span.start()..span.end()], "2/0");
+}
+#[test]
+fn append_rejects_wrong_types_arity_and_unused_results() {
+    for source in [
+        "print(array_append(1,2));",
+        "print(array_append([1],true));",
+        "print(array_append([1]));",
+        "print(array_append([1],2,3));",
+        "array_append([1],2);",
+        "fn array_append()->i64{return 1;}",
+        "const X:[i64]=array_append([1],2);",
+    ] {
+        assert!(compile_to_ir(source).is_err(), "{source}");
+    }
+}

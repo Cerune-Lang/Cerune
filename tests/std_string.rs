@@ -301,3 +301,66 @@ print(classify(7));
         assert_eq!(res.as_deref(), Ok("-1\n0\n1\n"), "route {route_idx}");
     }
 }
+
+#[test]
+fn string_index_reports_the_subscript_and_preserves_output_on_all_executors() {
+    for (text, index) in [
+        ("", "0"),
+        ("桜", "3"),
+        ("X", "-1"),
+        ("X", "9223372036854775807"),
+    ] {
+        let src = format!(
+            r#"fn text() -> string {{ print("text"); return "{text}"; }}
+            fn offset() -> i64 {{ print("offset"); return {index}; }}
+            print(text()[offset()]); print("after");"#
+        );
+        let program = compile_hir(&src);
+        let direct = ir_executor::run(&program).unwrap_err();
+        let failure = direct.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), "integer-conversion-out-of-range");
+        assert_eq!(
+            &src[failure.span.start()..failure.span.end()],
+            "text()[offset()]"
+        );
+        assert_eq!(direct.output(), "text\noffset\n");
+        let mir = mir::lower(&program).unwrap();
+        let mir_error = mir_executor::run(&mir).unwrap_err();
+        let ssa_error = ssa_executor::run(&mir::ssa::construct(&mir).unwrap()).unwrap_err();
+        let vm_error = cerune_lang::run_bytecode(&bytecode::lower(&program).unwrap()).unwrap_err();
+        for (origin, output) in [
+            (mir_error.runtime_failure(), mir_error.output()),
+            (ssa_error.runtime_failure(), ssa_error.output()),
+            (vm_error.runtime_failure(), vm_error.vm_error().output()),
+        ] {
+            assert_eq!(origin, Some(failure));
+            assert_eq!(output, direct.output());
+        }
+    }
+}
+
+#[test]
+fn string_index_has_a_byte_result_and_keeps_string_contents_immutable() {
+    let source = r#"const LAST: u8 = "桜"[2];
+        mut text: string = "e\u{301}";
+        copy: string = text;
+        text = "é";
+        labels: [string; 2] = [text, copy];
+        print(LAST); print(labels[0][1]); print(labels[1][1]);
+        print(false && ""[0] == 0u8);"#;
+    let program = compile_hir(source);
+    assert!(ir::text::emit(&program).contains("i64->u8[string-index]"));
+    for out in run_four_executors(&program) {
+        assert_eq!(out.unwrap(), "156\n169\n204\nfalse\n");
+    }
+    for (source, expected) in [
+        (r#"print("abc"[0u64]);"#, "string index must be i64"),
+        (
+            r#"mut text: string = "abc"; text[0] = 65u8;"#,
+            "cannot index assignment target of type string",
+        ),
+    ] {
+        let error = cerune_lang::compile_to_ir(source).unwrap_err();
+        assert!(error.message().contains(expected), "{error:?}");
+    }
+}

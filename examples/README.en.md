@@ -266,6 +266,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `product_update_order.ceru` | Starts with `base → default → replacement → 2`. Defaults run only when creating the base, never on updates or copies |
 | `function_arguments.ceru` | Starts with `引数の評価順`, `1` through `7`, then `28` |
 | `string_origins.ceru` | `日本語\0\ntrue\nfalse\n`; no `skipped`. Compare IR and annotated LLVM: equality `#7` and short circuit `#14` lead to calls/branches ([walkthrough](../docs/reference/cli.en.md#following-llvm-origins)) |
+| [string_byte_index.ceru](string_byte_index.ceru) | Read the three bytes of `桜`, NUL, CR and LF, and observe the evaluation order of the string and index |
 | `string_byte_length.ceru` | `0, 9, 3, 2, 3, 4, 7, 3, 9, left, right, 9, false, false, 6, 10`, each with LF. `left`/`right` run once; no `skipped`. `byte_len` covers UTF-8 lengths, copies, calls, arrays, and defaults |
 | `generic_functions.ceru` | Totals `6 → 9223372036854775809 → 4`, original/replaced strings, product and sum values |
 | `generic_evaluation_order.ceru` | `評価順 → 配列 → 添字 → 2 → 末尾 → false → true`; does not print `呼ばれない` |

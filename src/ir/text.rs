@@ -434,6 +434,13 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             emit_expr(count, program, output);
             output.push(')');
         }
+        ExprKind::ArrayAppend { source, item } => {
+            output.push_str("array.append(");
+            emit_expr(source, program, output);
+            output.push_str(", ");
+            emit_expr(item, program, output);
+            output.push(')');
+        }
         ExprKind::ArrayCopy { value, range } => {
             output.push_str("array.copy(");
             emit_expr(value, program, output);
@@ -554,10 +561,7 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             to,
             syntax,
         } => {
-            let spelling = match syntax {
-                crate::source::ConversionSyntax::Compact => "compact",
-                crate::source::ConversionSyntax::Explicit => "explicit",
-            };
+            let spelling = syntax.name();
             write!(
                 output,
                 "convert.{}.{}->{}[{spelling}](",
@@ -575,10 +579,7 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             to,
             syntax,
         } => {
-            let spelling = match syntax {
-                crate::source::ConversionSyntax::Compact => "compact",
-                crate::source::ConversionSyntax::Explicit => "explicit",
-            };
+            let spelling = syntax.name();
             write!(
                 output,
                 "convert.checked.{}->{}[{spelling}](",
