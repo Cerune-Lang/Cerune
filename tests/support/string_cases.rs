@@ -91,6 +91,7 @@ pub const CASES: &[(&str, &str)] = &[
     "#,
         "left\nright\nfalse\narg1\narg2\narg2\nexplicit\ndefault\ndefault\nitem1\nitem2\nindex\nreplacement\nreplacement\nfalse\ntrue\ncondition1\ncondition2\nupdate1\nupdate2\n",
     ),
+    SCALAR_COUNT,
     PRODUCT_UPDATES[0],
     PRODUCT_UPDATES[1],
     PRODUCT_UPDATES[2],
@@ -185,6 +186,11 @@ pub const PRODUCT_UPDATES: &[(&str, &str)] = &[
 
 pub const UNUSED_DEFAULT: &str =
     r#"type Unused { flag: bool = "a" == "a", } print(1); print(true);"#;
+
+pub const SCALAR_COUNT: (&str, &str) = (
+    include_str!("../../examples/string_scalar_count.ceru"),
+    "0\n7\n2\n1\n2\n3\n",
+);
 
 pub const BYTE_LENGTH: (&str, &str) = (
     include_str!("../../examples/string_byte_length.ceru"),
