@@ -2,18 +2,21 @@
 
 [English](README.en.md)
 
-現在の機能・Issue・優先順位は[ロードマップ](design/language-roadmap.ja.md)、以前の判断と根拠は[2026-10-11の監査記録](design/development-status.ja.md)を参照してください。designは設計判断、referenceは実装済み仕様、ideaは未採用の題材を記録します。
+| 知りたいこと | 最初に読む文書 |
+| --- | --- |
+| v0.6.0で何をどの順に作るか | [ロードマップ](design/language-roadmap.ja.md)・[公開判定 #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
+| 配布版で使えるコマンド・構文 | [CLI](reference/cli.ja.md)・[言語仕様](reference/language.ja.md)・[動かせる例](../examples/README.md) |
+| プロジェクトを作り、テストして配布する手順 | [カウンタの実行例](design/project-core.ja.md)・[v0.5.0の変更点](distribution/v0.5.0-notes.ja.md) |
+| 提案や実験で何を試したか | [実験テーマ集](idea/idea-catalog.ja.md)・[検証実験と結果](../experiments/README.md) |
 
 ## 設計
-
-各文書から対応する英語版へ切り替えられます。
 
 ### 全体像・開発方針
 
 - [プロジェクトの入口・読取り許可・テスト](design/project-core.ja.md)
 - [コンパイラ構成](design/architecture.ja.md)
 - [言語機能と今後の順序](design/language-roadmap.ja.md)
-- [実行経路と未完了作業の棚卸し](design/development-status.ja.md)
+- [2026-10-11時点の実行経路と調査記録](design/development-status.ja.md)
 - [命名と移行](design/naming.ja.md)
 - [本体と周辺プロジェクトの役割](design/ecosystem.ja.md)
 - [利用例から進める引数と数値の読取り](design/dogfooding-inputs.ja.md)
@@ -90,7 +93,7 @@
 - [子プロセス実行（共通runtime・4実行器）](design/subprocesses.ja.md)
 - [子プロセスのCLI設定](design/subprocess-cli.ja.md)
 - [子プロセスの共通IRと4実行器](design/subprocess-execution.ja.md)
-- [生成経路の子プロセス接続（設計案）](design/subprocess-generated.ja.md)
+- [生成経路の子プロセス接続とABI](design/subprocess-generated.ja.md)
 - [子プロセスの公開データ型](design/subprocess-values.ja.md)
 - [子プロセスの進行中転送と取消し](design/subprocess-transfers.ja.md)
 - [子プロセス結果の起動前予約](design/subprocess-storage.ja.md)
@@ -104,6 +107,10 @@
 
 ### ビルド・配布
 
+- [コンパイラの配布ファイルと試験方法](distribution/compiler/README.md)
+- [子プロセスruntimeのリンク・配布・試験方法](distribution/process-runtime/README.md)
+
+- [v0.5.0リリースノートと配布対象](distribution/v0.5.0-notes.ja.md)
 - [v0.4.0リリースノートと配布対象](distribution/v0.4.0-notes.ja.md)
 - [v0.3.0リリースノートと配布対象](distribution/v0.3.0-notes.ja.md)
 - [v0.2.0の配布試験記録](distribution/release-readiness.ja.md)
@@ -115,14 +122,10 @@
 
 ## リファレンス
 
-各文書から対応する英語版へ切り替えられます。
-
 - [言語仕様](reference/language.ja.md)
 - [CLI](reference/cli.ja.md)
 
 ## アイデア
-
-各文書から対応する英語版へ切り替えられます。
 
 - [アイデアカタログ](idea/idea-catalog.ja.md)
 

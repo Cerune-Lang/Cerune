@@ -16,7 +16,7 @@ cerune project list --manifest examples/project/Cerune.toml
 
 The command reads the specified UTF-8 TOML file, up to 65,536 bytes. Targets appear in name order. Append `--json` for the `cerune-project-list-v1` representation of the project, roots, and targets. Errors go to stderr and exit with status 1.
 
-## Create a counter project (development version)
+## Create a counter project
 
 ```sh
 cerune project init my-counter
@@ -64,7 +64,7 @@ Pass a registered target of `kind = "application"` to `run`. It reads the manife
 
 `--allow-read` authorizes compiler source reads. Use `--file-root` for application file access and `--process-config` for subprocesses. As with standalone `run`, `--trace` records execution and everything after the first `--` is an application argument.
 
-## Build a native executable by application name (development version)
+## Build a native executable by application name
 
 From `my-counter`, preview the Linux x64 build, build it, then run the counter.
 

@@ -8,7 +8,7 @@
 
 | 対象 | 現状・今回の判断 |
 | --- | --- |
-| Issue・ロードマップ | LLVMまで実装済み。次はQBE/Native→WAT・配布。実行トレース（#282）、RV64実験（#284）、配布アーカイブ検証（#272）、バイナリI/O（#243）、自己起動の上限（#249）は別作業 |
+| Issue・ロードマップ | LLVM以降の実装と配布結果は[生成経路の一覧](subprocess-generated.ja.md)に記載。実行トレース（#282）、RV64実験（#284）、配布アーカイブ検証（#272）、バイナリI/O（#243）、自己起動の上限（#249）は別作業 |
 | 共通runtime | prepare/execute・固定Report・C ABI・Windows/Linux接続を再利用。LLVM用の期限・回収規則は追加しない |
 | [LLVM lowering](../../src/codegen/llvm/lower.rs) | HIRのProcessRunをLLVM用命令へ変換し、要求・出自を保持 |
 | LLVMの型情報 | フィールドの型・名前・enum選択肢を保持し、固定Reportから名前を使って変換 |

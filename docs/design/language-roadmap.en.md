@@ -2,7 +2,20 @@
 
 [日本語](language-roadmap.ja.md)
 
-This roadmap covers Cerune v0.4.0 and proposals for the next changes. [Language reference](../reference/language.en.md) · [Related projects](ecosystem.en.md)
+This roadmap covers Cerune v0.5.0 and proposals for the next changes. [Language reference](../reference/language.en.md) · [Related projects](ecosystem.en.md)
+
+## Work toward v0.6.0
+
+v0.5.0 can run and build a registered application and rerun a particular test case or route. Its distribution check knows the counter's name (`count`), argument (`-2`), and expected output. In v0.6.0, authors of another application should be able to use their own test declarations for the same verification and packaging steps. [v0.5.0 commands](project-core.en.md) · [v0.5.0 release record](https://github.com/Cerune-Lang/Cerune/issues/364)
+
+| Order | Work | How to check it |
+| --- | --- | --- |
+| 1 | Select the application and required tests | Show the entry, cases, routes, candidate inputs and expected results before execution. Diagnose unknown names when planning. |
+| 2 | Test the selected application's candidate | Run every required test and match its sources to the candidate. Reject partial runs, a different application, and stale builds. For expected stops, compare prior output, reason, and source position. |
+| 3 | Package the tested candidate and run it after extraction | Reuse Native distribution. Compare executable and build manifest hashes, then verify output and termination with the specified inputs after extraction. |
+| 4 | Qualify the release with a second project | Use a different application name, entry, input, and expected result. Run both examples on x64 Windows and Linux. Test the five compiler packages and two subprocess runtime packages. |
+
+Start by writing one distribution plan using an application name from `Cerune.toml` and case names from `Cerune.test.toml`. Identify the source read permission, the operation that runs the candidate, and the operations that inspect results before choosing the manifest syntax and CLI spelling. Git dependency fetching and locking, persistent permissions, a separate CLI or GUI, and saved IR/VM distribution remain later candidates. [Release tracking issue #371](https://github.com/Cerune-Lang/Cerune/issues/371) lists the implementation PRs and test results.
 
 ## Available in v0.3.0
 
@@ -23,17 +36,6 @@ The packaged CLI runs a registered application by name. In the counter example, 
 Work on saved IR continues under #81. The experiment compares output, stop reasons and source locations before and after loading. A public `build ir` command belongs to a later release. [IR and VM image design #81](https://github.com/Cerune-Lang/Cerune/issues/81) · [IR experiment #359](https://github.com/Cerune-Lang/Cerune/pull/359)
 
 Tint-St tracks trace display and Symnexa tracks ELF linking. Record both repositories’ commits when comparing either project with Cerune. Cerune v0.3.0 provides the binary file operations. [Symnexa use case #243](https://github.com/Cerune-Lang/Cerune/issues/243)
-
-## v0.5.0 release criteria
-
-| Step | What the counter example must demonstrate |
-| --- | --- |
-| 1. Create | Create a new project with `project init`, run the registered application, and run its tests. |
-| 2. Build | Build a native executable by the same application name. Inspect its entry, target, linker, and output beforehand, then trace the executable back to its sources and link record. |
-| 3. Test | Rerun selected cases and routes. For distribution, run all required tests and check the candidate executable's output. |
-| 4. Package | Package the selected application and extract it elsewhere. Match the executable's SHA-256 to the tested file and verify that passing `-2` to `count` prints `-1` followed by a newline. |
-
-Git dependency fetching and locking, persistent permissions, a separate CLI, and a GUI are proposals for later releases. [v0.5.0 release criteria #364](https://github.com/Cerune-Lang/Cerune/issues/364)
 
 ## K and Cranelift experiments
 
@@ -101,7 +103,7 @@ Language features are tracked separately from compiler stages, distribution, and
 | Partial experiment | [Lean verification](lean-verification.en.md) | HIR→Lean/HIR→MIR correspondence and properties checked for u8 increment/choose/advance, including if/short-circuiting/while/for/break/continue/nesting, update-failure origins, and completion within explicit bounds; no whole-language, general-lowering, or whole-compiler proof, or public `emit-lean` |
 | Partly implemented | [SSA construction](mir-ssa.en.md) and later optimization passes | Scalar SSA/residual-slot representation, structural validator, observation text, automatic construction, and direct execution through the Rust API implemented; public SSA CLI/bundle support also implemented; SSA→MIR/Native also implemented; finite-fixture Lean checks for MIR→SSA→MIR implemented; constant folding is designed but unimplemented and deferred; general proofs also remain future work |
 | Implemented | [LIR observation and validation](lir-observation.en.md) | `emit-lir`, `observe --lir`, validator, and example comparisons for both targets. Direct execution investigated and deferred |
-| Distributed | Compiler binaries v0.4.0 | Published for Windows x64, Linux x64/arm64, and macOS x64/arm64. Separate from Cerune program build/release and a Darwin Native backend |
+| Distributed | Compiler binaries v0.5.0 | Published for Windows x64, Linux x64/arm64, and macOS x64/arm64. Separate from Cerune program build/release and a Darwin Native backend |
 | Partially implemented | [IR/VM/Native build / release](owned-routes.en.md); Native build/initial release implemented | Follow [#81](https://github.com/Cerune-Lang/Cerune/issues/81), keeping completed artifacts and distribution separate from optimization |
 
 ## Implementation order, technical dependencies, and later candidates
@@ -143,7 +145,7 @@ Separate existing behavior from decisions for the next design.
 | --- | --- | --- |
 | Standard output | `print` displays values; `run`/`run-mir`/`run-vm` deliver output during execution and flush at completion; captured Rust APIs remain | `flush();` is implemented; C/LLVM/QBE/WAT/Native write failures are also implemented; dialogue tests already verify prompts before waiting for input |
 | Standard error | Used for compiler/runtime diagnostics; no general program-facing write API | Distinguish program output from runtime diagnostics and define write failures |
-| Standard input/arguments | io::read_line and the line/EOF enum work in four executors, CLI, generated C/LLVM/QBE/Native, and versioned WAT hosts | Windows console support remains; arguments work in four executors, CLI and generated C/LLVM/QBE/WAT/Native; see the v0.2.0 table above for file I/O; FFI and networking follow separately |
+| Standard input/arguments | io::read_line and the line/EOF enum work in four executors, CLI, generated C/LLVM/QBE/Native, and versioned WAT hosts | Windows console support remains; arguments work in four executors, CLI and generated C/LLVM/QBE/WAT/Native; see the [file I/O design](file-io.en.md) for supported operations; FFI and networking follow separately |
 | Standard library | The compiler bundles `std:io`, `std:env`, `std:num`, `std:string`, `std:fs`, `std:fs::bytes`, `std:process`, and `std:process::run`. Use `emit-sources` to inspect their text and origins | Distinguish language built-ins, runtime connections to external resources, and libraries written in Cerune |
 
 The [standard I/O design](standard-io.en.md) records responsibilities and implementation order. The [input-value branching example](../../examples/io_protocol/README.en.md) runs today but does not use stdin. The [line-input contract and shared Rust connection](line-input.en.md) are added. The initial API returns a line or EOF and stops on errors; existing enums suffice without generic Result. Virtual std:io read_line/ReadLine are connected to four executors. CLI/C/LLVM/QBE/Native stdin is implemented within the [initial scope](stdin-connections.en.md); versioned WAT input hosts are implemented; Native input is implemented. Compare with identical inputs and controlled output destinations, testing real connections separately. A general record/replay or effect system is not a prerequisite.
@@ -161,7 +163,7 @@ The table groups outstanding work by use. [Open GitHub issues](https://github.co
 | Area | Issues | Remaining work |
 | --- | --- | --- |
 | Compilation and execution records | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | Inspect compile-time representations and the results of MIR and LIR transformations. |
-| Project management | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Running and building declared entries, selecting tests and routes, and designing the project CLI. |
+| Project management | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | v0.6.0 focuses on a distribution plan and candidate verification for registered applications. Dependency management, persistent grants and a separate CLI remain later candidates. |
 | Standard library and errors | [#341](https://github.com/Cerune-Lang/Cerune/issues/341), [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Public APIs for standard modules, recoverable failures and runtime stops. |
 | I/O and repeatable inputs | [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#104](https://github.com/Cerune-Lang/Cerune/issues/104), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | UTF-8 files and child processes are available. HIR, MIR, SSA, VM, Native, generated C, LLVM, QBE and WAT support binary I/O. Comparisons that avoid repeating external effects remain open. |
 | Arithmetic and source syntax | [#88](https://github.com/Cerune-Lang/Cerune/issues/88), [#105](https://github.com/Cerune-Lang/Cerune/issues/105), [#198](https://github.com/Cerune-Lang/Cerune/issues/198), [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | Proposals for explicit wrapping, inference in array iteration and conditional expressions, block comments, and indentation-based blocks. |
@@ -172,41 +174,7 @@ The table groups outstanding work by use. [Open GitHub issues](https://github.co
 
 ## GPU direction
 
-GPU execution is worth including as a future target. Observing how sequential CPU computations become parallel element computations fits Cerune's purpose. GPU generation and execution are currently unimplemented. This proposal concerns computation, not a graphics API.
-
-### Decide types and execution contracts first
-
-Selecting an LLVM GPU backend does not make existing programs run unchanged. NVPTX distinguishes host-launchable kernels from device functions and defines GPU address spaces. CPU output helpers also cannot simply be assumed. See the [LLVM NVPTX guide](https://llvm.org/docs/NVPTXUsage.html).
-
-The API and hardware have not been selected:
-
-| Candidate | Considerations |
-| --- | --- |
-| WebGPU / WGSL | A possible starting point for a limited 32-bit numeric experiment. WGSL runtime scalar types do not include `u64` or `f64`, so this would not support all current Cerune types |
-| Vulkan / SPIR-V | Query features such as `shaderInt64` and `shaderFloat64`; do not assume 64-bit support on every device |
-| LLVM NVPTX / CUDA | An NVIDIA-targeted option requiring kernel calling conventions, memory rules, and host launch/result handling |
-
-These constraints follow from [WGSL scalar types](https://www.w3.org/TR/WGSL/#scalar-types) and [Vulkan features](https://docs.vulkan.org/spec/latest/chapters/features.html). Unsupported `u64` values must never silently become `f32`. Reject unsupported capabilities explicitly, or separately verify an implementation that preserves their meaning.
-
-At minimum, GPU support should expose:
-
-- Input/output element types, lengths, layouts, host/device ownership boundaries, transfers, and readback.
-- The relationship between logical elements and work, dispatch bounds, and synchronization. Observation APIs must not enable external mutation during execution.
-- Integer range and index checks, with a contract for recovering failure reason, source location, and logical element index.
-- Floating-point rounding, operation grouping, and comparison policy. Declare any tolerance in advance without silently weakening existing CPU semantics.
-- Separate compilation, transfer, kernel execution, and readback timings. Do not assume small examples become faster.
-
-Do not equate global GPU execution order with CPU `print` order. Initially prohibit output inside kernels and explicitly print results in element order on the host after readback. See the [Vulkan compute tutorial](https://docs.vulkan.org/tutorial/latest/11_Compute_Shader.html) for synchronization requirements.
-
-### First experiment and completion criteria
-
-1. Choose elementwise addition/transformation with read-only input arrays and disjoint output writes. Initially require a restricted form whose ranges and indices can be checked for safety.
-2. Generate for explicit types, hardware, and tools, and compare against known CPU answers. Reject unsupported types or computations whose safety is not established.
-3. Before supporting general computation, implement failure reporting. Define an execution-order-independent rule for multiple failures, such as selecting the smallest logical element index.
-4. Separately verify element counts not divisible by the workgroup size, bounds failures, overflow, missing capabilities, and transfer failures.
-5. Then expand to matrix operations and heat diffusion. [matrix_vector_product](../../examples/matrix_vector_product.ceru) and [heat_diffusion](../../examples/heat_diffusion.ceru) are existing CPU comparison examples, not implemented GPU examples. Replacing the latter's `f64` with `f32` for a limited route would be a separately typed experiment.
-
-The initial experiment excludes conflicting shared writes, atomics, parallel reductions, graphics, and an internal GPU machine-code encoder.
+GPU compute remains an experiment proposal. The [GPU experiments](../idea/idea-catalog.en.md#future-gpu) describe types, CPU comparisons, failure locations, and transfer timings.
 
 ## Completion criteria for language additions
 

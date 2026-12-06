@@ -39,7 +39,7 @@ process.json uses the [shared CLI configuration](subprocess-cli.en.md), includin
 
 The [common comparison script](../../experiments/subprocess/c_abi/generated.cjs) accepts --native for baseline MIR/ASM, or --native --native-object --native-ssa for SSA/direct Object. Both Windows and Linux perform 76 comparisons of existing [execution examples](../../examples/process_execution/README.en.md) against four executors. Coverage includes copies, evaluation order, short circuiting, 4097-byte output, nonzero exit, timeout, output limits, reservation failures, complete array release, program arguments and file connections. Allocation/ABI failures and cleanup values are injected in the ASM variant; commands and raw results are preserved.
 
-Programs without subprocess operations gain no archive dependency. Native build/release preserve the explicit archive and generation records. Official runtime/Linux-supervisor distribution and the WAT host follow separately.
+Programs without subprocess operations gain no archive dependency. Native build/release preserve the explicit archive and generation records. The [official runtime packages](../distribution/process-runtime/README.en.md) provide the Windows and Linux x64 static libraries and the Linux supervisor. WAT uses the [reference host](wat-process-host.en.md).
 
 ## Building and packaging an executable
 
