@@ -38,6 +38,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     lowerer.lower_statements(&program.statements);
 
     Module {
+        database_element_widths: crate::codegen::database::element_widths(program),
         call_limit: None,
         source_functions: program
             .function_definitions
@@ -53,6 +54,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
             .or_else(|| {
                 program
                     .first_process_span()
+                    .or_else(|| program.first_database_span())
                     .map(|_| program.string_heap_limit)
             }),
         target: None,
@@ -751,10 +753,8 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
-            cerune_ir::ExprKind::DatabaseRun { .. } => {
-                unreachable!("checked before lowering db.run")
-            }
-            cerune_ir::ExprKind::ProcessRun { request } => {
+            cerune_ir::ExprKind::DatabaseRun { request }
+            | cerune_ir::ExprKind::ProcessRun { request } => {
                 let request = self.lower_expr(request);
                 let Type::Named(request_type) = request.ty else {
                     unreachable!()
@@ -763,12 +763,23 @@ impl Lowerer<'_> {
                     unreachable!()
                 };
                 let dest = self.next_temp();
-                self.push(Instruction::ProcessRun {
-                    dest,
-                    request: request.operand,
-                    request_type,
-                    outcome_type,
-                });
+                self.push(
+                    if matches!(expr.kind, cerune_ir::ExprKind::DatabaseRun { .. }) {
+                        Instruction::DatabaseRun {
+                            dest,
+                            request: request.operand,
+                            request_type,
+                            outcome_type,
+                        }
+                    } else {
+                        Instruction::ProcessRun {
+                            dest,
+                            request: request.operand,
+                            request_type,
+                            outcome_type,
+                        }
+                    },
+                );
                 Value {
                     ty: Type::Named(outcome_type),
                     operand: Operand::Temp(dest),

@@ -132,14 +132,14 @@ jobs:
       - name: Enable C sanitizers
         if: ${{ matrix.suite == 'sanitizer' }}
         run: echo "CERUNE_TEST_SANITIZE=1" >> "$GITHUB_ENV"
-      - name: Compare generated C and IR SQLite transactions
+      - name: Compare generated C and LLVM SQLite transactions with IR
         if: ${{ matrix.suite == 'c-llvm' }}
         shell: bash
         run: |
           cargo build --locked --bin cerune --features sqlite
           cargo rustc --locked --lib --features sqlite-c-abi --crate-type staticlib
           ulimit -c 0
-          python3 scripts/check-sqlite-generated-c.py --target x86_64-unknown-linux-gnu --cc clang --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
+          python3 scripts/check-sqlite-generated.py --target x86_64-unknown-linux-gnu --cc clang --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
       - name: Test ${{ matrix.suite }} routes
         shell: bash
         run: |
@@ -357,7 +357,7 @@ jobs:
             throw 'WAT smoke test failed'
           }
           "CERUNE_TEST_WAT2WASM_JS=$wabt" >> $env:GITHUB_ENV
-      - name: Compare generated C and IR SQLite transactions
+      - name: Compare generated C and LLVM SQLite transactions with IR
         if: ${{ matrix.suite == 'c-llvm' }}
         shell: pwsh
         run: |
@@ -365,7 +365,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo rustc --locked --lib --features sqlite-c-abi --crate-type staticlib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/check-sqlite-generated-c.py --target x86_64-pc-windows-msvc --cc clang --cerune target/debug/cerune.exe --archive target/debug/cerune_lang.lib
+          python scripts/check-sqlite-generated.py --target x86_64-pc-windows-msvc --cc clang --cerune target/debug/cerune.exe --archive target/debug/cerune_lang.lib
       - name: Run ${{ matrix.suite }} tests
         shell: pwsh
         run: |

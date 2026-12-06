@@ -12,6 +12,7 @@ pub enum Type {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Module {
+    pub database_element_widths: std::collections::BTreeMap<usize, u64>,
     pub call_limit: Option<std::num::NonZeroU32>,
     pub source_functions: Vec<bool>,
     pub argument_limits: crate::runtime::arguments::Limits,
@@ -105,6 +106,12 @@ pub enum CompareOp {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
+    DatabaseRun {
+        dest: Temp,
+        request: Operand,
+        request_type: usize,
+        outcome_type: usize,
+    },
     ProcessRun {
         dest: Temp,
         request: Operand,

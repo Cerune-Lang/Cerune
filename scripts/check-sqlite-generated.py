@@ -1,4 +1,4 @@
-"""Compare a linked C artifact with the IR executor on separate SQLite files."""
+"""Compare linked C and LLVM artifacts with the IR executor on separate SQLite files."""
 from contextlib import closing
 import argparse
 import json
@@ -49,11 +49,13 @@ def database(directory, label, page_size, write):
     return path, config
 
 
-def link(args, c, exe):
+def link(args, source, exe, *companions):
     windows = args.target == "x86_64-pc-windows-msvc"
     libs = (["-D_CRT_SECURE_NO_WARNINGS", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ldbghelp", "-ladvapi32", "-lbcrypt"]
             if windows else ["-lgcc_s", "-lutil", "-lrt", "-lpthread", "-lm", "-ldl", "-lc"])
-    checked([args.cc, "--target=" + args.target, "-std=c11", "-I", EXAMPLE.parents[2] / "src/runtime/db/abi", c, args.archive, *libs, "-o", exe])
+    if windows and source.suffix == ".ll":
+        libs.append("-llegacy_stdio_definitions")
+    checked([args.cc, "--target=" + args.target, "-std=c11", "-I", EXAMPLE.parents[2] / "src/runtime/db/abi", source, *companions, args.archive, *libs, "-o", exe])
 
 
 def check_report(args, root):
@@ -75,23 +77,34 @@ def check_report(args, root):
         assert conn.execute("SELECT n FROM t").fetchall() == [(3,)]
 
 
-def compare(args, directory, source, expected, stored, *, write=True, heap=None, trace=False, heap_flag="--string-heap-limit"):
+def compare(args, directory, source, expected, stored, *, write=True, heap=None, trace=False, heap_flag="--string-heap-limit", files=False, argv=()):
     directory.mkdir()
     windows = args.target == "x86_64-pc-windows-msvc"
     entry = directory / "main.ceru"
     entry.write_text(source, encoding="utf-8")
-    c = directory / "program.c"
+    source_file = directory / ("program.c" if args.route == "c" else "program.ll")
     exe = directory / ("program.exe" if windows else "program")
     options = [] if heap is None else [heap_flag, str(heap)]
-    checked([args.cerune, "emit-c", entry, "--target", args.target, *(["--with-trace"] if trace else []), *options, "-o", c])
-    link(args, c, exe)
+    checked([args.cerune, "emit-" + args.route, entry, "--target", args.target, *(["--with-trace"] if trace else []), *options, "-o", source_file])
+    companions = []
+    if args.route == "llvm" and trace:
+        runtime = directory / "trace.c"
+        checked([args.cerune, "emit-trace-runtime", "-o", runtime])
+        companions.append(runtime)
+    link(args, source_file, exe, *companions)
     ir_db, ir_config = database(directory, "ir", 4096, write)
-    c_db, c_config = database(directory, "c", 8192, write)
-    reference = run([args.cerune, "run", entry, *options, "--diagnostic-format", "runtime-v1", "--db-config", ir_config])
+    artifact_db, artifact_config = database(directory, args.route, 8192, write)
+    root_options = ["--file-root", directory] if files else []
+    if files:
+        (directory / "word").write_bytes(b"mixed")
+    reference_trace = directory / "ir.trace"
+    reference = run([args.cerune, "run", entry, *options, "--diagnostic-format", "runtime-v1", "--db-config", ir_config,
+                     *(["--trace", reference_trace] if trace else []), *root_options, "--", *argv])
     trace_path = directory / "run.trace"
-    artifact = run([exe, "--cerune-runtime-v1", "--db-config", c_config, *(["--trace", trace_path] if trace else []), "--"], cwd=directory)
+    artifact = run([exe, "--cerune-runtime-v1", *root_options, "--db-config", artifact_config, *(["--trace", trace_path] if trace else []), "--", *argv], cwd=directory)
     if trace:
         assert trace_path.is_file() and trace_path.stat().st_size > 0, artifact
+        assert trace_path.read_bytes() == reference_trace.read_bytes(), (trace_path.read_bytes(), reference_trace.read_bytes())
     assert reference.stdout == artifact.stdout == expected, (reference, artifact)
     if heap is None:
         assert reference.returncode == artifact.returncode == 0, (reference, artifact)
@@ -103,30 +116,44 @@ def compare(args, directory, source, expected, stored, *, write=True, heap=None,
         start = entry.read_bytes().index(call)
         assert b"allocation-limit-exceeded" in stop and f"bytes={start}..{start + len(call)}".encode() in stop, stop
         assert stop in artifact.stderr.split(b"cerune: ")[-1].strip().splitlines(), (reference, artifact)
-    for path in (ir_db, c_db):
+    for path in (ir_db, artifact_db):
         with closing(sqlite3.connect(path)) as connection:
             assert connection.execute("SELECT n FROM t ORDER BY n").fetchall() == [(stored,)]
-    return exe, c_config
+    return exe, artifact_config
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cerune", required=True, type=Path)
+    parser.add_argument("--route", choices=["c", "llvm"])
     parser.add_argument("--cc", required=True)
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--target", choices=["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"], required=True)
     args = parser.parse_args()
     args.cerune = args.cerune.resolve()
     args.archive = args.archive.resolve()
-    with tempfile.TemporaryDirectory(prefix="cerune-sqlite-c-") as temp:
+    for route in ([args.route] if args.route else ["c", "llvm"]):
+        args.route = route
+        check_route(args)
+
+
+def check_route(args):
+    with tempfile.TemporaryDirectory(prefix="cerune-sqlite-") as temp:
         root = Path(temp).resolve()
         check_report(args, root)
         exe, config = compare(args, root / "storage", EXAMPLE.read_text(encoding="utf-8"),
                               b"NULL\n-7\n1.5\n6\n[0, 255]\n", 1, write=False, trace=True)
         for argv in ([], ["--cerune-runtime-v1", "--db-config", "--"],
+                     ["--cerune-runtime-v1", "--db-config", config, "--process-config", config, "--"],
                      ["--cerune-runtime-v1", "--db-config", config, "--db-config", config, "--"]):
             stopped = run([exe, *argv])
             assert stopped.returncode and not stopped.stdout
+        mixed = 'import "std:fs" as fs;\nimport "std:env" as env;\n' + EXAMPLE.read_text(encoding="utf-8").replace("print(byte_len(text));", "print(text);") + """
+print(fs::read_text("word", 8));
+match env::arg(0) { env::Argument::Value {text: t} => { print(t); }, env::Argument::Missing {} => {print("missing");} }
+"""
+        compare(args, root / "mixed", mixed, "NULL\n-7\n1.5\n桜\0\r\n\n[0, 255]\nmixed\n--db-config\n".encode("utf-8"),
+                1, files=True, argv=["--db-config"], trace=True)
         select = TRANSACTION.replace("SECOND_SQL", "SELECT n FROM t WHERE n=?1")
         for finish, stored in [("Commit", 3), ("Rollback", 1)]:
             compare(args, root / finish, select.replace("FINISH", finish), b"before\n2\nafter\n", stored)
@@ -135,11 +162,11 @@ def main():
                 b"before\n1\nstep\nconstraint\nafter\n", 1)
         compare(args, root / "denied", select.replace("FINISH", "Commit"),
                 b"before\n0\nprepare\npermission-denied\nafter\n", 1, write=False)
-        compare(args, root / "limit", select.replace("FINISH", "Commit"), b"before\n", 1, heap=4)
+        compare(args, root / "limit", select.replace("FINISH", "Commit"), b"before\n", 1, heap=4, trace=True)
         many_rows = " UNION ALL ".join(["SELECT ?1"] * 24)
         compare(args, root / "array-limit", TRANSACTION.replace("SECOND_SQL", many_rows).replace("FINISH", "Commit"),
                 b"before\n", 1, heap=1024, heap_flag="--array-heap-limit")
-    print(f"{args.target}: generated C and IR matched on SQLite values, transactions, permissions and guest limits")
+    print(f"{args.target}: generated {args.route} and IR matched on SQLite values, transactions, permissions and guest limits")
 
 
 if __name__ == "__main__":

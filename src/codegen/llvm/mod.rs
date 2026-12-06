@@ -2,6 +2,7 @@ mod arguments;
 mod array;
 mod call;
 mod conversion;
+mod database;
 mod emit;
 mod failure;
 mod files;
@@ -135,7 +136,14 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
-    program.check_database_route("LLVM")?;
+    if options.target.is_none()
+        && let Some(span) = program.first_database_span()
+    {
+        return Err(Diagnostic::new(
+            "LLVM db.run requires an explicit --target and SQLite runtime archive",
+            span,
+        ));
+    }
     if options.target.is_none()
         && let Some(span) = program.first_process_span()
     {
@@ -157,6 +165,7 @@ fn emit_configured(
         .first_argument_span()
         .or_else(|| program.first_file_span())
         .or_else(|| program.first_process_span())
+        .or_else(|| program.first_database_span())
     {
         if target.is_none() {
             return Err(Diagnostic::new(

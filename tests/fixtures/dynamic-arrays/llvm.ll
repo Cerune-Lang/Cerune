@@ -255,6 +255,20 @@ allocation.fail:
 declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
 define internal %cerune.array @cerune.array.allocate.elements(i64 %length, i64 %width, i64 %stride, ptr %failure) {
 entry:
+  %out = alloca %cerune.array
+  %code = call i32 @cerune.array.try.allocate(i64 %length, i64 %width, i64 %stride, ptr %out)
+  %ok = icmp eq i32 %code, 0
+  br i1 %ok, label %done, label %fail
+done:
+  %value = load %cerune.array, ptr %out
+  ret %cerune.array %value
+fail:
+  %wide = zext i32 %code to i64
+  call void @cerune.runtime.fail(ptr %failure, i64 %wide)
+  unreachable
+}
+define internal i32 @cerune.array.try.allocate(i64 %length, i64 %width, i64 %stride, ptr %out) {
+entry:
   %negative = icmp slt i64 %length, 0
   br i1 %negative, label %length.fail, label %sizes
 sizes:
@@ -283,19 +297,16 @@ empty.check:
   %failed = and i1 %null, %nonempty
   br i1 %failed, label %allocation.fail, label %done
 done:
-  ret %cerune.array %result
+  store %cerune.array %result, ptr %out
+  ret i32 0
 length.fail:
-  call void @cerune.runtime.fail(ptr %failure, i64 16)
-  unreachable
+  ret i32 16
 size.fail:
-  call void @cerune.runtime.fail(ptr %failure, i64 12)
-  unreachable
+  ret i32 12
 limit.fail:
-  call void @cerune.runtime.fail(ptr %failure, i64 13)
-  unreachable
+  ret i32 13
 allocation.fail:
-  call void @cerune.runtime.fail(ptr %failure, i64 14)
-  unreachable
+  ret i32 14
 }
 define internal %cerune.array @cerune.array.try.storage(i64 %length, i64 %bytes, i64 %physical.bytes, i64 %live) {
 entry:

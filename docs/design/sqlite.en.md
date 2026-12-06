@@ -2,7 +2,7 @@
 
 [日本語](sqlite.ja.md)
 
-Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. LLVM, QBE, WAT and Native still need a database connection implementation.
+Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. Generated LLVM uses the same runtime. QBE, WAT and Native still need a database connection implementation.
 
 ### Try a SELECT
 
@@ -49,6 +49,26 @@ clang -std=c11 -D_CRT_SECURE_NO_WARNINGS target/query.c target/x86_64-pc-windows
 ```
 
 Generated C copies each statement’s rows into Cerune arrays and strings. SQLite waits for that conversion before committing. If the string returned by `UPDATE … RETURNING` exceeds the guest heap limit, SQLite rolls back the update and generated C stops at the caller’s source location.
+
+### Run the same example as generated LLVM
+
+Link LLVM against the SQLite archive built above. In the emitted IR, `@cerune.db.statements` prepares the SQL and parameters and `@cerune.db.rows` copies returned rows into Cerune arrays. Pass the same connection settings as for generated C on either OS.
+
+**Linux x86-64**
+
+```sh
+cargo run --quiet -- emit-llvm examples/sqlite/query.ceru --target x86_64-unknown-linux-gnu -o target/query.ll
+clang target/query.ll target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o target/query
+target/query --cerune-runtime-v1 --db-config db.json --
+```
+
+**Windows x64 (MSVC / Windows SDK)**
+
+```powershell
+cargo run --quiet -- emit-llvm examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.ll
+clang target/query.ll target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+.\target\query.exe --cerune-runtime-v1 --db-config db.json --
+```
 
 ## Statements and values
 

@@ -2,7 +2,7 @@
 
 [English](sqlite.en.md)
 
-Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VMは同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。LLVM・QBE・WAT・Native からの接続は今後の作業です。
+Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VMは同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。生成 LLVM も同じ runtime を使います。QBE・WAT・Native からの接続は今後の作業です。
 
 ### SELECT を試す
 
@@ -49,6 +49,26 @@ clang -std=c11 -D_CRT_SECURE_NO_WARNINGS target/query.c target/x86_64-pc-windows
 ```
 
 生成 C は各 SQL 文の行を Cerune の配列と文字列へ変換します。SQLite は変換結果を受け取ってからコミットします。たとえば `UPDATE … RETURNING` の返却文字列がヒープ上限を超えると、SQLite は更新を取り消し、生成 C は呼出し元のソース位置で停止します。
+
+### 生成 LLVM で同じ例を動かす
+
+上の手順で作った SQLite runtime を LLVM にもリンクできます。`emit-llvm` の出力には `@cerune.db.statements` で SQL と引数を渡す処理、`@cerune.db.rows` で返却行を Cerune の配列に書き込む処理が残ります。どちらの OS でも、実行時の接続設定は生成 C と同じです。
+
+**Linux x86-64**
+
+```sh
+cargo run --quiet -- emit-llvm examples/sqlite/query.ceru --target x86_64-unknown-linux-gnu -o target/query.ll
+clang target/query.ll target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o target/query
+target/query --cerune-runtime-v1 --db-config db.json --
+```
+
+**Windows x64 (MSVC / Windows SDK)**
+
+```powershell
+cargo run --quiet -- emit-llvm examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.ll
+clang target/query.ll target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+.\target\query.exe --cerune-runtime-v1 --db-config db.json --
+```
 
 ## 文と値
 

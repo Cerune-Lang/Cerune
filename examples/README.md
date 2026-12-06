@@ -127,7 +127,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | --- | --- | --- |
 | 動的配列 `[T]` | [copy.ceru](dynamic_arrays/copy.ceru)、[nested.ceru](dynamic_arrays/nested.ceru) | 空範囲、独立コピー、入れ子・関数・enum・反復。[repeat](dynamic_arrays/repeat.ceru)は実行時の個数から作成 |
 | SQL の値と行 | [sqlite_values.ceru](sqlite_values.ceru) | SQL 文の5個のプレースホルダーに渡す NULL・整数・実数・文字列・バイト列を作り、型ごとに取り出す |
-| SQLite で SELECT | [query.ceru](sqlite/query.ceru) | IR・MIR・SSA・VM・生成 C から5種類の値をバインドし、返された行を読む。[接続設定](../docs/design/sqlite.ja.md) |
+| SQLite で SELECT | [query.ceru](sqlite/query.ceru) | IR・MIR・SSA・VM・生成 C・LLVM から5種類の値をバインドし、返された行を読む。[接続設定](../docs/design/sqlite.ja.md) |
 | 固定長配列 `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru)、[bubble_sort.ceru](bubble_sort.ceru) | 添字、要素の更新、コピー後の独立性 |
 | 構造体 `type Point { ... }` | [product-point.ceru](product-point.ceru)、[product_arrays.ceru](product_arrays.ceru) | フィールド・既定値と、構造体を要素にする配列 |
 | 入れ子の配列・構造体 | [function_values.ceru](function_values.ceru)、[u64_values.ceru](u64_values.ceru)、[string_lookup.ceru](string_lookup.ceru) | 数値や文字列を組み合わせ、関数へ値として渡す |

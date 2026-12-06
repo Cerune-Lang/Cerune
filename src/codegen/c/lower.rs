@@ -11,7 +11,7 @@ pub(super) fn lower_with_call_limit(
 ) -> Module {
     let mut module = Module {
         process_target: None,
-        database_element_widths: super::database::element_widths(program),
+        database_element_widths: crate::codegen::database::element_widths(program),
         call_limit,
         array_heap_limit: program
             .first_dynamic_array_span()

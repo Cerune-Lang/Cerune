@@ -103,7 +103,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
             .iter()
             .chain(module.functions.iter().flat_map(|f| f.instructions.iter()))
             .any(|i| matches!(i.instruction, Instruction::StringFromUtf8Bytes { .. }));
-        if uses_from_utf8
+        if (uses_from_utf8 || !module.database_element_widths.is_empty())
             && module.uses_strings
             && let Some(str_limit) = module.string_heap_limit
         {
@@ -138,6 +138,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     super::input::emit_support(module, &mut output);
     super::files::emit_support(module, &mut output);
     super::process::support(module, &mut output);
+    super::database::support(module, &mut output);
     for ty in &array_types {
         emit_array_get(ty, module, &mut output);
         output.push('\n');
@@ -206,7 +207,17 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
         {
             rows.function("call", function, Origin::Synthetic, &mut output);
         }
-        writeln!(output, "  call void @{}()", function_name(function)).unwrap();
+        writeln!(
+            output,
+            "  call void @{}({})",
+            function_name(function),
+            if module.database_element_widths.is_empty() {
+                ""
+            } else {
+                "ptr null"
+            }
+        )
+        .unwrap();
         super::call::leave(module, function_id, &mut output);
     }
 
@@ -223,7 +234,8 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
         writeln!(
             output,
             "@cerune_trace_v1_files = constant i8 {}\n@cerune_trace_v1_processes = constant i8 {}",
-            u8::from(super::files::used(module)),
+            u8::from(super::files::used(module))
+                | (u8::from(!module.database_element_widths.is_empty()) << 1),
             u8::from(super::process::used(module))
         )
         .unwrap();
@@ -251,6 +263,12 @@ fn emit_function(
         function_name(function)
     )
     .unwrap();
+    if !module.database_element_widths.is_empty() {
+        output.push_str("ptr %db.caller");
+        if !function.parameters.is_empty() {
+            output.push_str(", ");
+        }
+    }
     for (index, parameter) in function.parameters.iter().enumerate() {
         if index > 0 {
             output.push_str(", ");
@@ -413,6 +431,20 @@ fn emit_instruction(
                 super::arguments::origin_name(origin)
             )
             .unwrap();
+        }
+        Instruction::DatabaseRun {
+            dest,
+            request,
+            request_type,
+            outcome_type,
+        } => {
+            let fallback = super::database::site_name(origin);
+            let caller = if current.is_some() {
+                "%db.caller"
+            } else {
+                "null"
+            };
+            writeln!(output,"  {} = call {} @cerune.db.run.{request_type}.{outcome_type}({} {}, ptr {caller}, ptr {fallback})",temp(*dest),type_name(&Type::Named(*outcome_type),module),type_name(&Type::Named(*request_type),module),operand(*request)).unwrap();
         }
         Instruction::ProcessRun {
             dest,
@@ -715,6 +747,19 @@ fn emit_instruction(
                 function_name(function)
             )
             .unwrap();
+            if !module.database_element_widths.is_empty() {
+                let caller = if module.source_functions[*function_id] {
+                    super::database::site_name(origin)
+                } else if current.is_some() {
+                    "%db.caller".into()
+                } else {
+                    "null".into()
+                };
+                write!(output, "ptr {caller}").unwrap();
+                if !arguments.is_empty() {
+                    output.push_str(", ");
+                }
+            }
             for (index, (ty, argument)) in arguments.iter().enumerate() {
                 if index > 0 {
                     output.push_str(", ");
