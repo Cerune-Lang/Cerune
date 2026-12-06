@@ -59,7 +59,7 @@ Request strings, arguments, stdin, and argument-view storage are copied/allocate
 
 ## Verification scope
 
-Independent C expectations check sizes/offsets/Report fields, copied requests, origins, arbitrary bytes, nonzero exit, repeatable positioned reads, invalid version/shape/UTF-8/Span, duplicate prepare/execute, reservation failures, unregistered/missing targets, output limits, timeouts, and calls after releasing results. If Windows cancellation leaves progress unknown, subsequent ConnectionDisabled is checked. Rust tests additionally check poisoning/destruction after panic and internal-view lifetimes.
+Independent C expectations check sizes/offsets/Report fields, copied requests, origins, arbitrary bytes, nonzero exit, repeatable positioned reads, invalid version/shape/UTF-8/Span, duplicate prepare/execute, reservation failures, unregistered/missing targets, output limits, timeouts, and calls after releasing results. The output-limit and timeout cases each start with their own connection. After cleanup completes, the probe submits an echo request on that same connection. It checks exit code `7` when transfer counts are known and `ConnectionDisabled` before launch when cancellation leaves progress unknown. Rust tests additionally check poisoning/destruction after panic and internal-view lifetimes.
 
 Shared-runtime tests continue verifying that observation does not change execution. Existing codec tests cover all failure numbers; the C probe does not claim to reproduce every OS fault. It does not exercise invalid non-null pointers or data races.
 
