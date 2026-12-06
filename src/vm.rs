@@ -180,7 +180,7 @@ pub enum VmErrorKind {
 pub struct VmError {
     kind: VmErrorKind,
     instruction_index: usize,
-    pub(crate) source_override: Option<crate::bytecode::InstructionOrigin>,
+    pub(crate) source_override: Option<Box<crate::bytecode::InstructionOrigin>>,
     function_id: Option<usize>,
     output: Box<str>,
 }
@@ -373,15 +373,11 @@ pub fn run_with_io_files_processes_arguments_and_call_limit<
         program,
         input,
         output,
-        files,
-        arguments,
-        processes,
+        crate::runtime::RunResources::new(files, arguments, processes),
         RunOptions {
             call_depth_limit: limit,
             trace_event_limit: None,
         },
-        #[cfg(feature = "sqlite")]
-        None,
     )
     .0
 }
@@ -395,15 +391,16 @@ pub(crate) fn run_connected<
     program: &BytecodeProgram,
     input: &mut input::Input<R>,
     output: &mut output::Output<W>,
-    files: &mut files::Files<B>,
-    arguments: &Arguments,
-    processes: Option<(&mut process::Processes<P>, usize)>,
+    resources: crate::runtime::RunResources<'_, B, P>,
     options: RunOptions,
-    #[cfg(feature = "sqlite")] database: Option<(
-        &mut crate::runtime::db::sqlite::Database,
-        &mut Option<crate::runtime::db::Report>,
-    )>,
 ) -> (Result<(), VmError>, Option<Trace>) {
+    let crate::runtime::RunResources {
+        files,
+        arguments,
+        processes,
+        #[cfg(feature = "sqlite")]
+        database,
+    } = resources;
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
     let mut connection = ExecutionInput::new(
@@ -1040,7 +1037,7 @@ fn execute_until_event(
                 let site = activation.caller.unwrap_or(instruction.origin);
                 let fault = |kind| {
                     let mut error = VmError::new(kind, pc);
-                    error.source_override = Some(site);
+                    error.source_override = Some(Box::new(site));
                     error
                 };
                 #[cfg(not(feature = "sqlite"))]
