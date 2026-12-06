@@ -490,6 +490,10 @@ print(item.amount);
 
 現在はHIR・MIR・SSA・VMのRust入力接続APIで利用できます。[CLI・生成C・LLVM・QBE・Nativeの実stdin](../design/stdin-connections.ja.md)も利用できます。[WATの版付きhost接続](../design/wat-input-host.ja.md)も実装済みです。**Windows console入力は未対応です。** 標準モジュールはファイルや環境変数から探さず、本文・型・出自をemit-sources等で確認できます。[解決規則と実行例](../design/standard-modules.ja.md)・[消費数と失敗の契約](../design/line-input.ja.md)を参照してください。
 
+### 10進文字列から浮動小数点数を読む
+
+`std:num::float` を import して `parse_f32(text)` または `parse_f64(text)` を使います。符号、小数点、指数を記述できます。指定した型で最も近い値を選び、ちょうど中間なら仮数の末尾ビットが 0 の値へ丸めます。結果は `Value`、`InvalidFormat`、`OutOfRange` のいずれかです。[書式と実行例](../design/float-parsing.ja.md)
+
 ### 明示的な整数読取り
 
 `num::parse_u64(text)` は `num::ParseU64` を返します。`Value { value: u64 }` の上限は 18446744073709551615 です。`-0` は 0、負の非ゼロ値は `OutOfRange {}`、数字の後の不正な文字は `InvalidFormat {}` になります。

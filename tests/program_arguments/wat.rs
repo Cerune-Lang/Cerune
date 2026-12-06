@@ -487,3 +487,13 @@ fn optional_let_formatting_wat_preserves_execution() {
         super::formatting::check(&run(&dir, &mut cmd, Some(&config(&[])), &[]), expected);
     }
 }
+
+#[test]
+fn float_parsing_wat_rounds_decimal_inputs() {
+    let case = super::float_parsing::case();
+    let p = &case.program;
+    let Some((dir, mut cmd)) = build(&wat::emit_wat(p).unwrap()) else {
+        return;
+    };
+    case.check_output(&run(&dir, &mut cmd, Some(&config(&case.args())), &[]));
+}

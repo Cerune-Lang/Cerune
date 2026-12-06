@@ -617,3 +617,12 @@ fn optional_let_formatting_native_preserves_execution() {
         }
     }
 }
+
+#[test]
+fn float_parsing_native_rounds_decimal_inputs() {
+    let case = super::float_parsing::case();
+    let p = &case.program;
+    for (dir, exe) in executables(p, Limits::default()) {
+        case.check_output(&run(&dir, &exe, &case.os_args()));
+    }
+}
