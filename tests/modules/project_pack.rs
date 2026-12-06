@@ -460,3 +460,125 @@ fn nested_project_catalogs_use_their_declaring_directory_and_alias() {
         "68\n"
     );
 }
+
+#[test]
+fn catalog_chooses_one_version_across_the_root_and_a_dependency() {
+    let author = Workspace::new();
+    let packages = Workspace::new();
+    let app = Workspace::new();
+    for (version, name, result) in [
+        ("1.2.3", "compatible.pkg", 48),
+        ("1.2.0", "older.pkg", 2),
+        ("1.8.0", "latest.pkg", 80),
+    ] {
+        pack_temperature(&author, &packages, version, name, result);
+    }
+    ok(project(
+        &packages,
+        "catalog",
+        &[
+            "--allow-read",
+            ".",
+            "-o",
+            "index.json",
+            "latest.pkg",
+            "compatible.pkg",
+            "older.pkg",
+        ],
+    ));
+    let vendor = app.0.join("packages/temperature/vendor");
+    fs::create_dir_all(&vendor).unwrap();
+    for name in ["index.json", "compatible.pkg", "older.pkg", "latest.pkg"] {
+        fs::copy(packages.0.join(name), vendor.join(name)).unwrap();
+    }
+    let wrapper = format!(
+        "{LIB}\n[dependencies.inner]\ncatalog='vendor/index.json'\npackage='temperature'\nrequire='~1.2'\n"
+    );
+    app.put("packages/temperature/Cerune.toml", &wrapper);
+    app.put("packages/temperature/src/degrees.ceru","import \"pkg:inner::degrees\" as lib; pub fn fahrenheit(c:i64)->i64{return lib::fahrenheit(c);}");
+    let root = format!(
+        "{APP}\n[dependencies.direct]\ncatalog='packages/temperature/vendor/index.json'\npackage='temperature'\nrequire='^1'\n"
+    );
+    app.put("Cerune.toml", &root);
+    app.put("src/main.ceru","import \"pkg:units::degrees\" as indirect; import \"pkg:direct::degrees\" as direct; fn main()->void{print(indirect::fahrenheit(20));print(direct::fahrenheit(20));}");
+    let run = || {
+        project(
+            &app,
+            "run",
+            &["report", "--manifest", "Cerune.toml", "--allow-read", "."],
+        )
+    };
+    let lock = |file: &str| {
+        project(
+            &app,
+            "lock",
+            &["--manifest", "Cerune.toml", "--allow-read", ".", "-o", file],
+        )
+    };
+    assert_eq!(ok(run()), "68\n68\n");
+    let locked = root.replace(
+        "name = \"weather\"",
+        "name = \"weather\"\nlock-dependencies = true",
+    );
+    app.put("Cerune.toml", &locked);
+    ok(lock("Cerune.lock"));
+    let record = fs::read(app.0.join("Cerune.lock")).unwrap();
+    let mut data: Value = serde_json::from_slice(&record).unwrap();
+    let inner = "packages/temperature/inner";
+    assert_eq!(
+        data["catalog_selections"]["direct"]["release"],
+        data["catalog_selections"][inner]["release"]
+    );
+    assert_eq!(
+        data["catalog_selections"][inner]["release"]["version"],
+        "1.2.3"
+    );
+    fs::remove_file(vendor.join("index.json")).unwrap();
+    assert_eq!(ok(run()), "68\n68\n");
+    let catalog: Value =
+        serde_json::from_slice(&fs::read(packages.0.join("index.json")).unwrap()).unwrap();
+    let latest = catalog["releases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|release| release["file"] == "latest.pkg")
+        .unwrap();
+    data["catalog_selections"]["direct"]["release"] = latest.clone();
+    fs::write(
+        app.0.join("Cerune.lock"),
+        serde_json::to_vec(&data).unwrap(),
+    )
+    .unwrap();
+    failure(run(), "conflicting locked releases of temperature");
+    fs::write(app.0.join("Cerune.lock"), &record).unwrap();
+    fs::copy(packages.0.join("index.json"), vendor.join("index.json")).unwrap();
+    app.put(
+        "Cerune.toml",
+        &root.replace("require='^1'", "require='~1.8'"),
+    );
+    let mismatch = lock("bad.lock");
+    let message = String::from_utf8_lossy(&mismatch.stderr);
+    for text in [
+        "temperature",
+        "index.json",
+        "direct requires ~1.8",
+        "packages/temperature/inner requires ~1.2",
+    ] {
+        assert!(message.contains(text), "{message}");
+    }
+    assert!(
+        !mismatch.status.success()
+            && mismatch.stdout.is_empty()
+            && !app.0.join("bad.lock").exists()
+    );
+    assert_eq!(record, fs::read(app.0.join("Cerune.lock")).unwrap());
+
+    // Independent catalog paths can publish distinct versions under the same name.
+    fs::copy(vendor.join("index.json"), app.0.join("alternate.json")).unwrap();
+    fs::copy(vendor.join("latest.pkg"), app.0.join("latest.pkg")).unwrap();
+    app.put(
+        "Cerune.toml",
+        &root.replace("packages/temperature/vendor/index.json", "alternate.json"),
+    );
+    assert_eq!(ok(run()), "68\n100\n");
+}

@@ -156,7 +156,7 @@ impl ProjectSources {
                 .iter()
                 .map(|(path, (pin, _))| Ok((key(path)?, pin.clone())))
                 .collect::<io::Result<_>>()?,
-            catalog_selections: self.catalogs.selected.clone(),
+            catalog_selections: self.catalog_selections.clone(),
             source_packages: self
                 .bundles
                 .iter()

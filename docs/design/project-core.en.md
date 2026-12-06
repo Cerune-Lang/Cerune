@@ -129,9 +129,13 @@ cerune project lock --manifest Cerune.catalog.toml --allow-read . -o catalog-can
 
 `report` prints `68`. In `[dependencies.units]`, `catalog` names a file relative to the manifest declaring the dependency. With `package = "temperature"` and `require = "^1.0"`, Cerune selects the highest listed stable version from 1.0.0 up to but excluding 2.0.0. Package file names are relative to the catalog directory. `project list` and plan commands show the declaration. Execution reads files under the `--allow-read` grant.
 
+Suppose an app requests `temperature` at `^1` and a library requests `~1.2` from the same catalog. Given `1.2.0`, `1.2.3` and `1.8.0`, both use `1.2.3`. Changing the app requirement to `~1.8` produces a diagnostic listing both aliases and requirements. Cerune groups requests by the resolved catalog directory, catalog file name and package name. A different catalog can publish a package with the same name and have its version selected independently.
+
 Catalog entries require full versions such as `1.2.3`. Publishing two versions of the same package with equal precedence, such as `1.2.3+one` and `1.2.3+two`, produces an error. Select prereleases with an explicit prerelease requirement. [Version requirement syntax](https://docs.rs/semver/latest/semver/struct.VersionReq.html)
 
 Inspect `catalog_selections` in `catalog-candidate.lock` for each dependency alias, its requirement, the selected version, file and SHA-256. To adopt the candidate in your project, save it as `Cerune.lock` and set `lock-dependencies = true` under `[project]`. Execution checks the recorded package even if the catalog has since been removed. Run `project lock` against a current catalog to prepare an updated candidate.
+
+Aliases of one package from one catalog must also agree on the version, file and SHA-256 in the lock. If an older lock selected a different release for each alias, use `project lock` to generate a new candidate and review the common release before adopting it.
 
 ## Use a library published in Git
 

@@ -19,7 +19,7 @@ struct Catalog {
     releases: Vec<Release>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Release {
     package: String,
@@ -72,16 +72,6 @@ impl Catalog {
             }
         }
         Ok(())
-    }
-
-    fn select(&self, package: &str, require: &VersionReq) -> io::Result<&Release> {
-        self.releases
-            .iter()
-            .filter(|r| r.package == package && require.matches(&r.version))
-            .max_by(|a, b| a.version.cmp_precedence(&b.version))
-            .ok_or_else(|| {
-                io::Error::other(format!("no catalog release of {package} matches {require}"))
-            })
     }
 }
 
@@ -139,103 +129,170 @@ pub(super) struct Pin {
     release: Release,
 }
 
+struct Request {
+    alias: String,
+    catalog: String,
+    require: String,
+    range: VersionReq,
+}
+
+#[derive(Default)]
 pub(super) struct Resolver {
     indexes: BTreeMap<PathBuf, Catalog>,
-    locked: Option<BTreeMap<String, Pin>>,
-    pub(super) selected: BTreeMap<String, Pin>,
+    requests: BTreeMap<(PathBuf, String), Vec<Request>>,
 }
 
 impl Resolver {
-    pub(super) fn new(lock: Option<&serde_json::Value>) -> io::Result<Self> {
-        let locked = lock
-            .map(|value| match value.get("catalog_selections") {
-                None => Ok(BTreeMap::new()),
-                Some(pins) => serde_json::from_value(pins.clone())
-                    .map_err(|_| io::Error::other("invalid catalog selections in Cerune.lock")),
-            })
-            .transpose()?;
-        Ok(Self {
-            indexes: BTreeMap::new(),
-            locked,
-            selected: BTreeMap::new(),
-        })
-    }
-
-    pub(super) fn resolve(
+    pub(super) fn request(
         &mut self,
         dir: &Dir,
         base: &Path,
         alias: &str,
         catalog: &str,
         dep: &LocalDependency,
-    ) -> io::Result<LocalDependency> {
+        locked: bool,
+    ) -> io::Result<()> {
         let package = dep
             .package
-            .as_deref()
+            .as_ref()
             .ok_or_else(|| io::Error::other("missing catalog package"))?;
-        let requirement = dep
+        let require = dep
             .require
-            .as_deref()
+            .as_ref()
             .ok_or_else(|| io::Error::other("missing catalog requirement"))?;
-        let range = VersionReq::parse(requirement).map_err(io::Error::other)?;
-        let key = lock::key(&base.join(alias))?;
-        let selected = if let Some(pins) = &self.locked {
-            let pin = pins.get(&key).ok_or_else(|| {
-                io::Error::other(format!(
-                    "missing catalog selection for {key} in Cerune.lock"
-                ))
-            })?;
-            pin.release.validate()?;
-            if pin.catalog != catalog
-                || pin.require != requirement
-                || pin.release.package != package
-                || !range.matches(&pin.release.version)
-            {
-                return Err(io::Error::other(format!(
-                    "Cerune.lock catalog selection differs from declaration for {key}"
-                )));
-            }
-            pin.release.clone()
+        let range = VersionReq::parse(require).map_err(io::Error::other)?;
+        let path = Path::new(catalog);
+        let parent = path.parent().unwrap_or(Path::new(""));
+        let folder = if parent.as_os_str().is_empty() {
+            base.to_owned()
         } else {
-            let index = base.join(dir.canonicalize(catalog)?);
+            base.join(dir.canonicalize(parent)?)
+        };
+        let index = folder.join(
+            path.file_name()
+                .ok_or_else(|| io::Error::other("missing catalog file name"))?,
+        );
+        if !locked {
             if !self.indexes.contains_key(&index) && self.indexes.len() >= 128 {
                 return Err(io::Error::other(
                     "project dependency graph exceeds 128 catalogs",
                 ));
             }
-            let catalog = match self.indexes.entry(index) {
-                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
-                std::collections::btree_map::Entry::Vacant(e) => {
-                    e.insert(Catalog::load(dir, catalog)?)
+            if let std::collections::btree_map::Entry::Vacant(entry) =
+                self.indexes.entry(index.clone())
+            {
+                entry.insert(Catalog::load(dir, catalog)?);
+            } else {
+                // Each declaring directory must be able to reach the same catalog under its grant.
+                dir.canonicalize(catalog)?;
+            }
+        }
+        self.requests
+            .entry((index, package.clone()))
+            .or_default()
+            .push(Request {
+                alias: lock::key(&base.join(alias))?,
+                catalog: catalog.into(),
+                require: require.clone(),
+                range,
+            });
+        Ok(())
+    }
+
+    pub(super) fn select(
+        self,
+        lock: Option<&serde_json::Value>,
+    ) -> io::Result<BTreeMap<String, Pin>> {
+        let locked: Option<BTreeMap<String, Pin>> = lock
+            .map(|value| match value.get("catalog_selections") {
+                None => Ok(BTreeMap::new()),
+                Some(pins) => serde_json::from_value(pins.clone())
+                    .map_err(|_| io::Error::other("invalid catalog selections in Cerune.lock")),
+            })
+            .transpose()?;
+        let mut selections = BTreeMap::new();
+        for ((index, package), requests) in self.requests {
+            let selected = if let Some(pins) = &locked {
+                let mut common = None;
+                for request in &requests {
+                    let pin = pins.get(&request.alias).ok_or_else(|| {
+                        io::Error::other(format!(
+                            "missing catalog selection for {} in Cerune.lock",
+                            request.alias
+                        ))
+                    })?;
+                    pin.release.validate()?;
+                    if pin.catalog != request.catalog
+                        || pin.require != request.require
+                        || pin.release.package != package
+                        || !request.range.matches(&pin.release.version)
+                    {
+                        return Err(io::Error::other(format!(
+                            "Cerune.lock catalog selection differs from declaration for {}",
+                            request.alias
+                        )));
+                    }
+                    if common.is_some_and(|release| release != &pin.release) {
+                        return Err(io::Error::other(format!(
+                            "conflicting locked releases of {package} from {}",
+                            index.display()
+                        )));
+                    }
+                    common = Some(&pin.release);
                 }
+                common.expect("group has a request")
+            } else {
+                self.indexes[&index]
+                    .releases
+                    .iter()
+                    .filter(|r| {
+                        r.package == package && requests.iter().all(|q| q.range.matches(&r.version))
+                    })
+                    .max_by(|a, b| a.version.cmp_precedence(&b.version))
+                    .ok_or_else(|| {
+                        let terms = requests
+                            .iter()
+                            .map(|q| format!("{} requires {}", q.alias, q.require))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        io::Error::other(format!(
+                            "no catalog release of {package} in {} satisfies {terms}",
+                            index.display()
+                        ))
+                    })?
             };
-            catalog.select(package, &range)?.clone()
-        };
-        let parent = Path::new(catalog).parent().unwrap_or(Path::new(""));
+            for request in requests {
+                selections.insert(
+                    request.alias,
+                    Pin {
+                        catalog: request.catalog,
+                        require: request.require,
+                        release: selected.clone(),
+                    },
+                );
+            }
+        }
+        Ok(selections)
+    }
+}
+
+impl Pin {
+    pub(super) fn dependency(&self, dir: &Dir) -> io::Result<LocalDependency> {
+        let parent = Path::new(&self.catalog).parent().unwrap_or(Path::new(""));
         let folder = if parent.as_os_str().is_empty() {
             dir.try_clone()?
         } else {
             dir.open_dir(parent)?
         };
-        let file = folder.canonicalize(&selected.file)?;
-        let path = lock::key(&parent.join(file))?;
-        let resolved = LocalDependency {
-            path,
-            package: Some(package.to_owned()),
-            version: Some(selected.version.to_string()),
-            sha256: Some(selected.sha256.clone()),
+        let file = folder.canonicalize(&self.release.file)?;
+        Ok(LocalDependency {
+            path: lock::key(&parent.join(file))?,
+            package: Some(self.release.package.clone()),
+            version: Some(self.release.version.to_string()),
+            sha256: Some(self.release.sha256.clone()),
             git: None,
             catalog: None,
             require: None,
-        };
-        self.selected.insert(
-            key,
-            Pin {
-                catalog: catalog.to_owned(),
-                require: requirement.to_owned(),
-                release: selected,
-            },
-        );
-        Ok(resolved)
+        })
     }
 }

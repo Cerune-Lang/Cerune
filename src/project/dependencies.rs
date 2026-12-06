@@ -55,12 +55,22 @@ impl ResolvedDependency {
     }
 }
 
+// Packed libraries already contain their imports. Collect their requests while walking
+// directory manifests, then mount them in declaration order after choosing versions.
+struct Discovery {
+    seen: HashMap<(u64, u64), PathBuf>,
+    directories: Vec<(PathBuf, Dir)>,
+    bundles: Vec<(PathBuf, String, super::LocalDependency)>,
+    catalogs: catalog::Resolver,
+    locked: bool,
+}
+
 pub(super) struct ProjectSources {
     // Keys and source names are relative to the selected manifest for relocatable build records.
     packages: BTreeMap<PathBuf, Package>,
     archives: BTreeMap<PathBuf, (super::GitSource, tempfile::TempDir)>,
     bundles: BTreeMap<PathBuf, String>,
-    catalogs: catalog::Resolver,
+    catalog_selections: BTreeMap<String, catalog::Pin>,
     archive_budget: u64,
     snapshot: Option<lock::Snapshot>,
     pub(super) lock_sha256: Option<String>,
@@ -104,6 +114,20 @@ pub(super) fn open_metadata(dir: &Dir, path: &str, limit: u64) -> io::Result<Fil
     Ok(file.into_std())
 }
 
+fn dependency_path(files: &ProjectFiles, path: &str, alias: &str) -> io::Result<PathBuf> {
+    let path = files.directory.canonicalize(path)?;
+    let parent = path.parent().unwrap_or(Path::new(""));
+    let ancestors = ancestor_ids(&files.directory, parent)?;
+    for (_, root) in &files.roots {
+        if ancestors.contains(&directory_id(root)?) {
+            return Err(io::Error::other(format!(
+                "dependency {alias} overlaps a source root"
+            )));
+        }
+    }
+    Ok(path)
+}
+
 fn read_archive(
     dir: &Dir,
     path: &str,
@@ -141,18 +165,49 @@ impl ProjectSources {
             packages: BTreeMap::new(),
             archives: BTreeMap::new(),
             bundles: BTreeMap::new(),
-            catalogs: catalog::Resolver::new(expected.as_ref().map(|(record, _)| record))?,
+            catalog_selections: BTreeMap::new(),
             archive_budget: git_archive::LIMIT,
             snapshot: None,
             lock_sha256: None,
         };
-        let mut seen = HashMap::from([(directory_id(&root)?, PathBuf::new())]);
-        let mut pending = Vec::new();
-        sources.register(PathBuf::new(), root, list, &mut seen, &mut pending)?;
-        while let Some((base, dir)) = pending.pop() {
+        let mut graph = Discovery {
+            seen: HashMap::from([(directory_id(&root)?, PathBuf::new())]),
+            directories: Vec::new(),
+            bundles: Vec::new(),
+            catalogs: catalog::Resolver::default(),
+            locked: use_lock,
+        };
+        sources.register(PathBuf::new(), root, list, &mut graph)?;
+        while let Some((base, dir)) = graph.directories.pop() {
             let list = read_dependency(&dir)
                 .map_err(|e| io::Error::other(format!("dependency {}: {e}", base.display())))?;
-            sources.register(base, dir, &list, &mut seen, &mut pending)?;
+            sources.register(base, dir, &list, &mut graph)?;
+        }
+        sources.catalog_selections = graph
+            .catalogs
+            .select(expected.as_ref().map(|(record, _)| record))?;
+        for (base, alias, declaration) in graph.bundles {
+            let files = sources.packages[&base].directory()?;
+            let dependency = if declaration.catalog.is_some() {
+                sources.catalog_selections[&lock::key(&base.join(&alias))?]
+                    .dependency(&files.directory)?
+            } else {
+                declaration
+            };
+            let path = dependency_path(files, &dependency.path, &alias)?;
+            let dir = files.directory.try_clone()?;
+            let hash = dependency
+                .sha256
+                .as_deref()
+                .ok_or_else(|| io::Error::other("source package requires SHA-256"))?;
+            let location =
+                sources.mount_bundle(&dir, &dependency.path, base.join(path), hash, &graph.seen)?;
+            sources
+                .packages
+                .get_mut(&base)
+                .expect("declaring project was registered")
+                .dependencies
+                .insert(alias, ResolvedDependency::new(location, &dependency));
         }
         for parent in sources.packages.values() {
             for (alias, edge) in &parent.dependencies {
@@ -195,52 +250,34 @@ impl ProjectSources {
         base: PathBuf,
         dir: Dir,
         list: &TargetList,
-        seen: &mut HashMap<(u64, u64), PathBuf>,
-        pending: &mut Vec<(PathBuf, Dir)>,
+        graph: &mut Discovery,
     ) -> io::Result<()> {
         let mut files = ProjectFiles::new(dir, &list.roots, list.targets.iter())?;
         let mut dependencies = BTreeMap::new();
         if !list.dependencies.is_empty() {
-            let mut root_ids = HashSet::new();
             let mut source_ancestors = HashSet::new();
-            for (path, root) in &files.roots {
-                root_ids.insert(directory_id(root)?);
+            for (path, _) in &files.roots {
                 source_ancestors.extend(ancestor_ids(&files.directory, path)?);
             }
             for (alias, dependency) in &list.dependencies {
-                let resolved;
-                let dependency = if let Some(catalog) = &dependency.catalog {
-                    resolved = self.catalogs.resolve(
+                if let Some(catalog) = &dependency.catalog {
+                    graph.catalogs.request(
                         &files.directory,
                         &base,
                         alias,
                         catalog,
                         dependency,
+                        graph.locked,
                     )?;
-                    &resolved
-                } else {
-                    dependency
-                };
-                let path = files.directory.canonicalize(&dependency.path)?;
-                let location = base.join(&path);
-                let parent = path.parent().unwrap_or(Path::new(""));
-                if !root_ids.is_disjoint(&ancestor_ids(&files.directory, parent)?) {
-                    return Err(io::Error::other(format!(
-                        "dependency {alias} overlaps a source root"
-                    )));
                 }
-                if let Some(hash) = &dependency.sha256 {
-                    let location = self.mount_bundle(
-                        &files.directory,
-                        &dependency.path,
-                        location,
-                        hash,
-                        seen,
-                    )?;
-                    dependencies
-                        .insert(alias.clone(), ResolvedDependency::new(location, dependency));
+                if dependency.sha256.is_some() || dependency.catalog.is_some() {
+                    graph
+                        .bundles
+                        .push((base.clone(), alias.clone(), dependency.clone()));
                     continue;
                 }
+                let path = dependency_path(&files, &dependency.path, alias)?;
+                let location = base.join(&path);
                 let (location, child) = if let Some(pin) = &dependency.git {
                     self.git_directory(&files.directory, &dependency.path, location, pin)?
                 } else {
@@ -252,25 +289,23 @@ impl ProjectSources {
                         "dependency {alias} overlaps a source root"
                     )));
                 }
-                if let Some(existing) = seen.get(&child_id) {
+                if let Some(existing) = graph.seen.get(&child_id) {
                     if existing != &location || existing == &base {
                         return Err(io::Error::other("cyclic or aliased dependency directory"));
                     }
                 } else {
-                    if seen.len() + self.bundles.len() >= 128 {
+                    if graph.seen.len() >= 128 {
                         return Err(io::Error::other(
                             "project dependency graph exceeds 128 packages",
                         ));
                     }
-                    if self.bundles.contains_key(&location)
-                        || seen.values().any(|known| *known == location)
-                    {
+                    if graph.seen.values().any(|known| *known == location) {
                         return Err(io::Error::other(
                             "dependency directory changed during resolution",
                         ));
                     }
-                    seen.insert(child_id, location.clone());
-                    pending.push((location.clone(), child));
+                    graph.seen.insert(child_id, location.clone());
+                    graph.directories.push((location.clone(), child));
                 }
                 dependencies.insert(alias.clone(), ResolvedDependency::new(location, dependency));
             }
