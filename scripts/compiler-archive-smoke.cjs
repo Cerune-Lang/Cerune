@@ -58,6 +58,37 @@ function files(dir) {
         return [file];
     });
 }
+function testPackagedSqlite(run, exe, env, out) {
+    const project = path.join(out, 'sqlite-example');
+    fs.cpSync(path.join(__dirname, '../examples/sqlite'), project, {recursive: true});
+    const cli = args => {
+        const r = run(exe, args, env, project);
+        assert.equal(r.stderr, '', 'packaged SQLite diagnostics');
+        return r.stdout;
+    };
+    const rights = {read: true, write: false, ddl: false};
+    const plan = JSON.parse(cli(['project', 'plan', 'table-count', '--manifest', 'Cerune.toml', '--json']));
+    assert.deepEqual(plan.run_permissions.database, rights);
+    const digest = createHash('sha256').update(fs.readFileSync(path.join(project, 'Cerune.permissions.toml'))).digest('hex');
+    assert.equal(plan.run_permissions.sha256, digest);
+
+    // Each interpreter reads its own empty database with the packaged SQLite library.
+    for (const route of ['hir', 'mir', 'ssa', 'vm']) {
+        const db = path.join(fs.realpathSync(project), route + '.sqlite');
+        fs.writeFileSync(db, '', {flag: 'wx'});
+        const config = route + '.json';
+        fs.writeFileSync(path.join(project, config), JSON.stringify({
+            schema: 'cerune-sqlite-config-v1', path: db, permissions: rights,
+            limits: {statements: 4, sql_bytes: 1024, parameters: 8, parameter_bytes: 1024,
+                rows: 16, cells: 16, result_bytes: 1024, work_units: 100},
+        }));
+        assert.equal(cli(['project', 'run', 'table-count', '--manifest', 'Cerune.toml', '--allow-read', '.',
+            '--route', route, '--permissions-sha256', digest, '--db-config', config]), '0\n', route + ' table count');
+        if (route === 'hir') {
+            assert.equal(cli(['run', 'query.ceru', '--db-config', config]), 'NULL\n-7\n1.5\n6\n[0, 255]\n', 'five SQLite values');
+        }
+    }
+}
 function smoke(plan, target, inputDir, outputDir) {
     assert.deepEqual(hosts[target]?.slice(0, 2), [process.platform, process.arch], 'target must match the executing OS and CPU');
     const selected = selectArchive(plan, target);
@@ -116,6 +147,7 @@ function smoke(plan, target, inputDir, outputDir) {
         if (target === 'x86_64-pc-windows-msvc' || target === 'x86_64-unknown-linux-gnu') {
             testProjectDistributions(run, exe, target, process.env.CERUNE_SMOKE_CLANG, out, env);
         }
+        testPackagedSqlite(run, exe, env, out);
         observation.success = true;
         save();
         return observation;
@@ -131,7 +163,7 @@ if (require.main === module) {
         assert(planFile && target && !extra.length, 'usage: node compiler-archive-smoke.cjs <plan.json> <validate-plan|target> [artifacts new-output]');
         const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
         if (target === 'validate-plan') { assert(!input && !output); validatePlan(plan); console.log('Five native compiler archive targets planned'); }
-        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project init, test, plan and run passed`); }
+        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project commands and SQLite examples passed`); }
     } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 module.exports = {selectArchive, validatePlan, smoke, hosts};
