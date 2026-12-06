@@ -18,7 +18,9 @@ test('new integration targets require an explicit macOS decision', () => {
     /macOS test inventory changed/);
 });
 test('removing a macOS integration target fails coverage validation', () => {
-  assert.throws(() => check(workflow.replace('cargo test --lib --bins --test aggregate_values', 'cargo test --lib --bins'), names),
+  const changed = workflow.replace(/(^  macos-backends:[\s\S]*?) --test aggregate_values\b/m, '$1');
+  assert.notEqual(changed, workflow, 'aggregate_values must be present in the macOS test command');
+  assert.throws(() => check(changed, names),
     /macOS test inventory changed/);
 });
 test('stale exclusions cannot silently persist', () => {
