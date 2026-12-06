@@ -1,0 +1,168 @@
+function w $cerune_db_cell_@ID@(l %cell, l %out) {
+@start
+  call $memset(l %out, w 0, l @VAL_SIZE@)
+  %tag =l loaduw %cell
+  %tag_p =l add %out, @TAG@
+  storel %tag, %tag_p
+  %integer_p =l add %cell, 8
+  %integer =l loadl %integer_p
+  %int_out =l add %out, @INT@
+  storel %integer, %int_out
+  %real_p =l add %cell, 16
+  %bits =l loadl %real_p
+  %real_out =l add %out, @REAL@
+  storel %bits, %real_out
+  %data_p =l add %cell, 24
+  %data =l loadl %data_p
+  %n_p =l add %cell, 32
+  %n =l loadl %n_p
+  %text_out =l add %out, @TEXT@
+  storel $cerune_string_empty, %text_out
+  %text =w ceql %tag, 3
+  jnz %text, @string, @blob_test
+@string
+  %str_status =w call $cerune_db_string(l %data, l %n, l %text_out)
+  ret %str_status
+@blob_test
+  %blob =w ceql %tag, 4
+  jnz %blob, @array, @ok
+@array
+  %blob_out =l add %out, @BLOB@
+  %status =w call $cerune_db_array(l %n, l 8, l 8, l %blob_out)
+  jnz %status, @failed, @size
+@failed
+  ret %status
+@size
+  jnz %n, @owner, @ok
+@owner
+  %p =l loadl %blob_out
+  %values =l loadl %p
+  jmp @loop
+@loop
+  %i =l phi @owner 0, @loop %next
+  %byte =l add %data, %i
+  %value =l loadub %byte
+  %offset =l mul %i, 8
+  %element =l add %values, %offset
+  storel %value, %element
+  %next =l add %i, 1
+  %end =w ceql %next, %n
+  jnz %end, @finish, @loop
+@finish
+  %initialized =l add %p, 32
+  storel %n, %initialized
+@ok
+  ret 0
+}
+
+function w $cerune_db_row_@ID@(l %row, l %out) {
+@start
+  %n_p =l add %row, 8
+  %n =l loadl %n_p
+  %cells =l loadl %row
+  %dest =l add %out, @CELLS@
+  %status =w call $cerune_db_array(l %n, l @VAL_WIDTH@, l @VAL_SIZE@, l %dest)
+  jnz %status, @failed, @size
+@failed
+  ret %status
+@size
+  jnz %n, @copy, @ok
+@copy
+  %owner =l loadl %dest
+  %data =l loadl %owner
+  jmp @loop
+@loop
+  %i =l phi @copy 0, @advance %next
+  %old_offset =l mul %i, 40
+  %cell =l add %cells, %old_offset
+  %new_offset =l mul %i, @VAL_SIZE@
+  %value =l add %data, %new_offset
+  %decoded =w call $cerune_db_cell_@ID@(l %cell, l %value)
+  jnz %decoded, @decode_failed, @advance
+@decode_failed
+  ret %decoded
+@advance
+  %next =l add %i, 1
+  %end =w ceql %next, %n
+  jnz %end, @finish, @loop
+@finish
+  %initialized =l add %owner, 32
+  storel %n, %initialized
+@ok
+  ret 0
+}
+
+# Callback state: requested, completed, pending result records, returned array, failure code.
+function w $cerune_db_finish_@ID@(l %state) {
+@start
+  %completed_p =l add %state, 8
+  %n =l loadl %completed_p
+  %out =l add %state, 24
+  %status =w call $cerune_db_array(l %n, l @RESULT_WIDTH@, l @RESULT_SIZE@, l %out)
+  jnz %status, @failed, @size
+@failed
+  ret %status
+@size
+  jnz %n, @copy, @ok
+@copy
+  %src_p =l add %state, 16
+  %src =l loadl %src_p
+  %owner =l loadl %out
+  %dest =l loadl %owner
+  %bytes =l mul %n, @RESULT_SIZE@
+  call $memcpy(l %dest, l %src, l %bytes)
+  %initialized =l add %owner, 32
+  storel %n, %initialized
+@ok
+  ret 0
+}
+function w $cerune_db_rows_@ID@(l %state, l %index, l %rows, l %n) {
+@start
+  %pending_p =l add %state, 16
+  %pending =l loadl %pending_p
+  %offset =l mul %index, @RESULT_SIZE@
+  %result =l add %pending, %offset
+  %dest =l add %result, @ROWS@
+  %status =w call $cerune_db_array(l %n, l @ROW_WIDTH@, l @ROW_SIZE@, l %dest)
+  jnz %status, @failed, @size
+@size
+  jnz %n, @copy, @complete
+@copy
+  %owner =l loadl %dest
+  %data =l loadl %owner
+  jmp @loop
+@loop
+  %i =l phi @copy 0, @advance %next
+  %old_offset =l mul %i, 16
+  %row =l add %rows, %old_offset
+  %new_offset =l mul %i, @ROW_SIZE@
+  %value =l add %data, %new_offset
+  %decoded =w call $cerune_db_row_@ID@(l %row, l %value)
+  jnz %decoded, @failed, @advance
+@advance
+  %next =l add %i, 1
+  %end =w ceql %next, %n
+  jnz %end, @initialized, @loop
+@initialized
+  %initialized_p =l add %owner, 32
+  storel %n, %initialized_p
+@complete
+  %completed_p =l add %state, 8
+  %completed =l add %index, 1
+  storel %completed, %completed_p
+  %requested =l loadl %state
+  %last =w ceql %completed, %requested
+  jnz %last, @finish, @ok
+@finish
+  %final =w call $cerune_db_finish_@ID@(l %state)
+  jnz %final, @failed, @ok
+@failed
+  %code =w phi @start %status, @loop %decoded, @finish %final
+  %error_p =l add %state, 32
+  storew %code, %error_p
+  %allocation =w ceqw %code, 3
+  %return_code =w add %allocation, 1
+  ret %return_code
+@ok
+  ret 0
+}

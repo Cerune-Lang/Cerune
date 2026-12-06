@@ -1,0 +1,116 @@
+function $cerune_db_failure_@ID@(l %host, l %dest) {
+@start
+  %flag =l loaduw %host
+  %present_p =l add %dest, @PRESENT@
+  storel %flag, %present_p
+  %phase =l add %host, 8
+  %reason =l add %host, 24
+  %denied =l add %host, 40
+  %phase_text =l call $cerune_db_label(l %phase)
+  %reason_text =l call $cerune_db_label(l %reason)
+  %denied_text =l call $cerune_db_label(l %denied)
+  %phase_p =l add %dest, @PHASE@
+  %reason_p =l add %dest, @REASON@
+  %denied_p =l add %dest, @DENIED@
+  storel %phase_text, %phase_p
+  storel %reason_text, %reason_p
+  storel %denied_text, %denied_p
+  %index_p =l add %host, 56
+  %code_p =l add %host, 64
+  %index =l loadl %index_p
+  %code =l loadl %code_p
+  %index_out =l add %dest, @INDEX@
+  %code_out =l add %dest, @CODE@
+  storel %index, %index_out
+  storel %code, %code_out
+  ret
+}
+
+function $cerune_db_run_@ID@(l %result, l %request, l %caller, l %fallback) {
+@start
+  jnz %caller, @use_caller, @use_fallback
+@use_caller
+  jmp @begin
+@use_fallback
+  jmp @begin
+@begin
+  %site =l phi @use_caller %caller, @use_fallback %fallback
+  %db =l loadl $cerune_db_context
+  jnz %db, @prepare, @unconfigured
+@unconfigured
+  call $cerune_db_fail(l $cerune_db_missing, l %site)
+  hlt
+@prepare
+  %batch_p =l add %request, @STATEMENTS@
+  %batch =l loadl %batch_p
+  %n =l call $cerune_array_length(l %batch)
+  %finish_p =l add %request, @FINISH@
+  %mode =w loadw %finish_p
+  %input =l call $cerune_db_storage(l %n, l 32, l %site)
+  %pending =l call $cerune_db_storage(l %n, l @RESULT_SIZE@, l %site)
+  %state =l alloc8 40
+  call $memset(l %state, w 0, l 40)
+  storel %n, %state
+  %pending_p =l add %state, 16
+  storel %pending, %pending_p
+  %out =l alloc8 152
+  jnz %n, @batch, @run
+@batch
+  %data =l loadl %batch
+  jmp @statement
+@statement
+  %i =l phi @batch 0, @statement %next
+  %from =l mul %i, @STMT_SIZE@
+  %stmt =l add %data, %from
+  %to =l mul %i, 32
+  %dest =l add %input, %to
+  call $cerune_db_statement_@ID@(l %stmt, l %dest, l %site)
+  %next =l add %i, 1
+  %end =w ceql %next, %n
+  jnz %end, @run, @statement
+@run
+  %status =w call $cerune_db_v1_run(l %db, l %input, l %n, w %mode, :cerune_db_origin %site, l %state, l $cerune_db_rows_@ID@, l %out)
+  call $cerune_db_release(l %input, l %n)
+  jnz %status, @transport, @guest
+@transport
+  %allocation =w ceqw %status, 2
+  jnz %allocation, @allocation_failed, @invalid
+@allocation_failed
+  call $cerune_db_stop(w 3, l %site)
+  hlt
+@invalid
+  call $cerune_db_fail(l $cerune_db_contract, l %site)
+  hlt
+@guest
+  %error_p =l add %state, 32
+  %error =w loadw %error_p
+  jnz %error, @stop, @completed
+@completed
+  %count_p =l add %state, 8
+  %count =l loadl %count_p
+  %partial =w cultl %count, %n
+  jnz %partial, @prefix, @outcome
+@prefix
+  %final =w call $cerune_db_finish_@ID@(l %state)
+  jnz %final, @stop, @outcome
+@stop
+  %code =w phi @guest %error, @prefix %final
+  call $cerune_db_stop(w %code, l %site)
+  hlt
+@outcome
+  call $free(l %pending)
+  %tx =l loaduw %out
+  %tx_p =l add %result, @TX@
+  storel %tx, %tx_p
+  %results_p =l add %state, 24
+  %results =l loadl %results_p
+  %dest_p =l add %result, @RESULTS@
+  storel %results, %dest_p
+  %err =l add %out, 8
+  %rollback =l add %out, 80
+  %err_out =l add %result, @ERR@
+  %rollback_out =l add %result, @ROLLBACK@
+  call $cerune_db_failure_@ID@(l %err, l %err_out)
+  call $cerune_db_failure_@ID@(l %rollback, l %rollback_out)
+  ret
+}

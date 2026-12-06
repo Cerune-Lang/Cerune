@@ -1,11 +1,27 @@
 use super::super::{Target, ir::Module};
 use std::fmt::Write;
-pub(in crate::codegen::qbe) fn adapt(entry: &str, files: bool) -> String {
+pub(in crate::codegen::qbe) fn adapt(entry: &str, m: &Module) -> String {
+    let files = super::super::files::used(m);
+    let db = !m.database_element_widths.is_empty();
+    let mut run = String::new();
+    if super::used(m) {
+        run.push_str("  call $cerune_process_connect(l %config)\n");
+    }
+    if db {
+        run.push_str("  call $cerune_db_connect(l %db_config)\n");
+    }
+    run.push_str("  %result =w call $cerune_program()");
+    if super::used(m) {
+        run.push_str("\n  %destroyed =w call $cerune_process_v1_destroy(l $cerune_process_context)\n  call $cerune_process_check(w %destroyed, w 0, l $cerune_process_host)");
+    }
+    if db {
+        run.push_str("\n  %db_context =l loadl $cerune_db_context\n  call $cerune_db_v1_close(l %db_context)");
+    }
     let mut value=super::super::files::entry::adapt(entry)
-        .replace("  %root_slot =l alloc8 8", "  %root_slot =l alloc8 8\n  %config_slot =l alloc8 8")
-        .replace("$cerune_files_parse(w %argc, l %argv, l %root_slot)", "$cerune_process_parse(w %argc, l %argv, l %root_slot, l %config_slot)")
-        .replace("  %root =l loadl %root_slot", "  %root =l loadl %root_slot\n  %config =l loadl %config_slot")
-        .replace("  %result =w call $cerune_program()", "  call $cerune_process_connect(l %config)\n  %result =w call $cerune_program()\n  %destroyed =w call $cerune_process_v1_destroy(l $cerune_process_context)\n  call $cerune_process_check(w %destroyed, w 0, l $cerune_process_host)");
+        .replace("  %root_slot =l alloc8 8", "  %root_slot =l alloc8 8\n  %config_slot =l alloc8 8\n  %db_slot =l alloc8 8")
+        .replace("$cerune_files_parse(w %argc, l %argv, l %root_slot)", "$cerune_process_parse(w %argc, l %argv, l %root_slot, l %config_slot, l %db_slot)")
+        .replace("  %root =l loadl %root_slot", "  %root =l loadl %root_slot\n  %config =l loadl %config_slot\n  %db_config =l loadl %db_slot")
+        .replace("  %result =w call $cerune_program()", &run);
     if !files {
         value = value
             .replace("  call $cerune_files_connect_optional(l %root)\n", "")
@@ -13,7 +29,7 @@ pub(in crate::codegen::qbe) fn adapt(entry: &str, files: bool) -> String {
     }
     value
 }
-pub(super) fn support(m: &Module, s: &mut String) {
+pub(in crate::codegen::qbe) fn support(m: &Module, s: &mut String) {
     let windows = m.target == Some(Target::X86_64PcWindowsMsvc);
     for word in [
         "configure",
@@ -33,12 +49,17 @@ pub(super) fn support(m: &Module, s: &mut String) {
         m,
         s,
         "cerune_process_startup_format",
-        "cerune-process-startup-v1 phase=%s code=%s origin=host\n",
+        if super::used(m) {
+            "cerune-process-startup-v1 phase=%s code=%s origin=host\n"
+        } else {
+            "cerune-db-startup-v1 phase=%s code=%s origin=host\n"
+        },
     );
     for (name, value) in [
         ("marker", "--cerune-runtime-v1"),
         ("root_option", "--file-root"),
         ("config_option", "--process-config"),
+        ("db_option", "--db-config"),
         ("delimiter", "--"),
         ("mode", "rb"),
     ] {
@@ -63,6 +84,15 @@ pub(super) fn support(m: &Module, s: &mut String) {
     }
     s.push_str(
         &include_str!("parse.ssa")
+            .replace(
+                "@DATABASE@",
+                if m.database_element_widths.is_empty() {
+                    "0"
+                } else {
+                    "1"
+                },
+            )
+            .replace("@PROCESSES@", if super::used(m) { "1" } else { "0" })
             .replace("@CMP@", if windows { "wcscmp" } else { "strcmp" })
             .replace("@LOAD@", if windows { "loaduh" } else { "loadub" })
             .replace("@STEP@", if windows { "2" } else { "1" })
@@ -75,12 +105,15 @@ pub(super) fn support(m: &Module, s: &mut String) {
                 },
             ),
     );
-    s.push_str(
-        &include_str!("connect.ssa")
-            .replace("@TARGET@", if windows { "1" } else { "2" })
-            .replace("@OPEN@", if windows { "_wfopen" } else { "fopen" }),
-    );
-    s.push_str(&include_str!("failure.ssa").replace(
+    if super::used(m) {
+        s.push_str(
+            &include_str!("connect.ssa")
+                .replace("@TARGET@", if windows { "1" } else { "2" })
+                .replace("@OPEN@", if windows { "_wfopen" } else { "fopen" }),
+        );
+        s.push_str(include_str!("failure.ssa"));
+    }
+    s.push_str(&include_str!("startup-failure.ssa").replace(
         "@WRITE@",
         if windows {
             "  call $_write(w 2, l %text, w %count)"

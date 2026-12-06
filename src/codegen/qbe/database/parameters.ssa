@@ -1,0 +1,98 @@
+# Marshal the immutable request. Blob elements occupy 8 bytes each in QBE and 1 byte in SQLite.
+function $cerune_db_parameter_@ID@(l %src, l %dest, l %site) {
+@start
+  %tag_p =l add %src, @TAG@
+  %tag =l loadl %tag_p
+  storew %tag, %dest
+  %bytes_p =l add %dest, 24
+  %length_p =l add %dest, 32
+  %integer =w ceql %tag, 1
+  jnz %integer, @int, @real_test
+@int
+  %int_p =l add %src, @INT@
+  %int =l loadl %int_p
+  %dest_int =l add %dest, 8
+  storel %int, %dest_int
+  ret
+@real_test
+  %real =w ceql %tag, 2
+  jnz %real, @double, @text_test
+@double
+  %real_p =l add %src, @REAL@
+  %bits =l loadl %real_p
+  %dest_real =l add %dest, 16
+  storel %bits, %dest_real
+  ret
+@text_test
+  %text =w ceql %tag, 3
+  jnz %text, @string, @blob_test
+@string
+  %str_p =l add %src, @TEXT@
+  %str =l loadl %str_p
+  %n =l loadl %str
+  %data =l add %str, 8
+  storel %data, %bytes_p
+  storel %n, %length_p
+  ret
+@blob_test
+  %blob =w ceql %tag, 4
+  jnz %blob, @binary, @done
+@binary
+  %owner_p =l add %src, @BLOB@
+  %owner =l loadl %owner_p
+  %size =l call $cerune_array_length(l %owner)
+  %packed =l call $cerune_db_storage(l %size, l 1, l %site)
+  storel %packed, %bytes_p
+  storel %size, %length_p
+  jnz %size, @copy, @done
+@copy
+  %elements =l loadl %owner
+  jmp @loop
+@loop
+  %i =l phi @copy 0, @loop %next
+  %offset =l mul %i, 8
+  %element =l add %elements, %offset
+  %value =l loadl %element
+  %byte =l add %packed, %i
+  storeb %value, %byte
+  %next =l add %i, 1
+  %end =w ceql %next, %size
+  jnz %end, @done, @loop
+@done
+  ret
+}
+
+function $cerune_db_statement_@ID@(l %src, l %dest, l %site) {
+@start
+  %sql_p =l add %src, @SQL@
+  %sql =l loadl %sql_p
+  %size =l loadl %sql
+  %text =l add %sql, 8
+  storel %text, %dest
+  %sql_size =l add %dest, 8
+  storel %size, %sql_size
+  %params_p =l add %src, @PARAMS@
+  %params =l loadl %params_p
+  %count =l call $cerune_array_length(l %params)
+  %cells =l call $cerune_db_storage(l %count, l 40, l %site)
+  %cells_p =l add %dest, 16
+  storel %cells, %cells_p
+  %count_p =l add %dest, 24
+  storel %count, %count_p
+  jnz %count, @values, @done
+@values
+  %data =l loadl %params
+  jmp @loop
+@loop
+  %i =l phi @values 0, @loop %next
+  %from =l mul %i, @VAL_SIZE@
+  %value =l add %data, %from
+  %to =l mul %i, 40
+  %cell =l add %cells, %to
+  call $cerune_db_parameter_@ID@(l %value, l %cell, l %site)
+  %next =l add %i, 1
+  %end =w ceql %next, %count
+  jnz %end, @done, @loop
+@done
+  ret
+}

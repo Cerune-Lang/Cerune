@@ -40,6 +40,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     lowerer.lower_statements(&program.statements);
 
     Module {
+        database_element_widths: crate::codegen::database::element_widths(program),
         type_definitions: program
             .type_definitions
             .iter()
@@ -52,6 +53,13 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
                     .map(|f| super::ir::Field {
                         name: f.name.clone(),
                         offset: field_offset(program, d.id.0, f.id.0),
+                        named_element: match &f.ty {
+                            cerune_ir::Type::DynamicArray { element } => match **element {
+                                cerune_ir::Type::Named(id) => Some(id.0),
+                                _ => None,
+                            },
+                            _ => None,
+                        },
                         named: if let cerune_ir::Type::Named(id) = f.ty {
                             Some(id.0)
                         } else {
@@ -74,6 +82,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
         string_heap_limit: crate::codegen::support::string_heap_limit(program).or_else(|| {
             program
                 .first_process_span()
+                .or_else(|| program.first_database_span())
                 .map(|_| program.string_heap_limit)
         }),
         target: None,
@@ -801,10 +810,8 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
-            cerune_ir::ExprKind::DatabaseRun { .. } => {
-                unreachable!("checked before lowering db.run")
-            }
-            cerune_ir::ExprKind::ProcessRun { request } => {
+            cerune_ir::ExprKind::DatabaseRun { request }
+            | cerune_ir::ExprKind::ProcessRun { request } => {
                 let Value::Aggregate { address, type_id } = self.lower_expr(request) else {
                     unreachable!()
                 };
@@ -812,13 +819,25 @@ impl Lowerer<'_> {
                     unreachable!()
                 };
                 let slot = self.allocate_aggregate(type_size(self.program, &expr.ty));
-                self.instructions.push(Instruction::ProcessRun {
-                    result: Operand::Slot(slot),
-                    request: address,
-                    request_type: type_id,
-                    outcome_type: outcome.0,
-                    origin: expr.into(),
-                });
+                self.instructions.push(
+                    if matches!(expr.kind, cerune_ir::ExprKind::DatabaseRun { .. }) {
+                        Instruction::DatabaseRun {
+                            result: Operand::Slot(slot),
+                            request: address,
+                            request_type: type_id,
+                            outcome_type: outcome.0,
+                            origin: expr.into(),
+                        }
+                    } else {
+                        Instruction::ProcessRun {
+                            result: Operand::Slot(slot),
+                            request: address,
+                            request_type: type_id,
+                            outcome_type: outcome.0,
+                            origin: expr.into(),
+                        }
+                    },
+                );
                 Value::Aggregate {
                     type_id: outcome.0,
                     address: Operand::Slot(slot),

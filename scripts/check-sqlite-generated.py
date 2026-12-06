@@ -1,4 +1,4 @@
-"""Compare linked C and LLVM artifacts with the IR executor on separate SQLite files."""
+"""Compare linked C, LLVM and QBE artifacts with the IR executor on separate SQLite files."""
 from contextlib import closing
 import argparse
 import json
@@ -53,15 +53,25 @@ def link(args, source, exe, *companions):
     windows = args.target == "x86_64-pc-windows-msvc"
     libs = (["-D_CRT_SECURE_NO_WARNINGS", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ldbghelp", "-ladvapi32", "-lbcrypt"]
             if windows else ["-lgcc_s", "-lutil", "-lrt", "-lpthread", "-lm", "-ldl", "-lc"])
-    if windows and source.suffix == ".ll":
+    if windows and source.suffix in (".ll", ".s"):
         libs.append("-llegacy_stdio_definitions")
     checked([args.cc, "--target=" + args.target, "-std=c11", "-I", EXAMPLE.parents[2] / "src/runtime/db/abi", source, *companions, args.archive, *libs, "-o", exe])
+
+
+def assemble_qbe(args, source, asm):
+    arch = "amd64_win" if args.target.endswith("msvc") else "amd64_sysv"
+    checked([args.qbe, "-t", arch, "-o", asm, source])
+    return asm
 
 
 def check_report(args, root):
     db, config = database(root, "report", 4096, True)
     exe = root / ("report.exe" if args.target.endswith("msvc") else "report")
-    link(args, EXAMPLE.parents[2] / "tests/fixtures/sqlite/report.c", exe)
+    fixtures = EXAMPLE.parents[2] / "tests/fixtures/sqlite"
+    source = fixtures / "report.c"
+    if args.route == "qbe":
+        source = assemble_qbe(args, fixtures / "report.ssa", root / "report.s")
+    link(args, source, exe, fixtures / "report_driver.c")
     result = subprocess.run([exe], input=config.read_bytes(), capture_output=True, timeout=90, check=True)
     first, second = map(json.loads, result.stdout.splitlines())
     assert first == second and first["transaction"] == "rolled-back"
@@ -77,17 +87,19 @@ def check_report(args, root):
         assert conn.execute("SELECT n FROM t").fetchall() == [(3,)]
 
 
-def compare(args, directory, source, expected, stored, *, write=True, heap=None, trace=False, heap_flag="--string-heap-limit", files=False, argv=()):
+def compare(args, directory, source, expected, stored, *, write=True, heap=None, trace=False, heap_flag="--string-heap-limit", files=False, argv=(), stop_at=None):
     directory.mkdir()
     windows = args.target == "x86_64-pc-windows-msvc"
     entry = directory / "main.ceru"
     entry.write_text(source, encoding="utf-8")
-    source_file = directory / ("program.c" if args.route == "c" else "program.ll")
+    source_file = directory / {"c": "program.c", "llvm": "program.ll", "qbe": "program.ssa"}[args.route]
     exe = directory / ("program.exe" if windows else "program")
     options = [] if heap is None else [heap_flag, str(heap)]
     checked([args.cerune, "emit-" + args.route, entry, "--target", args.target, *(["--with-trace"] if trace else []), *options, "-o", source_file])
     companions = []
-    if args.route == "llvm" and trace:
+    if args.route == "qbe":
+        source_file = assemble_qbe(args, source_file, source_file.with_suffix(".s"))
+    if args.route in ("llvm", "qbe") and trace:
         runtime = directory / "trace.c"
         checked([args.cerune, "emit-trace-runtime", "-o", runtime])
         companions.append(runtime)
@@ -106,13 +118,13 @@ def compare(args, directory, source, expected, stored, *, write=True, heap=None,
         assert trace_path.is_file() and trace_path.stat().st_size > 0, artifact
         assert trace_path.read_bytes() == reference_trace.read_bytes(), (trace_path.read_bytes(), reference_trace.read_bytes())
     assert reference.stdout == artifact.stdout == expected, (reference, artifact)
-    if heap is None:
+    if stop_at is None:
         assert reference.returncode == artifact.returncode == 0, (reference, artifact)
     else:
         assert reference.returncode and artifact.returncode, (reference, artifact)
         # The C trap prepends the compiler name. Compare the complete runtime record.
         stop = reference.stderr[reference.stderr.index(b"runtime-v1"):].strip()
-        call = b"database::run(request)"
+        call = stop_at.encode("utf-8")
         start = entry.read_bytes().index(call)
         assert b"allocation-limit-exceeded" in stop and f"bytes={start}..{start + len(call)}".encode() in stop, stop
         assert stop in artifact.stderr.split(b"cerune: ")[-1].strip().splitlines(), (reference, artifact)
@@ -125,14 +137,20 @@ def compare(args, directory, source, expected, stored, *, write=True, heap=None,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cerune", required=True, type=Path)
-    parser.add_argument("--route", choices=["c", "llvm"])
+    parser.add_argument("--qbe", help="path to the QBE 1.3 executable")
+    parser.add_argument("--route", choices=["c", "llvm", "qbe"])
     parser.add_argument("--cc", required=True)
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--target", choices=["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"], required=True)
     args = parser.parse_args()
     args.cerune = args.cerune.resolve()
     args.archive = args.archive.resolve()
-    for route in ([args.route] if args.route else ["c", "llvm"]):
+    if args.route == "qbe" and not args.qbe:
+        parser.error("--route qbe requires --qbe")
+    routes = [args.route] if args.route else ["c", "llvm"]
+    if args.qbe and not args.route:
+        routes.append("qbe")
+    for route in routes:
         args.route = route
         check_route(args)
 
@@ -154,6 +172,10 @@ match env::arg(0) { env::Argument::Value {text: t} => { print(t); }, env::Argume
 """
         compare(args, root / "mixed", mixed, "NULL\n-7\n1.5\n桜\0\r\n\n[0, 255]\nmixed\n--db-config\n".encode("utf-8"),
                 1, files=True, argv=["--db-config"], trace=True)
+        imports, body = EXAMPLE.read_text(encoding="utf-8").split("\n\n", 1)
+        repeated = imports + "\nfn show() -> void {\n" + body + "\n}\nfn main() -> void { show(); show(); }\n"
+        compare(args, root / "reuse", repeated, b"NULL\n-7\n1.5\n6\n[0, 255]\n" * 2,
+                1, write=False, heap=6, trace=True)
         select = TRANSACTION.replace("SECOND_SQL", "SELECT n FROM t WHERE n=?1")
         for finish, stored in [("Commit", 3), ("Rollback", 1)]:
             compare(args, root / finish, select.replace("FINISH", finish), b"before\n2\nafter\n", stored)
@@ -162,10 +184,10 @@ match env::arg(0) { env::Argument::Value {text: t} => { print(t); }, env::Argume
                 b"before\n1\nstep\nconstraint\nafter\n", 1)
         compare(args, root / "denied", select.replace("FINISH", "Commit"),
                 b"before\n0\nprepare\npermission-denied\nafter\n", 1, write=False)
-        compare(args, root / "limit", select.replace("FINISH", "Commit"), b"before\n", 1, heap=4, trace=True)
+        compare(args, root / "limit", select.replace("FINISH", "Commit"), b"before\n", 1, heap=4, trace=True, stop_at="database::run(request)")
         many_rows = " UNION ALL ".join(["SELECT ?1"] * 24)
         compare(args, root / "array-limit", TRANSACTION.replace("SECOND_SQL", many_rows).replace("FINISH", "Commit"),
-                b"before\n", 1, heap=1024, heap_flag="--array-heap-limit")
+                b"before\n", 1, heap=1024, heap_flag="--array-heap-limit", stop_at="database::run(request)")
     print(f"{args.target}: generated {args.route} and IR matched on SQLite values, transactions, permissions and guest limits")
 
 

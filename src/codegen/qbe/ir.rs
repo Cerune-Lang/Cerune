@@ -1,5 +1,6 @@
 #[derive(Debug, Clone)]
 pub struct Module {
+    pub database_element_widths: std::collections::BTreeMap<usize, u64>,
     pub type_definitions: Vec<TypeDefinition>,
     pub call_limit: Option<std::num::NonZeroU32>,
     pub source_functions: Vec<bool>,
@@ -103,6 +104,13 @@ pub enum CompareOp {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
+    DatabaseRun {
+        result: Operand,
+        request: Operand,
+        request_type: usize,
+        outcome_type: usize,
+        origin: FailureOrigin,
+    },
     ProcessRun {
         result: Operand,
         request: Operand,
@@ -341,4 +349,5 @@ pub struct Field {
     pub name: String,
     pub offset: usize,
     pub named: Option<usize>,
+    pub named_element: Option<usize>,
 }

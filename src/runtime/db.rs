@@ -64,8 +64,9 @@ macro_rules! labels {
     ($ty:ident { $( $variant:ident => $label:literal ),+ $(,)? }) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
         pub enum $ty { $( #[serde(rename = $label)] $variant ),+ }
-        #[cfg(feature = "sqlite")]
         impl $ty {
+            pub(crate) const LABELS: &'static [&'static str] = &[$($label),+];
+            #[cfg(feature = "sqlite")]
             pub(crate) fn label(self) -> &'static str {
                 match self { $( Self::$variant => $label ),+ }
             }

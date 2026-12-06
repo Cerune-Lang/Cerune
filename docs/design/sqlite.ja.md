@@ -2,7 +2,7 @@
 
 [English](sqlite.en.md)
 
-Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VMは同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。生成 LLVM も同じ runtime を使います。QBE・WAT・Native からの接続は今後の作業です。
+Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VMは同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。生成 LLVM と生成 QBE も同じ runtime を使います。WAT・Native からの接続は今後の作業です。
 
 ### SELECT を試す
 
@@ -67,6 +67,28 @@ target/query --cerune-runtime-v1 --db-config db.json --
 ```powershell
 cargo run --quiet -- emit-llvm examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.ll
 clang target/query.ll target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+.\target\query.exe --cerune-runtime-v1 --db-config db.json --
+```
+
+### 生成 QBE で同じ例を動かす
+
+QBE 1.3 で生成したアセンブリを、上で作った SQLite runtime とリンクします。生成 IL には SQL とバインド値、呼出し元の NodeId と Span を渡す処理が残ります。返却行を配列に書き込む関数は、SQLite が更新を確定する前に呼ばれます。
+
+**Linux x86-64**
+
+```sh
+cargo run --quiet -- emit-qbe examples/sqlite/query.ceru --target x86_64-unknown-linux-gnu -o target/query.ssa
+qbe -t amd64_sysv -o target/query.s target/query.ssa
+clang target/query.s target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o target/query
+target/query --cerune-runtime-v1 --db-config db.json --
+```
+
+**Windows x64 (MSVC / Windows SDK)**
+
+```powershell
+cargo run --quiet -- emit-qbe examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.ssa
+qbe -t amd64_win -o target/query.s target/query.ssa
+clang target/query.s target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
 .\target\query.exe --cerune-runtime-v1 --db-config db.json --
 ```
 

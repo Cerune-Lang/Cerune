@@ -1,0 +1,89 @@
+# QBE calls the SQLite runtime using the aggregates from cerune_db_v1.h.
+type :bytes = { l, l }
+type :origin = { l, l, l, l }
+data $sql = { b "UPDATE t SET n = n + ?1 RETURNING n" }
+data $delta = align 8 { w 1, z 4, l 2, d d_0, l 0, l 0 }
+data $statement = align 8 { l $sql, l 35, l $delta, l 1 }
+data $site = align 8 { l 17, l 2, l 40, l 60 }
+
+function w $read_row(l %user, l %index, l %rows, l %count) {
+@start
+  %first =w ceql %index, 0
+  %one_row =w ceql %count, 1
+  %valid =w and %first, %one_row
+  jnz %valid, @row, @invalid
+@row
+  %count_p =l add %rows, 8
+  %n =l loadl %count_p
+  %one_cell =w ceql %n, 1
+  jnz %one_cell, @cell, @invalid
+@cell
+  %cell =l loadl %rows
+  %tag =w loadw %cell
+  %integer_p =l add %cell, 8
+  %integer =l loadl %integer_p
+  %is_integer =w ceqw %tag, 1
+  %is_three =w ceql %integer, 3
+  %ok =w and %is_integer, %is_three
+  jnz %ok, @result, @invalid
+@result
+  %status =w loadw %user
+  ret %status
+@invalid
+  ret 99
+}
+
+function $print_report(l %unused, :bytes %bytes) {
+@start
+  %data =l loadl %bytes
+  %length_p =l add %bytes, 8
+  %length =l loadl %length_p
+  call $write_report(l %data, l %length)
+  ret
+}
+
+export function w $observe(l %json, l %size) {
+@start
+  %bytes =l alloc8 16
+  %length =l add %bytes, 8
+  storel %json, %bytes
+  storel %size, %length
+  %db_p =l alloc8 8
+  %user =l alloc8 4
+  %out =l alloc8 152
+  %failure =l add %out, 8
+  %opened =w call $cerune_db_v1_open(:bytes %bytes, l %db_p)
+  jnz %opened, @open_failed, @reject
+@open_failed
+  ret 1
+@reject
+  %db =l loadl %db_p
+  storew 2, %user
+  %rolled =w call $cerune_db_v1_run(l %db, l $statement, l 1, w 0, :origin $site, l %user, l $read_row, l %out)
+  jnz %rolled, @failed, @check_rollback
+@check_rollback
+  %tx =w loadw %out
+  %is_rollback =w ceqw %tx, 2
+  %present =w loadw %failure
+  %expected =w and %is_rollback, %present
+  jnz %expected, @report, @failed
+@report
+  %first =w call $cerune_db_v1_report(l %db, l 0, l $print_report)
+  %second =w call $cerune_db_v1_report(l %db, l 0, l $print_report)
+  %report_status =w or %first, %second
+  jnz %report_status, @failed, @commit
+@commit
+  storew 0, %user
+  %committed =w call $cerune_db_v1_run(l %db, l $statement, l 1, w 0, :origin $site, l %user, l $read_row, l %out)
+  jnz %committed, @failed, @check_commit
+@check_commit
+  %final_tx =w loadw %out
+  %not_committed =w cnew %final_tx, 1
+  %err =w loadw %failure
+  %bad =w or %not_committed, %err
+  call $cerune_db_v1_close(l %db)
+  ret %bad
+@failed
+  call $cerune_db_v1_close(l %db)
+  ret 2
+}

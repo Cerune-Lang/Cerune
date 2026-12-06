@@ -2,7 +2,7 @@
 
 [日本語](sqlite.ja.md)
 
-Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. Generated LLVM uses the same runtime. QBE, WAT and Native still need a database connection implementation.
+Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. Generated LLVM and QBE use the same runtime. WAT and Native still need a database connection implementation.
 
 ### Try a SELECT
 
@@ -67,6 +67,28 @@ target/query --cerune-runtime-v1 --db-config db.json --
 ```powershell
 cargo run --quiet -- emit-llvm examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.ll
 clang target/query.ll target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+.\target\query.exe --cerune-runtime-v1 --db-config db.json --
+```
+
+### Run the same example as generated QBE
+
+Use QBE 1.3 to assemble the emitted IL, then link against the SQLite archive built above. The IL shows the SQL and bound parameters passed to the runtime along with the caller’s NodeId and Span. SQLite calls the generated row converter before committing the updates.
+
+**Linux x86-64**
+
+```sh
+cargo run --quiet -- emit-qbe examples/sqlite/query.ceru --target x86_64-unknown-linux-gnu -o target/query.ssa
+qbe -t amd64_sysv -o target/query.s target/query.ssa
+clang target/query.s target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o target/query
+target/query --cerune-runtime-v1 --db-config db.json --
+```
+
+**Windows x64 (MSVC / Windows SDK)**
+
+```powershell
+cargo run --quiet -- emit-qbe examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.ssa
+qbe -t amd64_win -o target/query.s target/query.ssa
+clang target/query.s target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
 .\target\query.exe --cerune-runtime-v1 --db-config db.json --
 ```
 

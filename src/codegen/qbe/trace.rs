@@ -39,7 +39,7 @@ pub(super) fn finish(module: &Module, rows: RowTable, il: &str) -> String {
         out.push_str(line);
     }
     writeln!(out, "export data $cerune_trace_v1_files = {{ b {} }}\nexport data $cerune_trace_v1_processes = {{ b {} }}",
-        u8::from(super::files::used(module)), u8::from(super::process::used(module))).unwrap();
+        u8::from(super::files::used(module)) | (u8::from(!module.database_element_widths.is_empty()) << 1), u8::from(super::process::used(module))).unwrap();
     for (row, id) in rows.entries() {
         super::failure::data(
             module,
