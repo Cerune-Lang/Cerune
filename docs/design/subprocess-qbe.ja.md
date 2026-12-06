@@ -62,4 +62,4 @@ target/process.exe --cerune-runtime-v1 --process-config process.json --
 
 実OSの時間切れは部分転送や終了時点が変わるため、固定できる結果を比較します。正常回収のtermination_requestedも、失敗なし・進行既知・回収完了・生報告一致の場合だけ比較用の写しから除きます。生出力はcommands.jsonへ残し、他の差は拒否します。比較規則と真偽値の変換は別々に検査します。
 
-CIでもQBE 1.3を固定して実行します。既存のQBE Windows回避処理は維持し、今回の接続のためにASMを書き換えません。NativeのLIR/ASM/Object・build/release、WAT host、runtimeとLinux監督の配布は後続です。
+CIでもQBE 1.3を固定して実行します。既存のQBE Windows回避処理は維持し、今回の接続のためにASMを書き換えません。同じruntimeを使う他経路の検証は[生成経路の一覧](subprocess-generated.ja.md)で確認できます。

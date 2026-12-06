@@ -62,4 +62,4 @@ Use --qbe with the [shared comparison runner](../../experiments/subprocess/c_abi
 
 Real OS timeouts can differ in partial transfers and exit timing, so compare stable results. For completed cleanup, exclude termination_requested only from the comparison copy when there is no failure, progress is known, cleanup is complete, and the raw report agrees. Preserve raw output in commands.json and reject other differences. Test the comparison rule separately from exact boolean conversion.
 
-CI runs pinned QBE 1.3. Existing QBE Windows workarounds remain; this integration does not rewrite assembly. Native LIR/ASM/Object and build/release, WAT hosts, and runtime/Linux supervisor distribution remain later work.
+CI runs pinned QBE 1.3. Existing QBE Windows workarounds remain; this integration does not rewrite assembly. The [generated-route table](subprocess-generated.en.md) links to tests for the other routes that use this runtime.

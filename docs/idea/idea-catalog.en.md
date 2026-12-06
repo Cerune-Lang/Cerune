@@ -460,9 +460,45 @@ Line input via `std:io`, limited file reading and creation via `std:fs`, and arg
 
 ## Future: GPU
 
-- **Matrix-kernel CPU/GPU comparison** — Directly connected to the existing roadmap.
+- **Matrix-kernel CPU/GPU comparison** — Compare matrix products with the same inputs and element types.
 - **Heat-diffusion CPU/GPU comparison** — Observe numerical error, synchronization, and bounds checks.
 - **Element-wise checked arithmetic** — An unusual experiment in collecting trap information from GPU execution.
+
+GPU execution is worth including as a future target. Observing how sequential CPU computations become parallel element computations fits Cerune's purpose. GPU generation and execution are currently unimplemented. This proposal concerns computation, not a graphics API.
+
+### Decide types and execution contracts first
+
+Selecting an LLVM GPU backend does not make existing programs run unchanged. NVPTX distinguishes host-launchable kernels from device functions and defines GPU address spaces. CPU output helpers also cannot simply be assumed. See the [LLVM NVPTX guide](https://llvm.org/docs/NVPTXUsage.html).
+
+The API and hardware have not been selected:
+
+| Candidate | Considerations |
+| --- | --- |
+| WebGPU / WGSL | A possible starting point for a limited 32-bit numeric experiment. WGSL runtime scalar types do not include `u64` or `f64`, so this would not support all current Cerune types |
+| Vulkan / SPIR-V | Query features such as `shaderInt64` and `shaderFloat64`; do not assume 64-bit support on every device |
+| LLVM NVPTX / CUDA | An NVIDIA-targeted option requiring kernel calling conventions, memory rules, and host launch/result handling |
+
+These constraints follow from [WGSL scalar types](https://www.w3.org/TR/WGSL/#scalar-types) and [Vulkan features](https://docs.vulkan.org/spec/latest/chapters/features.html). Unsupported `u64` values must never silently become `f32`. Reject unsupported capabilities explicitly, or separately verify an implementation that preserves their meaning.
+
+At minimum, GPU support should expose:
+
+- Input/output element types, lengths, layouts, host/device ownership boundaries, transfers, and readback.
+- The relationship between logical elements and work, dispatch bounds, and synchronization. Observation APIs must not enable external mutation during execution.
+- Integer range and index checks, with a contract for recovering failure reason, source location, and logical element index.
+- Floating-point rounding, operation grouping, and comparison policy. Declare any tolerance in advance without silently weakening existing CPU semantics.
+- Separate compilation, transfer, kernel execution, and readback timings. Do not assume small examples become faster.
+
+Do not equate global GPU execution order with CPU `print` order. Initially prohibit output inside kernels and explicitly print results in element order on the host after readback. See the [Vulkan compute tutorial](https://docs.vulkan.org/tutorial/latest/11_Compute_Shader.html) for synchronization requirements.
+
+### First experiment and completion criteria
+
+1. Choose elementwise addition/transformation with read-only input arrays and disjoint output writes. Initially require a restricted form whose ranges and indices can be checked for safety.
+2. Generate for explicit types, hardware, and tools, and compare against known CPU answers. Reject unsupported types or computations whose safety is not established.
+3. Before supporting general computation, implement failure reporting. Define an execution-order-independent rule for multiple failures, such as selecting the smallest logical element index.
+4. Separately verify element counts not divisible by the workgroup size, bounds failures, overflow, missing capabilities, and transfer failures.
+5. Then expand to matrix operations and heat diffusion. [matrix_vector_product](../../examples/matrix_vector_product.ceru) and [heat_diffusion](../../examples/heat_diffusion.ceru) are existing CPU comparison examples, not implemented GPU examples. Replacing the latter's `f64` with `f32` for a limited route would be a separately typed experiment.
+
+The initial experiment excludes conflicting shared writes, atomics, parallel reductions, graphics, and an internal GPU machine-code encoder.
 
 ## Future: FPGA
 

@@ -6,7 +6,7 @@
 
 ## 解決と同一性
 
-- `std:`で始まるimportを標準モジュールとして分類し、現在は完全一致の`std:io`・`std:env`・`std:num`・`std:fs`・`std:process`・`std:process::run`を認識します。未知の識別子は診断し、ファイル読取りへフォールバックしません。
+- `std:`で始まるimportを標準モジュールとして分類し、現在は完全一致の`std:io`・`std:env`・`std:num`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run`を認識します。未知の識別子は診断し、ファイル読取りへフォールバックしません。
 - 相対`.ceru`パスの解決規則は維持します。標準モジュールのための環境変数・検索パス・ネットワーク取得・一般的なパッケージ管理は追加しません。
 - 1コンパイルにつき各標準モジュールを一度だけ登録し、別名や別ファイルからのimportでも同じ型定義へ解決します。公開型は通常の構造体・enumであり、backendごとの専用型を作りません。
 - `modules::from_source`はメモリ中のソースと同梱標準モジュールだけを解決します。相対ファイルimportは明示的に拒否します。compile(&str)・compile_to_ir(&str)はこの処理を使い、暗黙のファイルI/Oを導入しません。単独のSourceFileを受けるcompile_source系は従来どおりimportを解決せず、標準ソースを含むSourceMapが必要な場合はmodules::from_sourceを使います。
@@ -17,7 +17,7 @@
 
 SourceIdはコンパイル内での登録順の識別子です。入口を先に登録し、依存を宣言順に辿ります。std:io専用の固定数値IDは予約せず、別コンパイルの数値一致を前提にしません。
 
-SourceMapには利用者ソースと標準ソースの種別を保持します。標準ソースの識別子は`std:io`・`std:env`・`std:num`・`std:fs`・`std:process`・`std:process::run`で、いずれも契約版は1です。emit-sourcesに本文・SourceId・標準種別・識別子・版を出し、ファイルパスらしい偽の名前を使いません。標準モジュールを使わない既存の単一ソースの匿名Spanとmanifestは維持します。
+SourceMapには利用者ソースと標準ソースの種別を保持します。標準ソースには上記のimport名と契約版1を記録します。emit-sourcesに本文・SourceId・標準種別・識別子・版を出し、ファイルパスらしい偽の名前を使いません。標準モジュールを使わない既存の単一ソースの匿名Spanとmanifestは維持します。
 
 入力命令のSpanは同梱関数内の操作を指します。呼出し側のHIR Callは利用者のSpanを保持し、生成過程から呼出し先と入力操作を辿れます。仮想ソースの診断を利用者ファイルの同じバイト位置へ誤って表示しません。
 

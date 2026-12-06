@@ -8,7 +8,7 @@
 
 | Area | Current state and decision |
 | --- | --- |
-| Issues and roadmap | LLVM is implemented; continue QBE/Native → WAT and distribution. Execution traces (#282), RV64 experiments (#284), distribution archive checks (#272), binary I/O (#243), and self-launch limits (#249) remain separate work |
+| Issues and roadmap | The [generated-route table](subprocess-generated.en.md) tracks the later integrations and distribution results. Execution traces (#282), RV64 experiments (#284), distribution archive checks (#272), binary I/O (#243), and self-launch limits (#249) remain separate work |
 | Shared runtime | Reuse prepare/execute, fixed Report, C ABI, and Windows/Linux connections. Add no LLVM-specific deadline or cleanup semantics |
 | [LLVM lowering](../../src/codegen/llvm/lower.rs) | Converts HIR ProcessRun to an LLVM instruction retaining the request and origin |
 | LLVM type metadata | Retains field types, names, and variant names; converts the fixed Report by name |

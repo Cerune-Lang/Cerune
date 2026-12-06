@@ -2,7 +2,7 @@
 
 [日本語](subprocess-generated.ja.md)
 
-**Status: the Rust prepare/execute API and fixed Report v1 codec are implemented.** [Four executors](subprocess-execution.en.md) and [Windows/Linux CLI connections](subprocess-cli.en.md) use the same runtime. The C ABI and static linking are verified by an [independent C probe](../../experiments/subprocess/c_abi/README.en.md). [Generated C integration](subprocess-c.en.md) is also implemented. [Generated LLVM](subprocess-llvm.en.md) is also implemented. [Generated QBE](subprocess-qbe.en.md) is also implemented. [Native ASM/direct Object execution](subprocess-native.en.md) is also implemented. Explicit runtime inputs and validated dependency records for Native build/release are also implemented. Official runtime/supervisor distribution follows. [Generated WAT](wat-process-host.en.md) is also connected to the reference-host CLI, with explicit target/JSON, timeout, cleanup-failure and other-I/O comparisons. The implemented Rust API is distinguished below from future generated-route contracts.
+The four executors and generated C, LLVM, QBE, and Native programs use the same runtime to record startup, I/O, and termination. Generated native code calls the C ABI. The [WAT reference host](wat-process-host.en.md) calls the Rust API. The [common IR and executors](subprocess-execution.en.md), [CLI connection settings](subprocess-cli.en.md), and [independent C ABI probe](../../experiments/subprocess/c_abi/README.en.md) show how a request is prepared, executed, and read back.
 
 ## Findings and direction
 
@@ -162,7 +162,7 @@ A new subprocess link dependency changes compatibility. Existing `target-system-
 
 Never automatically embed local registered absolute paths, environment values, or configuration JSON in distribution artifacts. Native build selects `--process-runtime <archive>` and saves `process-runtime.a`/`process-runtime.lib`; manifest/runtime/link-plan and release/requirements use v2 for these builds. The Linux supervisor remains separate and explicitly configured at execution. Future supervisor bundling must record its executable, version, target and hash.
 
-The [runtime distribution candidate](../distribution/process-runtime/README.en.md) packages the static library, header, Linux supervisor, versions, hashes and licenses, with relocated linking/execution checks. This is separate from automatically bundling the supervisor in Native release. Official Release attachment remains later work.
+The [official runtime packages](../distribution/process-runtime/README.en.md) contain the static library, header, versions, hashes, and licenses. The Linux package also contains the supervisor selected at run time.
 
 ## Implementation order and verification
 
@@ -174,7 +174,7 @@ The [runtime distribution candidate](../distribution/process-runtime/README.en.m
 | 4a (implemented) | [LLVM lowering, reservation, and startup](subprocess-llvm.en.md) | Compare existing examples and failures on Windows/Linux |
 | 4b (implemented) | [QBE lowering, reservation, and startup](subprocess-qbe.en.md) | Compare existing examples and failures on Windows/Linux |
 | 4c (implemented) | [Native ASM/direct Object](subprocess-native.en.md), Native build/release | Baseline MIR/ASM and SSA/direct Object verified on both OSes. Explicit archive build/release and relocated execution are also verified |
-| 5 (partly implemented) | WAT reference host and distribution candidate creation/checks | Private memory, old-host rejection, matching requests/results/cleanup and relocated execution verified. Official Release attachment and minimum OS versions remain |
+| 5 (partly implemented) | WAT reference host and official runtime package checks | Private memory, old-host rejection, matching requests/results/cleanup and relocated execution verified. Windows/Linux x64 packages are published; minimum OS versions remain open |
 
 Never replace remaining unsupported emission with successful stubs. Do not add unimplemented future-API `.ceru` files to executable examples; update existing example instructions as each route becomes executable.
 

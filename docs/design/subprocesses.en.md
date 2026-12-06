@@ -2,7 +2,7 @@
 
 [日本語](subprocesses.ja.md)
 
-This is a design proposal as of 2026-11-02. [common IR and four executors](subprocess-execution.en.md) are implemented; [CLI registration](subprocess-cli.en.md) is also connected; generated routes follow. Related issues are [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), and [#104](https://github.com/Cerune-Lang/Cerune/issues/104) for comparisons without duplicating external effects.
+This is a design proposal as of 2026-11-02. [common IR and four executors](subprocess-execution.en.md) are implemented; [CLI registration](subprocess-cli.en.md) is also connected; the [generated-route table](subprocess-generated.en.md) lists subsequent implementations and execution tests. Related issues are [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), and [#104](https://github.com/Cerune-Lang/Cerune/issues/104) for comparisons without duplicating external effects.
 
 ## Direction and current status
 

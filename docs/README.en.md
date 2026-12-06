@@ -2,18 +2,21 @@
 
 [日本語](README.md)
 
-See the [roadmap](design/language-roadmap.en.md) for current capabilities, issues, and priorities, and the [2026-10-11 audit](design/development-status.en.md) for earlier decisions and evidence. Design records decisions, reference records implemented behavior, and ideas are unadopted topics.
+| What you need | Start here |
+| --- | --- |
+| Work planned for v0.6.0 and its order | [Roadmap](design/language-roadmap.en.md) · [Release criteria #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
+| Commands and syntax in the released compiler | [CLI](reference/cli.en.md) · [Language reference](reference/language.en.md) · [Runnable examples](../examples/README.en.md) |
+| How to create, test and distribute a project | [Worked counter example](design/project-core.en.md) · [v0.5.0 changes](distribution/v0.5.0-notes.en.md) |
+| Proposals and experiment results | [Experiment ideas](idea/idea-catalog.en.md) · [Verification experiments and results](../experiments/README.en.md) |
 
 ## Design
-
-Each document links to its Japanese counterpart.
 
 ### Overview and development direction
 
 - [Project entries, source read permissions and tests](design/project-core.en.md)
 - [Compiler architecture](design/architecture.en.md)
 - [Language features and roadmap](design/language-roadmap.en.md)
-- [Execution routes and unfinished work](design/development-status.en.md)
+- [Execution routes and findings as of 2026-10-11](design/development-status.en.md)
 - [Naming and migration](design/naming.en.md)
 - [Responsibilities across projects](design/ecosystem.en.md)
 - [Arguments and integer parsing from real uses](design/dogfooding-inputs.en.md)
@@ -90,7 +93,7 @@ Each document links to its Japanese counterpart.
 - [Subprocess execution (common runtime and four executors)](design/subprocesses.en.md)
 - [Subprocess CLI configuration](design/subprocess-cli.en.md)
 - [Subprocess common IR and four executors](design/subprocess-execution.en.md)
-- [Generated-route subprocess connections (proposal)](design/subprocess-generated.en.md)
+- [Subprocess connections and ABI for generated programs](design/subprocess-generated.en.md)
 - [Public subprocess data types](design/subprocess-values.en.md)
 - [Subprocess transfers in flight and cancellation](design/subprocess-transfers.en.md)
 - [Reserving subprocess results before launch](design/subprocess-storage.en.md)
@@ -104,6 +107,9 @@ Each document links to its Japanese counterpart.
 
 ### Build and distribution
 
+- [Compiler packages and distribution tests](distribution/compiler/README.en.md)
+- [Linking, distributing and testing the subprocess runtime](distribution/process-runtime/README.en.md)
+
 - [v0.5.0 release notes and distribution targets](distribution/v0.5.0-notes.en.md)
 - [v0.4.0 release notes and distribution targets](distribution/v0.4.0-notes.en.md)
 - [v0.3.0 release notes and distribution targets](distribution/v0.3.0-notes.en.md)
@@ -116,14 +122,10 @@ Each document links to its Japanese counterpart.
 
 ## Reference
 
-Each document links to its Japanese counterpart.
-
 - [Language](reference/language.en.md)
 - [CLI](reference/cli.en.md)
 
 ## Ideas
-
-Each document links to its Japanese counterpart.
 
 - [Idea catalog](idea/idea-catalog.en.md)
 

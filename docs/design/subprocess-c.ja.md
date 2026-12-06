@@ -2,7 +2,7 @@
 
 [English](subprocess-c.en.md)
 
-**Windows x86-64 MSVC・Linux x86-64 GNUで実装・検証済みです。** 共通IRのprocess.runを[既存runtimeのC ABI](../../experiments/subprocess/c_abi/README.md)へ接続します。Nativeの実行操作と明示runtimeによるbuild/releaseも実装済みです。WATとruntime・Linux監督の公式配布は後続です。
+**Windows x86-64 MSVC・Linux x86-64 GNUで実装・検証済みです。** 共通IRのprocess.runを[既存runtimeのC ABI](../../experiments/subprocess/c_abi/README.md)へ接続します。Nativeの実行操作と明示runtimeによるbuild/releaseも実装済みです。Windows・Linux x64の静的ライブラリとLinux用の監督プログラムは[公式runtimeパッケージ](../distribution/process-runtime/README.md)から取得できます。WATでは[参照host](wat-process-host.ja.md)を使えます。
 
 [LLVM](subprocess-llvm.ja.md)・[QBE](subprocess-qbe.ja.md)も同じ設定で接続済みです。
 
@@ -55,4 +55,4 @@ ReportのNodeId/SourceId/Spanは共通IR操作の出自を保持します。要�
 
 通常終了、出自、未接続、検査・予約失敗、コピー、評価順は出力を比較します。出力上限と時間切れでは、別OS実行の通知順で終了状態や他方向の部分出力が変わり得ます。実行記録は変更せず、出力上限では確定したstdoutと失敗、時間切れではTimeoutと後続処理を検査します。模擬接続での厳密な通知列比較は共通runtimeで継続します。
 
-C ABIの互換性保証、追加runtimeのmanifest、Linux監督の配置・同梱は配布対応で仕上げます。生成Cを使う場合は現在も一致するarchiveの明示リンクが必要です。
+配布パッケージのmanifestで、版・対象・ABI・ファイルのハッシュを確認できます。生成Cを使う場合は現在も一致するarchiveの明示リンクが必要です。

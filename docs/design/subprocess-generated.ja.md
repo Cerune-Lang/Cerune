@@ -2,7 +2,7 @@
 
 [English](subprocess-generated.en.md)
 
-**状態：Rustのprepare/execute段階APIと固定Report v1 codecは実装済みです。** [4実行器](subprocess-execution.ja.md)と[Windows/LinuxのCLI接続](subprocess-cli.ja.md)は同じruntimeを使います。C ABIと静的リンクは[独立したC試作](../../experiments/subprocess/c_abi/README.md)で検証済みです。[生成Cの接続](subprocess-c.ja.md)も実装済みです。[生成LLVM](subprocess-llvm.ja.md)も実装済みです。[生成QBE](subprocess-qbe.ja.md)も実装済みです。[NativeのASM・自前Object実行](subprocess-native.ja.md)も実装済みです。Native build/releaseの明示runtime指定・依存記録の検証も実装済みです。runtime・監督の公式配布は後続です。[生成WAT](wat-process-host.ja.md)も参照host CLIへ接続し、明示target・JSON、時間超過、回収失敗、他I/Oとの併用を比較しました。以下では実装済みのRust APIと、今後の生成経路向け契約を分けます。
+4実行器と生成C・LLVM・QBE・Nativeは、同じruntimeで子プロセスの起動、入出力、終了を記録します。生成コードからはC ABIを使い、[WATの参照host](wat-process-host.ja.md)からはRust APIを使います。[共通IRと4実行器](subprocess-execution.ja.md)、[CLIの接続設定](subprocess-cli.ja.md)、[独立したC ABI試験](../../experiments/subprocess/c_abi/README.md)から要求の準備・実行・結果の読み出しをたどれます。
 
 ## 調査結果と方針
 
@@ -162,7 +162,7 @@ program --cerune-runtime-v1 --process-config process.json --file-root directory 
 
 ローカルの登録先絶対パス・環境値・設定JSONを配布物へ自動埋込みしません。Native buildは`--process-runtime <archive>`を受け取り、`process-runtime.a`/`process-runtime.lib`を保存します。子プロセスを使うbuildのmanifest/runtime/link-planとrelease/requirementsはv2です。Linux監督は同梱せず、実行時に明示指定します。将来同梱する場合は、実行ファイル・版・target・hashの記録が必要です。
 
-[runtime配布候補](../distribution/process-runtime/README.md)では、静的ライブラリ・ヘッダ・Linux監督・版とハッシュ・ライセンスをまとめ、展開先を変えたリンクと実行を検証します。Native releaseによる監督の自動同梱とは別です。公式Releaseへの添付は後続です。
+[公式runtimeパッケージ](../distribution/process-runtime/README.md)には静的ライブラリ、ヘッダ、版とハッシュ、ライセンスが入ります。Linux版には実行時に指定する監督プログラムも含まれます。
 
 ## 実装順と検証
 
@@ -174,7 +174,7 @@ program --cerune-runtime-v1 --process-config process.json --file-root directory 
 | 4a（実装済み） | [LLVMのlowering・予約・起動設定](subprocess-llvm.ja.md) | Windows/Linuxで既存exampleと異常系を比較 |
 | 4b（実装済み） | [QBEのlowering・予約・起動設定](subprocess-qbe.ja.md) | Windows/Linuxで既存exampleと異常系を比較 |
 | 4c（実装済み） | [Native ASM・自前Object](subprocess-native.ja.md)、Native build/release | 両OSの基準MIR・ASMとSSA・自前Objectを検証。明示archiveによるbuild/releaseと移動後実行も検証 |
-| 5（一部実装済み） | WAT参照host・配布候補の作成と検証 | private memory、旧host拒否、同じ要求・結果・回収、移動後実行は検証済み。公式Releaseへの添付と最低OS版の確定が残る |
+| 5（一部実装済み） | WAT参照host・公式runtimeパッケージの検証 | private memory、旧host拒否、同じ要求・結果・回収、移動後実行は検証済み。Windows/Linux x64用パッケージを公開済み。最低OS版は未確定 |
 
 C ABI試作の具体的なシグネチャ・状態・検証手順は[専用文書](../../experiments/subprocess/c_abi/README.md)にまとめています。設定JSONの解析をCLIと共有し、releaseが接続停止を解除しないことも検証します。
 
