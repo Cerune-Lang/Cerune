@@ -11,11 +11,11 @@ typedef struct cerune_array_owner {
     uint64_t references;
     uint64_t bytes;
     int64_t initialized;
-    int64_t capacity;
+    int64_t length;
 } cerune_array_owner;
 typedef struct cerune_dynamic_array {
     cerune_array_owner *owner;
-    int64_t length;
+    int64_t capacity;
 } cerune_dynamic_array;
 
 static uint64_t cerune_array_live_bytes;
@@ -44,7 +44,7 @@ static const char *cerune_array_try_allocate(
     }
     owner->references = 1;
     owner->bytes = bytes;
-    owner->capacity = length;
+    owner->length = length;
     owner->initialized = 0;
     cerune_array_live_bytes += bytes;
     *out = (cerune_dynamic_array){owner, length};
@@ -58,7 +58,14 @@ static cerune_dynamic_array cerune_array_allocate_elements(
     return array;
 }
 static int64_t cerune_array_capacity(cerune_dynamic_array value) {
-    return value.owner ? value.owner->capacity : 0;
+    return value.capacity;
+}
+static int64_t cerune_array_length(cerune_dynamic_array value) {
+    return value.owner ? value.owner->length : 0;
+}
+static void cerune_array_open_slot(cerune_dynamic_array value) {
+    assert(value.owner && value.owner->length < value.capacity);
+    ++value.owner->length;
 }
 static void cerune_array_retain_owner(cerune_dynamic_array value) {
     if (!value.owner) return;
@@ -67,7 +74,7 @@ static void cerune_array_retain_owner(cerune_dynamic_array value) {
 }
 static bool cerune_array_release_owner_last(cerune_dynamic_array value) {
     if (!value.owner) return true;
-    assert(value.owner->references && value.owner->initialized == value.length);
+    assert(value.owner->references && value.owner->initialized == value.owner->length);
     return --value.owner->references == 0;
 }
 static void cerune_array_free_elements(cerune_dynamic_array value) {

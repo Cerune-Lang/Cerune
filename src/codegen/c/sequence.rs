@@ -43,7 +43,8 @@ fn statements(body: &mut [Statement], temporaries: &mut Vec<Type>, counted: &[bo
                     expression(value, temporaries, counted);
                 }
             }
-            Statement::ArrayManage { value, .. }
+            Statement::ArrayOpenSlot { value }
+            | Statement::ArrayManage { value, .. }
             | Statement::Binding { value, .. }
             | Statement::StringManage { value, .. }
             | Statement::Write { value, .. }

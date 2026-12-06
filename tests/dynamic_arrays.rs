@@ -1225,3 +1225,48 @@ fn capacity_reads_temporary_once_and_preserves_element_storage() {
         );
     }
 }
+
+#[test]
+fn try_push_checks_mutability_and_evaluates_even_when_full() {
+    let source = r#"
+        fn make()->[i64] {print("item");return array_copy([99]);}
+        mut data:[[i64]]=array_copy([array_copy([10])]);
+        print(false && array_try_push(data,make()));
+        print(array_try_push(data,make()));
+        print(data);
+    "#;
+    success(source, "false\nitem\nfalse\n[[10]]\n");
+    let p = compile_to_ir(source).unwrap();
+    let text = ir::text::emit(&p);
+    assert!(text.contains("array.capacity("));
+    assert!(text.contains("array.open-slot"));
+    assert!(bytecode::format_program(&bytecode::lower(&p).unwrap()).contains("array.open-slot"));
+    for (src, message) in [
+        (
+            "mut a:[i64]=array_copy([1]); for (x:infer in borrow a) {print(array_try_push(a,2));}",
+            "borrowed array",
+        ),
+        (
+            "a:[i64]=array_copy([1]); print(array_try_push(a,2));",
+            "immutable",
+        ),
+        (
+            "mut a:[i64;1]=[1]; print(array_try_push(a,2));",
+            "dynamic array",
+        ),
+        ("print(array_try_push(array_copy([1]),2));", "variable"),
+        (
+            "mut a:[i64]=array_copy([1]); print(array_try_push(a,true));",
+            "expected i64",
+        ),
+        (
+            "mut a:[i64]=array_copy([1]); array_try_push(a,2);",
+            "must be used",
+        ),
+    ] {
+        assert!(
+            compile_to_ir(src).unwrap_err().message().contains(message),
+            "{src}"
+        );
+    }
+}

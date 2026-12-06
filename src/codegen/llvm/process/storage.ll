@@ -135,8 +135,7 @@ copied:
   %advance = add i64 %offset, %count
   br label %loop
 finish:
-  %result = insertvalue %cerune.array %value, i64 %n, 1
-  store %cerune.array %result, ptr %array
+  call void @cerune.array.set.length(%cerune.array %value, i64 %n)
   %owned = icmp ne ptr %owner, null
   br i1 %owned, label %initialized, label %done
 initialized:

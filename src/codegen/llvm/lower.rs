@@ -217,6 +217,11 @@ impl Lowerer<'_> {
                 });
                 false
             }
+            cerune_ir::StatementKind::ArrayOpenSlot { value } => {
+                let value = self.lower_expr(value).operand;
+                self.push(Instruction::ArrayOpenSlot { value });
+                false
+            }
             cerune_ir::StatementKind::ArrayRetain { value }
             | cerune_ir::StatementKind::ArrayFree { value } => {
                 let value = self.lower_expr(value).operand;
@@ -677,6 +682,7 @@ impl Lowerer<'_> {
             }
             cerune_ir::ExprKind::ArrayCopy { .. }
             | cerune_ir::ExprKind::ArrayRepeat { .. }
+            | cerune_ir::ExprKind::ArrayTryPush { .. }
             | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
             }
@@ -701,9 +707,14 @@ impl Lowerer<'_> {
                 }
             }
             cerune_ir::ExprKind::ArrayCapacity { value } => {
-                let value = self.lower_expr(value).operand;
+                let value = self.lower_expr(value);
                 let dest = self.next_temp();
-                self.push(Instruction::ArrayCapacity { dest, value });
+                self.push(Instruction::ExtractValue {
+                    dest,
+                    ty: value.ty,
+                    aggregate: value.operand,
+                    field: 1,
+                });
                 Value {
                     ty: Type::I64,
                     operand: Operand::Temp(dest),
@@ -728,11 +739,9 @@ impl Lowerer<'_> {
                     Type::Array { length, .. } => Operand::Integer(*length as i64),
                     Type::DynamicArray { .. } => {
                         let dest = self.next_temp();
-                        self.push(Instruction::ExtractValue {
+                        self.push(Instruction::ArrayLength {
                             dest,
-                            ty: value.ty,
-                            aggregate: value.operand,
-                            field: 1,
+                            value: value.operand,
                         });
                         Operand::Temp(dest)
                     }
@@ -1264,6 +1273,7 @@ fn collect_slots(
     for statement in statements {
         match &statement.kind {
             cerune_ir::StatementKind::ArrayInitialize { .. }
+            | cerune_ir::StatementKind::ArrayOpenSlot { .. }
             | cerune_ir::StatementKind::ArrayRetain { .. }
             | cerune_ir::StatementKind::ArrayFree { .. }
             | cerune_ir::StatementKind::ArrayRangeCheck { .. } => {}

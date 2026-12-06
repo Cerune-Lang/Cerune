@@ -88,8 +88,8 @@ initialize:
   store i64 1, ptr %refs.ptr
   %bytes.ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 2
   store i64 %bytes, ptr %bytes.ptr
-  %capacity.ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 4
-  store i64 %length, ptr %capacity.ptr
+  %length.ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 4
+  store i64 %length, ptr %length.ptr
   %count.ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 3
   store i64 0, ptr %count.ptr
   %total = add i64 %live, %bytes
@@ -100,7 +100,7 @@ initialize:
 allocation.fail:
   ret %cerune.array zeroinitializer
 }
-define internal i64 @cerune.array.capacity(%cerune.array %value) {
+define internal i64 @cerune.array.length(%cerune.array %value) {
 entry:
   %owner = extractvalue %cerune.array %value, 0
   %empty = icmp eq ptr %owner, null
@@ -109,8 +109,34 @@ zero:
   ret i64 0
 load:
   %ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 4
-  %capacity = load i64, ptr %ptr
-  ret i64 %capacity
+  %length = load i64, ptr %ptr
+  ret i64 %length
+}
+define internal void @cerune.array.set.length(%cerune.array %value, i64 %length) {
+entry:
+  %owner = extractvalue %cerune.array %value, 0
+  %empty = icmp eq ptr %owner, null
+  br i1 %empty, label %done, label %write
+write:
+  %ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 4
+  store i64 %length, ptr %ptr
+  br label %done
+done:
+  ret void
+}
+define internal void @cerune.array.open.slot(%cerune.array %value) {
+entry:
+  %length = call i64 @cerune.array.length(%cerune.array %value)
+  %capacity = extractvalue %cerune.array %value, 1
+  %fits = icmp ult i64 %length, %capacity
+  br i1 %fits, label %open, label %invalid
+invalid:
+  call void @llvm.trap()
+  unreachable
+open:
+  %next = add i64 %length, 1
+  call void @cerune.array.set.length(%cerune.array %value, i64 %next)
+  ret void
 }
 define internal void @cerune.array.retain.owner(%cerune.array %value) {
 entry:
@@ -147,7 +173,7 @@ check:
   %no.owner = icmp eq i64 %refs, 0
   %count.ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 3
   %count = load i64, ptr %count.ptr
-  %length = extractvalue %cerune.array %value, 1
+  %length = call i64 @cerune.array.length(%cerune.array %value)
   %partial = icmp ne i64 %count, %length
   %bad = or i1 %no.owner, %partial
   br i1 %bad, label %invalid, label %release
@@ -206,7 +232,7 @@ done:
 
 const ARRAY_ACCESS: &str = r#"define internal ptr @cerune.array.checked.data(%cerune.array %value, i64 %index, ptr %failure) {
 entry:
-  %length = extractvalue %cerune.array %value, 1
+  %length = call i64 @cerune.array.length(%cerune.array %value)
   %low = icmp slt i64 %index, 0
   %high = icmp sge i64 %index, %length
   %bad = or i1 %low, %high

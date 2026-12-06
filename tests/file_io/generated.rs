@@ -486,6 +486,31 @@ fn little_endian_fields(route: Route) {
     fs::remove_dir_all(dir).unwrap();
 }
 
+fn push_into_file_reservation(route: Route) {
+    let p = hir(include_str!("../../examples/files/fill_reserved.ceru"));
+    let emitted = route.emit(&p, Default::default());
+    let Some((dir, exe)) = route.build(&emitted, "-O2", &[]) else {
+        return;
+    };
+    for (input, expected) in [
+        (&[][..], "item\ntrue\nitem\ntrue\n2\n2\n[7, 7]\n[]\n"),
+        (
+            &[0xff][..],
+            "item\ntrue\nitem\nfalse\n2\n2\n[255, 7]\n[255]\n",
+        ),
+        (
+            &[0, 1][..],
+            "item\nfalse\nitem\nfalse\n2\n2\n[0, 1]\n[0, 1]\n",
+        ),
+    ] {
+        fs::write(dir.join("input.bin"), input).unwrap();
+        let out = connected(&dir, &exe, &dir);
+        compare(&p, &out, &dir);
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn short_read_capacity(route: Route) {
     let mut p = hir(include_str!("../../examples/files/short_read.ceru"));
     p.array_heap_limit = 40;
@@ -507,6 +532,10 @@ fn short_read_capacity(route: Route) {
 
 macro_rules! cases {
     ($route:expr) => {
+        #[test]
+        fn push_into_file_reservation() {
+            super::push_into_file_reservation($route);
+        }
         #[test]
         fn short_read_capacity() {
             super::short_read_capacity($route);

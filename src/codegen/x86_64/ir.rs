@@ -177,6 +177,7 @@ pub enum Instruction {
     },
     ArrayCapacity,
     ArrayLength,
+    ArrayOpenSlot,
     ArrayRetain,
     ArrayReleaseOwner,
     ArrayFree,

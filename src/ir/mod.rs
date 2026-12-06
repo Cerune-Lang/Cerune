@@ -87,7 +87,7 @@ pub struct FunctionDefinition {
 pub enum ArgumentOwnership {
     /// 呼び出し側が準備した所有値を受け取り、calleeが解放または返却します。
     Owned,
-    /// 呼び出し中だけ読み取り、引数自体の所有は受け取りません。
+    /// 生成関数は呼出し中だけ既存の領域を使います。ソースの末尾追加は ArrayOpenSlot と ArrayInitialize を生成します。
     Borrowed,
 }
 
@@ -168,6 +168,10 @@ pub enum StatementKind {
     /// 共通IRの要素コピーの一段。未初期化の末尾へ順に所有値を格納します。
     ArrayInitialize {
         array: Expr,
+        value: Expr,
+    },
+    /// A successful capacity check allows the next initialize instruction to write one more element.
+    ArrayOpenSlot {
         value: Expr,
     },
     ArrayRetain {
@@ -289,6 +293,10 @@ pub enum ExprKind {
     ArrayCopy {
         value: Box<Expr>,
         range: Option<(Box<Expr>, Box<Expr>)>,
+    },
+    ArrayTryPush {
+        source: Box<Expr>,
+        item: Box<Expr>,
     },
     ArrayAppend {
         source: Box<Expr>,

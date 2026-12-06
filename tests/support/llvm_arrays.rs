@@ -185,9 +185,9 @@ entry:
   %owner = extractvalue %cerune.array %array, 0
   %count.ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 3
   store i64 3, ptr %count.ptr
+  %length = call i64 @cerune.array.length(%cerune.array %array)
   %last = call i1 @cerune.array.release.owner.last(%cerune.array %array)
   call void @cerune.array.free.elements(%cerune.array %array)
-  %length = extractvalue %cerune.array %array, 1
   %valid.length = icmp eq i64 %length, 3
   %live = load i64, ptr @cerune.array.live
   %valid.live = icmp eq i64 %live, 0

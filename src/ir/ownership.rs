@@ -604,6 +604,9 @@ impl Lowerer {
             }
             return result;
         }
+        if let ExprKind::ArrayTryPush { source, item } = value.kind {
+            return self.try_push(*source, *item, span, body);
+        }
         if let ExprKind::ArrayAppend { source, item } = value.kind {
             let source = self.read(*source, body);
             let item = self.read(*item, body);
@@ -814,7 +817,8 @@ impl Lowerer {
     fn statement(&mut self, mut s: Statement, out: &mut Vec<Statement>) {
         let span = s.span;
         match &mut s.kind {
-            StatementKind::ArrayInitialize { .. }
+            StatementKind::ArrayOpenSlot { .. }
+            | StatementKind::ArrayInitialize { .. }
             | StatementKind::ArrayRetain { .. }
             | StatementKind::ArrayFree { .. } => {
                 unreachable!("array storage statements are generated after ownership expansion")

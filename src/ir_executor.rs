@@ -562,6 +562,12 @@ impl Executor<'_, '_> {
                     origin: None,
                 })?;
             }
+            S::ArrayOpenSlot { .. } => {
+                let Value::DynamicArray { storage, .. } = operand(values)? else {
+                    return Err(Fault::invalid("array.open-slot of non-array"));
+                };
+                self.arrays.open_slot(&storage).map_err(array_error)?;
+            }
             S::ArrayInitialize { .. } => {
                 let Value::DynamicArray { element, storage } = operand(values)? else {
                     return Err(Fault::invalid("array initialize"));
@@ -655,7 +661,10 @@ impl Executor<'_, '_> {
         values: &mut impl Iterator<Item = Value>,
     ) -> Result<Value> {
         Ok(match &e.kind {
-            E::ArrayCopy { .. } | E::ArrayRepeat { .. } | E::ArrayAppend { .. } => {
+            E::ArrayCopy { .. }
+            | E::ArrayRepeat { .. }
+            | E::ArrayTryPush { .. }
+            | E::ArrayAppend { .. } => {
                 return Err(Fault::invalid("array copy must be lowered"));
             }
             E::ArrayAllocate { element_width, .. } => {

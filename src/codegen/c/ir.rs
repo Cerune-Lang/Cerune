@@ -80,6 +80,9 @@ pub enum Statement {
         array: Expr,
         value: Expr,
     },
+    ArrayOpenSlot {
+        value: Expr,
+    },
     ArrayManage {
         value: Expr,
         retain: bool,

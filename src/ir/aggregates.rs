@@ -135,7 +135,8 @@ pub(super) fn visit_body(
                 visit_expr(start, f);
                 visit_expr(end, f);
             }
-            StatementKind::ArrayRetain { value }
+            StatementKind::ArrayOpenSlot { value }
+            | StatementKind::ArrayRetain { value }
             | StatementKind::ArrayFree { value }
             | StatementKind::StringManage { value, .. }
             | StatementKind::Binding { value, .. }
@@ -225,7 +226,11 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::ConvertInteger { value, .. }
         | ExprKind::Unary { value, .. }
         | ExprKind::FieldAccess { base: value, .. } => visit_expr(value, f),
-        ExprKind::ArrayAppend {
+        ExprKind::ArrayTryPush {
+            source: left,
+            item: right,
+        }
+        | ExprKind::ArrayAppend {
             source: left,
             item: right,
         }

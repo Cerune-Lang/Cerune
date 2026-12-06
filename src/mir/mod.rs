@@ -151,6 +151,9 @@ pub enum InstructionKind<R = LocalId> {
         array: R,
         value: R,
     },
+    ArrayOpenSlot {
+        value: R,
+    },
     ArrayRetain {
         value: R,
     },

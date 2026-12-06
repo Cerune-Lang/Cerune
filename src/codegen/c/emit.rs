@@ -157,7 +157,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
             output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
             output.push_str(
                 "static cerune_string cerune_string_from_utf8_bytes(cerune_dynamic_array arr, const char *origin) {\n\
-                 \x20   return cerune_string_from_raw_bytes(arr.owner ? arr.owner->data : NULL, arr.length, origin);\n\
+                 \x20   return cerune_string_from_raw_bytes(arr.owner ? arr.owner->data : NULL, cerune_array_length(arr), origin);\n\
                  }\n",
             );
         }
@@ -436,8 +436,13 @@ fn emit_statement(
             )
             .unwrap();
             emit_expr(value, module, output);
-            writeln!(output, ";\n{prefix}    assert(array.owner && array.owner->references && array.owner->initialized < array.length);").unwrap();
+            writeln!(output, ";\n{prefix}    assert(array.owner && array.owner->references && array.owner->initialized < array.owner->length);").unwrap();
             writeln!(output, "{prefix}    (({} *)array.owner->data)[array.owner->initialized++] = value;\n{prefix}}}", c_type(&value.ty, module)).unwrap();
+        }
+        Statement::ArrayOpenSlot { value } => {
+            write!(output, "{prefix}cerune_array_open_slot(").unwrap();
+            emit_expr(value, module, output);
+            output.push_str(");\n");
         }
         Statement::ArrayManage { value, retain } => {
             write!(
@@ -850,9 +855,9 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
                 emit_expr(value, module, output);
                 write!(output, "), INT64_C({length}))").unwrap();
             } else {
-                output.push('(');
+                output.push_str("cerune_array_length(");
                 emit_expr(value, module, output);
-                output.push_str(").length");
+                output.push(')');
             }
         }
         ExprKind::ArgumentCount => {
@@ -1451,7 +1456,8 @@ impl RuntimeSupport {
                     self.include_expr(value);
                 }
             }
-            Statement::ArrayManage { value, .. }
+            Statement::ArrayOpenSlot { value }
+            | Statement::ArrayManage { value, .. }
             | Statement::Binding { value, .. }
             | Statement::StringManage { value, .. }
             | Statement::Write { value, .. }
@@ -1802,7 +1808,9 @@ fn statement_uses_bool(statement: &Statement) -> bool {
             array.ty == Type::Bool || value.ty == Type::Bool
         }
         Statement::ArrayRangeCheck { .. } => false,
-        Statement::ArrayManage { value, .. } => value.ty == Type::Bool,
+        Statement::ArrayOpenSlot { value } | Statement::ArrayManage { value, .. } => {
+            value.ty == Type::Bool
+        }
         Statement::Binding { ty, value, .. } => *ty == Type::Bool || value.ty == Type::Bool,
         Statement::StringManage { value, .. }
         | Statement::Assignment { value, .. }
@@ -1855,13 +1863,13 @@ fn emit_dynamic_array_access(element: &Type, module: &Module, output: &mut Strin
     writeln!(
         output,
         r#"static {ty} {get}(cerune_dynamic_array value, int64_t index, const char *origin) {{
-    if (index < 0 || index >= value.length)
+    if (index < 0 || index >= cerune_array_length(value))
         cerune_runtime_fail("array-index-out-of-bounds", origin);
     assert(value.owner && index < value.owner->initialized);
     return (({ty} *)value.owner->data)[index];
 }}
 static {ty} *{at}(cerune_dynamic_array *value, int64_t index, const char *origin) {{
-    if (index < 0 || index >= value->length)
+    if (index < 0 || index >= cerune_array_length(*value))
         cerune_runtime_fail("array-index-out-of-bounds", origin);
     assert(value->owner && index < value->owner->initialized);
     return &(({ty} *)value->owner->data)[index];

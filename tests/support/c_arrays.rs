@@ -165,7 +165,7 @@ pub fn runtime_boundaries(program: &ir::Program) {
         );
     }
     let zero_width = format!(
-        "{text}\nint main(void) {{ cerune_dynamic_array a = cerune_array_allocate_elements(3, 0, 0, \"\"); assert(a.length == 3 && cerune_array_live_bytes == 0); a.owner->initialized = 3; assert(cerune_array_release_owner_last(a)); cerune_array_free_elements(a); return 0; }}\n"
+        "{text}\nint main(void) {{ cerune_dynamic_array a = cerune_array_allocate_elements(3, 0, 0, \"\"); assert(cerune_array_length(a) == 3 && cerune_array_live_bytes == 0); a.owner->initialized = 3; assert(cerune_array_release_owner_last(a)); cerune_array_free_elements(a); return 0; }}\n"
     );
     let Some(actual) = execute(&zero_width, "-O2") else {
         return;

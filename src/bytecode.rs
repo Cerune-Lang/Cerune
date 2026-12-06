@@ -140,6 +140,7 @@ pub enum InstructionKind {
         element_width: u64,
     },
     ArrayInitialize,
+    ArrayOpenSlot,
     ArrayRetain,
     ArrayFree,
     ArrayReleaseOwner,
@@ -536,6 +537,11 @@ impl Compiler {
                 );
                 false
             }
+            StatementKind::ArrayOpenSlot { value } => {
+                self.emit_expr(value);
+                self.emit_source(InstructionKind::ArrayOpenSlot, statement.id, statement.span);
+                false
+            }
             StatementKind::ArrayRetain { value } | StatementKind::ArrayFree { value } => {
                 self.emit_expr(value);
                 let op = if matches!(statement.kind, StatementKind::ArrayRetain { .. }) {
@@ -868,6 +874,7 @@ impl Compiler {
         match &expr.kind {
             ExprKind::ArrayCopy { .. }
             | ExprKind::ArrayRepeat { .. }
+            | ExprKind::ArrayTryPush { .. }
             | ExprKind::ArrayAppend { .. } => {
                 unreachable!("copies are expanded in common IR")
             }
@@ -1345,6 +1352,7 @@ fn collect_slots(
                 collect_slots(body, slots, slot_map);
             }
             StatementKind::ArrayInitialize { .. }
+            | StatementKind::ArrayOpenSlot { .. }
             | StatementKind::ArrayRetain { .. }
             | StatementKind::ArrayFree { .. }
             | StatementKind::ArrayRangeCheck { .. }
@@ -1418,6 +1426,7 @@ fn format_instruction(
         InstructionKind::ArrayInitialize => {
             writeln!(output, "array.initialize-next").unwrap();
         }
+        InstructionKind::ArrayOpenSlot => writeln!(output, "array.open-slot").unwrap(),
         InstructionKind::ArrayRetain => {
             writeln!(output, "array.retain-owner").unwrap();
         }

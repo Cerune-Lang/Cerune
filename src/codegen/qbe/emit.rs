@@ -505,8 +505,11 @@ fn emit_instruction(
             )
             .unwrap();
         }
-        Instruction::ArrayInitialized { value } | Instruction::ArrayManage { value, .. } => {
+        Instruction::ArrayOpenSlot { value }
+        | Instruction::ArrayInitialized { value }
+        | Instruction::ArrayManage { value, .. } => {
             let name = match instruction {
+                Instruction::ArrayOpenSlot { .. } => "open_slot",
                 Instruction::ArrayInitialized { .. } => "initialized",
                 Instruction::ArrayManage { retain: true, .. } => "retain_owner",
                 _ => "free_elements",

@@ -698,6 +698,19 @@ impl Builder<'_> {
             },
             ast::ExprKind::Call {
                 name, arguments, ..
+            } if name == "array_try_push" => {
+                let semantic::Type::DynamicArray { element } =
+                    self.model.type_of_expr(&arguments[0], bindings)?
+                else {
+                    unreachable!()
+                };
+                ExprKind::ArrayTryPush {
+                    source: Box::new(self.build_expr(&arguments[0], None, bindings)?),
+                    item: Box::new(self.build_expr(&arguments[1], Some(*element), bindings)?),
+                }
+            }
+            ast::ExprKind::Call {
+                name, arguments, ..
             } if name == "array_append" => {
                 let semantic::Type::DynamicArray { element } = &ty else {
                     unreachable!()

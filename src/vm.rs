@@ -921,6 +921,10 @@ fn execute_until_event(
                     storage,
                 });
             }
+            InstructionKind::ArrayOpenSlot => {
+                let (_, storage) = at_instruction(pop_dynamic_array(stack), pc)?;
+                at_instruction(arrays.open_slot(&storage).map_err(array_error), pc)?;
+            }
             InstructionKind::ArrayInitialize => {
                 let value = at_instruction(pop_value(stack), pc)?;
                 let (element, storage) = at_instruction(pop_dynamic_array(stack), pc)?;

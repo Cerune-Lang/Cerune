@@ -272,6 +272,10 @@ pub(crate) fn instruction<'a, R: Copy>(
                 .arrays
                 .initialize(&array, frame.get(*value)?)?;
         }
+        I::ArrayOpenSlot { value } => executor
+            .state()
+            .arrays
+            .open_slot(&dynamic(frame.get(*value)?)?)?,
         I::ArrayRetain { value } => executor
             .state()
             .arrays

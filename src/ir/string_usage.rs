@@ -70,9 +70,9 @@ fn string_statement(statement: &Statement) -> Option<Span> {
         | StatementKind::ArrayRangeCheck { length, start, end } => string_expr(length)
             .or_else(|| string_expr(start))
             .or_else(|| string_expr(end)),
-        StatementKind::ArrayRetain { value } | StatementKind::ArrayFree { value } => {
-            string_expr(value)
-        }
+        StatementKind::ArrayOpenSlot { value }
+        | StatementKind::ArrayRetain { value }
+        | StatementKind::ArrayFree { value } => string_expr(value),
         StatementKind::Binding { ty, value, .. } => {
             string_expr(value).or_else(|| contains_string(ty).then_some(statement.span))
         }
@@ -158,7 +158,11 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         | ExprKind::ConvertInteger { value, .. }
         | ExprKind::Unary { value, .. }
         | ExprKind::FieldAccess { base: value, .. } => string_expr(value),
-        ExprKind::ArrayAppend {
+        ExprKind::ArrayTryPush {
+            source: left,
+            item: right,
+        }
+        | ExprKind::ArrayAppend {
             source: left,
             item: right,
         }

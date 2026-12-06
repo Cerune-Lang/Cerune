@@ -428,6 +428,15 @@ pub(super) fn emit(
                 [Operand::Immediate(1), address(10, None, 32)],
             );
         }
+        Instruction::ArrayOpenSlot => {
+            let invalid = out.symbol(".Lcerune_array_invalid_owner", Linkage::Local);
+            out.emit(Opcode::Test64, [r64(0), r64(0)]);
+            out.emit(Opcode::JumpE, [Operand::Symbol(invalid)]);
+            out.emit(Opcode::Mov64, [address(0, None, 8), r64(10)]);
+            out.emit(Opcode::Cmp64, [address(0, None, 48), r64(10)]);
+            out.emit(Opcode::JumpAe, [Operand::Symbol(invalid)]);
+            out.emit(Opcode::Add64, [Operand::Immediate(1), address(0, None, 8)]);
+        }
         Instruction::ArrayCapacity
         | Instruction::ArrayLength
         | Instruction::ArrayRetain

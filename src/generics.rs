@@ -80,6 +80,7 @@ fn check_parameters<'a>(
                     | "array_copy"
                     | "array_copy_range"
                     | "array_append"
+                    | "array_try_push"
                     | "array_repeat"
                     | "convert"
             )
@@ -141,6 +142,7 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                     | "array_copy"
                     | "array_copy_range"
                     | "array_append"
+                    | "array_try_push"
                     | "array_repeat"
             ) || Type::from_name(&d.name).is_some()
             {

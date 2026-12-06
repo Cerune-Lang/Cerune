@@ -417,6 +417,7 @@ fn body(
             | ArrayAllocate { .. }
             | ArrayCapacity
             | ArrayLength
+            | ArrayOpenSlot
             | ArrayRetain
             | ArrayReleaseOwner
             | ArrayFree
@@ -507,6 +508,7 @@ fn body(
                 | ArrayInitialized { .. }
                 | ArrayCapacity
                 | ArrayLength
+                | ArrayOpenSlot
                 | ArrayRetain
                 | ArrayReleaseOwner
                 | ArrayFree

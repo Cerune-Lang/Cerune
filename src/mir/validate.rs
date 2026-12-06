@@ -458,7 +458,9 @@ fn instruction(p: &Program, f: &Function, i: &Instruction) -> Result<(), Error> 
             "array initialize type mismatch",
             o,
         ),
-        InstructionKind::ArrayRetain { value } | InstructionKind::ArrayFree { value } => {
+        InstructionKind::ArrayOpenSlot { value }
+        | InstructionKind::ArrayRetain { value }
+        | InstructionKind::ArrayFree { value } => {
             dynamic(local(f, *value, o)?, o)?;
             Ok(())
         }
@@ -543,6 +545,7 @@ pub(super) fn reads(i: &InstructionKind) -> Vec<LocalId> {
         } => vec![*name, *bytes, *max_bytes],
         InstructionKind::Flush => vec![],
         InstructionKind::Output { value, .. }
+        | InstructionKind::ArrayOpenSlot { value }
         | InstructionKind::ArrayRetain { value }
         | InstructionKind::ArrayFree { value }
         | InstructionKind::StringManage { value, .. } => vec![*value],

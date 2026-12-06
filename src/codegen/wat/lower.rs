@@ -395,6 +395,10 @@ impl LoweringContext<'_> {
                 self.emit_address(Address::Indirect(owner), instructions);
                 instructions.push(Instruction::ArrayInitialized);
             }
+            cerune_ir::StatementKind::ArrayOpenSlot { value } => {
+                self.lower_expr(value, instructions);
+                instructions.push(Instruction::ArrayOpenSlot);
+            }
             cerune_ir::StatementKind::ArrayRetain { value } => {
                 self.lower_expr(value, instructions);
                 instructions.push(Instruction::ArrayRetain);
@@ -871,6 +875,7 @@ impl LoweringContext<'_> {
             }
             cerune_ir::ExprKind::ArrayCopy { .. }
             | cerune_ir::ExprKind::ArrayRepeat { .. }
+            | cerune_ir::ExprKind::ArrayTryPush { .. }
             | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
             }
@@ -1674,6 +1679,7 @@ fn collect_locations(
     for statement in statements {
         match &statement.kind {
             cerune_ir::StatementKind::ArrayInitialize { .. }
+            | cerune_ir::StatementKind::ArrayOpenSlot { .. }
             | cerune_ir::StatementKind::ArrayRetain { .. }
             | cerune_ir::StatementKind::ArrayFree { .. }
             | cerune_ir::StatementKind::ArrayRangeCheck { .. } => {}

@@ -130,11 +130,14 @@ pub enum Instruction {
         array: Operand,
         value: Operand,
     },
+    ArrayOpenSlot {
+        value: Operand,
+    },
     ArrayManage {
         value: Operand,
         retain: bool,
     },
-    ArrayCapacity {
+    ArrayLength {
         dest: Temp,
         value: Operand,
     },

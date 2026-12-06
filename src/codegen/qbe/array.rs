@@ -127,6 +127,20 @@ function l $cerune_array_capacity(l %p) {
   %capacity =l loadl %capacity_p
   ret %capacity
 }
+function $cerune_array_open_slot(l %p) {
+@start
+  %length =l call $cerune_array_length(l %p)
+  %capacity =l call $cerune_array_capacity(l %p)
+  %fits =w cultl %length, %capacity
+  jnz %fits, @open, @invalid
+@invalid
+  hlt
+@open
+  %ptr =l add %p, 8
+  %next =l add %length, 1
+  storel %next, %ptr
+  ret
+}
 function l $cerune_array_init_address(l %p) {
 @start
   %empty =w ceql %p, 0

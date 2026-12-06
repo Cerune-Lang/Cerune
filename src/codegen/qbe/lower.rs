@@ -273,6 +273,11 @@ impl Lowerer<'_> {
                     .push(Instruction::ArrayInitialized { value: array });
                 false
             }
+            cerune_ir::StatementKind::ArrayOpenSlot { value } => {
+                let (_, value) = self.lower_scalar_expr(value);
+                self.instructions.push(Instruction::ArrayOpenSlot { value });
+                false
+            }
             cerune_ir::StatementKind::ArrayRetain { value }
             | cerune_ir::StatementKind::ArrayFree { value } => {
                 let (_, value) = self.lower_scalar_expr(value);
@@ -712,6 +717,7 @@ impl Lowerer<'_> {
             }
             cerune_ir::ExprKind::ArrayCopy { .. }
             | cerune_ir::ExprKind::ArrayRepeat { .. }
+            | cerune_ir::ExprKind::ArrayTryPush { .. }
             | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
             }
@@ -1647,6 +1653,7 @@ fn collect_slots(
     for statement in statements {
         match &statement.kind {
             cerune_ir::StatementKind::ArrayInitialize { .. }
+            | cerune_ir::StatementKind::ArrayOpenSlot { .. }
             | cerune_ir::StatementKind::ArrayRetain { .. }
             | cerune_ir::StatementKind::ArrayFree { .. }
             | cerune_ir::StatementKind::ArrayRangeCheck { .. } => {}

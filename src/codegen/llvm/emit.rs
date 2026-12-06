@@ -111,7 +111,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
             output.push_str(
                 "define internal %cerune.string @cerune.string.from.utf8.bytes(%cerune.array %arr, ptr %failure) {\n\
                  entry:\n\
-                 \x20 %len = extractvalue %cerune.array %arr, 1\n\
+                 \x20 %len = call i64 @cerune.array.length(%cerune.array %arr)\n\
                  \x20 %owner = extractvalue %cerune.array %arr, 0\n\
                  \x20 %empty = icmp eq ptr %owner, null\n\
                  \x20 br i1 %empty, label %zero, label %load\n\
@@ -378,6 +378,12 @@ fn emit_instruction(
             writeln!(output, "  {prefix}.next = add i64 {prefix}.index, 1").unwrap();
             writeln!(output, "  store i64 {prefix}.next, ptr {prefix}.count.ptr").unwrap();
         }
+        Instruction::ArrayOpenSlot { value } => writeln!(
+            output,
+            "  call void @cerune.array.open.slot(%cerune.array {})",
+            operand(*value)
+        )
+        .unwrap(),
         Instruction::ArrayManage { value, retain } => {
             writeln!(
                 output,
@@ -391,10 +397,10 @@ fn emit_instruction(
             )
             .unwrap();
         }
-        Instruction::ArrayCapacity { dest, value } => {
+        Instruction::ArrayLength { dest, value } => {
             writeln!(
                 output,
-                "  {} = call i64 @cerune.array.capacity(%cerune.array {})",
+                "  {} = call i64 @cerune.array.length(%cerune.array {})",
                 temp(*dest),
                 operand(*value)
             )

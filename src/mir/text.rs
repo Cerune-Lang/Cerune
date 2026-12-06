@@ -288,6 +288,7 @@ pub(super) fn instruction<R: Copy + std::fmt::Display>(i: &InstructionKind<R>) -
         InstructionKind::ArrayInitialize { array, value: v } => {
             format!("array.initialize {} {}", value(*array), value(*v))
         }
+        InstructionKind::ArrayOpenSlot { value: v } => format!("array.open-slot {}", value(*v)),
         InstructionKind::ArrayRetain { value: v } => format!("array.retain {}", value(*v)),
         InstructionKind::ArrayFree { value: v } => format!("array.free {}", value(*v)),
         InstructionKind::ArrayRangeCheck { length, start, end } => format!(

@@ -218,6 +218,15 @@ impl<T: Clone> ArrayHeap<T> {
         }
         Ok(())
     }
+    pub(crate) fn open_slot(&mut self, array: &ArrayValue<T>) -> Result<()> {
+        self.validate(array)?;
+        let mut s = array.storage.borrow_mut();
+        if !s.alive || s.owners != 1 || s.values.len() != s.length || s.length >= s.capacity {
+            return Err(ArrayError::InvalidOwnership);
+        }
+        s.length += 1;
+        Ok(())
+    }
     pub(crate) fn initialize(&mut self, array: &ArrayValue<T>, value: T) -> Result<()> {
         self.validate(array)?;
         let mut s = array.storage.borrow_mut();

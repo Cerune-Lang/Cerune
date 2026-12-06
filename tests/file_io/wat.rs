@@ -204,6 +204,14 @@ fn wat_example_transfers_and_failures_match_four_executors() {
     }
 }
 #[test]
+fn wat_push_into_file_reservation() {
+    let p = hir(include_str!("../../examples/files/fill_reserved.ceru"));
+    for input in [&[][..], &[255][..], &[0, 1][..]] {
+        compare(&p, json!({"files":[["input.bin",input]]}));
+    }
+}
+
+#[test]
 fn wat_short_read_capacity() {
     let mut p = hir(include_str!("../../examples/files/short_read.ceru"));
     p.array_heap_limit = 40;

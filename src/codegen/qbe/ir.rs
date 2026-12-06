@@ -170,6 +170,9 @@ pub enum Instruction {
         dest: Temp,
         value: Operand,
     },
+    ArrayOpenSlot {
+        value: Operand,
+    },
     ArrayManage {
         value: Operand,
         retain: bool,

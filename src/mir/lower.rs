@@ -413,6 +413,10 @@ impl<'a> Builder<'a> {
                 let value = self.expr(value)?;
                 self.emit(InstructionKind::ArrayInitialize { array, value }, o);
             }
+            S::ArrayOpenSlot { value } => {
+                let value = self.expr(value)?;
+                self.emit(InstructionKind::ArrayOpenSlot { value }, o);
+            }
             S::ArrayRetain { value } => {
                 let value = self.expr(value)?;
                 self.emit(InstructionKind::ArrayRetain { value }, o);
@@ -666,6 +670,7 @@ impl<'a> Builder<'a> {
             },
             E::ArrayReleaseOwner { value } => Operation::ArrayReleaseOwner(self.expr(value)?),
             E::ArrayRepeat { .. }
+            | E::ArrayTryPush { .. }
             | E::ArrayAppend { .. }
             | E::ArrayCopy { .. }
             | E::Let { .. }

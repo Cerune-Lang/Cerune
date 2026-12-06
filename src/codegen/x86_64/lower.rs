@@ -520,6 +520,10 @@ impl Lowerer<'_> {
                 self.store_pointer(*value, destination_offset);
                 self.push(Instruction::ArrayInitialized { owner_offset });
             }
+            Kind::ArrayOpenSlot { value } => {
+                self.load(*value);
+                self.push(Instruction::ArrayOpenSlot);
+            }
             Kind::ArrayRetain { value } => {
                 self.load(*value);
                 self.push(Instruction::ArrayRetain);

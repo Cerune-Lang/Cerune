@@ -617,6 +617,7 @@ fn statement_operand(s: &Statement, index: usize) -> Option<&Expr> {
         | S::StringManage { value, .. }
         | S::Write { value, .. }
         | S::Print { value }
+        | S::ArrayOpenSlot { value }
         | S::ArrayRetain { value }
         | S::ArrayFree { value } => (index == 0).then_some(value),
         S::ArrayInitialize { array, value } => [array, value].get(index).copied(),
@@ -695,6 +696,7 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::Variable { .. }
         | E::ArgumentCount
         | E::ArrayRepeat { .. }
+        | E::ArrayTryPush { .. }
         | E::ArrayAppend { .. }
         | E::ArrayCopy { .. }
         | E::Let { .. }

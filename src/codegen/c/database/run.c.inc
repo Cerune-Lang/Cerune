@@ -63,7 +63,7 @@ static @OUT@ cerune_db_run_@ID@(@REQ@ request, const cerune_db_site *site) {
         fprintf(stderr, "cerune: db.run requires an explicit database connection%s", site->text);
         exit(1);
     }
-    size_t count = (size_t)request.cerune_field_statements.length;
+    size_t count = (size_t)cerune_array_length(request.cerune_field_statements);
     cerune_db_statement_v1 *input = count ? calloc(count,sizeof(*input)) : NULL;
     cerune_db_results_@ID@ state = {0};
     state.requested=count;
@@ -73,7 +73,7 @@ static @OUT@ cerune_db_run_@ID@(@REQ@ request, const cerune_db_site *site) {
         @STMT@ *stmt=&((@STMT@ *)request.cerune_field_statements.owner->data)[i];
         cerune_string sql=stmt->cerune_field_sql;
         input[i].sql=(cerune_db_bytes_v1){sql.data,sql.length};
-        size_t n=(size_t)stmt->cerune_field_parameters.length;
+        size_t n=(size_t)cerune_array_length(stmt->cerune_field_parameters);
         cerune_db_cell_v1 *cells=n ? calloc(n,sizeof(*cells)) : NULL;
         if (n && !cells) cerune_runtime_fail("allocation-failed",site->text);
         input[i].parameters=(cerune_db_row_v1){cells,n};
@@ -83,8 +83,8 @@ static @OUT@ cerune_db_run_@ID@(@REQ@ request, const cerune_db_site *site) {
             cells[j].integer=v->@INT@;
             cells[j].real=v->@REAL@;
             if (cells[j].tag==3) cells[j].bytes=(cerune_db_bytes_v1){v->@TEXT@.data,v->@TEXT@.length};
-            if (cells[j].tag==4 && v->@BLOB@.length) {
-                size_t len=(size_t)v->@BLOB@.length;
+            if (cells[j].tag==4 && cerune_array_length(v->@BLOB@)) {
+                size_t len=(size_t)cerune_array_length(v->@BLOB@);
                 uint8_t *buf=malloc(len);
                 if (!buf) cerune_runtime_fail("allocation-failed",site->text);
                 for (size_t b=0;b<len;++b) buf[b]=(uint8_t)((uint64_t *)v->@BLOB@.owner->data)[b];

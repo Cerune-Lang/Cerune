@@ -507,6 +507,9 @@ fn emit_instruction(
             writeln!(output, "{prefix}call $cerune_array_capacity").unwrap()
         }
         Instruction::ArrayLength => writeln!(output, "{prefix}call $cerune_array_length").unwrap(),
+        Instruction::ArrayOpenSlot => {
+            writeln!(output, "{prefix}call $cerune_array_open_slot").unwrap()
+        }
         Instruction::ArrayRetain => writeln!(output, "{prefix}call $cerune_array_retain").unwrap(),
         Instruction::ArrayReleaseOwner => {
             writeln!(output, "{prefix}call $cerune_array_release_owner").unwrap()

@@ -69,6 +69,7 @@ fn collect_array_assignment_types(program: &cerune_ir::Program) -> Vec<Type> {
         for statement in statements {
             match &statement.kind {
                 cerune_ir::StatementKind::ArrayInitialize { .. }
+                | cerune_ir::StatementKind::ArrayOpenSlot { .. }
                 | cerune_ir::StatementKind::ArrayRetain { .. }
                 | cerune_ir::StatementKind::ArrayFree { .. }
                 | cerune_ir::StatementKind::ArrayRangeCheck { .. } => {}
@@ -192,6 +193,9 @@ fn lower_statement(statement: &cerune_ir::Statement) -> Statement {
     match &statement.kind {
         cerune_ir::StatementKind::ArrayInitialize { array, value } => Statement::ArrayInitialize {
             array: lower_expr(array),
+            value: lower_expr(value),
+        },
+        cerune_ir::StatementKind::ArrayOpenSlot { value } => Statement::ArrayOpenSlot {
             value: lower_expr(value),
         },
         cerune_ir::StatementKind::ArrayRetain { value }
@@ -429,6 +433,7 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
         },
         cerune_ir::ExprKind::ArrayCopy { .. }
         | cerune_ir::ExprKind::ArrayRepeat { .. }
+        | cerune_ir::ExprKind::ArrayTryPush { .. }
         | cerune_ir::ExprKind::ArrayAppend { .. } => {
             unreachable!("array copies are expanded in common IR")
         }
@@ -673,6 +678,7 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
         match &expr.kind {
             cerune_ir::ExprKind::ArrayCopy { .. }
             | cerune_ir::ExprKind::ArrayRepeat { .. }
+            | cerune_ir::ExprKind::ArrayTryPush { .. }
             | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
             }
@@ -769,7 +775,8 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
                 visit_expr(array, types);
                 visit_expr(value, types);
             }
-            cerune_ir::StatementKind::ArrayRetain { value }
+            cerune_ir::StatementKind::ArrayOpenSlot { value }
+            | cerune_ir::StatementKind::ArrayRetain { value }
             | cerune_ir::StatementKind::ArrayFree { value } => visit_expr(value, types),
             cerune_ir::StatementKind::ArrayRangeCheck { length, start, end } => {
                 for value in [length, start, end] {

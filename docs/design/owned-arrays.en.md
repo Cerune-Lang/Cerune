@@ -54,13 +54,15 @@ Length ranges from 0 through i64::MAX. `array_copy`, `array_append` and `array_r
 
 **Implemented in the shared heap.** The HIR, MIR and SSA executors and the VM track the number of reserved slots and the length. A binary file read or child process output reserves its limit before collecting bytes. Reserving four slots and reading one byte produces a length of one. Index one is out of bounds.
 
-`array_capacity` is available on every execution route. `array_reserve` and `array_try_push` are planned.
+`array_capacity` and `array_try_push` are available on every execution route. The [reserved slots example](../../examples/files/fill_reserved.ceru) continues after a push into a full array returns `false`. Explicit growth with `array_reserve` is planned.
 
 | Operation | Effect |
 | --- | --- |
 | `array_capacity(a)` | Return the number of reserved element slots in a dynamic array. |
 | `array_reserve(a, total);` | Reserve a total of at least `total` slots in a mutable array variable. An existing reservation of that size suffices. Preserve the length and elements. |
 | `array_try_push(a, item)` | Evaluate `item` once. If a slot is available, store the value, increment the length and return `true`. A full array keeps its length, capacity and elements and returns `false`. |
+
+`array_try_push` checks length and capacity after evaluating `item`. If that evaluation fills the last slot in the same array, the outer call returns `false`. On success it prepares the element copy first. The IR then shows the length change and write as `array.open-slot` and `array.initialize-next`.
 
 For example, if adding 20 to `[10]` reports that the array is full, the caller can reserve three slots and retry with 20. Save a value produced by a side effect in a variable before retrying. A copy saved before the reservation still contains `[10]`.
 
@@ -182,7 +184,7 @@ IR Executor and VM reclaim partially initialized regions at the execution bounda
 
 ## C support
 
-C uses an owner pointer and length descriptor. The owner tracks references, reserved slots, initialized elements, and logical bytes; separately allocated element storage has the target C type's alignment. Arrays with zero capacity allocate nothing. Accounting width and physical `sizeof(T)` are checked independently, before budget checks and allocation.
+C uses a descriptor containing an owner pointer and reserved slot count. The owner tracks references, current length, initialized elements, and logical bytes; separately allocated element storage has the target C type's alignment. Arrays with zero capacity allocate nothing. Accounting width and physical `sizeof(T)` are checked independently, before budget checks and allocation.
 
 Element copying, equality, display, and reverse release remain common-IR loops emitted as C. Helpers only manage storage and typed loads/stores. Tests check live accounting after success, allocator failure, and budget failure during partial copies. A runtime stop emits the existing diagnostic and terminates the process; the OS reclaims remaining storage. No recoverable execution API is added.
 
@@ -190,7 +192,7 @@ Compare the same [source](../../tests/fixtures/dynamic-arrays/source.ceru), [IR]
 
 ## LLVM support
 
-LLVM stores the owner and length as `%cerune.array = { ptr, i64 }`. The owner tracks element storage, reference count, logical bytes, initialized count, and reserved slots. Copy, display, equality, and reverse-release loops remain common-IR lowering; LLVM implements allocation and typed loads/stores.
+LLVM stores the owner and reserved slot count as `%cerune.array = { ptr, i64 }`. The owner tracks element storage, reference count, logical bytes, initialized count, and current length. Copy, display, equality, and reverse-release loops remain common-IR lowering; LLVM implements allocation and typed loads/stores.
 
 Logical accounting uses common-IR `width`; physical allocation uses the target type's `getelementptr` stride. Even when `bool` or `f32` uses fewer than eight physical bytes, its budget matches other routes. Both products and their signed 64-bit limits are checked before allocation. Zero length allocates nothing; zero width preserves length.
 

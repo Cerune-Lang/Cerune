@@ -1,7 +1,7 @@
 
 define internal ptr @cerune.db.encode.blob.@ID@(%cerune.array %array, ptr %failure) {
 entry:
-  %length = extractvalue %cerune.array %array, 1
+  %length = call i64 @cerune.array.length(%cerune.array %array)
   %src = call ptr @cerune.db.data(%cerune.array %array)
   %bytes = call ptr @cerune.db.storage(i64 %length, i64 1, ptr %failure)
   br label %loop
@@ -22,7 +22,7 @@ done:
 }
 define internal %cerune.db.row @cerune.db.parameters.@ID@(%cerune.array %array, ptr %failure) {
 entry:
-  %n = extractvalue %cerune.array %array, 1
+  %n = call i64 @cerune.array.length(%cerune.array %array)
   %src = call ptr @cerune.db.data(%cerune.array %array)
   %cells = call ptr @cerune.db.storage(i64 %n, i64 ptrtoint (ptr getelementptr (%cerune.db.cell, ptr null, i64 1) to i64), ptr %failure)
   br label %loop
@@ -42,7 +42,7 @@ encode:
   br i1 %blob, label %bytes, label %store
 bytes:
   %array.value = extractvalue @VAL@ %value, @BLOB@
-  %length = extractvalue %cerune.array %array.value, 1
+  %length = call i64 @cerune.array.length(%cerune.array %array.value)
   %data = call ptr @cerune.db.encode.blob.@ID@(%cerune.array %array.value, ptr %failure)
   %head = insertvalue %cerune.string poison, ptr %data, 0
   %span = insertvalue %cerune.string %head, i64 %length, 1
@@ -64,7 +64,7 @@ done:
 }
 define internal ptr @cerune.db.statements.@ID@(%cerune.array %array, ptr %failure) {
 entry:
-  %n = extractvalue %cerune.array %array, 1
+  %n = call i64 @cerune.array.length(%cerune.array %array)
   %src = call ptr @cerune.db.data(%cerune.array %array)
   %statements = call ptr @cerune.db.storage(i64 %n, i64 ptrtoint (ptr getelementptr (%cerune.db.statement, ptr null, i64 1) to i64), ptr %failure)
   br label %loop

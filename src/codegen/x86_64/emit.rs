@@ -56,7 +56,7 @@ pub(super) fn build_configured(
             .instructions
             .iter()
             .chain(module.functions.iter().flat_map(|f| &f.instructions))
-            .any(|i| matches!(i, Instruction::ArrayCapacity));
+            .any(|i| matches!(i, Instruction::ArrayCapacity | Instruction::ArrayOpenSlot));
         super::array::append_configured(&mut output.program, limit, track_capacity);
     }
     if super::input::used(module) || arguments || super::files::used(module) {
@@ -396,6 +396,7 @@ fn emit_instruction(
         | Instruction::ArrayInitialized { .. }
         | Instruction::ArrayCapacity
         | Instruction::ArrayLength
+        | Instruction::ArrayOpenSlot
         | Instruction::ArrayRetain
         | Instruction::ArrayReleaseOwner
         | Instruction::ArrayFree
