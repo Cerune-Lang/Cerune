@@ -5,17 +5,9 @@ use cerune_lang::codegen::x86_64::Target;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, io::Write, path::Path};
 
-mod execute;
+pub(super) mod execute;
 
-pub fn run(
-    project: &Path,
-    tests: &Path,
-    release: &Path,
-    target: Target,
-    grant: &Path,
-    build: &Path,
-    receipt: &Path,
-) -> Result<Value, String> {
+pub(super) fn require_host(target: Target) -> Result<(), String> {
     let host_matches = match target {
         Target::X86_64PcWindowsMsvc => cfg!(all(target_arch = "x86_64", target_os = "windows")),
         Target::X86_64UnknownLinuxGnu => cfg!(all(target_arch = "x86_64", target_os = "linux")),
@@ -26,6 +18,19 @@ pub fn run(
             target.triple()
         ));
     }
+    Ok(())
+}
+
+pub fn run(
+    project: &Path,
+    tests: &Path,
+    release: &Path,
+    target: Target,
+    grant: &Path,
+    build: &Path,
+    receipt: &Path,
+) -> Result<Value, String> {
+    require_host(target)?;
     let (targets, test_plan, digest) = runner::settings(project, tests)?;
     let (native, plan) = super::resolve(project, tests, release, target, &targets, &test_plan)?;
     let metadata = fs::symlink_metadata(build).map_err(|e| e.to_string())?;

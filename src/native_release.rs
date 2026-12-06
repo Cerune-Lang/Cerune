@@ -68,10 +68,14 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
         }
     }
     let output = output.ok_or("release native requires -o <new-directory>")?;
-    if fs::symlink_metadata(&output).is_ok() {
+    package_directory(&input, &output)
+}
+
+pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), String> {
+    if fs::symlink_metadata(output).is_ok() {
         return Err("native release output already exists".into());
     }
-    let metadata = fs::symlink_metadata(&input).map_err(|e| e.to_string())?;
+    let metadata = fs::symlink_metadata(input).map_err(|e| e.to_string())?;
     if !metadata.is_dir() || is_link(&metadata) {
         return Err("release input must be a regular build directory, not a link".into());
     }
@@ -186,7 +190,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
         .collect::<String>();
     sums.push_str(&format!("{}  release.json\n", hash(&release)));
     // Validation and snapshotting finish before any output is created.
-    fs::create_dir(&output).map_err(|e| format!("cannot create release directory: {e}"))?;
+    fs::create_dir(output).map_err(|e| format!("cannot create release directory: {e}"))?;
     fs::create_dir(output.join("build")).map_err(|e| e.to_string())?;
     for (name, bytes) in &payload {
         write(&output.join(name), bytes)?;
@@ -257,6 +261,23 @@ fn parse(bytes: &[u8]) -> Result<Value, String> {
 fn encoded(value: &Value) -> Result<Vec<u8>, String> {
     serde_json::to_vec_pretty(value).map_err(|e| e.to_string())
 }
+pub(crate) fn hash_reader(mut reader: impl Read) -> std::io::Result<String> {
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 8192];
+    loop {
+        let n = reader.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&buffer[..n]);
+    }
+    Ok(digest
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
 pub(crate) fn hash(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(64);

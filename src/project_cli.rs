@@ -107,6 +107,37 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         return plan(&args[1..], json);
     }
     if args.first().is_some_and(|s| s == "release") {
+        #[cfg(any(unix, windows))]
+        if args.get(1).is_some_and(|s| s == "package") {
+            let [
+                _,
+                _,
+                receipt_flag,
+                receipt,
+                build_flag,
+                build,
+                archive_flag,
+                archive,
+            ] = args
+            else {
+                return Err(project::release::package::USAGE.into());
+            };
+            if receipt_flag != "--receipt" || build_flag != "--build" || archive_flag != "--archive"
+            {
+                return Err(project::release::package::USAGE.into());
+            }
+            let report = project::release::package::run(
+                Path::new(receipt),
+                Path::new(build),
+                Path::new(archive),
+            )?;
+            if json {
+                println!("{report}");
+            } else {
+                println!("{report:#}");
+            }
+            return Ok(());
+        }
         return release_command(&args[1..], json);
     }
     if args.first().is_some_and(|s| s == "test") {

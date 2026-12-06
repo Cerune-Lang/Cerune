@@ -1,5 +1,7 @@
 //! Resolve a Native distribution plan using only the three named manifests.
 #[cfg(any(unix, windows))]
+pub mod package;
+#[cfg(any(unix, windows))]
 pub mod verify;
 
 use super::{manifest_directory, read_manifest, read_targets, testing};

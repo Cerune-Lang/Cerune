@@ -251,25 +251,10 @@ pub(super) fn run(
         if project_record.is_none() {
             return Ok(None);
         }
-        use sha2::{Digest, Sha256};
-        let mut executable =
-            fs::File::open(output.join(request.executable)).map_err(|e| e.to_string())?;
-        let mut digest = Sha256::new();
-        let mut buffer = [0; 8192];
-        loop {
-            let n = std::io::Read::read(&mut executable, &mut buffer).map_err(|e| e.to_string())?;
-            if n == 0 {
-                break;
-            }
-            digest.update(&buffer[..n]);
-        }
-        Ok(Some(
-            digest
-                .finalize()
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>(),
-        ))
+        let file = fs::File::open(output.join(request.executable)).map_err(|e| e.to_string())?;
+        crate::native_release::hash_reader(file)
+            .map(Some)
+            .map_err(|e| e.to_string())
     });
     let contents = match &result {
         Ok(hash) => manifest("success", None, hash.as_deref()),
