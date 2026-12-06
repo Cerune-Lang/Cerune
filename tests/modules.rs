@@ -63,6 +63,9 @@ impl Drop for Workspace {
 #[path = "modules/project_init.rs"]
 mod project_init;
 
+#[path = "modules/project_git.rs"]
+mod project_git;
+
 #[path = "modules/project_dependencies.rs"]
 mod project_dependencies;
 

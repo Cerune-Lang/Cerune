@@ -167,55 +167,8 @@ impl Request {
             .stdin(Stdio::null())
             .stdout(log("stdout")?)
             .stderr(log("stderr")?);
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
-        let mut child = command
-            .spawn()
-            .map_err(|e| format!("linker-start-failed ({phase}): {e}"))?;
-        let start = Instant::now();
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) => return Ok(status),
-                Ok(None) if start.elapsed() < self.timeout => {
-                    std::thread::sleep(Duration::from_millis(10))
-                }
-                other => {
-                    // Terminate the driver tree where supported, then reap our own child.
-                    #[cfg(unix)]
-                    {
-                        unsafe extern "C" {
-                            fn kill(pid: i32, signal: i32) -> i32;
-                        }
-                        unsafe {
-                            kill(-(child.id() as i32), 9);
-                        }
-                    }
-                    #[cfg(windows)]
-                    {
-                        if let Some(root) = std::env::var_os("SystemRoot") {
-                            let _ = Command::new(PathBuf::from(root).join("System32/taskkill.exe"))
-                                .args(["/PID", &child.id().to_string(), "/T", "/F"])
-                                .stdin(Stdio::null())
-                                .stdout(Stdio::null())
-                                .stderr(Stdio::null())
-                                .status();
-                        }
-                    }
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(match other {
-                        Err(e) => format!("linker-wait-failed ({phase}): {e}"),
-                        _ => format!(
-                            "linker-timeout ({phase}): {} seconds",
-                            self.timeout.as_secs()
-                        ),
-                    });
-                }
-            }
-        }
+        let mut child = crate::tool_process::start(&mut command, "linker", phase)?;
+        crate::tool_process::wait(&mut child, "linker", phase, self.timeout)
     }
 }
 

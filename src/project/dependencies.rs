@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(super) mod git_archive;
 pub(super) use lock::digest;
 mod lock;
 
@@ -24,6 +25,8 @@ struct Package {
 pub(super) struct ProjectSources {
     // Keys and source names are relative to the selected manifest for relocatable build records.
     packages: BTreeMap<PathBuf, Package>,
+    archives: BTreeMap<PathBuf, (super::GitSource, tempfile::TempDir)>,
+    archive_budget: u64,
     snapshot: Option<lock::Snapshot>,
     pub(super) lock_sha256: Option<String>,
 }
@@ -80,6 +83,8 @@ impl ProjectSources {
         let root = Dir::open_ambient_dir(directory, cap_std::ambient_authority())?;
         let mut sources = Self {
             packages: BTreeMap::new(),
+            archives: BTreeMap::new(),
+            archive_budget: git_archive::LIMIT,
             snapshot: None,
             lock_sha256: None,
         };
@@ -113,16 +118,24 @@ impl ProjectSources {
             }
             for (alias, dependency) in &list.dependencies {
                 let path = files.directory.canonicalize(&dependency.path)?;
-                let child = files.directory.open_dir(&path)?;
-                let child_id = directory_id(&child)?;
-                if source_ancestors.contains(&child_id)
-                    || !root_ids.is_disjoint(&ancestor_ids(&files.directory, &path)?)
-                {
+                let location = base.join(&path);
+                let parent = path.parent().unwrap_or(Path::new(""));
+                if !root_ids.is_disjoint(&ancestor_ids(&files.directory, parent)?) {
                     return Err(io::Error::other(format!(
                         "dependency {alias} overlaps a source root"
                     )));
                 }
-                let location = base.join(&path);
+                let (location, child) = if let Some(pin) = &dependency.git {
+                    self.git_directory(&files.directory, &dependency.path, location, pin)?
+                } else {
+                    (location, files.directory.open_dir(&path)?)
+                };
+                let child_id = directory_id(&child)?;
+                if source_ancestors.contains(&child_id) {
+                    return Err(io::Error::other(format!(
+                        "dependency {alias} overlaps a source root"
+                    )));
+                }
                 if let Some(existing) = seen.get(&child_id) {
                     if existing != &location || existing == &base {
                         return Err(io::Error::other("cyclic or aliased dependency directory"));
@@ -157,6 +170,44 @@ impl ProjectSources {
         Ok(())
     }
 
+    fn git_directory(
+        &mut self,
+        parent: &Dir,
+        path: &str,
+        location: PathBuf,
+        pin: &super::GitSource,
+    ) -> io::Result<(PathBuf, Dir)> {
+        let open = |temp: &tempfile::TempDir| {
+            Dir::open_ambient_dir(
+                temp.path().join(pin.subdir.as_deref().unwrap_or("")),
+                cap_std::ambient_authority(),
+            )
+        };
+        if let Some((previous, dir)) = self.archives.get(&location) {
+            if previous != pin {
+                return Err(io::Error::other("conflicting Git pins for one archive"));
+            }
+            return Ok((location, open(dir)?));
+        }
+        // A second cache path for the same package still has to supply the approved bytes.
+        let file = open_metadata(parent, path, self.archive_budget)?;
+        let bytes = git_archive::read_verified(file, pin, &mut self.archive_budget)?;
+        if let Some((first, (previous, dir))) = self
+            .archives
+            .iter()
+            .find(|(_, (p, _))| p.url == pin.url && p.subdir == pin.subdir)
+        {
+            if previous != pin {
+                return Err(io::Error::other("conflicting versions of one Git library"));
+            }
+            return Ok((first.clone(), open(dir)?));
+        }
+        let temp = git_archive::unpack(&bytes, &pin.rev)?;
+        let dir = open(&temp)?;
+        self.archives.insert(location.clone(), (pin.clone(), temp));
+        Ok((location, dir))
+    }
+
     fn owner(&self, path: &Path) -> io::Result<(&Path, &Package)> {
         path.ancestors()
             .find_map(|part| {
@@ -170,7 +221,8 @@ impl ProjectSources {
 
 impl ProjectInput for ProjectSources {
     fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
-        self.packages[Path::new("")].files.resolve(path)
+        let (base, package) = self.owner(path)?;
+        Ok(base.join(package.files.resolve(path.strip_prefix(base).unwrap())?))
     }
 
     fn resolve_import(&self, from: &Path, import: &str) -> io::Result<PathBuf> {

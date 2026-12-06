@@ -9,6 +9,7 @@ mod program_arguments;
 #[path = "project/commands.rs"]
 mod project;
 mod project_cli;
+mod tool_process;
 mod trace_cli;
 
 use cerune_lang::{diagnostic::Diagnostic, modules::Compilation};
@@ -878,6 +879,7 @@ fn print_help() {
            cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]\n\
            cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]\n\
            cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]\n\
+           cerune project fetch (--allow-git <https-url> | --mirror <repository> --url <https-url>) [--subdir <directory>] --rev <commit> --git <git-path> -o <new-tar>\n\
            cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--json]\n\
            cerune project build native <name> --manifest <path> (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
