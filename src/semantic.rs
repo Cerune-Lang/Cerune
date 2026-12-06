@@ -1359,11 +1359,15 @@ fn type_of_expr_expected(
 
         ExprKind::Index { base, index } => {
             let base_ty = model.type_of_expr(base, bindings)?;
-            let (Type::Array { element, .. } | Type::DynamicArray { element }) = base_ty else {
-                return Err(Diagnostic::new(
-                    format!("cannot index value of type {}", model.type_name(base_ty)),
-                    base.span,
-                ));
+            let (kind, element) = match base_ty {
+                Type::String => ("string", Type::Integer(IntegerType::U8)),
+                Type::Array { element, .. } | Type::DynamicArray { element } => ("array", *element),
+                _ => {
+                    return Err(Diagnostic::new(
+                        format!("cannot index value of type {}", model.type_name(base_ty)),
+                        base.span,
+                    ));
+                }
             };
             let index_ty = model.type_of_expr_expected(
                 index,
@@ -1373,13 +1377,13 @@ fn type_of_expr_expected(
             if index_ty != Type::Integer(IntegerType::I64) {
                 return Err(Diagnostic::new(
                     format!(
-                        "array index must be i64, found {}",
+                        "{kind} index must be i64, found {}",
                         model.type_name(index_ty)
                     ),
                     index.span,
                 ));
             }
-            Ok(*element)
+            Ok(element)
         }
 
         ExprKind::Construct {

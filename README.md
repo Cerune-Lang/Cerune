@@ -162,7 +162,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 符号なし整数 | `u8`・`u16`・`u32`・`u64` |
 | 浮動小数点 | `f32`・`f64` |
 | 真偽値 | `bool`（`true` / `false`） |
-| 文字列 | 不変なUTF-8の`string`。表示、等値比較、バイト数・バイト添字、Unicodeスカラー値の個数、`concat`による連結 |
+| 文字列 | 不変なUTF-8の`string`。表示、等値比較、バイト数・`text[i]` によるバイト読取り、Unicodeスカラー値の個数、`concat`による連結 |
 
 ### 構文・操作
 
@@ -187,7 +187,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 **主な未実装・制限：**
 
-- **言語機能：** 文字列の `text[i]` 構文、i64以外の数値読取り、動的配列の伸長・借用、実行時停止の捕捉、汎用`Option`/`Result`。
+- **言語機能：** i64以外の数値読取り、動的配列の伸長・借用、実行時停止の捕捉、汎用`Option`/`Result`。
 - **入出力・モジュール：** ネットワークI/O、モジュールの再エクスポート、パッケージ管理。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 

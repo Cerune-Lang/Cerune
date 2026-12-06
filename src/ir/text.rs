@@ -554,10 +554,7 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             to,
             syntax,
         } => {
-            let spelling = match syntax {
-                crate::source::ConversionSyntax::Compact => "compact",
-                crate::source::ConversionSyntax::Explicit => "explicit",
-            };
+            let spelling = syntax.name();
             write!(
                 output,
                 "convert.{}.{}->{}[{spelling}](",
@@ -575,10 +572,7 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             to,
             syntax,
         } => {
-            let spelling = match syntax {
-                crate::source::ConversionSyntax::Compact => "compact",
-                crate::source::ConversionSyntax::Explicit => "explicit",
-            };
+            let spelling = syntax.name();
             write!(
                 output,
                 "convert.checked.{}->{}[{spelling}](",
