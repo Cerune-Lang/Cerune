@@ -686,6 +686,74 @@ impl Builder<'_> {
         let id = self.allocate_node_id();
         let ty = self.model.type_of_expr_expected(expr, bindings, expected)?;
 
+        // Operator trees can reach the expression depth limit. Keep their recursive frames small.
+        let kind = match &expr.kind {
+            ast::ExprKind::Unary { op, value } => {
+                let is_minimum_literal = if *op == ast::UnaryOp::Negate {
+                    if let ast::ExprKind::Integer(literal) = &value.kind {
+                        let semantic::Type::Integer(integer) = ty else {
+                            unreachable!()
+                        };
+                        semantic::resolve_integer_literal(literal, integer, true, expr.span)?
+                            == integer.minimum()
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+
+                if is_minimum_literal {
+                    let semantic::Type::Integer(integer) = ty else {
+                        unreachable!()
+                    };
+                    ExprKind::Integer(integer.minimum())
+                } else {
+                    ExprKind::Unary {
+                        op: (*op).into(),
+                        value: Box::new(self.build_expr(value, Some(ty.clone()), bindings)?),
+                    }
+                }
+            }
+            ast::ExprKind::Logical { op, left, right } => ExprKind::Logical {
+                op: match op {
+                    ast::LogicalOp::And => super::LogicalOp::And,
+                    ast::LogicalOp::Or => super::LogicalOp::Or,
+                },
+                left: Box::new(self.build_expr(left, Some(semantic::Type::Bool), bindings)?),
+                right: Box::new(self.build_expr(right, Some(semantic::Type::Bool), bindings)?),
+            },
+            ast::ExprKind::Binary { op, left, right } => {
+                let (left_expected, right_expected) = if is_comparison(*op) {
+                    semantic::comparison_operand_types(left, right, bindings, self.model)?
+                } else {
+                    (ty.clone(), ty.clone())
+                };
+
+                ExprKind::Binary {
+                    op: (*op).into(),
+                    left: Box::new(self.build_expr(left, Some(left_expected), bindings)?),
+                    right: Box::new(self.build_expr(right, Some(right_expected), bindings)?),
+                }
+            }
+            _ => return self.build_value(expr, ty, bindings, id),
+        };
+
+        Ok(Expr {
+            id,
+            ty: ir_type(ty),
+            kind,
+            span: expr.span,
+        })
+    }
+
+    fn build_value(
+        &self,
+        expr: &ast::Expr,
+        ty: semantic::Type,
+        bindings: &Bindings,
+        id: NodeId,
+    ) -> Result<Expr, Diagnostic> {
         let kind = match &expr.kind {
             ast::ExprKind::Call {
                 name, arguments, ..
@@ -979,53 +1047,10 @@ impl Builder<'_> {
                     arguments,
                 }
             }
-            ast::ExprKind::Unary { op, value } => {
-                let is_minimum_literal = if *op == ast::UnaryOp::Negate {
-                    if let ast::ExprKind::Integer(literal) = &value.kind {
-                        let semantic::Type::Integer(integer) = ty else {
-                            unreachable!()
-                        };
-                        semantic::resolve_integer_literal(literal, integer, true, expr.span)?
-                            == integer.minimum()
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                };
-
-                if is_minimum_literal {
-                    let semantic::Type::Integer(integer) = ty else {
-                        unreachable!()
-                    };
-                    ExprKind::Integer(integer.minimum())
-                } else {
-                    ExprKind::Unary {
-                        op: (*op).into(),
-                        value: Box::new(self.build_expr(value, Some(ty.clone()), bindings)?),
-                    }
-                }
-            }
-            ast::ExprKind::Logical { op, left, right } => ExprKind::Logical {
-                op: match op {
-                    ast::LogicalOp::And => super::LogicalOp::And,
-                    ast::LogicalOp::Or => super::LogicalOp::Or,
-                },
-                left: Box::new(self.build_expr(left, Some(semantic::Type::Bool), bindings)?),
-                right: Box::new(self.build_expr(right, Some(semantic::Type::Bool), bindings)?),
-            },
-            ast::ExprKind::Binary { op, left, right } => {
-                let (left_expected, right_expected) = if is_comparison(*op) {
-                    semantic::comparison_operand_types(left, right, bindings, self.model)?
-                } else {
-                    (ty.clone(), ty.clone())
-                };
-
-                ExprKind::Binary {
-                    op: (*op).into(),
-                    left: Box::new(self.build_expr(left, Some(left_expected), bindings)?),
-                    right: Box::new(self.build_expr(right, Some(right_expected), bindings)?),
-                }
+            ast::ExprKind::Unary { .. }
+            | ast::ExprKind::Logical { .. }
+            | ast::ExprKind::Binary { .. } => {
+                unreachable!("operators are built in build_expr")
             }
         };
 
