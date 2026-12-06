@@ -102,7 +102,7 @@ static @OUT@ cerune_db_run_@ID@(@REQ@ request, const cerune_db_site *site) {
     }
     free(input);
     if (status) cerune_runtime_fail(status==2 ? "allocation-failed" : "invalid-database-operation",site->text);
-    if (!state.failure && state.completed<count) state.failure=cerune_db_finish_@ID@(&state);
+@TRACE@    if (!state.failure && state.completed<count) state.failure=cerune_db_finish_@ID@(&state);
     free(state.prepared);
     if (state.failure) cerune_runtime_fail(state.failure,site->text);
     @OUT@ result={0};

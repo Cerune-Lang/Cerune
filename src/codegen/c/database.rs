@@ -39,7 +39,7 @@ fn elements(t: &Type) -> &Type {
     };
     element
 }
-pub(super) fn support(m: &Module, types: &[(usize, usize)]) -> String {
+pub(super) fn support(m: &Module, types: &[(usize, usize)], with_trace: bool) -> String {
     let guard = match m.process_target.expect("db.run requires a target") {
         super::Target::X86_64PcWindowsMsvc => "!defined(_WIN32) || !defined(_M_X64)",
         super::Target::X86_64UnknownLinuxGnu => "!defined(__linux__) || !defined(__x86_64__)",
@@ -53,7 +53,12 @@ pub(super) fn support(m: &Module, types: &[(usize, usize)]) -> String {
         let row = elements(field(m, named(result), "rows"));
         let value = elements(field(m, named(row), "cells"));
         let failure = field(m, out, "failure");
-        let mut body = include_str!("database/run.c.inc").to_owned();
+        let trace = if with_trace {
+            "    cerune_trace_database(cerune_database, cerune_db_v1_trace_rows);\n"
+        } else {
+            ""
+        };
+        let mut body = include_str!("database/run.c.inc").replace("@TRACE@", trace);
         for (token, t) in [
             ("REQ", &Type::Named(req)),
             ("OUT", &Type::Named(out)),

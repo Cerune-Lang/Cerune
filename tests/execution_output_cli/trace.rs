@@ -407,7 +407,12 @@ fn check_generated_files(route: Route) {
     let Some(exe) = route.compile(&dir.join("arguments"), src, &[]) else {
         return;
     };
-    let data = ["--cerune-runtime-v1", "--trace", "private-example-argument"];
+    let data = [
+        "--cerune-runtime-v1",
+        "--trace",
+        "--trace-db",
+        "private-example-argument",
+    ];
     let hir_trace = dir.join("hir");
     let reference = run("run", src, Some(&hir_trace), &[&["--"][..], &data].concat());
     let expected = fs::read(hir_trace).unwrap();
@@ -440,6 +445,8 @@ fn check_generated_files(route: Route) {
         );
     }
     for bad in [
+        vec!["--trace-db", "--"],
+        vec!["--trace", "never", "--trace-db", "--trace-db", "--"],
         vec!["--trace-event-limit", "1", "--"],
         vec!["--trace", "never", "--trace-byte-limit", "64", "--"],
         vec!["--trace", "never", "--trace", "other", "--"],

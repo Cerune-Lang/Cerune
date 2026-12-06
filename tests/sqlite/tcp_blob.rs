@@ -408,12 +408,21 @@ fn run_generated_client(command: &str, extension: &str, flags: &[&str]) {
     } else {
         source
     };
+    link_client(&source, extension, &target, &exe);
+    check_exchange(command, || {
+        let mut cmd = Command::new(&exe);
+        cmd.arg("--cerune-runtime-v1");
+        cmd
+    });
+}
+
+pub(super) fn link_client(source: &Path, extension: &str, target: &str, exe: &Path) {
     let mut link = Command::new(std::env::var_os("CERUNE_TEST_TCP_CLANG").unwrap());
     link.arg(format!("--target={target}"));
     if extension == "c" {
         link.arg("-std=c11");
     }
-    if windows {
+    if target == "x86_64-pc-windows-msvc" {
         link.args([
             "-D_CRT_SECURE_NO_WARNINGS",
             "-fms-runtime-lib=dll",
@@ -422,7 +431,7 @@ fn run_generated_client(command: &str, extension: &str, flags: &[&str]) {
     }
     link.arg(source)
         .arg(std::env::var_os("CERUNE_TEST_TCP_RUNTIME").unwrap());
-    match target.as_str() {
+    match target {
         "x86_64-pc-windows-msvc" => link.args([
             "-llegacy_stdio_definitions",
             "-lmsvcrt",
@@ -445,11 +454,6 @@ fn run_generated_client(command: &str, extension: &str, flags: &[&str]) {
         ]),
         _ => panic!("unsupported target {target}"),
     };
-    let result = link.arg("-o").arg(&exe).output().unwrap();
+    let result = link.arg("-o").arg(exe).output().unwrap();
     assert!(result.status.success(), "{result:?}");
-    check_exchange(command, || {
-        let mut cmd = Command::new(&exe);
-        cmd.arg("--cerune-runtime-v1");
-        cmd
-    });
 }

@@ -125,43 +125,49 @@ impl From<DatabaseEvent> for Event {
 #[cfg(feature = "sqlite")]
 impl<T: From<DatabaseEvent>> BoundedEvents<T> {
     pub fn record_database(&mut self, origin: super::output::Origin, report: &super::db::Report) {
-        let site = Site {
-            node: Some(origin.node_id),
-            span: origin.span,
-        };
-        for (index, statement) in report.statements.iter().enumerate() {
+        for event in database_events(origin, report) {
             if self.incomplete().is_some() {
-                return;
+                break;
             }
-            self.record(
-                DatabaseEvent::Statement {
-                    site,
-                    index,
-                    sql_sha256: statement
-                        .sql_sha256
-                        .as_ref()
-                        .and_then(|hex| hex.as_bytes().try_into().ok()),
-                    progress: StatementProgress {
-                        completed: statement.completed,
-                        parameters: statement.parameters,
-                        changed_rows: statement.changed_rows,
-                        rows: statement.rows,
-                        cells: statement.cells,
-                        result_bytes: statement.result_bytes,
-                    },
-                }
-                .into(),
-            );
+            self.record(event.into());
         }
-        self.record(
-            DatabaseEvent::Transaction {
-                site,
-                requested_statements: report.requested_statements,
-                transaction: report.transaction,
-                failure: report.failure,
-                rollback_failure: report.rollback_failure,
-            }
-            .into(),
-        );
     }
+}
+
+#[cfg(feature = "sqlite")]
+pub(crate) fn database_events(
+    origin: super::output::Origin,
+    report: &super::db::Report,
+) -> impl Iterator<Item = DatabaseEvent> + '_ {
+    let site = Site {
+        node: Some(origin.node_id),
+        span: origin.span,
+    };
+    report
+        .statements
+        .iter()
+        .enumerate()
+        .map(move |(index, statement)| DatabaseEvent::Statement {
+            site,
+            index,
+            sql_sha256: statement
+                .sql_sha256
+                .as_ref()
+                .and_then(|hex| hex.as_bytes().try_into().ok()),
+            progress: StatementProgress {
+                completed: statement.completed,
+                parameters: statement.parameters,
+                changed_rows: statement.changed_rows,
+                rows: statement.rows,
+                cells: statement.cells,
+                result_bytes: statement.result_bytes,
+            },
+        })
+        .chain(std::iter::once(DatabaseEvent::Transaction {
+            site,
+            requested_statements: report.requested_statements,
+            transaction: report.transaction,
+            failure: report.failure,
+            rollback_failure: report.rollback_failure,
+        }))
 }

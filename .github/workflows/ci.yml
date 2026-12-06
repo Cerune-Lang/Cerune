@@ -149,6 +149,13 @@ jobs:
           CERUNE_TEST_TCP_CLANG: clang
           CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
         run: cargo test --locked --features sqlite --test sqlite ${{ matrix.suite == 'qbe' && 'qbe_client_stores_and_replies_after_commit' || 'generated_clients_store_and_reply_after_commit' }} -- --ignored
+      - name: Compare generated C SQLite traces with HIR
+        if: ${{ matrix.suite == 'c-llvm' }}
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
+        run: cargo test --locked --features sqlite --test sqlite c_database_trace_matches_hir -- --ignored
       - name: Test ${{ matrix.suite }} routes
         shell: bash
         run: |
@@ -431,6 +438,13 @@ jobs:
           CERUNE_TEST_TCP_CLANG: clang
           CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
         run: cargo test --locked --features sqlite --test sqlite ${{ matrix.suite == 'qbe' && 'qbe_client_stores_and_replies_after_commit' || 'generated_clients_store_and_reply_after_commit' }} -- --ignored
+      - name: Compare generated C SQLite traces with HIR
+        if: ${{ matrix.suite == 'c-llvm' }}
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
+        run: cargo test --locked --features sqlite --test sqlite c_database_trace_matches_hir -- --ignored
       - name: Run ${{ matrix.suite }} tests
         shell: pwsh
         run: |

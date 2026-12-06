@@ -275,8 +275,17 @@ print(result.failure.phase);
 #[test]
 #[ignore = "requires CERUNE_TEST_WAT_HOST"]
 fn wat_database_trace_matches_hir() {
+    compare_generated_database_trace("wat");
+}
+
+#[test]
+#[ignore = "requires Clang, a target and the SQLite runtime archive"]
+fn c_database_trace_matches_hir() {
+    compare_generated_database_trace("c");
+}
+
+fn compare_generated_database_trace(route: &str) {
     let compiler = env!("CARGO_BIN_EXE_cerune");
-    let host = std::env::var_os("CERUNE_TEST_WAT_HOST").unwrap();
     for (source, heap_options) in [
         (SOURCE, &[][..]),
         (TOO_MANY_STATEMENTS, &[]),
@@ -284,17 +293,27 @@ fn wat_database_trace_matches_hir() {
     ] {
         let dir = database_directory();
         let app = dir.path().join("app.ceru");
-        let module = dir.path().join("app.wat");
+        let module = dir.path().join(format!("app.{route}"));
         fs::write(&app, source).unwrap();
-        let emit = Command::new(compiler)
-            .arg("emit-wat")
-            .arg(&app)
+        let mut emitter = Command::new(compiler);
+        emitter.arg(format!("emit-{route}")).arg(&app);
+        let target = (route == "c").then(|| std::env::var("CERUNE_TEST_TCP_TARGET").unwrap());
+        if let Some(target) = &target {
+            emitter.args(["--target", target]);
+        }
+        let emit = emitter
             .args(heap_options)
             .args(["--with-trace", "-o"])
             .arg(&module)
             .output()
             .unwrap();
         assert!(emit.status.success(), "{emit:?}");
+        let exe = dir
+            .path()
+            .join(format!("app{}", std::env::consts::EXE_SUFFIX));
+        if let Some(target) = &target {
+            super::tcp_blob::link_client(&module, route, target, &exe);
+        }
         for flags in [
             &[][..],
             &["--trace-db"],
@@ -307,9 +326,16 @@ fn wat_database_trace_matches_hir() {
                 let (conn, config) = configure(run.path());
                 let trace = run.path().join("events.jsonl");
                 let mut cmd = if generated {
-                    let mut cmd = Command::new(&host);
-                    cmd.arg(&module);
-                    cmd
+                    if route == "wat" {
+                        let mut host =
+                            Command::new(std::env::var_os("CERUNE_TEST_WAT_HOST").unwrap());
+                        host.arg(&module);
+                        host
+                    } else {
+                        let mut client = Command::new(&exe);
+                        client.arg("--cerune-runtime-v1");
+                        client
+                    }
                 } else {
                     let mut cmd = Command::new(compiler);
                     cmd.arg("run")
@@ -355,7 +381,9 @@ fn wat_database_trace_matches_hir() {
                     .unwrap()
                     .collect::<Result<_, _>>()
                     .unwrap();
-                let observation = (out.stdout, out.stderr, events, saved);
+                // The Windows C runtime writes diagnostic line endings as CRLF.
+                let diagnostic = String::from_utf8(out.stderr).unwrap().replace("\r\n", "\n");
+                let observation = (out.stdout, diagnostic, events, saved);
                 if let Some(expected) = &reference {
                     assert_eq!(&observation, expected, "{cmd:?}");
                 } else {

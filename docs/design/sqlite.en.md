@@ -15,6 +15,8 @@ With `--trace <new-file> --trace-db`, the HIR, MIR, SSA and VM executors record 
 
 A statement can change rows that a later rollback discards. Read the transaction row to learn the outcome. The file contains metadata only. SQL text, bound values and returned cells stay out of the trace. For generated WAT, use the [reference host](wat-database-host.en.md#save-sql-execution-order) to capture the same records. The event and byte limits apply to the whole trace. A limit ends recording while the program continues.
 
+For generated C, pass `--with-trace` to `emit-c`, link the target SQLite runtime, then run `program --cerune-runtime-v1 --db-config db.json --trace query.jsonl --trace-db --`. After SQLite finishes, the executable reads the statement and transaction records through `cerune_db_v1_trace_rows`. A trace limit or a failure to save the trace leaves the committed rows and the result returned to the caller intact.
+
 ### Try a SELECT
 
 The compiler packaging configuration for v0.7.0 includes SQLite in `cerune` for all five targets. When running an extracted compiler, replace `cargo run --locked --features sqlite --` below with `cerune`. The archive test checks five SQL value types and runs the registered `table-count` application on HIR, MIR, SSA and the VM.

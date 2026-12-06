@@ -12,7 +12,7 @@ use std::{ffi::c_void, ptr, slice, str};
 
 pub struct Context {
     database: Database,
-    report: Option<Report>,
+    report: Option<(Origin, Report)>,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -294,7 +294,7 @@ pub unsafe extern "C" fn cerune_db_v1_run(
             index += 1;
             Ok(())
         });
-    let report = ctx.report.insert(outcome.report);
+    let (_, report) = ctx.report.insert((origin, outcome.report));
     unsafe {
         out.write(ResultRecord {
             transaction: match report.transaction {
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn cerune_db_v1_report(
     user: *mut c_void,
     callback: Option<ReportFn>,
 ) -> u32 {
-    let (Some(report), Some(callback)) = (
+    let (Some((_, report)), Some(callback)) = (
         (unsafe { ctx.as_ref() }).and_then(|c| c.report.as_ref()),
         callback,
     ) else {
@@ -330,4 +330,48 @@ pub unsafe extern "C" fn cerune_db_v1_report(
         }
         Err(_) => 1,
     }
+}
+
+struct TraceRow(Vec<u8>);
+
+impl std::io::Write for TraceRow {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .try_reserve(data.len())
+            .map_err(|_| std::io::ErrorKind::OutOfMemory)?;
+        self.0.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Visit completed trace fields without executing any SQL. A zero callback result ends the visit.
+/// # Safety
+/// The caller holds a live context and may read the row only during the callback.
+/// The callback must not mutate or close the context.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cerune_db_v1_trace_rows(
+    ctx: *const Context,
+    user: *mut c_void,
+    callback: Option<extern "C" fn(*mut c_void, *const u8, usize) -> u32>,
+) -> u32 {
+    let (Some((origin, report)), Some(callback)) = (
+        (unsafe { ctx.as_ref() }).and_then(|c| c.report.as_ref()),
+        callback,
+    ) else {
+        return 1;
+    };
+    let mut row = TraceRow(Vec::new());
+    for event in crate::runtime::trace::database_events(*origin, report) {
+        row.0.clear();
+        if serde_json::to_writer(&mut row, &event.fields()).is_err() {
+            return 2;
+        }
+        if callback(user, row.0.as_ptr(), row.0.len()) == 0 {
+            break;
+        }
+    }
+    0
 }

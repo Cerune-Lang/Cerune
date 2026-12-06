@@ -38,4 +38,8 @@ uint32_t cerune_db_v1_run(cerune_db_context_v1 *, const cerune_db_statement_v1 *
 /* Read the latest redacted report as JSON. The bytes are valid only during the callback. */
 typedef void (*cerune_db_report_fn_v1)(void *, cerune_db_bytes_v1);
 uint32_t cerune_db_v1_report(const cerune_db_context_v1 *, void *, cerune_db_report_fn_v1);
+/* Visit JSON fields for the last completed call, one statement at a time, then its transaction.
+   Each pointer is borrowed during the callback. Return zero to stop reading. */
+uint32_t cerune_db_v1_trace_rows(const cerune_db_context_v1 *, void *user,
+    uint32_t (*record)(void *user, const uint8_t *fields, size_t length));
 #endif

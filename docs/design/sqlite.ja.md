@@ -15,6 +15,8 @@ HIR・MIR・SSA・VMでは `--trace <新しいファイル> --trace-db` で `dat
 
 文に変更行数があっても、後でロールバックされる場合があります。確定結果はトランザクションの行で確認してください。SQL本文・バインド値・結果の中身は記録に含めません。生成WATでは[参照ホスト](wat-database-host.ja.md#sqlの実行順を保存する)で同じ記録を取得できます。件数・バイト数の上限は記録全体に適用されます。上限に達した後もプログラムは実行を続けます。
 
+生成Cでも同じSQLの記録を取得できます。`emit-c` に `--with-trace` を付けて生成し、対象OSのSQLite runtimeとリンクします。実行例は `program --cerune-runtime-v1 --db-config db.json --trace query.jsonl --trace-db --` です。生成CはSQLの処理が終わってから `cerune_db_v1_trace_rows` で各文とトランザクションの結果を読みます。保存先や記録件数の都合で記録が途切れても、コミット済みの行と呼出し元が受け取る結果は同じです。
+
 ### SELECT を試す
 
 v0.7.0 に向けたコンパイラ配布設定では、5対象の `cerune` に SQLite を組み込みます。アーカイブから展開した `cerune` では、以下の `cargo run --locked --features sqlite --` を `cerune` に置き換えて実行できます。配布試験では5種類の SQL 値と、登録アプリ `table-count` の HIR・MIR・SSA・VM での出力を確認します。
