@@ -111,6 +111,32 @@ cerune project run count --manifest examples/project/Cerune.toml --allow-read ex
 
 `--allow-read` はコンパイラがソースを読む許可です。アプリからのファイル操作には `--file-root`、子プロセスの起動には `--process-config` を明示します。通常の `run` と同じく、`--trace` で実行を記録でき、最初の `--` より後はすべてアプリの引数になります。
 
+### アプリが使うファイルと子プロセスを確認する
+
+[コピーの例](../../examples/project_permissions/Cerune.toml)では、`[project]` に `run-permissions = true` を指定します。同じ場所に置く `Cerune.permissions.toml` に、アプリが使う名前を書きます。
+
+```toml
+schema = 1
+
+[run.copy]
+file-read = ["note.txt"]
+file-create = ["copy.txt"]
+```
+
+1. `examples/project_permissions` で `cerune project plan copy --manifest Cerune.toml` を実行します。読取りは `note.txt`、新規作成は `copy.txt` と表示されます。`permissions-sha256` は確認した設定ファイル全体のバイト列から計算した値です。
+2. 作業用のディレクトリ `data` を作り、UTF-8 の `data/note.txt` を用意します。`copy.txt` は新規に作るので、その名前のファイルがない場所を使います。
+3. 次のコマンドの `<SHA-256>` に手順1の値を入れます。アプリは入力をそのまま `data/copy.txt` に保存し、バイト数を表示します。実行時に設定が変わっていれば、ソースを読む前に停止します。
+
+```sh
+cerune project run copy --manifest Cerune.toml --allow-read . --permissions-sha256 <SHA-256> --file-root data
+```
+
+各リストを省略したときの許可名は0件です。ファイル名は大文字・小文字を含めて照合します。許可外の読取り・新規作成では、OS がファイルを開く前に `file-v1` の `permission-denied`、ソース位置、転送済み0バイトを記録します。テキスト操作とバイナリ操作の両方に適用します。
+
+子プロセスを使うアプリでは `process-targets = ["formatter"]` のように登録名を指定し、起動する人が `--process-config <JSON>` で実行ファイルを選びます。両方にある名前だけが使えます。それ以外の名前には `Unregistered` が返り、アプリは結果を見て処理を続けられます。子プロセス自身は起動した OS ユーザーの権限で動きます。
+
+この設定を使うのは登録名を指定する `project run` です。設定を省略した既存プロジェクトや単体の Native 実行ファイルでは、呼び出した人が従来の起動オプションで接続を選びます。
+
 ## 登録名からNative実行ファイルを作る
 
 `my-counter` 内で、Linux x64用の計画を表示してからビルドする例です。

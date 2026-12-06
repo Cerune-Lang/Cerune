@@ -32,7 +32,10 @@ pub fn parse(args: Vec<String>) -> Result<(Vec<String>, Option<PathBuf>), String
     Ok((rest, config))
 }
 
-pub fn connect(path: Option<PathBuf>) -> Result<Connection, String> {
+pub fn connect(
+    path: Option<PathBuf>,
+    names: Option<&std::collections::BTreeSet<String>>,
+) -> Result<Connection, String> {
     let Some(path) = path else { return Ok(None) };
     let file =
         std::fs::File::open(path).map_err(|_| "process-config-v1: cannot open configuration")?;
@@ -43,5 +46,5 @@ pub fn connect(path: Option<PathBuf>) -> Result<Connection, String> {
     if bytes.len() as u64 > MAX_CONFIG_BYTES {
         return Err("process-config-v1: configuration exceeds 1 MiB".into());
     }
-    cerune_lang::runtime::process::configuration::decode(&bytes).map(Some)
+    cerune_lang::runtime::process::configuration::decode_requested(&bytes, names).map(Some)
 }

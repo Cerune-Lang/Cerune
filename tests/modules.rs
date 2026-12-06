@@ -69,6 +69,9 @@ mod project_dependencies;
 #[path = "modules/project_check.rs"]
 mod project_check;
 
+#[path = "modules/project_permissions.rs"]
+mod project_permissions;
+
 #[path = "modules/project_run.rs"]
 mod project_run;
 

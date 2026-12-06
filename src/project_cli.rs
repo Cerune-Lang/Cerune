@@ -1,18 +1,53 @@
 use crate::project;
+use cerune_lang::{modules::Compilation, project::permissions::Requests};
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
 };
 
 pub struct Application {
-    pub name: String,
-    pub manifest: PathBuf,
-    pub grant: PathBuf,
+    name: String,
+    manifest: PathBuf,
+    grant: PathBuf,
+    permissions_sha256: Option<String>,
 }
 
 impl Application {
-    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [run options] [-- <arguments...>]";
-    pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<Self, String> {
+    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--permissions-sha256 <digest>] [run options] [-- <arguments...>]";
+    pub fn load(
+        self,
+        files: bool,
+        processes: bool,
+    ) -> Result<(Compilation, Option<Requests>), String> {
+        let list = project::read_targets(&self.manifest)?;
+        let policy = list.run_permissions(&self.manifest, &self.name)?;
+        let attaching = files || processes;
+        if self.permissions_sha256.is_some() || (policy.is_some() && attaching) {
+            let expected = self.permissions_sha256.as_deref().ok_or(
+                "pass --permissions-sha256 from project plan before connecting files or processes",
+            )?;
+            if policy.as_ref().map(|p| p.sha256.as_str()) != Some(expected) {
+                return Err("project run permissions differ from the approved SHA-256".into());
+            }
+        }
+        let requests = policy.map(|p| p.requests);
+        if let Some(request) = &requests {
+            if files && request.file_read.is_empty() && request.file_create.is_empty() {
+                return Err("application requests no runtime files".into());
+            }
+            if processes && request.process_targets.is_empty() {
+                return Err("application requests no process targets".into());
+            }
+        }
+        Ok((
+            list.load_application(&self.manifest, &self.grant, &self.name)?,
+            requests,
+        ))
+    }
+
+    pub fn parse(
+        args: &mut std::iter::Peekable<impl Iterator<Item = OsString>>,
+    ) -> Result<Self, String> {
         let (name, manifest) = target_manifest(args, Self::USAGE)?;
         if args.next().as_deref() != Some(std::ffi::OsStr::new("--allow-read")) {
             return Err(Self::USAGE.into());
@@ -22,10 +57,25 @@ impl Application {
             .filter(|p| !p.is_empty())
             .ok_or(Self::USAGE)?
             .into();
+        let permissions_sha256 = if args.next_if(|s| s == "--permissions-sha256").is_some() {
+            let digest = args
+                .next()
+                .and_then(|s| s.into_string().ok())
+                .filter(|s| {
+                    s.len() == 64
+                        && s.bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                })
+                .ok_or("--permissions-sha256 requires the lowercase SHA-256 from project plan")?;
+            Some(digest)
+        } else {
+            None
+        };
         Ok(Self {
             name,
             manifest,
             grant,
+            permissions_sha256,
         })
     }
 }
@@ -227,6 +277,7 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
     let manifest = Path::new(manifest);
     let list = project::read_targets(manifest)?;
     let app = list.application(name)?;
+    let permissions = list.run_permissions(manifest, name)?;
     let directory = project::manifest_directory(manifest);
     if json {
         let mut plan = serde_json::json!({
@@ -238,6 +289,9 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
             "allow_read": directory,
             "roots": list.roots,
         });
+        if let Some(permissions) = permissions {
+            plan["run_permissions"] = serde_json::json!(permissions);
+        }
         list.record_dependencies(&mut plan);
         println!("{plan}");
     } else {
@@ -246,6 +300,18 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
             app.entry,
             directory.display()
         );
+        if let Some(policy) = permissions {
+            println!("permissions-sha256\t{}", policy.sha256);
+            for (label, names) in [
+                ("file-read", policy.requests.file_read),
+                ("file-create", policy.requests.file_create),
+                ("process-target", policy.requests.process_targets),
+            ] {
+                for name in names {
+                    println!("{label}\t{name}");
+                }
+            }
+        }
         if list.project.lock_dependencies {
             println!("dependency-lock\tCerune.lock");
         }

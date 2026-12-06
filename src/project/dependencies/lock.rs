@@ -15,7 +15,7 @@ use std::{
 const LOCK_LIMIT: u64 = 4 * 1024 * 1024;
 type Imports = BTreeMap<String, BTreeMap<String, String>>;
 
-pub(super) fn digest(bytes: &[u8]) -> String {
+pub(in crate::project) fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))

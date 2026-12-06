@@ -103,10 +103,17 @@ impl Config {
     }
 }
 pub fn decode(bytes: &[u8]) -> Result<(Processes<OsBackend>, usize), String> {
+    decode_requested(bytes, None)
+}
+
+pub fn decode_requested(
+    bytes: &[u8],
+    names: Option<&std::collections::BTreeSet<String>>,
+) -> Result<(Processes<OsBackend>, usize), String> {
     if bytes.len() > 1024 * 1024 {
         return Err("process-config-v1: configuration exceeds 1 MiB".into());
     }
-    let config: Config = serde_json::from_slice(bytes).map_err(|e| {
+    let mut config: Config = serde_json::from_slice(bytes).map_err(|e| {
         format!(
             "process-config-v1: invalid configuration at line {} column {}",
             e.line(),
@@ -114,6 +121,9 @@ pub fn decode(bytes: &[u8]) -> Result<(Processes<OsBackend>, usize), String> {
         )
     })?;
     let limits = config.limits()?;
+    if let Some(names) = names {
+        config.targets.retain(|target| names.contains(&target.name));
+    }
     let transfer_bytes = config.transfer_bytes;
     Ok((Processes::new(config.backend()?, limits), transfer_bytes))
 }

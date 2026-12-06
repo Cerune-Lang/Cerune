@@ -26,6 +26,8 @@ pub struct Project {
     pub default_target: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lock_dependencies: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub run_permissions: bool,
 }
 
 #[derive(Deserialize)]
@@ -56,6 +58,8 @@ pub struct TargetList {
     pub dependencies: BTreeMap<String, LocalDependency>,
     pub targets: BTreeMap<String, Target>,
 }
+
+pub mod permissions;
 
 pub fn portable_relative(value: &str) -> bool {
     !value.contains(['\\', ':'])
@@ -248,6 +252,10 @@ pub fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path, kind: &str) ->
 }
 
 fn parse_manifest<T: serde::de::DeserializeOwned>(file: File, kind: &str) -> Result<T, String> {
+    parse_manifest_bytes(&read_manifest_bytes(file)?, kind)
+}
+
+fn read_manifest_bytes(file: File) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     file.take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -255,7 +263,14 @@ fn parse_manifest<T: serde::de::DeserializeOwned>(file: File, kind: &str) -> Res
     if bytes.len() as u64 > MAX_BYTES {
         return Err("manifest exceeds 65536 bytes".into());
     }
-    let source = std::str::from_utf8(&bytes).map_err(|_| "manifest must be UTF-8")?;
+    Ok(bytes)
+}
+
+fn parse_manifest_bytes<T: serde::de::DeserializeOwned>(
+    bytes: &[u8],
+    kind: &str,
+) -> Result<T, String> {
+    let source = std::str::from_utf8(bytes).map_err(|_| "manifest must be UTF-8")?;
     toml::from_str(source).map_err(|e: toml::de::Error| {
         let at = e.span().map(|s| s.start).unwrap_or(0);
         // Report the location without echoing the configuration text.
