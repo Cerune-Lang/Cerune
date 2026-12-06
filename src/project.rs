@@ -101,6 +101,13 @@ impl GitSource {
 }
 
 #[cfg(any(unix, windows))]
+pub use dependencies::catalog::CatalogRelease;
+#[cfg(any(unix, windows))]
+pub const PACKAGE_CATALOG_LIMIT: u64 = MAX_BYTES;
+#[cfg(any(unix, windows))]
+pub const SOURCE_PACKAGE_LIMIT: u64 = dependencies::git_archive::LIMIT;
+
+#[cfg(any(unix, windows))]
 pub const GIT_ARCHIVE_LIMIT: u64 = dependencies::git_archive::LIMIT;
 
 /// Inspect the exact bytes to be saved by project fetch. Check the project manifest as well.

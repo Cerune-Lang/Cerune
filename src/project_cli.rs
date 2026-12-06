@@ -1,6 +1,9 @@
 #[cfg(any(unix, windows))]
 #[path = "project/git_fetch.rs"]
 mod git_fetch;
+#[cfg(any(unix, windows))]
+#[path = "project/registry_fetch.rs"]
+mod registry_fetch;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "project/saved_grants.rs"]
 mod saved_grants;
@@ -256,6 +259,10 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         return Err("project catalog requires a supported host filesystem".into());
     }
     if args.first().is_some_and(|s| s == "fetch") {
+        #[cfg(any(unix, windows))]
+        if args.get(1).is_some_and(|arg| arg == "--allow-registry") {
+            return registry_fetch::run(&args[1..]);
+        }
         #[cfg(any(unix, windows))]
         return git_fetch::run(&args[1..]);
         #[cfg(not(any(unix, windows)))]

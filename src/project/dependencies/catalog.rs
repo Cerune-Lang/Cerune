@@ -16,19 +16,46 @@ use std::{
 #[serde(deny_unknown_fields)]
 struct Catalog {
     schema: String,
-    releases: Vec<Release>,
+    releases: Vec<CatalogRelease>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Release {
-    package: String,
-    version: Version,
-    file: String,
-    sha256: String,
+pub struct CatalogRelease {
+    pub package: String,
+    pub version: Version,
+    pub file: String,
+    pub sha256: String,
 }
 
-impl Release {
+impl CatalogRelease {
+    /// Choose a package from the same catalog format and version rules used by the project loader.
+    pub fn select(bytes: &[u8], package: &str, range: &VersionReq) -> io::Result<(Self, String)> {
+        let catalog = Catalog::decode(bytes)?;
+        let selected = catalog
+            .highest(package, |version| range.matches(version))
+            .cloned()
+            .ok_or_else(|| {
+                io::Error::other(format!("no catalog release of {package} matches {range}"))
+            })?;
+        Ok((selected, lock::digest(bytes)))
+    }
+
+    pub fn save_new(&self, bytes: &[u8], output: &Path) -> Result<(), String> {
+        self.validate().map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > super::git_archive::LIMIT {
+            return Err("source package exceeds 64 MiB".into());
+        }
+        if lock::digest(bytes) != self.sha256 {
+            return Err("downloaded source package SHA-256 mismatch".into());
+        }
+        let (package, version) = super::bundle::identity(bytes).map_err(|e| e.to_string())?;
+        if package != self.package || version != self.version {
+            return Err("downloaded package name or version differs from catalog".into());
+        }
+        crate::project::write_new_project_file(output, bytes, "source package")
+    }
+
     fn validate(&self) -> io::Result<()> {
         if !identifier(&self.package)
             || !valid_archive_path(&self.file)
@@ -47,7 +74,25 @@ impl Catalog {
     fn load(dir: &Dir, file: &str) -> io::Result<Self> {
         let bytes =
             read_manifest_bytes(open_metadata(dir, file, MAX_BYTES)?).map_err(io::Error::other)?;
-        let catalog: Self = serde_json::from_slice(&bytes)
+        Self::decode(&bytes)
+    }
+
+    fn highest(
+        &self,
+        package: &str,
+        matches: impl Fn(&Version) -> bool,
+    ) -> Option<&CatalogRelease> {
+        self.releases
+            .iter()
+            .filter(|r| r.package == package && matches(&r.version))
+            .max_by(|a, b| a.version.cmp_precedence(&b.version))
+    }
+
+    fn decode(bytes: &[u8]) -> io::Result<Self> {
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(io::Error::other("package catalog exceeds 64 KiB"));
+        }
+        let catalog: Self = serde_json::from_slice(bytes)
             .map_err(|_| io::Error::other("invalid package catalog JSON"))?;
         catalog.validate()?;
         Ok(catalog)
@@ -100,7 +145,7 @@ pub(in crate::project) fn publish(directory: &Path, files: &[String]) -> io::Res
         }
         let (package, version) = super::bundle::identity(&bytes)
             .map_err(|e| io::Error::other(format!("{file}: {e}")))?;
-        releases.push(Release {
+        releases.push(CatalogRelease {
             package,
             version,
             file: file.clone(),
@@ -126,7 +171,7 @@ pub(in crate::project) fn publish(directory: &Path, files: &[String]) -> io::Res
 pub(super) struct Pin {
     catalog: String,
     require: String,
-    release: Release,
+    release: CatalogRelease,
 }
 
 struct Request {
@@ -243,12 +288,7 @@ impl Resolver {
                 common.expect("group has a request")
             } else {
                 self.indexes[&index]
-                    .releases
-                    .iter()
-                    .filter(|r| {
-                        r.package == package && requests.iter().all(|q| q.range.matches(&r.version))
-                    })
-                    .max_by(|a, b| a.version.cmp_precedence(&b.version))
+                    .highest(&package, |v| requests.iter().all(|q| q.range.matches(v)))
                     .ok_or_else(|| {
                         let terms = requests
                             .iter()

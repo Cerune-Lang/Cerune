@@ -137,6 +137,22 @@ Inspect `catalog_selections` in `catalog-candidate.lock` for each dependency ali
 
 Aliases of one package from one catalog must also agree on the version, file and SHA-256 in the lock. If an older lock selected a different release for each alias, use `project lock` to generate a new candidate and review the common release before adopting it.
 
+## Download a library from an HTTPS registry
+
+Serve the files produced by `project pack` and `project catalog` on an HTTPS server, preserving the package paths relative to the catalog. The consumer supplies the catalog URL and curl executable. From a fresh copy of the temperature example, these commands download `temperature` and print `68`.
+
+```sh
+cerune project fetch --allow-registry <HTTPS-URL> --package temperature --require "^1.0" --curl <curl-path> -o temperature.cerupkg
+cerune project catalog --allow-read . -o temperature-catalog.json temperature.cerupkg
+cerune project run report --manifest Cerune.catalog.toml --allow-read .
+```
+
+`fetch` reads the catalog, selects the highest matching release, and requests its package file. It saves a new file after receiving HTTP 200 and checking its SHA-256 and embedded package name and version. The JSON on stdout records the catalog URL and SHA-256, requested range, downloaded URL, version and package SHA-256. Checking, testing and building subsequently use local files. Use `project lock` as described above to pin the selected version and run offline.
+
+The initial registry is a static HTTPS server with anonymous access. curl verifies the certificate. Pass `--ca-file <PEM-file>` to trust a private certificate authority. Redirects produce an error. The catalog limit is 64 KiB, the package limit is 64 MiB, and each transfer has a 30-second timeout. curl connects directly with its user configuration and proxy environment disabled.
+
+Run `cargo test --locked --features sqlite --test modules project_fetches_from_https -- --ignored` to try the whole exchange locally. The test uses Node.js, OpenSSL and curl to start a local registry and stops it after downloading. It compares the temperature conversion on four executors. On x64 Windows and Linux it also links a native executable with Clang and checks that it prints `68`.
+
 ## Use a library published in Git
 
 The [Git temperature example](../../examples/project_dependencies/Cerune.git.toml) converts 20 Celsius to 68 Fahrenheit using a library at an earlier commit. Run these commands from `examples/project_dependencies`, replacing `<git-path>` with the path to the Git executable.

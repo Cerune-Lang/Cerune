@@ -155,6 +155,22 @@ cerune project lock --manifest Cerune.catalog.toml --allow-read . -o catalog-can
 
 同じ一覧の同じパッケージを指す別名は、ロック内でも版・ファイル・SHA-256 が一致する必要があります。以前のロックが別名ごとに異なる版を記録している場合は、`project lock` で新しい候補を作り、選択された版を確認して採用してください。
 
+## HTTPS 配布元からライブラリを取得する
+
+配布する人は `project pack` で作ったファイルと `project catalog` で作った一覧を、同じ相対パスで HTTPS サーバーに置きます。利用する人は一覧の URL と curl 実行ファイルを指定します。温度換算例を新しいディレクトリにコピーし、次のように `temperature` を取得すると、最後のコマンドが `68` を表示します。
+
+```sh
+cerune project fetch --allow-registry <HTTPS-URL> --package temperature --require "^1.0" --curl <curl-path> -o temperature.cerupkg
+cerune project catalog --allow-read . -o temperature-catalog.json temperature.cerupkg
+cerune project run report --manifest Cerune.catalog.toml --allow-read .
+```
+
+`fetch` は一覧を読み、条件を満たす最新版を選んで、その1ファイルを取得します。HTTP 200 の応答を受け、SHA-256、ファイル内部のパッケージ名と版が一覧に一致したときに、新しいファイルを保存します。標準出力の JSON に、一覧の URL・SHA-256、要求した版の範囲、実際に取得した URL・版・SHA-256 が残ります。取得後のチェック・テスト・ビルドはローカルのファイルを使います。`project lock` で採用した版を記録すれば、前節の手順でオフライン実行できます。
+
+初版の配布元は、認証情報を必要としない静的な HTTPS サーバーです。curl の証明書検証を使い、組織内の認証局は `--ca-file <PEMファイル>` で指定できます。リダイレクトは受け付けず、一覧は64 KiB、パッケージは64 MiB、各取得は30秒までです。通信は直接接続で、curl のユーザー設定・プロキシ環境変数を読み込まずに実行します。
+
+手元で配布から実行まで試すには `cargo test --locked --features sqlite --test modules project_fetches_from_https -- --ignored` を実行します。テストは Node.js、OpenSSL、curl を使ってローカルの配布元を起動し、取得後に停止します。4つの実行器で温度換算を比較し、Windows・Linux の x64 では Clang でリンクした実行ファイルでも `68` を確認します。
+
 ## Git で公開したライブラリを使う
 
 [Git 版の温度変換例](../../examples/project_dependencies/Cerune.git.toml)は、以前のコミットにあるライブラリで摂氏20度を華氏68度に変換します。`examples/project_dependencies` で次のコマンドを実行します。`<git-path>` には Git の実行ファイルを指定してください。

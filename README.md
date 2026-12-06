@@ -115,6 +115,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | `cerune project check --manifest Cerune.toml --allow-read .` | 全ターゲットの入口・import・型を検査する |
 | `cerune project pack --manifest Cerune.toml --allow-read . -o lib.cerupkg` | 公開ライブラリとそこから読むソースを1ファイルに梱包する |
 | `cerune project catalog --allow-read . -o index.json lib.cerupkg` | パッケージ名・版・SHA-256 を一覧にして、利用する版を選べるようにする |
+| `cerune project fetch --allow-registry <一覧のURL> …` | HTTPS 配布元から名前と版の条件で選び、照合したパッケージを保存する |
 | `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | 新しいロックファイルに依存の版・ソースの SHA-256 を記録する |
 | `cerune project plan count --manifest Cerune.toml` | `count` の入口・読取り範囲・実行経路を表示する |
 | `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | `count` に `-2` を渡して起動する。出力は `-1` |
@@ -192,7 +193,6 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 **主な未実装・制限：**
 
 - **言語機能：** 実行時停止の捕捉。
-- **モジュール：** ネットワーク上のレジストリからのパッケージ取得。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 
 ## サンプルと開発

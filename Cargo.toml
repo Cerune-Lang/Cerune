@@ -90,6 +90,7 @@ inherits = "release"
 lto = "thin"
 
 [target.'cfg(any(unix, windows))'.dependencies]
+url = "2.5"
 socket2 = "0.6"
 tempfile = "3"
 cap-std = { version = "3.4", default-features = false }

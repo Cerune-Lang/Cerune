@@ -98,6 +98,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
+      - name: Fetch an HTTPS source package and run its locked project offline
+        if: ${{ matrix.suite == 'core' }}
+        run: cargo test --locked --features sqlite --test modules project_fetches_from_https -- --ignored
       - name: Prepare observations and require toolchain
         shell: bash
         run: |
@@ -367,6 +370,9 @@ jobs:
         with:
           msystem: UCRT64
           install: mingw-w64-ucrt-x86_64-gcc make
+      - name: Fetch an HTTPS source package and run its locked project offline
+        if: ${{ matrix.suite == 'core' }}
+        run: cargo test --locked --features sqlite --test modules project_fetches_from_https -- --ignored
       - name: Prepare test-log directory
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path target | Out-Null

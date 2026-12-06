@@ -582,3 +582,64 @@ fn catalog_chooses_one_version_across_the_root_and_a_dependency() {
     );
     assert_eq!(ok(run()), "68\n100\n");
 }
+
+#[test]
+#[ignore = "requires Node.js, curl, OpenSSL and a native Clang linker on x64 Windows/Linux"]
+fn project_fetches_from_https_then_runs_the_locked_application_offline() {
+    let tool = |name: &str| {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|dir| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| panic!("missing {name} executable"))
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let result = std::process::Command::new("node")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/modules/registry_https.cjs"))
+        .arg(env!("CARGO_BIN_EXE_cerune"))
+        .arg(tool("curl"))
+        .arg(scratch.path())
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+    {
+        use std::process::Command;
+        let target = if cfg!(windows) {
+            "x86_64-pc-windows-msvc"
+        } else {
+            "x86_64-unknown-linux-gnu"
+        };
+        let linker = std::env::var_os("CERUNE_TEST_ASM_CLANG")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| tool("clang"));
+        ok(Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(scratch.path())
+            .args([
+                "project",
+                "build",
+                "native",
+                "report",
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "--target",
+                target,
+                "--linker",
+            ])
+            .arg(linker)
+            .args(["-o", "built"])
+            .output()
+            .unwrap());
+        let exe = scratch
+            .path()
+            .join("built")
+            .join(format!("program{}", std::env::consts::EXE_SUFFIX));
+        assert_eq!(ok(Command::new(exe).output().unwrap()), "68\n");
+    }
+}
