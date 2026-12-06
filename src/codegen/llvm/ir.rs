@@ -152,6 +152,10 @@ pub enum Instruction {
         dest: Temp,
         value: Operand,
     },
+    ArrayIndexCheck {
+        length: Operand,
+        index: Operand,
+    },
     ArrayRangeCheck {
         length: Operand,
         start: Operand,

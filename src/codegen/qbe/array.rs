@@ -286,6 +286,20 @@ function $cerune_array_free_elements(l %p) {
 }
 "#;
 
+pub(super) const INDEX_CHECK: &str = r#"function $cerune_array_check_index(l %length, l %index, l %origin, l %origin_len) {
+@start
+  %low =w csltl %index, 0
+  %high =w csgel %index, %length
+  %bad =w or %low, %high
+  jnz %bad, @fail, @done
+@fail
+  call $cerune_fail_array_index_out_of_bounds(l %origin, l %origin_len)
+  hlt
+@done
+  ret
+}
+"#;
+
 pub(super) const RANGE_CHECK: &str = r#"function $cerune_array_check_range(l %length, l %start, l %end, l %origin, l %origin_len) {
 @start
   %low =w csltl %start, 0

@@ -72,6 +72,7 @@ fn collect_array_assignment_types(program: &cerune_ir::Program) -> Vec<Type> {
                 | cerune_ir::StatementKind::ArrayOpenSlot { .. }
                 | cerune_ir::StatementKind::ArrayRetain { .. }
                 | cerune_ir::StatementKind::ArrayFree { .. }
+                | cerune_ir::StatementKind::ArrayIndexCheck { .. }
                 | cerune_ir::StatementKind::ArrayRangeCheck { .. } => {}
                 cerune_ir::StatementKind::Assignment { target, .. } => {
                     for projection in &target.projections {
@@ -202,6 +203,14 @@ fn lower_statement(statement: &cerune_ir::Statement) -> Statement {
         | cerune_ir::StatementKind::ArrayFree { value } => Statement::ArrayManage {
             value: lower_expr(value),
             retain: matches!(statement.kind, cerune_ir::StatementKind::ArrayRetain { .. }),
+        },
+        cerune_ir::StatementKind::ArrayIndexCheck { length, index } => Statement::ArrayIndexCheck {
+            origin: super::ir::Origin {
+                node_id: statement.id,
+                span: statement.span,
+            },
+            length: lower_expr(length),
+            index: lower_expr(index),
         },
         cerune_ir::StatementKind::ArrayRangeCheck { length, start, end } => {
             Statement::ArrayRangeCheck {
@@ -792,6 +801,11 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
             cerune_ir::StatementKind::ArrayOpenSlot { value }
             | cerune_ir::StatementKind::ArrayRetain { value }
             | cerune_ir::StatementKind::ArrayFree { value } => visit_expr(value, types),
+            cerune_ir::StatementKind::ArrayIndexCheck { length, index } => {
+                for value in [length, index] {
+                    visit_expr(value, types);
+                }
+            }
             cerune_ir::StatementKind::ArrayRangeCheck { length, start, end } => {
                 for value in [length, start, end] {
                     visit_expr(value, types);

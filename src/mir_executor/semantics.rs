@@ -284,6 +284,13 @@ pub(crate) fn instruction<'a, R: Copy>(
             .state()
             .arrays
             .free(&dynamic(frame.get(*value)?)?)?,
+        I::ArrayIndexCheck { length, index } => {
+            let length = frame.get(*length)?.integer(IntegerType::I64)?;
+            let index = frame.get(*index)?.integer(IntegerType::I64)?;
+            if index < 0 || index >= length {
+                return Err(Fault::failure(FailureCode::ArrayIndexOutOfBounds));
+            }
+        }
         I::ArrayRangeCheck { length, start, end } => {
             let length = frame.get(*length)?.integer(IntegerType::I64)?;
             let start = frame.get(*start)?.integer(IntegerType::I64)?;

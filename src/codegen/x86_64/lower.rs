@@ -532,6 +532,14 @@ impl Lowerer<'_> {
                 self.load(*value);
                 self.push(Instruction::ArrayFree);
             }
+            Kind::ArrayIndexCheck { length, index } => {
+                self.load(*index);
+                let label = self.next_label();
+                self.push(Instruction::ArrayIndexCheck {
+                    length_offset: self.offset(*length),
+                    label,
+                });
+            }
             Kind::ArrayRangeCheck { length, start, end } => {
                 self.load(*end);
                 let label = self.next_label();

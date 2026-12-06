@@ -336,6 +336,25 @@ pub(super) fn emit(
 
             out.label(&done);
         }
+        Instruction::ArrayIndexCheck {
+            length_offset,
+            label,
+        } => {
+            let done = format!(".L{prefix}_slice_index_done_{label}");
+            let trap = format!(".L{prefix}_slice_index_trap_{label}");
+            let invalid = out.symbol(&trap, Linkage::Local);
+            out.emit(Opcode::Test64, [r64(0), r64(0)]);
+            out.emit(Opcode::JumpS, [Operand::Symbol(invalid)]);
+            out.emit(
+                Opcode::Cmp64,
+                [address(5, None, *length_offset as i128), r64(0)],
+            );
+            let symbol = out.symbol(&done, Linkage::Local);
+            out.emit(Opcode::JumpL, [Operand::Symbol(symbol)]);
+            out.label(&trap);
+            reporter.emit(Failure::ArrayIndexOutOfBounds, out);
+            out.label(&done);
+        }
         Instruction::ArrayRangeCheck {
             length_offset,
             start_offset,

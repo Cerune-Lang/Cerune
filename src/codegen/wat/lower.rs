@@ -407,6 +407,17 @@ impl LoweringContext<'_> {
                 self.lower_expr(value, instructions);
                 instructions.push(Instruction::ArrayFree);
             }
+            cerune_ir::StatementKind::ArrayIndexCheck { length, index } => {
+                self.lower_expr(length, instructions);
+                self.lower_expr(index, instructions);
+                instructions.push(Instruction::Located {
+                    origin: Origin {
+                        node_id: statement.id,
+                        span: statement.span,
+                    },
+                    instruction: Box::new(Instruction::ArrayIndexCheck),
+                });
+            }
             cerune_ir::StatementKind::ArrayRangeCheck { length, start, end } => {
                 self.lower_expr(length, instructions);
                 self.lower_expr(start, instructions);
@@ -1701,6 +1712,7 @@ fn collect_locations(
             | cerune_ir::StatementKind::ArrayOpenSlot { .. }
             | cerune_ir::StatementKind::ArrayRetain { .. }
             | cerune_ir::StatementKind::ArrayFree { .. }
+            | cerune_ir::StatementKind::ArrayIndexCheck { .. }
             | cerune_ir::StatementKind::ArrayRangeCheck { .. } => {}
             cerune_ir::StatementKind::Binding { id, name, ty, .. } => match ty {
                 cerune_ir::Type::Named(type_id) => {

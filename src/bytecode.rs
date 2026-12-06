@@ -147,6 +147,7 @@ pub enum InstructionKind {
     ArrayRetain,
     ArrayFree,
     ArrayReleaseOwner,
+    ArrayIndexCheck,
     ArrayRangeCheck,
     ArrayLength {
         element: Type,
@@ -554,6 +555,16 @@ impl Compiler {
                     InstructionKind::ArrayFree
                 };
                 self.emit_source(op, statement.id, statement.span);
+                false
+            }
+            StatementKind::ArrayIndexCheck { length, index } => {
+                self.emit_expr(length);
+                self.emit_expr(index);
+                self.emit_source(
+                    InstructionKind::ArrayIndexCheck,
+                    statement.id,
+                    statement.span,
+                );
                 false
             }
             StatementKind::ArrayRangeCheck { length, start, end } => {
@@ -1374,6 +1385,7 @@ fn collect_slots(
             | StatementKind::ArrayOpenSlot { .. }
             | StatementKind::ArrayRetain { .. }
             | StatementKind::ArrayFree { .. }
+            | StatementKind::ArrayIndexCheck { .. }
             | StatementKind::ArrayRangeCheck { .. }
             | StatementKind::Assignment { .. }
             | StatementKind::StringManage { .. }
@@ -1457,6 +1469,9 @@ fn format_instruction(
         }
         InstructionKind::ArrayReleaseOwner => {
             writeln!(output, "array.release-owner-last").unwrap();
+        }
+        InstructionKind::ArrayIndexCheck => {
+            writeln!(output, "array.check-index").unwrap();
         }
         InstructionKind::ArrayRangeCheck => {
             writeln!(output, "array.check-range").unwrap();

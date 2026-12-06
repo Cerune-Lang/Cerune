@@ -4,6 +4,7 @@ use std::{
 };
 
 mod constants;
+mod slices;
 
 use crate::{
     ast,
@@ -74,7 +75,7 @@ fn build_with_model(program: &ast::Program, model: &SemanticModel) -> Result<Pro
         .map(|definition| builder.build_type_definition(definition))
         .collect::<Result<_, _>>()?;
 
-    let function_definitions = program
+    let mut function_definitions: Vec<_> = program
         .items
         .iter()
         .filter_map(|item| match item {
@@ -99,6 +100,7 @@ fn build_with_model(program: &ast::Program, model: &SemanticModel) -> Result<Pro
         .collect::<Result<Vec<_>, _>>()?;
 
     let statements = statements.into_iter().flatten().collect();
+    function_definitions.extend(builder.slice_helpers.into_inner());
     Ok(Program {
         string_heap_limit: super::DEFAULT_STRING_HEAP_LIMIT,
         array_heap_limit: super::DEFAULT_ARRAY_HEAP_LIMIT,
@@ -116,6 +118,8 @@ struct ResolvedBinding {
 }
 
 struct Builder<'a> {
+    slice_windows: HashMap<BindingId, Parameter>,
+    slice_helpers: RefCell<Vec<FunctionDefinition>>,
     type_definitions: Vec<TypeDefinition>,
     constant_sources: Vec<&'a ast::ConstantDefinition>,
     constant_cache: RefCell<Vec<Option<(super::ConstantDefinition, crate::vm::Value)>>>,
@@ -152,6 +156,8 @@ impl<'a> Builder<'a> {
             constant_cache: RefCell::new(vec![None; sources.len()]),
             constant_stack: RefCell::new(Vec::new()),
             constant_sources: sources,
+            slice_windows: HashMap::new(),
+            slice_helpers: RefCell::default(),
         }
     }
 
@@ -191,6 +197,15 @@ impl<'a> Builder<'a> {
                     ty: ir_type(parameter.ty.clone()),
                     span: parameter.span,
                 });
+                if parameter.borrow.is_some() {
+                    let window = self.slice_parameter(
+                        &format!("$window_{}", id.0),
+                        slices::window_type(),
+                        parameter.span,
+                    );
+                    self.slice_windows.insert(id, window.clone());
+                    parameters.push(window);
+                }
             }
             Ok(FunctionDefinition {
                 lowering: None,
@@ -271,13 +286,23 @@ impl<'a> Builder<'a> {
         header: crate::source::Span,
     ) -> Result<Vec<Statement>, Diagnostic> {
         let expanded = crate::iteration::expand(statement);
-        let mut result = self.build_statements(&expanded.setup)?;
+        let mut result = self.build_statements(&expanded.setup[..1])?;
         if !matches!(mode, ast::IterationMode::Snapshot) {
-            let StatementKind::Binding { borrowed, .. } = &mut result[0].kind else {
+            let StatementKind::Binding {
+                borrowed,
+                id,
+                value,
+                ..
+            } = &mut result[0].kind
+            else {
                 unreachable!("first iteration binding captures the source")
             };
             *borrowed = true;
+            if let Some(window) = self.window_for(value).cloned() {
+                self.slice_windows.insert(*id, window);
+            }
         }
+        result.extend(self.build_statements(&expanded.setup[1..])?);
         if let Some([length, start, end]) = expanded.range_check {
             let bindings = self.visible_bindings();
             let kind = StatementKind::ArrayRangeCheck {
@@ -843,25 +868,7 @@ impl<'a> Builder<'a> {
             ast::ExprKind::Call {
                 name, arguments, ..
             } if matches!(name.as_str(), "array_copy" | "array_copy_range") => {
-                ExprKind::ArrayCopy {
-                    value: Box::new(self.build_expr(&arguments[0], None, bindings)?),
-                    range: if name == "array_copy_range" {
-                        Some((
-                            Box::new(self.build_expr(
-                                &arguments[1],
-                                Some(semantic::Type::Integer(IntegerType::I64)),
-                                bindings,
-                            )?),
-                            Box::new(self.build_expr(
-                                &arguments[2],
-                                Some(semantic::Type::Integer(IntegerType::I64)),
-                                bindings,
-                            )?),
-                        ))
-                    } else {
-                        None
-                    },
-                }
+                self.build_slice_copy(arguments, expr.span, bindings)?
             }
             ast::ExprKind::Call {
                 name, arguments, ..
@@ -870,9 +877,15 @@ impl<'a> Builder<'a> {
             },
             ast::ExprKind::Call {
                 name, arguments, ..
-            } if name == "array_len" => ExprKind::ArrayLength {
-                value: Box::new(self.build_expr(&arguments[0], None, bindings)?),
-            },
+            } if name == "array_len" => {
+                let source = self.build_expr(&arguments[0], None, bindings)?;
+                match self.window_for(&source) {
+                    Some(window) => self.window_length(window, expr.span).kind,
+                    None => ExprKind::ArrayLength {
+                        value: Box::new(source),
+                    },
+                }
+            }
             ast::ExprKind::Call {
                 name, arguments, ..
             } if name == "byte_len" => ExprKind::StringByteLength {
@@ -1093,6 +1106,10 @@ impl<'a> Builder<'a> {
             Some(semantic::Type::Integer(IntegerType::I64)),
             bindings,
         )?);
+        let index = match self.window_for(&base) {
+            Some(window) => Box::new(self.slice_index(window, *index, span)),
+            None => index,
+        };
         if base.ty != Type::String {
             return Ok(ExprKind::Index { base, index });
         }
@@ -1147,25 +1164,26 @@ impl<'a> Builder<'a> {
     ) -> Result<(FunctionId, Vec<Expr>), Diagnostic> {
         let semantic_id = self.model.resolve_function_name(name, name_span)?;
         let function = self.model.function_definition(semantic_id);
-        let arguments = arguments
-            .iter()
-            .zip(&function.parameters)
-            .map(|(argument, parameter)| {
-                if let ast::ExprKind::BorrowSlice(slice) = &argument.kind {
-                    let mut source = self.build_expr(&slice.source, None, bindings)?;
-                    if slice.bounds.is_some() || !matches!(source.ty, Type::DynamicArray { .. }) {
-                        return Err(Diagnostic::new(
-                            "borrowed slice range or fixed array lowering is not available yet",
-                            argument.span,
-                        ));
-                    }
-                    source.span = argument.span;
-                    return Ok(source);
+        let mut lowered = Vec::with_capacity(arguments.len());
+        for (argument, parameter) in arguments.iter().zip(&function.parameters) {
+            if let ast::ExprKind::BorrowSlice(slice) = &argument.kind {
+                let mut source = self.build_expr(&slice.source, None, bindings)?;
+                if !matches!(source.ty, Type::DynamicArray { .. }) {
+                    return Err(Diagnostic::new(
+                        "borrowed fixed array lowering is not available yet",
+                        argument.span,
+                    ));
                 }
-                self.build_expr(argument, Some(parameter.ty.clone()), bindings)
-            })
-            .collect::<Result<_, _>>()?;
-        Ok((FunctionId(semantic_id.0), arguments))
+                source.span = argument.span;
+                let window =
+                    self.borrow_window(&source, slice.bounds.as_deref(), argument.span, bindings)?;
+                lowered.push(source);
+                lowered.push(window);
+            } else {
+                lowered.push(self.build_expr(argument, Some(parameter.ty.clone()), bindings)?);
+            }
+        }
+        Ok((FunctionId(semantic_id.0), lowered))
     }
 
     fn visible_bindings(&self) -> Bindings {

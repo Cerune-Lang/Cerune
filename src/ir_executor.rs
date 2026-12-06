@@ -589,6 +589,13 @@ impl Executor<'_, '_> {
                 }
                 .map_err(array_error)?;
             }
+            S::ArrayIndexCheck { .. } => {
+                let length = operand(values)?.integer(IntegerType::I64)?;
+                let index = operand(values)?.integer(IntegerType::I64)?;
+                if index < 0 || index >= length {
+                    return Err(Fault::failure(FailureCode::ArrayIndexOutOfBounds));
+                }
+            }
             S::ArrayRangeCheck { .. } => {
                 let length = operand(values)?.integer(IntegerType::I64)?;
                 let start = operand(values)?.integer(IntegerType::I64)?;

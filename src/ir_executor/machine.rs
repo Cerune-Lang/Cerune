@@ -632,6 +632,10 @@ fn statement_operand(s: &Statement, index: usize) -> Option<&Expr> {
             max_bytes: end,
         }
         | S::ArrayRangeCheck { length, start, end } => [length, start, end].get(index).copied(),
+        S::ArrayIndexCheck {
+            length,
+            index: subscript,
+        } => [length, subscript].get(index).copied(),
         S::Call { arguments, .. } => arguments.get(index),
         S::Flush => None,
         _ => unreachable!("structured statement operands"),

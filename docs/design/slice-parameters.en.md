@@ -19,7 +19,7 @@ readings[1] = 90;
 print(saved);                             // [20, 30]
 ```
 
-The [runnable example](../../examples/dynamic_arrays/borrowed_parameter.ceru) passes a whole dynamic array to `total(borrow readings)` and `keep(borrow readings)`. The total is 60. After setting the first reading to 99, the explicitly copied array still starts with 10. Range arguments and fixed array arguments in the example above currently support parsing, type checking and formatting.
+Run the [range example](../../examples/dynamic_arrays/slice_argument.ceru) to see `50` and `[20, 30]`. HIR passes the backing dynamic array and two absolute offsets. Before reading an element it checks the index against the selected length, then adds the starting offset. Fixed array arguments currently support parsing, type checking and formatting.
 
 | Operation | Rule |
 | --- | --- |

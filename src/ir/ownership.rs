@@ -852,6 +852,7 @@ impl Lowerer {
             }
             // A lexical array loan reads an existing owner. Only the owner's scope releases it.
             StatementKind::Binding { borrowed: true, .. }
+            | StatementKind::ArrayIndexCheck { .. }
             | StatementKind::ArrayRangeCheck { .. } => {}
             StatementKind::Binding {
                 id,

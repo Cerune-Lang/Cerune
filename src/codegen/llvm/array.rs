@@ -272,6 +272,20 @@ invalid:
 }
 "#;
 
+pub(super) const INDEX_CHECK: &str = r#"define internal void @cerune.array.check.index(i64 %length, i64 %index, ptr %failure) {
+entry:
+  %low = icmp slt i64 %index, 0
+  %high = icmp sge i64 %index, %length
+  %bad = or i1 %low, %high
+  br i1 %bad, label %fail, label %done
+fail:
+  call void @cerune.runtime.fail(ptr %failure, i64 11)
+  unreachable
+done:
+  ret void
+}
+"#;
+
 pub(super) const RANGE_CHECK: &str = r#"define internal void @cerune.array.check.range(i64 %length, i64 %start, i64 %end, ptr %failure) {
 entry:
   %low = icmp slt i64 %start, 0

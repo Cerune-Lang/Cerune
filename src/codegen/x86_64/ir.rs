@@ -163,6 +163,10 @@ pub enum Instruction {
         stride: usize,
         label: usize,
     },
+    ArrayIndexCheck {
+        length_offset: isize,
+        label: usize,
+    },
     ArrayRangeCheck {
         length_offset: isize,
         start_offset: isize,

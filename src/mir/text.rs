@@ -300,6 +300,9 @@ pub(super) fn instruction<R: Copy + std::fmt::Display>(i: &InstructionKind<R>) -
         InstructionKind::ArrayOpenSlot { value: v } => format!("array.open-slot {}", value(*v)),
         InstructionKind::ArrayRetain { value: v } => format!("array.retain {}", value(*v)),
         InstructionKind::ArrayFree { value: v } => format!("array.free {}", value(*v)),
+        InstructionKind::ArrayIndexCheck { length, index } => {
+            format!("array.index_check {} {}", value(*length), value(*index))
+        }
         InstructionKind::ArrayRangeCheck { length, start, end } => format!(
             "array.range_check {} {} {}",
             value(*length),

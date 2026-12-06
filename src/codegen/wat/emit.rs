@@ -332,6 +332,7 @@ fn emit_helper(
         Instruction::ArrayReserve { .. }
         | Instruction::ArrayAllocate { .. }
         | Instruction::ArrayAddress
+        | Instruction::ArrayIndexCheck
         | Instruction::ArrayRangeCheck => super::array::checked(instruction, origin, name, output),
         Instruction::ArgumentCount | Instruction::ArgumentGet => {
             super::arguments::located(instruction, origin, name, output)
@@ -498,6 +499,7 @@ fn emit_instruction(
         Instruction::ArrayReserve { .. }
         | Instruction::ArrayAllocate { .. }
         | Instruction::ArrayAddress
+        | Instruction::ArrayIndexCheck
         | Instruction::ArrayRangeCheck => unreachable!("checked arrays carry their source origin"),
         Instruction::ArrayInitAddress => {
             writeln!(output, "{prefix}call $cerune_array_init_address").unwrap()

@@ -58,6 +58,14 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
     } else if super::array::uses_range_check(module) {
         output.push_str(super::array::RANGE_CHECK);
     }
+    if module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i, Instruction::ArrayIndexCheck { .. }))
+    {
+        output.push_str(super::array::INDEX_CHECK);
+    }
 
     output.push('\n');
 
@@ -469,6 +477,20 @@ fn emit_instruction(
                 "  {} =l call $cerune_array_allocate(l {}, l {width}, l {stride}, {})",
                 temp(*dest),
                 operand(length, slots),
+                super::failure::arguments(*origin)
+            )
+            .unwrap();
+        }
+        Instruction::ArrayIndexCheck {
+            length,
+            index,
+            origin,
+        } => {
+            writeln!(
+                output,
+                "  call $cerune_array_check_index(l {}, l {}, {})",
+                operand(length, slots),
+                operand(index, slots),
                 super::failure::arguments(*origin)
             )
             .unwrap();

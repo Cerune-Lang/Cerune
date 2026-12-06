@@ -469,6 +469,12 @@ fn instruction(p: &Program, f: &Function, i: &Instruction) -> Result<(), Error> 
             dynamic(local(f, *value, o)?, o)?;
             Ok(())
         }
+        InstructionKind::ArrayIndexCheck { length, index } => {
+            for &v in [length, index] {
+                require(local(f, v, o)? == &I64, "index operand type", o)?;
+            }
+            Ok(())
+        }
         InstructionKind::ArrayRangeCheck { length, start, end } => {
             for &v in [length, start, end] {
                 require(local(f, v, o)? == &I64, "range operand type", o)?;
@@ -556,6 +562,7 @@ pub(super) fn reads(i: &InstructionKind) -> Vec<LocalId> {
         | InstructionKind::ArrayFree { value }
         | InstructionKind::StringManage { value, .. } => vec![*value],
         InstructionKind::ArrayInitialize { array, value } => vec![*array, *value],
+        InstructionKind::ArrayIndexCheck { length, index } => vec![*length, *index],
         InstructionKind::ArrayRangeCheck { length, start, end } => vec![*length, *start, *end],
     }
 }

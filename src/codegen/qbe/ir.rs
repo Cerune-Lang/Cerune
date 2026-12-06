@@ -147,6 +147,11 @@ pub enum Instruction {
         stride: usize,
         origin: FailureOrigin,
     },
+    ArrayIndexCheck {
+        length: Operand,
+        index: Operand,
+        origin: FailureOrigin,
+    },
     ArrayRangeCheck {
         length: Operand,
         start: Operand,

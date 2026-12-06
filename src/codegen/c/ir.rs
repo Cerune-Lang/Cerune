@@ -87,6 +87,11 @@ pub enum Statement {
         value: Expr,
         retain: bool,
     },
+    ArrayIndexCheck {
+        origin: Origin,
+        length: Expr,
+        index: Expr,
+    },
     ArrayRangeCheck {
         origin: Origin,
         length: Expr,

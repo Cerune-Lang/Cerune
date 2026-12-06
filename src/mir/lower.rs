@@ -435,6 +435,11 @@ impl<'a> Builder<'a> {
                     o,
                 );
             }
+            S::ArrayIndexCheck { length, index } => {
+                let length = self.expr(length)?;
+                let index = self.expr(index)?;
+                self.emit(InstructionKind::ArrayIndexCheck { length, index }, o);
+            }
             S::ArrayRangeCheck { length, start, end } => {
                 let length = self.expr(length)?;
                 let start = self.expr(start)?;

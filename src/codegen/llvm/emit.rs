@@ -133,6 +133,14 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     {
         output.push_str(super::array::RANGE_CHECK);
     }
+    if module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i.instruction, Instruction::ArrayIndexCheck { .. }))
+    {
+        output.push_str(super::array::INDEX_CHECK);
+    }
     if binary_stdout
         && !module.uses_strings
         && module.array_heap_limit.is_none()
@@ -422,6 +430,15 @@ fn emit_instruction(
                 "  {} = call i1 @cerune.array.release.owner.last(%cerune.array {})",
                 temp(*dest),
                 operand(*value)
+            )
+            .unwrap();
+        }
+        Instruction::ArrayIndexCheck { length, index } => {
+            writeln!(
+                output,
+                "  call void @cerune.array.check.index(i64 {}, i64 {}, ptr {failure})",
+                operand(*length),
+                operand(*index)
             )
             .unwrap();
         }

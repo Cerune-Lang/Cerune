@@ -254,6 +254,7 @@ fn emit_instruction(
         Instruction::ReadLine => reporter.input(output),
         Instruction::Flush => reporter.flush(output),
         Instruction::ArrayAllocate { .. }
+        | Instruction::ArrayIndexCheck { .. }
         | Instruction::ArrayRangeCheck { .. }
         | Instruction::DynamicArrayAddress { .. }
         | Instruction::ArrayInitAddress { .. }

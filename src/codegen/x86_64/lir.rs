@@ -182,6 +182,7 @@ fn body(
         let helper = match i {
             ArrayReserve { label, .. }
             | ArrayAllocate { label, .. }
+            | ArrayIndexCheck { label, .. }
             | ArrayRangeCheck { label, .. }
             | DynamicArrayAddress { label, .. }
             | LoadStringByte { label, .. }
@@ -322,6 +323,7 @@ fn body(
                 stack(*name_offset, 1)?;
                 stack(*text_offset, 1)?;
             }
+            ArrayIndexCheck { length_offset, .. } => stack(*length_offset, 1)?,
             ArrayRangeCheck {
                 length_offset,
                 start_offset,

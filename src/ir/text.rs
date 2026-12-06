@@ -135,6 +135,7 @@ pub fn emit(program: &Program) -> String {
     for (index, function) in program.function_definitions.iter().enumerate() {
         if let Some(kind) = function.lowering {
             let name = match kind {
+                super::LoweringKind::SliceView => "slice-view",
                 super::LoweringKind::AggregateEquality => "aggregate-equality",
                 super::LoweringKind::AggregateDisplay => "aggregate-display",
                 super::LoweringKind::MatchBinding => "match-binding",
@@ -253,6 +254,13 @@ fn emit_statement(statement: &Statement, indent: usize, program: &Program, outpu
             )
             .unwrap();
             emit_expr(value, program, output);
+            output.push('\n');
+        }
+        StatementKind::ArrayIndexCheck { length, index } => {
+            write!(output, "{prefix}{node}array.check-index ").unwrap();
+            emit_expr(length, program, output);
+            output.push_str(", ");
+            emit_expr(index, program, output);
             output.push('\n');
         }
         StatementKind::ArrayRangeCheck { length, start, end } => {

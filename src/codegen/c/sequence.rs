@@ -36,6 +36,11 @@ fn statements(body: &mut [Statement], temporaries: &mut Vec<Type>, counted: &[bo
                 expression(array, temporaries, counted);
                 expression(value, temporaries, counted);
             }
+            Statement::ArrayIndexCheck { length, index, .. } => {
+                for value in [length, index] {
+                    expression(value, temporaries, counted);
+                }
+            }
             Statement::ArrayRangeCheck {
                 length, start, end, ..
             } => {

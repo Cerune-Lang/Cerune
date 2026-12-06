@@ -65,6 +65,20 @@ pub(super) fn checked(
             );
             out.push_str("    (if (i64.ge_u (local.get $index) (i64.load offset=16 (local.get $owner))) (then unreachable))\n    (call $cerune_array_element_address (local.get $owner) (local.get $index))\n  )\n");
         }
+        Instruction::ArrayIndexCheck => {
+            writeln!(
+                out,
+                "  (func ${name} (param $length i64) (param $index i64)"
+            )
+            .unwrap();
+            super::failure::emit_if(
+                "    (i32.or (i64.lt_s (local.get $index) (i64.const 0)) (i64.ge_s (local.get $index) (local.get $length)))\n",
+                FailureCode::ArrayIndexOutOfBounds,
+                origin,
+                out,
+            );
+            out.push_str("  )\n");
+        }
         Instruction::ArrayRangeCheck => {
             writeln!(
                 out,

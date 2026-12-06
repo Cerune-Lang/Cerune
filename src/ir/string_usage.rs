@@ -70,6 +70,9 @@ fn string_statement(statement: &Statement) -> Option<Span> {
         | StatementKind::ArrayRangeCheck { length, start, end } => string_expr(length)
             .or_else(|| string_expr(start))
             .or_else(|| string_expr(end)),
+        StatementKind::ArrayIndexCheck { length, index } => {
+            string_expr(length).or_else(|| string_expr(index))
+        }
         StatementKind::ArrayOpenSlot { value }
         | StatementKind::ArrayRetain { value }
         | StatementKind::ArrayFree { value } => string_expr(value),

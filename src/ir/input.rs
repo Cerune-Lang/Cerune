@@ -60,6 +60,10 @@ pub(super) fn visit_body(
                 visit_expr(start, f);
                 visit_expr(end, f);
             }
+            StatementKind::ArrayIndexCheck { length, index } => {
+                visit_expr(length, f);
+                visit_expr(index, f);
+            }
             StatementKind::ArrayOpenSlot { value }
             | StatementKind::ArrayRetain { value }
             | StatementKind::ArrayFree { value }

@@ -160,6 +160,10 @@ pub enum InstructionKind<R = LocalId> {
     ArrayFree {
         value: R,
     },
+    ArrayIndexCheck {
+        length: R,
+        index: R,
+    },
     ArrayRangeCheck {
         length: R,
         start: R,

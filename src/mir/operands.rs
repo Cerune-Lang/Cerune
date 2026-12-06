@@ -185,6 +185,10 @@ impl<R: Copy> I<R> {
             I::ArrayOpenSlot { value } => I::ArrayOpenSlot { value: f(*value) },
             I::ArrayRetain { value } => I::ArrayRetain { value: f(*value) },
             I::ArrayFree { value } => I::ArrayFree { value: f(*value) },
+            I::ArrayIndexCheck { length, index } => I::ArrayIndexCheck {
+                length: f(*length),
+                index: f(*index),
+            },
             I::ArrayRangeCheck { length, start, end } => I::ArrayRangeCheck {
                 length: f(*length),
                 start: f(*start),

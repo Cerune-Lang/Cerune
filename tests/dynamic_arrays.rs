@@ -1364,3 +1364,60 @@ fn borrowed_parameters_read_without_element_storage_and_copy_on_request() {
     assert_eq!(compare(mixed, 16).unwrap(), "21\n7\n42\n");
     failure(mixed, 15, "allocation-limit-exceeded", "");
 }
+
+#[test]
+fn borrowed_range_reads_and_copies_only_selected_elements() {
+    let source = include_str!("../examples/dynamic_arrays/slice_argument.ceru");
+    assert_eq!(compare(source, 40).unwrap(), "50\n[20, 30]\n");
+    failure(source, 39, "allocation-limit-exceeded", "50\n");
+    let nested = r#"
+        fn first(borrow x:[i64])->i64{return x[0];}
+        fn show(borrow x:[i64])->void {
+            print(array_len(x)); print(first(borrow x[1 .. 2]));
+            print(array_copy_range(x, 0, 1));
+            for (v:infer in borrow x[1 .. 2]) {print(v);}
+        }
+        fn length(borrow x:[i64])->i64{return array_len(x);}
+        a:[i64]=array_copy([10,20,30,40]);
+        show(borrow a[1 .. 3]); print(length(borrow a[4 .. 4]));
+    "#;
+    assert_eq!(compare(nested, 40).unwrap(), "2\n30\n[20]\n30\n0\n");
+}
+
+#[test]
+fn borrowed_range_checks_relative_bounds_before_later_effects() {
+    let base = "fn bound(i:i64)->i64{print(i);return i;} fn read(borrow x:[i64],i:i64)->i64{return x[i];} a:[i64]=array_copy([10,20,30]);";
+    for (call, code, output, excerpt) in [
+        (
+            "read(borrow a[bound(2) .. bound(1)],bound(0))",
+            "array-range-out-of-bounds",
+            "2\n1\n",
+            "borrow a[bound(2) .. bound(1)]",
+        ),
+        (
+            "read(borrow a[bound(0) .. bound(1)],bound(1))",
+            "array-index-out-of-bounds",
+            "0\n1\n1\n",
+            "x[i]",
+        ),
+        (
+            "read(borrow a[1 .. 2],9223372036854775807)",
+            "array-index-out-of-bounds",
+            "",
+            "x[i]",
+        ),
+        (
+            "read(borrow a[1 .. 2],-1)",
+            "array-index-out-of-bounds",
+            "",
+            "x[i]",
+        ),
+    ] {
+        let src = format!("{base}print({call});");
+        let error = compare(&src, 24).unwrap_err();
+        let failure = error.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), code);
+        assert_eq!(error.output(), output);
+        assert_eq!(&src[failure.span.start()..failure.span.end()], excerpt);
+    }
+}

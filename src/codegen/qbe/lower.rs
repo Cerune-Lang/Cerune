@@ -287,6 +287,19 @@ impl Lowerer<'_> {
                 });
                 false
             }
+            cerune_ir::StatementKind::ArrayIndexCheck { length, index } => {
+                let (_, length) = self.lower_scalar_expr(length);
+                let (_, index) = self.lower_scalar_expr(index);
+                self.instructions.push(Instruction::ArrayIndexCheck {
+                    length,
+                    index,
+                    origin: FailureOrigin {
+                        node: statement.id,
+                        span: statement.span,
+                    },
+                });
+                false
+            }
             cerune_ir::StatementKind::ArrayRangeCheck { length, start, end } => {
                 let (_, length) = self.lower_scalar_expr(length);
                 let (_, start) = self.lower_scalar_expr(start);
@@ -1680,6 +1693,7 @@ fn collect_slots(
             | cerune_ir::StatementKind::ArrayOpenSlot { .. }
             | cerune_ir::StatementKind::ArrayRetain { .. }
             | cerune_ir::StatementKind::ArrayFree { .. }
+            | cerune_ir::StatementKind::ArrayIndexCheck { .. }
             | cerune_ir::StatementKind::ArrayRangeCheck { .. } => {}
             cerune_ir::StatementKind::Binding { id, name, ty, .. } => {
                 let count = name_counts.entry(name.clone()).or_default();

@@ -131,6 +131,7 @@ impl FunctionDefinition {
                 | LoweringKind::MatchBinding
                 | LoweringKind::MatchSelect
                 | LoweringKind::OwnershipExpression
+                | LoweringKind::SliceView
                 | LoweringKind::OwnershipRetain,
             ) => ArgumentOwnership::Borrowed,
         }
@@ -139,6 +140,7 @@ impl FunctionDefinition {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoweringKind {
+    SliceView,
     AggregateEquality,
     AggregateDisplay,
     MatchBinding,
@@ -208,6 +210,10 @@ pub enum StatementKind {
     /// 最後の所有を外した後、要素を解放済みの領域を回収します。
     ArrayFree {
         value: Expr,
+    },
+    ArrayIndexCheck {
+        length: Expr,
+        index: Expr,
     },
     ArrayRangeCheck {
         length: Expr,

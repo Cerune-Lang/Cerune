@@ -458,6 +458,21 @@ fn emit_statement(
             emit_expr(value, module, output);
             output.push_str(");\n");
         }
+        Statement::ArrayIndexCheck {
+            origin,
+            length,
+            index,
+        } => {
+            writeln!(output, "{prefix}{{").unwrap();
+            for (name, value) in [("length", length), ("index", index)] {
+                write!(output, "{prefix}    int64_t {name} = ").unwrap();
+                emit_expr(value, module, output);
+                output.push_str(";\n");
+            }
+            write!(output, "{prefix}    if (index < 0 || index >= length) cerune_runtime_fail(\"array-index-out-of-bounds\"").unwrap();
+            super::failure::argument(*origin, output);
+            writeln!(output, ");\n{prefix}}}").unwrap();
+        }
         Statement::ArrayRangeCheck {
             origin,
             length,
@@ -1473,6 +1488,10 @@ impl RuntimeSupport {
                 self.include_expr(array);
                 self.include_expr(value);
             }
+            Statement::ArrayIndexCheck { length, index, .. } => {
+                self.include_expr(length);
+                self.include_expr(index);
+            }
             Statement::ArrayRangeCheck {
                 length, start, end, ..
             } => {
@@ -1832,7 +1851,7 @@ fn statement_uses_bool(statement: &Statement) -> bool {
         Statement::ArrayInitialize { array, value } => {
             array.ty == Type::Bool || value.ty == Type::Bool
         }
-        Statement::ArrayRangeCheck { .. } => false,
+        Statement::ArrayIndexCheck { .. } | Statement::ArrayRangeCheck { .. } => false,
         Statement::ArrayOpenSlot { value } | Statement::ArrayManage { value, .. } => {
             value.ty == Type::Bool
         }

@@ -74,6 +74,7 @@ pub enum Instruction {
         width: u64,
         stride: usize,
     },
+    ArrayIndexCheck,
     ArrayRangeCheck,
     ArrayAddress,
     ArrayInitAddress,

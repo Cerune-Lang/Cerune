@@ -971,6 +971,19 @@ fn execute_until_event(
                     }
                 }
             }
+            InstructionKind::ArrayIndexCheck => {
+                let index = at_instruction(pop_i64(stack), pc)?;
+                let length = at_instruction(pop_i64(stack), pc)?;
+                if index < 0 || index >= length {
+                    return Err(VmError::new(
+                        VmErrorKind::ArrayIndexOutOfBounds {
+                            index,
+                            length: usize::try_from(length).unwrap_or_default(),
+                        },
+                        pc,
+                    ));
+                }
+            }
             InstructionKind::ArrayRangeCheck => {
                 let end = at_instruction(pop_i64(stack), pc)?;
                 let start = at_instruction(pop_i64(stack), pc)?;
