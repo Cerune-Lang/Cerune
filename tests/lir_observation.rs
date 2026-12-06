@@ -50,17 +50,6 @@ fn examples_have_deterministic_lir_and_machine_generation() {
                     lir::emit(&x86_64::lower_mir(p, target).unwrap()).unwrap()
                 );
                 assert_eq!(m, before);
-                if let Some(span) = hir.first_database_span() {
-                    assert!(text.contains("DatabaseRun"));
-                    for diagnostic in [
-                        x86_64::emit_asm_from_lir(&m, true).unwrap_err(),
-                        x86_64::emit_object_from_lir(&m, true).unwrap_err(),
-                    ] {
-                        assert!(diagnostic.message().contains("db.run"));
-                        assert_eq!(diagnostic.primary_span(), Some(span));
-                    }
-                    continue;
-                }
                 assert_eq!(
                     x86_64::emit_asm_from_lir(&m, true).unwrap(),
                     x86_64::emit_asm_from_mir(p, target, true).unwrap()

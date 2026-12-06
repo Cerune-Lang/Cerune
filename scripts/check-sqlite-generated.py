@@ -1,4 +1,4 @@
-"""Compare generated C, LLVM, QBE and WAT programs with the IR executor on separate SQLite files."""
+"""Compare generated C, LLVM, QBE, WAT and Native programs with the IR executor on separate SQLite files."""
 from contextlib import closing
 import argparse
 import json
@@ -53,7 +53,7 @@ def link(args, source, exe, *companions):
     windows = args.target == "x86_64-pc-windows-msvc"
     libs = (["-D_CRT_SECURE_NO_WARNINGS", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ldbghelp", "-ladvapi32", "-lbcrypt"]
             if windows else ["-lgcc_s", "-lutil", "-lrt", "-lpthread", "-lm", "-ldl", "-lc"])
-    if windows and source.suffix in (".ll", ".s"):
+    if windows and source.suffix in (".ll", ".s", ".o"):
         libs.append("-llegacy_stdio_definitions")
     checked([args.cc, "--target=" + args.target, "-std=c11", "-I", EXAMPLE.parents[2] / "src/runtime/db/abi", source, *companions, args.archive, *libs, "-o", exe])
 
@@ -92,15 +92,17 @@ def compare(args, directory, source, expected, stored, *, write=True, heap=None,
     windows = args.target == "x86_64-pc-windows-msvc"
     entry = directory / "main.ceru"
     entry.write_text(source, encoding="utf-8")
-    source_file = directory / {"c": "program.c", "llvm": "program.ll", "qbe": "program.ssa", "wat": "program.wat"}[args.route]
+    source_file = directory / {"c": "program.c", "llvm": "program.ll", "qbe": "program.ssa", "wat": "program.wat",
+                               "native-asm": "program.s", "native-obj": "program.o"}[args.route]
     exe = directory / ("program.exe" if windows else "program")
     options = [] if heap is None else [heap_flag, str(heap)]
     target = [] if args.route == "wat" else ["--target", args.target]
-    checked([args.cerune, "emit-" + args.route, entry, *target, *(["--with-trace"] if trace else []), *options, "-o", source_file])
+    emit = {"native-asm": "emit-asm", "native-obj": "emit-obj"}.get(args.route, "emit-" + args.route)
+    checked([args.cerune, emit, entry, *target, *(["--ssa"] if args.ssa else []), *(["--with-trace"] if trace else []), *options, "-o", source_file])
     companions = []
     if args.route == "qbe":
         source_file = assemble_qbe(args, source_file, source_file.with_suffix(".s"))
-    if args.route in ("llvm", "qbe") and trace:
+    if args.route in ("llvm", "qbe", "native-asm", "native-obj") and trace:
         runtime = directory / "trace.c"
         checked([args.cerune, "emit-trace-runtime", "-o", runtime])
         companions.append(runtime)
@@ -143,13 +145,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cerune", type=Path)
     parser.add_argument("--qbe", help="path to the QBE 1.3 executable")
-    parser.add_argument("--route", choices=["c", "llvm", "qbe", "wat", "native-abi"])
+    parser.add_argument("--route", choices=["c", "llvm", "qbe", "wat", "native-abi", "native-asm", "native-obj"])
     parser.add_argument("--native-abi", type=Path, help="sqlite_native_abi probe generator")
     parser.add_argument("--wat-host", type=Path)
     parser.add_argument("--cc")
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--target", choices=["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"], required=True)
+    parser.add_argument("--ssa", action="store_true")
     args = parser.parse_args()
+    if args.ssa and args.route not in ("native-asm", "native-obj"):
+        parser.error("--ssa requires a Native source route")
     if args.route != "native-abi" and not args.cerune:
         parser.error("Cerune source tests require --cerune")
     if args.cerune:
@@ -186,7 +191,7 @@ def check_route(args):
                 check_report(args, directory, "-DCERUNE_NATIVE_DB_CALLS", emitted / filename)
             print(f"{args.target}: Native assembly and object calls matched SQLite commit, rollback and source reports")
             return
-        if args.route != "wat":
+        if args.route in ("c", "llvm", "qbe"):
             check_report(args, root)
         launch, config = compare(args, root / "storage", EXAMPLE.read_text(encoding="utf-8"),
                               b"NULL\n-7\n1.5\n6\n[0, 255]\n", 1, write=False, trace=True)
@@ -206,6 +211,7 @@ match env::arg(0) { env::Argument::Value {text: t} => { print(t); }, env::Argume
         if args.route == "wat":
             module = launch[1].read_text(encoding="utf-8")
             assert module.count('(export "') == 1 and '(export "main"' in module
+        if args.route in ("wat", "native-asm", "native-obj"):
             long_values = EXAMPLE.read_text(encoding="utf-8").replace("桜", "abcdefgh桜").replace(
                 "[0u8, 255u8]", "[0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 255u8]")
             compare(args, root / "chunks", long_values.replace("print(byte_len(text));", "print(text);"),
@@ -214,6 +220,26 @@ match env::arg(0) { env::Argument::Value {text: t} => { print(t); }, env::Argume
         repeated = imports + "\nfn show() -> void {\n" + body + "\n}\nfn main() -> void { show(); show(); }\n"
         compare(args, root / "reuse", repeated, b"NULL\n-7\n1.5\n6\n[0, 255]\n" * 2,
                 1, write=False, heap=6, trace=True)
+        if args.route in ("native-asm", "native-obj"):
+            checks = [
+                ("CREATE TABLE another(n)", "ddl"),
+                ("ATTACH ':memory:' AS another", "attach"),
+                ("PRAGMA user_version", "pragma"),
+                ("SELECT load_extension('never-loaded')", "extension"),
+            ]
+            denied_batch = imports + """
+fn check(sql: string) -> void {
+    update: db::Statement = db::Statement {sql: "UPDATE t SET n=n+?1", parameters: array_copy([db::Value::Integer {value: 1}])};
+    restricted: db::Statement = db::Statement {sql: sql, parameters: array_repeat::<db::Value>(db::Value::Null {}, 0)};
+    request: db::Request = db::Request {statements: array_copy([update, restricted]), finish: db::Finish::Commit {}};
+    result: db::Outcome = database::run(request);
+    print(result.failure.reason);
+    print(result.failure.denied);
+    print(result.failure.statement_index);
+}
+""" + "\n".join(f"check({json.dumps(sql)});" for sql, _ in checks)
+            expected = "".join(f"permission-denied\n{permission}\n1\n" for _, permission in checks)
+            compare(args, root / "permissions", denied_batch, expected.encode(), 1, trace=True)
         select = TRANSACTION.replace("SECOND_SQL", "SELECT n FROM t WHERE n=?1")
         for finish, stored in [("Commit", 3), ("Rollback", 1)]:
             compare(args, root / finish, select.replace("FINISH", finish), b"before\n2\nafter\n", stored)
@@ -226,6 +252,12 @@ match env::arg(0) { env::Argument::Value {text: t} => { print(t); }, env::Argume
         wrapped = select.replace("FINISH", "Commit").replace("database::run(request)", "query(request)")
         wrapped = wrapped.replace("a: db::Statement", "fn query(r: db::Request) -> db::Outcome { return database::run(r); }\na: db::Statement", 1)
         compare(args, root / "wrapped-limit", wrapped, b"before\n", 1, heap=4, trace=True, stop_at="database::run(r)")
+        if args.route in ("native-asm", "native-obj"):
+            params = ", ".join(f"v{i}: i64" for i in range(8))
+            many_args = wrapped.replace("query(request)", "query(1, 2, 3, 4, 5, 6, 7, 8, request)").replace(
+                "fn query(r: db::Request)", f"fn query({params}, r: db::Request)").replace(
+                "return database::run(r);", "print(v0 + v1 + v2 + v3 + v4 + v5 + v6 + v7); return database::run(r);")
+            compare(args, root / "stack-arguments", many_args, b"before\n36\n2\nafter\n", 3, trace=True)
         many_rows = " UNION ALL ".join(["SELECT ?1"] * 24)
         compare(args, root / "array-limit", TRANSACTION.replace("SECOND_SQL", many_rows).replace("FINISH", "Commit"),
                 b"before\n", 1, heap=1024, heap_flag="--array-heap-limit", stop_at="database::run(request)")

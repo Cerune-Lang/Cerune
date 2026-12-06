@@ -2,7 +2,7 @@
 
 [日本語](sqlite.ja.md)
 
-Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. Generated LLVM and QBE use the same runtime. Generated WAT uses the same SQLite adapter through the [reference host](wat-database-host.en.md). Native `emit-lir` displays `DatabaseRun` with the request and outcome type IDs, stack offsets, MIR instruction and source location, including with `--ssa`. SQLite execution from ASM and Object is pending.
+Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. Generated LLVM and QBE use the same runtime. Generated WAT uses the same SQLite adapter through the [reference host](wat-database-host.en.md). Native assembly and object files link against the same target runtime.
 
 ### Try a SELECT
 
@@ -101,6 +101,28 @@ cargo run --locked -- emit-wat examples/sqlite/query.ceru -o target/query.wat
 cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- target/query.wat --db-config db.json --
 ```
 
+### Run the same example as a Native object
+
+`emit-lir` displays the request and outcome type IDs, stack offsets and source location of `DatabaseRun`. `emit-obj` encodes the machine instructions with SASHIMI. To inspect the assembly, use `emit-asm` with the same target. Add `--ssa` to any of these commands to inspect or run the SSA route.
+
+**Linux x86-64**
+
+```sh
+cargo run --quiet -- emit-obj examples/sqlite/query.ceru --target x86_64-unknown-linux-gnu -o target/query.o
+clang target/query.o target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o target/query
+target/query --cerune-runtime-v1 --db-config db.json --
+```
+
+**Windows x64 (MSVC / Windows SDK)**
+
+```powershell
+cargo run --quiet -- emit-obj examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.obj
+clang target/query.obj target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+.\target\query.exe --cerune-runtime-v1 --db-config db.json --
+```
+
+The generated code passes SQL and bound values to SQLite. SQLite returns each row to a generated function that creates the Cerune strings and arrays before commit. If the row exceeds the string or array limit, SQLite rolls back the update and the program reports the source location of the call.
+
 ### Verify Native calls to the SQLite runtime
 
 The Native ABI probe asks SASHIMI to produce assembly and an object from the same instructions. The test links each with the SQLite runtime, initializes a separate database and executes `UPDATE … RETURNING`. Rejecting the converted row rolls back the update. Running the request again on the same connection commits it. The test also reads back the NodeId, SourceId and byte range. A C driver supplies the SQL and parameters.
@@ -110,7 +132,7 @@ The Native ABI probe asks SASHIMI to produce assembly and an object from the sam
 | Linux x86-64 | Pass the data pointer and length in RDI and RSI | Copy the origin onto the stack |
 | Windows x64 | Put the address of the 16-byte pointer/length pair in RCX | Pass a pointer to a 16-byte-aligned copy as the fifth argument |
 
-[Generated call instructions](../../experiments/sqlite/native_abi.rs) · [SQL and row conversion fixture](../../tests/fixtures/sqlite/report.c)
+[Generated call instructions](../../src/codegen/x86_64/database/calls.rs) · [SQL and row conversion fixture](../../tests/fixtures/sqlite/report.c)
 
 ## Statements and values
 
@@ -150,7 +172,7 @@ Host limits cover the total number of statements, SQL bytes, parameter count and
 
 ## Reading a result
 
-`Outcome.results` holds rows for completed statements. `Outcome.report` holds each SQL SHA-256, NodeId, SourceId and byte span, completion flag, row/cell/byte counts and SQLite's change count. The transaction outcome records whether changes became durable. A failure identifies the statement index, phase, reason and, where available, SQLite extended error code and denied operation. Oversized SQL skips digest calculation.
+In Cerune, `db::Outcome.results` holds rows for completed statements. Read `failure` and `rollback_failure` for details of unsuccessful operations. The host receives `Outcome.report` from the SQLite adapter. It holds each SQL SHA-256, NodeId, SourceId and byte span, completion flag, row/cell/byte counts and SQLite's change count. The transaction outcome records whether changes became durable. A failure identifies the statement index, phase, reason and, where available, SQLite extended error code and denied operation. Oversized SQL skips digest calculation.
 
 Report JSON omits SQL text, bound values and returned cells. A reader can display a saved report without opening a database. Route comparisons start each database with the same schema and rows and compare ordered results and persistent changes after commit or rollback. Each of the four executors and the Rust adapter runs the same UPDATE and follow-up statement on a fresh file. The files use 4096-byte and 8192-byte pages. Tests compare returned rows, failures, change counts and the contents after reopening each file for commit, requested rollback and a rejected duplicate key.
 

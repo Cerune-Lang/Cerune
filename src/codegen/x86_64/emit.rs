@@ -21,10 +21,12 @@ pub(super) fn build_configured(
 ) -> NativeProgram {
     let files = super::files::used(module) && file_connection;
     let process = super::process::used(module);
-    let arguments = super::arguments::used(module) || files || process;
+    let database = super::database::used(module);
+    let arguments = super::arguments::used(module) || files || process || database;
     let mut reporter = Reporter::new(module.target);
     let mut output = NativeProgram::new(module.target);
     output.trace_rows = trace.then(Default::default);
+    output.database_calls = database;
     if annotate {
         output.comment("cerune-asm-origins v1: UTF-8 byte ranges, end exclusive");
         output.comment("cerune-origin: synthetic");
@@ -68,7 +70,13 @@ pub(super) fn build_configured(
         super::files::append(&mut output, module.uses_binary_files());
     }
     if process {
-        super::process::append(&mut output, module, files);
+        super::process::append(&mut output, module);
+    }
+    if database {
+        super::database::append(module, &mut output);
+    }
+    if process || database {
+        super::process::entry::append(&mut output, files, process, database);
     }
     for function in &module.functions {
         emit_function(function, module, annotate, &mut reporter, &mut output);
@@ -154,7 +162,7 @@ pub(super) fn build_configured(
     emit_epilogue(module.frame_size, true, &mut output);
 
     if arguments {
-        super::arguments::append_entry_with_files(&mut output, files, process);
+        super::arguments::append_entry_with_files(&mut output, files, process, database);
     }
     if !reporter.data.is_empty() {
         output.push(EntryKind::Section(Section::ReadOnlyData));
@@ -167,7 +175,7 @@ pub(super) fn build_configured(
         }
     }
     if trace {
-        super::trace::finish(&mut output, arguments, files, process);
+        super::trace::finish(&mut output, arguments, files, process, database);
     }
     output
 }
@@ -326,7 +334,13 @@ fn emit_instruction(
         Instruction::ArgumentCount => reporter.argument(false, output),
         Instruction::ArgumentGet => reporter.argument(true, output),
         Instruction::ReadLine => reporter.input(output),
-        Instruction::DatabaseRun { .. } => unreachable!("checked before machine generation"),
+        Instruction::DatabaseRun { .. } => super::database::emit(
+            output,
+            module,
+            instruction,
+            reporter.origin,
+            label_prefix == "main",
+        ),
         Instruction::ProcessRun { .. } => {
             super::process::emit(output, module, instruction, reporter)
         }
@@ -1131,6 +1145,10 @@ fn emit_instruction(
         } => {
             super::call::enter(module, *function_id, reporter.origin, output);
             super::trace::function("call", module, *function_id, reporter.origin, output);
+            let db_site = output.database_calls && module.source_functions[*function_id];
+            if db_site {
+                output.emit(Opcode::Sub64, [Operand::Immediate(16), r64(4)]);
+            }
             let mut locations = super::abi::Arguments::new(module.target);
             for argument in arguments {
                 let location = locations.next(matches!(
@@ -1177,7 +1195,17 @@ fn emit_instruction(
                 &function_name(&module.functions[*function_id]).to_string(),
                 Linkage::Local,
             );
+            // Keep the caller site beyond stack arguments and Win64 shadow space.
+            let saved_site = address(4, None, locations.stack_bytes() as i128);
+            if db_site {
+                output.emit(Opcode::Mov64, [r64(15), saved_site.clone()]);
+                super::database::set_site(output, reporter.origin, 15);
+            }
             output.emit(Opcode::Call, [Operand::Symbol(symbol)]);
+            if db_site {
+                output.emit(Opcode::Mov64, [saved_site, r64(15)]);
+                output.emit(Opcode::Add64, [Operand::Immediate(16), r64(4)]);
+            }
             super::call::leave(module, *function_id, output);
         }
 

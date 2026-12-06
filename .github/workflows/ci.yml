@@ -196,13 +196,15 @@ jobs:
         run: |
           cargo build --locked --features sqlite --bin cerune
           python3 scripts/check-sqlite-generated.py --route wat --target x86_64-unknown-linux-gnu --cerune target/debug/cerune --wat-host target/wat-host/debug/cerune-wat-host
-      - name: Run Native SQLite ABI calls from assembly and object
+      - name: Compare SQLite from Native assembly and object with IR
         if: ${{ matrix.suite == 'native' }}
         shell: bash
         run: |
-          cargo build --locked --example sqlite_native_abi
+          cargo build --locked --features sqlite --bin cerune --example sqlite_native_abi
           cargo rustc --locked --lib --features sqlite-c-abi --crate-type staticlib
           python3 scripts/check-sqlite-generated.py --route native-abi --target x86_64-unknown-linux-gnu --cc clang --native-abi target/debug/examples/sqlite_native_abi --archive target/debug/libcerune_lang.a
+          python3 scripts/check-sqlite-generated.py --route native-asm --target x86_64-unknown-linux-gnu --cc clang --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
+          python3 scripts/check-sqlite-generated.py --route native-obj --target x86_64-unknown-linux-gnu --cc clang --ssa --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
       - name: Compare Native arguments, file semantics, and OS connections
         if: ${{ matrix.suite == 'native' }}
         shell: bash
@@ -445,15 +447,19 @@ jobs:
           cargo build --locked --features sqlite --bin cerune
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check-sqlite-generated.py --route wat --target x86_64-pc-windows-msvc --cerune target/debug/cerune.exe --wat-host target/wat-host/debug/cerune-wat-host.exe
-      - name: Run Native SQLite ABI calls from assembly and object
+      - name: Compare SQLite from Native assembly and object with IR
         if: ${{ matrix.suite == 'native' }}
         shell: pwsh
         run: |
-          cargo build --locked --example sqlite_native_abi
+          cargo build --locked --features sqlite --bin cerune --example sqlite_native_abi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo rustc --locked --lib --features sqlite-c-abi --crate-type staticlib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check-sqlite-generated.py --route native-abi --target x86_64-pc-windows-msvc --cc clang --native-abi target/debug/examples/sqlite_native_abi.exe --archive target/debug/cerune_lang.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-sqlite-generated.py --route native-asm --target x86_64-pc-windows-msvc --cc clang --cerune target/debug/cerune.exe --archive target/debug/cerune_lang.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-sqlite-generated.py --route native-obj --target x86_64-pc-windows-msvc --cc clang --ssa --cerune target/debug/cerune.exe --archive target/debug/cerune_lang.lib
       - name: Compare Native arguments, file semantics, and OS connections
         if: ${{ matrix.suite == 'native' }}
         shell: pwsh

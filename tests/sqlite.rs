@@ -643,18 +643,12 @@ print("after");
 
 #[test]
 fn database_operation_is_rejected_by_routes_without_a_database_connection() {
-    use cerune_lang::{codegen, mir, modules};
+    use cerune_lang::{codegen, modules};
     let hir = modules::from_source(include_str!("../examples/sqlite/query.ceru"))
         .unwrap()
         .to_ir()
         .unwrap();
     for diagnostic in [
-        codegen::x86_64::emit_asm_from_mir(
-            &mir::lower(&hir).unwrap(),
-            codegen::x86_64::Target::X86_64UnknownLinuxGnu,
-            true,
-        )
-        .unwrap_err(),
         codegen::c::emit_c(&hir).unwrap_err(),
         codegen::llvm::emit_llvm(&hir).unwrap_err(),
         codegen::qbe::emit_qbe(&hir).unwrap_err(),

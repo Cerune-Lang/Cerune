@@ -5,7 +5,12 @@ fn startup(o: &mut NativeProgram, code: &str) {
     call(o, "cerune_process_startup_failed", &[slot(128), slot(136)]);
     o.emit(Opcode::Undefined, []);
 }
-pub(super) fn append(o: &mut NativeProgram, files: bool) {
+pub(in crate::codegen::x86_64) fn append(
+    o: &mut NativeProgram,
+    files: bool,
+    process: bool,
+    database: bool,
+) {
     o.push(EntryKind::Section(Section::ReadOnlyData));
     for (n, t) in [
         ("configure", "configure"),
@@ -31,6 +36,10 @@ pub(super) fn append(o: &mut NativeProgram, files: bool) {
         o.label(&format!(".Lprocess_text_{}", n.replace('-', "_")));
         o.push(EntryKind::CString(t.into()));
     }
+    if database {
+        o.label(".Lprocess_text_invalid_db_config");
+        o.push(EntryKind::CString("invalid-db-config".into()));
+    }
     o.label(".Lprocess_host");
     for _ in 0..4 {
         o.push(EntryKind::Data64(0));
@@ -40,10 +49,14 @@ pub(super) fn append(o: &mut NativeProgram, files: bool) {
         ("marker", "--cerune-runtime-v1"),
         ("root", "--file-root"),
         ("config", "--process-config"),
+        ("db", "--db-config"),
         ("delimiter", "--"),
         ("mode", "rb"),
         ("empty", ""),
     ] {
+        if n == "db" && !database {
+            continue;
+        }
         o.label(&format!(".Lprocess_text_{}", n.replace('-', "_")));
         if linux(o) {
             o.push(EntryKind::CString(t.into()));
@@ -106,8 +119,14 @@ pub(super) fn append(o: &mut NativeProgram, files: bool) {
     label(o, "diagnostic_exit");
     call(o, "_Exit", &[imm(1)]);
     o.emit(Opcode::Undefined, []);
-    parse(o, files);
-    connect(o);
+    parse(o, files, process, database);
+    if database {
+        connect(o, true);
+    }
+    if !process {
+        return;
+    }
+    connect(o, false);
     start(o, "cerune_process_disconnect", 152, 0);
     let ctx = local(o, "cerune_process_context_value");
     o.emit(Opcode::Lea64, [ctx, r64(0)]);
@@ -120,11 +139,14 @@ pub(super) fn append(o: &mut NativeProgram, files: bool) {
     call(o, "cerune_process_check", &[slot(136), imm(0), slot(128)]);
     finish(o, 152);
 }
-fn parse(o: &mut NativeProgram, files: bool) {
+fn parse(o: &mut NativeProgram, files: bool, process: bool, database: bool) {
     let cmp = if linux(o) { "strcmp" } else { "wcscmp" };
     start(o, "cerune_process_parse", 232, 2);
     for n in [144, 152] {
         mov(o, imm(0), slot(n));
+    }
+    if database {
+        mov(o, imm(0), slot(192));
     }
     mov(o, imm(2), slot(160));
     compare(o, slot(128), 1);
@@ -145,18 +167,25 @@ fn parse(o: &mut NativeProgram, files: bool) {
     call(o, cmp, &[slot(168), slot(176)]);
     test(o);
     branch(o, Opcode::JumpE, "parse_done");
-    for (n, d) in [("config", 152), ("root", 144)] {
-        if n == "root" && !files {
+    let settings = [
+        ("config", 152, process),
+        ("db", 192, database),
+        ("root", 144, files),
+    ];
+    for (n, _, enabled) in settings {
+        if !enabled {
             continue;
         }
         literal(o, n, 176);
         call(o, cmp, &[slot(168), slot(176)]);
         test(o);
         branch(o, Opcode::JumpE, &format!("parse_{n}"));
-        let _ = d;
     }
     branch(o, Opcode::Jump, "parse_unknown");
-    for (n, d) in [("config", 152), ("root", 144)] {
+    for (n, d, enabled) in settings {
+        if !enabled {
+            continue;
+        }
         label(o, &format!("parse_{n}"));
         compare(o, slot(d), 0);
         branch(o, Opcode::JumpNe, "parse_duplicate");
@@ -204,8 +233,14 @@ fn parse(o: &mut NativeProgram, files: bool) {
     mov(o, imm(0), r64(2));
     finish(o, 232);
     label(o, "parse_done");
-    let config = local(o, "cerune_process_selected_config");
-    copy(o, slot(152), config);
+    if process {
+        let config = local(o, "cerune_process_selected_config");
+        copy(o, slot(152), config);
+    }
+    if database {
+        let config = local(o, "cerune_db_selected_config");
+        copy(o, slot(192), config);
+    }
     mov(o, slot(160), r64(0));
     o.emit(Opcode::Add64, [imm(1), r64(0)]);
     mov(o, slot(144), r64(2));
@@ -220,15 +255,42 @@ fn parse(o: &mut NativeProgram, files: bool) {
         startup(o, c);
     }
 }
-fn connect(o: &mut NativeProgram) {
-    start(o, "cerune_process_connect", 232, 0);
+fn connect(o: &mut NativeProgram, database: bool) {
+    let name = |suffix: &str| {
+        format!(
+            "{}_connect_{suffix}",
+            if database { "db" } else { "process" }
+        )
+    };
+    let max_bytes = if database { 65_536 } else { 1_048_576 };
+    start(
+        o,
+        if database {
+            "cerune_db_connect"
+        } else {
+            "cerune_process_connect"
+        },
+        232,
+        0,
+    );
     for n in [128, 136] {
         mov(o, imm(0), slot(n));
     }
-    let config = local(o, "cerune_process_selected_config");
+    let config = local(
+        o,
+        if database {
+            "cerune_db_selected_config"
+        } else {
+            "cerune_process_selected_config"
+        },
+    );
     copy(o, config, slot(144));
     compare(o, slot(144), 0);
-    branch(o, Opcode::JumpE, "connect_create");
+    branch(
+        o,
+        Opcode::JumpE,
+        &name(if database { "done" } else { "create" }),
+    );
     literal(o, "mode", 152);
     call(
         o,
@@ -236,30 +298,47 @@ fn connect(o: &mut NativeProgram) {
         &[slot(144), slot(152)],
     );
     test(o);
-    branch(o, Opcode::JumpE, "connect_open");
+    branch(o, Opcode::JumpE, &name("open"));
     mov(o, r64(0), slot(160));
-    call(o, "malloc", &[imm(1048577)]);
+    call(o, "malloc", &[imm(max_bytes + 1)]);
     test(o);
-    branch(o, Opcode::JumpE, "connect_allocation");
+    branch(o, Opcode::JumpE, &name("allocation"));
     mov(o, r64(0), slot(128));
-    call(o, "fread", &[slot(128), imm(1), imm(1048577), slot(160)]);
+    call(
+        o,
+        "fread",
+        &[slot(128), imm(1), imm(max_bytes + 1), slot(160)],
+    );
     mov(o, r64(0), slot(136));
     call(o, "ferror", &[slot(160)]);
     mov(o, r64(0), slot(168));
     call(o, "fclose", &[slot(160)]);
     test(o);
-    branch(o, Opcode::JumpNe, "connect_read");
+    branch(o, Opcode::JumpNe, &name("read"));
     compare(o, slot(168), 0);
-    branch(o, Opcode::JumpNe, "connect_read");
-    compare(o, slot(136), 1048576);
-    branch(o, Opcode::JumpA, "connect_large");
+    branch(o, Opcode::JumpNe, &name("read"));
+    compare(o, slot(136), max_bytes);
+    branch(o, Opcode::JumpA, &name("large"));
     compare(o, slot(136), 0);
-    branch(o, Opcode::JumpE, "connect_empty");
-    label(o, "connect_create");
-    let ctx = local(o, "cerune_process_context_value");
+    branch(o, Opcode::JumpE, &name("empty"));
+    label(o, &name("create"));
+    let ctx = local(
+        o,
+        if database {
+            "cerune_db_context_value"
+        } else {
+            "cerune_process_context_value"
+        },
+    );
     o.emit(Opcode::Lea64, [ctx, r64(0)]);
     mov(o, r64(0), slot(176));
-    if linux(o) {
+    if database {
+        call(
+            o,
+            "cerune_native_db_open",
+            &[slot(128), slot(136), slot(176)],
+        );
+    } else if linux(o) {
         call(
             o,
             "cerune_process_v1_create",
@@ -275,19 +354,29 @@ fn connect(o: &mut NativeProgram) {
     }
     mov(o, r64(0), slot(192));
     call(o, "free", &[slot(128)]);
-    let host = local(o, ".Lprocess_host");
-    o.emit(Opcode::Lea64, [host, r64(0)]);
-    mov(o, r64(0), slot(200));
-    call(o, "cerune_process_check", &[slot(192), imm(0), slot(200)]);
+    if database {
+        compare(o, slot(192), 0);
+        branch(o, Opcode::JumpNe, &name("invalid"));
+    } else {
+        let host = local(o, ".Lprocess_host");
+        o.emit(Opcode::Lea64, [host, r64(0)]);
+        mov(o, r64(0), slot(200));
+        call(o, "cerune_process_check", &[slot(192), imm(0), slot(200)]);
+    }
+    label(o, &name("done"));
     finish(o, 232);
     for (n, c) in [
+        ("invalid", "invalid-db-config"),
         ("open", "config-open"),
         ("read", "config-read"),
         ("large", "config-too-large"),
         ("empty", "config-empty"),
         ("allocation", "allocation"),
     ] {
-        label(o, &format!("connect_{n}"));
-        startup(o, c);
+        if n == "invalid" && !database {
+            continue;
+        }
+        label(o, &name(n));
+        startup(o, if database { "invalid-db-config" } else { c });
     }
 }

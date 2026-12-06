@@ -12,6 +12,7 @@ mod emitter_reference;
 mod failure;
 mod files;
 mod heap;
+mod host_call;
 mod input;
 pub mod ir;
 mod layout;
@@ -142,7 +143,6 @@ pub fn build_program_for_execution(
     trace: bool,
 ) -> Result<NativeProgram, Diagnostic> {
     lir::validate(module)?;
-    database::check_machine_support(module)?;
     Ok(emit::build_configured(
         module,
         annotate_origins,

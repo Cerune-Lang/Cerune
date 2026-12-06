@@ -2,7 +2,7 @@
 
 [English](sqlite.en.md)
 
-Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VM は同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。生成 LLVM と生成 QBE も同じ runtime を使います。生成 WAT は[参照ホスト](wat-database-host.ja.md)を通して同じ SQLite に接続します。Native の `emit-lir` では、`DatabaseRun` に要求と結果の型 ID、スタック上の格納位置、対応する MIR 命令とソース位置が表示されます。`--ssa` を指定した場合も確認できます。ASM・Object からの SQLite 実行は今後の作業です。
+Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VM は同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。生成 LLVM と生成 QBE も同じ runtime を使います。生成 WAT は[参照ホスト](wat-database-host.ja.md)を通して同じ SQLite に接続します。Native の ASM と Object も同じターゲット用 runtime とリンクして実行できます。
 
 ### SELECT を試す
 
@@ -101,6 +101,28 @@ cargo run --locked -- emit-wat examples/sqlite/query.ceru -o target/query.wat
 cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- target/query.wat --db-config db.json --
 ```
 
+### 同じ例を Native の Object から実行する
+
+`emit-lir` で `DatabaseRun` を見ると、要求と結果の型 ID、スタック上の格納位置、元の MIR 命令とソース位置を確認できます。`emit-obj` は SASHIMI で命令を機械語に変換します。アセンブリを読むには、同じターゲットで `emit-asm` を使います。各コマンドに `--ssa` を加えると SSA 経由の結果を確認できます。
+
+**Linux x86-64**
+
+```sh
+cargo run --quiet -- emit-obj examples/sqlite/query.ceru --target x86_64-unknown-linux-gnu -o target/query.o
+clang target/query.o target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o target/query
+target/query --cerune-runtime-v1 --db-config db.json --
+```
+
+**Windows x64 (MSVC / Windows SDK)**
+
+```powershell
+cargo run --quiet -- emit-obj examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.obj
+clang target/query.obj target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+.\target\query.exe --cerune-runtime-v1 --db-config db.json --
+```
+
+生成コードは SQL と引数を SQLite に渡します。SQLite が行を返すたびに、生成コードが Cerune の文字列と配列に変換します。行を格納すると容量上限を超える場合は、SQLite が更新を取り消し、プログラムは `database::run` の呼出し位置を示して停止します。
+
 ### Native の SQLite 呼出しを確かめる
 
 Native の呼出し規約を試すプログラムは、SASHIMI で同じ命令から ASM と Object を生成します。試験ではそれぞれを SQLite runtime とリンクし、同じ初期値を持つ DB で `UPDATE … RETURNING` を実行します。変換を拒否したときの取消し、同じ接続で再実行したときの確定、文の NodeId・SourceId・バイト範囲を照合します。SQL と引数は C の試験用プログラムが渡します。
@@ -110,7 +132,7 @@ Native の呼出し規約を試すプログラムは、SASHIMI で同じ命令�
 | Linux x86-64 | データのポインターと長さを RDI・RSI に置く | スタックに32バイトをコピーする |
 | Windows x64 | ポインターと長さを並べた16バイトを用意し、そのアドレスを RCX に置く | 16バイトに整列した領域へコピーし、第5引数にそのアドレスを置く |
 
-[呼出し命令の生成](../../experiments/sqlite/native_abi.rs) · [SQL と行変換の試験](../../tests/fixtures/sqlite/report.c)
+[呼出し命令の生成](../../src/codegen/x86_64/database/calls.rs) · [SQL と行変換の試験](../../tests/fixtures/sqlite/report.c)
 
 ## 文と値
 
@@ -150,7 +172,7 @@ cargo test --locked --features sqlite --test sqlite
 
 ## 実行後に読める情報
 
-`Outcome.results` は完了した各文の行を持ちます。`Outcome.report` は各文の SQL の SHA-256、NodeId、SourceId とバイト範囲、完了状態、行・セル・バイト数、SQLite が数えた更新行数を持ちます。更新が確定したかは、要求全体のトランザクション結果で確認します。失敗には文番号、段階、理由、取得できた場合は SQLite の拡張エラーコードと拒否された操作を残します。サイズを超えた SQL の本文はハッシュ計算も省きます。
+Cerune プログラムでは `db::Outcome.results` から完了した文の行を読み、`failure` と `rollback_failure` から失敗を調べます。ホストが SQLite アダプターから受け取る `Outcome.report` には、各文の SQL の SHA-256、NodeId、SourceId とバイト範囲、完了状態、行・セル・バイト数、SQLite が数えた更新行数が入ります。更新が確定したかは、要求全体のトランザクション結果で確認します。失敗には文番号、段階、理由、取得できた場合は SQLite の拡張エラーコードと拒否された操作を残します。サイズを超えた SQL の本文はハッシュ計算も省きます。
 
 記録の JSON には SQL 本文、バインド値、取得したセルを含めません。保存した記録の表示・読込みは DB に接続せずに行えます。経路間の比較では同じ行とスキーマで初期化した DB を経路ごとに用意し、順序付きの行、更新、取消し後の内容を調べます。4経路の実行器と Rust のアダプターに、同じ表と行を持つ DB を1個ずつ用意します。テストでは4096バイトと8192バイトのページを使います。同じ UPDATE の後、コミット、明示したロールバック、主キー重複による取消しを試し、返された行、失敗、更新行数、再度開いた DB の内容を照合します。
 
