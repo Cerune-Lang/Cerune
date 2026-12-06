@@ -42,6 +42,7 @@ pub(super) fn resolve(units: &[Unit]) -> Result<(Program, Vec<FunctionDeclaratio
                             | "concat"
                             | "array_copy"
                             | "array_copy_range"
+                            | "array_append"
                             | "array_repeat"
                     ))
             {
@@ -496,6 +497,7 @@ impl Resolver<'_> {
                         | "concat"
                         | "array_copy"
                         | "array_copy_range"
+                        | "array_append"
                         | "array_repeat"
                 ) {
                     *name = self.name(name, *name_span, Kind::Function, false)?;

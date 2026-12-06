@@ -25,6 +25,7 @@ Dynamic arrays are also compared across all routes for results, failure reasons,
 | `array_copy(values)` | Create a new `[T]` from a fixed or dynamic array of the same element type |
 | `array_copy_range(values, start, end)` | Copy the half-open range `[start, end)` into a new `[T]` |
 | `array_repeat::<T>(value, count)` | Evaluate value once and create count independent copies |
+| `array_append(values, item)` | Return an independent `[T]` containing the fixed or dynamic array’s elements followed by one item of the same type |
 | `array_len(values)` | Return a fixed or dynamic array's element count as i64 |
 | `values[index]` | Read through an i64 index; a mut array binding permits element updates |
 
@@ -47,7 +48,7 @@ print(empty); // []
 
 Equality compares lengths and corresponding elements of dynamic arrays with the same element type. Comparing with a fixed array requires an explicit copy; ordering comparisons are not added. Display uses `[elements, ...]`, or `[]` when empty, with existing nested-string quoting. A zero-length `for … in` skips the body.
 
-Length ranges from 0 through i64::MAX. Initially capacity always equals length. A binding can be reassigned an array of a different length with the same `[T]` type. Append, reserve, exposed capacity, growth policy, and borrowed slices are later work.
+Length ranges from 0 through i64::MAX. Initially capacity always equals length. A binding can be reassigned an array of a different length with the same `[T]` type. Capacity reservation and borrowed slices are planned.
 
 ## Value copies and observation
 
@@ -81,6 +82,8 @@ For `array_copy_range`, evaluate target, start, and end once from left to right.
 4. Transfer the result and release a temporary source.
 
 A negative start value does not skip evaluating end if the start expression itself succeeded. A failure in end therefore precedes a range diagnostic. Empty ranges at the beginning or end are valid and allocate no result element storage.
+
+`array_append` evaluates the array and then the item once each. It checks the result length, allocates storage, copies the existing elements in order and copies the new item last. Nested arrays are independent. In `values = array_append(values, item);`, assignment takes place after the result is ready. An array budget failure during copying points to the append expression.
 
 `array_repeat::<T>(value, count)` requires an explicit element type `T`, a value of type `T`, and an `i64` count. It does not infer `T` or implicitly convert other integer types.
 

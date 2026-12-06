@@ -148,7 +148,11 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
         | ExprKind::ConvertInteger { value, .. }
         | ExprKind::Unary { value, .. }
         | ExprKind::FieldAccess { base: value, .. } => visit_expr(value, f),
-        ExprKind::ArrayRepeat {
+        ExprKind::ArrayAppend {
+            source: left,
+            item: right,
+        }
+        | ExprKind::ArrayRepeat {
             value: left,
             count: right,
         }
