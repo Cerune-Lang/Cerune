@@ -27,7 +27,14 @@ let lib = 0, bins = 0, examples = 0, sanitizer = [];
 for (const [,suite,timeout,body] of entries) {
   assert.ok(Number(timeout) > 0, `invalid timeout in ${suite}`);
   const args = body.trim().split(/\s+/);
+  const features = [];
   for (let i=0; i<args.length; i++) {
+    if (args[i] === '--features') {
+      const feature = args[++i];
+      assert.ok(feature && !feature.startsWith('--'), `missing feature in ${suite}`);
+      features.push(feature);
+      continue;
+    }
     if (args[i] === '--lib' || args[i] === '--bins' || args[i] === '--examples') {
       if (args[i] === '--lib') lib++;
       if (args[i] === '--bins') bins++;
@@ -42,6 +49,9 @@ for (const [,suite,timeout,body] of entries) {
     if (suite === 'sanitizer') sanitizer.push(name);
     else assigned.push(name);
   }
+  assert.deepEqual(features, suite === 'core' ? ['sqlite'] : [], `unexpected Cargo features in ${suite}`);
+  if (suite === 'core') assert.ok(args.some((arg, i) => arg === '--test' && args[i+1] === 'sqlite'),
+    'core must run the SQLite tests');
 }
 assert.deepEqual([lib,bins,examples], [1,1,1], 'lib/bins/examples must be verified once');
 assert.deepEqual(sanitizer.sort(), ['c_strings','dynamic_arrays','standard_input'], 'sanitizer coverage changed');
