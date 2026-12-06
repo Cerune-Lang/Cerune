@@ -27,7 +27,12 @@ struct Native {
 }
 
 fn fixture_version(cases: &[Value]) -> u8 {
-    if cases.iter().any(|case| case.get("tcp").is_some()) {
+    if cases
+        .iter()
+        .any(|case| case["sqlite"]["initial"] == "tables")
+    {
+        4
+    } else if cases.iter().any(|case| case.get("tcp").is_some()) {
         3
     } else if cases.iter().any(|case| case.get("sqlite").is_some()) {
         2

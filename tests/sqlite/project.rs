@@ -367,6 +367,114 @@ fn project_sqlite_fixtures_are_isolated_and_declared_before_execution() {
 }
 
 #[test]
+fn project_checks_committed_rows_even_when_the_reply_and_stdout_match() {
+    let dir = database_directory();
+    let root = dir.path();
+    write_packet_entry(root);
+    fs::write(root.join("app/table_count.ceru"), SOURCE).unwrap();
+    fs::write(root.join("Cerune.toml"), MANIFEST).unwrap();
+    fs::write(root.join("Cerune.permissions.toml"), POLICY).unwrap();
+    let original = include_str!("../../examples/sqlite/Cerune.test.toml");
+    let mut fixture = original.to_owned();
+    fixture.push_str(
+        r#"
+[[tests.store-packet.sqlite.tables]]
+name = "cells"
+columns = [{name="column", type="any"}]
+rows = [["null"], [{integer=7}], [{real=7.25}], [{text="水\u0000"}], [{blob=[0,255]}]]
+expect_rows = [["null"], [{integer=7}], [{real=7.25}], [{text="水\u0000"}], [{blob=[0,255]}]]
+"#,
+    );
+    let tests = root.join("cases.toml");
+    fs::write(&tests, &fixture).unwrap();
+    let run = || {
+        cli(
+            root,
+            &[
+                "project",
+                "test",
+                "--manifest",
+                "Cerune.toml",
+                "--tests",
+                "cases.toml",
+                "--allow-read",
+                ".",
+                "--case",
+                "store-packet",
+                "--json",
+            ],
+        )
+    };
+    let record: Value = serde_json::from_slice(&success(run())).unwrap();
+    let runs = record["tests"]["store-packet"]["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 4);
+    let hash = runs[0]["result"]["sqlite_rows_sha256"].as_str().unwrap();
+    assert_eq!(hash.len(), 64);
+    assert!(
+        runs.iter()
+            .all(|r| r["result"]["sqlite_rows_sha256"] == hash)
+    );
+
+    let program = root.join("app/tcp_blob.ceru");
+    let source = fs::read_to_string(&program).unwrap();
+    fs::write(
+        &program,
+        source.replace("Finish::Commit", "Finish::Rollback"),
+    )
+    .unwrap();
+    let failed = run();
+    assert!(!failed.status.success(), "{failed:?}");
+    let record: Value = serde_json::from_slice(&failed.stdout).unwrap();
+    for r in record["tests"]["store-packet"]["runs"].as_array().unwrap() {
+        let result = &r["result"];
+        assert_eq!(result["status"], "FAIL");
+        assert_eq!(result["termination"], "normal");
+        assert!(result["first_difference"].is_null());
+        assert!(result["sqlite_rows_sha256"].is_null());
+        assert_eq!(
+            result["diagnostic"],
+            "SQLite table packets is missing row 2"
+        );
+    }
+    let rollback = fixture.replace(
+        "expect_rows = [[{ blob = [1, 2] }], [{ blob = [0, 255, 13, 10] }]]",
+        "expect_rows = [[{ blob = [1, 2] }]]",
+    );
+    assert_ne!(fixture, rollback);
+    fs::write(&tests, rollback).unwrap();
+    success(run());
+
+    let plan = || {
+        cli(
+            root,
+            &[
+                "project",
+                "test",
+                "plan",
+                "--manifest",
+                "Cerune.toml",
+                "--tests",
+                "cases.toml",
+                "--json",
+            ],
+        )
+    };
+    for (old, new, reason) in [
+        ("name = \"packets\"", "name = \"sqlite_test\"", "table name"),
+        ("name = \"payload\"", "name = \"RoWiD\"", "column name"),
+        ("type = \"blob\"", "type = \"integer\"", "cell type"),
+        (
+            "initial = \"tables\"",
+            "initial = \"empty\"",
+            "initial=empty",
+        ),
+    ] {
+        fs::write(&tests, fixture.replace(old, new)).unwrap();
+        rejected(plan(), reason);
+    }
+}
+
+#[test]
 #[ignore = "requires Clang and the target SQLite runtime"]
 fn native_catalog_candidate_replays_its_database_fixture_after_extraction() {
     let dir = database_directory();

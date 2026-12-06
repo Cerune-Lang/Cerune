@@ -260,7 +260,7 @@ cerune release native packet-build -o packet-release
 
 ### 登録アプリの配布用アーカイブを検証する
 
-上の `packet-build` で4ケースを検証します。空のDBのテーブル数は `0`、接続先を登録しない場合は `Unregistered{}`、2バイトで相手が送信を終えた場合は `short packet` です。Nativeの候補と展開後には4バイトを送り、空のDBに保存先のテーブルがないとき、`invalid-sql` を表示して返信せず切断するところまで照合します。
+上の `packet-build` で5ケースを検証します。空のDBのテーブル数は `0`、接続先を登録しない場合は `Unregistered{}`、2バイトで相手が送信を終えた場合は `short packet`、保存先の表がない場合は `invalid-sql` です。配布候補に使う `store-packet` では、`01 02` の1行を持つ表を用意し、`00 FF 0D 0A` を送ります。HIR・MIR・SSA・VM、Native候補、展開後の実行ファイルすべてで返信の4バイトと保存後の2行を照合します。
 
 ```sh
 cerune project release verify --manifest examples/sqlite/Cerune.toml --tests examples/sqlite/Cerune.test.toml --release examples/sqlite/Cerune.release.toml --target x86_64-unknown-linux-gnu --allow-read examples/sqlite --build packet-build --receipt packet.json

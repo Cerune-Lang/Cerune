@@ -276,13 +276,27 @@ cerune project test --manifest examples/sqlite/Cerune.toml --tests examples/sqli
 
 In `[tests.<name>.sqlite]`, specify `initial = "empty"`, the allowed `read`, `write` and `ddl` operations, and the SQL execution limits. Each run receives a private database, so a table created by one case or route is absent at the start of the next run. For applications, planning checks the requested operations against the application’s declared permissions. Inspect the fixture and the permission file’s SHA-256 with `project test plan --json`.
 
-Native verification passes an empty database in a temporary directory to the candidate executable. Packaging gives the extracted executable another fresh database. When SQLite is the only kind of test connection, the release plan, verification and distribution records use v2.
+The `store-packet` case starts with a row in the database. Set `initial = "tables"` and declare the table under that case's `sqlite.tables`.
+
+```toml
+[[tests.store-packet.sqlite.tables]]
+name = "packets"
+columns = [{ name = "payload", type = "blob" }]
+rows = [[{ blob = [1, 2] }]]
+expect_rows = [[{ blob = [1, 2] }], [{ blob = [0, 255, 13, 10] }]]
+```
+
+Use a compiler built with SQLite support for seeded tests. The runner creates SQLite STRICT tables in a new database, binds the initial cells and inserts the rows in order. The application opens the database with its declared permissions. After execution the runner reopens it read-only and compares the declared tables' column names and types and every row in rowid order. Column types are `integer`, `real`, `text`, `blob` and `any`. Write a cell as `"null"` or a typed value such as `{ integer = 7 }`. An `any` column preserves each cell's SQLite storage class. Real values must be finite.
+
+Use up to 64 ASCII letters, digits or underscores per name. The prefix `sqlite_` is reserved for tables and `rowid`, `_rowid_` and `oid` are reserved for columns. Each case allows 16 tables with up to 32 columns and 256 initial and 256 expected rows per table. The table declarations may occupy 64 KiB in JSON. Use synthetic data suitable for publication because plans and release records include these declarations. Mismatch diagnostics identify the table, row number and, for differing cells, the column name.
+
+The Native candidate and extracted executable each receive a fresh database. A required case with declared tables uses v4 release plans, verification receipts and distribution records. After all rows match, each run records the SHA-256 of the table names and expected rows in JSON as `sqlite_rows_sha256`. SQLite-only runs with empty databases keep v2.
 
 ### Test a TCP dialogue
 
 Declare a TCP exchange under `[tests.<name>.tcp]`. Each run starts a new loopback peer. A registered app can use a name in its `tcp-targets` declaration. Write `send` and `expect` steps from the peer's point of view. Each `expect` reads the specified number of bytes and compares their contents. After the final step, the peer ends its write side and checks that the app closes without sending extra bytes. A mismatch identifies the byte offset in the reply. [Runnable dialogue](../../examples/network/README.en.md)
 
-Each case allows up to 64 steps and 16 KiB of declared data in total. Set `send_limit` and `receive_limit` for individual transfers by the app. A required TCP case uses v3 release plans, verification receipts and extraction results. Plans include the declared test bytes. The extracted executable repeats the exchange with a fresh peer and port.
+Each case allows up to 64 steps and 16 KiB of declared data in total. Set `send_limit` and `receive_limit` for individual transfers by the app. A release with a required TCP case and no seeded tables uses v3. Plans include the declared test bytes. The extracted executable repeats the exchange with a fresh peer and port.
 
 ### Expect a runtime stop
 

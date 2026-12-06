@@ -381,9 +381,13 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
         .unwrap();
     assert!(verified.status.success(), "{verified:?}");
     let candidate = read_json(&receipt);
+    assert_eq!(candidate["candidate"]["observed"]["stdout"], "4\nOk{}\n");
     assert_eq!(
-        candidate["candidate"]["observed"]["stdout"],
-        "invalid-sql\nOk{}\n"
+        candidate["candidate"]["observed"]["sqlite_rows_sha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
     );
     let routes: Vec<_> = candidate["required_runs"]
         .as_array()
@@ -394,7 +398,7 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
             r["route"].as_str().unwrap()
         })
         .collect();
-    assert_eq!(routes, ["hir", "mir", "ssa", "vm"].repeat(4));
+    assert_eq!(routes, ["hir", "mir", "ssa", "vm"].repeat(5));
     let package = Command::new(compiler)
         .args(["project", "release", "package", "--receipt"])
         .arg(&receipt)
@@ -418,7 +422,7 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
     );
     assert_eq!(
         distribution["schema"],
-        "cerune-project-release-distribution-v3"
+        "cerune-project-release-distribution-v4"
     );
     assert_eq!(
         distribution["extracted"]["tcp"],
@@ -428,25 +432,35 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
         distribution["extracted"]["sqlite"],
         candidate["candidate"]["sqlite"]
     );
-    let mut modified = candidate.clone();
-    modified["required_runs"][0]["tcp"] = candidate["candidate"]["tcp"].clone();
-    fs::write(&receipt, serde_json::to_vec(&modified).unwrap()).unwrap();
     let invalid_archive = root.join("mismatch.tar.gz");
-    let mismatch = Command::new(compiler)
-        .args(["project", "release", "package", "--receipt"])
-        .arg(&receipt)
-        .arg("--build")
-        .arg(&built)
-        .arg("--archive")
-        .arg(&invalid_archive)
-        .output()
-        .unwrap();
-    assert!(!mismatch.status.success());
-    assert!(
-        String::from_utf8_lossy(&mismatch.stderr).contains("lacks matching results"),
-        "{mismatch:?}"
-    );
-    assert!(!invalid_archive.exists());
+    let mut missing_rows = candidate.clone();
+    missing_rows["candidate"]["observed"]
+        .as_object_mut()
+        .unwrap()
+        .remove("sqlite_rows_sha256");
+    let mut wrong_peer = candidate.clone();
+    wrong_peer["required_runs"][0]["tcp"] = candidate["candidate"]["tcp"].clone();
+    for (modified, reason) in [
+        (missing_rows, "SQLite row verification"),
+        (wrong_peer, "lacks matching results"),
+    ] {
+        fs::write(&receipt, serde_json::to_vec(&modified).unwrap()).unwrap();
+        let mismatch = Command::new(compiler)
+            .args(["project", "release", "package", "--receipt"])
+            .arg(&receipt)
+            .arg("--build")
+            .arg(&built)
+            .arg("--archive")
+            .arg(&invalid_archive)
+            .output()
+            .unwrap();
+        assert!(!mismatch.status.success());
+        assert!(
+            String::from_utf8_lossy(&mismatch.stderr).contains(reason),
+            "{mismatch:?}"
+        );
+        assert!(!invalid_archive.exists());
+    }
     let compressed = flate2::read::GzDecoder::new(fs::File::open(&archive_path).unwrap());
     tar::Archive::new(compressed).unpack(&moved).unwrap();
     let released = read_json(&moved.join("release.json"));

@@ -89,7 +89,7 @@ pub fn run(
     for name in &native.required_tests {
         let case = &test_plan.tests[name];
         for &route in case.case.planned_routes() {
-            let result = workers.run(name, route);
+            let result = workers.run(name, route, &case.case);
             if !result.passed() {
                 return Err(format!(
                     "required case {name} on {}: {}",

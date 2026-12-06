@@ -10,19 +10,7 @@ struct Manifest {
     tests: BTreeMap<String, Case>,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SqliteFixture {
-    pub initial: InitialDatabase,
-    pub permissions: cerune_lang::runtime::db::Permissions,
-    pub limits: cerune_lang::runtime::db::Limits,
-}
-
-#[derive(Clone, Copy, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum InitialDatabase {
-    Empty,
-}
+pub use super::sqlite_fixture::SqliteFixture;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -225,6 +213,11 @@ pub(super) fn plan_for(
         if !matches!(target.kind.as_str(), "application" | "test") {
             return Err(format!("test {name} requires a test or application target"));
         }
+        if let Some(fixture) = &case.sqlite {
+            fixture
+                .validate()
+                .map_err(|e| format!("test {name}: {e}"))?;
+        }
         if let Some(tcp) = &case.tcp {
             tcp.validate()?;
         }
@@ -243,7 +236,7 @@ pub(super) fn plan_for(
                     "test {name}: TCP fixture target is not declared by the application"
                 ));
             }
-            if let Some(fixture) = case.sqlite {
+            if let Some(fixture) = &case.sqlite {
                 let app = policy.requests.database.ok_or_else(|| {
                     format!("test {name}: application requests no database connection")
                 })?;

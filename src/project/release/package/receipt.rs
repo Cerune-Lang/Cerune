@@ -21,6 +21,7 @@ pub(super) struct Candidate {
 #[derive(Deserialize)]
 pub(super) struct Observation {
     pub stdout: String,
+    sqlite_rows_sha256: Option<String>,
     stderr: String,
     exit_code: i32,
 }
@@ -55,6 +56,12 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
     if !receipt["test_plan_sha256"].as_str().is_some_and(is_digest) {
         return Err("missing test plan SHA-256".into());
     }
+    if let Some(fixture) = &c.sqlite {
+        fixture.validate()?;
+    }
+    if c.observed.sqlite_rows_sha256 != c.sqlite.as_ref().and_then(|f| f.expected_hash()) {
+        return Err("candidate SQLite row verification differs from the test fixture".into());
+    }
     let invocation = &plan["candidate"];
     if plan["target"] != c.target
         || plan["application"] != c.application
@@ -79,10 +86,16 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
     let mut cases = BTreeSet::new();
     for case in required {
         let name = case["case"].as_str().ok_or("missing required case name")?;
-        if let Some(value) = case.get("sqlite") {
-            serde_json::from_value::<crate::project::testing::SqliteFixture>(value.clone())
-                .map_err(|e| format!("invalid SQLite fixture for {name}: {e}"))?;
+        let sqlite = case
+            .get("sqlite")
+            .cloned()
+            .map(serde_json::from_value::<crate::project::testing::SqliteFixture>)
+            .transpose()
+            .map_err(|e| format!("invalid SQLite fixture for {name}: {e}"))?;
+        if let Some(fixture) = &sqlite {
+            fixture.validate()?;
         }
+        let expected_rows = json!(sqlite.as_ref().and_then(|f| f.expected_hash()));
         if let Some(value) = case.get("tcp") {
             serde_json::from_value::<crate::project::tcp_fixture::TcpFixture>(value.clone())
                 .map_err(|e| format!("invalid TCP fixture for {name}: {e}"))?
@@ -136,6 +149,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
                 || run["entry"] != case["entry"]
                 || run["target"] != case["target"]
                 || run["route"] != route
+                || result["sqlite_rows_sha256"] != expected_rows
                 || result["status"] != "PASS"
                 || result["termination"] != expected["termination"]
                 || result["stop"] != expected["stop"]

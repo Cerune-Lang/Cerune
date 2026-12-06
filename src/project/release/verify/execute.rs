@@ -55,37 +55,17 @@ pub(super) fn candidate(
             args: &case.args,
             stdin: &case.stdin,
             expected_stdout: &case.expect.stdout,
-            sqlite: case.sqlite,
+            sqlite: case.sqlite.as_ref(),
             tcp: case.tcp.as_ref(),
         },
     )
-}
-
-fn empty_database(fixture: SqliteFixture) -> Result<tempfile::TempDir, String> {
-    let mut temp = tempfile::Builder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        temp.permissions(fs::Permissions::from_mode(0o700));
-    }
-    let scratch = temp
-        .prefix("cerune-test-db-")
-        .tempdir()
-        .map_err(|e| e.to_string())?;
-    let database = scratch.path().join("empty.sqlite");
-    fs::File::create_new(&database).map_err(|e| e.to_string())?;
-    let config = scratch.path().join("config.json");
-    let settings = json!({"schema":"cerune-sqlite-config-v1","path":database,
-                          "permissions":fixture.permissions,"limits":fixture.limits});
-    fs::write(&config, settings.to_string()).map_err(|e| e.to_string())?;
-    Ok(scratch)
 }
 
 pub(in crate::project::release) struct Invocation<'a> {
     pub args: &'a [String],
     pub stdin: &'a str,
     pub expected_stdout: &'a str,
-    pub sqlite: Option<SqliteFixture>,
+    pub sqlite: Option<&'a SqliteFixture>,
     pub tcp: Option<&'a TcpFixture>,
 }
 
@@ -110,18 +90,16 @@ pub(in crate::project::release) fn replay(
         .map_err(|e| e.to_string())?;
     let mut cmd = Command::new(exe);
     // With runtime options enabled, a leading marker in user argv must stay a program argument.
-    let sqlite_directory;
+    let database = sqlite.map(SqliteFixture::prepare).transpose()?;
     let tcp_config;
     let mut peer = None;
     if sqlite.is_some() || tcp.is_some() {
         cmd.arg("--cerune-runtime-v1");
-        if let Some(fixture) = sqlite {
+        if let Some(db) = &database {
             if manifest.get("db_runtime").is_none() {
                 return Err("candidate requires the SQLite runtime for its test fixture".into());
             }
-            sqlite_directory = empty_database(fixture)?;
-            cmd.arg("--db-config")
-                .arg(sqlite_directory.path().join("config.json"));
+            cmd.arg("--db-config").arg(db.config_path());
         }
         if let Some(tcp) = tcp {
             if manifest.get("tcp_runtime").is_none() {
@@ -193,6 +171,14 @@ pub(in crate::project::release) fn replay(
     match (outcome, exchange) {
         (Err(run), Err(peer)) => Err(format!("{run}\n{peer}")),
         (Ok(_), Err(peer)) => Err(peer),
-        (run, _) => run,
+        (Ok(mut observed), Ok(_)) => {
+            if let (Some(fixture), Some(db)) = (sqlite, database)
+                && let Some(hash) = fixture.check_rows(&db)?
+            {
+                observed["sqlite_rows_sha256"] = json!(hash);
+            }
+            Ok(observed)
+        }
+        (Err(error), _) => Err(error),
     }
 }

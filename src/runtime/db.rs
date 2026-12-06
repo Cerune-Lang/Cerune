@@ -7,7 +7,8 @@ pub mod abi;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Value {
     Null,
     Integer(i64),

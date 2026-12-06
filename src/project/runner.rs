@@ -47,6 +47,8 @@ pub(super) struct Outcome {
     pub(super) source_sha256: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) dependency_lock_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) sqlite_rows_sha256: Option<String>,
     termination: Option<String>,
     stdout_bytes: Option<u64>,
     first_difference: Option<u64>,
@@ -64,6 +66,7 @@ impl Outcome {
             status,
             source_sha256: None,
             dependency_lock_sha256: None,
+            sqlite_rows_sha256: None,
             termination: None,
             stdout_bytes: None,
             first_difference: None,
@@ -264,7 +267,7 @@ impl<'a> Workers<'a> {
             until: Instant::now() + SUITE_TIME,
         })
     }
-    pub(super) fn run(&self, name: &str, route: Route) -> Outcome {
+    pub(super) fn run(&self, name: &str, route: Route, case: &super::testing::Case) -> Outcome {
         let start = Instant::now();
         if start >= self.until {
             Outcome::incomplete(
@@ -273,6 +276,17 @@ impl<'a> Workers<'a> {
             )
         } else {
             let mut cmd = Command::new(&self.exe);
+            // The supervisor owns the temporary database even if the worker times out.
+            let scratch;
+            if case.sqlite.as_ref().is_some_and(|f| f.has_tables()) {
+                scratch = match super::sqlite_fixture::scratch_directory() {
+                    Ok(dir) => dir,
+                    Err(e) => return Outcome::incomplete(Status::Error, e.to_string()),
+                };
+                for key in ["TMPDIR", "TMP", "TEMP"] {
+                    cmd.env(key, scratch.path());
+                }
+            }
             cmd.args(["project", "test", "--case-worker", "--manifest"])
                 .arg(self.manifest)
                 .arg("--tests")
@@ -360,7 +374,7 @@ pub fn suite(
                 continue;
             }
             selected_runs += 1;
-            let mut outcome = workers.run(name, route);
+            let mut outcome = workers.run(name, route, &planned.case);
             inputs.check(&planned.case.target, &mut outcome);
             case_passed &= outcome.status == Status::Pass;
             if !json {
@@ -419,6 +433,7 @@ mod tests {
                 status: Status::Pass,
                 source_sha256: Some(source.into()),
                 dependency_lock_sha256: lock.map(str::to_owned),
+                sqlite_rows_sha256: None,
                 termination: Some("normal".into()),
                 stdout_bytes: Some(0),
                 first_difference: None,

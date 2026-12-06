@@ -260,7 +260,7 @@ The [Windows and Linux tests](../../tests/sqlite/tcp_blob.rs) start with a fresh
 
 ### Verify a registered application archive
 
-Use the `packet-build` above to check four cases. The empty database has zero tables. An unregistered peer yields `Unregistered{}`. EOF after two bytes yields `short packet`. The Native candidate and the extracted executable receive four bytes with an empty database. Both must print `invalid-sql` for the missing table and disconnect without replying.
+Use the `packet-build` above to check five cases. The empty database has zero tables. An unregistered peer yields `Unregistered{}`, EOF after two bytes yields `short packet`, and a missing table yields `invalid-sql`. In `store-packet`, the table begins with one row containing `01 02` and the peer sends `00 FF 0D 0A`. HIR, MIR, SSA, the VM, the Native candidate and the extracted executable must all reply with those four bytes and leave two matching rows in the database.
 
 ```sh
 cerune project release verify --manifest examples/sqlite/Cerune.toml --tests examples/sqlite/Cerune.test.toml --release examples/sqlite/Cerune.release.toml --target x86_64-unknown-linux-gnu --allow-read examples/sqlite --build packet-build --receipt packet.json

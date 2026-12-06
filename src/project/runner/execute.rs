@@ -140,11 +140,27 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         &mut files, &args, None,
     );
     #[cfg(feature = "sqlite")]
+    let scratch = case
+        .sqlite
+        .as_ref()
+        .filter(|f| f.has_tables())
+        .map(|f| f.prepare())
+        .transpose()?;
+    #[cfg(feature = "sqlite")]
     let mut db = case
         .sqlite
+        .as_ref()
         .map(|fixture| {
-            cerune_lang::runtime::db::sqlite::Database::memory(fixture.permissions, fixture.limits)
-                .map_err(|e| format!("SQLite test fixture: {e}"))
+            use cerune_lang::runtime::db::sqlite::Database;
+            match &scratch {
+                Some(db) => Database::open_existing(
+                    &db.database_path(),
+                    fixture.permissions,
+                    fixture.limits,
+                ),
+                None => Database::memory(fixture.permissions, fixture.limits),
+            }
+            .map_err(|e| format!("SQLite test fixture: {e}"))
         })
         .transpose()?;
     #[cfg(feature = "sqlite")]
@@ -256,6 +272,16 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
     .transpose()?;
     drop(network);
     let peer_failure = peer.and_then(|peer| peer.finish().err());
+    #[cfg(feature = "sqlite")]
+    let database_check = {
+        drop(db);
+        match (&case.sqlite, &scratch) {
+            (Some(fixture), Some(db)) => fixture.check_rows(db),
+            _ => Ok(None),
+        }
+    };
+    #[cfg(not(feature = "sqlite"))]
+    let database_check: Result<Option<String>, String> = Ok(None);
     if cmp.difference.is_none() && cmp.bytes < cmp.expected.len() as u64 {
         cmp.difference = Some(cmp.bytes);
     }
@@ -271,14 +297,22 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         Termination::RuntimeStop => stop.is_some() && case.expect.stop == stop,
     };
     let stopped = diagnostic.is_some();
-    let passed = termination_matches && cmp.difference.is_none() && peer_failure.is_none();
-    let diagnostic = match (diagnostic, peer_failure) {
-        (Some(stop), Some(failure)) => Some(format!("{stop}\n{failure}")),
-        (stop, failure) => stop.or(failure),
+    let passed = termination_matches
+        && cmp.difference.is_none()
+        && peer_failure.is_none()
+        && database_check.is_ok();
+    let (sqlite_rows_sha256, database_failure) = match database_check {
+        Ok(hash) => (hash, None),
+        Err(error) => (None, Some(error)),
     };
+    let diagnostic = [diagnostic, peer_failure, database_failure]
+        .into_iter()
+        .flatten()
+        .reduce(|first, next| format!("{first}\n{next}"));
     Ok(Outcome {
         status: if passed { Status::Pass } else { Status::Fail },
         termination: Some(if !stopped { "normal" } else { "runtime-stop" }.into()),
+        sqlite_rows_sha256,
         stdout_bytes: Some(cmp.bytes),
         first_difference: cmp.difference,
         diagnostic,

@@ -19,6 +19,7 @@ pub mod matrix;
 pub mod release;
 #[cfg(any(unix, windows))]
 pub mod runner;
+mod sqlite_fixture;
 pub mod tcp_fixture;
 pub mod testing;
 

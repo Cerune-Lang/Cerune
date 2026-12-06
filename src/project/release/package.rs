@@ -126,7 +126,7 @@ pub fn run(receipt_path: &Path, build: &Path, output: &Path) -> Result<Value, St
             args: &candidate.args,
             stdin: &candidate.stdin,
             expected_stdout: &candidate.observed.stdout,
-            sqlite: candidate.sqlite,
+            sqlite: candidate.sqlite.as_ref(),
             tcp: candidate.tcp.as_ref(),
         },
     )?;
