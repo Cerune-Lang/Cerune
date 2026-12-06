@@ -139,6 +139,7 @@ pub fn emit(program: &Program) -> String {
                 super::LoweringKind::AggregateEquality => "aggregate-equality",
                 super::LoweringKind::AggregateDisplay => "aggregate-display",
                 super::LoweringKind::MatchBinding => "match-binding",
+                super::LoweringKind::StopCapture => "stop-capture",
                 super::LoweringKind::MatchSelect => "match-selection",
                 super::LoweringKind::OwnershipExpression => "ownership-expression",
                 super::LoweringKind::OwnershipRetain => "ownership-retain",

@@ -61,6 +61,29 @@ impl Lowered {
         Ok(())
     }
 }
+// Validate the protected syntax during ordinary semantic checks, before an emitter is selected.
+fn check_protected_integer(expr: &Expr) -> Result<(), Diagnostic> {
+    match &expr.kind {
+        ExprKind::Integer(_) | ExprKind::Variable(_) => Ok(()),
+        ExprKind::Unary {
+            op: UnaryOp::Negate,
+            value,
+        } => check_protected_integer(value),
+        ExprKind::Binary {
+            op: BinaryOp::Divide | BinaryOp::Remainder,
+            left,
+            right,
+        } => {
+            check_protected_integer(left)?;
+            check_protected_integer(right)
+        }
+        _ => Err(Diagnostic::new(
+            "attempt currently supports integer values, negation, division and remainder",
+            expr.span,
+        )),
+    }
+}
+
 fn check_parameters<'a>(
     parameters: &'a [GenericParameter],
     globals: &HashSet<&str>,
@@ -399,6 +422,20 @@ impl Expander<'_> {
                 Argument::Length(n) => n.to_string(),
             });
             substitutions.insert(parameter.name.clone(), resolved);
+        }
+        if call.name == crate::modules::RUNTIME_ATTEMPT {
+            if !descriptions
+                .first()
+                .is_some_and(|name| IntegerType::from_name(name).is_some())
+            {
+                return Err(Diagnostic::new(
+                    "attempt currently requires an integer expression",
+                    span,
+                ));
+            }
+            if let [operand] = call.arguments.as_slice() {
+                check_protected_integer(operand)?;
+            }
         }
         // 本文の展開前に登録した具体化も再利用します。再帰は通常のcallとして残します。
         let key = format!("{}::<{}>", call.name, descriptions.join(", "));

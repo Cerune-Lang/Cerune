@@ -2,7 +2,9 @@
 use super::*;
 use crate::source::Span;
 
-pub(super) fn lower(program: &mut Program) {
+mod recovery;
+
+pub(super) fn lower(program: &mut Program) -> Result<(), crate::diagnostic::Diagnostic> {
     let mut node = 0;
     let mut binding = 0;
     visit_program(
@@ -34,6 +36,7 @@ pub(super) fn lower(program: &mut Program) {
         types: program.type_definitions.clone(),
         functions: Vec::new(),
     };
+    lowerer.lower_attempts(program)?;
     visit_program(
         program,
         &mut |expr| {
@@ -74,6 +77,7 @@ pub(super) fn lower(program: &mut Program) {
         }
     });
     program.function_definitions.extend(lowerer.functions);
+    Ok(())
 }
 
 fn node_id_max(stmt: &Statement, binding: &mut usize) {
@@ -754,33 +758,7 @@ impl Lowerer {
         } else {
             None
         };
-        let mut captures = Vec::<Parameter>::new();
-        visit_expr(&mut expr, &mut |e| {
-            if let ExprKind::Variable { id, name } = &e.kind
-                && Some(*id) != bound
-                && !captures.iter().any(|p| p.id == *id)
-            {
-                captures.push(Parameter {
-                    borrow: None,
-                    id: *id,
-                    name: name.clone(),
-                    ty: e.ty.clone(),
-                    span: e.span,
-                });
-            }
-        });
-        let parameters: Vec<_> = captures
-            .iter()
-            .map(|p| self.param(&format!("$capture{}", p.id.0), p.ty.clone(), p.span))
-            .collect();
-        visit_expr(&mut expr, &mut |e| {
-            if let ExprKind::Variable { id, name } = &mut e.kind
-                && let Some(index) = captures.iter().position(|p| p.id == *id)
-            {
-                *id = parameters[index].id;
-                *name = parameters[index].name.clone();
-            }
-        });
+        let (parameters, arguments) = self.capture_parameters(&mut expr, bound);
         let id = FunctionId(self.base + self.functions.len());
         let name = format!(
             "$match_{}{}",
@@ -825,7 +803,6 @@ impl Lowerer {
             }
             _ => unreachable!(),
         };
-        let arguments = captures.iter().map(|p| self.var(p, p.span)).collect();
         self.functions.push(FunctionDefinition {
             lowering: Some(if bound.is_some() {
                 LoweringKind::MatchBinding
@@ -849,5 +826,43 @@ impl Lowerer {
             },
             span,
         )
+    }
+}
+
+impl Lowerer {
+    fn capture_parameters(
+        &mut self,
+        expr: &mut Expr,
+        bound: Option<BindingId>,
+    ) -> (Vec<Parameter>, Vec<Expr>) {
+        let mut captures = Vec::<Parameter>::new();
+        visit_expr(expr, &mut |e| {
+            if let ExprKind::Variable { id, name } = &e.kind
+                && Some(*id) != bound
+                && !captures.iter().any(|p| p.id == *id)
+            {
+                captures.push(Parameter {
+                    borrow: None,
+                    id: *id,
+                    name: name.clone(),
+                    ty: e.ty.clone(),
+                    span: e.span,
+                });
+            }
+        });
+        let parameters: Vec<_> = captures
+            .iter()
+            .map(|p| self.param(&format!("$capture{}", p.id.0), p.ty.clone(), p.span))
+            .collect();
+        visit_expr(expr, &mut |e| {
+            if let ExprKind::Variable { id, name } = &mut e.kind
+                && let Some(index) = captures.iter().position(|p| p.id == *id)
+            {
+                *id = parameters[index].id;
+                *name = parameters[index].name.clone();
+            }
+        });
+        let arguments = captures.iter().map(|p| self.var(p, p.span)).collect();
+        (parameters, arguments)
     }
 }

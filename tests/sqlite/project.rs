@@ -395,13 +395,8 @@ stop = {{family="runtime-v1",code="division-by-zero",source="app/divide.ceru",li
         ),
     )
     .unwrap();
-    for (finish, expected_status) in [("Commit", "PASS"), ("Rollback", "FAIL")] {
-        fs::write(
-            &program,
-            entry.replace("Finish::Commit", &format!("Finish::{finish}")),
-        )
-        .unwrap();
-        let output = cli(
+    let run = || {
+        cli(
             root,
             &[
                 "project",
@@ -416,7 +411,15 @@ stop = {{family="runtime-v1",code="division-by-zero",source="app/divide.ceru",li
                 "store-packet",
                 "--json",
             ],
-        );
+        )
+    };
+    for (finish, expected_status) in [("Commit", "PASS"), ("Rollback", "FAIL")] {
+        fs::write(
+            &program,
+            entry.replace("Finish::Commit", &format!("Finish::{finish}")),
+        )
+        .unwrap();
+        let output = run();
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(output.status.success(), finish == "Commit", "{report}");
         let case = &report["tests"]["store-packet"];
@@ -444,6 +447,29 @@ stop = {{family="runtime-v1",code="division-by-zero",source="app/divide.ceru",li
                 assert!(result["sqlite_rows_sha256"].is_string());
             }
         }
+    }
+
+    let recovery = r#"import "std:runtime" as rt;
+pub fn divide(n: i64) -> i64 {
+    outcome: = rt::attempt::<i64>(8 / n);
+    return match outcome {
+        rt::result::Result::<i64, rt::Stop>::Ok { value: v } => v,
+        rt::result::Result::<i64, rt::Stop>::Err { error: why } => -1,
+    };
+}
+"#;
+    fs::write(root.join("app/divide.ceru"), recovery).unwrap();
+    fs::write(&program, entry).unwrap();
+    fs::write(
+        root.join("cases.toml"),
+        cases.replace(r#"stdout = "4\nOk{}\n""#, r#"stdout = "4\n-1\nOk{}\n""#),
+    )
+    .unwrap();
+    let report: Value = serde_json::from_slice(&success(run())).unwrap();
+    for run in report["tests"]["store-packet"]["runs"].as_array().unwrap() {
+        assert_eq!(run["result"]["status"], "PASS", "{run}");
+        assert_eq!(run["result"]["termination"], "normal");
+        assert!(run["result"]["sqlite_rows_sha256"].is_string());
     }
 }
 

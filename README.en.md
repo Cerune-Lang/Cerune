@@ -192,7 +192,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 **Main limitations / not yet implemented:**
 
-- **Language:** Catching runtime stops.
+- **Language:** Integer negation, division and remainder can [return a failure as a value](examples/runtime_capture.ceru). Catching stops across an entire function call is under development.
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
 
 ## Examples and Development

@@ -47,7 +47,7 @@ pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
             .array_length_uses
             .push(usage.span);
     }
-    super::aggregates::lower(&mut ir);
+    super::aggregates::lower(&mut ir)?;
     super::ownership::lower(&mut ir);
     Ok(ir)
 }

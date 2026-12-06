@@ -130,6 +130,7 @@ impl FunctionDefinition {
                 LoweringKind::AggregateEquality
                 | LoweringKind::AggregateDisplay
                 | LoweringKind::MatchBinding
+                | LoweringKind::StopCapture
                 | LoweringKind::MatchSelect
                 | LoweringKind::OwnershipExpression
                 | LoweringKind::SliceView
@@ -141,6 +142,7 @@ impl FunctionDefinition {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoweringKind {
+    StopCapture,
     SliceView,
     AggregateEquality,
     AggregateDisplay,

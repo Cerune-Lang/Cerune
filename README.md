@@ -192,7 +192,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 **主な未実装・制限：**
 
-- **言語機能：** 実行時停止の捕捉。
+- **言語機能：** 整数の負号・除算・剰余は [停止理由を値として取得](examples/runtime_capture.ceru)できます。関数呼出し全体の捕捉は開発中です。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 
 ## サンプルと開発

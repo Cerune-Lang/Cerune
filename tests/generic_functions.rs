@@ -378,3 +378,139 @@ fn formatting_keeps_enum_type_arguments_together_inside_match_arms() {
     assert!(formatted.contains("result::Result::<i64, string>::Err"));
     assert_eq!(run_vm(&formatted).unwrap(), "42\nempty\n");
 }
+
+#[test]
+fn capture_returns_the_first_failed_operation_with_its_bytecode_origin() {
+    use cerune_lang::bytecode::{InstructionKind, InstructionOrigin};
+    let source = r#"import "std:runtime" as rt;
+// 雪
+fn checked(n: i8, d: i8) -> rt::result::Result<i8, rt::Stop> {
+    return rt::attempt::<i8>((n / d) % (n % d));
+}
+fn report(n: i8, d: i8) -> void {
+    match checked(n, d) {
+        rt::result::Result::<i8, rt::Stop>::Ok { value: v } => { print(v); },
+        rt::result::Result::<i8, rt::Stop>::Err { error: e } => {
+            print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+        },
+    }
+}
+report(8, 3); report(8, 0); report(-128, -1); report(8, 2); print("done");"#;
+    let program = compile_to_ir(source).unwrap();
+    let bytecode = cerune_lang::bytecode::lower(&program).unwrap();
+    let origin = |text: &str, division: bool| {
+        let pos = source.find(text).unwrap();
+        bytecode
+            .functions
+            .iter()
+            .flat_map(|f| &f.instructions)
+            .find_map(|i| {
+                let InstructionOrigin::Source { node_id, span } = i.origin else {
+                    return None;
+                };
+                if span.start() != pos || span.end() != pos + text.len() {
+                    return None;
+                }
+                if matches!(
+                    (&i.kind, division),
+                    (InstructionKind::Divide(_), true) | (InstructionKind::Remainder(_), false)
+                ) {
+                    Some(format!(
+                        "{}\n{}\n{}\n{}\n",
+                        node_id.0,
+                        span.source_id().index(),
+                        span.start(),
+                        span.end()
+                    ))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| panic!("missing bytecode origin for {text}"))
+    };
+    let division = origin("(n / d)", true);
+    let rem = origin("(n / d) % (n % d)", false);
+    let expected = format!(
+        "0\ndivision-by-zero\n{division}division-overflow\n{division}remainder-by-zero\n{rem}done\n"
+    );
+    let mir = cerune_lang::mir::lower(&program).unwrap();
+    let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+    assert_eq!(cerune_lang::ir_executor::run(&program).unwrap(), expected);
+    assert_eq!(cerune_lang::mir_executor::run(&mir).unwrap(), expected);
+    assert_eq!(cerune_lang::ssa_executor::run(&ssa).unwrap(), expected);
+    assert_eq!(cerune_lang::vm::run(&bytecode).unwrap(), expected);
+}
+
+#[test]
+fn unsupported_capture_is_rejected_and_user_attempt_keeps_normal_evaluation() {
+    let source = r#"import "std:runtime" as rt;
+fn callee() -> i64 { return 1 / 0; }
+print(rt::attempt::<i64>(callee()));"#;
+    assert!(
+        compile_to_ir(source)
+            .unwrap_err()
+            .message()
+            .contains("attempt currently supports")
+    );
+    assert!(
+        compile(source)
+            .unwrap_err()
+            .message()
+            .contains("attempt currently supports")
+    );
+    assert!(
+        compile(&source.replace("::<i64>(callee())", "::<bool>(true)"))
+            .unwrap_err()
+            .message()
+            .contains("requires an integer")
+    );
+    let ordinary = r#"fn attempt<T>(value:T)->T { return value; }
+print(attempt::<i64>(1 / 0));"#;
+    assert!(run_vm(ordinary).is_err());
+}
+
+#[test]
+fn captures_checked_integer_operations_across_widths() {
+    let mut source = String::from(
+        r#"import "std:runtime" as rt;
+fn show<T>(outcome: rt::result::Result<T, rt::Stop>) -> void {
+    match outcome {
+        rt::result::Result::<T, rt::Stop>::Ok { value: n } => { print(n); },
+        rt::result::Result::<T, rt::Stop>::Err { error: e } => { print(e.code); },
+    }
+}
+"#,
+    );
+    let mut expected = String::new();
+    for width in [8, 16, 32, 64] {
+        let signed = format!("i{width}");
+        let unsigned = format!("u{width}");
+        let min = -(1i128 << (width - 1));
+        let max = (1u128 << width) - 1;
+        source.push_str(&format!("low{width}: {signed} = {min};\n"));
+        for (ty, expr, value) in [
+            (
+                &signed,
+                format!("low{width} / -1"),
+                "division-overflow".to_owned(),
+            ),
+            (&signed, format!("low{width} % -1"), "0".to_owned()),
+            (
+                &signed,
+                format!("-low{width}"),
+                "integer-overflow".to_owned(),
+            ),
+            (&unsigned, format!("{max}{unsigned} / 1"), max.to_string()),
+            (
+                &unsigned,
+                format!("{max}{unsigned} % 0"),
+                "remainder-by-zero".to_owned(),
+            ),
+        ] {
+            source.push_str(&format!("show::<{ty}>(rt::attempt::<{ty}>({expr}));\n"));
+            expected.push_str(&format!("{value}\n"));
+        }
+    }
+    assert_eq!(run_vm(&source).unwrap(), expected);
+    assert_eq!(cerune_lang::run_ir(&source).unwrap(), expected);
+}

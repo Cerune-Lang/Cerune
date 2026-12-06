@@ -230,7 +230,7 @@ fn load_file(
         }];
         let mut paths = HashMap::from([(units[0].path.clone(), 0)]);
         visit(0, &mut units, &mut paths, &mut sources, 0, access, budget)?;
-        let (program, declarations) = resolve::resolve(&units)?;
+        let (program, declarations) = resolve::resolve(&units, &sources)?;
         Ok((program, declarations, true))
     })();
     match result {
@@ -249,6 +249,8 @@ fn load_file(
         }),
     }
 }
+
+pub(crate) const RUNTIME_ATTEMPT: &str = "$runtime_attempt";
 
 fn visit(
     index: usize,
@@ -298,6 +300,7 @@ fn visit(
                 "std:io"
                     | "std:option"
                     | "std:result"
+                    | "std:runtime"
                     | "std:env"
                     | "std:num"
                     | "std:num::float"
@@ -348,6 +351,7 @@ fn visit(
                     "std:fs" => ("std:fs", include_str!("standard/fs.ceru")),
                     "std:io" => ("std:io", include_str!("standard/io.ceru")),
                     "std:option" => ("std:option", include_str!("standard/option.ceru")),
+                    "std:runtime" => ("std:runtime", include_str!("standard/runtime.ceru")),
                     "std:result" => ("std:result", include_str!("standard/result.ceru")),
                     "std:env" => ("std:env", include_str!("standard/env.ceru")),
                     "std:num" => ("std:num", include_str!("standard/num.ceru")),
@@ -569,7 +573,7 @@ pub fn from_source(text: &str) -> Result<Compilation, LoadError> {
             SourceAccess::Memory,
             &mut SourceBudget::new(LoadLimits::default()),
         )?;
-        let (program, declarations) = resolve::resolve(&units)?;
+        let (program, declarations) = resolve::resolve(&units, &sources)?;
         Ok((program, declarations, true))
     })();
     match result {

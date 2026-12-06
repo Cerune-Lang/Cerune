@@ -123,8 +123,14 @@ receive 4 bytes → insert and commit → echo the 4 bytes → print 4 and LF
 
 A passing run delivers the four bytes to the peer, leaves both expected rows in the database, writes exactly `4\n`, and reports division by zero at the expected expression. Changing the transaction to roll back makes the test fail on the missing second row.
 
+### Receive a checked integer failure (v0.7.0 development)
+
+Import `"std:runtime" as rt` and use `rt::attempt::<i64>(n / d)` to obtain a `Result<i64, rt::Stop>`. For `8 / 2`, the `Ok` payload is 4. For `8 / 0`, the `Err` payload contains `division-by-zero`, the division’s NodeId and SourceId, and its UTF-8 byte range. The caller can match the result and continue. [Runnable example](../../examples/runtime_capture.ceru)
+
+The protected expression can combine integer literals, variables, constants, unary negation, division and remainder. Inspect the `stop-capture` function in `emit-ir` for operand evaluation, guards and result construction. The compiler diagnoses other expressions at their source location. The SQLite test recovers with −1 and lets the caller disconnect its TCP peer and finish normally.
+
 ### Proposed behavior for catching a stop
 
 If a caller can receive a failure as a value, the failing operation supplies its original NodeId and Span. Returning through intermediate functions releases the locals and borrows of each discarded frame and restores the active call depth. The IR should identify the next operation on both success and failure so that generated code can take the recovery path before issuing a process trap.
 
-A caller that catches the division in this example would inherit both committed rows and the four bytes already sent. A recovery test should check that further output follows the original `4\n`, that the program calls `divide` once, and that the unhandled case still produces its original stop record. The public syntax and eligible failure codes remain under discussion.
+A caller that catches the division in this example would inherit both committed rows and the four bytes already sent. A recovery test should check that further output follows the original `4\n`, that the program calls `divide` once, and that the unhandled case still produces its original stop record. Catching a stop across an entire function call and the eligible failure codes are still under design.

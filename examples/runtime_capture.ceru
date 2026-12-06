@@ -1,0 +1,16 @@
+import "std:runtime" as rt;
+
+fn divide(n: i64, d: i64) -> rt::result::Result<i64, rt::Stop> {
+    return rt::attempt::<i64>(n / d);
+}
+
+fn show(outcome: rt::result::Result<i64, rt::Stop>) -> void {
+    match outcome {
+        rt::result::Result::<i64, rt::Stop>::Ok { value: quotient } => { print(quotient); },
+        rt::result::Result::<i64, rt::Stop>::Err { error: stop } => { print(stop.code); },
+    }
+}
+
+show(divide(8, 2));
+show(divide(8, 0));
+print("continued");

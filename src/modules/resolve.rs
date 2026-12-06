@@ -22,7 +22,10 @@ struct Names {
     constants: HashMap<String, Symbol>,
 }
 
-pub(super) fn resolve(units: &[Unit]) -> Result<(Program, Vec<FunctionDeclaration>), Diagnostic> {
+pub(super) fn resolve(
+    units: &[Unit],
+    sources: &SourceMap,
+) -> Result<(Program, Vec<FunctionDeclaration>), Diagnostic> {
     let mut names = Vec::new();
     for (index, unit) in units.iter().enumerate() {
         let mut scope = Names::default();
@@ -73,7 +76,17 @@ pub(super) fn resolve(units: &[Unit]) -> Result<(Program, Vec<FunctionDeclaratio
                     _ => Vec::new(),
                 },
                 is_enum: matches!(item, Item::TypeDefinition(d) if d.variants.is_some()),
-                name: if index == 0 && kind == Kind::Function && name == "main" {
+                name: if kind == Kind::Function
+                    && name == "attempt"
+                    && matches!(
+                        sources.get(unit.id).unwrap().kind(),
+                        SourceKind::Standard {
+                            identifier: "std:runtime",
+                            ..
+                        }
+                    ) {
+                    RUNTIME_ATTEMPT.into()
+                } else if index == 0 && kind == Kind::Function && name == "main" {
                     name.clone()
                 } else {
                     format!("module_{}_{name}", unit.id.index())

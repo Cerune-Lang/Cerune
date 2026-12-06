@@ -49,4 +49,8 @@ pub const CASES: &[(&str, &str)] = &[
     "#,
         "[7, 9]\n[42, 9]\n",
     ),
+    (
+        include_str!("../../examples/runtime_capture.ceru"),
+        "4\ndivision-by-zero\ncontinued\n",
+    ),
 ];
