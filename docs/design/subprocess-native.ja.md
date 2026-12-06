@@ -39,7 +39,7 @@ process.jsonは[CLIと共通の設定](subprocess-cli.ja.md)です。Linux監督
 
 [共通比較スクリプト](../../experiments/subprocess/c_abi/generated.cjs)へ--nativeを渡すと基準MIR・ASM、--native --native-object --native-ssaを渡すとSSA・自前Objectを検証します。Windows/Linuxとも、既存の[実行example](../../examples/process_execution/README.md)と4実行器を各76件比較します。コピー、評価順、短絡、4097バイトの出力、非0終了、時間超過、出力上限、予約失敗、全配列解放、起動引数とファイル接続を確認します。確保失敗・ABI失敗・cleanup値の注入はASM版で実行し、コマンドと生の結果を保存します。
 
-子プロセスを使わない生成物にarchive依存は追加しません。Native build/releaseは明示したarchiveと生成記録を保持します。runtimeとLinux監督の公式配布、WAT hostは後続です。
+子プロセスを使わない生成物にarchive依存は追加しません。Native build/releaseは明示したarchiveと生成記録を保持します。Windows・Linux x64の静的ライブラリとLinux用の監督プログラムは[公式runtimeパッケージ](../distribution/process-runtime/README.md)から取得できます。WATでは[参照host](wat-process-host.ja.md)を使えます。
 
 ## build/releaseで実行ファイルを作る
 

@@ -4,6 +4,19 @@
 
 Cerune v0.5.0で使える機能と、次に検討する作業を示します。[言語仕様](../reference/language.ja.md)・[関連プロジェクト](ecosystem.ja.md)
 
+## v0.6.0で進めること
+
+v0.5.0では、登録したアプリを起動・ビルドでき、ケースと経路を指定してテストできます。配布試験ではカウンタ専用のスクリプトがアプリ名 `count`、引数 `-2`、期待する出力を持っています。v0.6.0では、別のアプリの作者が自分のテスト宣言を使って同じ検証・配布手順を実行できるようにします。[v0.5.0の実行例](project-core.ja.md)・[v0.5.0の公開記録](https://github.com/Cerune-Lang/Cerune/issues/364)
+
+| 順 | 作業 | 確認すること |
+| --- | --- | --- |
+| 1 | 配布するアプリと必須テストを指定する | 入口、ケース、経路、候補に渡す入力と期待結果を実行前に読める。未登録の名前は計画時に診断する。 |
+| 2 | 指定したアプリの候補を試す | 必須テストを全件実行し、候補とテストのソースが一致することを確かめる。部分実行、別アプリ、古いビルドでは合格にしない。停止を期待するケースでは先行出力・理由・ソース位置を照合する。 |
+| 3 | 検証した候補を梱包し、展開先で試す | 既存のNative配布処理を使う。実行ファイルとビルド記録のSHA-256を照合し、展開先でも指定した入力に対する出力と終了結果を確認する。 |
+| 4 | 第2のプロジェクトで公開判定する | カウンタと異なる登録名・入口・入力・期待値を使い、両方の例をWindows・Linuxのx64で実行する。配布版CLIは5対象、子プロセスruntimeは2対象で試験する。 |
+
+最初に、既存の `Cerune.toml` のアプリ名と `Cerune.test.toml` のケース名から配布計画を1件書き起こします。ソースを読む許可、候補を実行する操作、結果を読む操作を示した上で、設定書式とCLIの綴りを決めます。Git依存の取得・固定、永続許可、独立CLI・GUI、保存IR/VMの配布は後続候補です。各段階の実装PRと試験結果は[公開判定 #371](https://github.com/Cerune-Lang/Cerune/issues/371)に記録します。
+
 ## v0.3.0で使える機能
 
 | やりたいこと | 実装と例 |
@@ -23,17 +36,6 @@ Cerune v0.5.0で使える機能と、次に検討する作業を示します。[
 保存したIRの実行は #81 で研究を続けます。テスト内で、保存前後の出力・停止理由・ソース位置を比較します。公開用の `build ir` は後続リリースで扱います。[IR・VM Imageの設計 #81](https://github.com/Cerune-Lang/Cerune/issues/81)・[IRの保存実験 #359](https://github.com/Cerune-Lang/Cerune/pull/359)
 
 Tint-Stのトレース表示とSymnexaのELFリンクは、各プロジェクトで使用したCeruneのコミットと利用側のコミットを記録して検証します。Cerune本体のバイナリI/Oはv0.3.0で利用できます。[Symnexaでの利用 #243](https://github.com/Cerune-Lang/Cerune/issues/243)
-
-## v0.5.0のカウンタ配布試験
-
-| 順 | カウンタ例で確認すること |
-| --- | --- |
-| 1. 作成 | `project init` で新しいプロジェクトを作り、登録したアプリと付属テストを実行する。 |
-| 2. ビルド | 同じアプリ名からNative実行ファイルを作る。入口・対象・リンカ・出力先を事前に確認し、生成後はソースとリンク記録をたどる。 |
-| 3. テスト | ケースと経路を指定して再実行する。配布時は必須テストをすべて実行し、候補の実行ファイルの出力も照合する。 |
-| 4. 配布 | 指定したアプリを梱包し、別のディレクトリに展開する。実行ファイルのSHA-256を検証時の値と照合し、`count` に `-2` を渡すと `-1` と改行が返ることを確かめる。 |
-
-Git依存の取得・固定、永続許可、独立CLI、GUIは後続版で検討します。[v0.5.0の公開判定 #364](https://github.com/Cerune-Lang/Cerune/issues/364)
 
 ## KとCraneliftを試す順序
 
@@ -143,7 +145,7 @@ SSAは構築・直接実行・Nativeへの変換・有限例のLean検証まで�
 | --- | --- | --- |
 | 標準出力 | `print`で値を表示できる。`run`／`run-mir`／`run-vm`は実行中に接続先へ出力し、最後にflush。収集型のRust APIも維持 | `flush();`は実装済み。C・LLVM・QBE・WAT・Nativeの書込み失敗も実装済み。質問を表示してから入力を待つ対話テストも実装済み |
 | 標準エラー | 処理系の診断に使用。プログラム用の一般的な書込みAPIはない | プログラムの出力と処理系の停止診断を区別し、書込み失敗も定義する |
-| 標準入力・引数 | io::read_lineと行／EOFのenumを4実行器・CLI・生成C・LLVM・QBE・Native、WATの版付きhostで利用可能 | Windows console対応が残る。引数は4実行器・CLI・生成C・LLVM・QBE・WAT・Nativeに接続済み。ファイル入出力の現在地は冒頭の機能表を参照。FFI・ネットワークは後続 |
+| 標準入力・引数 | io::read_lineと行／EOFのenumを4実行器・CLI・生成C・LLVM・QBE・Native、WATの版付きhostで利用可能 | Windows console対応が残る。引数は4実行器・CLI・生成C・LLVM・QBE・WAT・Nativeに接続済み。ファイル操作の対象は[ファイル入出力の設計](file-io.ja.md)を参照。FFI・ネットワークは後続 |
 | 標準ライブラリ | `std:io`・`std:env`・`std:num`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run` はコンパイラに同梱する。`emit-sources` で本文と出自を確認できる | 言語の組込み、runtimeの外部接続、Ceruneで書くライブラリを区別する |
 
 [標準入出力の設計](standard-io.ja.md)に責務と実装順を整理しました。[入力値の分岐例](../../examples/io_protocol/README.md)は実行できますが、標準入力は使いません。[行入力の契約と共通Rust接続](line-input.ja.md)を追加しました。初版は行／EOFを返し、異常時停止とします。既存enumで表現でき、汎用Resultは不要です。仮想std:ioのread_line／ReadLineを4実行器へ接続済みです。CLI/C/LLVM/QBE/Nativeの実stdin接続は[初版の範囲](stdin-connections.ja.md)で実装済み、WATの版付き入力hostは実装済み。Native入力も実装済みです。比較テストには同じ入力と制御できる出力先を使い、実環境での接続確認を分けます。record/replayや汎用effect systemの一括実装は前提にしません。
@@ -161,7 +163,7 @@ SSAは構築・直接実行・Nativeへの変換・有限例のLean検証まで�
 | 分野 | Issue | 未完了の内容 |
 | --- | --- | --- |
 | 生成過程 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | コンパイル時の表現と、MIR・LIRでの変換前後を観測する。 |
-| プロジェクト管理 | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 登録した入口からの起動・ビルド、テスト対象と実行経路の選択、CLIの設計。 |
+| プロジェクト管理 | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | v0.6.0では登録アプリの配布計画と候補検証に取り組む。依存管理・永続許可・独立CLIは後続候補。 |
 | 標準ライブラリとエラー | [#341](https://github.com/Cerune-Lang/Cerune/issues/341), [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 標準モジュールの公開API、失敗を値で返す操作と停止する操作の設計。 |
 | 標準I/O・比較用入力 | [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#104](https://github.com/Cerune-Lang/Cerune/issues/104), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | UTF-8ファイルと子プロセスは利用可能。バイナリI/OはHIR・MIR・SSA・VM・Native・生成C・LLVM・QBE・WATで利用可能。外部操作を繰り返さずに経路を比較する方法が残る。 |
 | 演算・ソースの書き方 | [#88](https://github.com/Cerune-Lang/Cerune/issues/88), [#105](https://github.com/Cerune-Lang/Cerune/issues/105), [#198](https://github.com/Cerune-Lang/Cerune/issues/198), [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 明示的なwrapping演算、配列反復の型推論・条件式、ブロックコメント、インデント形式の各提案。 |
@@ -172,41 +174,7 @@ SSAは構築・直接実行・Nativeへの変換・有限例のLean検証まで�
 
 ## GPUをどう扱うか
 
-GPUは将来の対象に含める価値があります。同じ計算がCPUの逐次実行から多数の要素の並列実行へどう変わるかを観測することは、Ceruneの目的に合います。ただし、現時点でGPU生成・実行は未実装です。ここでは計算用途を検討し、描画APIは対象に含めません。
-
-### 型と実行契約を先に決める
-
-LLVMのGPU出力先を選ぶだけでは、現在のプログラムはそのまま動きません。NVPTXではホストから起動するkernelとdevice関数を区別し、GPU固有のアドレス空間を扱います。CPUの出力補助関数もそのまま前提にできません。[LLVM NVPTX guide](https://llvm.org/docs/NVPTXUsage.html)
-
-候補の比較は次の通りです。採用するAPIや機器は未決定です。
-
-| 候補 | 判断に必要な点 |
-| --- | --- |
-| WebGPU / WGSL | まず32ビット数値の限定実験を考えやすい。ただしWGSLの実行時scalar型には`u64`・`f64`がない。現在のCerune全型に対応する経路とは扱えない |
-| Vulkan / SPIR-V | `shaderInt64`・`shaderFloat64`などの機能を機器に問い合わせて選ぶ。64ビット対応を全機器へ仮定しない |
-| LLVM NVPTX / CUDA | NVIDIA向けの候補。kernelの呼出規約、メモリ、ホスト側の起動・回収処理を別に設計する |
-
-型の制約は[WGSLのscalar型](https://www.w3.org/TR/WGSL/#scalar-types)、機器の機能確認は[Vulkanのfeatures](https://docs.vulkan.org/spec/latest/chapters/features.html)を根拠にしています。未対応の`u64`を`f32`などへ黙って変換してはいけません。対応範囲を明示して診断するか、同じ意味を保つ代替実装を別途検証します。
-
-GPU対応では少なくとも次を観測可能にします。
-
-- 入出力の要素型・長さ・配置、ホストとdeviceの所有境界、転送と結果回収。
-- 要素番号と処理の対応、起動する仕事の範囲、同期の位置。実行中の外部書き換えを観測APIとして公開しない。
-- 整数の範囲検査と添字検査。失敗時は理由・ソース位置・論理的な要素番号を回収する契約を定める。
-- 浮動小数点の丸め、演算のまとめ方、比較基準。許容誤差で比較する場合は先に明示し、既存CPU経路の意味を黙って緩めない。
-- コンパイル・転送・kernel実行・回収の時間を分けた記録。小さい例で速くなるとは仮定しない。
-
-GPU内の実行順全体をCPUの`print`順と同一視しません。最初はkernel内の出力を禁止し、回収後にホストが要素順に表示する境界を明示します。同期の必要性は[Vulkan compute tutorial](https://docs.vulkan.org/tutorial/latest/11_Compute_Shader.html)も参照してください。
-
-### 最初の実験と完了条件
-
-1. 読み取り専用の入力配列と、各要素が別々の場所へ書く出力配列を使う要素ごとの加算・変換を選ぶ。最初は範囲と添字の安全性を確認できる限定形にする。
-2. 明示した型・機器・ツールで生成し、CPUの既知の答えと結果を比較する。未対応型や範囲不明の計算は明示的に拒否する。
-3. 一般の計算へ広げる前に、失敗情報の回収を実装する。複数要素の失敗は、例えば最小の論理要素番号を採用するなど、実行順に依存しない規則を設計する。
-4. 要素数が仕事のまとまりで割り切れない場合、境界外、桁あふれ、対応機能不足、転送失敗も区別して検証する。
-5. その後、行列計算や熱拡散へ広げる。[matrix_vector_product](../../examples/matrix_vector_product.ceru)と[heat_diffusion](../../examples/heat_diffusion.ceru)は現在のCPU比較例であり、GPU対応済みの例ではない。後者の`f64`を限定経路の`f32`へ変更するなら、別の型付き実験として扱う。
-
-最初の実験では共有領域への競合書き込み、atomic、総和の並列集約、描画、自前GPU機械語エンコーダは扱いません。
+GPU計算は将来の実験候補です。対象の型、CPUとの比較方法、停止位置と転送時間の記録は[GPU実験の案](../idea/idea-catalog.ja.md#将来-gpu)にまとめました。
 
 ## 機能を追加するときの完了条件
 

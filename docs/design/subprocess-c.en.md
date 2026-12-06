@@ -2,7 +2,7 @@
 
 [日本語](subprocess-c.ja.md)
 
-**Implemented and verified on Windows x86-64 MSVC and Linux x86-64 GNU.** Common-IR process.run connects to the [existing runtime C ABI](../../experiments/subprocess/c_abi/README.en.md). Native operations and explicit-runtime build/release are also implemented. WAT and official runtime/supervisor distribution follow later.
+**Implemented and verified on Windows x86-64 MSVC and Linux x86-64 GNU.** Common-IR process.run connects to the [existing runtime C ABI](../../experiments/subprocess/c_abi/README.en.md). Native operations and explicit-runtime build/release are also implemented. The [official runtime packages](../distribution/process-runtime/README.en.md) provide the Windows and Linux x64 static libraries and the Linux supervisor. WAT uses the [reference host](wat-process-host.en.md).
 
 [LLVM](subprocess-llvm.en.md) and [QBE](subprocess-qbe.en.md) also use the same configuration.
 
@@ -55,4 +55,4 @@ The [comparison script](../../experiments/subprocess/c_abi/generated.cjs) runs [
 
 Successful results, origins, unconfigured/validation/reservation failures, copies, and evaluation order are compared. For output limits/timeouts, separate OS runs can receive different exit notifications or partial output on other channels. Original records remain unchanged; output-limit cases check confirmed stdout and failure, while timeout cases check Timeout and caller continuation. Shared-runtime scripted tests retain exact notification-sequence comparisons.
 
-ABI compatibility guarantees, additional-runtime manifests, and supervisor layout/bundling remain distribution work. Generated C currently requires an explicitly linked matching archive.
+The package manifest records the version, target, ABI, and file hashes. Generated C currently requires an explicitly linked matching archive.

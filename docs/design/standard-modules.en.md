@@ -6,7 +6,7 @@ The public line-input API uses `import "std:io" as io;` and `io::read_line(4096)
 
 ## Resolution and identity
 
-- Classify `std:` imports as standard modules. The exact identifiers `std:io`, `std:env`, `std:num`, `std:fs`, `std:process`, and `std:process::run` are recognized; unknown identifiers fail without filesystem fallback.
+- Classify `std:` imports as standard modules. The exact identifiers `std:io`, `std:env`, `std:num`, `std:string`, `std:fs`, `std:fs::bytes`, `std:process`, and `std:process::run` are recognized; unknown identifiers fail without filesystem fallback.
 - Preserve existing relative `.ceru` resolution. Add no environment variables, search paths, network downloads, or general package manager.
 - Register each standard module once per compilation. Aliases and imports from multiple user files share ordinary struct/enum definitions across all backends.
 - `modules::from_source` resolves in-memory source and bundled modules only, rejecting relative file imports. compile(&str) and compile_to_ir(&str) use this path without implicit file I/O. APIs taking a single SourceFile preserve their existing behavior without resolving imports; use modules::from_source when the full SourceMap including standard sources is needed.
@@ -17,7 +17,7 @@ The subprocess execution module is named `std:process::run`. Update imports usin
 
 SourceIds are compilation-local registration-order identifiers: register the entry first, then traverse dependencies in declaration order. Do not reserve a fixed numerical ID for std:io or assume IDs match across compilations.
 
-SourceMap distinguishes user and standard sources. Standard sources use identifiers std:io, std:env, std:num, std:fs, std:process, or std:process::run, all with contract version 1. emit-sources includes its text, SourceId, kind, identifier, and version, without inventing a filesystem path. Preserve anonymous spans and manifests for existing single-source inputs without standard modules.
+SourceMap distinguishes user and standard sources. Each standard source records its import name from the list above and contract version 1. emit-sources includes its text, SourceId, kind, identifier, and version, without inventing a filesystem path. Preserve anonymous spans and manifests for existing single-source inputs without standard modules.
 
 The input operation's Span refers to its location in the bundled function. The caller's HIR Call retains the user's Span, allowing observation of the relationship between caller, function, and input operation. Never render a virtual-source diagnostic against the same offsets in a user file.
 

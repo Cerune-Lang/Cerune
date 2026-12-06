@@ -2,7 +2,7 @@
 
 [English](subprocesses.en.md)
 
-2026-11-02時点の設計案です。[共通IRと4実行器](subprocess-execution.ja.md)を実装しました。[CLI登録](subprocess-cli.ja.md)も接続済みです。生成経路は後続です。 関連Issueは[#89](https://github.com/Cerune-Lang/Cerune/issues/89)、[#173](https://github.com/Cerune-Lang/Cerune/issues/173)、副作用を重複させない比較は[#104](https://github.com/Cerune-Lang/Cerune/issues/104)で扱います。
+2026-11-02時点の設計案です。[共通IRと4実行器](subprocess-execution.ja.md)を実装しました。[CLI登録](subprocess-cli.ja.md)も接続済みです。その後に実装した経路と実行試験は[生成経路の一覧](subprocess-generated.ja.md)に記載しています。 関連Issueは[#89](https://github.com/Cerune-Lang/Cerune/issues/89)、[#173](https://github.com/Cerune-Lang/Cerune/issues/173)、副作用を重複させない比較は[#104](https://github.com/Cerune-Lang/Cerune/issues/104)で扱います。
 
 ## 方針と現在地
 
