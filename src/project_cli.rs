@@ -203,24 +203,26 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
     let app = list.application(name)?;
     let directory = project::manifest_directory(manifest);
     if json {
-        println!(
-            "{}",
-            serde_json::json!({
-                "schema": "cerune-project-run-plan-v1",
-                "project": list.project.name,
-                "target": name,
-                "entry": app.entry,
-                "route": "hir",
-                "allow_read": directory,
-                "roots": list.roots,
-            })
-        );
+        let mut plan = serde_json::json!({
+            "schema": "cerune-project-run-plan-v1",
+            "project": list.project.name,
+            "target": name,
+            "entry": app.entry,
+            "route": "hir",
+            "allow_read": directory,
+            "roots": list.roots,
+        });
+        list.record_dependencies(&mut plan);
+        println!("{plan}");
     } else {
         println!(
             "target\t{name}\nentry\t{}\nroute\thir\nallow-read\t{}",
             app.entry,
             directory.display()
         );
+        for (alias, dep) in &list.dependencies {
+            println!("dependency\t{alias}\t{}", dep.path);
+        }
         for root in list.roots {
             println!("source-root\t{root}");
         }

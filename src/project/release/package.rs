@@ -71,6 +71,8 @@ pub fn run(receipt_path: &Path, build: &Path, output: &Path) -> Result<Value, St
         || build_record["source_sha256"] != candidate.source_sha256
         || build_record["plan"]["application"] != candidate.application
         || build_record["plan"]["roots"] != verification["plan"]["source_read"]["roots"]
+        || build_record["plan"]["dependencies"]
+            != verification["plan"]["source_read"]["dependencies"]
         || ["project", "entry", "target"]
             .iter()
             .any(|k| build_record["plan"][*k] != verification["plan"][*k])

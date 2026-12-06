@@ -1,0 +1,5 @@
+import "pkg:units::degrees" as degrees;
+
+fn main() -> void {
+    print(degrees::fahrenheit(20));
+}

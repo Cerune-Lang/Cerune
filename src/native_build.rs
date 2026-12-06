@@ -106,7 +106,7 @@ pub(super) fn run(
         let mut options = Options::parse(args)?;
         let list = super::project::read_targets(&build.manifest)?;
         let target = list.application(&build.name)?;
-        let plan = serde_json::json!({
+        let mut plan = serde_json::json!({
             "schema": "cerune-project-native-build-plan-v1",
             "project": list.project.name, "application": build.name, "entry": target.entry,
             "manifest": build.manifest, "roots": list.roots,
@@ -119,6 +119,7 @@ pub(super) fn run(
             "argument_count_limit": limits.max_count, "argument_byte_limit": limits.max_bytes,
             "call_depth_limit": call_depth_limit
         });
+        list.record_dependencies(&mut plan);
         let Some(grant) = build.grant else {
             println!(
                 "{}",

@@ -240,13 +240,14 @@ fn verify_project(root: &Path, receipt: &str, extra: &[&str]) -> Output {
 }
 
 #[test]
-fn verifies_required_routes_and_replays_the_two_native_applications() {
+fn verifies_required_routes_and_replays_native_applications() {
     let Some(clang) = driver() else {
         return;
     };
     for (example, app, input, expected, runs) in [
         ("project", "count", "", "-1\n", 6),
         ("project_line_size", "line-size", "桜\r\n", "5\n", 3),
+        ("project_dependencies", "report", "", "68\n", 4),
     ] {
         let scratch = Scratch::new();
         let root = &scratch.0;
@@ -259,6 +260,13 @@ fn verifies_required_routes_and_replays_the_two_native_applications() {
                 "src/counter.ceru",
                 "tests/count.ceru",
                 "tests/overflow.ceru",
+            ]
+        } else if app == "report" {
+            &[
+                "src/main.ceru",
+                "packages/temperature/Cerune.toml",
+                "packages/temperature/src/degrees.ceru",
+                "packages/temperature/src/scale.ceru",
             ]
         } else {
             &["app/measure.ceru"]
@@ -297,6 +305,20 @@ fn verifies_required_routes_and_replays_the_two_native_applications() {
         let record: Value = serde_json::from_str(&build_manifest).unwrap();
         assert_eq!(candidate["sha256"], record["project"]["executable_sha256"]);
         check_package(root, app, &report);
+        if app == "report" {
+            assert_eq!(
+                report["plan"]["source_read"]["dependencies"]["units"]["path"],
+                "packages/temperature"
+            );
+            let library = root.join("packages/temperature/src/scale.ceru");
+            let unchanged_calculation = format!("{}\n", fs::read_to_string(&library).unwrap());
+            fs::write(library, unchanged_calculation).unwrap();
+            let stale = verify_project(root, "stale.json", &[]);
+            assert!(!stale.status.success());
+            assert!(String::from_utf8_lossy(&stale.stderr).contains("different sources"));
+            assert!(!root.join("stale.json").exists());
+            continue;
+        }
         if app == "count" {
             for run in &observed[2..] {
                 assert_eq!(run["result"]["stop"]["code"], "integer-overflow");

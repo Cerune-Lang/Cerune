@@ -1,0 +1,8 @@
+schema = 1
+
+[tests.room-temperature]
+target = "report"
+routes = ["hir", "mir", "ssa", "vm"]
+[tests.room-temperature.expect]
+termination = "normal"
+stdout = "68\n"

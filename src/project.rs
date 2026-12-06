@@ -28,6 +28,8 @@ struct Manifest {
     schema: u32,
     project: Project,
     sources: Sources,
+    #[serde(default)]
+    dependencies: BTreeMap<String, LocalDependency>,
     targets: BTreeMap<String, Target>,
 }
 
@@ -52,11 +54,19 @@ pub struct Target {
     pub entry: String,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalDependency {
+    pub path: String,
+}
+
 #[derive(Serialize)]
 pub struct TargetList {
     pub schema: &'static str,
     pub project: Project,
     pub roots: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependencies: BTreeMap<String, LocalDependency>,
     pub targets: BTreeMap<String, Target>,
 }
 
@@ -73,6 +83,8 @@ fn identifier(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
+#[cfg(any(unix, windows))]
+mod dependencies;
 #[cfg(any(unix, windows))]
 mod files;
 
@@ -103,7 +115,7 @@ fn authorized_files(
     manifest: &Path,
     grant: &Path,
     list: &TargetList,
-) -> Result<files::ProjectFiles, String> {
+) -> Result<dependencies::ProjectSources, String> {
     let parent = manifest_directory(manifest);
     let directory = grant
         .canonicalize()
@@ -111,8 +123,7 @@ fn authorized_files(
     if parent.canonicalize().map_err(|e| e.to_string())? != directory {
         return Err("--allow-read must identify the directory containing the manifest".into());
     }
-    files::ProjectFiles::new(&directory, &list.roots, list.targets.values())
-        .map_err(|e| format!("project sources: {e}"))
+    dependencies::ProjectSources::new(&directory, list).map_err(|e| format!("project sources: {e}"))
 }
 
 pub fn manifest_directory(manifest: &Path) -> &Path {
@@ -123,6 +134,12 @@ pub fn manifest_directory(manifest: &Path) -> &Path {
 }
 
 impl TargetList {
+    pub fn record_dependencies(&self, plan: &mut serde_json::Value) {
+        if !self.dependencies.is_empty() {
+            plan["dependencies"] = serde_json::json!(self.dependencies);
+        }
+    }
+
     pub fn application(&self, name: &str) -> Result<&Target, String> {
         let target = self
             .targets
@@ -183,9 +200,16 @@ fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path, kind: &str) -> Res
     if !metadata.is_file() || metadata.len() > MAX_BYTES {
         return Err("manifest must be a regular file of at most 65536 bytes".into());
     }
+    parse_manifest(
+        File::open(path).map_err(|e| format!("manifest: {e}"))?,
+        kind,
+    )
+}
+
+fn parse_manifest<T: serde::de::DeserializeOwned>(file: File, kind: &str) -> Result<T, String> {
     let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
+    file.take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|e| format!("manifest: {e}"))?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err("manifest exceeds 65536 bytes".into());
@@ -199,7 +223,10 @@ fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path, kind: &str) -> Res
 }
 
 pub fn read_targets(path: &Path) -> Result<TargetList, String> {
-    let manifest: Manifest = read_manifest(path, "project")?;
+    validate_manifest(read_manifest(path, "project")?)
+}
+
+fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
     if manifest.schema != 1 {
         return Err("unsupported project schema (expected 1)".into());
     }
@@ -213,6 +240,13 @@ pub fn read_targets(path: &Path) -> Result<TargetList, String> {
         .is_some_and(|name| !manifest.targets.contains_key(name))
     {
         return Err("default-target must name a declared target".into());
+    }
+    for (name, dependency) in &manifest.dependencies {
+        if !identifier(name) || !portable_relative(&dependency.path) {
+            return Err(
+                "expected a dependency name and a portable relative project directory".into(),
+            );
+        }
     }
     let roots = manifest.sources.roots;
     let mut seen = BTreeSet::new();
@@ -252,6 +286,7 @@ pub fn read_targets(path: &Path) -> Result<TargetList, String> {
         schema: "cerune-project-list-v1",
         project: manifest.project,
         roots,
+        dependencies: manifest.dependencies,
         targets: manifest.targets,
     })
 }

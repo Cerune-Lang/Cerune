@@ -13,6 +13,12 @@ use std::{
 /// Resolve and open only files authorized for this project invocation.
 pub trait ProjectInput {
     fn resolve(&self, path: &Path) -> io::Result<PathBuf>;
+    fn resolve_import(&self, from: &Path, path: &str) -> io::Result<PathBuf> {
+        if path.starts_with("pkg:") {
+            return Err(io::Error::other("no package dependencies configured"));
+        }
+        self.resolve(&from.parent().unwrap_or(Path::new("")).join(path))
+    }
     fn open(&self, path: &Path, entry: bool) -> io::Result<File>;
 }
 
