@@ -299,6 +299,7 @@ fn visit(
                     | "std:env"
                     | "std:num"
                     | "std:db"
+                    | "std:db::run"
                     | "std:string"
                     | "std:fs"
                     | "std:fs::bytes"
@@ -326,6 +327,7 @@ fn visit(
                 target
             } else {
                 let (identifier, text) = match import.path.as_str() {
+                    "std:db::run" => ("std:db::run", include_str!("standard/db_run.ceru")),
                     "std:db" => ("std:db", include_str!("standard/db.ceru")),
                     "std:process::run" => (
                         "std:process::run",
@@ -345,6 +347,7 @@ fn visit(
                 for token in &mut tokens {
                     if let lexer::TokenKind::Identifier(name) = &mut token.kind {
                         let internal = match (identifier, name.as_str()) {
+                            ("std:db::run", "__cerune_db_run") => Some("$db_run"),
                             ("std:process::run", "__cerune_process_run") => Some("$process_run"),
                             ("std:fs::bytes", "__cerune_file_read_bytes") => {
                                 Some("$file_read_bytes")

@@ -269,6 +269,7 @@ pub enum FieldOrigin {
 }
 
 pub fn lower(program: &Program) -> Result<BytecodeProgram, Diagnostic> {
+    program.check_database_route("bytecode")?;
     let type_definitions = program
         .type_definitions
         .iter()
@@ -913,6 +914,7 @@ impl Compiler {
                 self.emit_expr(index);
                 self.emit_source(InstructionKind::ArgumentGet, expr.id, expr.span);
             }
+            ExprKind::DatabaseRun { .. } => unreachable!("checked before bytecode lowering"),
             ExprKind::ProcessRun { request } => {
                 self.emit_expr(request);
                 let ir::Type::Named(request_type) = request.ty else {

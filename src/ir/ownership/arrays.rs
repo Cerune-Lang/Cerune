@@ -15,16 +15,7 @@ impl Lowerer {
         }
     }
     fn element_width(&self, ty: &Type) -> u64 {
-        match ty {
-            Type::DynamicArray { .. } | Type::String => 16,
-            Type::Array { element, length } => self.element_width(element) * *length as u64,
-            Type::Named(id) => self.types[id.0]
-                .fields
-                .iter()
-                .map(|f| self.element_width(&f.ty))
-                .sum(),
-            _ => 8,
-        }
+        super::super::element_width(&self.types, ty)
     }
     pub(super) fn length(&mut self, array: Expr) -> Expr {
         let span = array.span;

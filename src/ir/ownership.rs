@@ -15,6 +15,7 @@ pub(super) fn lower(program: &mut Program) {
                         | ExprKind::StringFromUtf8Bytes { .. }
                         | ExprKind::ArgumentGet { .. }
                         | ExprKind::ReadLine { .. }
+                        | ExprKind::DatabaseRun { .. }
                         | ExprKind::ProcessRun { .. }
                         | ExprKind::FileReadText { .. }
                         | ExprKind::FileReadBytes { .. }
@@ -32,6 +33,7 @@ pub(super) fn lower(program: &mut Program) {
                     | ExprKind::StringFromUtf8Bytes { .. }
                     | ExprKind::ArgumentGet { .. }
                     | ExprKind::ReadLine { .. }
+                    | ExprKind::DatabaseRun { .. }
                     | ExprKind::ProcessRun { .. }
                     | ExprKind::FileReadText { .. }
                     | ExprKind::FileReadBytes { .. }
@@ -671,6 +673,7 @@ impl Lowerer {
                 | ExprKind::StringFromUtf8Bytes { .. }
                 | ExprKind::ArgumentGet { .. }
                 | ExprKind::ReadLine { .. }
+                | ExprKind::DatabaseRun { .. }
                 | ExprKind::ProcessRun { .. }
                 | ExprKind::FileReadText { .. }
                 | ExprKind::FileReadBytes { .. }
@@ -700,6 +703,7 @@ impl Lowerer {
         };
         match &mut value.kind {
             ExprKind::ArrayLength { value }
+            | ExprKind::DatabaseRun { request: value }
             | ExprKind::ProcessRun { request: value }
             | ExprKind::ArgumentGet { index: value }
             | ExprKind::ReadLine { max_bytes: value }

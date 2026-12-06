@@ -240,6 +240,7 @@ pub fn emit_library(compilation: &Compilation, selected: &[&str]) -> Result<Libr
             span: d.name_span(),
         });
     }
+    program.check_database_route("WAT library")?;
     let module = super::lower(&program);
     let wat = super::emit::emit_library(&module, &exports);
     Ok(Library {

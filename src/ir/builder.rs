@@ -466,14 +466,18 @@ impl Builder<'_> {
         })
     }
 
-    // 子プロセス用の一時値を、全ての再帰的な式のstack frameへ積まないよう分けます。
-    fn build_process_run(
+    // Keep the request temporary out of the recursive expression builder frame.
+    fn build_request_run(
         &self,
+        name: &str,
         arguments: &[ast::Expr],
         bindings: &semantic::Bindings,
     ) -> Result<ExprKind, Diagnostic> {
-        Ok(ExprKind::ProcessRun {
-            request: Box::new(self.build_expr(&arguments[0], None, bindings)?),
+        let request = Box::new(self.build_expr(&arguments[0], None, bindings)?);
+        Ok(match name {
+            "$db_run" => ExprKind::DatabaseRun { request },
+            "$process_run" => ExprKind::ProcessRun { request },
+            _ => unreachable!("resolved standard run operation"),
         })
     }
 
@@ -615,7 +619,9 @@ impl Builder<'_> {
             },
             ast::ExprKind::Call {
                 name, arguments, ..
-            } if name == "$process_run" => self.build_process_run(arguments, bindings)?,
+            } if matches!(name.as_str(), "$db_run" | "$process_run") => {
+                self.build_request_run(name, arguments, bindings)?
+            }
             ast::ExprKind::Call {
                 name, arguments, ..
             } if matches!(name.as_str(), "$file_read_text" | "$file_read_bytes") => {

@@ -801,6 +801,9 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
+            cerune_ir::ExprKind::DatabaseRun { .. } => {
+                unreachable!("checked before lowering db.run")
+            }
             cerune_ir::ExprKind::ProcessRun { request } => {
                 let Value::Aggregate { address, type_id } = self.lower_expr(request) else {
                     unreachable!()

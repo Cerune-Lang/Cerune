@@ -125,6 +125,7 @@ Integer overflow stops execution; values never wrap. Convert explicitly with `i6
 | Dynamic array `[T]` | [copy.ceru](dynamic_arrays/copy.ceru), [nested.ceru](dynamic_arrays/nested.ceru), [repeat.ceru](dynamic_arrays/repeat.ceru) | Empty ranges, runtime repetition, independent copies, nesting, functions, enums, iteration |
 | Fixed array `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru), [bubble_sort.ceru](bubble_sort.ceru) | indexing, element updates, and independent copies |
 | SQL values and rows | [sqlite_values.ceru](sqlite_values.ceru) | Build the five parameters for an SQL statement and match null, integer, real, text and blob values |
+| SQLite SELECT | [query.ceru](sqlite/query.ceru) | Bind five values in the IR Executor and read the returned row. [Connection settings](../docs/design/sqlite.en.md) |
 | Product `type Point { ... }` | [product-point.ceru](product-point.ceru), [product_arrays.ceru](product_arrays.ceru) | fields, defaults, and arrays of products |
 | Nested arrays and products | [function_values.ceru](function_values.ceru), [u64_values.ceru](u64_values.ceru), [string_lookup.ceru](string_lookup.ceru) | combining numbers or strings and passing values to functions |
 | Fixed capacity and used length | [bounded_sequence.ceru](bounded_sequence.ceru) | Empty/full/invalid lengths; a capacity-four value, not a dynamic array |

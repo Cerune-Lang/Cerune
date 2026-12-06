@@ -11,3 +11,21 @@ pub type Row { cells: [Value] }
 
 pub type Statement { sql: string, parameters: [Value] }
 pub enum Finish { Commit, Rollback }
+
+pub type Request { statements: [Statement], finish: Finish }
+pub enum Transaction { NotStarted, Committed, RolledBack, Unknown }
+pub type StatementResult { rows: [Row] }
+pub type Failure {
+    present: bool,
+    phase: string,
+    reason: string,
+    statement_index: i64,
+    sqlite_code: i64,
+    denied: string,
+}
+pub type Outcome {
+    transaction: Transaction,
+    results: [StatementResult],
+    failure: Failure,
+    rollback_failure: Failure,
+}

@@ -147,6 +147,7 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         }
         ExprKind::Constant { value, .. } => string_expr(value),
         ExprKind::ArrayLength { value }
+        | ExprKind::DatabaseRun { request: value }
         | ExprKind::ProcessRun { request: value }
         | ExprKind::ArgumentGet { index: value }
         | ExprKind::ReadLine { max_bytes: value }

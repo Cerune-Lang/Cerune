@@ -306,6 +306,9 @@ pub enum ExprKind {
     ArgumentGet {
         index: Box<Expr>,
     },
+    DatabaseRun {
+        request: Box<Expr>,
+    },
     ProcessRun {
         request: Box<Expr>,
     },
@@ -566,6 +569,29 @@ impl Program {
 }
 
 impl Program {
+    pub(crate) fn check_database_route(
+        &self,
+        route: &str,
+    ) -> Result<(), crate::diagnostic::Diagnostic> {
+        let mut span = None;
+        input::visit_program(
+            self,
+            &mut |e| {
+                if span.is_none() && matches!(e.kind, ExprKind::DatabaseRun { .. }) {
+                    span = Some(e.span);
+                }
+            },
+            &mut |_| {},
+        );
+        if let Some(span) = span {
+            return Err(crate::diagnostic::Diagnostic::new(
+                format!("{route} does not yet support db.run"),
+                span,
+            ));
+        }
+        Ok(())
+    }
+
     pub fn first_process_span(&self) -> Option<Span> {
         let mut span = None;
         input::visit_program(
@@ -578,5 +604,18 @@ impl Program {
             &mut |_| {},
         );
         span
+    }
+}
+
+pub(crate) fn element_width(types: &[TypeDefinition], ty: &Type) -> u64 {
+    match ty {
+        Type::DynamicArray { .. } | Type::String => 16,
+        Type::Array { element, length } => element_width(types, element) * *length as u64,
+        Type::Named(id) => types[id.0]
+            .fields
+            .iter()
+            .map(|f| element_width(types, &f.ty))
+            .sum(),
+        _ => 8,
     }
 }

@@ -2,7 +2,29 @@
 
 [日本語](sqlite.ja.md)
 
-The Cerune source supplies SQL and binds values to placeholders by index. The caller selects the database and permissions. Today a program can construct statements and parameters with `std:db`. The Rust entry point for real SQLite execution is `runtime::db::sqlite::Database::execute`. The common IR operation that calls it from Cerune and the CLI connection option are planned.
+Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR Executor can connect to SQLite today. MIR, SSA, VM and generated code support is planned.
+
+### Try a SELECT
+
+The [example](../../examples/sqlite/query.ceru) passes five values to SELECT and reads them back from the returned row. Save the following JSON as `db.json` and set `path` to an existing database's absolute path. On Windows, a path such as `D:/data/example.sqlite` works. An empty file can serve as a new SQLite database.
+
+```json
+{
+  "schema": "cerune-sqlite-config-v1",
+  "path": "/absolute/path/to/example.sqlite",
+  "permissions": { "read": true, "write": false, "ddl": false },
+  "limits": {
+    "statements": 8, "sql_bytes": 4096, "parameters": 32, "parameter_bytes": 4096,
+    "rows": 32, "cells": 160, "result_bytes": 8192, "work_units": 1000
+  }
+}
+```
+
+```sh
+cargo run --locked --features sqlite -- run examples/sqlite/query.ceru --db-config db.json
+```
+
+`outcome.results[i].rows[j].cells[k]` addresses a completed statement, row and column. When `failure.present` is true, `phase`, `reason` and `denied` describe the failure. A missing statement index or SQLite error code is represented by `-1`. `rollback_failure` records an error during rollback. The Rust execution API returns the latest transaction report. Each statement uses the source location of the batch’s `run(request)` call, its statement index and its SQL digest.
 
 ## Statements and values
 

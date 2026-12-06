@@ -398,3 +398,163 @@ fn unwinding_during_conversion_releases_writes_and_keeps_the_connection_usable()
         [vec![Value::Integer(0)]]
     );
 }
+
+#[test]
+fn source_query_runs_on_ir_and_preserves_the_call_site() {
+    use cerune_lang::{ir, ir_executor, modules};
+    let source = include_str!("../examples/sqlite/query.ceru");
+    let input = modules::from_source(source).unwrap();
+    let hir = input.to_ir().unwrap();
+    assert!(ir::text::emit(&hir).contains("db.run("));
+    let mut db = Database::memory(ALL, LIMITS).unwrap();
+    let (result, last) = ir_executor::run_with_database(&hir, &mut db, 128.try_into().unwrap());
+    assert_eq!(result.unwrap(), "NULL\n-7\n1.5\n6\n[0, 255]\n");
+    let last = last.unwrap();
+    assert_eq!(last.transaction, Transaction::Committed);
+    let statement = &last.statements[0];
+    let entry = input
+        .sources
+        .files()
+        .find(|file| file.text() == source)
+        .unwrap();
+    assert_eq!(entry.id().index(), statement.source_id);
+    assert_eq!(
+        &source[statement.start..statement.end],
+        "database::run(request)"
+    );
+    assert_eq!(
+        (statement.rows, statement.cells, statement.parameters),
+        (1, 5, 5)
+    );
+    let missing = ir_executor::run(&hir).unwrap_err();
+    assert!(matches!(
+        missing.kind(),
+        ir_executor::ErrorKind::DatabaseUnconfigured
+    ));
+    assert_eq!(missing.origin().unwrap().node_id.0, statement.node_id);
+}
+
+#[test]
+fn cli_uses_only_the_explicit_database_and_reports_a_denied_write_in_cerune() {
+    use std::process::Command;
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("data.sqlite");
+    let config = temp.path().join("read.json");
+    let app = temp.path().join("write.ceru");
+    let sql = rusqlite::Connection::open(&db).unwrap();
+    sql.execute_batch("CREATE TABLE t(x)").unwrap();
+    std::fs::write(&app, r#"
+import "std:db" as db;
+import "std:db::run" as database;
+stmt: db::Statement = db::Statement { sql: "INSERT INTO t VALUES (?1) RETURNING x", parameters: array_copy([db::Value::Integer {value: 42}]) };
+request: db::Request = db::Request { statements: array_copy([stmt]), finish: db::Finish::Commit {} };
+outcome: db::Outcome = database::run(request);
+if outcome.failure.present { print(outcome.failure.phase); print(outcome.failure.denied); }
+else { print(array_len(outcome.results[0].rows)); }
+"#).unwrap();
+    let mut settings = serde_json::json!({
+        "schema":"cerune-sqlite-config-v1", "path": db,
+        "permissions":{"read":true,"write":false,"ddl":false},
+        "limits":{"statements":4,"sql_bytes":1024,"parameters":8,"parameter_bytes":1024,
+            "rows":4,"cells":16,"result_bytes":1024,"work_units":100}
+    });
+    let run = |entry: &std::path::Path, command: &str| {
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .arg(command)
+            .arg(entry)
+            .arg("--db-config")
+            .arg(&config)
+            .current_dir(temp.path())
+            .output()
+            .unwrap()
+    };
+    for write in [false, true] {
+        settings["permissions"]["write"] = write.into();
+        std::fs::write(&config, settings.to_string()).unwrap();
+        let out = run(&app, "run");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            out.stdout,
+            if write {
+                b"1\n".as_slice()
+            } else {
+                b"prepare\nwrite\n"
+            }
+        );
+    }
+    assert_eq!(
+        sql.query_row("SELECT x FROM t", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        42
+    );
+    settings["permissions"]["attach"] = true.into();
+    std::fs::write(&config, settings.to_string()).unwrap();
+    assert!(!run(&app, "run").status.success());
+    let out = run(&app, "run-vm");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--db-config requires run or run-ir"));
+}
+
+#[test]
+fn guest_heap_limit_rolls_back_insert_and_preserves_prior_output() {
+    use cerune_lang::{ir_executor, modules, runtime::FailureCode};
+    let source = r#"
+import "std:db" as db;
+import "std:db::run" as database;
+stmt: db::Statement = db::Statement { sql: "INSERT INTO t VALUES (?1) RETURNING 'hello'", parameters: array_copy([db::Value::Integer {value: 1}]) };
+request: db::Request = db::Request { statements: array_copy([stmt]), finish: db::Finish::Commit {} };
+print("before");
+result: db::Outcome = database::run(request);
+print("after");
+"#;
+    let mut hir = modules::from_source(source).unwrap().to_ir().unwrap();
+    hir.string_heap_limit = 4;
+    let mut db = Database::memory(ALL, LIMITS).unwrap();
+    committed(&mut db, &[stmt("CREATE TABLE t(x)", &[], 0)]);
+    let (result, report) = ir_executor::run_with_database(&hir, &mut db, 128.try_into().unwrap());
+    let error = result.unwrap_err();
+    assert_eq!(error.output(), "before\n");
+    assert_eq!(
+        error.runtime_failure().unwrap().code,
+        FailureCode::AllocationLimitExceeded
+    );
+    let report = report.unwrap();
+    assert_eq!(report.transaction, Transaction::RolledBack);
+    assert_eq!(report.failure.unwrap().phase, Phase::Materialize);
+    assert_eq!(
+        error.origin().unwrap().node_id.0,
+        report.statements[0].node_id
+    );
+    assert_eq!(
+        committed(&mut db, &[stmt("SELECT count(*) FROM t", &[], 1)]).results[0],
+        [vec![Value::Integer(0)]]
+    );
+}
+
+#[test]
+fn database_operation_is_rejected_by_routes_without_a_database_connection() {
+    use cerune_lang::{bytecode, codegen, mir, modules};
+    let hir = modules::from_source(include_str!("../examples/sqlite/query.ceru"))
+        .unwrap()
+        .to_ir()
+        .unwrap();
+    for diagnostic in [
+        bytecode::lower(&hir).unwrap_err(),
+        mir::lower(&hir).unwrap_err().diagnostic(),
+        codegen::c::emit_c(&hir).unwrap_err(),
+        codegen::llvm::emit_llvm(&hir).unwrap_err(),
+        codegen::qbe::emit_qbe(&hir).unwrap_err(),
+        codegen::wat::emit_wat(&hir).unwrap_err(),
+    ] {
+        assert!(
+            diagnostic.message().contains("db.run"),
+            "{}",
+            diagnostic.message()
+        );
+        assert!(diagnostic.primary_span().is_some());
+    }
+}

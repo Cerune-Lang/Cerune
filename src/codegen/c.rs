@@ -61,6 +61,7 @@ fn configured(
     limit: Option<std::num::NonZeroU32>,
     trace: bool,
 ) -> Result<String, Diagnostic> {
+    program.check_database_route("C")?;
     if target.is_none()
         && let Some(span) = program.first_process_span()
     {

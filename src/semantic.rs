@@ -1842,33 +1842,31 @@ fn check_call(
         }
         return Ok(ReturnType::Value(Type::String));
     }
-    if name == "$process_run" {
+    if matches!(name, "$process_run" | "$db_run") {
         // The private intrinsic occurs only inside the compiler-supplied wrapper.
         // Use its resolved signature, including the original module's nominal types.
         let wrapper = model
             .function_definitions
             .iter()
             .find(|d| d.span.source_id() == name_span.source_id() && d.name.ends_with("_run"))
-            .ok_or_else(|| Diagnostic::new("missing standard process wrapper", name_span))?;
+            .ok_or_else(|| Diagnostic::new("missing standard run wrapper", name_span))?;
         let [parameter] = wrapper.parameters.as_slice() else {
-            return Err(Diagnostic::new(
-                "invalid standard process signature",
-                name_span,
-            ));
+            return Err(Diagnostic::new("invalid standard run signature", name_span));
         };
         let request = parameter.ty.clone();
         let ReturnType::Value(outcome) = &wrapper.return_type else {
-            return Err(Diagnostic::new(
-                "invalid standard process result",
-                name_span,
-            ));
+            return Err(Diagnostic::new("invalid standard run result", name_span));
         };
         if arguments.len() != 1
             || model.type_of_expr_expected(&arguments[0], bindings, Some(request.clone()))?
                 != request
         {
             return Err(Diagnostic::new(
-                "process run expects one std:process Request",
+                if name == "$db_run" {
+                    "database run expects one std:db Request"
+                } else {
+                    "process run expects one std:process Request"
+                },
                 name_span,
             ));
         }

@@ -751,6 +751,9 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
+            cerune_ir::ExprKind::DatabaseRun { .. } => {
+                unreachable!("checked before lowering db.run")
+            }
             cerune_ir::ExprKind::ProcessRun { request } => {
                 let request = self.lower_expr(request);
                 let Type::Named(request_type) = request.ty else {

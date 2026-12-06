@@ -462,6 +462,7 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
         cerune_ir::ExprKind::StringFromUtf8Bytes { bytes } => ExprKind::StringFromUtf8Bytes {
             bytes: Box::new(lower_expr(bytes)),
         },
+        cerune_ir::ExprKind::DatabaseRun { .. } => unreachable!("checked before lowering db.run"),
         cerune_ir::ExprKind::ProcessRun { request } => ExprKind::ProcessRun {
             request: Box::new(lower_expr(request)),
         },
@@ -676,6 +677,7 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
             cerune_ir::ExprKind::Constant { value, .. } => visit_expr(value, types),
             cerune_ir::ExprKind::ArrayLength { value }
             | cerune_ir::ExprKind::ArgumentGet { index: value }
+            | cerune_ir::ExprKind::DatabaseRun { request: value }
             | cerune_ir::ExprKind::ProcessRun { request: value }
             | cerune_ir::ExprKind::ReadLine { max_bytes: value }
             | cerune_ir::ExprKind::StringByteLength { value }

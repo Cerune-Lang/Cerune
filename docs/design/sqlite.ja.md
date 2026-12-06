@@ -2,7 +2,29 @@
 
 [English](sqlite.en.md)
 
-Cerune ソースに SQL を書き、値をプレースホルダーへ番号順に渡します。接続先と操作権限は起動側が選びます。今日の実装では、Cerune の `std:db` で文と引数を作れます。実際の SQLite の実行入口は Rust の `runtime::db::sqlite::Database::execute` です。Cerune の関数からこの入口を呼ぶ共通 IR 命令と CLI の接続指定は次の実装です。
+Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。現在は IR Executor が SQLite に接続できます。MIR・SSA・VM とコード生成経路に、この操作の実行を追加する予定です。
+
+### SELECT を試す
+
+[実行例](../../examples/sqlite/query.ceru)は5種類の値を SELECT に渡し、返された行から同じ値を読みます。次の JSON を `db.json` に保存し、`path` に既存 DB ファイルの絶対パスを指定してください。Windows のパスも `D:/data/example.sqlite` と書けます。SQLite の空の DB として新しい空ファイルも使えます。
+
+```json
+{
+  "schema": "cerune-sqlite-config-v1",
+  "path": "/absolute/path/to/example.sqlite",
+  "permissions": { "read": true, "write": false, "ddl": false },
+  "limits": {
+    "statements": 8, "sql_bytes": 4096, "parameters": 32, "parameter_bytes": 4096,
+    "rows": 32, "cells": 160, "result_bytes": 8192, "work_units": 1000
+  }
+}
+```
+
+```sh
+cargo run --locked --features sqlite -- run examples/sqlite/query.ceru --db-config db.json
+```
+
+`outcome.results[i].rows[j].cells[k]` は完了した文、行、列の順に値を取り出します。`failure.present` が真なら `phase`、`reason`、`denied` で失敗した段階・理由・権限を読めます。文番号や SQLite のコードを取得できない場合は `-1` です。`rollback_failure` は取消し中の失敗を保持します。Rust の実行 API は直近のトランザクションの記録を返します。文のソース位置はバッチを実行した `run(request)` の呼出し箇所です。各文は番号と SQL の SHA-256 で識別できます。
 
 ## 文と値
 

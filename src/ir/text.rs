@@ -513,6 +513,11 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             emit_expr(index, program, output);
             output.push(')');
         }
+        ExprKind::DatabaseRun { request } => {
+            output.push_str("db.run(");
+            emit_expr(request, program, output);
+            output.push(')');
+        }
         ExprKind::ProcessRun { request } => {
             output.push_str("process.run(");
             emit_expr(request, program, output);

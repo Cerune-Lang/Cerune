@@ -35,6 +35,7 @@ pub enum ErrorKind {
     Arguments(Box<arguments::Failure>),
     Files(Box<files::Failure>),
     Input(Box<input::Failure>),
+    DatabaseUnconfigured,
     Output(Box<output::Failure>),
     Runtime(FailureCode),
     InvalidIr(&'static str),
@@ -76,6 +77,9 @@ impl ExecutionError {
             ErrorKind::CallDepth(failure) => failure.to_string(),
             ErrorKind::Arguments(failure) => failure.to_string(),
             ErrorKind::Files(failure) => failure.to_string(),
+            ErrorKind::DatabaseUnconfigured => {
+                "db.run requires an explicit database connection".into()
+            }
             ErrorKind::Input(failure) => failure.to_string(),
             ErrorKind::Output(failure) => failure.to_string(),
             ErrorKind::Runtime(code) => format!("runtime error: {}", code.name()),
@@ -151,8 +155,14 @@ struct Binding {
     initializer: Option<ir::NodeId>,
 }
 type Frame = HashMap<ir::BindingId, Binding>;
+#[cfg(feature = "sqlite")]
+mod database;
 mod machine;
+#[cfg(feature = "sqlite")]
+pub use database::run_with_database;
 struct Executor<'a, 'o> {
+    #[cfg(feature = "sqlite")]
+    database: Option<database::Connection<'o>>,
     calls: Option<call::Stack>,
     program: &'a ir::Program,
     output: &'o mut dyn Sink,
@@ -316,10 +326,61 @@ pub fn run_connected<
     processes: Option<(&mut process::Processes<P>, usize)>,
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    run_configured(
+        program,
+        input,
+        output,
+        files,
+        arguments,
+        processes,
+        options,
+        #[cfg(feature = "sqlite")]
+        None,
+    )
+}
+
+/// Execute with the supplied SQLite connection and retain its latest transaction report.
+#[cfg(feature = "sqlite")]
+pub fn run_connected_with_database<
+    R: std::io::Read,
+    W: std::io::Write,
+    B: files::Backend,
+    P: process::Backend,
+>(
+    program: &ir::Program,
+    input: &mut input::Input<R>,
+    output: &mut output::Output<W>,
+    files: &mut files::Files<B>,
+    arguments: &Arguments,
+    processes: Option<(&mut process::Processes<P>, usize)>,
+    options: RunOptions,
+    database: Option<(
+        &mut crate::runtime::db::sqlite::Database,
+        &mut Option<crate::runtime::db::Report>,
+    )>,
+) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    run_configured(
+        program, input, output, files, arguments, processes, options, database,
+    )
+}
+
+fn run_configured<R: std::io::Read, W: std::io::Write, B: files::Backend, P: process::Backend>(
+    program: &ir::Program,
+    input: &mut input::Input<R>,
+    output: &mut output::Output<W>,
+    files: &mut files::Files<B>,
+    arguments: &Arguments,
+    processes: Option<(&mut process::Processes<P>, usize)>,
+    options: RunOptions,
+    #[cfg(feature = "sqlite")] database: Option<(
+        &mut crate::runtime::db::sqlite::Database,
+        &mut Option<crate::runtime::db::Report>,
+    )>,
+) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
     let mut trace = options.trace_event_limit.map(Trace::new);
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
-    let result = executor_for_resources(
+    let mut executor = executor_for_resources(
         program,
         output,
         input,
@@ -327,9 +388,13 @@ pub fn run_connected<
         files,
         processes,
         Some(options.call_depth_limit),
-    )
-    .run(trace.as_mut())
-    .map(|_| ());
+    );
+    #[cfg(feature = "sqlite")]
+    {
+        executor.database =
+            database.map(|(db, last_report)| database::Connection { db, last_report });
+    }
+    let result = executor.run(trace.as_mut()).map(|_| ());
     (result, trace)
 }
 
@@ -415,6 +480,8 @@ fn executor_for_resources<'a, 'o>(
     limit: Option<NonZeroU32>,
 ) -> Executor<'a, 'o> {
     Executor {
+        #[cfg(feature = "sqlite")]
+        database: None,
         calls: limit.map(call::Stack::new),
         program,
         output,
@@ -612,6 +679,7 @@ impl Executor<'_, '_> {
     fn apply_expr(
         &mut self,
         e: &Expr,
+        caller: Option<Origin>,
         frame: &Frame,
         values: &mut impl Iterator<Item = Value>,
     ) -> Result<Value> {
@@ -698,6 +766,28 @@ impl Executor<'_, '_> {
                             origin: None,
                         })?,
                 )
+            }
+            E::DatabaseRun { .. } => {
+                let origin = caller.unwrap_or(Origin {
+                    node_id: e.id,
+                    span: e.span,
+                });
+                #[cfg(feature = "sqlite")]
+                if let Some(connection) = &mut self.database {
+                    return database::execute(
+                        connection,
+                        self.program,
+                        &mut self.heap,
+                        &mut self.arrays,
+                        origin,
+                        operand(values)?,
+                        &e.ty,
+                    );
+                }
+                return Err(Fault {
+                    kind: ErrorKind::DatabaseUnconfigured,
+                    origin: Some(origin),
+                });
             }
             E::ProcessRun { request } => {
                 let ir::Type::Named(request_type) = request.ty else {
@@ -1039,6 +1129,8 @@ mod tests {
         let program = crate::compile_to_ir(source).unwrap();
         let mut captured = Capture::default();
         let mut executor = Executor {
+            #[cfg(feature = "sqlite")]
+            database: None,
             calls: None,
             program: &program,
             output: &mut captured,
@@ -1087,6 +1179,8 @@ mod tests {
         let p = crate::compile_to_ir(source).unwrap();
         let mut captured = Capture::default();
         let mut executor = Executor {
+            #[cfg(feature = "sqlite")]
+            database: None,
             calls: None,
             program: &p,
             output: &mut captured,

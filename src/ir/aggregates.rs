@@ -214,6 +214,7 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::ArrayReleaseOwner { value }
         | ExprKind::Constant { value, .. }
         | ExprKind::ArrayLength { value }
+        | ExprKind::DatabaseRun { request: value }
         | ExprKind::ProcessRun { request: value }
         | ExprKind::ArgumentGet { index: value }
         | ExprKind::ReadLine { max_bytes: value }

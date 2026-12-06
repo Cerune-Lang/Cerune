@@ -497,6 +497,7 @@ impl Resolver<'_> {
                 if !matches!(
                     name.as_str(),
                     "$read_line"
+                        | "$db_run"
                         | "$process_run"
                         | "$file_read_text"
                         | "$file_read_bytes"

@@ -455,9 +455,22 @@ impl<'a, 't> Machine<'a, 't> {
                 } else if let E::Call { function_id, .. } = &e.kind {
                     self.enter(executor, *function_id, base, Destination::Value(e))?;
                 } else {
+                    let caller = if matches!(e.kind, E::DatabaseRun { .. }) {
+                        self.active
+                            .iter()
+                            .rev()
+                            .find(|frame| frame.function.is_some_and(|f| f.lowering.is_none()))
+                            .and_then(|frame| frame.destination.origin())
+                    } else {
+                        None
+                    };
                     let frame = self.frame();
-                    let value =
-                        executor.apply_expr(e, &frame.bindings, &mut frame.values.drain(base..))?;
+                    let value = executor.apply_expr(
+                        e,
+                        caller,
+                        &frame.bindings,
+                        &mut frame.values.drain(base..),
+                    )?;
                     value.check(&e.ty)?;
                     self.put(value)?;
                 }
@@ -626,7 +639,8 @@ fn statement_operand(s: &Statement, index: usize) -> Option<&Expr> {
 fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
     match &e.kind {
         E::ArrayAllocate { length, .. } => (index == 0).then_some(length),
-        E::ProcessRun { request: value }
+        E::DatabaseRun { request: value }
+        | E::ProcessRun { request: value }
         | E::ArgumentGet { index: value }
         | E::ReadLine { max_bytes: value }
         | E::ArrayReleaseOwner { value }
@@ -707,6 +721,8 @@ mod tests {
             let mut input = input::unconfigured();
             let arguments = Arguments::unconfigured();
             let mut executor = Executor {
+                #[cfg(feature = "sqlite")]
+                database: None,
                 calls: Some(call::Stack::new(NonZeroU32::new(1).unwrap())),
                 program: &program,
                 output: &mut output,

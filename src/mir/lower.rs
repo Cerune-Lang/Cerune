@@ -610,6 +610,7 @@ impl<'a> Builder<'a> {
             E::ArrayLength { value } => Operation::ArrayLength(self.expr(value)?),
             E::ArgumentCount => Operation::ArgumentCount,
             E::ArgumentGet { index } => Operation::ArgumentGet(self.expr(index)?),
+            E::DatabaseRun { .. } => return Err(Error::new("MIR does not yet support db.run", o)),
             E::ProcessRun { request } => {
                 let ir::Type::Named(request_type) = request.ty else {
                     unreachable!()

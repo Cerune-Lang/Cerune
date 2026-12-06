@@ -26,14 +26,16 @@ pub enum Finish {
     Rollback,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Permissions {
     pub read: bool,
     pub write: bool,
     pub ddl: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Limits {
     pub statements: usize,
     pub sql_bytes: usize,
