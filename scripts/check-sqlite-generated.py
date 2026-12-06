@@ -31,7 +31,10 @@ def run(command, cwd=None):
 def checked(command):
     result = run(command)
     if result.returncode:
-        raise RuntimeError(f"{command}: {result.stderr.decode(errors='replace')}")
+        # Microsoft LINK writes unresolved symbol names to stdout; Clang writes its summary to stderr.
+        raise RuntimeError(f"{command} exited with {result.returncode}\n"
+                           f"stdout:\n{result.stdout.decode(errors='replace')}\n"
+                           f"stderr:\n{result.stderr.decode(errors='replace')}")
 
 
 def database(directory, label, page_size, write):
@@ -53,7 +56,7 @@ def database(directory, label, page_size, write):
 
 def link(args, source, exe, *companions):
     windows = args.target == "x86_64-pc-windows-msvc"
-    libs = (["-D_CRT_SECURE_NO_WARNINGS", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ldbghelp", "-ladvapi32", "-lbcrypt"]
+    libs = (["-D_CRT_SECURE_NO_WARNINGS", "-fms-runtime-lib=dll", "-Wl,/nodefaultlib:libcmt", "-lmsvcrt", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ldbghelp", "-ladvapi32", "-lbcrypt"]
             if windows else ["-lgcc_s", "-lutil", "-lrt", "-lpthread", "-lm", "-ldl", "-lc"])
     if windows and source.suffix in (".ll", ".s", ".o"):
         libs.append("-llegacy_stdio_definitions")
@@ -237,6 +240,9 @@ def check_distribution(args, root):
         manifest = read(built / "manifest.json")
         plan = read(built / "link-plan.json")
         record = manifest["db_runtime"]
+        if windows:
+            for flag in ("-Wl,/nodefaultlib:libcmt", "-lmsvcrt"):
+                assert flag in record["system_link_args"] and plan["args"].count(flag) == 1
         name = record["archive"]["path"]
         assert manifest["schema"] == "cerune-native-build-v3" and manifest["ssa"] == mixed
         assert record["archive"]["sha256"] == archive_hash and record["target"] == args.target
