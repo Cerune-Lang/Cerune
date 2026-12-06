@@ -154,6 +154,21 @@ cerune project run copy --manifest Cerune.toml --allow-read . --permissions-sha2
 
 この設定を使うのは登録名を指定する `project run` です。設定を省略した既存プロジェクトや単体の Native 実行ファイルでは、呼び出した人が従来の起動オプションで接続を選びます。
 
+### ファイルの許可を保存して使う
+
+Windows と Linux では、確認したファイル名と接続先を自分の設定ディレクトリに保存できます。次の例は `copy` の VM 実行を1時間許可します。前の例で作った `copy.txt` がある場合は、新規作成を試せる空き名を用意するため、先に別名に移してください。
+
+```sh
+cerune project grant create copy-vm --manifest Cerune.toml --target copy --route vm --allow-read . --file-root data --permissions-sha256 <SHA-256> --valid-for 3600
+cerune project grant show copy-vm
+cerune project run copy --manifest Cerune.toml --allow-read . --route vm --saved-grant copy-vm --file-root data
+cerune project grant revoke copy-vm
+```
+
+`show` は読取り名・新規作成名、対象アプリ、経路、ディレクトリ、ダイジェスト、発行・失効時刻（Unix 秒）を JSON で表示します。実行時にはプロジェクトの設定値、許可宣言、読み込んだソース、依存ロック、コンパイラ本体を照合します。依存のあるアプリでは `lock-dependencies = true` と検証済みの `Cerune.lock` が必要です。同じ名前のディレクトリを置き換えた場合も、OS が開いたディレクトリの識別子を照合します。入力ファイルの中身は実行ごとに変えられます。
+
+許可は `.cerune-grants-v1` に保存します。親ディレクトリは Windows では `LOCALAPPDATA`、Linux では `XDG_CONFIG_HOME`（省略時はホーム）です。プロジェクトと実行用ファイルの外にある、本人が管理するディレクトリを使います。Windows は OS がそのアカウントに割り当てたローカルアプリデータの配下を確認します。Linux は所有者が実行者と一致し、他のユーザーが書き込めないことを確認します。設定やソースが変わったら、古い許可を取り消し、配布元と変更内容を確認してから作り直します。失効・取消しは次の起動から効きます。子プロセスの利用は起動ごとに `--permissions-sha256` と `--process-config` で指定します。
+
 ## 登録名からNative実行ファイルを作る
 
 `my-counter` 内で、Linux x64用の計画を表示してからビルドする例です。

@@ -324,3 +324,280 @@ fn invalid_project_routes_never_start_the_application() {
         assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
     }
 }
+
+#[cfg(any(windows, target_os = "linux"))]
+mod saved {
+    use super::*;
+    use std::{fs, process::Command};
+    const CONFIG: &str = if cfg!(windows) {
+        "LOCALAPPDATA"
+    } else {
+        "XDG_CONFIG_HOME"
+    };
+
+    fn cli(w: &Workspace, home: &Workspace, args: &[&str]) -> Output {
+        super::super::process::bounded_output(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .arg("project")
+                .args(args)
+                .env(CONFIG, &home.0)
+                .current_dir(&w.0),
+            &w.0,
+            "saved-grant",
+            std::time::Duration::from_secs(60),
+        )
+        .unwrap()
+    }
+
+    fn create(w: &Workspace, home: &Workspace, name: &str, route: &str, seconds: &str) -> Output {
+        cli(
+            w,
+            home,
+            &[
+                "grant",
+                "create",
+                name,
+                "--manifest",
+                "Cerune.toml",
+                "--target",
+                "copy",
+                "--route",
+                route,
+                "--allow-read",
+                ".",
+                "--file-root",
+                "data",
+                "--permissions-sha256",
+                &pin(w),
+                "--valid-for",
+                seconds,
+            ],
+        )
+    }
+
+    fn execute(w: &Workspace, home: &Workspace, name: &str, route: &str, extra: &[&str]) -> Output {
+        let mut args = vec![
+            "run",
+            "copy",
+            "--manifest",
+            "Cerune.toml",
+            "--allow-read",
+            ".",
+            "--route",
+            route,
+            "--saved-grant",
+            name,
+            "--file-root",
+            "data",
+        ];
+        args.extend_from_slice(extra);
+        cli(w, home, &args)
+    }
+
+    fn configuration() -> Workspace {
+        #[cfg(windows)]
+        {
+            let base = std::env::var_os("LOCALAPPDATA").unwrap();
+            Workspace(
+                tempfile::Builder::new()
+                    .prefix("cerune-grant-test-")
+                    .tempdir_in(base)
+                    .unwrap()
+                    .keep(),
+            )
+        }
+        #[cfg(unix)]
+        {
+            Workspace::new()
+        }
+    }
+
+    fn sample() -> Workspace {
+        let w = configuration();
+        w.put("Cerune.toml", MANIFEST);
+        w.put("Cerune.permissions.toml", POLICY);
+        w.put("src/copy.ceru", SOURCE);
+        w.put("data/note.txt", "桜\r\n");
+        w
+    }
+
+    fn ok(out: Output) -> Output {
+        assert!(out.status.success(), "{out:?}");
+        out
+    }
+
+    #[test]
+    fn approves_one_route_and_reuses_the_same_file_names_until_revoked() {
+        let w = sample();
+        let home = configuration();
+        for route in ["hir", "mir", "ssa", "vm"] {
+            ok(create(&w, &home, route, route, "7200"));
+            let show = ok(cli(&w, &home, &["grant", "show", route]));
+            let json: serde_json::Value = serde_json::from_slice(&show.stdout).unwrap();
+            let approval = &json["approval"];
+            assert_eq!(approval["target"], "copy");
+            assert_eq!(approval["route"], route);
+            assert_eq!(approval["file_read"], serde_json::json!(["note.txt"]));
+            assert_eq!(approval["file_create"], serde_json::json!(["copy.txt"]));
+            assert_eq!(ok(execute(&w, &home, route, route, &[])).stdout, b"5\n");
+            let copy = w.0.join("data/copy.txt");
+            assert_eq!(fs::read(&copy).unwrap(), "桜\r\n".as_bytes());
+            fs::remove_file(copy).unwrap();
+            ok(cli(&w, &home, &["grant", "revoke", route]));
+            failure(execute(&w, &home, route, route, &[]), "open saved grant");
+        }
+    }
+
+    #[test]
+    fn changed_application_directory_policy_source_route_and_file_root_stop_before_output() {
+        let w = sample();
+        let home = configuration();
+        ok(create(&w, &home, "local", "hir", "7200"));
+        failure(
+            create(&w, &home, "local", "hir", "7200"),
+            "create new saved grant",
+        );
+        failure(
+            execute(&sample(), &home, "local", "hir", &[]),
+            "saved grant differs",
+        );
+        failure(
+            execute(&w, &home, "local", "vm", &[]),
+            "saved grant differs",
+        );
+        failure(
+            execute(
+                &w,
+                &home,
+                "local",
+                "hir",
+                &["--process-config", "missing.json"],
+            ),
+            "cannot connect child",
+        );
+        fs::rename(w.0.join("data"), w.0.join("original")).unwrap();
+        w.put("data/note.txt", "new");
+        failure(
+            execute(&w, &home, "local", "hir", &[]),
+            "saved grant differs",
+        );
+        fs::rename(w.0.join("data"), w.0.join("replacement")).unwrap();
+        fs::rename(w.0.join("original"), w.0.join("data")).unwrap();
+        w.put("src/copy.ceru", "fn main() -> void { print(77); }");
+        failure(
+            execute(&w, &home, "local", "hir", &[]),
+            "saved grant differs",
+        );
+        w.put("src/copy.ceru", SOURCE);
+        w.put("Cerune.permissions.toml", &format!("{POLICY}\n# edited"));
+        failure(execute(&w, &home, "local", "hir", &[]), "approved SHA-256");
+        assert!(!w.0.join("data/copy.txt").exists());
+    }
+
+    #[test]
+    fn saved_approval_pins_the_verified_dependency_lock() {
+        let w = sample();
+        let home = configuration();
+        let manifest = format!("{MANIFEST}\n[dependencies.math]\npath='lib'\n");
+        w.put("Cerune.toml", &manifest);
+        w.put("lib/Cerune.toml", "schema=1\n[project]\nname='math'\n[sources]\nroots=['src']\n[targets.math]\nkind='library'\nentry='src/math.ceru'");
+        w.put("lib/src/math.ceru", "pub fn value() -> i64 { return 42; }");
+        w.put(
+            "src/copy.ceru",
+            "import \"pkg:math::math\" as m; fn main() -> void { print(m::value()); }",
+        );
+        failure(
+            create(&w, &home, "locked", "vm", "600"),
+            "requires locked project dependencies",
+        );
+        w.put(
+            "Cerune.toml",
+            &manifest.replace("[project]", "[project]\nlock-dependencies=true"),
+        );
+        let lock = || {
+            ok(cli(
+                &w,
+                &home,
+                &[
+                    "lock",
+                    "--manifest",
+                    "Cerune.toml",
+                    "--allow-read",
+                    ".",
+                    "-o",
+                    "Cerune.lock",
+                ],
+            ))
+        };
+        lock();
+        ok(create(&w, &home, "locked", "vm", "600"));
+        assert_eq!(ok(execute(&w, &home, "locked", "vm", &[])).stdout, b"42\n");
+        w.put("lib/src/math.ceru", "pub fn value() -> i64 { return 43; }");
+        failure(
+            execute(&w, &home, "locked", "vm", &[]),
+            "Cerune.lock mismatch",
+        );
+        fs::remove_file(w.0.join("Cerune.lock")).unwrap();
+        lock();
+        failure(
+            execute(&w, &home, "locked", "vm", &[]),
+            "saved grant differs",
+        );
+    }
+
+    #[test]
+    fn concurrent_issuers_cannot_replace_an_approval_and_revocation_stops_later_runs() {
+        let w = sample();
+        let home = configuration();
+        let routes = ["hir", "vm"];
+        let results = std::thread::scope(|scope| {
+            let a = scope.spawn(|| create(&w, &home, "same", routes[0], "600"));
+            let b = scope.spawn(|| create(&w, &home, "same", routes[1], "600"));
+            [a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(
+            results.iter().filter(|r| r.status.success()).count(),
+            1,
+            "{results:?}"
+        );
+        let winner = routes[usize::from(results[1].status.success())];
+        let show = ok(cli(&w, &home, &["grant", "show", "same"]));
+        let record: serde_json::Value = serde_json::from_slice(&show.stdout).unwrap();
+        assert_eq!(record["approval"]["route"], winner);
+        std::thread::scope(|scope| {
+            let launch = scope.spawn(|| execute(&w, &home, "same", winner, &[]));
+            ok(cli(&w, &home, &["grant", "revoke", "same"]));
+            let result = launch.join().unwrap();
+            if result.status.success() {
+                assert_eq!(result.stdout, b"5\n");
+            } else {
+                failure(result, "open saved grant");
+            }
+        });
+        failure(execute(&w, &home, "same", winner, &[]), "open saved grant");
+    }
+
+    #[test]
+    fn refuses_overlapping_store_expired_or_modified_record_and_invalid_name() {
+        let w = sample();
+        let home = configuration();
+        failure(create(&w, &w, "copy", "vm", "60"), "outside the project");
+        assert!(!w.0.join(".cerune-grants-v1").exists());
+        failure(create(&w, &home, "../esc", "vm", "60"), "grant name");
+        failure(create(&w, &home, "local", "vm", "0"), "positive seconds");
+        ok(create(&w, &home, "local", "vm", "1"));
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        failure(execute(&w, &home, "local", "vm", &[]), "time interval");
+        let dir = home.0.join(".cerune-grants-v1/grant-local");
+        let record = fs::read_dir(dir)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+            .join("record.json");
+        fs::write(&record, b"{}").unwrap();
+        failure(execute(&w, &home, "local", "vm", &[]), "bytes differ");
+        ok(cli(&w, &home, &["grant", "revoke", "local"]));
+    }
+}

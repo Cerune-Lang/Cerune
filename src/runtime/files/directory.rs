@@ -54,6 +54,15 @@ pub struct Directory {
     root: File,
 }
 impl Directory {
+    /// Filesystem and directory IDs of the handle used for runtime operations.
+    #[cfg(any(windows, target_os = "linux"))]
+    pub fn identity(&self) -> io::Result<(u64, u64)> {
+        use cap_fs_ext::MetadataExt;
+        let dir = cap_std::fs::Dir::from_std_file(self.root.try_clone()?);
+        let metadata = dir.dir_metadata()?;
+        Ok((metadata.dev(), metadata.ino()))
+    }
+
     /// rootは接続時だけ解決します。省略時の作業ディレクトリ探索は行いません。
     pub fn open(root: &Path) -> Result<Self, ConnectError> {
         if root.as_os_str().is_empty() {

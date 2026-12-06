@@ -154,6 +154,21 @@ An application can request a registered child by name with `process-targets = ["
 
 These settings apply to a named `project run`. Existing projects that omit the setting and standalone Native executables use the host connections supplied by the caller's normal launch options.
 
+### Save a file approval for later runs
+
+On Windows and Linux you can store reviewed file names and their directory in your own configuration directory. This example approves one hour of VM runs for `copy`. If the earlier example created `copy.txt`, move it aside first so the application can create it.
+
+```sh
+cerune project grant create copy-vm --manifest Cerune.toml --target copy --route vm --allow-read . --file-root data --permissions-sha256 <SHA-256> --valid-for 3600
+cerune project grant show copy-vm
+cerune project run copy --manifest Cerune.toml --allow-read . --route vm --saved-grant copy-vm --file-root data
+cerune project grant revoke copy-vm
+```
+
+`show` displays the read and create names, application, route, directories, digests, and issue and expiry times (Unix seconds) as JSON. Each run checks the project settings, permission declaration, loaded sources, dependency lock, and compiler executable. Applications with dependencies require `lock-dependencies = true` and a verified `Cerune.lock`. Directory IDs from open handles identify a directory replaced at the same path. The contents of permitted input files can change between runs.
+
+Approvals live in `.cerune-grants-v1` under `LOCALAPPDATA` on Windows or `XDG_CONFIG_HOME` on Linux (the home directory when unset). Use an existing directory under your control outside the project and runtime file directory. Windows checks that the path is under the local application data directory assigned to the account. Linux checks that the effective user owns the directory and that other users lack write permission. After a source or configuration change, revoke the old approval, review the change, and create a new approval. Expiry and revocation apply to subsequent launches. For child processes supply `--permissions-sha256` and `--process-config` at each launch.
+
 ## Build a native executable by application name
 
 From `my-counter`, preview the Linux x64 build, build it, then run the counter.
