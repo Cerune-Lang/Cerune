@@ -196,6 +196,22 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 
 With only `--case`, the runner executes every route registered for that case. With only `--route`, it executes each case that declares that route. An empty selection is an error. The report uses `cerune-project-test-selection-v1`. In this example, `selected_runs` is 1 and `registered_runs` is 6. The `plan_sha256` identifies the same declarations as a full run.
 
+## Run selected cases and routes in order
+
+The [counter test matrix](../../examples/project/Cerune.matrix.toml) checks overflow on SSA, the argument `-2` on the VM and the same overflow on HIR. Each `[[jobs]]` entry names a registered `case` and one of its declared `route` values.
+
+```sh
+cd examples/project
+cerune project matrix plan --manifest Cerune.toml --tests Cerune.test.toml --matrix Cerune.matrix.toml
+cerune project matrix run --manifest Cerune.toml --tests Cerune.test.toml --matrix Cerune.matrix.toml --allow-read .
+```
+
+`plan` reads the three manifests and shows the entries, run order, omitted case/route pairs and plan SHA-256. Pass `--plan-sha256 <displayed digest>` to `run` to catch changes to inputs, expectations or route order before starting a worker.
+
+Jobs run sequentially in fresh processes. A matrix holds up to 128 jobs, with 10 seconds per job and 120 seconds overall. Each route receives the case's arguments and standard input. Runtime files and child processes are disconnected. Both overflow jobs pass when they print `counting\n` and stop with `integer-overflow` at line 1, column 41 of `src/counter.ceru`. After a failed job the remaining results are still recorded, and the command exits with code 1.
+
+Add `--json` for each job’s arguments, standard input, expectation, verdict, the source SHA-256 and the dependency lock SHA-256 when present. The `omitted` list identifies registered pairs outside this matrix. The required distribution tests are declared in `Cerune.release.toml`.
+
 ## Read a native application release plan (v0.6.0 development version)
 
 Use `Cerune.release.toml` to choose the application to distribute, the tests it must pass, and the case to replay against its executable. Choose the application from `Cerune.toml` and the cases from `Cerune.test.toml`. Existing projects can add this file.

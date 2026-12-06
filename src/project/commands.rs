@@ -14,6 +14,8 @@ pub fn create_project(_: &std::path::Path) -> Result<(), String> {
     Err("project creation requires a supported host filesystem".into())
 }
 
+#[cfg(any(unix, windows))]
+pub mod matrix;
 pub mod release;
 #[cfg(any(unix, windows))]
 pub mod runner;
