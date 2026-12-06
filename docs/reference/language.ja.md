@@ -479,7 +479,7 @@ print(item.amount);
 
 読み込まれるファイルのトップレベルにはimport・型・関数・定数だけを許します。importしただけで初期化処理は走りません。依存側の`main`も自動実行しません。相対`.ceru`パスは宣言元のディレクトリ基準で、`/`を区切りに使います。循環、非公開参照、別名の重複や定義・変数との衝突は診断します。`import`・`as`・`pub`・`const`は予約語です。
 
-再export、ワイルドカード、外部変数、可変なモジュール状態は未対応です。[規則と読み込みの上限](../design/modules.ja.md)、[動作するexample](../../examples/modules/README.md)を参照してください。
+`pub import "readings.ceru" as readings;` で別名を公開すると、利用側は `api::readings::state` のように公開定義を参照できます。ワイルドカード、外部変数、可変なモジュール状態は未対応です。[規則と読み込みの上限](../design/modules.ja.md)、[動作するexample](../../examples/modules/README.md)を参照してください。
 
 ### 仮想標準モジュールの行入力
 
@@ -490,6 +490,8 @@ print(item.amount);
 ### 明示的な整数読取り
 
 `num::parse_u64(text)` は `num::ParseU64` を返します。`Value { value: u64 }` の上限は 18446744073709551615 です。`-0` は 0、負の非ゼロ値は `OutOfRange {}`、数字の後の不正な文字は `InvalidFormat {}` になります。
+
+8・16・32ビット整数は `parse_i8`、`parse_u8`、`parse_i16`、`parse_u16`、`parse_i32`、`parse_u32` で読み取れます。たとえば `parse_u8("255")` は `Value { value: 255u8 }`、`parse_u8("256")` は `OutOfRange {}` を返します。
 
 `import "std:num" as num;`で`num::parse_i64(text: string) -> num::ParseI64`を使えます。結果は`Value { value: i64 }`・`InvalidFormat {}`・`OutOfRange {}`です。ASCIIの`-?[0-9]+`だけを全文検査し、その後i64の範囲を検査します。先頭0を許し、`-0`は0です。`+`、空白、改行、NUL、全角数字などは受理せず、入力を変更・正規化しません。
 

@@ -65,3 +65,105 @@ pub fn parse_u64(text: string) -> ParseU64 {
     if outside { return ParseU64::OutOfRange {}; }
     return ParseU64::Value { value: value };
 }
+
+pub enum ParseI8 {
+    Value { value: i8 },
+    InvalidFormat,
+    OutOfRange
+}
+
+pub fn parse_i8(text: string) -> ParseI8 {
+    match parse_i64(text) {
+        ParseI64::Value { value: n } => {
+            if n < -128 || n > 127 { return ParseI8::OutOfRange {}; }
+            return ParseI8::Value { value: i8(n) };
+        },
+        ParseI64::InvalidFormat {} => { return ParseI8::InvalidFormat {}; },
+        ParseI64::OutOfRange {} => { return ParseI8::OutOfRange {}; },
+    }
+}
+
+pub enum ParseU8 {
+    Value { value: u8 },
+    InvalidFormat,
+    OutOfRange
+}
+
+pub fn parse_u8(text: string) -> ParseU8 {
+    match parse_i64(text) {
+        ParseI64::Value { value: n } => {
+            if n < 0 || n > 255 { return ParseU8::OutOfRange {}; }
+            return ParseU8::Value { value: u8(n) };
+        },
+        ParseI64::InvalidFormat {} => { return ParseU8::InvalidFormat {}; },
+        ParseI64::OutOfRange {} => { return ParseU8::OutOfRange {}; },
+    }
+}
+
+pub enum ParseI16 {
+    Value { value: i16 },
+    InvalidFormat,
+    OutOfRange
+}
+
+pub fn parse_i16(text: string) -> ParseI16 {
+    match parse_i64(text) {
+        ParseI64::Value { value: n } => {
+            if n < -32768 || n > 32767 { return ParseI16::OutOfRange {}; }
+            return ParseI16::Value { value: i16(n) };
+        },
+        ParseI64::InvalidFormat {} => { return ParseI16::InvalidFormat {}; },
+        ParseI64::OutOfRange {} => { return ParseI16::OutOfRange {}; },
+    }
+}
+
+pub enum ParseU16 {
+    Value { value: u16 },
+    InvalidFormat,
+    OutOfRange
+}
+
+pub fn parse_u16(text: string) -> ParseU16 {
+    match parse_i64(text) {
+        ParseI64::Value { value: n } => {
+            if n < 0 || n > 65535 { return ParseU16::OutOfRange {}; }
+            return ParseU16::Value { value: u16(n) };
+        },
+        ParseI64::InvalidFormat {} => { return ParseU16::InvalidFormat {}; },
+        ParseI64::OutOfRange {} => { return ParseU16::OutOfRange {}; },
+    }
+}
+
+pub enum ParseI32 {
+    Value { value: i32 },
+    InvalidFormat,
+    OutOfRange
+}
+
+pub fn parse_i32(text: string) -> ParseI32 {
+    match parse_i64(text) {
+        ParseI64::Value { value: n } => {
+            if n < -2147483648 || n > 2147483647 { return ParseI32::OutOfRange {}; }
+            return ParseI32::Value { value: i32(n) };
+        },
+        ParseI64::InvalidFormat {} => { return ParseI32::InvalidFormat {}; },
+        ParseI64::OutOfRange {} => { return ParseI32::OutOfRange {}; },
+    }
+}
+
+pub enum ParseU32 {
+    Value { value: u32 },
+    InvalidFormat,
+    OutOfRange
+}
+
+pub fn parse_u32(text: string) -> ParseU32 {
+    match parse_i64(text) {
+        ParseI64::Value { value: n } => {
+            if n < 0 || n > 4294967295 { return ParseU32::OutOfRange {}; }
+            return ParseU32::Value { value: u32(n) };
+        },
+        ParseI64::InvalidFormat {} => { return ParseU32::InvalidFormat {}; },
+        ParseI64::OutOfRange {} => { return ParseU32::OutOfRange {}; },
+    }
+}

@@ -479,7 +479,7 @@ Use external types, functions, and constants through `alias::name`. Imports prec
 
 Imported files allow only imports, types, functions, and constants at top level. Loading executes no initialization and never invokes a dependency's `main`. Relative `.ceru` paths resolve against the declaring file's directory, using `/` separators. Cycles, private access, duplicate aliases, and alias collisions with definitions or bindings are diagnosed. `import`, `as`, `pub`, and `const` are keywords.
 
-Re-exports, wildcards, imported variables, and mutable module state are unsupported. See the [rules and loading limits](../design/modules.en.md) and [executable examples](../../examples/modules/README.en.md).
+A `pub import "readings.ceru" as readings;` declaration lets callers use the alias to reach public definitions such as `api::readings::state`. Wildcards, imported variables, and mutable module state are unsupported. See the [rules and loading limits](../design/modules.en.md) and [executable examples](../../examples/modules/README.en.md).
 
 ### Line input through a virtual standard module
 
@@ -490,6 +490,8 @@ Currently available through HIR/MIR/SSA/VM Rust input connection APIs. [CLI and 
 ### Explicit integer parsing
 
 `num::parse_u64(text)` returns `num::ParseU64`. The largest `Value { value: u64 }` is 18446744073709551615. `-0` yields zero, negative nonzero values yield `OutOfRange {}`, and malformed suffixes yield `InvalidFormat {}`.
+
+Use `parse_i8`, `parse_u8`, `parse_i16`, `parse_u16`, `parse_i32` and `parse_u32` for 8-, 16- and 32-bit integers. For example, `parse_u8("255")` returns `Value { value: 255u8 }` and `parse_u8("256")` returns `OutOfRange {}`.
 
 Import `"std:num" as num` and call `num::parse_i64(text: string) -> num::ParseI64`. Results are `Value { value: i64 }`, `InvalidFormat {}` and `OutOfRange {}`. Validate the complete ASCII grammar `-?[0-9]+` before checking the i64 range. Leading zeros are allowed and `-0` is zero. `+`, whitespace, line endings, NUL and non-ASCII digits are rejected without mutation or normalization.
 
