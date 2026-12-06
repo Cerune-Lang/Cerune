@@ -113,7 +113,7 @@ fn pinned_git_archive_runs_offline_after_relocation_and_detects_changes() {
         )
         .replace(
             "path = \"packages/temperature\"",
-            &format!("path = \"units.tar\"\n{pin}"),
+            &format!("path = \"units.tar\"\npackage = \"temperature\"\nversion = \"1.0.0\"\n{pin}"),
         );
     moved.put("Cerune.toml", &manifest);
     let lock = || {
@@ -154,6 +154,14 @@ fn pinned_git_archive_runs_offline_after_relocation_and_detects_changes() {
             ".",
         ],
     ));
+    moved.put("Cerune.toml", &manifest.replace("1.0.0", "1.0.1"));
+    let mismatch = run();
+    assert!(!mismatch.status.success() && mismatch.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&mismatch.stderr)
+            .contains("requires version \"1.0.1\", found \"1.0.0\""),
+        "{mismatch:?}"
+    );
     moved.put("Cerune.toml", &manifest.replace(&rev, &"f".repeat(40)));
     let failed = run();
     assert!(

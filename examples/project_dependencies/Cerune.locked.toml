@@ -8,6 +8,8 @@ name = "weather"
 roots = ["src"]
 
 [dependencies.units]
+package = "temperature"
+version = "1.0.0"
 path = "packages/temperature"
 
 [targets.report]

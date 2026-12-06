@@ -316,6 +316,9 @@ fn verifies_required_routes_and_replays_native_applications() {
                 report["plan"]["source_read"]["dependencies"]["units"]["path"],
                 "packages/temperature"
             );
+            let units = &report["plan"]["source_read"]["dependencies"]["units"];
+            assert_eq!(units["package"], "temperature");
+            assert_eq!(units["version"], "1.0.0");
             let hash = &candidate["dependency_lock_sha256"];
             assert_eq!(hash.as_str().unwrap().len(), 64);
             assert_eq!(hash, &record["project"]["dependency_lock_sha256"]);
@@ -337,14 +340,41 @@ fn verifies_required_routes_and_replays_native_applications() {
             assert!(!root.join("stale-lock.json").exists());
             fs::write(lock, saved).unwrap();
             let library = root.join("packages/temperature/src/scale.ceru");
-            let unchanged_calculation = format!("{}\n", fs::read_to_string(&library).unwrap());
-            fs::write(library, unchanged_calculation).unwrap();
+            let original = fs::read_to_string(&library).unwrap();
+            fs::write(&library, format!("{original}\n")).unwrap();
             let stale = verify_project(root, "stale.json", &[]);
             assert!(!stale.status.success());
             assert!(
                 String::from_utf8_lossy(&stale.stderr).contains("Cerune.lock mismatch in sources")
             );
             assert!(!root.join("stale.json").exists());
+            fs::write(library, original).unwrap();
+
+            // Move the project inputs, leaving the first executable and receipt behind.
+            let moved = Scratch::new();
+            for name in [
+                "Cerune.toml",
+                "Cerune.test.toml",
+                "Cerune.release.toml",
+                "Cerune.lock",
+                "src",
+                "packages",
+            ] {
+                fs::rename(root.join(name), moved.0.join(name)).unwrap();
+            }
+            success(&output(
+                &mut project_build(&moved.0, app, &["--allow-read", "."], &clang),
+                &moved.0,
+            ));
+            let rebuilt = verify_project(&moved.0, "receipt.json", &[]);
+            success(&rebuilt);
+            let rebuilt: Value = serde_json::from_slice(&rebuilt.stdout).unwrap();
+            assert_eq!(rebuilt["plan"], report["plan"]);
+            assert_eq!(rebuilt["test_plan_sha256"], report["test_plan_sha256"]);
+            for field in ["dependency_lock_sha256", "source_sha256", "observed"] {
+                assert_eq!(rebuilt["candidate"][field], candidate[field], "{field}");
+            }
+            check_package(&moved.0, app, &rebuilt);
             continue;
         }
         if app == "count" {

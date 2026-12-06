@@ -50,6 +50,10 @@ pub struct Target {
 pub struct LocalDependency {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git: Option<GitSource>,
 }
 
@@ -403,6 +407,22 @@ fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
         return Err("default-target must name a declared target".into());
     }
     for (name, dependency) in &manifest.dependencies {
+        if dependency
+            .package
+            .as_deref()
+            .is_some_and(|p| !identifier(p))
+        {
+            return Err(format!(
+                "dependency {name} requires a valid project name in package"
+            ));
+        }
+        if dependency.version.as_deref().is_some_and(|v| {
+            v.trim().is_empty() || v != v.trim() || v.chars().any(char::is_control)
+        }) {
+            return Err(format!(
+                "dependency {name} requires a nonempty, single-line version label without surrounding whitespace"
+            ));
+        }
         if dependency.git.as_ref().is_some_and(|git| !git.validate()) {
             return Err(format!(
                 "dependency {name} requires an HTTPS URL, full lowercase Git commit ID and archive SHA-256"

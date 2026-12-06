@@ -454,6 +454,12 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
         }
         for (alias, dep) in &list.dependencies {
             println!("dependency\t{alias}\t{}", dep.path);
+            if let Some(name) = &dep.package {
+                println!("dependency-package\t{alias}\t{name}");
+            }
+            if let Some(version) = &dep.version {
+                println!("dependency-version\t{alias}\t{version}");
+            }
         }
         for root in list.roots {
             println!("source-root\t{root}");

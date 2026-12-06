@@ -115,10 +115,12 @@ impl ProjectInput for Recorder<'_> {
     }
 }
 
-fn locations(paths: &BTreeMap<String, PathBuf>) -> io::Result<BTreeMap<String, String>> {
+fn locations(
+    paths: &BTreeMap<String, super::ResolvedDependency>,
+) -> io::Result<BTreeMap<String, String>> {
     paths
         .iter()
-        .map(|(name, path)| Ok((name.clone(), key(path)?)))
+        .map(|(name, edge)| Ok((name.clone(), key(&edge.location)?)))
         .collect()
 }
 

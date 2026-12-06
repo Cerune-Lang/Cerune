@@ -62,7 +62,18 @@ cerune project run weather --manifest Cerune.toml --allow-read .
 
 ### 別プロジェクトの公開関数を使う
 
+[版を指定する温度変換例](../../examples/project_dependencies/Cerune.locked.toml)では、アプリが次のように依存先を指定します。
+
+```toml
+[dependencies.units]
+path = "packages/temperature"
+package = "temperature"
+version = "1.0.0"
+```
+
 [2プロジェクトの温度変換例](../../examples/project_dependencies/Cerune.toml)では、アプリ側の `[dependencies.units]` に `path = "packages/temperature"` を指定します。ライブラリ側の `Cerune.toml` には `degrees` という library ターゲットがあります。アプリは `import "pkg:units::degrees" as degrees;` と書き、`degrees::fahrenheit(20)` を呼びます。どのモジュールを公開するかはライブラリ側が選び、関数や型を使うにはそのモジュールの `pub` 宣言が必要です。
+
+ローカル依存と固定Git依存では、`package` と `version` をそれぞれ省略できます。指定すると、依存先の `[project]` に書かれた名前・版と文字列で照合します。たとえば `1.0` と `1.0.0` は異なる版です。`project plan` でアプリが要求した値を確認できます。実行やロック作成時には、ライブラリ自身が宣言した依存先も照合します。要求した版が違う場合や版の宣言が欠けている場合は、依存名と理由を表示して停止します。
 
 `examples/project_dependencies` で次のコマンドを順に実行します。
 

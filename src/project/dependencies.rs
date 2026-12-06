@@ -19,7 +19,13 @@ struct Package {
     version: Option<String>,
     manifest_sha256: String,
     files: ProjectFiles,
-    dependencies: BTreeMap<String, PathBuf>,
+    dependencies: BTreeMap<String, ResolvedDependency>,
+}
+
+struct ResolvedDependency {
+    location: PathBuf,
+    expected_package: Option<String>,
+    expected_version: Option<String>,
 }
 
 pub(super) struct ProjectSources {
@@ -96,6 +102,34 @@ impl ProjectSources {
                 .map_err(|e| io::Error::other(format!("dependency {}: {e}", base.display())))?;
             sources.register(base, dir, &list, &mut seen, &mut pending)?;
         }
+        for parent in sources.packages.values() {
+            for (alias, edge) in &parent.dependencies {
+                let actual = &sources.packages[&edge.location];
+                if let Some(expected) = &edge.expected_package
+                    && expected != &actual.name
+                {
+                    return Err(io::Error::other(format!(
+                        "project {} dependency {alias} at {} requires package {expected:?}, found {:?}",
+                        parent.name,
+                        edge.location.display(),
+                        actual.name
+                    )));
+                }
+                if let Some(expected) = &edge.expected_version
+                    && actual.version.as_ref() != Some(expected)
+                {
+                    let found = actual
+                        .version
+                        .as_ref()
+                        .map_or_else(|| "no declared version".to_owned(), |v| format!("{v:?}"));
+                    return Err(io::Error::other(format!(
+                        "project {} dependency {alias} at {} requires version {expected:?}, found {found}",
+                        parent.name,
+                        edge.location.display()
+                    )));
+                }
+            }
+        }
         Ok(sources)
     }
 
@@ -154,7 +188,14 @@ impl ProjectSources {
                     seen.insert(child_id, location.clone());
                     pending.push((location.clone(), child));
                 }
-                dependencies.insert(alias.clone(), location);
+                dependencies.insert(
+                    alias.clone(),
+                    ResolvedDependency {
+                        location,
+                        expected_package: dependency.package.clone(),
+                        expected_version: dependency.version.clone(),
+                    },
+                );
             }
         }
         self.packages.insert(
@@ -237,17 +278,17 @@ impl ProjectInput for ProjectSources {
                 .split_once("::")
                 .filter(|(alias, library)| identifier(alias) && identifier(library))
                 .ok_or_else(|| io::Error::other("expected pkg:dependency::library"))?;
-            let location = package
+            let edge = package
                 .dependencies
                 .get(alias)
                 .ok_or_else(|| io::Error::other(format!("undeclared dependency {alias}")))?;
-            let dep = &self.packages[location];
+            let dep = &self.packages[&edge.location];
             let entry = dep.files.libraries.get(library).ok_or_else(|| {
                 io::Error::other(format!(
                     "dependency {alias} has no library target {library}"
                 ))
             })?;
-            return Ok(location.join(entry));
+            return Ok(edge.location.join(entry));
         }
         let local = from.strip_prefix(base).unwrap();
         let resolved = package.files.resolve_import(local, import)?;

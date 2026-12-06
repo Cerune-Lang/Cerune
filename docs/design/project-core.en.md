@@ -60,6 +60,17 @@ The plan lists the dependency alias and declared directory using only the select
 - Relative imports in a dependency resolve within its source roots. A `pkg:` import uses the aliases of the project containing the import. Two aliases referring to the same library share its public types.
 - A graph can include up to 128 projects including the root. Each manifest can occupy up to 65,536 bytes. Existing source read limits apply to compilation.
 
+The application can state which package it expects at a local path or in a Git archive. For example, the [locked temperature example](../../examples/project_dependencies/Cerune.locked.toml) imports `pkg:units::degrees` with these settings.
+
+```toml
+[dependencies.units]
+path = "packages/temperature"
+package = "temperature"
+version = "1.0.0"
+```
+
+Both `package` and `version` are optional. Each compares the declared text exactly. For example, `1.0` and `1.0.0` are different labels. `project plan` shows the requested values. When Cerune opens the projects it checks every alias, including those declared by dependencies. A missing or different required version stops compilation and lock creation. The lock records the resolved packages and source bytes.
+
 ### Pin local dependency versions and source bytes
 
 Set `lock-dependencies = true` in the application's `[project]` table and keep `Cerune.lock` beside its manifest. Try the [temperature manifest](../../examples/project_dependencies/Cerune.locked.toml) and [its lock file](../../examples/project_dependencies/Cerune.lock).
