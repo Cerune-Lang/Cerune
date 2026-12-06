@@ -2,7 +2,9 @@ import "std:option" as opt;
 import "std:result" as result;
 
 fn first<T>(values: [T]) -> opt::Option<T> {
-    if array_len(values) == 0 { return opt::Option::<T>::None {}; }
+    if array_len(values) == 0 {
+        return opt::Option::<T>::None {};
+    }
     return opt::Option::<T>::Some { value: values[0] };
 }
 
@@ -15,8 +17,12 @@ fn require<T>(value: opt::Option<T>) -> result::Result<T, string> {
 
 fn show(value: result::Result<i64, string>) -> void {
     match value {
-        result::Result::<i64, string>::Ok { value: n } => { print(n); },
-        result::Result::<i64, string>::Err { error: reason } => { print(reason); },
+        result::Result::<i64, string>::Ok { value: n } => {
+            print(n);
+        },
+        result::Result::<i64, string>::Err { error: reason } => {
+            print(reason);
+        },
     }
 }
 

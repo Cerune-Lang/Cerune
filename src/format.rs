@@ -207,6 +207,10 @@ impl Writer {
                 self.delimiters.push((kind.clone(), inline));
                 self.pending_break = !inline && next != Some(&K::RightBrace);
             }
+            K::Less if angle => self.delimiters.push((K::Less, false)),
+            K::Greater if angle => {
+                self.delimiters.pop();
+            }
             K::LeftParen | K::LeftBracket => self.delimiters.push((kind.clone(), false)),
             K::RightBrace => {
                 let inline = self.delimiters.pop().unwrap().1;

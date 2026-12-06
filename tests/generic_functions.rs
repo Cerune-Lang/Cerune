@@ -368,3 +368,13 @@ fn enum_type_arguments_and_patterns_are_checked_before_execution() {
         );
     }
 }
+
+#[test]
+fn formatting_keeps_enum_type_arguments_together_inside_match_arms() {
+    let source = include_str!("../examples/modules/option_result.ceru");
+    let formatted =
+        cerune_lang::format::format(source, cerune_lang::format::LetStyle::Preserve).unwrap();
+    assert!(formatted.contains("result::Result::<T, string>::Ok"));
+    assert!(formatted.contains("result::Result::<i64, string>::Err"));
+    assert_eq!(run_vm(&formatted).unwrap(), "42\nempty\n");
+}
