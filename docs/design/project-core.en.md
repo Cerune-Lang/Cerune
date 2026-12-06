@@ -125,6 +125,29 @@ The preview reads only the manifest. Its JSON shows the entry, source roots, req
 
 The build manifest records the plan in `project.plan`. Compare its `project.source_sha256` to the `source_sha256` from `project test --json` for the same application sources. Inspect `source-index.json` for the source names and `link-plan.json` and `link-result.json` for the Clang invocation and result. [Generation stages and native build options](native-build.en.md)
 
+### Select the Native transformations by name
+
+The [counter project](../../examples/project/Cerune.toml) declares `backend = "native"` for both `[profiles.baseline]` and `[profiles.inspect]`. Both build the same application.
+
+| `--profile` | `transformations` | Representations in the build directory |
+| --- | --- | --- |
+| `baseline` | `[]` | HIR → MIR → LIR → Object |
+| `inspect` | `["ssa"]` | HIR → MIR → SSA → MIR → LIR → Object. The original MIR, SSA, lowered MIR and their maps are saved. |
+
+These commands package the `inspect` build on x64 Linux. On x64 Windows, select `x86_64-pc-windows-msvc` and supply the path to Clang.
+
+```sh
+cd examples/project
+cerune project build native count --manifest Cerune.toml --profile inspect --plan --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project build native count --manifest Cerune.toml --profile inspect --allow-read . --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release-inspect.toml --target x86_64-unknown-linux-gnu --allow-read . --build built --receipt inspect.json
+cerune project release package --receipt inspect.json --build built --archive count.tar.gz
+```
+
+The [release manifest](../../examples/project/Cerune.release-inspect.toml) selects `inspect` in `[native].profile`. Verification and packaging check the profile name, transformations and actual SSA setting against the build manifest. Use a release manifest without a named profile for a build made without one.
+
+The profile selects transformations. Combining `--ssa` with `--profile` is an error. The caller selects the target, linker, output path, source read permission and whether to include source text on the command line.
+
 ## Inspect declared test cases
 
 The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two explicitly supplied configuration files, up to 65,536 bytes each. You can inspect a plan before creating the sources.

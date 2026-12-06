@@ -65,6 +65,7 @@ pub fn run(receipt_path: &Path, build: &Path, output: &Path) -> Result<Value, St
     let manifest_path = Path::new("build/manifest.json");
     let manifest_bytes = fs::read(packed.join(manifest_path)).map_err(|e| e.to_string())?;
     let manifest: Value = serde_json::from_slice(&manifest_bytes).map_err(|e| e.to_string())?;
+    super::check_profile(&verification["plan"], &manifest)?;
     let build_record = &manifest["project"];
     if hash(&manifest_bytes) != candidate.build_manifest_sha256
         || build_record["executable_sha256"] != candidate.sha256

@@ -16,6 +16,8 @@ struct Manifest {
     #[serde(default)]
     dependencies: BTreeMap<String, LocalDependency>,
     targets: BTreeMap<String, Target>,
+    #[serde(default)]
+    profiles: BTreeMap<String, NativeProfile>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -47,6 +49,21 @@ pub struct LocalDependency {
     pub path: String,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeProfile {
+    backend: String,
+    transformations: Vec<String>,
+}
+impl NativeProfile {
+    pub fn uses_ssa(&self) -> bool {
+        self.transformations.iter().any(|pass| pass == "ssa")
+    }
+    pub fn record(&self, name: &str) -> serde_json::Value {
+        serde_json::json!({"name":name, "backend":self.backend, "transformations":self.transformations})
+    }
+}
+
 #[derive(Serialize)]
 pub struct TargetList {
     pub schema: &'static str,
@@ -55,6 +72,8 @@ pub struct TargetList {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dependencies: BTreeMap<String, LocalDependency>,
     pub targets: BTreeMap<String, Target>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub profiles: BTreeMap<String, NativeProfile>,
 }
 
 pub fn portable_relative(value: &str) -> bool {
@@ -151,6 +170,11 @@ pub fn manifest_directory(manifest: &Path) -> &Path {
 }
 
 impl TargetList {
+    pub fn native_profile(&self, name: &str) -> Result<&NativeProfile, String> {
+        self.profiles
+            .get(name)
+            .ok_or_else(|| format!("unknown project build profile {name}"))
+    }
     #[cfg(any(unix, windows))]
     pub fn check_read_grant(&self, manifest: &Path, grant: &Path) -> Result<(), String> {
         authorized_files(manifest, grant, self).map(|_| ())
@@ -289,6 +313,18 @@ fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
             );
         }
     }
+    for (name, profile) in &manifest.profiles {
+        if !identifier(name) || profile.backend != "native" {
+            return Err(format!(
+                "profile {name} requires a valid name and the native backend"
+            ));
+        }
+        if !profile.transformations.is_empty() && profile.transformations != ["ssa"] {
+            return Err(format!(
+                "profile {name} transformations must be [] or [\"ssa\"]"
+            ));
+        }
+    }
     let roots = manifest.sources.roots;
     let mut seen = BTreeSet::new();
     if roots.is_empty()
@@ -329,5 +365,6 @@ fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
         roots,
         dependencies: manifest.dependencies,
         targets: manifest.targets,
+        profiles: manifest.profiles,
     })
 }

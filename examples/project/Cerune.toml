@@ -18,3 +18,11 @@ entry = "tests/count.ceru"
 [targets.count-overflow]
 kind = "test"
 entry = "tests/overflow.ceru"
+
+[profiles.baseline]
+backend = "native"
+transformations = []
+
+[profiles.inspect]
+backend = "native"
+transformations = ["ssa"]

@@ -873,7 +873,7 @@ fn print_help() {
            cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]\n\
            cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--json]\n\
-           cerune project build native <name> --manifest <path> (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
+           cerune project build native <name> --manifest <path> [--profile <name>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\
