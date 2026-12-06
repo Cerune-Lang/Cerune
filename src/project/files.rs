@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use cerune_lang::modules::ProjectInput;
+use crate::modules::ProjectInput;
 struct RegisteredEntry {
     path: PathBuf,
     library: bool,

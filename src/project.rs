@@ -5,21 +5,6 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-#[cfg(any(unix, windows))]
-mod init;
-#[cfg(any(unix, windows))]
-pub use init::create_project;
-
-#[cfg(not(any(unix, windows)))]
-pub fn create_project(_: &Path) -> Result<(), String> {
-    Err("project creation requires a supported host filesystem".into())
-}
-
-pub mod release;
-#[cfg(any(unix, windows))]
-pub mod runner;
-pub mod testing;
-
 const MAX_BYTES: u64 = 65536;
 
 #[derive(Deserialize)]
@@ -70,13 +55,13 @@ pub struct TargetList {
     pub targets: BTreeMap<String, Target>,
 }
 
-fn portable_relative(value: &str) -> bool {
+pub fn portable_relative(value: &str) -> bool {
     !value.contains(['\\', ':'])
         && !value.chars().any(char::is_control)
         && value.split('/').all(|s| !matches!(s, "" | "." | ".."))
 }
 
-fn identifier(value: &str) -> bool {
+pub fn identifier(value: &str) -> bool {
     !value.is_empty()
         && value
             .bytes()
@@ -97,7 +82,7 @@ pub fn check_targets(_: &Path, _: &Path) -> Result<TargetList, String> {
 pub fn check_targets(manifest: &Path, grant: &Path) -> Result<TargetList, String> {
     let list = read_targets(manifest)?;
     let files = authorized_files(manifest, grant, &list)?;
-    let mut checker = cerune_lang::modules::ProjectChecker::new(&files);
+    let mut checker = crate::modules::ProjectChecker::new(&files);
     for (name, target) in &list.targets {
         let entry = Path::new(&target.entry);
         if target.kind == "library" {
@@ -134,6 +119,11 @@ pub fn manifest_directory(manifest: &Path) -> &Path {
 }
 
 impl TargetList {
+    #[cfg(any(unix, windows))]
+    pub fn check_read_grant(&self, manifest: &Path, grant: &Path) -> Result<(), String> {
+        authorized_files(manifest, grant, self).map(|_| ())
+    }
+
     pub fn record_dependencies(&self, plan: &mut serde_json::Value) {
         if !self.dependencies.is_empty() {
             plan["dependencies"] = serde_json::json!(self.dependencies);
@@ -160,10 +150,28 @@ impl TargetList {
         manifest: &Path,
         grant: &Path,
         name: &str,
-    ) -> Result<cerune_lang::modules::Compilation, String> {
-        let target = self.application(name)?;
+    ) -> Result<crate::modules::Compilation, String> {
+        self.application(name)?;
+        self.load_executable(manifest, grant, name)
+    }
+
+    /// Compile an explicitly registered executable target against the caller's read grant.
+    #[cfg(any(unix, windows))]
+    pub fn load_executable(
+        &self,
+        manifest: &Path,
+        grant: &Path,
+        name: &str,
+    ) -> Result<crate::modules::Compilation, String> {
+        let target = self
+            .targets
+            .get(name)
+            .ok_or_else(|| format!("unknown project target: {name}"))?;
+        if target.kind == "library" {
+            return Err(format!("target {name} is a library"));
+        }
         let files = authorized_files(manifest, grant, self)?;
-        cerune_lang::modules::ProjectChecker::new(&files)
+        crate::modules::ProjectChecker::new(&files)
             .load_checked(Path::new(&target.entry))
             .map_err(|e| format!("target {name} ({}): {e}", target.entry))
     }
@@ -174,28 +182,12 @@ impl TargetList {
         _: &Path,
         _: &Path,
         _: &str,
-    ) -> Result<cerune_lang::modules::Compilation, String> {
+    ) -> Result<crate::modules::Compilation, String> {
         Err("project execution requires a supported host filesystem".into())
     }
 }
 
-pub fn source_sha256(source: &cerune_lang::modules::Compilation) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    for file in source.sources.files() {
-        for field in [file.name(), file.text()] {
-            hasher.update((field.len() as u64).to_le_bytes());
-            hasher.update(field.as_bytes());
-        }
-    }
-    hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path, kind: &str) -> Result<T, String> {
+pub fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path, kind: &str) -> Result<T, String> {
     let metadata = path.metadata().map_err(|e| format!("manifest: {e}"))?;
     if !metadata.is_file() || metadata.len() > MAX_BYTES {
         return Err("manifest must be a regular file of at most 65536 bytes".into());

@@ -1,8 +1,8 @@
 //! Resolve local package imports using directories pinned under the caller's read grant.
 use super::{TargetList, files::ProjectFiles, identifier, parse_manifest, validate_manifest};
+use crate::modules::ProjectInput;
 use cap_fs_ext::MetadataExt;
 use cap_std::fs::{Dir, OpenOptions};
-use cerune_lang::modules::ProjectInput;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs::File,

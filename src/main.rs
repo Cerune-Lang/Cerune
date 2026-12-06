@@ -6,6 +6,7 @@ mod native_release;
 mod observation_bundle;
 mod process_cli;
 mod program_arguments;
+#[path = "project/commands.rs"]
 mod project;
 mod project_cli;
 mod trace_cli;
