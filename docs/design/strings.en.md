@@ -8,6 +8,12 @@
 
 Comparison uses the entire contents without Unicode normalization or case conversion. Embedded NUL is part of the value. Syntax and operators are specified in the [language reference](../reference/language.en.md#strings).
 
+### Byte subscripts
+
+`text[i]` evaluates the string and then the index, each once. The UTF-8 bytes of `"桜"` are `E6 A1 9C`, so `"桜"[1]` yields `161u8`. A mutable string binding can take a new string value. Individual bytes are read-only.
+
+`emit-ir` shows `byte_at.string` and `convert.checked.i64->u8[string-index]`. The internal byte lookup returns `-1` outside the string. The conversion then stops at the subscript's NodeId and Span. The bundled `std:string::byte_at` uses the same syntax.
+
 ## Observation and representation
 
 | Stage | Current representation |

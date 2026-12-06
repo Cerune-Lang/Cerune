@@ -646,6 +646,21 @@ impl Builder<'_> {
             },
             ast::ExprKind::Call {
                 name, arguments, ..
+            } if name == "array_append" => {
+                let semantic::Type::DynamicArray { element } = &ty else {
+                    unreachable!()
+                };
+                ExprKind::ArrayAppend {
+                    source: Box::new(self.build_expr(&arguments[0], None, bindings)?),
+                    item: Box::new(self.build_expr(
+                        &arguments[1],
+                        Some(*element.clone()),
+                        bindings,
+                    )?),
+                }
+            }
+            ast::ExprKind::Call {
+                name, arguments, ..
             } if matches!(name.as_str(), "array_copy" | "array_copy_range") => {
                 ExprKind::ArrayCopy {
                     value: Box::new(self.build_expr(&arguments[0], None, bindings)?),
@@ -840,14 +855,9 @@ impl Builder<'_> {
                         .collect::<Result<_, _>>()?,
                 )
             }
-            ast::ExprKind::Index { base, index } => ExprKind::Index {
-                base: Box::new(self.build_expr(base, None, bindings)?),
-                index: Box::new(self.build_expr(
-                    index,
-                    Some(semantic::Type::Integer(IntegerType::I64)),
-                    bindings,
-                )?),
-            },
+            ast::ExprKind::Index { base, index } => {
+                self.build_index(base, index, expr.span, bindings)?
+            }
             ast::ExprKind::Call {
                 name,
                 name_span,
@@ -916,6 +926,37 @@ impl Builder<'_> {
             ty: ir_type(ty),
             kind,
             span: expr.span,
+        })
+    }
+
+    fn build_index(
+        &self,
+        base: &ast::Expr,
+        index: &ast::Expr,
+        span: crate::source::Span,
+        bindings: &Bindings,
+    ) -> Result<ExprKind, Diagnostic> {
+        let base = Box::new(self.build_expr(base, None, bindings)?);
+        let index = Box::new(self.build_expr(
+            index,
+            Some(semantic::Type::Integer(IntegerType::I64)),
+            bindings,
+        )?);
+        if base.ty != Type::String {
+            return Ok(ExprKind::Index { base, index });
+        }
+        // std:string::byte_at uses the same checked conversion on the signed lookup result.
+        let byte = Expr {
+            id: self.allocate_node_id(),
+            ty: Type::Integer(IntegerType::I64),
+            kind: ExprKind::StringByteAt { value: base, index },
+            span,
+        };
+        Ok(ExprKind::ConvertInteger {
+            from: IntegerType::I64,
+            to: IntegerType::U8,
+            value: Box::new(byte),
+            syntax: crate::source::ConversionSyntax::StringIndex,
         })
     }
 

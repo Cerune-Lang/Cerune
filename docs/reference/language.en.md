@@ -201,7 +201,7 @@ Supported escapes inside strings are:
 
 `==` and `!=` compare the entire contents. Comparison is case-sensitive and does not normalize Unicode. Visually identical text with different character sequences remains distinct. `"a\0b"` is not treated as `"a"`.
 
-`byte_len(text)` counts UTF-8 bytes. `scalar_count(text)` in `std:string` counts Unicode scalar values and returns an `i64`. `"桜"` occupies three bytes and counts as one scalar, while `"e\u{301}"` occupies three bytes and counts as two. NUL, CR and LF each count as one. Use `byte_at` in the same module to read an individual byte. String ordering and implicit numeric conversions are unsupported.
+`byte_len(text)` counts UTF-8 bytes. `scalar_count(text)` in `std:string` counts Unicode scalar values and returns an `i64`. `"桜"` occupies three bytes and counts as one scalar, while `"e\u{301}"` occupies three bytes and counts as two. NUL, CR and LF each count as one. `text[i]` reads one UTF-8 byte as `u8` at a zero-based `i64` offset. For example, `"桜"[1]` is `161u8`. A negative index or one at or beyond `byte_len(text)` stops with `integer-conversion-out-of-range` at the subscript expression. Use `str::try_byte_at` to handle an out-of-range index as a value. String ordering and implicit numeric conversions are unsupported.
 
 `print` writes the contents unchanged and appends LF. In contrast, textual Cerune IR and bytecode escape line breaks and control characters. Decoded values are kept distinct from the UTF-8 byte range (Span) of the original quoted spelling.
 
@@ -306,11 +306,14 @@ See the [syntax and evaluation design](../design/product-updates.en.md) and [exa
 | `array_copy(values)` | Create an independent `[T]` from a fixed or dynamic array |
 | `array_copy_range(values, start, end)` | Copy a half-open range with i64 bounds, including empty ranges |
 | `array_repeat::<T>(value, count)` | Create `[T]` with an `i64` count of independent copies of an explicitly typed value |
+| `array_append(values, item)` | Return an independent `[T]` containing the fixed or dynamic array’s elements followed by one item of the same type |
 | `array_len(values)`, indexing, display, equality, `for … in` | Existing array rules; compare the same type and iterate an independent entry snapshot |
 
 `[1, 2]` remains fixed; no implicit conversion is added. Create an empty array with `array_copy_range([1], 0, 0)`. Binding, argument, return, and aggregate copies are independent even when nested. A `mut` binding permits element updates and reassignment to a different length. Generic type arguments, modules, structs, and enums can contain dynamic arrays.
 
 Range copies evaluate source, start, and end once from left to right, then check `0 <= start <= end <= length`. Violations stop with `array-range-out-of-bounds`. Indexed assignment checks each index before later indices or the RHS.
+
+`array_append` evaluates the array and then the item once each. It checks the result length, allocates storage, copies the existing elements in order and copies the new item last. Nested arrays are independent. In `values = array_append(values, item);`, assignment takes place after the result is ready. An array budget failure during copying points to the append expression.
 
 `array_repeat` evaluates value and count once, in that order, then checks that count is nonnegative. Negative counts report `array-length-out-of-range`. Zero still evaluates both expressions and releases temporaries without allocating result storage. Nested dynamic arrays in each element are independent.
 

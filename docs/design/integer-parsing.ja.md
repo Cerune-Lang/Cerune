@@ -46,7 +46,7 @@
 | 文字列 | NULを含む生バイト。復号・正規化・変更・確保なし |
 | 出自 | 呼出しのNodeId/SpanをHIR・MIR・SSA・Bytecode・LIRと生成処理へ保持 |
 
-`std:num`・`std:num::float`・`std:string` の同梱ソースで、この内部バイト参照を使います。利用者ソースから呼ぶ公開APIではありません。各実行器と生成経路はバイト参照だけを実装し、数値の書式や範囲を独自に解釈しません。libcの整数パーサも呼びません。WATのmemory公開やhost契約追加は不要です。観測操作はこれらの入力・状態を変更しません。
+`std:num`・`std:num::float`・`std:string` の本文では `__cerune_string_byte_at` がこのIR操作に解決されます。利用者は `text[i]` でバイトを読み、範囲外を値で処理するときは `std:string` の `try_byte_at` を使います。各実行器と生成経路はバイト参照だけを実装し、数値の書式や範囲を独自に解釈しません。libcの整数パーサも呼びません。WATのmemory公開やhost契約追加は不要です。観測操作はこれらの入力・状態を変更しません。
 
 ## 検証とexample
 

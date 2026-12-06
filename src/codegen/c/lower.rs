@@ -425,7 +425,9 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
         cerune_ir::ExprKind::ArgumentGet { index } => ExprKind::ArgumentGet {
             index: Box::new(lower_expr(index)),
         },
-        cerune_ir::ExprKind::ArrayCopy { .. } | cerune_ir::ExprKind::ArrayRepeat { .. } => {
+        cerune_ir::ExprKind::ArrayCopy { .. }
+        | cerune_ir::ExprKind::ArrayRepeat { .. }
+        | cerune_ir::ExprKind::ArrayAppend { .. } => {
             unreachable!("array copies are expanded in common IR")
         }
         cerune_ir::ExprKind::ArrayAllocate {
@@ -661,7 +663,9 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
     fn visit_expr(expr: &cerune_ir::Expr, types: &mut Vec<Type>) {
         add(&expr.ty, types);
         match &expr.kind {
-            cerune_ir::ExprKind::ArrayCopy { .. } | cerune_ir::ExprKind::ArrayRepeat { .. } => {
+            cerune_ir::ExprKind::ArrayCopy { .. }
+            | cerune_ir::ExprKind::ArrayRepeat { .. }
+            | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
             }
             cerune_ir::ExprKind::ArrayAllocate { length: value, .. }

@@ -602,6 +602,20 @@ impl Lowerer {
             }
             return result;
         }
+        if let ExprKind::ArrayAppend { source, item } = value.kind {
+            let source = self.read(*source, body);
+            let item = self.read(*item, body);
+            let input = self.copy(&source.value);
+            let tail = self.copy(&item.value);
+            let result = self.copy_array(input, arrays::CopyElements::Append(tail), span, body);
+            if item.owned {
+                self.manage(item.value, false, body);
+            }
+            if source.owned {
+                self.manage(source.value, false, body);
+            }
+            return result;
+        }
         if let ExprKind::ArrayCopy {
             value: source,
             range,
@@ -611,7 +625,7 @@ impl Lowerer {
             let range =
                 range.map(|(start, end)| (self.owned(*start, body), self.owned(*end, body)));
             let input = self.copy(&source.value);
-            let result = self.copy_range(input, range, span, body);
+            let result = self.copy_array(input, arrays::CopyElements::Range(range), span, body);
             if source.owned {
                 self.manage(source.value, false, body);
             }

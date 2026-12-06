@@ -6,6 +6,7 @@ Run with IR/MIR/SSA Executors, VM, generated C, LLVM, QBE, WAT, Windows/Linux AS
 
 | Example | Checks |
 | --- | --- |
+| [append.ceru](append.ceru) | Append two readings to an empty array and print the saved and updated values |
 | [repeat.ceru](repeat.ceru) | Build a table from a runtime row count; functions, updates, saved copies, and iteration |
 | [repeat_empty.ceru](repeat_empty.ceru) | Evaluate value then count even for zero; release the temporary and check empty length/iteration |
 | [lowering_order.ceru](lowering_order.ceru) | Short-circuiting, continue/break, argument copies; succeeds at budget 48, stops before the call at 47 ([IR stages](../../docs/design/ir-stages.en.md)) |

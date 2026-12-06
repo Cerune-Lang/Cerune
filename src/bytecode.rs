@@ -857,7 +857,9 @@ impl Compiler {
 
     fn emit_expr(&mut self, expr: &Expr) {
         match &expr.kind {
-            ExprKind::ArrayCopy { .. } | ExprKind::ArrayRepeat { .. } => {
+            ExprKind::ArrayCopy { .. }
+            | ExprKind::ArrayRepeat { .. }
+            | ExprKind::ArrayAppend { .. } => {
                 unreachable!("copies are expanded in common IR")
             }
             ExprKind::ArrayAllocate {

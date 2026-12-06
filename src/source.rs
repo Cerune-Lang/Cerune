@@ -5,6 +5,18 @@ pub enum ConversionSyntax {
     Compact,
     /// `convert<i64>(value)`という操作名を明示した書式です。
     Explicit,
+    /// `text[index]` で UTF-8 の1バイトを読み取る書式です。
+    StringIndex,
+}
+
+impl ConversionSyntax {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Explicit => "explicit",
+            Self::StringIndex => "string-index",
+        }
+    }
 }
 
 /// ソースコード上のUTF-8バイト範囲を表します。
