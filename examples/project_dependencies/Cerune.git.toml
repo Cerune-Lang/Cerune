@@ -1,0 +1,19 @@
+schema = 1
+
+[project]
+name = "weather"
+
+[sources]
+roots = ["src"]
+
+[dependencies.units]
+path = "temperature.tar"
+[dependencies.units.git]
+url = "https://github.com/Cerune-Lang/Cerune.git"
+rev = "dfa3fa8ca171d8578f54ddf5e9ed1ee3b6f80b53"
+subdir = "examples/project_dependencies/packages/temperature"
+sha256 = "ad42f53db519cb7d63c31048fc5732e74e0da1d3725da2f34ac934331f6318ba"
+
+[targets.report]
+kind = "application"
+entry = "src/main.ceru"
