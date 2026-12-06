@@ -120,6 +120,7 @@ pub(super) fn finish(
     files: bool,
     process: bool,
     database: bool,
+    tcp: bool,
 ) {
     // References use SymbolId. Rename the entry and the non-returning exit import
     // without changing the instructions or source map of runtime helpers.
@@ -138,7 +139,10 @@ pub(super) fn finish(
             "cerune_trace_v1_files",
             u8::from(files) | (u8::from(database) << 1),
         ),
-        ("cerune_trace_v1_processes", u8::from(process)),
+        (
+            "cerune_trace_v1_processes",
+            u8::from(process) | (u8::from(tcp) << 1),
+        ),
     ] {
         out.global_label(name);
         out.push(EntryKind::Data(vec![used]));

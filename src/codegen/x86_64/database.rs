@@ -234,7 +234,7 @@ pub(super) fn append(module: &Module, out: &mut super::program::NativeProgram) {
     }
     calls::append(&mut out.program, Linkage::Local);
     rows::strings(out);
-    run::support(out, module);
+    run::support(out);
     let pairs: std::collections::BTreeSet<_> = module
         .functions
         .iter()
@@ -261,26 +261,6 @@ pub(super) fn append(module: &Module, out: &mut super::program::NativeProgram) {
     }
 }
 
-fn site_name(origin: Origin) -> Option<String> {
-    let Origin::Source { node_id, span } = origin else {
-        return None;
-    };
-    Some(format!(
-        ".Ldb_site_{}_{}_{}_{}",
-        span.source_id().index(),
-        node_id.0,
-        span.start(),
-        span.end()
-    ))
-}
-pub(super) fn set_site(o: &mut NativeProgram, origin: Origin, reg: u8) {
-    if let Some(name) = site_name(origin) {
-        let s = local(o, &name);
-        o.emit(Opcode::Lea64, [s, r64(reg)]);
-    } else {
-        mov(o, imm(0), r64(reg));
-    }
-}
 pub(super) fn emit(o: &mut NativeProgram, m: &Module, i: &Instruction, origin: Origin, top: bool) {
     let Instruction::DatabaseRun {
         request_offset,

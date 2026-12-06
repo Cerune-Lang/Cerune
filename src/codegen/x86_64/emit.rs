@@ -21,12 +21,13 @@ pub(super) fn build_configured(
 ) -> NativeProgram {
     let files = super::files::used(module) && file_connection;
     let process = super::process::used(module);
+    let tcp = super::tcp::used(module);
     let database = super::database::used(module);
-    let arguments = super::arguments::used(module) || files || process || database;
+    let arguments = super::arguments::used(module) || files || process || database || tcp;
     let mut reporter = Reporter::new(module.target);
     let mut output = NativeProgram::new(module.target);
     output.trace_rows = trace.then(Default::default);
-    output.database_calls = database;
+    output.host_call_sites = database || tcp;
     if annotate {
         output.comment("cerune-asm-origins v1: UTF-8 byte ranges, end exclusive");
         output.comment("cerune-origin: synthetic");
@@ -72,11 +73,17 @@ pub(super) fn build_configured(
     if process {
         super::process::append(&mut output, module);
     }
+    if output.host_call_sites {
+        super::host_call::append_sites(&mut output, module);
+    }
     if database {
         super::database::append(module, &mut output);
     }
-    if process || database {
-        super::process::entry::append(&mut output, files, process, database);
+    if process || database || tcp {
+        super::process::entry::append(&mut output, files, process, database, tcp);
+    }
+    if tcp {
+        super::tcp::append(&mut output);
     }
     for function in &module.functions {
         emit_function(function, module, annotate, &mut reporter, &mut output);
@@ -162,7 +169,7 @@ pub(super) fn build_configured(
     emit_epilogue(module.frame_size, true, &mut output);
 
     if arguments {
-        super::arguments::append_entry_with_files(&mut output, files, process, database);
+        super::arguments::append_entry_with_files(&mut output, files, process, database, tcp);
     }
     if !reporter.data.is_empty() {
         output.push(EntryKind::Section(Section::ReadOnlyData));
@@ -175,7 +182,7 @@ pub(super) fn build_configured(
         }
     }
     if trace {
-        super::trace::finish(&mut output, arguments, files, process, database);
+        super::trace::finish(&mut output, arguments, files, process, database, tcp);
     }
     output
 }
@@ -341,7 +348,13 @@ fn emit_instruction(
             reporter.origin,
             label_prefix == "main",
         ),
-        Instruction::Tcp { .. } => unreachable!("TCP support checked before machine generation"),
+        Instruction::Tcp { .. } => super::tcp::emit(
+            output,
+            module,
+            instruction,
+            reporter,
+            label_prefix == "main",
+        ),
         Instruction::ProcessRun { .. } => {
             super::process::emit(output, module, instruction, reporter)
         }
@@ -1146,8 +1159,8 @@ fn emit_instruction(
         } => {
             super::call::enter(module, *function_id, reporter.origin, output);
             super::trace::function("call", module, *function_id, reporter.origin, output);
-            let db_site = output.database_calls && module.source_functions[*function_id];
-            if db_site {
+            let save_site = output.host_call_sites && module.source_functions[*function_id];
+            if save_site {
                 output.emit(Opcode::Sub64, [Operand::Immediate(16), r64(4)]);
             }
             let mut locations = super::abi::Arguments::new(module.target);
@@ -1198,12 +1211,12 @@ fn emit_instruction(
             );
             // Keep the caller site beyond stack arguments and Win64 shadow space.
             let saved_site = address(4, None, locations.stack_bytes() as i128);
-            if db_site {
+            if save_site {
                 output.emit(Opcode::Mov64, [r64(15), saved_site.clone()]);
-                super::database::set_site(output, reporter.origin, 15);
+                super::host_call::set_site(output, reporter.origin, 15);
             }
             output.emit(Opcode::Call, [Operand::Symbol(symbol)]);
-            if db_site {
+            if save_site {
                 output.emit(Opcode::Mov64, [saved_site, r64(15)]);
                 output.emit(Opcode::Add64, [Operand::Immediate(16), r64(4)]);
             }

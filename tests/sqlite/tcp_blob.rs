@@ -135,14 +135,14 @@ fn check_exchange(route: &str, command: impl Fn() -> Command) {
 #[ignore = "requires Clang and a static library containing the SQLite and TCP ABIs"]
 fn generated_clients_store_and_reply_after_commit() {
     for (command, extension) in [("emit-c", "c"), ("emit-llvm", "ll")] {
-        run_generated_client(command, extension);
+        run_generated_client(command, extension, &[]);
     }
 }
 
 #[test]
 #[ignore = "requires QBE 1.3, Clang and a static library containing the SQLite and TCP ABIs"]
 fn qbe_client_stores_and_replies_after_commit() {
-    run_generated_client("emit-qbe", "ssa");
+    run_generated_client("emit-qbe", "ssa", &[]);
 }
 
 #[test]
@@ -168,7 +168,16 @@ fn wat_client_stores_and_replies_after_commit() {
     });
 }
 
-fn run_generated_client(command: &str, extension: &str) {
+#[test]
+#[ignore = "requires Clang and the SQLite and TCP static runtime for the target"]
+fn native_clients_store_and_reply_after_commit() {
+    for flags in [&[][..], &["--ssa"]] {
+        run_generated_client("emit-asm", "s", flags);
+        run_generated_client("emit-obj", "o", flags);
+    }
+}
+
+fn run_generated_client(command: &str, extension: &str, flags: &[&str]) {
     let dir = database_directory();
     let source = dir.path().join(format!("packet.{extension}"));
     let target = std::env::var("CERUNE_TEST_TCP_TARGET").unwrap();
@@ -177,7 +186,9 @@ fn run_generated_client(command: &str, extension: &str) {
         .path()
         .join(if windows { "packet.exe" } else { "packet" });
     let emit = Command::new(env!("CARGO_BIN_EXE_cerune"))
-        .args([command, EXAMPLE, "--target", &target, "-o"])
+        .args([command, EXAMPLE, "--target", &target])
+        .args(flags)
+        .arg("-o")
         .arg(&source)
         .output()
         .unwrap();

@@ -222,4 +222,4 @@ cerune emit-wat examples/sqlite/tcp_blob.ceru -o packet.wat
 cerune-wat-host packet.wat --db-config db.json --tcp-config tcp.json --
 ```
 
-[Windows・Linuxの比較試験](../../tests/sqlite/tcp_blob.rs)では、HIR・MIR・SSA・VM・生成C・生成LLVM・生成QBE・生成WATの各経路に空のテーブルを用意します。送信した `00 FF 0D 0A` が返信と保存した行の両方に残ること、書込みが許可されない場合と2バイトでEOFになった場合はテーブルが空のままで返信が0バイトであることを確かめます。
+[Windows・Linuxの比較試験](../../tests/sqlite/tcp_blob.rs)では、HIR・MIR・SSA・VM・生成C・生成LLVM・生成QBE・生成WAT・Native ASM・Native Objectの各経路に空のテーブルを用意します。送信した `00 FF 0D 0A` が返信と保存した行の両方に残ること、書込みが許可されない場合と2バイトでEOFになった場合はテーブルが空のままで返信が0バイトであることを確かめます。Nativeでは通常のMIRとSSAを経由したMIRのそれぞれからASMとObjectを生成し、4つの実行ファイルで同じ結果を確かめます。

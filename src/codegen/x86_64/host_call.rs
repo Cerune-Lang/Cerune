@@ -1,5 +1,6 @@
 //! Integer and pointer arguments used by generated host runtime calls.
-use super::machine::{Linkage, Opcode, Operand, r32, r64};
+use super::ir::{Instruction, Module, Origin};
+use super::machine::{EntryKind, Linkage, Opcode, Operand, Section, r32, r64};
 use super::program::{NativeProgram, address};
 pub(super) fn linux(o: &NativeProgram) -> bool {
     o.program.target == sashimi_assembler::Target::X86_64UnknownLinuxGnu
@@ -54,6 +55,7 @@ pub(super) fn call(o: &mut NativeProgram, n: &str, args: &[Operand]) {
         n,
         if n.starts_with("cerune_process_v1_")
             || n.starts_with("cerune_db_v1_")
+            || n.starts_with("cerune_tcp_v1_")
             || n.starts_with("cerune_trace_v1_")
             || !n.starts_with("cerune_")
         {
@@ -80,4 +82,69 @@ pub(super) fn start(o: &mut NativeProgram, n: &str, frame: i128, args: usize) {
 pub(super) fn finish(o: &mut NativeProgram, n: i128) {
     o.emit(Opcode::Add64, [imm(n), r64(4)]);
     o.emit(Opcode::Ret, []);
+}
+
+// SQLite and TCP both read four origin words followed by the diagnostic text.
+fn site_name(origin: Origin) -> Option<String> {
+    let Origin::Source { node_id, span } = origin else {
+        return None;
+    };
+    Some(format!(
+        ".Lhost_site_{}_{}_{}_{}",
+        span.source_id().index(),
+        node_id.0,
+        span.start(),
+        span.end()
+    ))
+}
+
+pub(super) fn set_site(o: &mut NativeProgram, origin: Origin, register: u8) {
+    if let Some(site) = site_name(origin) {
+        let data = local(o, &site);
+        o.emit(Opcode::Lea64, [data, r64(register)]);
+    } else {
+        mov(o, imm(0), r64(register));
+    }
+}
+
+pub(super) fn append_sites(o: &mut NativeProgram, m: &Module) {
+    o.push(EntryKind::Section(Section::ReadOnlyData));
+    let mut seen = std::collections::BTreeSet::new();
+    for (i, origin) in m.instructions.iter().zip(&m.origins).chain(
+        m.functions
+            .iter()
+            .flat_map(|f| f.instructions.iter().zip(&f.origins)),
+    ) {
+        if !matches!(
+            i,
+            Instruction::Tcp { .. } | Instruction::DatabaseRun { .. } | Instruction::Call { .. }
+        ) {
+            continue;
+        }
+        if let Some(site) = site_name(*origin)
+            && seen.insert(site.clone())
+        {
+            let Origin::Source { node_id, span } = origin else {
+                unreachable!()
+            };
+            o.push(EntryKind::Align(3));
+            o.label(&site);
+            for n in [
+                node_id.0,
+                span.source_id().index(),
+                span.start(),
+                span.end(),
+            ] {
+                o.push(EntryKind::Data64(n as u64));
+            }
+            o.push(EntryKind::CString(format!(
+                " node={}{} bytes={}..{}\n",
+                node_id.0,
+                span.source_id().record_field(),
+                span.start(),
+                span.end()
+            )));
+        }
+    }
+    o.push(EntryKind::Section(Section::Text));
 }

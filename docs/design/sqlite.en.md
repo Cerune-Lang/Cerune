@@ -222,4 +222,4 @@ cerune emit-wat examples/sqlite/tcp_blob.ceru -o packet.wat
 cerune-wat-host packet.wat --db-config db.json --tcp-config tcp.json --
 ```
 
-The [Windows and Linux tests](../../tests/sqlite/tcp_blob.rs) start with a fresh table for HIR, MIR, SSA, VM, generated C, generated LLVM, generated QBE and generated WAT. They compare the sent bytes `00 FF 0D 0A` with both the reply and the stored row. Denying write permission or closing the sending side after two bytes leaves the table empty and returns zero bytes to the peer.
+The [Windows and Linux tests](../../tests/sqlite/tcp_blob.rs) start with a fresh table for HIR, MIR, SSA, VM, generated C, generated LLVM, generated QBE, generated WAT, Native assembly and Native objects. They compare the sent bytes `00 FF 0D 0A` with both the reply and the stored row. Denying write permission or closing the sending side after two bytes leaves the table empty and returns zero bytes to the peer. The Native tests generate both assembly and objects from baseline MIR and from MIR lowered through SSA, then run all four executables.

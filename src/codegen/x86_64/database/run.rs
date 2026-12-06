@@ -1,7 +1,7 @@
 use super::*;
 use crate::runtime::FailureCode;
 
-pub(super) fn support(o: &mut NativeProgram, m: &Module) {
+pub(super) fn support(o: &mut NativeProgram) {
     o.push(EntryKind::Section(Section::ReadOnlyData));
     for (n, text) in [
         ("missing", "db.run requires an explicit database connection"),
@@ -14,44 +14,6 @@ pub(super) fn support(o: &mut NativeProgram, m: &Module) {
     ] {
         o.label(&format!(".Ldb_{n}"));
         o.push(EntryKind::CString(text.into()));
-    }
-    let mut seen = std::collections::BTreeSet::new();
-    for (i, origin) in m
-        .functions
-        .iter()
-        .flat_map(|f| f.instructions.iter().zip(&f.origins))
-        .chain(m.instructions.iter().zip(&m.origins))
-    {
-        if !matches!(
-            i,
-            Instruction::Call { .. } | Instruction::DatabaseRun { .. }
-        ) {
-            continue;
-        }
-        if let Some(name) = site_name(*origin)
-            && seen.insert(name.clone())
-        {
-            let Origin::Source { node_id, span } = origin else {
-                unreachable!()
-            };
-            o.push(EntryKind::Align(3));
-            o.label(&name);
-            for word in [
-                node_id.0,
-                span.source_id().index(),
-                span.start(),
-                span.end(),
-            ] {
-                o.push(EntryKind::Data64(word as u64));
-            }
-            o.push(EntryKind::CString(format!(
-                " node={}{} bytes={}..{}\n",
-                node_id.0,
-                span.source_id().record_field(),
-                span.start(),
-                span.end()
-            )));
-        }
     }
     o.push(EntryKind::Section(Section::Text));
     start(o, "cerune_db_fail", 744, 2);

@@ -80,10 +80,22 @@ cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- echo.wat -
 | `tcp_execute_v1` | WAT supplies the reserved capacity. The host performs one operation and returns the status, transferred count and EOF flag. |
 | `tcp_copy_v1`, `tcp_release_v1` | WAT reads up to eight bytes at a time from the completed result, then releases the host buffer. Reading a range twice leaves the next socket byte untouched. |
 
-An unconfigured host returns `Unregistered`. Configured endpoints use the same Rust runtime as the other routes. Host code can read the origin and counts again with `Session::last_report()`. The scalar WAT library and Native emitter still diagnose TCP operations at their source locations. [Route comparison tests](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).
+An unconfigured host returns `Unregistered`. Configured endpoints use the same Rust runtime as the other routes. Host code can read the origin and counts again with `Session::last_report()`. The scalar WAT library reports TCP operations at their source locations during generation. [Route comparison tests](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).
 
 ## Reading TCP instructions in Native LIR
 
 Run `cerune emit-lir examples/network/echo.ceru --target x86_64-pc-windows-msvc` to see the five operations and the frame slots holding their arguments and results. Use `x86_64-unknown-linux-gnu` for Linux. Add `--ssa` to inspect the instructions produced through SSA.
 
-`Receive` and `ReceiveExact` have distinct instructions. For either one, `name_offset` identifies the endpoint name, `argument_offset` the byte count and `outcome_offset` the destination for `tcp::Outcome`. The following `source` and `mir` lines identify the operation in the standard module and the MIR instruction it came from. Native assembly and object generation currently report the unsupported TCP operation at that location.
+`Receive` and `ReceiveExact` have distinct instructions. For either one, `name_offset` identifies the endpoint name, `argument_offset` the byte count and `outcome_offset` the destination for `tcp::Outcome`. The following `source` and `mir` lines identify the operation in the standard module and the MIR instruction it came from.
+
+## Running a Native executable
+
+Pass the output of `emit-asm` or `emit-obj` to Clang in place of the generated C file in the earlier link command. For example, build a direct object for x86-64 Linux and link it with the target's TCP runtime.
+
+```sh
+cerune emit-obj examples/network/echo.ceru --target x86_64-unknown-linux-gnu -o echo.o
+clang --target=x86_64-unknown-linux-gnu echo.o target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o echo
+./echo --cerune-runtime-v1 --tcp-config tcp.json --
+```
+
+Native reserves the result array before calling the TCP runtime and copies the transferred bytes into `[u8]`. EOF and timeout preserve the bytes already received. Windows MSVC and Linux GNU tests link and run both assembly and direct objects, check the source call position, and compare the output before an array-limit stop. [Route tests](../../tests/tcp_client/generated.rs)

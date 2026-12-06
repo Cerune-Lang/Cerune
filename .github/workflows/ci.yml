@@ -166,7 +166,7 @@ jobs:
           CERUNE_TEST_NODE: node
           CERUNE_TEST_OBJDUMP: objdump
           CERUNE_TEST_OBJCOPY: objcopy
-      - name: Link and run the generated TCP client
+      - name: Link and run the C, LLVM and Native TCP clients
         if: ${{ matrix.suite == 'c-llvm' }}
         shell: bash
         env:
@@ -228,10 +228,15 @@ jobs:
           python3 scripts/check-sqlite-generated.py --route wat --target x86_64-unknown-linux-gnu --cerune target/debug/cerune --wat-host target/wat-host/debug/cerune-wat-host
       - name: Compare SQLite from Native assembly and object with IR
         if: ${{ matrix.suite == 'native' }}
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
         shell: bash
         run: |
           cargo build --locked --features sqlite --bin cerune --example sqlite_native_abi
-          cargo rustc --locked --lib --features sqlite-c-abi,process-c-abi --crate-type staticlib
+          cargo rustc --locked --lib --features sqlite-c-abi,process-c-abi,tcp-c-abi --crate-type staticlib
+          cargo test --locked --features sqlite --test sqlite native_clients_store_and_reply_after_commit -- --ignored
           python3 scripts/check-sqlite-generated.py --route native-abi --target x86_64-unknown-linux-gnu --cc clang --native-abi target/debug/examples/sqlite_native_abi --archive target/debug/libcerune_lang.a
           python3 scripts/check-sqlite-generated.py --route native-asm --target x86_64-unknown-linux-gnu --cc clang --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
           python3 scripts/check-sqlite-generated.py --route native-obj --target x86_64-unknown-linux-gnu --cc clang --ssa --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
@@ -441,7 +446,7 @@ jobs:
           CERUNE_TEST_OBJDUMP: llvm-objdump
           CERUNE_TEST_OBJCOPY: llvm-objcopy
           CERUNE_TEST_NODE: node
-      - name: Link and run the generated TCP client
+      - name: Link and run the C, LLVM and Native TCP clients
         if: ${{ matrix.suite == 'c-llvm' }}
         shell: pwsh
         env:
@@ -513,11 +518,17 @@ jobs:
           python scripts/check-sqlite-generated.py --route wat --target x86_64-pc-windows-msvc --cerune target/debug/cerune.exe --wat-host target/wat-host/debug/cerune-wat-host.exe
       - name: Compare SQLite from Native assembly and object with IR
         if: ${{ matrix.suite == 'native' }}
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
         shell: pwsh
         run: |
           cargo build --locked --features sqlite --bin cerune --example sqlite_native_abi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo rustc --locked --lib --features sqlite-c-abi,process-c-abi --crate-type staticlib
+          cargo rustc --locked --lib --features sqlite-c-abi,process-c-abi,tcp-c-abi --crate-type staticlib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --features sqlite --test sqlite native_clients_store_and_reply_after_commit -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check-sqlite-generated.py --route native-abi --target x86_64-pc-windows-msvc --cc clang --native-abi target/debug/examples/sqlite_native_abi.exe --archive target/debug/cerune_lang.lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
