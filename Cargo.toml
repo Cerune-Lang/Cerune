@@ -71,6 +71,7 @@ name = "subprocess_native_abi"
 path = "experiments/subprocess/native_abi/emit.rs"
 
 [dependencies]
+rusqlite = { version = "0.43", optional = true, default-features = false, features = ["bundled", "hooks", "limits"] }
 toml = { version = "1.1", default-features = false, features = ["std", "parse", "serde"] }
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -94,4 +95,5 @@ flate2 = "1"
 libc = "0.2"
 
 [features]
+sqlite = ["dep:rusqlite"]
 process-c-abi = []

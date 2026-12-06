@@ -298,6 +298,7 @@ fn visit(
                 "std:io"
                     | "std:env"
                     | "std:num"
+                    | "std:db"
                     | "std:string"
                     | "std:fs"
                     | "std:fs::bytes"
@@ -325,6 +326,7 @@ fn visit(
                 target
             } else {
                 let (identifier, text) = match import.path.as_str() {
+                    "std:db" => ("std:db", include_str!("standard/db.ceru")),
                     "std:process::run" => (
                         "std:process::run",
                         include_str!("standard/process_run.ceru"),

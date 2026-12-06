@@ -1,6 +1,7 @@
 pub mod arguments;
 pub(crate) mod array_heap;
 pub mod call;
+pub mod db;
 pub mod files;
 pub mod float_output;
 pub mod input;

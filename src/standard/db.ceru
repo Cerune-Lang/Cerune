@@ -1,0 +1,13 @@
+// SQLite storage classes. The connection is supplied by the caller.
+pub enum Value {
+    Null,
+    Integer { value: i64 },
+    Real { value: f64 },
+    Text { value: string },
+    Blob { value: [u8] }
+}
+
+pub type Row { cells: [Value] }
+
+pub type Statement { sql: string, parameters: [Value] }
+pub enum Finish { Commit, Rollback }

@@ -1,0 +1,458 @@
+//! SQLite adapter for an explicitly opened database. Each call owns one transaction.
+use super::*;
+use rusqlite::{
+    Connection, OpenFlags, PrepFlags,
+    config::DbConfig,
+    ffi,
+    hooks::{AuthAction as Action, AuthContext, Authorization},
+    types::{ToSqlOutput, ValueRef},
+};
+use sha2::{Digest, Sha256};
+use std::{
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
+    time::Duration,
+};
+
+pub struct Database {
+    conn: Option<Connection>,
+    limits: Limits,
+    control: Arc<AtomicBool>,
+    work: Arc<AtomicU32>,
+    denied: Arc<Mutex<Option<Permission>>>,
+}
+
+fn failure(phase: Phase, code: Code) -> Failure {
+    Failure {
+        statement: None,
+        phase,
+        code,
+        sqlite_extended_code: None,
+        denied: None,
+    }
+}
+fn engine(phase: Phase, error: rusqlite::Error) -> Failure {
+    let extended = match &error {
+        rusqlite::Error::SqlInputError { error, .. } => Some(error.extended_code),
+        _ => error.sqlite_extended_error_code(),
+    };
+    let code = match extended.map(|c| c & 255) {
+        Some(ffi::SQLITE_AUTH | ffi::SQLITE_READONLY | ffi::SQLITE_PERM) => Code::PermissionDenied,
+        Some(ffi::SQLITE_INTERRUPT) => Code::WorkLimit,
+        Some(ffi::SQLITE_BUSY | ffi::SQLITE_LOCKED) => Code::Busy,
+        Some(ffi::SQLITE_CONSTRAINT) => Code::Constraint,
+        Some(ffi::SQLITE_TOOBIG) => Code::Limit,
+        Some(ffi::SQLITE_ERROR) if phase == Phase::Prepare => Code::InvalidSql,
+        _ if matches!(
+            error,
+            rusqlite::Error::Empty | rusqlite::Error::MultipleStatement
+        ) =>
+        {
+            Code::InvalidSql
+        }
+        _ => Code::Engine,
+    };
+    Failure {
+        sqlite_extended_code: extended,
+        ..failure(phase, code)
+    }
+}
+
+fn required(action: Action<'_>) -> Permission {
+    match action {
+        Action::Read { .. } | Action::Select | Action::Recursive => Permission::Read,
+        Action::Insert { table_name }
+        | Action::Delete { table_name }
+        | Action::Update { table_name, .. } => {
+            if matches!(table_name, "sqlite_master" | "sqlite_schema") {
+                Permission::Ddl
+            } else {
+                Permission::Write
+            }
+        }
+        Action::CreateTable { .. }
+        | Action::CreateIndex { .. }
+        | Action::DropIndex { .. }
+        | Action::CreateTrigger { .. }
+        | Action::DropTrigger { .. }
+        | Action::CreateView { .. }
+        | Action::DropView { .. }
+        | Action::DropTable { .. }
+        | Action::AlterTable { .. } => Permission::Ddl,
+        Action::Attach { .. } | Action::Detach { .. } => Permission::Attach,
+        Action::Pragma { .. } => Permission::Pragma,
+        Action::Transaction { .. } | Action::Savepoint { .. } => Permission::Transaction,
+        Action::Function { function_name }
+            if function_name.eq_ignore_ascii_case("load_extension") =>
+        {
+            Permission::Extension
+        }
+        Action::Function { .. } => Permission::Function,
+        _ => Permission::Other,
+    }
+}
+
+fn authorize(
+    context: AuthContext<'_>,
+    rights: Permissions,
+    internal: bool,
+    denied: &Mutex<Option<Permission>>,
+) -> Authorization {
+    let catalog = |name: &str| matches!(name, "sqlite_master" | "sqlite_schema");
+    let allowed = context.database_name.is_none_or(|name| name == "main")
+        && match context.action {
+            Action::Transaction { .. } => internal,
+            Action::Select | Action::Recursive => rights.read,
+            Action::Read { table_name, .. } => rights.read || (rights.ddl && catalog(table_name)),
+            Action::Insert { table_name }
+            | Action::Update { table_name, .. }
+            | Action::Delete { table_name } => {
+                if catalog(table_name) {
+                    rights.ddl
+                } else {
+                    rights.write
+                }
+            }
+            Action::CreateTable { .. } | Action::CreateIndex { .. } | Action::DropIndex { .. } => {
+                rights.ddl
+            }
+            Action::Function { function_name } => matches!(
+                function_name.to_ascii_lowercase().as_str(),
+                "abs"
+                    | "avg"
+                    | "coalesce"
+                    | "count"
+                    | "hex"
+                    | "ifnull"
+                    | "length"
+                    | "max"
+                    | "min"
+                    | "nullif"
+                    | "round"
+                    | "substr"
+                    | "sum"
+                    | "total"
+                    | "typeof"
+            ),
+            _ => false,
+        };
+    if allowed {
+        Authorization::Allow
+    } else {
+        *denied.lock().expect("database authorization") = Some(required(context.action));
+        Authorization::Deny
+    }
+}
+
+impl Database {
+    pub fn open_existing(
+        path: &Path,
+        rights: Permissions,
+        limits: Limits,
+    ) -> rusqlite::Result<Self> {
+        if !path.is_absolute() {
+            return Err(rusqlite::Error::InvalidPath(path.to_owned()));
+        }
+        let access = if rights.write || rights.ddl {
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+        };
+        Self::configure(
+            Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NOFOLLOW)?,
+            rights,
+            limits,
+        )
+    }
+
+    pub fn memory(rights: Permissions, limits: Limits) -> rusqlite::Result<Self> {
+        Self::configure(Connection::open_in_memory()?, rights, limits)
+    }
+
+    fn configure(
+        mut conn: Connection,
+        rights: Permissions,
+        limits: Limits,
+    ) -> rusqlite::Result<Self> {
+        use rusqlite::limits::Limit::*;
+        conn.busy_timeout(Duration::ZERO)?;
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+        conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY")?;
+        let as_limit = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
+        conn.set_limit(SQLITE_LIMIT_ATTACHED, 0)?;
+        conn.set_limit(SQLITE_LIMIT_VARIABLE_NUMBER, as_limit(limits.parameters))?;
+        conn.set_limit(
+            SQLITE_LIMIT_LENGTH,
+            as_limit(limits.parameter_bytes.max(limits.result_bytes).max(4096)),
+        )?;
+        conn.set_limit(SQLITE_LIMIT_SQL_LENGTH, as_limit(limits.sql_bytes.max(32)))?;
+        let control = Arc::new(AtomicBool::new(false));
+        let trusted = Arc::clone(&control);
+        let denied = Arc::new(Mutex::new(None));
+        let detail = Arc::clone(&denied);
+        conn.authorizer(Some(move |ctx: AuthContext<'_>| {
+            authorize(ctx, rights, trusted.load(Ordering::Relaxed), &detail)
+        }))?;
+        let work = Arc::new(AtomicU32::new(0));
+        let remaining = Arc::clone(&work);
+        let trusted = Arc::clone(&control);
+        conn.progress_handler(
+            100,
+            Some(move || {
+                !trusted.load(Ordering::Relaxed)
+                    && remaining
+                        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                        .is_err()
+            }),
+        )?;
+        Ok(Self {
+            conn: Some(conn),
+            limits,
+            control,
+            work,
+            denied,
+        })
+    }
+
+    fn control(&self, sql: &'static str, phase: Phase) -> Result<(), Failure> {
+        let conn = self
+            .conn
+            .as_ref()
+            .ok_or_else(|| failure(phase, Code::Disabled))?;
+        self.control.store(true, Ordering::Relaxed);
+        let result = conn.execute_batch(sql);
+        self.control.store(false, Ordering::Relaxed);
+        result.map_err(|e| engine(phase, e))
+    }
+
+    pub fn execute(&mut self, statements: &[Statement<'_>], finish: Finish) -> Outcome {
+        let mut outcome = Outcome {
+            results: Vec::new(),
+            report: Report {
+                schema: ReportSchema::V1,
+                requested_statements: statements.len(),
+                transaction: Transaction::NotStarted,
+                statements: Vec::new(),
+                failure: None,
+                rollback_failure: None,
+            },
+        };
+        let report = &mut outcome.report;
+        if let Err(e) = self.validate(statements, report) {
+            report.failure = Some(e);
+            return outcome;
+        }
+        self.work.store(self.limits.work_units, Ordering::Relaxed);
+        if let Err(e) = self.control("BEGIN", Phase::Begin) {
+            report.failure = Some(e);
+            return outcome;
+        }
+        let conn = self.conn.as_ref().expect("active transaction");
+        let mut available = self.limits;
+        for (i, (statement, stats)) in statements.iter().zip(&mut report.statements).enumerate() {
+            self.denied.lock().expect("database authorization").take();
+            let before = conn.total_changes();
+            let result = execute_one(conn, statement, stats, &mut available);
+            stats.changed_rows = conn.total_changes() - before;
+            match result {
+                Ok(rows) => {
+                    stats.completed = true;
+                    outcome.results.push(rows);
+                }
+                Err(e) => {
+                    let denied = self.denied.lock().expect("database authorization").take();
+                    report.failure = Some(Failure {
+                        statement: Some(i),
+                        denied,
+                        code: if denied.is_some() {
+                            Code::PermissionDenied
+                        } else {
+                            e.code
+                        },
+                        ..e
+                    });
+                    break;
+                }
+            }
+        }
+        if report.failure.is_none() && finish == Finish::Commit {
+            match self.control("COMMIT", Phase::Commit) {
+                Ok(()) => {
+                    report.transaction = Transaction::Committed;
+                    return outcome;
+                }
+                Err(e) => report.failure = Some(e),
+            }
+        }
+        if conn.is_autocommit() {
+            // A failed statement can roll back the transaction itself. A failed COMMIT
+            // followed by autocommit does not establish the durable outcome.
+            report.transaction = if report.failure.is_some_and(|f| f.phase == Phase::Commit) {
+                Transaction::Unknown
+            } else {
+                Transaction::RolledBack
+            };
+        } else {
+            match self.control("ROLLBACK", Phase::Rollback) {
+                Ok(()) => report.transaction = Transaction::RolledBack,
+                Err(e) => {
+                    report.rollback_failure = Some(e);
+                    report.transaction = Transaction::Unknown;
+                }
+            }
+        }
+        if report.transaction == Transaction::Unknown {
+            self.conn.take();
+        }
+        outcome
+    }
+
+    fn validate(&self, statements: &[Statement<'_>], report: &mut Report) -> Result<(), Failure> {
+        if statements.len() > self.limits.statements {
+            return Err(failure(Phase::Validate, Code::Limit));
+        }
+        let mut available = self.limits;
+        for (i, statement) in statements.iter().enumerate() {
+            let problem = |code| Failure {
+                statement: Some(i),
+                ..failure(Phase::Validate, code)
+            };
+
+            let span = statement.origin.span;
+            report.statements.push(StatementReport {
+                sql_sha256: (statement.sql.len() <= available.sql_bytes).then(|| {
+                    Sha256::digest(statement.sql.as_bytes())
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect()
+                }),
+                completed: false,
+                changed_rows: 0,
+                node_id: statement.origin.node_id.0,
+                source_id: span.source_id().index(),
+                start: span.start(),
+                end: span.end(),
+                parameters: statement.parameters.len(),
+                rows: 0,
+                cells: 0,
+                result_bytes: 0,
+            });
+            available.sql_bytes = available
+                .sql_bytes
+                .checked_sub(statement.sql.len())
+                .ok_or_else(|| problem(Code::Limit))?;
+            if statement.sql.contains('\0') || statement.sql.trim().is_empty() {
+                return Err(problem(Code::InvalidSql));
+            }
+            available.parameters = available
+                .parameters
+                .checked_sub(statement.parameters.len())
+                .ok_or_else(|| problem(Code::Limit))?;
+            for value in statement.parameters {
+                if matches!(value, Value::Real(x) if x.is_nan()) {
+                    return Err(problem(Code::InvalidReal));
+                }
+                let bytes = match value {
+                    Value::Null => 0,
+                    Value::Integer(_) | Value::Real(_) => 8,
+                    Value::Text(s) => s.len(),
+                    Value::Blob(b) => b.len(),
+                };
+                available.parameter_bytes = available
+                    .parameter_bytes
+                    .checked_sub(bytes)
+                    .ok_or_else(|| problem(Code::Limit))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl rusqlite::ToSql for Value {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(ToSqlOutput::Borrowed(match self {
+            Value::Null => ValueRef::Null,
+            Value::Integer(n) => ValueRef::Integer(*n),
+            Value::Real(n) => ValueRef::Real(*n),
+            Value::Text(s) => ValueRef::Text(s.as_bytes()),
+            Value::Blob(b) => ValueRef::Blob(b),
+        }))
+    }
+}
+
+fn execute_one(
+    conn: &Connection,
+    input: &Statement<'_>,
+    stats: &mut StatementReport,
+    available: &mut Limits,
+) -> Result<Vec<Vec<Value>>, Failure> {
+    // Batch uses SQLite's parser to find the next statement, including across SQL comments
+    // and quoted semicolons. Check the tail before stepping the first statement.
+    if input.sql.contains(';') {
+        use rusqlite::fallible_iterator::FallibleIterator;
+        let mut batch = rusqlite::Batch::new(conn, input.sql);
+        if batch
+            .next()
+            .map_err(|e| engine(Phase::Prepare, e))?
+            .is_none()
+            || batch
+                .next()
+                .map_err(|e| engine(Phase::Prepare, e))?
+                .is_some()
+        {
+            return Err(failure(Phase::Prepare, Code::InvalidSql));
+        }
+    }
+    let mut statement = conn
+        .prepare_with_flags(input.sql, PrepFlags::SQLITE_PREPARE_NO_VTAB)
+        .map_err(|e| engine(Phase::Prepare, e))?;
+    if statement.parameter_count() != input.parameters.len() {
+        return Err(failure(Phase::Bind, Code::ParameterCount));
+    }
+    for (index, value) in input.parameters.iter().enumerate() {
+        statement
+            .raw_bind_parameter(index + 1, value)
+            .map_err(|e| engine(Phase::Bind, e))?;
+    }
+    let columns = statement.column_count();
+    let mut cursor = statement.raw_query();
+    let mut rows = Vec::new();
+    let limit = || failure(Phase::Decode, Code::Limit);
+    while let Some(row) = cursor.next().map_err(|e| engine(Phase::Step, e))? {
+        available.rows = available.rows.checked_sub(1).ok_or_else(limit)?;
+        available.cells = available.cells.checked_sub(columns).ok_or_else(limit)?;
+        let mut cells = Vec::with_capacity(columns);
+        for i in 0..columns {
+            let value = row.get_ref(i).map_err(|e| engine(Phase::Decode, e))?;
+            let bytes = match value {
+                ValueRef::Null => 0,
+                ValueRef::Integer(_) | ValueRef::Real(_) => 8,
+                ValueRef::Text(b) | ValueRef::Blob(b) => b.len(),
+            };
+            available.result_bytes = available
+                .result_bytes
+                .checked_sub(bytes)
+                .ok_or_else(limit)?;
+            cells.push(match value {
+                ValueRef::Null => Value::Null,
+                ValueRef::Integer(n) => Value::Integer(n),
+                ValueRef::Real(n) => Value::Real(n),
+                ValueRef::Text(b) => Value::Text(
+                    std::str::from_utf8(b)
+                        .map_err(|_| failure(Phase::Decode, Code::InvalidText))?
+                        .to_owned(),
+                ),
+                ValueRef::Blob(b) => Value::Blob(b.to_owned()),
+            });
+            stats.result_bytes += bytes;
+        }
+        stats.rows += 1;
+        stats.cells += cells.len();
+        rows.push(cells);
+    }
+    Ok(rows)
+}

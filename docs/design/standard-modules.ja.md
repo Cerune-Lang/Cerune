@@ -6,7 +6,7 @@
 
 ## 解決と同一性
 
-- `std:`で始まるimportを標準モジュールとして分類し、現在は完全一致の`std:io`・`std:env`・`std:num`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run`を認識します。未知の識別子は診断し、ファイル読取りへフォールバックしません。
+- `std:`で始まるimportを標準モジュールとして分類し、現在は完全一致の`std:io`・`std:db`・`std:env`・`std:num`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run`を認識します。未知の識別子は診断し、ファイル読取りへフォールバックしません。
 - 相対`.ceru`パスの解決規則は維持します。標準モジュールのための環境変数・検索パス・ネットワーク取得・一般的なパッケージ管理は追加しません。
 - 1コンパイルにつき各標準モジュールを一度だけ登録し、別名や別ファイルからのimportでも同じ型定義へ解決します。公開型は通常の構造体・enumであり、backendごとの専用型を作りません。
 - `modules::from_source`はメモリ中のソースと同梱標準モジュールだけを解決します。相対ファイルimportは明示的に拒否します。compile(&str)・compile_to_ir(&str)はこの処理を使い、暗黙のファイルI/Oを導入しません。単独のSourceFileを受けるcompile_source系は従来どおりimportを解決せず、標準ソースを含むSourceMapが必要な場合はmodules::from_sourceを使います。
@@ -56,3 +56,5 @@ arg_count／arg／Argumentの宣言を同梱し、同じSourceMap・名前解決
 ## 子プロセスのデータ型 std:process
 
 要求・結果を通常の構造体・enumで表す同梱仮想ソースです。`std:process::run`の実行は[共通IRと4実行器](subprocess-execution.ja.md)へ接続済みです。[型と残りの接続作業](subprocess-values.ja.md)・[値を扱うexample](../../examples/process_results/README.md)を参照してください。
+
+`std:db` は SQL の値、行、文、コミット・取消しを表す型を提供します。[SQLite の実行契約](sqlite.ja.md)

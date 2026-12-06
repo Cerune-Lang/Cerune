@@ -1,0 +1,23 @@
+import "std:db" as db;
+
+row: db::Row = db::Row { cells: array_copy([
+    db::Value::Null {},
+    db::Value::Integer { value: -7 },
+    db::Value::Real { value: 1.5 },
+    db::Value::Text { value: "桜\0\r\n" },
+    db::Value::Blob { value: array_copy([0u8, 255u8]) }
+]) };
+statement: db::Statement = db::Statement {
+    sql: "INSERT INTO samples(a,b,c,d,e) VALUES (?1,?2,?3,?4,?5)",
+    parameters: row.cells,
+};
+print(array_len(statement.parameters));
+for (cell: infer in statement.parameters) {
+    match cell {
+        db::Value::Null {} => { print("NULL"); },
+        db::Value::Integer { value: value } => { print(value); },
+        db::Value::Real { value: value } => { print(value); },
+        db::Value::Text { value: value } => { print(byte_len(value)); },
+        db::Value::Blob { value: value } => { print(value); }
+    }
+}

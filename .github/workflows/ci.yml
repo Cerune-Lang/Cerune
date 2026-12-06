@@ -52,7 +52,7 @@ jobs:
           - suite: core
             timeout: 25
             tests: >-
-              --lib --bins --examples --test modules --test product_updates --test constants --test sums
+              --features sqlite --test sqlite --lib --bins --examples --test modules --test product_updates --test constants --test sums
               --test array_length --test array_iteration --test constant_array_lengths --test generic_functions
               --test truncating_conversions --test rounding_conversions --test aggregate_values
               --test std_string --test string_concat --test ir_executor --test mir_executor --test ssa_executor --test ssa_cli
@@ -253,7 +253,7 @@ jobs:
           - suite: core
             timeout: 15
             tests: >-
-              --lib --test modules --test product_updates --test constants --test sums
+              --features sqlite --test sqlite --lib --test modules --test product_updates --test constants --test sums
               --test array_length --test array_iteration --test constant_array_lengths
               --test generic_functions --test truncating_conversions --test rounding_conversions
               --test aggregate_values --test std_string --test string_concat --test ir_executor --test mir_executor
@@ -491,7 +491,7 @@ jobs:
           {
             case "${{ matrix.suite }}" in
               core)
-                cargo test --lib --bins --test aggregate_values --test array_iteration \
+                cargo test --features sqlite --test sqlite --lib --bins --test aggregate_values --test array_iteration \
                 --test array_length --test constant_array_lengths --test constants \
                 --test diagnostics_cli --test examples --test fixed_width_integers --test float_output \
                 --test generic_functions --test integer_bit_operations --test integer_conversions \
