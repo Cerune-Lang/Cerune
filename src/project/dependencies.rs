@@ -12,14 +12,30 @@ use std::{
 
 pub(super) mod git_archive;
 pub(super) use lock::digest;
+mod bundle;
 mod lock;
 
 struct Package {
     name: String,
     version: Option<String>,
     manifest_sha256: String,
-    files: ProjectFiles,
+    files: Files,
+    libraries: BTreeMap<String, PathBuf>,
     dependencies: BTreeMap<String, ResolvedDependency>,
+}
+
+enum Files {
+    Directory(ProjectFiles),
+    Packed(bundle::PackedSources),
+}
+
+impl Package {
+    fn directory(&self) -> io::Result<&ProjectFiles> {
+        match &self.files {
+            Files::Directory(files) => Ok(files),
+            Files::Packed(_) => Err(io::Error::other("expected project directory")),
+        }
+    }
 }
 
 struct ResolvedDependency {
@@ -28,10 +44,21 @@ struct ResolvedDependency {
     expected_version: Option<String>,
 }
 
+impl ResolvedDependency {
+    fn new(location: PathBuf, dependency: &super::LocalDependency) -> Self {
+        Self {
+            location,
+            expected_package: dependency.package.clone(),
+            expected_version: dependency.version.clone(),
+        }
+    }
+}
+
 pub(super) struct ProjectSources {
     // Keys and source names are relative to the selected manifest for relocatable build records.
     packages: BTreeMap<PathBuf, Package>,
     archives: BTreeMap<PathBuf, (super::GitSource, tempfile::TempDir)>,
+    bundles: BTreeMap<PathBuf, String>,
     archive_budget: u64,
     snapshot: Option<lock::Snapshot>,
     pub(super) lock_sha256: Option<String>,
@@ -75,6 +102,26 @@ pub(super) fn open_metadata(dir: &Dir, path: &str, limit: u64) -> io::Result<Fil
     Ok(file.into_std())
 }
 
+fn read_archive(
+    dir: &Dir,
+    path: &str,
+    expected_hash: &str,
+    kind: &str,
+    budget: &mut u64,
+) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let file = open_metadata(dir, path, *budget)?;
+    let mut bytes = Vec::new();
+    file.take(*budget + 1).read_to_end(&mut bytes)?;
+    *budget = budget
+        .checked_sub(bytes.len() as u64)
+        .ok_or_else(|| io::Error::other("dependency archives exceed 64 MiB per project"))?;
+    if lock::digest(&bytes) != expected_hash {
+        return Err(io::Error::other(format!("{kind} SHA-256 mismatch: {path}")));
+    }
+    Ok(bytes)
+}
+
 fn read_dependency(dir: &Dir) -> io::Result<TargetList> {
     parse_manifest(
         open_metadata(dir, "Cerune.toml", super::MAX_BYTES)?,
@@ -90,6 +137,7 @@ impl ProjectSources {
         let mut sources = Self {
             packages: BTreeMap::new(),
             archives: BTreeMap::new(),
+            bundles: BTreeMap::new(),
             archive_budget: git_archive::LIMIT,
             snapshot: None,
             lock_sha256: None,
@@ -141,7 +189,7 @@ impl ProjectSources {
         seen: &mut HashMap<(u64, u64), PathBuf>,
         pending: &mut Vec<(PathBuf, Dir)>,
     ) -> io::Result<()> {
-        let files = ProjectFiles::new(dir, &list.roots, list.targets.iter())?;
+        let mut files = ProjectFiles::new(dir, &list.roots, list.targets.iter())?;
         let mut dependencies = BTreeMap::new();
         if !list.dependencies.is_empty() {
             let mut root_ids = HashSet::new();
@@ -159,6 +207,18 @@ impl ProjectSources {
                         "dependency {alias} overlaps a source root"
                     )));
                 }
+                if let Some(hash) = &dependency.sha256 {
+                    let location = self.mount_bundle(
+                        &files.directory,
+                        &dependency.path,
+                        location,
+                        hash,
+                        seen,
+                    )?;
+                    dependencies
+                        .insert(alias.clone(), ResolvedDependency::new(location, dependency));
+                    continue;
+                }
                 let (location, child) = if let Some(pin) = &dependency.git {
                     self.git_directory(&files.directory, &dependency.path, location, pin)?
                 } else {
@@ -175,12 +235,14 @@ impl ProjectSources {
                         return Err(io::Error::other("cyclic or aliased dependency directory"));
                     }
                 } else {
-                    if seen.len() >= 128 {
+                    if seen.len() + self.bundles.len() >= 128 {
                         return Err(io::Error::other(
                             "project dependency graph exceeds 128 packages",
                         ));
                     }
-                    if seen.values().any(|known| *known == location) {
+                    if self.bundles.contains_key(&location)
+                        || seen.values().any(|known| *known == location)
+                    {
                         return Err(io::Error::other(
                             "dependency directory changed during resolution",
                         ));
@@ -188,14 +250,7 @@ impl ProjectSources {
                     seen.insert(child_id, location.clone());
                     pending.push((location.clone(), child));
                 }
-                dependencies.insert(
-                    alias.clone(),
-                    ResolvedDependency {
-                        location,
-                        expected_package: dependency.package.clone(),
-                        expected_version: dependency.version.clone(),
-                    },
-                );
+                dependencies.insert(alias.clone(), ResolvedDependency::new(location, dependency));
             }
         }
         self.packages.insert(
@@ -204,7 +259,8 @@ impl ProjectSources {
                 name: list.project.name.clone(),
                 version: list.project.version.clone(),
                 manifest_sha256: lock::digest(&serde_json::to_vec(list)?),
-                files,
+                libraries: std::mem::take(&mut files.libraries),
+                files: Files::Directory(files),
                 dependencies,
             },
         );
@@ -218,6 +274,11 @@ impl ProjectSources {
         location: PathBuf,
         pin: &super::GitSource,
     ) -> io::Result<(PathBuf, Dir)> {
+        if self.bundles.contains_key(&location) {
+            return Err(io::Error::other(
+                "conflicting dependency sources at one location",
+            ));
+        }
         let open = |temp: &tempfile::TempDir| {
             Dir::open_ambient_dir(
                 temp.path().join(pin.subdir.as_deref().unwrap_or("")),
@@ -231,8 +292,13 @@ impl ProjectSources {
             return Ok((location, open(dir)?));
         }
         // A second cache path for the same package still has to supply the approved bytes.
-        let file = open_metadata(parent, path, self.archive_budget)?;
-        let bytes = git_archive::read_verified(file, pin, &mut self.archive_budget)?;
+        let bytes = read_archive(
+            parent,
+            path,
+            &pin.sha256,
+            "Git archive",
+            &mut self.archive_budget,
+        )?;
         if let Some((first, (previous, dir))) = self
             .archives
             .iter()
@@ -263,7 +329,11 @@ impl ProjectSources {
 impl ProjectInput for ProjectSources {
     fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
         let (base, package) = self.owner(path)?;
-        Ok(base.join(package.files.resolve(path.strip_prefix(base).unwrap())?))
+        let local = path.strip_prefix(base).unwrap();
+        match &package.files {
+            Files::Directory(files) => Ok(base.join(files.resolve(local)?)),
+            Files::Packed(files) => files.resolve(local).map(|p| base.join(p)),
+        }
     }
 
     fn resolve_import(&self, from: &Path, import: &str) -> io::Result<PathBuf> {
@@ -272,6 +342,11 @@ impl ProjectInput for ProjectSources {
             && let Some(snapshot) = &self.snapshot
         {
             return snapshot.resolve_import(from, import);
+        }
+        if let Files::Packed(files) = &package.files {
+            return files
+                .resolve_import(from.strip_prefix(base).unwrap(), import)
+                .map(|p| base.join(p));
         }
         if let Some(name) = import.strip_prefix("pkg:") {
             let (alias, library) = name
@@ -283,7 +358,7 @@ impl ProjectInput for ProjectSources {
                 .get(alias)
                 .ok_or_else(|| io::Error::other(format!("undeclared dependency {alias}")))?;
             let dep = &self.packages[&edge.location];
-            let entry = dep.files.libraries.get(library).ok_or_else(|| {
+            let entry = dep.libraries.get(library).ok_or_else(|| {
                 io::Error::other(format!(
                     "dependency {alias} has no library target {library}"
                 ))
@@ -291,7 +366,7 @@ impl ProjectInput for ProjectSources {
             return Ok(edge.location.join(entry));
         }
         let local = from.strip_prefix(base).unwrap();
-        let resolved = package.files.resolve_import(local, import)?;
+        let resolved = package.directory()?.resolve_import(local, import)?;
         let path = base.join(resolved);
         if self.owner(&path)?.0 != base {
             return Err(io::Error::other(
@@ -301,17 +376,24 @@ impl ProjectInput for ProjectSources {
         Ok(path)
     }
 
+    fn open(&self, path: &Path, entry: bool) -> io::Result<File> {
+        let (base, package) = self.owner(path)?;
+        package
+            .directory()?
+            .open(path.strip_prefix(base).unwrap(), entry)
+    }
+
     fn reader(&self, path: &Path, entry: bool) -> io::Result<Box<dyn io::Read>> {
         if self.owner(path)?.0 != Path::new("")
             && let Some(snapshot) = &self.snapshot
         {
             return snapshot.reader(path);
         }
-        Ok(Box::new(self.open(path, entry)?))
-    }
-
-    fn open(&self, path: &Path, entry: bool) -> io::Result<File> {
         let (base, package) = self.owner(path)?;
-        package.files.open(path.strip_prefix(base).unwrap(), entry)
+        let local = path.strip_prefix(base).unwrap();
+        match &package.files {
+            Files::Directory(files) => files.reader(local, entry),
+            Files::Packed(files) => files.reader(local),
+        }
     }
 }

@@ -109,6 +109,32 @@ cerune project run report --manifest Cerune.locked.toml --allow-read .
 
 `check`・`run`・テスト・ビルドは利用者の読取り許可を受け、アプリを処理する前に全依存のライブラリを確かめます。処理には照合済みの本文と import 先を使います。アプリ側の本文は引き続き編集できます。照合の対象は起点プロジェクトの設定で選びます。計画表示は設定を読むだけです。ロックファイルの上限は4 MiBで、ライブラリの読込みには通常のソース上限を適用します。
 
+## ライブラリを1ファイルで渡す
+
+温度換算の例で試せます。`examples/project_dependencies` で次のコマンドを実行してください。
+
+```sh
+cerune project pack --manifest packages/temperature/Cerune.toml --allow-read packages/temperature -o temperature.cerupkg
+```
+
+`pack` は公開ターゲット `degrees` を型検査し、入口と、そこから読む `scale.ceru` を新規ファイルに保存します。標準出力の先頭に、配布ファイル全体の SHA-256 が表示されます。
+
+1. 空のディレクトリに `temperature.cerupkg`、アプリの `Cerune.toml`、`src/main.ceru` を同じ配置でコピーします。
+2. コピーしたマニフェストの `[dependencies.units]` を次の内容に変更し、`<SHA-256>` に受け取りを認めた64桁の値を入れます。
+3. コピー先で `cerune project run report --manifest Cerune.toml --allow-read .` を実行すると `68` を表示します。
+
+```toml
+[dependencies.units]
+path = "temperature.cerupkg"
+sha256 = "<SHA-256>"
+package = "temperature"
+version = "1.0.0"
+```
+
+配布形式 `cerune-source-package-v1` は UTF-8 の JSON です。公開ライブラリ名、コンパイラが実際に読んだ各ソースの本文・相対パス、各 import の宣言と解決先を確認できます。推移依存の本文も含むため、受け手は配布ファイルだけでライブラリを読み込めます。利用側が import に指定できる入口は作者の公開ターゲットです。仮想標準モジュールは利用側のコンパイラが提供します。
+
+利用側は SHA-256 を照合してからメモリ上で読み、同じ配布ファイルを指す別名は型を共有します。ロックには配布ファイルと個々のソースの SHA-256 が残ります。1プロジェクトで読み込む Git アーカイブとソースパッケージの合計上限は64 MiBです。
+
 ## Git で公開したライブラリを使う
 
 [Git 版の温度変換例](../../examples/project_dependencies/Cerune.git.toml)は、以前のコミットにあるライブラリで摂氏20度を華氏68度に変換します。`examples/project_dependencies` で次のコマンドを実行します。`<git-path>` には Git の実行ファイルを指定してください。

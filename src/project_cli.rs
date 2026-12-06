@@ -244,8 +244,8 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         #[cfg(not(any(unix, windows)))]
         return Err("project fetch requires a supported host filesystem".into());
     }
-    if args.first().is_some_and(|s| s == "lock") {
-        const USAGE: &str = "usage: cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>";
+    if args.first().is_some_and(|s| s == "lock" || s == "pack") {
+        const USAGE: &str = "usage: cerune project (lock | pack) --manifest <path> --allow-read <project-directory> -o <new-file>";
         let [
             _,
             manifest_flag,
@@ -262,13 +262,23 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
             return Err(USAGE.into());
         }
         #[cfg(any(unix, windows))]
+        if args[0] == "pack" {
+            let hash = cerune_lang::project::pack_libraries(
+                Path::new(manifest),
+                Path::new(grant),
+                Path::new(output),
+            )?;
+            println!("{hash}  {output}");
+            return Ok(());
+        }
+        #[cfg(any(unix, windows))]
         return cerune_lang::project::write_dependency_lock(
             Path::new(manifest),
             Path::new(grant),
             Path::new(output),
         );
         #[cfg(not(any(unix, windows)))]
-        return Err("project lock requires a supported host filesystem".into());
+        return Err("project lock and pack require a supported host filesystem".into());
     }
     if args.first().is_some_and(|s| s == "grant") {
         #[cfg(any(target_os = "linux", windows))]

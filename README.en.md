@@ -113,6 +113,7 @@ Try these commands in the new project. `--allow-read .` lets the compiler read p
 | --- | --- |
 | `cerune project list --manifest Cerune.toml` | List registered targets and their entry files |
 | `cerune project check --manifest Cerune.toml --allow-read .` | Check entry files, imports and types for all targets |
+| `cerune project pack --manifest Cerune.toml --allow-read . -o lib.cerupkg` | Pack public libraries and the sources they import into one file |
 | `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | Record dependency versions and source SHA-256 hashes in a new lock file |
 | `cerune project plan count --manifest Cerune.toml` | Show the entry, source read permissions and execution route for `count` |
 | `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | Run `count` with `-2`. It prints `-1` |
@@ -190,7 +191,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 **Main limitations / not yet implemented:**
 
 - **Language:** Catching runtime stops.
-- **Modules:** Package management.
+- **Modules:** Looking up packages by name and resolving version ranges.
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
 
 ## Examples and Development

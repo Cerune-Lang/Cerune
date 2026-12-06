@@ -66,6 +66,9 @@ mod project_init;
 #[path = "modules/project_git.rs"]
 mod project_git;
 
+#[path = "modules/project_pack.rs"]
+mod project_pack;
+
 #[path = "modules/project_dependencies.rs"]
 mod project_dependencies;
 

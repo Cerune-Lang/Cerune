@@ -240,6 +240,67 @@ fn verify_project(root: &Path, receipt: &str, extra: &[&str]) -> Output {
 }
 
 #[test]
+fn source_package_builds_and_replays_the_distributed_temperature_example() {
+    let Some(clang) = driver() else { return };
+    let scratch = Scratch::new();
+    let root = &scratch.0;
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/project_dependencies");
+    let author = example.join("packages/temperature");
+    let pack = output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(root)
+            .args(["project", "pack", "--manifest"])
+            .arg(author.join("Cerune.toml"))
+            .arg("--allow-read")
+            .arg(author)
+            .args(["-o", "units.cerupkg"]),
+        root,
+    );
+    success(&pack);
+    let receipt = String::from_utf8(pack.stdout).unwrap();
+    let hash = receipt.split_whitespace().next().unwrap();
+    let manifest = text(&example, "Cerune.locked.toml").replace(
+        "path = \"packages/temperature\"",
+        &format!("path = \"units.cerupkg\"\nsha256 = \"{hash}\""),
+    );
+    fs::write(root.join("Cerune.toml"), manifest).unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    for name in ["src/main.ceru", "Cerune.test.toml", "Cerune.release.toml"] {
+        fs::copy(example.join(name), root.join(name)).unwrap();
+    }
+    success(&output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(root)
+            .args([
+                "project",
+                "lock",
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "-o",
+                "Cerune.lock",
+            ]),
+        root,
+    ));
+    success(&output(
+        &mut project_build(root, "report", &["--allow-read", "."], &clang),
+        root,
+    ));
+    let verified = verify_project(root, "receipt.json", &[]);
+    success(&verified);
+    let report: Value = serde_json::from_slice(&verified.stdout).unwrap();
+    assert_eq!(
+        report["candidate"]["observed"],
+        serde_json::json!({"exit_code":0,"stdout":"68\n","stderr":""})
+    );
+    assert_eq!(
+        report["plan"]["source_read"]["dependencies"]["units"]["sha256"],
+        hash
+    );
+}
+
+#[test]
 fn verifies_required_routes_and_replays_native_applications() {
     let Some(clang) = driver() else {
         return;

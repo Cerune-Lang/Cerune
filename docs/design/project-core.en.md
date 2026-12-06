@@ -91,6 +91,32 @@ The first command writes a new candidate file. The second checks the supplied `C
 
 With a read grant, checking, running, testing and building verify every dependency library before using its recorded text and import destinations. Application sources remain editable. The root project's setting selects verification for the whole graph. Displaying a plan only reads its configuration. The lock file can occupy up to 4 MiB. Reading the library files uses the usual source limits.
 
+## Share a library as one file
+
+From `examples/project_dependencies`, pack the temperature conversion library:
+
+```sh
+cerune project pack --manifest packages/temperature/Cerune.toml --allow-read packages/temperature -o temperature.cerupkg
+```
+
+`pack` type-checks the exported `degrees` library and writes its entry and imported `scale.ceru` to a new file. The first field on stdout is the SHA-256 of that file.
+
+1. Copy `temperature.cerupkg`, the application's `Cerune.toml`, and `src/main.ceru` into an empty directory, preserving these paths.
+2. Replace the copied manifest's `[dependencies.units]` table with the one below. Substitute the approved 64-digit digest for `<SHA-256>`.
+3. In the copy, run `cerune project run report --manifest Cerune.toml --allow-read .`. It prints `68`.
+
+```toml
+[dependencies.units]
+path = "temperature.cerupkg"
+sha256 = "<SHA-256>"
+package = "temperature"
+version = "1.0.0"
+```
+
+The UTF-8 JSON format `cerune-source-package-v1` records the public library names, relative paths and text of the files the compiler read, and the destination of each import. It includes sources reached through transitive dependencies. Consumers can import the author's public library targets. Their compiler supplies the virtual standard modules.
+
+Cerune verifies the digest before reading the package in memory. Aliases of identical package bytes share library types. Dependency locks record the package digest and the hashes of its source files. Git archives and source packages read for a project share a 64 MiB limit.
+
 ## Use a library published in Git
 
 The [Git temperature example](../../examples/project_dependencies/Cerune.git.toml) converts 20 Celsius to 68 Fahrenheit using a library at an earlier commit. Run these commands from `examples/project_dependencies`, replacing `<git-path>` with the path to the Git executable.

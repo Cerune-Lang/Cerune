@@ -22,7 +22,7 @@ pub(in crate::project) fn digest(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn key(path: &Path) -> io::Result<String> {
+pub(super) fn key(path: &Path) -> io::Result<String> {
     let name = path
         .to_str()
         .ok_or_else(|| io::Error::other("locked dependency path must be UTF-8"))?;
@@ -49,6 +49,8 @@ struct Record {
     packages: BTreeMap<String, PackageRecord>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     git: BTreeMap<String, crate::project::GitSource>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    source_packages: BTreeMap<String, String>,
     sources: BTreeMap<String, String>,
     imports: Imports,
 }
@@ -78,9 +80,9 @@ impl Snapshot {
     }
 }
 
-struct Recorder<'a> {
-    files: &'a ProjectSources,
-    imports: RefCell<Imports>,
+pub(super) struct Recorder<'a> {
+    pub(super) files: &'a ProjectSources,
+    pub(super) imports: RefCell<Imports>,
 }
 
 impl ProjectInput for Recorder<'_> {
@@ -113,6 +115,9 @@ impl ProjectInput for Recorder<'_> {
     fn open(&self, path: &Path, entry: bool) -> io::Result<File> {
         self.files.open(path, entry)
     }
+    fn reader(&self, path: &Path, entry: bool) -> io::Result<Box<dyn Read>> {
+        self.files.reader(path, entry)
+    }
 }
 
 fn locations(
@@ -135,6 +140,11 @@ impl ProjectSources {
                 .iter()
                 .map(|(path, (pin, _))| Ok((key(path)?, pin.clone())))
                 .collect::<io::Result<_>>()?,
+            source_packages: self
+                .bundles
+                .iter()
+                .map(|(path, hash)| Ok((key(path)?, hash.clone())))
+                .collect::<io::Result<_>>()?,
             sources: BTreeMap::new(),
             imports: BTreeMap::new(),
         };
@@ -149,7 +159,7 @@ impl ProjectSources {
                 continue;
             }
             let mut libraries = BTreeMap::new();
-            for (name, entry) in pkg.files.libraries.iter().collect::<BTreeMap<_, _>>() {
+            for (name, entry) in &pkg.libraries {
                 let path = base.join(entry);
                 libraries.insert(name.clone(), key(&path)?);
                 let compilation = checker.load_library(&path).map_err(io::Error::other)?;
@@ -197,7 +207,10 @@ impl ProjectSources {
     }
 
     pub(in crate::project) fn verify_lock(&mut self) -> Result<(), String> {
-        let root = &self.packages[Path::new("")].files.directory;
+        let root = &self.packages[Path::new("")]
+            .directory()
+            .map_err(|e| e.to_string())?
+            .directory;
         let file = open_metadata(root, "Cerune.lock", LOCK_LIMIT)
             .map_err(|e| format!("Cerune.lock: {e}"))?;
         let mut bytes = Vec::new();
@@ -218,6 +231,7 @@ impl ProjectSources {
                 "schema",
                 "dependencies",
                 "packages",
+                "source_packages",
                 "git",
                 "sources",
                 "imports",

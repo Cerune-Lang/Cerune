@@ -55,6 +55,8 @@ pub struct LocalDependency {
     pub version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git: Option<GitSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -69,7 +71,9 @@ pub struct GitSource {
 
 impl GitSource {
     pub fn valid_request(url: &str, revision: &str, subdir: Option<&str>) -> bool {
-        valid_repository_url(url) && valid_revision(revision) && subdir.is_none_or(valid_git_path)
+        valid_repository_url(url)
+            && valid_revision(revision)
+            && subdir.is_none_or(valid_archive_path)
     }
 
     fn validate(&self) -> bool {
@@ -109,7 +113,7 @@ fn lowercase_hex(value: &str) -> bool {
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn valid_git_path(name: &str) -> bool {
+fn valid_archive_path(name: &str) -> bool {
     name.len() <= 4096
         && name.split('/').all(|part| {
             crate::runtime::files::validate_name(part).is_ok() && !part.eq_ignore_ascii_case(".git")
@@ -220,18 +224,30 @@ fn authorized_files(
 
 #[cfg(any(unix, windows))]
 pub fn write_dependency_lock(manifest: &Path, grant: &Path, output: &Path) -> Result<(), String> {
-    use std::io::Write;
-
     let list = read_targets(manifest)?;
     let sources = project_sources(manifest, grant, &list)?;
-    let bytes = sources.generate_lock()?;
+    write_new_project_file(output, &sources.generate_lock()?, "dependency lock")
+}
+
+#[cfg(any(unix, windows))]
+pub fn pack_libraries(manifest: &Path, grant: &Path, output: &Path) -> Result<String, String> {
+    let list = read_targets(manifest)?;
+    let sources = authorized_files(manifest, grant, &list)?;
+    let bytes = sources.pack().map_err(|e| e.to_string())?;
+    write_new_project_file(output, &bytes, "source package")?;
+    Ok(dependencies::digest(&bytes))
+}
+
+#[cfg(any(unix, windows))]
+fn write_new_project_file(output: &Path, bytes: &[u8], kind: &str) -> Result<(), String> {
+    use std::io::Write;
     let mut file =
         tempfile::NamedTempFile::new_in(manifest_directory(output)).map_err(|e| e.to_string())?;
-    file.write_all(&bytes)
+    file.write_all(bytes)
         .and_then(|()| file.flush())
         .map_err(|e| e.to_string())?;
     file.persist_noclobber(output)
-        .map_err(|e| format!("could not save new dependency lock: {e}"))?;
+        .map_err(|e| format!("could not save new {kind}: {e}"))?;
     Ok(())
 }
 
@@ -421,6 +437,13 @@ fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
         }) {
             return Err(format!(
                 "dependency {name} requires a nonempty, single-line version label without surrounding whitespace"
+            ));
+        }
+        if let Some(hash) = &dependency.sha256
+            && (dependency.git.is_some() || hash.len() != 64 || !lowercase_hex(hash))
+        {
+            return Err(format!(
+                "dependency {name} requires one source package SHA-256 (64 lowercase hex digits) or a Git pin"
             ));
         }
         if dependency.git.as_ref().is_some_and(|git| !git.validate()) {

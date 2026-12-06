@@ -1,7 +1,7 @@
 use cap_fs_ext::MetadataExt;
 use cap_std::fs::{Dir, OpenOptions};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::File,
     io,
     path::{Path, PathBuf},
@@ -16,7 +16,7 @@ struct RegisteredEntry {
 pub(super) struct ProjectFiles {
     pub(super) directory: Dir,
     pub(super) roots: Vec<(PathBuf, Dir)>,
-    pub(super) libraries: HashMap<String, PathBuf>,
+    pub(super) libraries: BTreeMap<String, PathBuf>,
     entries: HashMap<(u64, u64), RegisteredEntry>,
     registered_paths: HashSet<PathBuf>,
 }
@@ -31,7 +31,7 @@ impl ProjectFiles {
         let mut files = ProjectFiles {
             directory,
             roots: Vec::new(),
-            libraries: HashMap::new(),
+            libraries: BTreeMap::new(),
             entries: HashMap::new(),
             registered_paths: HashSet::new(),
         };
