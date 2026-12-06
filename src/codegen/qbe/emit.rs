@@ -26,6 +26,11 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
     super::arguments::emit_support(module, &mut output);
     super::files::emit(module, &mut output);
     super::process::support(module, &mut output);
+    if module.has_tcp || super::process::used(module) {
+        output.push_str(include_str!("array/bytes.ssa"));
+        super::process::entry::support(module, &mut output);
+    }
+    super::tcp::support(module, &mut output);
     let i64_operations = i64_operations(module);
     super::failure::emit(module, with_trace, &mut output);
     if module.uses_strings {
@@ -109,8 +114,9 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
         }
         writeln!(
             output,
-            "  call ${}()",
-            function_name(&module.functions[function_id])
+            "  call ${}({})",
+            function_name(&module.functions[function_id]),
+            if module.has_tcp { "l 0" } else { "" }
         )
         .unwrap();
     }
@@ -317,6 +323,12 @@ fn emit_function(
         }
         has_parameter = true;
     }
+    if module.has_tcp {
+        if has_parameter {
+            output.push_str(", ");
+        }
+        output.push_str("l %tcp_caller");
+    }
     output.push_str(") {\n@start\n");
 
     for slot in &function.slots {
@@ -402,6 +414,34 @@ fn emit_instruction(
             writeln!(output, "  call $cerune_flush_{}()", origin.node.0).unwrap();
         }
 
+        Instruction::Tcp {
+            result,
+            operation,
+            arguments,
+            outcome_type,
+            origin,
+        } => {
+            use crate::runtime::net::Operation;
+            let name = operand(&arguments[0], slots);
+            let caller = if current.is_some() {
+                "%tcp_caller"
+            } else {
+                "0"
+            };
+            let (count, send) = match operation {
+                Operation::Send => {
+                    let send = operand(&arguments[1], slots);
+                    let n = format!("%tcp_count_{instruction_index}");
+                    writeln!(output, "  {n} =l call $cerune_array_length(l {send})").unwrap();
+                    (n, send)
+                }
+                Operation::Receive | Operation::ReceiveExact => {
+                    (operand(&arguments[1], slots), "0".into())
+                }
+                _ => ("0".into(), "0".into()),
+            };
+            writeln!(output,"  # tcp.{}\n  call $cerune_tcp_run_{outcome_type}(l {}, l {}, l {name}, l {count}, l {send}, l {caller}, l ${}, {})",operation.name(),operand(result,slots),operation.code(),super::tcp::site_name(*origin),super::failure::arguments(*origin)).unwrap();
+        }
         Instruction::ProcessRun {
             result,
             request,
@@ -845,6 +885,19 @@ fn emit_instruction(
                 } else {
                     write!(output, "{} {}", type_name(*ty), operand(argument, slots)).unwrap();
                 }
+            }
+            if module.has_tcp {
+                if !arguments.is_empty() {
+                    output.push_str(", ");
+                }
+                let caller = if module.source_functions[*function_id] {
+                    format!("${}", super::tcp::site_name(*origin))
+                } else if current.is_some() {
+                    "%tcp_caller".into()
+                } else {
+                    "0".into()
+                };
+                write!(output, "l {caller}").unwrap();
             }
             output.push_str(")\n");
             super::call::leave(module, *function_id, output);

@@ -36,9 +36,9 @@ Pass the configuration above with `cerune run examples/network/echo.ceru --tcp-c
 
 HIR, MIR, SSA and the VM can run the example. The IR and bytecode show distinct `tcp.receive` and `tcp.receive_exact` operations. In Rust, `Network::last_report()` exposes the last operation, registration index, caller NodeId, SourceId and span, counts, EOF and failure. The program owns the received bytes. The runtime reserves the result array before reading from the socket. Exceeding the array heap limit stops execution at reservation.
 
-## Running generated C and LLVM
+## Running a generated client
 
-Generated C and LLVM call the same Rust runtime as HIR, MIR, SSA and the VM. The commands below build [echo.ceru](../../examples/network/echo.ceru) on x86-64 Linux GNU. The peer sends a one-byte greeting, waits for four bytes, then echoes them.
+Generated C, LLVM and QBE call the same Rust runtime as HIR, MIR, SSA and the VM. The commands below build [echo.ceru](../../examples/network/echo.ceru) on x86-64 Linux GNU. The peer sends a one-byte greeting, waits for four bytes, then echoes them.
 
 ```sh
 cargo rustc --locked --lib --target x86_64-unknown-linux-gnu --features tcp-c-abi --crate-type staticlib
@@ -53,8 +53,15 @@ For LLVM, generate the following `.ll` file and replace `-std=c11 echo.c` with `
 cerune emit-llvm examples/network/echo.ceru --target x86_64-unknown-linux-gnu -o echo.ll
 ```
 
-For x86-64 Windows MSVC, select `x86_64-pc-windows-msvc` when emitting and linking, and use the matching `cerune_lang.lib`. The [generated C and LLVM test](../../tests/tcp_client/generated.rs) lists the Windows linker arguments. Arguments following `--` at launch go to the program.
+With QBE 1.3, emit the IL and translate it to assembly. Use `echo.s` in place of `-std=c11 echo.c` in the link command above.
+
+```sh
+cerune emit-qbe examples/network/echo.ceru --target x86_64-unknown-linux-gnu -o echo.ssa
+qbe -t amd64_sysv -o echo.s echo.ssa
+```
+
+For x86-64 Windows MSVC, select `x86_64-pc-windows-msvc` when emitting and linking, and use the matching `cerune_lang.lib`. Pass `-t amd64_win` to QBE. The [generated client test](../../tests/tcp_client/generated.rs) lists the Windows linker arguments. Arguments following `--` at launch go to the program.
 
 Before reading the socket, each generated client queries the required capacity and allocates the Cerune result array. A timeout after a partial read preserves the received bytes. Call `cerune_tcp_v1_last_report` to inspect the caller’s location and transfer counts. [Public header](../../src/runtime/net/abi/cerune_tcp_v1.h)
 
-QBE, WAT and Native support is pending. These routes diagnose the TCP operation during code generation. [Route comparison tests](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).
+WAT and Native support is pending. These routes diagnose the TCP operation during code generation. [Route comparison tests](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).

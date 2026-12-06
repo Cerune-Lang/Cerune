@@ -16,4 +16,4 @@ Run `cargo test --test tcp_client` to start a local peer and run the example on 
 cerune run examples/network/echo.ceru --tcp-config tcp.json
 ```
 
-Generated C and LLVM can use the same peer on Windows and Linux. [Emit, link and run the client](../../docs/design/tcp-client.en.md#running-generated-c-and-llvm).
+Generated C, LLVM and QBE can use the same peer on Windows and Linux. [Emit, link and run the client](../../docs/design/tcp-client.en.md#running-a-generated-client).

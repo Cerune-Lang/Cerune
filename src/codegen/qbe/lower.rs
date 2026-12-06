@@ -62,6 +62,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
             })
             .collect(),
         call_limit: None,
+        has_tcp: crate::codegen::support::first_tcp(program).is_some(),
         source_functions: program
             .function_definitions
             .iter()
@@ -74,6 +75,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
         string_heap_limit: crate::codegen::support::string_heap_limit(program).or_else(|| {
             program
                 .first_process_span()
+                .or_else(|| crate::codegen::support::first_tcp(program).map(|(_, span)| span))
                 .map(|_| program.string_heap_limit)
         }),
         target: None,
@@ -801,8 +803,30 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
-            cerune_ir::ExprKind::Tcp { .. } => {
-                unreachable!("TCP operations are checked before lowering")
+            cerune_ir::ExprKind::Tcp {
+                operation,
+                arguments,
+            } => {
+                let arguments = arguments
+                    .iter()
+                    .map(|argument| self.lower_scalar_expr(argument).1)
+                    .collect();
+                let cerune_ir::Type::Named(outcome) = expr.ty else {
+                    unreachable!()
+                };
+                let address =
+                    Operand::Slot(self.allocate_aggregate(type_size(self.program, &expr.ty)));
+                self.instructions.push(Instruction::Tcp {
+                    result: address.clone(),
+                    operation: *operation,
+                    arguments,
+                    outcome_type: outcome.0,
+                    origin: expr.into(),
+                });
+                Value::Aggregate {
+                    type_id: outcome.0,
+                    address,
+                }
             }
             cerune_ir::ExprKind::ProcessRun { request } => {
                 let Value::Aggregate { address, type_id } = self.lower_expr(request) else {

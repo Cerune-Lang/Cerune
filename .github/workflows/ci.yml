@@ -158,7 +158,17 @@ jobs:
           CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
         run: |
           cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
-          cargo test --locked --test tcp_client -- --include-ignored
+          cargo test --locked --test tcp_client -- --include-ignored --skip generated::qbe_client
+      - name: Link and run the QBE TCP client
+        if: ${{ matrix.suite == 'qbe' }}
+        shell: bash
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
+        run: |
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
+          cargo test --locked --test tcp_client generated::qbe_client -- --ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
         shell: bash
@@ -387,7 +397,18 @@ jobs:
         run: |
           cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --test tcp_client -- --include-ignored
+          cargo test --locked --test tcp_client -- --include-ignored --skip generated::qbe_client
+      - name: Link and run the QBE TCP client
+        if: ${{ matrix.suite == 'qbe' }}
+        shell: pwsh
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
+        run: |
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --test tcp_client generated::qbe_client -- --ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
         shell: pwsh

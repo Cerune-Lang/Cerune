@@ -220,6 +220,7 @@ fn generated_routes_identify_the_unavailable_tcp_operation() {
     let source = include_str!("../examples/network/echo.ceru");
     for result in [
         cerune_lang::compile_to_c(source),
+        cerune_lang::compile_to_qbe(source),
         cerune_lang::compile_to_llvm(source),
     ] {
         let error = result.unwrap_err();
@@ -231,7 +232,6 @@ fn generated_routes_identify_the_unavailable_tcp_operation() {
         assert!(error.primary_span().is_some());
     }
     for (route, result) in [
-        ("QBE", cerune_lang::compile_to_qbe(source)),
         ("WAT", cerune_lang::compile_to_wat(source)),
         ("Native", cerune_lang::compile_to_x86_64_win_asm(source)),
     ] {

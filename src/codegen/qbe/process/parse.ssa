@@ -1,8 +1,9 @@
 
 # runtime-startup-v1: only the leading marker introduces configuration.
-function l $cerune_process_parse(w %argc, l %argv, l %selected_root, l %selected_config) {
+function l $cerune_process_parse(w %argc, l %argv, l %selected_root, l %selected_config, l %selected_tcp) {
 @start
   %index_slot =l alloc8 8
+  storel 0, %selected_tcp
   storel 0, %selected_config
   storel 0, %selected_root
   storel 2, %index_slot
@@ -31,7 +32,15 @@ function l $cerune_process_parse(w %argc, l %argv, l %selected_root, l %selected
 @option
   %config_cmp =w call $@CMP@(l %arg, l $cerune_process_config_option)
   %is_config =w ceqw %config_cmp, 0
-  jnz %is_config, @config_option, @file_check
+  %config_allowed =w and %is_config, @PROCESSES@
+  jnz %config_allowed, @config_option, @tcp_check
+@tcp_check
+  %tcp_cmp =w call $@CMP@(l %arg, l $cerune_process_tcp_option)
+  %is_tcp =w ceqw %tcp_cmp, 0
+  %tcp_allowed =w and %is_tcp, @TCP@
+  jnz %tcp_allowed, @tcp_option, @file_check
+@tcp_option
+  jmp @duplicate_check
 @file_check
   %option_cmp =w call $@CMP@(l %arg, l $cerune_process_root_option)
   %recognized =w ceqw %option_cmp, 0
@@ -42,7 +51,7 @@ function l $cerune_process_parse(w %argc, l %argv, l %selected_root, l %selected
 @root_option
   jmp @duplicate_check
 @duplicate_check
-  %selected_slot =l phi @config_option %selected_config, @root_option %selected_root
+  %selected_slot =l phi @config_option %selected_config, @root_option %selected_root, @tcp_option %selected_tcp
   %previous =l loadl %selected_slot
   jnz %previous, @duplicate_setting, @value_check
 @value_check
@@ -81,6 +90,6 @@ function l $cerune_process_parse(w %argc, l %argv, l %selected_root, l %selected
   call $cerune_process_startup_failed(l $cerune_process_label_configure, l $cerune_process_label_duplicate_setting)
   hlt
 @invalid_root
-  call $cerune_process_startup_failed(l $cerune_process_label_configure, l $cerune_process_label_invalid_root)
+  call $cerune_process_startup_failed(l $cerune_process_label_configure, l $cerune_process_label_@MISSING@)
   hlt
 }
