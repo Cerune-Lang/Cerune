@@ -24,6 +24,26 @@ const LIMITS: Limits = Limits {
     work_units: 1000,
 };
 
+fn database_directory() -> tempfile::TempDir {
+    let root = std::env::temp_dir();
+    // SQLite opens with NOFOLLOW. macOS supplies /var/folders through /var's symlink.
+    #[cfg(unix)]
+    let root = root.canonicalize().unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn database_paths_through_symbolic_links_are_rejected() {
+    let temp = database_directory();
+    let path = temp.path().join("data.sqlite");
+    std::fs::File::create_new(&path).unwrap();
+    let link = temp.path().join("link");
+    std::os::unix::fs::symlink(temp.path(), &link).unwrap();
+    assert!(Database::open_existing(&link.join("data.sqlite"), ALL, LIMITS).is_err());
+    Database::open_existing(&path, ALL, LIMITS).unwrap();
+}
+
 fn stmt<'a>(sql: &'a str, parameters: &'a [Value], n: usize) -> Statement<'a> {
     Statement {
         sql,
@@ -122,7 +142,7 @@ fn bound_storage_classes_order_and_observations_survive_commit_and_rollback() {
 
 #[test]
 fn read_write_ddl_and_unsupported_operations_have_distinct_permissions() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = database_directory();
     let path = temp.path().join("data.sqlite");
     std::fs::File::create_new(&path).unwrap();
     let mut setup = Database::open_existing(&path, ALL, LIMITS).unwrap();
@@ -232,7 +252,7 @@ fn limits_conversion_and_single_statement_errors_leave_the_connection_usable() {
 
 #[test]
 fn independent_databases_compare_logical_contents_after_reopen() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = database_directory();
     let mut observed = Vec::new();
     for (name, page_size) in [("a", 4096), ("b", 8192)] {
         let path = temp.path().join(name);
@@ -273,7 +293,7 @@ fn independent_databases_compare_logical_contents_after_reopen() {
 
 #[test]
 fn deferred_constraint_during_commit_and_busy_during_step_have_distinct_reports() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = database_directory();
     let path = temp.path().join("busy.sqlite");
     std::fs::File::create_new(&path).unwrap();
     let mut db = Database::open_existing(&path, ALL, LIMITS).unwrap();

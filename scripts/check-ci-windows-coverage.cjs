@@ -59,7 +59,12 @@ for (const entry of entries) {
   const [_, suite, timeout, body] = entry;
   assert.ok(Number(timeout) > 0, `missing timeout: ${suite}`);
   const tokens = body.trim().split(/\s+/);
+  const features = [];
   for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] === '--features') {
+      features.push(tokens[++i]);
+      continue;
+    }
     if (tokens[i] === '--lib') {
       libCount++;
       continue;
@@ -72,6 +77,8 @@ for (const entry of entries) {
     if (suite === 'qbe') qbeTests.push(target);
     else assigned.push(target);
   }
+  assert.deepEqual(features, suite === 'core' ? ['sqlite'] : [], `unexpected Cargo features in ${suite}`);
+  if (suite === 'core') assert.ok(tokens.some((token, i) => token === '--test' && tokens[i + 1] === 'sqlite'), 'core must run the SQLite tests');
 }
 assert.equal(libCount, 1, '--lib must be assigned exactly once');
 assert.deepEqual(qbeTests.sort(), qbeExpected.sort(), 'QBE suite coverage changed');
