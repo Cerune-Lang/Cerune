@@ -48,7 +48,7 @@ print(empty); // []
 
 等値比較は同じ要素型の動的配列同士で、長さと対応する要素を比較します。固定長配列との比較には明示コピーを要求し、順序比較は追加しません。表示は`[要素, ...]`、空なら`[]`とし、入れ子の文字列の引用規則も既存どおりです。`for … in`は長さ0なら本体を実行しません。
 
-長さは`0..=i64::MAX`、`array_copy`・`array_append`・`array_repeat` は結果の長さと同じ数の枠を確保します。異なる長さの同じ`[T]`を再代入できます。ループ内で元の配列の一部を読むには [`in borrow values[start..end]`](array-iteration.ja.md) を使います。[範囲を関数に渡す方法](slice-parameters.ja.md)は構文・型検査まで実装済みです。
+長さは`0..=i64::MAX`、`array_copy`・`array_append`・`array_repeat` は結果の長さと同じ数の枠を確保します。異なる長さの同じ`[T]`を再代入できます。ループ内で元の配列の一部を読むには [`in borrow values[start..end]`](array-iteration.ja.md) を使います。[関数の借用引数](slice-parameters.ja.md)には動的配列全体を渡せます。
 
 ## 容量を予約して末尾へ追加する
 

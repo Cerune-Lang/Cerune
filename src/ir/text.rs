@@ -177,8 +177,11 @@ pub fn emit(program: &Program) -> String {
         }
         if ownership_lowered {
             let arguments = match function.argument_ownership() {
-                super::ArgumentOwnership::Owned => "owned",
-                super::ArgumentOwnership::Borrowed => "borrowed",
+                super::ArgumentOwnership::Owned => "owned".to_string(),
+                super::ArgumentOwnership::Borrowed => "borrowed".to_string(),
+                super::ArgumentOwnership::Mixed { borrowed_indices } => {
+                    format!("borrowed-indices={borrowed_indices:?}")
+                }
             };
             writeln!(output, "; ownership arguments={arguments}").unwrap();
         }
@@ -186,6 +189,9 @@ pub fn emit(program: &Program) -> String {
         for (parameter_index, parameter) in function.parameters.iter().enumerate() {
             if parameter_index > 0 {
                 output.push_str(", ");
+            }
+            if parameter.borrow.is_some() {
+                output.push_str("borrow ");
             }
             write!(
                 output,

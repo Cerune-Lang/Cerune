@@ -61,7 +61,7 @@ impl<R: Copy> O<R> {
             } => O::Call {
                 function: *function,
                 arguments: arguments.iter().map(|v| f(*v)).collect(),
-                ownership: *ownership,
+                ownership: ownership.clone(),
             },
             O::ArrayCapacity(v) => O::ArrayCapacity(f(*v)),
             O::ArrayLength(v) => O::ArrayLength(f(*v)),
@@ -139,7 +139,7 @@ impl<R: Copy> I<R> {
             } => I::Call {
                 function: *function,
                 arguments: arguments.iter().map(|v| f(*v)).collect(),
-                ownership: *ownership,
+                ownership: ownership.clone(),
             },
             I::CheckIndex { root, path } => I::CheckIndex {
                 root: f(*root),

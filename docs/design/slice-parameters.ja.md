@@ -19,7 +19,7 @@ readings[1] = 90;
 print(saved);                             // [20, 30]
 ```
 
-現在は構文解析・型検査・整形まで実装済みです。上の出力は実行経路を接続したときの期待値です。
+動的配列全体を渡す `total(borrow readings)` と、明示コピーを返す `keep(borrow readings)` を実行できます。[実行例](../../examples/dynamic_arrays/borrowed_parameter.ceru) では合計が60になり、元の先頭を99に更新した後も `saved` の先頭は10です。上の例で使う半開区間と固定長配列の受け渡しは、現在は構文解析・型検査・整形まで対応しています。
 
 | 操作 | 約束 |
 | --- | --- |

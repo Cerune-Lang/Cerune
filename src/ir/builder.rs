@@ -59,15 +59,6 @@ pub(crate) fn check_constants(
 }
 
 fn build_with_model(program: &ast::Program, model: &SemanticModel) -> Result<Program, Diagnostic> {
-    if let Some(marker) = program.items.iter().find_map(|item| match item {
-        ast::Item::FunctionDefinition(f) => f.parameters.iter().find_map(|p| p.borrow),
-        _ => None,
-    }) {
-        return Err(Diagnostic::new(
-            "borrowed slice call lowering is not available yet",
-            marker,
-        ));
-    }
     let mut builder = Builder::new(program, model);
 
     builder.prepare_constants()?;
@@ -194,6 +185,7 @@ impl<'a> Builder<'a> {
                     },
                 );
                 parameters.push(Parameter {
+                    borrow: parameter.borrow,
                     id,
                     name: parameter.name.clone(),
                     ty: ir_type(parameter.ty.clone()),
@@ -1134,6 +1126,17 @@ impl<'a> Builder<'a> {
             .iter()
             .zip(&function.parameters)
             .map(|(argument, parameter)| {
+                if let ast::ExprKind::BorrowSlice(slice) = &argument.kind {
+                    let mut source = self.build_expr(&slice.source, None, bindings)?;
+                    if slice.bounds.is_some() || !matches!(source.ty, Type::DynamicArray { .. }) {
+                        return Err(Diagnostic::new(
+                            "borrowed slice range or fixed array lowering is not available yet",
+                            argument.span,
+                        ));
+                    }
+                    source.span = argument.span;
+                    return Ok(source);
+                }
                 self.build_expr(argument, Some(parameter.ty.clone()), bindings)
             })
             .collect::<Result<_, _>>()?;

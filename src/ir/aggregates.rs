@@ -504,6 +504,7 @@ impl Lowerer {
         let id = BindingId(self.binding);
         self.binding += 1;
         Parameter {
+            borrow: None,
             id,
             name: name.into(),
             ty,
@@ -753,6 +754,7 @@ impl Lowerer {
                 && !captures.iter().any(|p| p.id == *id)
             {
                 captures.push(Parameter {
+                    borrow: None,
                     id: *id,
                     name: name.clone(),
                     ty: e.ty.clone(),

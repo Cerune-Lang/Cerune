@@ -84,13 +84,13 @@ impl<'a> Builder<'a> {
         };
         b.new_block(ENTRY);
         if let Some(f) = f {
-            for p in &f.parameters {
+            for (i, p) in f.parameters.iter().enumerate() {
                 let local = b.binding(
                     p.id,
                     &p.name,
                     &p.ty,
                     false,
-                    f.argument_ownership() == ir::ArgumentOwnership::Borrowed,
+                    b.function.argument_ownership.borrows(i),
                     ENTRY,
                 )?;
                 b.function.parameters.push(local);

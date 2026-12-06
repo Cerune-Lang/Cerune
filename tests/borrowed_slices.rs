@@ -135,14 +135,35 @@ fn borrow_remains_an_ordinary_name_outside_the_marker_position() {
 }
 
 #[test]
-fn unfinished_lowering_reports_the_source_marker() {
-    let error = compile_to_ir(READINGS).unwrap_err();
-    assert!(
-        error.message().contains("borrowed slice call lowering"),
-        "{error:?}"
-    );
-    let span = error.primary_span().unwrap();
-    assert_eq!(&READINGS[span.start()..span.end()], "borrow");
+fn whole_dynamic_borrow_records_per_parameter_ownership() {
+    let src = "fn read(borrow a:[i64],n:i64)->i64{return a[n];} a:[i64]=array_copy([10,20]);print(read(borrow a,1));";
+    let program = compile_to_ir(src).unwrap();
+    let f = &program.function_definitions[0];
+    assert!(f.argument_ownership().borrows(0));
+    assert!(!f.argument_ownership().borrows(1));
+    let span = f.parameters[0].borrow.unwrap();
+    assert_eq!(&src[span.start()..span.end()], "borrow");
+    assert_eq!(cerune_lang::run_ir(src).unwrap(), "20\n");
+    assert_eq!(cerune_lang::run_vm(src).unwrap(), "20\n");
+}
+
+#[test]
+fn pending_lowering_reports_the_argument_that_needs_a_range_or_fixed_view() {
+    for (declaration, argument) in [
+        ("a:[i64]=array_copy([1]);", "borrow a[0 .. 1]"),
+        ("a:[i64;1]=[1];", "borrow a"),
+    ] {
+        let src = format!(
+            "fn read(borrow a:[i64])->i64{{return array_len(a);}} {declaration} print(read({argument}));"
+        );
+        let error = compile_to_ir(&src).unwrap_err();
+        assert!(
+            error.message().contains("range or fixed array"),
+            "{error:?}"
+        );
+        let span = error.primary_span().unwrap();
+        assert_eq!(&src[span.start()..span.end()], argument);
+    }
 }
 
 #[test]

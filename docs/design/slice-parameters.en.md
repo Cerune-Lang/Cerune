@@ -19,7 +19,7 @@ readings[1] = 90;
 print(saved);                             // [20, 30]
 ```
 
-Parsing, type checking and formatting are implemented. The comments give the expected output for execution tests once lowering is available.
+The [runnable example](../../examples/dynamic_arrays/borrowed_parameter.ceru) passes a whole dynamic array to `total(borrow readings)` and `keep(borrow readings)`. The total is 60. After setting the first reading to 99, the explicitly copied array still starts with 10. Range arguments and fixed array arguments in the example above currently support parsing, type checking and formatting.
 
 | Operation | Rule |
 | --- | --- |

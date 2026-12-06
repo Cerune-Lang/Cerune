@@ -6,6 +6,7 @@ Run with IR/MIR/SSA Executors, VM, generated C, LLVM, QBE, WAT, Windows/Linux AS
 
 | Example | Checks |
 | --- | --- |
+| [borrowed_parameter.ceru](borrowed_parameter.ceru) | Read a dynamic array to compute its total and compare an explicit copy with the updated source |
 | [borrowed_range.ceru](borrowed_range.ceru) | Print the last two readings with relative indices, then update the first reading and sum all three |
 | [reserve_retry.ceru](reserve_retry.ceru) | Try to add 20 to `[10]`, reserve three slots after `false`, then retry and print the saved copy |
 | [append.ceru](append.ceru) | Append two readings to an empty array and print the saved and updated values |

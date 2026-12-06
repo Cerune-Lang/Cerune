@@ -83,19 +83,46 @@ pub struct FunctionDefinition {
 }
 
 /// 呼び出し境界の論理的な所有です。ABI上の値コピーや参照渡しとは区別します。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArgumentOwnership {
     /// 呼び出し側が準備した所有値を受け取り、calleeが解放または返却します。
     Owned,
     /// 生成関数は呼出し中だけ既存の領域を使います。ソースの末尾追加は ArrayOpenSlot と ArrayInitialize を生成します。
     Borrowed,
+    /// Source calls can mix an owned value with read-only slice parameters.
+    Mixed { borrowed_indices: Vec<usize> },
+}
+
+impl ArgumentOwnership {
+    pub fn borrows(&self, parameter: usize) -> bool {
+        match self {
+            Self::Owned => false,
+            Self::Borrowed => true,
+            Self::Mixed { borrowed_indices } => borrowed_indices.binary_search(&parameter).is_ok(),
+        }
+    }
 }
 
 impl FunctionDefinition {
     /// 所有展開と表示に使う契約です。実行器は本文の明示操作を実行します。
     pub fn argument_ownership(&self) -> ArgumentOwnership {
         match self.lowering {
-            None | Some(LoweringKind::OwnershipRelease | LoweringKind::OwnershipReplace) => {
+            None => {
+                let borrowed_indices: Vec<_> = self
+                    .parameters
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| p.borrow.map(|_| i))
+                    .collect();
+                if borrowed_indices.is_empty() {
+                    ArgumentOwnership::Owned
+                } else if borrowed_indices.len() == self.parameters.len() {
+                    ArgumentOwnership::Borrowed
+                } else {
+                    ArgumentOwnership::Mixed { borrowed_indices }
+                }
+            }
+            Some(LoweringKind::OwnershipRelease | LoweringKind::OwnershipReplace) => {
                 ArgumentOwnership::Owned
             }
             Some(
@@ -124,6 +151,7 @@ pub enum LoweringKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parameter {
+    pub borrow: Option<Span>,
     pub id: BindingId,
     pub name: String,
     pub ty: Type,

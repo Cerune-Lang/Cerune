@@ -130,7 +130,7 @@ fn function(out: &mut String, f: &Function) {
 fn call<R: Copy + std::fmt::Display>(
     f: ir::FunctionId,
     args: &[R],
-    own: ir::ArgumentOwnership,
+    own: &ir::ArgumentOwnership,
 ) -> String {
     format!("call @{} ({}) ownership={own:?}", f.0, values(args))
 }
@@ -190,7 +190,7 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
             function,
             arguments,
             ownership,
-        } => call(*function, arguments, *ownership),
+        } => call(*function, arguments, ownership),
         Operation::ArrayCapacity(v) => format!("array.capacity {}", value(*v)),
         Operation::ArrayLength(v) => format!("array.length {}", value(*v)),
         Operation::ArgumentCount => "arguments.count".into(),
@@ -259,7 +259,7 @@ pub(super) fn instruction<R: Copy + std::fmt::Display>(i: &InstructionKind<R>) -
             function,
             arguments,
             ownership,
-        } => call(*function, arguments, *ownership),
+        } => call(*function, arguments, ownership),
         InstructionKind::CheckIndex { root, path } => {
             format!("index.check {} [{}]", value(*root), values(path))
         }

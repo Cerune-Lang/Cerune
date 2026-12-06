@@ -1348,3 +1348,19 @@ fn reserve_checks_requested_size_after_evaluation_and_before_later_statements() 
         assert!(e.message().contains(message), "{src}: {e:?}");
     }
 }
+
+#[test]
+fn borrowed_parameters_read_without_element_storage_and_copy_on_request() {
+    let source = include_str!("../examples/dynamic_arrays/borrowed_parameter.ceru");
+    assert_eq!(
+        compare(source, 48).unwrap(),
+        "60\n[10, 20, 30]\n[99, 20, 30]\n"
+    );
+    failure(source, 24, "allocation-limit-exceeded", "60\n");
+    let mixed = "fn show(borrow a:[i64],owned:[i64],borrow b:[i64])->void{print(a[0]+owned[0]+b[0]);}
+        fn read(borrow a:[i64],n:i64)->i64{return a[n];}
+        fn again(borrow a:[i64])->i64{return read(borrow a,0);}
+        mut x:[i64]=array_copy([7]); show(borrow x,x,borrow x); print(again(borrow x)); x[0]=42;print(x[0]);";
+    assert_eq!(compare(mixed, 16).unwrap(), "21\n7\n42\n");
+    failure(mixed, 15, "allocation-limit-exceeded", "");
+}

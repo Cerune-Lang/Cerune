@@ -85,12 +85,15 @@ pub(super) fn lower(program: &mut Program) {
     for f in &mut program.function_definitions {
         // 利用者の関数は準備済みの所有を受け取ります。入口で再度保持しません。
         // 比較・表示・matchの生成関数は、呼び出し中だけ引数を借ります。
-        l.scopes
-            .push(if f.argument_ownership() == ArgumentOwnership::Owned {
-                f.parameters.clone()
-            } else {
-                vec![]
-            });
+        let ownership = &l.arguments[f.id.0];
+        l.scopes.push(
+            f.parameters
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| !ownership.borrows(*i))
+                .map(|(_, p)| p.clone())
+                .collect(),
+        );
         let mut body = l.body(std::mem::take(&mut f.body));
         l.cleanup(0, &mut body);
         l.scopes.pop();
@@ -130,6 +133,7 @@ impl Lowerer {
         let id = BindingId(self.binding);
         self.binding += 1;
         Parameter {
+            borrow: None,
             id,
             name: format!("$owned{}", id.0),
             ty,
@@ -489,6 +493,7 @@ impl Lowerer {
                 && !captures.iter().any(|p| p.id == *id)
             {
                 captures.push(Parameter {
+                    borrow: None,
                     id: *id,
                     name: name.clone(),
                     ty: e.ty.clone(),
@@ -683,27 +688,31 @@ impl Lowerer {
                 | ExprKind::Array(_)
                 | ExprKind::Construct { base: None, .. }
         );
-        let transfer = match &value.kind {
-            ExprKind::Call { function_id, .. } => {
-                self.arguments[function_id.0] == ArgumentOwnership::Owned
-            }
-            ExprKind::Array(_) | ExprKind::Construct { base: None, .. } => true,
-            _ => false,
-        };
+        #[derive(Clone, Copy)]
+        enum OperandUse {
+            Read,
+            Transfer,
+            TemporaryCopy,
+        }
+        use OperandUse::{Read, TemporaryCopy, Transfer};
         let mut children = vec![];
-        let mut child = |e: &mut Expr, own: bool, this: &mut Self, body: &mut Vec<Statement>| {
-            *e = if own {
-                let owned = this.owned(e.clone(), body);
-                children.push(this.copy(&owned));
-                owned
-            } else {
-                let read = this.read(e.clone(), body);
-                if read.owned {
-                    children.push(this.copy(&read.value));
-                }
-                read.value
+        let mut child =
+            |e: &mut Expr, usage: OperandUse, this: &mut Self, body: &mut Vec<Statement>| {
+                *e = match usage {
+                    Transfer | TemporaryCopy => {
+                        let value = this.owned(e.clone(), body);
+                        children.push((this.copy(&value), usage));
+                        value
+                    }
+                    Read => {
+                        let read = this.read(e.clone(), body);
+                        if read.owned {
+                            children.push((this.copy(&read.value), Read));
+                        }
+                        read.value
+                    }
+                };
             };
-        };
         match &mut value.kind {
             ExprKind::ArrayCapacity { value }
             | ExprKind::ArrayLength { value }
@@ -715,7 +724,7 @@ impl Lowerer {
             | ExprKind::StringFromUtf8Bytes { bytes: value }
             | ExprKind::ConvertNumeric { value, .. }
             | ExprKind::ConvertInteger { value, .. }
-            | ExprKind::Unary { value, .. } => child(value, false, self, body),
+            | ExprKind::Unary { value, .. } => child(value, Read, self, body),
             ExprKind::StringByteAt {
                 value: left,
                 index: right,
@@ -730,25 +739,43 @@ impl Lowerer {
             }
             | ExprKind::StringConcat { left, right }
             | ExprKind::Binary { left, right, .. } => {
-                child(left, false, self, body);
-                child(right, false, self, body);
+                child(left, Read, self, body);
+                child(right, Read, self, body);
             }
             ExprKind::Construct { base, fields, .. } => {
                 if let Some(base) = base {
-                    child(base, true, self, body);
+                    child(base, TemporaryCopy, self, body);
                 }
                 for f in fields {
-                    child(&mut f.value, true, self, body);
+                    child(
+                        &mut f.value,
+                        if base.is_none() {
+                            Transfer
+                        } else {
+                            TemporaryCopy
+                        },
+                        self,
+                        body,
+                    );
                 }
             }
             ExprKind::Array(values) => {
                 for v in values {
-                    child(v, true, self, body);
+                    child(v, Transfer, self, body);
                 }
             }
-            ExprKind::Call { arguments, .. } => {
-                for v in arguments {
-                    child(v, transfer, self, body);
+            ExprKind::Call {
+                function_id,
+                arguments,
+                ..
+            } => {
+                for (i, v) in arguments.iter_mut().enumerate() {
+                    let usage = if self.arguments[function_id.0].borrows(i) {
+                        Read
+                    } else {
+                        Transfer
+                    };
+                    child(v, usage, self, body);
                 }
             }
             ExprKind::Let { .. } | ExprKind::Conditional { .. } => {
@@ -762,9 +789,9 @@ impl Lowerer {
             self.manage(v, true, body);
         }
         // 引数や新しい複合値へ渡した所有は、ここで重ねて解放しません。
-        if !transfer {
-            for v in children.into_iter().rev() {
-                self.manage(v, false, body);
+        for (value, usage) in children.into_iter().rev() {
+            if !matches!(usage, Transfer) {
+                self.manage(value, false, body);
             }
         }
         self.var(&p)
@@ -835,6 +862,7 @@ impl Lowerer {
             } => {
                 *value = self.wrap(value.clone());
                 self.scopes.last_mut().unwrap().push(Parameter {
+                    borrow: None,
                     id: *id,
                     name: name.clone(),
                     ty: ty.clone(),
@@ -930,10 +958,9 @@ impl Lowerer {
                 arguments,
                 ..
             } => {
-                let transfer = self.arguments[function_id.0] == ArgumentOwnership::Owned;
                 let mut owners = vec![];
-                for a in arguments {
-                    *a = if transfer {
+                for (i, a) in arguments.iter_mut().enumerate() {
+                    *a = if !self.arguments[function_id.0].borrows(i) {
                         let evaluated = self.wrap(a.clone());
                         let p = self.bind(evaluated, false, out);
                         self.var(&p)

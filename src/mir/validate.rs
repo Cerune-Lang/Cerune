@@ -98,7 +98,7 @@ fn call<'a>(
     f: &Function,
     id: ir::FunctionId,
     args: &[LocalId],
-    ownership: ir::ArgumentOwnership,
+    ownership: &ir::ArgumentOwnership,
     o: Origin,
 ) -> Result<&'a ir::ReturnType, Error> {
     let callee = p
@@ -111,7 +111,7 @@ fn call<'a>(
         o,
     )?;
     require(
-        callee.argument_ownership == ownership,
+        &callee.argument_ownership == ownership,
         "call ownership mismatch",
         o,
     )?;
@@ -271,7 +271,7 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             function,
             arguments,
             ownership,
-        } => match call(p, f, *function, arguments, *ownership, o)? {
+        } => match call(p, f, *function, arguments, ownership, o)? {
             ir::ReturnType::Value(t) => same(dst, t),
             _ => Err(Error::new("void call used as a value", o)),
         },
@@ -400,7 +400,7 @@ fn instruction(p: &Program, f: &Function, i: &Instruction) -> Result<(), Error> 
             arguments,
             ownership,
         } => {
-            call(p, f, *function, arguments, *ownership, o)?;
+            call(p, f, *function, arguments, ownership, o)?;
             Ok(())
         }
         InstructionKind::CheckIndex { root, path } => {
@@ -590,12 +590,24 @@ fn function(
         check_type(p, t)?;
     }
     let mut params = HashSet::new();
-    for &id in &f.parameters {
+    if let ir::ArgumentOwnership::Mixed { borrowed_indices } = &f.argument_ownership {
+        require(
+            !borrowed_indices.is_empty()
+                && borrowed_indices.len() < f.parameters.len()
+                && borrowed_indices.windows(2).all(|w| w[0] < w[1])
+                && borrowed_indices
+                    .last()
+                    .is_some_and(|i| *i < f.parameters.len()),
+            "invalid borrowed parameter indices",
+            INTERNAL,
+        )?;
+    }
+    for (i, &id) in f.parameters.iter().enumerate() {
         local(f, id, INTERNAL)?;
         require(params.insert(id), "duplicate parameter", INTERNAL)?;
         require(
             matches!(f.locals[id.0].kind,LocalKind::Binding{mutable:false,borrowed,..}
-            if borrowed==(f.argument_ownership==ir::ArgumentOwnership::Borrowed))
+            if borrowed==f.argument_ownership.borrows(i))
                 || (block_parameters.is_some()
                     && matches!(f.locals[id.0].kind, LocalKind::Temporary)
                     && super::ssa::is_scalar(&f.locals[id.0].ty)),
