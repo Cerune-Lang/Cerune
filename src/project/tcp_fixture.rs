@@ -153,14 +153,18 @@ fn exchange(socket: &mut TcpStream, steps: &[Step]) -> Result<(), String> {
             }
         }
     }
+    // Once both peers have closed their write halves Darwin rejects setsockopt.
+    // Configure the final read first and keep checking the original deadline.
+    socket.set_nonblocking(true).map_err(peer_error)?;
     socket.shutdown(Shutdown::Write).map_err(peer_error)?;
     loop {
-        socket
-            .set_read_timeout(Some(remaining(deadline)?))
-            .map_err(peer_error)?;
+        let wait = remaining(deadline)?;
         match socket.read(&mut chunk[..1]) {
             Ok(0) => return Ok(()),
             Ok(_) => return Err(format!("unexpected TCP peer reply at byte {offset}")),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(wait.min(Duration::from_millis(2)));
+            }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(peer_error(e)),
         }
@@ -186,6 +190,32 @@ impl Drop for Peer {
     fn drop(&mut self) {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exchange_checks_trailing_bytes_when_client_has_sent_eof() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        for trailing in [false, true] {
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            if trailing {
+                client.write_all(&[0xff]).unwrap();
+            }
+            client.shutdown(Shutdown::Write).unwrap();
+            server.set_read_timeout(Some(TIMEOUT)).unwrap();
+            assert_eq!(server.peek(&mut [0; 1]).unwrap(), usize::from(trailing));
+            let result = exchange(&mut server, &[]);
+            if trailing {
+                assert_eq!(result.unwrap_err(), "unexpected TCP peer reply at byte 0");
+            } else {
+                result.unwrap();
+            }
         }
     }
 }
