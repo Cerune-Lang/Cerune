@@ -19,6 +19,9 @@ pub(super) fn helper_name(instruction: &Instruction, origin: Origin) -> String {
         Instruction::DatabaseRun { request, outcome } => {
             format!("cerune_db_run_{request}_{outcome}")
         }
+        Instruction::Tcp { operation, outcome } => {
+            format!("cerune_tcp_{}_{outcome}", operation.name())
+        }
         Instruction::ProcessRun { request, outcome } => {
             format!("cerune_process_run_{request}_{outcome}")
         }

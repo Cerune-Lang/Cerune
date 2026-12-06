@@ -45,10 +45,7 @@ struct ResultV1 {
 }
 impl From<super::Report> for ResultV1 {
     fn from(r: super::Report) -> Self {
-        let status = language::STATUS
-            .iter()
-            .position(|&name| name == language::status(r.failure))
-            .expect("every TCP status has an ABI code");
+        let status = language::status_code(r.failure);
         Self {
             status: status as u64,
             requested: r.requested,
@@ -89,16 +86,6 @@ unsafe extern "C" fn cerune_tcp_v1_last_report(ctx: *const Network, out: *mut Re
     };
     unsafe { out.write(details) };
     0
-}
-fn decode(op: u64) -> Result<Operation, u32> {
-    match op {
-        1 => Ok(Operation::Connect),
-        2 => Ok(Operation::Send),
-        3 => Ok(Operation::Receive),
-        4 => Ok(Operation::ReceiveExact),
-        5 => Ok(Operation::Disconnect),
-        _ => Err(INVALID),
-    }
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn cerune_tcp_v1_create(
@@ -153,9 +140,11 @@ unsafe extern "C" fn cerune_tcp_v1_capacity(
     count: u64,
     out: *mut u64,
 ) -> u32 {
-    let (Some(net), Ok(name), Ok(op)) =
-        (unsafe { ctx.as_ref() }, unsafe { name.name() }, decode(op))
-    else {
+    let (Some(net), Ok(name), Ok(op)) = (
+        unsafe { ctx.as_ref() },
+        unsafe { name.name() },
+        Operation::from_code(op).ok_or(INVALID),
+    ) else {
         return INVALID;
     };
     if out.is_null() {
@@ -176,9 +165,11 @@ unsafe extern "C" fn cerune_tcp_v1_execute(
     capacity: u64,
     out: *mut ResultV1,
 ) -> u32 {
-    let (Some(net), Ok(name), Ok(op)) =
-        (unsafe { ctx.as_mut() }, unsafe { name.name() }, decode(op))
-    else {
+    let (Some(net), Ok(name), Ok(op)) = (
+        unsafe { ctx.as_mut() },
+        unsafe { name.name() },
+        Operation::from_code(op).ok_or(INVALID),
+    ) else {
         return INVALID;
     };
     if out.is_null()

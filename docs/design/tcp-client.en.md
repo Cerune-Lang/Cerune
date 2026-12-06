@@ -64,4 +64,20 @@ For x86-64 Windows MSVC, select `x86_64-pc-windows-msvc` when emitting and linki
 
 Before reading the socket, each generated client queries the required capacity and allocates the Cerune result array. A timeout after a partial read preserves the received bytes. Call `cerune_tcp_v1_last_report` to inspect the caller’s location and transfer counts. [Public header](../../src/runtime/net/abi/cerune_tcp_v1.h)
 
-WAT and Native support is pending. These routes diagnose the TCP operation during code generation. [Route comparison tests](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).
+## Running the WAT client
+
+Pass the same endpoint configuration to the Rust reference host. The module exports only `main`.
+
+~~~sh
+cerune emit-wat examples/network/echo.ceru -o echo.wat
+cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- echo.wat --tcp-config tcp.json --
+~~~
+
+| Host imports | Values exchanged |
+| --- | --- |
+| `tcp_begin_v1`, `tcp_chunk_v1` | WAT supplies the operation, requested count and caller’s node and source range, then sends the endpoint name in chunks of up to eight bytes. The low byte comes first. |
+| `tcp_prepare_v1` | The host checks the registered name and permissions and returns the receive capacity and a flag requesting the send payload. WAT reserves the receive array and supplies any approved payload in chunks. |
+| `tcp_execute_v1` | WAT supplies the reserved capacity. The host performs one operation and returns the status, transferred count and EOF flag. |
+| `tcp_copy_v1`, `tcp_release_v1` | WAT reads up to eight bytes at a time from the completed result, then releases the host buffer. Reading a range twice leaves the next socket byte untouched. |
+
+An unconfigured host returns `Unregistered`. Configured endpoints use the same Rust runtime as the other routes. Host code can read the origin and counts again with `Session::last_report()`. The scalar WAT library and Native emitter still diagnose TCP operations at their source locations. [Route comparison tests](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).

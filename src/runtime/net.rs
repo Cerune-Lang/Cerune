@@ -12,7 +12,9 @@ use std::{
 #[cfg(feature = "tcp-c-abi")]
 mod abi;
 pub(crate) mod language;
-const READ_CHUNK: usize = 8192;
+pub mod wasm;
+pub(crate) const MAX_NAME_BYTES: usize = 256;
+pub(crate) const READ_CHUNK: usize = 8192;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +52,16 @@ impl Operation {
             Self::ReceiveExact => 4,
             Self::Disconnect => 5,
         }
+    }
+    fn from_code(code: u64) -> Option<Self> {
+        Some(match code {
+            1 => Self::Connect,
+            2 => Self::Send,
+            3 => Self::Receive,
+            4 => Self::ReceiveExact,
+            5 => Self::Disconnect,
+            _ => return None,
+        })
     }
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -120,7 +132,7 @@ pub struct Network {
 }
 
 pub(crate) fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 256 && !name.chars().any(char::is_control)
+    !name.is_empty() && name.len() <= MAX_NAME_BYTES && !name.chars().any(char::is_control)
 }
 
 impl Network {
@@ -142,6 +154,16 @@ impl Network {
             return Err("unsupported TCP configuration version");
         }
         Self::new(config.endpoints)
+    }
+
+    pub fn load_config(path: &std::path::Path) -> Result<Self, String> {
+        let file =
+            std::fs::File::open(path).map_err(|_| "tcp-config-v1: cannot open configuration")?;
+        let mut bytes = Vec::new();
+        file.take(Self::MAX_CONFIG_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "tcp-config-v1: cannot read configuration")?;
+        Self::from_config(&bytes).map_err(|e| format!("tcp-config-v1: {e}"))
     }
 
     /// Validating registrations performs no socket I/O.
@@ -203,6 +225,19 @@ impl Network {
             Request::Receive(count) => (Operation::Receive, count),
             Request::ReceiveExact(count) => (Operation::ReceiveExact, count),
         };
+        self.perform(name, operation, requested, origin, |target, out| {
+            target.execute(request, out)
+        })
+    }
+
+    fn perform(
+        &mut self,
+        name: &str,
+        operation: Operation,
+        requested: u64,
+        origin: Origin,
+        action: impl FnOnce(&mut Target, &mut Outcome) -> Result<(), Failure>,
+    ) -> Outcome {
         let target = self.targets.get_mut(name);
         let mut out = Outcome {
             report: Report {
@@ -218,7 +253,7 @@ impl Network {
         };
         out.report.failure = target
             .ok_or(Failure::Unregistered)
-            .and_then(|target| target.execute(request, &mut out))
+            .and_then(|target| action(target, &mut out))
             .err();
         self.last = Some(out.report);
         out
@@ -226,6 +261,11 @@ impl Network {
 }
 
 impl Target {
+    fn check_send(&self, count: u64) -> Result<(), Failure> {
+        check_limit(count, self.endpoint.send_bytes)?;
+        self.stream.as_ref().ok_or(Failure::NotConnected)?;
+        Ok(())
+    }
     fn receive_capacity(&self, operation: Operation, count: u64) -> Result<usize, Failure> {
         check_limit(count, self.endpoint.receive_bytes)?;
         self.stream.as_ref().ok_or(Failure::NotConnected)?;
@@ -257,7 +297,7 @@ impl Target {
                 self.eof = false;
             }
             Request::Send(bytes) => {
-                check_limit(out.report.requested, self.endpoint.send_bytes)?;
+                self.check_send(out.report.requested)?;
                 let stream = self.stream.as_mut().ok_or(Failure::NotConnected)?;
                 transfer(&mut out.report, timeout, |offset, remaining_time| {
                     stream.set_write_timeout(Some(remaining_time))?;

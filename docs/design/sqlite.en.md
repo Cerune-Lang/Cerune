@@ -215,4 +215,11 @@ A future named-statement API can resolve a name to SQL before using the same bin
 2. Register the test server's IP address and port as `peer` in `tcp.json`. Allow four bytes per send and receive. The server sends four bytes on connection and waits for the reply.
 3. Run `cerune run examples/sqlite/tcp_blob.ceru --db-config db.json --tcp-config tcp.json`.
 
-The [Windows and Linux tests](../../tests/sqlite/tcp_blob.rs) start with a fresh table for HIR, MIR, SSA, VM, generated C, generated LLVM and generated QBE. They compare the sent bytes `00 FF 0D 0A` with both the reply and the stored row. Denying write permission or closing the sending side after two bytes leaves the table empty and returns zero bytes to the peer.
+To run the same example as WAT, pass the SQLite and TCP configuration files to the reference host.
+
+```text
+cerune emit-wat examples/sqlite/tcp_blob.ceru -o packet.wat
+cerune-wat-host packet.wat --db-config db.json --tcp-config tcp.json --
+```
+
+The [Windows and Linux tests](../../tests/sqlite/tcp_blob.rs) start with a fresh table for HIR, MIR, SSA, VM, generated C, generated LLVM, generated QBE and generated WAT. They compare the sent bytes `00 FF 0D 0A` with both the reply and the stored row. Denying write permission or closing the sending side after two bytes leaves the table empty and returns zero bytes to the peer.

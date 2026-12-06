@@ -40,6 +40,9 @@ fn emit_module(
     if module.uses_database {
         output.push_str(super::database::IMPORT);
     }
+    if module.uses_tcp {
+        output.push_str(super::tcp::IMPORT);
+    }
     if module.uses_process {
         output.push_str(super::process::IMPORT);
     }
@@ -63,7 +66,12 @@ fn emit_module(
             "  (import \"cerune\" \"write_error_byte\" (func $write_error_byte (param i32)))\n",
         );
     }
-    if module.uses_flush || module.uses_arguments || module.uses_files || module.uses_process {
+    if module.uses_flush
+        || module.uses_arguments
+        || module.uses_files
+        || module.uses_tcp
+        || module.uses_process
+    {
         output.push_str(
             "  (import \"cerune\" \"flush_stdout_v1\" (func $flush_stdout_v1 (result i32)))\n",
         );
@@ -113,6 +121,12 @@ fn emit_module(
     if module.uses_files {
         super::files::support(module, &mut output);
     }
+    if module.uses_tcp || module.uses_process {
+        output.push_str(include_str!("diagnostic-number.wat.inc"));
+    }
+    if module.uses_tcp {
+        output.push_str(super::tcp::SUPPORT);
+    }
     if module.uses_process {
         super::process::support(module, &mut output);
     }
@@ -143,6 +157,9 @@ fn emit_module(
             writeln!(output).unwrap();
         }
 
+        if module.uses_tcp {
+            output.push_str("    call $cerune_tcp_start\n");
+        }
         if module.uses_process {
             output.push_str("    call $cerune_process_start\n");
         }
@@ -175,6 +192,9 @@ fn emit_module(
             );
             if module.uses_database {
                 output.push_str("    i32.const 0\n");
+            }
+            if module.uses_tcp {
+                super::tcp::caller(None, false, "    ", &mut output);
             }
             output.function("call", module, function_id, None, "    ");
             writeln!(
@@ -338,6 +358,9 @@ fn emit_helper(
         Instruction::DatabaseRun { request, outcome } => {
             super::database::located(module, *request, *outcome, name, output)
         }
+        Instruction::Tcp { operation, outcome } => {
+            super::tcp::located(module, *operation, *outcome, origin, name, output)
+        }
         Instruction::ProcessRun { request, outcome } => {
             super::process::located(module, *request, *outcome, origin, name, output)
         }
@@ -395,6 +418,9 @@ fn emit_function(function: &Function, module: &Module, output: &mut super::trace
     write!(output, " (param $cerune.frame.base i32)").unwrap();
     if module.uses_database {
         output.push_str(" (param $cerune.db.caller i32)");
+    }
+    if module.uses_tcp {
+        output.push_str(" (param $tcp.node i64) (param $tcp.source i64) (param $tcp.start i64) (param $tcp.end i64)");
     }
     if let Some(return_type) = function.return_type {
         write!(output, " (result {})", wat_type(return_type)).unwrap();
@@ -474,6 +500,9 @@ fn emit_instruction(
                     writeln!(output, "{prefix}i32.const {fallback}").unwrap();
                 }
             }
+            if matches!(instruction.as_ref(), Instruction::Tcp { .. }) {
+                super::tcp::caller(None, current.is_some(), &prefix, output);
+            }
             writeln!(
                 output,
                 "{prefix}call ${}",
@@ -512,7 +541,9 @@ fn emit_instruction(
         Instruction::ArgumentCount | Instruction::ArgumentGet => {
             unreachable!("arguments carry source origin")
         }
-        Instruction::DatabaseRun { .. } | Instruction::ProcessRun { .. } => {
+        Instruction::Tcp { .. }
+        | Instruction::DatabaseRun { .. }
+        | Instruction::ProcessRun { .. } => {
             unreachable!("host calls carry a source origin")
         }
         Instruction::ReadLine => unreachable!("input carries its source origin"),
@@ -692,6 +723,14 @@ fn emit_instruction(
                 } else {
                     writeln!(output, "{prefix}i32.const 0").unwrap();
                 }
+            }
+            if module.uses_tcp {
+                super::tcp::caller(
+                    module.source_functions[*function_id].then_some(*origin),
+                    current.is_some(),
+                    &prefix,
+                    output,
+                );
             }
             output.function("call", module, *function_id, Some(*origin), &prefix);
             writeln!(

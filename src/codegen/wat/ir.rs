@@ -15,6 +15,7 @@ pub enum Type {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Module {
     pub uses_database: bool,
+    pub uses_tcp: bool,
     pub uses_process: bool,
     pub host_types: Vec<crate::ir::TypeDefinition>,
     pub call_limit: Option<std::num::NonZeroU32>,
@@ -83,6 +84,10 @@ pub enum Instruction {
     ReadLine,
     DatabaseRun {
         request: usize,
+        outcome: usize,
+    },
+    Tcp {
+        operation: crate::runtime::net::Operation,
         outcome: usize,
     },
     ProcessRun {

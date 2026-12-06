@@ -38,6 +38,13 @@ pub(super) fn status(failure: Option<Failure>) -> &'static str {
     }
 }
 
+pub(super) fn status_code(failure: Option<Failure>) -> usize {
+    STATUS
+        .iter()
+        .position(|&s| s == status(failure))
+        .expect("every TCP status has an ABI code")
+}
+
 #[derive(Debug)]
 pub(crate) enum Error {
     Invalid,

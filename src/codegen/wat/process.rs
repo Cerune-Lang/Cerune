@@ -19,7 +19,7 @@ pub(super) fn support(m: &Module, s: &mut String) {
     );
 }
 use super::host_values::{definition, path, size};
-fn text(value: &str, s: &mut String) {
+pub(super) fn text(value: &str, s: &mut String) {
     for b in value.bytes() {
         writeln!(s, "    (call $write_error_byte (i32.const {b}))").unwrap();
     }
@@ -52,7 +52,7 @@ pub(super) fn located(
     )
     .unwrap();
     text("cerune-process-abi-v1 status=", s);
-    s.push_str("    (call $cerune_process_error_number (i64.extend_i32_u (local.get $status)))\n");
+    s.push_str("    (call $cerune_error_number (i64.extend_i32_u (local.get $status)))\n");
     text(
         &format!(
             " node={}{} bytes={}..{}\n",

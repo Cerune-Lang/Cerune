@@ -50,7 +50,6 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
 
     let entry_frame_size = context.next_address;
     let uses_database = program.first_database_span().is_some();
-    let uses_process = program.first_process_span().is_some();
     if uses_database {
         use crate::runtime::db::{Code, Permission, Phase};
         for label in Phase::LABELS
@@ -71,10 +70,13 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     {
         static_address = static_address.div_ceil(8) * 8 + 8;
     }
+    let uses_tcp = crate::codegen::support::first_tcp(program).is_some();
+    let uses_process = program.first_process_span().is_some();
     Module {
         uses_database,
+        uses_tcp,
         uses_process,
-        host_types: if uses_process || uses_database {
+        host_types: if uses_process || uses_database || uses_tcp {
             program.type_definitions.clone()
         } else {
             vec![]
@@ -924,8 +926,29 @@ impl LoweringContext<'_> {
                 instructions.push(Instruction::StringFromUtf8Bytes.at(expr));
                 Value::Scalar(Type::String)
             }
-            cerune_ir::ExprKind::Tcp { .. } => {
-                unreachable!("TCP operations are checked before lowering")
+            cerune_ir::ExprKind::Tcp {
+                operation,
+                arguments,
+            } => {
+                for argument in arguments {
+                    self.lower_expr(argument, instructions);
+                }
+                let cerune_ir::Type::Named(outcome) = expr.ty else {
+                    unreachable!()
+                };
+                let destination = self.allocate(type_size(self.program, &expr.ty));
+                instructions.push(Instruction::FrameAddress(destination));
+                instructions.push(
+                    Instruction::Tcp {
+                        operation: *operation,
+                        outcome: outcome.0,
+                    }
+                    .at(expr),
+                );
+                Value::Aggregate {
+                    type_id: outcome.0,
+                    address: Address::Frame(destination),
+                }
             }
             cerune_ir::ExprKind::DatabaseRun { request }
             | cerune_ir::ExprKind::ProcessRun { request } => {

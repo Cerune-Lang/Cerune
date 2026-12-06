@@ -145,6 +145,29 @@ fn qbe_client_stores_and_replies_after_commit() {
     run_generated_client("emit-qbe", "ssa");
 }
 
+#[test]
+#[ignore = "requires the Rust WAT host in CERUNE_TEST_WAT_HOST"]
+fn wat_client_stores_and_replies_after_commit() {
+    let dir = database_directory();
+    let artifact = dir.path().join("packet.wat");
+    let emit = Command::new(env!("CARGO_BIN_EXE_cerune"))
+        .args(["emit-wat", EXAMPLE, "-o"])
+        .arg(&artifact)
+        .output()
+        .unwrap();
+    assert!(
+        emit.status.success(),
+        "{}",
+        String::from_utf8_lossy(&emit.stderr)
+    );
+    let host = std::env::var_os("CERUNE_TEST_WAT_HOST").unwrap();
+    check_exchange("emit-wat", || {
+        let mut cmd = Command::new(&host);
+        cmd.arg(&artifact);
+        cmd
+    });
+}
+
 fn run_generated_client(command: &str, extension: &str) {
     let dir = database_directory();
     let source = dir.path().join(format!("packet.{extension}"));

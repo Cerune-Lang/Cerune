@@ -64,4 +64,20 @@ x86-64 Windows MSVC では生成とリンクに `x86_64-pc-windows-msvc` を指�
 
 受信では、生成したプログラムがランタイムに必要なバイト数を問い合わせ、Cerune配列を確保してからソケットを読みます。部分受信後の時間切れでも、読めたバイトは配列に残ります。`cerune_tcp_v1_last_report` で呼出し元の位置と転送数を再確認できます。[公開ヘッダ](../../src/runtime/net/abi/cerune_tcp_v1.h)
 
-WAT・Native への接続は後続です。これらの生成経路ではTCP操作を指す診断を返します。[経路比較試験](../../tests/tcp_client.rs)・[ランタイム試験](../../src/runtime/net/tests.rs)
+## WATで動かす
+
+同じ設定ファイルをRustの参照ホストに渡します。生成したモジュールが公開する関数は `main` だけです。
+
+~~~sh
+cerune emit-wat examples/network/echo.ceru -o echo.wat
+cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- echo.wat --tcp-config tcp.json --
+~~~
+
+| ホストが提供する関数 | 値の流れ |
+| --- | --- |
+| `tcp_begin_v1`・`tcp_chunk_v1` | WATが操作番号・要求数・呼出し元のNodeIdとソース範囲を渡し、接続名を8バイトずつ送る。各チャンクの先頭は整数の下位8ビット。 |
+| `tcp_prepare_v1` | ホストが接続名と許可を照合し、必要な受信容量と送信本文を渡す必要があるかを返す。WATが受信配列を確保し、送信時は許可された本文をチャンクで渡す。 |
+| `tcp_execute_v1` | 予約した容量を渡すと、ホストが指定された操作を1回実行し、状態番号・転送数・EOFを返す。 |
+| `tcp_copy_v1`・`tcp_release_v1` | WATが受信済みの列から最大8バイトずつ取り出す。コピー後にホストの一時領域を解放する。同じ範囲を二度読んでもソケット上の次のバイトは消費されない。 |
+
+ホストが設定を省略したときは `Unregistered` が返ります。設定した接続先への送受信は他経路と同じRustランタイムが担当します。位置と件数はホストの `Session::last_report()` で再確認できます。スカラー関数の公開用WATライブラリとNative生成は、引き続きTCP操作の位置を示して生成を停止します。[経路比較試験](../../tests/tcp_client.rs)・[ランタイム試験](../../src/runtime/net/tests.rs)
