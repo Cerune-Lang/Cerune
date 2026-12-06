@@ -65,6 +65,18 @@ pub(super) fn reject_tcp(
     program: &crate::ir::Program,
     backend: &str,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
+    if let Some((operation, span)) = first_tcp(program) {
+        return Err(crate::diagnostic::Diagnostic::new(
+            format!("{backend} does not yet support tcp.{operation}"),
+            span,
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn first_tcp(
+    program: &crate::ir::Program,
+) -> Option<(&'static str, crate::source::Span)> {
     let mut site = None;
     crate::ir::visit_program(
         program,
@@ -75,13 +87,7 @@ pub(super) fn reject_tcp(
         },
         &mut |_| {},
     );
-    if let Some((operation, span)) = site {
-        return Err(crate::diagnostic::Diagnostic::new(
-            format!("{backend} does not yet support tcp.{operation}"),
-            span,
-        ));
-    }
-    Ok(())
+    site
 }
 
 pub(super) fn reject_process(

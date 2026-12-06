@@ -95,3 +95,4 @@ libc = "0.2"
 
 [features]
 process-c-abi = []
+tcp-c-abi = []

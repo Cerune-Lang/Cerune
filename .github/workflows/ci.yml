@@ -149,6 +149,16 @@ jobs:
           CERUNE_TEST_NODE: node
           CERUNE_TEST_OBJDUMP: objdump
           CERUNE_TEST_OBJCOPY: objcopy
+      - name: Link and run the generated TCP client
+        if: ${{ matrix.suite == 'c-llvm' }}
+        shell: bash
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
+        run: |
+          cargo rustc --locked --lib --features tcp-c-abi --crate-type staticlib
+          cargo test --locked --test tcp_client -- --include-ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
         shell: bash
@@ -367,6 +377,17 @@ jobs:
           CERUNE_TEST_OBJDUMP: llvm-objdump
           CERUNE_TEST_OBJCOPY: llvm-objcopy
           CERUNE_TEST_NODE: node
+      - name: Link and run the generated TCP client
+        if: ${{ matrix.suite == 'c-llvm' }}
+        shell: pwsh
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
+        run: |
+          cargo rustc --locked --lib --features tcp-c-abi --crate-type staticlib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --test tcp_client -- --include-ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
         shell: pwsh

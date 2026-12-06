@@ -14,8 +14,10 @@ mod output;
 mod process;
 pub use super::x86_64::Target;
 mod rounding;
+mod runtime_entry;
 mod sequence;
 mod string;
+mod tcp;
 mod trace;
 mod unsigned;
 mod utf8;
@@ -61,7 +63,14 @@ fn configured(
     limit: Option<std::num::NonZeroU32>,
     trace: bool,
 ) -> Result<String, Diagnostic> {
-    crate::codegen::support::reject_tcp(program, "C")?;
+    if target.is_none()
+        && let Some((operation, span)) = crate::codegen::support::first_tcp(program)
+    {
+        return Err(Diagnostic::new(
+            format!("C tcp.{operation} requires an explicit --target and TCP runtime archive"),
+            span,
+        ));
+    }
     if target.is_none()
         && let Some(span) = program.first_process_span()
     {

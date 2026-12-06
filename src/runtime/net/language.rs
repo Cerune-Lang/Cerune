@@ -8,7 +8,7 @@ use crate::{
     types::IntegerType,
 };
 
-const STATUS: [&str; 11] = [
+pub(crate) const STATUS: [&str; 11] = [
     "Ok",
     "Unregistered",
     "AlreadyConnected",
@@ -22,7 +22,7 @@ const STATUS: [&str; 11] = [
     "NoProgress",
 ];
 
-fn status(failure: Option<Failure>) -> &'static str {
+pub(super) fn status(failure: Option<Failure>) -> &'static str {
     match failure {
         None => "Ok",
         Some(Failure::Unregistered) => "Unregistered",
@@ -126,11 +126,9 @@ pub(crate) fn execute<V: Value>(
     // Reserve the language result before the first byte can leave or enter the socket.
     // A rejected read returns an empty array even if its requested count is huge.
     let capacity = match &request {
-        Request::Receive(n) | Request::ReceiveExact(n) => network
-            .targets
-            .get(&*name)
-            .and_then(|t| t.receive_capacity(operation, *n).ok())
-            .unwrap_or(0),
+        Request::Receive(n) | Request::ReceiveExact(n) => {
+            network.result_capacity(&name, operation, *n)
+        }
         _ => 0,
     };
     let mut fields = Vec::new();

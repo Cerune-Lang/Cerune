@@ -9,6 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(feature = "tcp-c-abi")]
+mod abi;
 pub(crate) mod language;
 const READ_CHUNK: usize = 8192;
 
@@ -40,6 +42,16 @@ pub enum Operation {
 }
 
 impl Operation {
+    #[cfg(feature = "tcp-c-abi")]
+    pub(crate) fn code(self) -> u64 {
+        match self {
+            Self::Connect => 1,
+            Self::Send => 2,
+            Self::Receive => 3,
+            Self::ReceiveExact => 4,
+            Self::Disconnect => 5,
+        }
+    }
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Connect => "connect",
@@ -167,6 +179,17 @@ impl Network {
     pub fn restrict_names(mut self, names: &std::collections::BTreeSet<String>) -> Self {
         self.targets.retain(|name, _| names.contains(name));
         self
+    }
+
+    fn result_capacity(&self, name: &str, operation: Operation, count: u64) -> usize {
+        match operation {
+            Operation::Receive | Operation::ReceiveExact => self
+                .targets
+                .get(name)
+                .and_then(|t| t.receive_capacity(operation, count).ok())
+                .unwrap_or(0),
+            _ => 0,
+        }
     }
 
     pub fn last_report(&self) -> Option<&Report> {

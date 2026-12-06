@@ -15,3 +15,5 @@
 ```sh
 cerune run examples/network/echo.ceru --tcp-config tcp.json
 ```
+
+WindowsとLinuxでは生成Cも同じ試験用サーバーと通信できます。[C生成・リンク・起動手順](../../docs/design/tcp-client.ja.md#生成cで動かす)

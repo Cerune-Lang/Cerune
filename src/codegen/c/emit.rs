@@ -6,6 +6,7 @@ pub fn emit(module: &Module) -> String {
 }
 
 struct Emission<'a> {
+    tcp: bool,
     module: &'a Module,
     trace: bool,
 }
@@ -18,10 +19,12 @@ impl std::ops::Deref for Emission<'_> {
 }
 
 pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
-    let emission = Emission { module, trace };
+    let support = required_support(module);
+    let tcp = !support.tcp.is_empty();
+    let tcp_types = support.tcp.clone();
+    let emission = Emission { module, trace, tcp };
     let module = &emission;
     let mut output = String::new();
-    let support = required_support(module);
     let binary_files = support.binary_files;
     let files = support.files;
     let processes = !support.processes.is_empty();
@@ -55,7 +58,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         output.push_str("#include <stdlib.h>\n#include <signal.h>\n");
     }
     let reads = support.input;
-    let arguments = support.arguments || files || processes;
+    let arguments = support.arguments || files || processes || tcp;
     let writes = super::output::used(module);
     let strings = module.uses_strings || support.strings || super::string::uses_type(module);
     if !support.conversions.is_empty() || support.nonfinite {
@@ -204,6 +207,9 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
             emit_dynamic_array_access(element, module, &mut output);
         }
     }
+    if tcp {
+        output.push_str(&super::tcp::support(module, &tcp_types));
+    }
     if processes {
         output.push_str(&super::process::support(module, &process_types));
     }
@@ -244,6 +250,9 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     } else {
         "int main(void) {\n"
     });
+    if tcp {
+        output.push_str("    const cerune_tcp_site *cerune_tcp_caller = NULL;\n");
+    }
     if writes || strings || module.array_heap_limit.is_some() {
         // WindowsのテキストモードによるLFの書き換えを防ぎ、VMと同じバイトを出力します。
         output.push_str("#ifdef _WIN32\n    if (_setmode(_fileno(stdout), _O_BINARY) == -1) {\n        fputs(\"cerune: cannot set stdout to binary mode\\n\", stderr);\n        return 1;\n    }\n#endif\n");
@@ -272,7 +281,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         }
         output.push_str("    ");
         output.push_str(&function_name(function.id, &function.name));
-        output.push_str("();\n");
+        output.push_str(if tcp { "(NULL);\n" } else { "();\n" });
         if module.call_limit.is_some() && function.source_function {
             output.push_str("    cerune_call_leave();\n");
         }
@@ -285,8 +294,8 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     output.push_str("}\n");
 
     if arguments {
-        let entry = if processes {
-            super::process::entry(files)
+        let entry = if processes || tcp {
+            super::runtime_entry::emit(files, processes, tcp)
         } else if files {
             super::files::entry()
         } else {
@@ -322,7 +331,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     output
 }
 
-fn emit_function_signature(function: &super::ir::Function, module: &Module, output: &mut String) {
+fn emit_function_signature(function: &super::ir::Function, module: &Emission, output: &mut String) {
     output.push_str(
         &function
             .return_type
@@ -332,7 +341,13 @@ fn emit_function_signature(function: &super::ir::Function, module: &Module, outp
     output.push(' ');
     output.push_str(&function_name(function.id, &function.name));
     output.push('(');
-    if function.parameters.is_empty() {
+    if module.tcp {
+        output.push_str("const cerune_tcp_site *cerune_tcp_caller");
+        if !function.parameters.is_empty() {
+            output.push_str(", ")
+        }
+    }
+    if function.parameters.is_empty() && !module.tcp {
         output.push_str("void");
     } else {
         for (index, parameter) in function.parameters.iter().enumerate() {
@@ -594,7 +609,14 @@ fn emit_statement(
                 .unwrap();
                 output.push_str(&prefix);
             }
-            emit_call(*function_id, function_name, arguments, module, output);
+            emit_call(
+                *function_id,
+                function_name,
+                arguments,
+                *origin,
+                module,
+                output,
+            );
             output.push_str(";\n");
             if counted {
                 writeln!(output, "{prefix}cerune_call_leave();").unwrap();
@@ -846,6 +868,38 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
             super::failure::argument(expr.origin, output);
             output.push(')');
         }
+        ExprKind::Tcp {
+            operation,
+            arguments,
+        } => {
+            use crate::runtime::net::Operation;
+            let Type::Named(id) = expr.ty else {
+                unreachable!()
+            };
+            write!(
+                output,
+                "cerune_tcp_run_{id}(CERUNE_TCP_{}, ",
+                operation.name().to_ascii_uppercase()
+            )
+            .unwrap();
+            emit_expr(&arguments[0], module, output);
+            output.push_str(", ");
+            match operation {
+                Operation::Send => {
+                    output.push_str("0, ");
+                    emit_expr(&arguments[1], module, output);
+                }
+                Operation::Receive | Operation::ReceiveExact => {
+                    emit_expr(&arguments[1], module, output);
+                    output.push_str(", (cerune_dynamic_array){0}");
+                }
+                _ => output.push_str("0, (cerune_dynamic_array){0}"),
+            }
+            output.push_str(", cerune_tcp_caller ? cerune_tcp_caller : ");
+            super::tcp::site(expr.origin, output);
+            super::failure::argument(expr.origin, output);
+            output.push(')');
+        }
         ExprKind::ProcessRun { request } => {
             let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {
                 unreachable!()
@@ -1064,10 +1118,24 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
                     .unwrap();
                 }
                 write!(output, ", _cerune_eval_{id} = ").unwrap();
-                emit_call(*function_id, function_name, arguments, module, output);
+                emit_call(
+                    *function_id,
+                    function_name,
+                    arguments,
+                    expr.origin,
+                    module,
+                    output,
+                );
                 write!(output, ", cerune_call_leave(), _cerune_eval_{id})").unwrap();
             } else {
-                emit_call(*function_id, function_name, arguments, module, output);
+                emit_call(
+                    *function_id,
+                    function_name,
+                    arguments,
+                    expr.origin,
+                    module,
+                    output,
+                );
             }
         }
 
@@ -1179,6 +1247,7 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
 
 #[derive(Clone, Default)]
 struct RuntimeSupport {
+    tcp: Vec<usize>,
     processes: Vec<(usize, usize)>,
     files: bool,
     binary_files: bool,
@@ -1224,6 +1293,17 @@ impl RuntimeSupport {
             ExprKind::StringFromUtf8Bytes { bytes } => {
                 self.string_from_utf8 = true;
                 self.include_expr(bytes);
+            }
+            ExprKind::Tcp { arguments, .. } => {
+                let Type::Named(id) = expr.ty else {
+                    unreachable!()
+                };
+                if !self.tcp.contains(&id) {
+                    self.tcp.push(id);
+                }
+                for arg in arguments {
+                    self.include_expr(arg);
+                }
             }
             ExprKind::ProcessRun { request } => {
                 let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {
@@ -1539,11 +1619,22 @@ fn emit_call(
     function_id: usize,
     name: &str,
     arguments: &[Expr],
+    origin: super::ir::Origin,
     module: &Emission<'_>,
     output: &mut String,
 ) {
     output.push_str(&function_name(function_id, name));
     output.push('(');
+    if module.tcp {
+        if module.functions[function_id].source_function {
+            super::tcp::site(origin, output);
+        } else {
+            output.push_str("cerune_tcp_caller");
+        }
+        if !arguments.is_empty() {
+            output.push_str(", ");
+        }
+    }
     for (index, argument) in arguments.iter().enumerate() {
         if index > 0 {
             output.push_str(", ");
