@@ -53,11 +53,12 @@ pub struct Build {
     pub name: String,
     pub manifest: PathBuf,
     pub grant: Option<PathBuf>,
+    pub profile: Option<String>,
 }
 
 impl Build {
     pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<Self, String> {
-        const USAGE: &str = "usage: cerune project build native <name> --manifest <path> (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory>";
+        const USAGE: &str = "usage: cerune project build native <name> --manifest <path> [--profile <name>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory>";
         if args.next().as_deref() != Some(std::ffi::OsStr::new("native")) {
             return Err(USAGE.into());
         }
@@ -65,7 +66,18 @@ impl Build {
         manifest
             .to_str()
             .ok_or("project build manifest path must be UTF-8")?;
-        let grant = match args.next().as_deref().and_then(|arg| arg.to_str()) {
+        let mut mode = args.next();
+        let profile = if mode.as_deref() == Some(std::ffi::OsStr::new("--profile")) {
+            let name = args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE)?;
+            if !cerune_lang::project::identifier(&name) {
+                return Err(USAGE.into());
+            }
+            mode = args.next();
+            Some(name)
+        } else {
+            None
+        };
+        let grant = match mode.as_deref().and_then(|arg| arg.to_str()) {
             Some("--plan") => None,
             Some("--allow-read") => {
                 Some(args.next().filter(|p| !p.is_empty()).ok_or(USAGE)?.into())
@@ -76,6 +88,7 @@ impl Build {
             name,
             manifest,
             grant,
+            profile,
         })
     }
 }

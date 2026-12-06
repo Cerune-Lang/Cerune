@@ -140,6 +140,29 @@ cerune project build native count --manifest Cerune.toml --allow-read . --target
 
 `built/manifest.json` の `project.plan` で実際に使った計画を、`project.source_sha256` でソース名と本文の組合せを確認できます。同じソースから実行した `project test --json` の `source_sha256` と照合できます。読み込んだファイルの一覧は `source-index.json`、Clangに渡した引数と結果は `link-plan.json` と `link-result.json` に残ります。[生成過程とNativeビルドオプション](native-build.ja.md)
 
+### ビルドする経路を名前で選ぶ
+
+[カウンタの設定](../../examples/project/Cerune.toml)では、`[profiles.baseline]` と `[profiles.inspect]` に `backend = "native"` を指定しています。次の表は、同じ `count` をどう生成し、どの途中結果を読み返せるかを示します。
+
+| `--profile` | `transformations` | ビルドディレクトリに残る表現 |
+| --- | --- | --- |
+| `baseline` | `[]` | HIR → MIR → LIR → Object |
+| `inspect` | `["ssa"]` | HIR → MIR → SSA → MIR → LIR → Object。元の MIR、SSA、変換後の MIR と対応表を保存 |
+
+Linux x64 で `inspect` の配布物を作る例です。Windows x64 ではターゲットを `x86_64-pc-windows-msvc` に替え、使用する Clang のパスを渡します。
+
+```sh
+cd examples/project
+cerune project build native count --manifest Cerune.toml --profile inspect --plan --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project build native count --manifest Cerune.toml --profile inspect --allow-read . --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release-inspect.toml --target x86_64-unknown-linux-gnu --allow-read . --build built --receipt inspect.json
+cerune project release package --receipt inspect.json --build built --archive count.tar.gz
+```
+
+[配布設定](../../examples/project/Cerune.release-inspect.toml)の `[native].profile` にも `inspect` を指定します。検証と梱包では、ビルド時の名前・変換列・実際の SSA 設定を照合します。異なるプロファイルの実行ファイルはここで検出できます。名前を使わない既存のビルドには、従来の配布設定を使います。
+
+プロファイルが指定するのは変換の選択です。`--ssa` と `--profile` の併記は診断します。対象 OS、リンカ、出力先、ソース読取りの許可、ソース本文の同梱は実行者が CLI で指定します。
+
 ## 登録したテストの計画を読む
 
 [テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらもコマンドで指定した2個の設定ファイルを各65,536バイトまで読みます。ソースが未作成でも計画を確認できます。

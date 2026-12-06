@@ -21,6 +21,7 @@ struct Manifest {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Native {
     application: String,
+    profile: Option<String>,
     required_tests: Vec<String>,
     candidate_test: String,
 }
@@ -88,6 +89,29 @@ fn resolve(
         "source_read": { "directory": manifest_directory(project), "roots": targets.roots },
         "required_tests": required, "candidate": candidate_run
     });
+    if let Some(name) = &native.profile {
+        plan["profile"] = targets.native_profile(name)?.record(name);
+    }
     targets.record_dependencies(&mut plan["source_read"]);
     Ok((native, plan))
+}
+
+#[cfg(any(unix, windows))]
+fn check_profile(plan: &Value, manifest: &Value) -> Result<(), String> {
+    let built = &manifest["project"]["plan"];
+    if built["profile"] != plan["profile"] {
+        return Err("build profile differs from the release plan".into());
+    }
+    if let Some(profile) = plan.get("profile") {
+        let transforms = &profile["transformations"];
+        if profile["backend"] != "native"
+            || !profile["name"].as_str().is_some_and(super::identifier)
+            || !(transforms == &json!([]) || transforms == &json!(["ssa"]))
+            || built["ssa"] != (transforms == &json!(["ssa"]))
+            || manifest["ssa"] != built["ssa"]
+        {
+            return Err("native build transformations differ from the release profile".into());
+        }
+    }
+    Ok(())
 }
