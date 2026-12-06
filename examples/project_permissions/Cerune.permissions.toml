@@ -1,0 +1,5 @@
+schema = 1
+
+[run.copy]
+file-read = ["note.txt"]
+file-create = ["copy.txt"]

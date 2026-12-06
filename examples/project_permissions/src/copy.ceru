@@ -1,0 +1,7 @@
+import "std:fs" as fs;
+
+fn main() -> void {
+    text: string = fs::read_text("note.txt", 4096);
+    fs::write_new("copy.txt", text, 4096);
+    print(byte_len(text));
+}

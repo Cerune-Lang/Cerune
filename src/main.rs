@@ -455,18 +455,20 @@ fn run() -> Result<(), String> {
                 }
             };
 
-            let source = match entry {
-                Entry::Project(app) => project::read_targets(&app.manifest)?.load_application(
-                    &app.manifest,
-                    &app.grant,
-                    &app.name,
-                )?,
-                Entry::File(file) => read_source(&file)?,
+            let (source, requests) = match entry {
+                Entry::Project(app) => app.load(file_root.is_some(), process_config.is_some())?,
+                Entry::File(file) => (read_source(&file)?, None),
             };
 
             let ir = ir_for(&source, string_heap_limit, array_heap_limit)?;
             let mut files = file_cli::connect(file_root)?;
-            let mut processes = process_cli::connect(process_config)?;
+            let mut processes = process_cli::connect(
+                process_config,
+                requests.as_ref().map(|r| &r.process_targets),
+            )?;
+            if let Some(request) = requests {
+                files = files.restrict_names(request.file_read, request.file_create);
+            }
             let stdout = std::io::stdout();
             let mut output = cerune_lang::runtime::output::Output::new(stdout.lock());
             let mut stdin = cerune_lang::runtime::input::stdin();
@@ -864,7 +866,7 @@ fn print_help() {
          USAGE:\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--json]\n\
-           cerune project run <name> --manifest <path> --allow-read <project-directory> [run options] [-- <arguments...>]\n\
+           cerune project run <name> --manifest <path> --allow-read <project-directory> [--permissions-sha256 <digest>] [run options] [-- <arguments...>]\n\
            cerune project init <new-directory>\n\
            cerune project list --manifest <path> [--json]\n\
            cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]\n\

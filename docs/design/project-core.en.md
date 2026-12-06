@@ -120,11 +120,37 @@ cerune project plan count --manifest examples/project/Cerune.toml
 cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project -- -2
 ```
 
-`plan` reads only the manifest. It shows the entry `src/main.ceru` for `count`, the `hir` route, the directory to grant for source reads, and the declared roots `src` and `tests`. Append `--json` for the `cerune-project-run-plan-v1` report.
+For this counter, `plan` reads only the manifest. It shows the entry `src/main.ceru` for `count`, the `hir` route, the directory to grant for source reads, and the declared roots `src` and `tests`. Append `--json` for the `cerune-project-run-plan-v1` report.
 
 Pass a registered target of `kind = "application"` to `run`. It reads the manifest afresh, checks the physical files for all registered entries, then checks the selected entry and its imports and passes that compilation to the IR executor. The example prints `-1`, or `5` with no arguments.
 
 `--allow-read` authorizes compiler source reads. Use `--file-root` for application file access and `--process-config` for subprocesses. As with standalone `run`, `--trace` records execution and everything after the first `--` is an application argument.
+
+### Check which files and child processes an application can use
+
+The [copy example](../../examples/project_permissions/Cerune.toml) sets `run-permissions = true` under `[project]`. The adjacent `Cerune.permissions.toml` lists the names the application requests.
+
+```toml
+schema = 1
+
+[run.copy]
+file-read = ["note.txt"]
+file-create = ["copy.txt"]
+```
+
+1. In `examples/project_permissions`, run `cerune project plan copy --manifest Cerune.toml`. The plan lists `note.txt` for reading and `copy.txt` for creation. The `permissions-sha256` value covers the exact bytes of the permissions file you reviewed.
+2. Create a working directory called `data` and place a UTF-8 file named `note.txt` inside it. Use a directory where `copy.txt` does not already exist.
+3. Substitute the digest from step 1 for `<SHA-256>` below. The app copies the input to `data/copy.txt` and prints its byte count. A changed permissions file stops the command before it reads the application sources.
+
+```sh
+cerune project run copy --manifest Cerune.toml --allow-read . --permissions-sha256 <SHA-256> --file-root data
+```
+
+Each omitted list grants zero names. Calls made by an imported library use the running application’s list. File names match exactly, including case. An unlisted read or create operation stops before the OS opens the file. Its `file-v1` record reports `permission-denied`, the source position, and zero transferred bytes. The same check covers text and binary operations.
+
+An application can request a registered child by name with `process-targets = ["formatter"]`. The caller selects its executable with `--process-config <JSON>`. A child is available only when both lists contain its name. Other names return `Unregistered`, which the application can handle. The child itself runs with the OS user's permissions.
+
+These settings apply to a named `project run`. Existing projects that omit the setting and standalone Native executables use the host connections supplied by the caller's normal launch options.
 
 ## Build a native executable by application name
 

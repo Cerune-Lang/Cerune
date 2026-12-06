@@ -1,0 +1,12 @@
+schema = 1
+
+[project]
+name = "copy-note"
+run-permissions = true
+
+[sources]
+roots = ["src"]
+
+[targets.copy]
+kind = "application"
+entry = "src/copy.ceru"

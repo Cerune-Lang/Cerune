@@ -55,6 +55,7 @@ pub enum Code {
     InvalidResponse,
     InvalidUtf8,
     LimitExceeded,
+    PermissionDenied,
 }
 impl Code {
     pub const fn name(self) -> &'static str {
@@ -75,6 +76,7 @@ impl Code {
             Self::InvalidResponse => "invalid-response",
             Self::InvalidUtf8 => "invalid-utf8",
             Self::LimitExceeded => "limit-exceeded",
+            Self::PermissionDenied => "permission-denied",
         }
     }
 }

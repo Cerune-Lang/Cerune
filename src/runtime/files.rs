@@ -38,6 +38,7 @@ pub trait Backend {
 
 pub struct Files<B> {
     backend: Option<B>,
+    allowed_names: Option<AllowedNames>,
     failure: Option<Failure>,
     events: Vec<Event>,
     trace_limit: usize,
@@ -49,7 +50,20 @@ pub struct Files<B> {
     fail_record_allocation: bool,
 }
 
+struct AllowedNames {
+    read: std::collections::BTreeSet<String>,
+    create: std::collections::BTreeSet<String>,
+}
+
 impl<B: Backend> Files<B> {
+    pub fn restrict_names(
+        mut self,
+        read: std::collections::BTreeSet<String>,
+        create: std::collections::BTreeSet<String>,
+    ) -> Self {
+        self.allowed_names = Some(AllowedNames { read, create });
+        self
+    }
     pub fn new(backend: B) -> Self {
         Self::with_trace_limit(backend, 0)
     }
@@ -63,6 +77,7 @@ impl<B: Backend> Files<B> {
     pub fn unconfigured() -> Self {
         Self {
             backend: None,
+            allowed_names: None,
             failure: None,
             events: Vec::new(),
             trace_limit: 0,
@@ -244,6 +259,16 @@ impl<B: Backend> Files<B> {
     }
     fn open(&mut self, name: &str, details: &mut Details) -> Result<B::Handle, Code> {
         details.phase = Phase::Open;
+        if let Some(names) = &self.allowed_names {
+            let allowed = if details.operation.creates_file() {
+                &names.create
+            } else {
+                &names.read
+            };
+            if !allowed.contains(name) {
+                return Err(Code::PermissionDenied);
+            }
+        }
         match self
             .backend
             .as_mut()
