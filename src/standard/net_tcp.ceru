@@ -1,0 +1,32 @@
+pub enum Status {
+    Ok, Unregistered, AlreadyConnected, NotConnected, PermissionDenied, ByteLimit,
+    AllocationFailed, ConnectionRefused, TimedOut, Transport, NoProgress,
+}
+
+pub type Outcome {
+    status: Status,
+    requested: u64,
+    transferred: u64,
+    eof: bool,
+    bytes: [u8],
+}
+
+pub fn connect(name: string) -> Outcome {
+    return __cerune_tcp_connect(name);
+}
+
+pub fn send(name: string, bytes: [u8]) -> Outcome {
+    return __cerune_tcp_send(name, bytes);
+}
+
+pub fn receive(name: string, max: u64) -> Outcome {
+    return __cerune_tcp_receive(name, max);
+}
+
+pub fn receive_exact(name: string, count: u64) -> Outcome {
+    return __cerune_tcp_receive_exact(name, count);
+}
+
+pub fn disconnect(name: string) -> Outcome {
+    return __cerune_tcp_disconnect(name);
+}

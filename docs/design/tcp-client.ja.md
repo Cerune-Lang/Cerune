@@ -28,4 +28,12 @@
 
 たとえば `receive_exact(4)` を呼び、 `00 FF` を受け取った後に時間切れになれば、結果には `00 FF`、要求数4、転送数2、`TimedOut` が入ります。次の受信はその続きから読みます。経路比較は経路ごとに新しく起動したローカルの試験用サーバーで行います。
 
-**現在試せる範囲**　Rust の共通ランタイムとループバック試験を実装しました。公開 CLI・Cerune ソースの呼出し・各生成経路への接続は後続です。`cargo test --lib runtime::net::tests` で、分割受信、EOF、部分受信後の時間切れ、再接続、許可拒否を確認できます。読取り専用の直近の記録には操作名、登録番号、NodeId・SourceId・Span、要求数・転送数、EOF、失敗理由が残ります。送受信した本文は呼出し元が扱います。[ランタイム](../../src/runtime/net.rs)・[試験](../../src/runtime/net/tests.rs)
+## Cerune から使う
+
+`import "std:net::tcp" as tcp;` で5つの関数を読み込みます。各関数が返す `tcp::Outcome` には、`status`、要求数 `requested`、転送数 `transferred`、相手の送信終了を表す `eof`、受信済みの配列 `bytes: [u8]` が入ります。たとえば `tcp::receive_exact("echo", 4u64)` は、2バイトで相手が送信を終えた場合、`status = Ok`、`transferred = 2`、`eof = true` とその2バイトを返します。時間切れなら `status = TimedOut` で、呼出し元が処理を続けられます。
+
+`cerune run examples/network/echo.ceru --tcp-config tcp.json` で上記の設定を渡します。設定を省略すると `connect` は `Unregistered` を返します。プロジェクトでは `Cerune.permissions.toml` のアプリ欄に `tcp-targets = ["echo"]` を書き、`project plan` で確認した `--permissions-sha256` と設定ファイルを `project run` に渡します。アプリの一覧と設定ファイルの両方に載る名前を使用できます。
+
+HIR・MIR・SSA・VM で同じ例を実行できます。共通IRとバイトコードには `tcp.receive` と `tcp.receive_exact` が個別に現れます。Rust API の `Network::last_report()` で最後の操作、接続先の登録番号、呼出し元の NodeId・SourceId・Span、要求数・転送数、EOF、失敗理由を読めます。受信本文はプログラムが所有します。受信配列は通信前に確保し、配列の使用量上限に達した場合はそこで停止します。
+
+C・LLVM・QBE・WAT・Native への接続は後続です。現段階では標準モジュールを含むプログラムの生成時に、該当操作とソース位置を表示します。[実行例](../../examples/network/README.md)・[経路比較試験](../../tests/tcp_client.rs)・[ランタイム試験](../../src/runtime/net/tests.rs)

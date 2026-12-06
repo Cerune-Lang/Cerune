@@ -15,6 +15,7 @@ pub(super) fn lower(program: &mut Program) {
                         | ExprKind::StringFromUtf8Bytes { .. }
                         | ExprKind::ArgumentGet { .. }
                         | ExprKind::ReadLine { .. }
+                        | ExprKind::Tcp { .. }
                         | ExprKind::ProcessRun { .. }
                         | ExprKind::FileReadText { .. }
                         | ExprKind::FileReadBytes { .. }
@@ -32,6 +33,7 @@ pub(super) fn lower(program: &mut Program) {
                     | ExprKind::StringFromUtf8Bytes { .. }
                     | ExprKind::ArgumentGet { .. }
                     | ExprKind::ReadLine { .. }
+                    | ExprKind::Tcp { .. }
                     | ExprKind::ProcessRun { .. }
                     | ExprKind::FileReadText { .. }
                     | ExprKind::FileReadBytes { .. }
@@ -671,6 +673,7 @@ impl Lowerer {
                 | ExprKind::StringFromUtf8Bytes { .. }
                 | ExprKind::ArgumentGet { .. }
                 | ExprKind::ReadLine { .. }
+                | ExprKind::Tcp { .. }
                 | ExprKind::ProcessRun { .. }
                 | ExprKind::FileReadText { .. }
                 | ExprKind::FileReadBytes { .. }
@@ -738,7 +741,7 @@ impl Lowerer {
                     child(v, true, self, body);
                 }
             }
-            ExprKind::Call { arguments, .. } => {
+            ExprKind::Tcp { arguments, .. } | ExprKind::Call { arguments, .. } => {
                 for v in arguments {
                     child(v, transfer, self, body);
                 }

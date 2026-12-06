@@ -109,6 +109,12 @@ impl RuntimeFailure {
     }
 }
 
+/// Resources registered by the caller for one program execution.
+pub struct HostConnections<'a, P: process::Backend> {
+    pub processes: Option<(&'a mut process::Processes<P>, usize)>,
+    pub network: Option<&'a mut net::Network>,
+}
+
 /// 実行前に指定するソース関数の深さ上限と、任意の観測件数です。
 pub struct RunOptions {
     pub call_depth_limit: std::num::NonZeroU32,

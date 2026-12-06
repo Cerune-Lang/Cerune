@@ -337,9 +337,38 @@ pub fn run_connected<
     processes: Option<(&mut process::Processes<P>, usize)>,
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    run_with_host_connections(
+        program,
+        input,
+        output,
+        files,
+        arguments,
+        crate::runtime::HostConnections {
+            processes,
+            network: None,
+        },
+        options,
+    )
+}
+
+pub fn run_with_host_connections<
+    R: std::io::Read,
+    W: std::io::Write,
+    B: files::Backend,
+    P: process::Backend,
+>(
+    program: &mir::Program,
+    input: &mut input::Input<R>,
+    output: &mut output::Output<W>,
+    files: &mut files::Files<B>,
+    arguments: &Arguments,
+    connections: crate::runtime::HostConnections<'_, P>,
+    options: RunOptions,
+) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    let crate::runtime::HostConnections { processes, network } = connections;
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
-    let executor = executor_for_resources(
+    let mut executor = executor_for_resources(
         program,
         output,
         Some(input),
@@ -348,6 +377,7 @@ pub fn run_connected<
         processes,
         Some(options.call_depth_limit),
     );
+    executor.state.network = network;
     let (result, trace) = executor.run(options.trace_event_limit);
     (result.map(|_| ()), trace)
 }

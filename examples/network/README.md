@@ -1,0 +1,17 @@
+# TCPクライアント
+
+[English](README.en.md)
+
+[echo.ceru](echo.ceru) は、`echo` という名前で接続し、相手の挨拶を受け取ってから4バイトを送り返す例です。
+
+```text
+試験用サーバー → 2A          → receive("echo", 100) が1バイト返す
+試験用サーバー ← 00 FF 0D 0A ← send
+試験用サーバー → 00 FF 0D 0A → receive_exact("echo", 4) が4バイト返す
+```
+
+`cargo test --test tcp_client` でローカルの試験用サーバーを起動し、HIR・MIR・SSA・VMで例を実行します。サーバーが2バイトで送信を終える場合も試します。自分のサーバーで試すには、同じ手順で応答するサーバーのIPアドレスとポートを設定ファイルに記入します。[設定ファイルの例](../../docs/design/tcp-client.ja.md)
+
+```sh
+cerune run examples/network/echo.ceru --tcp-config tcp.json
+```

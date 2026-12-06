@@ -158,6 +158,7 @@ struct Executor<'a, 'o> {
     output: &'o mut dyn Sink,
     input: &'o mut dyn Source,
     files: &'o mut dyn files::Access,
+    network: Option<&'o mut crate::runtime::net::Network>,
     processes: Option<process_access::Connection<'o, Value>>,
     program_arguments: &'o Arguments,
     heap: StringHeap,
@@ -316,10 +317,39 @@ pub fn run_connected<
     processes: Option<(&mut process::Processes<P>, usize)>,
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    run_with_host_connections(
+        program,
+        input,
+        output,
+        files,
+        arguments,
+        crate::runtime::HostConnections {
+            processes,
+            network: None,
+        },
+        options,
+    )
+}
+
+pub fn run_with_host_connections<
+    R: std::io::Read,
+    W: std::io::Write,
+    B: files::Backend,
+    P: process::Backend,
+>(
+    program: &ir::Program,
+    input: &mut input::Input<R>,
+    output: &mut output::Output<W>,
+    files: &mut files::Files<B>,
+    arguments: &Arguments,
+    connections: crate::runtime::HostConnections<'_, P>,
+    options: RunOptions,
+) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    let crate::runtime::HostConnections { processes, network } = connections;
     let mut trace = options.trace_event_limit.map(Trace::new);
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
-    let result = executor_for_resources(
+    let mut executor = executor_for_resources(
         program,
         output,
         input,
@@ -327,9 +357,9 @@ pub fn run_connected<
         files,
         processes,
         Some(options.call_depth_limit),
-    )
-    .run(trace.as_mut())
-    .map(|_| ());
+    );
+    executor.network = network;
+    let result = executor.run(trace.as_mut()).map(|_| ());
     (result, trace)
 }
 
@@ -421,6 +451,7 @@ fn executor_for_resources<'a, 'o>(
         input,
         program_arguments,
         files,
+        network: None,
         processes,
         heap: StringHeap::new(program.string_heap_limit),
         arrays: ArrayHeap::new(program.array_heap_limit),
@@ -698,6 +729,41 @@ impl Executor<'_, '_> {
                             origin: None,
                         })?,
                 )
+            }
+            E::Tcp {
+                operation,
+                arguments,
+            } => {
+                let ir::Type::Named(outcome_type) = e.ty else {
+                    return Err(Fault::invalid("TCP outcome type"));
+                };
+                let args = arguments
+                    .iter()
+                    .map(|_| operand(values))
+                    .collect::<Result<Vec<_>>>()?;
+                let origin = self
+                    .calls
+                    .as_ref()
+                    .and_then(call::Stack::current_call)
+                    .unwrap_or(output::Origin {
+                        node_id: e.id,
+                        span: e.span,
+                    });
+                crate::runtime::net::language::execute(
+                    self.network.as_deref_mut(),
+                    &self.program.type_definitions,
+                    outcome_type,
+                    *operation,
+                    &args,
+                    &mut self.arrays,
+                    origin,
+                )
+                .map_err(|err| match err {
+                    crate::runtime::net::language::Error::Invalid => {
+                        Fault::invalid("invalid TCP operation")
+                    }
+                    crate::runtime::net::language::Error::Array(e) => array_error(e),
+                })?
             }
             E::ProcessRun { request } => {
                 let ir::Type::Named(request_type) = request.ty else {
@@ -1044,6 +1110,7 @@ mod tests {
             output: &mut captured,
             input: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
+            network: None,
             processes: None,
             program_arguments: &Arguments::unconfigured(),
             heap: StringHeap::new(program.string_heap_limit),
@@ -1092,6 +1159,7 @@ mod tests {
             output: &mut captured,
             input: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
+            network: None,
             processes: None,
             program_arguments: &Arguments::unconfigured(),
             heap: StringHeap::new(p.string_heap_limit),

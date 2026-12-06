@@ -610,6 +610,19 @@ impl<'a> Builder<'a> {
             E::ArrayLength { value } => Operation::ArrayLength(self.expr(value)?),
             E::ArgumentCount => Operation::ArgumentCount,
             E::ArgumentGet { index } => Operation::ArgumentGet(self.expr(index)?),
+            E::Tcp {
+                operation,
+                arguments,
+            } => {
+                let ir::Type::Named(outcome_type) = e.ty else {
+                    return Err(Error::new("invalid TCP result type", o));
+                };
+                Operation::Tcp {
+                    operation: *operation,
+                    arguments: self.arguments(arguments)?,
+                    outcome_type,
+                }
+            }
             E::ProcessRun { request } => {
                 let ir::Type::Named(request_type) = request.ty else {
                     unreachable!()

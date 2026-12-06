@@ -147,6 +147,10 @@ pub enum InstructionKind {
     },
     ArgumentCount,
     ArgumentGet,
+    Tcp {
+        operation: crate::runtime::net::Operation,
+        outcome_type: usize,
+    },
     ProcessRun {
         request_type: usize,
         outcome_type: usize,
@@ -381,7 +385,9 @@ pub fn format_program(program: &BytecodeProgram) -> String {
         .any(|i| {
             matches!(
                 i.kind,
-                InstructionKind::ArrayAllocate { .. } | InstructionKind::ProcessRun { .. }
+                InstructionKind::ArrayAllocate { .. }
+                    | InstructionKind::ProcessRun { .. }
+                    | InstructionKind::Tcp { .. }
             )
         })
     {
@@ -913,6 +919,25 @@ impl Compiler {
                 self.emit_expr(index);
                 self.emit_source(InstructionKind::ArgumentGet, expr.id, expr.span);
             }
+            ExprKind::Tcp {
+                operation,
+                arguments,
+            } => {
+                for arg in arguments {
+                    self.emit_expr(arg);
+                }
+                let ir::Type::Named(outcome_type) = expr.ty else {
+                    unreachable!("typed TCP operation")
+                };
+                self.emit_source(
+                    InstructionKind::Tcp {
+                        operation: *operation,
+                        outcome_type: outcome_type.0,
+                    },
+                    expr.id,
+                    expr.span,
+                );
+            }
             ExprKind::ProcessRun { request } => {
                 self.emit_expr(request);
                 let ir::Type::Named(request_type) = request.ty else {
@@ -1426,6 +1451,10 @@ fn format_instruction(
         InstructionKind::ArgumentGet => {
             writeln!(output, "arguments.get").unwrap();
         }
+        InstructionKind::Tcp {
+            operation,
+            outcome_type,
+        } => writeln!(output, "tcp.{} -> type@{outcome_type}", operation.name()).unwrap(),
         InstructionKind::ProcessRun {
             request_type,
             outcome_type,

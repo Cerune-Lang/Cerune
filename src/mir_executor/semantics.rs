@@ -26,6 +26,7 @@ pub(crate) struct State<'a> {
     pub fail_frame_after: Option<usize>,
     pub output: &'a mut dyn Sink,
     pub input: Option<&'a mut dyn Source>,
+    pub network: Option<&'a mut crate::runtime::net::Network>,
     pub processes: Option<crate::runtime::process::access::Connection<'a, Value>>,
     pub files: Option<&'a mut dyn files::Access>,
     pub arguments: Option<&'a Arguments>,
@@ -42,6 +43,7 @@ impl<'a> State<'a> {
             output,
             input: None,
             files: None,
+            network: None,
             processes: None,
             arguments: None,
             strings: StringHeap::new(string_limit),
@@ -326,6 +328,44 @@ fn operation<'a, R: Copy>(
                 kind: super::ErrorKind::Arguments(Box::new(f)),
                 origin: Some(origin),
                 location: None,
+            })?
+        }
+        O::Tcp {
+            operation,
+            arguments,
+            outcome_type,
+        } => {
+            let args = arguments
+                .iter()
+                .map(|r| frame.get(*r))
+                .collect::<Result<Vec<_>>>()?;
+            let o = origin
+                .source()
+                .ok_or_else(|| Fault::invalid("TCP operation lacks source origin"))?;
+            let definitions = crate::runtime::process::access::mir_types(executor.types());
+            let state = executor.state();
+            let site = state
+                .calls
+                .as_ref()
+                .and_then(call::Stack::current_call)
+                .unwrap_or(output::Origin {
+                    node_id: o.node_id,
+                    span: o.span,
+                });
+            crate::runtime::net::language::execute(
+                state.network.as_deref_mut(),
+                &definitions,
+                *outcome_type,
+                *operation,
+                &args,
+                &mut state.arrays,
+                site,
+            )
+            .map_err(|err| match err {
+                crate::runtime::net::language::Error::Invalid => {
+                    Fault::invalid("invalid TCP operation")
+                }
+                crate::runtime::net::language::Error::Array(e) => Fault::from(e),
             })?
         }
         O::ProcessRun {

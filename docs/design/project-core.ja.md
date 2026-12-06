@@ -152,6 +152,8 @@ cerune project run copy --manifest Cerune.toml --allow-read . --permissions-sha2
 
 子プロセスを使うアプリでは `process-targets = ["formatter"]` のように登録名を指定し、起動する人が `--process-config <JSON>` で実行ファイルを選びます。両方にある名前だけが使えます。それ以外の名前には `Unregistered` が返り、アプリは結果を見て処理を続けられます。子プロセス自身は起動した OS ユーザーの権限で動きます。
 
+TCPクライアントではアプリ欄に `tcp-targets = ["echo"]` を書きます。`project run` に計画の `--permissions-sha256` と実行者の `--tcp-config` を渡すと、両方に登録した名前で接続できます。保存済みのファイル許可で起動する場合はTCP接続を指定できません。[TCP設定例](tcp-client.ja.md)
+
 この設定を使うのは登録名を指定する `project run` です。設定を省略した既存プロジェクトや単体の Native 実行ファイルでは、呼び出した人が従来の起動オプションで接続を選びます。
 
 ### ファイルの許可を保存して使う

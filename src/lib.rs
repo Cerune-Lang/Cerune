@@ -328,8 +328,42 @@ pub fn run_bytecode_connected<
     processes: Option<(&mut runtime::process::Processes<P>, usize)>,
     options: runtime::RunOptions,
 ) -> (Result<(), ExecutionError>, Option<runtime::trace::Trace>) {
-    let (result, mut trace) = vm::run_connected(
-        bytecode, input, output, files, arguments, processes, options,
+    run_bytecode_with_host_connections(
+        bytecode,
+        input,
+        output,
+        files,
+        arguments,
+        crate::runtime::HostConnections {
+            processes,
+            network: None,
+        },
+        options,
+    )
+}
+
+pub fn run_bytecode_with_host_connections<
+    R: std::io::Read,
+    W: std::io::Write,
+    B: runtime::files::Backend,
+    P: runtime::process::Backend,
+>(
+    bytecode: &bytecode::BytecodeProgram,
+    input: &mut runtime::input::Input<R>,
+    output: &mut runtime::output::Output<W>,
+    files: &mut runtime::files::Files<B>,
+    arguments: &runtime::arguments::Arguments,
+    connections: crate::runtime::HostConnections<'_, P>,
+    options: runtime::RunOptions,
+) -> (Result<(), ExecutionError>, Option<runtime::trace::Trace>) {
+    let (result, mut trace) = vm::run_with_host_connections(
+        bytecode,
+        input,
+        output,
+        files,
+        arguments,
+        connections,
+        options,
     );
     let result = result.map_err(|err| ExecutionError::from_vm_error(bytecode, err));
     if let Some(trace) = &mut trace

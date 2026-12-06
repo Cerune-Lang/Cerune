@@ -106,6 +106,29 @@ fn imported_library_uses_only_the_application_file_permissions() {
 }
 
 #[test]
+fn project_tcp_uses_only_names_in_the_approved_application_plan() {
+    let w = project();
+    w.put("src/copy.ceru", "import \"std:net::tcp\" as tcp;\nfn main() -> void { a: = tcp::disconnect(\"allowed\"); b: = tcp::disconnect(\"other\"); print(a.status); print(b.status); }");
+    w.put("tcp.json",r#"{"schema":"cerune-tcp-config-v1","endpoints":[{"name":"allowed","address":"127.0.0.1:1","timeout_ms":1},{"name":"other","address":"127.0.0.1:2","timeout_ms":1}]}"#);
+    let args = ["--tcp-config", "tcp.json"];
+    failure(run(&w, Some(&pin(&w)), &args), "requests no TCP targets");
+    w.put(
+        "Cerune.permissions.toml",
+        "schema=1\n[run.copy]\ntcp-targets=['allowed']",
+    );
+    failure(run(&w, None, &args), "--permissions-sha256");
+    let approved = pin(&w);
+    let out = run(&w, Some(&approved), &args);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"NotConnected{}\nUnregistered{}\n");
+    w.put(
+        "Cerune.permissions.toml",
+        "schema=1\n[run.copy]\ntcp-targets=['other']",
+    );
+    failure(run(&w, Some(&approved), &args), "differ from the approved");
+}
+
+#[test]
 fn malformed_requests_are_rejected_and_omitted_application_has_no_connections() {
     let w = project();
     for (policy, message) in [

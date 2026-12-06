@@ -152,6 +152,8 @@ Each omitted list grants zero names. Calls made by an imported library use the r
 
 An application can request a registered child by name with `process-targets = ["formatter"]`. The caller selects its executable with `--process-config <JSON>`. A child is available only when both lists contain its name. Other names return `Unregistered`, which the application can handle. The child itself runs with the OS user's permissions.
 
+For a TCP client, list `tcp-targets = ["echo"]` under the application. Pass the reviewed `--permissions-sha256` and the operator’s `--tcp-config` to `project run`. Both must list the name. Saved file grants apply only to files. [TCP configuration](tcp-client.en.md)
+
 These settings apply to a named `project run`. Existing projects that omit the setting and standalone Native executables use the host connections supplied by the caller's normal launch options.
 
 ### Save a file approval for later runs

@@ -28,4 +28,12 @@ The runtime checks permissions and byte limits before socket access. A short tra
 
 For example, a call to `receive_exact(4)` that times out after `00 FF` returns those two bytes, a requested count of four, a transferred count of two and `TimedOut`. The next receive starts at the following byte. Route comparisons use a fresh local test peer for each run.
 
-**Available today.** The shared Rust runtime and loopback tests are implemented. The public CLI, Cerune calls and generated routes are pending. Run `cargo test --lib runtime::net::tests` for fragmented reads, EOF, partial reads followed by timeout, reconnection and permission denial. The read-only last report records the operation, registration index, NodeId, SourceId, span, requested and transferred counts, EOF and failure. Payload bytes belong to the caller. [Runtime](../../src/runtime/net.rs) and [tests](../../src/runtime/net/tests.rs).
+## Calling TCP from Cerune
+
+Import `std:net::tcp` as `tcp` to use the five functions. Each returns a `tcp::Outcome` with `status`, the counts `requested` and `transferred`, an `eof` flag, and the received prefix in `bytes: [u8]`. If the peer finishes sending after two bytes, `tcp::receive_exact("echo", 4u64)` returns those bytes with `status = Ok`, `transferred = 2` and `eof = true`. A timeout returns `TimedOut` with the bytes already received. The caller can continue.
+
+Pass the configuration above with `cerune run examples/network/echo.ceru --tcp-config tcp.json`. With no configuration, `connect` returns `Unregistered`. For a project, list `tcp-targets = ["echo"]` under the application in `Cerune.permissions.toml`. Pass the reviewed `--permissions-sha256` from `project plan` and the configuration file to `project run`. Only names listed by both the application and the operator are available.
+
+HIR, MIR, SSA and the VM can run the example. The IR and bytecode show distinct `tcp.receive` and `tcp.receive_exact` operations. In Rust, `Network::last_report()` exposes the last operation, registration index, caller NodeId, SourceId and span, counts, EOF and failure. The program owns the received bytes. The runtime reserves the result array before reading from the socket. Exceeding the array heap limit stops execution at reservation.
+
+Generated C, LLVM, QBE, WAT and Native support is pending. These emitters diagnose the operation and its source position when the program imports the module. [Example](../../examples/network/README.en.md), [route comparisons](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).

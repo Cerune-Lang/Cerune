@@ -40,6 +40,7 @@ pub enum VmErrorKind {
     Arguments(Box<arguments::Failure>),
     Files(Box<files::Failure>),
     Input(Box<input::Failure>),
+    InvalidTcpOperation,
     InvalidProcessOperation,
     FileOriginMissing,
     InputOriginMissing,
@@ -394,6 +395,35 @@ pub(crate) fn run_connected<
     processes: Option<(&mut process::Processes<P>, usize)>,
     options: RunOptions,
 ) -> (Result<(), VmError>, Option<Trace>) {
+    run_with_host_connections(
+        program,
+        input,
+        output,
+        files,
+        arguments,
+        crate::runtime::HostConnections {
+            processes,
+            network: None,
+        },
+        options,
+    )
+}
+
+pub(crate) fn run_with_host_connections<
+    R: std::io::Read,
+    W: std::io::Write,
+    B: files::Backend,
+    P: process::Backend,
+>(
+    program: &BytecodeProgram,
+    input: &mut input::Input<R>,
+    output: &mut output::Output<W>,
+    files: &mut files::Files<B>,
+    arguments: &Arguments,
+    connections: crate::runtime::HostConnections<'_, P>,
+    options: RunOptions,
+) -> (Result<(), VmError>, Option<Trace>) {
+    let crate::runtime::HostConnections { processes, network } = connections;
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
     let mut connection = ExecutionInput::new(
@@ -403,6 +433,7 @@ pub(crate) fn run_connected<
         arguments,
         Some(options.call_depth_limit),
     );
+    connection.network = network;
     connection.trace = options.trace_event_limit.map(Trace::new);
     let result = execute_program(program, output, &mut connection);
     (result.map(|_| ()), connection.trace)
@@ -444,6 +475,7 @@ struct ExecutionInput<'a> {
     fail_frame_after: Option<usize>,
     stdin: &'a mut dyn Source,
     files: &'a mut dyn files::Access,
+    network: Option<&'a mut crate::runtime::net::Network>,
     processes: Option<process_access::Connection<'a, Value>>,
     arguments: &'a Arguments,
 }
@@ -462,6 +494,7 @@ impl<'a> ExecutionInput<'a> {
             fail_frame_after: None,
             stdin,
             files,
+            network: None,
             processes,
             arguments,
         }
@@ -568,6 +601,7 @@ pub(crate) fn execute_function(
             fail_frame_after: None,
             stdin: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
+            network: None,
             processes: None,
             arguments: &crate::runtime::arguments::Arguments::unconfigured(),
         },
@@ -975,6 +1009,49 @@ fn execute_until_event(
                     value.map_err(|f| VmErrorKind::Arguments(Box::new(f))),
                     pc,
                 )?);
+            }
+            InstructionKind::Tcp {
+                operation,
+                outcome_type,
+            } => {
+                use crate::runtime::net::{Operation, language};
+                let n = match operation {
+                    Operation::Connect | Operation::Disconnect => 1,
+                    _ => 2,
+                };
+                let base = at_instruction(
+                    stack
+                        .len()
+                        .checked_sub(n)
+                        .ok_or(VmErrorKind::StackUnderflow),
+                    pc,
+                )?;
+                let crate::bytecode::InstructionOrigin::Source { node_id, span } =
+                    instruction.origin
+                else {
+                    return Err(VmError::new(VmErrorKind::InvalidTcpOperation, pc));
+                };
+                let site = input
+                    .calls
+                    .as_ref()
+                    .and_then(call::Stack::current_call)
+                    .unwrap_or(output::Origin { node_id, span });
+                let definitions = process_access::bytecode_types(&program.type_definitions);
+                let value = language::execute(
+                    input.network.as_deref_mut(),
+                    &definitions,
+                    crate::ir::TypeId(*outcome_type),
+                    *operation,
+                    &stack[base..],
+                    arrays,
+                    site,
+                )
+                .map_err(|err| match err {
+                    language::Error::Invalid => VmErrorKind::InvalidTcpOperation,
+                    language::Error::Array(e) => array_error(e),
+                });
+                stack.truncate(base);
+                stack.push(at_instruction(value, pc)?);
             }
             InstructionKind::ProcessRun {
                 request_type,
@@ -2630,6 +2707,7 @@ mod tests {
                 fail_frame_after: Some(after),
                 stdin: &mut stdin,
                 files: &mut crate::runtime::files::unconfigured(),
+                network: None,
                 processes: None,
                 arguments: &arguments,
             };
@@ -2695,6 +2773,7 @@ mod tests {
                 fail_frame_after: None,
                 stdin: &mut crate::runtime::input::unconfigured(),
                 files: &mut crate::runtime::files::unconfigured(),
+                network: None,
                 processes: None,
                 arguments: &crate::runtime::arguments::Arguments::unconfigured(),
             },

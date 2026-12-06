@@ -2,6 +2,7 @@ mod aggregates;
 #[cfg(test)]
 mod image_tests;
 mod input;
+pub(crate) use input::visit_program;
 mod ownership;
 pub(crate) mod string_usage;
 
@@ -305,6 +306,10 @@ pub enum ExprKind {
     ArgumentCount,
     ArgumentGet {
         index: Box<Expr>,
+    },
+    Tcp {
+        operation: crate::runtime::net::Operation,
+        arguments: Vec<Expr>,
     },
     ProcessRun {
         request: Box<Expr>,

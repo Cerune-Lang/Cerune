@@ -76,6 +76,16 @@ pub fn lower_with_argument_limits(
             for i in &b.instructions {
                 match &i.kind {
                     Kind::Assign {
+                        value: Op::Tcp { operation, .. },
+                        ..
+                    } => {
+                        return Err(mir::Error::new(
+                            format!("Native does not yet support tcp.{}", operation.name()),
+                            i.origin,
+                        )
+                        .diagnostic());
+                    }
+                    Kind::Assign {
                         value: Op::ArgumentCount | Op::ArgumentGet(_) | Op::ProcessRun { .. },
                         ..
                     } => {
@@ -740,6 +750,7 @@ impl Lowerer<'_> {
                     self.push(Instruction::ArrayLength);
                 }
             },
+            Op::Tcp { .. } => unreachable!("TCP operations checked before lowering"),
             Op::ProcessRun {
                 request,
                 request_type,

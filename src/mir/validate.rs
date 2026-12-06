@@ -297,6 +297,31 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             )?;
             same(dst, &T::String)
         }
+        Operation::Tcp {
+            operation,
+            arguments,
+            outcome_type,
+        } => {
+            use crate::runtime::net::Operation as Tcp;
+            match (operation, arguments.as_slice()) {
+                (Tcp::Connect | Tcp::Disconnect, [name]) => same(ty(*name)?, &T::String)?,
+                (Tcp::Send, [name, bytes]) => {
+                    same(ty(*name)?, &T::String)?;
+                    same(
+                        ty(*bytes)?,
+                        &T::DynamicArray {
+                            element: Box::new(T::Integer(IntegerType::U8)),
+                        },
+                    )?;
+                }
+                (Tcp::Receive | Tcp::ReceiveExact, [name, n]) => {
+                    same(ty(*name)?, &T::String)?;
+                    same(ty(*n)?, &T::Integer(IntegerType::U64))?;
+                }
+                _ => return Err(Error::new("invalid TCP operands", o)),
+            }
+            same(dst, &T::Named(*outcome_type))
+        }
         Operation::ProcessRun {
             request,
             request_type,
@@ -494,6 +519,9 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
             vec![*left, *right]
         }
         Operation::Array(values)
+        | Operation::Tcp {
+            arguments: values, ..
+        }
         | Operation::Call {
             arguments: values, ..
         } => values.clone(),

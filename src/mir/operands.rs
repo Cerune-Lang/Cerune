@@ -66,6 +66,15 @@ impl<R: Copy> O<R> {
             O::ArrayLength(v) => O::ArrayLength(f(*v)),
             O::ArgumentCount => O::ArgumentCount,
             O::ArgumentGet(v) => O::ArgumentGet(f(*v)),
+            O::Tcp {
+                operation,
+                arguments,
+                outcome_type,
+            } => O::Tcp {
+                operation: *operation,
+                arguments: arguments.iter().map(|v| f(*v)).collect(),
+                outcome_type: *outcome_type,
+            },
             O::ProcessRun {
                 request,
                 request_type,

@@ -194,6 +194,16 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
         Operation::ArrayLength(v) => format!("array.length {}", value(*v)),
         Operation::ArgumentCount => "arguments.count".into(),
         Operation::ArgumentGet(v) => format!("arguments.get {}", value(*v)),
+        Operation::Tcp {
+            operation,
+            arguments,
+            outcome_type,
+        } => format!(
+            "tcp.{} {} -> type@{}",
+            operation.name(),
+            values(arguments),
+            outcome_type.0
+        ),
         Operation::ProcessRun {
             request,
             request_type,

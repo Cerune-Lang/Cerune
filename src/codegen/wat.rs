@@ -66,6 +66,7 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
+    crate::codegen::support::reject_tcp(program, "WAT")?;
     if let Some(span) = program.first_argument_span()
         && limits.max_count > i64::MAX as u64
     {

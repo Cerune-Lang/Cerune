@@ -497,6 +497,11 @@ impl Resolver<'_> {
                 if !matches!(
                     name.as_str(),
                     "$read_line"
+                        | "$tcp_connect"
+                        | "$tcp_send"
+                        | "$tcp_receive"
+                        | "$tcp_receive_exact"
+                        | "$tcp_disconnect"
                         | "$process_run"
                         | "$file_read_text"
                         | "$file_read_bytes"

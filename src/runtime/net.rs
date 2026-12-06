@@ -9,6 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod language;
+const READ_CHUNK: usize = 8192;
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Endpoint {
@@ -34,6 +37,29 @@ pub enum Operation {
     Receive,
     ReceiveExact,
     Disconnect,
+}
+
+impl Operation {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Connect => "connect",
+            Self::Send => "send",
+            Self::Receive => "receive",
+            Self::ReceiveExact => "receive_exact",
+            Self::Disconnect => "disconnect",
+        }
+    }
+
+    pub(crate) fn from_intrinsic(name: &str) -> Option<Self> {
+        match name {
+            "$tcp_connect" => Some(Self::Connect),
+            "$tcp_send" => Some(Self::Send),
+            "$tcp_receive" => Some(Self::Receive),
+            "$tcp_receive_exact" => Some(Self::ReceiveExact),
+            "$tcp_disconnect" => Some(Self::Disconnect),
+            _ => None,
+        }
+    }
 }
 
 pub enum Request<'a> {
@@ -82,6 +108,10 @@ pub struct Network {
     last: Option<Report>,
 }
 
+pub(crate) fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 256 && !name.chars().any(char::is_control)
+}
+
 impl Network {
     pub const MAX_CONFIG_BYTES: usize = 65536;
 
@@ -107,10 +137,7 @@ impl Network {
     pub fn new(endpoints: Vec<Endpoint>) -> Result<Self, &'static str> {
         let mut net = Self::default();
         for (id, endpoint) in endpoints.into_iter().enumerate() {
-            if endpoint.name.is_empty()
-                || endpoint.name.len() > 256
-                || endpoint.name.chars().any(char::is_control)
-            {
+            if !valid_name(&endpoint.name) {
                 return Err("invalid TCP endpoint name");
             }
             if endpoint.address.port() == 0 {
@@ -134,6 +161,12 @@ impl Network {
             }
         }
         Ok(net)
+    }
+
+    /// Keep the operator registrations requested by this application.
+    pub fn restrict_names(mut self, names: &std::collections::BTreeSet<String>) -> Self {
+        self.targets.retain(|name, _| names.contains(name));
+        self
     }
 
     pub fn last_report(&self) -> Option<&Report> {
@@ -171,6 +204,19 @@ impl Network {
 }
 
 impl Target {
+    fn receive_capacity(&self, operation: Operation, count: u64) -> Result<usize, Failure> {
+        check_limit(count, self.endpoint.receive_bytes)?;
+        self.stream.as_ref().ok_or(Failure::NotConnected)?;
+        if self.eof {
+            return Ok(0);
+        }
+        let count = usize::try_from(count).map_err(|_| Failure::ByteLimit)?;
+        Ok(if operation == Operation::Receive {
+            count.min(READ_CHUNK)
+        } else {
+            count
+        })
+    }
     fn execute(&mut self, request: Request<'_>, out: &mut Outcome) -> Result<(), Failure> {
         let timeout = Duration::from_millis(self.endpoint.timeout_ms.get().into());
         match request {
@@ -197,19 +243,14 @@ impl Target {
                 })?;
             }
             Request::Receive(count) | Request::ReceiveExact(count) => {
-                check_limit(count, self.endpoint.receive_bytes)?;
+                let capacity = self.receive_capacity(out.report.operation, count)?;
                 let stream = self.stream.as_mut().ok_or(Failure::NotConnected)?;
                 if self.eof {
                     out.report.eof = true;
                     return Ok(());
                 }
                 let count = usize::try_from(count).map_err(|_| Failure::ByteLimit)?;
-                let mut buf = [0; 8192];
-                let capacity = if out.report.operation == Operation::Receive {
-                    count.min(buf.len())
-                } else {
-                    count
-                };
+                let mut buf = [0; READ_CHUNK];
                 out.bytes
                     .try_reserve_exact(capacity)
                     .map_err(|_| Failure::AllocationFailed)?;

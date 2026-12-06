@@ -223,6 +223,11 @@ pub enum Operation<R = LocalId> {
     ArrayLength(R),
     ArgumentCount,
     ArgumentGet(R),
+    Tcp {
+        operation: crate::runtime::net::Operation,
+        arguments: Vec<R>,
+        outcome_type: ir::TypeId,
+    },
     ProcessRun {
         request: R,
         request_type: ir::TypeId,

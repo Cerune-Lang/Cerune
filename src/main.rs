@@ -9,11 +9,33 @@ mod program_arguments;
 #[path = "project/commands.rs"]
 mod project;
 mod project_cli;
+mod tcp_cli;
 mod tool_process;
 mod trace_cli;
 
 use cerune_lang::{diagnostic::Diagnostic, modules::Compilation};
 use std::{env, fs, path::PathBuf, process};
+
+fn config_path(args: Vec<String>, flag: &str) -> Result<(Vec<String>, Option<PathBuf>), String> {
+    let mut config = None;
+    let mut rest = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if arg == flag {
+            if config.is_some() {
+                return Err(format!("duplicate {flag}"));
+            }
+            let value = args
+                .next()
+                .filter(|v| !v.is_empty() && !v.starts_with("--"))
+                .ok_or_else(|| format!("{flag} requires a JSON file"))?;
+            config = Some(PathBuf::from(value));
+        } else {
+            rest.push(arg)
+        }
+    }
+    Ok((rest, config))
+}
 
 fn main() {
     if let Err(error) = run() {
@@ -445,7 +467,8 @@ fn run() -> Result<(), String> {
                 Entry::File(_) if command == "run-vm" => (rest, Route::Vm),
                 Entry::File(_) => (rest, Route::Hir),
             };
-            let (rest, process_config) = process_cli::parse(rest)?;
+            let (rest, process_config) = config_path(rest, "--process-config")?;
+            let (rest, tcp_config) = config_path(rest, "--tcp-config")?;
             let (rest, file_root) = file_cli::parse(rest)?;
             let runtime_format = match rest.as_slice() {
                 [] => false,
@@ -455,7 +478,7 @@ fn run() -> Result<(), String> {
                 }
                 _ => {
                     return Err(format!(
-                        "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1]"
+                        "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--tcp-config <json>] [--diagnostic-format runtime-v1]"
                     ));
                 }
             };
@@ -465,7 +488,9 @@ fn run() -> Result<(), String> {
                 requests,
                 files,
             } = match entry {
-                Entry::Project(app) => app.connect(file_root, process_config.is_some())?,
+                Entry::Project(app) => {
+                    app.connect(file_root, process_config.is_some(), tcp_config.is_some())?
+                }
                 Entry::File(file) => project_cli::Loaded {
                     source: read_source(&file)?,
                     requests: None,
@@ -484,6 +509,8 @@ fn run() -> Result<(), String> {
                 process_config,
                 requests.as_ref().map(|r| &r.process_targets),
             )?;
+            let mut network =
+                tcp_cli::connect(tcp_config, requests.as_ref().map(|r| &r.tcp_targets))?;
             if let Some(request) = requests {
                 files = files.restrict_names(request.file_read, request.file_create);
             }
@@ -494,6 +521,10 @@ fn run() -> Result<(), String> {
                 call_depth_limit,
                 trace_event_limit: trace_config.as_ref().map(|c| c.events),
             };
+            let connections = cerune_lang::runtime::HostConnections {
+                processes: processes.as_mut().map(|(p, n)| (p, *n)),
+                network: network.as_mut(),
+            };
             let trace;
             let mut result = if matches!(route, Route::Mir | Route::Ssa) {
                 let mir = render_compilation_result(
@@ -502,13 +533,13 @@ fn run() -> Result<(), String> {
                 )?;
                 if route == Route::Ssa {
                     let ssa = ssa_for(&mir, &source)?;
-                    let (outcome, recorded) = cerune_lang::ssa_executor::run_connected(
+                    let (outcome, recorded) = cerune_lang::ssa_executor::run_with_host_connections(
                         &ssa,
                         &mut stdin,
                         &mut output,
                         &mut files,
                         &program_arguments,
-                        processes.as_mut().map(|(p, n)| (p, *n)),
+                        connections,
                         options,
                     );
                     trace = recorded;
@@ -528,13 +559,13 @@ fn run() -> Result<(), String> {
                         source.render(&error.diagnostic())
                     })
                 } else {
-                    let (outcome, recorded) = cerune_lang::mir_executor::run_connected(
+                    let (outcome, recorded) = cerune_lang::mir_executor::run_with_host_connections(
                         &mir,
                         &mut stdin,
                         &mut output,
                         &mut files,
                         &program_arguments,
-                        processes.as_mut().map(|(p, n)| (p, *n)),
+                        connections,
                         options,
                     );
                     trace = recorded;
@@ -555,13 +586,13 @@ fn run() -> Result<(), String> {
                     })
                 }
             } else if route == Route::Hir {
-                let (outcome, recorded) = cerune_lang::ir_executor::run_connected(
+                let (outcome, recorded) = cerune_lang::ir_executor::run_with_host_connections(
                     &ir,
                     &mut stdin,
                     &mut output,
                     &mut files,
                     &program_arguments,
-                    processes.as_mut().map(|(p, n)| (p, *n)),
+                    connections,
                     options,
                 );
                 trace = recorded;
@@ -583,13 +614,13 @@ fn run() -> Result<(), String> {
             } else {
                 let bytecode =
                     render_compilation_result(cerune_lang::bytecode::lower(&ir), &source)?;
-                let (outcome, recorded) = cerune_lang::run_bytecode_connected(
+                let (outcome, recorded) = cerune_lang::run_bytecode_with_host_connections(
                     &bytecode,
                     &mut stdin,
                     &mut output,
                     &mut files,
                     &program_arguments,
-                    processes.as_mut().map(|(p, n)| (p, *n)),
+                    connections,
                     options,
                 );
                 trace = recorded;
@@ -915,10 +946,10 @@ fn print_help() {
            cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>\n\
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
-           cerune run <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-ir <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-mir <file> [--ssa] [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-vm <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--tcp-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-ir <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--tcp-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-mir <file> [--ssa] [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--tcp-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-vm <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--tcp-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune --version\n\n\
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
          run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\

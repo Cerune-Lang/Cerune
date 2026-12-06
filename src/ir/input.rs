@@ -13,7 +13,7 @@ pub(super) fn first_span(program: &Program) -> Option<Span> {
     );
     span
 }
-pub(super) fn visit_program(
+pub(crate) fn visit_program(
     p: &Program,
     expr: &mut impl FnMut(&Expr),
     stmt: &mut impl FnMut(&Statement),
@@ -187,6 +187,9 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
             }
         }
         ExprKind::Array(values)
+        | ExprKind::Tcp {
+            arguments: values, ..
+        }
         | ExprKind::Call {
             arguments: values, ..
         } => {
