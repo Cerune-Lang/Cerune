@@ -1,3 +1,6 @@
+#[cfg(any(unix, windows))]
+#[path = "project/git_fetch.rs"]
+mod git_fetch;
 use crate::project;
 use std::{
     ffi::OsString,
@@ -84,6 +87,12 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
                 .map_err(|_| "invalid Unicode in Cerune command line")
         })
         .collect::<Result<Vec<_>, _>>()?;
+    if args.first().is_some_and(|s| s == "fetch") {
+        #[cfg(any(unix, windows))]
+        return git_fetch::run(&args[1..]);
+        #[cfg(not(any(unix, windows)))]
+        return Err("project fetch requires a supported host filesystem".into());
+    }
     if args.first().is_some_and(|s| s == "lock") {
         const USAGE: &str = "usage: cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>";
         let [
