@@ -35,6 +35,12 @@ jobs:
           path: compiler-artifacts
       - name: Check archive selection and failure handling
         run: node --test scripts/compiler-archive-smoke.test.cjs
+      - name: Select the system Clang for the two Native release targets
+        if: matrix.host == 'x86_64-pc-windows-msvc' || matrix.host == 'x86_64-unknown-linux-gnu'
+        shell: pwsh
+        run: |
+          $clangPath = (Get-Command clang -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          "CERUNE_SMOKE_CLANG=$clangPath" >> $env:GITHUB_ENV
       - name: Extract and run the packaged compiler
         run: node scripts/compiler-archive-smoke.cjs compiler-plan.json ${{ matrix.host }} compiler-artifacts "${{ runner.temp }}/compiler-archive-smoke"
       - name: Save command results
@@ -44,3 +50,10 @@ jobs:
           name: compiler-smoke-${{ matrix.host }}
           path: ${{ runner.temp }}/compiler-archive-smoke/observations.json
           if-no-files-found: warn
+      - name: Save both verified project distributions
+        if: success() && (matrix.host == 'x86_64-pc-windows-msvc' || matrix.host == 'x86_64-unknown-linux-gnu')
+        uses: actions/upload-artifact@v7
+        with:
+          name: project-distributions-${{ matrix.host }}
+          path: ${{ runner.temp }}/compiler-archive-smoke/project-distributions/
+          if-no-files-found: error

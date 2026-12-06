@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 const {archiveTool} = require('./archive-tool.cjs');
+const {testProjectDistributions} = require('./project-distribution-smoke.cjs');
 const hosts = {
     'x86_64-pc-windows-msvc': ['win32', 'x64', 'windows-2022'],
     'x86_64-unknown-linux-gnu': ['linux', 'x64', 'ubuntu-22.04'],
@@ -112,6 +113,9 @@ function smoke(plan, target, inputDir, outputDir) {
         const count = run(exe, ['project', 'run', 'count', '--manifest', 'Cerune.toml', '--allow-read', '.', '--', '-2'], env, projectDir);
         assert.equal(count.stdout, '-1\n', 'packaged counter output');
         assert.equal(count.stderr, '', 'counter diagnostics');
+        if (target === 'x86_64-pc-windows-msvc' || target === 'x86_64-unknown-linux-gnu') {
+            testProjectDistributions(run, exe, target, process.env.CERUNE_SMOKE_CLANG, out, env);
+        }
         observation.success = true;
         save();
         return observation;
