@@ -487,6 +487,13 @@ fn run() -> Result<(), String> {
             let mut db = db_config.map(db_cli::connect).transpose()?;
             #[cfg(feature = "sqlite")]
             let mut report = None;
+            let resources = cerune_lang::runtime::RunResources {
+                files: &mut files,
+                arguments: &program_arguments,
+                processes: processes.as_mut().map(|(p, n)| (p, *n)),
+                #[cfg(feature = "sqlite")]
+                database: db.as_mut().map(|d| (d, &mut report)),
+            };
             let trace;
             let mut result = if command == "run-mir" {
                 let mir = render_compilation_result(
@@ -495,20 +502,12 @@ fn run() -> Result<(), String> {
                 )?;
                 if ssa {
                     let ssa = ssa_for(&mir, &source)?;
-                    #[cfg(not(feature = "sqlite"))]
-                    use cerune_lang::ssa_executor::run_connected as run_ssa;
-                    #[cfg(feature = "sqlite")]
-                    use cerune_lang::ssa_executor::run_connected_with_database as run_ssa;
-                    let (outcome, recorded) = run_ssa(
+                    let (outcome, recorded) = cerune_lang::ssa_executor::run_with_resources(
                         &ssa,
                         &mut stdin,
                         &mut output,
-                        &mut files,
-                        &program_arguments,
-                        processes.as_mut().map(|(p, n)| (p, *n)),
+                        resources,
                         options,
-                        #[cfg(feature = "sqlite")]
-                        db.as_mut().map(|d| (d, &mut report)),
                     );
                     trace = recorded;
                     outcome.map_err(|error| {
@@ -527,20 +526,12 @@ fn run() -> Result<(), String> {
                         source.render(&error.diagnostic())
                     })
                 } else {
-                    #[cfg(not(feature = "sqlite"))]
-                    use cerune_lang::mir_executor::run_connected as run_mir;
-                    #[cfg(feature = "sqlite")]
-                    use cerune_lang::mir_executor::run_connected_with_database as run_mir;
-                    let (outcome, recorded) = run_mir(
+                    let (outcome, recorded) = cerune_lang::mir_executor::run_with_resources(
                         &mir,
                         &mut stdin,
                         &mut output,
-                        &mut files,
-                        &program_arguments,
-                        processes.as_mut().map(|(p, n)| (p, *n)),
+                        resources,
                         options,
-                        #[cfg(feature = "sqlite")]
-                        db.as_mut().map(|d| (d, &mut report)),
                     );
                     trace = recorded;
                     outcome.map_err(|error| {
@@ -560,20 +551,12 @@ fn run() -> Result<(), String> {
                     })
                 }
             } else if command != "run-vm" {
-                #[cfg(not(feature = "sqlite"))]
-                use cerune_lang::ir_executor::run_connected as run_ir;
-                #[cfg(feature = "sqlite")]
-                use cerune_lang::ir_executor::run_connected_with_database as run_ir;
-                let (outcome, recorded) = run_ir(
+                let (outcome, recorded) = cerune_lang::ir_executor::run_with_resources(
                     &ir,
                     &mut stdin,
                     &mut output,
-                    &mut files,
-                    &program_arguments,
-                    processes.as_mut().map(|(p, n)| (p, *n)),
+                    resources,
                     options,
-                    #[cfg(feature = "sqlite")]
-                    db.as_mut().map(|d| (d, &mut report)),
                 );
                 trace = recorded;
                 outcome.map_err(|error| {
@@ -594,20 +577,12 @@ fn run() -> Result<(), String> {
             } else {
                 let bytecode =
                     render_compilation_result(cerune_lang::bytecode::lower(&ir), &source)?;
-                #[cfg(not(feature = "sqlite"))]
-                use cerune_lang::run_bytecode_connected as run_vm;
-                #[cfg(feature = "sqlite")]
-                use cerune_lang::run_bytecode_connected_with_database as run_vm;
-                let (outcome, recorded) = run_vm(
+                let (outcome, recorded) = cerune_lang::run_bytecode_with_resources(
                     &bytecode,
                     &mut stdin,
                     &mut output,
-                    &mut files,
-                    &program_arguments,
-                    processes.as_mut().map(|(p, n)| (p, *n)),
+                    resources,
                     options,
-                    #[cfg(feature = "sqlite")]
-                    db.as_mut().map(|d| (d, &mut report)),
                 );
                 trace = recorded;
                 outcome.map_err(|error| {

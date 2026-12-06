@@ -46,7 +46,7 @@ impl ExecutionError {
                 function.instructions.as_slice()
             });
 
-        let origin = vm_error.source_override.or_else(|| {
+        let origin = vm_error.source_override.as_deref().copied().or_else(|| {
             instructions
                 .get(vm_error.instruction_index())
                 .map(|instruction| instruction.origin)
@@ -330,24 +330,16 @@ pub fn run_bytecode_connected<
     processes: Option<(&mut runtime::process::Processes<P>, usize)>,
     options: runtime::RunOptions,
 ) -> (Result<(), ExecutionError>, Option<runtime::trace::Trace>) {
-    finish_bytecode_run(
+    run_bytecode_with_resources(
         bytecode,
-        vm::run_connected(
-            bytecode,
-            input,
-            output,
-            files,
-            arguments,
-            processes,
-            options,
-            #[cfg(feature = "sqlite")]
-            None,
-        ),
+        input,
+        output,
+        runtime::RunResources::new(files, arguments, processes),
+        options,
     )
 }
 
-#[cfg(feature = "sqlite")]
-pub fn run_bytecode_connected_with_database<
+pub fn run_bytecode_with_resources<
     R: std::io::Read,
     W: std::io::Write,
     B: runtime::files::Backend,
@@ -356,20 +348,12 @@ pub fn run_bytecode_connected_with_database<
     bytecode: &bytecode::BytecodeProgram,
     input: &mut runtime::input::Input<R>,
     output: &mut runtime::output::Output<W>,
-    files: &mut runtime::files::Files<B>,
-    arguments: &runtime::arguments::Arguments,
-    processes: Option<(&mut runtime::process::Processes<P>, usize)>,
+    resources: runtime::RunResources<'_, B, P>,
     options: runtime::RunOptions,
-    database: Option<(
-        &mut crate::runtime::db::sqlite::Database,
-        &mut Option<crate::runtime::db::Report>,
-    )>,
 ) -> (Result<(), ExecutionError>, Option<runtime::trace::Trace>) {
     finish_bytecode_run(
         bytecode,
-        vm::run_connected(
-            bytecode, input, output, files, arguments, processes, options, database,
-        ),
+        vm::run_connected(bytecode, input, output, resources, options),
     )
 }
 
