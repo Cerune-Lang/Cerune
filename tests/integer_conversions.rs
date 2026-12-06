@@ -76,9 +76,10 @@ fn both_spellings_preserve_the_same_conversion_and_their_source_origin() {
                 span: expected_span,
             }
         );
-        let syntax_name = match expected_syntax {
-            ConversionSyntax::Compact => "compact",
-            ConversionSyntax::Explicit => "explicit",
+        let syntax_name = if spelling == "i64" {
+            "compact"
+        } else {
+            "explicit"
         };
         assert!(
             compile_to_ir_text(&source)

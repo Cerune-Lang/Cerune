@@ -1,0 +1,17 @@
+fn text() -> string {
+    print("text");
+    return concat("桜", "\0\r\n");
+}
+
+fn position() -> i64 {
+    print("index");
+    return 1;
+}
+
+middle: u8 = text()[position()];
+print(middle);
+sample: string = "桜\0\r\n";
+for (mut i: i64 = 0; i < byte_len(sample); i = i + 1) {
+    print(sample[i]);
+}
+print(false && sample[-1] == 0u8);

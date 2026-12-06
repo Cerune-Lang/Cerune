@@ -178,6 +178,7 @@ fn strings_and_examples_match_vm_as_exact_bytes() {
     let Some(c) = NativeC::new() else { return };
     for source in [
         include_str!("../examples/string_values.ceru"),
+        include_str!("../examples/string_byte_index.ceru"),
         include_str!("../examples/string_lookup.ceru"),
         r#"print(""); print("a\0b\n\r\t\"\\??/9\u{1f600}");
             print("\u{e9}" == "e\u{301}"); print("a\0x" != "a\0y");

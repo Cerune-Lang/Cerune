@@ -103,12 +103,16 @@ fn supports_loop_bindings_and_explicit_main() {
 }
 
 #[test]
+fn indexing_a_string_literal_returns_its_utf8_byte() {
+    assert_eq!(run_vm(r#"print("abc"[0]);"#).unwrap(), "97\n");
+}
+
+#[test]
 fn rejects_string_mutation_implicit_conversions_and_unimplemented_operations() {
     for source in [
         r#"value: string = "a"; value = "b";"#,
         r#"mut value: string = "a"; value[0] = "b";"#,
         r#"values: [string; 1] = ["a"]; values[0] = "b";"#,
-        r#"print("abc"[0]);"#,
         r#"print("a" + "b");"#,
         r#"print("a" < "b");"#,
         r#"print(-"a");"#,

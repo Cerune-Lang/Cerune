@@ -38,6 +38,8 @@ pub const FAILURES: &[(&str, &str)] = &[
     ),
     ("print(64i8 << 1);", "integer-overflow"),
     ("print(9223372036854775808u64 << 1);", "integer-overflow"),
+    (r#"print("A"[-1]);"#, "integer-conversion-out-of-range"),
+    (r#"print("桜"[3]);"#, "integer-conversion-out-of-range"),
     ("print(i8(128));", "integer-conversion-out-of-range"),
     ("print(u64(-1));", "integer-conversion-out-of-range"),
     (
