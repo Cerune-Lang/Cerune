@@ -2,6 +2,7 @@
 use super::{ir, machine::*};
 use crate::diagnostic::Diagnostic;
 use sashimi_assembler::program::{Artifact, OriginId, SymbolId};
+use std::collections::HashMap;
 
 /// One LIR operation's source and MIR identity; IDs are local to this Program.
 #[derive(Clone, Debug)]
@@ -17,6 +18,7 @@ pub struct Origin {
 #[derive(Clone, Debug)]
 pub struct NativeProgram {
     pub(super) program: Program,
+    symbol_ids: HashMap<String, SymbolId>,
     origins: Vec<Origin>,
     comments: std::collections::BTreeMap<usize, String>,
     preamble: String,
@@ -27,6 +29,7 @@ impl NativeProgram {
     pub(super) fn new(target: super::Target) -> Self {
         Self {
             program: Program::new(super::machine::target(target)),
+            symbol_ids: HashMap::new(),
             origins: vec![],
             comments: Default::default(),
             preamble: String::new(),
@@ -100,17 +103,33 @@ impl NativeProgram {
         self.push(EntryKind::Instruction(Instruction::new(opcode, operands)));
     }
     pub(super) fn symbol(&mut self, name: &str, linkage: Linkage) -> SymbolId {
-        if let Some((id, s)) = self
+        // Runtime fragments may append declarations directly to the typed Program.
+        // Index each new declaration once, keeping its original SymbolId.
+        for index in self.symbol_ids.len()..self.program.symbols.len() {
+            let symbol = &self.program.symbols[index];
+            let previous = self.symbol_ids.insert(symbol.name.clone(), SymbolId(index));
+            assert!(previous.is_none(), "duplicate symbol {}", symbol.name);
+        }
+        if let Some(&id) = self.symbol_ids.get(name) {
+            assert_eq!(
+                self.program.symbols[id.0].linkage, linkage,
+                "conflicting linkage for {name}"
+            );
+            return id;
+        }
+        self.program.declare(name, linkage)
+    }
+    pub(super) fn rename_symbol(&mut self, from: &str, to: &str, linkage: Linkage) {
+        if let Some(symbol) = self
             .program
             .symbols
-            .iter()
-            .enumerate()
-            .find(|(_, s)| s.name == name)
+            .iter_mut()
+            .find(|s| s.name == from && s.linkage == linkage)
         {
-            assert_eq!(s.linkage, linkage, "conflicting linkage for {name}");
-            SymbolId(id)
-        } else {
-            self.program.declare(name, linkage)
+            symbol.name = to.to_owned();
+            if let Some(id) = self.symbol_ids.remove(from) {
+                self.symbol_ids.insert(to.to_owned(), id);
+            }
         }
     }
     pub(super) fn label(&mut self, name: &str) {
@@ -150,6 +169,20 @@ pub(super) fn address(base: u8, index: Option<(u8, Scale)>, displacement: i128) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn symbol_lookup_tracks_runtime_declarations_and_trace_renames() {
+        let mut out = NativeProgram::new(super::super::Target::X86_64UnknownLinuxGnu);
+        let external = out.program.declare("_Exit", Linkage::External);
+        let entry = out.symbol("main", Linkage::Global);
+        let helper = out.program.declare("helper", Linkage::Local);
+        assert_eq!(out.symbol("helper", Linkage::Local), helper);
+        out.rename_symbol("_Exit", "trace_exit", Linkage::External);
+        out.rename_symbol("main", "trace_program", Linkage::Global);
+        assert_eq!(out.symbol("trace_exit", Linkage::External), external);
+        assert_eq!(out.symbol("trace_program", Linkage::Global), entry);
+        assert_eq!(out.symbol("main", Linkage::Global), SymbolId(3));
+    }
+
     #[test]
     fn encoding_failure_uses_the_source_span_not_a_machine_entry_number() {
         let hir = crate::compile_to_ir("print(7);").unwrap();
