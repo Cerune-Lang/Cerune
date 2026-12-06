@@ -13,6 +13,12 @@ use std::{
 /// Resolve and open only files authorized for this project invocation.
 pub trait ProjectInput {
     fn resolve(&self, path: &Path) -> io::Result<PathBuf>;
+    fn resolve_import(&self, from: &Path, path: &str) -> io::Result<PathBuf> {
+        if path.starts_with("pkg:") {
+            return Err(io::Error::other("no package dependencies configured"));
+        }
+        self.resolve(&from.parent().unwrap_or(Path::new("")).join(path))
+    }
     fn open(&self, path: &Path, entry: bool) -> io::Result<File>;
 }
 
@@ -38,7 +44,11 @@ impl<'a> ProjectChecker<'a> {
     }
 
     pub fn check_library(&mut self, entry: &Path) -> Result<(), String> {
-        self.load_root(entry, ProjectRoot::Library).map(|_| ())
+        self.load_library(entry).map(|_| ())
+    }
+
+    pub fn load_library(&mut self, entry: &Path) -> Result<super::Compilation, String> {
+        self.load_root(entry, ProjectRoot::Library)
     }
 
     pub fn load_checked(&mut self, entry: &Path) -> Result<super::Compilation, String> {

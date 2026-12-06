@@ -388,19 +388,31 @@ fn visit(
                 import.span,
             ));
         }
-        if import.path.is_empty()
-            || import.path.starts_with('/')
-            || import.path.contains(['\\', ':'])
-            || import.path.chars().any(char::is_control)
-            || !import.path.ends_with(".ceru")
+        let package_import = import.path.starts_with("pkg:");
+        if package_import && !matches!(access, SourceAccess::Project(..)) {
+            return Err(Diagnostic::new(
+                "package imports require a project",
+                import.span,
+            ));
+        }
+        if !package_import
+            && (import.path.is_empty()
+                || import.path.starts_with('/')
+                || import.path.contains(['\\', ':'])
+                || import.path.chars().any(char::is_control)
+                || !import.path.ends_with(".ceru"))
         {
             return Err(Diagnostic::new(
                 "import path must be a relative .ceru path using forward slashes",
                 import.span,
             ));
         }
-        let requested = units[index].path.parent().unwrap().join(&import.path);
-        let path = access.resolve(&requested).map_err(|e| {
+        let from = &units[index].path;
+        let path = match access {
+            SourceAccess::Project(files, _) => files.resolve_import(from, &import.path),
+            _ => access.resolve(&from.parent().unwrap().join(&import.path)),
+        }
+        .map_err(|e| {
             Diagnostic::new(format!("cannot import `{}`: {e}", import.path), import.span)
         })?;
         let mut descend = None;

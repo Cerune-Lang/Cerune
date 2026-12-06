@@ -1,3 +1,6 @@
+#[path = "support/example_compilation.rs"]
+mod example_compilation;
+
 use cerune_lang::{
     compile_to_ir,
     mir::{
@@ -191,7 +194,7 @@ fn every_example_constructs_deterministically_and_preserves_baseline_and_operati
         if path.parent() == Some(root.join("examples/source_files").as_path()) {
             continue;
         }
-        let hir = cerune_lang::modules::load(&path).unwrap().to_ir().unwrap();
+        let hir = example_compilation::load(&path).to_ir().unwrap();
         let mir = mir::lower(&hir).unwrap();
         let before = mir.clone();
         let baseline = mir::text::emit(&mir);

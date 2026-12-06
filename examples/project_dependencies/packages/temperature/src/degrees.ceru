@@ -1,0 +1,5 @@
+import "scale.ceru" as scale;
+
+pub fn fahrenheit(celsius: i64) -> i64 {
+    return scale::to_fahrenheit(celsius);
+}

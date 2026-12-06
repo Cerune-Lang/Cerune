@@ -1,3 +1,6 @@
+#[path = "support/example_compilation.rs"]
+mod example_compilation;
+
 use cerune_lang::{
     codegen::x86_64::{self, Target, ir::*, lir},
     compile_to_ir, mir,
@@ -32,7 +35,7 @@ fn examples_have_deterministic_lir_and_machine_generation() {
         if file.parent() == Some(root.join("examples/source_files").as_path()) {
             continue;
         }
-        let hir = cerune_lang::modules::load(&file).unwrap().to_ir().unwrap();
+        let hir = example_compilation::load(&file).to_ir().unwrap();
         let original = mir::lower(&hir).unwrap();
         let ssa = mir::ssa::construct(&original).unwrap();
         let lowered = mir::ssa::lower(&ssa).unwrap();

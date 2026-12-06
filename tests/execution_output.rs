@@ -1,3 +1,6 @@
+#[path = "support/example_compilation.rs"]
+mod example_compilation;
+
 use cerune_lang::{
     compile_to_ir, ir, ir_executor, mir, mir_executor,
     runtime::{
@@ -373,7 +376,7 @@ fn every_runnable_example_matches_existing_captured_output_in_all_executors() {
         if path.parent() == Some(root.join("examples/source_files").as_path()) {
             continue;
         }
-        let hir = cerune_lang::modules::load(&path).unwrap().to_ir().unwrap();
+        let hir = example_compilation::load(&path).to_ir().unwrap();
         let expected = ir_executor::run(&hir);
         for route in 0..4 {
             let mut output = Output::new(Vec::new());

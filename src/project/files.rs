@@ -7,30 +7,33 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use cerune_lang::modules::ProjectInput;
+use crate::modules::ProjectInput;
 struct RegisteredEntry {
     path: PathBuf,
     library: bool,
 }
 
 pub(super) struct ProjectFiles {
-    directory: Dir,
-    roots: Vec<(PathBuf, Dir)>,
+    pub(super) directory: Dir,
+    pub(super) roots: Vec<(PathBuf, Dir)>,
+    pub(super) libraries: HashMap<String, PathBuf>,
     entries: HashMap<(u64, u64), RegisteredEntry>,
+    registered_paths: HashSet<PathBuf>,
 }
 
 impl ProjectFiles {
     /// The directory is supplied by the caller. Manifest roots can only narrow access.
     pub fn new<'a>(
-        directory: &Path,
+        directory: Dir,
         roots: &[String],
-        targets: impl Iterator<Item = &'a super::Target>,
+        targets: impl Iterator<Item = (&'a String, &'a super::Target)>,
     ) -> io::Result<Self> {
-        let directory = Dir::open_ambient_dir(directory, cap_std::ambient_authority())?;
         let mut files = ProjectFiles {
             directory,
             roots: Vec::new(),
+            libraries: HashMap::new(),
             entries: HashMap::new(),
+            registered_paths: HashSet::new(),
         };
         let mut root_ids = HashSet::new();
         for root in roots {
@@ -42,10 +45,14 @@ impl ProjectFiles {
             }
             files.roots.push((path, dir));
         }
-        for target in targets {
+        for (name, target) in targets {
             let entry = &target.entry;
             let path = files.directory.canonicalize(entry)?;
             let (_, id) = files.open_regular(&path)?;
+            if target.kind == "library" {
+                files.libraries.insert(name.clone(), path.clone());
+            }
+            files.registered_paths.insert(path.clone());
             let registered = RegisteredEntry {
                 path,
                 library: target.kind == "library",
@@ -103,7 +110,10 @@ impl ProjectInput for ProjectFiles {
             (false, Some(registered)) if !registered.library => {
                 Err(io::Error::other("cannot import a project entry"))
             }
-            (true, registered) if registered.is_none_or(|registered| registered.path != path) => {
+            (_, registered)
+                if (entry || self.registered_paths.contains(path))
+                    && registered.is_none_or(|registered| registered.path != path) =>
+            {
                 Err(io::Error::other("project entry changed since registration"))
             }
             _ => Ok(file),

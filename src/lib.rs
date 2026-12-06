@@ -14,6 +14,7 @@ pub mod mir;
 pub mod mir_executor;
 pub mod modules;
 pub mod parser;
+pub mod project;
 pub mod runtime;
 pub mod semantic;
 pub mod source;

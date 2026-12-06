@@ -61,6 +61,7 @@ pub fn run(
             .iter()
             .any(|k| built[*k] != plan[*k])
         || built["roots"] != plan["source_read"]["roots"]
+        || built["dependencies"] != plan["source_read"]["dependencies"]
     {
         return Err(
             "build does not match the planned project, application, entry, roots and target".into(),
