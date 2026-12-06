@@ -80,6 +80,21 @@ The first command writes a new candidate file. The second checks the supplied `C
 
 With a read grant, checking, running, testing and building verify every dependency library before using its recorded text and import destinations. Application sources remain editable. The root project's setting selects verification for the whole graph. Displaying a plan only reads its configuration. The lock file can occupy up to 4 MiB. Reading the library files uses the usual source limits.
 
+## Use a library published in Git
+
+The [Git temperature example](../../examples/project_dependencies/Cerune.git.toml) converts 20 Celsius to 68 Fahrenheit using a library at an earlier commit. Run these commands from `examples/project_dependencies`, replacing `<git-path>` with the path to the Git executable.
+
+```sh
+cerune project fetch --allow-git https://github.com/Cerune-Lang/Cerune.git --subdir examples/project_dependencies/packages/temperature --rev dfa3fa8ca171d8578f54ddf5e9ed1ee3b6f80b53 --git <git-path> -o temperature.tar
+cerune project run report --manifest Cerune.git.toml --allow-read .
+```
+
+- **Fetch.** Git fetches the named commit from the authorized HTTPS repository. Cerune saves the Git archive to a new file. Omit `--subdir` for a library with its manifest at the repository root. To use a local repository, replace `--allow-git <URL>` with `--mirror <directory> --url <URL>`. In this case the author supplies the recorded upstream URL. Fetch requests Git protocol v2 and the exact commit ID, even after the branch advances. A remote that cannot supply that ID produces a fetch failure.
+- **Pin.** Copy the reported `path` and `git` values into the dependency declaration. The revision is the full commit ID and `sha256` covers the entire tar. A Git version or export attribute that changes the archive bytes produces a different digest for review.
+- **Use offline.** Copy the archive together with the project. Checking, running, testing and building then work without Git or a network connection. Cerune compares the tar SHA-256 and the commit ID in Git’s archive header, then extracts regular files and directories into temporary storage. All dependency archives together may occupy 64 MiB. Each tar permits up to 4,096 entries, including the Git header. A dependency lock records the archive pins, the source bytes actually read and the resolved imports.
+
+Aliases for one URL and subdirectory share the same library types when the revision and archive digest match. Conflicting versions are diagnosed during dependency resolution. Use an explicitly selected local mirror for authenticated repositories. [Git archive format](https://git-scm.com/docs/git-archive)
+
 ## Check all targets before execution
 
 ```sh

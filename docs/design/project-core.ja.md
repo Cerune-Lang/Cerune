@@ -98,6 +98,21 @@ cerune project run report --manifest Cerune.locked.toml --allow-read .
 
 `check`・`run`・テスト・ビルドは利用者の読取り許可を受け、アプリを処理する前に全依存のライブラリを確かめます。処理には照合済みの本文と import 先を使います。アプリ側の本文は引き続き編集できます。照合の対象は起点プロジェクトの設定で選びます。計画表示は設定を読むだけです。ロックファイルの上限は4 MiBで、ライブラリの読込みには通常のソース上限を適用します。
 
+## Git で公開したライブラリを使う
+
+[Git 版の温度変換例](../../examples/project_dependencies/Cerune.git.toml)は、以前のコミットにあるライブラリで摂氏20度を華氏68度に変換します。`examples/project_dependencies` で次のコマンドを実行します。`<git-path>` には Git の実行ファイルを指定してください。
+
+```sh
+cerune project fetch --allow-git https://github.com/Cerune-Lang/Cerune.git --subdir examples/project_dependencies/packages/temperature --rev dfa3fa8ca171d8578f54ddf5e9ed1ee3b6f80b53 --git <git-path> -o temperature.tar
+cerune project run report --manifest Cerune.git.toml --allow-read .
+```
+
+- **取得する。** `fetch` は指定した HTTPS リポジトリからコミットを取得し、Git が書き出した tar を新しいファイルに保存します。ルートに `Cerune.toml` がある場合は `--subdir` を省略できます。手元のリポジトリを使うときは `--allow-git <URL>` を `--mirror <ディレクトリ> --url <URL>` に置き換えます。このとき URL は作者が記録する取得元です。Git に通信プロトコル v2 を指定し、ブランチが先へ進んだ後も固定コミットの ID を要求します。取得先がその ID を提供できない場合は失敗として報告します。
+- **固定する。** `fetch` が返す `path` と `git` の値を依存宣言に記入します。`rev` は完全なコミット ID、`sha256` は tar 全体のハッシュです。Git のバージョンや配布用の属性で tar の内容が変わった場合は、以前のハッシュとの差を確認できます。
+- **オフラインで使う。** アプリと tar を一緒にコピーすれば、Git やネットワーク接続を用意せずにチェック・実行・テスト・ビルドできます。Cerune は tar の SHA-256 と Git がヘッダーに書いたコミット ID を照合し、通常ファイルとディレクトリだけを一時ディレクトリに展開します。全依存の tar は合計64 MiB、各 tar はヘッダーを含めて4,096件までです。ロックを使う場合は取得元・コミット・ハッシュに加え、実際に読んだソースと import 先も記録します。
+
+同じ URL とサブディレクトリから取得したライブラリを複数の名前で使う場合、コミットとハッシュが一致したときに同じ型として扱います。異なる版を指定すると、依存の解決時に診断します。認証が必要なリポジトリには、利用者が用意したミラーを指定できます。[Git の tar 出力](https://git-scm.com/docs/git-archive)
+
 ## 登録名でアプリを起動する
 
 ```sh
