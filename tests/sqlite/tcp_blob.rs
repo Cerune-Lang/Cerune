@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/sqlite/tcp_blob.ceru");
 const PACKET: [u8; 4] = [0, 255, 13, 10];
 
 fn stored(path: &Path) -> Vec<Vec<u8>> {
@@ -31,98 +32,163 @@ fn tcp_reply_follows_sqlite_commit_on_each_route() {
         &["run-mir", "--ssa"],
         &["run-vm"],
     ] {
-        for (input, write, stdout) in [
-            (&PACKET[..], true, "4\nOk{}\n"),
-            (&PACKET[..], false, "permission-denied\nOk{}\n"),
-            (&PACKET[..2], true, "short packet\nOk{}\n"),
-        ] {
-            let dir = database_directory();
-            let path = dir.path().join("test.sqlite");
-            Connection::open(&path)
-                .unwrap()
-                .execute("CREATE TABLE packets(payload BLOB NOT NULL)", [])
-                .unwrap();
-            let db = dir.path().join("db.json");
-            fs::write(
-                &db,
-                json!({"schema":"cerune-sqlite-config-v1","path":path,
+        check_exchange(&route.join(" "), || {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
+            cmd.arg(route[0]).arg(EXAMPLE).args(&route[1..]);
+            cmd
+        });
+    }
+}
+
+fn check_exchange(route: &str, command: impl Fn() -> Command) {
+    for (input, write, stdout) in [
+        (&PACKET[..], true, "4\nOk{}\n"),
+        (&PACKET[..], false, "permission-denied\nOk{}\n"),
+        (&PACKET[..2], true, "short packet\nOk{}\n"),
+    ] {
+        let dir = database_directory();
+        let path = dir.path().join("test.sqlite");
+        Connection::open(&path)
+            .unwrap()
+            .execute("CREATE TABLE packets(payload BLOB NOT NULL)", [])
+            .unwrap();
+        let db = dir.path().join("db.json");
+        fs::write(
+            &db,
+            json!({"schema":"cerune-sqlite-config-v1","path":path,
                 "permissions":{"read":true,"write":write,"ddl":false},
                 "limits":{"statements":1,"sql_bytes":256,"parameters":1,"parameter_bytes":8,
                 "rows":4,"cells":4,"result_bytes":64,"work_units":100}})
-                .to_string(),
-            )
-            .unwrap();
-            let tcp = dir.path().join("tcp.json");
-            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-            listener.set_nonblocking(true).unwrap();
-            fs::write(
-                &tcp,
-                json!({"schema":"cerune-tcp-config-v1","endpoints":[{
+            .to_string(),
+        )
+        .unwrap();
+        let tcp = dir.path().join("tcp.json");
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        fs::write(
+            &tcp,
+            json!({"schema":"cerune-tcp-config-v1","endpoints":[{
                 "name":"peer","address":listener.local_addr().unwrap(),"send_bytes":4,
                 "receive_bytes":4,"timeout_ms":3000}]})
-                .to_string(),
-            )
-            .unwrap();
-            let expected = if write && input.len() == 4 {
-                &PACKET[..]
-            } else {
-                &[]
-            };
-            thread::scope(|scope| {
-                let peer = scope.spawn(|| {
-                    let deadline = Instant::now() + Duration::from_secs(10);
-                    let mut socket = loop {
-                        match listener.accept() {
-                            Ok((socket, _)) => break socket,
-                            Err(e)
-                                if e.kind() == std::io::ErrorKind::WouldBlock
-                                    && Instant::now() < deadline =>
-                            {
-                                thread::sleep(Duration::from_millis(5))
-                            }
-                            Err(e) => panic!("waiting for {route:?}: {e}"),
+            .to_string(),
+        )
+        .unwrap();
+        let expected = if write && input.len() == 4 {
+            &PACKET[..]
+        } else {
+            &[]
+        };
+        thread::scope(|scope| {
+            let peer = scope.spawn(|| {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let mut socket = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(e)
+                            if e.kind() == std::io::ErrorKind::WouldBlock
+                                && Instant::now() < deadline =>
+                        {
+                            thread::sleep(Duration::from_millis(5))
                         }
-                    };
-                    socket.set_nonblocking(false).unwrap();
-                    socket
-                        .set_read_timeout(Some(Duration::from_secs(5)))
-                        .unwrap();
-                    socket.write_all(input).unwrap();
-                    socket.shutdown(Shutdown::Write).unwrap();
-                    if !expected.is_empty() {
-                        let mut reply = [0; 4];
-                        socket.read_exact(&mut reply).unwrap();
-                        assert_eq!(reply, PACKET);
-                        assert_eq!(stored(&path), [PACKET.to_vec()]);
+                        Err(e) => panic!("waiting for {route:?}: {e}"),
                     }
-                    let mut extra = [0];
-                    assert_eq!(socket.read(&mut extra).unwrap(), 0);
-                });
-                let result = Command::new(env!("CARGO_BIN_EXE_cerune"))
-                    .arg(route[0])
-                    .arg(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/examples/sqlite/tcp_blob.ceru"
-                    ))
-                    .args(&route[1..])
-                    .arg("--db-config")
-                    .arg(&db)
-                    .arg("--tcp-config")
-                    .arg(&tcp)
-                    .output()
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
-                assert!(
-                    result.status.success(),
-                    "{route:?}: {}",
-                    String::from_utf8_lossy(&result.stderr)
-                );
-                assert_eq!(result.stdout, stdout.as_bytes(), "{route:?}");
-                assert!(result.stderr.is_empty());
-                peer.join().unwrap();
+                socket.write_all(input).unwrap();
+                socket.shutdown(Shutdown::Write).unwrap();
+                if !expected.is_empty() {
+                    let mut reply = [0; 4];
+                    socket.read_exact(&mut reply).unwrap();
+                    assert_eq!(reply, PACKET);
+                    assert_eq!(stored(&path), [PACKET.to_vec()]);
+                }
+                let mut extra = [0];
+                assert_eq!(socket.read(&mut extra).unwrap(), 0);
             });
-            if expected.is_empty() {
-                assert!(stored(&path).is_empty());
-            }
+            let result = command()
+                .arg("--db-config")
+                .arg(&db)
+                .arg("--tcp-config")
+                .arg(&tcp)
+                .arg("--")
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{route:?}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            assert_eq!(result.stdout, stdout.as_bytes(), "{route:?}");
+            assert!(result.stderr.is_empty());
+            peer.join().unwrap();
+        });
+        if expected.is_empty() {
+            assert!(stored(&path).is_empty());
         }
     }
+}
+
+#[test]
+#[ignore = "requires Clang and a static library containing the SQLite and TCP ABIs"]
+fn generated_c_stores_and_replies_after_commit() {
+    let dir = database_directory();
+    let source = dir.path().join("packet.c");
+    let target = std::env::var("CERUNE_TEST_TCP_TARGET").unwrap();
+    let windows = target == "x86_64-pc-windows-msvc";
+    let exe = dir
+        .path()
+        .join(if windows { "packet.exe" } else { "packet" });
+    let emit = Command::new(env!("CARGO_BIN_EXE_cerune"))
+        .args(["emit-c", EXAMPLE, "--target", &target, "-o"])
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(
+        emit.status.success(),
+        "{}",
+        String::from_utf8_lossy(&emit.stderr)
+    );
+    let mut link = Command::new(std::env::var_os("CERUNE_TEST_TCP_CLANG").unwrap());
+    link.arg(format!("--target={target}")).arg("-std=c11");
+    if windows {
+        link.args([
+            "-D_CRT_SECURE_NO_WARNINGS",
+            "-fms-runtime-lib=dll",
+            "-Wl,/nodefaultlib:libcmt",
+        ]);
+    }
+    link.arg(source)
+        .arg(std::env::var_os("CERUNE_TEST_TCP_RUNTIME").unwrap());
+    match target.as_str() {
+        "x86_64-pc-windows-msvc" => link.args([
+            "-lmsvcrt",
+            "-lkernel32",
+            "-lntdll",
+            "-luserenv",
+            "-lws2_32",
+            "-ldbghelp",
+            "-ladvapi32",
+            "-lbcrypt",
+        ]),
+        "x86_64-unknown-linux-gnu" => link.args([
+            "-lgcc_s",
+            "-lutil",
+            "-lrt",
+            "-lpthread",
+            "-lm",
+            "-ldl",
+            "-lc",
+        ]),
+        _ => panic!("unsupported target {target}"),
+    };
+    let result = link.arg("-o").arg(&exe).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    check_exchange("generated C", || {
+        let mut cmd = Command::new(&exe);
+        cmd.arg("--cerune-runtime-v1");
+        cmd
+    });
 }

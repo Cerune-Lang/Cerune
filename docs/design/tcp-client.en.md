@@ -36,4 +36,19 @@ Pass the configuration above with `cerune run examples/network/echo.ceru --tcp-c
 
 HIR, MIR, SSA and the VM can run the example. The IR and bytecode show distinct `tcp.receive` and `tcp.receive_exact` operations. In Rust, `Network::last_report()` exposes the last operation, registration index, caller NodeId, SourceId and span, counts, EOF and failure. The program owns the received bytes. The runtime reserves the result array before reading from the socket. Exceeding the array heap limit stops execution at reservation.
 
-Generated C, LLVM, QBE, WAT and Native support is pending. These emitters diagnose the operation and its source position when the program imports the module. [Example](../../examples/network/README.en.md), [route comparisons](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).
+## Running generated C
+
+Generated C calls the same Rust runtime as HIR, MIR, SSA and the VM. The commands below build [echo.ceru](../../examples/network/echo.ceru) on x86-64 Linux GNU. The peer sends a one-byte greeting, waits for four bytes, then echoes them.
+
+```sh
+cargo rustc --locked --lib --target x86_64-unknown-linux-gnu --features tcp-c-abi --crate-type staticlib
+cerune emit-c examples/network/echo.ceru --target x86_64-unknown-linux-gnu -o echo.c
+clang --target=x86_64-unknown-linux-gnu -std=c11 echo.c target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o echo
+./echo --cerune-runtime-v1 --tcp-config tcp.json --
+```
+
+For x86-64 Windows MSVC, select `x86_64-pc-windows-msvc` when emitting and linking, and use the matching `cerune_lang.lib`. The [generated C test](../../tests/tcp_client/generated.rs) lists the Windows linker arguments. Arguments following `--` at launch go to the program.
+
+Before reading the socket, generated C queries the required capacity and allocates the Cerune result array. A timeout after a partial read preserves the received bytes. Call `cerune_tcp_v1_last_report` to inspect the caller’s location and transfer counts. [Public header](../../src/runtime/net/abi/cerune_tcp_v1.h)
+
+LLVM, QBE, WAT and Native support is pending. These routes diagnose the TCP operation during code generation. [Route comparison tests](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).

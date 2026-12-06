@@ -17,62 +17,82 @@ fn example_uses_first_read_then_exact_and_keeps_a_short_eof_prefix() {
         ("run-mir", &["--ssa"]),
         ("run-vm", &[]),
     ] {
-        for short in [false, true] {
-            let dir = tempfile::tempdir().unwrap();
-            let config = dir.path().join("tcp.json");
-            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-            let address = listener.local_addr().unwrap();
-            fs::write(
-                &config,
-                serde_json::to_vec(&serde_json::json!({
-                    "schema":"cerune-tcp-config-v1","endpoints":[{"name":"echo","address":address,
-                    "send_bytes":4,"receive_bytes":100,"timeout_ms":3000}]
-                }))
-                .unwrap(),
-            )
-            .unwrap();
-            let peer = thread::spawn(move || {
-                let (mut socket, _) = listener.accept().unwrap();
-                socket
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .unwrap();
-                socket.write_all(&[42]).unwrap();
-                let mut data = [0; 4];
-                socket.read_exact(&mut data).unwrap();
-                assert_eq!(data, [0, 255, 13, 10]);
-                socket.write_all(&data[..2]).unwrap();
-                if !short {
-                    socket.write_all(&data[2..]).unwrap();
-                }
-                socket.shutdown(Shutdown::Write).unwrap();
-                assert_eq!(socket.read(&mut data).unwrap(), 0);
-            });
-            let result = Command::new(env!("CARGO_BIN_EXE_cerune"))
-                .args([command, EXAMPLE])
-                .args(options)
-                .arg("--tcp-config")
-                .arg(config)
-                .output()
-                .unwrap();
-            assert!(
-                result.status.success(),
-                "{command} {options:?}: {}",
-                String::from_utf8_lossy(&result.stderr)
+        for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+            echo_exchange(
+                Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .args([command, EXAMPLE])
+                    .args(options),
+                reply,
             );
-            let expected = if short {
-                "[42]\n[0, 255]\n2\ntrue\nOk{}\n"
-            } else {
-                "[42]\n[0, 255, 13, 10]\n4\nfalse\nOk{}\n"
-            };
-            assert_eq!(
-                String::from_utf8(result.stdout).unwrap(),
-                expected,
-                "{command} {options:?}"
-            );
-            peer.join().unwrap();
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reply {
+    Complete,
+    EarlyEof,
+    Timeout,
+}
+
+fn echo_exchange(command: &mut Command, reply: Reply) {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("tcp.json");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    fs::write(
+        &config,
+        serde_json::to_vec(&serde_json::json!({
+            "schema":"cerune-tcp-config-v1","endpoints":[{"name":"echo","address":address,
+            "send_bytes":4,"receive_bytes":100,"timeout_ms":if reply==Reply::Timeout{1000}else{3000}}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let peer = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        socket.write_all(&[42]).unwrap();
+        let mut data = [0; 4];
+        socket.read_exact(&mut data).unwrap();
+        assert_eq!(data, [0, 255, 13, 10]);
+        socket.write_all(&data[..2]).unwrap();
+        if reply == Reply::Complete {
+            socket.write_all(&data[2..]).unwrap();
+        }
+        if reply != Reply::Timeout {
+            socket.shutdown(Shutdown::Write).unwrap();
+        }
+        assert_eq!(socket.read(&mut data).unwrap(), 0);
+    });
+    let result = command
+        .arg("--tcp-config")
+        .arg(config)
+        .arg("--")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{command:?}: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let expected = match reply {
+        Reply::Complete => "[42]\n[0, 255, 13, 10]\n4\nfalse\nOk{}\n",
+        Reply::EarlyEof => "[42]\n[0, 255]\n2\ntrue\nOk{}\n",
+        Reply::Timeout => "[42]\n[0, 255]\n2\nfalse\nTimedOut{}\nOk{}\n",
+    };
+    assert_eq!(
+        String::from_utf8(result.stdout).unwrap(),
+        expected,
+        "{command:?}"
+    );
+    peer.join().unwrap();
+}
+
+#[path = "tcp_client/generated.rs"]
+mod generated;
 
 #[test]
 fn omitted_configuration_returns_unregistered_in_every_executor() {
@@ -188,8 +208,14 @@ fn receive_report_points_to_the_same_cerune_call_on_every_route() {
 #[test]
 fn generated_routes_identify_the_unavailable_tcp_operation() {
     let source = include_str!("../examples/network/echo.ceru");
+    let error = cerune_lang::compile_to_c(source).unwrap_err();
+    assert!(
+        error
+            .message()
+            .contains("requires an explicit --target and TCP runtime archive")
+    );
+    assert!(error.primary_span().is_some());
     for (route, result) in [
-        ("C", cerune_lang::compile_to_c(source)),
         ("LLVM", cerune_lang::compile_to_llvm(source)),
         ("QBE", cerune_lang::compile_to_qbe(source)),
         ("WAT", cerune_lang::compile_to_wat(source)),

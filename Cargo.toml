@@ -102,3 +102,4 @@ libc = "0.2"
 sqlite = ["dep:rusqlite"]
 process-c-abi = []
 sqlite-c-abi = ["sqlite"]
+tcp-c-abi = []

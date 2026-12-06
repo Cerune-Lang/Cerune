@@ -21,6 +21,7 @@ pub(super) fn lower_with_call_limit(
                 .first_file_span()
                 .or(program.first_process_span())
                 .or(program.first_database_span())
+                .or_else(|| crate::codegen::support::first_tcp(program).map(|(_, span)| span))
                 .map(|_| program.string_heap_limit)
         }),
         uses_write: crate::codegen::display::uses_write(program),
@@ -467,9 +468,13 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
         cerune_ir::ExprKind::DatabaseRun { request } => ExprKind::DatabaseRun {
             request: Box::new(lower_expr(request)),
         },
-        cerune_ir::ExprKind::Tcp { .. } => {
-            unreachable!("TCP operations are checked before lowering")
-        }
+        cerune_ir::ExprKind::Tcp {
+            operation,
+            arguments,
+        } => ExprKind::Tcp {
+            operation: *operation,
+            arguments: arguments.iter().map(lower_expr).collect(),
+        },
         cerune_ir::ExprKind::ProcessRun { request } => ExprKind::ProcessRun {
             request: Box::new(lower_expr(request)),
         },

@@ -29,6 +29,15 @@ pub struct Module {
     pub statements: Vec<Statement>,
 }
 
+impl Module {
+    pub(super) fn definition(&self, id: usize) -> &TypeDefinition {
+        self.type_definitions
+            .iter()
+            .find(|d| d.id == id)
+            .expect("C IR type definition")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
     /// 暗黙のmain呼出しと関数末尾の復帰が指す宣言位置。
@@ -197,6 +206,10 @@ impl From<&crate::ir::Expr> for Origin {
 pub enum ExprKind {
     DatabaseRun {
         request: Box<Expr>,
+    },
+    Tcp {
+        operation: crate::runtime::net::Operation,
+        arguments: Vec<Expr>,
     },
     ProcessRun {
         request: Box<Expr>,

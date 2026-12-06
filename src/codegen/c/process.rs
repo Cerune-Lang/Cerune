@@ -1,19 +1,13 @@
 //! 共通runtimeへの要求変換・予約・実行・返却値変換を生成物に残します。
 use super::{
     Target,
-    ir::{Module, Type, TypeDefinition},
+    ir::{Module, Type},
 };
 use std::fmt::Write;
-mod entry;
-pub(super) fn entry(files: bool, processes: bool, database: bool) -> String {
-    entry::emit(files, processes, database)
-}
-fn definition(m: &Module, id: usize) -> &TypeDefinition {
-    m.type_definitions.iter().find(|d| d.id == id).unwrap()
-}
 fn field(m: &Module, id: usize, name: &str) -> (String, Type) {
     let name = super::lower::storage_field_name(name);
-    let f = definition(m, id)
+    let f = m
+        .definition(id)
         .fields
         .iter()
         .find(|f| f.name == name)
@@ -38,7 +32,7 @@ fn tag(m: &Module, id: usize, names: &[&str], value: &str, variants: &[&str], s:
     let (p, Type::Named(t)) = path(m, id, "result", names) else {
         unreachable!()
     };
-    let d = definition(m, t);
+    let d = m.definition(t);
     let f = super::lower::storage_field_name("$tag");
     writeln!(s, "    switch ((uint64_t)({value})) {{").unwrap();
     for (n, name) in variants.iter().enumerate() {

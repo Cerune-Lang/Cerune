@@ -148,6 +148,9 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
             fields.iter_mut().map(|field| &mut field.value).collect()
         }
         ExprKind::Array(values)
+        | ExprKind::Tcp {
+            arguments: values, ..
+        }
         | ExprKind::Call {
             arguments: values, ..
         } => values.iter_mut().collect(),
@@ -239,6 +242,7 @@ fn observable(expr: &Expr) -> bool {
         | ExprKind::FileReadBytes { .. }
         | ExprKind::FileReadText { .. }
         | ExprKind::DatabaseRun { .. }
+        | ExprKind::Tcp { .. }
         | ExprKind::ProcessRun { .. }
         | ExprKind::ReadLine { .. }
         | ExprKind::Call { .. }
