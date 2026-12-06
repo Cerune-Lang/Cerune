@@ -163,7 +163,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Unsigned integers | `u8`, `u16`, `u32`, `u64` |
 | Floating point | `f32`, `f64` |
 | Boolean | `bool` (`true` / `false`) |
-| Strings | Immutable UTF-8 `string`; printing, equality, `byte_len`, concatenation with `concat` |
+| Strings | Immutable UTF-8 `string`; printing, equality, byte lengths and indexed byte reads, Unicode scalar counts, concatenation with `concat` |
 
 ### Syntax and Operations
 
@@ -181,14 +181,14 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Control flow | `if` / `else`, `while`, `for`, array `for … in`, `break` / `continue` |
 | Constants | Typed `const`, compile-time evaluation, shared with `pub const` |
 | Modules | Explicit imports, namespaces, `pub` visibility |
-| Standard operations | Line input in `std:io`, arguments in `std:env`, i64 parsing in `std:num`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
+| Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
 
 **Arithmetic rules:** No implicit numeric conversions. Integer overflow, invalid integer division, out-of-bounds access, failed exact conversions, and out-of-range rounded results stop execution. Explicit saturation clamps to the type's endpoints. Floating-point arithmetic rounds.
 
 **Main limitations / not yet implemented:**
 
-- **Language:** Public string indexing, character counting and numeric parsing beyond i64, dynamic-array growth and borrowing, catching runtime stops, and generic `Option`/`Result`.
+- **Language:** String `text[i]` syntax, floating-point parsing, dynamic-array growth and borrowing, catching runtime stops, and generic `Option`/`Result`.
 - **I/O and modules:** Network I/O APIs, module re-exports, and package management.
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
 

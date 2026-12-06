@@ -201,7 +201,7 @@ Supported escapes inside strings are:
 
 `==` and `!=` compare the entire contents. Comparison is case-sensitive and does not normalize Unicode. Visually identical text with different character sequences remains distinct. `"a\0b"` is not treated as `"a"`.
 
-String indexing, character counts, ordering, and numeric conversions are not implemented. Strings do not implicitly convert to or from other types.
+`byte_len(text)` counts UTF-8 bytes. `scalar_count(text)` in `std:string` counts Unicode scalar values and returns an `i64`. `"桜"` occupies three bytes and counts as one scalar, while `"e\u{301}"` occupies three bytes and counts as two. NUL, CR and LF each count as one. Use `byte_at` in the same module to read an individual byte. String ordering and implicit numeric conversions are unsupported.
 
 `print` writes the contents unchanged and appends LF. In contrast, textual Cerune IR and bytecode escape line breaks and control characters. Decoded values are kept distinct from the UTF-8 byte range (Span) of the original quoted spelling.
 
@@ -488,6 +488,10 @@ Explicitly import the bundled module with `import "std:io" as io;` and call `io:
 Currently available through HIR/MIR/SSA/VM Rust input connection APIs. [CLI and generated C/LLVM/QBE/Native stdin](../design/stdin-connections.en.md) are also available. [Versioned WAT input hosts](../design/wat-input-host.en.md) are also implemented. **Windows console input remains unsupported.** Standard modules are not searched through files or environment variables; emit-sources exposes their text, types can be inspected in IR, and source origins remain observable. See [resolution and execution examples](../design/standard-modules.en.md) and the [consumption/failure contract](../design/line-input.en.md).
 
 ### Explicit integer parsing
+
+`num::parse_u64(text)` returns `num::ParseU64`. The largest `Value { value: u64 }` is 18446744073709551615. `-0` yields zero, negative nonzero values yield `OutOfRange {}`, and malformed suffixes yield `InvalidFormat {}`.
+
+Use `parse_i8`, `parse_u8`, `parse_i16`, `parse_u16`, `parse_i32` and `parse_u32` for 8-, 16- and 32-bit integers. For example, `parse_u8("255")` returns `Value { value: 255u8 }` and `parse_u8("256")` returns `OutOfRange {}`.
 
 Import `"std:num" as num` and call `num::parse_i64(text: string) -> num::ParseI64`. Results are `Value { value: i64 }`, `InvalidFormat {}` and `OutOfRange {}`. Validate the complete ASCII grammar `-?[0-9]+` before checking the i64 range. Leading zeros are allowed and `-0` is zero. `+`, whitespace, line endings, NUL and non-ASCII digits are rejected without mutation or normalization.
 

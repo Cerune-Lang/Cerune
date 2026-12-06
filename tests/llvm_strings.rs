@@ -310,6 +310,7 @@ fn bytes_equality_and_mixed_output_match_vm_and_c() {
     native.matches(string_cases::CASES[0].0, string_cases::CASES[0].1);
     native.matches(string_cases::UNUSED_DEFAULT, "1\ntrue\n");
     native.matches(string_cases::BYTE_LENGTH.0, string_cases::BYTE_LENGTH.1);
+    native.matches(string_cases::SCALAR_COUNT.0, string_cases::SCALAR_COUNT.1);
     for source in [
         include_str!("../examples/string_values.ceru"),
         include_str!("../examples/string_lookup.ceru"),

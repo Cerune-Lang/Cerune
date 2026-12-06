@@ -163,7 +163,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 符号なし整数 | `u8`・`u16`・`u32`・`u64` |
 | 浮動小数点 | `f32`・`f64` |
 | 真偽値 | `bool`（`true` / `false`） |
-| 文字列 | 不変なUTF-8の`string`。表示、等値比較、`byte_len`、`concat`による連結 |
+| 文字列 | 不変なUTF-8の`string`。表示、等値比較、バイト数・バイト添字、Unicodeスカラー値の個数、`concat`による連結 |
 
 ### 構文・操作
 
@@ -181,14 +181,14 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 制御構文 | `if` / `else`、`while`・`for`・配列の`for … in`、`break` / `continue` |
 | 定数 | 型付き`const`、コンパイル時評価、`pub const`で共有 |
 | モジュール | 明示的なimport、名前空間、`pub`による公開範囲 |
-| 標準操作 | `std:io`の行入力、`std:env`の引数取得、`std:num`のi64読取り、`std:fs`の読取り・新規保存（Windows/Linux、明示した作業ディレクトリ） |
+| 標準操作 | `std:io`の行入力、`std:env`の引数取得、`std:num`の全8整数型の10進読取り、`std:fs`の読取り・新規保存（Windows/Linux、明示した作業ディレクトリ） |
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
 
 **計算の規則：** 暗黙の数値変換はありません。整数の桁あふれ、不正な整数除算、範囲外参照、正確な変換で値を保てない場合や、丸め後に範囲を超える場合は停止します。飽和を明示すると型の端へ収めます。浮動小数点計算には丸めがあります。
 
 **主な未実装・制限：**
 
-- **言語機能：** 文字列の公開添字参照・文字数取得・i64以外の数値読取り、動的配列の伸長・借用、実行時停止の捕捉、汎用`Option`/`Result`。
+- **言語機能：** 文字列の `text[i]` 構文、浮動小数点数の文字列からの読取り、動的配列の伸長・借用、実行時停止の捕捉、汎用`Option`/`Result`。
 - **入出力・モジュール：** ネットワークI/O、モジュールの再エクスポート、パッケージ管理。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 

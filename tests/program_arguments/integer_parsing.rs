@@ -14,6 +14,17 @@ fn expected(text: &str) -> String {
     }
 }
 
+fn expected_u64(text: &str) -> String {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return "InvalidFormat{}\n".into();
+    }
+    match digits.parse::<u64>() {
+        Ok(n) if n == 0 || !text.starts_with('-') => format!("Value{{value: {n}}}\n"),
+        _ => "OutOfRange{}\n".into(),
+    }
+}
+
 pub(super) fn cases() -> Vec<(ir::Program, Vec<&'static str>, String)> {
     let mut values: Vec<String> = [
         "",
@@ -40,6 +51,10 @@ pub(super) fn cases() -> Vec<(ir::Program, Vec<&'static str>, String)> {
         "9223372036854775807",
         "-9223372036854775808",
         "9223372036854775808",
+        "18446744073709551614",
+        "18446744073709551615",
+        "18446744073709551616",
+        "-000000",
         "-9223372036854775809",
         "999999999999999999999999x",
         "-999999999999999999999999x",
@@ -79,15 +94,20 @@ pub(super) fn cases() -> Vec<(ir::Program, Vec<&'static str>, String)> {
     let source = format!(
         r#"import "std:num" as num;
         values: [string; {}] = [{}];
-        for (mut i: i64 = 0; i < {}; i = i + 1) {{ print(num::parse_i64(values[i])); }}"#,
+        for (mut i: i64 = 0; i < array_len(values); i = i + 1) {{
+            print(num::parse_i64(values[i]));
+            print(num::parse_u64(values[i]));
+        }}"#,
         values.len(),
-        literals.join(","),
-        values.len()
+        literals.join(",")
     );
     let mut cases = vec![(
         hir(&source),
         vec![],
-        values.iter().map(|s| expected(s)).collect(),
+        values
+            .iter()
+            .map(|s| expected(s) + &expected_u64(s))
+            .collect(),
     )];
     let mut owned = hir(r#"import "std:num" as num;
         fn text() -> string { print("once"); return concat("12", "3"); }
@@ -107,6 +127,55 @@ pub(super) fn cases() -> Vec<(ir::Program, Vec<&'static str>, String)> {
     owned.string_heap_limit = 3;
     cases.push((owned, vec![], format!("false\ntrue\nonce\n123\n[Value{{value: 2}}, InvalidFormat{{}}]\n[Value{{value: 1}}, InvalidFormat{{}}]\n{}", "Value{value: 123}\n".repeat(8))));
     cases.push((hir(include_str!("../../examples/integer_parsing/values.ceru")), vec![], "Value{value: 42}\nValue{value: -9223372036854775808}\nOutOfRange{}\nInvalidFormat{}\nInvalidFormat{}\n".into()));
+    cases.push((
+        hir(include_str!("../../examples/integer_parsing/unsigned.ceru")),
+        vec![],
+        concat!(
+            "Value{value: 0}\nValue{value: 9223372036854775808}\n",
+            "Value{value: 18446744073709551615}\nOutOfRange{}\nOutOfRange{}\nInvalidFormat{}\n"
+        )
+        .into(),
+    ));
+    let mut source = String::from("import \"std:num\" as num;\n");
+    let mut output = String::new();
+    for (ty, min, max) in [
+        ("i8", i64::from(i8::MIN), i64::from(i8::MAX)),
+        ("u8", 0, i64::from(u8::MAX)),
+        ("i16", i64::from(i16::MIN), i64::from(i16::MAX)),
+        ("u16", 0, i64::from(u16::MAX)),
+        ("i32", i64::from(i32::MIN), i64::from(i32::MAX)),
+        ("u32", 0, i64::from(u32::MAX)),
+    ] {
+        for n in [min - 1, min, min + 1, 0, max - 1, max, max + 1] {
+            source.push_str(&format!("print(num::parse_{ty}(\"{n}\"));\n"));
+            if (min..=max).contains(&n) {
+                output.push_str(&format!("Value{{value: {n}}}\n"));
+            } else {
+                output.push_str("OutOfRange{}\n");
+            }
+        }
+        for (input, result) in [
+            ("-000", "Value{value: 0}"),
+            ("009", "Value{value: 9}"),
+            ("9999999999999999999999999999", "OutOfRange{}"),
+            ("9999999999999999999999999999x", "InvalidFormat{}"),
+            ("１２", "InvalidFormat{}"),
+        ] {
+            source.push_str(&format!("print(num::parse_{ty}(\"{input}\"));\n"));
+            output.push_str(result);
+            output.push('\n');
+        }
+    }
+    cases.push((hir(&source), vec![], output));
+    cases.push((
+        hir(include_str!("../../examples/integer_parsing/widths.ceru")),
+        vec![],
+        concat!(
+            "-128\nOutOfRange{}\nOutOfRange{}\nValue{value: 65535}\n",
+            "InvalidFormat{}\nValue{value: 4294967295}\n",
+        )
+        .into(),
+    ));
     // Build direct IR to exercise the complete internal byte-access contract,
     // including indices the standard parser itself never requests.
     let indices = [0i64, 1, 2, 3, -1, i64::MIN, i64::MAX];
@@ -256,7 +325,7 @@ fn integer_parsing_virtual_sources_types_and_observation() {
             accesses += 1;
         }
     }
-    assert_eq!(accesses, 3);
+    assert_eq!(accesses, 5);
     let m = mir::lower(&p).unwrap();
     let s = mir::ssa::construct(&m).unwrap();
     assert!(mir::ssa::text::emit(&s).unwrap().contains("string.byte_at"));

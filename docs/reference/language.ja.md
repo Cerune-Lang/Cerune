@@ -201,7 +201,7 @@ print(saved == "\u{3053}んにちは"); // true
 
 `==`と`!=`は文字列全体の内容を比較します。大文字と小文字を区別し、Unicodeの正規化もしません。見た目が同じでも文字の並びが異なれば別の値です。`"a\0b"`を`"a"`として扱うこともありません。
 
-文字列への添字参照、文字数の取得、大小比較、数値との変換は未実装です。文字列と他の型の暗黙変換もありません。
+`byte_len(text)` は UTF-8 のバイト数、`std:string` の `scalar_count(text)` は Unicode スカラー値の個数を `i64` で返します。`"桜"` は3バイトで1個、`"e\u{301}"` は3バイトで2個です。NUL、CR、LF もそれぞれ1個と数えます。指定した位置のバイトは同じモジュールの `byte_at` で読めます。文字列の大小比較と数値への暗黙変換は未対応です。
 
 `print`は文字列の内容をそのまま出力し、末尾にLFを加えます。一方、Cerune IRとbytecodeのテキスト表示は、改行や制御文字をエスケープします。値として解釈された内容と、元の引用符付き表記のUTF-8バイト範囲（Span）を区別して保持します。
 
@@ -488,6 +488,10 @@ print(item.amount);
 現在はHIR・MIR・SSA・VMのRust入力接続APIで利用できます。[CLI・生成C・LLVM・QBE・Nativeの実stdin](../design/stdin-connections.ja.md)も利用できます。[WATの版付きhost接続](../design/wat-input-host.ja.md)も実装済みです。**Windows console入力は未対応です。** 標準モジュールはファイルや環境変数から探さず、本文・型・出自をemit-sources等で確認できます。[解決規則と実行例](../design/standard-modules.ja.md)・[消費数と失敗の契約](../design/line-input.ja.md)を参照してください。
 
 ### 明示的な整数読取り
+
+`num::parse_u64(text)` は `num::ParseU64` を返します。`Value { value: u64 }` の上限は 18446744073709551615 です。`-0` は 0、負の非ゼロ値は `OutOfRange {}`、数字の後の不正な文字は `InvalidFormat {}` になります。
+
+8・16・32ビット整数は `parse_i8`、`parse_u8`、`parse_i16`、`parse_u16`、`parse_i32`、`parse_u32` で読み取れます。たとえば `parse_u8("255")` は `Value { value: 255u8 }`、`parse_u8("256")` は `OutOfRange {}` を返します。
 
 `import "std:num" as num;`で`num::parse_i64(text: string) -> num::ParseI64`を使えます。結果は`Value { value: i64 }`・`InvalidFormat {}`・`OutOfRange {}`です。ASCIIの`-?[0-9]+`だけを全文検査し、その後i64の範囲を検査します。先頭0を許し、`-0`は0です。`+`、空白、改行、NUL、全角数字などは受理せず、入力を変更・正規化しません。
 
