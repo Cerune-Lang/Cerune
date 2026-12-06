@@ -241,7 +241,7 @@ fn registered_tcp_dialog_checks_the_reply_even_when_stdout_matches() {
     for name in ["Cerune.toml", "Cerune.permissions.toml", "echo.ceru"] {
         fs::copy(example.join(name), root.join(name)).unwrap();
     }
-    let fixture = include_str!("../examples/network/Cerune.test.toml");
+    let fixture = include_str!("../examples/network/Cerune.test.toml").replace("\r\n", "\n");
     let invoke = |plan: bool| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
         cmd.current_dir(root).args(["project", "test"]);
@@ -255,7 +255,7 @@ fn registered_tcp_dialog_checks_the_reply_even_when_stdout_matches() {
         cmd.arg("--json").output().unwrap()
     };
     let path = root.join("cases.toml");
-    fs::write(&path, fixture).unwrap();
+    fs::write(&path, &fixture).unwrap();
     let plan = invoke(true);
     assert!(plan.status.success(), "{plan:?}");
     let planned: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
@@ -297,6 +297,7 @@ fn registered_tcp_dialog_checks_the_reply_even_when_stdout_matches() {
             "address = \"127.0.0.1:9\"\nsend_limit = 4",
         ),
     ] {
+        assert_ne!(invalid, fixture);
         fs::write(&path, invalid).unwrap();
         assert!(!invoke(true).status.success());
     }
