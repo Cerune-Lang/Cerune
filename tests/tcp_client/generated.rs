@@ -23,6 +23,12 @@ fn c_and_llvm_clients_match_the_interpreted_exchange() {
     }
 }
 
+#[test]
+#[ignore = "requires QBE 1.3, Clang and the TCP and subprocess runtime archive"]
+fn qbe_client_matches_the_interpreted_exchange() {
+    check_client("emit-qbe", "ssa");
+}
+
 fn check_client(emit: &str, extension: &str) {
     let target = env::var("CERUNE_TEST_TCP_TARGET").unwrap();
     let windows = match target.as_str() {
@@ -57,9 +63,22 @@ fn check_client(emit: &str, extension: &str) {
     };
     let dir = tempfile::tempdir().unwrap();
     let executable = dir.path().join(if windows { "echo.exe" } else { "echo" });
-    let c = dir.path().join(format!("echo.{extension}"));
+    let artifact = dir.path().join(format!("echo.{extension}"));
     let probe_file = dir.path().join("probe.c");
     let link = |source: &Path, exe: &Path, trace_runtime: Option<&Path>| {
+        let assembly = dir.path().join("echo.s");
+        let source = if extension == "ssa" {
+            let qbe = env::var_os("CERUNE_TEST_QBE").expect("CERUNE_TEST_QBE must select QBE 1.3");
+            checked(
+                Command::new(qbe)
+                    .args(["-t", if windows { "amd64_win" } else { "amd64_sysv" }, "-o"])
+                    .arg(&assembly)
+                    .arg(source),
+            );
+            assembly.as_path()
+        } else {
+            source
+        };
         let mut compiler = Command::new(&clang);
         if extension == "ll" && windows {
             // Clang appends the installed MSVC version to the specified triple.
@@ -96,10 +115,10 @@ fn check_client(emit: &str, extension: &str) {
     checked(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
             .args([emit, EXAMPLE, "--target", &target, "-o"])
-            .arg(&c),
+            .arg(&artifact),
     );
     // Read the last operation before the generated entry closes its context.
-    let text = fs::read_to_string(&c).unwrap();
+    let text = fs::read_to_string(&artifact).unwrap();
     let compilation = cerune_lang::modules::load(Path::new(EXAMPLE)).unwrap();
     let bytecode = cerune_lang::bytecode::lower(&compilation.to_ir().unwrap()).unwrap();
     let disconnect = "tcp::disconnect(\"echo\")";
@@ -138,6 +157,11 @@ void check_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, int argc) {{
             "    cerune_tcp_v1_destroy(cerune_tcp_context);",
             "    extern void check_tcp(cerune_tcp_context_v1 *, uint64_t, int);\n    check_tcp(cerune_tcp_context,cerune_array_live_bytes,argc);",
         )
+    } else if extension == "ssa" {
+        (
+            "  call $cerune_tcp_v1_destroy(l %tcp_ctx)",
+            "  %live =l loadl $cerune_array_live\n  call $check_tcp(l %tcp_ctx, l %live, w %argc)",
+        )
     } else {
         (
             "  call void @cerune_tcp_v1_destroy(ptr %tcp.ctx)",
@@ -149,8 +173,8 @@ void check_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, int argc) {{
     if extension == "ll" {
         observed.push_str("\ndeclare void @check_tcp(ptr, i64, i32)\n");
     }
-    fs::write(&c, observed).unwrap();
-    link(&c, &executable, None);
+    fs::write(&artifact, observed).unwrap();
+    link(&artifact, &executable, None);
     for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
         echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
     }
@@ -187,10 +211,10 @@ void check_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, int argc) {{
     checked(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
             .args([emit, EXAMPLE, "--target", &target, "--with-trace", "-o"])
-            .arg(&c),
+            .arg(&artifact),
     );
     let runtime = dir.path().join("trace-runtime.c");
-    if extension == "ll" {
+    if extension != "c" {
         checked(
             Command::new(env!("CARGO_BIN_EXE_cerune"))
                 .args(["emit-trace-runtime", "-o"])
@@ -198,9 +222,9 @@ void check_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, int argc) {{
         );
     }
     link(
-        &c,
+        &artifact,
         &executable,
-        (extension == "ll").then_some(runtime.as_path()),
+        (extension != "c").then_some(runtime.as_path()),
     );
     let trace = dir.path().join("events.jsonl");
     echo_exchange(
@@ -239,9 +263,9 @@ print(tcp::disconnect("unused").status);
             .arg(emit)
             .arg(&mixed)
             .args(["--target", &target, "-o"])
-            .arg(&c),
+            .arg(&artifact),
     );
-    link(&c, &executable, None);
+    link(&artifact, &executable, None);
     assert_eq!(
         checked(
             Command::new(&executable)
@@ -274,9 +298,9 @@ print(result.status);
             .arg(emit)
             .arg(&entry)
             .args(["--target", &target, "--array-heap-limit", "15", "-o"])
-            .arg(&c),
+            .arg(&artifact),
     );
-    link(&c, &executable, None);
+    link(&artifact, &executable, None);
     let mut expected = None;
     for route in ["run", "run-mir", "ssa", "run-vm", emit] {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();

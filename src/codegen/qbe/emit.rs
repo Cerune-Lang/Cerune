@@ -27,6 +27,14 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
     super::files::emit(module, &mut output);
     super::process::support(module, &mut output);
     super::database::support(module, &mut output);
+    if module.has_tcp || super::process::used(module) {
+        output.push_str(include_str!("array/bytes.ssa"));
+    }
+    if module.has_tcp || super::process::used(module) || !module.database_element_widths.is_empty()
+    {
+        super::process::entry::support(module, &mut output);
+    }
+    super::tcp::support(module, &mut output);
     let i64_operations = i64_operations(module);
     super::failure::emit(module, with_trace, &mut output);
     if module.uses_strings {
@@ -112,10 +120,10 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
             output,
             "  call ${}({})",
             function_name(&module.functions[function_id]),
-            if module.database_element_widths.is_empty() {
-                ""
-            } else {
-                "l 0"
+            match (!module.database_element_widths.is_empty(), module.has_tcp) {
+                (true, true) => "l 0, l 0",
+                (false, false) => "",
+                _ => "l 0",
             }
         )
         .unwrap();
@@ -328,6 +336,13 @@ fn emit_function(
             output.push_str(", ");
         }
         output.push_str("l %db_caller");
+        has_parameter = true;
+    }
+    if module.has_tcp {
+        if has_parameter {
+            output.push_str(", ");
+        }
+        output.push_str("l %tcp_caller");
     }
     output.push_str(") {\n@start\n");
 
@@ -424,6 +439,34 @@ fn emit_instruction(
             let site = super::database::site(*origin);
             let caller = if current.is_some() { "%db_caller" } else { "0" };
             writeln!(output,"  call $cerune_db_run_{request_type}_{outcome_type}(l {}, l {}, l {caller}, l ${site})",operand(result,slots),operand(request,slots)).unwrap();
+        }
+        Instruction::Tcp {
+            result,
+            operation,
+            arguments,
+            outcome_type,
+            origin,
+        } => {
+            use crate::runtime::net::Operation;
+            let name = operand(&arguments[0], slots);
+            let caller = if current.is_some() {
+                "%tcp_caller"
+            } else {
+                "0"
+            };
+            let (count, send) = match operation {
+                Operation::Send => {
+                    let send = operand(&arguments[1], slots);
+                    let n = format!("%tcp_count_{instruction_index}");
+                    writeln!(output, "  {n} =l call $cerune_array_length(l {send})").unwrap();
+                    (n, send)
+                }
+                Operation::Receive | Operation::ReceiveExact => {
+                    (operand(&arguments[1], slots), "0".into())
+                }
+                _ => ("0".into(), "0".into()),
+            };
+            writeln!(output,"  # tcp.{}\n  call $cerune_tcp_run_{outcome_type}(l {}, l {}, l {name}, l {count}, l {send}, l {caller}, l ${}, {})",operation.name(),operand(result,slots),operation.code(),super::tcp::site_name(*origin),super::failure::arguments(*origin)).unwrap();
         }
         Instruction::ProcessRun {
             result,
@@ -877,6 +920,19 @@ fn emit_instruction(
                     format!("${}", super::database::site(*origin))
                 } else if current.is_some() {
                     "%db_caller".into()
+                } else {
+                    "0".into()
+                };
+                write!(output, "l {caller}").unwrap();
+            }
+            if module.has_tcp {
+                if !arguments.is_empty() || !module.database_element_widths.is_empty() {
+                    output.push_str(", ");
+                }
+                let caller = if module.source_functions[*function_id] {
+                    format!("${}", super::tcp::site_name(*origin))
+                } else if current.is_some() {
+                    "%tcp_caller".into()
                 } else {
                     "0".into()
                 };

@@ -97,7 +97,7 @@ function $cerune_process_finalize(l %slot, l %n, l %channel, l %origin) {
   call $cerune_process_fail(w 13, l %origin)
   hlt
 @setup
-  %data =l call $cerune_process_data(l %p)
+  %data =l call $cerune_array_data(l %p)
   %context =l loadl $cerune_process_context
   jmp @chunks
 @chunks

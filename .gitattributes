@@ -67,8 +67,7 @@ src/codegen/llvm/process/*.ll text eol=lf -linguist-detectable
 src/codegen/llvm/database/*.ll text eol=lf -linguist-detectable
 experiments/subprocess/qbe_abi/* text eol=lf
 
-src/codegen/qbe/process/*.ssa text eol=lf -linguist-detectable
-src/codegen/qbe/database/*.ssa text eol=lf -linguist-detectable
+src/codegen/qbe/**/*.ssa text eol=lf -linguist-detectable
 tests/fixtures/sqlite/*.ssa text eol=lf -linguist-detectable
 
 experiments/subprocess/native_abi/* text eol=lf

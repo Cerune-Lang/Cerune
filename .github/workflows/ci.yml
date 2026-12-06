@@ -142,13 +142,13 @@ jobs:
           qbe_args=()
           if [[ "${{ matrix.suite }}" == qbe ]]; then qbe_args=(--route qbe --qbe "$CERUNE_TEST_QBE"); fi
           python3 scripts/check-sqlite-generated.py "${qbe_args[@]}" --target x86_64-unknown-linux-gnu --cc clang --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
-      - name: Store TCP packets through generated C and LLVM
-        if: ${{ matrix.suite == 'c-llvm' }}
+      - name: Store TCP packets through SQLite (${{ matrix.suite }})
+        if: ${{ matrix.suite == 'c-llvm' || matrix.suite == 'qbe' }}
         env:
           CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
           CERUNE_TEST_TCP_CLANG: clang
           CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
-        run: cargo test --locked --features sqlite --test sqlite generated_clients_store_and_reply_after_commit -- --ignored
+        run: cargo test --locked --features sqlite --test sqlite ${{ matrix.suite == 'qbe' && 'qbe_client_stores_and_replies_after_commit' || 'generated_clients_store_and_reply_after_commit' }} -- --ignored
       - name: Test ${{ matrix.suite }} routes
         shell: bash
         run: |
@@ -175,7 +175,17 @@ jobs:
           CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
         run: |
           cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
-          cargo test --locked --test tcp_client -- --include-ignored
+          cargo test --locked --test tcp_client -- --include-ignored --skip generated::qbe_client
+      - name: Link and run the QBE TCP client
+        if: ${{ matrix.suite == 'qbe' }}
+        shell: bash
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
+        run: |
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
+          cargo test --locked --test tcp_client generated::qbe_client -- --ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
         shell: bash
@@ -403,13 +413,13 @@ jobs:
           $qbeArgs = @()
           if ('${{ matrix.suite }}' -eq 'qbe') { $qbeArgs = @('--route', 'qbe', '--qbe', $env:CERUNE_TEST_QBE) }
           python scripts/check-sqlite-generated.py @qbeArgs --target x86_64-pc-windows-msvc --cc clang --cerune target/debug/cerune.exe --archive target/debug/cerune_lang.lib
-      - name: Store TCP packets through generated C and LLVM
-        if: ${{ matrix.suite == 'c-llvm' }}
+      - name: Store TCP packets through SQLite (${{ matrix.suite }})
+        if: ${{ matrix.suite == 'c-llvm' || matrix.suite == 'qbe' }}
         env:
           CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
           CERUNE_TEST_TCP_CLANG: clang
           CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
-        run: cargo test --locked --features sqlite --test sqlite generated_clients_store_and_reply_after_commit -- --ignored
+        run: cargo test --locked --features sqlite --test sqlite ${{ matrix.suite == 'qbe' && 'qbe_client_stores_and_replies_after_commit' || 'generated_clients_store_and_reply_after_commit' }} -- --ignored
       - name: Run ${{ matrix.suite }} tests
         shell: pwsh
         run: |
@@ -438,7 +448,18 @@ jobs:
         run: |
           cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --test tcp_client -- --include-ignored
+          cargo test --locked --test tcp_client -- --include-ignored --skip generated::qbe_client
+      - name: Link and run the QBE TCP client
+        if: ${{ matrix.suite == 'qbe' }}
+        shell: pwsh
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
+        run: |
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --test tcp_client generated::qbe_client -- --ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
         shell: pwsh

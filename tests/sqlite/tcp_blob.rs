@@ -139,6 +139,12 @@ fn generated_clients_store_and_reply_after_commit() {
     }
 }
 
+#[test]
+#[ignore = "requires QBE 1.3, Clang and a static library containing the SQLite and TCP ABIs"]
+fn qbe_client_stores_and_replies_after_commit() {
+    run_generated_client("emit-qbe", "ssa");
+}
+
 fn run_generated_client(command: &str, extension: &str) {
     let dir = database_directory();
     let source = dir.path().join(format!("packet.{extension}"));
@@ -157,6 +163,28 @@ fn run_generated_client(command: &str, extension: &str) {
         "{}",
         String::from_utf8_lossy(&emit.stderr)
     );
+    let source = if extension == "ssa" {
+        assert!(
+            !std::fs::read(&source).unwrap().contains(&b'\r'),
+            "QBE IL must use LF on every host"
+        );
+        let assembly = dir.path().join("packet.s");
+        let qbe = std::env::var_os("CERUNE_TEST_QBE").unwrap();
+        let result = Command::new(qbe)
+            .args(["-t", if windows { "amd64_win" } else { "amd64_sysv" }, "-o"])
+            .arg(&assembly)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assembly
+    } else {
+        source
+    };
     let mut link = Command::new(std::env::var_os("CERUNE_TEST_TCP_CLANG").unwrap());
     link.arg(format!("--target={target}"));
     if extension == "c" {

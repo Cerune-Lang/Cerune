@@ -1,0 +1,55 @@
+function $cerune_tcp_connect(l %path) {
+@start
+  %config =l alloc8 16
+  jnz %path, @open, @empty
+@empty
+  jmp @create
+@open
+  %file =l call $@OPEN@(l %path, l $cerune_process_mode)
+  jnz %file, @allocate, @open_failed
+@allocate
+  %data =l call $malloc(l 65537)
+  jnz %data, @read, @alloc_failed
+@read
+  %n =l call $fread(l %data, l 1, l 65537, l %file)
+  %error =w call $ferror(l %file)
+  %closed =w call $fclose(l %file)
+  %bad =w or %error, %closed
+  jnz %bad, @read_failed, @size
+@size
+  %large =w cugtl %n, 65536
+  jnz %large, @too_large, @check_empty
+@check_empty
+  jnz %n, @create, @invalid
+@create
+  %ptr =l phi @empty 0, @check_empty %data
+  %len =l phi @empty 0, @check_empty %n
+  call $cerune_tcp_bytes(l %config, l %ptr, l %len)
+  %status =w call $cerune_tcp_v1_create(l @TARGET@, :cerune_tcp_bytes %config, l $cerune_tcp_context)
+  call $free(l %ptr)
+  %invalid =w ceqw %status, 2
+  jnz %invalid, @invalid_config, @done
+@done
+  call $cerune_tcp_check(w %status, l $cerune_tcp_host)
+  ret
+@open_failed
+  jmp @failed
+@alloc_failed
+  call $fclose(l %file)
+  jmp @failed
+@read_failed
+  call $free(l %data)
+  jmp @failed
+@too_large
+  call $free(l %data)
+  jmp @failed
+@invalid
+  call $free(l %data)
+  jmp @invalid_config
+@invalid_config
+  jmp @failed
+@failed
+  %code =l phi @open_failed $cerune_tcp_open_config, @alloc_failed $cerune_tcp_allocation_failed, @read_failed $cerune_tcp_read_config, @too_large $cerune_tcp_config_too_large, @invalid_config $cerune_tcp_invalid_config
+  call $cerune_tcp_startup_failed(l $cerune_process_label_configure, l %code)
+  hlt
+}

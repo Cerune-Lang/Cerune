@@ -1,39 +1,58 @@
 use super::super::{Target, ir::Module};
 use std::fmt::Write;
 pub(in crate::codegen::qbe) fn adapt(entry: &str, m: &Module) -> String {
-    let files = super::super::files::used(m);
-    let db = !m.database_element_widths.is_empty();
-    let mut run = String::new();
+    let entry = super::super::files::entry::adapt(entry)
+        .replace(
+            "  %root_slot =l alloc8 8",
+            "  %root_slot =l alloc8 8\n  %config_slot =l alloc8 8\n  %db_slot =l alloc8 8\n  %tcp_slot =l alloc8 8",
+        )
+        .replace(
+            "$cerune_files_parse(w %argc, l %argv, l %root_slot)",
+            "$cerune_process_parse(w %argc, l %argv, l %root_slot, l %config_slot, l %db_slot, l %tcp_slot)",
+        );
+    let mut calls = String::new();
     if super::used(m) {
-        run.push_str("  call $cerune_process_connect(l %config)\n");
+        calls.push_str(
+            "  %config =l loadl %config_slot\n  call $cerune_process_connect(l %config)\n",
+        );
     }
-    if db {
-        run.push_str("  call $cerune_db_connect(l %db_config)\n");
+    if !m.database_element_widths.is_empty() {
+        calls.push_str("  %db_config =l loadl %db_slot\n  call $cerune_db_connect(l %db_config)\n");
     }
-    run.push_str("  %result =w call $cerune_program()");
+    if m.has_tcp {
+        calls.push_str(
+            "  %tcp_config =l loadl %tcp_slot\n  call $cerune_tcp_connect(l %tcp_config)\n",
+        );
+    }
+    if super::super::files::used(m) {
+        calls.push_str("  call $cerune_files_connect_optional(l %root)\n");
+    }
+    calls.push_str("  %result =w call $cerune_program()\n");
+    if super::super::files::used(m) {
+        calls.push_str("  call $cerune_files_disconnect()\n");
+    }
+    if m.has_tcp {
+        calls.push_str(
+            "  %tcp_ctx =l loadl $cerune_tcp_context\n  call $cerune_tcp_v1_destroy(l %tcp_ctx)\n",
+        );
+    }
+    if !m.database_element_widths.is_empty() {
+        calls.push_str("  %db_context =l loadl $cerune_db_context\n  call $cerune_db_v1_close(l %db_context)\n");
+    }
     if super::used(m) {
-        run.push_str("\n  %destroyed =w call $cerune_process_v1_destroy(l $cerune_process_context)\n  call $cerune_process_check(w %destroyed, w 0, l $cerune_process_host)");
+        calls.push_str("  %destroyed =w call $cerune_process_v1_destroy(l $cerune_process_context)\n  call $cerune_process_check(w %destroyed, w 0, l $cerune_process_host)\n");
     }
-    if db {
-        run.push_str("\n  %db_context =l loadl $cerune_db_context\n  call $cerune_db_v1_close(l %db_context)");
-    }
-    let mut value=super::super::files::entry::adapt(entry)
-        .replace("  %root_slot =l alloc8 8", "  %root_slot =l alloc8 8\n  %config_slot =l alloc8 8\n  %db_slot =l alloc8 8")
-        .replace("$cerune_files_parse(w %argc, l %argv, l %root_slot)", "$cerune_process_parse(w %argc, l %argv, l %root_slot, l %config_slot, l %db_slot)")
-        .replace("  %root =l loadl %root_slot", "  %root =l loadl %root_slot\n  %config =l loadl %config_slot\n  %db_config =l loadl %db_slot")
-        .replace("  %result =w call $cerune_program()", &run);
-    if !files {
-        value = value
-            .replace("  call $cerune_files_connect_optional(l %root)\n", "")
-            .replace("  call $cerune_files_disconnect()\n", "");
-    }
-    value
+    entry.replace("  call $cerune_files_connect_optional(l %root)\n  %result =w call $cerune_program()\n  call $cerune_files_disconnect()\n",&calls)
 }
 pub(in crate::codegen::qbe) fn support(m: &Module, s: &mut String) {
     let windows = m.target == Some(Target::X86_64PcWindowsMsvc);
     for word in [
         "configure",
-        "invalid-root",
+        if m.has_tcp {
+            "missing-value"
+        } else {
+            "invalid-root"
+        },
         "unknown-setting",
         "duplicate-setting",
         "missing-delimiter",
@@ -51,8 +70,10 @@ pub(in crate::codegen::qbe) fn support(m: &Module, s: &mut String) {
         "cerune_process_startup_format",
         if super::used(m) {
             "cerune-process-startup-v1 phase=%s code=%s origin=host\n"
-        } else {
+        } else if !m.database_element_widths.is_empty() {
             "cerune-db-startup-v1 phase=%s code=%s origin=host\n"
+        } else {
+            "cerune-tcp-startup-v1 phase=%s code=%s origin=host\n"
         },
     );
     for (name, value) in [
@@ -60,6 +81,7 @@ pub(in crate::codegen::qbe) fn support(m: &Module, s: &mut String) {
         ("root_option", "--file-root"),
         ("config_option", "--process-config"),
         ("db_option", "--db-config"),
+        ("tcp_option", "--tcp-config"),
         ("delimiter", "--"),
         ("mode", "rb"),
     ] {
@@ -93,6 +115,15 @@ pub(in crate::codegen::qbe) fn support(m: &Module, s: &mut String) {
                 },
             )
             .replace("@PROCESSES@", if super::used(m) { "1" } else { "0" })
+            .replace("@TCP@", if m.has_tcp { "1" } else { "0" })
+            .replace(
+                "@MISSING@",
+                if m.has_tcp {
+                    "missing_value"
+                } else {
+                    "invalid_root"
+                },
+            )
             .replace("@CMP@", if windows { "wcscmp" } else { "strcmp" })
             .replace("@LOAD@", if windows { "loaduh" } else { "loadub" })
             .replace("@STEP@", if windows { "2" } else { "1" })
@@ -111,14 +142,32 @@ pub(in crate::codegen::qbe) fn support(m: &Module, s: &mut String) {
                 .replace("@TARGET@", if windows { "1" } else { "2" })
                 .replace("@OPEN@", if windows { "_wfopen" } else { "fopen" }),
         );
+    }
+    let write = if windows {
+        "  call $_write(w 2, l %text, w %count)"
+    } else {
+        "  %wide =l extuw %count\n  call $write(w 2, l %text, l %wide)"
+    };
+    s.push_str(&include_str!("stop.ssa").replace("@WRITE@", write));
+    s.push_str(include_str!("startup-failure.ssa"));
+    if super::used(m) {
         s.push_str(include_str!("failure.ssa"));
     }
-    s.push_str(&include_str!("startup-failure.ssa").replace(
-        "@WRITE@",
-        if windows {
-            "  call $_write(w 2, l %text, w %count)"
-        } else {
-            "  %wide =l extuw %count\n  call $write(w 2, l %text, l %wide)"
-        },
-    ));
+    if m.has_tcp {
+        super::data(
+            m,
+            s,
+            "cerune_tcp_startup_format",
+            "cerune-tcp-startup-v1 phase=%s code=%s origin=host\n",
+        );
+        s.push_str(
+            &include_str!("startup-failure.ssa")
+                .replace("cerune_process_startup", "cerune_tcp_startup"),
+        );
+        s.push_str(
+            &include_str!("failure.ssa")
+                .replace("cerune_process_fail", "cerune_tcp_fail")
+                .replace("cerune_process_format", "cerune_tcp_format"),
+        );
+    }
 }

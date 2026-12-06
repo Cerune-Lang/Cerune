@@ -6,6 +6,7 @@
 !src/codegen/llvm/**/*.ll
 *.ceir
 *.ssa
+!src/codegen/qbe/**/*.ssa
 *.wat
 *.s
 *.cebc

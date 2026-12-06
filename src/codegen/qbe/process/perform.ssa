@@ -11,7 +11,7 @@ function $cerune_process_perform(l %outputs, l %target, l %arguments, l %stdin, 
   %argc =l call $cerune_array_length(l %arguments)
   %arg_data =l call $cerune_process_pack_arguments(l %arguments, l %failure, l %failure_len)
   %stdin_length =l call $cerune_array_length(l %stdin)
-  %stdin_data =l call $cerune_process_pack_input(l %stdin, l %failure, l %failure_len)
+  %stdin_data =l call $cerune_array_pack_bytes(l %stdin, l %failure, l %failure_len)
   %request_0 =l add %request, 0
   storel 1, %request_0
   %request_1 =l add %request, 8

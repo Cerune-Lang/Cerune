@@ -16,4 +16,4 @@
 cerune run examples/network/echo.ceru --tcp-config tcp.json
 ```
 
-WindowsとLinuxでは生成C・LLVMも同じ試験用サーバーと通信できます。[C・LLVMの生成・リンク・起動手順](../../docs/design/tcp-client.ja.md#生成cllvmで動かす)
+WindowsとLinuxでは生成C・LLVM・QBEも同じ試験用サーバーと通信できます。[生成・リンク・起動手順](../../docs/design/tcp-client.ja.md#生成したクライアントを動かす)

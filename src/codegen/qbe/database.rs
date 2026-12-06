@@ -42,9 +42,6 @@ pub(super) fn support(m: &Module, out: &mut String) {
             writeln!(out,"section \"{section}\" data ${name} = align 8 {{ l {}, l {}, l {}, l {}, l ${}, l {} }}",origin.node.0,origin.span.source_id().index(),origin.span.start(),origin.span.end(),super::failure::symbol(origin),super::failure::suffix(origin).len()).unwrap();
         }
     }
-    if !super::process::used(m) {
-        super::process::entry::support(m, out);
-    }
     for (name, value) in [
         ("invalid_config", "invalid-db-config"),
         ("missing", "db.run requires an explicit database connection"),
