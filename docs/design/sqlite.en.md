@@ -38,6 +38,8 @@ Execution validates the request size, begins a transaction, prepares and binds e
 
 Host limits cover the total number of statements, SQL bytes, parameter count and bytes, and result rows, cells and bytes. SQLite checks progress about every 100 VM instructions and interrupts execution after the allowed callbacks. These units depend on SQLite's implementation.
 
+`execute_with_results` passes each statement’s rows and source location to the caller for conversion. For example, if an `INSERT ... RETURNING` succeeds but its result exceeds the destination array limit, the report records the statement index and the `materialize` phase, and SQLite rolls back the writes. Earlier converted results remain available to the caller. Check `transaction` to see whether changes were saved.
+
 ## Reading a result
 
 `Outcome.results` holds rows for completed statements. `Outcome.report` holds each SQL SHA-256, NodeId, SourceId and byte span, completion flag, row/cell/byte counts and SQLite's change count. The transaction outcome records whether changes became durable. A failure identifies the statement index, phase, reason and, where available, SQLite extended error code and denied operation. Oversized SQL skips digest calculation.

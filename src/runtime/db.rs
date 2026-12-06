@@ -64,6 +64,7 @@ pub enum Phase {
     Bind,
     Step,
     Decode,
+    Materialize,
     Commit,
     Rollback,
 }
@@ -79,6 +80,7 @@ pub enum Code {
     InvalidText,
     PermissionDenied,
     WorkLimit,
+    AllocationFailed,
     Busy,
     Constraint,
     Engine,
@@ -139,7 +141,13 @@ pub struct Report {
 }
 
 /// One outer entry per completed statement, then rows in SQLite step order and cells in column order.
-pub struct Outcome {
-    pub results: Vec<Vec<Vec<Value>>>,
+pub struct Outcome<T = Vec<Vec<Value>>> {
+    pub results: Vec<T>,
     pub report: Report,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaterializeError {
+    Limit,
+    AllocationFailed,
 }

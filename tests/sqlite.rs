@@ -333,3 +333,68 @@ fn cerune_statement_example_preserves_values_on_all_four_executors() {
     );
     assert_eq!(vm::run(&bytecode::lower(&hir).unwrap()).unwrap(), expected);
 }
+
+#[test]
+fn result_conversion_precedes_commit_and_preserves_the_failing_origin() {
+    let mut db = Database::memory(ALL, LIMITS).unwrap();
+    committed(&mut db, &[stmt("CREATE TABLE t(id)", &[], 1)]);
+    let sql = [
+        stmt("INSERT INTO t VALUES (1) RETURNING id", &[], 2),
+        stmt("INSERT INTO t VALUES (2) RETURNING id", &[], 3),
+        stmt("INSERT INTO t VALUES (3) RETURNING id", &[], 4),
+    ];
+    for (error, code) in [
+        (MaterializeError::Limit, Code::Limit),
+        (MaterializeError::AllocationFailed, Code::AllocationFailed),
+    ] {
+        let mut seen = Vec::new();
+        let out = db.execute_with_results(&sql, Finish::Commit, |origin, rows| {
+            seen.push(origin.node_id.0);
+            match rows[0][0] {
+                Value::Integer(1) => Ok(1_i64),
+                Value::Integer(2) => Err(error),
+                _ => panic!("unexpected result"),
+            }
+        });
+        assert_eq!(seen, [2, 3]);
+        assert_eq!(out.results, [1]);
+        let fail = out.report.failure.unwrap();
+        assert_eq!(
+            (fail.statement, fail.phase, fail.code),
+            (Some(1), Phase::Materialize, code)
+        );
+        assert_eq!(out.report.transaction, Transaction::RolledBack);
+        let record = &out.report.statements[1];
+        assert_eq!((record.node_id, record.start, record.end), (3, 30, 34));
+        assert_eq!(
+            (record.completed, record.changed_rows, record.rows),
+            (false, 1, 1)
+        );
+        assert!(!out.report.statements[2].completed);
+        assert_eq!(
+            committed(&mut db, &[stmt("SELECT count(*) FROM t", &[], 5)]).results[0],
+            [vec![Value::Integer(0)]]
+        );
+    }
+    let out = db.execute_with_results(&sql, Finish::Commit, |_, rows| Ok(rows.len()));
+    assert_eq!(out.results, [1, 1, 1]);
+    assert_eq!(out.report.transaction, Transaction::Committed);
+}
+
+#[test]
+fn unwinding_during_conversion_releases_writes_and_keeps_the_connection_usable() {
+    let mut db = Database::memory(ALL, LIMITS).unwrap();
+    committed(&mut db, &[stmt("CREATE TABLE t(id)", &[], 0)]);
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        db.execute_with_results(
+            &[stmt("INSERT INTO t VALUES (42)", &[], 1)],
+            Finish::Commit,
+            |_, _| -> Result<(), MaterializeError> { panic!("embedding unwound") },
+        );
+    }));
+    assert!(panic.is_err());
+    assert_eq!(
+        committed(&mut db, &[stmt("SELECT count(*) FROM t", &[], 2)]).results[0],
+        [vec![Value::Integer(0)]]
+    );
+}

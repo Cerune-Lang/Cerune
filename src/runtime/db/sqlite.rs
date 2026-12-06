@@ -230,6 +230,17 @@ impl Database {
     }
 
     pub fn execute(&mut self, statements: &[Statement<'_>], finish: Finish) -> Outcome {
+        self.execute_with_results(statements, finish, |_, rows| Ok(rows))
+    }
+
+    /// Convert each statement's rows while the transaction is open. Only converted
+    /// results enter the outcome. A conversion failure rolls back earlier writes.
+    pub fn execute_with_results<T>(
+        &mut self,
+        statements: &[Statement<'_>],
+        finish: Finish,
+        mut convert: impl FnMut(Origin, Vec<Vec<Value>>) -> Result<T, MaterializeError>,
+    ) -> Outcome<T> {
         let mut outcome = Outcome {
             results: Vec::new(),
             report: Report {
@@ -251,13 +262,35 @@ impl Database {
             report.failure = Some(e);
             return outcome;
         }
-        let conn = self.conn.as_ref().expect("active transaction");
         let mut available = self.limits;
         for (i, (statement, stats)) in statements.iter().zip(&mut report.statements).enumerate() {
             self.denied.lock().expect("database authorization").take();
+            let conn = self.conn.as_ref().expect("active transaction");
             let before = conn.total_changes();
-            let result = execute_one(conn, statement, stats, &mut available);
+            let rows = execute_one(conn, statement, stats, &mut available);
             stats.changed_rows = conn.total_changes() - before;
+            let result = rows.and_then(|rows| {
+                // If an embedding unwinds during conversion, release the transaction
+                // before it can catch the panic and reuse the connection.
+                let converted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    convert(statement.origin, rows)
+                }));
+                match converted {
+                    Ok(result) => result.map_err(|error| {
+                        let code = match error {
+                            MaterializeError::Limit => Code::Limit,
+                            MaterializeError::AllocationFailed => Code::AllocationFailed,
+                        };
+                        failure(Phase::Materialize, code)
+                    }),
+                    Err(panic) => {
+                        if self.control("ROLLBACK", Phase::Rollback).is_err() {
+                            self.conn.take();
+                        }
+                        std::panic::resume_unwind(panic)
+                    }
+                }
+            });
             match result {
                 Ok(rows) => {
                     stats.completed = true;
@@ -288,7 +321,12 @@ impl Database {
                 Err(e) => report.failure = Some(e),
             }
         }
-        if conn.is_autocommit() {
+        if self
+            .conn
+            .as_ref()
+            .expect("active connection")
+            .is_autocommit()
+        {
             // A failed statement can roll back the transaction itself. A failed COMMIT
             // followed by autocommit does not establish the durable outcome.
             report.transaction = if report.failure.is_some_and(|f| f.phase == Phase::Commit) {
