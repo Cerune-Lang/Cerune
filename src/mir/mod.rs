@@ -223,6 +223,11 @@ pub enum Operation<R = LocalId> {
     ArrayLength(R),
     ArgumentCount,
     ArgumentGet(R),
+    DatabaseRun {
+        request: R,
+        request_type: ir::TypeId,
+        outcome_type: ir::TypeId,
+    },
     ProcessRun {
         request: R,
         request_type: ir::TypeId,
@@ -306,4 +311,27 @@ impl Error {
             None => crate::diagnostic::Diagnostic::without_span(message),
         }
     }
+}
+
+pub(crate) fn runtime_types(types: &[crate::mir::TypeDefinition]) -> Vec<ir::TypeDefinition> {
+    types
+        .iter()
+        .map(|t| ir::TypeDefinition {
+            id: t.id,
+            name: t.name.clone(),
+            variants: t.variants.clone(),
+            span: crate::source::Span::empty(0),
+            fields: t
+                .fields
+                .iter()
+                .map(|(id, name, ty)| ir::FieldDefinition {
+                    id: *id,
+                    name: name.clone(),
+                    ty: ty.clone(),
+                    default: None,
+                    span: crate::source::Span::empty(0),
+                })
+                .collect(),
+        })
+        .collect()
 }

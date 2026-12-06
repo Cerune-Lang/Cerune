@@ -2,7 +2,7 @@
 
 [日本語](sqlite.ja.md)
 
-Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR Executor can connect to SQLite today. MIR, SSA, VM and generated code support is planned.
+Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors use the same SQLite connection contract. Use `run`, `run-mir` or `run-mir --ssa` and pass the same `--db-config` file. Bytecode VM and generated code support is planned.
 
 ### Try a SELECT
 
@@ -66,7 +66,7 @@ Host limits cover the total number of statements, SQL bytes, parameter count and
 
 `Outcome.results` holds rows for completed statements. `Outcome.report` holds each SQL SHA-256, NodeId, SourceId and byte span, completion flag, row/cell/byte counts and SQLite's change count. The transaction outcome records whether changes became durable. A failure identifies the statement index, phase, reason and, where available, SQLite extended error code and denied operation. Oversized SQL skips digest calculation.
 
-Report JSON omits SQL text, bound values and returned cells. A reader can display a saved report without opening a database. Route comparisons start each database with the same schema and rows and compare ordered results and persistent changes after commit or rollback. The IR Executor and the Rust adapter each run the same UPDATE and follow-up statement on a fresh file. The two files use 4096-byte and 8192-byte pages. Tests compare returned rows, failures, change counts and the contents after reopening both files for commit, requested rollback and a rejected duplicate key.
+Report JSON omits SQL text, bound values and returned cells. A reader can display a saved report without opening a database. Route comparisons start each database with the same schema and rows and compare ordered results and persistent changes after commit or rollback. The IR, MIR and SSA executors and the Rust adapter each run the same UPDATE and follow-up statement on a fresh file. The files use 4096-byte and 8192-byte pages. Tests compare returned rows, failures, change counts and the contents after reopening both files for commit, requested rollback and a rejected duplicate key.
 
 A future named-statement API can resolve a name to SQL before using the same binding and execution code. Capturing a query plan or SQLite VM instructions would be an explicit additional operation associated with the original SQL digest and source location. Displaying saved records only reads stored data. A Cerune-written SQL engine remains a possible future comparison target.
 

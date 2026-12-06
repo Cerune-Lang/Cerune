@@ -446,8 +446,8 @@ fn run() -> Result<(), String> {
                 if matches!(entry, Entry::Project(_)) {
                     return Err("project run does not yet grant database access".into());
                 }
-                if !matches!(command.as_str(), "run" | "run-ir") {
-                    return Err("--db-config requires run or run-ir".into());
+                if command == "run-vm" {
+                    return Err("--db-config requires run, run-ir or run-mir".into());
                 }
                 #[cfg(not(feature = "sqlite"))]
                 return Err("--db-config requires Cerune built with the sqlite feature".into());
@@ -486,6 +486,10 @@ fn run() -> Result<(), String> {
                 call_depth_limit,
                 trace_event_limit: trace_config.as_ref().map(|c| c.events),
             };
+            #[cfg(feature = "sqlite")]
+            let mut db = db_config.map(db_cli::connect).transpose()?;
+            #[cfg(feature = "sqlite")]
+            let mut report = None;
             let trace;
             let mut result = if command == "run-mir" {
                 let mir = render_compilation_result(
@@ -494,7 +498,11 @@ fn run() -> Result<(), String> {
                 )?;
                 if ssa {
                     let ssa = ssa_for(&mir, &source)?;
-                    let (outcome, recorded) = cerune_lang::ssa_executor::run_connected(
+                    #[cfg(not(feature = "sqlite"))]
+                    use cerune_lang::ssa_executor::run_connected as run_ssa;
+                    #[cfg(feature = "sqlite")]
+                    use cerune_lang::ssa_executor::run_connected_with_database as run_ssa;
+                    let (outcome, recorded) = run_ssa(
                         &ssa,
                         &mut stdin,
                         &mut output,
@@ -502,6 +510,8 @@ fn run() -> Result<(), String> {
                         &program_arguments,
                         processes.as_mut().map(|(p, n)| (p, *n)),
                         options,
+                        #[cfg(feature = "sqlite")]
+                        db.as_mut().map(|d| (d, &mut report)),
                     );
                     trace = recorded;
                     outcome.map_err(|error| {
@@ -520,7 +530,11 @@ fn run() -> Result<(), String> {
                         source.render(&error.diagnostic())
                     })
                 } else {
-                    let (outcome, recorded) = cerune_lang::mir_executor::run_connected(
+                    #[cfg(not(feature = "sqlite"))]
+                    use cerune_lang::mir_executor::run_connected as run_mir;
+                    #[cfg(feature = "sqlite")]
+                    use cerune_lang::mir_executor::run_connected_with_database as run_mir;
+                    let (outcome, recorded) = run_mir(
                         &mir,
                         &mut stdin,
                         &mut output,
@@ -528,6 +542,8 @@ fn run() -> Result<(), String> {
                         &program_arguments,
                         processes.as_mut().map(|(p, n)| (p, *n)),
                         options,
+                        #[cfg(feature = "sqlite")]
+                        db.as_mut().map(|d| (d, &mut report)),
                     );
                     trace = recorded;
                     outcome.map_err(|error| {
@@ -547,10 +563,6 @@ fn run() -> Result<(), String> {
                     })
                 }
             } else if command != "run-vm" {
-                #[cfg(feature = "sqlite")]
-                let mut db = db_config.map(db_cli::connect).transpose()?;
-                #[cfg(feature = "sqlite")]
-                let mut report = None;
                 #[cfg(not(feature = "sqlite"))]
                 use cerune_lang::ir_executor::run_connected as run_ir;
                 #[cfg(feature = "sqlite")]
@@ -917,7 +929,7 @@ fn print_help() {
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
            cerune run <file> [--trace <new-file>] [--db-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune run-ir <file> [--trace <new-file>] [--db-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-mir <file> [--ssa] [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-mir <file> [--ssa] [--db-config <json>] [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune run-vm <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune --version\n\n\
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\

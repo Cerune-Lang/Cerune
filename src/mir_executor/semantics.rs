@@ -20,6 +20,8 @@ use crate::{
 };
 
 pub(crate) struct State<'a> {
+    #[cfg(feature = "sqlite")]
+    pub database: Option<crate::runtime::db::language_values::Connection<'a>>,
     pub calls: Option<call::Stack>,
     pub trace: Option<Trace>,
     #[cfg(test)]
@@ -35,6 +37,8 @@ pub(crate) struct State<'a> {
 impl<'a> State<'a> {
     pub fn new(string_limit: u64, array_limit: u64, output: &'a mut dyn Sink) -> Self {
         Self {
+            #[cfg(feature = "sqlite")]
+            database: None,
             calls: None,
             trace: None,
             #[cfg(test)]
@@ -328,6 +332,38 @@ fn operation<'a, R: Copy>(
                 location: None,
             })?
         }
+        O::DatabaseRun { request, .. } => {
+            let site = origin
+                .source()
+                .ok_or_else(|| Fault::invalid("db.run lacks a source origin"))?;
+            #[cfg(feature = "sqlite")]
+            {
+                let request = frame.get(*request)?;
+                let definitions = mir::runtime_types(executor.types());
+                let state = executor.state();
+                if let Some(connection) = &mut state.database {
+                    return Ok(crate::runtime::db::language_values::execute(
+                        connection,
+                        &definitions,
+                        &mut state.strings,
+                        &mut state.arrays,
+                        output::Origin {
+                            node_id: site.node_id,
+                            span: site.span,
+                        },
+                        request,
+                        ty,
+                    )?);
+                }
+            }
+            #[cfg(not(feature = "sqlite"))]
+            let _ = request;
+            return Err(Fault {
+                kind: super::ErrorKind::DatabaseUnconfigured,
+                origin: Some(site),
+                location: None,
+            });
+        }
         O::ProcessRun {
             request,
             request_type,
@@ -337,7 +373,7 @@ fn operation<'a, R: Copy>(
             let o = origin
                 .source()
                 .ok_or_else(|| Fault::invalid("process operation lacks source origin"))?;
-            let definitions = crate::runtime::process::access::mir_types(executor.types());
+            let definitions = mir::runtime_types(executor.types());
             let state = executor.state();
             crate::runtime::process::access::execute(
                 &mut state.processes,
@@ -661,6 +697,24 @@ impl<R: Copy> ReturnTo<R> {
         result.map_err(|e: Fault| e.at(self.location, self.origin))
     }
 }
+pub(crate) fn execution_origin<R>(
+    i: &I<R>,
+    origin: mir::Origin,
+    caller: Option<mir::SourceOrigin>,
+) -> mir::Origin {
+    if matches!(
+        i,
+        I::Assign {
+            value: O::DatabaseRun { .. },
+            ..
+        }
+    ) {
+        caller.map(mir::Origin::Source).unwrap_or(origin)
+    } else {
+        origin
+    }
+}
+
 pub(crate) fn call_site<R: Copy>(instruction: &I<R>) -> Option<(ir::FunctionId, Option<R>, &[R])> {
     match instruction {
         I::Call {

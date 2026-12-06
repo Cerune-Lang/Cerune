@@ -153,3 +153,6 @@ pub enum MaterializeError {
     Limit,
     AllocationFailed,
 }
+
+#[cfg(feature = "sqlite")]
+pub(crate) mod language_values;

@@ -76,6 +76,16 @@ pub fn lower_with_argument_limits(
             for i in &b.instructions {
                 match &i.kind {
                     Kind::Assign {
+                        value: Op::DatabaseRun { .. },
+                        ..
+                    } => {
+                        return Err(mir::Error::new(
+                            "native lowering does not yet support db.run",
+                            i.origin,
+                        )
+                        .diagnostic());
+                    }
+                    Kind::Assign {
                         value: Op::ArgumentCount | Op::ArgumentGet(_) | Op::ProcessRun { .. },
                         ..
                     } => {
@@ -740,6 +750,7 @@ impl Lowerer<'_> {
                     self.push(Instruction::ArrayLength);
                 }
             },
+            Op::DatabaseRun { .. } => unreachable!("checked before lowering function body"),
             Op::ProcessRun {
                 request,
                 request_type,

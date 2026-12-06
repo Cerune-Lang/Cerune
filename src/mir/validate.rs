@@ -297,7 +297,12 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             )?;
             same(dst, &T::String)
         }
-        Operation::ProcessRun {
+        Operation::DatabaseRun {
+            request,
+            request_type,
+            outcome_type,
+        }
+        | Operation::ProcessRun {
             request,
             request_type,
             outcome_type,
@@ -504,7 +509,9 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
             .collect(),
         Operation::Field { base, .. } => vec![*base],
         Operation::Index { base, index } => vec![*base, *index],
-        Operation::ProcessRun { request, .. } => vec![*request],
+        Operation::DatabaseRun { request, .. } | Operation::ProcessRun { request, .. } => {
+            vec![*request]
+        }
         Operation::ArrayAllocate { length, .. } => vec![*length],
     }
 }

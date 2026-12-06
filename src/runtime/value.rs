@@ -263,3 +263,22 @@ pub(crate) fn write_quoted(output: &mut String, text: &str) {
     }
     output.push('"');
 }
+
+use crate::runtime::{FailureCode, array_heap::ArrayError, string_heap::HeapError};
+pub(crate) fn array_error(e: ArrayError) -> Error {
+    match e {
+        ArrayError::AllocationSizeOverflow => Error::failure(FailureCode::AllocationSizeOverflow),
+        ArrayError::AllocationLimitExceeded => Error::failure(FailureCode::AllocationLimitExceeded),
+        ArrayError::AllocationFailed => Error::failure(FailureCode::AllocationFailed),
+        ArrayError::IndexOutOfBounds => Error::failure(FailureCode::ArrayIndexOutOfBounds),
+        ArrayError::InvalidOwnership => Error::invalid("invalid array ownership"),
+    }
+}
+pub(crate) fn heap_error(e: HeapError) -> Error {
+    match e {
+        HeapError::AllocationSizeOverflow => Error::failure(FailureCode::AllocationSizeOverflow),
+        HeapError::AllocationLimitExceeded => Error::failure(FailureCode::AllocationLimitExceeded),
+        HeapError::AllocationFailed => Error::failure(FailureCode::AllocationFailed),
+        HeapError::InvalidStringOwnership => Error::invalid("invalid string ownership"),
+    }
+}

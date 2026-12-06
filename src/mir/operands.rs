@@ -66,6 +66,15 @@ impl<R: Copy> O<R> {
             O::ArrayLength(v) => O::ArrayLength(f(*v)),
             O::ArgumentCount => O::ArgumentCount,
             O::ArgumentGet(v) => O::ArgumentGet(f(*v)),
+            O::DatabaseRun {
+                request,
+                request_type,
+                outcome_type,
+            } => O::DatabaseRun {
+                request: f(*request),
+                request_type: *request_type,
+                outcome_type: *outcome_type,
+            },
             O::ProcessRun {
                 request,
                 request_type,

@@ -87,28 +87,6 @@ pub(crate) fn resource_error(error: language_values::Error) -> Option<crate::run
         _ => None,
     }
 }
-pub(crate) fn mir_types(types: &[crate::mir::TypeDefinition]) -> Vec<ir::TypeDefinition> {
-    types
-        .iter()
-        .map(|t| ir::TypeDefinition {
-            id: t.id,
-            name: t.name.clone(),
-            variants: t.variants.clone(),
-            span: crate::source::Span::empty(0),
-            fields: t
-                .fields
-                .iter()
-                .map(|(id, name, ty)| ir::FieldDefinition {
-                    id: *id,
-                    name: name.clone(),
-                    ty: ty.clone(),
-                    default: None,
-                    span: crate::source::Span::empty(0),
-                })
-                .collect(),
-        })
-        .collect()
-}
 pub(crate) fn bytecode_types(types: &[crate::bytecode::TypeDefinition]) -> Vec<ir::TypeDefinition> {
     fn ty(t: &crate::bytecode::Type) -> ir::Type {
         use crate::bytecode::Type as B;

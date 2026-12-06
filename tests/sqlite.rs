@@ -430,6 +430,23 @@ fn source_query_runs_on_ir_and_preserves_the_call_site() {
     let (result, last) = ir_executor::run_with_database(&hir, &mut db, 128.try_into().unwrap());
     assert_eq!(result.unwrap(), "NULL\n-7\n1.5\n6\n[0, 255]\n");
     let last = last.unwrap();
+    let mir = cerune_lang::mir::lower(&hir).unwrap();
+    let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+    let limit = 128.try_into().unwrap();
+    let (m, mr) = cerune_lang::mir_executor::run_with_database(
+        &mir,
+        &mut Database::memory(ALL, LIMITS).unwrap(),
+        limit,
+    );
+    let (s, sr) = cerune_lang::ssa_executor::run_with_database(
+        &ssa,
+        &mut Database::memory(ALL, LIMITS).unwrap(),
+        limit,
+    );
+    assert_eq!(m.unwrap(), "NULL\n-7\n1.5\n6\n[0, 255]\n");
+    assert_eq!(s.unwrap(), "NULL\n-7\n1.5\n6\n[0, 255]\n");
+    assert_eq!(mr.as_ref(), Some(&last));
+    assert_eq!(sr.as_ref(), Some(&last));
     assert_eq!(last.transaction, Transaction::Committed);
     let statement = &last.statements[0];
     let entry = input
@@ -478,10 +495,11 @@ else { print(array_len(outcome.results[0].rows)); }
         "limits":{"statements":4,"sql_bytes":1024,"parameters":8,"parameter_bytes":1024,
             "rows":4,"cells":16,"result_bytes":1024,"work_units":100}
     });
-    let run = |entry: &std::path::Path, command: &str| {
+    let run = |entry: &std::path::Path, command: &str, ssa: bool| {
         Command::new(env!("CARGO_BIN_EXE_cerune"))
             .arg(command)
             .arg(entry)
+            .args(ssa.then_some("--ssa"))
             .arg("--db-config")
             .arg(&config)
             .current_dir(temp.path())
@@ -491,20 +509,22 @@ else { print(array_len(outcome.results[0].rows)); }
     for write in [false, true] {
         settings["permissions"]["write"] = write.into();
         std::fs::write(&config, settings.to_string()).unwrap();
-        let out = run(&app, "run");
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert_eq!(
-            out.stdout,
-            if write {
-                b"1\n".as_slice()
-            } else {
-                b"prepare\nwrite\n"
-            }
-        );
+        for (route, ssa) in [("run", false), ("run-mir", false), ("run-mir", true)] {
+            let out = run(&app, route, ssa);
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert_eq!(
+                out.stdout,
+                if write {
+                    b"1\n".as_slice()
+                } else {
+                    b"prepare\nwrite\n"
+                }
+            );
+        }
     }
     assert_eq!(
         sql.query_row("SELECT x FROM t", [], |r| r.get::<_, i64>(0))
@@ -513,10 +533,13 @@ else { print(array_len(outcome.results[0].rows)); }
     );
     settings["permissions"]["attach"] = true.into();
     std::fs::write(&config, settings.to_string()).unwrap();
-    assert!(!run(&app, "run").status.success());
-    let out = run(&app, "run-vm");
+    assert!(!run(&app, "run", false).status.success());
+    let out = run(&app, "run-vm", false);
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("--db-config requires run or run-ir"));
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("--db-config requires run, run-ir or run-mir")
+    );
 }
 
 #[test]
@@ -545,6 +568,31 @@ print("after");
     let report = report.unwrap();
     assert_eq!(report.transaction, Transaction::RolledBack);
     assert_eq!(report.failure.unwrap().phase, Phase::Materialize);
+    let mir = cerune_lang::mir::lower(&hir).unwrap();
+    let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+    for route in ["mir", "ssa"] {
+        let mut fresh = Database::memory(ALL, LIMITS).unwrap();
+        committed(&mut fresh, &[stmt("CREATE TABLE t(x)", &[], 0)]);
+        let limit = 128.try_into().unwrap();
+        let (stop, prior, record) = if route == "mir" {
+            let (result, record) =
+                cerune_lang::mir_executor::run_with_database(&mir, &mut fresh, limit);
+            let e = result.unwrap_err();
+            (e.runtime_failure(), e.output().to_owned(), record)
+        } else {
+            let (result, record) =
+                cerune_lang::ssa_executor::run_with_database(&ssa, &mut fresh, limit);
+            let e = result.unwrap_err();
+            (e.runtime_failure(), e.output().to_owned(), record)
+        };
+        assert_eq!(stop, error.runtime_failure(), "{route}");
+        assert_eq!(prior, error.output(), "{route}");
+        assert_eq!(record.as_ref(), Some(&report), "{route}");
+        assert_eq!(
+            committed(&mut fresh, &[stmt("SELECT count(*) FROM t", &[], 1)]).results[0],
+            [vec![Value::Integer(0)]]
+        );
+    }
     assert_eq!(
         error.origin().unwrap().node_id.0,
         report.statements[0].node_id
@@ -564,7 +612,12 @@ fn database_operation_is_rejected_by_routes_without_a_database_connection() {
         .unwrap();
     for diagnostic in [
         bytecode::lower(&hir).unwrap_err(),
-        mir::lower(&hir).unwrap_err().diagnostic(),
+        codegen::x86_64::lower_mir_with_call_limit(
+            &mir::lower(&hir).unwrap(),
+            codegen::x86_64::Target::X86_64UnknownLinuxGnu,
+            128.try_into().unwrap(),
+        )
+        .unwrap_err(),
         codegen::c::emit_c(&hir).unwrap_err(),
         codegen::llvm::emit_llvm(&hir).unwrap_err(),
         codegen::qbe::emit_qbe(&hir).unwrap_err(),
@@ -594,8 +647,10 @@ fn source_and_adapter_agree_on_rows_and_reopened_data() {
         let paths = [
             directory.path().join("source.db"),
             directory.path().join("adapter.db"),
+            directory.path().join("mir.db"),
+            directory.path().join("ssa.db"),
         ];
-        for (path, page) in paths.iter().zip([4096, 8192]) {
+        for (path, page) in paths.iter().zip([4096, 8192, 4096, 8192]) {
             rusqlite::Connection::open(path).unwrap().execute_batch(&format!(
                 "PRAGMA page_size={page}; CREATE TABLE t(n INTEGER PRIMARY KEY); INSERT INTO t VALUES (1);"
             )).unwrap();
@@ -637,6 +692,23 @@ print("done");
             }
         );
         let report = report.unwrap();
+        let mir = cerune_lang::mir::lower(&hir).unwrap();
+        let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+        let limit = 128.try_into().unwrap();
+        let (m, mr) = cerune_lang::mir_executor::run_with_database(
+            &mir,
+            &mut Database::open_existing(&paths[2], ALL, LIMITS).unwrap(),
+            limit,
+        );
+        let (s, sr) = cerune_lang::ssa_executor::run_with_database(
+            &ssa,
+            &mut Database::open_existing(&paths[3], ALL, LIMITS).unwrap(),
+            limit,
+        );
+        assert_eq!(m.unwrap(), output);
+        assert_eq!(s.unwrap(), output);
+        assert_eq!(mr.as_ref(), Some(&report));
+        assert_eq!(sr.as_ref(), Some(&report));
         let direct = Database::open_existing(&paths[1], ALL, LIMITS)
             .unwrap()
             .execute(

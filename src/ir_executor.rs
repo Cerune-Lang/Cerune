@@ -133,21 +133,10 @@ impl Fault {
     }
 }
 fn array_error(e: ArrayError) -> Fault {
-    match e {
-        ArrayError::AllocationSizeOverflow => Fault::failure(FailureCode::AllocationSizeOverflow),
-        ArrayError::AllocationLimitExceeded => Fault::failure(FailureCode::AllocationLimitExceeded),
-        ArrayError::AllocationFailed => Fault::failure(FailureCode::AllocationFailed),
-        ArrayError::IndexOutOfBounds => Fault::failure(FailureCode::ArrayIndexOutOfBounds),
-        ArrayError::InvalidOwnership => Fault::invalid("invalid array ownership"),
-    }
+    value::array_error(e).into()
 }
 fn heap_error(e: HeapError) -> Fault {
-    match e {
-        HeapError::AllocationSizeOverflow => Fault::failure(FailureCode::AllocationSizeOverflow),
-        HeapError::AllocationLimitExceeded => Fault::failure(FailureCode::AllocationLimitExceeded),
-        HeapError::AllocationFailed => Fault::failure(FailureCode::AllocationFailed),
-        HeapError::InvalidStringOwnership => Fault::invalid("invalid string ownership"),
-    }
+    value::heap_error(e).into()
 }
 struct Binding {
     value: Value,
@@ -162,7 +151,7 @@ mod machine;
 pub use database::run_with_database;
 struct Executor<'a, 'o> {
     #[cfg(feature = "sqlite")]
-    database: Option<database::Connection<'o>>,
+    database: Option<crate::runtime::db::language_values::Connection<'o>>,
     calls: Option<call::Stack>,
     program: &'a ir::Program,
     output: &'o mut dyn Sink,
@@ -392,7 +381,12 @@ fn run_configured<R: std::io::Read, W: std::io::Write, B: files::Backend, P: pro
     #[cfg(feature = "sqlite")]
     {
         executor.database =
-            database.map(|(db, last_report)| database::Connection { db, last_report });
+            database.map(
+                |(db, last_report)| crate::runtime::db::language_values::Connection {
+                    db,
+                    last_report,
+                },
+            );
     }
     let result = executor.run(trace.as_mut()).map(|_| ());
     (result, trace)
@@ -774,15 +768,19 @@ impl Executor<'_, '_> {
                 });
                 #[cfg(feature = "sqlite")]
                 if let Some(connection) = &mut self.database {
-                    return database::execute(
+                    return crate::runtime::db::language_values::execute(
                         connection,
-                        self.program,
+                        &self.program.type_definitions,
                         &mut self.heap,
                         &mut self.arrays,
-                        origin,
+                        output::Origin {
+                            node_id: origin.node_id,
+                            span: origin.span,
+                        },
                         operand(values)?,
                         &e.ty,
-                    );
+                    )
+                    .map_err(|e| Fault::from(e).at(origin.node_id, origin.span));
                 }
                 return Err(Fault {
                     kind: ErrorKind::DatabaseUnconfigured,

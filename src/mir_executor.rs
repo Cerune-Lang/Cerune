@@ -34,6 +34,7 @@ pub struct Location {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ErrorKind {
+    DatabaseUnconfigured,
     CallDepth(Box<call::Failure>),
     Arguments(Box<arguments::Failure>),
     Files(Box<files::Failure>),
@@ -84,6 +85,9 @@ impl ExecutionError {
             return e.diagnostic();
         }
         let message = match &self.kind {
+            ErrorKind::DatabaseUnconfigured => {
+                "db.run requires an explicit database connection".into()
+            }
             ErrorKind::CallDepth(failure) => failure.to_string(),
             ErrorKind::Arguments(failure) => failure.to_string(),
             ErrorKind::Files(failure) => failure.to_string(),
@@ -164,29 +168,12 @@ impl From<value::Error> for Fault {
 }
 impl From<ArrayError> for Fault {
     fn from(e: ArrayError) -> Self {
-        match e {
-            ArrayError::AllocationSizeOverflow => {
-                Self::failure(FailureCode::AllocationSizeOverflow)
-            }
-            ArrayError::AllocationLimitExceeded => {
-                Self::failure(FailureCode::AllocationLimitExceeded)
-            }
-            ArrayError::AllocationFailed => Self::failure(FailureCode::AllocationFailed),
-            ArrayError::IndexOutOfBounds => Self::failure(FailureCode::ArrayIndexOutOfBounds),
-            ArrayError::InvalidOwnership => Self::invalid("invalid array ownership"),
-        }
+        value::array_error(e).into()
     }
 }
 impl From<HeapError> for Fault {
     fn from(e: HeapError) -> Self {
-        match e {
-            HeapError::AllocationSizeOverflow => Self::failure(FailureCode::AllocationSizeOverflow),
-            HeapError::AllocationLimitExceeded => {
-                Self::failure(FailureCode::AllocationLimitExceeded)
-            }
-            HeapError::AllocationFailed => Self::failure(FailureCode::AllocationFailed),
-            HeapError::InvalidStringOwnership => Self::invalid("invalid string ownership"),
-        }
+        value::heap_error(e).into()
     }
 }
 struct Frame<'a> {
@@ -337,6 +324,56 @@ pub fn run_connected<
     processes: Option<(&mut process::Processes<P>, usize)>,
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    run_configured(
+        program,
+        input,
+        output,
+        files,
+        arguments,
+        processes,
+        options,
+        #[cfg(feature = "sqlite")]
+        None,
+    )
+}
+
+#[cfg(feature = "sqlite")]
+pub fn run_connected_with_database<
+    R: std::io::Read,
+    W: std::io::Write,
+    B: files::Backend,
+    P: process::Backend,
+>(
+    program: &mir::Program,
+    input: &mut input::Input<R>,
+    output: &mut output::Output<W>,
+    files: &mut files::Files<B>,
+    arguments: &Arguments,
+    processes: Option<(&mut process::Processes<P>, usize)>,
+    options: RunOptions,
+    database: Option<(
+        &mut crate::runtime::db::sqlite::Database,
+        &mut Option<crate::runtime::db::Report>,
+    )>,
+) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    run_configured(
+        program, input, output, files, arguments, processes, options, database,
+    )
+}
+
+fn run_configured<R: std::io::Read, W: std::io::Write, B: files::Backend, P: process::Backend>(
+    program: &mir::Program,
+    input: &mut input::Input<R>,
+    output: &mut output::Output<W>,
+    files: &mut files::Files<B>,
+    arguments: &Arguments,
+    processes: Option<(&mut process::Processes<P>, usize)>,
+    options: RunOptions,
+    #[cfg(feature = "sqlite")] database: Option<(
+        &mut crate::runtime::db::sqlite::Database,
+        &mut Option<crate::runtime::db::Report>,
+    )>,
+) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
     let executor = executor_for_resources(
@@ -348,8 +385,40 @@ pub fn run_connected<
         processes,
         Some(options.call_depth_limit),
     );
+    #[cfg(feature = "sqlite")]
+    let executor = {
+        let mut executor = executor;
+        executor.state.database =
+            database.map(
+                |(db, last_report)| crate::runtime::db::language_values::Connection {
+                    db,
+                    last_report,
+                },
+            );
+        executor
+    };
     let (result, trace) = executor.run(options.trace_event_limit);
     (result.map(|_| ()), trace)
+}
+
+#[cfg(feature = "sqlite")]
+pub fn run_with_database(
+    program: &mir::Program,
+    db: &mut crate::runtime::db::sqlite::Database,
+    limit: NonZeroU32,
+) -> (
+    std::result::Result<String, ExecutionError>,
+    Option<crate::runtime::db::Report>,
+) {
+    let mut output = Capture::default();
+    let mut report = None;
+    let mut executor =
+        executor_for_resources(program, &mut output, None, None, None, None, Some(limit));
+    executor.state.database = Some(crate::runtime::db::language_values::Connection {
+        db,
+        last_report: &mut report,
+    });
+    (executor.run(None).0, report)
 }
 
 pub fn run_with_arguments(
@@ -500,7 +569,7 @@ impl<'a, 'o> Executor<'a, 'o> {
                         semantics::call_site(&instruction.kind)
                     {
                         let args = frame.data.arguments(arguments).map_err(fault)?;
-                        let callee = self
+                        let mut callee = self
                             .activation(
                                 Some(id),
                                 args,
@@ -511,6 +580,11 @@ impl<'a, 'o> Executor<'a, 'o> {
                                 }),
                             )
                             .map_err(fault)?;
+                        callee.caller = if callee.function.lowering.is_none() {
+                            instruction.origin.source()
+                        } else {
+                            frame.caller
+                        };
                         if let Err(e) = semantics::reserve(&mut active, 1) {
                             self.state.leave(callee.counted);
                             return Err(fault(e));
@@ -520,13 +594,13 @@ impl<'a, 'o> Executor<'a, 'o> {
                         }
                         active.push(callee);
                     } else {
-                        semantics::instruction(
-                            self,
+                        let origin = semantics::execution_origin(
                             &instruction.kind,
                             instruction.origin,
-                            &mut frame.data,
-                        )
-                        .map_err(fault)?;
+                            frame.caller,
+                        );
+                        semantics::instruction(self, &instruction.kind, origin, &mut frame.data)
+                            .map_err(|e| e.at(location, origin))?;
                     }
                     continue;
                 }
@@ -632,6 +706,7 @@ impl<'a, 'o> Executor<'a, 'o> {
                 next: 0,
                 return_to,
                 counted,
+                caller: None,
             })
         })();
         if result.is_err() {
@@ -647,6 +722,7 @@ struct Activation<'a> {
     next: usize,
     return_to: Option<semantics::ReturnTo<mir::LocalId>>,
     counted: bool,
+    caller: Option<mir::SourceOrigin>,
 }
 impl<'o> Context<'o> for Executor<'_, 'o> {
     fn state(&mut self) -> &mut State<'o> {
