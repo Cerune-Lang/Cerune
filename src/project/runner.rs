@@ -104,7 +104,7 @@ pub fn worker(
             .iter()
             .find(|r| r.name() == route_name)
             .ok_or("route is not in this case's test plan")?;
-        let source = list.load_executable(manifest, grant, &planned.case.target)?;
+        let source = list.load_target(manifest, grant, &planned.case.target)?;
         let mut outcome = execute::run(&source, &planned.case, *route)?;
         outcome.source_sha256 = Some(super::source_sha256(&source));
         Ok(outcome)

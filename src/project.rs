@@ -152,12 +152,12 @@ impl TargetList {
         name: &str,
     ) -> Result<crate::modules::Compilation, String> {
         self.application(name)?;
-        self.load_executable(manifest, grant, name)
+        self.load_target(manifest, grant, name)
     }
 
-    /// Compile an explicitly registered executable target against the caller's read grant.
+    /// Compile a registered target, checking its root as an executable or a library.
     #[cfg(any(unix, windows))]
-    pub fn load_executable(
+    pub fn load_target(
         &self,
         manifest: &Path,
         grant: &Path,
@@ -167,13 +167,25 @@ impl TargetList {
             .targets
             .get(name)
             .ok_or_else(|| format!("unknown project target: {name}"))?;
-        if target.kind == "library" {
-            return Err(format!("target {name} is a library"));
-        }
         let files = authorized_files(manifest, grant, self)?;
-        crate::modules::ProjectChecker::new(&files)
-            .load_checked(Path::new(&target.entry))
-            .map_err(|e| format!("target {name} ({}): {e}", target.entry))
+        let mut checker = crate::modules::ProjectChecker::new(&files);
+        let entry = Path::new(&target.entry);
+        if target.kind == "library" {
+            checker.load_library(entry)
+        } else {
+            checker.load_checked(entry)
+        }
+        .map_err(|e| format!("target {name} ({}): {e}", target.entry))
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub fn load_target(
+        &self,
+        _: &Path,
+        _: &Path,
+        _: &str,
+    ) -> Result<crate::modules::Compilation, String> {
+        Err("project compilation requires a supported host filesystem".into())
     }
 
     #[cfg(not(any(unix, windows)))]

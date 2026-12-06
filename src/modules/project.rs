@@ -44,7 +44,11 @@ impl<'a> ProjectChecker<'a> {
     }
 
     pub fn check_library(&mut self, entry: &Path) -> Result<(), String> {
-        self.load_root(entry, ProjectRoot::Library).map(|_| ())
+        self.load_library(entry).map(|_| ())
+    }
+
+    pub fn load_library(&mut self, entry: &Path) -> Result<super::Compilation, String> {
+        self.load_root(entry, ProjectRoot::Library)
     }
 
     pub fn load_checked(&mut self, entry: &Path) -> Result<super::Compilation, String> {
