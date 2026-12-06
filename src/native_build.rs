@@ -129,7 +129,10 @@ pub(super) fn run(
         };
         options.validate_paths()?;
         let source = list.load_application(&build.manifest, &grant, &build.name)?;
-        let record = serde_json::json!({"plan": plan, "source_sha256": super::project::source_sha256(&source)});
+        let mut record = serde_json::json!({"plan": plan, "source_sha256": super::project::source_sha256(&source)});
+        if let Some(hash) = &source.dependency_lock_sha256 {
+            record["dependency_lock_sha256"] = hash.clone().into();
+        }
         (options, source, Some(record))
     } else {
         if args.next().as_deref() != Some("native") {

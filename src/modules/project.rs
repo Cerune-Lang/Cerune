@@ -20,6 +20,9 @@ pub trait ProjectInput {
         self.resolve(&from.parent().unwrap_or(Path::new("")).join(path))
     }
     fn open(&self, path: &Path, entry: bool) -> io::Result<File>;
+    fn reader(&self, path: &Path, entry: bool) -> io::Result<Box<dyn io::Read>> {
+        Ok(Box::new(self.open(path, entry)?))
+    }
 }
 
 #[derive(Clone, Copy)]

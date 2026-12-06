@@ -113,6 +113,7 @@ Try these commands in the new project. `--allow-read .` lets the compiler read p
 | --- | --- |
 | `cerune project list --manifest Cerune.toml` | List registered targets and their entry files |
 | `cerune project check --manifest Cerune.toml --allow-read .` | Check entry files, imports and types for all targets |
+| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | Record dependency versions and source SHA-256 hashes in a new lock file |
 | `cerune project plan count --manifest Cerune.toml` | Show the entry, source read permissions and execution route for `count` |
 | `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | Run `count` with `-2`. It prints `-1` |
 | `cerune project build native count …` | Build the registered application. Preview its entry, target, linker and output with `--plan`. [Example](docs/design/project-core.en.md) |

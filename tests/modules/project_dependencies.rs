@@ -125,3 +125,75 @@ fn transitive_imports_use_the_declaring_projects_aliases() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("undeclared dependency math"));
 }
+
+#[test]
+fn locked_library_checks_source_bytes_imports_and_package_declarations() {
+    let w = Workspace::new();
+    w.put(
+        "Cerune.toml",
+        &MANIFEST.replace("[project]", "[project]\nlock-dependencies = true"),
+    );
+    w.put(
+        "src/main.ceru",
+        include_str!("../../examples/project_dependencies/src/main.ceru"),
+    );
+    w.put("packages/temperature/Cerune.toml", LIBRARY);
+    let degrees =
+        "import \"scale.ceru\" as s; pub fn fahrenheit(c: i64) -> i64 { return s::f(c); }";
+    let scale = "pub fn f(c: i64) -> i64 { return c * 9 / 5 + 32; }";
+    w.put("packages/temperature/src/degrees.ceru", degrees);
+    w.put("packages/temperature/src/scale.ceru", scale);
+    let run = || {
+        w.cli(
+            "project",
+            Path::new("run"),
+            &["report", "--manifest", "Cerune.toml", "--allow-read", "."],
+        )
+    };
+    let lock = |dest| {
+        w.cli(
+            "project",
+            Path::new("lock"),
+            &["--manifest", "Cerune.toml", "--allow-read", ".", "-o", dest],
+        )
+    };
+    let missing = run();
+    assert!(!missing.status.success() && missing.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("Cerune.lock"));
+    assert!(lock("Cerune.lock").status.success());
+    let saved = std::fs::read(w.0.join("Cerune.lock")).unwrap();
+    assert!(lock("second.lock").status.success());
+    assert_eq!(saved, std::fs::read(w.0.join("second.lock")).unwrap());
+    assert!(!lock("Cerune.lock").status.success());
+    let record: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(record["dependencies"]["units"], "packages/temperature");
+    assert_eq!(
+        record["imports"]["packages/temperature/src/degrees.ceru"]["scale.ceru"],
+        "packages/temperature/src/scale.ceru"
+    );
+    assert_eq!(record["sources"].as_object().unwrap().len(), 2);
+    assert_eq!(run().stdout, b"68\n");
+    w.put("packages/temperature/src/scale.ceru", &format!("{scale}\n"));
+    let stale = run();
+    assert!(!stale.status.success() && stale.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&stale.stderr)
+            .contains("Cerune.lock mismatch in sources: packages/temperature/src/scale.ceru")
+    );
+    assert_eq!(saved, std::fs::read(w.0.join("Cerune.lock")).unwrap());
+    w.put("packages/temperature/src/scale.ceru", scale);
+    w.put(
+        "packages/temperature/Cerune.toml",
+        &LIBRARY.replace("1.0.0", "2.0.0"),
+    );
+    let stale = check(&w);
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("Cerune.lock mismatch in packages"));
+    w.put("packages/temperature/Cerune.toml", LIBRARY);
+    w.put("src/main.ceru", "fn main() -> void { print(42); }");
+    assert_eq!(run().stdout, b"42\n");
+    w.put("Cerune.lock", "{}");
+    assert!(!check(&w).status.success());
+    w.put("Cerune.lock", "invalid JSON");
+    assert!(String::from_utf8_lossy(&check(&w).stderr).contains("invalid JSON"));
+}

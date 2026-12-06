@@ -245,5 +245,6 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         diagnostic,
         stop,
         source_sha256: None,
+        dependency_lock_sha256: None,
     })
 }

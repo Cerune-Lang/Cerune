@@ -62,6 +62,7 @@ pub fn run(
             .any(|k| built[*k] != plan[*k])
         || built["roots"] != plan["source_read"]["roots"]
         || built["dependencies"] != plan["source_read"]["dependencies"]
+        || built["dependency_lock"] != plan["source_read"]["dependency_lock"]
     {
         return Err(
             "build does not match the planned project, application, entry, roots and target".into(),
@@ -95,6 +96,12 @@ pub fn run(
                     json!(result)
                 ));
             }
+            if result.dependency_lock_sha256.as_deref() != record["dependency_lock_sha256"].as_str()
+            {
+                return Err(format!(
+                    "dependency lock differs from native build during {name}"
+                ));
+            }
             let stamp = result
                 .source_sha256
                 .as_deref()
@@ -117,15 +124,21 @@ pub fn run(
         }
     }
     let current = targets.load_application(project, grant, &native.application)?;
+    if current.dependency_lock_sha256.as_deref() != record["dependency_lock_sha256"].as_str() {
+        return Err("dependency lock changed before native execution".into());
+    }
     if super::super::source_sha256(&current) != source_hash {
         return Err("candidate sources changed before native execution".into());
     }
     let case = &test_plan.tests[&native.candidate_test].case;
     let outcome = execute::candidate(&bytes, executable, target, &manifest, case)?;
-    let result = json!({"schema":"cerune-project-release-verification-v1","plan":plan,"test_plan_sha256":digest,
+    let mut result = json!({"schema":"cerune-project-release-verification-v1","plan":plan,"test_plan_sha256":digest,
         "required_runs":observations, "candidate":{"case":native.candidate_test,"application":native.application,
         "target":target.triple(),"executable":executable,"sha256":executable_hash,"source_sha256":source_hash,
         "build_manifest_sha256":native_release::hash(&manifest_bytes),"args":case.args,"stdin":case.stdin,"observed":outcome}});
+    if let Some(hash) = current.dependency_lock_sha256 {
+        result["candidate"]["dependency_lock_sha256"] = hash.into();
+    }
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     serde_json::to_writer_pretty(&mut file, &result).map_err(|e| e.to_string())?;
     file.write_all(b"\n")

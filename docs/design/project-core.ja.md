@@ -78,6 +78,26 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 - 依存先の相対 import は依存先のソースルート内で解決します。`pkg:` の名前は import を書いたプロジェクトの設定から引きます。別名で同じライブラリを参照しても、公開型は同じ型です。
 - 一度に読むプロジェクトはルートを含め128個まで、設定ファイルは各65,536バイトまでです。ソースには既存の読取り上限が適用されます。
 
+### 依存の版と本文を固定する
+
+アプリの `[project]` に `lock-dependencies = true` を指定し、同じディレクトリに `Cerune.lock` を置きます。[温度変換の設定例](../../examples/project_dependencies/Cerune.locked.toml)と[付属のロックファイル](../../examples/project_dependencies/Cerune.lock)で試せます。
+
+```console
+cd examples/project_dependencies
+cerune project lock --manifest Cerune.locked.toml --allow-read . -o candidate.lock
+cerune project run report --manifest Cerune.locked.toml --allow-read .
+```
+
+最初のコマンドは新規ファイルに候補を書き、次のコマンドは付属の `Cerune.lock` と照合して `68` を表示します。依存を更新するときは候補との差分を読み、採用したファイルを `Cerune.lock` として保存します。
+
+| 記録 | 照合内容 |
+| --- | --- |
+| パッケージ | 直接・推移依存の別名と相対パス、プロジェクト名と版、公開ライブラリ名と入口、解析したマニフェストの SHA-256。コメントや改行だけのマニフェスト変更は同じ設定になります。 |
+| ソースと import | 各ライブラリから読む私有モジュールを含む UTF-8 本文の SHA-256 と import 先。改行1バイトの変更でも該当ファイルを診断します。 |
+| テスト・Native 配布 | テスト結果・ビルド記録・検証記録に、実際に使ったロックファイル自体の SHA-256 を残します。 |
+
+`check`・`run`・テスト・ビルドは利用者の読取り許可を受け、アプリを処理する前に全依存のライブラリを確かめます。処理には照合済みの本文と import 先を使います。アプリ側の本文は引き続き編集できます。照合の対象は起点プロジェクトの設定で選びます。計画表示は設定を読むだけです。ロックファイルの上限は4 MiBで、ライブラリの読込みには通常のソース上限を適用します。
+
 ## 登録名でアプリを起動する
 
 ```sh

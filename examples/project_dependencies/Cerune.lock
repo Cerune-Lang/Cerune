@@ -1,0 +1,26 @@
+{
+  "schema": "cerune-local-dependencies-v1",
+  "dependencies": {
+    "units": "packages/temperature"
+  },
+  "packages": {
+    "packages/temperature": {
+      "name": "temperature",
+      "version": "1.0.0",
+      "manifest_sha256": "e0bffbeff1559c75844abc6f1a7b837bea977898c09901fcde72b4bcc7a18ad5",
+      "dependencies": {},
+      "libraries": {
+        "degrees": "packages/temperature/src/degrees.ceru"
+      }
+    }
+  },
+  "sources": {
+    "packages/temperature/src/degrees.ceru": "8f650b0c967ab1c6c673a0bb436b52952c70a1127d718e57fd3390a133293ec9",
+    "packages/temperature/src/scale.ceru": "f39e4d0f6c109b89bf6db2b6aafcaf9a1ba9de4c92aa778d92237cae12c9fedb"
+  },
+  "imports": {
+    "packages/temperature/src/degrees.ceru": {
+      "scale.ceru": "packages/temperature/src/scale.ceru"
+    }
+  }
+}

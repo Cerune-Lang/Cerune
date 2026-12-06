@@ -60,6 +60,26 @@ The plan lists the dependency alias and declared directory using only the select
 - Relative imports in a dependency resolve within its source roots. A `pkg:` import uses the aliases of the project containing the import. Two aliases referring to the same library share its public types.
 - A graph can include up to 128 projects including the root. Each manifest can occupy up to 65,536 bytes. Existing source read limits apply to compilation.
 
+### Pin local dependency versions and source bytes
+
+Set `lock-dependencies = true` in the application's `[project]` table and keep `Cerune.lock` beside its manifest. Try the [temperature manifest](../../examples/project_dependencies/Cerune.locked.toml) and [its lock file](../../examples/project_dependencies/Cerune.lock).
+
+```console
+cd examples/project_dependencies
+cerune project lock --manifest Cerune.locked.toml --allow-read . -o candidate.lock
+cerune project run report --manifest Cerune.locked.toml --allow-read .
+```
+
+The first command writes a new candidate file. The second checks the supplied `Cerune.lock` and prints `68`. To update dependencies, inspect the differences and save the accepted candidate as `Cerune.lock`.
+
+| Record | What Cerune checks |
+| --- | --- |
+| Packages | Direct and transitive aliases and relative paths, project names and versions, exported library names and entries, and SHA-256 of the parsed manifest. Comments and line endings in a manifest can change without changing its settings. |
+| Sources and imports | SHA-256 of the exact UTF-8 bytes read from each library and its private modules, and the resolved import paths. A one-byte change in a source file's line ending identifies the affected file. |
+| Tests and native distribution | Test results, native build records and verification receipts carry SHA-256 of the actual lock file. |
+
+With a read grant, checking, running, testing and building verify every dependency library before using its recorded text and import destinations. Application sources remain editable. The root project's setting selects verification for the whole graph. Displaying a plan only reads its configuration. The lock file can occupy up to 4 MiB. Reading the library files uses the usual source limits.
+
 ## Check all targets before execution
 
 ```sh
