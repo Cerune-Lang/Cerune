@@ -113,6 +113,13 @@ print(tcp::disconnect("{name}").status);"#
     compare_budget(dir.path(), &entry, "emit-wat", run);
 }
 
+#[test]
+#[ignore = "requires Clang and the TCP and subprocess static runtime for the target"]
+fn native_clients_match_the_interpreted_exchange() {
+    check_client("emit-asm", "s");
+    check_client("emit-obj", "o");
+}
+
 fn check_client(emit: &str, extension: &str) {
     let target = env::var("CERUNE_TEST_TCP_TARGET").unwrap();
     let windows = match target.as_str() {
@@ -202,7 +209,6 @@ fn check_client(emit: &str, extension: &str) {
             .arg(&artifact),
     );
     // Read the last operation before the generated entry closes its context.
-    let text = fs::read_to_string(&artifact).unwrap();
     let compilation = cerune_lang::modules::load(Path::new(EXAMPLE)).unwrap();
     let bytecode = cerune_lang::bytecode::lower(&compilation.to_ir().unwrap()).unwrap();
     let disconnect = "tcp::disconnect(\"echo\")";
@@ -230,34 +236,53 @@ void check_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, int argc) {{
         r.result.status != 0 || r.origin.node != {node} || r.origin.source != {source} ||
         r.origin.start != {start} || r.origin.end != {end})) exit(97);
 }}
+void inspect_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, const void *config) {{
+    check_tcp(ctx,live,config ? 2 : 1);
+    cerune_tcp_v1_destroy(ctx);
+}}
 "#,
         source = span.source_id().index(),
         start = span.start(),
         end = span.end()
     );
     fs::write(&probe_file, probe).unwrap();
-    let (close, observe) = if extension == "c" {
-        (
-            "    cerune_tcp_v1_destroy(cerune_tcp_context);",
-            "    extern void check_tcp(cerune_tcp_context_v1 *, uint64_t, int);\n    check_tcp(cerune_tcp_context,cerune_array_live_bytes,argc);",
-        )
-    } else if extension == "ssa" {
-        (
-            "  call $cerune_tcp_v1_destroy(l %tcp_ctx)",
-            "  %live =l loadl $cerune_array_live\n  call $check_tcp(l %tcp_ctx, l %live, w %argc)",
-        )
-    } else {
-        (
-            "  call void @cerune_tcp_v1_destroy(ptr %tcp.ctx)",
-            "  %live = load i64, ptr @cerune.array.live\n  call void @check_tcp(ptr %tcp.ctx, i64 %live, i32 %argc)",
-        )
-    };
-    assert_eq!(text.matches(close).count(), 1);
-    let mut observed = text.replace(close, &format!("{observe}\n{close}"));
-    if extension == "ll" {
-        observed.push_str("\ndeclare void @check_tcp(ptr, i64, i32)\n");
+    if extension == "s" {
+        let text = fs::read_to_string(&artifact).unwrap();
+        let (live, config) = if windows {
+            ("%rdx", "%r8")
+        } else {
+            ("%rsi", "%rdx")
+        };
+        let close = "callq cerune_tcp_v1_destroy";
+        assert_eq!(text.matches(close).count(), 1);
+        fs::write(&artifact, text.replace(close, &format!(
+            "movq .Lcerune_array_live(%rip), {live}\n  movq cerune_tcp_selected_config(%rip), {config}\n  callq inspect_tcp"
+        ))).unwrap();
+    } else if extension != "o" {
+        let text = fs::read_to_string(&artifact).unwrap();
+        let (close, observe) = if extension == "c" {
+            (
+                "    cerune_tcp_v1_destroy(cerune_tcp_context);",
+                "    extern void check_tcp(cerune_tcp_context_v1 *, uint64_t, int);\n    check_tcp(cerune_tcp_context,cerune_array_live_bytes,argc);",
+            )
+        } else if extension == "ssa" {
+            (
+                "  call $cerune_tcp_v1_destroy(l %tcp_ctx)",
+                "  %live =l loadl $cerune_array_live\n  call $check_tcp(l %tcp_ctx, l %live, w %argc)",
+            )
+        } else {
+            (
+                "  call void @cerune_tcp_v1_destroy(ptr %tcp.ctx)",
+                "  %live = load i64, ptr @cerune.array.live\n  call void @check_tcp(ptr %tcp.ctx, i64 %live, i32 %argc)",
+            )
+        };
+        assert_eq!(text.matches(close).count(), 1);
+        let mut observed = text.replace(close, &format!("{observe}\n{close}"));
+        if extension == "ll" {
+            observed.push_str("\ndeclare void @check_tcp(ptr, i64, i32)\n");
+        }
+        fs::write(&artifact, observed).unwrap();
     }
-    fs::write(&artifact, observed).unwrap();
     link(&artifact, &executable, None);
     for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
         echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
@@ -290,6 +315,33 @@ void check_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, int argc) {{
         assert!(
             diagnostic.contains("cerune-tcp-startup-v1") && diagnostic.contains(reason),
             "{diagnostic}"
+        );
+    }
+    for (file, contents, code) in [
+        ("absent.json", None, "open-config"),
+        ("empty.json", Some(Vec::new()), "invalid-config"),
+        (
+            "壊れた設定.json",
+            Some(b"invalid".to_vec()),
+            "invalid-config",
+        ),
+        ("large.json", Some(vec![b' '; 65_537]), "config-too-large"),
+    ] {
+        let config = dir.path().join(file);
+        if let Some(contents) = contents {
+            fs::write(&config, contents).unwrap();
+        }
+        let out = Command::new(&executable)
+            .args(["--cerune-runtime-v1", "--tcp-config"])
+            .arg(config)
+            .arg("--")
+            .output()
+            .unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            error.contains("cerune-tcp-startup-v1") && error.contains(code),
+            "{emit}: {error}"
         );
     }
     checked(
@@ -329,9 +381,13 @@ void check_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, int argc) {{
 import "std:env" as env;
 import "std:process::run" as process;
 import "std:net::tcp" as tcp;
+fn inspect(a:i64,b:i64,c:i64,d:i64,e:i64,f:i64,g:i64,h:i64) -> i64 {
+    print(tcp::disconnect("unused").status);
+    return a+b+c+d+e+f+g+h;
+}
 print(fs::read_text("note", 8));
 print(env::arg_count());
-print(tcp::disconnect("unused").status);
+print(inspect(1,2,3,4,5,6,7,8));
 "#,
     )
     .unwrap();
@@ -360,8 +416,20 @@ print(tcp::disconnect("unused").status);
                 .args(["--", "--tcp-config"])
         )
         .stdout,
-        b"mixed\n1\nUnregistered{}\n"
+        b"mixed\n1\nUnregistered{}\n36\n"
     );
+
+    if extension == "o" {
+        checked(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .args([emit, EXAMPLE, "--ssa", "--target", &target, "-o"])
+                .arg(&artifact),
+        );
+        link(&artifact, &executable, None);
+        for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+            echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
+        }
+    }
 
     // A two-byte receive needs 16 logical array bytes. With only 15,
     // all routes must stop before consuming input from the peer.

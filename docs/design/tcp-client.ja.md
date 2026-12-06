@@ -80,10 +80,22 @@ cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- echo.wat -
 | `tcp_execute_v1` | 予約した容量を渡すと、ホストが指定された操作を1回実行し、状態番号・転送数・EOFを返す。 |
 | `tcp_copy_v1`・`tcp_release_v1` | WATが受信済みの列から最大8バイトずつ取り出す。コピー後にホストの一時領域を解放する。同じ範囲を二度読んでもソケット上の次のバイトは消費されない。 |
 
-ホストが設定を省略したときは `Unregistered` が返ります。設定した接続先への送受信は他経路と同じRustランタイムが担当します。位置と件数はホストの `Session::last_report()` で再確認できます。スカラー関数の公開用WATライブラリとNative生成は、引き続きTCP操作の位置を示して生成を停止します。[経路比較試験](../../tests/tcp_client.rs)・[ランタイム試験](../../src/runtime/net/tests.rs)
+ホストが設定を省略したときは `Unregistered` が返ります。設定した接続先への送受信は他経路と同じRustランタイムが担当します。位置と件数はホストの `Session::last_report()` で再確認できます。スカラー関数の公開用WATライブラリでTCPを使うと、生成時に操作の位置を表示します。[経路比較試験](../../tests/tcp_client.rs)・[ランタイム試験](../../src/runtime/net/tests.rs)
 
 ## Native LIRでTCP命令を読む
 
 `cerune emit-lir examples/network/echo.ceru --target x86_64-pc-windows-msvc` で、5つの操作と各操作の引数・結果の格納位置を読めます。Linux 向けには `x86_64-unknown-linux-gnu` を指定します。`--ssa` を付けると SSA を経由した命令を表示します。
 
-`Receive` と `ReceiveExact` はそれぞれ独立した命令です。`name_offset` は接続名、`argument_offset` は受信バイト数、`outcome_offset` は `tcp::Outcome` を置く位置を示します。直後の `source` と `mir` から、標準モジュール本文の入力位置と、変換前のMIR命令をたどれます。現在、Native の ASM・Object 生成はTCP命令の位置で未対応の診断を返します。
+`Receive` と `ReceiveExact` はそれぞれ独立した命令です。`name_offset` は接続名、`argument_offset` は受信バイト数、`outcome_offset` は `tcp::Outcome` を置く位置を示します。直後の `source` と `mir` から、標準モジュール本文の入力位置と、変換前のMIR命令をたどれます。
+
+## Nativeの実行ファイルで通信する
+
+上のClangのリンク例で、生成Cの代わりに `emit-asm` の出力または `emit-obj` の出力を渡します。Linux x86-64でObjectを直接作る例です。
+
+```sh
+cerune emit-obj examples/network/echo.ceru --target x86_64-unknown-linux-gnu -o echo.o
+clang --target=x86_64-unknown-linux-gnu echo.o target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o echo
+./echo --cerune-runtime-v1 --tcp-config tcp.json --
+```
+
+Nativeは受信配列を確保してからTCPランタイムを呼びます。ランタイムが返した転送数だけを `[u8]` に書き戻すので、途中でEOFや時間切れになっても、その時点で届いたバイトを読み取れます。Windows MSVC・Linux GNUの試験ではASMと直接生成したObjectをそれぞれリンクして実行します。ソース上の呼出し位置と、確保上限で停止するまでの出力も照合します。[試験コード](../../tests/tcp_client/generated.rs)

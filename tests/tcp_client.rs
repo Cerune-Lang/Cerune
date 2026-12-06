@@ -216,7 +216,7 @@ fn receive_report_points_to_the_same_cerune_call_on_every_route() {
 }
 
 #[test]
-fn generated_routes_identify_the_unavailable_tcp_operation() {
+fn generated_tcp_clients_require_the_expected_target_or_host() {
     let source = include_str!("../examples/network/echo.ceru");
     for result in [
         cerune_lang::compile_to_c(source),
@@ -236,11 +236,9 @@ fn generated_routes_identify_the_unavailable_tcp_operation() {
             .unwrap()
             .contains("tcp_execute_v1")
     );
-    let result = cerune_lang::compile_to_x86_64_win_asm(source);
-    let error = result.unwrap_err();
     assert!(
-        error.message().contains("Native does not yet support tcp."),
-        "{error:?}"
+        cerune_lang::compile_to_x86_64_win_asm(source)
+            .unwrap()
+            .contains("cerune_tcp_v1_execute")
     );
-    assert!(error.primary_span().is_some());
 }

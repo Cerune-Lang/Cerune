@@ -59,17 +59,7 @@ fn examples_have_deterministic_lir_and_machine_generation() {
                             "{operation}"
                         );
                     }
-                    for error in [
-                        x86_64::emit_asm_from_lir(&m, true).unwrap_err(),
-                        x86_64::emit_object_from_lir(&m, true).unwrap_err(),
-                    ] {
-                        assert_eq!(error.message(), "Native does not yet support tcp.connect");
-                        assert_eq!(
-                            compilation.sources.slice(error.primary_span().unwrap()),
-                            Some("__cerune_tcp_connect(name)")
-                        );
-                    }
-                    continue;
+                    assert!(!x86_64::emit_object_from_lir(&m, true).unwrap().is_empty());
                 }
                 assert_eq!(
                     x86_64::emit_asm_from_lir(&m, true).unwrap(),
@@ -77,9 +67,7 @@ fn examples_have_deterministic_lir_and_machine_generation() {
                 );
             }
         }
-        if !tcp_example {
-            count += 1;
-        }
+        count += 1;
     }
     eprintln!("validated {count} runnable examples, both targets, baseline and SSA");
     assert!(count >= 120);

@@ -649,9 +649,14 @@ fn failure(out: &mut NativeProgram, linux: bool) {
     out.label(".Largs_failure_format");
 }
 
-pub(super) fn append_entry_with_files(out: &mut NativeProgram, files: bool, process: bool) {
+pub(super) fn append_entry_with_files(
+    out: &mut NativeProgram,
+    files: bool,
+    process: bool,
+    tcp: bool,
+) {
     let linux = out.program.target == sashimi_assembler::Target::X86_64UnknownLinuxGnu;
-    entry(out, linux, files, process);
+    entry(out, linux, files, process, tcp);
     if linux {
         linux_value(out);
     } else {
@@ -660,7 +665,7 @@ pub(super) fn append_entry_with_files(out: &mut NativeProgram, files: bool, proc
 }
 // OS conversion precedes common capture, as in C/LLVM/QBE. argc excludes argv[0].
 // Frame: 64 count,72 argv,80 temporary pairs,88 index,96 result.
-fn entry(out: &mut NativeProgram, linux: bool, files: bool, process: bool) {
+fn entry(out: &mut NativeProgram, linux: bool, files: bool, process: bool, tcp: bool) {
     let (first, argv) = if linux { (7, 6) } else { (1, 2) };
 
     out.push(EntryKind::Section(Section::Text));
@@ -668,17 +673,17 @@ fn entry(out: &mut NativeProgram, linux: bool, files: bool, process: bool) {
     out.emit(
         Opcode::Sub64,
         [
-            Operand::Immediate(if files || process { 136 } else { 120 }),
+            Operand::Immediate(if files || process || tcp { 136 } else { 120 }),
             r64(4),
         ],
     );
     out.emit(Opcode::Mov64, [r64(argv), address(4, None, 72)]);
-    if files || process {
+    if files || process || tcp {
         out.emit(Opcode::Mov32, [r32(first), r32(0)]);
         out.emit(Opcode::Mov64, [r64(0), address(4, None, 64)]);
         out.emit(Opcode::Mov64, [r64(0), r64(first)]);
         let symbol = out.symbol(
-            if process {
+            if process || tcp {
                 "cerune_process_parse"
             } else {
                 "cerune_files_parse"
@@ -783,6 +788,10 @@ fn entry(out: &mut NativeProgram, linux: bool, files: bool, process: bool) {
         let s = out.symbol("cerune_process_connect", Linkage::Local);
         out.emit(Opcode::Call, [Operand::Symbol(s)]);
     }
+    if tcp {
+        let s = out.symbol("cerune_tcp_connect", Linkage::Local);
+        out.emit(Opcode::Call, [Operand::Symbol(s)]);
+    }
     let symbol = out.symbol("cerune_program", Linkage::Local);
     out.emit(Opcode::Call, [Operand::Symbol(symbol)]);
 
@@ -796,6 +805,12 @@ fn entry(out: &mut NativeProgram, linux: bool, files: bool, process: bool) {
         let s = out.symbol("cerune_process_disconnect", Linkage::Local);
         out.emit(Opcode::Call, [Operand::Symbol(s)]);
     }
+    if tcp {
+        let s = out.symbol("cerune_tcp_context", Linkage::Local);
+        out.emit(Opcode::Mov64, [Operand::RipRelative(s), r64(first)]);
+        let s = out.symbol("cerune_tcp_v1_destroy", Linkage::External);
+        out.emit(Opcode::Call, [Operand::Symbol(s)]);
+    }
     let symbol = out.symbol("cerune_arguments_dispose", Linkage::Local);
     out.emit(Opcode::Call, [Operand::Symbol(symbol)]);
 
@@ -803,7 +818,7 @@ fn entry(out: &mut NativeProgram, linux: bool, files: bool, process: bool) {
     out.emit(
         Opcode::Add64,
         [
-            Operand::Immediate(if files || process { 136 } else { 120 }),
+            Operand::Immediate(if files || process || tcp { 136 } else { 120 }),
             r64(4),
         ],
     );

@@ -22,6 +22,7 @@ pub struct NativeProgram {
     origins: Vec<Origin>,
     comments: std::collections::BTreeMap<usize, String>,
     preamble: String,
+    pub(super) tcp_calls: bool,
     pub(super) trace_rows: Option<crate::codegen::trace::RowTable>,
     provenance: Provenance,
 }
@@ -33,6 +34,7 @@ impl NativeProgram {
             origins: vec![],
             comments: Default::default(),
             preamble: String::new(),
+            tcp_calls: false,
             trace_rows: None,
             provenance: Provenance::synthetic(),
         }

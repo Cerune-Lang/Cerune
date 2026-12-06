@@ -11,6 +11,7 @@ mod emitter_reference;
 mod failure;
 mod files;
 mod heap;
+mod host_call;
 mod input;
 pub mod ir;
 mod layout;
@@ -21,6 +22,7 @@ mod machine;
 mod object;
 mod process;
 mod program;
+mod tcp;
 pub use program::{NativeProgram, Origin as NativeOrigin};
 #[cfg(test)]
 #[path = "../../tests/support/native_object_reference/mod.rs"]
@@ -141,22 +143,6 @@ pub fn build_program_for_execution(
     trace: bool,
 ) -> Result<NativeProgram, Diagnostic> {
     lir::validate(module)?;
-    for (instruction, origin) in module.instructions.iter().zip(&module.origins).chain(
-        module
-            .functions
-            .iter()
-            .flat_map(|f| f.instructions.iter().zip(&f.origins)),
-    ) {
-        if let ir::Instruction::Tcp { operation, .. } = instruction {
-            let ir::Origin::Source { span, .. } = origin else {
-                unreachable!("validated TCP origin")
-            };
-            return Err(Diagnostic::new(
-                format!("Native does not yet support tcp.{}", operation.name()),
-                *span,
-            ));
-        }
-    }
     Ok(emit::build_configured(
         module,
         annotate_origins,
