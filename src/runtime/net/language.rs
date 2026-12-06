@@ -56,7 +56,7 @@ impl From<ArrayError> for Error {
     }
 }
 
-fn layout(definitions: &[TypeDefinition], id: TypeId) -> Result<&TypeDefinition, Error> {
+pub(crate) fn layout(definitions: &[TypeDefinition], id: TypeId) -> Result<&TypeDefinition, Error> {
     let ty = definitions
         .get(id.0)
         .filter(|t| t.id == id && t.variants.is_none())

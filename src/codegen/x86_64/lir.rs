@@ -122,7 +122,8 @@ fn body(
         }
         if matches!(
             i,
-            Instruction::ProcessRun { .. }
+            Instruction::Tcp { .. }
+                | Instruction::ProcessRun { .. }
                 | Instruction::ArgumentCount
                 | Instruction::ArgumentGet
                 | Instruction::ReadLine
@@ -264,6 +265,34 @@ fn body(
             }
             | StringConcat { left_offset: o, .. }
             | CompareString { left_offset: o, .. } => stack(*o, 1)?,
+            Tcp {
+                operation,
+                name_offset,
+                argument_offset,
+                outcome_offset,
+                outcome_type,
+            } => {
+                use crate::runtime::net::Operation;
+                let needs_argument = matches!(
+                    operation,
+                    Operation::Send | Operation::Receive | Operation::ReceiveExact
+                );
+                if argument_offset.is_some() != needs_argument {
+                    return Err(fail("invalid TCP operands"));
+                }
+                let definitions = crate::runtime::process::access::mir_types(&m.types);
+                crate::runtime::net::language::layout(&definitions, *outcome_type)
+                    .map_err(|_| fail("invalid TCP outcome type"))?;
+                let slots = layouts[outcome_type.0].slots;
+                stack(*outcome_offset, slots)?;
+                for &offset in std::iter::once(name_offset).chain(argument_offset) {
+                    stack(offset, 1)?;
+                    let distance = *outcome_offset as i128 - offset as i128;
+                    if (0..slots as i128 * 8).contains(&distance) {
+                        return Err(fail("TCP operand overlaps outcome"));
+                    }
+                }
+            }
             ProcessRun {
                 request_offset,
                 outcome_offset,
@@ -464,7 +493,8 @@ fn body(
         }
         if matches!(
             i,
-            ProcessRun { .. }
+            Tcp { .. }
+                | ProcessRun { .. }
                 | ArgumentCount
                 | ArgumentGet
                 | ReadLine
@@ -481,7 +511,8 @@ fn body(
         }
         if matches!(
             i,
-            ProcessRun { .. }
+            Tcp { .. }
+                | ProcessRun { .. }
                 | FileReadBytes { .. }
                 | FileWriteBytesNew { .. }
                 | ArrayAllocate { .. }

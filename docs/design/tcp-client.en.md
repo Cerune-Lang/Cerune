@@ -81,3 +81,9 @@ cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- echo.wat -
 | `tcp_copy_v1`, `tcp_release_v1` | WAT reads up to eight bytes at a time from the completed result, then releases the host buffer. Reading a range twice leaves the next socket byte untouched. |
 
 An unconfigured host returns `Unregistered`. Configured endpoints use the same Rust runtime as the other routes. Host code can read the origin and counts again with `Session::last_report()`. The scalar WAT library and Native emitter still diagnose TCP operations at their source locations. [Route comparison tests](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).
+
+## Reading TCP instructions in Native LIR
+
+Run `cerune emit-lir examples/network/echo.ceru --target x86_64-pc-windows-msvc` to see the five operations and the frame slots holding their arguments and results. Use `x86_64-unknown-linux-gnu` for Linux. Add `--ssa` to inspect the instructions produced through SSA.
+
+`Receive` and `ReceiveExact` have distinct instructions. For either one, `name_offset` identifies the endpoint name, `argument_offset` the byte count and `outcome_offset` the destination for `tcp::Outcome`. The following `source` and `mir` lines identify the operation in the standard module and the MIR instruction it came from. Native assembly and object generation currently report the unsupported TCP operation at that location.

@@ -326,6 +326,7 @@ fn emit_instruction(
         Instruction::ArgumentCount => reporter.argument(false, output),
         Instruction::ArgumentGet => reporter.argument(true, output),
         Instruction::ReadLine => reporter.input(output),
+        Instruction::Tcp { .. } => unreachable!("TCP support checked before machine generation"),
         Instruction::ProcessRun { .. } => {
             super::process::emit(output, module, instruction, reporter)
         }

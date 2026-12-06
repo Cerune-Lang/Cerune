@@ -141,6 +141,22 @@ pub fn build_program_for_execution(
     trace: bool,
 ) -> Result<NativeProgram, Diagnostic> {
     lir::validate(module)?;
+    for (instruction, origin) in module.instructions.iter().zip(&module.origins).chain(
+        module
+            .functions
+            .iter()
+            .flat_map(|f| f.instructions.iter().zip(&f.origins)),
+    ) {
+        if let ir::Instruction::Tcp { operation, .. } = instruction {
+            let ir::Origin::Source { span, .. } = origin else {
+                unreachable!("validated TCP origin")
+            };
+            return Err(Diagnostic::new(
+                format!("Native does not yet support tcp.{}", operation.name()),
+                *span,
+            ));
+        }
+    }
     Ok(emit::build_configured(
         module,
         annotate_origins,

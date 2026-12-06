@@ -76,17 +76,11 @@ pub fn lower_with_argument_limits(
             for i in &b.instructions {
                 match &i.kind {
                     Kind::Assign {
-                        value: Op::Tcp { operation, .. },
-                        ..
-                    } => {
-                        return Err(mir::Error::new(
-                            format!("Native does not yet support tcp.{}", operation.name()),
-                            i.origin,
-                        )
-                        .diagnostic());
-                    }
-                    Kind::Assign {
-                        value: Op::ArgumentCount | Op::ArgumentGet(_) | Op::ProcessRun { .. },
+                        value:
+                            Op::Tcp { .. }
+                            | Op::ArgumentCount
+                            | Op::ArgumentGet(_)
+                            | Op::ProcessRun { .. },
                         ..
                     } => {
                         module.string_heap_limit = Some(program.string_heap_limit);
@@ -750,7 +744,20 @@ impl Lowerer<'_> {
                     self.push(Instruction::ArrayLength);
                 }
             },
-            Op::Tcp { .. } => unreachable!("TCP operations checked before lowering"),
+            Op::Tcp {
+                operation,
+                arguments,
+                outcome_type,
+            } => {
+                self.push(Instruction::Tcp {
+                    operation: *operation,
+                    name_offset: self.offset(arguments[0]),
+                    argument_offset: arguments.get(1).map(|id| self.offset(*id)),
+                    outcome_offset: self.offset(d),
+                    outcome_type: *outcome_type,
+                });
+                return;
+            }
             Op::ProcessRun {
                 request,
                 request_type,
