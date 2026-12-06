@@ -528,6 +528,7 @@ fn module_cli_artifacts_execute_with_the_same_values_order_and_failure_origins()
             "共有関数\n日本語\0\r\n\n18446744073709551615\n",
             None,
         ),
+        ("reexports/main.ceru", "frozen\n", None),
         ("sum_lookup.ceru", "空\0\r\n\n未登録\n直接\n", None),
         (
             "aggregate_match.ceru",

@@ -72,7 +72,7 @@ CLI now strictly converts `env::args_os()` and separates program arguments befor
 
 Parsing and application-level seed validation are separate: valid negative i64 values or seeds at least 2147483647 are rejected by the example. Returning a format error as a value is distinct from execution failures such as allocation failure. Parsing does not consume or mutate input.
 
-General string indexing is not public. An internal pure byte-access operation in common IR lets bundled Cerune source share syntax and range checks. See the [final API and internal operation](integer-parsing.en.md).
+Use `text[i]` in user programs to read a UTF-8 byte. An internal pure byte-access operation in common IR lets bundled Cerune source share syntax and range checks. See the [final API and internal operation](integer-parsing.en.md).
 
 ## Implementation units and validation
 

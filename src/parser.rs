@@ -24,6 +24,7 @@ pub struct Module {
 
 #[derive(Debug, Clone)]
 pub struct Import {
+    pub public: bool,
     pub path: String,
     pub alias: String,
     pub span: Span,
@@ -119,13 +120,18 @@ impl Parser {
         let mut exports = Vec::new();
 
         while !matches!(&self.peek().kind, TokenKind::Eof) {
+            let start = self.peek().span.start();
+            let public = matches!(self.peek().kind, TokenKind::Pub);
+            if public {
+                self.advance();
+            }
             if matches!(self.peek().kind, TokenKind::Import) {
                 if !items.is_empty() {
                     return Err(
                         self.error("imports must precede definitions and statements".into())
                     );
                 }
-                let start = self.advance().span.start();
+                self.advance();
                 let token = self.advance().clone();
                 let TokenKind::String(path) = token.kind else {
                     return Err(Diagnostic::new(
@@ -137,21 +143,21 @@ impl Parser {
                 let (alias, _) = self.expect_identifier()?;
                 let end = self.expect_simple(TokenKind::Semicolon)?.end();
                 imports.push(Import {
+                    public,
                     path,
                     alias,
                     span: self.span(start, end),
                 });
                 continue;
             }
-            let public = matches!(self.peek().kind, TokenKind::Pub);
             if public {
-                self.advance();
                 if !matches!(
                     self.peek().kind,
                     TokenKind::Fn | TokenKind::Type | TokenKind::Const | TokenKind::Enum
                 ) {
                     return Err(self.error(
-                        "pub is only supported on functions, types, enums, and constants".into(),
+                        "pub is only supported on imports, functions, types, enums, and constants"
+                            .into(),
                     ));
                 }
                 let token = self.peek_next().clone();

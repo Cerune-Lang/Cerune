@@ -201,7 +201,7 @@ print(saved == "\u{3053}んにちは"); // true
 
 `==`と`!=`は文字列全体の内容を比較します。大文字と小文字を区別し、Unicodeの正規化もしません。見た目が同じでも文字の並びが異なれば別の値です。`"a\0b"`を`"a"`として扱うこともありません。
 
-`byte_len(text)` は UTF-8 のバイト数、`std:string` の `scalar_count(text)` は Unicode スカラー値の個数を `i64` で返します。`"桜"` は3バイトで1個、`"e\u{301}"` は3バイトで2個です。NUL、CR、LF もそれぞれ1個と数えます。指定した位置のバイトは同じモジュールの `byte_at` で読めます。文字列の大小比較と数値への暗黙変換は未対応です。
+`byte_len(text)` は UTF-8 のバイト数、`std:string` の `scalar_count(text)` は Unicode スカラー値の個数を `i64` で返します。`"桜"` は3バイトで1個、`"e\u{301}"` は3バイトで2個です。NUL、CR、LF もそれぞれ1個と数えます。`text[i]` は、先頭を 0 とする `i64` の添字で UTF-8 の1バイトを `u8` として読みます。`"桜"[1]` は `161u8` です。負の添字と `byte_len(text)` 以上の添字では、その添字式の位置で `integer-conversion-out-of-range` により停止します。範囲外を値で受け取るには `str::try_byte_at` を使います。文字列の大小比較と数値への暗黙変換は未対応です。
 
 `print`は文字列の内容をそのまま出力し、末尾にLFを加えます。一方、Cerune IRとbytecodeのテキスト表示は、改行や制御文字をエスケープします。値として解釈された内容と、元の引用符付き表記のUTF-8バイト範囲（Span）を区別して保持します。
 
@@ -482,7 +482,7 @@ print(item.amount);
 
 読み込まれるファイルのトップレベルにはimport・型・関数・定数だけを許します。importしただけで初期化処理は走りません。依存側の`main`も自動実行しません。相対`.ceru`パスは宣言元のディレクトリ基準で、`/`を区切りに使います。循環、非公開参照、別名の重複や定義・変数との衝突は診断します。`import`・`as`・`pub`・`const`は予約語です。
 
-再export、ワイルドカード、外部変数、可変なモジュール状態は未対応です。[規則と読み込みの上限](../design/modules.ja.md)、[動作するexample](../../examples/modules/README.md)を参照してください。
+`pub import "readings.ceru" as readings;` で別名を公開すると、利用側は `api::readings::state` のように公開定義を参照できます。ワイルドカード、外部変数、可変なモジュール状態は未対応です。[規則と読み込みの上限](../design/modules.ja.md)、[動作するexample](../../examples/modules/README.md)を参照してください。
 
 ### 仮想標準モジュールの行入力
 
@@ -493,6 +493,8 @@ print(item.amount);
 ### 明示的な整数読取り
 
 `num::parse_u64(text)` は `num::ParseU64` を返します。`Value { value: u64 }` の上限は 18446744073709551615 です。`-0` は 0、負の非ゼロ値は `OutOfRange {}`、数字の後の不正な文字は `InvalidFormat {}` になります。
+
+8・16・32ビット整数は `parse_i8`、`parse_u8`、`parse_i16`、`parse_u16`、`parse_i32`、`parse_u32` で読み取れます。たとえば `parse_u8("255")` は `Value { value: 255u8 }`、`parse_u8("256")` は `OutOfRange {}` を返します。
 
 `import "std:num" as num;`で`num::parse_i64(text: string) -> num::ParseI64`を使えます。結果は`Value { value: i64 }`・`InvalidFormat {}`・`OutOfRange {}`です。ASCIIの`-?[0-9]+`だけを全文検査し、その後i64の範囲を検査します。先頭0を許し、`-0`は0です。`+`、空白、改行、NUL、全角数字などは受理せず、入力を変更・正規化しません。
 
