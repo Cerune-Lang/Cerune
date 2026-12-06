@@ -10,6 +10,7 @@ Normal examples are the `.ceru` files in this directory.
 | [Project entries](../docs/design/project-core.en.md) | List a product and its test, then call a shared function from either entry |
 | [Import a local project](project_dependencies/Cerune.toml) | Test `pkg:units::degrees` on four routes and verify `68` again after extracting the native distribution. [Use a pinned Git commit](project_dependencies/Cerune.git.toml). |
 | [Temperature library](project_library/Cerune.toml) | Check the `degrees` library and run `weather` to convert 20 °C to 68 °F. |
+| [Test routes and run order](project/Cerune.matrix.toml) | Check counter overflow on SSA and HIR and the argument `-2` on the VM. |
 | [Line byte count and release plan](project_line_size/Cerune.release.toml) | Feed `桜\r\n` to `line-size` and count five bytes including the line ending. [Read the plan](../docs/design/project-core.en.md) |
 | [recursion](recursion/README.en.md) | Direct/mutual recursion, generic reuse, owned values and depth limits |
 | [call_frames](call_frames/README.en.md) | Nested calls, independent copies, early returns, and observable WAT invocation storage |
@@ -95,6 +96,8 @@ Integer overflow stops execution; values never wrap. Convert explicitly with `i6
 | --- | --- | --- | --- |
 | `f32` | 32-bit floating point | [floating_point.ceru](floating_point.ceru), [logistic_map.ceru](logistic_map.ceru) | rounding and computation differences from `f64` |
 | `f64` | 64-bit floating point | [floating_point.ceru](floating_point.ceru), [small_values.ceru](small_values.ceru) | small-value display and arithmetic rounding; floats without type information default to `f64` |
+
+[Read decimal strings](float_parsing/values.ceru) compares two f32 halfway cases and prints negative zero, overflow and invalid input.
 
 [measurement_statistics.ceru](measurement_statistics.ceru) and [normalized_histogram.ceru](normalized_histogram.ceru) convert between integers and floats. `convert<T>` succeeds only when it preserves the value. `trunc<T>` discards the fractional part toward zero. These are separate from ordinary floating-point arithmetic rounding.
 

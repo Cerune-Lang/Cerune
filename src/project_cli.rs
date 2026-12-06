@@ -175,6 +175,12 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         }
         return release_command(&args[1..], json);
     }
+    if args.first().is_some_and(|s| s == "matrix") {
+        #[cfg(any(unix, windows))]
+        return project::matrix::command(&args[1..], json);
+        #[cfg(not(any(unix, windows)))]
+        return Err("project matrix requires a supported host filesystem".into());
+    }
     if args.first().is_some_and(|s| s == "test") {
         return test(&args[1..], json);
     }

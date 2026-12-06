@@ -490,6 +490,10 @@ Explicitly import the bundled module with `import "std:io" as io;` and call `io:
 
 Currently available through HIR/MIR/SSA/VM Rust input connection APIs. [CLI and generated C/LLVM/QBE/Native stdin](../design/stdin-connections.en.md) are also available. [Versioned WAT input hosts](../design/wat-input-host.en.md) are also implemented. **Windows console input remains unsupported.** Standard modules are not searched through files or environment variables; emit-sources exposes their text, types can be inspected in IR, and source origins remain observable. See [resolution and execution examples](../design/standard-modules.en.md) and the [consumption/failure contract](../design/line-input.en.md).
 
+### Read a decimal floating-point number
+
+Import `std:num::float` and call `parse_f32(text)` or `parse_f64(text)`. An optional sign, decimal point and exponent are accepted. Rounding uses the nearest value of the requested type, with ties going to the even significand. The result is `Value`, `InvalidFormat` or `OutOfRange`. [Syntax and examples](../design/float-parsing.en.md)
+
 ### Explicit integer parsing
 
 `num::parse_u64(text)` returns `num::ParseU64`. The largest `Value { value: u64 }` is 18446744073709551615. `-0` yields zero, negative nonzero values yield `OutOfRange {}`, and malformed suffixes yield `InvalidFormat {}`.
