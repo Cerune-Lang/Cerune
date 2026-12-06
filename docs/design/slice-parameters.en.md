@@ -19,7 +19,7 @@ readings[1] = 90;
 print(saved);                             // [20, 30]
 ```
 
-Run the [range example](../../examples/dynamic_arrays/slice_argument.ceru) to see `50` and `[20, 30]`. HIR passes the backing dynamic array and two absolute offsets. Before reading an element it checks the index against the selected length, then adds the starting offset. Fixed array arguments currently support parsing, type checking and formatting.
+Run the [range example](../../examples/dynamic_arrays/slice_argument.ceru) to see `50` and `[20, 30]`. HIR passes a reference to the backing elements and two absolute offsets. Before reading an element it checks the index against the selected length, then adds the starting offset. For a fixed array, `emit-ir` shows the source binding and element count in `array.borrow-fixed`. The [fixed array example](../../examples/dynamic_arrays/fixed_slice_argument.ceru) uses zero bytes of the dynamic array budget to read its input and 16 bytes to save two `i64` elements.
 
 | Operation | Rule |
 | --- | --- |

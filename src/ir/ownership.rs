@@ -487,31 +487,32 @@ impl Lowerer {
     fn wrap(&mut self, mut value: Expr) -> Expr {
         let span = value.span;
         let ty = value.ty.clone();
-        let mut captures = Vec::<Parameter>::new();
+        // Capture a fixed-array loan at its source so the helper receives only the view.
+        let mut captures: Vec<(BindingId, Parameter, Expr)> = Vec::new();
         visit_expr(&mut value, &mut |e| {
-            if let ExprKind::Variable { id, name } = &e.kind
-                && !captures.iter().any(|p| p.id == *id)
+            let id = match &e.kind {
+                ExprKind::Variable { id, .. } | ExprKind::BorrowFixed { id, .. } => *id,
+                _ => return,
+            };
+            let parameter = if let Some((_, p, _)) = captures
+                .iter()
+                .find(|(key, p, _)| *key == id && p.ty == e.ty)
             {
-                captures.push(Parameter {
-                    borrow: None,
-                    id: *id,
-                    name: name.clone(),
-                    ty: e.ty.clone(),
-                    span: e.span,
-                });
-            }
+                p.clone()
+            } else {
+                let p = self.param(e.ty.clone(), e.span);
+                captures.push((id, p.clone(), e.clone()));
+                p
+            };
+            e.kind = ExprKind::Variable {
+                id: parameter.id,
+                name: parameter.name,
+            };
         });
-        let parameters: Vec<_> = captures
-            .iter()
-            .map(|p| self.param(p.ty.clone(), p.span))
-            .collect();
-        visit_expr(&mut value, &mut |e| {
-            if let ExprKind::Variable { id, name } = &mut e.kind {
-                let i = captures.iter().position(|p| p.id == *id).unwrap();
-                *id = parameters[i].id;
-                *name = parameters[i].name.clone();
-            }
-        });
+        let (parameters, mut arguments): (Vec<_>, Vec<_>) = captures
+            .into_iter()
+            .map(|(_, p, argument)| (p, argument))
+            .unzip();
         let (id, name) = self.function(
             LoweringKind::OwnershipExpression,
             parameters,
@@ -527,7 +528,10 @@ impl Lowerer {
             span,
         ));
         self.functions[id.0 - self.base].body = body;
-        let arguments = captures.iter().map(|p| self.var(p)).collect();
+        for argument in &mut arguments {
+            argument.id = NodeId(self.node);
+            self.node += 1;
+        }
         self.expr(
             ty,
             ExprKind::Call {
@@ -542,7 +546,8 @@ impl Lowerer {
     fn read(&mut self, mut value: Expr, body: &mut Vec<Statement>) -> ReadValue {
         let mut parent = None;
         match &mut value.kind {
-            ExprKind::Variable { .. }
+            ExprKind::BorrowFixed { .. }
+            | ExprKind::Variable { .. }
             | ExprKind::Constant { .. }
             | ExprKind::Boolean(_)
             | ExprKind::String(_)

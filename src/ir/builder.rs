@@ -1168,15 +1168,16 @@ impl<'a> Builder<'a> {
         for (argument, parameter) in arguments.iter().zip(&function.parameters) {
             if let ast::ExprKind::BorrowSlice(slice) = &argument.kind {
                 let mut source = self.build_expr(&slice.source, None, bindings)?;
-                if !matches!(source.ty, Type::DynamicArray { .. }) {
-                    return Err(Diagnostic::new(
-                        "borrowed fixed array lowering is not available yet",
-                        argument.span,
-                    ));
-                }
                 source.span = argument.span;
                 let window =
                     self.borrow_window(&source, slice.bounds.as_deref(), argument.span, bindings)?;
+                if let Type::Array { element, length } = source.ty {
+                    let ExprKind::Variable { id, name } = source.kind else {
+                        unreachable!("a fixed slice argument names an array binding")
+                    };
+                    source.ty = Type::DynamicArray { element };
+                    source.kind = ExprKind::BorrowFixed { id, name, length };
+                }
                 lowered.push(source);
                 lowered.push(window);
             } else {

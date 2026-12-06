@@ -1027,6 +1027,34 @@ impl Lowerer<'_> {
                     _ => unreachable!("a float literal has a float type"),
                 },
             },
+            cerune_ir::ExprKind::BorrowFixed { id, length, .. } => {
+                let cerune_ir::Type::DynamicArray { element } = &expr.ty else {
+                    unreachable!()
+                };
+                let stride = type_size(self.program, element) as i64;
+                let header = Operand::Slot(self.allocate_aggregate(56));
+                let length = *length as i64;
+                for (offset, value) in [
+                    (0, Operand::Slot(self.slot(*id))),
+                    (8, Operand::Integer(length)),
+                    (16, Operand::Integer(1)),
+                    (24, Operand::Integer(0)),
+                    (32, Operand::Integer(length)),
+                    (40, Operand::Integer(stride)),
+                    (48, Operand::Integer(length)),
+                ] {
+                    let address = self.address(header.clone(), offset);
+                    self.instructions.push(Instruction::Store {
+                        address,
+                        ty: Type::I64,
+                        value,
+                    });
+                }
+                Value::Scalar {
+                    ty: Type::DynamicArray,
+                    operand: header,
+                }
+            }
             cerune_ir::ExprKind::Variable { id, .. } => match &expr.ty {
                 cerune_ir::Type::Named(type_id) => Value::Aggregate {
                     type_id: type_id.0,

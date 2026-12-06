@@ -265,7 +265,9 @@ impl Builder<'_> {
     pub(super) fn freeze(&self, value: Value, ty: &Type, span: Span) -> Expr {
         let id = self.allocate_node_id();
         let kind = match value {
-            Value::DynamicArray { .. } => unreachable!("dynamic arrays are not constant values"),
+            Value::BorrowedFixed { .. } | Value::DynamicArray { .. } => {
+                unreachable!("dynamic arrays are not constant values")
+            }
             Value::Bool(v) => ExprKind::Boolean(v),
             Value::String(v) => ExprKind::String(v.text()),
             Value::Integer(v, _) => ExprKind::Integer(v),
@@ -281,7 +283,8 @@ impl Builder<'_> {
                 };
                 ExprKind::Array(
                     values
-                        .into_iter()
+                        .iter()
+                        .cloned()
                         .map(|v| self.freeze(v, element, span))
                         .collect(),
                 )

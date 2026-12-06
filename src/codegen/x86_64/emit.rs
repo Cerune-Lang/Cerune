@@ -773,6 +773,9 @@ fn emit_instruction(
             );
         }
 
+        Instruction::LoadStackAddress(offset) => {
+            output.emit(Opcode::Lea64, [address(5, None, *offset as i128), r64(0)]);
+        }
         Instruction::LoadI64FromStack(offset) | Instruction::LoadI64ScratchToRax(offset) => {
             output.emit(
                 Opcode::Mov64,

@@ -245,7 +245,8 @@ fn body(
                     stack(*offset, 1)?;
                 }
             }
-            LoadI64FromStack(o)
+            LoadStackAddress(o)
+            | LoadI64FromStack(o)
             | StoreI64ToStack(o)
             | LoadF32FromStack(o)
             | StoreF32ToStack(o)

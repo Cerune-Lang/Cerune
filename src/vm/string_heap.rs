@@ -24,7 +24,7 @@ pub(super) fn freeze(value: Value) -> Value {
         Value::String(v) => Value::String(v.text().into()),
         Value::Array { element, values } => Value::Array {
             element,
-            values: values.into_iter().map(freeze).collect(),
+            values: values.iter().cloned().map(freeze).collect(),
         },
         Value::Aggregate { type_id, fields } => Value::Aggregate {
             type_id,

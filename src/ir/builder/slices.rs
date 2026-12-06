@@ -175,16 +175,22 @@ impl Builder<'_> {
             Some(window) => self.read_parameter(window, span),
             None => {
                 let zero = self.slice_expr(integer_type(), ExprKind::Integer(0), span);
-                // A borrow always names an existing local. Give the second read its own node ID.
-                let source =
-                    self.slice_expr(backing.ty.clone(), backing.kind.clone(), backing.span);
-                let length = self.slice_expr(
-                    integer_type(),
-                    ExprKind::ArrayLength {
-                        value: Box::new(source),
-                    },
-                    span,
-                );
+                let length = match &backing.ty {
+                    Type::Array { length, .. } => {
+                        self.slice_expr(integer_type(), ExprKind::Integer(*length as i128), span)
+                    }
+                    _ => {
+                        let source =
+                            self.slice_expr(backing.ty.clone(), backing.kind.clone(), backing.span);
+                        self.slice_expr(
+                            integer_type(),
+                            ExprKind::ArrayLength {
+                                value: Box::new(source),
+                            },
+                            span,
+                        )
+                    }
+                };
                 self.slice_expr(window_type(), ExprKind::Array(vec![zero, length]), span)
             }
         };

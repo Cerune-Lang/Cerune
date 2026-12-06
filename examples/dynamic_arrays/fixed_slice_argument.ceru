@@ -1,0 +1,14 @@
+fn sum(borrow samples: [i64]) -> i64 {
+    mut total: i64 = 0;
+    for (value: i64 in borrow samples) { total = total + value; }
+    return total;
+}
+
+fn keep<T>(borrow samples: [T]) -> [T] { return array_copy(samples); }
+
+mut samples: [i64; 4] = [10, 20, 30, 40];
+print(sum(borrow samples[1 .. 3]));
+saved: [i64] = keep::<i64>(borrow samples[1 .. 3]);
+samples[1] = 90;
+print(saved);
+print(sum(borrow samples));

@@ -176,7 +176,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Sum types | `enum` with type parameters, `std:option` and `std:result`, exhaustive `match` statements/expressions with `if` guards |
 | Arrays | Fixed length (including named constants), element counts with `array_len`, nesting, element access and updates, value copies |
 | Dynamic arrays | `[T]`, `array_copy`, `array_copy_range`, `array_repeat`, `array_append`, independent copies, display, equality, borrowed range iteration |
-| Functions | Typed parameters/results, `void`, `return`, type/array-length parameters, direct/mutual recursion; aggregate values can be passed and returned |
+| Functions | Typed parameters/results, `void`, `return`, type/array-length parameters, direct/mutual recursion; aggregate arguments and results, read-only array ranges with `borrow a[start .. end]` |
 | Entry point | Top-level statements or `fn main() -> void` (not both) |
 | Control flow | `if` / `else`, `while`, `for`, array `for … in`, `break` / `continue` |
 | Constants | Typed `const`, compile-time evaluation, shared with `pub const` |
@@ -188,7 +188,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 **Main limitations / not yet implemented:**
 
-- **Language:** Passing slices as values and catching runtime stops.
+- **Language:** Catching runtime stops.
 - **I/O and modules:** Network I/O APIs and package management.
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
 

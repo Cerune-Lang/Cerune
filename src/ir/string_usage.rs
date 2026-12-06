@@ -209,6 +209,7 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         | ExprKind::Boolean(_)
         | ExprKind::Integer(_)
         | ExprKind::Float { .. }
+        | ExprKind::BorrowFixed { .. }
         | ExprKind::Variable { .. }
         | ExprKind::String(_) => None,
     }

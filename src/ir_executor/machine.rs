@@ -702,6 +702,7 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::String(_)
         | E::Integer(_)
         | E::Float { .. }
+        | E::BorrowFixed { .. }
         | E::Variable { .. }
         | E::ArgumentCount
         | E::ArrayRepeat { .. }

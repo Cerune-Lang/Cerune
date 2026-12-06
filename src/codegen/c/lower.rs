@@ -552,6 +552,10 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
             suffix_f32: expr.ty == cerune_ir::Type::F32,
         },
 
+        cerune_ir::ExprKind::BorrowFixed { id, name, length } => ExprKind::BorrowFixed {
+            name: binding_name(*id, name),
+            length: *length,
+        },
         cerune_ir::ExprKind::Variable { id, name } => ExprKind::Variable(binding_name(*id, name)),
 
         cerune_ir::ExprKind::Unary {
@@ -773,6 +777,7 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
             | cerune_ir::ExprKind::Integer(_)
             | cerune_ir::ExprKind::Float { .. }
             | cerune_ir::ExprKind::ArgumentCount
+            | cerune_ir::ExprKind::BorrowFixed { .. }
             | cerune_ir::ExprKind::Variable { .. } => {}
         }
     }

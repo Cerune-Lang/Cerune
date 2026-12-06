@@ -1421,3 +1421,60 @@ fn borrowed_range_checks_relative_bounds_before_later_effects() {
         assert_eq!(&src[failure.span.start()..failure.span.end()], excerpt);
     }
 }
+
+#[test]
+fn borrowed_fixed_arguments_use_the_original_storage_and_copy_explicitly() {
+    let src = include_str!("../examples/dynamic_arrays/fixed_slice_argument.ceru");
+    assert_eq!(compare(src, 16).unwrap(), "50\n[20, 30]\n170\n");
+    failure(src, 0, "allocation-limit-exceeded", "50\n");
+    let src = r#"
+        fn at(borrow a:[i64],i:i64)->i64{return a[i];}
+        fn sum(borrow a:[i64],borrow b:[i64])->i64{return at(borrow a[1 .. 2],0)+b[0];}
+        fn local(a:[i64;4])->i64{return sum(borrow a[1 .. 3],borrow a[0 .. 1]);}
+        mut a:[i64;4]=[1,2,3,4];
+        for (mut i:i64=0;i<3;i=i+1) {a[2]=i;print(local(a));}
+    "#;
+    assert_eq!(compare(src, 0).unwrap(), "1\n2\n3\n");
+}
+
+#[test]
+fn borrowed_fixed_ranges_stop_at_the_selected_source_span() {
+    let prefix = "fn show(i:i64)->i64{print(i);return i;} fn at(borrow a:[i64],i:i64)->i64{return a[i];} a:[i64;3]=[1,2,3];";
+    for (call, code, prior, site) in [
+        (
+            "at(borrow a[show(1) .. show(4)],show(0))",
+            "array-range-out-of-bounds",
+            "1\n4\n",
+            "borrow a[show(1) .. show(4)]",
+        ),
+        (
+            "at(borrow a[1 .. 1],show(0))",
+            "array-index-out-of-bounds",
+            "0\n",
+            "a[i]",
+        ),
+    ] {
+        let src = format!("{prefix}print({call});");
+        let error = compare(&src, 0).unwrap_err();
+        let f = error.runtime_failure().unwrap();
+        assert_eq!(f.code.name(), code);
+        assert_eq!(error.output(), prior);
+        assert_eq!(&src[f.span.start()..f.span.end()], site);
+    }
+}
+
+#[test]
+fn borrowed_fixed_aggregate_elements_keep_their_owners() {
+    let source = r#"
+        type Reading { values: [i64], label: string }
+        fn second(borrow rows:[Reading])->Reading { return rows[0]; }
+        fn saved<T>(borrow data:[T])->[T] {return array_copy(data);}
+        mut rows:[Reading;2]=[Reading{values:array_copy([1]),label:"first"},Reading{values:array_copy([2,3]),label:concat("日","本")}];
+        selected:Reading=second(borrow rows[1 .. 2]);
+        labels:[string;2]=[selected.label,"end"];
+        print(saved::<string>(borrow labels[0 .. 1]));
+        rows[1]=Reading{values:array_copy([9]),label:"new"};
+        print(selected.values); print(rows[1].values);
+    "#;
+    success(source, "[\"日本\"]\n[2, 3]\n[9]\n");
+}

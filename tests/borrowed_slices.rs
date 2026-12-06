@@ -150,16 +150,14 @@ fn whole_dynamic_borrow_records_per_parameter_ownership() {
 }
 
 #[test]
-fn pending_fixed_array_lowering_reports_the_argument() {
+fn fixed_array_borrow_keeps_its_source_binding_and_range_in_hir() {
     let src =
         "fn read(borrow a:[i64])->i64{return array_len(a);} a:[i64;1]=[1]; print(read(borrow a));";
-    let error = compile_to_ir(src).unwrap_err();
-    assert!(
-        error.message().contains("borrowed fixed array"),
-        "{error:?}"
-    );
-    let span = error.primary_span().unwrap();
-    assert_eq!(&src[span.start()..span.end()], "borrow a");
+    let ir = compile_to_ir(src).unwrap();
+    let text = cerune_lang::ir::text::emit(&ir);
+    assert!(text.contains("array.borrow-fixed(%a@"), "{text}");
+    assert_eq!(cerune_lang::run_ir(src).unwrap(), "1\n");
+    assert_eq!(cerune_lang::run_vm(src).unwrap(), "1\n");
 }
 
 #[test]

@@ -190,6 +190,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
         output.push_str("stdout_error:\n  ret i32 1\nstdout_ready:\n");
     }
 
+    emit_view_storage(&module.instructions, &mut output);
     for slot in &module.slots {
         writeln!(
             output,
@@ -292,6 +293,7 @@ fn emit_function(
     }
     output.push_str(") {\nentry:\n");
 
+    emit_view_storage(&function.instructions, output);
     for slot in &function.slots {
         writeln!(
             output,
@@ -676,6 +678,21 @@ fn emit_instruction(
             .unwrap();
         }
 
+        Instruction::BorrowFixed {
+            dest,
+            source,
+            length,
+        } => {
+            let id = dest.0;
+            let backing = &slot_by_id(slots, *source).name;
+            writeln!(output, "  %view.meta.{id} = insertvalue %cerune.array.owner {{ ptr null, i64 1, i64 0, i64 {length}, i64 {length} }}, ptr %cerune_{backing}, 0").unwrap();
+            writeln!(
+                output,
+                "  store %cerune.array.owner %view.meta.{id}, ptr %view.owner.{id}"
+            )
+            .unwrap();
+            writeln!(output, "  {} = insertvalue %cerune.array {{ ptr null, i64 {length} }}, ptr %view.owner.{id}, 0",temp(*dest)).unwrap();
+        }
         Instruction::Load { dest, ty, slot } => {
             writeln!(
                 output,
@@ -914,6 +931,19 @@ fn emit_instruction(
                 temp(*dest),
                 type_name(ty, module),
                 operand(*value),
+            )
+            .unwrap();
+        }
+    }
+}
+
+fn emit_view_storage(instructions: &[super::ir::LocatedInstruction], output: &mut String) {
+    for located in instructions {
+        if let Instruction::BorrowFixed { dest, .. } = located.instruction {
+            writeln!(
+                output,
+                "  %view.owner.{} = alloca %cerune.array.owner",
+                dest.0
             )
             .unwrap();
         }

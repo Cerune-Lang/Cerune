@@ -732,6 +732,12 @@ impl Executor<'_, '_> {
                 ),
                 _ => return Err(Fault::invalid("float literal type")),
             }),
+            E::BorrowFixed { id, .. } => frame
+                .get(id)
+                .ok_or_else(|| Fault::invalid("unknown fixed array binding"))?
+                .value
+                .clone()
+                .borrow_fixed()?,
             E::Variable { id, .. } => frame
                 .get(id)
                 .ok_or_else(|| Fault::invalid("read of unknown binding"))?
@@ -912,7 +918,9 @@ impl Executor<'_, '_> {
             }
             E::ArrayLength { .. } => {
                 let len = match operand(values)? {
-                    Value::Array { values, .. } => values.len(),
+                    Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => {
+                        values.len()
+                    }
                     Value::DynamicArray { storage, .. } => storage.len(),
                     _ => return Err(Fault::invalid("array_len of non-array")),
                 };
@@ -975,14 +983,14 @@ impl Executor<'_, '_> {
                 }
                 Value::Array {
                     element: *element.clone(),
-                    values: items,
+                    values: items.into(),
                 }
             }
             E::Index { .. } => {
                 let base = operand(values)?;
                 let index = operand(values)?.integer(IntegerType::I64)?;
                 match base {
-                    Value::Array { values, .. } => {
+                    Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => {
                         values[checked_index(index, values.len())?].clone()
                     }
                     Value::DynamicArray { storage, .. } => storage
@@ -1086,7 +1094,7 @@ fn set_path(current: &mut Value, path: &[usize], replacement: Value) -> Result<(
     };
     match current {
         Value::Array { values, .. } => set_path(
-            values
+            std::rc::Rc::make_mut(values)
                 .get_mut(index)
                 .ok_or_else(|| Fault::invalid("invalid checked index"))?,
             rest,

@@ -275,6 +275,17 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             ir::ReturnType::Value(t) => same(dst, t),
             _ => Err(Error::new("void call used as a value", o)),
         },
+        Operation::BorrowFixed(v) => {
+            let super::ir::Type::Array { element, .. } = ty(*v)? else {
+                return Err(Error::new("fixed array borrow source", o));
+            };
+            same(
+                dst,
+                &super::ir::Type::DynamicArray {
+                    element: element.clone(),
+                },
+            )
+        }
         Operation::ArrayCapacity(v) => {
             dynamic(ty(*v)?, o)?;
             same(dst, &I64)
@@ -490,6 +501,7 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
     match op {
         Operation::ArgumentCount | Operation::Literal(_) => vec![],
         Operation::Copy(v)
+        | Operation::BorrowFixed(v)
         | Operation::ArrayCapacity(v)
         | Operation::ArrayLength(v)
         | Operation::ArgumentGet(v)

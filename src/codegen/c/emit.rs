@@ -1055,6 +1055,9 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
             }
         }
 
+        ExprKind::BorrowFixed { name, length } => {
+            write!(output, "(cerune_dynamic_array){{ &(cerune_array_owner){{ .data = cerune_{name}.items, .references = 1, .initialized = {length}, .length = {length} }}, {length} }}").unwrap();
+        }
         ExprKind::Variable(name) => {
             output.push_str("cerune_");
             output.push_str(name);
@@ -1459,6 +1462,7 @@ impl RuntimeSupport {
             | ExprKind::Temporary(_)
             | ExprKind::Integer(_)
             | ExprKind::Float { .. }
+            | ExprKind::BorrowFixed { .. }
             | ExprKind::Variable(_) => {}
         }
     }

@@ -63,6 +63,7 @@ impl<R: Copy> O<R> {
                 arguments: arguments.iter().map(|v| f(*v)).collect(),
                 ownership: ownership.clone(),
             },
+            O::BorrowFixed(v) => O::BorrowFixed(f(*v)),
             O::ArrayCapacity(v) => O::ArrayCapacity(f(*v)),
             O::ArrayLength(v) => O::ArrayLength(f(*v)),
             O::ArgumentCount => O::ArgumentCount,

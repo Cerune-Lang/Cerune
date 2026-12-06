@@ -126,6 +126,11 @@ pub enum InstructionOrigin {
 
 #[derive(Debug, Clone)]
 pub enum InstructionKind {
+    BorrowFixed {
+        slot: usize,
+        element: Type,
+        length: usize,
+    },
     ArrayCapacity {
         element: Type,
     },
@@ -1104,6 +1109,20 @@ impl Compiler {
                 }
             },
 
+            ExprKind::BorrowFixed { id, length, .. } => {
+                let ir::Type::DynamicArray { element } = &expr.ty else {
+                    unreachable!()
+                };
+                self.emit_source(
+                    InstructionKind::BorrowFixed {
+                        slot: self.slot_map[id],
+                        element: (**element).clone().into(),
+                        length: *length,
+                    },
+                    expr.id,
+                    expr.span,
+                );
+            }
             ExprKind::Variable { id, .. } => {
                 let slot = self
                     .slot_map
@@ -1429,6 +1448,9 @@ fn format_instruction(
     output: &mut String,
 ) {
     match instruction {
+        InstructionKind::BorrowFixed { slot, length, .. } => {
+            writeln!(output, "array.borrow-fixed {slot} {length}").unwrap();
+        }
         InstructionKind::ArrayCapacity { element } => {
             writeln!(output, "array.capacity {}", type_name(element, program)).unwrap();
         }

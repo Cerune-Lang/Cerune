@@ -528,7 +528,7 @@ fn operation<'a, R: Copy>(
             };
             Value::Array {
                 element: *element.clone(),
-                values: frame.arguments(values)?,
+                values: frame.arguments(values)?.into(),
             }
         }
         O::Construct { ty, base, fields } => {
@@ -577,6 +577,7 @@ fn operation<'a, R: Copy>(
             array_get(base, index)?
         }
         O::Call { .. } => return Err(Fault::invalid("call reached scalar semantics")),
+        O::BorrowFixed(v) => frame.get(*v)?.borrow_fixed()?,
         O::ArrayCapacity(v) => Value::Number(Number::Integer(
             dynamic(frame.get(*v)?)?.capacity() as i128,
             IntegerType::I64,
@@ -656,7 +657,7 @@ fn dynamic(v: Value) -> Result<ArrayValue<Value>> {
 }
 fn array_length(v: &Value) -> Result<usize> {
     match v {
-        Value::Array { values, .. } => Ok(values.len()),
+        Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => Ok(values.len()),
         Value::DynamicArray { storage, .. } => Ok(storage.len()),
         _ => Err(Fault::invalid("expected array")),
     }
@@ -669,7 +670,7 @@ fn checked_index(index: i128, length: usize) -> Result<usize> {
 }
 fn array_get(v: Value, index: usize) -> Result<Value> {
     match v {
-        Value::Array { values, .. } => values
+        Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => values
             .get(index)
             .cloned()
             .ok_or_else(|| Fault::invalid("invalid checked index")),
@@ -684,7 +685,7 @@ fn set_path(v: &mut Value, path: &[usize], replacement: Value) -> Result<()> {
     };
     match v {
         Value::Array { values, .. } => set_path(
-            values
+            std::rc::Rc::make_mut(values)
                 .get_mut(index)
                 .ok_or_else(|| Fault::invalid("invalid checked index"))?,
             rest,

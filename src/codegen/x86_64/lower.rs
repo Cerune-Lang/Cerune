@@ -747,6 +747,30 @@ impl Lowerer<'_> {
                     label,
                 });
             }
+            Op::BorrowFixed(source) => {
+                let hir::Type::Array { element, length } = self.ty(*source) else {
+                    unreachable!()
+                };
+                let length = *length as i64;
+                let stride = (8 * slots_for(self.program, element)) as i64;
+                self.next_slot += 7;
+                let header = slot_offset(self.next_slot - 1);
+                self.push(Instruction::LoadStackAddress(self.offset(*source)));
+                self.push(Instruction::StoreI64ToStack(header));
+                // data, length, references, logical bytes, initialized length, stride, capacity
+                for (offset, value) in [
+                    (8, length),
+                    (16, 1),
+                    (24, 0),
+                    (32, length),
+                    (40, stride),
+                    (48, length),
+                ] {
+                    self.push(Instruction::MovI64ImmediateToRax(value));
+                    self.push(Instruction::StoreI64ToStack(header + offset));
+                }
+                self.push(Instruction::LoadStackAddress(header));
+            }
             Op::ArrayCapacity(v) => {
                 self.load(*v);
                 self.push(Instruction::ArrayCapacity);

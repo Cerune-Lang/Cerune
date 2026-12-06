@@ -191,6 +191,7 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
         | ExprKind::String(_)
         | ExprKind::Integer(_)
         | ExprKind::Float { .. }
+        | ExprKind::BorrowFixed { .. }
         | ExprKind::Variable(_)
         | ExprKind::Temporary(_) => return,
     };
@@ -288,6 +289,7 @@ fn observable(expr: &Expr) -> bool {
         | ExprKind::String(_)
         | ExprKind::Integer(_)
         | ExprKind::Float { .. }
+        | ExprKind::BorrowFixed { .. }
         | ExprKind::Variable(_)
         | ExprKind::Temporary(_) => false,
     }

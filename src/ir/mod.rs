@@ -2,6 +2,7 @@ mod aggregates;
 #[cfg(test)]
 mod image_tests;
 mod input;
+pub(crate) use input::visit_body;
 mod ownership;
 pub(crate) mod string_usage;
 
@@ -438,6 +439,11 @@ pub enum ExprKind {
     Integer(i128),
     Float {
         text: String,
+    },
+    BorrowFixed {
+        id: BindingId,
+        name: String,
+        length: usize,
     },
     Variable {
         id: BindingId,

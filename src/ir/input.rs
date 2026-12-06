@@ -34,7 +34,7 @@ pub(super) fn visit_program(
     }
     visit_body(&p.statements, expr, stmt);
 }
-pub(super) fn visit_body(
+pub(crate) fn visit_body(
     body: &[Statement],
     f: &mut impl FnMut(&Expr),
     s: &mut impl FnMut(&Statement),

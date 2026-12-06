@@ -269,6 +269,7 @@ pub enum Instruction {
 
     MovI64ImmediateToRax(i64),
 
+    LoadStackAddress(isize),
     LoadI64FromStack(isize),
     StoreI64ToStack(isize),
 

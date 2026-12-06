@@ -152,6 +152,11 @@ pub enum Instruction {
         dest: Temp,
         value: Operand,
     },
+    BorrowFixed {
+        dest: Temp,
+        source: SlotId,
+        length: usize,
+    },
     ArrayIndexCheck {
         length: Operand,
         index: Operand,

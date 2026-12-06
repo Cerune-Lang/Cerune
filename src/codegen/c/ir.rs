@@ -291,6 +291,10 @@ pub enum ExprKind {
         text: String,
         suffix_f32: bool,
     },
+    BorrowFixed {
+        name: String,
+        length: usize,
+    },
     Variable(String),
     Construct {
         type_id: usize,

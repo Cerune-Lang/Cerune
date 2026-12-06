@@ -983,6 +983,18 @@ impl Lowerer<'_> {
                 }
             },
 
+            cerune_ir::ExprKind::BorrowFixed { id, length, .. } => {
+                let dest = self.next_temp();
+                self.push(Instruction::BorrowFixed {
+                    dest,
+                    source: self.slot(*id),
+                    length: *length,
+                });
+                Value {
+                    ty: expr.ty.clone().into(),
+                    operand: Operand::Temp(dest),
+                }
+            }
             cerune_ir::ExprKind::Variable { id, .. } => {
                 let ty: Type = expr.ty.clone().into();
                 let dest = self.next_temp();
