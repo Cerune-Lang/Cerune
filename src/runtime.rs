@@ -4,6 +4,7 @@ pub mod call;
 pub mod files;
 pub mod float_output;
 pub mod input;
+pub mod net;
 pub(crate) mod numeric;
 pub mod output;
 pub mod process;
