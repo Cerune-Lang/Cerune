@@ -213,6 +213,30 @@ fn elf_relocation_example_follows_the_linked_tables() {
 }
 
 #[test]
+fn short_reads_copy_only_filled_slots() {
+    let mut p = hir(include_str!("../../examples/files/short_read.ceru"));
+    for (input, expected) in [
+        (vec![], "0\n[]\n[]\n"),
+        (vec![255], "1\n[0]\n[255]\n"),
+        (vec![1, 2, 3, 4], "4\n[0, 2, 3, 4]\n[1, 2, 3, 4]\n"),
+    ] {
+        p.array_heap_limit = 32 + 8 * input.len() as u64;
+        for route in 0..4 {
+            let memory = Memory::default();
+            memory
+                .0
+                .borrow_mut()
+                .files
+                .insert("input.bin".into(), input.clone());
+            assert_eq!(
+                execute(route, &p, &mut Files::new(memory)).unwrap(),
+                expected
+            );
+        }
+    }
+}
+
+#[test]
 fn repeated_reads_release_owned_storage_and_copies_can_be_edited() {
     let mut p = hir(r#"import "std:fs::bytes" as fs;
         mut i: i64 = 0;

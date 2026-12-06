@@ -48,7 +48,40 @@ print(empty); // []
 
 Equality compares lengths and corresponding elements of dynamic arrays with the same element type. Comparing with a fixed array requires an explicit copy; ordering comparisons are not added. Display uses `[elements, ...]`, or `[]` when empty, with existing nested-string quoting. A zero-length `for … in` skips the body.
 
-Length ranges from 0 through i64::MAX. Initially capacity always equals length. A binding can be reassigned an array of a different length with the same `[T]` type. Use [`in borrow values[start..end]`](array-iteration.en.md) to read a range in a loop. Capacity reservation and passing slices as values are planned.
+Length ranges from 0 through i64::MAX. `array_copy`, `array_append` and `array_repeat` allocate one slot per result element. A binding can be reassigned an array of a different length with the same `[T]` type. Use [`in borrow values[start..end]`](array-iteration.en.md) to read a range in a loop. Capacity reservation and passing slices as values are planned.
+
+## Reserving capacity and pushing elements
+
+**Implemented in the shared heap.** The HIR, MIR and SSA executors and the VM track the number of reserved slots and the length. A binary file read or child process output reserves its limit before collecting bytes. Reserving four slots and reading one byte produces a length of one. Index one is out of bounds.
+
+**Planned Cerune operations**
+
+| Operation | Effect |
+| --- | --- |
+| `array_capacity(a)` | Return the number of reserved element slots in a dynamic array. |
+| `array_reserve(a, total);` | Reserve a total of at least `total` slots in a mutable array variable. An existing reservation of that size suffices. Preserve the length and elements. |
+| `array_try_push(a, item)` | Evaluate `item` once. If a slot is available, store the value, increment the length and return `true`. A full array keeps its length, capacity and elements and returns `false`. |
+
+For example, if adding 20 to `[10]` reports that the array is full, the caller can reserve three slots and retry with 20. Save a value produced by a side effect in a variable before retrying. A copy saved before the reservation still contains `[10]`.
+
+This example shows the planned source syntax.
+
+```cerune
+mut values: [i64] = array_copy([10]);
+saved: [i64] = values;
+if !array_try_push(values, 20) {
+    array_reserve(values, 3);
+    print(array_try_push(values, 20)); // true
+}
+print(values); // [10, 20]
+print(saved);  // [10]
+```
+
+The current CLI can exercise a reservation and an independent copy with the [short file read](../../examples/files/short_read.ceru).
+
+- The additional charge is the number of new slots times the element width. Growing an `[i64]` from one to three slots charges 16 additional bytes. Capacity counts slots even for zero-width elements. Exceeding the budget or failing to allocate physical memory reports a failure at the reservation.
+- The caller reads the push result. Generated IR must show the original length and capacity, their comparison, and the successful element copy and write with their source origin. Reserving or pushing through a borrowed variable requires the same write check as element assignment.
+- Value copies copy initialized elements. The source retains its spare slots.
 
 ## Value copies and observation
 

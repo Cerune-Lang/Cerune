@@ -15,6 +15,8 @@ type Result<T> = std::result::Result<T, ArrayError>;
 struct Storage<T> {
     values: Vec<T>,
     length: usize,
+    // Number of element slots charged to the Cerune array budget, including unused slots.
+    capacity: usize,
     owners: u64,
     bytes: u64,
     alive: bool,
@@ -27,6 +29,9 @@ pub(crate) struct ArrayValue<T> {
 impl<T: Clone> ArrayValue<T> {
     pub(crate) fn len(&self) -> usize {
         self.storage.borrow().length
+    }
+    pub(crate) fn capacity(&self) -> usize {
+        self.storage.borrow().capacity
     }
     /// 値の変換用に、初期化済み領域だけを追加コピーせず読み取ります。
     pub(crate) fn borrow_values(&self) -> Result<std::cell::Ref<'_, [T]>> {
@@ -85,42 +90,30 @@ impl<T: Clone> ArrayHeap<T> {
         }
     }
     pub(crate) fn allocate(&mut self, length: u64, width: u64) -> Result<ArrayValue<T>> {
-        let bytes = length
-            .checked_mul(width)
-            .filter(|n| *n <= i64::MAX as u64)
-            .ok_or(ArrayError::AllocationSizeOverflow)?;
-        let length = usize::try_from(length)
-            .ok()
-            .filter(|n| {
-                *n <= i64::MAX as usize
-                    && *n <= (isize::MAX as usize) / std::mem::size_of::<T>().max(1)
-            })
-            .ok_or(ArrayError::AllocationSizeOverflow)?;
-        let live = self
-            .live
-            .checked_add(bytes)
-            .filter(|n| *n <= self.limit)
-            .ok_or(ArrayError::AllocationLimitExceeded)?;
-        if length == 0 {
+        let array = self.reserve(None, length, width)?;
+        // Existing IR initializes exactly this many elements before publishing the array.
+        array.storage.borrow_mut().length = length as usize;
+        Ok(array)
+    }
+
+    fn allocate_empty(&mut self, capacity: u64, width: u64) -> Result<ArrayValue<T>> {
+        let (capacity, bytes) = Self::layout(capacity, width)?;
+        let live = self.live_after_growth(bytes)?;
+        if capacity == 0 {
             return Ok(ArrayValue {
                 id: None,
                 storage: Rc::new(RefCell::new(Storage {
                     values: Vec::new(),
                     length: 0,
+                    capacity: 0,
                     owners: 1,
                     bytes: 0,
                     alive: true,
                 })),
             });
         }
-        #[cfg(test)]
-        if std::mem::take(&mut self.fail_next) {
-            return Err(ArrayError::AllocationFailed);
-        }
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(length)
-            .map_err(|_| ArrayError::AllocationFailed)?;
+        self.reserve_vector(&mut values, capacity)?;
         self.allocations
             .try_reserve(1)
             .map_err(|_| ArrayError::AllocationFailed)?;
@@ -133,7 +126,8 @@ impl<T: Clone> ArrayHeap<T> {
             id: Some(id),
             storage: Rc::new(RefCell::new(Storage {
                 values,
-                length,
+                length: 0,
+                capacity,
                 owners: 1,
                 bytes,
                 alive: true,
@@ -143,6 +137,76 @@ impl<T: Clone> ArrayHeap<T> {
         self.live = live;
         Ok(result)
     }
+
+    fn layout(capacity: u64, width: u64) -> Result<(usize, u64)> {
+        let bytes = capacity
+            .checked_mul(width)
+            .filter(|n| *n <= i64::MAX as u64)
+            .ok_or(ArrayError::AllocationSizeOverflow)?;
+        let capacity = usize::try_from(capacity)
+            .ok()
+            .filter(|n| {
+                *n <= i64::MAX as usize
+                    && *n <= (isize::MAX as usize) / std::mem::size_of::<T>().max(1)
+            })
+            .ok_or(ArrayError::AllocationSizeOverflow)?;
+        Ok((capacity, bytes))
+    }
+
+    fn live_after_growth(&self, additional: u64) -> Result<u64> {
+        self.live
+            .checked_add(additional)
+            .filter(|n| *n <= self.limit)
+            .ok_or(ArrayError::AllocationLimitExceeded)
+    }
+
+    fn reserve_vector(&mut self, values: &mut Vec<T>, capacity: usize) -> Result<()> {
+        #[cfg(test)]
+        if std::mem::take(&mut self.fail_next) {
+            return Err(ArrayError::AllocationFailed);
+        }
+        values
+            .try_reserve_exact(capacity - values.len())
+            .map_err(|_| ArrayError::AllocationFailed)
+    }
+
+    /// Reserve a total slot count. A failed growth keeps the original owner and its budget.
+    pub(crate) fn reserve(
+        &mut self,
+        existing: Option<&ArrayValue<T>>,
+        requested: u64,
+        width: u64,
+    ) -> Result<ArrayValue<T>> {
+        let Some(array) = existing else {
+            return self.allocate_empty(requested, width);
+        };
+        self.validate(array)?;
+        if array.id.is_none() {
+            return if requested == 0 {
+                Ok(array.clone())
+            } else {
+                self.allocate_empty(requested, width)
+            };
+        }
+        let mut storage = array.storage.borrow_mut();
+        if !storage.alive || storage.owners != 1 || storage.values.len() != storage.length {
+            return Err(ArrayError::InvalidOwnership);
+        }
+        if requested <= storage.capacity as u64 {
+            return Ok(array.clone());
+        }
+        let (capacity, bytes) = Self::layout(requested, width)?;
+        if (storage.capacity as u64).checked_mul(width) != Some(storage.bytes) {
+            return Err(ArrayError::InvalidOwnership);
+        }
+        let live = self.live_after_growth(bytes - storage.bytes)?;
+        self.reserve_vector(&mut storage.values, capacity)?;
+        storage.capacity = capacity;
+        storage.bytes = bytes;
+        self.live = live;
+        Ok(array.clone())
+    }
+
     fn validate(&self, value: &ArrayValue<T>) -> Result<()> {
         if let Some(id) = value.id
             && !self
@@ -163,6 +227,29 @@ impl<T: Clone> ArrayHeap<T> {
         s.values.push(value);
         Ok(())
     }
+    /// Copy a batch into spare slots. A full array leaves both the source and destination intact.
+    pub(crate) fn extend_reserved<U>(
+        &mut self,
+        array: &ArrayValue<T>,
+        items: &[U],
+        mut convert: impl FnMut(&U) -> T,
+    ) -> Result<bool> {
+        self.validate(array)?;
+        let mut storage = array.storage.borrow_mut();
+        if !storage.alive || storage.owners != 1 || storage.values.len() != storage.length {
+            return Err(ArrayError::InvalidOwnership);
+        }
+        if items.len() > storage.capacity - storage.length {
+            return Ok(false);
+        }
+        for item in items {
+            let value = convert(item);
+            storage.values.push(value);
+            storage.length += 1;
+        }
+        Ok(true)
+    }
+
     pub(crate) fn retain(&mut self, array: &ArrayValue<T>) -> Result<()> {
         self.validate(array)?;
         if array.id.is_none() {
@@ -252,6 +339,85 @@ mod tests {
         heap.initialize(&b, 30).unwrap();
         assert_eq!(b.get(0).unwrap(), 30);
     }
+    #[test]
+    fn reserved_slots_are_charged_once_and_only_filled_elements_are_visible() {
+        let mut heap = ArrayHeap::new(24);
+        let a = heap.reserve(None, 3, 8).unwrap();
+        assert_eq!((a.len(), a.capacity()), (0, 3));
+        assert_eq!(a.get(0), Err(ArrayError::IndexOutOfBounds));
+        assert_eq!(
+            heap.allocate(1, 8).unwrap_err(),
+            ArrayError::AllocationLimitExceeded
+        );
+
+        heap.fail_next_allocation();
+        assert!(heap.extend_reserved(&a, &[10, 20], |n| *n).unwrap());
+        assert!(
+            !heap
+                .extend_reserved(&a, &[30, 40], |_| panic!("converted a rejected batch"))
+                .unwrap()
+        );
+        assert_eq!(&*a.borrow_values().unwrap(), &[10, 20]);
+        assert!(heap.extend_reserved(&a, &[30], |n| *n).unwrap());
+        assert_eq!((a.len(), a.capacity()), (3, 3));
+        assert!(heap.release_owner(&a).unwrap());
+        heap.free(&a).unwrap();
+        heap.assert_empty();
+        assert_eq!(
+            heap.allocate(1, 8).unwrap_err(),
+            ArrayError::AllocationFailed
+        );
+    }
+
+    #[test]
+    fn zero_width_capacity_counts_unused_slots() {
+        let mut heap = ArrayHeap::<()>::new(0);
+        let empty = heap.reserve(None, 0, 0).unwrap();
+        let same = heap.reserve(Some(&empty), 0, 0).unwrap();
+        assert!(Rc::ptr_eq(&empty.storage, &same.storage));
+        let a = heap.reserve(Some(&empty), 2, 0).unwrap();
+        assert_eq!(empty.capacity(), 0);
+        assert_eq!((a.len(), a.capacity()), (0, 2));
+        assert!(heap.extend_reserved(&a, &[()], |_| ()).unwrap());
+        assert_eq!(a.get(1), Err(ArrayError::IndexOutOfBounds));
+        assert!(heap.release_owner(&a).unwrap());
+        heap.free(&a).unwrap();
+        heap.assert_empty();
+    }
+
+    #[test]
+    fn reserve_and_retry_preserve_elements_and_charge_only_the_added_slots() {
+        let mut heap = ArrayHeap::new(32);
+        let original = heap.allocate(1, 8).unwrap();
+        heap.initialize(&original, 10).unwrap();
+        let saved = heap.allocate(1, 8).unwrap();
+        heap.initialize(&saved, original.get(0).unwrap()).unwrap();
+
+        assert!(!heap.extend_reserved(&original, &[20], |v| *v).unwrap());
+        assert_eq!(
+            heap.reserve(Some(&original), 4, 8).unwrap_err(),
+            ArrayError::AllocationLimitExceeded
+        );
+        heap.fail_next_allocation();
+        let same = heap.reserve(Some(&original), 0, 8).unwrap();
+        assert_eq!(same.capacity(), 1);
+        assert_eq!(
+            heap.reserve(Some(&original), 3, 8).unwrap_err(),
+            ArrayError::AllocationFailed
+        );
+        assert_eq!((original.len(), original.capacity(), heap.live), (1, 1, 16));
+        let grown = heap.reserve(Some(&original), 3, 8).unwrap();
+        assert_eq!((grown.len(), grown.capacity(), heap.live), (1, 3, 32));
+        assert!(heap.extend_reserved(&grown, &[20, 30], |v| *v).unwrap());
+        assert_eq!(&*grown.borrow_values().unwrap(), &[10, 20, 30]);
+        assert_eq!(&*saved.borrow_values().unwrap(), &[10]);
+        for array in [&grown, &saved] {
+            assert!(heap.release_owner(array).unwrap());
+            heap.free(array).unwrap();
+        }
+        heap.assert_empty();
+    }
+
     #[test]
     fn empty_overflow_allocation_failure_and_partial_cleanup_are_distinct() {
         let mut heap = ArrayHeap::<u64>::new(16);

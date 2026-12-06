@@ -1,0 +1,10 @@
+import "std:fs::bytes" as fs;
+
+mut bytes: [u8] = fs::read_bytes("input.bin", 4);
+saved: [u8] = bytes;
+if array_len(bytes) > 0 {
+    bytes[0] = 0u8;
+}
+print(array_len(bytes));
+print(bytes);
+print(saved);

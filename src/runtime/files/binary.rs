@@ -14,10 +14,13 @@ pub(crate) fn read_array<V: ArrayIoValue>(
 ) -> Result<V, Failure> {
     let mut reserved = None;
     let result = files.read_binary(name, limit, origin, &mut |capacity| {
-        reserved = Some(heap.allocate(capacity as u64, 8).map_err(|e| match e {
-            ArrayError::AllocationLimitExceeded => Code::BudgetExceeded,
-            _ => Code::AllocationFailed,
-        })?);
+        reserved = Some(
+            heap.reserve(None, capacity as u64, 8)
+                .map_err(|e| match e {
+                    ArrayError::AllocationLimitExceeded => Code::BudgetExceeded,
+                    _ => Code::AllocationFailed,
+                })?,
+        );
         Ok(())
     });
     match result {
