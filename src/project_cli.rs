@@ -106,6 +106,9 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     if args.first().is_some_and(|s| s == "plan") {
         return plan(&args[1..], json);
     }
+    if args.first().is_some_and(|s| s == "release") {
+        return release_plan(&args[1..], json);
+    }
     if args.first().is_some_and(|s| s == "test") {
         return test(&args[1..], json);
     }
@@ -282,6 +285,46 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
                 );
             }
         }
+    }
+    Ok(())
+}
+
+fn release_plan(args: &[String], compact: bool) -> Result<(), String> {
+    const USAGE: &str = "usage: cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]";
+    let [
+        action,
+        manifest,
+        project,
+        tests_flag,
+        tests,
+        release_flag,
+        release,
+        target_flag,
+        triple,
+    ] = args
+    else {
+        return Err(USAGE.into());
+    };
+    if action != "plan"
+        || manifest != "--manifest"
+        || tests_flag != "--tests"
+        || release_flag != "--release"
+        || target_flag != "--target"
+    {
+        return Err(USAGE.into());
+    }
+    let target = cerune_lang::codegen::x86_64::Target::parse(triple)
+        .ok_or("unsupported native release target")?;
+    let plan = project::release::plan(
+        Path::new(project),
+        Path::new(tests),
+        Path::new(release),
+        target,
+    )?;
+    if compact {
+        println!("{plan}");
+    } else {
+        println!("{plan:#}");
     }
     Ok(())
 }

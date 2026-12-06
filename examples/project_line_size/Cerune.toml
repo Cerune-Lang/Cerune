@@ -1,0 +1,11 @@
+schema = 1
+
+[project]
+name = "line-tools"
+
+[sources]
+roots = ["app"]
+
+[targets.line-size]
+kind = "application"
+entry = "app/measure.ceru"

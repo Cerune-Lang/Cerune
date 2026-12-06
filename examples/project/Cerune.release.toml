@@ -1,0 +1,6 @@
+schema = 1
+
+[native]
+application = "count"
+required-tests = ["count-unit", "next-negative", "next-overflow"]
+candidate-test = "next-negative"
