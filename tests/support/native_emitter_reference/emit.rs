@@ -237,6 +237,7 @@ fn emit_instruction(
     }
     match instruction {
         Instruction::DatabaseRun { .. }
+        | Instruction::Tcp { .. }
         | Instruction::ProcessRun { .. }
         | Instruction::FileReadBytes { .. }
         | Instruction::FileWriteBytesNew { .. }

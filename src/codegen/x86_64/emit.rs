@@ -341,6 +341,7 @@ fn emit_instruction(
             reporter.origin,
             label_prefix == "main",
         ),
+        Instruction::Tcp { .. } => unreachable!("TCP support checked before machine generation"),
         Instruction::ProcessRun { .. } => {
             super::process::emit(output, module, instruction, reporter)
         }

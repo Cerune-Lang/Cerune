@@ -44,18 +44,6 @@ fn examples_have_deterministic_lir_and_machine_generation() {
         let lowered = mir::ssa::lower(&ssa).unwrap();
         for p in [&original, &lowered.program] {
             for target in TARGETS {
-                if tcp_example {
-                    let error = x86_64::lower_mir(p, target).unwrap_err();
-                    assert_eq!(
-                        error.message(),
-                        "MIR: Native does not yet support tcp.connect"
-                    );
-                    assert_eq!(
-                        compilation.sources.slice(error.primary_span().unwrap()),
-                        Some("__cerune_tcp_connect(name)")
-                    );
-                    continue;
-                }
                 let m = x86_64::lower_mir(p, target)
                     .unwrap_or_else(|e| panic!("{} {target:?}: {e:?}", file.display()));
                 let before = m.clone();
@@ -65,6 +53,25 @@ fn examples_have_deterministic_lir_and_machine_generation() {
                     lir::emit(&x86_64::lower_mir(p, target).unwrap()).unwrap()
                 );
                 assert_eq!(m, before);
+                if tcp_example {
+                    for operation in ["Connect", "Send", "Receive", "ReceiveExact", "Disconnect"] {
+                        assert!(
+                            text.contains(&format!("Tcp {{ operation: {operation},")),
+                            "{operation}"
+                        );
+                    }
+                    for error in [
+                        x86_64::emit_asm_from_lir(&m, true).unwrap_err(),
+                        x86_64::emit_object_from_lir(&m, true).unwrap_err(),
+                    ] {
+                        assert_eq!(error.message(), "Native does not yet support tcp.connect");
+                        assert_eq!(
+                            compilation.sources.slice(error.primary_span().unwrap()),
+                            Some("__cerune_tcp_connect(name)")
+                        );
+                    }
+                    continue;
+                }
                 assert_eq!(
                     x86_64::emit_asm_from_lir(&m, true).unwrap(),
                     x86_64::emit_asm_from_mir(p, target, true).unwrap()
@@ -335,3 +342,161 @@ mod process;
 
 #[path = "lir_observation/database.rs"]
 mod database;
+
+#[test]
+fn tcp_instructions_keep_the_operation_and_origin_from_mir() {
+    let compiled =
+        cerune_lang::modules::from_source(include_str!("../examples/sqlite/tcp_blob.ceru"))
+            .unwrap();
+    let baseline = mir::lower(&compiled.to_ir().unwrap()).unwrap();
+    let ssa = mir::ssa::lower(&mir::ssa::construct(&baseline).unwrap()).unwrap();
+    for program in [&baseline, &ssa.program] {
+        for target in TARGETS {
+            let native = x86_64::lower_mir(program, target).unwrap();
+            let mut seen = Vec::new();
+            for (mf, nf) in program.functions.iter().zip(&native.functions) {
+                for (i, instruction) in nf.instructions.iter().enumerate() {
+                    let Instruction::Tcp {
+                        operation,
+                        outcome_type,
+                        ..
+                    } = instruction
+                    else {
+                        continue;
+                    };
+                    let origin = nf.mir_origins[i].unwrap();
+                    let block = &mf.blocks[origin.block.0];
+                    let mi = block
+                        .instructions
+                        .iter()
+                        .find(|mi| Some(mi.id) == origin.instruction)
+                        .unwrap();
+                    let mir::InstructionKind::Assign {
+                        value:
+                            mir::Operation::Tcp {
+                                operation: expected,
+                                outcome_type: ty,
+                                ..
+                            },
+                        ..
+                    } = &mi.kind
+                    else {
+                        panic!("TCP instruction must refer to its MIR operation")
+                    };
+                    assert_eq!((operation, outcome_type), (expected, ty));
+                    let source = mi.origin.source().unwrap();
+                    assert_eq!(
+                        nf.origins[i],
+                        Origin::Source {
+                            node_id: source.node_id,
+                            span: source.span
+                        }
+                    );
+                    seen.push(compiled.sources.slice(source.span).unwrap());
+                }
+            }
+            seen.sort_unstable();
+            assert_eq!(
+                seen,
+                [
+                    "__cerune_tcp_connect(name)",
+                    "__cerune_tcp_disconnect(name)",
+                    "__cerune_tcp_receive(name, max)",
+                    "__cerune_tcp_receive_exact(name, count)",
+                    "__cerune_tcp_send(name, bytes)",
+                ]
+            );
+        }
+    }
+}
+
+#[test]
+fn tcp_snapshot_rejects_missing_counts_invalid_outcomes_and_overlapping_slots() {
+    use cerune_lang::runtime::net::Operation;
+    let source = include_str!("../examples/network/echo.ceru");
+    fn receive(m: &mut Module) -> &mut Instruction {
+        m.functions
+            .iter_mut()
+            .flat_map(|f| &mut f.instructions)
+            .find(|i| {
+                matches!(
+                    i,
+                    Instruction::Tcp {
+                        operation: Operation::ReceiveExact,
+                        ..
+                    }
+                )
+            })
+            .unwrap()
+    }
+    for target in TARGETS {
+        let m = module(source, target);
+        rejects(
+            m.clone(),
+            |m| {
+                if let Instruction::Tcp {
+                    argument_offset, ..
+                } = receive(m)
+                {
+                    *argument_offset = None;
+                }
+            },
+            "invalid TCP operands",
+        );
+        rejects(
+            m.clone(),
+            |m| {
+                if let Instruction::Tcp {
+                    argument_offset, ..
+                } = receive(m)
+                {
+                    *argument_offset = Some(isize::MIN);
+                }
+            },
+            "stack operand",
+        );
+        rejects(
+            m.clone(),
+            |m| {
+                if let Instruction::Tcp {
+                    argument_offset,
+                    outcome_offset,
+                    ..
+                } = receive(m)
+                {
+                    *argument_offset = Some(*outcome_offset - 8);
+                }
+            },
+            "TCP operand overlaps outcome",
+        );
+        rejects(
+            m.clone(),
+            |m| {
+                if let Instruction::Tcp { outcome_type, .. } = receive(m) {
+                    *outcome_type = cerune_lang::ir::TypeId(usize::MAX);
+                }
+            },
+            "invalid TCP outcome type",
+        );
+        rejects(
+            m,
+            |m| {
+                let status = m
+                    .types
+                    .iter_mut()
+                    .find(|t| {
+                        t.variants
+                            .as_ref()
+                            .is_some_and(|v| v.iter().any(|s| s == "TimedOut"))
+                    })
+                    .unwrap();
+                status
+                    .variants
+                    .as_mut()
+                    .unwrap()
+                    .retain(|v| v != "TimedOut");
+            },
+            "invalid TCP outcome type",
+        );
+    }
+}

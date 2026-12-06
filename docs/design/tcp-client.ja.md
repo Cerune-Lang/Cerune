@@ -81,3 +81,9 @@ cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- echo.wat -
 | `tcp_copy_v1`・`tcp_release_v1` | WATが受信済みの列から最大8バイトずつ取り出す。コピー後にホストの一時領域を解放する。同じ範囲を二度読んでもソケット上の次のバイトは消費されない。 |
 
 ホストが設定を省略したときは `Unregistered` が返ります。設定した接続先への送受信は他経路と同じRustランタイムが担当します。位置と件数はホストの `Session::last_report()` で再確認できます。スカラー関数の公開用WATライブラリとNative生成は、引き続きTCP操作の位置を示して生成を停止します。[経路比較試験](../../tests/tcp_client.rs)・[ランタイム試験](../../src/runtime/net/tests.rs)
+
+## Native LIRでTCP命令を読む
+
+`cerune emit-lir examples/network/echo.ceru --target x86_64-pc-windows-msvc` で、5つの操作と各操作の引数・結果の格納位置を読めます。Linux 向けには `x86_64-unknown-linux-gnu` を指定します。`--ssa` を付けると SSA を経由した命令を表示します。
+
+`Receive` と `ReceiveExact` はそれぞれ独立した命令です。`name_offset` は接続名、`argument_offset` は受信バイト数、`outcome_offset` は `tcp::Outcome` を置く位置を示します。直後の `source` と `mir` から、標準モジュール本文の入力位置と、変換前のMIR命令をたどれます。現在、Native の ASM・Object 生成はTCP命令の位置で未対応の診断を返します。
