@@ -460,13 +460,26 @@ fn run() -> Result<(), String> {
                 }
             };
 
-            let (source, requests) = match entry {
-                Entry::Project(app) => app.load(file_root.is_some(), process_config.is_some())?,
-                Entry::File(file) => (read_source(&file)?, None),
+            let project_cli::Loaded {
+                source,
+                requests,
+                files,
+            } = match entry {
+                Entry::Project(app) => app.connect(file_root, process_config.is_some())?,
+                Entry::File(file) => project_cli::Loaded {
+                    source: read_source(&file)?,
+                    requests: None,
+                    files: project_cli::FileRoot::Path(file_root),
+                },
             };
-
             let ir = ir_for(&source, string_heap_limit, array_heap_limit)?;
-            let mut files = file_cli::connect(file_root)?;
+            let mut files = match files {
+                project_cli::FileRoot::Path(path) => file_cli::connect(path)?,
+                #[cfg(any(windows, target_os = "linux"))]
+                project_cli::FileRoot::Approved(directory) => {
+                    cerune_lang::runtime::files::Files::new(directory)
+                }
+            };
             let mut processes = process_cli::connect(
                 process_config,
                 requests.as_ref().map(|r| &r.process_targets),
@@ -871,7 +884,9 @@ fn print_help() {
          USAGE:\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\
-           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--permissions-sha256 <digest>] [run options] [-- <arguments...>]\n\
+           cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\
+           cerune project grant <show|revoke> <name>\n\
+           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
            cerune project init <new-directory>\n\
            cerune project list --manifest <path> [--json]\n\
            cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]\n\

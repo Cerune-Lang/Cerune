@@ -1,6 +1,9 @@
 #[cfg(any(unix, windows))]
 #[path = "project/git_fetch.rs"]
 mod git_fetch;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "project/saved_grants.rs"]
+mod saved_grants;
 use crate::project::{self, testing::Route};
 use cerune_lang::{modules::Compilation, project::permissions::Requests};
 use std::{
@@ -13,16 +16,28 @@ pub struct Application {
     manifest: PathBuf,
     grant: PathBuf,
     permissions_sha256: Option<String>,
+    saved_grant: Option<String>,
     pub route: Route,
 }
 
 impl Application {
-    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--permissions-sha256 <digest>] [run options] [-- <arguments...>]";
-    pub fn load(
-        self,
-        files: bool,
-        processes: bool,
-    ) -> Result<(Compilation, Option<Requests>), String> {
+    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
+    pub fn connect(self, root: Option<PathBuf>, processes: bool) -> Result<Loaded, String> {
+        if let Some(name) = &self.saved_grant {
+            #[cfg(any(target_os = "linux", windows))]
+            return saved_grants::run(name, &self, root.as_deref(), processes);
+            #[cfg(not(any(target_os = "linux", windows)))]
+            return Err(format!("saved file grant {name} requires Windows or Linux"));
+        }
+        let (source, requests) = self.load(root.is_some(), processes)?;
+        Ok(Loaded {
+            source,
+            requests,
+            files: FileRoot::Path(root),
+        })
+    }
+
+    fn load(self, files: bool, processes: bool) -> Result<(Compilation, Option<Requests>), String> {
         let list = project::read_targets(&self.manifest)?;
         let policy = list.run_permissions(&self.manifest, &self.name)?;
         let attaching = files || processes;
@@ -62,8 +77,11 @@ impl Application {
             .ok_or(Self::USAGE)?
             .into();
         let mut permissions_sha256 = None;
+        let mut saved_grant = None;
         let mut route = None;
-        while let Some(option) = args.next_if(|s| s == "--route" || s == "--permissions-sha256") {
+        while let Some(option) =
+            args.next_if(|s| s == "--route" || s == "--permissions-sha256" || s == "--saved-grant")
+        {
             let value = args
                 .next()
                 .and_then(|s| s.into_string().ok())
@@ -71,6 +89,10 @@ impl Application {
             if option == "--route" {
                 if route.replace(Route::parse(&value)?).is_some() {
                     return Err("duplicate --route".into());
+                }
+            } else if option == "--saved-grant" {
+                if saved_grant.replace(value).is_some() {
+                    return Err("duplicate --saved-grant".into());
                 }
             } else {
                 if value.len() != 64
@@ -88,7 +110,11 @@ impl Application {
                 }
             }
         }
+        if saved_grant.is_some() && permissions_sha256.is_some() {
+            return Err("choose either --saved-grant or --permissions-sha256".into());
+        }
         Ok(Self {
+            saved_grant,
             name,
             manifest,
             grant,
@@ -96,6 +122,18 @@ impl Application {
             route: route.unwrap_or_default(),
         })
     }
+}
+
+pub struct Loaded {
+    pub source: Compilation,
+    pub requests: Option<Requests>,
+    pub files: FileRoot,
+}
+
+pub enum FileRoot {
+    Path(Option<PathBuf>),
+    #[cfg(any(windows, target_os = "linux"))]
+    Approved(cerune_lang::runtime::files::Directory),
 }
 
 fn target_manifest(
@@ -183,6 +221,12 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         );
         #[cfg(not(any(unix, windows)))]
         return Err("project lock requires a supported host filesystem".into());
+    }
+    if args.first().is_some_and(|s| s == "grant") {
+        #[cfg(any(target_os = "linux", windows))]
+        return saved_grants::command(&args[1..]);
+        #[cfg(not(any(target_os = "linux", windows)))]
+        return Err("saved file grants require Windows or Linux".into());
     }
     if args.first().is_some_and(|s| s == "init") {
         const USAGE: &str = "usage: cerune project init <new-directory>";
