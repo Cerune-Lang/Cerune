@@ -84,6 +84,7 @@ inherits = "release"
 lto = "thin"
 
 [target.'cfg(any(unix, windows))'.dependencies]
+tempfile = "3"
 cap-std = { version = "3.4", default-features = false }
 cap-fs-ext = { version = "3.4", default-features = false, features = ["std"] }
 

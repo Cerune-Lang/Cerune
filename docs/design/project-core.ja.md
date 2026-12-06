@@ -175,6 +175,21 @@ cerune project release plan --manifest Cerune.toml --tests Cerune.test.toml --re
 
 もう一つの例は `examples/project_line_size` です。同じコマンドで、`line-size` が標準入力の `桜\r\n` を5バイトと数えて `5\n` を表示する計画を読めます。どちらの例でも、ここに表示する値は実行前の期待値です。
 
+### 配布候補の実行結果を保存する（v0.6.0開発版）
+
+Linux x64で `examples/project_line_size` から次の2行を実行します。Windows x64では、両方のターゲットを `x86_64-pc-windows-msvc` に変更し、`--linker` にClangの実際のパスを指定します。
+
+```sh
+cerune project build native line-size --manifest Cerune.toml --allow-read . --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release.toml --target x86_64-unknown-linux-gnu --allow-read . --build built --receipt candidate.json
+```
+
+1. ビルド時に、登録アプリのソースとリンク済み実行ファイルのSHA-256を記録します。以前のビルドに実行ファイルのSHA-256がない場合は、新しいディレクトリにビルドし直します。
+2. 検証時には、配布計画で選んだすべてのケースを宣言順に、それぞれの登録経路で実行します。停止を期待するケースでは、停止前の出力・理由・ソース位置まで照合します。
+3. アプリ名、入口、ターゲット、ソース、実行ファイルをビルド記録と照合し、一時ディレクトリにコピーした実行ファイルに候補ケースの引数と標準入力を渡します。候補の実行時間は最長10秒です。
+
+合格すると、配布計画、経路ごとの結果、候補に渡した入力、実際の出力・終了コード、ソース・実行ファイル・ビルド記録のSHA-256を `candidate.json` に保存します。この例では `桜\r\n` を渡し、標準出力が `5\n`、標準エラーが空、終了コードが0であることを確かめます。`--receipt` にはビルドディレクトリの外に新しいファイル名を指定してください。不一致は標準エラーと終了コード1で確認できます。
+
 ### カウンタの配布候補を試す
 
 WindowsまたはLinuxのx64環境で、リポジトリのルートから次を実行します。第1引数には使うCerune CLI、第2引数には `project init` で作ったプロジェクト、第3引数にはその `count` を同じOS向けにビルドしたディレクトリを指定します。

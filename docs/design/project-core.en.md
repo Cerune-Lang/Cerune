@@ -175,6 +175,21 @@ cerune project release plan --manifest Cerune.toml --tests Cerune.test.toml --re
 
 Run the same command in `examples/project_line_size` to see a second plan. Its application, `line-size`, should count the five bytes in the stdin line `桜\r\n` and print `5\n`. Both plans describe the expected results before execution.
 
+### Save the results for a native candidate (v0.6.0 development version)
+
+Run these commands from `examples/project_line_size` on x64 Linux. On x64 Windows use `x86_64-pc-windows-msvc` in both commands and supply the installed Clang path to `--linker`.
+
+```sh
+cerune project build native line-size --manifest Cerune.toml --allow-read . --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release.toml --target x86_64-unknown-linux-gnu --allow-read . --build built --receipt candidate.json
+```
+
+1. The build records SHA-256 digests of the application sources and linked executable. Rebuild in a new directory if an older build lacks the executable digest.
+2. Verification runs every required case on every declared route in plan order. A case that expects a runtime stop must match the prior output, reason and source position.
+3. The verifier checks the application name, entry, target, sources and executable against the build record. It runs a copy of the executable in a temporary directory with the candidate arguments and stdin, allowing up to ten seconds.
+
+On success, `candidate.json` contains the plan, each route result, candidate input, observed output and exit code, and SHA-256 digests of the sources, executable and build manifest. For this example, `桜\r\n` on stdin must produce `5\n` on stdout, empty stderr and exit code zero. Use a new receipt filename outside the build directory. A mismatch produces a diagnostic on stderr and exit code 1.
+
 ### Verify a counter release candidate
 
 On x64 Windows or Linux, run the following command from the repository root. Supply the Cerune CLI, the project created by `project init`, and the directory containing the native build of its `count` application for the current OS.

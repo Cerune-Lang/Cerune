@@ -118,6 +118,8 @@ function collectLicenses(metadata, sysroot, dir) {
         const base = path.dirname(pkg.manifest_path);
         const files = fs.readdirSync(base).filter(f => /^(license|licence|copying|notice|copyright)([._-]|$)/i.test(f) && fs.lstatSync(path.join(base, f)).isFile());
         if (pkg.license_file && !files.includes(pkg.license_file)) files.push(pkg.license_file);
+        // r-efi ships its license grants and copyright notices in AUTHORS.
+        if (pkg.name === 'r-efi' && pkg.version === '6.0.0') files.push('AUTHORS');
         if (!files.length) throw Error(`missing license files for ${pkg.name} ${pkg.version}`);
         const prefix = `licenses/dependencies/${pkg.name}-${pkg.version}/`;
         for (const file of files) copyFile(path.join(base, file), dir, prefix + relative(file));

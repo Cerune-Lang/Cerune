@@ -43,9 +43,9 @@ impl Status {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Outcome {
+pub(super) struct Outcome {
     status: Status,
-    source_sha256: Option<String>,
+    pub(super) source_sha256: Option<String>,
     termination: Option<String>,
     stdout_bytes: Option<u64>,
     first_difference: Option<u64>,
@@ -54,6 +54,10 @@ struct Outcome {
 }
 
 impl Outcome {
+    pub(super) fn passed(&self) -> bool {
+        self.status == Status::Pass
+    }
+
     fn incomplete(status: Status, reason: impl Into<String>) -> Self {
         Self {
             status,
@@ -67,7 +71,10 @@ impl Outcome {
     }
 }
 
-fn settings(manifest: &Path, tests: &Path) -> Result<(TargetList, TestPlan, String), String> {
+pub(super) fn settings(
+    manifest: &Path,
+    tests: &Path,
+) -> Result<(TargetList, TestPlan, String), String> {
     let list = read_targets(manifest)?;
     let plan = plan_for(&list, tests)?;
     let bytes = serde_json::to_vec(&(&list, &plan)).map_err(|e| e.to_string())?;
@@ -229,6 +236,56 @@ impl<'a> Selection<'a> {
     }
 }
 
+pub(super) struct Workers<'a> {
+    manifest: &'a Path,
+    tests: &'a Path,
+    grant: &'a Path,
+    digest: &'a str,
+    exe: std::path::PathBuf,
+    until: Instant,
+}
+impl<'a> Workers<'a> {
+    pub(super) fn new(
+        manifest: &'a Path,
+        tests: &'a Path,
+        grant: &'a Path,
+        digest: &'a str,
+        list: &TargetList,
+    ) -> Result<Self, String> {
+        authorized_files(manifest, grant, list)?;
+        Ok(Self {
+            manifest,
+            tests,
+            grant,
+            digest,
+            exe: std::env::current_exe().map_err(|e| e.to_string())?,
+            until: Instant::now() + SUITE_TIME,
+        })
+    }
+    pub(super) fn run(&self, name: &str, route: Route) -> Outcome {
+        let start = Instant::now();
+        if start >= self.until {
+            Outcome::incomplete(
+                Status::Cancelled,
+                "suite deadline reached before route start",
+            )
+        } else {
+            let mut cmd = Command::new(&self.exe);
+            cmd.args(["project", "test", "--case-worker", "--manifest"])
+                .arg(self.manifest)
+                .arg("--tests")
+                .arg(self.tests)
+                .arg("--allow-read")
+                .arg(self.grant)
+                .arg(name)
+                .arg(route.name())
+                .arg(self.digest);
+            supervise(&mut cmd, self.until.min(start + CASE_TIME))
+                .unwrap_or_else(|e| Outcome::incomplete(Status::Error, e.to_string()))
+        }
+    }
+}
+
 pub fn suite(
     manifest: &Path,
     tests: &Path,
@@ -240,9 +297,7 @@ pub fn suite(
     if plan.tests.is_empty() {
         return Err("no registered test cases".into());
     }
-    authorized_files(manifest, grant, &list)?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let until = Instant::now() + SUITE_TIME;
+    let workers = Workers::new(manifest, tests, grant, &digest, &list)?;
     let mut results = BTreeMap::new();
     let mut passed = true;
     let mut sources = BTreeMap::new();
@@ -270,26 +325,7 @@ pub fn suite(
                 continue;
             }
             selected_runs += 1;
-            let start = Instant::now();
-            let mut outcome = if start >= until {
-                Outcome::incomplete(
-                    Status::Cancelled,
-                    "suite deadline reached before route start",
-                )
-            } else {
-                let mut cmd = Command::new(&exe);
-                cmd.args(["project", "test", "--case-worker", "--manifest"])
-                    .arg(manifest)
-                    .arg("--tests")
-                    .arg(tests)
-                    .arg("--allow-read")
-                    .arg(grant)
-                    .arg(name)
-                    .arg(route.name())
-                    .arg(&digest);
-                supervise(&mut cmd, until.min(start + CASE_TIME))
-                    .unwrap_or_else(|e| Outcome::incomplete(Status::Error, e.to_string()))
-            };
+            let mut outcome = workers.run(name, route);
             if let Some(stamp) = &outcome.source_sha256
                 && sources
                     .entry(&planned.case.target)

@@ -868,6 +868,7 @@ fn print_help() {
            cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]\n\
            cerune project test <list|plan> --manifest <path> --tests <path> [--json]\n\
            cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]\n\
+           cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--json]\n\
            cerune project build native <name> --manifest <path> (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--ssa] [--include-sources]\n\
