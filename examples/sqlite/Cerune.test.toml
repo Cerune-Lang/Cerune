@@ -1,0 +1,22 @@
+schema = 1
+
+[tests.packet-without-peer]
+target = "packet-store"
+routes = ["hir", "mir", "ssa", "vm"]
+
+[tests.packet-without-peer.expect]
+termination = "normal"
+stdout = "Unregistered{}\n"
+
+[tests.empty-catalog]
+target = "table-count"
+routes = ["hir", "mir", "ssa", "vm"]
+
+[tests.empty-catalog.sqlite]
+initial = "empty"
+permissions = { read = true, write = false, ddl = false }
+limits = { statements = 1, sql_bytes = 160, parameters = 1, parameter_bytes = 16, rows = 8, cells = 8, result_bytes = 128, work_units = 100 }
+
+[tests.empty-catalog.expect]
+termination = "normal"
+stdout = "0\n"

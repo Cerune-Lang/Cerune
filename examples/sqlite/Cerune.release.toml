@@ -1,0 +1,6 @@
+schema = 1
+
+[native]
+application = "packet-store"
+required-tests = ["empty-catalog", "packet-without-peer"]
+candidate-test = "packet-without-peer"

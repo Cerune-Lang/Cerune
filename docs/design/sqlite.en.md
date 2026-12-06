@@ -257,3 +257,14 @@ cerune release native packet-build -o packet-release
 Use the executable named by `entry` in `packet-release/release.json`. The project plan in the build manifest identifies the application. At the destination, the operator selects the database permissions and TCP endpoints in the startup configuration. Pass `--cerune-runtime-v1 --db-config db.json --tcp-config tcp.json --` to it.
 
 The [Windows and Linux tests](../../tests/sqlite/tcp_blob.rs) start with a fresh table for HIR, MIR, SSA, VM, generated C, generated LLVM, generated QBE, generated WAT, Native assembly and Native objects. They compare the sent bytes `00 FF 0D 0A` with both the reply and the stored row. Denying write permission or closing the sending side after two bytes leaves the table empty and returns zero bytes to the peer. The Native tests generate both assembly and objects from baseline MIR and from MIR lowered through SSA, then run all four executables.
+
+### Verify a registered application archive
+
+Using `packet-build` from above, verify that `table-count` prints `0` with an empty database and that `packet-store` prints `Unregistered{}` with no registered peer. Both cases run on the four executors. The Native candidate and the extracted executable also run the latter case.
+
+```sh
+cerune project release verify --manifest examples/sqlite/Cerune.toml --tests examples/sqlite/Cerune.test.toml --release examples/sqlite/Cerune.release.toml --target x86_64-unknown-linux-gnu --allow-read examples/sqlite --build packet-build --receipt packet.json
+cerune project release package --receipt packet.json --build packet-build --archive packet-store.tar.gz --json
+```
+
+The connected packet test launches the extracted executable with a test database and TCP server and compares the four committed bytes with the reply. To distribute `table-count` itself, build that application and choose the [catalog release manifest](../../examples/sqlite/Cerune.release-catalog.toml). Both the candidate and the extracted program then query an empty database.

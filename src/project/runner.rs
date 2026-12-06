@@ -78,7 +78,7 @@ pub(super) fn settings(
     tests: &Path,
 ) -> Result<(TargetList, TestPlan, String), String> {
     let list = read_targets(manifest)?;
-    let plan = plan_for(&list, tests)?;
+    let plan = plan_for(&list, manifest, tests)?;
     let bytes = serde_json::to_vec(&(&list, &plan)).map_err(|e| e.to_string())?;
     let digest = Sha256::digest(bytes)
         .iter()
@@ -354,6 +354,7 @@ pub fn suite(
         let mut runs = Vec::new();
         let mut report = serde_json::json!({"target":planned.case.target,"entry":planned.entry,
             "expected_stdout_bytes":planned.case.expect.stdout.len(),"expected_stop":planned.case.expect.stop});
+        planned.record_fixture(&mut report);
         for &route in planned.case.planned_routes() {
             if selection.route.is_some_and(|wanted| wanted != route.name()) {
                 continue;

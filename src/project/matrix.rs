@@ -29,6 +29,10 @@ struct PlannedJob<'a> {
     entry: &'a str,
     args: &'a [String],
     stdin: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sqlite: Option<super::testing::SqliteFixture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    permissions_sha256: Option<&'a str>,
     expect: &'a super::testing::Expectation,
 }
 
@@ -166,6 +170,8 @@ fn resolve<'a>(
             entry: &test.entry,
             args: &test.case.args,
             stdin: &test.case.stdin,
+            sqlite: test.case.sqlite,
+            permissions_sha256: test.permissions_sha256.as_deref(),
             expect: &test.case.expect,
         });
     }

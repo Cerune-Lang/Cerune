@@ -267,7 +267,8 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
     };
     let digest = hash(&selected);
     let built = root.join("build");
-    let packaged = root.join("release");
+    let receipt = root.join("candidate.json");
+    let archive_path = root.join("packet-store.tar.gz");
     let moved = root.join("moved");
     let read_json =
         |path: &Path| serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap();
@@ -311,20 +312,71 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
     assert_eq!(application["ssa"], true);
     let name = manifest["db_runtime"]["archive"]["path"].as_str().unwrap();
     assert_eq!(plan["inputs"], json!(["program.o", name]));
-    let release = Command::new(compiler)
-        .args(["release", "native"])
+    let verified = Command::new(compiler)
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/sqlite"))
+        .args([
+            "project",
+            "release",
+            "verify",
+            "--manifest",
+            "Cerune.toml",
+            "--tests",
+            "Cerune.test.toml",
+            "--release",
+            "Cerune.release.toml",
+            "--target",
+            &target,
+            "--allow-read",
+            ".",
+            "--build",
+        ])
         .arg(&built)
-        .arg("-o")
-        .arg(&packaged)
+        .arg("--receipt")
+        .arg(&receipt)
+        .output()
+        .unwrap();
+    assert!(verified.status.success(), "{verified:?}");
+    let candidate = read_json(&receipt);
+    assert_eq!(
+        candidate["candidate"]["observed"]["stdout"],
+        "Unregistered{}\n"
+    );
+    let routes: Vec<_> = candidate["required_runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            assert_eq!(r["result"]["status"], "PASS");
+            r["route"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(
+        routes,
+        ["hir", "mir", "ssa", "vm", "hir", "mir", "ssa", "vm"]
+    );
+    let package = Command::new(compiler)
+        .args(["project", "release", "package", "--receipt"])
+        .arg(&receipt)
+        .arg("--build")
+        .arg(&built)
+        .arg("--archive")
+        .arg(&archive_path)
+        .arg("--json")
         .env("PATH", "")
         .output()
         .unwrap();
-    assert!(
-        release.status.success(),
-        "{}",
-        String::from_utf8_lossy(&release.stderr)
+    assert!(package.status.success(), "{package:?}");
+    let distribution: Value = serde_json::from_slice(&package.stdout).unwrap();
+    assert_eq!(
+        distribution["extracted"]["executable_sha256"],
+        candidate["candidate"]["sha256"]
     );
-    fs::rename(packaged, &moved).unwrap();
+    assert_eq!(
+        distribution["extracted"]["observed"],
+        candidate["candidate"]["observed"]
+    );
+    let compressed = flate2::read::GzDecoder::new(fs::File::open(&archive_path).unwrap());
+    tar::Archive::new(compressed).unpack(&moved).unwrap();
     let released = read_json(&moved.join("release.json"));
     assert_eq!(released["schema"], "cerune-native-release-v5");
     let requirements = read_json(&moved.join("runtime-requirements.json"));

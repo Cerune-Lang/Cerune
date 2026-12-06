@@ -121,7 +121,9 @@ pub fn run(
                     case.case.target
                 ));
             }
-            observations.push(json!({"case":name,"target":case.case.target,"entry":case.entry,"route":route,"result":result}));
+            let mut observation = json!({"case":name,"target":case.case.target,"entry":case.entry,"route":route,"result":result});
+            case.record_fixture(&mut observation);
+            observations.push(observation);
         }
     }
     let current = targets.load_application(project, grant, &native.application)?;
@@ -131,12 +133,23 @@ pub fn run(
     if super::super::source_sha256(&current) != source_hash {
         return Err("candidate sources changed before native execution".into());
     }
+    if plan["schema"] == "cerune-project-release-plan-v2"
+        && runner::settings(project, tests)?.2 != digest
+    {
+        return Err("test inputs changed before native execution".into());
+    }
     let case = &test_plan.tests[&native.candidate_test].case;
     let outcome = execute::candidate(&bytes, executable, target, &manifest, case)?;
-    let mut result = json!({"schema":"cerune-project-release-verification-v1","plan":plan,"test_plan_sha256":digest,
+    let schema = if plan["schema"] == "cerune-project-release-plan-v2" {
+        "cerune-project-release-verification-v2"
+    } else {
+        "cerune-project-release-verification-v1"
+    };
+    let mut result = json!({"schema":schema,"plan":plan,"test_plan_sha256":digest,
         "required_runs":observations, "candidate":{"case":native.candidate_test,"application":native.application,
         "target":target.triple(),"executable":executable,"sha256":executable_hash,"source_sha256":source_hash,
         "build_manifest_sha256":native_release::hash(&manifest_bytes),"args":case.args,"stdin":case.stdin,"observed":outcome}});
+    test_plan.tests[&native.candidate_test].record_fixture(&mut result["candidate"]);
     if let Some(hash) = current.dependency_lock_sha256 {
         result["candidate"]["dependency_lock_sha256"] = hash.into();
     }

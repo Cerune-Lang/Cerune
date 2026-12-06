@@ -212,7 +212,7 @@ The profile selects transformations. Combining `--ssa` with `--profile` is an er
 
 ## Inspect declared test cases
 
-The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two explicitly supplied configuration files, up to 65,536 bytes each. You can inspect a plan before creating the sources.
+The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two supplied configuration files, up to 65,536 bytes each. An application case with a SQLite fixture also reads the project’s `Cerune.permissions.toml`. You can inspect a plan before creating the sources.
 
 ```sh
 cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
@@ -228,6 +228,18 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 Set `schema = 1`. In each `[tests.<case>]`, `target` names a declared `test` or `application` target. Case names follow target naming rules. Use `route` for one executor (default `hir`), or list executors in execution order under `routes`. An empty list, duplicate routes, or supplying both fields is a configuration error. The optional `args` string array defaults to an empty vector and the optional `stdin` string defaults to empty UTF-8 input followed by EOF. Arguments use the existing runtime count, byte and embedded-NUL checks.
 
 For normal completion, set `termination = "normal"` and `stdout` in `[tests.<case>.expect]`. The expected bytes are the UTF-8 encoding of the decoded TOML string, including any final LF. For example, use `"true\n"`. Append `--json` for the `cerune-project-test-list-v1` inventory. The plan includes inputs and expectations. When any case uses `routes`, `cerune-project-test-plan-v2` shows an ordered array for every case. Existing single-route manifests produce `cerune-project-test-plan-v1` with a scalar `route`.
+
+### Test an application with an empty SQLite database
+
+The `empty-catalog` case in the [SQLite test manifest](../../examples/sqlite/Cerune.test.toml) gives the table-counting application an empty database. Run this from the repository root to compare `0\n` on HIR, MIR, SSA and the VM.
+
+```sh
+cerune project test --manifest examples/sqlite/Cerune.toml --tests examples/sqlite/Cerune.test.toml --allow-read examples/sqlite --case empty-catalog --json
+```
+
+In `[tests.<name>.sqlite]`, specify `initial = "empty"`, the allowed `read`, `write` and `ddl` operations, and the SQL execution limits. Each run receives a private database, so a table created by one case or route is absent at the start of the next run. For applications, planning checks the requested operations against the application’s declared permissions. Inspect the fixture and the permission file’s SHA-256 with `project test plan --json`.
+
+Native verification passes an empty database in a temporary directory to the candidate executable. Packaging gives the extracted executable another fresh database. A required case with a SQLite fixture selects the v2 release plan, verification and distribution records.
 
 ### Expect a runtime stop
 

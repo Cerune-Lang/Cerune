@@ -246,7 +246,7 @@ jobs:
           export CERUNE_TEST_TCP_CLANG="$(command -v clang)"
           cargo build --locked --features sqlite --bin cerune --example sqlite_native_abi
           cargo rustc --locked --lib --features sqlite-c-abi,process-c-abi,tcp-c-abi --crate-type staticlib
-          cargo test --locked --features sqlite --test sqlite -- --ignored tcp_blob::native_ trace::native_database_trace_matches_hir
+          cargo test --locked --features sqlite --test sqlite -- --ignored tcp_blob::native_ project::native_catalog_candidate trace::native_database_trace_matches_hir
           python3 scripts/check-sqlite-generated.py --route native-abi --target x86_64-unknown-linux-gnu --cc clang --native-abi target/debug/examples/sqlite_native_abi --archive target/debug/libcerune_lang.a
           python3 scripts/check-sqlite-generated.py --route native-asm --target x86_64-unknown-linux-gnu --cc clang --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
           python3 scripts/check-sqlite-generated.py --route native-obj --target x86_64-unknown-linux-gnu --cc clang --ssa --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
@@ -549,7 +549,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo rustc --locked --lib --features sqlite-c-abi,process-c-abi,tcp-c-abi --crate-type staticlib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --features sqlite --test sqlite -- --ignored tcp_blob::native_ trace::native_database_trace_matches_hir
+          cargo test --locked --features sqlite --test sqlite -- --ignored tcp_blob::native_ project::native_catalog_candidate trace::native_database_trace_matches_hir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check-sqlite-generated.py --route native-abi --target x86_64-pc-windows-msvc --cc clang --native-abi target/debug/examples/sqlite_native_abi.exe --archive target/debug/cerune_lang.lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

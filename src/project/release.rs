@@ -28,7 +28,7 @@ struct Native {
 
 pub fn plan(project: &Path, tests: &Path, release: &Path, target: Target) -> Result<Value, String> {
     let targets = read_targets(project)?;
-    let test_plan = testing::plan_for(&targets, tests)?;
+    let test_plan = testing::plan_for(&targets, project, tests)?;
     resolve(project, tests, release, target, &targets, &test_plan).map(|(_, plan)| plan)
 }
 
@@ -62,10 +62,11 @@ fn resolve(
     ) {
         return Err("candidate-test requires normal termination".into());
     }
-    let candidate_run = json!({
+    let mut candidate_run = json!({
         "case": native.candidate_test, "args": candidate.case.args, "stdin": candidate.case.stdin,
         "expect": { "termination": "normal", "exit_code": 0, "stdout": candidate.case.expect.stdout, "stderr": "" }
     });
+    candidate.record_fixture(&mut candidate_run);
     let mut required = Vec::new();
     let mut seen = BTreeSet::new();
     for name in &native.required_tests {
@@ -76,14 +77,17 @@ fn resolve(
             .tests
             .get(name)
             .ok_or_else(|| format!("unknown required test: {name}"))?;
-        required.push(json!({
+        let mut item = json!({
             "case": name, "target": planned.case.target, "entry": planned.entry,
             "routes": planned.case.planned_routes(), "args": planned.case.args,
             "stdin": planned.case.stdin, "expect": planned.case.expect,
-        }));
+        });
+        planned.record_fixture(&mut item);
+        required.push(item);
     }
+    let has_fixture = required.iter().any(|case| case.get("sqlite").is_some());
     let mut plan = json!({
-        "schema": "cerune-project-release-plan-v1", "route": "native", "target": target.triple(),
+        "schema": if has_fixture { "cerune-project-release-plan-v2" } else { "cerune-project-release-plan-v1" }, "route": "native", "target": target.triple(),
         "project": targets.project.name, "application": native.application, "entry": app.entry,
         "manifests": { "project": project, "tests": tests, "release": release },
         "source_read": { "directory": manifest_directory(project), "roots": targets.roots },

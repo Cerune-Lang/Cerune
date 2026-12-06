@@ -10,6 +10,20 @@ struct Manifest {
     tests: BTreeMap<String, Case>,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SqliteFixture {
+    pub initial: InitialDatabase,
+    pub permissions: cerune_lang::runtime::db::Permissions,
+    pub limits: cerune_lang::runtime::db::Limits,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InitialDatabase {
+    Empty,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
@@ -22,6 +36,8 @@ pub struct Case {
     pub args: Vec<String>,
     #[serde(default)]
     pub stdin: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sqlite: Option<SqliteFixture>,
     pub expect: Expectation,
 }
 
@@ -153,8 +169,21 @@ impl Expectation {
 #[derive(Serialize)]
 pub struct PlannedCase {
     pub entry: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permissions_sha256: Option<String>,
     #[serde(flatten)]
     pub case: Case,
+}
+
+impl PlannedCase {
+    pub(super) fn record_fixture(&self, record: &mut serde_json::Value) {
+        if let Some(sqlite) = &self.case.sqlite {
+            record["sqlite"] = serde_json::json!(sqlite);
+            if let Some(digest) = &self.permissions_sha256 {
+                record["permissions_sha256"] = digest.as_str().into();
+            }
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -166,10 +195,14 @@ pub struct TestPlan {
 
 pub fn plan(project_file: &Path, tests_file: &Path) -> Result<TestPlan, String> {
     let project = read_targets(project_file)?;
-    plan_for(&project, tests_file)
+    plan_for(&project, project_file, tests_file)
 }
 
-pub(super) fn plan_for(project: &super::TargetList, tests_file: &Path) -> Result<TestPlan, String> {
+pub(super) fn plan_for(
+    project: &super::TargetList,
+    project_file: &Path,
+    tests_file: &Path,
+) -> Result<TestPlan, String> {
     let manifest: Manifest = read_manifest(tests_file, "test")?;
     if manifest.schema != 1 {
         return Err("unsupported test schema (expected 1)".into());
@@ -187,6 +220,30 @@ pub(super) fn plan_for(project: &super::TargetList, tests_file: &Path) -> Result
         if !matches!(target.kind.as_str(), "application" | "test") {
             return Err(format!("test {name} requires a test or application target"));
         }
+        let permissions_sha256 = if let Some(fixture) = case.sqlite
+            && target.kind == "application"
+        {
+            let policy = project
+                .run_permissions(project_file, &case.target)?
+                .ok_or_else(|| {
+                    format!("test {name}: application requires a database permission declaration")
+                })?;
+            let app = policy.requests.database.ok_or_else(|| {
+                format!("test {name}: application requests no database connection")
+            })?;
+            let rights = fixture.permissions;
+            if (rights.read && !app.read)
+                || (rights.write && !app.write)
+                || (rights.ddl && !app.ddl)
+            {
+                return Err(format!(
+                    "test {name}: SQLite fixture exceeds the application's database permissions"
+                ));
+            }
+            Some(policy.sha256)
+        } else {
+            None
+        };
         case.resolve_routes(expanded)
             .map_err(|e| format!("test {name}: {e}"))?;
         case.expect
@@ -197,6 +254,7 @@ pub(super) fn plan_for(project: &super::TargetList, tests_file: &Path) -> Result
         tests.insert(
             name,
             PlannedCase {
+                permissions_sha256,
                 entry: target.entry.clone(),
                 case,
             },

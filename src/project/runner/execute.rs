@@ -7,6 +7,7 @@ use cerune_lang::{
     modules::Compilation,
     runtime::{
         arguments::{Arguments, Limits},
+        files::{Directory, Files},
         input::Input,
         output::Output,
     },
@@ -134,15 +135,42 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         difference: None,
     };
     let mut output = Output::new(&mut cmp);
-    let limit = call_depth_cli::DEFAULT;
+    let mut files = Files::<Directory>::unconfigured();
+    let resources = cerune_lang::runtime::RunResources::<_, crate::process_cli::OsBackend>::new(
+        &mut files, &args, None,
+    );
+    #[cfg(feature = "sqlite")]
+    let mut db = case
+        .sqlite
+        .map(|fixture| {
+            cerune_lang::runtime::db::sqlite::Database::memory(fixture.permissions, fixture.limits)
+                .map_err(|e| format!("SQLite test fixture: {e}"))
+        })
+        .transpose()?;
+    #[cfg(feature = "sqlite")]
+    let mut report = None;
+    #[cfg(feature = "sqlite")]
+    let resources = cerune_lang::runtime::RunResources {
+        database: db.as_mut().map(|db| (db, &mut report)),
+        ..resources
+    };
+    #[cfg(not(feature = "sqlite"))]
+    if case.sqlite.is_some() {
+        return Err("SQLite test fixtures require a compiler built with SQLite support".into());
+    }
+    let options = cerune_lang::runtime::RunOptions {
+        call_depth_limit: call_depth_cli::DEFAULT,
+        trace_event_limit: None,
+    };
     let result = match route {
-        Route::Hir => cerune_lang::ir_executor::run_with_io_arguments_and_call_limit(
+        Route::Hir => cerune_lang::ir_executor::run_with_resources(
             &ir,
             &mut input,
             &mut output,
-            &args,
-            limit,
+            resources,
+            options,
         )
+        .0
         .err()
         .map(|e| {
             stop_record!(
@@ -156,13 +184,14 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
             let mir = cerune_lang::mir::lower(&ir).map_err(|e| source.render(&e.diagnostic()))?;
             if matches!(route, Route::Ssa) {
                 let ssa = crate::ssa_for(&mir, source)?;
-                cerune_lang::ssa_executor::run_with_io_arguments_and_call_limit(
+                cerune_lang::ssa_executor::run_with_resources(
                     &ssa,
                     &mut input,
                     &mut output,
-                    &args,
-                    limit,
+                    resources,
+                    options,
                 )
+                .0
                 .err()
                 .map(|e| {
                     stop_record!(
@@ -173,13 +202,14 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
                     )
                 })
             } else {
-                cerune_lang::mir_executor::run_with_io_arguments_and_call_limit(
+                cerune_lang::mir_executor::run_with_resources(
                     &mir,
                     &mut input,
                     &mut output,
-                    &args,
-                    limit,
+                    resources,
+                    options,
                 )
+                .0
                 .err()
                 .map(|e| {
                     stop_record!(
@@ -193,13 +223,14 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         }
         Route::Vm => {
             let bytecode = cerune_lang::bytecode::lower(&ir).map_err(|e| source.render(&e))?;
-            cerune_lang::run_bytecode_with_io_arguments_and_call_limit(
+            cerune_lang::run_bytecode_with_resources(
                 &bytecode,
                 &mut input,
                 &mut output,
-                &args,
-                limit,
+                resources,
+                options,
             )
+            .0
             .err()
             .map(|e| {
                 stop_record!(

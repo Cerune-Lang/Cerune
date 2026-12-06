@@ -125,18 +125,25 @@ pub fn run(receipt_path: &Path, build: &Path, output: &Path) -> Result<Value, St
         &candidate.args,
         &candidate.stdin,
         &candidate.observed.stdout,
+        candidate.sqlite,
     )?;
     archive.rewind().map_err(|e| e.to_string())?;
     let archive_hash = hash_reader(archive.as_file_mut()).map_err(|e| e.to_string())?;
     archive
         .persist_noclobber(output)
         .map_err(|e| format!("could not save new archive: {e}"))?;
-    Ok(json!({
-        "schema":"cerune-project-release-distribution-v1", "verification_sha256":hash(&receipt_bytes),
+    let mut distribution = json!({
+        "schema":if verification["schema"] == "cerune-project-release-verification-v2" { "cerune-project-release-distribution-v2" } else { "cerune-project-release-distribution-v1" }, "verification_sha256":hash(&receipt_bytes),
         "application":candidate.application,"target":candidate.target,"archive":output,"archive_sha256":archive_hash,
         "extracted":{"entry":entry,"executable_sha256":executable_hash,"build_manifest_sha256":manifest_hash,
         "case":candidate.case,"args":candidate.args,"stdin":candidate.stdin,"observed":observed}
-    }))
+    });
+    for key in ["sqlite", "permissions_sha256"] {
+        if let Some(value) = verification["candidate"].get(key) {
+            distribution["extracted"][key] = value.clone();
+        }
+    }
+    Ok(distribution)
 }
 
 fn archive_round_trip(

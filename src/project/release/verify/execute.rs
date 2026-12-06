@@ -1,4 +1,4 @@
-use crate::project::testing::Case;
+use crate::project::testing::{Case, SqliteFixture};
 use cerune_lang::codegen::x86_64::Target;
 use serde_json::{Value, json};
 use std::{
@@ -53,7 +53,28 @@ pub(super) fn candidate(
         &case.args,
         &case.stdin,
         &case.expect.stdout,
+        case.sqlite,
     )
+}
+
+fn empty_database(fixture: SqliteFixture) -> Result<tempfile::TempDir, String> {
+    let mut temp = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temp.permissions(fs::Permissions::from_mode(0o700));
+    }
+    let scratch = temp
+        .prefix("cerune-test-db-")
+        .tempdir()
+        .map_err(|e| e.to_string())?;
+    let database = scratch.path().join("empty.sqlite");
+    fs::File::create_new(&database).map_err(|e| e.to_string())?;
+    let config = scratch.path().join("config.json");
+    let settings = json!({"schema":"cerune-sqlite-config-v1","path":database,
+                          "permissions":fixture.permissions,"limits":fixture.limits});
+    fs::write(&config, settings.to_string()).map_err(|e| e.to_string())?;
+    Ok(scratch)
 }
 
 /// Execute at the supplied location, including when testing an extracted release.
@@ -64,6 +85,7 @@ pub(in crate::project::release) fn replay(
     args: &[String],
     stdin: &str,
     expected_stdout: &str,
+    sqlite: Option<SqliteFixture>,
 ) -> Result<Value, String> {
     let mut input = tempfile::tempfile().map_err(|e| e.to_string())?;
     input
@@ -72,7 +94,16 @@ pub(in crate::project::release) fn replay(
         .map_err(|e| e.to_string())?;
     let mut cmd = Command::new(exe);
     // With runtime options enabled, a leading marker in user argv must stay a program argument.
-    if args.first().is_some_and(|s| s == "--cerune-runtime-v1")
+    let sqlite_directory;
+    if let Some(fixture) = sqlite {
+        if manifest.get("db_runtime").is_none() {
+            return Err("candidate requires the SQLite runtime for its test fixture".into());
+        }
+        sqlite_directory = empty_database(fixture)?;
+        cmd.args(["--cerune-runtime-v1", "--db-config"])
+            .arg(sqlite_directory.path().join("config.json"))
+            .arg("--");
+    } else if args.first().is_some_and(|s| s == "--cerune-runtime-v1")
         && (manifest["file_connection"]["enabled"] == true
             || manifest.get("process_runtime").is_some()
             || manifest.get("db_runtime").is_some()

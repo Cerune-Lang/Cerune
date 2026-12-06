@@ -212,7 +212,7 @@ cerune project release package --receipt inspect.json --build built --archive co
 
 ## 登録したテストの計画を読む
 
-[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらもコマンドで指定した2個の設定ファイルを各65,536バイトまで読みます。ソースが未作成でも計画を確認できます。
+[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらも指定した2個の設定ファイルを各65,536バイトまで読みます。SQLiteを使う登録アプリのケースでは、同じディレクトリの `Cerune.permissions.toml` も読みます。ソースが未作成でも計画を確認できます。
 
 ```sh
 cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
@@ -228,6 +228,18 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 テスト設定に `schema = 1` を指定し、`[tests.<ケース名>]` の `target` に登録済みの `test` または `application` ターゲットを指定します。ケース名はターゲット名と同じ文字が使えます。1経路なら `route = "vm"` のように指定します。省略時は `hir` です。複数経路では `routes` に実行順を書きます。`route` と `routes` の併記、空の配列、経路の重複は設定エラーです。`args` は文字列の配列（既定は空配列）、`stdin` はUTF-8で渡す文字列（既定は空入力でEOF）です。引数は既存の実行時の件数・バイト数上限とNUL検査に従います。
 
 正常終了を期待するケースでは `[tests.<ケース名>.expect]` に `termination = "normal"` と `stdout` を書きます。期待出力はTOML文字列を復号したUTF-8の全バイトです。末尾のLFも `"true\n"` のように書きます。末尾に `--json` を付けると、`list` は `cerune-project-test-list-v1` で登録したケースを表示します。`plan` は入力と期待値も表示します。`routes` を使う設定では `cerune-project-test-plan-v2` の各ケースに実行順の配列が入り、単一経路の従来の設定では `cerune-project-test-plan-v1` の `route` が読めます。
+
+### 空のSQLiteデータベースでアプリを試す
+
+[SQLiteのテスト設定](../../examples/sqlite/Cerune.test.toml)の `empty-catalog` は、テーブル数を表示するアプリに空のDBを渡します。リポジトリのルートで次を実行すると、HIR・MIR・SSA・VMの各経路で `0\n` を照合できます。
+
+```sh
+cerune project test --manifest examples/sqlite/Cerune.toml --tests examples/sqlite/Cerune.test.toml --allow-read examples/sqlite --case empty-catalog --json
+```
+
+`[tests.<名前>.sqlite]` で `initial = "empty"`、許可する `read`・`write`・`ddl`、SQLの実行上限を指定します。各経路が専用のDBを受け取るので、ケース内で作ったテーブルは次の実行時には存在しません。登録アプリでは、ケースの許可がアプリの申告に収まることを計画時に確認します。`project test plan --json` で設定と権限ファイルのSHA-256を読めます。
+
+Native配布候補を検証する場合は、同じ初期状態のDBを一時ディレクトリに用意して実行ファイルに渡します。梱包後も、新しく展開した実行ファイルにもう一度空のDBを渡します。SQLiteを指定した必須ケースがあると、配布計画・検証記録・展開結果にv2の形式を使います。
 
 ### 異常停止を期待値にする
 

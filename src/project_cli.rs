@@ -547,6 +547,9 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
                     "  {}",
                     serde_json::to_string(&t.case).map_err(|e| e.to_string())?
                 );
+                if let Some(pin) = &t.permissions_sha256 {
+                    println!("  permissions-sha256 {pin}");
+                }
             }
         }
     }

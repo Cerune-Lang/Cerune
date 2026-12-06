@@ -279,3 +279,181 @@ fn main() -> void {
         }
     }
 }
+
+#[test]
+fn project_sqlite_fixtures_are_isolated_and_declared_before_execution() {
+    let dir = database_directory();
+    let root = dir.path();
+    write_packet_entry(root);
+    fs::write(root.join("Cerune.toml"), MANIFEST).unwrap();
+    let policy = POLICY.replace("ddl = false", "ddl = true");
+    fs::write(root.join("Cerune.permissions.toml"), policy).unwrap();
+    let fixture = include_str!("../../examples/sqlite/Cerune.test.toml")
+        .replace("ddl = false", "ddl = true")
+        .replace("stdout = \"0\\n\"", "stdout = \"false\\n\"");
+    let tests = root.join("cases.toml");
+    fs::write(&tests, &fixture).unwrap();
+    let plan_args = [
+        "project",
+        "test",
+        "plan",
+        "--manifest",
+        "Cerune.toml",
+        "--tests",
+        "cases.toml",
+        "--json",
+    ];
+    let plan: Value = serde_json::from_slice(&success(cli(root, &plan_args))).unwrap();
+    let catalog = &plan["tests"]["empty-catalog"];
+    assert_eq!(catalog["sqlite"]["initial"], "empty");
+    assert!(
+        catalog["permissions_sha256"]
+            .as_str()
+            .is_some_and(|s| s.len() == 64)
+    );
+    fs::write(
+        root.join("app/table_count.ceru"),
+        SOURCE
+            .replace(
+                "SELECT name FROM sqlite_schema WHERE type = ?1 ORDER BY name",
+                "CREATE TABLE seen(n INTEGER)",
+            )
+            .replace(
+                "array_copy([db::Value::Text { value: \"table\" }])",
+                "array_repeat::<db::Value>(db::Value::Null {}, 0)",
+            )
+            .replace(
+                "print(array_len(outcome.results[0].rows));",
+                "print(outcome.failure.present);",
+            ),
+    )
+    .unwrap();
+    let run_args = [
+        "project",
+        "test",
+        "--manifest",
+        "Cerune.toml",
+        "--tests",
+        "cases.toml",
+        "--allow-read",
+        ".",
+        "--case",
+        "empty-catalog",
+        "--json",
+    ];
+    for _ in 0..2 {
+        let result: Value = serde_json::from_slice(&success(cli(root, &run_args))).unwrap();
+        let case = &result["tests"]["empty-catalog"];
+        assert_eq!(case["passed"], true);
+        assert_eq!(case["runs"].as_array().unwrap().len(), 4);
+        assert_eq!(case["permissions_sha256"], catalog["permissions_sha256"]);
+    }
+    fs::write(
+        &tests,
+        fixture.replace(
+            "initial = \"empty\"",
+            "path = \"existing.sqlite\"\ninitial = \"empty\"",
+        ),
+    )
+    .unwrap();
+    rejected(cli(root, &plan_args), "invalid test manifest");
+    assert!(!root.join("existing.sqlite").exists());
+    fs::write(&tests, fixture).unwrap();
+    fs::write(root.join("Cerune.permissions.toml"), POLICY).unwrap();
+    rejected(
+        cli(root, &plan_args),
+        "exceeds the application's database permissions",
+    );
+}
+
+#[test]
+#[ignore = "requires Clang and the target SQLite runtime"]
+fn native_catalog_candidate_replays_its_database_fixture_after_extraction() {
+    let dir = database_directory();
+    let root = dir.path();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/sqlite");
+    let target = std::env::var("CERUNE_TEST_TCP_TARGET").unwrap();
+    let archive = fs::canonicalize(std::env::var_os("CERUNE_TEST_TCP_RUNTIME").unwrap()).unwrap();
+    let linker = &std::env::var("CERUNE_TEST_TCP_CLANG").unwrap();
+    let build = root.join("build");
+    let receipt = root.join("verified.json");
+    let package = root.join("catalog.tar.gz");
+    success(cli(
+        &example,
+        &[
+            "project",
+            "build",
+            "native",
+            "table-count",
+            "--manifest",
+            "Cerune.toml",
+            "--allow-read",
+            ".",
+            "--target",
+            &target,
+            "--linker",
+            linker,
+            "--db-runtime",
+            archive.to_str().unwrap(),
+            "-o",
+            build.to_str().unwrap(),
+        ],
+    ));
+    success(cli(
+        &example,
+        &[
+            "project",
+            "release",
+            "verify",
+            "--manifest",
+            "Cerune.toml",
+            "--tests",
+            "Cerune.test.toml",
+            "--release",
+            "Cerune.release-catalog.toml",
+            "--target",
+            &target,
+            "--allow-read",
+            ".",
+            "--build",
+            build.to_str().unwrap(),
+            "--receipt",
+            receipt.to_str().unwrap(),
+        ],
+    ));
+    let mut verified: Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
+    assert_eq!(verified["schema"], "cerune-project-release-verification-v2");
+    assert_eq!(verified["candidate"]["observed"]["stdout"], "0\n");
+    let args = [
+        "project",
+        "release",
+        "package",
+        "--receipt",
+        receipt.to_str().unwrap(),
+        "--build",
+        build.to_str().unwrap(),
+        "--archive",
+        package.to_str().unwrap(),
+        "--json",
+    ];
+    let packaged: Value = serde_json::from_slice(&success(cli(&example, &args))).unwrap();
+    assert_eq!(
+        packaged["extracted"]["sqlite"],
+        verified["candidate"]["sqlite"]
+    );
+    assert_eq!(
+        packaged["extracted"]["observed"],
+        verified["candidate"]["observed"]
+    );
+    assert_eq!(
+        packaged["extracted"]["executable_sha256"],
+        verified["candidate"]["sha256"]
+    );
+    verified["required_runs"][0]["sqlite"]["permissions"]["ddl"] = true.into();
+    fs::write(&receipt, serde_json::to_vec(&verified).unwrap()).unwrap();
+    let mut tampered = args;
+    let second = root.join("changed.tar.gz");
+    tampered[8] = second.to_str().unwrap();
+    rejected(cli(&example, &tampered), "lacks matching results");
+    assert!(!second.exists());
+}

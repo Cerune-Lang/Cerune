@@ -257,3 +257,14 @@ cerune release native packet-build -o packet-release
 `packet-release/release.json` の `entry` が実行ファイルを指します。ビルド記録の `project.plan` にアプリ名と入口が残ります。配布先では起動する人がDBの操作権限とTCPの接続先を設定し、そのファイルに `--cerune-runtime-v1 --db-config db.json --tcp-config tcp.json --` を渡します。
 
 [Windows・Linuxの比較試験](../../tests/sqlite/tcp_blob.rs)では、HIR・MIR・SSA・VM・生成C・生成LLVM・生成QBE・生成WAT・Native ASM・Native Objectの各経路に空のテーブルを用意します。送信した `00 FF 0D 0A` が返信と保存した行の両方に残ること、書込みが許可されない場合と2バイトでEOFになった場合はテーブルが空のままで返信が0バイトであることを確かめます。Nativeでは通常のMIRとSSAを経由したMIRのそれぞれからASMとObjectを生成し、4つの実行ファイルで同じ結果を確かめます。
+
+### 登録アプリの配布用アーカイブを検証する
+
+上の `packet-build` を使い、空のDBで `table-count` が `0`、接続先を登録していない `packet-store` が `Unregistered{}` を表示することを4経路で確かめます。Nativeの候補と展開後の実行ファイルでも後者を確認します。
+
+```sh
+cerune project release verify --manifest examples/sqlite/Cerune.toml --tests examples/sqlite/Cerune.test.toml --release examples/sqlite/Cerune.release.toml --target x86_64-unknown-linux-gnu --allow-read examples/sqlite --build packet-build --receipt packet.json
+cerune project release package --receipt packet.json --build packet-build --archive packet-store.tar.gz --json
+```
+
+実際にパケットを保存する試験では、展開した実行ファイルに試験用のSQLiteとTCPサーバーを接続し、コミットされた4バイトと返信を照合します。`table-count` 自体を配布する場合は、同アプリをビルドして [カタログ用の配布設定](../../examples/sqlite/Cerune.release-catalog.toml) を選ぶと、候補と展開後の両方で空のDBを問い合わせます。

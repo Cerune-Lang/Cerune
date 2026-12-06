@@ -1,0 +1,6 @@
+schema = 1
+
+[native]
+application = "table-count"
+required-tests = ["empty-catalog"]
+candidate-test = "empty-catalog"
