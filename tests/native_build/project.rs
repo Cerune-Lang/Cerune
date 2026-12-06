@@ -296,6 +296,7 @@ fn verifies_required_routes_and_replays_the_two_native_applications() {
         let build_manifest = text(&built, "manifest.json");
         let record: Value = serde_json::from_str(&build_manifest).unwrap();
         assert_eq!(candidate["sha256"], record["project"]["executable_sha256"]);
+        check_package(root, app, &report);
         if app == "count" {
             for run in &observed[2..] {
                 assert_eq!(run["result"]["stop"]["code"], "integer-overflow");
@@ -378,5 +379,94 @@ fn verifies_required_routes_and_replays_the_two_native_applications() {
         bytes.push(0);
         fs::write(exe(&built), bytes).unwrap();
         reject(&[], "linked executable SHA-256");
+        let changed = package_command(root, "receipt.json", "changed.tar.gz");
+        assert!(!changed.status.success());
+        assert!(changed.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&changed.stderr).contains("packaged executable SHA-256"));
+        assert!(!root.join("changed.tar.gz").exists());
+    }
+}
+
+fn package_command(root: &Path, receipt: &str, archive: &str) -> Output {
+    output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(root)
+            .args([
+                "project",
+                "release",
+                "package",
+                "--receipt",
+                receipt,
+                "--build",
+                "built",
+                "--archive",
+                archive,
+                "--json",
+            ]),
+        root,
+    )
+}
+
+fn check_package(root: &Path, app: &str, verification: &Value) {
+    use sha2::{Digest, Sha256};
+    let hash = |bytes: &[u8]| {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let out = package_command(root, "receipt.json", "app.tar.gz");
+    success(&out);
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let archive = fs::read(root.join("app.tar.gz")).unwrap();
+    assert_eq!(report["schema"], "cerune-project-release-distribution-v1");
+    assert_eq!(
+        report["verification_sha256"],
+        hash(&fs::read(root.join("receipt.json")).unwrap())
+    );
+    assert_eq!(report["archive_sha256"], hash(&archive));
+    let candidate = &verification["candidate"];
+    let run = &report["extracted"];
+    assert_eq!(run["executable_sha256"], candidate["sha256"]);
+    assert_eq!(
+        run["build_manifest_sha256"],
+        candidate["build_manifest_sha256"]
+    );
+    for key in ["case", "args", "stdin", "observed"] {
+        assert_eq!(run[key], candidate[key]);
+    }
+    assert!(
+        !package_command(root, "receipt.json", "app.tar.gz")
+            .status
+            .success()
+    );
+    assert_eq!(archive, fs::read(root.join("app.tar.gz")).unwrap());
+    if app == "line-size" {
+        let reject = |receipt: &Value, message: &str| {
+            fs::write(
+                root.join("changed.json"),
+                serde_json::to_vec(receipt).unwrap(),
+            )
+            .unwrap();
+            let err = package_command(root, "changed.json", "failed.tar.gz");
+            assert!(!err.status.success());
+            assert!(err.stdout.is_empty());
+            assert!(
+                String::from_utf8_lossy(&err.stderr).contains(message),
+                "{err:?}"
+            );
+            assert!(!root.join("failed.tar.gz").exists());
+        };
+        let mut partial = verification.clone();
+        partial["required_runs"].as_array_mut().unwrap().pop();
+        reject(&partial, "incomplete verification");
+        let mut different_build = verification.clone();
+        different_build["candidate"]["build_manifest_sha256"] = "other".into();
+        reject(&different_build, "build manifest differs");
+        let mut different_output = verification.clone();
+        different_output["candidate"]["observed"]["stdout"] = "7\n".into();
+        different_output["plan"]["candidate"]["expect"]["stdout"] = "7\n".into();
+        different_output["plan"]["required_tests"][0]["expect"]["stdout"] = "7\n".into();
+        reject(&different_output, "stdout differs");
     }
 }

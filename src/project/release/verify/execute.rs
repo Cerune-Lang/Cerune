@@ -46,32 +46,48 @@ pub(super) fn candidate(
         fs::set_permissions(&exe, fs::Permissions::from_mode(0o500)).map_err(|e| e.to_string())?;
     }
     crate::native_build::link::validate(&exe, target)?;
-    let mut input = tempfile::tempfile_in(scratch.path()).map_err(|e| e.to_string())?;
+    replay(
+        &exe,
+        scratch.path(),
+        manifest,
+        &case.args,
+        &case.stdin,
+        &case.expect.stdout,
+    )
+}
+
+/// Execute at the supplied location, including when testing an extracted release.
+pub(in crate::project::release) fn replay(
+    exe: &std::path::Path,
+    directory: &std::path::Path,
+    manifest: &Value,
+    args: &[String],
+    stdin: &str,
+    expected_stdout: &str,
+) -> Result<Value, String> {
+    let mut input = tempfile::tempfile().map_err(|e| e.to_string())?;
     input
-        .write_all(case.stdin.as_bytes())
+        .write_all(stdin.as_bytes())
         .and_then(|()| input.rewind())
         .map_err(|e| e.to_string())?;
     let mut cmd = Command::new(exe);
     // With runtime options enabled, a leading marker in user argv must stay a program argument.
-    if case
-        .args
-        .first()
-        .is_some_and(|s| s == "--cerune-runtime-v1")
+    if args.first().is_some_and(|s| s == "--cerune-runtime-v1")
         && (manifest["file_connection"]["enabled"] == true
             || manifest.get("process_runtime").is_some())
     {
         cmd.args(["--cerune-runtime-v1", "--"]);
     }
     let mut child = cmd
-        .args(&case.args)
-        .current_dir(scratch.path())
+        .args(args)
+        .current_dir(directory)
         .stdin(input)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("candidate launch: {e}"))?;
     let deadline = Instant::now() + TIMEOUT;
-    let stdout = capture(child.stdout.take().unwrap(), case.expect.stdout.len());
+    let stdout = capture(child.stdout.take().unwrap(), expected_stdout.len());
     let stderr = capture(child.stderr.take().unwrap(), 0);
     let run = || -> Result<Value, String> {
         let receive = |pipe: mpsc::Receiver<io::Result<Vec<u8>>>| {
@@ -80,7 +96,7 @@ pub(super) fn candidate(
                 .map_err(|e| e.to_string())
         };
         let out = receive(stdout)?;
-        let expected = case.expect.stdout.as_bytes();
+        let expected = expected_stdout.as_bytes();
         if out != expected {
             let matched = out.iter().zip(expected).take_while(|(a, b)| a == b).count();
             return Err(format!("candidate stdout differs at byte {matched}"));

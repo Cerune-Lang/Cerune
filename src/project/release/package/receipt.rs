@@ -1,0 +1,126 @@
+use cerune_lang::codegen::x86_64::Target;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+#[derive(Deserialize)]
+pub(super) struct Candidate {
+    pub case: String,
+    pub application: String,
+    pub executable: String,
+    pub target: String,
+    pub sha256: String,
+    pub source_sha256: String,
+    pub build_manifest_sha256: String,
+    pub args: Vec<String>,
+    pub stdin: String,
+    pub observed: Observation,
+}
+#[derive(Deserialize)]
+pub(super) struct Observation {
+    pub stdout: String,
+    stderr: String,
+    exit_code: i32,
+}
+impl Candidate {
+    pub fn target(&self) -> Result<Target, String> {
+        Target::parse(&self.target).ok_or_else(|| "unsupported candidate target".into())
+    }
+}
+
+pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
+    let plan = &receipt["plan"];
+    if receipt["schema"] != "cerune-project-release-verification-v1"
+        || plan["schema"] != "cerune-project-release-plan-v1"
+        || plan["route"] != "native"
+    {
+        return Err("expected a native project verification receipt".into());
+    }
+    let c: Candidate = serde_json::from_value(receipt["candidate"].clone())
+        .map_err(|e| format!("invalid recorded candidate: {e}"))?;
+    if !receipt["test_plan_sha256"].as_str().is_some_and(is_digest) {
+        return Err("missing test plan SHA-256".into());
+    }
+    let invocation = &plan["candidate"];
+    if plan["target"] != c.target
+        || plan["application"] != c.application
+        || invocation["case"] != c.case
+        || invocation["args"] != json!(c.args)
+        || invocation["stdin"] != c.stdin
+        || c.observed.exit_code != 0
+        || !c.observed.stderr.is_empty()
+        || invocation["expect"]
+            != json!({"termination":"normal","exit_code":0,"stderr":"","stdout":c.observed.stdout})
+    {
+        return Err("candidate run differs from the recorded plan".into());
+    }
+
+    let mut runs = receipt["required_runs"]
+        .as_array()
+        .ok_or("missing required run results")?
+        .iter();
+    let mut cases = BTreeSet::new();
+    for case in plan["required_tests"]
+        .as_array()
+        .ok_or("missing required cases")?
+    {
+        let name = case["case"].as_str().ok_or("missing required case name")?;
+        if !cases.insert(name) {
+            return Err("duplicate required case".into());
+        }
+        if name == c.case
+            && (case["target"] != c.application
+                || case["entry"] != plan["entry"]
+                || case["stdin"] != c.stdin
+                || case["args"] != json!(c.args)
+                || case["expect"] != json!({"stdout":c.observed.stdout,"termination":"normal"}))
+        {
+            return Err("candidate inputs or expectation differ from the required case".into());
+        }
+        let expected = &case["expect"];
+        let expectation: crate::project::testing::Expectation =
+            serde_json::from_value(expected.clone())
+                .map_err(|e| format!("invalid expectation for {name}: {e}"))?;
+        expectation.validate()?;
+        let bytes = expectation.stdout.len();
+        let mut routes = BTreeSet::new();
+        for route in case["routes"].as_array().ok_or("missing required routes")? {
+            let route = route.as_str().ok_or("invalid route")?;
+            if !matches!(route, "hir" | "mir" | "ssa" | "vm") || !routes.insert(route) {
+                return Err("invalid required route".into());
+            }
+            let run = runs.next().ok_or("incomplete verification receipt")?;
+            let result = &run["result"];
+            if run["case"] != name
+                || run["entry"] != case["entry"]
+                || run["target"] != case["target"]
+                || run["route"] != route
+                || result["status"] != "PASS"
+                || result["termination"] != expected["termination"]
+                || result["stop"] != expected["stop"]
+                || result["stdout_bytes"] != bytes
+                || result.get("first_difference") != Some(&Value::Null)
+                || !result["source_sha256"].as_str().is_some_and(is_digest)
+                || (case["target"] == c.application && result["source_sha256"] != c.source_sha256)
+            {
+                return Err(format!(
+                    "required case {name} on {route} lacks matching results"
+                ));
+            }
+        }
+        if routes.is_empty() {
+            return Err("required case has no routes".into());
+        }
+    }
+    if !cases.contains(c.case.as_str()) || runs.next().is_some() {
+        return Err("verification receipt does not match its required cases".into());
+    }
+    Ok(c)
+}
+
+fn is_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}

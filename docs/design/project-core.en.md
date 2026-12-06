@@ -190,6 +190,20 @@ cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --
 
 On success, `candidate.json` contains the plan, each route result, candidate input, observed output and exit code, and SHA-256 digests of the sources, executable and build manifest. For this example, `桜\r\n` on stdin must produce `5\n` on stdout, empty stderr and exit code zero. Use a new receipt filename outside the build directory. A mismatch produces a diagnostic on stderr and exit code 1.
 
+### Package and run the extracted application (v0.6.0 development version)
+
+Use the `candidate.json` and `built` directory from the previous example. Run on the OS used to verify the candidate.
+
+```sh
+cerune project release package --receipt candidate.json --build built --archive line-size.tar.gz --json
+```
+
+1. The command checks that the receipt includes every required case and route, creates the distribution directory using the same steps as `release native`, and checks the executable and build manifest against the candidate digests.
+2. It creates a tar.gz, extracts it into a fresh temporary directory, and checks every file against the original `SHA256SUMS`. It also compares the extracted executable and build manifest with the candidate SHA-256 digests.
+3. It runs the extracted executable with the recorded arguments and stdin. Matching stdout, stderr and exit code publish the archive at the new path `line-size.tar.gz`.
+
+The JSON on stdout identifies the input receipt and archive by SHA-256. It also records the extracted entry, executable and manifest digests, arguments, input and observed result. A mismatch is reported on stderr. For the counter, run the same command with `--archive count.tar.gz`.
+
 ### Verify a counter release candidate
 
 On x64 Windows or Linux, run the following command from the repository root. Supply the Cerune CLI, the project created by `project init`, and the directory containing the native build of its `count` application for the current OS.

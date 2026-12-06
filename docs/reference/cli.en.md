@@ -46,6 +46,7 @@ cerune project init <new-directory>
 cerune project build native <name> --manifest <path> (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
 cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]
 cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
+cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
 cerune project list --manifest <path> [--json]
 cerune project check --manifest <path> --allow-read <project-directory> [--json]
 cerune project test <list|plan> --manifest <path> --tests <path> [--json]

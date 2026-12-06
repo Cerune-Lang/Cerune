@@ -118,7 +118,7 @@ pub enum Family {
 }
 
 impl Expectation {
-    fn validate(&self) -> Result<(), &'static str> {
+    pub(super) fn validate(&self) -> Result<(), &'static str> {
         match (&self.termination, &self.stop) {
             (Termination::Normal, None) => Ok(()),
             (Termination::Normal, Some(_)) => Err("normal termination cannot specify a stop"),
