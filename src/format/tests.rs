@@ -123,9 +123,16 @@ fn all_self_contained_examples_preserve_semantic_ir() {
         let mut escaped = false;
         while !rest.is_empty() {
             if !quoted {
-                let prefix = ["%$for_in_snapshot_", "%$for_in_cursor_", "%$for_in_length_"]
-                    .into_iter()
-                    .find(|p| rest.starts_with(p));
+                let prefix = [
+                    "%$for_in_snapshot_",
+                    "%$for_in_borrow_",
+                    "%$for_in_cursor_",
+                    "%$for_in_length_",
+                    "%$for_in_start_",
+                    "%$for_in_end_",
+                ]
+                .into_iter()
+                .find(|p| rest.starts_with(p));
                 if let Some(prefix) = prefix {
                     let suffix = &rest[prefix.len()..];
                     let end = suffix
