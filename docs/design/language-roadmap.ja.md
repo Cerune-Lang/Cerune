@@ -2,7 +2,7 @@
 
 [English](language-roadmap.en.md)
 
-Cerune v0.4.0で使える機能と、次に検討する作業を示します。[言語仕様](../reference/language.ja.md)・[関連プロジェクト](ecosystem.ja.md)
+Cerune v0.5.0で使える機能と、次に検討する作業を示します。[言語仕様](../reference/language.ja.md)・[関連プロジェクト](ecosystem.ja.md)
 
 ## v0.3.0で使える機能
 
@@ -24,7 +24,7 @@ Cerune v0.4.0で使える機能と、次に検討する作業を示します。[
 
 Tint-Stのトレース表示とSymnexaのELFリンクは、各プロジェクトで使用したCeruneのコミットと利用側のコミットを記録して検証します。Cerune本体のバイナリI/Oはv0.3.0で利用できます。[Symnexaでの利用 #243](https://github.com/Cerune-Lang/Cerune/issues/243)
 
-## v0.5.0 の公開条件
+## v0.5.0のカウンタ配布試験
 
 | 順 | カウンタ例で確認すること |
 | --- | --- |
@@ -101,7 +101,7 @@ NativeはLIRからSASHIMIの型付きProgramを構築し、同じProgramからAS
 | 一部実験済み | [Lean検証](lean-verification.ja.md) | u8のincrement・choose・advanceでHIR→Lean／HIR→MIRの対応と性質を検証。if・短絡・while／for・break／continue・入れ子・更新停止出自と明示上限内の完了まで対象。全言語・全lowering・処理系全体の証明や公開`emit-lean`は未実装 |
 | 一部実装済み | [SSA変換](mir-ssa.ja.md)・後続の最適化pass | scalar SSAと残存slotの表現・構造検証・観測テキスト・自動変換・Rust APIでの直接実行を実装。公開CLI・bundleもSSAに対応。SSA→MIR／Nativeも対応。MIR→SSA→MIRの有限例のLean検証も対応。定数畳み込みは設計済み・未実装で当面保留。一般の証明も後続 |
 | 実装済み | [LIRの観測・構造検証](lir-observation.ja.md) | `emit-lir`・`observe --lir`・検証器・両targetのexample比較。直接実行は調査を終えて保留 |
-| 配布済み | コンパイラのバイナリ v0.4.0 | Windows x64、Linux x64/arm64、macOS x64/arm64向けに公開。Ceruneプログラムのbuild/releaseやDarwin Native backendの実装とは別 |
+| 配布済み | コンパイラのバイナリ v0.5.0 | Windows x64、Linux x64/arm64、macOS x64/arm64向けに公開。Ceruneプログラムのbuild/releaseやDarwin Native backendの実装とは別 |
 | 一部実装 | [IR・VM・Nativeのbuild / release](owned-routes.ja.md)。Native build/release初版を実装済み | [#81](https://github.com/Cerune-Lang/Cerune/issues/81)の責務整理を基準に、完成成果物・配布を最適化と分ける |
 
 ## 着手順と技術的依存・後続候補

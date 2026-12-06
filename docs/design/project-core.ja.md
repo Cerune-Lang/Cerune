@@ -16,7 +16,7 @@ cerune project list --manifest examples/project/Cerune.toml
 
 指定したUTF-8のTOMLファイル1個を読みます。上限は65,536バイトです。ターゲットは名前順で表示します。末尾に `--json` を指定すると、`cerune-project-list-v1` 形式でプロジェクト、ソースルート、ターゲットを取得できます。エラーは標準エラーと終了コード1で伝えます。
 
-## カウンタを新規作成する（開発版）
+## カウンタを新規作成する
 
 ```sh
 cerune project init my-counter
@@ -64,7 +64,7 @@ cerune project run count --manifest examples/project/Cerune.toml --allow-read ex
 
 `--allow-read` はコンパイラがソースを読む許可です。アプリからのファイル操作には `--file-root`、子プロセスの起動には `--process-config` を明示します。通常の `run` と同じく、`--trace` で実行を記録でき、最初の `--` より後はすべてアプリの引数になります。
 
-## 登録名からNative実行ファイルを作る（開発版）
+## 登録名からNative実行ファイルを作る
 
 `my-counter` 内で、Linux x64用の計画を表示してからビルドする例です。
 

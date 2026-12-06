@@ -104,6 +104,7 @@ Each document links to its Japanese counterpart.
 
 ### Build and distribution
 
+- [v0.5.0 release notes and distribution targets](distribution/v0.5.0-notes.en.md)
 - [v0.4.0 release notes and distribution targets](distribution/v0.4.0-notes.en.md)
 - [v0.3.0 release notes and distribution targets](distribution/v0.3.0-notes.en.md)
 - [v0.2.0 distribution test record](distribution/release-readiness.en.md)

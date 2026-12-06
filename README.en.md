@@ -20,7 +20,7 @@ Cerune is an experimental programming language with static typing, direct IR exe
 
 | Use case | Supported / recommended environment |
 | --- | --- |
-| Prebuilt release (v0.4.0) | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
+| Prebuilt release (v0.5.0) | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
 | Basic execution (`run` / `run-mir` / `run-vm`) | Cerune prebuilt binary for your platform; Clang, Node.js, and WABT are not required |
 | Building from source / development | Git and Rust / Cargo; this repository pins Rust 1.98.0 in `rust-toolchain.toml` |
 | Compiling / running generated code | Route-dependent tools such as Clang / GCC, QBE 1.3, WABT, or an OS linker / SDK (see [External Tools](#external-tools)) |
@@ -29,20 +29,20 @@ These are release targets and task-specific recommendations, not guarantees abou
 
 ## Installation
 
-Prebuilt Cerune v0.4.0 binaries for Windows, Linux, and macOS are available from [GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.4.0).
+Prebuilt Cerune v0.5.0 binaries for Windows, Linux, and macOS are available from [GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.5.0).
 
 ### Release binaries
 
 **Windows (PowerShell)**
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.4.0/cerune-lang-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.5.0/cerune-lang-installer.ps1 | iex"
 ```
 
 **Linux / macOS (Shell)**
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.4.0/cerune-lang-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.5.0/cerune-lang-installer.sh | sh
 ```
 
 ### Build from source (latest master)
@@ -104,7 +104,7 @@ During development, replace `cerune` with `cargo run --quiet --`.
 
 ### Project management
 
-1. In the development version, run `cerune project init my-counter`. With v0.4.0, copy the [counter template](examples/project) into `my-counter`. Then run `cd my-counter`.
+1. Run `cerune project init my-counter`, then `cd my-counter`.
 2. Write your application in `fn main() -> void` in `src/main.ceru`. The `[targets.count]` table in `Cerune.toml` names the app and its entry file. `Cerune.test.toml` holds test inputs and expected results.
 
 Try these commands in the new project. `--allow-read .` lets the compiler read project sources under the declared roots.
@@ -115,7 +115,7 @@ Try these commands in the new project. `--allow-read .` lets the compiler read p
 | `cerune project check --manifest Cerune.toml --allow-read .` | Check entry files, imports and types for all targets |
 | `cerune project plan count --manifest Cerune.toml` | Show the entry, source read permissions and execution route for `count` |
 | `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | Run `count` with `-2`. It prints `-1` |
-| `cerune project build native count …` | Build the registered application in the development version. Preview its entry, target, linker and output with `--plan`. [Example](docs/design/project-core.en.md) |
+| `cerune project build native count …` | Build the registered application. Preview its entry, target, linker and output with `--plan`. [Example](docs/design/project-core.en.md) |
 | `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | List test cases and their entry files |
 | `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | Show arguments, stdin, routes and expected results for each test |
 | `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | Run the tests and check output, termination and expected stop locations |
