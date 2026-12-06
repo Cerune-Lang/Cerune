@@ -12,3 +12,4 @@ Results are `Value { value }`, `InvalidFormat {}` and `OutOfRange {}`. Invalid i
 
 [Contract](../../docs/design/integer-parsing.en.md) / [CLI arguments and seed](../arguments/README.en.md)
 
+Run `cargo run -- run examples/integer_parsing/unsigned.ceru` to try signed zero, a value above i64 maximum, u64 maximum, the next integer, a negative value and an invalid suffix.

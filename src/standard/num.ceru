@@ -31,3 +31,37 @@ pub fn parse_i64(text: string) -> ParseI64 {
     if negative { return ParseI64::Value { value: value }; }
     return ParseI64::Value { value: -value };
 }
+
+pub enum ParseU64 {
+    Value { value: u64 },
+    InvalidFormat,
+    OutOfRange
+}
+
+pub fn parse_u64(text: string) -> ParseU64 {
+    length: i64 = byte_len(text);
+    if length == 0 { return ParseU64::InvalidFormat {}; }
+    negative: bool = __cerune_string_byte_at(text, 0) == 45;
+    mut start: i64 = 0;
+    if negative { start = 1; }
+    if start == length { return ParseU64::InvalidFormat {}; }
+
+    mut value: u64 = 0;
+    mut outside: bool = false;
+    for (mut i: i64 = start; i < length; i = i + 1) {
+        byte: i64 = __cerune_string_byte_at(text, i);
+        if byte < 48 || byte > 57 { return ParseU64::InvalidFormat {}; }
+        digit: u64 = u64(byte - 48);
+        // Keep checking syntax after the first out-of-range digit.
+        if !outside {
+            if (negative && digit != 0) || value > 1844674407370955161u64 ||
+                (value == 1844674407370955161u64 && digit > 5) {
+                outside = true;
+            } else {
+                value = value * 10 + digit;
+            }
+        }
+    }
+    if outside { return ParseU64::OutOfRange {}; }
+    return ParseU64::Value { value: value };
+}

@@ -489,6 +489,8 @@ print(item.amount);
 
 ### 明示的な整数読取り
 
+`num::parse_u64(text)` は `num::ParseU64` を返します。`Value { value: u64 }` の上限は 18446744073709551615 です。`-0` は 0、負の非ゼロ値は `OutOfRange {}`、数字の後の不正な文字は `InvalidFormat {}` になります。
+
 `import "std:num" as num;`で`num::parse_i64(text: string) -> num::ParseI64`を使えます。結果は`Value { value: i64 }`・`InvalidFormat {}`・`OutOfRange {}`です。ASCIIの`-?[0-9]+`だけを全文検査し、その後i64の範囲を検査します。先頭0を許し、`-0`は0です。`+`、空白、改行、NUL、全角数字などは受理せず、入力を変更・正規化しません。
 
 全既存経路に対応します。判定処理は同梱のCeruneソースで、生成過程も観測できます。[詳細契約](../design/integer-parsing.ja.md)・[基本例](../../examples/integer_parsing/README.md)を参照してください。
