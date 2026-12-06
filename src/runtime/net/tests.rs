@@ -108,10 +108,10 @@ fn split_binary_reply_eof_and_reconnect() {
     assert_eq!((sent.transferred, sent.failure), (3, None));
     let empty = net.execute("echo", Request::Receive(0), origin(4));
     assert!(empty.bytes.is_empty() && !empty.report.eof && empty.report.failure.is_none());
-    let first = net.execute("echo", Request::Receive(4), origin(5));
+    let first = net.execute("echo", Request::ReceiveExact(4), origin(5));
     assert_eq!(first.bytes, [0, 255, 13, 10]);
     assert!(!first.report.eof);
-    let rest = net.execute("echo", Request::Receive(4), origin(6));
+    let rest = net.execute("echo", Request::ReceiveExact(4), origin(6));
     assert_eq!(rest.bytes, b"!");
     assert_eq!(
         (
@@ -164,6 +164,48 @@ fn split_binary_reply_eof_and_reconnect() {
 }
 
 #[test]
+fn receive_returns_while_the_peer_waits_for_our_reply() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut ep = endpoint(&listener);
+    ep.receive_bytes = Some(100);
+    let mut net = Network::new(vec![ep]).unwrap();
+    assert_eq!(
+        net.execute("echo", Request::Connect, origin(0))
+            .report
+            .failure,
+        None
+    );
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    peer.write_all(b"abc").unwrap();
+    let mut received = Vec::new();
+    while received.len() < 3 {
+        let fragment = net.execute("echo", Request::Receive(100), origin(1));
+        assert_eq!(fragment.report.operation, Operation::Receive);
+        assert_eq!(fragment.report.requested, 100);
+        assert_eq!(fragment.report.transferred, fragment.bytes.len() as u64);
+        assert!(
+            !fragment.bytes.is_empty() && !fragment.report.eof && fragment.report.failure.is_none()
+        );
+        received.extend_from_slice(&fragment.bytes);
+    }
+    assert_eq!(received, b"abc");
+    assert_eq!(
+        net.execute("echo", Request::Send(b"!"), origin(2))
+            .report
+            .transferred,
+        1
+    );
+    let mut ack = [0; 1];
+    peer.read_exact(&mut ack).unwrap();
+    assert_eq!(ack, *b"!");
+    peer.shutdown(Shutdown::Write).unwrap();
+    let end = net.execute("echo", Request::ReceiveExact(2), origin(3));
+    assert_eq!(end.report.operation, Operation::ReceiveExact);
+    assert!(end.bytes.is_empty() && end.report.eof && end.report.failure.is_none());
+}
+
+#[test]
 fn one_receive_joins_more_than_one_socket_buffer_without_lookahead() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let mut ep = endpoint(&listener);
@@ -178,7 +220,7 @@ fn one_receive_joins_more_than_one_socket_buffer_without_lookahead() {
     let (mut peer, _) = listener.accept().unwrap();
     let payload: Vec<u8> = (0..16385).map(|n| (n % 251) as u8).collect();
     peer.write_all(&payload).unwrap();
-    let out = net.execute("echo", Request::Receive(16385), origin(1));
+    let out = net.execute("echo", Request::ReceiveExact(16385), origin(1));
     assert_eq!(
         (out.report.transferred, out.report.eof, out.report.failure),
         (16385, false, None)
@@ -258,7 +300,7 @@ fn receive_timeout_keeps_prefix_and_next_call_reads_only_the_suffix() {
     let (mut peer, _) = listener.accept().unwrap();
     peer.write_all(b"x").unwrap();
     // The peer stays open with no second byte until the receive returns.
-    let out = net.execute("echo", Request::Receive(2), origin(1));
+    let out = net.execute("echo", Request::ReceiveExact(2), origin(1));
     assert_eq!(
         (out.report.transferred, out.report.failure, out.report.eof),
         (1, Some(Failure::TimedOut), false)

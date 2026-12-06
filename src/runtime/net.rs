@@ -32,6 +32,7 @@ pub enum Operation {
     Connect,
     Send,
     Receive,
+    ReceiveExact,
     Disconnect,
 }
 
@@ -39,6 +40,7 @@ pub enum Request<'a> {
     Connect,
     Send(&'a [u8]),
     Receive(u64),
+    ReceiveExact(u64),
     Disconnect,
 }
 
@@ -144,6 +146,7 @@ impl Network {
             Request::Disconnect => (Operation::Disconnect, 0),
             Request::Send(bytes) => (Operation::Send, bytes.len() as u64),
             Request::Receive(count) => (Operation::Receive, count),
+            Request::ReceiveExact(count) => (Operation::ReceiveExact, count),
         };
         let target = self.targets.get_mut(name);
         let mut out = Outcome {
@@ -193,7 +196,7 @@ impl Target {
                     stream.write(&bytes[offset..])
                 })?;
             }
-            Request::Receive(count) => {
+            Request::Receive(count) | Request::ReceiveExact(count) => {
                 check_limit(count, self.endpoint.receive_bytes)?;
                 let stream = self.stream.as_mut().ok_or(Failure::NotConnected)?;
                 if self.eof {
@@ -201,10 +204,15 @@ impl Target {
                     return Ok(());
                 }
                 let count = usize::try_from(count).map_err(|_| Failure::ByteLimit)?;
-                out.bytes
-                    .try_reserve_exact(count)
-                    .map_err(|_| Failure::AllocationFailed)?;
                 let mut buf = [0; 8192];
+                let capacity = if out.report.operation == Operation::Receive {
+                    count.min(buf.len())
+                } else {
+                    count
+                };
+                out.bytes
+                    .try_reserve_exact(capacity)
+                    .map_err(|_| Failure::AllocationFailed)?;
                 transfer(&mut out.report, timeout, |offset, remaining_time| {
                     stream.set_read_timeout(Some(remaining_time))?;
                     let wanted = buf.len().min(count - offset);
@@ -246,12 +254,22 @@ fn transfer(
             return Err(Failure::TimedOut);
         }
         match step(report.transferred as usize, remaining) {
-            Ok(0) if report.operation == Operation::Receive => {
+            Ok(0)
+                if matches!(
+                    report.operation,
+                    Operation::Receive | Operation::ReceiveExact
+                ) =>
+            {
                 report.eof = true;
                 break;
             }
             Ok(0) => return Err(Failure::NoProgress),
-            Ok(n) => report.transferred += n as u64,
+            Ok(n) => {
+                report.transferred += n as u64;
+                if report.operation == Operation::Receive {
+                    break;
+                }
+            }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(classify(e)),
         }
