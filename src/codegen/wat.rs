@@ -14,10 +14,12 @@ pub mod library;
 mod lower;
 mod utf8;
 pub use library::emit_library;
+mod layout;
 mod output;
 mod process;
 mod rounding;
 mod string;
+mod tcp;
 mod trace;
 mod unsigned;
 
@@ -66,7 +68,6 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
-    crate::codegen::support::reject_tcp(program, "WAT")?;
     if let Some(span) = program.first_argument_span()
         && limits.max_count > i64::MAX as u64
     {

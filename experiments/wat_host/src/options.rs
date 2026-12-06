@@ -4,6 +4,7 @@ pub(super) struct Options {
     pub(super) source: PathBuf,
     pub(super) root: Option<PathBuf>,
     pub(super) process_target: Option<u64>,
+    pub(super) tcp_config: Option<PathBuf>,
     pub(super) process_config: Option<PathBuf>,
     pub(super) arguments: Vec<Vec<u8>>,
 }
@@ -11,12 +12,13 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
     let usage = concat!(
         "usage: cerune-wat-host <module.wat|module.wasm> ",
         "[--file-root <directory>] [--process-target <triple>] ",
-        "[--process-config <json>] [--trace <new-file> [--trace-event-limit <n>] [--trace-byte-limit <n>]] -- <program arguments>"
+        "[--process-config <json>] [--tcp-config <json>] [--trace <new-file> [--trace-event-limit <n>] [--trace-byte-limit <n>]] -- <program arguments>"
     );
     let source = args.next().ok_or(usage)?.into();
     let mut trace = cerune_lang::runtime::trace::file::Options::default();
     let mut root = None;
     let mut process_target = None;
+    let mut tcp_config = None;
     let mut process_config = None;
     let mut delimited = false;
     while let Some(option) = args.next() {
@@ -37,6 +39,7 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
         }
         let available = (option == "--file-root" && root.is_none())
             || (option == "--process-target" && process_target.is_none())
+            || (option == "--tcp-config" && tcp_config.is_none())
             || (option == "--process-config" && process_config.is_none());
         if !available {
             return Err("unknown or duplicate host setting".into());
@@ -47,6 +50,8 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
         }
         if option == "--file-root" {
             root = Some(value.into());
+        } else if option == "--tcp-config" {
+            tcp_config = Some(value.into());
         } else if option == "--process-config" {
             process_config = Some(value.into());
         } else {
@@ -82,6 +87,7 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
         trace: trace.finish()?,
         root,
         process_target,
+        tcp_config,
         process_config,
         arguments,
     })
@@ -125,6 +131,8 @@ mod tests {
         let p = parse(&[
             "--process-config",
             "p.json",
+            "--tcp-config",
+            "tcp.json",
             "--file-root",
             "data",
             "--process-target",
@@ -137,6 +145,7 @@ mod tests {
         .unwrap();
         assert_eq!(p.process_target, Some(2));
         assert_eq!(p.process_config, Some(PathBuf::from("p.json")));
+        assert_eq!(p.tcp_config, Some(PathBuf::from("tcp.json")));
         assert_eq!(p.root, Some(PathBuf::from("data")));
         assert_eq!(
             p.arguments,
@@ -158,6 +167,8 @@ mod tests {
             vec!["--process-config", "", "--"],
             vec!["--process-config", "x", "--"],
             vec!["--file-root", "--process-target", "--"],
+            vec!["--tcp-config", "--"],
+            vec!["--tcp-config", "a", "--tcp-config", "b", "--"],
             vec!["--unknown", "x", "--"],
             vec![
                 "--process-target",

@@ -16,6 +16,9 @@ pub(super) fn helper_name(instruction: &Instruction, origin: Origin) -> String {
         Instruction::ArrayRangeCheck => "cerune_array_range".into(),
         Instruction::ArgumentCount => "cerune_arguments_count".into(),
         Instruction::ArgumentGet => "cerune_arguments_get".into(),
+        Instruction::Tcp { operation, outcome } => {
+            format!("cerune_tcp_{}_{outcome}", operation.name())
+        }
         Instruction::ProcessRun { request, outcome } => {
             format!("cerune_process_run_{request}_{outcome}")
         }

@@ -56,8 +56,12 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     {
         static_address = static_address.div_ceil(8) * 8 + 8;
     }
+    let uses_tcp = crate::codegen::support::first_tcp(program).is_some();
+    let uses_process = program.first_process_span().is_some();
     Module {
-        process_types: if program.first_process_span().is_some() {
+        uses_tcp,
+        uses_process,
+        type_definitions: if uses_process || uses_tcp {
             program.type_definitions.clone()
         } else {
             vec![]
@@ -905,8 +909,29 @@ impl LoweringContext<'_> {
                 instructions.push(Instruction::StringFromUtf8Bytes.at(expr));
                 Value::Scalar(Type::String)
             }
-            cerune_ir::ExprKind::Tcp { .. } => {
-                unreachable!("TCP operations are checked before lowering")
+            cerune_ir::ExprKind::Tcp {
+                operation,
+                arguments,
+            } => {
+                for argument in arguments {
+                    self.lower_expr(argument, instructions);
+                }
+                let cerune_ir::Type::Named(outcome) = expr.ty else {
+                    unreachable!()
+                };
+                let destination = self.allocate(type_size(self.program, &expr.ty));
+                instructions.push(Instruction::FrameAddress(destination));
+                instructions.push(
+                    Instruction::Tcp {
+                        operation: *operation,
+                        outcome: outcome.0,
+                    }
+                    .at(expr),
+                );
+                Value::Aggregate {
+                    type_id: outcome.0,
+                    address: Address::Frame(destination),
+                }
             }
             cerune_ir::ExprKind::ProcessRun { request } => {
                 let Value::Aggregate {

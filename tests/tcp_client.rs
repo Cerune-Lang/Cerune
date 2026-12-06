@@ -231,17 +231,16 @@ fn generated_routes_identify_the_unavailable_tcp_operation() {
         );
         assert!(error.primary_span().is_some());
     }
-    for (route, result) in [
-        ("WAT", cerune_lang::compile_to_wat(source)),
-        ("Native", cerune_lang::compile_to_x86_64_win_asm(source)),
-    ] {
-        let error = result.unwrap_err();
-        assert!(
-            error
-                .message()
-                .contains(&format!("{route} does not yet support tcp.")),
-            "{error:?}"
-        );
-        assert!(error.primary_span().is_some());
-    }
+    assert!(
+        cerune_lang::compile_to_wat(source)
+            .unwrap()
+            .contains("tcp_execute_v1")
+    );
+    let result = cerune_lang::compile_to_x86_64_win_asm(source);
+    let error = result.unwrap_err();
+    assert!(
+        error.message().contains("Native does not yet support tcp."),
+        "{error:?}"
+    );
+    assert!(error.primary_span().is_some());
 }

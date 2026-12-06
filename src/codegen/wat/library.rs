@@ -183,7 +183,7 @@ pub fn emit_library(compilation: &Compilation, selected: &[&str]) -> Result<Libr
         }
     }
     let program = compilation.to_ir()?;
-    crate::codegen::support::reject_tcp(&program, "WAT")?;
+    crate::codegen::support::reject_tcp(&program, "WAT scalar library")?;
     crate::codegen::support::reject_process(&program, "WAT")?;
     crate::codegen::support::reject_files(&program, "WAT")?;
     crate::codegen::support::reject_arguments(&program, "WAT")?;

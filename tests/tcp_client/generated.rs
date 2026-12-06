@@ -29,6 +29,90 @@ fn qbe_client_matches_the_interpreted_exchange() {
     check_client("emit-qbe", "ssa");
 }
 
+#[test]
+#[ignore = "requires the Rust WAT host in CERUNE_TEST_WAT_HOST"]
+fn wat_client_matches_the_interpreted_exchange() {
+    let host = env::var_os("CERUNE_TEST_WAT_HOST").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let artifact = dir.path().join("echo.wat");
+    let emit = |source: &Path, flags: &[&str]| {
+        checked(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .arg("emit-wat")
+                .arg(source)
+                .args(flags)
+                .arg("-o")
+                .arg(&artifact),
+        );
+    };
+    let run = || {
+        let mut cmd = Command::new(&host);
+        cmd.arg(&artifact);
+        cmd
+    };
+    emit(Path::new(EXAMPLE), &[]);
+    let module = fs::read_to_string(&artifact).unwrap();
+    assert_eq!(module.matches("(export ").count(), 1);
+    assert!(module.contains("(export \"main\" (func $main))"));
+    for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+        echo_exchange(&mut run(), reply);
+    }
+    assert_eq!(checked(run().arg("--")).stdout, b"Unregistered{}\n");
+    emit(Path::new(EXAMPLE), &["--with-trace"]);
+    let trace = dir.path().join("tcp.jsonl");
+    echo_exchange(run().arg("--trace").arg(&trace), Reply::EarlyEof);
+    assert!(fs::metadata(trace).unwrap().len() > 0);
+    // A UTF-8 name and a 17-byte payload both cross the eight-byte Wasm import chunks.
+    let entry = dir.path().join("multiple-chunks.ceru");
+    let name = "折り返し先";
+    let payload = [
+        0u8, 255, 13, 10, 42, 1, 2, 128, 253, 4, 5, 6, 7, 8, 9, 200, 0,
+    ];
+    let values = payload
+        .iter()
+        .map(|b| format!("{b}u8"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    fs::write(
+        &entry,
+        format!(
+            r#"import "std:net::tcp" as tcp;
+print(tcp::connect("{name}").status);
+print(tcp::send("{name}", array_copy([{values}])).transferred);
+print(tcp::receive_exact("{name}", 17u64).bytes);
+print(tcp::disconnect("{name}").status);"#
+        ),
+    )
+    .unwrap();
+    emit(&entry, &[]);
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let config = dir.path().join("multiple-chunks.json");
+    fs::write(&config, serde_json::to_vec(&serde_json::json!({
+        "schema": "cerune-tcp-config-v1", "endpoints": [{"name": name,
+        "address": listener.local_addr().unwrap(), "send_bytes":17,"receive_bytes":17,"timeout_ms":3000}]
+    })).unwrap()).unwrap();
+    let peer = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let mut received = [0; 17];
+        socket.read_exact(&mut received).unwrap();
+        assert_eq!(received, payload);
+        socket.write_all(&received).unwrap();
+    });
+    assert_eq!(
+        checked(run().arg("--tcp-config").arg(config).arg("--")).stdout,
+        format!("Ok{{}}\n17\n{payload:?}\nOk{{}}\n").as_bytes()
+    );
+    peer.join().unwrap();
+
+    let entry = budget_source(dir.path());
+    emit(&entry, &["--array-heap-limit", "15"]);
+    compare_budget(dir.path(), &entry, "emit-wat", run);
+}
+
 fn check_client(emit: &str, extension: &str) {
     let target = env::var("CERUNE_TEST_TCP_TARGET").unwrap();
     let windows = match target.as_str() {
@@ -281,7 +365,24 @@ print(tcp::disconnect("unused").status);
 
     // A two-byte receive needs 16 logical array bytes. With only 15,
     // all routes must stop before consuming input from the peer.
-    let entry = dir.path().join("budget.ceru");
+    let entry = budget_source(dir.path());
+    checked(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .arg(emit)
+            .arg(&entry)
+            .args(["--target", &target, "--array-heap-limit", "15", "-o"])
+            .arg(&artifact),
+    );
+    link(&artifact, &executable, None);
+    compare_budget(dir.path(), &entry, emit, || {
+        let mut cmd = Command::new(&executable);
+        cmd.arg("--cerune-runtime-v1");
+        cmd
+    });
+}
+
+fn budget_source(dir: &Path) -> PathBuf {
+    let entry = dir.join("budget.ceru");
     fs::write(
         &entry,
         r#"import "std:net::tcp" as tcp;
@@ -293,18 +394,14 @@ print(result.status);
 "#,
     )
     .unwrap();
-    checked(
-        Command::new(env!("CARGO_BIN_EXE_cerune"))
-            .arg(emit)
-            .arg(&entry)
-            .args(["--target", &target, "--array-heap-limit", "15", "-o"])
-            .arg(&artifact),
-    );
-    link(&artifact, &executable, None);
+    entry
+}
+
+fn compare_budget(dir: &Path, entry: &Path, emit: &str, generated: impl Fn() -> Command) {
     let mut expected = None;
     for route in ["run", "run-mir", "ssa", "run-vm", emit] {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let config = dir.path().join("budget.json");
+        let config = dir.join("budget.json");
         fs::write(
             &config,
             serde_json::to_vec(&serde_json::json!({
@@ -315,13 +412,11 @@ print(result.status);
         )
         .unwrap();
         let mut cmd = if route == emit {
-            let mut c = Command::new(&executable);
-            c.arg("--cerune-runtime-v1");
-            c
+            generated()
         } else {
             let mut c = Command::new(env!("CARGO_BIN_EXE_cerune"));
             c.arg(if route == "ssa" { "run-mir" } else { route })
-                .arg(&entry);
+                .arg(entry);
             if route == "ssa" {
                 c.arg("--ssa");
             }
@@ -337,7 +432,7 @@ print(result.status);
             .arg("--tcp-config")
             .arg(&config)
             .arg("--")
-            .current_dir(dir.path())
+            .current_dir(dir)
             .output()
             .unwrap();
         assert!(!result.status.success(), "{route}: {result:?}");

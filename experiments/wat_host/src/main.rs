@@ -1,5 +1,6 @@
 mod files;
 mod options;
+mod tcp;
 mod trace;
 use options::options;
 #[cfg(all(
@@ -19,6 +20,7 @@ use std::{
 use wasmi::{Caller, Engine, Error, Linker, Module, Store, TrapCode};
 
 struct State {
+    tcp: cerune_lang::runtime::net::wasm::Session,
     trace: Option<trace::Capture>,
     #[cfg(all(
         target_arch = "x86_64",
@@ -35,6 +37,11 @@ struct State {
     error: fs::File,
     diagnostics: bool,
     arguments: Vec<Vec<u8>>,
+}
+impl AsMut<cerune_lang::runtime::net::wasm::Session> for State {
+    fn as_mut(&mut self) -> &mut cerune_lang::runtime::net::wasm::Session {
+        &mut self.tcp
+    }
 }
 fn protocol(_: ProtocolError) -> Error {
     Error::new("invalid file host protocol")
@@ -264,6 +271,14 @@ fn run() -> Result<(), String> {
             )
         ))]
         process: processes,
+        tcp: cerune_lang::runtime::net::wasm::Session::new(
+            options
+                .tcp_config
+                .as_deref()
+                .map(cerune_lang::runtime::net::Network::load_config)
+                .transpose()?
+                .unwrap_or_default(),
+        ),
         files: Files::new(directory),
         input: input::stdin().into_inner().expect("OS reader"),
         input_failed: false,
@@ -284,6 +299,7 @@ fn run() -> Result<(), String> {
     if store.data().process.is_some() {
         process::imports(&mut linker).map_err(|_| "cannot define subprocess imports")?;
     }
+    tcp::imports(&mut linker).map_err(|_| "cannot define TCP imports")?;
     imports(&mut linker).map_err(|_| "cannot define host imports")?;
     let instance = linker
         .instantiate_and_start(&mut store, &module)
