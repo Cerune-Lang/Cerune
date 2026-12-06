@@ -58,7 +58,12 @@ pub const CASES: &[(&str, &str)] = &[
 fn tiny(n:i8)->i8 { print("tiny"); return 8i8 / n; }
 fn later()->i8 { print("later"); return 1i8; }
 fn choose(a:i8, b:i8)->u64 { print("choose"); return 18446744073709551615u64; }
-fn packet(n:i8)->u64 { return choose(tiny(n), later()); }
+fn packet(n:i8)->u64 {
+    mut code: i8 = n;
+    if n == 0 { code = tiny(n); } else { print(tiny(n)); }
+    value: u64 = choose(code, later());
+    return value;
+}
 fn report(n:i8)->void {
     match rt::attempt::<u64>(packet(n)) {
         rt::result::Result::<u64,rt::Stop>::Ok {value:v} => { print(v); },
@@ -66,6 +71,6 @@ fn report(n:i8)->void {
     }
 }
 report(0); print(packet(2)); report(2);"#,
-        "tiny\ndivision-by-zero\ntiny\nlater\nchoose\n18446744073709551615\ntiny\nlater\nchoose\n18446744073709551615\n",
+        "tiny\ndivision-by-zero\ntiny\n4\nlater\nchoose\n18446744073709551615\ntiny\n4\nlater\nchoose\n18446744073709551615\n",
     ),
 ];

@@ -374,7 +374,7 @@ fn nested_stop_preserves_the_committed_packet_peer_reply_and_prior_stdout() {
     fs::write(root.join("app/table_count.ceru"), SOURCE).unwrap();
     fs::write(root.join("Cerune.toml"), MANIFEST).unwrap();
     fs::write(root.join("Cerune.permissions.toml"), POLICY).unwrap();
-    let divide = "pub fn divide(n: i64) -> i64 {\n    return 8 / n;\n}\n";
+    let divide = "pub fn divide(n: i64) -> i64 {\n    q: = 8 / n;\n    return q;\n}\n";
     fs::write(root.join("app/divide.ceru"), divide).unwrap();
     let program = root.join("app/tcp_blob.ceru");
     let entry = fs::read_to_string(&program).unwrap().replace(
@@ -390,7 +390,7 @@ fn nested_stop_preserves_the_committed_packet_peer_reply_and_prior_stdout() {
             r#"{fixtures}[tests.store-packet.expect]
 termination = "runtime-stop"
 stdout = "4\n"
-stop = {{family="runtime-v1",code="division-by-zero",source="app/divide.ceru",line=2,column=12}}
+stop = {{family="runtime-v1",code="division-by-zero",source="app/divide.ceru",line=2,column=10}}
 "#
         ),
     )

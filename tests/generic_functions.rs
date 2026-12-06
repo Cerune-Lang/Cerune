@@ -464,12 +464,12 @@ print(rt::attempt::<i64>(callee()));"#;
             .message()
             .contains("requires an integer")
     );
-    let local = source.replace("return 1 + 2;", "let n: i64 = 1 / 0; return n;");
+    let local = source.replace("return 1 + 2;", "if 1 / 0 == 0 { return 2; } return 1;");
     for error in [
         compile(&local).unwrap_err(),
         compile_to_ir(&local).unwrap_err(),
     ] {
-        assert!(error.message().contains("in return statements"));
+        assert!(error.message().contains("in a condition"));
         let span = error.primary_span().unwrap();
         assert_eq!(&local[span.start()..span.end()], "1 / 0");
     }
@@ -565,6 +565,65 @@ print(outer(0));"#;
     };
     assert_eq!(vm.runtime_failure().unwrap(), failure);
     assert_eq!(vm.vm_error().output(), expected);
+}
+
+#[test]
+fn local_integer_operations_keep_the_first_failed_site_and_prior_output() {
+    for (statement, expression, code) in [
+        ("let v:i8 = 8i8 / d;", "8i8 / d", "division-by-zero"),
+        ("v = 15i8 % d;", "15i8 % d", "remainder-by-zero"),
+        ("print(-(-128i8));", "-(-128i8)", "integer-overflow"),
+    ] {
+        let source = format!(
+            r#"import "std:runtime" as rt;
+fn work(d:i8)->i64 {{
+    mut v:i8 = 3i8;
+    while true {{
+        print(v);
+        if d == 0 {{ {statement} }}
+        print("done"); break;
+    }}
+    return 7;
+}}
+print(work(1));
+match rt::attempt::<i64>(work(0)) {{
+    rt::result::Result::<i64,rt::Stop>::Ok {{value:v}} => {{print(v);}},
+    rt::result::Result::<i64,rt::Stop>::Err {{error:e}} => {{
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    }},
+}}
+print(work(0));"#
+        );
+        let hir = compile_to_ir(&source).unwrap();
+        let mir = cerune_lang::mir::lower(&hir).unwrap();
+        let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+        let direct = cerune_lang::ir_executor::run(&hir).unwrap_err();
+        let failure = direct.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), code);
+        assert_eq!(
+            &source[failure.span.start()..failure.span.end()],
+            expression
+        );
+        let output = format!(
+            "3\ndone\n7\n3\n{code}\n{}\n{}\n{}\n{}\n3\n",
+            failure.node_id.0,
+            failure.span.source_id().index(),
+            failure.span.start(),
+            failure.span.end()
+        );
+        assert_eq!(direct.output(), output);
+        let mir_err = cerune_lang::mir_executor::run(&mir).unwrap_err();
+        let ssa_err = cerune_lang::ssa_executor::run(&ssa).unwrap_err();
+        assert_eq!(mir_err.runtime_failure(), Some(failure));
+        assert_eq!(ssa_err.runtime_failure(), Some(failure));
+        assert_eq!(mir_err.output(), output);
+        assert_eq!(ssa_err.output(), output);
+        let cerune_lang::RunError::Execution(vm) = run_vm(&source).unwrap_err() else {
+            panic!()
+        };
+        assert_eq!(vm.runtime_failure(), Some(failure));
+        assert_eq!(vm.vm_error().output(), output);
+    }
 }
 
 #[test]

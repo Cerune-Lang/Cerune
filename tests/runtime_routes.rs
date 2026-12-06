@@ -129,7 +129,7 @@ fn cases() -> Vec<(String, &'static str)> {
         ("fn left() -> i64 { print(1); return 1 / 0; } fn right() -> i64 { print(2); return 1 % 0; } print(left() + right());".into(), "division-by-zero"),
         ("mut a: [[i64; 1]; 1] = [[0]]; a[1][1] = 1 / 0;".into(), "array-index-out-of-bounds"),
         (r#"import "std:runtime" as rt;
-fn quotient(n:i64)->i64 { print("entered"); return 8/n; }
+fn quotient(n:i64)->i64 { print("entered"); mut v:i64 = 8; v = v/n; print(v); return v; }
 match rt::attempt::<i64>(quotient(0)) {
     rt::result::Result::<i64,rt::Stop>::Ok {value:n} => {print(n);},
     rt::result::Result::<i64,rt::Stop>::Err {error:why} => {print(why.code);},

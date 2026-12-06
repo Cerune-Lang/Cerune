@@ -17,7 +17,7 @@ impl Lowerer {
     ) -> Result<ProtectedCalls, Diagnostic> {
         let mut queue = VecDeque::new();
         let mut seen = HashSet::new();
-        let mut discover = |e: &mut Expr| {
+        let mut discover = |e: &mut Expr, queue: &mut VecDeque<FunctionId>| {
             if let ExprKind::Call { function_id, .. } = e.kind
                 && seen.insert(function_id)
             {
@@ -35,7 +35,7 @@ impl Lowerer {
                     && templates.contains_key(function_id)
                 {
                     for arg in arguments {
-                        visit_expr(arg, &mut discover);
+                        visit_expr(arg, &mut |e| discover(e, &mut queue));
                     }
                 }
             },
@@ -68,24 +68,7 @@ impl Lowerer {
                     f.span,
                 ));
             }
-            let mut valid = Ok(());
-            visit_body(&mut f.body, &mut |_| {}, &mut |s| {
-                if valid.is_err() {
-                    return;
-                }
-                if let StatementKind::Return { value: Some(v) } = &mut s.kind {
-                    visit_expr(v, &mut |e| {
-                        if let ExprKind::Call { function_id, .. } = e.kind
-                            && seen.insert(function_id)
-                        {
-                            queue.push_back(function_id);
-                        }
-                    });
-                } else {
-                    valid = check_prefix(s);
-                }
-            });
-            valid?;
+            visit_body(&mut f.body, &mut |e| discover(e, &mut queue), &mut |_| {});
             let template = shapes
                 .entry(ty)
                 .or_insert_with(|| {
@@ -139,30 +122,18 @@ impl Lowerer {
                 continue;
             };
             let mut body = std::mem::take(&mut f.body);
-            let mut valid = Ok(());
-            visit_body(&mut body, &mut |_| {}, &mut |s| {
-                if valid.is_ok()
-                    && let StatementKind::Return { value: Some(v) } = &mut s.kind
-                {
-                    match self.capture_expression(
-                        v.clone(),
-                        &plan.template,
-                        v.span,
-                        calls,
-                        Some(&plan.mode),
-                    ) {
-                        Ok(kind) => *v = self.expr(plan.template.ty.clone(), kind, v.span),
-                        Err(error) => valid = Err(error),
-                    }
-                }
-            });
-            valid?;
+            let capture = Capture {
+                template: &plan.template,
+                calls,
+                mode: Some(&plan.mode),
+            };
+            self.lower_protected_body(&mut body, &capture)?;
             f.parameters.push(plan.mode.clone());
             f.return_type = ReturnType::Value(plan.template.ty.clone());
             bodies.push((f.id, body));
         }
 
-        // Adapt ordinary callers only. The protected return bodies above already
+        // Adapt ordinary callers only. The protected function bodies above already
         // pass the active flag and propagate Err before evaluating the next operand.
         visit_program(
             program,
@@ -189,6 +160,98 @@ impl Lowerer {
             program.function_definitions[id.0].body = body;
         }
         Ok(())
+    }
+
+    fn lower_protected_body(
+        &mut self,
+        body: &mut Vec<Statement>,
+        capture: &Capture<'_>,
+    ) -> Result<(), Diagnostic> {
+        use StatementKind as S;
+        for mut statement in std::mem::take(body) {
+            match &mut statement.kind {
+                S::Return { value: Some(value) } => {
+                    let kind = self.capture_expression(
+                        value.clone(),
+                        capture.template,
+                        value.span,
+                        capture.calls,
+                        capture.mode,
+                    )?;
+                    *value = self.expr(capture.template.ty.clone(), kind, value.span);
+                }
+                S::Binding { value, .. } | S::Print { value } => {
+                    self.lower_statement_value(value, capture, body)?;
+                }
+                S::Assignment { target, value } if target.projections.is_empty() => {
+                    self.lower_statement_value(value, capture, body)?;
+                }
+                S::If {
+                    condition,
+                    then_body,
+                    else_body,
+                } => {
+                    check_plain_value(condition)?;
+                    self.lower_protected_body(then_body, capture)?;
+                    self.lower_protected_body(else_body, capture)?;
+                }
+                S::While {
+                    condition,
+                    body: nested,
+                } => {
+                    check_plain_value(condition)?;
+                    self.lower_protected_body(nested, capture)?;
+                }
+                S::For {
+                    initializer,
+                    condition,
+                    update,
+                    body: nested,
+                } => {
+                    // Header expressions stay in the loop so continue still runs the update.
+                    for header in [initializer, update] {
+                        match &header.kind {
+                            S::Binding { value, .. } => check_plain_value(value)?,
+                            S::Assignment { target, value } if target.projections.is_empty() => {
+                                check_plain_value(value)?;
+                            }
+                            _ => {
+                                return Err(Diagnostic::new(
+                                    "unsupported for header in a function called by attempt",
+                                    header.span,
+                                ));
+                            }
+                        }
+                    }
+                    check_plain_value(condition)?;
+                    self.lower_protected_body(nested, capture)?;
+                }
+                S::Flush | S::Break | S::Continue => {}
+                _ => {
+                    return Err(Diagnostic::new(
+                        "unsupported statement in a function called by attempt",
+                        statement.span,
+                    ));
+                }
+            }
+            body.push(statement);
+        }
+        Ok(())
+    }
+
+    fn lower_statement_value(
+        &mut self,
+        value: &mut Expr,
+        capture: &Capture<'_>,
+        preceding: &mut Vec<Statement>,
+    ) -> Result<(), Diagnostic> {
+        if matches!(value.ty, Type::Integer(_)) {
+            // A failed guard returns from the source function before the store or output.
+            *value = self.protected_integer(value.clone(), capture, preceding)?;
+            Ok(())
+        } else {
+            check_plain_value(value)
+        }
     }
 
     pub(super) fn unpack_call(
@@ -230,26 +293,6 @@ impl Lowerer {
     }
 }
 
-// Return expressions perform the checked work. Every other statement must
-// either have no checked operands or be one of the explicit output operations.
-fn check_prefix(s: &Statement) -> Result<(), Diagnostic> {
-    use StatementKind as S;
-    match &s.kind {
-        S::Binding { value, .. } | S::Print { value } => check_plain_value(value),
-        S::Assignment { target, value } if target.projections.is_empty() => {
-            check_plain_value(value)
-        }
-        S::If { condition, .. } | S::While { condition, .. } | S::For { condition, .. } => {
-            check_plain_value(condition)
-        }
-        S::Flush | S::Break | S::Continue => Ok(()),
-        _ => Err(Diagnostic::new(
-            "unsupported statement in a function called by attempt",
-            s.span,
-        )),
-    }
-}
-
 fn check_plain_value(e: &Expr) -> Result<(), Diagnostic> {
     match &e.kind {
         ExprKind::Variable { .. }
@@ -277,7 +320,7 @@ fn check_plain_value(e: &Expr) -> Result<(), Diagnostic> {
             value,
         } => check_plain_value(value),
         _ => Err(Diagnostic::new(
-            "checked expressions in a protected callee currently belong in return statements",
+            "unsupported checked expression in a condition, for header or non-integer value in a function called by attempt",
             e.span,
         )),
     }
