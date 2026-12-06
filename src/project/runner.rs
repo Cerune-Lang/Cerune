@@ -16,8 +16,8 @@ use std::{
 
 mod execute;
 
-const CASE_TIME: Duration = Duration::from_secs(10);
-const SUITE_TIME: Duration = Duration::from_secs(120);
+pub(super) const CASE_TIME: Duration = Duration::from_secs(10);
+pub(super) const SUITE_TIME: Duration = Duration::from_secs(120);
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "UPPERCASE")]
@@ -160,7 +160,7 @@ fn supervise(command: &mut Command, deadline: Instant) -> std::io::Result<Outcom
     })
 }
 
-fn print_outcome(
+pub(super) fn print_outcome(
     name: &str,
     planned: &PlannedCase,
     route: Route,
@@ -288,6 +288,38 @@ impl<'a> Workers<'a> {
     }
 }
 
+#[derive(Default)]
+pub(super) struct ComparedInputs {
+    sources: BTreeMap<String, String>,
+    dependency_lock: Option<Option<String>>,
+}
+
+impl ComparedInputs {
+    pub(super) fn check(&mut self, target: &str, outcome: &mut Outcome) {
+        let Some(stamp) = &outcome.source_sha256 else {
+            return;
+        };
+        let lock = self
+            .dependency_lock
+            .get_or_insert_with(|| outcome.dependency_lock_sha256.clone());
+        let source = self
+            .sources
+            .entry(target.to_owned())
+            .or_insert_with(|| stamp.clone());
+        let reason = if lock != &outcome.dependency_lock_sha256 {
+            Some("dependency lock changed between runs")
+        } else if source != stamp {
+            Some("target sources changed between runs")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            outcome.status = Status::Error;
+            outcome.diagnostic = Some(reason.into());
+        }
+    }
+}
+
 pub fn suite(
     manifest: &Path,
     tests: &Path,
@@ -302,8 +334,7 @@ pub fn suite(
     let workers = Workers::new(manifest, tests, grant, &digest, &list)?;
     let mut results = BTreeMap::new();
     let mut passed = true;
-    let mut sources = BTreeMap::new();
-    let mut dependency_lock = None;
+    let mut inputs = ComparedInputs::default();
     let filtered = selection.case.is_some() || selection.route.is_some();
     let expanded = filtered || plan.tests.values().any(|p| p.case.routes.is_some());
     let registered_runs: usize = plan
@@ -329,21 +360,7 @@ pub fn suite(
             }
             selected_runs += 1;
             let mut outcome = workers.run(name, route);
-            if let Some(hash) = &outcome.dependency_lock_sha256
-                && dependency_lock.get_or_insert_with(|| hash.clone()) != hash
-            {
-                outcome.status = Status::Error;
-                outcome.diagnostic = Some("dependency lock changed between runs".into());
-            }
-            if let Some(stamp) = &outcome.source_sha256
-                && sources
-                    .entry(&planned.case.target)
-                    .or_insert_with(|| stamp.clone())
-                    != stamp
-            {
-                outcome.status = Status::Error;
-                outcome.diagnostic = Some("target sources changed between runs".into());
-            }
+            inputs.check(&planned.case.target, &mut outcome);
             case_passed &= outcome.status == Status::Pass;
             if !json {
                 print_outcome(name, planned, route, &outcome, expanded)?;
@@ -387,5 +404,47 @@ pub fn suite(
         Ok(())
     } else {
         Err("project tests did not all pass".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compared_runs_require_the_same_lock_and_same_sources_per_target() {
+        fn observed(source: &str, lock: Option<&str>) -> Outcome {
+            Outcome {
+                status: Status::Pass,
+                source_sha256: Some(source.into()),
+                dependency_lock_sha256: lock.map(str::to_owned),
+                termination: Some("normal".into()),
+                stdout_bytes: Some(0),
+                first_difference: None,
+                diagnostic: None,
+                stop: None,
+            }
+        }
+        for (first, second) in [(None, Some("a")), (Some("a"), None), (Some("a"), Some("b"))] {
+            let mut inputs = ComparedInputs::default();
+            inputs.check("a", &mut observed("code-a", first));
+            let mut result = observed("code-b", second);
+            inputs.check("b", &mut result);
+            assert_eq!(result.status, Status::Error);
+            assert_eq!(
+                result.diagnostic.as_deref(),
+                Some("dependency lock changed between runs")
+            );
+        }
+        let mut inputs = ComparedInputs::default();
+        inputs.check("a", &mut observed("code-a", None));
+        let mut other = observed("code-b", None);
+        inputs.check("b", &mut other);
+        assert!(other.passed());
+        inputs.check("a", &mut other);
+        assert_eq!(
+            other.diagnostic.as_deref(),
+            Some("target sources changed between runs")
+        );
     }
 }

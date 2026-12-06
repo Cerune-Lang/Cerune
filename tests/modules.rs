@@ -75,6 +75,9 @@ mod project_check;
 #[path = "modules/project_run.rs"]
 mod project_run;
 
+#[path = "modules/project_matrix.rs"]
+mod project_matrix;
+
 #[path = "modules/project_test_run.rs"]
 mod project_test_run;
 
