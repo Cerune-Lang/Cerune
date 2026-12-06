@@ -5,6 +5,21 @@ use crate::{
     runtime::{FailureCode, RuntimeFailure},
 };
 
+mod calls;
+use calls::ProtectedCalls;
+
+struct Capture<'a> {
+    template: &'a Expr,
+    calls: &'a ProtectedCalls,
+    mode: Option<&'a Parameter>,
+}
+
+enum CapturedValue {
+    Success(Expr),
+    Failure(RuntimeFailure),
+    Forward(Expr),
+}
+
 impl Lowerer {
     pub(super) fn lower_attempts(&mut self, program: &mut Program) -> Result<(), Diagnostic> {
         let mut templates = std::collections::HashMap::new();
@@ -35,6 +50,7 @@ impl Lowerer {
         if templates.is_empty() {
             return Ok(());
         }
+        let calls = self.plan_protected_calls(program, &templates)?;
         let mut result = Ok(());
         visit_program(
             program,
@@ -47,7 +63,13 @@ impl Lowerer {
                     } = &e.kind
                     && let Some(template) = templates.get(function_id)
                 {
-                    match self.capture_expression(arguments[0].clone(), template, e.span) {
+                    match self.capture_expression(
+                        arguments[0].clone(),
+                        template,
+                        e.span,
+                        &calls,
+                        None,
+                    ) {
                         Ok(kind) => e.kind = kind,
                         Err(error) => result = Err(error),
                     }
@@ -55,7 +77,8 @@ impl Lowerer {
             },
             &mut |_| {},
         );
-        result
+        result?;
+        self.lower_protected_calls(program, &calls)
     }
 
     fn capture_expression(
@@ -63,6 +86,8 @@ impl Lowerer {
         mut value: Expr,
         template: &Expr,
         span: Span,
+        calls: &ProtectedCalls,
+        mode: Option<&Parameter>,
     ) -> Result<ExprKind, Diagnostic> {
         if !matches!(value.ty, Type::Integer(_)) {
             return Err(Diagnostic::new(
@@ -70,10 +95,21 @@ impl Lowerer {
                 value.span,
             ));
         }
-        let (parameters, arguments) = self.capture_parameters(&mut value, None);
+        let (mut parameters, mut arguments) = self.capture_parameters(&mut value, None);
+        let local_mode = mode.map(|flag| {
+            let local = self.param("$capture", Type::Bool, span);
+            parameters.push(local.clone());
+            arguments.push(self.var(flag, span));
+            local
+        });
+        let capture = Capture {
+            template,
+            calls,
+            mode: local_mode.as_ref(),
+        };
         let mut body = Vec::new();
-        let value = self.protected_integer(value, template, &mut body)?;
-        let success = self.capture_result(template, Ok(value))?;
+        let value = self.protected_integer(value, &capture, &mut body)?;
+        let success = self.capture_result(template, CapturedValue::Success(value))?;
         body.push(self.ret(success, span));
         let id = FunctionId(self.base + self.functions.len());
         let name = format!("$attempt{}", id.0);
@@ -97,7 +133,7 @@ impl Lowerer {
     fn protected_integer(
         &mut self,
         mut value: Expr,
-        template: &Expr,
+        capture: &Capture<'_>,
         body: &mut Vec<Statement>,
     ) -> Result<Expr, Diagnostic> {
         let span = value.span;
@@ -116,10 +152,10 @@ impl Lowerer {
                 op: UnaryOp::Negate,
                 value: child,
             } => {
-                let child = self.protected_integer(*child, template, body)?;
+                let child = self.protected_integer(*child, capture, body)?;
                 let operand = self.capture_operand(child, body);
                 let min = self.equals_integer(&operand, ty.minimum(), span);
-                self.return_if_failure(min, FailureCode::IntegerOverflow, site, template, body)?;
+                self.return_if_failure(min, FailureCode::IntegerOverflow, site, capture, body)?;
                 value.kind = ExprKind::Unary {
                     op: UnaryOp::Negate,
                     value: Box::new(self.var(&operand, span)),
@@ -130,9 +166,9 @@ impl Lowerer {
                 left,
                 right,
             } => {
-                let left = self.protected_integer(*left, template, body)?;
+                let left = self.protected_integer(*left, capture, body)?;
                 let a = self.capture_operand(left, body);
-                let right = self.protected_integer(*right, template, body)?;
+                let right = self.protected_integer(*right, capture, body)?;
                 let b = self.capture_operand(right, body);
                 let zero = self.equals_integer(&b, 0, span);
                 let code = if op == BinaryOp::Divide {
@@ -140,7 +176,7 @@ impl Lowerer {
                 } else {
                     FailureCode::RemainderByZero
                 };
-                self.return_if_failure(zero, code, site, template, body)?;
+                self.return_if_failure(zero, code, site, capture, body)?;
                 if op == BinaryOp::Divide && ty.is_signed() {
                     let min = self.equals_integer(&a, ty.minimum(), span);
                     let minus_one = self.equals_integer(&b, -1, span);
@@ -157,7 +193,7 @@ impl Lowerer {
                         overflow,
                         FailureCode::DivisionOverflow,
                         site,
-                        template,
+                        capture,
                         body,
                     )?;
                 }
@@ -166,6 +202,34 @@ impl Lowerer {
                     left: Box::new(self.var(&a, span)),
                     right: Box::new(self.var(&b, span)),
                 };
+            }
+            ExprKind::Call {
+                function_id,
+                function_name,
+                arguments,
+            } => {
+                let call = capture
+                    .calls
+                    .get(&function_id)
+                    .ok_or_else(|| Diagnostic::new("missing protected callee", span))?;
+                let mut values = Vec::with_capacity(arguments.len() + 1);
+                for arg in arguments {
+                    let evaluated = self.protected_integer(arg, capture, body)?;
+                    let slot = self.capture_operand(evaluated, body);
+                    values.push(self.var(&slot, span));
+                }
+                values.push(match capture.mode {
+                    Some(flag) => self.var(flag, span),
+                    None => self.bool(true, span),
+                });
+                value.ty = call.template.ty.clone();
+                value.kind = ExprKind::Call {
+                    function_id,
+                    function_name,
+                    arguments: values,
+                };
+                let outcome = self.capture_operand(value, body);
+                return self.unpack_call(&outcome, capture, span, body);
             }
             _ => {
                 return Err(Diagnostic::new(
@@ -205,13 +269,27 @@ impl Lowerer {
         condition: Expr,
         code: FailureCode,
         site: (NodeId, Span),
-        template: &Expr,
+        capture: &Capture<'_>,
         body: &mut Vec<Statement>,
     ) -> Result<(), Diagnostic> {
         let (node_id, span) = site;
+        let condition = if let Some(flag) = capture.mode {
+            let active = self.var(flag, span);
+            self.expr(
+                Type::Bool,
+                ExprKind::Logical {
+                    op: LogicalOp::And,
+                    left: Box::new(active),
+                    right: Box::new(condition),
+                },
+                span,
+            )
+        } else {
+            condition
+        };
         let error = self.capture_result(
-            template,
-            Err(RuntimeFailure {
+            capture.template,
+            CapturedValue::Failure(RuntimeFailure {
                 code,
                 node_id,
                 span,
@@ -232,11 +310,11 @@ impl Lowerer {
     fn capture_result(
         &mut self,
         template: &Expr,
-        outcome: Result<Expr, RuntimeFailure>,
+        outcome: CapturedValue,
     ) -> Result<Expr, Diagnostic> {
         let span = match &outcome {
-            Ok(value) => value.span,
-            Err(failure) => failure.span,
+            CapturedValue::Success(value) | CapturedValue::Forward(value) => value.span,
+            CapturedValue::Failure(failure) => failure.span,
         };
         let mut result = template.clone();
         visit_expr(&mut result, &mut |e| {
@@ -264,8 +342,13 @@ impl Lowerer {
             ));
         }
         match outcome {
-            Ok(value) => ok.value = value,
-            Err(failure) => {
+            CapturedValue::Success(value) => ok.value = value,
+            CapturedValue::Forward(stop) => {
+                ok.value.kind = ExprKind::Integer(0);
+                tag.value.kind = ExprKind::Integer(1);
+                err.value = stop;
+            }
+            CapturedValue::Failure(failure) => {
                 ok.value.kind = ExprKind::Integer(0);
                 tag.value.kind = ExprKind::Integer(1);
                 let ExprKind::Construct { fields, .. } = &mut err.value.kind else {

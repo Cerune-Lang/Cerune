@@ -65,6 +65,7 @@ impl Lowered {
 fn check_protected_integer(expr: &Expr) -> Result<(), Diagnostic> {
     match &expr.kind {
         ExprKind::Integer(_) | ExprKind::Variable(_) => Ok(()),
+        ExprKind::Call { arguments, .. } => arguments.iter().try_for_each(check_protected_integer),
         ExprKind::Unary {
             op: UnaryOp::Negate,
             value,

@@ -1,7 +1,7 @@
 import "std:runtime" as rt;
 
-fn divide(n: i64, d: i64) -> rt::result::Result<i64, rt::Stop> {
-    return rt::attempt::<i64>(n / d);
+fn divide(n: i64, d: i64) -> i64 {
+    return n / d;
 }
 
 fn show(outcome: rt::result::Result<i64, rt::Stop>) -> void {
@@ -11,6 +11,6 @@ fn show(outcome: rt::result::Result<i64, rt::Stop>) -> void {
     }
 }
 
-show(divide(8, 2));
-show(divide(8, 0));
+show(rt::attempt::<i64>(divide(8, 2)));
+show(rt::attempt::<i64>(divide(8, 0)));
 print("continued");

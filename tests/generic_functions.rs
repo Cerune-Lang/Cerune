@@ -444,7 +444,7 @@ report(8, 3); report(8, 0); report(-128, -1); report(8, 2); print("done");"#;
 #[test]
 fn unsupported_capture_is_rejected_and_user_attempt_keeps_normal_evaluation() {
     let source = r#"import "std:runtime" as rt;
-fn callee() -> i64 { return 1 / 0; }
+fn callee() -> i64 { return 1 + 2; }
 print(rt::attempt::<i64>(callee()));"#;
     assert!(
         compile_to_ir(source)
@@ -464,6 +464,15 @@ print(rt::attempt::<i64>(callee()));"#;
             .message()
             .contains("requires an integer")
     );
+    let local = source.replace("return 1 + 2;", "let n: i64 = 1 / 0; return n;");
+    for error in [
+        compile(&local).unwrap_err(),
+        compile_to_ir(&local).unwrap_err(),
+    ] {
+        assert!(error.message().contains("in return statements"));
+        let span = error.primary_span().unwrap();
+        assert_eq!(&local[span.start()..span.end()], "1 / 0");
+    }
     let ordinary = r#"fn attempt<T>(value:T)->T { return value; }
 print(attempt::<i64>(1 / 0));"#;
     assert!(run_vm(ordinary).is_err());
@@ -513,4 +522,113 @@ fn show<T>(outcome: rt::result::Result<T, rt::Stop>) -> void {
     }
     assert_eq!(run_vm(&source).unwrap(), expected);
     assert_eq!(cerune_lang::run_ir(&source).unwrap(), expected);
+}
+
+#[test]
+fn captured_calls_forward_the_leaf_origin_before_evaluating_the_next_argument() {
+    let source = r#"import "std:runtime" as rt;
+fn leaf(d:i8)->i8 { print("leaf"); return 8i8 / d; }
+fn right()->i8 { print("right"); return 1i8; }
+fn combine(a:i8,b:i8)->i64 { print("combine"); return 15; }
+fn outer(d:i8)->i64 { print("outer"); return combine(leaf(d),right()); }
+print(outer(2));
+match rt::attempt::<i64>(outer(0)) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(outer(0));"#;
+    let hir = compile_to_ir(source).unwrap();
+    let mir = cerune_lang::mir::lower(&hir).unwrap();
+    let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+    let direct = cerune_lang::ir_executor::run(&hir).unwrap_err();
+    let failure = direct.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "division-by-zero");
+    assert_eq!(&source[failure.span.start()..failure.span.end()], "8i8 / d");
+    let expected = format!(
+        "outer\nleaf\nright\ncombine\n15\nouter\nleaf\ndivision-by-zero\n{}\n{}\n{}\n{}\nouter\nleaf\n",
+        failure.node_id.0,
+        failure.span.source_id().index(),
+        failure.span.start(),
+        failure.span.end()
+    );
+    assert_eq!(direct.output(), expected);
+    let mir_error = cerune_lang::mir_executor::run(&mir).unwrap_err();
+    let ssa_error = cerune_lang::ssa_executor::run(&ssa).unwrap_err();
+    assert_eq!(mir_error.runtime_failure(), Some(failure));
+    assert_eq!(ssa_error.runtime_failure(), Some(failure));
+    assert_eq!(mir_error.output(), expected);
+    assert_eq!(ssa_error.output(), expected);
+    let cerune_lang::RunError::Execution(vm) = run_vm(source).unwrap_err() else {
+        panic!()
+    };
+    assert_eq!(vm.runtime_failure().unwrap(), failure);
+    assert_eq!(vm.vm_error().output(), expected);
+}
+
+#[test]
+fn protected_recursive_calls_keep_logical_depth_and_the_original_call_sites() {
+    let prefix = r#"import "std:runtime" as rt;
+fn descend(n:i64)->i64 {
+    print(n);
+    if n == 1 { return 7; }
+    return descend(n / 2);
+}
+"#;
+    let source = format!("{prefix}print(rt::attempt::<i64>(descend(4)));");
+    let program = compile_to_ir(&source).unwrap();
+    let mir = cerune_lang::mir::lower(&program).unwrap();
+    let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+    let bytecode = cerune_lang::bytecode::lower(&program).unwrap();
+    let limit = |n| std::num::NonZeroU32::new(n).unwrap();
+    let hir = cerune_lang::ir_executor::run_with_call_limit(&program, limit(2)).unwrap_err();
+    let failure = hir.call_failure().unwrap();
+    let leaf = failure.attempted().origin.unwrap().span;
+    assert_eq!(&source[leaf.start()..leaf.end()], "descend(n / 2)");
+    assert_eq!(
+        failure.attempted().function,
+        program
+            .function_definitions
+            .iter()
+            .find(|f| f.name.ends_with("_descend"))
+            .unwrap()
+            .id
+    );
+    assert_eq!(hir.output(), "4\n2\n");
+    assert_eq!(
+        cerune_lang::mir_executor::run_with_call_limit(&mir, limit(2))
+            .unwrap_err()
+            .call_failure(),
+        Some(failure)
+    );
+    assert_eq!(
+        cerune_lang::ssa_executor::run_with_call_limit(&ssa, limit(2))
+            .unwrap_err()
+            .call_failure(),
+        Some(failure)
+    );
+    assert_eq!(
+        cerune_lang::vm::run_with_call_limit(&bytecode, limit(2))
+            .unwrap_err()
+            .call_failure(),
+        Some(failure)
+    );
+    let expected = "4\n2\n1\nOk{value: 7}\n";
+    assert_eq!(
+        cerune_lang::ir_executor::run_with_call_limit(&program, limit(3)).unwrap(),
+        expected
+    );
+    assert_eq!(
+        cerune_lang::mir_executor::run_with_call_limit(&mir, limit(3)).unwrap(),
+        expected
+    );
+    assert_eq!(
+        cerune_lang::ssa_executor::run_with_call_limit(&ssa, limit(3)).unwrap(),
+        expected
+    );
+    assert_eq!(
+        cerune_lang::vm::run_with_call_limit(&bytecode, limit(3)).unwrap(),
+        expected
+    );
 }

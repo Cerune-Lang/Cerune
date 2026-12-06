@@ -209,12 +209,19 @@ impl SemanticModel {
 
 pub fn check(program: &Program) -> SemanticResult<Bindings> {
     let lowered = crate::generics::lower(program)?;
-    let (program, _) =
+    let (program, uses) =
         crate::array_lengths::resolve(&lowered.program).map_err(|e| lowered.context(e))?;
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let model = analyze_lowered(&program).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
-    if !model.constants.is_empty() {
+    if lowered
+        .origins
+        .iter()
+        .any(|(_, g)| g.template == crate::modules::RUNTIME_ATTEMPT)
+    {
+        // Which function bodies are protected depends on resolved call targets.
+        crate::ir::builder::lower_typed(&program, &model, lowered, uses)?;
+    } else if !model.constants.is_empty() {
         crate::ir::builder::check_constants(&program, &model)?;
     }
     Ok(model.bindings)

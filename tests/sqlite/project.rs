@@ -449,20 +449,31 @@ stop = {{family="runtime-v1",code="division-by-zero",source="app/divide.ceru",li
         }
     }
 
-    let recovery = r#"import "std:runtime" as rt;
-pub fn divide(n: i64) -> i64 {
-    outcome: = rt::attempt::<i64>(8 / n);
-    return match outcome {
-        rt::result::Result::<i64, rt::Stop>::Ok { value: v } => v,
-        rt::result::Result::<i64, rt::Stop>::Err { error: why } => -1,
-    };
-}
-"#;
-    fs::write(root.join("app/divide.ceru"), recovery).unwrap();
+    // Keep the imported divide.ceru byte-for-byte identical to the unhandled case.
+    let entry = entry
+        .replace(
+            r#"import "divide.ceru" as checked;"#,
+            "import \"divide.ceru\" as checked;\nimport \"std:runtime\" as rt;",
+        )
+        .replace(
+            "print(checked::divide(0));",
+            r#"
+        match rt::attempt::<i64>(checked::divide(0)) {
+            rt::result::Result::<i64,rt::Stop>::Ok {value:n} => { print(n); },
+            rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+                print(e.code); print(e.byte_start); print(e.byte_end);
+            },
+        }"#,
+        );
     fs::write(&program, entry).unwrap();
+    let start = divide.find("8 / n").unwrap();
+    let end = start + "8 / n".len();
     fs::write(
         root.join("cases.toml"),
-        cases.replace(r#"stdout = "4\nOk{}\n""#, r#"stdout = "4\n-1\nOk{}\n""#),
+        cases.replace(
+            r#"stdout = "4\nOk{}\n""#,
+            &format!(r#"stdout = "4\ndivision-by-zero\n{start}\n{end}\nOk{{}}\n""#),
+        ),
     )
     .unwrap();
     let report: Value = serde_json::from_slice(&success(run())).unwrap();

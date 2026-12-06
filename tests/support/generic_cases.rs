@@ -53,4 +53,19 @@ pub const CASES: &[(&str, &str)] = &[
         include_str!("../../examples/runtime_capture.ceru"),
         "4\ndivision-by-zero\ncontinued\n",
     ),
+    (
+        r#"import "std:runtime" as rt;
+fn tiny(n:i8)->i8 { print("tiny"); return 8i8 / n; }
+fn later()->i8 { print("later"); return 1i8; }
+fn choose(a:i8, b:i8)->u64 { print("choose"); return 18446744073709551615u64; }
+fn packet(n:i8)->u64 { return choose(tiny(n), later()); }
+fn report(n:i8)->void {
+    match rt::attempt::<u64>(packet(n)) {
+        rt::result::Result::<u64,rt::Stop>::Ok {value:v} => { print(v); },
+        rt::result::Result::<u64,rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+report(0); print(packet(2)); report(2);"#,
+        "tiny\ndivision-by-zero\ntiny\nlater\nchoose\n18446744073709551615\ntiny\nlater\nchoose\n18446744073709551615\n",
+    ),
 ];

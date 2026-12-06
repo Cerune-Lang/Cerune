@@ -26,7 +26,18 @@ pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let model = semantic::analyze_lowered(&program).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
-    let mut ir = build_with_model(&program, &model).map_err(|e| lowered.context(e))?;
+    let mut ir = lower_typed(&program, &model, lowered, uses)?;
+    super::ownership::lower(&mut ir);
+    Ok(ir)
+}
+
+pub(crate) fn lower_typed(
+    program: &ast::Program,
+    model: &SemanticModel,
+    lowered: crate::generics::Lowered,
+    uses: Vec<crate::array_lengths::LengthUse>,
+) -> Result<Program, Diagnostic> {
+    let mut ir = build_with_model(program, model).map_err(|e| lowered.context(e))?;
     for (name, origin) in lowered.enum_origins {
         ir.type_definitions
             .iter_mut()
@@ -48,7 +59,6 @@ pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
             .push(usage.span);
     }
     super::aggregates::lower(&mut ir)?;
-    super::ownership::lower(&mut ir);
     Ok(ir)
 }
 
