@@ -10,5 +10,8 @@
 
 結果は `Value { value }`・`InvalidFormat {}`・`OutOfRange {}`。不正な入力も値なので、`match` で分岐できます。
 
+`cargo run -- run examples/integer_parsing/unsigned.ceru` では、`-0`、i64 の上限を超える値、u64 の最大値、その次の値、負数、末尾が不正な入力を順に試せます。
+
 [詳細契約](../../docs/design/integer-parsing.ja.md) / [CLI引数とseed](../arguments/README.md)
 
+`cargo run -- run examples/integer_parsing/widths.ceru` では、温度のように負値を取る `i8` の値を `match` で取り出し、ほかの5型でも範囲と書式を試せます。

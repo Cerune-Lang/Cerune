@@ -16,7 +16,19 @@ Import the reserved virtual standard module with `import "std:num" as num;` and 
 - Empty input, lone signs, `+`, whitespace, CR/LF, NUL, non-ASCII digits, fractions, exponents, separators and radix prefixes are rejected. No trimming or Unicode normalization occurs.
 - Complete syntax validation precedes range checking. Even an enormous digit sequence ending in `x` returns `InvalidFormat`.
 - Parsing does not mutate its input, perform I/O, allocate additional strings or retry. Invalid input returns a value; existing resource-limit failures remain execution failures.
-- Parsing u64, other integer types and floating-point values, implicit conversion, function evaluation in constants and a generic Result type are outside this change.
+
+`num::parse_u64(text)` reads the same decimal grammar and returns `num::ParseU64`. `Value { value: u64 }` ranges from 0 to 18446744073709551615. `-000` yields zero. A negative nonzero value yields `OutOfRange {}`. Syntax checking continues after the first out-of-range digit.
+
+The 8-, 16- and 32-bit parsers use the same decimal grammar. Each checks the value returned by `parse_i64` against the limits below before converting it to the integer type carried by `Value`.
+
+| Function | Result type | Inclusive range for `Value` |
+| --- | --- | --- |
+| `parse_i8` | `ParseI8` | −128 … 127 |
+| `parse_u8` | `ParseU8` | 0 … 255 |
+| `parse_i16` | `ParseI16` | −32768 … 32767 |
+| `parse_u16` | `ParseU16` | 0 … 65535 |
+| `parse_i32` | `ParseI32` | −2147483648 … 2147483647 |
+| `parse_u32` | `ParseU32` | 0 … 4294967295 |
 
 ## Implementation and observation
 

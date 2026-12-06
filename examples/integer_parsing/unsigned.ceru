@@ -1,0 +1,8 @@
+import "std:num" as num;
+
+print(num::parse_u64("-0"));
+print(num::parse_u64("9223372036854775808"));
+print(num::parse_u64("18446744073709551615"));
+print(num::parse_u64("18446744073709551616"));
+print(num::parse_u64("-1"));
+print(num::parse_u64("184467440737095516160x"));
