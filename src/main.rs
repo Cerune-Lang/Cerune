@@ -551,20 +551,19 @@ fn run() -> Result<(), String> {
                 let mut db = db_config.map(db_cli::connect).transpose()?;
                 #[cfg(feature = "sqlite")]
                 let mut report = None;
-                #[cfg(not(feature = "sqlite"))]
-                use cerune_lang::ir_executor::run_connected as run_ir;
-                #[cfg(feature = "sqlite")]
-                use cerune_lang::ir_executor::run_connected_with_database as run_ir;
-                let (outcome, recorded) = run_ir(
+                let resources = cerune_lang::runtime::RunResources {
+                    files: &mut files,
+                    arguments: &program_arguments,
+                    processes: processes.as_mut().map(|(p, n)| (p, *n)),
+                    #[cfg(feature = "sqlite")]
+                    database: db.as_mut().map(|d| (d, &mut report)),
+                };
+                let (outcome, recorded) = cerune_lang::ir_executor::run_with_resources(
                     &ir,
                     &mut stdin,
                     &mut output,
-                    &mut files,
-                    &program_arguments,
-                    processes.as_mut().map(|(p, n)| (p, *n)),
+                    resources,
                     options,
-                    #[cfg(feature = "sqlite")]
-                    db.as_mut().map(|d| (d, &mut report)),
                 );
                 trace = recorded;
                 outcome.map_err(|error| {
