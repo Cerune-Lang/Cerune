@@ -1,0 +1,10 @@
+import "std:string" as str;
+
+print(str::scalar_count(""));
+text: string = concat("桜", "🚀");
+print(byte_len(text));
+print(str::scalar_count(text));
+
+print(str::scalar_count("é"));
+print(str::scalar_count("e\u{301}"));
+print(str::scalar_count("\0\r\n"));
