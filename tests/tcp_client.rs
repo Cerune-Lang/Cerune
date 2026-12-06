@@ -91,6 +91,149 @@ fn echo_exchange(command: &mut Command, reply: Reply) {
     peer.join().unwrap();
 }
 
+fn check_echo_trace(path: &std::path::Path, reply: Reply) {
+    use cerune_lang::bytecode::{InstructionKind, InstructionOrigin};
+    use serde_json::{Value, json};
+    let text = fs::read_to_string(path).unwrap();
+    let rows: Vec<Value> = text
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(
+        rows.last().unwrap(),
+        &json!({"schema":"trace-v1","event":"end","status":"complete"})
+    );
+    let tcp: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r["event"] == "tcp")
+        .collect();
+    let program = cerune_lang::modules::load(std::path::Path::new(EXAMPLE)).unwrap();
+    let bytecode = cerune_lang::bytecode::lower(&program.to_ir().unwrap()).unwrap();
+    let expected = [
+        ("connect", 0, 0, false, "Ok"),
+        ("receive", 100, 1, false, "Ok"),
+        ("send", 4, 4, false, "Ok"),
+        (
+            "receive_exact",
+            4,
+            if reply == Reply::Complete { 4 } else { 2 },
+            reply == Reply::EarlyEof,
+            if reply == Reply::Timeout {
+                "TimedOut"
+            } else {
+                "Ok"
+            },
+        ),
+        ("disconnect", 0, 0, false, "Ok"),
+    ];
+    assert_eq!(tcp.len(), expected.len(), "{text}");
+    for ((index, row), (operation, requested, transferred, eof, status)) in
+        tcp.into_iter().zip(expected)
+    {
+        let call = format!("tcp::{operation}(");
+        let (node, span) = bytecode
+            .instructions
+            .iter()
+            .chain(bytecode.functions.iter().flat_map(|f| &f.instructions))
+            .find_map(|i| match i.origin {
+                InstructionOrigin::Source { node_id, span }
+                    if matches!(i.kind, InstructionKind::Call { function_id, .. } if bytecode.functions[function_id].lowering.is_none())
+                        && program
+                            .sources
+                            .slice(span)
+                            .is_some_and(|s| s.starts_with(&call)) =>
+                {
+                    Some((node_id.0, span))
+                }
+                _ => None,
+            })
+            .expect("source call in echo.ceru");
+        assert_eq!(
+            *row,
+            json!({"schema":"trace-v1","seq":index+1,"event":"tcp","operation":operation,
+            "endpoint":0,"requested":requested,"transferred":transferred,"eof":eof,"status":status,
+            "node":node,"file":span.source_id().index(),"start":span.start(),"end":span.end()})
+        );
+    }
+}
+
+#[test]
+fn traces_each_completed_tcp_operation_at_the_call_in_the_example() {
+    for (command, options) in [
+        ("run", &[][..]),
+        ("run-mir", &[]),
+        ("run-mir", &["--ssa"]),
+        ("run-vm", &[]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let trace = dir.path().join("echo.jsonl");
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
+        cmd.args([command, EXAMPLE])
+            .args(options)
+            .arg("--trace")
+            .arg(&trace)
+            .arg("--trace-tcp");
+        echo_exchange(&mut cmd, Reply::Timeout);
+        check_echo_trace(&trace, Reply::Timeout);
+    }
+}
+
+#[test]
+fn tcp_trace_is_opt_in_and_its_limits_preserve_the_exchange() {
+    let temp = tempfile::tempdir().unwrap();
+    let plain = temp.path().join("plain.jsonl");
+    let invoke = || {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_cerune"));
+        c.args(["run", EXAMPLE]);
+        c
+    };
+    let out = invoke().arg("--trace").arg(&plain).output().unwrap();
+    assert!(out.status.success());
+    assert!(
+        !fs::read_to_string(plain)
+            .unwrap()
+            .contains("\"event\":\"tcp\"")
+    );
+    let missing = temp.path().join("unregistered.jsonl");
+    let out = invoke()
+        .arg("--trace")
+        .arg(&missing)
+        .arg("--trace-tcp")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, b"Unregistered{}\n");
+    let text = fs::read_to_string(missing).unwrap();
+    let row = text
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|r| r["event"] == "tcp")
+        .unwrap();
+    assert_eq!(row["status"], "Unregistered");
+    assert!(row["endpoint"].is_null());
+    let limited = temp.path().join("capped.jsonl");
+    echo_exchange(
+        invoke()
+            .arg("--trace")
+            .arg(&limited)
+            .args(["--trace-tcp", "--trace-event-limit", "0"]),
+        Reply::Complete,
+    );
+    assert_eq!(
+        fs::read_to_string(limited).unwrap(),
+        "{\"schema\":\"trace-v1\",\"event\":\"end\",\"status\":\"event-limit\"}\n"
+    );
+    for (args, reason) in [
+        (&["--trace-tcp"][..], "requires --trace"),
+        (&["--trace-tcp", "--trace-tcp"][..], "duplicate --trace-tcp"),
+    ] {
+        let out = invoke().args(args).output().unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains(reason));
+    }
+}
+
 #[path = "tcp_client/server.rs"]
 mod server;
 

@@ -19,11 +19,19 @@ pub(super) fn site_name(origin: Origin) -> String {
     )
 }
 
-pub(super) fn support(m: &Module, out: &mut String) {
+pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
     if !m.has_tcp {
         return;
     }
-    out.push_str(include_str!("tcp/perform.ll"));
+    if with_trace {
+        out.push_str("declare void @cerune_trace_v1_tcp(ptr,ptr)\ndeclare i32 @cerune_tcp_v1_trace_row(ptr,ptr,ptr)\n");
+    }
+    let trace = if with_trace {
+        "  call void @cerune_trace_v1_tcp(ptr %ctx, ptr @cerune_tcp_v1_trace_row)\n"
+    } else {
+        ""
+    };
+    out.push_str(&include_str!("tcp/perform.ll").replace("@TRACE@", trace));
     let windows = m.target == Some(Target::X86_64PcWindowsMsvc);
     out.push_str(if windows {
         include_str!("tcp/windows.ll")

@@ -36,6 +36,28 @@
 
 HIR・MIR・SSA・VM で同じ例を実行できます。共通IRとバイトコードには `tcp.receive` と `tcp.receive_exact` が個別に現れます。Rust API の `Network::last_report()` で最後の操作、接続先の登録番号、呼出し元の NodeId・SourceId・Span、要求数・転送数、EOF、失敗理由を読めます。受信本文はプログラムが所有します。受信配列は通信前に確保し、配列の使用量上限に達した場合はそこで停止します。
 
+## 通信の順序とソース位置を読む
+
+```sh
+cerune run examples/network/echo.ceru --tcp-config tcp.json --trace echo.jsonl --trace-tcp
+```
+
+`event = "tcp"` の行が接続・送受信・切断・待受けの各呼出しに対応します。`seq` は実行順、`node`・`file`・`start`・`end` は呼び出した式の位置です。`endpoint` には設定上の登録番号が入り、未登録なら `null` になります。通信先の名前・アドレス・本文は記録から省きます。
+
+たとえば相手が2バイト送って送信を終えると、上の例では次の順に読めます。
+
+| `operation` | 要求バイト数 | 転送バイト数 | `eof` |
+| --- | ---: | ---: | --- |
+| `connect` | 0 | 0 | false |
+| `receive` | 100 | 1 | false |
+| `send` | 4 | 4 | false |
+| `receive_exact` | 4 | 2 | true |
+| `disconnect` | 0 | 0 | false |
+
+`status` は呼出しが返した結果です。相手が2バイト送ったまま待つと、同じ `receive_exact` の行が `TimedOut`、転送数2、`eof = false` になります。記録上限に達してもアプリは続行します。SQLiteを使う例では `--trace-db` を併用すると、受信、コミット、返信の順序を同じファイルで確認できます。
+
+HIR・MIR・SSA・VM の各実行コマンドで同じ指定を使えます。生成物には `--with-trace` を指定し、WATでは参照ホストへ、C・LLVM・QBE・Nativeでは実行ファイルの `--cerune-runtime-v1` と `--` の間にトレース設定を渡します。LLVM・QBE・Nativeでは `emit-trace-runtime` のCファイルもリンクします。TCPを使うプログラムを `--with-trace` 付きでリンクするには、`cerune_tcp_v1_trace_row` を含む同じ版のTCPランタイムが必要です。
+
 ## 生成したクライアントを動かす
 
 生成C・LLVM・QBEは、HIR・MIR・SSA・VMと同じRustランタイムを呼びます。下記は x86-64 Linux GNU で [echo.ceru](../../examples/network/echo.ceru) を実行する例です。相手は挨拶を1バイト送って待ち、クライアントから受け取った4バイトを返します。

@@ -20,6 +20,7 @@ Expected output is true and 16. sample.txt retains 16 bytes including Japanese, 
 | --- | --- |
 | First argument | .wat or .wasm module |
 | `--trace <new-file>` | Save calls, branches, returns and stops after running a module built with `emit-wat --with-trace`. [Factorial example](../../docs/reference/cli.en.md) |
+| `--trace-tcp` | Include each TCP operation and its transfer counts in the trace file. [Example](../../docs/design/tcp-client.en.md#read-the-order-and-source-location-of-socket-operations) |
 | `--trace-event-limit <count>` / `--trace-byte-limit <bytes>` | Limit recorded events and file size. Defaults to 4096 events and 1 MiB |
 | --file-root directory | Working directory opened before execution; omitted means unconfigured |
 | `--tcp-config <json>` | Register named peers, send and receive permissions and limits. Omitting it leaves the registry empty. [TCP example](../../docs/design/tcp-client.en.md#running-the-wat-client) |

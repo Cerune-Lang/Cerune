@@ -61,7 +61,10 @@ fn generated_receive_records_the_user_call_and_exports_only_main() {
         .func_wrap("cerune", "write_error_byte", |_: i32| ())
         .unwrap();
     assert!(linker.instantiate_and_start(&mut store, &module).is_err());
-    host::imports(&mut linker).unwrap();
+    host::imports(&mut linker, |state: &mut State| {
+        assert!(state.0.last_report().is_some());
+    })
+    .unwrap();
     let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
     let main = instance.get_typed_func::<(), ()>(&store, "main").unwrap();
     main.call(&mut store, ()).unwrap();

@@ -401,6 +401,7 @@ fn operation<'a, R: Copy>(
                 });
             crate::runtime::net::language::execute(
                 state.network.as_deref_mut(),
+                state.trace.as_mut(),
                 &definitions,
                 *outcome_type,
                 *operation,

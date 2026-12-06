@@ -4,9 +4,9 @@ use crate::{ir::NodeId, source::Span};
 pub(super) const RUNTIME: &str = include_str!("trace/runtime.c.inc");
 pub(super) const ENTRY: &str = include_str!("trace/entry.c.inc");
 
-// Bits read by the entry point in emit-trace-runtime. Older artifacts lack bit 2.
+// Bits 2 and 3 indicate support for recording database and TCP operations.
 pub(super) fn file_options(files: bool, database: bool) -> u8 {
-    u8::from(files) | (u8::from(database) << 1) | 4
+    u8::from(files) | (u8::from(database) << 1) | 4 | 8
 }
 
 #[derive(Default, Clone, Debug)]
@@ -69,6 +69,9 @@ void cerune_trace_v1_branch(int taken, const char *yes, const char *no) {
 void cerune_trace_v1_database(const struct cerune_db_context_v1 *ctx, cerune_trace_db_visit visit) {
     cerune_trace_database(ctx, visit);
 }
+void cerune_trace_v1_tcp(const struct cerune_tcp_context_v1 *ctx, cerune_trace_tcp_visit visit) {
+    cerune_trace_tcp(ctx, visit);
+}
 void cerune_trace_v1_stop(const char *code, const char *origin) {
     cerune_trace_stop(code, origin);
 }
@@ -76,6 +79,7 @@ extern const uint8_t cerune_trace_v1_files, cerune_trace_v1_processes;
 #define CERUNE_HAS_FILE_ROOT (cerune_trace_v1_files & 1u)
 #define CERUNE_HAS_DATABASE_CONFIG (cerune_trace_v1_files & 2u)
 #define CERUNE_HAS_DATABASE_TRACE (cerune_trace_v1_files & 4u)
+#define CERUNE_HAS_TCP_TRACE (cerune_trace_v1_files & 8u)
 #define CERUNE_HAS_PROCESS_CONFIG (cerune_trace_v1_processes & 1)
 #define CERUNE_HAS_TCP_CONFIG (cerune_trace_v1_processes & 2)
 extern int cerune_trace_v1_program(int argc, cerune_trace_char **argv);

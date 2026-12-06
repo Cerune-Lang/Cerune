@@ -23,6 +23,7 @@ static const char *cerune_trace_end = CERUNE_TRACE_END("complete");
 static int cerune_trace_incomplete;
 
 static int cerune_trace_database_enabled;
+static int cerune_trace_tcp_enabled;
 typedef struct cerune_trace_owned_row {
     struct cerune_trace_owned_row *next;
     char text[];
@@ -63,7 +64,7 @@ static void cerune_trace_record(const char *row) {
     if (cerune_trace_reserve()) cerune_trace_rows[cerune_trace_count++] = row;
 }
 
-static uint32_t cerune_trace_database_row(void *unused, const uint8_t *fields, size_t length) {
+static uint32_t cerune_trace_runtime_row(void *unused, const uint8_t *fields, size_t length) {
     (void)unused;
     if (!cerune_trace_reserve()) return 0;
     int saved_errno = errno;
@@ -92,7 +93,18 @@ typedef uint32_t (*cerune_trace_db_visit)(const struct cerune_db_context_v1 *, v
 static void cerune_trace_database(const struct cerune_db_context_v1 *ctx, cerune_trace_db_visit visit) {
     if (!cerune_trace_database_enabled || !cerune_trace_path || cerune_trace_incomplete) return;
     int saved_errno = errno;
-    if (visit(ctx, NULL, cerune_trace_database_row)) cerune_trace_allocation_failed();
+    if (visit(ctx, NULL, cerune_trace_runtime_row)) cerune_trace_allocation_failed();
+    errno = saved_errno;
+}
+
+struct cerune_tcp_context_v1;
+typedef uint32_t (*cerune_trace_tcp_visit)(const struct cerune_tcp_context_v1 *, void *,
+    uint32_t (*)(void *, const uint8_t *, size_t));
+
+static void cerune_trace_tcp(const struct cerune_tcp_context_v1 *ctx, cerune_trace_tcp_visit visit) {
+    if (!cerune_trace_tcp_enabled || !cerune_trace_path || cerune_trace_incomplete) return;
+    int saved_errno = errno;
+    if (visit(ctx, NULL, cerune_trace_runtime_row)) cerune_trace_allocation_failed();
     errno = saved_errno;
 }
 

@@ -66,10 +66,10 @@ cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-asm <file> [--with-trace] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] --target <triple> [--annotate-origins] -o <output.o>
 cerune emit-bytecode <file> [-o <output.cebc>]
-cerune run <file> [--trace <new-file> [--trace-db]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-ir <file> [--trace <new-file> [--trace-db]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-mir <file> [--ssa] [--trace <new-file> [--trace-db]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-vm <file> [--trace <new-file> [--trace-db]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
+cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
+cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
+cerune run-mir <file> [--ssa] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
+cerune run-vm <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
 cerune --version
 ```
 
@@ -207,6 +207,8 @@ clang -std=c11 -O2 factorial.c -o factorial
 ```
 
 On Windows, launch the compiled program as `.\factorial.exe`. A relative trace path starts in the program's working directory. Put the event and byte limits above and any supported `--file-root` or `--process-config` settings inside the same runtime marker. Arguments following `--` go to the program. The writer creates the trace file after execution. If the program has just created a file at that path, the writer preserves it and reports the save failure on stderr.
+
+Add `--trace-tcp` to record the caller, requested and transferred counts, EOF and status for each socket operation. Use it with `--trace-db` to follow a transaction and its reply. [TCP trace example](../design/tcp-client.en.md#read-the-order-and-source-location-of-socket-operations)
 
 To include SQLite statements and transaction outcomes in generated C, LLVM, QBE or Native traces, add `--trace-db --db-config db.json` alongside `--trace <new-file>` at launch. [Database configuration and example records](../design/sqlite.en.md#follow-successive-database-calls)
 

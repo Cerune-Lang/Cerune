@@ -60,8 +60,11 @@ fn wat_client_matches_the_interpreted_exchange() {
     assert_eq!(checked(run().arg("--")).stdout, b"Unregistered{}\n");
     emit(Path::new(EXAMPLE), &["--with-trace"]);
     let trace = dir.path().join("tcp.jsonl");
-    echo_exchange(run().arg("--trace").arg(&trace), Reply::EarlyEof);
-    assert!(fs::metadata(trace).unwrap().len() > 0);
+    echo_exchange(
+        run().arg("--trace").arg(&trace).arg("--trace-tcp"),
+        Reply::EarlyEof,
+    );
+    super::check_echo_trace(&trace, Reply::EarlyEof);
     // A UTF-8 name and a 17-byte payload both cross the eight-byte Wasm import chunks.
     let entry = dir.path().join("multiple-chunks.ceru");
     let name = "折り返し先";
@@ -512,10 +515,11 @@ void inspect_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, const void *config) 
         Command::new(&executable)
             .arg("--cerune-runtime-v1")
             .arg("--trace")
-            .arg(&trace),
+            .arg(&trace)
+            .arg("--trace-tcp"),
         Reply::EarlyEof,
     );
-    assert!(fs::metadata(trace).unwrap().len() > 0);
+    super::check_echo_trace(&trace, Reply::EarlyEof);
 
     // One entry parses file and TCP settings, initializes the subprocess context,
     // and hands the arguments after the delimiter to the Cerune program.

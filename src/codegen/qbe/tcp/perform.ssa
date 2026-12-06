@@ -42,7 +42,7 @@ function l $cerune_tcp_perform(l %op, l %name, l %count, l %send, l %site, l %re
   %status =w call $cerune_tcp_v1_execute(l %ctx, l %op, :cerune_tcp_bytes %endpoint, l %count, :cerune_tcp_bytes %bytes, :cerune_tcp_origin %site, l %received, l %cap, l %result)
   call $free(l %packed)
   call $cerune_tcp_check(w %status, l %text)
-  %some =w ceql %op, 3
+@TRACE@  %some =w ceql %op, 3
   %exact =w ceql %op, 4
   %read =w or %some, %exact
   jnz %read, @transferred, @empty

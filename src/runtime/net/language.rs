@@ -22,7 +22,7 @@ pub(crate) const STATUS: [&str; 11] = [
     "NoProgress",
 ];
 
-pub(super) fn status(failure: Option<Failure>) -> &'static str {
+pub(crate) fn status(failure: Option<Failure>) -> &'static str {
     match failure {
         None => "Ok",
         Some(Failure::Unregistered) => "Unregistered",
@@ -93,8 +93,10 @@ pub(crate) fn layout(definitions: &[TypeDefinition], id: TypeId) -> Result<&Type
     Ok(t)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn execute<V: Value>(
     network: Option<&mut Network>,
+    trace: Option<&mut crate::runtime::trace::Trace>,
     definitions: &[TypeDefinition],
     outcome_type: TypeId,
     operation: Operation,
@@ -152,6 +154,11 @@ pub(crate) fn execute<V: Value>(
     let array = heap.reserve(None, capacity as u64, 8)?;
     let result = network.execute(&name, request, origin);
     let r = result.report;
+    if network.include_in_trace
+        && let Some(trace) = trace
+    {
+        trace.record(crate::runtime::trace::Event::Tcp(r));
+    }
     heap.finish_byte_array(&array, &result.bytes, V::byte);
     let number = tag
         .variants

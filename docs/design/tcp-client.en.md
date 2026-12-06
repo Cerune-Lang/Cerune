@@ -36,6 +36,28 @@ Pass the configuration above with `cerune run examples/network/echo.ceru --tcp-c
 
 HIR, MIR, SSA and the VM can run the example. The IR and bytecode show distinct `tcp.receive` and `tcp.receive_exact` operations. In Rust, `Network::last_report()` exposes the last operation, registration index, caller NodeId, SourceId and span, counts, EOF and failure. The program owns the received bytes. The runtime reserves the result array before reading from the socket. Exceeding the array heap limit stops execution at reservation.
 
+## Read the order and source location of socket operations
+
+```sh
+cerune run examples/network/echo.ceru --tcp-config tcp.json --trace echo.jsonl --trace-tcp
+```
+
+Each `tcp` event records a completed call in execution order (`seq`). The fields `node`, `file`, `start` and `end` identify the calling expression. The endpoint is its registration index or `null` for an unregistered name. The trace omits names, addresses and payloads.
+
+When the peer sends two reply bytes and ends its output, the example records:
+
+| Operation | Requested bytes | Transferred bytes | EOF |
+| --- | ---: | ---: | --- |
+| connect | 0 | 0 | false |
+| receive | 100 | 1 | false |
+| send | 4 | 4 | false |
+| receive_exact | 4 | 2 | true |
+| disconnect | 0 | 0 | false |
+
+The status comes from the operation's result. If the peer keeps the connection open after two bytes, the exact read reports `TimedOut`, two bytes transferred and `eof = false`. Reaching the trace limit lets the program continue. With `--trace-db` the same file shows whether a transaction committed before the reply.
+
+Use the same options for HIR, MIR, SSA and the VM. For generated code, emit with `--with-trace`. Pass the trace settings to the WAT reference host or between `--cerune-runtime-v1` and `--` on a C, LLVM, QBE or Native executable. Link the C file from `emit-trace-runtime` for LLVM, QBE and Native. Instrumented TCP executables need the matching TCP runtime with `cerune_tcp_v1_trace_row`.
+
 ## Running a generated client
 
 Generated C, LLVM and QBE call the same Rust runtime as HIR, MIR, SSA and the VM. The commands below build [echo.ceru](../../examples/network/echo.ceru) on x86-64 Linux GNU. The peer sends a one-byte greeting, waits for four bytes, then echoes them.

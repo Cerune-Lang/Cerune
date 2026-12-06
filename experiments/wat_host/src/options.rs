@@ -13,7 +13,7 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
     let usage = concat!(
         "usage: cerune-wat-host <module.wat|module.wasm> ",
         "[--file-root <directory>] [--db-config <json>] [--process-target <triple>] ",
-        "[--process-config <json>] [--tcp-config <json>] [--trace <new-file> [--trace-db] [--trace-event-limit <n>] [--trace-byte-limit <n>]] -- <program arguments>"
+        "[--process-config <json>] [--tcp-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp] [--trace-event-limit <n>] [--trace-byte-limit <n>]] -- <program arguments>"
     );
     let source = args.next().ok_or(usage)?.into();
     let mut trace = cerune_lang::runtime::trace::file::Options::default();
@@ -27,6 +27,10 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
         if option == "--" {
             delimited = true;
             break;
+        }
+        if option == "--trace-tcp" {
+            trace.include_tcp()?;
+            continue;
         }
         if option == "--trace-db" {
             trace.include_database()?;

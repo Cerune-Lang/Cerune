@@ -16,6 +16,7 @@ pub struct Config {
     path: PathBuf,
     pub events: usize,
     pub database: bool,
+    pub tcp: bool,
     bytes: usize,
 }
 
@@ -25,8 +26,16 @@ pub struct Options {
     events: Option<usize>,
     bytes: Option<usize>,
     database: bool,
+    tcp: bool,
 }
 impl Options {
+    pub fn include_tcp(&mut self) -> Result<(), String> {
+        if self.tcp {
+            return Err("duplicate --trace-tcp".into());
+        }
+        self.tcp = true;
+        Ok(())
+    }
     pub fn include_database(&mut self) -> Result<(), String> {
         if self.database {
             return Err("duplicate --trace-db".into());
@@ -69,10 +78,14 @@ impl Options {
         if self.database && self.path.is_none() {
             return Err("--trace-db requires --trace <new-file>".into());
         }
+        if self.tcp && self.path.is_none() {
+            return Err("--trace-tcp requires --trace <new-file>".into());
+        }
         Ok(self.path.map(|path| Config {
             path,
             events: self.events.unwrap_or(DEFAULT_EVENTS),
             database: self.database,
+            tcp: self.tcp,
             bytes: self.bytes.unwrap_or(DEFAULT_BYTES),
         }))
     }
@@ -119,6 +132,14 @@ enum Kind<S> {
     Stop {
         code: S,
     },
+    Tcp {
+        operation: S,
+        endpoint: Option<usize>,
+        requested: u64,
+        transferred: u64,
+        eof: bool,
+        status: S,
+    },
     #[serde(rename = "db-statement")]
     DatabaseStatement {
         index: usize,
@@ -133,6 +154,24 @@ enum Kind<S> {
         failure: Option<crate::runtime::db::Failure>,
         rollback_failure: Option<crate::runtime::db::Failure>,
     },
+}
+impl crate::runtime::net::Report {
+    pub fn fields(&self) -> Fields<&'static str> {
+        positioned(
+            Kind::Tcp {
+                operation: self.operation.name(),
+                endpoint: self.endpoint,
+                requested: self.requested,
+                transferred: self.transferred,
+                eof: self.eof,
+                status: crate::runtime::net::language::status(self.failure),
+            },
+            Site {
+                node: Some(self.origin.node_id),
+                span: self.origin.span,
+            },
+        )
+    }
 }
 impl super::DatabaseEvent {
     pub fn fields(&self) -> Fields<&str> {
@@ -173,6 +212,7 @@ impl super::DatabaseEvent {
 }
 fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
     let (kind, site) = match *event {
+        Event::Tcp(report) => return report.fields(),
         Event::Database(ref event) => return event.fields(),
         Event::Call { function, site } => (
             Kind::Call {

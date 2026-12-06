@@ -468,7 +468,6 @@ impl<'a, 't> Machine<'a, 't> {
                     let value = executor.apply_expr(
                         e,
                         caller,
-                        #[cfg(feature = "sqlite")]
                         self.trace.as_deref_mut(),
                         &frame.bindings,
                         &mut frame.values.drain(base..),

@@ -11,11 +11,34 @@ pub(super) const EXAMPLE: &str = concat!(
     "/examples/network/echo_server.ceru"
 );
 
+// The child must bind its own address. Give each concurrent fixture a different
+// candidate below the usual ephemeral client ports and check it on this host.
+fn listener_address() -> std::net::SocketAddr {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    for _ in 0..128 {
+        let index = std::process::id().wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed));
+        let port = 16000 + (index % 8192) as u16;
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(socket) => return socket.local_addr().unwrap(),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                continue;
+            }
+            Err(e) => panic!("checking loopback port {port}: {e}"),
+        }
+    }
+    panic!("could not select a free TCP listener port for the fixture");
+}
+
 pub(super) fn exchange(command: &mut Command) {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("listeners.json");
-    let reservation = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let address = reservation.local_addr().unwrap();
+    let address = listener_address();
     fs::write(
         &config,
         serde_json::to_vec(&serde_json::json!({
@@ -26,7 +49,6 @@ pub(super) fn exchange(command: &mut Command) {
         .unwrap(),
     )
     .unwrap();
-    drop(reservation);
     let mut child = command
         .arg("--tcp-config")
         .arg(config)
@@ -70,10 +92,41 @@ fn listener_serves_two_connections_on_all_executors() {
         ("run-mir", &["--ssa"]),
         ("run-vm", &[]),
     ] {
+        let dir = tempfile::tempdir().unwrap();
+        let trace = dir.path().join("server.jsonl");
         exchange(
             Command::new(env!("CARGO_BIN_EXE_cerune"))
                 .args([cmd, EXAMPLE])
-                .args(flags),
+                .args(flags)
+                .arg("--trace")
+                .arg(&trace)
+                .arg("--trace-tcp"),
+        );
+        let text = fs::read_to_string(trace).unwrap();
+        let operations: Vec<_> = text
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|row| row["event"] == "tcp")
+            .map(|row| {
+                assert_eq!(row["endpoint"], 0);
+                assert_eq!(row["status"], "Ok");
+                row["operation"].as_str().unwrap().to_owned()
+            })
+            .collect();
+        assert_eq!(
+            operations,
+            [
+                "listen",
+                "accept",
+                "receive_exact",
+                "send",
+                "disconnect",
+                "accept",
+                "receive_exact",
+                "send",
+                "disconnect",
+                "close_listener"
+            ]
         );
     }
 }

@@ -15,13 +15,18 @@ pub(super) fn site_name(o: FailureOrigin) -> String {
     )
 }
 
-pub(super) fn support(m: &Module, out: &mut String) {
+pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
     if !m.has_tcp {
         return;
     }
     let target = m.target.expect("TCP target");
     let windows = target == Target::X86_64PcWindowsMsvc;
-    out.push_str(include_str!("tcp/perform.ssa"));
+    let trace = if with_trace {
+        "  call $cerune_trace_v1_tcp(l %ctx, l $cerune_tcp_v1_trace_row)\n"
+    } else {
+        ""
+    };
+    out.push_str(&include_str!("tcp/perform.ssa").replace("@TRACE@", trace));
     out.push_str(
         &include_str!("tcp/connect.ssa")
             .replace("@OPEN@", if windows { "_wfopen" } else { "fopen" })

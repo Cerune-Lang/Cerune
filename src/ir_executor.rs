@@ -668,7 +668,7 @@ impl Executor<'_, '_> {
         &mut self,
         e: &Expr,
         caller: Option<Origin>,
-        #[cfg(feature = "sqlite")] trace: Option<&mut Trace>,
+        trace: Option<&mut Trace>,
         frame: &Frame,
         values: &mut impl Iterator<Item = Value>,
     ) -> Result<Value> {
@@ -826,6 +826,7 @@ impl Executor<'_, '_> {
                     });
                 crate::runtime::net::language::execute(
                     self.network.as_deref_mut(),
+                    trace,
                     &self.program.type_definitions,
                     outcome_type,
                     *operation,

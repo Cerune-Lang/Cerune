@@ -35,7 +35,7 @@ fn tcp_reply_follows_sqlite_commit_on_each_route() {
         &["run-mir", "--ssa"],
         &["run-vm"],
     ] {
-        check_exchange(&route.join(" "), || {
+        check_exchange(&route.join(" "), true, || {
             let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
             cmd.arg(route[0]).arg(EXAMPLE).args(&route[1..]);
             cmd
@@ -89,7 +89,7 @@ fn registered_packet_store_commits_before_reply_under_the_reviewed_permissions()
         cmd
     };
     for route in ["hir", "mir", "ssa", "vm"] {
-        check_exchange(route, || run("packet-store", route));
+        check_exchange(route, true, || run("packet-store", route));
     }
 
     // The same permissions file also describes table-count, which only requests SQL reads.
@@ -110,7 +110,7 @@ fn registered_packet_store_commits_before_reply_under_the_reviewed_permissions()
     );
 }
 
-fn check_exchange(route: &str, command: impl Fn() -> Command) {
+fn check_exchange(route: &str, trace: bool, command: impl Fn() -> Command) {
     for (input, write, stdout) in [
         (&PACKET[..], true, "4\nOk{}\n"),
         (&PACKET[..], false, "permission-denied\nOk{}\n"),
@@ -178,7 +178,14 @@ fn check_exchange(route: &str, command: impl Fn() -> Command) {
                 let mut extra = [0];
                 assert_eq!(socket.read(&mut extra).unwrap(), 0);
             });
-            let result = command()
+            let trace_path = dir.path().join("packet.jsonl");
+            let mut run = command();
+            if trace {
+                run.arg("--trace")
+                    .arg(&trace_path)
+                    .args(["--trace-tcp", "--trace-db"]);
+            }
+            let result = run
                 .arg("--db-config")
                 .arg(&db)
                 .arg("--tcp-config")
@@ -193,6 +200,43 @@ fn check_exchange(route: &str, command: impl Fn() -> Command) {
             );
             assert_eq!(result.stdout, stdout.as_bytes(), "{route:?}");
             assert!(result.stderr.is_empty());
+            if trace {
+                let text = fs::read_to_string(&trace_path).unwrap();
+                let rows: Vec<serde_json::Value> = text
+                    .lines()
+                    .map(|s| serde_json::from_str(s).unwrap())
+                    .collect();
+                let operations: Vec<_> = rows
+                    .iter()
+                    .filter_map(|row| match row["event"].as_str()? {
+                        "tcp" => row["operation"].as_str(),
+                        "db-statement" => Some("statement"),
+                        "db-transaction" => row["transaction"].as_str(),
+                        _ => None,
+                    })
+                    .collect();
+                let expected_ops: &[&str] = if input.len() < 4 {
+                    &["connect", "receive_exact", "disconnect"][..]
+                } else if write {
+                    &[
+                        "connect",
+                        "receive_exact",
+                        "statement",
+                        "committed",
+                        "send",
+                        "disconnect",
+                    ]
+                } else {
+                    &[
+                        "connect",
+                        "receive_exact",
+                        "statement",
+                        "rolled-back",
+                        "disconnect",
+                    ]
+                };
+                assert_eq!(operations, expected_ops, "{route}");
+            }
             peer.join().unwrap();
         });
         if expected.is_empty() {
@@ -221,7 +265,7 @@ fn wat_client_stores_and_replies_after_commit() {
     let dir = database_directory();
     let artifact = dir.path().join("packet.wat");
     let emit = Command::new(env!("CARGO_BIN_EXE_cerune"))
-        .args(["emit-wat", EXAMPLE, "-o"])
+        .args(["emit-wat", EXAMPLE, "--with-trace", "-o"])
         .arg(&artifact)
         .output()
         .unwrap();
@@ -231,7 +275,7 @@ fn wat_client_stores_and_replies_after_commit() {
         String::from_utf8_lossy(&emit.stderr)
     );
     let host = std::env::var_os("CERUNE_TEST_WAT_HOST").unwrap();
-    check_exchange("emit-wat", || {
+    check_exchange("emit-wat", true, || {
         let mut cmd = Command::new(&host);
         cmd.arg(&artifact);
         cmd
@@ -424,7 +468,7 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
     let saved = moved.join("build").join(name);
     assert_eq!(hash(&saved), digest);
     let executable = moved.join(released["entry"].as_str().unwrap());
-    check_exchange("release native", || {
+    check_exchange("release native", false, || {
         let mut cmd = Command::new(&executable);
         cmd.arg("--cerune-runtime-v1");
         cmd
@@ -455,7 +499,7 @@ fn run_generated_client(command: &str, extension: &str, flags: &[&str]) {
         .path()
         .join(if windows { "packet.exe" } else { "packet" });
     let emit = Command::new(env!("CARGO_BIN_EXE_cerune"))
-        .args([command, EXAMPLE, "--target", &target])
+        .args([command, EXAMPLE, "--target", &target, "--with-trace"])
         .args(flags)
         .arg("-o")
         .arg(&source)
@@ -466,8 +510,23 @@ fn run_generated_client(command: &str, extension: &str, flags: &[&str]) {
         "{}",
         String::from_utf8_lossy(&emit.stderr)
     );
-    link_client(&source, extension, &target, &exe, None);
-    check_exchange(command, || {
+    let runtime = dir.path().join("trace.c");
+    if extension != "c" {
+        let out = Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .args(["emit-trace-runtime", "-o"])
+            .arg(&runtime)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    link_client(
+        &source,
+        extension,
+        &target,
+        &exe,
+        (extension != "c").then_some(runtime.as_path()),
+    );
+    check_exchange(command, true, || {
         let mut cmd = Command::new(&exe);
         cmd.arg("--cerune-runtime-v1");
         cmd

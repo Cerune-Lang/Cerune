@@ -20,6 +20,7 @@ pub enum Event {
     Return { function: FunctionId, site: Site },
     Stop(RuntimeFailure),
     Database(DatabaseEvent),
+    Tcp(super::net::Report),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

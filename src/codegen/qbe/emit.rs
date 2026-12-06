@@ -34,7 +34,7 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
     {
         super::process::entry::support(module, &mut output);
     }
-    super::tcp::support(module, &mut output);
+    super::tcp::support(module, with_trace, &mut output);
     let i64_operations = i64_operations(module);
     super::failure::emit(module, with_trace, &mut output);
     if module.uses_strings {

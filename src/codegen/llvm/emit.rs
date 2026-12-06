@@ -161,7 +161,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     {
         super::process::entry::support(module, &mut output);
     }
-    super::tcp::support(module, &mut output);
+    super::tcp::support(module, with_trace, &mut output);
     for ty in &array_types {
         emit_array_get(ty, module, &mut output);
         output.push('\n');

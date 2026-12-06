@@ -314,7 +314,12 @@ fn run() -> Result<(), String> {
         }
     })
     .map_err(|_| "cannot define db imports")?;
-    tcp::imports(&mut linker).map_err(|_| "cannot define TCP imports")?;
+    tcp::imports(&mut linker, |state| {
+        if let (Some(trace), Some(report)) = (&mut state.trace, state.tcp.last_report()) {
+            trace.record_tcp(*report);
+        }
+    })
+    .map_err(|_| "cannot define TCP imports")?;
     imports(&mut linker).map_err(|_| "cannot define host imports")?;
     let instance = linker
         .instantiate_and_start(&mut store, &module)

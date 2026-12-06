@@ -20,6 +20,7 @@ cargo run --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir 
 | --- | --- |
 | 最初の引数 | 読み込む.watまたは.wasm |
 | `--trace <新規ファイル>` | `emit-wat --with-trace` で生成したモジュールの呼出し・分岐・復帰・停止を実行後に保存。[階乗の例](../../docs/reference/cli.ja.md) |
+| `--trace-tcp` | `--trace` のファイルにTCP操作と転送数を実行順に記録。[記録例](../../docs/design/tcp-client.ja.md#通信の順序とソース位置を読む) |
 | `--trace-event-limit <件数>` / `--trace-byte-limit <バイト数>` | 記録件数と保存サイズの上限。既定は4096件・1 MiB |
 | --file-root directory | 実行前に開く作業ディレクトリ。省略時は未設定 |
 | `--tcp-config <JSONファイル>` | 接続名・IP・ポートと、送受信の許可・上限を登録。省略時は接続先なし。[TCP実行例](../../docs/design/tcp-client.ja.md#watで動かす) |

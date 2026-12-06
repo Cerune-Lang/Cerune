@@ -223,7 +223,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         ));
     }
     if tcp {
-        output.push_str(&super::tcp::support(module, &support.tcp));
+        output.push_str(&super::tcp::support(module, &support.tcp, module.trace));
     }
     if processes {
         output.push_str(&super::process::support(module, &process_types));
@@ -336,7 +336,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     if module.trace {
         writeln!(
             output,
-            "#define CERUNE_HAS_DATABASE_TRACE 1\n#define CERUNE_HAS_DATABASE_CONFIG {}\n#define CERUNE_HAS_FILE_ROOT {}\n#define CERUNE_HAS_PROCESS_CONFIG {}\n#define CERUNE_HAS_TCP_CONFIG {}",
+            "#define CERUNE_HAS_TCP_TRACE 1\n#define CERUNE_HAS_DATABASE_TRACE 1\n#define CERUNE_HAS_DATABASE_CONFIG {}\n#define CERUNE_HAS_FILE_ROOT {}\n#define CERUNE_HAS_PROCESS_CONFIG {}\n#define CERUNE_HAS_TCP_CONFIG {}",
             u8::from(database),
             u8::from(files),
             u8::from(processes), u8::from(tcp)

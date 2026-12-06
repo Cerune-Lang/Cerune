@@ -153,6 +153,7 @@ pub struct Outcome {
 #[derive(Default)]
 pub struct Network {
     targets: BTreeMap<String, Target>,
+    include_in_trace: bool,
     last: Option<Report>,
 }
 
@@ -267,6 +268,11 @@ impl Network {
                 .unwrap_or(0),
             _ => 0,
         }
+    }
+
+    /// Include completed socket operations in the executor's bounded event log.
+    pub fn set_trace_enabled(&mut self, enabled: bool) {
+        self.include_in_trace = enabled;
     }
 
     pub fn last_report(&self) -> Option<&Report> {

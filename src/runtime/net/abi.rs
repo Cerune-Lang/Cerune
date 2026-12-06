@@ -61,6 +61,26 @@ struct ReportV1 {
     origin: Site,
     result: ResultV1,
 }
+// All variable fields are fixed-width integers or names of ABI operations and statuses.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn cerune_tcp_v1_trace_row(
+    ctx: *const Network,
+    user: *mut std::ffi::c_void,
+    record: Option<extern "C" fn(*mut std::ffi::c_void, *const u8, usize) -> u32>,
+) -> u32 {
+    let (Some(report), Some(record)) = (
+        (unsafe { ctx.as_ref() }).and_then(Network::last_report),
+        record,
+    ) else {
+        return INVALID;
+    };
+    let mut row = std::io::Cursor::new([0u8; 512]);
+    if serde_json::to_writer(&mut row, &report.fields()).is_err() {
+        return 2;
+    }
+    record(user, row.get_ref().as_ptr(), row.position() as usize);
+    0
+}
 #[unsafe(no_mangle)]
 unsafe extern "C" fn cerune_tcp_v1_last_report(ctx: *const Network, out: *mut ReportV1) -> u32 {
     let Some(net) = (unsafe { ctx.as_ref() }) else {

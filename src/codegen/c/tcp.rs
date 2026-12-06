@@ -17,7 +17,7 @@ pub(super) fn site(origin: Origin, out: &mut String) {
     super::failure::literal(origin, out);
     out.push('}');
 }
-pub(super) fn support(m: &Module, types: &[usize]) -> String {
+pub(super) fn support(m: &Module, types: &[usize], with_trace: bool) -> String {
     let (target, guard) = match m.process_target.expect("TCP requires a target") {
         Target::X86_64PcWindowsMsvc => (1, "!defined(_WIN32) || !defined(_M_X64)"),
         Target::X86_64UnknownLinuxGnu => (2, "!defined(__linux__) || !defined(__x86_64__)"),
@@ -26,7 +26,12 @@ pub(super) fn support(m: &Module, types: &[usize]) -> String {
         "\n#if {guard}\n#error Cerune_TCP_runtime_target_mismatch\n#endif\n#define CERUNE_TCP_TARGET {target}\n"
     );
     out.push_str(include_str!("../../runtime/net/abi/cerune_tcp_v1.h"));
-    out.push_str(include_str!("tcp/runtime.c.inc"));
+    let trace = if with_trace {
+        "    cerune_trace_tcp(cerune_tcp_context, cerune_tcp_v1_trace_row);\n"
+    } else {
+        ""
+    };
+    out.push_str(&include_str!("tcp/runtime.c.inc").replace("@TRACE@", trace));
     for &id in types {
         let result = super::emit::c_type(&Type::Named(id), m);
         let field = super::lower::storage_field_name;

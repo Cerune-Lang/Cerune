@@ -12,11 +12,12 @@ pub(super) struct Capture {
 
 enum Events {
     Sites(BoundedEvents<usize>),
-    WithDatabase(BoundedEvents<Entry>),
+    WithRuntime(BoundedEvents<Entry>),
 }
 
 enum Entry {
     Site(usize),
+    Tcp(cerune_lang::runtime::net::Report),
     Database(DatabaseEvent),
 }
 
@@ -30,7 +31,7 @@ impl From<DatabaseEvent> for Entry {
 #[serde(untagged)]
 enum Saved<'a> {
     Site(&'a Fields<String>),
-    Database(Fields<&'a str>),
+    Runtime(Fields<&'a str>),
 }
 
 impl Capture {
@@ -59,8 +60,8 @@ impl Capture {
         if sites.iter().any(|site| !site.is_control_flow()) {
             return Err("invalid trace site record: expected a control-flow event".into());
         }
-        let events = if config.database {
-            Events::WithDatabase(BoundedEvents::new(config.events))
+        let events = if config.database || config.tcp {
+            Events::WithRuntime(BoundedEvents::new(config.events))
         } else {
             Events::Sites(BoundedEvents::new(config.events))
         };
@@ -77,7 +78,7 @@ impl Capture {
         }
         match &mut self.events {
             Events::Sites(events) => events.record(id),
-            Events::WithDatabase(events) => events.record(Entry::Site(id)),
+            Events::WithRuntime(events) => events.record(Entry::Site(id)),
         }
         Ok(())
     }
@@ -86,8 +87,17 @@ impl Capture {
         origin: cerune_lang::runtime::output::Origin,
         report: &cerune_lang::runtime::db::Report,
     ) {
-        if let Events::WithDatabase(events) = &mut self.events {
+        if self.config.database
+            && let Events::WithRuntime(events) = &mut self.events
+        {
             events.record_database(origin, report);
+        }
+    }
+    pub fn record_tcp(&mut self, report: cerune_lang::runtime::net::Report) {
+        if self.config.tcp
+            && let Events::WithRuntime(events) = &mut self.events
+        {
+            events.record(Entry::Tcp(report));
         }
     }
     pub fn save(&self) -> Result<(), String> {
@@ -98,12 +108,13 @@ impl Capture {
                         &self.sites[events.events()[i]]
                     })
             }
-            Events::WithDatabase(events) => self.config.save_rows(
+            Events::WithRuntime(events) => self.config.save_rows(
                 events.events().len(),
                 events.incomplete(),
                 |i| match &events.events()[i] {
                     Entry::Site(id) => Saved::Site(&self.sites[*id]),
-                    Entry::Database(event) => Saved::Database(event.fields()),
+                    Entry::Database(event) => Saved::Runtime(event.fields()),
+                    Entry::Tcp(report) => Saved::Runtime(report.fields()),
                 },
             ),
         }

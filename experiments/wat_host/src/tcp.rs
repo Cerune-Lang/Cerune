@@ -1,7 +1,10 @@
 use cerune_lang::runtime::net::wasm::Session;
 use wasmi::{Caller, Error, Linker};
 
-pub fn imports<T: AsMut<Session> + 'static>(linker: &mut Linker<T>) -> Result<(), Error> {
+pub fn imports<T: AsMut<Session> + 'static>(
+    linker: &mut Linker<T>,
+    completed: impl Fn(&mut T) + Send + Sync + 'static,
+) -> Result<(), Error> {
     linker.func_wrap(
         "cerune",
         "tcp_begin_v1",
@@ -32,8 +35,14 @@ pub fn imports<T: AsMut<Session> + 'static>(linker: &mut Linker<T>) -> Result<()
     linker.func_wrap(
         "cerune",
         "tcp_execute_v1",
-        |mut c: Caller<'_, T>, reserved: i64| {
-            c.data_mut().as_mut().execute(reserved).map_err(Error::new)
+        move |mut c: Caller<'_, T>, reserved: i64| {
+            let result = c
+                .data_mut()
+                .as_mut()
+                .execute(reserved)
+                .map_err(Error::new)?;
+            completed(c.data_mut());
+            Ok::<_, Error>(result)
         },
     )?;
     linker.func_wrap(

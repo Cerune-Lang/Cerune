@@ -1151,6 +1151,7 @@ fn execute_until_event(
                 let definitions = crate::bytecode::runtime_types(&program.type_definitions);
                 let value = language::execute(
                     input.network.as_deref_mut(),
+                    input.trace.as_mut(),
                     &definitions,
                     crate::ir::TypeId(*outcome_type),
                     *operation,

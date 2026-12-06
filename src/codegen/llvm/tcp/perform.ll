@@ -32,7 +32,7 @@ entry:
   %status = call i32 @cerune.tcp.execute(ptr %ctx, i64 %op, %cerune.string %name, i64 %count, %cerune.string %bytes, ptr %site, ptr %received, i64 %capacity, ptr %result)
   call void @free(ptr %sent)
   call void @cerune.tcp.check(i32 %status, ptr %origin)
-  %transferred.ptr = getelementptr %cerune.tcp.result, ptr %result, i32 0, i32 2
+@TRACE@  %transferred.ptr = getelementptr %cerune.tcp.result, ptr %result, i32 0, i32 2
   %transferred = load i64, ptr %transferred.ptr
   %some = icmp eq i64 %op, 3
   %exact = icmp eq i64 %op, 4

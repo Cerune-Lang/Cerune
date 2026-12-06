@@ -1,5 +1,6 @@
 #ifndef CERUNE_TCP_V1_H
 #define CERUNE_TCP_V1_H
+#include <stddef.h>
 #include <stdint.h>
 
 enum cerune_tcp_operation_v1 {
@@ -40,4 +41,7 @@ uint32_t cerune_tcp_v1_execute(cerune_tcp_context_v1 *ctx, uint64_t operation,
     cerune_tcp_origin_v1 site, uint8_t *receive, uint64_t capacity, cerune_tcp_result_v1 *out);
 /* Returns 4 before the first operation. Reading a report performs no socket I/O. */
 uint32_t cerune_tcp_v1_last_report(const cerune_tcp_context_v1 *ctx, cerune_tcp_report_v1 *out);
+/* Visit the last report's trace-v1 fields once. The bytes are valid during the callback. */
+uint32_t cerune_tcp_v1_trace_row(const cerune_tcp_context_v1 *, void *user,
+    uint32_t (*record)(void *user, const uint8_t *fields, size_t length));
 #endif

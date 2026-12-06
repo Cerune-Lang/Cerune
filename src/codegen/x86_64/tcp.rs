@@ -153,6 +153,12 @@ pub(super) fn emit(
     reserve_result(o, operation, &prefix, reporter);
     pack_bytes(o, operation, argument_offset, &prefix, reporter);
     execute(o, operation);
+    if o.trace_rows.is_some() {
+        let visitor = o.symbol("cerune_tcp_v1_trace_row", Linkage::External);
+        o.emit(Opcode::Lea64, [Operand::RipRelative(visitor), r64(0)]);
+        let ctx = local(o, "cerune_tcp_context");
+        call(o, "cerune_trace_v1_tcp", &[ctx, r64(0)]);
+    }
     if reading {
         unpack_bytes(o, &prefix);
     }

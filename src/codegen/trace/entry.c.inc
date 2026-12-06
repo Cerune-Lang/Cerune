@@ -4,6 +4,9 @@
 #ifndef CERUNE_HAS_DATABASE_TRACE
 #define CERUNE_HAS_DATABASE_TRACE 0
 #endif
+#ifndef CERUNE_HAS_TCP_TRACE
+#define CERUNE_HAS_TCP_TRACE 0
+#endif
 /* Trace settings belong to the leading runtime marker, never to program arguments. */
 static int cerune_trace_limit(const cerune_trace_char *s, size_t *value) {
     size_t n = 0;
@@ -31,6 +34,13 @@ static int cerune_trace_configure(int *argc, cerune_trace_char **argv) {
             if (seen & 8) return 0;
             seen |= 8;
             cerune_trace_database_enabled = 1;
+            ++i;
+            continue;
+        }
+        if (CERUNE_HAS_TCP_TRACE && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--trace-tcp"))) {
+            if (seen & 16) return 0;
+            seen |= 16;
+            cerune_trace_tcp_enabled = 1;
             ++i;
             continue;
         }
