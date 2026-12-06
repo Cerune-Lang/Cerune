@@ -1,8 +1,10 @@
 //! CLI orchestration; generation and external linking have separate contracts.
+mod archive;
 pub(super) mod file_connection;
 mod generate;
 pub(super) mod link;
 pub(super) mod process_runtime;
+pub(super) mod runtimes;
 use cerune_lang::{codegen::x86_64::Target, runtime::arguments::Limits};
 use std::{fs, path::PathBuf, time::Duration};
 
@@ -11,6 +13,7 @@ struct Options {
     target: Target,
     linker: PathBuf,
     process_runtime: Option<PathBuf>,
+    db_runtime: Option<PathBuf>,
     ssa: bool,
     sources: bool,
     timeout: Duration,
@@ -19,6 +22,7 @@ impl Options {
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
         let (mut output, mut target, mut linker, mut timeout) = (None, None, None, None);
         let mut process_runtime = None;
+        let mut db_runtime = None;
         let (mut ssa, mut sources) = (false, false);
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -37,6 +41,13 @@ impl Options {
                 "--process-runtime" if process_runtime.is_none() => {
                     process_runtime = Some(PathBuf::from(
                         args.next().ok_or("missing process runtime archive")?,
+                    ));
+                }
+                "--db-runtime" if db_runtime.is_none() => {
+                    db_runtime = Some(PathBuf::from(
+                        args.next()
+                            .filter(|s| !s.is_empty() && !s.starts_with("--"))
+                            .ok_or("missing database runtime archive")?,
                     ));
                 }
                 "--ssa" if !ssa => ssa = true,
@@ -66,6 +77,7 @@ impl Options {
             target,
             linker,
             process_runtime,
+            db_runtime,
             ssa,
             sources,
             timeout: timeout.unwrap_or(Duration::from_secs(60)),
@@ -119,6 +131,9 @@ pub(super) fn run(
             "argument_count_limit": limits.max_count, "argument_byte_limit": limits.max_bytes,
             "call_depth_limit": call_depth_limit
         });
+        if let Some(path) = &options.db_runtime {
+            plan["db_runtime"] = serde_json::json!(path);
+        }
         list.record_dependencies(&mut plan);
         let Some(grant) = build.grant else {
             println!(
@@ -157,7 +172,20 @@ pub(super) fn run(
         (Some(_),Some(path))=>Some(process_runtime::snapshot(path,options.target)?),
         (None,None)=>None,
     };
-    let process_record = process.as_ref().map(|p| p.record.clone());
+    match (hir.first_database_span(), options.db_runtime.as_ref()) {
+        (Some(span), None) => {
+            return Err(source.render(&cerune_lang::diagnostic::Diagnostic::new(
+                "SQLite Native build requires --db-runtime <archive>",
+                span,
+            )));
+        }
+        (None, Some(_)) => {
+            return Err("--db-runtime requires a program containing database operations".into());
+        }
+        _ => {}
+    }
+    let (runtimes, archives) =
+        runtimes::Runtimes::snapshot(process, options.db_runtime.as_deref(), options.target)?;
     // No external tools or filesystem output until the shared frontend/generator succeeds.
     let mut generated = generate::prepare(
         &source,
@@ -168,7 +196,7 @@ pub(super) fn run(
         limits,
         call_depth_limit,
     )?;
-    if let Some(p) = process {
+    if runtimes.linked() {
         let runtime = generated
             .files
             .iter_mut()
@@ -176,12 +204,10 @@ pub(super) fn run(
             .unwrap();
         let mut record: serde_json::Value =
             serde_json::from_slice(&runtime.1).map_err(|e| e.to_string())?;
-        record["schema"] = serde_json::json!("cerune-native-runtime-v2");
-        record["policy"] = serde_json::json!(process_runtime::POLICY);
-        record["cerune_runtime"] = serde_json::json!("in-object-and-static-process-archive");
-        record["process_runtime"] = p.record;
+        runtimes.write(&mut record, "cerune-native-runtime", "policy");
+        record["cerune_runtime"] = runtimes.description().into();
         runtime.1 = serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?;
-        generated.files.push((p.name, p.bytes));
+        generated.files.extend(archives);
     }
     fs::create_dir(&options.output)
         .map_err(|e| format!("cannot create native build directory: {e}"))?;
@@ -203,7 +229,7 @@ pub(super) fn run(
         options.target,
         &output,
         options.timeout,
-        process_record.as_ref(),
+        &runtimes,
     );
     write("link-plan.json", request.plan().as_bytes())?;
     let manifest = |status: &str, error: Option<&str>, executable_hash: Option<&str>| {
@@ -229,7 +255,7 @@ pub(super) fn run(
             generated.file_connection,
             error.map(json).unwrap_or("null".into())
         );
-        if project_record.is_some() || process_record.is_some() {
+        if project_record.is_some() || runtimes.linked() {
             let mut record: serde_json::Value =
                 serde_json::from_str(&text).expect("generated manifest JSON");
             if let Some(project) = &project_record {
@@ -238,11 +264,7 @@ pub(super) fn run(
                     record["project"]["executable_sha256"] = hash.into();
                 }
             }
-            if let Some(process) = &process_record {
-                record["schema"] = serde_json::json!("cerune-native-build-v2");
-                record["runtime_policy"] = serde_json::json!(process_runtime::POLICY);
-                record["process_runtime"] = process.clone();
-            }
+            runtimes.write(&mut record, "cerune-native-build", "runtime_policy");
             serde_json::to_string_pretty(&record).expect("generated manifest")
         } else {
             text

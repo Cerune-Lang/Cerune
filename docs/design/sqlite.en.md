@@ -123,6 +123,18 @@ clang target/query.obj target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -lleg
 
 The generated code passes SQL and bound values to SQLite. SQLite returns each row to a generated function that creates the Cerune strings and arrays before commit. If the row exceeds the string or array limit, SQLite rolls back the update and the program reports the source location of the call.
 
+### Build and distribute the Native executable
+
+Use the static archive built above for the same target. This example uses Linux x86-64. Replace `/usr/bin/clang` with the absolute path to the installed Clang driver. On Windows x64, use `x86_64-pc-windows-msvc`, its `cerune_lang.lib`, and `build/program.exe`.
+
+```sh
+cargo run --locked -- build native examples/sqlite/query.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin/clang --db-runtime target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -o target/query-build
+cargo run --locked -- release native target/query-build -o target/query-release
+target/query-release/build/program --cerune-runtime-v1 --db-config db.json --
+```
+
+Build records the archive bytes, SHA-256 and link arguments. Release checks those records and copies the executable and archive. Choose the database and permissions on the destination machine with `--db-config`. A program that also calls subprocesses takes `--process-runtime` as well. To link one archive for both, build it with `--features sqlite-c-abi,process-c-abi` and pass its path to both options.
+
 ### Verify Native calls to the SQLite runtime
 
 The Native ABI probe asks SASHIMI to produce assembly and an object from the same instructions. The test links each with the SQLite runtime, initializes a separate database and executes `UPDATE … RETURNING`. Rejecting the converted row rolls back the update. Running the request again on the same connection commits it. The test also reads back the NodeId, SourceId and byte range. A C driver supplies the SQL and parameters.

@@ -1,6 +1,8 @@
 """Compare generated C, LLVM, QBE, WAT and Native programs with the IR executor on separate SQLite files."""
 from contextlib import closing
 import argparse
+import hashlib
+import shutil
 import json
 import sqlite3
 import subprocess
@@ -145,7 +147,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cerune", type=Path)
     parser.add_argument("--qbe", help="path to the QBE 1.3 executable")
-    parser.add_argument("--route", choices=["c", "llvm", "qbe", "wat", "native-abi", "native-asm", "native-obj"])
+    parser.add_argument("--route", choices=["c", "llvm", "qbe", "wat", "native-abi", "native-asm", "native-obj", "native-build"])
     parser.add_argument("--native-abi", type=Path, help="sqlite_native_abi probe generator")
     parser.add_argument("--wat-host", type=Path)
     parser.add_argument("--cc")
@@ -179,9 +181,100 @@ def main():
         check_route(args)
 
 
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def check_distribution(args, root):
+    arch = args.archive
+    archive_hash = sha256(arch)
+    clang = Path(shutil.which(args.cc)).resolve()
+    windows = args.target.endswith("msvc")
+    statement = TRANSACTION.replace("SECOND_SQL", "SELECT n FROM t WHERE n=?1").replace("FINISH", "Commit")
+    for mixed in (False, True):
+        directory = root / ("mixed" if mixed else "database")
+        directory.mkdir()
+        entry = directory / "app" / "main.ceru" if mixed else directory / "main.ceru"
+        entry.parent.mkdir(exist_ok=True)
+        source = statement
+        if mixed:
+            imports, process = (EXAMPLE.parents[1] / "process_execution/unconfigured.ceru").read_text(encoding="utf-8").split("\n\n", 1)
+            db_imports, body = source.lstrip().split("a: db::Statement", 1)
+            source = imports + "\n" + db_imports + "\nfn child() -> void {\n" + process + "\n}\nfn main() -> void {\na: db::Statement" + body + "\nchild();\n}\n"
+        entry.write_text(source, encoding="utf-8")
+        built, package = directory / "built", directory / "package"
+        build = [args.cerune, "build", "native", entry, "--target", args.target, "--linker", clang, "-o", built]
+        if mixed:
+            manifest_path = directory / "Cerune.toml"
+            manifest_path.write_text('schema = 1\n[project]\nname = "db-app"\n[sources]\nroots = ["app"]\n'
+                                     '[targets.query]\nkind = "application"\nentry = "app/main.ceru"\n', encoding="utf-8")
+            project = [args.cerune, "project", "build", "native", "query", "--manifest", manifest_path]
+            options = ["--target", args.target, "--linker", clang, "-o", built, "--ssa", "--process-runtime", arch]
+            absent = directory / "archive-not-present"
+            preview = run([*project, "--plan", *options, "--db-runtime", absent])
+            assert preview.returncode == 0 and json.loads(preview.stdout)["db_runtime"] == str(absent) and not built.exists(), preview
+            build = [*project, "--allow-read", directory, *options]
+        missing = run(build)
+        assert missing.returncode and b"--db-runtime" in missing.stderr and not built.exists(), missing
+        if not mixed:
+            plain = directory / "plain.ceru"
+            plain.write_text('print("plain");', encoding="utf-8")
+            for command in ([*build, "--db-runtime", arch, "--db-runtime", arch],
+                            [*build[:3], plain, *build[4:], "--db-runtime", arch]):
+                rejected = run(command)
+                assert rejected.returncode and b"--db-runtime" in rejected.stderr and not built.exists(), rejected
+        checked([*build, "--db-runtime", arch])
+        release = [args.cerune, "release", "native", built, "-o", package]
+        checked(release)
+        relocated = directory / "installed"
+        package.rename(relocated)
+        def read(path):
+            return json.loads(path.read_text(encoding="utf-8"))
+        manifest = read(built / "manifest.json")
+        plan = read(built / "link-plan.json")
+        record = manifest["db_runtime"]
+        name = record["archive"]["path"]
+        assert manifest["schema"] == "cerune-native-build-v3" and manifest["ssa"] == mixed
+        assert record["archive"]["sha256"] == archive_hash and record["target"] == args.target
+        assert record["configuration"]["embedded"] is False and plan["inputs"] == ["program.o", name]
+        assert plan["args"].count(name) == 1 and (not mixed or manifest["process_runtime"]["archive"]["path"] == name)
+        for saved in (plan, read(built / "runtime.json"), read(relocated / "runtime-requirements.json"), read(relocated / "release.json")):
+            assert saved["db_runtime"] == record
+        assert sha256(relocated / "build" / name) == archive_hash
+        exe = relocated / "build" / ("program.exe" if windows else "program")
+        ir_path, ir_config = database(directory, "ir", 4096, True)
+        db_path, config = database(directory, "installed", 8192, True)
+        ref = run([args.cerune, "run", entry, "--db-config", ir_config])
+        actual = run([exe, "--cerune-runtime-v1", "--db-config", config, "--"], cwd=relocated)
+        assert actual.returncode == ref.returncode == 0 and actual.stdout == ref.stdout, (ref, actual)
+        assert actual.stdout.startswith(b"before\n2\nafter\n") and (not mixed or b"continued\n" in actual.stdout)
+        for path in (db_path, ir_path):
+            with closing(sqlite3.connect(path)) as conn:
+                assert conn.execute("SELECT n FROM t").fetchall() == [(3,)]
+        plan_path = built / "link-plan.json"
+        original = plan_path.read_bytes()
+        plan["db_runtime"]["configuration"]["embedded"] = True
+        plan_path.write_text(json.dumps(plan), encoding="utf-8")
+        inconsistent = run(release)
+        assert inconsistent.returncode and b"db_runtime" in inconsistent.stderr and not package.exists(), inconsistent
+        plan_path.write_bytes(original)
+        with (built / name).open("ab") as stream:
+            stream.write(b"x")
+        corrupt = run(release)
+        assert corrupt.returncode and b"hash" in corrupt.stderr and not package.exists(), corrupt
+    print(f"{args.target}: built, packaged, relocated and ran SQLite and combined subprocess/SQLite programs")
+
+
 def check_route(args):
     with tempfile.TemporaryDirectory(prefix="cerune-sqlite-") as temp:
         root = Path(temp).resolve()
+        if args.route == "native-build":
+            check_distribution(args, root)
+            return
         if args.route == "native-abi":
             emitted = root / "generated"
             checked([args.native_abi.resolve(), args.target, emitted])

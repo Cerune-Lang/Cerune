@@ -123,6 +123,18 @@ clang target/query.obj target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -lleg
 
 生成コードは SQL と引数を SQLite に渡します。SQLite が行を返すたびに、生成コードが Cerune の文字列と配列に変換します。行を格納すると容量上限を超える場合は、SQLite が更新を取り消し、プログラムは `database::run` の呼出し位置を示して停止します。
 
+### Native の実行ファイルを構築して配布する
+
+先に作ったターゲット用アーカイブを `--db-runtime` に渡します。次は Linux x86-64 の例です。`/usr/bin/clang` は使用する Clang の絶対パスに置き換えてください。Windows x64 では `x86_64-pc-windows-msvc` とその `cerune_lang.lib` を指定します。配布物の実行ファイルは `build/program.exe` です。
+
+```sh
+cargo run --locked -- build native examples/sqlite/query.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin/clang --db-runtime target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -o target/query-build
+cargo run --locked -- release native target/query-build -o target/query-release
+target/query-release/build/program --cerune-runtime-v1 --db-config db.json --
+```
+
+ビルド時にアーカイブの内容・SHA-256・リンク引数を保存します。配布時にはその記録を照合し、実行ファイルとアーカイブをコピーします。DB の場所と操作権限は、配布先で起動するときに `--db-config` で指定します。子プロセス操作も含む場合は `--process-runtime` を併記してください。`--features sqlite-c-abi,process-c-abi` で両方を含むアーカイブを作り、2つの引数に同じパスを渡すと、1ファイルをリンクします。
+
 ### Native の SQLite 呼出しを確かめる
 
 Native の呼出し規約を試すプログラムは、SASHIMI で同じ命令から ASM と Object を生成します。試験ではそれぞれを SQLite runtime とリンクし、同じ初期値を持つ DB で `UPDATE … RETURNING` を実行します。変換を拒否したときの取消し、同じ接続で再実行したときの確定、文の NodeId・SourceId・バイト範囲を照合します。SQL と引数は C の試験用プログラムが渡します。
