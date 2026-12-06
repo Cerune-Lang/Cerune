@@ -25,7 +25,7 @@ Each `Statement` contains one SQL statement. `?1` refers to the first bound para
 
 ## Connections and transactions
 
-The host supplies an absolute path to an existing file or opens a dedicated memory database. The file owner controls the parent directory used by SQLite for journal and related files.
+The host supplies an absolute path to an existing file with no symlinks in the path or opens a dedicated memory database. The file owner controls the parent directory used by SQLite for journal and related files.
 
 | Permission | Operations checked during preparation |
 | --- | --- |
