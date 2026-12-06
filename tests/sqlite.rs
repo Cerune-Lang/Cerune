@@ -457,7 +457,7 @@ fn source_query_runs_on_ir_and_preserves_the_call_site() {
 #[test]
 fn cli_uses_only_the_explicit_database_and_reports_a_denied_write_in_cerune() {
     use std::process::Command;
-    let temp = tempfile::tempdir().unwrap();
+    let temp = database_directory();
     let db = temp.path().join("data.sqlite");
     let config = temp.path().join("read.json");
     let app = temp.path().join("write.ceru");
