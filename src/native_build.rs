@@ -202,7 +202,7 @@ pub(super) fn run(
         process_record.as_ref(),
     );
     write("link-plan.json", request.plan().as_bytes())?;
-    let manifest = |status: &str, error: Option<&str>| {
+    let manifest = |status: &str, error: Option<&str>, executable_hash: Option<&str>| {
         let text = format!(
             "{{\n  \"schema\":\"cerune-native-build-v1\",\n  \"status\":{},\n  \"cerune_version\":{},\n  \"route\":\"native\",\n  \"target\":{},\n  \"executable\":{},\n  \"executed\":false,\n  \"optimization_passes\":[],\n  \"ssa\":{},\n  \"string_heap_limit\":{},\n  \"array_heap_limit\":{},\n  \"argument_count_limit\":{},\n  \"call_depth_limit\":{},\n  \"argument_byte_limit\":{},\n  \"sources_included\":{},\n  \"artifacts\":[{}],\n  \"link_plan\":\"link-plan.json\",\n  \"link_result\":\"link-result.json\",\n  \"runtime_policy\":\"target-system-runtime\",\n  \"file_connection\":{},\n  \"error\":{}\n}}\n",
             json(status),
@@ -230,6 +230,9 @@ pub(super) fn run(
                 serde_json::from_str(&text).expect("generated manifest JSON");
             if let Some(project) = &project_record {
                 record["project"] = project.clone();
+                if let Some(hash) = executable_hash {
+                    record["project"]["executable_sha256"] = hash.into();
+                }
             }
             if let Some(process) = &process_record {
                 record["schema"] = serde_json::json!("cerune-native-build-v2");
@@ -241,17 +244,43 @@ pub(super) fn run(
             text
         }
     };
-    write("manifest.json", manifest("building", None).as_bytes())?;
+    write("manifest.json", manifest("building", None, None).as_bytes())?;
     let result = request.execute();
     // A failed link remains inspectable, and is never described as a successful build.
+    let result = result.and_then(|()| {
+        if project_record.is_none() {
+            return Ok(None);
+        }
+        use sha2::{Digest, Sha256};
+        let mut executable =
+            fs::File::open(output.join(request.executable)).map_err(|e| e.to_string())?;
+        let mut digest = Sha256::new();
+        let mut buffer = [0; 8192];
+        loop {
+            let n = std::io::Read::read(&mut executable, &mut buffer).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            digest.update(&buffer[..n]);
+        }
+        Ok(Some(
+            digest
+                .finalize()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+        ))
+    });
     let contents = match &result {
-        Ok(()) => manifest("success", None),
-        Err(e) => manifest("failed", Some(e)),
+        Ok(hash) => manifest("success", None, hash.as_deref()),
+        Err(e) => manifest("failed", Some(e), None),
     };
     write("manifest.tmp", contents.as_bytes())?;
     fs::rename(output.join("manifest.tmp"), output.join("manifest.json"))
         .map_err(|e| e.to_string())?;
-    result.map_err(|e| format!("{e}; build records: {}", output.display()))
+    result
+        .map(|_| ())
+        .map_err(|e| format!("{e}; build records: {}", output.display()))
 }
 
 fn json(text: &str) -> String {

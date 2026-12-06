@@ -220,7 +220,7 @@ impl Request {
 }
 
 // Successful process exit is insufficient: require the selected executable format.
-fn validate(path: &Path, target: Target) -> Result<(), String> {
+pub(crate) fn validate(path: &Path, target: Target) -> Result<(), String> {
     let invalid =
         || "invalid-link-output: expected an x86-64 executable for the explicit target".to_owned();
     let metadata = fs::symlink_metadata(path).map_err(|_| invalid())?;

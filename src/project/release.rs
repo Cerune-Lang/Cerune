@@ -1,4 +1,7 @@
 //! Resolve a Native distribution plan using only the three named manifests.
+#[cfg(any(unix, windows))]
+pub mod verify;
+
 use super::{manifest_directory, read_manifest, read_targets, testing};
 use cerune_lang::codegen::x86_64::Target;
 use serde::Deserialize;
@@ -21,14 +24,25 @@ struct Native {
 }
 
 pub fn plan(project: &Path, tests: &Path, release: &Path, target: Target) -> Result<Value, String> {
+    let targets = read_targets(project)?;
+    let test_plan = testing::plan_for(&targets, tests)?;
+    resolve(project, tests, release, target, &targets, &test_plan).map(|(_, plan)| plan)
+}
+
+fn resolve(
+    project: &Path,
+    tests: &Path,
+    release: &Path,
+    target: Target,
+    targets: &super::TargetList,
+    test_plan: &testing::TestPlan,
+) -> Result<(Native, Value), String> {
     let manifest: Manifest = read_manifest(release, "release")?;
     if manifest.schema != 1 {
         return Err("unsupported release schema (expected 1)".into());
     }
     let native = manifest.native;
-    let targets = read_targets(project)?;
     let app = targets.application(&native.application)?;
-    let test_plan = testing::plan_for(&targets, tests)?;
     if !native.required_tests.contains(&native.candidate_test) {
         return Err("candidate-test must name one of the required-tests".into());
     }
@@ -65,11 +79,12 @@ pub fn plan(project: &Path, tests: &Path, release: &Path, target: Target) -> Res
             "stdin": planned.case.stdin, "expect": planned.case.expect,
         }));
     }
-    Ok(json!({
+    let plan = json!({
         "schema": "cerune-project-release-plan-v1", "route": "native", "target": target.triple(),
         "project": targets.project.name, "application": native.application, "entry": app.entry,
         "manifests": { "project": project, "tests": tests, "release": release },
         "source_read": { "directory": manifest_directory(project), "roots": targets.roots },
         "required_tests": required, "candidate": candidate_run
-    }))
+    });
+    Ok((native, plan))
 }

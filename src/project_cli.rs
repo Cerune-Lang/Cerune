@@ -107,7 +107,7 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         return plan(&args[1..], json);
     }
     if args.first().is_some_and(|s| s == "release") {
-        return release_plan(&args[1..], json);
+        return release_command(&args[1..], json);
     }
     if args.first().is_some_and(|s| s == "test") {
         return test(&args[1..], json);
@@ -289,8 +289,8 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn release_plan(args: &[String], compact: bool) -> Result<(), String> {
-    const USAGE: &str = "usage: cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]";
+fn release_command(args: &[String], compact: bool) -> Result<(), String> {
+    const USAGE: &str = "usage: cerune project release (plan | verify) --manifest <path> --tests <path> --release <path> --target <triple> [verify: --allow-read <project-directory> --build <directory> --receipt <new-file>] [--json]";
     let [
         action,
         manifest,
@@ -301,12 +301,12 @@ fn release_plan(args: &[String], compact: bool) -> Result<(), String> {
         release,
         target_flag,
         triple,
+        rest @ ..,
     ] = args
     else {
         return Err(USAGE.into());
     };
-    if action != "plan"
-        || manifest != "--manifest"
+    if manifest != "--manifest"
         || tests_flag != "--tests"
         || release_flag != "--release"
         || target_flag != "--target"
@@ -315,16 +315,29 @@ fn release_plan(args: &[String], compact: bool) -> Result<(), String> {
     }
     let target = cerune_lang::codegen::x86_64::Target::parse(triple)
         .ok_or("unsupported native release target")?;
-    let plan = project::release::plan(
-        Path::new(project),
-        Path::new(tests),
-        Path::new(release),
-        target,
-    )?;
+    let (project, tests, release) = (Path::new(project), Path::new(tests), Path::new(release));
+    let report = match (action.as_str(), rest) {
+        ("plan", []) => project::release::plan(project, tests, release, target)?,
+        #[cfg(any(unix, windows))]
+        ("verify", [allow, grant, build_flag, build, output, receipt])
+            if allow == "--allow-read" && build_flag == "--build" && output == "--receipt" =>
+        {
+            project::release::verify::run(
+                project,
+                tests,
+                release,
+                target,
+                Path::new(grant),
+                Path::new(build),
+                Path::new(receipt),
+            )?
+        }
+        _ => return Err(USAGE.into()),
+    };
     if compact {
-        println!("{plan}");
+        println!("{report}");
     } else {
-        println!("{plan:#}");
+        println!("{report:#}");
     }
     Ok(())
 }

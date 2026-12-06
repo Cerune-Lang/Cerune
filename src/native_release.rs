@@ -10,9 +10,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const FILE_LIMIT: u64 = 128 * 1024 * 1024;
+pub(crate) const FILE_LIMIT: u64 = 128 * 1024 * 1024;
 const TOTAL_LIMIT: u64 = 512 * 1024 * 1024;
-const JSON_LIMIT: usize = 16 * 1024 * 1024;
+pub(crate) const JSON_LIMIT: usize = 16 * 1024 * 1024;
 const BASE: &[&str] = &[
     "program.ceir",
     "program.mir.txt",
@@ -206,7 +206,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
     // Written last: no success marker for partial packaging failures.
     write(&output.join("release.json"), &release)
 }
-fn is_link(metadata: &fs::Metadata) -> bool {
+pub(crate) fn is_link(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -216,7 +216,7 @@ fn is_link(metadata: &fs::Metadata) -> bool {
     }
     metadata.file_type().is_symlink()
 }
-fn read(path: &Path, remaining: &mut u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read(path: &Path, remaining: &mut u64) -> Result<Vec<u8>, String> {
     let metadata = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !metadata.is_file() || is_link(&metadata) {
         return Err(format!(
@@ -257,7 +257,7 @@ fn parse(bytes: &[u8]) -> Result<Value, String> {
 fn encoded(value: &Value) -> Result<Vec<u8>, String> {
     serde_json::to_vec_pretty(value).map_err(|e| e.to_string())
 }
-fn hash(bytes: &[u8]) -> String {
+pub(crate) fn hash(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(64);
     for byte in Sha256::digest(bytes) {
@@ -274,7 +274,9 @@ fn require(value: &Value, key: &str, expected: Value) -> Result<(), String> {
     }
     Ok(())
 }
-fn validate_manifest(m: &Value) -> Result<(Target, &'static str, BTreeSet<String>), String> {
+pub(crate) fn validate_manifest(
+    m: &Value,
+) -> Result<(Target, &'static str, BTreeSet<String>), String> {
     let process = match m["schema"].as_str() {
         Some("cerune-native-build-v1") => false,
         Some("cerune-native-build-v2") => true,

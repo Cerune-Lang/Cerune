@@ -209,3 +209,174 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
     assert!(!invalid.status.success());
     assert!(invalid.stdout.is_empty());
 }
+
+fn verify_project(root: &Path, receipt: &str, extra: &[&str]) -> Output {
+    output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(root)
+            .args([
+                "project",
+                "release",
+                "verify",
+                "--manifest",
+                "Cerune.toml",
+                "--tests",
+                "Cerune.test.toml",
+                "--release",
+                "Cerune.release.toml",
+                "--target",
+                target(),
+                "--allow-read",
+                ".",
+                "--build",
+                "built",
+                "--receipt",
+                receipt,
+            ])
+            .args(extra)
+            .arg("--json"),
+        root,
+    )
+}
+
+#[test]
+fn verifies_required_routes_and_replays_the_two_native_applications() {
+    let Some(clang) = driver() else {
+        return;
+    };
+    for (example, app, input, expected, runs) in [
+        ("project", "count", "", "-1\n", 6),
+        ("project_line_size", "line-size", "桜\r\n", "5\n", 3),
+    ] {
+        let scratch = Scratch::new();
+        let root = &scratch.0;
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples")
+            .join(example);
+        let sources: &[&str] = if app == "count" {
+            &[
+                "src/main.ceru",
+                "src/counter.ceru",
+                "tests/count.ceru",
+                "tests/overflow.ceru",
+            ]
+        } else {
+            &["app/measure.ceru"]
+        };
+        for name in ["Cerune.toml", "Cerune.test.toml", "Cerune.release.toml"]
+            .into_iter()
+            .chain(sources.iter().copied())
+        {
+            let dest = root.join(name);
+            fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            fs::copy(fixture.join(name), dest).unwrap();
+        }
+        let built = root.join("built");
+        success(&output(
+            &mut project_build(root, app, &["--allow-read", "."], &clang),
+            root,
+        ));
+        let out = verify_project(root, "receipt.json", &[]);
+        success(&out);
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&text(root, "receipt.json")).unwrap(),
+            report
+        );
+        assert_eq!(report["schema"], "cerune-project-release-verification-v1");
+        let observed = report["required_runs"].as_array().unwrap();
+        assert_eq!(observed.len(), runs);
+        assert!(observed.iter().all(|run| run["result"]["status"] == "PASS"));
+        let candidate = &report["candidate"];
+        assert_eq!(candidate["stdin"], input);
+        assert_eq!(
+            candidate["observed"],
+            serde_json::json!({"exit_code":0,"stdout":expected,"stderr":""})
+        );
+        let build_manifest = text(&built, "manifest.json");
+        let record: Value = serde_json::from_str(&build_manifest).unwrap();
+        assert_eq!(candidate["sha256"], record["project"]["executable_sha256"]);
+        if app == "count" {
+            for run in &observed[2..] {
+                assert_eq!(run["result"]["stop"]["code"], "integer-overflow");
+                assert_eq!(run["result"]["stop"]["line"], 1);
+                assert_eq!(run["result"]["stop"]["column"], 41);
+                assert_eq!(run["result"]["stdout_bytes"], 9);
+            }
+            // All source-level cases still pass, but this native build stops inside main.
+            fs::rename(&built, root.join("first-build")).unwrap();
+            let limited = output(
+                Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .current_dir(root)
+                    .args([
+                        "project",
+                        "build",
+                        "native",
+                        "count",
+                        "--manifest",
+                        "Cerune.toml",
+                        "--allow-read",
+                        ".",
+                        "--target",
+                        target(),
+                        "--linker",
+                    ])
+                    .arg(&clang)
+                    .args(["-o", "built", "--call-depth-limit", "1"]),
+                root,
+            );
+            success(&limited);
+            let mismatched = verify_project(root, "failed.json", &[]);
+            assert!(!mismatched.status.success());
+            assert!(
+                String::from_utf8_lossy(&mismatched.stderr).contains("candidate stdout differs"),
+                "{mismatched:?}"
+            );
+            assert!(!root.join("failed.json").exists());
+            continue;
+        }
+
+        let original = text(root, "receipt.json");
+        assert!(!verify_project(root, "receipt.json", &[]).status.success());
+        assert_eq!(original, text(root, "receipt.json"));
+
+        let reject = |args: &[&str], diagnostic: &str| {
+            let out = verify_project(root, "failed.json", args);
+            assert!(!out.status.success());
+            assert!(out.stdout.is_empty());
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(diagnostic),
+                "{out:?}"
+            );
+            assert!(!root.join("failed.json").exists());
+        };
+        reject(&["--case", "utf8-line"], "usage");
+        let release = text(root, "Cerune.release.toml");
+        fs::write(
+            root.join("Cerune.release.toml"),
+            release.replace("\"eof\"", "\"absent\""),
+        )
+        .unwrap();
+        reject(&[], "unknown required test");
+        fs::write(root.join("Cerune.release.toml"), release).unwrap();
+        let cases = text(root, "Cerune.test.toml");
+        fs::write(root.join("Cerune.test.toml"), cases.replace("0\\n", "1\\n")).unwrap();
+        reject(&[], "required case eof");
+        fs::write(root.join("Cerune.test.toml"), cases).unwrap();
+        fs::write(
+            built.join("manifest.json"),
+            build_manifest.replace("\"line-size\"", "\"other\""),
+        )
+        .unwrap();
+        reject(&[], "planned project");
+        fs::write(built.join("manifest.json"), &build_manifest).unwrap();
+        let source = text(root, "app/measure.ceru");
+        fs::write(root.join("app/measure.ceru"), format!("{source}\n")).unwrap();
+        reject(&[], "different sources");
+        fs::write(root.join("app/measure.ceru"), source).unwrap();
+        let mut bytes = fs::read(exe(&built)).unwrap();
+        bytes.push(0);
+        fs::write(exe(&built), bytes).unwrap();
+        reject(&[], "linked executable SHA-256");
+    }
+}
