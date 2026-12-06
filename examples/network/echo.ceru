@@ -17,9 +17,11 @@ fn exchange() -> void {
     if (reply.status != tcp::Status::Ok {}) { print(reply.status); }
 }
 
-opened: = tcp::connect("echo");
-if (opened.status == tcp::Status::Ok {}) {
-    exchange();
-    closed: = tcp::disconnect("echo");
-    print(closed.status);
-} else { print(opened.status); }
+fn main() -> void {
+    opened: = tcp::connect("echo");
+    if (opened.status == tcp::Status::Ok {}) {
+        exchange();
+        closed: = tcp::disconnect("echo");
+        print(closed.status);
+    } else { print(opened.status); }
+}

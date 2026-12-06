@@ -339,7 +339,7 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
     let candidate = read_json(&receipt);
     assert_eq!(
         candidate["candidate"]["observed"]["stdout"],
-        "Unregistered{}\n"
+        "invalid-sql\nOk{}\n"
     );
     let routes: Vec<_> = candidate["required_runs"]
         .as_array()
@@ -350,10 +350,7 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
             r["route"].as_str().unwrap()
         })
         .collect();
-    assert_eq!(
-        routes,
-        ["hir", "mir", "ssa", "vm", "hir", "mir", "ssa", "vm"]
-    );
+    assert_eq!(routes, ["hir", "mir", "ssa", "vm"].repeat(4));
     let package = Command::new(compiler)
         .args(["project", "release", "package", "--receipt"])
         .arg(&receipt)
@@ -375,6 +372,37 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
         distribution["extracted"]["observed"],
         candidate["candidate"]["observed"]
     );
+    assert_eq!(
+        distribution["schema"],
+        "cerune-project-release-distribution-v3"
+    );
+    assert_eq!(
+        distribution["extracted"]["tcp"],
+        candidate["candidate"]["tcp"]
+    );
+    assert_eq!(
+        distribution["extracted"]["sqlite"],
+        candidate["candidate"]["sqlite"]
+    );
+    let mut modified = candidate.clone();
+    modified["required_runs"][0]["tcp"] = candidate["candidate"]["tcp"].clone();
+    fs::write(&receipt, serde_json::to_vec(&modified).unwrap()).unwrap();
+    let invalid_archive = root.join("mismatch.tar.gz");
+    let mismatch = Command::new(compiler)
+        .args(["project", "release", "package", "--receipt"])
+        .arg(&receipt)
+        .arg("--build")
+        .arg(&built)
+        .arg("--archive")
+        .arg(&invalid_archive)
+        .output()
+        .unwrap();
+    assert!(!mismatch.status.success());
+    assert!(
+        String::from_utf8_lossy(&mismatch.stderr).contains("lacks matching results"),
+        "{mismatch:?}"
+    );
+    assert!(!invalid_archive.exists());
     let compressed = flate2::read::GzDecoder::new(fs::File::open(&archive_path).unwrap());
     tar::Archive::new(compressed).unpack(&moved).unwrap();
     let released = read_json(&moved.join("release.json"));

@@ -1,6 +1,6 @@
 //! Named TCP clients for an execution. Reading a report never touches a socket.
 use super::output::Origin;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     io::{self, Read, Write},
@@ -16,7 +16,7 @@ pub mod wasm;
 pub(crate) const MAX_NAME_BYTES: usize = 256;
 pub(crate) const READ_CHUNK: usize = 8192;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Endpoint {
     pub name: String,
@@ -131,7 +131,7 @@ pub struct Network {
     last: Option<Report>,
 }
 
-pub(crate) fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= MAX_NAME_BYTES && !name.chars().any(char::is_control)
 }
 

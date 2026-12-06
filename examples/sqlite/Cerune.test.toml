@@ -20,3 +20,36 @@ limits = { statements = 1, sql_bytes = 160, parameters = 1, parameter_bytes = 16
 [tests.empty-catalog.expect]
 termination = "normal"
 stdout = "0\n"
+
+[tests.short-packet]
+target = "packet-store"
+routes = ["hir", "mir", "ssa", "vm"]
+
+[tests.short-packet.tcp]
+target = "peer"
+send_limit = 4
+receive_limit = 4
+steps = [{ send = [0, 255] }]
+
+[tests.short-packet.expect]
+termination = "normal"
+stdout = "short packet\nOk{}\n"
+
+[tests.packet-without-table]
+target = "packet-store"
+routes = ["hir", "mir", "ssa", "vm"]
+
+[tests.packet-without-table.tcp]
+target = "peer"
+send_limit = 4
+receive_limit = 4
+steps = [{ send = [0, 255, 13, 10] }]
+
+[tests.packet-without-table.sqlite]
+initial = "empty"
+permissions = { read = false, write = true, ddl = false }
+limits = { statements = 1, sql_bytes = 160, parameters = 1, parameter_bytes = 16, rows = 8, cells = 8, result_bytes = 128, work_units = 100 }
+
+[tests.packet-without-table.expect]
+termination = "normal"
+stdout = "invalid-sql\nOk{}\n"

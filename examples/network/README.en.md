@@ -17,3 +17,11 @@ cerune run examples/network/echo.ceru --tcp-config tcp.json
 ```
 
 Generated C, LLVM, QBE, WAT and Native executables can use the same peer on Windows and Linux. [Emit, link and run the client](../../docs/design/tcp-client.en.md#running-a-generated-client).
+
+### Run as a project test
+
+In the [test case](Cerune.test.toml), `send` lists bytes sent by the peer, and `expect` lists bytes the peer must receive from the app. The peer follows the steps in order and ends its write side after the last step. Each test starts its own local peer. Run all four routes with the following command.
+
+```sh
+cerune project test --manifest examples/network/Cerune.toml --tests examples/network/Cerune.test.toml --allow-read examples/network
+```

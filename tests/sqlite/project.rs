@@ -289,7 +289,7 @@ fn project_sqlite_fixtures_are_isolated_and_declared_before_execution() {
     let policy = POLICY.replace("ddl = false", "ddl = true");
     fs::write(root.join("Cerune.permissions.toml"), policy).unwrap();
     let fixture = include_str!("../../examples/sqlite/Cerune.test.toml")
-        .replace("ddl = false", "ddl = true")
+        .replacen("ddl = false", "ddl = true", 1)
         .replace("stdout = \"0\\n\"", "stdout = \"false\\n\"");
     let tests = root.join("cases.toml");
     fs::write(&tests, &fixture).unwrap();

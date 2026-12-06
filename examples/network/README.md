@@ -17,3 +17,11 @@ cerune run examples/network/echo.ceru --tcp-config tcp.json
 ```
 
 WindowsとLinuxでは生成C・LLVM・QBE・WAT・Nativeも同じ試験用サーバーと通信できます。[生成・リンク・起動手順](../../docs/design/tcp-client.ja.md#生成したクライアントを動かす)
+
+### プロジェクトのテストとして実行する
+
+[テスト設定](Cerune.test.toml)の `send` は相手から送るバイト、`expect` はアプリから受け取るバイトです。上から順に実行し、最後に相手が送信を終えます。テストごとに自分のマシン上に相手を用意するので、次のコマンドだけで4経路を比較できます。
+
+```sh
+cerune project test --manifest examples/network/Cerune.toml --tests examples/network/Cerune.test.toml --allow-read examples/network
+```

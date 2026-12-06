@@ -158,6 +158,17 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
     if case.sqlite.is_some() {
         return Err("SQLite test fixtures require a compiler built with SQLite support".into());
     }
+    let peer = case.tcp.as_ref().map(|tcp| tcp.start()).transpose()?;
+    let mut network = case
+        .tcp
+        .as_ref()
+        .zip(peer.as_ref())
+        .map(|(tcp, peer)| tcp.network(peer))
+        .transpose()?;
+    let resources = cerune_lang::runtime::RunResources {
+        network: network.as_mut(),
+        ..resources
+    };
     let options = cerune_lang::runtime::RunOptions {
         call_depth_limit: call_depth_cli::DEFAULT,
         trace_event_limit: None,
@@ -243,6 +254,8 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         }
     }
     .transpose()?;
+    drop(network);
+    let peer_failure = peer.and_then(|peer| peer.finish().err());
     if cmp.difference.is_none() && cmp.bytes < cmp.expected.len() as u64 {
         cmp.difference = Some(cmp.bytes);
     }
@@ -257,20 +270,15 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         Termination::Normal => diagnostic.is_none(),
         Termination::RuntimeStop => stop.is_some() && case.expect.stop == stop,
     };
+    let stopped = diagnostic.is_some();
+    let passed = termination_matches && cmp.difference.is_none() && peer_failure.is_none();
+    let diagnostic = match (diagnostic, peer_failure) {
+        (Some(stop), Some(failure)) => Some(format!("{stop}\n{failure}")),
+        (stop, failure) => stop.or(failure),
+    };
     Ok(Outcome {
-        status: if termination_matches && cmp.difference.is_none() {
-            Status::Pass
-        } else {
-            Status::Fail
-        },
-        termination: Some(
-            if diagnostic.is_none() {
-                "normal"
-            } else {
-                "runtime-stop"
-            }
-            .into(),
-        ),
+        status: if passed { Status::Pass } else { Status::Fail },
+        termination: Some(if !stopped { "normal" } else { "runtime-stop" }.into()),
         stdout_bytes: Some(cmp.bytes),
         first_difference: cmp.difference,
         diagnostic,

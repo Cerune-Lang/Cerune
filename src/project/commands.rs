@@ -19,6 +19,7 @@ pub mod matrix;
 pub mod release;
 #[cfg(any(unix, windows))]
 pub mod runner;
+pub mod tcp_fixture;
 pub mod testing;
 
 pub fn source_sha256(source: &cerune_lang::modules::Compilation) -> String {

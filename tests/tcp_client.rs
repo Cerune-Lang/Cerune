@@ -232,3 +232,72 @@ fn generated_tcp_clients_require_the_expected_target_or_host() {
             .contains("cerune_tcp_v1_execute")
     );
 }
+
+#[test]
+fn registered_tcp_dialog_checks_the_reply_even_when_stdout_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let example = std::path::Path::new(EXAMPLE).parent().unwrap();
+    for name in ["Cerune.toml", "Cerune.permissions.toml", "echo.ceru"] {
+        fs::copy(example.join(name), root.join(name)).unwrap();
+    }
+    let fixture = include_str!("../examples/network/Cerune.test.toml");
+    let invoke = |plan: bool| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
+        cmd.current_dir(root).args(["project", "test"]);
+        if plan {
+            cmd.arg("plan");
+        }
+        cmd.args(["--manifest", "Cerune.toml", "--tests", "cases.toml"]);
+        if !plan {
+            cmd.args(["--allow-read", "."]);
+        }
+        cmd.arg("--json").output().unwrap()
+    };
+    let path = root.join("cases.toml");
+    fs::write(&path, fixture).unwrap();
+    let plan = invoke(true);
+    assert!(plan.status.success(), "{plan:?}");
+    let planned: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
+    assert_eq!(
+        planned["tests"]["dialog"]["tcp"]["steps"][1]["expect"],
+        serde_json::json!([0, 255, 13, 10])
+    );
+    let good = invoke(false);
+    assert!(good.status.success(), "{good:?}");
+
+    // The peer sends the complete reply first, so stdout can still match if the program sends a different acknowledgement.
+    let wrong = fixture
+        .replace("{ expect = [0, 255, 13, 10] },", "{ expect = [0] },")
+        .replace(
+            "{ send = [13, 10] },",
+            "{ send = [13, 10] },\n    { expect = [255, 13, 7] },",
+        );
+    fs::write(&path, wrong).unwrap();
+    let bad = invoke(false);
+    assert!(!bad.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&bad.stdout).unwrap();
+    for run in report["tests"]["dialog"]["runs"].as_array().unwrap() {
+        assert_eq!(run["result"]["status"], "FAIL");
+        assert!(run["result"]["first_difference"].is_null());
+        assert_eq!(
+            run["result"]["diagnostic"],
+            "TCP peer reply differs at byte 3"
+        );
+    }
+
+    for invalid in [
+        fixture.replace(
+            "target = \"echo\"\nsend_limit",
+            "target = \"other\"\nsend_limit",
+        ),
+        fixture.replace("send_limit = 4", "send_limit = 16385"),
+        fixture.replace(
+            "send_limit = 4",
+            "address = \"127.0.0.1:9\"\nsend_limit = 4",
+        ),
+    ] {
+        fs::write(&path, invalid).unwrap();
+        assert!(!invoke(true).status.success());
+    }
+}

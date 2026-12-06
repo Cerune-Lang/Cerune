@@ -1,0 +1,12 @@
+schema = 1
+
+[project]
+name = "tcp-examples"
+run-permissions = true
+
+[sources]
+roots = ["."]
+
+[targets.echo]
+kind = "application"
+entry = "echo.ceru"

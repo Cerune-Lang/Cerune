@@ -239,7 +239,13 @@ cerune project test --manifest examples/sqlite/Cerune.toml --tests examples/sqli
 
 In `[tests.<name>.sqlite]`, specify `initial = "empty"`, the allowed `read`, `write` and `ddl` operations, and the SQL execution limits. Each run receives a private database, so a table created by one case or route is absent at the start of the next run. For applications, planning checks the requested operations against the application’s declared permissions. Inspect the fixture and the permission file’s SHA-256 with `project test plan --json`.
 
-Native verification passes an empty database in a temporary directory to the candidate executable. Packaging gives the extracted executable another fresh database. A required case with a SQLite fixture selects the v2 release plan, verification and distribution records.
+Native verification passes an empty database in a temporary directory to the candidate executable. Packaging gives the extracted executable another fresh database. When SQLite is the only kind of test connection, the release plan, verification and distribution records use v2.
+
+### Test a TCP dialogue
+
+Declare a TCP exchange under `[tests.<name>.tcp]`. Each run starts a new loopback peer. A registered app can use a name in its `tcp-targets` declaration. Write `send` and `expect` steps from the peer's point of view. Each `expect` reads the specified number of bytes and compares their contents. After the final step, the peer ends its write side and checks that the app closes without sending extra bytes. A mismatch identifies the byte offset in the reply. [Runnable dialogue](../../examples/network/README.en.md)
+
+Each case allows up to 64 steps and 16 KiB of declared data in total. Set `send_limit` and `receive_limit` for individual transfers by the app. A required TCP case uses v3 release plans, verification receipts and extraction results. Plans include the declared test bytes. The extracted executable repeats the exchange with a fresh peer and port.
 
 ### Expect a runtime stop
 

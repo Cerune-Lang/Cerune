@@ -133,18 +133,14 @@ pub fn run(
     if super::super::source_sha256(&current) != source_hash {
         return Err("candidate sources changed before native execution".into());
     }
-    if plan["schema"] == "cerune-project-release-plan-v2"
-        && runner::settings(project, tests)?.2 != digest
-    {
+    let version =
+        super::fixture_version(plan["required_tests"].as_array().expect("resolved cases"));
+    if version >= 2 && runner::settings(project, tests)?.2 != digest {
         return Err("test inputs changed before native execution".into());
     }
     let case = &test_plan.tests[&native.candidate_test].case;
     let outcome = execute::candidate(&bytes, executable, target, &manifest, case)?;
-    let schema = if plan["schema"] == "cerune-project-release-plan-v2" {
-        "cerune-project-release-verification-v2"
-    } else {
-        "cerune-project-release-verification-v1"
-    };
+    let schema = format!("cerune-project-release-verification-v{version}");
     let mut result = json!({"schema":schema,"plan":plan,"test_plan_sha256":digest,
         "required_runs":observations, "candidate":{"case":native.candidate_test,"application":native.application,
         "target":target.triple(),"executable":executable,"sha256":executable_hash,"source_sha256":source_hash,

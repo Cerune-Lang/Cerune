@@ -260,7 +260,7 @@ cerune release native packet-build -o packet-release
 
 ### 登録アプリの配布用アーカイブを検証する
 
-上の `packet-build` を使い、空のDBで `table-count` が `0`、接続先を登録していない `packet-store` が `Unregistered{}` を表示することを4経路で確かめます。Nativeの候補と展開後の実行ファイルでも後者を確認します。
+上の `packet-build` で4ケースを検証します。空のDBのテーブル数は `0`、接続先を登録しない場合は `Unregistered{}`、2バイトで相手が送信を終えた場合は `short packet` です。Nativeの候補と展開後には4バイトを送り、空のDBに保存先のテーブルがないとき、`invalid-sql` を表示して返信せず切断するところまで照合します。
 
 ```sh
 cerune project release verify --manifest examples/sqlite/Cerune.toml --tests examples/sqlite/Cerune.test.toml --release examples/sqlite/Cerune.release.toml --target x86_64-unknown-linux-gnu --allow-read examples/sqlite --build packet-build --receipt packet.json

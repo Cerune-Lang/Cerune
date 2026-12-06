@@ -32,6 +32,8 @@ struct PlannedJob<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     sqlite: Option<super::testing::SqliteFixture>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    tcp: Option<&'a super::tcp_fixture::TcpFixture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     permissions_sha256: Option<&'a str>,
     expect: &'a super::testing::Expectation,
 }
@@ -171,6 +173,7 @@ fn resolve<'a>(
             args: &test.case.args,
             stdin: &test.case.stdin,
             sqlite: test.case.sqlite,
+            tcp: test.case.tcp.as_ref(),
             permissions_sha256: test.permissions_sha256.as_deref(),
             expect: &test.case.expect,
         });

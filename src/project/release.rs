@@ -26,6 +26,16 @@ struct Native {
     candidate_test: String,
 }
 
+fn fixture_version(cases: &[Value]) -> u8 {
+    if cases.iter().any(|case| case.get("tcp").is_some()) {
+        3
+    } else if cases.iter().any(|case| case.get("sqlite").is_some()) {
+        2
+    } else {
+        1
+    }
+}
+
 pub fn plan(project: &Path, tests: &Path, release: &Path, target: Target) -> Result<Value, String> {
     let targets = read_targets(project)?;
     let test_plan = testing::plan_for(&targets, project, tests)?;
@@ -85,9 +95,9 @@ fn resolve(
         planned.record_fixture(&mut item);
         required.push(item);
     }
-    let has_fixture = required.iter().any(|case| case.get("sqlite").is_some());
+    let version = fixture_version(&required);
     let mut plan = json!({
-        "schema": if has_fixture { "cerune-project-release-plan-v2" } else { "cerune-project-release-plan-v1" }, "route": "native", "target": target.triple(),
+        "schema": format!("cerune-project-release-plan-v{version}"), "route": "native", "target": target.triple(),
         "project": targets.project.name, "application": native.application, "entry": app.entry,
         "manifests": { "project": project, "tests": tests, "release": release },
         "source_read": { "directory": manifest_directory(project), "roots": targets.roots },

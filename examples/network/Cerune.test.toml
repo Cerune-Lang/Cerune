@@ -1,0 +1,20 @@
+schema = 1
+
+[tests.dialog]
+target = "echo"
+routes = ["hir", "mir", "ssa", "vm"]
+
+[tests.dialog.tcp]
+target = "echo"
+send_limit = 4
+receive_limit = 100
+steps = [
+    { send = [42] },
+    { expect = [0, 255, 13, 10] },
+    { send = [0, 255] },
+    { send = [13, 10] },
+]
+
+[tests.dialog.expect]
+termination = "normal"
+stdout = "[42]\n[0, 255, 13, 10]\n4\nfalse\nOk{}\n"

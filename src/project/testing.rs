@@ -38,6 +38,8 @@ pub struct Case {
     pub stdin: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sqlite: Option<SqliteFixture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tcp: Option<super::tcp_fixture::TcpFixture>,
     pub expect: Expectation,
 }
 
@@ -179,9 +181,12 @@ impl PlannedCase {
     pub(super) fn record_fixture(&self, record: &mut serde_json::Value) {
         if let Some(sqlite) = &self.case.sqlite {
             record["sqlite"] = serde_json::json!(sqlite);
-            if let Some(digest) = &self.permissions_sha256 {
-                record["permissions_sha256"] = digest.as_str().into();
-            }
+        }
+        if let Some(tcp) = &self.case.tcp {
+            record["tcp"] = serde_json::json!(tcp);
+        }
+        if let Some(digest) = &self.permissions_sha256 {
+            record["permissions_sha256"] = digest.as_str().into();
         }
     }
 }
@@ -220,25 +225,37 @@ pub(super) fn plan_for(
         if !matches!(target.kind.as_str(), "application" | "test") {
             return Err(format!("test {name} requires a test or application target"));
         }
-        let permissions_sha256 = if let Some(fixture) = case.sqlite
+        if let Some(tcp) = &case.tcp {
+            tcp.validate()?;
+        }
+        let permissions_sha256 = if (case.sqlite.is_some() || case.tcp.is_some())
             && target.kind == "application"
         {
             let policy = project
                 .run_permissions(project_file, &case.target)?
                 .ok_or_else(|| {
-                    format!("test {name}: application requires a database permission declaration")
+                    format!("test {name}: application requires a fixture permission declaration")
                 })?;
-            let app = policy.requests.database.ok_or_else(|| {
-                format!("test {name}: application requests no database connection")
-            })?;
-            let rights = fixture.permissions;
-            if (rights.read && !app.read)
-                || (rights.write && !app.write)
-                || (rights.ddl && !app.ddl)
+            if let Some(tcp) = &case.tcp
+                && !policy.requests.tcp_targets.contains(&tcp.target)
             {
                 return Err(format!(
-                    "test {name}: SQLite fixture exceeds the application's database permissions"
+                    "test {name}: TCP fixture target is not declared by the application"
                 ));
+            }
+            if let Some(fixture) = case.sqlite {
+                let app = policy.requests.database.ok_or_else(|| {
+                    format!("test {name}: application requests no database connection")
+                })?;
+                let rights = fixture.permissions;
+                if (rights.read && !app.read)
+                    || (rights.write && !app.write)
+                    || (rights.ddl && !app.ddl)
+                {
+                    return Err(format!(
+                        "test {name}: SQLite fixture exceeds the application's database permissions"
+                    ));
+                }
             }
             Some(policy.sha256)
         } else {

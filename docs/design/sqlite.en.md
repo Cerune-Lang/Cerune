@@ -260,7 +260,7 @@ The [Windows and Linux tests](../../tests/sqlite/tcp_blob.rs) start with a fresh
 
 ### Verify a registered application archive
 
-Using `packet-build` from above, verify that `table-count` prints `0` with an empty database and that `packet-store` prints `Unregistered{}` with no registered peer. Both cases run on the four executors. The Native candidate and the extracted executable also run the latter case.
+Use the `packet-build` above to check four cases. The empty database has zero tables. An unregistered peer yields `Unregistered{}`. EOF after two bytes yields `short packet`. The Native candidate and the extracted executable receive four bytes with an empty database. Both must print `invalid-sql` for the missing table and disconnect without replying.
 
 ```sh
 cerune project release verify --manifest examples/sqlite/Cerune.toml --tests examples/sqlite/Cerune.test.toml --release examples/sqlite/Cerune.release.toml --target x86_64-unknown-linux-gnu --allow-read examples/sqlite --build packet-build --receipt packet.json
