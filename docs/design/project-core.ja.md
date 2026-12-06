@@ -107,7 +107,7 @@ cerune project fetch --allow-git https://github.com/Cerune-Lang/Cerune.git --sub
 cerune project run report --manifest Cerune.git.toml --allow-read .
 ```
 
-- **取得する。** `fetch` は指定した HTTPS リポジトリからコミットを取得し、Git が書き出した tar を新しいファイルに保存します。ルートに `Cerune.toml` がある場合は `--subdir` を省略できます。手元のリポジトリを使うときは `--allow-git <URL>` を `--mirror <ディレクトリ> --url <URL>` に置き換えます。このとき URL は作者が記録する取得元です。
+- **取得する。** `fetch` は指定した HTTPS リポジトリからコミットを取得し、Git が書き出した tar を新しいファイルに保存します。ルートに `Cerune.toml` がある場合は `--subdir` を省略できます。手元のリポジトリを使うときは `--allow-git <URL>` を `--mirror <ディレクトリ> --url <URL>` に置き換えます。このとき URL は作者が記録する取得元です。Git に通信プロトコル v2 を指定し、ブランチが先へ進んだ後も固定コミットの ID を要求します。取得先がその ID を提供できない場合は失敗として報告します。
 - **固定する。** `fetch` が返す `path` と `git` の値を依存宣言に記入します。`rev` は完全なコミット ID、`sha256` は tar 全体のハッシュです。Git のバージョンや配布用の属性で tar の内容が変わった場合は、以前のハッシュとの差を確認できます。
 - **オフラインで使う。** アプリと tar を一緒にコピーすれば、Git やネットワーク接続を用意せずにチェック・実行・テスト・ビルドできます。Cerune は tar の SHA-256 と Git がヘッダーに書いたコミット ID を照合し、通常ファイルとディレクトリだけを一時ディレクトリに展開します。全依存の tar は合計64 MiB、各 tar はヘッダーを含めて4,096件までです。ロックを使う場合は取得元・コミット・ハッシュに加え、実際に読んだソースと import 先も記録します。
 
