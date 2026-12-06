@@ -35,12 +35,26 @@ fn examples_have_deterministic_lir_and_machine_generation() {
         if file.parent() == Some(root.join("examples/source_files").as_path()) {
             continue;
         }
-        let hir = example_compilation::load(&file).to_ir().unwrap();
+        let compilation = example_compilation::load(&file);
+        let tcp_example = file.ends_with("network/echo.ceru");
+        let hir = compilation.to_ir().unwrap();
         let original = mir::lower(&hir).unwrap();
         let ssa = mir::ssa::construct(&original).unwrap();
         let lowered = mir::ssa::lower(&ssa).unwrap();
         for p in [&original, &lowered.program] {
             for target in TARGETS {
+                if tcp_example {
+                    let error = x86_64::lower_mir(p, target).unwrap_err();
+                    assert_eq!(
+                        error.message(),
+                        "MIR: Native does not yet support tcp.connect"
+                    );
+                    assert_eq!(
+                        compilation.sources.slice(error.primary_span().unwrap()),
+                        Some("__cerune_tcp_connect(name)")
+                    );
+                    continue;
+                }
                 let m = x86_64::lower_mir(p, target)
                     .unwrap_or_else(|e| panic!("{} {target:?}: {e:?}", file.display()));
                 let before = m.clone();
@@ -56,7 +70,9 @@ fn examples_have_deterministic_lir_and_machine_generation() {
                 );
             }
         }
-        count += 1;
+        if !tcp_example {
+            count += 1;
+        }
     }
     eprintln!("validated {count} runnable examples, both targets, baseline and SSA");
     assert!(count >= 120);
