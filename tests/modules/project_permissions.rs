@@ -71,6 +71,41 @@ fn preview_requires_only_project_metadata_and_pin_rejects_changed_or_removed_req
 }
 
 #[test]
+#[cfg(any(windows, target_os = "linux"))]
+fn imported_library_uses_only_the_application_file_permissions() {
+    let w = project();
+    w.put(
+        "Cerune.toml",
+        &format!("{MANIFEST}\n[dependencies.lib]\npath='packages/lib'\n"),
+    );
+    w.put("packages/lib/Cerune.toml", "schema=1\n[project]\nname='reader'\nrun-permissions=true\n[sources]\nroots=['src']\n[targets.reader]\nkind='library'\nentry='src/reader.ceru'");
+    w.put(
+        "packages/lib/Cerune.permissions.toml",
+        "schema=1\n[run.reader]\nfile-read=['private.txt']",
+    );
+    w.put("packages/lib/src/reader.ceru", "import \"std:fs\" as fs;\npub fn get(name: string) -> string { return fs::read_text(name, 32); }");
+    let source = "import \"pkg:lib::reader\" as reader;\nfn main() -> void { print(7); print(reader::get(\"note.txt\")); }";
+    w.put("src/copy.ceru", source);
+    w.put("data/note.txt", "visible");
+    w.put("data/private.txt", "private contents");
+    let digest = pin(&w);
+    let args = ["--file-root", "data", "--diagnostic-format", "runtime-v1"];
+    let ok = run(&w, Some(&digest), &args);
+    assert!(ok.status.success(), "{ok:?}");
+    assert_eq!(ok.stdout, b"7\nvisible\n");
+    w.put("src/copy.ceru", &source.replace("note.txt", "private.txt"));
+    let denied = run(&w, Some(&digest), &args);
+    assert!(!denied.status.success());
+    assert_eq!(denied.stdout, b"7\n");
+    let err = String::from_utf8(denied.stderr).unwrap();
+    assert!(
+        err.contains("phase=open code=permission-denied") && err.contains("node="),
+        "{err}"
+    );
+    assert!(!err.contains("private contents"));
+}
+
+#[test]
 fn malformed_requests_are_rejected_and_omitted_application_has_no_connections() {
     let w = project();
     for (policy, message) in [

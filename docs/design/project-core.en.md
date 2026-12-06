@@ -146,7 +146,7 @@ file-create = ["copy.txt"]
 cerune project run copy --manifest Cerune.toml --allow-read . --permissions-sha256 <SHA-256> --file-root data
 ```
 
-Each omitted list grants zero names. File names match exactly, including case. An unlisted read or create operation stops before the OS opens the file. Its `file-v1` record reports `permission-denied`, the source position, and zero transferred bytes. The same check covers text and binary operations.
+Each omitted list grants zero names. Calls made by an imported library use the running application’s list. File names match exactly, including case. An unlisted read or create operation stops before the OS opens the file. Its `file-v1` record reports `permission-denied`, the source position, and zero transferred bytes. The same check covers text and binary operations.
 
 An application can request a registered child by name with `process-targets = ["formatter"]`. The caller selects its executable with `--process-config <JSON>`. A child is available only when both lists contain its name. Other names return `Unregistered`, which the application can handle. The child itself runs with the OS user's permissions.
 
