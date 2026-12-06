@@ -41,6 +41,8 @@ pub enum VmErrorKind {
     Files(Box<files::Failure>),
     Input(Box<input::Failure>),
     InvalidProcessOperation,
+    InvalidDatabaseOperation,
+    DatabaseUnconfigured,
     FileOriginMissing,
     InputOriginMissing,
     ArgumentOriginMissing,
@@ -178,6 +180,7 @@ pub enum VmErrorKind {
 pub struct VmError {
     kind: VmErrorKind,
     instruction_index: usize,
+    pub(crate) source_override: Option<crate::bytecode::InstructionOrigin>,
     function_id: Option<usize>,
     output: Box<str>,
 }
@@ -193,6 +196,7 @@ impl VmError {
         Self {
             kind,
             instruction_index,
+            source_override: None,
             function_id: None,
             output: Box::from(""),
         }
@@ -376,6 +380,8 @@ pub fn run_with_io_files_processes_arguments_and_call_limit<
             call_depth_limit: limit,
             trace_event_limit: None,
         },
+        #[cfg(feature = "sqlite")]
+        None,
     )
     .0
 }
@@ -393,6 +399,10 @@ pub(crate) fn run_connected<
     arguments: &Arguments,
     processes: Option<(&mut process::Processes<P>, usize)>,
     options: RunOptions,
+    #[cfg(feature = "sqlite")] database: Option<(
+        &mut crate::runtime::db::sqlite::Database,
+        &mut Option<crate::runtime::db::Report>,
+    )>,
 ) -> (Result<(), VmError>, Option<Trace>) {
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
@@ -403,6 +413,16 @@ pub(crate) fn run_connected<
         arguments,
         Some(options.call_depth_limit),
     );
+    #[cfg(feature = "sqlite")]
+    {
+        connection.database =
+            database.map(
+                |(db, last_report)| crate::runtime::db::language_values::Connection {
+                    db,
+                    last_report,
+                },
+            );
+    }
     connection.trace = options.trace_event_limit.map(Trace::new);
     let result = execute_program(program, output, &mut connection);
     (result.map(|_| ()), connection.trace)
@@ -438,6 +458,8 @@ pub fn run_with_io_and_arguments<R: std::io::Read, W: std::io::Write>(
     run_connections(program, output, input, arguments).map(|_| ())
 }
 struct ExecutionInput<'a> {
+    #[cfg(feature = "sqlite")]
+    database: Option<crate::runtime::db::language_values::Connection<'a>>,
     trace: Option<Trace>,
     calls: Option<call::Stack>,
     #[cfg(test)]
@@ -457,6 +479,8 @@ impl<'a> ExecutionInput<'a> {
     ) -> Self {
         Self {
             trace: None,
+            #[cfg(feature = "sqlite")]
+            database: None,
             calls: limit.map(call::Stack::new),
             #[cfg(test)]
             fail_frame_after: None,
@@ -466,6 +490,29 @@ impl<'a> ExecutionInput<'a> {
             arguments,
         }
     }
+}
+/// Execute bytecode with an explicitly opened database and capture the program's output.
+#[cfg(feature = "sqlite")]
+pub fn run_with_database(
+    program: &BytecodeProgram,
+    database: &mut crate::runtime::db::sqlite::Database,
+    limit: NonZeroU32,
+) -> (
+    Result<String, crate::ExecutionError>,
+    Option<crate::runtime::db::Report>,
+) {
+    let mut stdin = input::unconfigured();
+    let mut files = files::unconfigured();
+    let args = Arguments::unconfigured();
+    let mut report = None;
+    let mut connection = ExecutionInput::new(&mut stdin, &mut files, None, &args, Some(limit));
+    connection.database = Some(crate::runtime::db::language_values::Connection {
+        db: database,
+        last_report: &mut report,
+    });
+    let result = execute_program(program, &mut Capture::default(), &mut connection)
+        .map_err(|e| crate::ExecutionError::from_vm_error(program, e));
+    (result, report)
 }
 fn run_connections(
     program: &BytecodeProgram,
@@ -563,6 +610,8 @@ pub(crate) fn execute_function(
         &mut ArrayHeap::new(program.array_heap_limit),
         &mut crate::vm::ExecutionInput {
             trace: None,
+            #[cfg(feature = "sqlite")]
+            database: None,
             calls: None,
             #[cfg(test)]
             fail_frame_after: None,
@@ -591,6 +640,7 @@ struct Activation<'a> {
     initializers: Vec<Option<usize>>,
     pc: usize,
     counted: bool,
+    caller: Option<crate::bytecode::InstructionOrigin>,
 }
 fn empty_slots<T>(len: usize) -> Result<Vec<Option<T>>, VmError> {
     let mut values = Vec::new();
@@ -674,6 +724,7 @@ impl<'a> Activation<'a> {
             initializers,
             pc: 0,
             counted: false,
+            caller: None,
         })
     }
 }
@@ -713,6 +764,11 @@ fn execute_frame(
                 } => {
                     let function = &program.functions[function_id];
                     let call_site = current.instructions[pc].origin;
+                    let source_caller = if function.lowering.is_none() {
+                        Some(call_site)
+                    } else {
+                        current.caller
+                    };
                     let origin = match call_site {
                         crate::bytecode::InstructionOrigin::Source { node_id, span } => {
                             Some(call::Origin { node_id, span })
@@ -761,6 +817,7 @@ fn execute_frame(
                     match callee {
                         Ok(mut callee) => {
                             callee.counted = counted;
+                            callee.caller = source_caller;
                             active.push(callee);
                             if let Some(trace) = &mut input.trace
                                 && function.lowering.is_none()
@@ -976,6 +1033,66 @@ fn execute_until_event(
                     pc,
                 )?);
             }
+            InstructionKind::DatabaseRun {
+                request_type,
+                outcome_type,
+            } => {
+                let site = activation.caller.unwrap_or(instruction.origin);
+                let fault = |kind| {
+                    let mut error = VmError::new(kind, pc);
+                    error.source_override = Some(site);
+                    error
+                };
+                #[cfg(not(feature = "sqlite"))]
+                {
+                    let _ = (request_type, outcome_type);
+                    return Err(fault(VmErrorKind::DatabaseUnconfigured));
+                }
+                #[cfg(feature = "sqlite")]
+                {
+                    use crate::runtime::{FailureCode, db::language_values, value::Error};
+                    let connection = input
+                        .database
+                        .as_mut()
+                        .ok_or_else(|| fault(VmErrorKind::DatabaseUnconfigured))?;
+                    let crate::bytecode::InstructionOrigin::Source { node_id, span } = site else {
+                        return Err(fault(VmErrorKind::InvalidDatabaseOperation));
+                    };
+                    let request = stack
+                        .pop()
+                        .ok_or_else(|| fault(VmErrorKind::StackUnderflow))?;
+                    if request.ty() != Type::Named(*request_type)
+                        || *outcome_type >= program.type_definitions.len()
+                    {
+                        return Err(fault(VmErrorKind::InvalidDatabaseOperation));
+                    }
+                    let defs = crate::bytecode::runtime_types(&program.type_definitions);
+                    let value = language_values::execute(
+                        connection,
+                        &defs,
+                        heap,
+                        arrays,
+                        output::Origin { node_id, span },
+                        request,
+                        &crate::ir::Type::Named(crate::ir::TypeId(*outcome_type)),
+                    )
+                    .map_err(|e| {
+                        fault(match e {
+                            Error::Runtime(FailureCode::AllocationFailed) => {
+                                VmErrorKind::AllocationFailed
+                            }
+                            Error::Runtime(FailureCode::AllocationLimitExceeded) => {
+                                VmErrorKind::AllocationLimitExceeded
+                            }
+                            Error::Runtime(FailureCode::AllocationSizeOverflow) => {
+                                VmErrorKind::AllocationSizeOverflow
+                            }
+                            _ => VmErrorKind::InvalidDatabaseOperation,
+                        })
+                    })?;
+                    stack.push(value);
+                }
+            }
             InstructionKind::ProcessRun {
                 request_type,
                 outcome_type,
@@ -986,7 +1103,7 @@ fn execute_until_event(
                 else {
                     return Err(VmError::new(VmErrorKind::InvalidProcessOperation, pc));
                 };
-                let definitions = process_access::bytecode_types(&program.type_definitions);
+                let definitions = crate::bytecode::runtime_types(&program.type_definitions);
                 let value = process_access::execute(
                     &mut input.processes,
                     process_access::Call {
@@ -2624,6 +2741,8 @@ mod tests {
             let arguments = crate::runtime::arguments::Arguments::unconfigured();
             let mut input = super::ExecutionInput {
                 trace: None,
+                #[cfg(feature = "sqlite")]
+                database: None,
                 calls: Some(crate::runtime::call::Stack::new(
                     std::num::NonZeroU32::new(limit).unwrap(),
                 )),
@@ -2690,6 +2809,8 @@ mod tests {
             &mut arrays,
             &mut crate::vm::ExecutionInput {
                 trace: None,
+                #[cfg(feature = "sqlite")]
+                database: None,
                 calls: None,
                 #[cfg(test)]
                 fail_frame_after: None,

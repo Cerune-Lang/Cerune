@@ -446,9 +446,6 @@ fn run() -> Result<(), String> {
                 if matches!(entry, Entry::Project(_)) {
                     return Err("project run does not yet grant database access".into());
                 }
-                if command == "run-vm" {
-                    return Err("--db-config requires run, run-ir or run-mir".into());
-                }
                 #[cfg(not(feature = "sqlite"))]
                 return Err("--db-config requires Cerune built with the sqlite feature".into());
             }
@@ -597,7 +594,11 @@ fn run() -> Result<(), String> {
             } else {
                 let bytecode =
                     render_compilation_result(cerune_lang::bytecode::lower(&ir), &source)?;
-                let (outcome, recorded) = cerune_lang::run_bytecode_connected(
+                #[cfg(not(feature = "sqlite"))]
+                use cerune_lang::run_bytecode_connected as run_vm;
+                #[cfg(feature = "sqlite")]
+                use cerune_lang::run_bytecode_connected_with_database as run_vm;
+                let (outcome, recorded) = run_vm(
                     &bytecode,
                     &mut stdin,
                     &mut output,
@@ -605,6 +606,8 @@ fn run() -> Result<(), String> {
                     &program_arguments,
                     processes.as_mut().map(|(p, n)| (p, *n)),
                     options,
+                    #[cfg(feature = "sqlite")]
+                    db.as_mut().map(|d| (d, &mut report)),
                 );
                 trace = recorded;
                 outcome.map_err(|error| {
@@ -930,7 +933,7 @@ fn print_help() {
            cerune run <file> [--trace <new-file>] [--db-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune run-ir <file> [--trace <new-file>] [--db-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune run-mir <file> [--ssa] [--db-config <json>] [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-vm <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-vm <file> [--db-config <json>] [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune --version\n\n\
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
          run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\

@@ -59,6 +59,8 @@ mod lifetime_tests {
                     trace: None,
                     calls: None,
                     fail_frame_after: None,
+                    #[cfg(feature = "sqlite")]
+                    database: None,
                     stdin: &mut crate::runtime::input::unconfigured(),
                     files: &mut crate::runtime::files::unconfigured(),
                     processes: None,

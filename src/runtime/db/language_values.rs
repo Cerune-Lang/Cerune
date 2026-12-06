@@ -7,10 +7,12 @@ use crate::{
         numeric::Number,
         output::Origin,
         string_heap::StringHeap,
-        value::{Error, Value, array_error, heap_error},
+        value::{Error, array_error, heap_error},
     },
     types::IntegerType,
 };
+mod view;
+use view::{DbValue, View};
 type Result<T> = std::result::Result<T, Error>;
 
 pub(crate) struct Connection<'a> {
@@ -22,44 +24,44 @@ fn invalid() -> Error {
     Error::invalid("invalid std:db value or definition")
 }
 
-fn fields(value: &Value) -> Result<&[Value]> {
-    match value {
-        Value::Aggregate { fields, .. } => Ok(fields),
+fn fields<V: DbValue>(value: &V) -> Result<&[V]> {
+    match value.view() {
+        View::Fields(fields) => Ok(fields),
         _ => Err(invalid()),
     }
 }
 
-fn integer(value: &Value, ty: IntegerType) -> Result<i128> {
-    match value {
-        Value::Number(Number::Integer(n, t)) if *t == ty && ty.contains(*n) => Ok(*n),
+fn integer<V: DbValue>(value: &V, ty: IntegerType) -> Result<i128> {
+    match value.view() {
+        View::Number(Number::Integer(n, t)) if t == ty && ty.contains(n) => Ok(n),
         _ => Err(invalid()),
     }
 }
 
-fn number(n: i64) -> Value {
-    Value::Number(Number::Integer(i128::from(n), IntegerType::I64))
+fn number<V: DbValue>(n: i64) -> V {
+    V::integer(i128::from(n), IntegerType::I64)
 }
 
-fn elements(value: &Value) -> Result<std::cell::Ref<'_, [Value]>> {
-    match value {
-        Value::DynamicArray { storage, .. } => storage.borrow_values().map_err(array_error),
+fn elements<V: DbValue>(value: &V) -> Result<std::cell::Ref<'_, [V]>> {
+    match value.view() {
+        View::Array(storage) => storage.borrow_values().map_err(array_error),
         _ => Err(invalid()),
     }
 }
 
-fn parameter(value: &Value) -> Result<db::Value> {
+fn parameter<V: DbValue>(value: &V) -> Result<db::Value> {
     let [tag, n, real, text, bytes] = fields(value)? else {
         return Err(invalid());
     };
     Ok(match integer(tag, IntegerType::I64)? {
         0 => db::Value::Null,
         1 => db::Value::Integer(integer(n, IntegerType::I64)? as i64),
-        2 => match real {
-            Value::Number(Number::F64(n)) => db::Value::Real(*n),
+        2 => match real.view() {
+            View::Number(Number::F64(n)) => db::Value::Real(n),
             _ => return Err(invalid()),
         },
-        3 => match text {
-            Value::String(s) => db::Value::Text(s.text()),
+        3 => match text.view() {
+            View::Text(s) => db::Value::Text(s.text()),
             _ => return Err(invalid()),
         },
         4 => db::Value::Blob(
@@ -72,29 +74,26 @@ fn parameter(value: &Value) -> Result<db::Value> {
     })
 }
 
-fn record(ty: &ir::Type, fields: Vec<Value>) -> Result<Value> {
+fn record<V: DbValue>(ty: &ir::Type, fields: Vec<V>) -> Result<V> {
     let ir::Type::Named(type_id) = ty else {
         return Err(invalid());
     };
-    Ok(Value::Aggregate {
-        type_id: *type_id,
-        fields,
-    })
+    Ok(V::aggregate(*type_id, fields))
 }
 
-struct Results<'a> {
+struct Results<'a, V> {
     definitions: &'a [ir::TypeDefinition],
     heap: &'a mut StringHeap,
-    arrays: &'a mut ArrayHeap<Value>,
+    arrays: &'a mut ArrayHeap<V>,
 }
 
-impl Results<'_> {
+impl<V: DbValue> Results<'_, V> {
     fn array<T>(
         &mut self,
         element: &ir::Type,
         values: impl ExactSizeIterator<Item = T>,
-        mut convert: impl FnMut(&mut Self, T) -> Result<Value>,
-    ) -> Result<Value> {
+        mut convert: impl FnMut(&mut Self, T) -> Result<V>,
+    ) -> Result<V> {
         let width = ir::element_width(self.definitions, element);
         let array = self
             .arrays
@@ -104,12 +103,9 @@ impl Results<'_> {
             let value = convert(self, item)?;
             self.arrays.initialize(&array, value).map_err(array_error)?;
         }
-        Ok(Value::DynamicArray {
-            element: element.clone(),
-            storage: array,
-        })
+        Ok(V::from_array(element, array))
     }
-    fn cell(&mut self, ty: &ir::Type, v: db::Value) -> Result<Value> {
+    fn cell(&mut self, ty: &ir::Type, v: db::Value) -> Result<V> {
         let mut n = 0;
         let mut real = 0.0;
         let mut text = String::new();
@@ -140,25 +136,20 @@ impl Results<'_> {
         let bytes = self.array(
             &ir::Type::Integer(IntegerType::U8),
             bytes.into_iter(),
-            |_, x| {
-                Ok(Value::Number(Number::Integer(
-                    i128::from(x),
-                    IntegerType::U8,
-                )))
-            },
+            |_, x| Ok(V::integer(i128::from(x), IntegerType::U8)),
         )?;
         record(
             ty,
             vec![
                 number(tag),
                 number(n),
-                Value::Number(Number::F64(real)),
-                Value::String(text),
+                V::from_real(real),
+                V::from_text(text),
                 bytes,
             ],
         )
     }
-    fn statement(&mut self, ty: &ir::Type, rows: Vec<Vec<db::Value>>) -> Result<Value> {
+    fn statement(&mut self, ty: &ir::Type, rows: Vec<Vec<db::Value>>) -> Result<V> {
         let row_ty = array_field(self.definitions, ty, 0)?.clone();
         let cell_ty = array_field(self.definitions, &row_ty, 0)?.clone();
         let rows = self.array(&row_ty, rows.into_iter(), |encoder, row| {
@@ -191,7 +182,7 @@ fn array_field<'a>(
     Ok(element)
 }
 
-fn label<T: serde::Serialize>(v: Option<T>) -> Result<Value> {
+fn label<V: DbValue, T: serde::Serialize>(v: Option<T>) -> Result<V> {
     let text = match v {
         Some(v) => serde_json::to_value(v)
             .map_err(|_| invalid())?
@@ -200,13 +191,13 @@ fn label<T: serde::Serialize>(v: Option<T>) -> Result<Value> {
             .to_owned(),
         None => String::new(),
     };
-    Ok(Value::String(text.into()))
+    Ok(V::from_text(text.into()))
 }
-fn failure_value(ty: &ir::Type, f: Option<db::Failure>) -> Result<Value> {
+fn failure_value<V: DbValue>(ty: &ir::Type, f: Option<db::Failure>) -> Result<V> {
     record(
         ty,
         vec![
-            Value::Bool(f.is_some()),
+            V::boolean(f.is_some()),
             label(f.map(|f| f.phase))?,
             label(f.map(|f| f.code))?,
             number(f.and_then(|f| f.statement).map_or(-1, |i| i as i64)),
@@ -216,15 +207,15 @@ fn failure_value(ty: &ir::Type, f: Option<db::Failure>) -> Result<Value> {
     )
 }
 
-pub(crate) fn execute(
+pub(crate) fn execute<V: DbValue>(
     connection: &mut Connection<'_>,
     defs: &[ir::TypeDefinition],
     heap: &mut StringHeap,
-    arrays: &mut ArrayHeap<Value>,
+    arrays: &mut ArrayHeap<V>,
     origin: Origin,
-    request: Value,
+    request: V,
     outcome_ty: &ir::Type,
-) -> Result<Value> {
+) -> Result<V> {
     let [statements, finish] = fields(&request)? else {
         return Err(invalid());
     };
@@ -239,7 +230,10 @@ pub(crate) fn execute(
     let statements = elements(statements)?;
     let mut data = Vec::new();
     for statement in statements.iter() {
-        let [Value::String(sql), params] = fields(statement)? else {
+        let [sql, params] = fields(statement)? else {
+            return Err(invalid());
+        };
+        let View::Text(sql) = sql.view() else {
             return Err(invalid());
         };
         data.push((

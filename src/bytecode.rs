@@ -147,6 +147,10 @@ pub enum InstructionKind {
     },
     ArgumentCount,
     ArgumentGet,
+    DatabaseRun {
+        request_type: usize,
+        outcome_type: usize,
+    },
     ProcessRun {
         request_type: usize,
         outcome_type: usize,
@@ -269,7 +273,6 @@ pub enum FieldOrigin {
 }
 
 pub fn lower(program: &Program) -> Result<BytecodeProgram, Diagnostic> {
-    program.check_database_route("bytecode")?;
     let type_definitions = program
         .type_definitions
         .iter()
@@ -382,7 +385,9 @@ pub fn format_program(program: &BytecodeProgram) -> String {
         .any(|i| {
             matches!(
                 i.kind,
-                InstructionKind::ArrayAllocate { .. } | InstructionKind::ProcessRun { .. }
+                InstructionKind::ArrayAllocate { .. }
+                    | InstructionKind::DatabaseRun { .. }
+                    | InstructionKind::ProcessRun { .. }
             )
         })
     {
@@ -914,8 +919,7 @@ impl Compiler {
                 self.emit_expr(index);
                 self.emit_source(InstructionKind::ArgumentGet, expr.id, expr.span);
             }
-            ExprKind::DatabaseRun { .. } => unreachable!("checked before bytecode lowering"),
-            ExprKind::ProcessRun { request } => {
+            ExprKind::DatabaseRun { request } | ExprKind::ProcessRun { request } => {
                 self.emit_expr(request);
                 let ir::Type::Named(request_type) = request.ty else {
                     unreachable!()
@@ -924,9 +928,16 @@ impl Compiler {
                     unreachable!()
                 };
                 self.emit_source(
-                    InstructionKind::ProcessRun {
-                        request_type: request_type.0,
-                        outcome_type: outcome_type.0,
+                    if matches!(expr.kind, ExprKind::DatabaseRun { .. }) {
+                        InstructionKind::DatabaseRun {
+                            request_type: request_type.0,
+                            outcome_type: outcome_type.0,
+                        }
+                    } else {
+                        InstructionKind::ProcessRun {
+                            request_type: request_type.0,
+                            outcome_type: outcome_type.0,
+                        }
                     },
                     expr.id,
                     expr.span,
@@ -1428,6 +1439,12 @@ fn format_instruction(
         InstructionKind::ArgumentGet => {
             writeln!(output, "arguments.get").unwrap();
         }
+        InstructionKind::DatabaseRun {
+            request_type,
+            outcome_type,
+        } => {
+            writeln!(output, "db.run type@{request_type} -> type@{outcome_type}").unwrap();
+        }
         InstructionKind::ProcessRun {
             request_type,
             outcome_type,
@@ -1916,4 +1933,47 @@ mod tests {
         assert!(text.contains("0003  return.value"));
         assert!(text.contains("call 0 2  ; add"));
     }
+}
+
+pub(crate) fn runtime_types(types: &[crate::bytecode::TypeDefinition]) -> Vec<ir::TypeDefinition> {
+    fn ty(t: &crate::bytecode::Type) -> ir::Type {
+        use crate::bytecode::Type as B;
+        match t {
+            B::Bool => ir::Type::Bool,
+            B::String => ir::Type::String,
+            B::Integer(t) => ir::Type::Integer(*t),
+            B::F32 => ir::Type::F32,
+            B::F64 => ir::Type::F64,
+            B::Named(id) => ir::Type::Named(ir::TypeId(*id)),
+            B::Array { element, length } => ir::Type::Array {
+                element: Box::new(ty(element)),
+                length: *length,
+            },
+            B::DynamicArray { element } => ir::Type::DynamicArray {
+                element: Box::new(ty(element)),
+            },
+        }
+    }
+    types
+        .iter()
+        .enumerate()
+        .map(|(id, t)| ir::TypeDefinition {
+            id: ir::TypeId(id),
+            name: t.name.clone(),
+            variants: t.variants.clone(),
+            span: crate::source::Span::empty(0),
+            fields: t
+                .fields
+                .iter()
+                .enumerate()
+                .map(|(id, f)| ir::FieldDefinition {
+                    id: ir::FieldId(id),
+                    name: f.name.clone(),
+                    ty: ty(&f.ty),
+                    default: None,
+                    span: crate::source::Span::empty(0),
+                })
+                .collect(),
+        })
+        .collect()
 }

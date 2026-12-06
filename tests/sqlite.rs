@@ -420,7 +420,7 @@ fn unwinding_during_conversion_releases_writes_and_keeps_the_connection_usable()
 }
 
 #[test]
-fn source_query_runs_on_ir_and_preserves_the_call_site() {
+fn source_query_preserves_all_storage_classes_and_call_sites_on_four_executors() {
     use cerune_lang::{ir, ir_executor, modules};
     let source = include_str!("../examples/sqlite/query.ceru");
     let input = modules::from_source(source).unwrap();
@@ -445,6 +445,32 @@ fn source_query_runs_on_ir_and_preserves_the_call_site() {
     );
     assert_eq!(m.unwrap(), "NULL\n-7\n1.5\n6\n[0, 255]\n");
     assert_eq!(s.unwrap(), "NULL\n-7\n1.5\n6\n[0, 255]\n");
+    let bytecode = cerune_lang::bytecode::lower(&hir).unwrap();
+    assert!(cerune_lang::bytecode::format_program(&bytecode).contains("db.run type@"));
+    let (v, vr) = cerune_lang::vm::run_with_database(
+        &bytecode,
+        &mut Database::memory(ALL, LIMITS).unwrap(),
+        limit,
+    );
+    assert_eq!(v.unwrap(), "NULL\n-7\n1.5\n6\n[0, 255]\n");
+    assert_eq!(vr.as_ref(), Some(&last));
+    let stop = cerune_lang::run_bytecode(&bytecode).unwrap_err();
+    assert_eq!(
+        stop.vm_error().kind(),
+        cerune_lang::vm::VmErrorKind::DatabaseUnconfigured
+    );
+    let Some(cerune_lang::bytecode::InstructionOrigin::Source { node_id, span }) = stop.origin()
+    else {
+        panic!("missing VM call site")
+    };
+    assert_eq!(
+        (node_id.0, span.start(), span.end()),
+        (
+            last.statements[0].node_id,
+            last.statements[0].start,
+            last.statements[0].end
+        )
+    );
     assert_eq!(mr.as_ref(), Some(&last));
     assert_eq!(sr.as_ref(), Some(&last));
     assert_eq!(last.transaction, Transaction::Committed);
@@ -509,7 +535,12 @@ else { print(array_len(outcome.results[0].rows)); }
     for write in [false, true] {
         settings["permissions"]["write"] = write.into();
         std::fs::write(&config, settings.to_string()).unwrap();
-        for (route, ssa) in [("run", false), ("run-mir", false), ("run-mir", true)] {
+        for (route, ssa) in [
+            ("run", false),
+            ("run-mir", false),
+            ("run-mir", true),
+            ("run-vm", false),
+        ] {
             let out = run(&app, route, ssa);
             assert!(
                 out.status.success(),
@@ -534,12 +565,7 @@ else { print(array_len(outcome.results[0].rows)); }
     settings["permissions"]["attach"] = true.into();
     std::fs::write(&config, settings.to_string()).unwrap();
     assert!(!run(&app, "run", false).status.success());
-    let out = run(&app, "run-vm", false);
-    assert!(!out.status.success());
-    assert!(
-        String::from_utf8_lossy(&out.stderr)
-            .contains("--db-config requires run, run-ir or run-mir")
-    );
+    assert!(!run(&app, "run-vm", false).status.success());
 }
 
 #[test]
@@ -570,7 +596,7 @@ print("after");
     assert_eq!(report.failure.unwrap().phase, Phase::Materialize);
     let mir = cerune_lang::mir::lower(&hir).unwrap();
     let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
-    for route in ["mir", "ssa"] {
+    for route in ["mir", "ssa", "vm"] {
         let mut fresh = Database::memory(ALL, LIMITS).unwrap();
         committed(&mut fresh, &[stmt("CREATE TABLE t(x)", &[], 0)]);
         let limit = 128.try_into().unwrap();
@@ -579,11 +605,23 @@ print("after");
                 cerune_lang::mir_executor::run_with_database(&mir, &mut fresh, limit);
             let e = result.unwrap_err();
             (e.runtime_failure(), e.output().to_owned(), record)
-        } else {
+        } else if route == "ssa" {
             let (result, record) =
                 cerune_lang::ssa_executor::run_with_database(&ssa, &mut fresh, limit);
             let e = result.unwrap_err();
             (e.runtime_failure(), e.output().to_owned(), record)
+        } else {
+            let (result, record) = cerune_lang::vm::run_with_database(
+                &cerune_lang::bytecode::lower(&hir).unwrap(),
+                &mut fresh,
+                limit,
+            );
+            let e = result.unwrap_err();
+            (
+                e.runtime_failure(),
+                e.vm_error().output().to_owned(),
+                record,
+            )
         };
         assert_eq!(stop, error.runtime_failure(), "{route}");
         assert_eq!(prior, error.output(), "{route}");
@@ -605,13 +643,12 @@ print("after");
 
 #[test]
 fn database_operation_is_rejected_by_routes_without_a_database_connection() {
-    use cerune_lang::{bytecode, codegen, mir, modules};
+    use cerune_lang::{codegen, mir, modules};
     let hir = modules::from_source(include_str!("../examples/sqlite/query.ceru"))
         .unwrap()
         .to_ir()
         .unwrap();
     for diagnostic in [
-        bytecode::lower(&hir).unwrap_err(),
         codegen::x86_64::lower_mir_with_call_limit(
             &mir::lower(&hir).unwrap(),
             codegen::x86_64::Target::X86_64UnknownLinuxGnu,
@@ -649,8 +686,9 @@ fn source_and_adapter_agree_on_rows_and_reopened_data() {
             directory.path().join("adapter.db"),
             directory.path().join("mir.db"),
             directory.path().join("ssa.db"),
+            directory.path().join("vm.db"),
         ];
-        for (path, page) in paths.iter().zip([4096, 8192, 4096, 8192]) {
+        for (path, page) in paths.iter().zip([4096, 8192, 4096, 8192, 4096]) {
             rusqlite::Connection::open(path).unwrap().execute_batch(&format!(
                 "PRAGMA page_size={page}; CREATE TABLE t(n INTEGER PRIMARY KEY); INSERT INTO t VALUES (1);"
             )).unwrap();
@@ -705,6 +743,13 @@ print("done");
             &mut Database::open_existing(&paths[3], ALL, LIMITS).unwrap(),
             limit,
         );
+        let (v, vr) = cerune_lang::vm::run_with_database(
+            &cerune_lang::bytecode::lower(&hir).unwrap(),
+            &mut Database::open_existing(&paths[4], ALL, LIMITS).unwrap(),
+            limit,
+        );
+        assert_eq!(v.unwrap(), output);
+        assert_eq!(vr.as_ref(), Some(&report));
         assert_eq!(m.unwrap(), output);
         assert_eq!(s.unwrap(), output);
         assert_eq!(mr.as_ref(), Some(&report));

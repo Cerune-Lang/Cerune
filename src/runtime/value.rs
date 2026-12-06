@@ -282,3 +282,47 @@ pub(crate) fn heap_error(e: HeapError) -> Error {
         HeapError::InvalidStringOwnership => Error::invalid("invalid string ownership"),
     }
 }
+
+pub(crate) trait AggregateValue: Sized {
+    fn integer(value: i128, ty: IntegerType) -> Self;
+    fn boolean(value: bool) -> Self;
+    fn aggregate(id: ir::TypeId, fields: Vec<Self>) -> Self;
+    fn parts(&mut self) -> (ir::TypeId, &mut [Self]);
+}
+impl AggregateValue for crate::runtime::value::Value {
+    fn integer(value: i128, ty: IntegerType) -> Self {
+        Self::Number(crate::runtime::numeric::Number::Integer(value, ty))
+    }
+    fn boolean(value: bool) -> Self {
+        Self::Bool(value)
+    }
+    fn aggregate(type_id: ir::TypeId, fields: Vec<Self>) -> Self {
+        Self::Aggregate { type_id, fields }
+    }
+    fn parts(&mut self) -> (ir::TypeId, &mut [Self]) {
+        match self {
+            Self::Aggregate { type_id, fields } => (*type_id, fields),
+            _ => unreachable!("prepared process report aggregate"),
+        }
+    }
+}
+impl AggregateValue for crate::vm::Value {
+    fn integer(value: i128, ty: IntegerType) -> Self {
+        Self::Integer(value, ty)
+    }
+    fn boolean(value: bool) -> Self {
+        Self::Bool(value)
+    }
+    fn aggregate(type_id: ir::TypeId, fields: Vec<Self>) -> Self {
+        Self::Aggregate {
+            type_id: type_id.0,
+            fields,
+        }
+    }
+    fn parts(&mut self) -> (ir::TypeId, &mut [Self]) {
+        match self {
+            Self::Aggregate { type_id, fields } => (ir::TypeId(*type_id), fields),
+            _ => unreachable!("prepared process report aggregate"),
+        }
+    }
+}

@@ -19,50 +19,7 @@ pub(crate) fn validate_layout(
     shape::validate(definitions, id, Shape::Report)
 }
 
-/// 制御フロー・所有処理を共有せず、既存の2種類の値表現だけを橋渡しします。
-pub(crate) trait Value: Sized {
-    fn integer(value: i128, ty: IntegerType) -> Self;
-    fn boolean(value: bool) -> Self;
-    fn aggregate(id: ir::TypeId, fields: Vec<Self>) -> Self;
-    fn parts(&mut self) -> (ir::TypeId, &mut [Self]);
-}
-impl Value for crate::runtime::value::Value {
-    fn integer(value: i128, ty: IntegerType) -> Self {
-        Self::Number(crate::runtime::numeric::Number::Integer(value, ty))
-    }
-    fn boolean(value: bool) -> Self {
-        Self::Bool(value)
-    }
-    fn aggregate(type_id: ir::TypeId, fields: Vec<Self>) -> Self {
-        Self::Aggregate { type_id, fields }
-    }
-    fn parts(&mut self) -> (ir::TypeId, &mut [Self]) {
-        match self {
-            Self::Aggregate { type_id, fields } => (*type_id, fields),
-            _ => unreachable!("prepared process report aggregate"),
-        }
-    }
-}
-impl Value for crate::vm::Value {
-    fn integer(value: i128, ty: IntegerType) -> Self {
-        Self::Integer(value, ty)
-    }
-    fn boolean(value: bool) -> Self {
-        Self::Bool(value)
-    }
-    fn aggregate(type_id: ir::TypeId, fields: Vec<Self>) -> Self {
-        Self::Aggregate {
-            type_id: type_id.0,
-            fields,
-        }
-    }
-    fn parts(&mut self) -> (ir::TypeId, &mut [Self]) {
-        match self {
-            Self::Aggregate { type_id, fields } => (ir::TypeId(*type_id), fields),
-            _ => unreachable!("prepared process report aggregate"),
-        }
-    }
-}
+pub(crate) use crate::runtime::value::AggregateValue as Value;
 
 /// 公開する前の固定値です。未使用なら通常のDropで全Vecを解放します。
 pub(crate) struct PreparedReport<'a, V> {
