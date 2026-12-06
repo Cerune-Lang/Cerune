@@ -2,7 +2,7 @@
 
 [日本語](wat-database-host.ja.md)
 
-The reference `cerune-wat-host` opens the SQLite connection specified by its `--db-config <json>` option. Arguments after `--` belong to the program. The host implements the three imports below and exercises them with Wasmi. Emitting these imports from `emit-wat` is the next step.
+The reference `cerune-wat-host` opens the SQLite connection specified by its `--db-config <json>` option. Arguments after `--` belong to the program. For programs containing `db.run`, `emit-wat` emits the three imports below. The private `read` callback supplies SQL and parameters for the current request. The `receive` callback builds Cerune arrays from the returned rows. The module keeps its memory private.
 
 ```text
 Wasm                    Reference host                            SQLite

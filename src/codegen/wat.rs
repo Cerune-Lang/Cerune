@@ -2,11 +2,13 @@ mod arguments;
 mod array;
 mod call;
 mod conversion;
+mod database;
 mod emit;
 mod failure;
 mod files;
 mod frame;
 mod heap;
+mod host_values;
 mod input;
 mod integer;
 pub mod ir;
@@ -66,7 +68,6 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
-    program.check_database_route("WAT")?;
     if let Some(span) = program.first_argument_span()
         && limits.max_count > i64::MAX as u64
     {

@@ -2,7 +2,7 @@
 
 [English](sqlite.en.md)
 
-Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VMは同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。生成 LLVM と生成 QBE も同じ runtime を使います。[WAT 参照ホスト](wat-database-host.ja.md)でも同じ SQLite を使います。WAT のコード生成と Native からの接続は今後の作業です。
+Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VM は同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。生成 LLVM と生成 QBE も同じ runtime を使います。生成 WAT は[参照ホスト](wat-database-host.ja.md)を通して同じ SQLite に接続します。Native からの接続は今後の作業です。
 
 ### SELECT を試す
 
@@ -90,6 +90,15 @@ cargo run --quiet -- emit-qbe examples/sqlite/query.ceru --target x86_64-pc-wind
 qbe -t amd64_win -o target/query.s target/query.ssa
 clang target/query.s target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
 .\target\query.exe --cerune-runtime-v1 --db-config db.json --
+```
+
+### 生成 WAT で同じ例を動かす
+
+上で作った `db.json` を参照ホストに渡します。ホストが SQL を実行し、生成した WAT が各セルを Cerune の値に変換します。返却用の配列がメモリ上限に収まると、ホストは更新を確定できます。
+
+```sh
+cargo run --locked -- emit-wat examples/sqlite/query.ceru -o target/query.wat
+cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- target/query.wat --db-config db.json --
 ```
 
 ## 文と値

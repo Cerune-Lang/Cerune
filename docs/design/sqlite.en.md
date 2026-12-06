@@ -2,7 +2,7 @@
 
 [日本語](sqlite.ja.md)
 
-Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. Generated LLVM and QBE use the same runtime. The [WAT reference host](wat-database-host.en.md) also uses this SQLite adapter. WAT code generation and the Native connection are pending.
+Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. Generated LLVM and QBE use the same runtime. Generated WAT uses the same SQLite adapter through the [reference host](wat-database-host.en.md). The Native connection is pending.
 
 ### Try a SELECT
 
@@ -90,6 +90,15 @@ cargo run --quiet -- emit-qbe examples/sqlite/query.ceru --target x86_64-pc-wind
 qbe -t amd64_win -o target/query.s target/query.ssa
 clang target/query.s target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
 .\target\query.exe --cerune-runtime-v1 --db-config db.json --
+```
+
+### Run the same example as generated WAT
+
+Pass the `db.json` created above to the reference host. The host executes the SQL and the generated WAT converts each cell to a Cerune value. Once the result arrays fit within the guest memory limits, the host can commit the updates.
+
+```sh
+cargo run --locked -- emit-wat examples/sqlite/query.ceru -o target/query.wat
+cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- target/query.wat --db-config db.json --
 ```
 
 ## Statements and values

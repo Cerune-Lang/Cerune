@@ -37,7 +37,10 @@ fn emit_module(
             "  (import \"cerune\" \"trace_event_v1\" (func $trace_event_v1 (param i32)))\n",
         );
     }
-    if !module.process_types.is_empty() {
+    if module.uses_database {
+        output.push_str(super::database::IMPORT);
+    }
+    if module.uses_process {
         output.push_str(super::process::IMPORT);
     }
     if module.uses_arguments {
@@ -60,11 +63,7 @@ fn emit_module(
             "  (import \"cerune\" \"write_error_byte\" (func $write_error_byte (param i32)))\n",
         );
     }
-    if module.uses_flush
-        || module.uses_arguments
-        || module.uses_files
-        || !module.process_types.is_empty()
-    {
+    if module.uses_flush || module.uses_arguments || module.uses_files || module.uses_process {
         output.push_str(
             "  (import \"cerune\" \"flush_stdout_v1\" (func $flush_stdout_v1 (result i32)))\n",
         );
@@ -99,8 +98,11 @@ fn emit_module(
     if module.uses_write {
         super::output::support(module, &mut output);
     }
-    if module.uses_input || module.uses_arguments || module.uses_files {
+    if module.uses_input || module.uses_arguments || module.uses_files || module.uses_database {
         output.push_str(super::utf8::SUPPORT);
+    }
+    if module.uses_database {
+        super::database::support(module, &mut output);
     }
     if module.uses_input {
         output.push_str(&super::input::support(module.string_heap_start));
@@ -111,7 +113,7 @@ fn emit_module(
     if module.uses_files {
         super::files::support(module, &mut output);
     }
-    if !module.process_types.is_empty() {
+    if module.uses_process {
         super::process::support(module, &mut output);
     }
     for function in &module.functions {
@@ -141,7 +143,7 @@ fn emit_module(
             writeln!(output).unwrap();
         }
 
-        if !module.process_types.is_empty() {
+        if module.uses_process {
             output.push_str("    call $cerune_process_start\n");
         }
         if module.uses_files {
@@ -171,6 +173,9 @@ fn emit_module(
                 "    ",
                 &mut output,
             );
+            if module.uses_database {
+                output.push_str("    i32.const 0\n");
+            }
             output.function("call", module, function_id, None, "    ");
             writeln!(
                 output,
@@ -189,6 +194,9 @@ fn emit_module(
         writeln!(output, "  (export \"main\" (func $main))").unwrap();
     }
 
+    if module.uses_database {
+        super::database::sites(&mut output);
+    }
     output.finish()
 }
 
@@ -327,6 +335,9 @@ fn emit_helper(
         Instruction::ArgumentCount | Instruction::ArgumentGet => {
             super::arguments::located(instruction, origin, name, output)
         }
+        Instruction::DatabaseRun { request, outcome } => {
+            super::database::located(module, *request, *outcome, name, output)
+        }
         Instruction::ProcessRun { request, outcome } => {
             super::process::located(module, *request, *outcome, origin, name, output)
         }
@@ -382,6 +393,9 @@ fn emit_function(function: &Function, module: &Module, output: &mut super::trace
         .unwrap();
     }
     write!(output, " (param $cerune.frame.base i32)").unwrap();
+    if module.uses_database {
+        output.push_str(" (param $cerune.db.caller i32)");
+    }
     if let Some(return_type) = function.return_type {
         write!(output, " (result {})", wat_type(return_type)).unwrap();
     }
@@ -451,12 +465,22 @@ fn emit_instruction(
         Instruction::Located {
             origin,
             instruction,
-        } => writeln!(
-            output,
-            "{prefix}call ${}",
-            super::failure::helper_name(instruction, *origin)
-        )
-        .unwrap(),
+        } => {
+            if matches!(&**instruction, Instruction::DatabaseRun { .. }) {
+                let fallback = output.db_site(*origin);
+                if current.is_some() {
+                    writeln!(output,"{prefix}(select (local.get $cerune.db.caller) (i32.const {fallback}) (local.get $cerune.db.caller))").unwrap();
+                } else {
+                    writeln!(output, "{prefix}i32.const {fallback}").unwrap();
+                }
+            }
+            writeln!(
+                output,
+                "{prefix}call ${}",
+                super::failure::helper_name(instruction, *origin)
+            )
+            .unwrap();
+        }
         Instruction::Failure(record) => super::failure::emit(*record, &prefix, output),
         Instruction::Output { origin, .. } => {
             writeln!(
@@ -488,7 +512,9 @@ fn emit_instruction(
         Instruction::ArgumentCount | Instruction::ArgumentGet => {
             unreachable!("arguments carry source origin")
         }
-        Instruction::ProcessRun { .. } => unreachable!("process carries source origin"),
+        Instruction::DatabaseRun { .. } | Instruction::ProcessRun { .. } => {
+            unreachable!("host calls carry a source origin")
+        }
         Instruction::ReadLine => unreachable!("input carries its source origin"),
         Instruction::FileReadText
         | Instruction::FileWriteNew
@@ -657,6 +683,16 @@ fn emit_instruction(
                 &prefix,
                 output,
             );
+            if module.uses_database {
+                if module.source_functions[*function_id] {
+                    let site = output.db_site(*origin);
+                    writeln!(output, "{prefix}i32.const {site}").unwrap();
+                } else if current.is_some() {
+                    writeln!(output, "{prefix}local.get $cerune.db.caller").unwrap();
+                } else {
+                    writeln!(output, "{prefix}i32.const 0").unwrap();
+                }
+            }
             output.function("call", module, *function_id, Some(*origin), &prefix);
             writeln!(
                 output,

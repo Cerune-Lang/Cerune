@@ -49,6 +49,21 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     context.lower_statements(&program.statements, &mut instructions);
 
     let entry_frame_size = context.next_address;
+    let uses_database = program.first_database_span().is_some();
+    let uses_process = program.first_process_span().is_some();
+    if uses_database {
+        use crate::runtime::db::{Code, Permission, Phase};
+        for label in Phase::LABELS
+            .iter()
+            .chain(Code::LABELS)
+            .chain(Permission::LABELS)
+        {
+            if !strings.iter().any(|(_, value)| value == label) {
+                strings.push((static_address, (*label).to_owned()));
+                static_address += 8 + label.len();
+            }
+        }
+    }
     let uses_frames = entry_frame_size > 0 || functions.iter().any(|f| f.frame_size > 0);
     if crate::codegen::support::string_heap_limit(program).is_some()
         || program.first_dynamic_array_span().is_some()
@@ -57,7 +72,9 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
         static_address = static_address.div_ceil(8) * 8 + 8;
     }
     Module {
-        process_types: if program.first_process_span().is_some() {
+        uses_database,
+        uses_process,
+        host_types: if uses_process || uses_database {
             program.type_definitions.clone()
         } else {
             vec![]
@@ -79,13 +96,15 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
             .first_dynamic_array_span()
             .map(|_| program.array_heap_limit),
         string_heap_start: static_address,
-        string_heap_limit: crate::codegen::support::string_heap_limit(program),
+        string_heap_limit: crate::codegen::support::string_heap_limit(program)
+            .or_else(|| uses_database.then_some(program.string_heap_limit)),
         uses_input: program.first_input_span().is_some(),
         uses_files: program.first_file_span().is_some(),
         uses_binary_files: program.first_binary_file_span().is_some(),
         uses_write: uses_output,
         uses_flush: crate::codegen::support::first_flush_span(program).is_some(),
-        uses_strings: crate::codegen::support::first_string_span(program).is_some(),
+        uses_strings: uses_database
+            || crate::codegen::support::first_string_span(program).is_some(),
         memory_pages: if static_address == 0 {
             0
         } else {
@@ -905,10 +924,8 @@ impl LoweringContext<'_> {
                 instructions.push(Instruction::StringFromUtf8Bytes.at(expr));
                 Value::Scalar(Type::String)
             }
-            cerune_ir::ExprKind::DatabaseRun { .. } => {
-                unreachable!("checked before lowering db.run")
-            }
-            cerune_ir::ExprKind::ProcessRun { request } => {
+            cerune_ir::ExprKind::DatabaseRun { request }
+            | cerune_ir::ExprKind::ProcessRun { request } => {
                 let Value::Aggregate {
                     type_id: request_id,
                     address,
@@ -923,10 +940,17 @@ impl LoweringContext<'_> {
                 self.emit_address(address, instructions);
                 instructions.push(Instruction::FrameAddress(destination));
                 instructions.push(
-                    Instruction::ProcessRun {
-                        request: request_id,
-                        outcome: outcome.0,
-                    }
+                    (if matches!(expr.kind, cerune_ir::ExprKind::DatabaseRun { .. }) {
+                        Instruction::DatabaseRun {
+                            request: request_id,
+                            outcome: outcome.0,
+                        }
+                    } else {
+                        Instruction::ProcessRun {
+                            request: request_id,
+                            outcome: outcome.0,
+                        }
+                    })
                     .at(expr),
                 );
                 Value::Aggregate {

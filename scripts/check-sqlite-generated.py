@@ -1,4 +1,4 @@
-"""Compare linked C, LLVM and QBE artifacts with the IR executor on separate SQLite files."""
+"""Compare generated C, LLVM, QBE and WAT programs with the IR executor on separate SQLite files."""
 from contextlib import closing
 import argparse
 import json
@@ -92,10 +92,11 @@ def compare(args, directory, source, expected, stored, *, write=True, heap=None,
     windows = args.target == "x86_64-pc-windows-msvc"
     entry = directory / "main.ceru"
     entry.write_text(source, encoding="utf-8")
-    source_file = directory / {"c": "program.c", "llvm": "program.ll", "qbe": "program.ssa"}[args.route]
+    source_file = directory / {"c": "program.c", "llvm": "program.ll", "qbe": "program.ssa", "wat": "program.wat"}[args.route]
     exe = directory / ("program.exe" if windows else "program")
     options = [] if heap is None else [heap_flag, str(heap)]
-    checked([args.cerune, "emit-" + args.route, entry, "--target", args.target, *(["--with-trace"] if trace else []), *options, "-o", source_file])
+    target = [] if args.route == "wat" else ["--target", args.target]
+    checked([args.cerune, "emit-" + args.route, entry, *target, *(["--with-trace"] if trace else []), *options, "-o", source_file])
     companions = []
     if args.route == "qbe":
         source_file = assemble_qbe(args, source_file, source_file.with_suffix(".s"))
@@ -103,7 +104,11 @@ def compare(args, directory, source, expected, stored, *, write=True, heap=None,
         runtime = directory / "trace.c"
         checked([args.cerune, "emit-trace-runtime", "-o", runtime])
         companions.append(runtime)
-    link(args, source_file, exe, *companions)
+    if args.route == "wat":
+        launch = [args.wat_host, source_file]
+    else:
+        link(args, source_file, exe, *companions)
+        launch = [exe, "--cerune-runtime-v1"]
     ir_db, ir_config = database(directory, "ir", 4096, write)
     artifact_db, artifact_config = database(directory, args.route, 8192, write)
     root_options = ["--file-root", directory] if files else []
@@ -113,7 +118,7 @@ def compare(args, directory, source, expected, stored, *, write=True, heap=None,
     reference = run([args.cerune, "run", entry, *options, "--diagnostic-format", "runtime-v1", "--db-config", ir_config,
                      *(["--trace", reference_trace] if trace else []), *root_options, "--", *argv])
     trace_path = directory / "run.trace"
-    artifact = run([exe, "--cerune-runtime-v1", *root_options, "--db-config", artifact_config, *(["--trace", trace_path] if trace else []), "--", *argv], cwd=directory)
+    artifact = run([*launch, *root_options, "--db-config", artifact_config, *(["--trace", trace_path] if trace else []), "--", *argv], cwd=directory)
     if trace:
         assert trace_path.is_file() and trace_path.stat().st_size > 0, artifact
         assert trace_path.read_bytes() == reference_trace.read_bytes(), (trace_path.read_bytes(), reference_trace.read_bytes())
@@ -131,20 +136,28 @@ def compare(args, directory, source, expected, stored, *, write=True, heap=None,
     for path in (ir_db, artifact_db):
         with closing(sqlite3.connect(path)) as connection:
             assert connection.execute("SELECT n FROM t ORDER BY n").fetchall() == [(stored,)]
-    return exe, artifact_config
+    return launch, artifact_config
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cerune", required=True, type=Path)
     parser.add_argument("--qbe", help="path to the QBE 1.3 executable")
-    parser.add_argument("--route", choices=["c", "llvm", "qbe"])
-    parser.add_argument("--cc", required=True)
-    parser.add_argument("--archive", required=True, type=Path)
+    parser.add_argument("--route", choices=["c", "llvm", "qbe", "wat"])
+    parser.add_argument("--wat-host", type=Path)
+    parser.add_argument("--cc")
+    parser.add_argument("--archive", type=Path)
     parser.add_argument("--target", choices=["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"], required=True)
     args = parser.parse_args()
     args.cerune = args.cerune.resolve()
-    args.archive = args.archive.resolve()
+    if args.route != "wat" and not (args.cc and args.archive):
+        parser.error("linked programs require --cc and --archive")
+    if args.archive:
+        args.archive = args.archive.resolve()
+    if args.route == "wat" and not args.wat_host:
+        parser.error("--route wat requires --wat-host")
+    if args.wat_host:
+        args.wat_host = args.wat_host.resolve()
     if args.route == "qbe" and not args.qbe:
         parser.error("--route qbe requires --qbe")
     routes = [args.route] if args.route else ["c", "llvm"]
@@ -158,13 +171,16 @@ def main():
 def check_route(args):
     with tempfile.TemporaryDirectory(prefix="cerune-sqlite-") as temp:
         root = Path(temp).resolve()
-        check_report(args, root)
-        exe, config = compare(args, root / "storage", EXAMPLE.read_text(encoding="utf-8"),
+        if args.route != "wat":
+            check_report(args, root)
+        launch, config = compare(args, root / "storage", EXAMPLE.read_text(encoding="utf-8"),
                               b"NULL\n-7\n1.5\n6\n[0, 255]\n", 1, write=False, trace=True)
-        for argv in ([], ["--cerune-runtime-v1", "--db-config", "--"],
-                     ["--cerune-runtime-v1", "--db-config", config, "--process-config", config, "--"],
-                     ["--cerune-runtime-v1", "--db-config", config, "--db-config", config, "--"]):
-            stopped = run([exe, *argv])
+        if args.route != "wat":
+            unconfigured = run([launch[0]])
+            assert unconfigured.returncode and b"explicit database connection" in unconfigured.stderr
+        for argv in (["--"], ["--db-config", "--"], ["--db-config", config, "--process-config", config, "--"],
+                     ["--db-config", config, "--db-config", config, "--"]):
+            stopped = run([*launch, *argv])
             assert stopped.returncode and not stopped.stdout
         mixed = 'import "std:fs" as fs;\nimport "std:env" as env;\n' + EXAMPLE.read_text(encoding="utf-8").replace("print(byte_len(text));", "print(text);") + """
 print(fs::read_text("word", 8));
@@ -172,6 +188,13 @@ match env::arg(0) { env::Argument::Value {text: t} => { print(t); }, env::Argume
 """
         compare(args, root / "mixed", mixed, "NULL\n-7\n1.5\n桜\0\r\n\n[0, 255]\nmixed\n--db-config\n".encode("utf-8"),
                 1, files=True, argv=["--db-config"], trace=True)
+        if args.route == "wat":
+            module = launch[1].read_text(encoding="utf-8")
+            assert module.count('(export "') == 1 and '(export "main"' in module
+            long_values = EXAMPLE.read_text(encoding="utf-8").replace("桜", "abcdefgh桜").replace(
+                "[0u8, 255u8]", "[0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 255u8]")
+            compare(args, root / "chunks", long_values.replace("print(byte_len(text));", "print(text);"),
+                    "NULL\n-7\n1.5\nabcdefgh桜\0\r\n\n[0, 1, 2, 3, 4, 5, 6, 7, 255]\n".encode(), 1, write=False)
         imports, body = EXAMPLE.read_text(encoding="utf-8").split("\n\n", 1)
         repeated = imports + "\nfn show() -> void {\n" + body + "\n}\nfn main() -> void { show(); show(); }\n"
         compare(args, root / "reuse", repeated, b"NULL\n-7\n1.5\n6\n[0, 255]\n" * 2,
@@ -185,6 +208,9 @@ match env::arg(0) { env::Argument::Value {text: t} => { print(t); }, env::Argume
         compare(args, root / "denied", select.replace("FINISH", "Commit"),
                 b"before\n0\nprepare\npermission-denied\nafter\n", 1, write=False)
         compare(args, root / "limit", select.replace("FINISH", "Commit"), b"before\n", 1, heap=4, trace=True, stop_at="database::run(request)")
+        wrapped = select.replace("FINISH", "Commit").replace("database::run(request)", "query(request)")
+        wrapped = wrapped.replace("a: db::Statement", "fn query(r: db::Request) -> db::Outcome { return database::run(r); }\na: db::Statement", 1)
+        compare(args, root / "wrapped-limit", wrapped, b"before\n", 1, heap=4, trace=True, stop_at="database::run(r)")
         many_rows = " UNION ALL ".join(["SELECT ?1"] * 24)
         compare(args, root / "array-limit", TRANSACTION.replace("SECOND_SQL", many_rows).replace("FINISH", "Commit"),
                 b"before\n", 1, heap=1024, heap_flag="--array-heap-limit", stop_at="database::run(request)")

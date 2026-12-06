@@ -658,7 +658,6 @@ fn database_operation_is_rejected_by_routes_without_a_database_connection() {
         codegen::c::emit_c(&hir).unwrap_err(),
         codegen::llvm::emit_llvm(&hir).unwrap_err(),
         codegen::qbe::emit_qbe(&hir).unwrap_err(),
-        codegen::wat::emit_wat(&hir).unwrap_err(),
     ] {
         assert!(
             diagnostic.message().contains("db.run"),

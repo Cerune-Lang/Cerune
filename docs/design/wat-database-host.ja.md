@@ -2,7 +2,7 @@
 
 [English](wat-database-host.en.md)
 
-参照ホスト `cerune-wat-host` は、起動時の `--db-config <json>` で指定した SQLite に接続します。設定ファイルのパスはホストの引数です。`--` の後ろはプログラムの引数です。ここではホストに実装した3個の import と Wasmi による試験を説明します。`emit-wat` からの生成は次の作業です。
+参照ホスト `cerune-wat-host` は、起動時の `--db-config <json>` で指定した SQLite に接続します。設定ファイルのパスはホストの引数です。`--` の後ろはプログラムの引数です。`emit-wat` は `db.run` を含むプログラムに次の3個の import を生成します。`read` は要求中の SQL と引数を読み、`receive` は返却行を Cerune の配列に格納します。生成したモジュールに公開メモリはありません。
 
 ```text
 Wasm                       参照ホスト                         SQLite
