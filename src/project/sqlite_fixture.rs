@@ -153,13 +153,17 @@ impl SqliteFixture {
 
 #[cfg(any(unix, windows))]
 pub(super) fn scratch_directory() -> std::io::Result<tempfile::TempDir> {
+    let root = std::env::temp_dir();
+    // SQLite opens with NOFOLLOW. Resolve the OS temp directory before creating private fixtures.
+    #[cfg(unix)]
+    let root = root.canonicalize()?;
     let mut temp = tempfile::Builder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         temp.permissions(std::fs::Permissions::from_mode(0o700));
     }
-    temp.prefix("cerune-test-db-").tempdir()
+    temp.prefix("cerune-test-db-").tempdir_in(root)
 }
 
 #[cfg(any(unix, windows))]
