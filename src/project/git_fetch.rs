@@ -84,7 +84,10 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
     }
     git.execute("init", init.arg("."), false)?;
     let mut fetch = git.command();
+    // Older Git defaults to v0 and refuses pinned ancestors of the advertised branch tip.
     fetch.args([
+        "-c",
+        "protocol.version=2",
         "fetch",
         "--quiet",
         "--depth=1",
