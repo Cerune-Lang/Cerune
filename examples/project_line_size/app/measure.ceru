@@ -1,0 +1,8 @@
+import "std:io" as io;
+
+fn main() -> void {
+    match io::read_line(64) {
+        io::ReadLine::Line { text: line } => { print(byte_len(line)); },
+        io::ReadLine::End {} => { print(0); },
+    }
+}

@@ -18,6 +18,7 @@ const FILES: &[(&str, &[u8])] = &[
     template_file!("tests/count.ceru"),
     template_file!("tests/overflow.ceru"),
     template_file!("Cerune.test.toml"),
+    template_file!("Cerune.release.toml"),
     template_file!("Cerune.toml"),
 ];
 

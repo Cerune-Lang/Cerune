@@ -25,7 +25,7 @@ cerune project run count --manifest Cerune.toml --allow-read . -- -2
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
 ```
 
-既存の親ディレクトリの下に、新しい名前を指定します。CLIに同梱したカウンタ例から `src`、`tests`、2つのTOMLファイルを作成します。ディレクトリ名は自由で、ひな形のプロジェクト名は `counter`、アプリ名は `count` です。既存のファイルやディレクトリを指定すると、書込み前にエラーで終了します。上の例は `-1` を表示し、続くテストでは3ケースが通ります。
+既存の親ディレクトリの下に、新しい名前を指定します。CLIに同梱したカウンタ例から `src`、`tests`、`Cerune.toml`、`Cerune.test.toml`（v0.6.0開発版では `Cerune.release.toml` も）を作成します。ディレクトリ名は自由で、ひな形のプロジェクト名は `counter`、アプリ名は `count` です。既存のファイルやディレクトリを指定すると、書込み前にエラーで終了します。上の例は `-1` を表示し、続くテストでは3ケースが通ります。
 
 ## 設定の書き方
 
@@ -148,6 +148,32 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 ```
 
 `--case` だけを指定すると、そのケースの全経路を実行します。`--route` だけなら、その経路を登録した全ケースを実行します。一致する組が0件ならエラーです。結果の形式は `cerune-project-test-selection-v1` です。上の例では `selected_runs` が1、`registered_runs` が6になり、`plan_sha256` で全件実行と同じ設定をたどれます。
+
+## Nativeアプリの配布計画を読む（v0.6.0開発版）
+
+どのアプリを配布し、どのテストを通し、最後に実行ファイルへ何を入力するかを `Cerune.release.toml` に書きます。アプリ名は `Cerune.toml` から、ケース名は `Cerune.test.toml` から選びます。既存のプロジェクトにもこのファイルを追加できます。
+
+```toml
+schema = 1
+
+[native]
+application = "count"
+required-tests = ["count-unit", "next-negative", "next-overflow"]
+candidate-test = "next-negative"
+```
+
+`examples/project` で次のコマンドを実行すると、カウンタの配布計画がJSONで表示されます。Windows x64を対象にする場合は `--target x86_64-pc-windows-msvc` を指定します。計画の表示で読むのは指定した3ファイルだけです。
+
+```sh
+cerune project release plan --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release.toml --target x86_64-unknown-linux-gnu
+```
+
+| 計画の項目 | カウンタで確認できること |
+| --- | --- |
+| `required_tests` | 宣言順にケースと実行経路を表示します。`next-overflow` では、停止前の出力、整数オーバーフローの診断、発生位置まで確認できます。 |
+| `candidate` | 必須ケースのうち、選んだアプリが正常終了する1件を使います。`next-negative` の引数は `-2`、期待する標準出力は `-1\n`、終了コードは0、標準エラーは空です。 |
+
+もう一つの例は `examples/project_line_size` です。同じコマンドで、`line-size` が標準入力の `桜\r\n` を5バイトと数えて `5\n` を表示する計画を読めます。どちらの例でも、ここに表示する値は実行前の期待値です。
 
 ### カウンタの配布候補を試す
 

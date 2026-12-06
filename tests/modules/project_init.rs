@@ -66,6 +66,35 @@ fn initialize_check_run_and_test_the_counter() {
         assert_eq!(report["tests"][case]["passed"], true, "{case}");
     }
 
+    let out = w.cli(
+        "project",
+        Path::new("release"),
+        &[
+            "plan",
+            "--manifest",
+            manifest,
+            "--tests",
+            "my-counter/Cerune.test.toml",
+            "--release",
+            "my-counter/Cerune.release.toml",
+            "--target",
+            "x86_64-pc-windows-msvc",
+            "--json",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let plan: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        plan["required_tests"][2]["expect"]["stop"]["code"],
+        "integer-overflow"
+    );
+    assert_eq!(plan["candidate"]["args"], serde_json::json!(["-2"]));
+    assert_eq!(plan["candidate"]["expect"]["stdout"], "-1\n");
+
     w.put("my-counter/src/main.ceru", "user edit");
     let again = w.cli("project", Path::new("init"), &["my-counter"]);
     assert!(!again.status.success());

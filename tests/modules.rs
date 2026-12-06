@@ -72,6 +72,9 @@ mod project_run;
 #[path = "modules/project_test_run.rs"]
 mod project_test_run;
 
+#[path = "modules/project_release_plan.rs"]
+mod project_release_plan;
+
 #[path = "modules/project_test_plan.rs"]
 mod project_test_plan;
 

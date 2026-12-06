@@ -1,0 +1,15 @@
+schema = 1
+
+[tests.utf8-line]
+target = "line-size"
+routes = ["hir", "vm"]
+stdin = "桜\r\n"
+[tests.utf8-line.expect]
+termination = "normal"
+stdout = "5\n"
+
+[tests.eof]
+target = "line-size"
+[tests.eof.expect]
+termination = "normal"
+stdout = "0\n"

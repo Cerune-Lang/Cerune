@@ -1,0 +1,6 @@
+schema = 1
+
+[native]
+application = "line-size"
+required-tests = ["utf8-line", "eof"]
+candidate-test = "utf8-line"

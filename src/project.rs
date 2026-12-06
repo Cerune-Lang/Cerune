@@ -15,6 +15,7 @@ pub fn create_project(_: &Path) -> Result<(), String> {
     Err("project creation requires a supported host filesystem".into())
 }
 
+pub mod release;
 #[cfg(any(unix, windows))]
 pub mod runner;
 pub mod testing;

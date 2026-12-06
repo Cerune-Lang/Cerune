@@ -25,7 +25,7 @@ cerune project run count --manifest Cerune.toml --allow-read . -- -2
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
 ```
 
-Choose a new directory under an existing parent. The CLI writes `src`, `tests`, and two TOML files from its bundled counter example. The directory can have any valid name. The template names the project `counter` and the application `count`. An existing file or directory produces an error before any write. The example prints `-1`, and all three test cases pass.
+Choose a new directory under an existing parent. The CLI writes `src`, `tests`, and the manifests `Cerune.toml` and `Cerune.test.toml` (also `Cerune.release.toml` in the v0.6.0 development version) from its bundled counter example. The directory can have any valid name. The template names the project `counter` and the application `count`. An existing file or directory produces an error before any write. The example prints `-1`, and all three test cases pass.
 
 ## Manifest fields
 
@@ -148,6 +148,32 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 ```
 
 With only `--case`, the runner executes every route registered for that case. With only `--route`, it executes each case that declares that route. An empty selection is an error. The report uses `cerune-project-test-selection-v1`. In this example, `selected_runs` is 1 and `registered_runs` is 6. The `plan_sha256` identifies the same declarations as a full run.
+
+## Read a native application release plan (v0.6.0 development version)
+
+Use `Cerune.release.toml` to choose the application to distribute, the tests it must pass, and the case to replay against its executable. Choose the application from `Cerune.toml` and the cases from `Cerune.test.toml`. Existing projects can add this file.
+
+```toml
+schema = 1
+
+[native]
+application = "count"
+required-tests = ["count-unit", "next-negative", "next-overflow"]
+candidate-test = "next-negative"
+```
+
+Run this command in `examples/project` to print the counter plan as JSON. For Windows x64, specify `--target x86_64-pc-windows-msvc`. Displaying the plan reads only the three named files.
+
+```sh
+cerune project release plan --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release.toml --target x86_64-unknown-linux-gnu
+```
+
+| Plan field | What to look for in the counter example |
+| --- | --- |
+| `required_tests` | Cases and routes appear in declared order. For `next-overflow`, the plan includes the output before the stop, the integer overflow diagnostic, and its source position. |
+| `candidate` | Select one required case that expects the chosen application to complete normally. For `next-negative`, the executable should take the argument `-2`, write `-1\n` to stdout, exit with code 0, and leave stderr empty. |
+
+Run the same command in `examples/project_line_size` to see a second plan. Its application, `line-size`, should count the five bytes in the stdin line `桜\r\n` and print `5\n`. Both plans describe the expected results before execution.
 
 ### Verify a counter release candidate
 
