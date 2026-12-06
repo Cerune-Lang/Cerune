@@ -175,6 +175,7 @@ pub enum Instruction {
     ArrayInitialized {
         owner_offset: isize,
     },
+    ArrayCapacity,
     ArrayLength,
     ArrayRetain,
     ArrayReleaseOwner,

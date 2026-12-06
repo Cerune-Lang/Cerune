@@ -37,7 +37,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     }
 
     if module.array_heap_limit.is_some() {
-        output.push_str("%cerune.array = type { ptr, i64 }\n%cerune.array.owner = type { ptr, i64, i64, i64 }\n");
+        output.push_str("%cerune.array = type { ptr, i64 }\n%cerune.array.owner = type { ptr, i64, i64, i64, i64 }\n");
     }
     for definition in &module.type_definitions {
         write!(
@@ -387,6 +387,15 @@ fn emit_instruction(
                 } else {
                     "free.elements"
                 },
+                operand(*value)
+            )
+            .unwrap();
+        }
+        Instruction::ArrayCapacity { dest, value } => {
+            writeln!(
+                output,
+                "  {} = call i64 @cerune.array.capacity(%cerune.array {})",
+                temp(*dest),
                 operand(*value)
             )
             .unwrap();

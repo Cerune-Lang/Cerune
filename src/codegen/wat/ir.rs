@@ -74,6 +74,7 @@ pub enum Instruction {
     ArrayAddress,
     ArrayInitAddress,
     ArrayInitialized,
+    ArrayCapacity,
     ArrayLength,
     ArrayRetain,
     ArrayReleaseOwner,

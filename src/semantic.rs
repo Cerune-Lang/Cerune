@@ -268,6 +268,7 @@ pub(crate) fn analyze_lowered(program: &Program) -> SemanticResult<SemanticModel
                 || matches!(
                     d.name.as_str(),
                     "byte_len"
+                        | "array_capacity"
                         | "array_len"
                         | "concat"
                         | "array_copy"
@@ -370,6 +371,7 @@ fn register_function_names(program: &Program) -> SemanticResult<HashMap<String, 
         if matches!(
             definition.name.as_str(),
             "byte_len"
+                | "array_capacity"
                 | "array_len"
                 | "concat"
                 | "array_copy"
@@ -2026,6 +2028,25 @@ fn check_call(
             }
         }
         return Ok(ReturnType::Value(Type::String));
+    }
+    if name == "array_capacity" {
+        let [value] = arguments else {
+            return Err(Diagnostic::new(
+                "array_capacity expects one dynamic array",
+                name_span,
+            ));
+        };
+        let ty = model.type_of_expr(value, bindings)?;
+        if !matches!(ty, Type::DynamicArray { .. }) {
+            return Err(Diagnostic::new(
+                format!(
+                    "array_capacity expects a dynamic array, found {}",
+                    model.type_name(ty)
+                ),
+                value.span,
+            ));
+        }
+        return Ok(ReturnType::Value(Type::Integer(IntegerType::I64)));
     }
     if name == "array_len" {
         if arguments.len() != 1 {

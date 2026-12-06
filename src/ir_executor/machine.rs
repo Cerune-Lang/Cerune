@@ -645,6 +645,7 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::ReadLine { max_bytes: value }
         | E::ArrayReleaseOwner { value }
         | E::Constant { value, .. }
+        | E::ArrayCapacity { value }
         | E::ArrayLength { value }
         | E::StringByteLength { value }
         | E::StringFromUtf8Bytes { bytes: value }

@@ -833,6 +833,11 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
             super::failure::argument(expr.origin, output);
             output.push(')');
         }
+        ExprKind::ArrayCapacity { value } => {
+            output.push_str("cerune_array_capacity(");
+            emit_expr(value, module, output);
+            output.push(')');
+        }
         ExprKind::ArrayReleaseOwner { value } => {
             output.push_str("cerune_array_release_owner_last(");
             emit_expr(value, module, output);
@@ -1315,6 +1320,7 @@ impl RuntimeSupport {
             }
             ExprKind::ArrayAllocate { length: value, .. }
             | ExprKind::ArrayReleaseOwner { value }
+            | ExprKind::ArrayCapacity { value }
             | ExprKind::ArrayLength { value, .. }
             | ExprKind::StringByteLength { value } => self.include_expr(value),
             ExprKind::Sequence { bindings, value } => {

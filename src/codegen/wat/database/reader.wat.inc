@@ -35,4 +35,4 @@
       (return (call $db_pack (i32.add (local.get $text) (i32.const 8)) (i64.load (local.get $text)) (local.get $offset) (i32.const 1)))))
     (if (i64.ne (local.get $tag) (i64.const 4)) (then unreachable))
     (local.set $blob (i32.load offset=@BLOB@ (local.get $cell)))
-    (call $db_pack (i32.add (local.get $blob) (i32.const 56)) (call $cerune_array_length (local.get $blob)) (local.get $offset) (i32.const 8)))
+    (call $db_pack (call $cerune_array_element_address (local.get $blob) (i64.const 0)) (call $cerune_array_length (local.get $blob)) (local.get $offset) (i32.const 8)))

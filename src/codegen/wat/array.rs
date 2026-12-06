@@ -1,5 +1,5 @@
 //! 共通IRの配列所有命令を非公開Wasm memoryへ具体化します。
-//! header: next/free/i64 refs/initialized/length/logical bytes/stride/capacity (56 bytes)。
+//! header: next/free/i64 refs/initialized/length/logical bytes/stride/block payload bytes/reserved slots (64 bytes)。
 //! refs=0でも要素の逆順解放中は生存し、ArrayFreeで初めて再利用可能にします。
 use super::ir::{Instruction, Origin};
 use crate::runtime::FailureCode;
@@ -89,7 +89,7 @@ const SOURCE: &str = r#"
       (then (return (i32.const 0) (i32.const 0))))
     (if (i32.or
           (i64.gt_u (local.get $width) (i64.div_u (i64.const 9223372036854775807) (local.get $length)))
-          (i64.gt_u (local.get $stride) (i64.div_u (i64.const 4294967232) (local.get $length))))
+          (i64.gt_u (local.get $stride) (i64.div_u (i64.const 4294967224) (local.get $length))))
       (then (return (i32.const 0) (i32.const 1))))
     (local.set $bytes (i64.mul (local.get $length) (local.get $width)))
     (local.set $physical (i64.mul (local.get $length) (local.get $stride)))
@@ -105,7 +105,7 @@ const SOURCE: &str = r#"
         (br $search)))
     (if (i32.eqz (local.get $p))
       (then
-        (local.set $size (i64.and (i64.add (local.get $physical) (i64.const 63)) (i64.const -8)))
+        (local.set $size (i64.and (i64.add (local.get $physical) (i64.const 71)) (i64.const -8)))
         (local.set $end (i64.add (global.get $cerune_heap_end) (local.get $size)))
         (if (i64.gt_u (local.get $end) (i64.const 4294967296))
           (then (return (i32.const 0) (i32.const 3))))
@@ -118,11 +118,12 @@ const SOURCE: &str = r#"
         (global.set $cerune_heap_end (local.get $end))
         (i32.store (local.get $p) (global.get $cerune_array_head))
         (global.set $cerune_array_head (local.get $p))
-        (i64.store offset=48 (local.get $p) (i64.sub (local.get $size) (i64.const 56)))))
+        (i64.store offset=48 (local.get $p) (i64.sub (local.get $size) (i64.const 64)))))
     (i32.store offset=4 (local.get $p) (i32.const 0))
     (i64.store offset=8 (local.get $p) (i64.const 1))
     (i64.store offset=16 (local.get $p) (i64.const 0))
     (i64.store offset=24 (local.get $p) (local.get $length))
+    (i64.store offset=56 (local.get $p) (local.get $length))
     (i64.store offset=32 (local.get $p) (local.get $bytes))
     (i64.store offset=40 (local.get $p) (local.get $stride))
     (global.set $cerune_array_live (i64.add (global.get $cerune_array_live) (local.get $bytes)))
@@ -130,8 +131,11 @@ const SOURCE: &str = r#"
   (func $cerune_array_length (param $p i32) (result i64)
     (if (result i64) (i32.eqz (local.get $p))
       (then (i64.const 0)) (else (i64.load offset=24 (local.get $p)))))
+  (func $cerune_array_capacity (param $p i32) (result i64)
+    (if (result i64) (i32.eqz (local.get $p))
+      (then (i64.const 0)) (else (i64.load offset=56 (local.get $p)))))
   (func $cerune_array_element_address (param $p i32) (param $index i64) (result i32)
-    (i32.add (i32.add (local.get $p) (i32.const 56))
+    (i32.add (i32.add (local.get $p) (i32.const 64))
       (i32.wrap_i64 (i64.mul (local.get $index) (i64.load offset=40 (local.get $p))))))
   (func $cerune_array_init_address (param $p i32) (result i32)
     (if (i32.eqz (local.get $p)) (then unreachable))

@@ -134,6 +134,10 @@ pub enum Instruction {
         value: Operand,
         retain: bool,
     },
+    ArrayCapacity {
+        dest: Temp,
+        value: Operand,
+    },
     ArrayReleaseOwner {
         dest: Temp,
         value: Operand,

@@ -191,6 +191,7 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
             arguments,
             ownership,
         } => call(*function, arguments, *ownership),
+        Operation::ArrayCapacity(v) => format!("array.capacity {}", value(*v)),
         Operation::ArrayLength(v) => format!("array.length {}", value(*v)),
         Operation::ArgumentCount => "arguments.count".into(),
         Operation::ArgumentGet(v) => format!("arguments.get {}", value(*v)),

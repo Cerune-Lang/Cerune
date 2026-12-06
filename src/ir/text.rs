@@ -517,6 +517,11 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             .unwrap();
             emit_expr(value, program, output);
         }
+        ExprKind::ArrayCapacity { value } => {
+            output.push_str("array.capacity(");
+            emit_expr(value, program, output);
+            output.push(')');
+        }
         ExprKind::ArrayLength { value } => {
             output.push_str("array_len(");
             emit_expr(value, program, output);

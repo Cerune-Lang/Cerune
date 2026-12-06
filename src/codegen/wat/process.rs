@@ -115,7 +115,7 @@ pub(super) fn located(
         "      (local.set $index (i64.add (local.get $index) (i64.const 1))) (br $arguments)))\n",
     );
     checked(
-        "(call $cerune_process_send (i32.const 2) (i64.const 0) (call $cerune_array_length (local.get $input)) (i32.add (local.get $input) (i32.const 56)) (i32.const 8))",
+        "(call $cerune_process_send (i32.const 2) (i64.const 0) (call $cerune_array_length (local.get $input)) (call $cerune_array_element_address (local.get $input) (i64.const 0)) (i32.const 8))",
         name,
         0,
         s,

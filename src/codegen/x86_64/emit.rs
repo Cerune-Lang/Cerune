@@ -52,7 +52,12 @@ pub(super) fn build_configured(
         super::heap::append_with_options(&mut output.program, limit, uses_from_utf8);
     }
     if let Some(limit) = module.array_heap_limit {
-        super::array::append(&mut output.program, limit);
+        let track_capacity = module
+            .instructions
+            .iter()
+            .chain(module.functions.iter().flat_map(|f| &f.instructions))
+            .any(|i| matches!(i, Instruction::ArrayCapacity));
+        super::array::append_configured(&mut output.program, limit, track_capacity);
     }
     if super::input::used(module) || arguments || super::files::used(module) {
         super::utf8::append(&mut output.program);
@@ -389,6 +394,7 @@ fn emit_instruction(
         | Instruction::DynamicArrayAddress { .. }
         | Instruction::ArrayInitAddress { .. }
         | Instruction::ArrayInitialized { .. }
+        | Instruction::ArrayCapacity
         | Instruction::ArrayLength
         | Instruction::ArrayRetain
         | Instruction::ArrayReleaseOwner

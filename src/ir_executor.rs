@@ -871,6 +871,15 @@ impl Executor<'_, '_> {
                     .ok_or_else(|| Fault::invalid("string_from_utf8_bytes expects [u8]"))?;
                 Value::String(self.heap.allocate_utf8_bytes(&raw).map_err(heap_error)?)
             }
+            E::ArrayCapacity { .. } => {
+                let Value::DynamicArray { storage, .. } = operand(values)? else {
+                    return Err(Fault::invalid("array.capacity of non-dynamic array"));
+                };
+                Value::Number(Number::Integer(
+                    storage.capacity() as i128,
+                    IntegerType::I64,
+                ))
+            }
             E::ArrayLength { .. } => {
                 let len = match operand(values)? {
                     Value::Array { values, .. } => values.len(),

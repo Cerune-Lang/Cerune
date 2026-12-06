@@ -204,6 +204,15 @@ fn wat_example_transfers_and_failures_match_four_executors() {
     }
 }
 #[test]
+fn wat_short_read_capacity() {
+    let mut p = hir(include_str!("../../examples/files/short_read.ceru"));
+    p.array_heap_limit = 40;
+    for input in [&[][..], &[255][..]] {
+        compare(&p, json!({"files":[["input.bin",input]]}));
+    }
+}
+
+#[test]
 fn wat_binary_files_preserve_bytes_progress_and_array_ownership() {
     let copy = r#"import "std:fs::bytes" as fs; print(7);
         data:[u8]=fs::read_bytes("input",16);

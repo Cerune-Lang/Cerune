@@ -138,6 +138,7 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
         ExprKind::ArrayAllocate { length: value, .. }
         | ExprKind::ArrayReleaseOwner { value }
         | ExprKind::Constant { value, .. }
+        | ExprKind::ArrayCapacity { value }
         | ExprKind::ArrayLength { value }
         | ExprKind::DatabaseRun { request: value }
         | ExprKind::ProcessRun { request: value }

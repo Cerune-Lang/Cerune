@@ -607,6 +607,7 @@ impl<'a> Builder<'a> {
                 arguments: self.arguments(arguments)?,
                 ownership: self.ownership(*function_id, o)?,
             },
+            E::ArrayCapacity { value } => Operation::ArrayCapacity(self.expr(value)?),
             E::ArrayLength { value } => Operation::ArrayLength(self.expr(value)?),
             E::ArgumentCount => Operation::ArgumentCount,
             E::ArgumentGet { index } => Operation::ArgumentGet(self.expr(index)?),

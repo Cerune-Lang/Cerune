@@ -566,6 +566,10 @@ fn operation<'a, R: Copy>(
             array_get(base, index)?
         }
         O::Call { .. } => return Err(Fault::invalid("call reached scalar semantics")),
+        O::ArrayCapacity(v) => Value::Number(Number::Integer(
+            dynamic(frame.get(*v)?)?.capacity() as i128,
+            IntegerType::I64,
+        )),
         O::ArrayLength(v) => Value::Number(Number::Integer(
             array_length(&frame.get(*v)?)? as i128,
             IntegerType::I64,

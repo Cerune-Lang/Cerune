@@ -236,6 +236,9 @@ fn emit_instruction(
         return;
     }
     match instruction {
+        Instruction::ArrayCapacity => {
+            panic!("array capacity was added after the reference emitter was frozen")
+        }
         Instruction::DatabaseRun { .. }
         | Instruction::ProcessRun { .. }
         | Instruction::FileReadBytes { .. }

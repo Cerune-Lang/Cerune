@@ -4,7 +4,7 @@
 
 ## 短い読取りで使う配列の容量
 
-[short_read.ceru](short_read.ceru) は `input.bin` を最大4バイト読みます。たとえば1バイトの `ff` を用意し、`cerune run examples/files/short_read.ceru --file-root <入力ディレクトリ> --array-heap-limit 40` を実行すると、順に `1`、`[0]`、`[255]` を表示します。読取り用の4枠に32バイト、保存した1要素のコピーに8バイトを使います。空ファイルなら `0`、`[]`、`[]` です。
+[short_read.ceru](short_read.ceru) は `input.bin` を最大4バイト読みます。たとえば1バイトの `ff` を用意し、`cerune run examples/files/short_read.ceru --file-root <入力ディレクトリ> --array-heap-limit 40` を実行すると、読んだ長さ `1`、読取り用配列の容量 `4`、コピーの容量 `1`、編集後の配列 `[0]`、保存したコピー `[255]` の順に表示します。読取り用の4枠に32バイト、保存した1要素のコピーに8バイトを使います。空ファイルなら `0`、`4`、`0`、`[]`、`[]` です。
 
 ## 指定位置に整数を書き込む
 

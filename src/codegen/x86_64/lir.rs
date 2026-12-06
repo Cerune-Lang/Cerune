@@ -415,6 +415,7 @@ fn body(
             ObserveOnly
             | Unreachable
             | ArrayAllocate { .. }
+            | ArrayCapacity
             | ArrayLength
             | ArrayRetain
             | ArrayReleaseOwner
@@ -504,6 +505,7 @@ fn body(
                 | DynamicArrayAddress { .. }
                 | ArrayInitAddress { .. }
                 | ArrayInitialized { .. }
+                | ArrayCapacity
                 | ArrayLength
                 | ArrayRetain
                 | ArrayReleaseOwner

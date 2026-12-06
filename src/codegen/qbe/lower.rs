@@ -736,6 +736,16 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
+            cerune_ir::ExprKind::ArrayCapacity { value } => {
+                let (_, value) = self.lower_scalar_expr(value);
+                let dest = self.next_temp();
+                self.instructions
+                    .push(Instruction::ArrayCapacity { dest, value });
+                Value::Scalar {
+                    ty: Type::I64,
+                    operand: Operand::Temp(dest),
+                }
+            }
             cerune_ir::ExprKind::ArrayReleaseOwner { value } => {
                 let (_, value) = self.lower_scalar_expr(value);
                 let dest = self.next_temp();

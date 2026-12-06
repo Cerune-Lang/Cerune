@@ -159,6 +159,7 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
         }
         ExprKind::ArrayAllocate { length: value, .. }
         | ExprKind::ArrayReleaseOwner { value }
+        | ExprKind::ArrayCapacity { value }
         | ExprKind::ArrayLength { value, .. }
         | ExprKind::ArgumentGet { index: value }
         | ExprKind::DatabaseRun { request: value }
@@ -263,7 +264,8 @@ fn observable(expr: &Expr) -> bool {
             index: right,
         }
         | ExprKind::Logical { left, right, .. } => observable(left) || observable(right),
-        ExprKind::ArrayLength { value: base, .. }
+        ExprKind::ArrayCapacity { value: base }
+        | ExprKind::ArrayLength { value: base, .. }
         | ExprKind::StringByteLength { value: base }
         | ExprKind::FieldAccess { base, .. } => observable(base),
         ExprKind::Construct { base, fields, .. } => {

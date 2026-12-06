@@ -736,6 +736,11 @@ impl Builder<'_> {
             }
             ast::ExprKind::Call {
                 name, arguments, ..
+            } if name == "array_capacity" => ExprKind::ArrayCapacity {
+                value: Box::new(self.build_expr(&arguments[0], None, bindings)?),
+            },
+            ast::ExprKind::Call {
+                name, arguments, ..
             } if name == "array_len" => ExprKind::ArrayLength {
                 value: Box::new(self.build_expr(&arguments[0], None, bindings)?),
             },

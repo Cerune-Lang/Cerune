@@ -213,6 +213,9 @@ pub enum ExprKind {
         length: Box<Expr>,
         element_width: u64,
     },
+    ArrayCapacity {
+        value: Box<Expr>,
+    },
     ArrayReleaseOwner {
         value: Box<Expr>,
     },

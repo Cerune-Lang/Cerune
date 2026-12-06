@@ -105,6 +105,7 @@ typedef struct cerune_array_owner {
     uint64_t references;
     uint64_t bytes;
     int64_t initialized;
+    int64_t capacity;
 } cerune_array_owner;
 typedef struct cerune_dynamic_array {
     cerune_array_owner *owner;
@@ -137,6 +138,7 @@ static const char *cerune_array_try_allocate(
     }
     owner->references = 1;
     owner->bytes = bytes;
+    owner->capacity = length;
     owner->initialized = 0;
     cerune_array_live_bytes += bytes;
     *out = (cerune_dynamic_array){owner, length};
@@ -148,6 +150,9 @@ static cerune_dynamic_array cerune_array_allocate_elements(
     const char *code = cerune_array_try_allocate(length, width, element_size, &array);
     if (code) cerune_runtime_fail(code, origin);
     return array;
+}
+static int64_t cerune_array_capacity(cerune_dynamic_array value) {
+    return value.owner ? value.owner->capacity : 0;
 }
 static void cerune_array_retain_owner(cerune_dynamic_array value) {
     if (!value.owner) return;

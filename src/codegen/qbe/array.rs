@@ -1,5 +1,5 @@
 //! QBEの領域管理。値コピー・比較・表示・逆順解放は共通IRのループで実行します。
-//! ownerの配置: data/length/references/logical_bytes/initialized/stride（各8バイト）。
+//! ownerの配置: data/length/references/logical_bytes/initialized/stride/reserved slots（各8バイト）。
 pub(super) fn uses_range_check(module: &super::ir::Module) -> bool {
     module
         .instructions
@@ -67,7 +67,7 @@ function l $cerune_array_allocate(l %length, l %width, l %stride, l %origin, l %
 }
 function l $cerune_array_try_storage(l %length, l %stride, l %bytes, l %physical, l %live) {
 @start
-  %p =l call $malloc(l 48)
+  %p =l call $malloc(l 56)
   %owner_failed =w ceql %p, 0
   jnz %owner_failed, @allocation_fail, @physical_size
 @physical_size
@@ -89,6 +89,8 @@ function l $cerune_array_try_storage(l %length, l %stride, l %bytes, l %physical
   storel %data, %p
   %length_p =l add %p, 8
   storel %length, %length_p
+  %capacity_p =l add %p, 48
+  storel %length, %capacity_p
   %refs_p =l add %p, 16
   storel 1, %refs_p
   %bytes_p =l add %p, 24
@@ -113,6 +115,17 @@ function l $cerune_array_length(l %p) {
   %length_p =l add %p, 8
   %length =l loadl %length_p
   ret %length
+}
+function l $cerune_array_capacity(l %p) {
+@start
+  %empty =w ceql %p, 0
+  jnz %empty, @zero, @load
+@zero
+  ret 0
+@load
+  %capacity_p =l add %p, 48
+  %capacity =l loadl %capacity_p
+  ret %capacity
 }
 function l $cerune_array_init_address(l %p) {
 @start

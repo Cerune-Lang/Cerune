@@ -1189,3 +1189,39 @@ fn borrowed_iteration_rejects_writes_to_the_active_owner() {
         assert_eq!(&source[span.start()..span.end()], "a");
     }
 }
+
+#[test]
+fn capacity_reads_temporary_once_and_preserves_element_storage() {
+    let source = r#"
+        fn readings()->[i64] {print("make"); return array_copy([20,30]);}
+        fn slots()->i64 { return array_capacity(readings()); }
+        print(slots());
+        a:[i64]=array_copy_range([7],0,0);
+        print(array_capacity(a));
+        mut indexed:[[i64];1]=[array_copy([5])];
+        print(array_capacity(indexed[0]));
+    "#;
+    success(source, "make\n2\n0\n1\n");
+    let program = compile_to_ir(source).unwrap();
+    assert!(ir::text::emit(&program).contains("array.capacity("));
+    assert!(
+        bytecode::format_program(&bytecode::lower(&program).unwrap()).contains("array.capacity ")
+    );
+    success(
+        "fn slots()->i64 { return array_capacity(array_copy([1])); } print(slots());",
+        "1\n",
+    );
+    for invalid in [
+        "array_capacity()",
+        "array_capacity([1,2])",
+        "array_capacity(1)",
+        "array_capacity(array_copy([1]), 2)",
+    ] {
+        assert!(
+            compile_to_ir(&format!("print({invalid});"))
+                .unwrap_err()
+                .message()
+                .contains("array_capacity")
+        );
+    }
+}

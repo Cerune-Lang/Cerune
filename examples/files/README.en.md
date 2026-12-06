@@ -4,7 +4,7 @@
 
 ## Array capacity during a short read
 
-[short_read.ceru](short_read.ceru) reads up to four bytes from `input.bin`. For a file containing the single byte `ff`, run `cerune run examples/files/short_read.ceru --file-root <input-directory> --array-heap-limit 40`. It prints `1`, `[0]`, then `[255]`. The four reserved slots cost 32 bytes and the saved one-element copy costs eight. An empty file prints `0`, `[]`, then `[]`.
+[short_read.ceru](short_read.ceru) reads up to four bytes from `input.bin`. For a file containing the single byte `ff`, run `cerune run examples/files/short_read.ceru --file-root <input-directory> --array-heap-limit 40`. It prints the length `1`, the read buffer’s capacity `4`, the copy’s capacity `1`, the edited array `[0]`, and the saved copy `[255]`. The four reserved slots cost 32 bytes and the saved one-element copy costs eight. An empty file prints `0`, `4`, `0`, `[]`, and `[]`.
 
 ## Write integers at byte offsets
 

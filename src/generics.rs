@@ -74,6 +74,7 @@ fn check_parameters<'a>(
                 p.name.as_str(),
                 "infer"
                     | "byte_len"
+                    | "array_capacity"
                     | "array_len"
                     | "concat"
                     | "array_copy"
@@ -134,6 +135,7 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                 d.name.as_str(),
                 "main"
                     | "byte_len"
+                    | "array_capacity"
                     | "array_len"
                     | "concat"
                     | "array_copy"

@@ -702,7 +702,8 @@ impl Lowerer {
             };
         };
         match &mut value.kind {
-            ExprKind::ArrayLength { value }
+            ExprKind::ArrayCapacity { value }
+            | ExprKind::ArrayLength { value }
             | ExprKind::DatabaseRun { request: value }
             | ExprKind::ProcessRun { request: value }
             | ExprKind::ArgumentGet { index: value }

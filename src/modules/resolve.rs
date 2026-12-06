@@ -38,6 +38,7 @@ pub(super) fn resolve(units: &[Unit]) -> Result<(Program, Vec<FunctionDeclaratio
                     && matches!(
                         name.as_str(),
                         "byte_len"
+                            | "array_capacity"
                             | "array_len"
                             | "concat"
                             | "array_copy"
@@ -528,6 +529,7 @@ impl Resolver<'_> {
                         | "$string_byte_at"
                         | "$string_from_utf8_bytes"
                         | "byte_len"
+                        | "array_capacity"
                         | "array_len"
                         | "concat"
                         | "array_copy"

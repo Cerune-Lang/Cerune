@@ -735,6 +735,10 @@ impl Lowerer<'_> {
                     label,
                 });
             }
+            Op::ArrayCapacity(v) => {
+                self.load(*v);
+                self.push(Instruction::ArrayCapacity);
+            }
             Op::ArrayLength(v) => match self.ty(*v) {
                 hir::Type::Array { length, .. } => {
                     self.push(Instruction::MovI64ImmediateToRax(*length as i64))

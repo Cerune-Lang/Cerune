@@ -439,6 +439,9 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
             length: Box::new(lower_expr(length)),
             element_width: *element_width,
         },
+        cerune_ir::ExprKind::ArrayCapacity { value } => ExprKind::ArrayCapacity {
+            value: Box::new(lower_expr(value)),
+        },
         cerune_ir::ExprKind::ArrayReleaseOwner { value } => ExprKind::ArrayReleaseOwner {
             value: Box::new(lower_expr(value)),
         },
@@ -674,6 +677,7 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
                 unreachable!("array copies are expanded in common IR")
             }
             cerune_ir::ExprKind::ArrayAllocate { length: value, .. }
+            | cerune_ir::ExprKind::ArrayCapacity { value }
             | cerune_ir::ExprKind::ArrayReleaseOwner { value } => visit_expr(value, types),
             cerune_ir::ExprKind::Let { .. } | cerune_ir::ExprKind::Conditional { .. } => {
                 unreachable!("match expressions are lowered before code generation")

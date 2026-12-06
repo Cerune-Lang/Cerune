@@ -488,10 +488,12 @@ fn emit_instruction(
             .unwrap();
         }
         Instruction::ArrayInitAddress { dest, value }
+        | Instruction::ArrayCapacity { dest, value }
         | Instruction::ArrayLength { dest, value }
         | Instruction::ArrayReleaseOwner { dest, value } => {
             let (ty, name) = match instruction {
                 Instruction::ArrayInitAddress { .. } => ("l", "init_address"),
+                Instruction::ArrayCapacity { .. } => ("l", "capacity"),
                 Instruction::ArrayLength { .. } => ("l", "length"),
                 _ => ("w", "release_owner_last"),
             };

@@ -700,6 +700,15 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
+            cerune_ir::ExprKind::ArrayCapacity { value } => {
+                let value = self.lower_expr(value).operand;
+                let dest = self.next_temp();
+                self.push(Instruction::ArrayCapacity { dest, value });
+                Value {
+                    ty: Type::I64,
+                    operand: Operand::Temp(dest),
+                }
+            }
             cerune_ir::ExprKind::ArrayReleaseOwner { value } => {
                 let value = self.lower_expr(value).operand;
                 let dest = self.next_temp();

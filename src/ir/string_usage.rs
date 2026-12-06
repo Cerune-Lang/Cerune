@@ -146,7 +146,8 @@ fn string_expr(expr: &Expr) -> Option<Span> {
             unreachable!("match expressions are lowered before code generation")
         }
         ExprKind::Constant { value, .. } => string_expr(value),
-        ExprKind::ArrayLength { value }
+        ExprKind::ArrayCapacity { value }
+        | ExprKind::ArrayLength { value }
         | ExprKind::DatabaseRun { request: value }
         | ExprKind::ProcessRun { request: value }
         | ExprKind::ArgumentGet { index: value }

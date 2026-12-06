@@ -963,7 +963,8 @@ fn execute_until_event(
                     return Err(VmError::new(VmErrorKind::ArrayRangeOutOfBounds, pc));
                 }
             }
-            InstructionKind::DynamicArrayLength { element }
+            InstructionKind::ArrayCapacity { element }
+            | InstructionKind::DynamicArrayLength { element }
             | InstructionKind::DynamicIndex { element } => {
                 let index = if matches!(instruction.kind, InstructionKind::DynamicIndex { .. }) {
                     Some(at_instruction(pop_i64(stack), pc)?)
@@ -988,7 +989,12 @@ fn execute_until_event(
                     let index = at_instruction(array_index(index, storage.len()), pc)?;
                     stack.push(at_instruction(storage.get(index).map_err(array_error), pc)?);
                 } else {
-                    stack.push(Value::Integer(storage.len() as i128, IntegerType::I64));
+                    let n = if matches!(instruction.kind, InstructionKind::ArrayCapacity { .. }) {
+                        storage.capacity()
+                    } else {
+                        storage.len()
+                    };
+                    stack.push(Value::Integer(n as i128, IntegerType::I64));
                 }
             }
             InstructionKind::ArrayLength { element, length } => {

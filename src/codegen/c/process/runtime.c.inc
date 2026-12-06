@@ -19,7 +19,7 @@ static int cerune_process_reserve_one(uint64_t n, cerune_dynamic_array *out) {
     if (!owner) return 2;
     owner->data = CERUNE_PROCESS_RESULT_MALLOC((size_t)n * sizeof(int64_t));
     if (!owner->data) { free(owner); return 2; }
-    owner->references = 1; owner->bytes = n * 8; owner->initialized = 0;
+    owner->references = 1; owner->bytes = n * 8; owner->initialized = 0; owner->capacity = (int64_t)n;
     cerune_array_live_bytes += owner->bytes;
     *out = (cerune_dynamic_array){owner, (int64_t)n};
     return 0;

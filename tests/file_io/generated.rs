@@ -486,8 +486,31 @@ fn little_endian_fields(route: Route) {
     fs::remove_dir_all(dir).unwrap();
 }
 
+fn short_read_capacity(route: Route) {
+    let mut p = hir(include_str!("../../examples/files/short_read.ceru"));
+    p.array_heap_limit = 40;
+    let emitted = route.emit(&p, Default::default());
+    let Some((dir, exe)) = route.build(&emitted, "-O2", &[]) else {
+        return;
+    };
+    for (bytes, expected) in [
+        (&[][..], "0\n4\n0\n[]\n[]\n"),
+        (&[255][..], "1\n4\n1\n[0]\n[255]\n"),
+    ] {
+        fs::write(dir.join("input.bin"), bytes).unwrap();
+        let out = connected(&dir, &exe, &dir);
+        compare(&p, &out, &dir);
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 macro_rules! cases {
     ($route:expr) => {
+        #[test]
+        fn short_read_capacity() {
+            super::short_read_capacity($route);
+        }
         #[test]
         fn little_endian_fields() {
             super::little_endian_fields($route);

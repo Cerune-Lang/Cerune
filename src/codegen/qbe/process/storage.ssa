@@ -28,7 +28,7 @@ function w $cerune_process_reserve_one(l %n, l %slot) {
   storel 0, %slot
   ret 0
 @owner
-  %p =l call $cerune_process_result_malloc(l 48)
+  %p =l call $cerune_process_result_malloc(l 56)
   jnz %p, @data, @failed
 @data
   %bytes =l mul %n, 8
@@ -43,6 +43,8 @@ function w $cerune_process_reserve_one(l %n, l %slot) {
   storel %data, %p
   %length_p =l add %p, 8
   storel %n, %length_p
+  %capacity_p =l add %p, 48
+  storel %n, %capacity_p
   %refs_p =l add %p, 16
   storel 1, %refs_p
   %bytes_p =l add %p, 24

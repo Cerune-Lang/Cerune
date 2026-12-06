@@ -20,10 +20,19 @@ pub(super) fn support(limit: u64, linux: bool) -> String {
 }
 
 // owner: data-high/length/refs/logical-bytes/initialized/stride (各8bytes)、続いて要素領域。
-// 空配列はnull。確保は一度だけ行い、失敗時は予算を加算しません。
+// 容量を読むプログラムは要素領域の前に予約枠数を置きます。予約枠数0はnullです。
 // RAX=owner, RDX=error (0/size/limit/allocation) は処理系内部だけの戻り値規約です。
 /// Construct allocation state and helpers with explicit target ABI.
+#[cfg(test)]
 pub(super) fn append(program: &mut super::machine::Program, limit: u64) {
+    append_configured(program, limit, false)
+}
+
+pub(super) fn append_configured(
+    program: &mut super::machine::Program,
+    limit: u64,
+    track_capacity: bool,
+) {
     use super::machine::*;
     use Opcode::*;
     use Operand::{Immediate as imm, RipRelative as rip, Symbol as sym};
@@ -40,6 +49,9 @@ pub(super) fn append(program: &mut super::machine::Program, limit: u64) {
     let array_limit_fail = program.declare(".Lcerune_array_limit_fail", Linkage::Local);
     let array_allocation_fail = program.declare(".Lcerune_array_allocation_fail", Linkage::Local);
     let array_allocate_done = program.declare(".Lcerune_array_allocate_done", Linkage::Local);
+    let array_capacity =
+        track_capacity.then(|| program.declare("cerune_array_capacity", Linkage::Local));
+    let header_bytes = if track_capacity { 56 } else { 48 };
     let array_length = program.declare("cerune_array_length", Linkage::Local);
     let array_length_done = program.declare(".Lcerune_array_length_done", Linkage::Local);
     let array_init_address = program.declare("cerune_array_init_address", Linkage::Local);
@@ -61,7 +73,10 @@ pub(super) fn append(program: &mut super::machine::Program, limit: u64) {
     push(program, EntryKind::Label(array_max));
     push(program, EntryKind::Data64(9223372036854775807));
     push(program, EntryKind::Label(array_physical_max));
-    push(program, EntryKind::Data64(9223372036854775759));
+    push(
+        program,
+        EntryKind::Data64(i64::MAX as u64 - header_bytes as u64),
+    );
     push(program, EntryKind::Section(Section::Text));
     push(program, EntryKind::Label(array_allocate));
     instruction(program, Push, [r64(5)]);
@@ -92,12 +107,12 @@ pub(super) fn append(program: &mut super::machine::Program, limit: u64) {
     instruction(program, Sub64, [rip(array_live), r64(10)]);
     instruction(program, Cmp64, [memory(5, None, -16), r64(10)]);
     instruction(program, JumpB, [sym(array_limit_fail)]);
-    instruction(program, Lea64, [memory(0, None, 48), r64(first)]);
+    instruction(program, Lea64, [memory(0, None, header_bytes), r64(first)]);
     instruction(program, Call, [sym(malloc)]);
     instruction(program, Test64, [r64(0), r64(0)]);
     instruction(program, JumpE, [sym(array_allocation_fail)]);
     instruction(program, Mov64, [memory(5, None, -24), r64(11)]);
-    instruction(program, Lea64, [memory(0, None, 48), r64(10)]);
+    instruction(program, Lea64, [memory(0, None, header_bytes), r64(10)]);
     instruction(program, Test64, [r64(11), r64(11)]);
     instruction(program, JumpE, [sym(array_payload_ready)]);
     instruction(program, Sub64, [imm(8), r64(10)]);
@@ -106,6 +121,9 @@ pub(super) fn append(program: &mut super::machine::Program, limit: u64) {
     instruction(program, Mov64, [r64(10), memory(0, None, 0)]);
     instruction(program, Mov64, [memory(5, None, -8), r64(10)]);
     instruction(program, Mov64, [r64(10), memory(0, None, 8)]);
+    if track_capacity {
+        instruction(program, Mov64, [r64(10), memory(0, None, 48)]);
+    }
     instruction(program, Mov64, [imm(1), memory(0, None, 16)]);
     instruction(program, Mov64, [memory(5, None, -16), r64(10)]);
     instruction(program, Mov64, [r64(10), memory(0, None, 24)]);
@@ -133,6 +151,14 @@ pub(super) fn append(program: &mut super::machine::Program, limit: u64) {
     instruction(program, Add64, [imm(64), r64(4)]);
     instruction(program, Pop, [r64(5)]);
     instruction(program, Ret, []);
+    if let Some(array_capacity) = array_capacity {
+        push(program, EntryKind::Label(array_capacity));
+        instruction(program, Xor32, [r32(0), r32(0)]);
+        instruction(program, Test64, [r64(first), r64(first)]);
+        instruction(program, JumpE, [sym(array_length_done)]);
+        instruction(program, Mov64, [memory(first, None, 48), r64(0)]);
+        instruction(program, Ret, []);
+    }
     push(program, EntryKind::Label(array_length));
     instruction(program, Xor32, [r32(0), r32(0)]);
     instruction(program, Test64, [r64(first), r64(first)]);
@@ -402,11 +428,13 @@ pub(super) fn emit(
                 [Operand::Immediate(1), address(10, None, 32)],
             );
         }
-        Instruction::ArrayLength
+        Instruction::ArrayCapacity
+        | Instruction::ArrayLength
         | Instruction::ArrayRetain
         | Instruction::ArrayReleaseOwner
         | Instruction::ArrayFree => {
             let name = match i {
+                Instruction::ArrayCapacity => "capacity",
                 Instruction::ArrayLength => "length",
                 Instruction::ArrayRetain => "retain",
                 Instruction::ArrayReleaseOwner => "release_owner",

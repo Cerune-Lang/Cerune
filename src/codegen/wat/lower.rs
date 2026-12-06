@@ -891,6 +891,11 @@ impl LoweringContext<'_> {
                 );
                 Value::Scalar(Type::DynamicArray)
             }
+            cerune_ir::ExprKind::ArrayCapacity { value } => {
+                self.lower_expr(value, instructions);
+                instructions.push(Instruction::ArrayCapacity);
+                Value::Scalar(Type::I64)
+            }
             cerune_ir::ExprKind::ArrayReleaseOwner { value } => {
                 self.lower_expr(value, instructions);
                 instructions.push(Instruction::ArrayReleaseOwner);

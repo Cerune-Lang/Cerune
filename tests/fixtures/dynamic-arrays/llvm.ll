@@ -55,7 +55,7 @@ target triple = "x86_64-unknown-linux-gnu"
 @cerune.string.7 = private unnamed_addr constant [0 x i8] c""
 
 %cerune.array = type { ptr, i64 }
-%cerune.array.owner = type { ptr, i64, i64, i64 }
+%cerune.array.owner = type { ptr, i64, i64, i64, i64 }
 
 declare void @llvm.trap()
 declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)
@@ -333,6 +333,8 @@ initialize:
   store i64 1, ptr %refs.ptr
   %bytes.ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 2
   store i64 %bytes, ptr %bytes.ptr
+  %capacity.ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 4
+  store i64 %length, ptr %capacity.ptr
   %count.ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 3
   store i64 0, ptr %count.ptr
   %total = add i64 %live, %bytes
@@ -342,6 +344,18 @@ initialize:
   ret %cerune.array %result
 allocation.fail:
   ret %cerune.array zeroinitializer
+}
+define internal i64 @cerune.array.capacity(%cerune.array %value) {
+entry:
+  %owner = extractvalue %cerune.array %value, 0
+  %empty = icmp eq ptr %owner, null
+  br i1 %empty, label %zero, label %load
+zero:
+  ret i64 0
+load:
+  %ptr = getelementptr %cerune.array.owner, ptr %owner, i32 0, i32 4
+  %capacity = load i64, ptr %ptr
+  ret i64 %capacity
 }
 define internal void @cerune.array.retain.owner(%cerune.array %value) {
 entry:

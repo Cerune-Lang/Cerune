@@ -126,6 +126,9 @@ pub enum InstructionOrigin {
 
 #[derive(Debug, Clone)]
 pub enum InstructionKind {
+    ArrayCapacity {
+        element: Type,
+    },
     DynamicArrayLength {
         element: Type,
     },
@@ -893,6 +896,19 @@ impl Compiler {
                 unreachable!("match expressions are lowered before code generation")
             }
             ExprKind::Constant { value, .. } => self.emit_expr(value),
+            ExprKind::ArrayCapacity { value } => {
+                let ir::Type::DynamicArray { element } = &value.ty else {
+                    unreachable!()
+                };
+                self.emit_expr(value);
+                self.emit_source(
+                    InstructionKind::ArrayCapacity {
+                        element: element.as_ref().clone().into(),
+                    },
+                    expr.id,
+                    expr.span,
+                );
+            }
             ExprKind::ArrayLength { value } => {
                 self.emit_expr(value);
                 let op = match &value.ty {
@@ -1374,6 +1390,9 @@ fn format_instruction(
     output: &mut String,
 ) {
     match instruction {
+        InstructionKind::ArrayCapacity { element } => {
+            writeln!(output, "array.capacity {}", type_name(element, program)).unwrap();
+        }
         InstructionKind::DynamicArrayLength { element } => {
             writeln!(output, "array.len.dynamic {}", type_name(element, program)).unwrap();
         }

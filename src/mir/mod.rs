@@ -220,6 +220,7 @@ pub enum Operation<R = LocalId> {
         arguments: Vec<R>,
         ownership: ir::ArgumentOwnership,
     },
+    ArrayCapacity(R),
     ArrayLength(R),
     ArgumentCount,
     ArgumentGet(R),
