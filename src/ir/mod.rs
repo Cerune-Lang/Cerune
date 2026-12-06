@@ -289,6 +289,10 @@ pub enum ExprKind {
         value: Box<Expr>,
         range: Option<(Box<Expr>, Box<Expr>)>,
     },
+    ArrayAppend {
+        source: Box<Expr>,
+        item: Box<Expr>,
+    },
     ArrayAllocate {
         length: Box<Expr>,
         element_width: u64,

@@ -1,4 +1,10 @@
 use super::*;
+
+pub(super) enum CopyElements {
+    Range(Option<(Expr, Expr)>),
+    Append(Expr),
+}
+
 impl Lowerer {
     pub(super) fn dynamic(&self, ty: &Type) -> bool {
         match ty {
@@ -146,10 +152,10 @@ impl Lowerer {
         );
         self.var(&result)
     }
-    pub(super) fn copy_range(
+    pub(super) fn copy_array(
         &mut self,
         source: Expr,
-        range: Option<(Expr, Expr)>,
+        elements: CopyElements,
         span: Span,
         out: &mut Vec<Statement>,
     ) -> Expr {
@@ -159,28 +165,44 @@ impl Lowerer {
         };
         let source_value = self.copy(&source);
         let length = self.length(source_value);
-        let (start, end) = range.unwrap_or_else(|| (self.int(0, span), self.copy(&length)));
-        let checked_length = self.copy(&length);
-        let checked_start = self.copy(&start);
-        let checked_end = self.copy(&end);
-        out.push(self.stmt(
-            StatementKind::ArrayRangeCheck {
-                length: checked_length,
-                start: checked_start,
-                end: checked_end,
-            },
-            span,
-        ));
-        let start_copy = self.copy(&start);
-        let count = self.binary(
-            Type::Integer(IntegerType::I64),
-            BinaryOp::Subtract,
-            end,
-            start_copy,
-            span,
-        );
+        let (start, count, tail) = match elements {
+            CopyElements::Range(range) => {
+                let (start, end) = range.unwrap_or_else(|| (self.int(0, span), self.copy(&length)));
+                let checked_length = self.copy(&length);
+                let checked_start = self.copy(&start);
+                let checked_end = self.copy(&end);
+                out.push(self.stmt(
+                    StatementKind::ArrayRangeCheck {
+                        length: checked_length,
+                        start: checked_start,
+                        end: checked_end,
+                    },
+                    span,
+                ));
+                let start_copy = self.copy(&start);
+                let count = self.binary(
+                    Type::Integer(IntegerType::I64),
+                    BinaryOp::Subtract,
+                    end,
+                    start_copy,
+                    span,
+                );
+                (Some(start), count, None)
+            }
+            CopyElements::Append(item) => (None, length, Some(item)),
+        };
         let count = self.bind(count, false, out);
-        let length = self.var(&count);
+        let mut length = self.var(&count);
+        if tail.is_some() {
+            let one = self.int(1, span);
+            length = self.binary(
+                Type::Integer(IntegerType::I64),
+                BinaryOp::Add,
+                length,
+                one,
+                span,
+            );
+        }
         let result_ty = Type::DynamicArray {
             element: Box::new(element.clone()),
         };
@@ -200,14 +222,18 @@ impl Lowerer {
             span,
             |this, index| {
                 let mut body = vec![];
-                let start = this.copy(&start);
-                let index = this.binary(
-                    Type::Integer(IntegerType::I64),
-                    BinaryOp::Add,
-                    index,
-                    start,
-                    span,
-                );
+                let index = if let Some(start) = start {
+                    let offset = this.copy(&start);
+                    this.binary(
+                        Type::Integer(IntegerType::I64),
+                        BinaryOp::Add,
+                        index,
+                        offset,
+                        span,
+                    )
+                } else {
+                    index
+                };
                 let source = this.copy(&source);
                 let item = this.expr(
                     element,
@@ -224,6 +250,12 @@ impl Lowerer {
             },
             out,
         );
+        if let Some(mut item) = tail {
+            item.span = span;
+            let value = self.copy_owned(item, out);
+            let array = self.var(&result);
+            out.push(self.stmt(StatementKind::ArrayInitialize { array, value }, span));
+        }
         self.var(&result)
     }
     pub(super) fn copy_owned(&mut self, value: Expr, out: &mut Vec<Statement>) -> Expr {
@@ -238,7 +270,7 @@ impl Lowerer {
             Type::DynamicArray { .. } => {
                 let source = self.bind_read(value, out);
                 let value = self.var(&source);
-                self.copy_range(value, None, span, out)
+                self.copy_array(value, CopyElements::Range(None), span, out)
             }
             Type::Array { element, length } => {
                 // 固定長の外側を値として複製し、所有する各要素を順に置き換えます。

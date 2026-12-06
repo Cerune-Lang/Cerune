@@ -646,6 +646,21 @@ impl Builder<'_> {
             },
             ast::ExprKind::Call {
                 name, arguments, ..
+            } if name == "array_append" => {
+                let semantic::Type::DynamicArray { element } = &ty else {
+                    unreachable!()
+                };
+                ExprKind::ArrayAppend {
+                    source: Box::new(self.build_expr(&arguments[0], None, bindings)?),
+                    item: Box::new(self.build_expr(
+                        &arguments[1],
+                        Some(*element.clone()),
+                        bindings,
+                    )?),
+                }
+            }
+            ast::ExprKind::Call {
+                name, arguments, ..
             } if matches!(name.as_str(), "array_copy" | "array_copy_range") => {
                 ExprKind::ArrayCopy {
                     value: Box::new(self.build_expr(&arguments[0], None, bindings)?),

@@ -680,6 +680,7 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::Variable { .. }
         | E::ArgumentCount
         | E::ArrayRepeat { .. }
+        | E::ArrayAppend { .. }
         | E::ArrayCopy { .. }
         | E::Let { .. }
         | E::Conditional { .. } => None,

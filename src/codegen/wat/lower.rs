@@ -850,7 +850,9 @@ impl LoweringContext<'_> {
                 instructions.push(Instruction::ArgumentGet.at(expr));
                 Value::Scalar(Type::String)
             }
-            cerune_ir::ExprKind::ArrayCopy { .. } | cerune_ir::ExprKind::ArrayRepeat { .. } => {
+            cerune_ir::ExprKind::ArrayCopy { .. }
+            | cerune_ir::ExprKind::ArrayRepeat { .. }
+            | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
             }
             cerune_ir::ExprKind::ArrayAllocate {

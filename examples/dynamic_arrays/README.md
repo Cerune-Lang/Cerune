@@ -6,6 +6,7 @@ IR／MIR／SSA Executor・VM・生成C・LLVM・QBE・WAT・Windows/Linux ASM・
 
 | 例 | 確認すること |
 | --- | --- |
+| [append.ceru](append.ceru) | 空配列に測定値を2件追加し、保存した配列と更新後の配列を表示 |
 | [repeat.ceru](repeat.ceru) | 実行時の行数で表を作り、関数・要素更新・保存したコピー・反復を確認 |
 | [repeat_empty.ceru](repeat_empty.ceru) | 0個でも値→個数の順に評価し、一時値を解放。空配列の長さと反復を確認 |
 | [lowering_order.ceru](lowering_order.ceru) | 短絡・continue／breakと引数コピー。予算48で成功、47で呼出前に停止（[IR段階設計](../../docs/design/ir-stages.ja.md)） |

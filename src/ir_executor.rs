@@ -616,7 +616,7 @@ impl Executor<'_, '_> {
         values: &mut impl Iterator<Item = Value>,
     ) -> Result<Value> {
         Ok(match &e.kind {
-            E::ArrayCopy { .. } | E::ArrayRepeat { .. } => {
+            E::ArrayCopy { .. } | E::ArrayRepeat { .. } | E::ArrayAppend { .. } => {
                 return Err(Fault::invalid("array copy must be lowered"));
             }
             E::ArrayAllocate { element_width, .. } => {

@@ -88,6 +88,7 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                     | "concat"
                     | "array_copy"
                     | "array_copy_range"
+                    | "array_append"
                     | "array_repeat"
             ) || Type::from_name(&d.name).is_some()
             {
@@ -109,6 +110,7 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                             | "concat"
                             | "array_copy"
                             | "array_copy_range"
+                            | "array_append"
                             | "array_repeat"
                             | "convert"
                     )

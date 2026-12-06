@@ -247,6 +247,7 @@ pub(crate) fn analyze_lowered(program: &Program) -> SemanticResult<SemanticModel
                         | "concat"
                         | "array_copy"
                         | "array_copy_range"
+                        | "array_append"
                         | "array_repeat"
                 )
                 || model.function_names.contains_key(&d.name)
@@ -348,6 +349,7 @@ fn register_function_names(program: &Program) -> SemanticResult<HashMap<String, 
                 | "concat"
                 | "array_copy"
                 | "array_copy_range"
+                | "array_append"
                 | "array_repeat"
         ) {
             return Err(Diagnostic::new(
@@ -1719,8 +1721,12 @@ fn check_call(
             name_span,
         ));
     }
-    if matches!(name, "array_copy" | "array_copy_range") {
-        let count = if name == "array_copy" { 1 } else { 3 };
+    if matches!(name, "array_copy" | "array_copy_range" | "array_append") {
+        let count = match name {
+            "array_copy" => 1,
+            "array_append" => 2,
+            _ => 3,
+        };
         if arguments.len() != count {
             return Err(Diagnostic::new(
                 format!(
@@ -1737,6 +1743,21 @@ fn check_call(
                 arguments[0].span,
             ));
         };
+        if name == "array_append" {
+            let item = &arguments[1];
+            let actual = model.type_of_expr_expected(item, bindings, Some(*element.clone()))?;
+            if actual != *element {
+                return Err(Diagnostic::new(
+                    format!(
+                        "array_append expected {}, found {}",
+                        model.type_name(*element),
+                        model.type_name(actual)
+                    ),
+                    item.span,
+                ));
+            }
+            return Ok(ReturnType::Value(Type::DynamicArray { element }));
+        }
         for bound in &arguments[1..] {
             if model.type_of_expr_expected(
                 bound,
