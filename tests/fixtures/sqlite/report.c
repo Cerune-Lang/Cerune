@@ -1,6 +1,9 @@
 /* Exercise the public ABI with no compiler-owned C types. The host rejects
    a materialized row, observes the rollback twice, then reuses the connection. */
 #include "cerune_db_v1.h"
+#ifdef CERUNE_NATIVE_DB_CALLS
+#include "native_calls.h"
+#endif
 
 static uint32_t read_row(void *user, size_t index, const cerune_db_row_v1 *rows, size_t count) {
     if (index != 0 || count != 1 || rows[0].count != 1 || rows[0].cells[0].tag != 1 ||

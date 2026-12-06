@@ -101,6 +101,17 @@ cargo run --locked -- emit-wat examples/sqlite/query.ceru -o target/query.wat
 cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- target/query.wat --db-config db.json --
 ```
 
+### Verify Native calls to the SQLite runtime
+
+The Native ABI probe asks SASHIMI to produce assembly and an object from the same instructions. The test links each with the SQLite runtime, initializes a separate database and executes `UPDATE … RETURNING`. Rejecting the converted row rolls back the update. Running the request again on the same connection commits it. The test also reads back the NodeId, SourceId and byte range. A C driver supplies the SQL and parameters.
+
+| Target | JSON argument to `cerune_db_v1_open` | 32-byte origin argument to `cerune_db_v1_run` |
+| --- | --- | --- |
+| Linux x86-64 | Pass the data pointer and length in RDI and RSI | Copy the origin onto the stack |
+| Windows x64 | Put the address of the 16-byte pointer/length pair in RCX | Pass a pointer to a 16-byte-aligned copy as the fifth argument |
+
+[Generated call instructions](../../experiments/sqlite/native_abi.rs) · [SQL and row conversion fixture](../../tests/fixtures/sqlite/report.c)
+
 ## Statements and values
 
 The [example](../../examples/sqlite_values.ceru) builds an INSERT statement with five parameters and matches the values by type. Run the example and the adapter tests with these commands.

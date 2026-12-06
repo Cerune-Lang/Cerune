@@ -101,6 +101,17 @@ cargo run --locked -- emit-wat examples/sqlite/query.ceru -o target/query.wat
 cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- target/query.wat --db-config db.json --
 ```
 
+### Native の SQLite 呼出しを確かめる
+
+Native の呼出し規約を試すプログラムは、SASHIMI で同じ命令から ASM と Object を生成します。試験ではそれぞれを SQLite runtime とリンクし、同じ初期値を持つ DB で `UPDATE … RETURNING` を実行します。変換を拒否したときの取消し、同じ接続で再実行したときの確定、文の NodeId・SourceId・バイト範囲を照合します。SQL と引数は C の試験用プログラムが渡します。
+
+| ターゲット | `cerune_db_v1_open` に渡す JSON | `cerune_db_v1_run` に渡す出自（32バイト） |
+| --- | --- | --- |
+| Linux x86-64 | データのポインターと長さを RDI・RSI に置く | スタックに32バイトをコピーする |
+| Windows x64 | ポインターと長さを並べた16バイトを用意し、そのアドレスを RCX に置く | 16バイトに整列した領域へコピーし、第5引数にそのアドレスを置く |
+
+[呼出し命令の生成](../../experiments/sqlite/native_abi.rs) · [SQL と行変換の試験](../../tests/fixtures/sqlite/report.c)
+
 ## 文と値
 
 [実行例](../../examples/sqlite_values.ceru)は `db::Statement` に INSERT 文と5個の引数を格納し、引数を型ごとに取り出します。次のコマンドで結果を確認できます。

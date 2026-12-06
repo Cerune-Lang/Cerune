@@ -64,14 +64,14 @@ def assemble_qbe(args, source, asm):
     return asm
 
 
-def check_report(args, root):
+def check_report(args, root, *companions):
     db, config = database(root, "report", 4096, True)
     exe = root / ("report.exe" if args.target.endswith("msvc") else "report")
     fixtures = EXAMPLE.parents[2] / "tests/fixtures/sqlite"
     source = fixtures / "report.c"
     if args.route == "qbe":
         source = assemble_qbe(args, fixtures / "report.ssa", root / "report.s")
-    link(args, source, exe, fixtures / "report_driver.c")
+    link(args, source, exe, fixtures / "report_driver.c", *companions)
     result = subprocess.run([exe], input=config.read_bytes(), capture_output=True, timeout=90, check=True)
     first, second = map(json.loads, result.stdout.splitlines())
     assert first == second and first["transaction"] == "rolled-back"
@@ -141,15 +141,21 @@ def compare(args, directory, source, expected, stored, *, write=True, heap=None,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cerune", required=True, type=Path)
+    parser.add_argument("--cerune", type=Path)
     parser.add_argument("--qbe", help="path to the QBE 1.3 executable")
-    parser.add_argument("--route", choices=["c", "llvm", "qbe", "wat"])
+    parser.add_argument("--route", choices=["c", "llvm", "qbe", "wat", "native-abi"])
+    parser.add_argument("--native-abi", type=Path, help="sqlite_native_abi probe generator")
     parser.add_argument("--wat-host", type=Path)
     parser.add_argument("--cc")
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--target", choices=["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"], required=True)
     args = parser.parse_args()
-    args.cerune = args.cerune.resolve()
+    if args.route != "native-abi" and not args.cerune:
+        parser.error("Cerune source tests require --cerune")
+    if args.cerune:
+        args.cerune = args.cerune.resolve()
+    if args.route == "native-abi" and not args.native_abi:
+        parser.error("--route native-abi requires --native-abi")
     if args.route != "wat" and not (args.cc and args.archive):
         parser.error("linked programs require --cc and --archive")
     if args.archive:
@@ -171,6 +177,15 @@ def main():
 def check_route(args):
     with tempfile.TemporaryDirectory(prefix="cerune-sqlite-") as temp:
         root = Path(temp).resolve()
+        if args.route == "native-abi":
+            emitted = root / "generated"
+            checked([args.native_abi.resolve(), args.target, emitted])
+            for filename in ("calls.s", "calls.o"):
+                directory = root / filename
+                directory.mkdir()
+                check_report(args, directory, "-DCERUNE_NATIVE_DB_CALLS", emitted / filename)
+            print(f"{args.target}: Native assembly and object calls matched SQLite commit, rollback and source reports")
+            return
         if args.route != "wat":
             check_report(args, root)
         launch, config = compare(args, root / "storage", EXAMPLE.read_text(encoding="utf-8"),
