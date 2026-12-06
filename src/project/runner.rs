@@ -1,9 +1,8 @@
 //! Execute registered cases sequentially with a wall-clock deadline for each worker.
 use super::{
-    TargetList, authorized_files, read_targets,
+    TargetList, read_targets,
     testing::{PlannedCase, Route, TestPlan, plan_for},
 };
-use cerune_lang::modules::ProjectChecker;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -105,8 +104,7 @@ pub fn worker(
             .iter()
             .find(|r| r.name() == route_name)
             .ok_or("route is not in this case's test plan")?;
-        let files = authorized_files(manifest, grant, &list)?;
-        let source = ProjectChecker::new(&files).load_checked(Path::new(&planned.entry))?;
+        let source = list.load_target(manifest, grant, &planned.case.target)?;
         let mut outcome = execute::run(&source, &planned.case, *route)?;
         outcome.source_sha256 = Some(super::source_sha256(&source));
         Ok(outcome)
@@ -252,7 +250,7 @@ impl<'a> Workers<'a> {
         digest: &'a str,
         list: &TargetList,
     ) -> Result<Self, String> {
-        authorized_files(manifest, grant, list)?;
+        list.check_read_grant(manifest, grant)?;
         Ok(Self {
             manifest,
             tests,

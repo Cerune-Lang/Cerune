@@ -1,3 +1,6 @@
+#[path = "support/example_compilation.rs"]
+mod example_compilation;
+
 use cerune_lang::{
     compile_to_ir, ir,
     mir::{self, *},
@@ -39,8 +42,7 @@ fn every_example_lowers_without_changing_hir_and_has_deterministic_output() {
         if file.parent() == Some(root.join("examples/source_files").as_path()) {
             continue;
         }
-        let c = cerune_lang::modules::load(&file)
-            .unwrap_or_else(|e| panic!("{}: {}", file.display(), e.render()));
+        let c = example_compilation::load(&file);
         let hir = c
             .to_ir()
             .unwrap_or_else(|e| panic!("{}: {e:?}", file.display()));

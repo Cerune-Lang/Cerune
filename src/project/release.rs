@@ -81,12 +81,13 @@ fn resolve(
             "stdin": planned.case.stdin, "expect": planned.case.expect,
         }));
     }
-    let plan = json!({
+    let mut plan = json!({
         "schema": "cerune-project-release-plan-v1", "route": "native", "target": target.triple(),
         "project": targets.project.name, "application": native.application, "entry": app.entry,
         "manifests": { "project": project, "tests": tests, "release": release },
         "source_read": { "directory": manifest_directory(project), "roots": targets.roots },
         "required_tests": required, "candidate": candidate_run
     });
+    targets.record_dependencies(&mut plan["source_read"]);
     Ok((native, plan))
 }

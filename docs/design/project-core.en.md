@@ -42,6 +42,24 @@ cerune project check --manifest Cerune.toml --allow-read .
 cerune project run weather --manifest Cerune.toml --allow-read .
 ```
 
+### Use a public function from another project
+
+In the [two-project temperature example](../../examples/project_dependencies/Cerune.toml), the application declares `path = "packages/temperature"` under `[dependencies.units]`. The dependency's own `Cerune.toml` declares a library target named `degrees`. The application writes `import "pkg:units::degrees" as degrees;` and calls `degrees::fahrenheit(20)`. The library chooses which modules to expose. Functions and types used by the application must be declared `pub` in an exposed module.
+
+Run the following commands from `examples/project_dependencies`.
+
+```sh
+cerune project plan report --manifest Cerune.toml
+cerune project run report --manifest Cerune.toml --allow-read .
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+```
+
+The plan lists the dependency alias and declared directory using only the selected manifest. Running the application loads `Cerune.toml` in each declared directory. HIR, MIR, SSA and VM tests all expect `68` followed by a newline. Native build and distribution verification include the loaded library sources in the SHA-256 check.
+
+- Put each local dependency under the declaring project's directory and outside its source roots, for example alongside `src` at `packages/temperature`. The caller grants read access with `--allow-read`.
+- Relative imports in a dependency resolve within its source roots. A `pkg:` import uses the aliases of the project containing the import. Two aliases referring to the same library share its public types.
+- A graph can include up to 128 projects including the root. Each manifest can occupy up to 65,536 bytes. Existing source read limits apply to compilation.
+
 ## Check all targets before execution
 
 ```sh

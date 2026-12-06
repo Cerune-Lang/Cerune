@@ -1,0 +1,6 @@
+schema = 1
+
+[native]
+application = "report"
+required-tests = ["room-temperature"]
+candidate-test = "room-temperature"

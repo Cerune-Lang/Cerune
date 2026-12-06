@@ -1,3 +1,6 @@
+#[path = "support/example_compilation.rs"]
+mod example_compilation;
+
 use cerune_lang::{
     compile_to_ir, ir, ir_executor,
     mir::{self, InstructionKind as I, Operation as O, ssa},
@@ -133,7 +136,7 @@ fn all_runnable_examples_match_hir_mir_and_vm() {
             continue;
         }
         eprintln!("SSA comparison: {}", file.display());
-        compare(&cerune_lang::modules::load(&file).unwrap().to_ir().unwrap());
+        compare(&example_compilation::load(&file).to_ir().unwrap());
         count += 1;
     }
     eprintln!("compared {count} runnable examples");

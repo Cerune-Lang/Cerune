@@ -60,6 +60,24 @@ cerune project check --manifest Cerune.toml --allow-read .
 cerune project run weather --manifest Cerune.toml --allow-read .
 ```
 
+### 別プロジェクトの公開関数を使う
+
+[2プロジェクトの温度変換例](../../examples/project_dependencies/Cerune.toml)では、アプリ側の `[dependencies.units]` に `path = "packages/temperature"` を指定します。ライブラリ側の `Cerune.toml` には `degrees` という library ターゲットがあります。アプリは `import "pkg:units::degrees" as degrees;` と書き、`degrees::fahrenheit(20)` を呼びます。どのモジュールを公開するかはライブラリ側が選び、関数や型を使うにはそのモジュールの `pub` 宣言が必要です。
+
+`examples/project_dependencies` で次のコマンドを順に実行します。
+
+```sh
+cerune project plan report --manifest Cerune.toml
+cerune project run report --manifest Cerune.toml --allow-read .
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+```
+
+計画には依存名と宣言したディレクトリが表示されます。計画の表示で読むのは指定した設定ファイルだけです。実行時に各ディレクトリの `Cerune.toml` を読み、HIR・MIR・SSA・VM のテストはいずれも `68` と改行を期待します。Native のビルド・配布では、読み込んだライブラリのソースも SHA-256 の照合対象です。
+
+- ローカル依存のディレクトリは宣言元のプロジェクト直下またはその下に置き、そのプロジェクトのソースルートの外に配置します。たとえば `src` と `packages/temperature` です。読取りには利用者が指定した `--allow-read` を使います。
+- 依存先の相対 import は依存先のソースルート内で解決します。`pkg:` の名前は import を書いたプロジェクトの設定から引きます。別名で同じライブラリを参照しても、公開型は同じ型です。
+- 一度に読むプロジェクトはルートを含め128個まで、設定ファイルは各65,536バイトまでです。ソースには既存の読取り上限が適用されます。
+
 ## 登録名でアプリを起動する
 
 ```sh

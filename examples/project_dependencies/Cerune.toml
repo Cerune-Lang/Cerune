@@ -1,0 +1,14 @@
+schema = 1
+
+[project]
+name = "weather"
+
+[sources]
+roots = ["src"]
+
+[dependencies.units]
+path = "packages/temperature"
+
+[targets.report]
+kind = "application"
+entry = "src/main.ceru"
