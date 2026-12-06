@@ -37,7 +37,7 @@ fn examples_have_deterministic_lir_and_machine_generation() {
         }
         let compilation = example_compilation::load(&file);
         let tcp_example =
-            file.ends_with("network/echo.ceru") || file.ends_with("sqlite/tcp_blob.ceru");
+            file.ends_with("network/echo.ceru") || file.ends_with("sqlite/app/tcp_blob.ceru");
         let hir = compilation.to_ir().unwrap();
         let original = mir::lower(&hir).unwrap();
         let ssa = mir::ssa::construct(&original).unwrap();
@@ -334,7 +334,7 @@ mod database;
 #[test]
 fn tcp_instructions_keep_the_operation_and_origin_from_mir() {
     let compiled =
-        cerune_lang::modules::from_source(include_str!("../examples/sqlite/tcp_blob.ceru"))
+        cerune_lang::modules::from_source(include_str!("../examples/sqlite/app/tcp_blob.ceru"))
             .unwrap();
     let baseline = mir::lower(&compiled.to_ir().unwrap()).unwrap();
     let ssa = mir::ssa::lower(&mir::ssa::construct(&baseline).unwrap()).unwrap();

@@ -2,3 +2,7 @@ schema = 1
 
 [run.table-count]
 database = { read = true, write = false, ddl = false }
+
+[run.packet-store]
+tcp-targets = ["peer"]
+database = { read = false, write = true, ddl = false }

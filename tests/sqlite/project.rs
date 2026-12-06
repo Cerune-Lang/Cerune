@@ -27,6 +27,15 @@ const MANIFEST: &str = include_str!("../../examples/sqlite/Cerune.toml");
 const POLICY: &str = include_str!("../../examples/sqlite/Cerune.permissions.toml");
 const SOURCE: &str = include_str!("../../examples/sqlite/app/table_count.ceru");
 
+fn write_packet_entry(root: &Path) {
+    fs::create_dir(root.join("app")).unwrap();
+    fs::write(
+        root.join("app/tcp_blob.ceru"),
+        include_str!("../../examples/sqlite/app/tcp_blob.ceru"),
+    )
+    .unwrap();
+}
+
 fn cli(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cerune"))
         .args(args)
@@ -162,7 +171,7 @@ fn named_application_approval_precedes_loading_source_or_opening_config() {
 fn registered_table_count_runs_with_read_permission_on_all_four_routes() {
     let temp = database_directory();
     let root = temp.path();
-    fs::create_dir(root.join("app")).unwrap();
+    write_packet_entry(root);
     fs::write(root.join("Cerune.toml"), MANIFEST).unwrap();
     fs::write(root.join("Cerune.permissions.toml"), POLICY).unwrap();
     fs::write(root.join("app/table_count.ceru"), SOURCE).unwrap();
@@ -186,7 +195,7 @@ fn registered_table_count_runs_with_read_permission_on_all_four_routes() {
 fn imported_queries_use_only_operations_allowed_by_both_application_and_caller() {
     let temp = database_directory();
     let root = temp.path();
-    fs::create_dir(root.join("app")).unwrap();
+    write_packet_entry(root);
     fs::create_dir_all(root.join("lib/src")).unwrap();
     fs::write(
         root.join("Cerune.toml"),

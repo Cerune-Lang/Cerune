@@ -26,9 +26,11 @@ fn store_packet() -> void {
     print(reply.transferred);
 }
 
-opened: = tcp::connect("peer");
-if (opened.status == tcp::Status::Ok {}) {
-    store_packet();
-    closed: = tcp::disconnect("peer");
-    print(closed.status);
-} else { print(opened.status); }
+fn main() -> void {
+    opened: = tcp::connect("peer");
+    if (opened.status == tcp::Status::Ok {}) {
+        store_packet();
+        closed: = tcp::disconnect("peer");
+        print(closed.status);
+    } else { print(opened.status); }
+}

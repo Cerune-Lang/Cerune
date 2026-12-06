@@ -131,7 +131,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | SQL の値と行 | [sqlite_values.ceru](sqlite_values.ceru) | SQL 文の5個のプレースホルダーに渡す NULL・整数・実数・文字列・バイト列を作り、型ごとに取り出す |
 | SQLite で SELECT | [query.ceru](sqlite/query.ceru) | 5種類の値をバインドし、返された行を読む。同じ例を IR・MIR・SSA・VM、生成 C・LLVM・QBE・WAT、Native で実行できる。[接続設定](../docs/design/sqlite.ja.md) |
 | DB のテーブル数 | [table_count.ceru](sqlite/app/table_count.ceru) | 登録アプリの計画で読取りの申告を確認し、起動時に選んだ DB のテーブル数を表示する。[名前で実行する手順](../docs/design/sqlite.ja.md#登録したアプリを名前で実行する) |
-| TCPで受け取った4バイトをSQLiteに保存 | [tcp_blob.ceru](sqlite/tcp_blob.ceru) | `peer` から届いたバイト列を `packets(payload BLOB)` に保存し、コミット後に同じ4バイトを返信する |
+| TCPで受け取った4バイトをSQLiteに保存 | [tcp_blob.ceru](sqlite/app/tcp_blob.ceru) | `peer` から届いたバイト列を `packets(payload BLOB)` に保存し、コミット後に同じ4バイトを返信する |
 | 固定長配列 `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru)、[bubble_sort.ceru](bubble_sort.ceru) | 添字、要素の更新、コピー後の独立性 |
 | 構造体 `type Point { ... }` | [product-point.ceru](product-point.ceru)、[product_arrays.ceru](product_arrays.ceru) | フィールド・既定値と、構造体を要素にする配列 |
 | 入れ子の配列・構造体 | [function_values.ceru](function_values.ceru)、[u64_values.ceru](u64_values.ceru)、[string_lookup.ceru](string_lookup.ceru) | 数値や文字列を組み合わせ、関数へ値として渡す |

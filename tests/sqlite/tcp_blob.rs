@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/sqlite/tcp_blob.ceru");
+const EXAMPLE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/examples/sqlite/app/tcp_blob.ceru"
+);
 const PACKET: [u8; 4] = [0, 255, 13, 10];
 
 fn stored(path: &Path) -> Vec<Vec<u8>> {
@@ -38,6 +41,73 @@ fn tcp_reply_follows_sqlite_commit_on_each_route() {
             cmd
         });
     }
+}
+
+#[test]
+fn registered_packet_store_commits_before_reply_under_the_reviewed_permissions() {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/sqlite");
+    let cli = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
+        cmd.current_dir(&project);
+        cmd
+    };
+    let plan = cli()
+        .args([
+            "project",
+            "plan",
+            "packet-store",
+            "--manifest",
+            "Cerune.toml",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(plan.status.success(), "{plan:?}");
+    let plan: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
+    let permissions = &plan["run_permissions"];
+    assert_eq!(
+        permissions["database"],
+        json!({"read":false, "write":true, "ddl":false})
+    );
+    assert_eq!(permissions["tcp-targets"], json!(["peer"]));
+    let pin = permissions["sha256"].as_str().unwrap();
+    let run = |target: &str, route: &str| {
+        let mut cmd = cli();
+        cmd.args([
+            "project",
+            "run",
+            target,
+            "--manifest",
+            "Cerune.toml",
+            "--allow-read",
+            ".",
+            "--route",
+            route,
+            "--permissions-sha256",
+            pin,
+        ]);
+        cmd
+    };
+    for route in ["hir", "mir", "ssa", "vm"] {
+        check_exchange(route, || run("packet-store", route));
+    }
+
+    // The same permissions file also describes table-count, which only requests SQL reads.
+    let rejected = run("table-count", "hir")
+        .args([
+            "--db-config",
+            "missing-db.json",
+            "--tcp-config",
+            "missing-tcp.json",
+        ])
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert!(rejected.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("requests no TCP targets"),
+        "{rejected:?}"
+    );
 }
 
 fn check_exchange(route: &str, command: impl Fn() -> Command) {
@@ -202,8 +272,20 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
     let read_json =
         |path: &Path| serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap();
     let build = Command::new(compiler)
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/sqlite"))
         .args([
-            "build", "native", EXAMPLE, "--ssa", "--target", &target, "--linker",
+            "project",
+            "build",
+            "native",
+            "packet-store",
+            "--manifest",
+            "Cerune.toml",
+            "--allow-read",
+            ".",
+            "--ssa",
+            "--target",
+            &target,
+            "--linker",
         ])
         .arg(std::env::var_os("CERUNE_TEST_TCP_CLANG").unwrap())
         .arg("--db-runtime")
@@ -223,6 +305,10 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
     let manifest = read_json(&built.join("manifest.json"));
     let plan = read_json(&built.join("link-plan.json"));
     assert_eq!(manifest["schema"], "cerune-native-build-v5");
+    let application = &manifest["project"]["plan"];
+    assert_eq!(application["application"], "packet-store");
+    assert_eq!(application["entry"], "app/tcp_blob.ceru");
+    assert_eq!(application["ssa"], true);
     let name = manifest["db_runtime"]["archive"]["path"].as_str().unwrap();
     assert_eq!(plan["inputs"], json!(["program.o", name]));
     let release = Command::new(compiler)

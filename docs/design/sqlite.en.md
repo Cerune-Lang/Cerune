@@ -209,16 +209,25 @@ A future named-statement API can resolve a name to SQL before using the same bin
 
 ## Store a packet received over TCP
 
-[tcp_blob.ceru](../../examples/sqlite/tcp_blob.ceru) receives four bytes from the endpoint named `peer` and binds them to SQL parameter `?1` as a BLOB. It copies the borrowed four-byte range into a payload and reserves eight slots. The SQL BLOB and the reply both use the four initialized bytes. The peer receives the reply after the transaction commits.
+[tcp_blob.ceru](../../examples/sqlite/app/tcp_blob.ceru) receives four bytes from the endpoint named `peer` and binds them to SQL parameter `?1` as a BLOB. It copies the borrowed four-byte range into a payload and reserves eight slots. The SQL BLOB and the reply both use the four initialized bytes. The peer receives the reply after the transaction commits.
 
 1. Create a table with `CREATE TABLE packets(payload BLOB NOT NULL)`. Allow reads and writes on that database in `db.json`.
 2. Register the test server's IP address and port as `peer` in `tcp.json`. Allow four bytes per send and receive. The server sends four bytes on connection and waits for the reply.
-3. Run `cerune run examples/sqlite/tcp_blob.ceru --db-config db.json --tcp-config tcp.json`.
+3. Run `cerune run examples/sqlite/app/tcp_blob.ceru --db-config db.json --tcp-config tcp.json`.
+
+You can also run this example by its registered name, `packet-store`. From `examples/sqlite`, inspect the plan for the TCP endpoint `peer` and SQL write permission. Use its `permissions-sha256` in place of `<SHA-256>` and supply the paths to the two configuration files.
+
+```sh
+cerune project plan packet-store --manifest Cerune.toml
+cerune project run packet-store --manifest Cerune.toml --allow-read . --route hir --permissions-sha256 <SHA-256> --db-config db.json --tcp-config tcp.json
+```
+
+With a read-only database configuration, the application prints `permission-denied` and disconnects. The table gains no rows and the peer receives zero reply bytes.
 
 To run the same example as WAT, pass the SQLite and TCP configuration files to the reference host.
 
 ```text
-cerune emit-wat examples/sqlite/tcp_blob.ceru -o packet.wat
+cerune emit-wat examples/sqlite/app/tcp_blob.ceru -o packet.wat
 cerune-wat-host packet.wat --db-config db.json --tcp-config tcp.json --
 ```
 
@@ -226,10 +235,10 @@ A Native distribution can link one archive containing both the SQLite and TCP ru
 
 ```sh
 cargo rustc --locked --lib --features sqlite-c-abi,tcp-c-abi --crate-type staticlib
-cerune build native examples/sqlite/tcp_blob.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin/clang --db-runtime target/debug/libcerune_lang.a --tcp-runtime target/debug/libcerune_lang.a -o packet-build
+cerune project build native packet-store --manifest examples/sqlite/Cerune.toml --allow-read examples/sqlite --target x86_64-unknown-linux-gnu --linker /usr/bin/clang --db-runtime target/debug/libcerune_lang.a --tcp-runtime target/debug/libcerune_lang.a -o packet-build
 cerune release native packet-build -o packet-release
 ```
 
-Use the executable named by `entry` in `packet-release/release.json`. On the destination machine, pass `--cerune-runtime-v1 --db-config db.json --tcp-config tcp.json --` to it.
+Use the executable named by `entry` in `packet-release/release.json`. The project plan in the build manifest identifies the application. At the destination, the operator selects the database permissions and TCP endpoints in the startup configuration. Pass `--cerune-runtime-v1 --db-config db.json --tcp-config tcp.json --` to it.
 
 The [Windows and Linux tests](../../tests/sqlite/tcp_blob.rs) start with a fresh table for HIR, MIR, SSA, VM, generated C, generated LLVM, generated QBE, generated WAT, Native assembly and Native objects. They compare the sent bytes `00 FF 0D 0A` with both the reply and the stored row. Denying write permission or closing the sending side after two bytes leaves the table empty and returns zero bytes to the peer. The Native tests generate both assembly and objects from baseline MIR and from MIR lowered through SSA, then run all four executables.

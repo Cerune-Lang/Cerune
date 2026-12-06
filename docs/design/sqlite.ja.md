@@ -209,16 +209,25 @@ Cerune プログラムでは `db::Outcome.results` から完了した文の行�
 
 ## TCPで受け取ったバイトを保存する
 
-[tcp_blob.ceru](../../examples/sqlite/tcp_blob.ceru) は、接続先 `peer` から4バイトを受け取り、SQLの `?1` にBLOBとして渡します。受信配列から借りた4バイトをコピーし、返信用の配列に8バイト分を予約します。SQLに保存するのも、コミット後に相手に返すのも、値が入っている先頭4バイトです。
+[tcp_blob.ceru](../../examples/sqlite/app/tcp_blob.ceru) は、接続先 `peer` から4バイトを受け取り、SQLの `?1` にBLOBとして渡します。受信配列から借りた4バイトをコピーし、返信用の配列に8バイト分を予約します。SQLに保存するのも、コミット後に相手に返すのも、値が入っている先頭4バイトです。
 
 1. DBに `CREATE TABLE packets(payload BLOB NOT NULL)` でテーブルを作り、`db.json` でそのDBの読取り・書込みを許可します。
 2. `tcp.json` に試験用サーバーのIP・ポートを `peer` として登録し、送受信を各4バイト許可します。サーバーは接続後に4バイト送って返信を待ちます。
-3. `cerune run examples/sqlite/tcp_blob.ceru --db-config db.json --tcp-config tcp.json` を実行します。
+3. `cerune run examples/sqlite/app/tcp_blob.ceru --db-config db.json --tcp-config tcp.json` を実行します。
+
+登録名 `packet-store` でも同じ例を実行できます。`examples/sqlite` で計画を開くと、TCPの接続先 `peer` とSQLの書込みが表示されます。次のコマンドの `<SHA-256>` に計画の `permissions-sha256` を入れ、設定ファイルのパスを指定してください。
+
+```sh
+cerune project plan packet-store --manifest Cerune.toml
+cerune project run packet-store --manifest Cerune.toml --allow-read . --route hir --permissions-sha256 <SHA-256> --db-config db.json --tcp-config tcp.json
+```
+
+起動時のDB設定が読取りだけを許す場合、アプリは `permission-denied` を表示して切断します。テーブルに行は増えず、相手が受け取る返信は0バイトです。
 
 同じ例をWATで動かすときは、SQLiteとTCPの設定ファイルを参照ホストに渡します。
 
 ```text
-cerune emit-wat examples/sqlite/tcp_blob.ceru -o packet.wat
+cerune emit-wat examples/sqlite/app/tcp_blob.ceru -o packet.wat
 cerune-wat-host packet.wat --db-config db.json --tcp-config tcp.json --
 ```
 
@@ -226,10 +235,10 @@ Native配布物には、SQLiteとTCPの両方を含む静的ライブラリを�
 
 ```sh
 cargo rustc --locked --lib --features sqlite-c-abi,tcp-c-abi --crate-type staticlib
-cerune build native examples/sqlite/tcp_blob.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin/clang --db-runtime target/debug/libcerune_lang.a --tcp-runtime target/debug/libcerune_lang.a -o packet-build
+cerune project build native packet-store --manifest examples/sqlite/Cerune.toml --allow-read examples/sqlite --target x86_64-unknown-linux-gnu --linker /usr/bin/clang --db-runtime target/debug/libcerune_lang.a --tcp-runtime target/debug/libcerune_lang.a -o packet-build
 cerune release native packet-build -o packet-release
 ```
 
-`packet-release/release.json` の `entry` が実行ファイルを指します。配布先ではそのファイルに `--cerune-runtime-v1 --db-config db.json --tcp-config tcp.json --` を渡します。
+`packet-release/release.json` の `entry` が実行ファイルを指します。ビルド記録の `project.plan` にアプリ名と入口が残ります。配布先では起動する人がDBの操作権限とTCPの接続先を設定し、そのファイルに `--cerune-runtime-v1 --db-config db.json --tcp-config tcp.json --` を渡します。
 
 [Windows・Linuxの比較試験](../../tests/sqlite/tcp_blob.rs)では、HIR・MIR・SSA・VM・生成C・生成LLVM・生成QBE・生成WAT・Native ASM・Native Objectの各経路に空のテーブルを用意します。送信した `00 FF 0D 0A` が返信と保存した行の両方に残ること、書込みが許可されない場合と2バイトでEOFになった場合はテーブルが空のままで返信が0バイトであることを確かめます。Nativeでは通常のMIRとSSAを経由したMIRのそれぞれからASMとObjectを生成し、4つの実行ファイルで同じ結果を確かめます。

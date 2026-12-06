@@ -132,7 +132,7 @@ Integer overflow stops execution; values never wrap. Convert explicitly with `i6
 | SQL values and rows | [sqlite_values.ceru](sqlite_values.ceru) | Build the five parameters for an SQL statement and match null, integer, real, text and blob values |
 | SQLite SELECT | [query.ceru](sqlite/query.ceru) | Bind five values and read the returned row in IR, MIR, SSA, the VM, generated C, LLVM, QBE, WAT, or Native. [Connection settings](../docs/design/sqlite.en.md) |
 | Count tables in a selected DB | [table_count.ceru](sqlite/app/table_count.ceru) | A registered application runs a read-only query with permissions reviewed in `project plan`. [Run by name](../docs/design/sqlite.en.md#run-a-registered-application-by-name) |
-| Save a four-byte TCP packet to SQLite | [tcp_blob.ceru](sqlite/tcp_blob.ceru) | Insert the bytes from `peer` into `packets(payload BLOB)` and echo them after commit |
+| Save a four-byte TCP packet to SQLite | [tcp_blob.ceru](sqlite/app/tcp_blob.ceru) | Insert the bytes from `peer` into `packets(payload BLOB)` and echo them after commit |
 | Product `type Point { ... }` | [product-point.ceru](product-point.ceru), [product_arrays.ceru](product_arrays.ceru) | fields, defaults, and arrays of products |
 | Nested arrays and products | [function_values.ceru](function_values.ceru), [u64_values.ceru](u64_values.ceru), [string_lookup.ceru](string_lookup.ceru) | combining numbers or strings and passing values to functions |
 | Fixed capacity and used length | [bounded_sequence.ceru](bounded_sequence.ceru) | Empty/full/invalid lengths; a capacity-four value, not a dynamic array |
