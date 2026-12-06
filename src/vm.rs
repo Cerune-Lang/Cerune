@@ -233,6 +233,10 @@ impl VmError {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Value {
+    BorrowedFixed {
+        element: Type,
+        values: std::rc::Rc<[Value]>,
+    },
     DynamicArray {
         element: Type,
         storage: ArrayValue<Value>,
@@ -248,16 +252,18 @@ pub(crate) enum Value {
     },
     Array {
         element: Type,
-        values: Vec<Value>,
+        values: std::rc::Rc<[Value]>,
     },
 }
 
 impl Value {
     fn ty(&self) -> Type {
         match self {
-            Self::DynamicArray { element, .. } => Type::DynamicArray {
-                element: Box::new(element.clone()),
-            },
+            Self::BorrowedFixed { element, .. } | Self::DynamicArray { element, .. } => {
+                Type::DynamicArray {
+                    element: Box::new(element.clone()),
+                }
+            }
             Self::Bool(_) => Type::Bool,
             Self::String(_) => Type::String,
             Self::Integer(_, ty) => Type::Integer(*ty),
@@ -913,6 +919,18 @@ fn execute_until_event(
             .try_reserve(1)
             .map_err(|_| VmError::new(VmErrorKind::AllocationFailed, pc))?;
         match &instruction.kind {
+            InstructionKind::ArrayReserve { element_width } => {
+                let n = u64::try_from(at_instruction(pop_i64(stack), pc)?)
+                    .map_err(|_| VmError::new(VmErrorKind::ArrayLengthOutOfRange, pc))?;
+                let (element, storage) = at_instruction(pop_dynamic_array(stack), pc)?;
+                let storage = at_instruction(
+                    arrays
+                        .reserve(Some(&storage), n, *element_width)
+                        .map_err(array_error),
+                    pc,
+                )?;
+                stack.push(Value::DynamicArray { element, storage });
+            }
             InstructionKind::ArrayAllocate {
                 element,
                 element_width,
@@ -926,6 +944,10 @@ fn execute_until_event(
                     element: element.clone(),
                     storage,
                 });
+            }
+            InstructionKind::ArrayOpenSlot => {
+                let (_, storage) = at_instruction(pop_dynamic_array(stack), pc)?;
+                at_instruction(arrays.open_slot(&storage).map_err(array_error), pc)?;
             }
             InstructionKind::ArrayInitialize => {
                 let value = at_instruction(pop_value(stack), pc)?;
@@ -961,6 +983,19 @@ fn execute_until_event(
                     }
                 }
             }
+            InstructionKind::ArrayIndexCheck => {
+                let index = at_instruction(pop_i64(stack), pc)?;
+                let length = at_instruction(pop_i64(stack), pc)?;
+                if index < 0 || index >= length {
+                    return Err(VmError::new(
+                        VmErrorKind::ArrayIndexOutOfBounds {
+                            index,
+                            length: usize::try_from(length).unwrap_or_default(),
+                        },
+                        pc,
+                    ));
+                }
+            }
             InstructionKind::ArrayRangeCheck => {
                 let end = at_instruction(pop_i64(stack), pc)?;
                 let start = at_instruction(pop_i64(stack), pc)?;
@@ -969,33 +1004,20 @@ fn execute_until_event(
                     return Err(VmError::new(VmErrorKind::ArrayRangeOutOfBounds, pc));
                 }
             }
-            InstructionKind::DynamicArrayLength { element }
+            InstructionKind::ArrayCapacity { element }
+            | InstructionKind::DynamicArrayLength { element }
             | InstructionKind::DynamicIndex { element } => {
                 let index = if matches!(instruction.kind, InstructionKind::DynamicIndex { .. }) {
                     Some(at_instruction(pop_i64(stack), pc)?)
                 } else {
                     None
                 };
-                let (actual, storage) = at_instruction(pop_dynamic_array(stack), pc)?;
-                if actual != *element {
-                    return Err(VmError::new(
-                        VmErrorKind::TypeMismatch {
-                            expected: Type::DynamicArray {
-                                element: Box::new(element.clone()),
-                            },
-                            actual: Type::DynamicArray {
-                                element: Box::new(actual),
-                            },
-                        },
-                        pc,
-                    ));
-                }
-                if let Some(index) = index {
-                    let index = at_instruction(array_index(index, storage.len()), pc)?;
-                    stack.push(at_instruction(storage.get(index).map_err(array_error), pc)?);
-                } else {
-                    stack.push(Value::Integer(storage.len() as i128, IntegerType::I64));
-                }
+                let array = at_instruction(pop_value(stack), pc)?;
+                let capacity = matches!(instruction.kind, InstructionKind::ArrayCapacity { .. });
+                stack.push(at_instruction(
+                    read_array(array, element, index, capacity),
+                    pc,
+                )?);
             }
             InstructionKind::ArrayLength { element, length } => {
                 let value = at_instruction(pop_value(stack), pc)?;
@@ -1352,6 +1374,39 @@ fn execute_until_event(
                 stack.push(Value::F64(*value));
             }
 
+            InstructionKind::BorrowFixed {
+                slot,
+                element,
+                length,
+            } => {
+                let value = slots
+                    .get(*slot)
+                    .ok_or_else(|| VmError::new(VmErrorKind::InvalidSlot { slot: *slot }, pc))?
+                    .as_ref()
+                    .ok_or_else(|| {
+                        VmError::new(VmErrorKind::UninitializedSlot { slot: *slot }, pc)
+                    })?;
+                let expected = Type::Array {
+                    element: Box::new(element.clone()),
+                    length: *length,
+                };
+                if value.ty() != expected {
+                    return Err(VmError::new(
+                        VmErrorKind::TypeMismatch {
+                            expected,
+                            actual: value.ty(),
+                        },
+                        pc,
+                    ));
+                }
+                let Value::Array { element, values } = value else {
+                    unreachable!()
+                };
+                stack.push(Value::BorrowedFixed {
+                    element: element.clone(),
+                    values: values.clone(),
+                });
+            }
             InstructionKind::Load(slot) => {
                 let value = slots
                     .get(*slot)
@@ -1644,7 +1699,7 @@ fn execute_until_event(
                 values.reverse();
                 stack.push(Value::Array {
                     element: element.clone(),
-                    values,
+                    values: values.into(),
                 });
             }
 
@@ -2249,6 +2304,48 @@ fn pop_dynamic_array(stack: &mut Vec<Value>) -> VmResult<(Type, ArrayValue<Value
         _ => Err(VmErrorKind::InvalidArrayOwnership),
     }
 }
+fn read_array(value: Value, element: &Type, index: Option<i64>, capacity: bool) -> VmResult<Value> {
+    match value {
+        Value::BorrowedFixed {
+            element: actual,
+            values,
+        } if &actual == element => {
+            if capacity {
+                return Err(VmErrorKind::InvalidArrayOwnership);
+            }
+            match index {
+                Some(i) => Ok(values[array_index(i, values.len())?].clone()),
+                None => Ok(Value::Integer(values.len() as i128, IntegerType::I64)),
+            }
+        }
+        Value::DynamicArray {
+            element: actual,
+            storage,
+        } if &actual == element => match index {
+            Some(i) => storage
+                .get(array_index(i, storage.len())?)
+                .map_err(array_error),
+            None => {
+                let n = if capacity {
+                    storage.capacity()
+                } else {
+                    storage.len()
+                };
+                Ok(Value::Integer(n as i128, IntegerType::I64))
+            }
+        },
+        other @ (Value::DynamicArray { .. } | Value::BorrowedFixed { .. }) => {
+            Err(VmErrorKind::TypeMismatch {
+                expected: Type::DynamicArray {
+                    element: Box::new(element.clone()),
+                },
+                actual: other.ty(),
+            })
+        }
+        _ => Err(VmErrorKind::InvalidArrayOwnership),
+    }
+}
+
 fn array_index(index: i64, length: usize) -> VmResult<usize> {
     usize::try_from(index)
         .ok()
@@ -2309,7 +2406,7 @@ fn assign_array_path(
     }
     match current {
         Value::Array { values, .. } => {
-            values[i] = child;
+            std::rc::Rc::make_mut(values)[i] = child;
             Ok(())
         }
         Value::DynamicArray { storage, .. } => storage.set(i, child).map_err(array_error),

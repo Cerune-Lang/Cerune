@@ -145,21 +145,21 @@ static cerune_dynamic_array cerune_file_read_bytes(cerune_string name, int64_t l
     unsigned char *data = value.owner ? value.owner->data : NULL;
     cerune_file_read_result r = cerune_file_read_into(name, limit, data);
     if (r.code) {
-        value.length = 0;
+        if (value.owner) value.owner->length = 0;
         if (cerune_array_release_owner_last(value)) cerune_array_free_elements(value);
         cerune_file_read_failed("read-bytes", limit, r, origin);
     }
-    value.length = (int64_t)r.transferred;
     if (value.owner) {
+        value.owner->length = (int64_t)r.transferred;
         int64_t *elements = value.owner->data;
         /* Widen from the end so unread packed bytes remain intact. */
-        for (int64_t i = value.length; i > 0; --i) elements[i-1] = data[i-1];
-        value.owner->initialized = value.length;
+        for (int64_t i = value.owner->length; i > 0; --i) elements[i-1] = data[i-1];
+        value.owner->initialized = value.owner->length;
     }
     return value;
 }
 static void cerune_file_write_bytes_new(cerune_string name, cerune_dynamic_array value, int64_t limit, const char *origin) {
-    size_t length = (size_t)value.length;
+    size_t length = (size_t)cerune_array_length(value);
     cerune_file_validate_write("write-bytes-new", name, length, limit, origin);
     unsigned char *data = NULL;
     if (length) {

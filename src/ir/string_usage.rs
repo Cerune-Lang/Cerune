@@ -70,9 +70,12 @@ fn string_statement(statement: &Statement) -> Option<Span> {
         | StatementKind::ArrayRangeCheck { length, start, end } => string_expr(length)
             .or_else(|| string_expr(start))
             .or_else(|| string_expr(end)),
-        StatementKind::ArrayRetain { value } | StatementKind::ArrayFree { value } => {
-            string_expr(value)
+        StatementKind::ArrayIndexCheck { length, index } => {
+            string_expr(length).or_else(|| string_expr(index))
         }
+        StatementKind::ArrayOpenSlot { value }
+        | StatementKind::ArrayRetain { value }
+        | StatementKind::ArrayFree { value } => string_expr(value),
         StatementKind::Binding { ty, value, .. } => {
             string_expr(value).or_else(|| contains_string(ty).then_some(statement.span))
         }
@@ -146,7 +149,8 @@ fn string_expr(expr: &Expr) -> Option<Span> {
             unreachable!("match expressions are lowered before code generation")
         }
         ExprKind::Constant { value, .. } => string_expr(value),
-        ExprKind::ArrayLength { value }
+        ExprKind::ArrayCapacity { value }
+        | ExprKind::ArrayLength { value }
         | ExprKind::DatabaseRun { request: value }
         | ExprKind::ProcessRun { request: value }
         | ExprKind::ArgumentGet { index: value }
@@ -157,7 +161,11 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         | ExprKind::ConvertInteger { value, .. }
         | ExprKind::Unary { value, .. }
         | ExprKind::FieldAccess { base: value, .. } => string_expr(value),
-        ExprKind::ArrayAppend {
+        ExprKind::ArrayTryPush {
+            source: left,
+            item: right,
+        }
+        | ExprKind::ArrayAppend {
             source: left,
             item: right,
         }
@@ -176,6 +184,11 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         | ExprKind::FileReadBytes {
             name: left,
             max_bytes: right,
+        }
+        | ExprKind::ArrayReserve {
+            array: left,
+            total: right,
+            ..
         }
         | ExprKind::StringConcat { left, right }
         | ExprKind::Logical { left, right, .. }
@@ -199,6 +212,7 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         | ExprKind::Boolean(_)
         | ExprKind::Integer(_)
         | ExprKind::Float { .. }
+        | ExprKind::BorrowFixed { .. }
         | ExprKind::Variable { .. }
         | ExprKind::String(_) => None,
     }

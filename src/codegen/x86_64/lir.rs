@@ -181,7 +181,9 @@ fn body(
         };
         use Instruction::*;
         let helper = match i {
-            ArrayAllocate { label, .. }
+            ArrayReserve { label, .. }
+            | ArrayAllocate { label, .. }
+            | ArrayIndexCheck { label, .. }
             | ArrayRangeCheck { label, .. }
             | DynamicArrayAddress { label, .. }
             | LoadStringByte { label, .. }
@@ -244,7 +246,8 @@ fn body(
                     stack(*offset, 1)?;
                 }
             }
-            LoadI64FromStack(o)
+            LoadStackAddress(o)
+            | LoadI64FromStack(o)
             | StoreI64ToStack(o)
             | LoadF32FromStack(o)
             | StoreF32ToStack(o)
@@ -259,6 +262,9 @@ fn body(
             | StoreAggregateReturnPointer { offset: o }
             | LoadFromPointer {
                 pointer_offset: o, ..
+            }
+            | ArrayReserve {
+                owner_offset: o, ..
             }
             | ArrayInitialized { owner_offset: o }
             | LoadStringByte {
@@ -347,6 +353,7 @@ fn body(
                 stack(*name_offset, 1)?;
                 stack(*text_offset, 1)?;
             }
+            ArrayIndexCheck { length_offset, .. } => stack(*length_offset, 1)?,
             ArrayRangeCheck {
                 length_offset,
                 start_offset,
@@ -444,7 +451,9 @@ fn body(
             ObserveOnly
             | Unreachable
             | ArrayAllocate { .. }
+            | ArrayCapacity
             | ArrayLength
+            | ArrayOpenSlot
             | ArrayRetain
             | ArrayReleaseOwner
             | ArrayFree
@@ -531,12 +540,14 @@ fn body(
                 | Tcp { .. }
                 | FileReadBytes { .. }
                 | FileWriteBytesNew { .. }
+                | ArrayReserve { .. }
                 | ArrayAllocate { .. }
-                | ArrayRangeCheck { .. }
                 | DynamicArrayAddress { .. }
                 | ArrayInitAddress { .. }
                 | ArrayInitialized { .. }
+                | ArrayCapacity
                 | ArrayLength
+                | ArrayOpenSlot
                 | ArrayRetain
                 | ArrayReleaseOwner
                 | ArrayFree

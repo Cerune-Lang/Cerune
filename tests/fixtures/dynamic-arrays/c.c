@@ -1,10 +1,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 #include <assert.h>
 #include <stdio.h>
-#include <stddef.h>
-#include <string.h>
 #ifdef _WIN32
 #include <io.h>
 #include <fcntl.h>
@@ -105,18 +104,19 @@ typedef struct cerune_array_owner {
     uint64_t references;
     uint64_t bytes;
     int64_t initialized;
+    int64_t length;
 } cerune_array_owner;
 typedef struct cerune_dynamic_array {
     cerune_array_owner *owner;
-    int64_t length;
+    int64_t capacity;
 } cerune_dynamic_array;
 
 static uint64_t cerune_array_live_bytes;
 static uint64_t cerune_array_available_bytes(void) {
     return UINT64_C(67108864) - cerune_array_live_bytes;
 }
-static const char *cerune_array_try_allocate(
-    int64_t length, uint64_t width, size_t element_size, cerune_dynamic_array *out) {
+static const char *cerune_array_allocate_with_credit(
+    int64_t length, uint64_t width, size_t element_size, uint64_t credit, cerune_dynamic_array *out) {
     *out = (cerune_dynamic_array){NULL, 0};
     if (length < 0) return "array-length-out-of-range";
     if ((width && (uint64_t)length > (uint64_t)INT64_MAX / width) ||
@@ -124,7 +124,7 @@ static const char *cerune_array_try_allocate(
         (element_size && (uint64_t)length > (uint64_t)PTRDIFF_MAX / element_size))
         return "allocation-size-overflow";
     uint64_t bytes = (uint64_t)length * width;
-    if (bytes > cerune_array_available_bytes())
+    if (bytes > cerune_array_available_bytes() + credit)
         return "allocation-limit-exceeded";
     if (!length) return NULL;
     cerune_array_owner *owner = malloc(sizeof(cerune_array_owner));
@@ -137,10 +137,33 @@ static const char *cerune_array_try_allocate(
     }
     owner->references = 1;
     owner->bytes = bytes;
+    owner->length = length;
     owner->initialized = 0;
-    cerune_array_live_bytes += bytes;
+    cerune_array_live_bytes += bytes - credit;
     *out = (cerune_dynamic_array){owner, length};
     return NULL;
+}
+static const char *cerune_array_try_allocate(
+    int64_t length, uint64_t width, size_t element_size, cerune_dynamic_array *out) {
+    return cerune_array_allocate_with_credit(length, width, element_size, 0, out);
+}
+static cerune_dynamic_array cerune_array_reserve(
+    cerune_dynamic_array array, int64_t total, uint64_t width, size_t stride, const char *origin) {
+    if (total < 0) cerune_runtime_fail("array-length-out-of-range", origin);
+    if (total <= array.capacity) return array;
+    cerune_dynamic_array result;
+    uint64_t credit = array.owner ? array.owner->bytes : 0;
+    const char *code = cerune_array_allocate_with_credit(total, width, stride, credit, &result);
+    if (code) cerune_runtime_fail(code, origin);
+    int64_t length = array.owner ? array.owner->length : 0;
+    if (array.owner) {
+        assert(array.owner->references == 1 && array.owner->initialized == length);
+        memcpy(result.owner->data, array.owner->data, (size_t)length * stride);
+        free(array.owner->data);
+        free(array.owner);
+    }
+    result.owner->initialized = result.owner->length = length;
+    return result;
 }
 static cerune_dynamic_array cerune_array_allocate_elements(
     int64_t length, uint64_t width, size_t element_size, const char *origin) {
@@ -149,6 +172,16 @@ static cerune_dynamic_array cerune_array_allocate_elements(
     if (code) cerune_runtime_fail(code, origin);
     return array;
 }
+static int64_t cerune_array_capacity(cerune_dynamic_array value) {
+    return value.capacity;
+}
+static int64_t cerune_array_length(cerune_dynamic_array value) {
+    return value.owner ? value.owner->length : 0;
+}
+static void cerune_array_open_slot(cerune_dynamic_array value) {
+    assert(value.owner && value.owner->length < value.capacity);
+    ++value.owner->length;
+}
 static void cerune_array_retain_owner(cerune_dynamic_array value) {
     if (!value.owner) return;
     assert(value.owner->references && value.owner->references < UINT64_MAX);
@@ -156,7 +189,7 @@ static void cerune_array_retain_owner(cerune_dynamic_array value) {
 }
 static bool cerune_array_release_owner_last(cerune_dynamic_array value) {
     if (!value.owner) return true;
-    assert(value.owner->references && value.owner->initialized == value.length);
+    assert(value.owner->references && value.owner->initialized == value.owner->length);
     return --value.owner->references == 0;
 }
 static void cerune_array_free_elements(cerune_dynamic_array value) {
@@ -333,13 +366,13 @@ static int64_t cerune_array_get_i64_2(cerune_array_i64_2 value, int64_t index, c
 }
 
 static int64_t cerune_dynamic_get_i64(cerune_dynamic_array value, int64_t index, const char *origin) {
-    if (index < 0 || index >= value.length)
+    if (index < 0 || index >= cerune_array_length(value))
         cerune_runtime_fail("array-index-out-of-bounds", origin);
     assert(value.owner && index < value.owner->initialized);
     return ((int64_t *)value.owner->data)[index];
 }
 static int64_t *cerune_dynamic_at_i64(cerune_dynamic_array *value, int64_t index, const char *origin) {
-    if (index < 0 || index >= value->length)
+    if (index < 0 || index >= cerune_array_length(*value))
         cerune_runtime_fail("array-index-out-of-bounds", origin);
     assert(value->owner && index < value->owner->initialized);
     return &((int64_t *)value->owner->data)[index];
@@ -413,7 +446,7 @@ int64_t cerune_fn__ownership2_2(void) {
 bool cerune_fn__ownership3_3(int64_t cerune_binding_8__owned8, cerune_dynamic_array cerune_binding_9__owned9) {
     int64_t cerune_binding_10__read10 = cerune_binding_8__owned8;
     cerune_dynamic_array cerune_binding_11__read11 = cerune_binding_9__owned9;
-    int64_t cerune_binding_12__owned12 = (cerune_binding_11__read11).length;
+    int64_t cerune_binding_12__owned12 = cerune_array_length(cerune_binding_11__read11);
     bool cerune_binding_13__owned13 = (cerune_binding_10__read10 < cerune_binding_12__owned12);
     return cerune_binding_13__owned13;
 }
@@ -440,7 +473,7 @@ int64_t cerune_fn__ownership6_6(void) {
 bool cerune_fn__ownership7_7(int64_t cerune_binding_31__owned31, cerune_dynamic_array cerune_binding_32__owned32) {
     int64_t cerune_binding_33__read33 = cerune_binding_31__owned31;
     cerune_dynamic_array cerune_binding_34__read34 = cerune_binding_32__owned32;
-    int64_t cerune_binding_35__owned35 = (cerune_binding_34__read34).length;
+    int64_t cerune_binding_35__owned35 = cerune_array_length(cerune_binding_34__read34);
     bool cerune_binding_36__owned36 = (cerune_binding_33__read33 < cerune_binding_35__owned35);
     return cerune_binding_36__owned36;
 }
@@ -482,7 +515,7 @@ cerune_dynamic_array cerune_fn__ownership10_10(void) {
         {
             cerune_dynamic_array array = cerune_binding_56__owned56;
             int64_t value = cerune_binding_63__owned63;
-            assert(array.owner && array.owner->references && array.owner->initialized < array.length);
+            assert(array.owner && array.owner->references && array.owner->initialized < array.owner->length);
             ((int64_t *)array.owner->data)[array.owner->initialized++] = value;
         }
     }
@@ -493,12 +526,12 @@ cerune_dynamic_array cerune_fn__ownership11_11(cerune_dynamic_array cerune_bindi
     cerune_dynamic_array cerune_binding_65__read65 = cerune_binding_64__owned64;
     cerune_dynamic_array cerune_binding_66__read66 = cerune_binding_65__read65;
     {
-        int64_t length = (cerune_binding_66__read66).length;
+        int64_t length = cerune_array_length(cerune_binding_66__read66);
         int64_t start = 0;
-        int64_t end = (cerune_binding_66__read66).length;
+        int64_t end = cerune_array_length(cerune_binding_66__read66);
         cerune_array_check_range(length, start, end, " node=275 bytes=55..61\n");
     }
-    int64_t cerune_binding_67__owned67 = cerune_i64_sub((cerune_binding_66__read66).length, 0, " node=277 bytes=55..61\n");
+    int64_t cerune_binding_67__owned67 = cerune_i64_sub(cerune_array_length(cerune_binding_66__read66), 0, " node=277 bytes=55..61\n");
     cerune_dynamic_array cerune_binding_68__owned68 = cerune_array_allocate_elements(cerune_binding_67__owned67, UINT64_C(8), sizeof(int64_t), " node=280 bytes=55..61\n");
     int64_t cerune_binding_69__owned69 = 0;
     for (; (cerune_binding_69__owned69 < cerune_binding_67__owned67); cerune_binding_69__owned69 = cerune_i64_add(cerune_binding_69__owned69, 1, " node=289 bytes=55..61\n")) {
@@ -511,7 +544,7 @@ cerune_dynamic_array cerune_fn__ownership11_11(cerune_dynamic_array cerune_bindi
         {
             cerune_dynamic_array array = cerune_binding_68__owned68;
             int64_t value = cerune_binding_75__owned75;
-            assert(array.owner && array.owner->references && array.owner->initialized < array.length);
+            assert(array.owner && array.owner->references && array.owner->initialized < array.owner->length);
             ((int64_t *)array.owner->data)[array.owner->initialized++] = value;
         }
     }
@@ -530,7 +563,7 @@ int64_t cerune_fn__ownership13_13(void) {
 
 void cerune_fn__ownership14_14(cerune_dynamic_array cerune_binding_82__owned82) {
     if (cerune_array_release_owner_last(cerune_binding_82__owned82)) {
-        int64_t cerune_binding_83__owned83 = (cerune_binding_82__owned82).length;
+        int64_t cerune_binding_83__owned83 = cerune_array_length(cerune_binding_82__owned82);
         for (; (cerune_binding_83__owned83 > 0); cerune_binding_83__owned83 = cerune_i64_sub(cerune_binding_83__owned83, 1, " node=354 bytes=40..62\n")) {
         }
         cerune_array_free_elements(cerune_binding_82__owned82);

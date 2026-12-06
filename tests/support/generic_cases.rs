@@ -21,4 +21,32 @@ pub const CASES: &[(&str, &str)] = &[
     "#,
         "types\n-128\n255\n-32768\n65535\n-2147483648\n4294967295\n-9223372036854775808\n18446744073709551615\n1.5\n2.5\ntrue\n42\n",
     ),
+    (
+        include_str!("../../examples/modules/option_result.ceru"),
+        "42\nempty\n",
+    ),
+    (
+        r#"
+        import "std:option" as opt;
+        import "std:option" as other;
+        import "std:result" as res;
+        enum Fault { Empty, Bad { at: i64 } }
+        fn wrap<T>(value: T) -> opt::Option<T> { return other::Option::<T>::Some {value: value}; }
+        mut bytes: [u8] = array_copy([7u8, 9u8]);
+        saved: res::Result<opt::Option<[u8]>, Fault> =
+            res::Result::<opt::Option<[u8]>, Fault>::Ok { value: wrap::<[u8]>(bytes) };
+        bytes[0] = 42u8;
+        match saved {
+            res::Result::<opt::Option<[u8]>, Fault>::Ok { value: inner } => {
+                match inner {
+                    other::Option::<[u8]>::Some { value: data } => { print(data); },
+                    other::Option::<[u8]>::None {} => { print("none"); },
+                }
+            },
+            res::Result::<opt::Option<[u8]>, Fault>::Err { error: why } => { print(why); },
+        }
+        print(bytes);
+    "#,
+        "[7, 9]\n[42, 9]\n",
+    ),
 ];

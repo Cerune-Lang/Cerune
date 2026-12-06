@@ -26,7 +26,7 @@ entry:
   %array = call %cerune.array @cerune.array.allocate.elements(i64 %capacity, i64 8, i64 8, ptr %failure)
   %received = call ptr @cerune.array.data(%cerune.array %array)
   %sent = call ptr @cerune.array.pack.bytes(%cerune.array %send, ptr %failure)
-  %send.len = extractvalue %cerune.array %send, 1
+  %send.len = call i64 @cerune.array.length(%cerune.array %send)
   %bytes.ptr = insertvalue %cerune.string poison, ptr %sent, 0
   %bytes = insertvalue %cerune.string %bytes.ptr, i64 %send.len, 1
   %status = call i32 @cerune.tcp.execute(ptr %ctx, i64 %op, %cerune.string %name, i64 %count, %cerune.string %bytes, ptr %site, ptr %received, i64 %capacity, ptr %result)
@@ -65,6 +65,6 @@ initialize:
   store i64 %length, ptr %initialized
   br label %return
 return:
-  %value = insertvalue %cerune.array %array, i64 %length, 1
-  ret %cerune.array %value
+  call void @cerune.array.set.length(%cerune.array %array, i64 %length)
+  ret %cerune.array %array
 }

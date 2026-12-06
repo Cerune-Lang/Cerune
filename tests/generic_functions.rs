@@ -301,3 +301,80 @@ fn defaults_keep_recursive_generic_calls() {
     assert_eq!(run_vm("type Box { value:i64=make::<i64>(), marker:bool } fn make<T>()->i64{return (Box{value:7,marker:true}).value;} print(make::<i64>());").unwrap(), "7\n");
     assert_eq!(run_vm("type Box { value:i64=make::<i64>(), marker:bool } fn make<T>()->i64{v:Box=Box{value:7,marker:true};return (Box{..v,marker:false}).value;} print(make::<i64>());").unwrap(), "7\n");
 }
+
+#[test]
+fn generic_enums_reuse_concrete_types_and_keep_use_sites() {
+    let source = r#"
+        const N: i64 = 2;
+        enum Maybe<T> { None, Some { value: T } }
+        fn wrap<T>(v: T) -> Maybe<T> { return Maybe::<T>::Some { value: v }; }
+        a: Maybe<[i64; N]> = wrap::<[i64; 2]>([3, 5]);
+        b: Maybe<[i64; 2]> = Maybe::<[i64; N]>::None {};
+        nested: Maybe<Maybe<[i64; 2]>>=wrap::<Maybe<[i64; N]>>(a);
+        print(a == b);
+        print(nested == wrap::<Maybe<[i64; 2]>>(a));
+        print(8 >> 1);
+    "#;
+    let ir = compile_to_ir(source).unwrap();
+    assert_eq!(run_vm(source).unwrap(), "false\ntrue\n4\n");
+    assert_eq!(ir.type_definitions.len(), 2);
+    let ast = compile(source).unwrap();
+    let model = cerune_lang::semantic::analyze(&ast).unwrap();
+    for index in 0..3 {
+        let cerune_lang::ast::StmtKind::Binding {
+            type_spec: cerune_lang::ast::TypeSpec::Explicit(ty),
+            name,
+            ..
+        } = &ast.statement(index).kind
+        else {
+            panic!()
+        };
+        assert_eq!(model.resolve_type_ref(ty).unwrap(), model.bindings[name].ty);
+    }
+    for d in &ir.type_definitions {
+        let origin = d.generic_origin.as_ref().unwrap();
+        assert_eq!(origin.template, "Maybe");
+        assert!(
+            source[origin.definition.start()..origin.definition.end()].starts_with("enum Maybe<T>")
+        );
+        assert!(origin.calls.len() >= 3);
+        assert!(origin.calls.iter().all(|u| u.argument_spans.len() == 1));
+    }
+    let fmt = |s| cerune_lang::format::format(s, cerune_lang::format::LetStyle::Preserve).unwrap();
+    let formatted = fmt(source);
+    assert_eq!(fmt(&formatted), formatted);
+    assert_eq!(run_vm(&formatted).unwrap(), "false\ntrue\n4\n");
+}
+
+#[test]
+fn enum_type_arguments_and_patterns_are_checked_before_execution() {
+    let template = "enum Maybe<T> { None, Some { value: T } }";
+    for suffix in [
+        "enum Other<T> { A, A }",
+        "enum Other<T> { A { field:T, field:T } }",
+        "x: Maybe = Maybe::<i64>::None {};",
+        "x: Maybe<bool> = Maybe::<i64>::None {};",
+        "x: Maybe<i64, bool> = Maybe::<i64>::None {};",
+        "x: Maybe<Missing> = Maybe::<Missing>::None {};",
+        "x: Maybe<i64> = Maybe::None {};",
+        "x: Maybe<i64> = Maybe::<i64>::Some { value: true };",
+        "match Maybe::<i64>::None {} { Maybe::<i64>::None {} => {} }",
+        "x: Maybe<i64> = Maybe::<i64>::None {}; match x { Maybe::<bool>::None {} => {}, Maybe::<bool>::Some {value: _} => {} }",
+        "enum Loop<T> { More { value: Loop<[T]> } } fn f(x: Loop<i64>) -> void {}",
+    ] {
+        assert!(
+            compile_to_ir(&format!("{template} {suffix}")).is_err(),
+            "{suffix}"
+        );
+    }
+}
+
+#[test]
+fn formatting_keeps_enum_type_arguments_together_inside_match_arms() {
+    let source = include_str!("../examples/modules/option_result.ceru");
+    let formatted =
+        cerune_lang::format::format(source, cerune_lang::format::LetStyle::Preserve).unwrap();
+    assert!(formatted.contains("result::Result::<T, string>::Ok"));
+    assert!(formatted.contains("result::Result::<i64, string>::Err"));
+    assert_eq!(run_vm(&formatted).unwrap(), "42\nempty\n");
+}

@@ -1109,3 +1109,372 @@ fn append_rejects_wrong_types_arity_and_unused_results() {
         assert!(compile_to_ir(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn borrowed_iteration_uses_only_source_storage_and_indexes_relative_to_start() {
+    let source = include_str!("../examples/dynamic_arrays/borrowed_range.ceru");
+    assert_eq!(compare(source, 24).unwrap(), "0\n20\n1\n30\n90\n");
+    let text = ir::text::emit(&compile_to_ir(source).unwrap());
+    assert!(text.contains("$for_in_borrow_"));
+    assert!(text.contains("array.check-range"));
+    assert!(!text.contains("$for_in_snapshot_"));
+    let snapshot = "a:[i64]=array_copy([1,2,3]); print(9); for (x:infer in a) {print(x);}";
+    failure(snapshot, 24, "allocation-limit-exceeded", "9\n");
+}
+
+#[test]
+fn borrowed_ranges_check_both_bounds_before_entering_the_body() {
+    let header = "for (x:infer in borrow a[start()..end()])";
+    assert_eq!(
+        compare(
+            "a:[i64;3]=[1,2,3]; for (x:infer in borrow a[1..2]) {print(x);}",
+            0
+        )
+        .unwrap(),
+        "2\n"
+    );
+    for (start, end) in [(-1, 1), (2, 1), (0, 4)] {
+        let source = format!(
+            "fn start()->i64 {{print(1);return {start};}} fn end()->i64 {{print(2);return {end};}} a:[i64;3]=[1,2,3]; {header} {{ print(x); }} print(9);"
+        );
+        let error = compare(&source, 0).unwrap_err();
+        let cause = error.runtime_failure().unwrap();
+        assert_eq!(cause.code.name(), "array-range-out-of-bounds");
+        assert_eq!(&source[cause.span.start()..cause.span.end()], header);
+        assert_eq!(error.output(), "1\n2\n");
+    }
+}
+
+#[test]
+fn borrowed_iteration_scopes_preserve_owners_elements_and_control_flow() {
+    success(
+        r#"
+        fn first<T>(items:[T], fallback:T)->T {
+            for (x:infer in borrow items) {return x;} return fallback;
+        }
+        fn borrow()->[i64;1] {return [7];}
+        mut a:[[i64]]=array_copy([array_copy([1]),array_copy([2])]);
+        for (mut row:infer in borrow a) {
+            row[0]=9;
+            for (other:infer in borrow a) {print(other[0]);break;}
+            continue;
+        }
+        for (x:infer in borrow a[2..2]) {print(99);}
+        for (mut a:infer in borrow a) {a[0]=5;}
+        a[1][0]=3;
+        print(a);
+        print(first::<[i64]>(a,array_copy([0])));
+        for (x:infer in borrow()) {print(x);}
+        borrow:[i64;1]=[8]; for (x:infer in borrow) {print(x);}
+        "#,
+        "1\n1\n[[1], [3]]\n[1]\n7\n8\n",
+    );
+}
+
+#[test]
+fn borrowed_iteration_rejects_writes_to_the_active_owner() {
+    for write in [
+        "a=array_copy([2]);",
+        "a[0]=2;",
+        "for (y:infer in borrow a) {a[0]=2;}",
+    ] {
+        let source =
+            format!("mut a:[i64]=array_copy([1]); for (x:infer in borrow a) {{ {write} }}");
+        let error = compile_to_ir(&source).unwrap_err();
+        assert!(
+            error.message().contains("cannot assign to borrowed array"),
+            "{error:?}"
+        );
+        let span = error.primary_span().unwrap();
+        assert_eq!(&source[span.start()..span.end()], "a");
+    }
+}
+
+#[test]
+fn capacity_reads_temporary_once_and_preserves_element_storage() {
+    let source = r#"
+        fn readings()->[i64] {print("make"); return array_copy([20,30]);}
+        fn slots()->i64 { return array_capacity(readings()); }
+        print(slots());
+        a:[i64]=array_copy_range([7],0,0);
+        print(array_capacity(a));
+        mut indexed:[[i64];1]=[array_copy([5])];
+        print(array_capacity(indexed[0]));
+    "#;
+    success(source, "make\n2\n0\n1\n");
+    let program = compile_to_ir(source).unwrap();
+    assert!(ir::text::emit(&program).contains("array.capacity("));
+    assert!(
+        bytecode::format_program(&bytecode::lower(&program).unwrap()).contains("array.capacity ")
+    );
+    success(
+        "fn slots()->i64 { return array_capacity(array_copy([1])); } print(slots());",
+        "1\n",
+    );
+    for invalid in [
+        "array_capacity()",
+        "array_capacity([1,2])",
+        "array_capacity(1)",
+        "array_capacity(array_copy([1]), 2)",
+    ] {
+        assert!(
+            compile_to_ir(&format!("print({invalid});"))
+                .unwrap_err()
+                .message()
+                .contains("array_capacity")
+        );
+    }
+}
+
+#[test]
+fn try_push_checks_mutability_and_evaluates_even_when_full() {
+    let source = r#"
+        fn make()->[i64] {print("item");return array_copy([99]);}
+        mut data:[[i64]]=array_copy([array_copy([10])]);
+        print(false && array_try_push(data,make()));
+        print(array_try_push(data,make()));
+        print(data);
+    "#;
+    success(source, "false\nitem\nfalse\n[[10]]\n");
+    let p = compile_to_ir(source).unwrap();
+    let text = ir::text::emit(&p);
+    assert!(text.contains("array.capacity("));
+    assert!(text.contains("array.open-slot"));
+    assert!(bytecode::format_program(&bytecode::lower(&p).unwrap()).contains("array.open-slot"));
+    for (src, message) in [
+        (
+            "mut a:[i64]=array_copy([1]); for (x:infer in borrow a) {print(array_try_push(a,2));}",
+            "borrowed array",
+        ),
+        (
+            "a:[i64]=array_copy([1]); print(array_try_push(a,2));",
+            "immutable",
+        ),
+        (
+            "mut a:[i64;1]=[1]; print(array_try_push(a,2));",
+            "dynamic array",
+        ),
+        ("print(array_try_push(array_copy([1]),2));", "variable"),
+        (
+            "mut a:[i64]=array_copy([1]); print(array_try_push(a,true));",
+            "expected i64",
+        ),
+        (
+            "mut a:[i64]=array_copy([1]); array_try_push(a,2);",
+            "must be used",
+        ),
+    ] {
+        assert!(
+            compile_to_ir(src).unwrap_err().message().contains(message),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn reserve_retry_charges_only_added_slots_and_preserves_the_source_copy() {
+    let src = include_str!("../examples/dynamic_arrays/reserve_retry.ceru");
+    assert_eq!(
+        compare(src, 32).unwrap(),
+        "false\ntrue\n[10, 20]\n3\n[10]\n"
+    );
+    let error = compare(src, 31).unwrap_err();
+    let failure = error.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "allocation-limit-exceeded");
+    assert_eq!(error.output(), "false\n");
+    assert_eq!(
+        &src[failure.span.start()..failure.span.end()],
+        "array_reserve(values, 3)"
+    );
+    let p = compile_to_ir(src).unwrap();
+    assert!(ir::text::emit(&p).contains("array.reserve"));
+    assert!(bytecode::format_program(&bytecode::lower(&p).unwrap()).contains("array.reserve"));
+}
+
+#[test]
+fn reserve_moves_nested_owners_and_handles_empty_arrays_and_smaller_requests() {
+    let src = r#"
+        fn size(n:i64)->i64 {print(n);return n;}
+        mut data:[[string]]=array_copy_range([array_copy(["x"])],0,0);
+        array_reserve(data,size(0));
+        array_reserve(data,size(2));
+        print(array_len(data));
+        print(array_try_push(data,array_copy([concat("a","b")])));
+        print(array_try_push(data,array_copy(["other"])));
+        array_reserve(data,size(1));
+        array_reserve(data,size(2));
+        array_reserve(data,size(4));
+        print(array_capacity(data));
+        print(data);
+        copy:[[string]]=data;
+        data[0][0]="new";
+        print(copy[0][0]);
+        print(data[0][0]);
+    "#;
+    success(
+        src,
+        "0\n2\n0\ntrue\ntrue\n1\n2\n4\n4\n[[\"ab\"], [\"other\"]]\nab\nnew\n",
+    );
+}
+#[test]
+fn reserve_checks_requested_size_after_evaluation_and_before_later_statements() {
+    for (total, code) in [
+        ("-1", "array-length-out-of-range"),
+        ("9223372036854775807", "allocation-size-overflow"),
+    ] {
+        let src = format!(
+            "fn n()->i64 {{print(2);return {total};}} mut a:[i64]=array_copy([1]);print(1);array_reserve(a,n());print(3);"
+        );
+        failure(&src, 24, code, "1\n2\n");
+    }
+    for (src, message) in [
+        ("a:[i64]=array_copy([1]);array_reserve(a,2);", "immutable"),
+        ("mut a:[i64;1]=[1];array_reserve(a,2);", "dynamic array"),
+        (
+            "mut a:[i64]=array_copy([1]);array_reserve(a,true);",
+            "expected i64",
+        ),
+        (
+            "mut a:[i64]=array_copy([1]);for (x:infer in borrow a) {array_reserve(a,2);}",
+            "borrowed array",
+        ),
+        ("array_reserve(array_copy([1]),2);", "variable"),
+        (
+            "mut a:[i64]=array_copy([1]);print(array_reserve(a,2));",
+            "void",
+        ),
+    ] {
+        let e = compile_to_ir(src).unwrap_err();
+        assert!(e.message().contains(message), "{src}: {e:?}");
+    }
+}
+
+#[test]
+fn borrowed_parameters_read_without_element_storage_and_copy_on_request() {
+    let source = include_str!("../examples/dynamic_arrays/borrowed_parameter.ceru");
+    assert_eq!(
+        compare(source, 48).unwrap(),
+        "60\n[10, 20, 30]\n[99, 20, 30]\n"
+    );
+    failure(source, 24, "allocation-limit-exceeded", "60\n");
+    let mixed = "fn show(borrow a:[i64],owned:[i64],borrow b:[i64])->void{print(a[0]+owned[0]+b[0]);}
+        fn read(borrow a:[i64],n:i64)->i64{return a[n];}
+        fn again(borrow a:[i64])->i64{return read(borrow a,0);}
+        mut x:[i64]=array_copy([7]); show(borrow x,x,borrow x); print(again(borrow x)); x[0]=42;print(x[0]);";
+    assert_eq!(compare(mixed, 16).unwrap(), "21\n7\n42\n");
+    failure(mixed, 15, "allocation-limit-exceeded", "");
+}
+
+#[test]
+fn borrowed_range_reads_and_copies_only_selected_elements() {
+    let source = include_str!("../examples/dynamic_arrays/slice_argument.ceru");
+    assert_eq!(compare(source, 40).unwrap(), "50\n[20, 30]\n");
+    failure(source, 39, "allocation-limit-exceeded", "50\n");
+    let nested = r#"
+        fn first(borrow x:[i64])->i64{return x[0];}
+        fn show(borrow x:[i64])->void {
+            print(array_len(x)); print(first(borrow x[1 .. 2]));
+            print(array_copy_range(x, 0, 1));
+            for (v:infer in borrow x[1 .. 2]) {print(v);}
+        }
+        fn length(borrow x:[i64])->i64{return array_len(x);}
+        a:[i64]=array_copy([10,20,30,40]);
+        show(borrow a[1 .. 3]); print(length(borrow a[4 .. 4]));
+    "#;
+    assert_eq!(compare(nested, 40).unwrap(), "2\n30\n[20]\n30\n0\n");
+}
+
+#[test]
+fn borrowed_range_checks_relative_bounds_before_later_effects() {
+    let base = "fn bound(i:i64)->i64{print(i);return i;} fn read(borrow x:[i64],i:i64)->i64{return x[i];} a:[i64]=array_copy([10,20,30]);";
+    for (call, code, output, excerpt) in [
+        (
+            "read(borrow a[bound(2) .. bound(1)],bound(0))",
+            "array-range-out-of-bounds",
+            "2\n1\n",
+            "borrow a[bound(2) .. bound(1)]",
+        ),
+        (
+            "read(borrow a[bound(0) .. bound(1)],bound(1))",
+            "array-index-out-of-bounds",
+            "0\n1\n1\n",
+            "x[i]",
+        ),
+        (
+            "read(borrow a[1 .. 2],9223372036854775807)",
+            "array-index-out-of-bounds",
+            "",
+            "x[i]",
+        ),
+        (
+            "read(borrow a[1 .. 2],-1)",
+            "array-index-out-of-bounds",
+            "",
+            "x[i]",
+        ),
+    ] {
+        let src = format!("{base}print({call});");
+        let error = compare(&src, 24).unwrap_err();
+        let failure = error.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), code);
+        assert_eq!(error.output(), output);
+        assert_eq!(&src[failure.span.start()..failure.span.end()], excerpt);
+    }
+}
+
+#[test]
+fn borrowed_fixed_arguments_use_the_original_storage_and_copy_explicitly() {
+    let src = include_str!("../examples/dynamic_arrays/fixed_slice_argument.ceru");
+    assert_eq!(compare(src, 16).unwrap(), "50\n[20, 30]\n170\n");
+    failure(src, 0, "allocation-limit-exceeded", "50\n");
+    let src = r#"
+        fn at(borrow a:[i64],i:i64)->i64{return a[i];}
+        fn sum(borrow a:[i64],borrow b:[i64])->i64{return at(borrow a[1 .. 2],0)+b[0];}
+        fn local(a:[i64;4])->i64{return sum(borrow a[1 .. 3],borrow a[0 .. 1]);}
+        mut a:[i64;4]=[1,2,3,4];
+        for (mut i:i64=0;i<3;i=i+1) {a[2]=i;print(local(a));}
+    "#;
+    assert_eq!(compare(src, 0).unwrap(), "1\n2\n3\n");
+}
+
+#[test]
+fn borrowed_fixed_ranges_stop_at_the_selected_source_span() {
+    let prefix = "fn show(i:i64)->i64{print(i);return i;} fn at(borrow a:[i64],i:i64)->i64{return a[i];} a:[i64;3]=[1,2,3];";
+    for (call, code, prior, site) in [
+        (
+            "at(borrow a[show(1) .. show(4)],show(0))",
+            "array-range-out-of-bounds",
+            "1\n4\n",
+            "borrow a[show(1) .. show(4)]",
+        ),
+        (
+            "at(borrow a[1 .. 1],show(0))",
+            "array-index-out-of-bounds",
+            "0\n",
+            "a[i]",
+        ),
+    ] {
+        let src = format!("{prefix}print({call});");
+        let error = compare(&src, 0).unwrap_err();
+        let f = error.runtime_failure().unwrap();
+        assert_eq!(f.code.name(), code);
+        assert_eq!(error.output(), prior);
+        assert_eq!(&src[f.span.start()..f.span.end()], site);
+    }
+}
+
+#[test]
+fn borrowed_fixed_aggregate_elements_keep_their_owners() {
+    let source = r#"
+        type Reading { values: [i64], label: string }
+        fn second(borrow rows:[Reading])->Reading { return rows[0]; }
+        fn saved<T>(borrow data:[T])->[T] {return array_copy(data);}
+        mut rows:[Reading;2]=[Reading{values:array_copy([1]),label:"first"},Reading{values:array_copy([2,3]),label:concat("日","本")}];
+        selected:Reading=second(borrow rows[1 .. 2]);
+        labels:[string;2]=[selected.label,"end"];
+        print(saved::<string>(borrow labels[0 .. 1]));
+        rows[1]=Reading{values:array_copy([9]),label:"new"};
+        print(selected.values); print(rows[1].values);
+    "#;
+    success(source, "[\"日本\"]\n[2, 3]\n[9]\n");
+}

@@ -92,6 +92,8 @@ fn parse_module_inner(tokens: Vec<Token>) -> Result<(Module, SourceSyntax), Diag
         tokens,
         current: 0,
         expression_nesting: 0,
+        type_nesting: 0,
+        lookahead_splits: None,
         block_nesting: 0,
         allow_construct: true,
         syntax: SourceSyntax::default(),
@@ -105,6 +107,8 @@ struct Parser {
     tokens: Vec<Token>,
     current: usize,
     expression_nesting: usize,
+    type_nesting: usize,
+    lookahead_splits: Option<Vec<(usize, Token)>>,
     block_nesting: usize,
     allow_construct: bool,
     syntax: SourceSyntax,
@@ -188,6 +192,10 @@ impl Parser {
     fn parse_enum_definition(&mut self) -> ParseResult<TypeDefinition> {
         let start = self.advance().span.start();
         let (name, name_span) = self.expect_identifier()?;
+        let generic_parameters = self.parse_generic_parameters()?;
+        if let Some(p) = generic_parameters.iter().find(|p| p.length) {
+            return Err(Diagnostic::new("enum parameters must be types", p.span));
+        }
         self.expect_simple(TokenKind::LeftBrace)?;
         let mut variants = Vec::new();
         while !matches!(self.peek().kind, TokenKind::RightBrace) {
@@ -243,6 +251,7 @@ impl Parser {
             name,
             name_span,
             fields: Vec::new(),
+            generic_parameters,
             variants: Some(variants),
             span: self.span(start, end),
         })
@@ -264,7 +273,13 @@ impl Parser {
         self.expect_simple(TokenKind::LeftBrace)?;
         let mut arms = Vec::new();
         while !matches!(self.peek().kind, TokenKind::RightBrace) {
-            let (variant, variant_span) = self.expect_path()?;
+            let (mut variant, mut variant_span) = self.expect_path()?;
+            let mut type_arguments = Vec::new();
+            if matches!(self.peek().kind, TokenKind::ColonColon) {
+                self.advance();
+                type_arguments = self.parse_type_arguments()?;
+                (variant, variant_span) = self.variant_suffix(variant, variant_span)?;
+            }
             let opening = self.expect_simple(TokenKind::LeftBrace)?;
             self.syntax.inline_braces.push(opening);
             let mut fields = Vec::new();
@@ -304,6 +319,7 @@ impl Parser {
                 result,
                 variant,
                 variant_span,
+                type_arguments,
                 fields,
                 body,
                 span: self.span(variant_span.start(), end),
@@ -398,6 +414,7 @@ impl Parser {
         let closing = self.expect_simple(TokenKind::RightBrace)?;
 
         Ok(TypeDefinition {
+            generic_parameters: Vec::new(),
             variants: None,
             name,
             name_span,
@@ -414,6 +431,7 @@ impl Parser {
         let mut parameters = Vec::new();
 
         while !matches!(&self.peek().kind, TokenKind::RightParen) {
+            let borrow = self.starts_borrow().then(|| self.advance().span);
             let (parameter_name, parameter_name_span) = self.expect_identifier()?;
             self.expect_simple(TokenKind::Colon)?;
             let type_ref = self.parse_type_ref()?;
@@ -423,10 +441,20 @@ impl Parser {
                     type_ref.span,
                 ));
             }
+            if borrow.is_some() && !matches!(type_ref.kind, TypeRefKind::DynamicArray { .. }) {
+                return Err(Diagnostic::new(
+                    "borrowed slice parameters use [T]",
+                    type_ref.span,
+                ));
+            }
             parameters.push(Parameter {
+                borrow,
                 name: parameter_name,
                 name_span: parameter_name_span,
-                span: self.span(parameter_name_span.start(), type_ref.span.end()),
+                span: self.span(
+                    borrow.unwrap_or(parameter_name_span).start(),
+                    type_ref.span.end(),
+                ),
                 type_ref,
             });
 
@@ -468,7 +496,28 @@ impl Parser {
     }
 
     fn type_angle(&mut self, kind: TokenKind) -> ParseResult<()> {
-        let span = self.expect_simple(kind)?;
+        let span = if kind == TokenKind::Greater
+            && matches!(
+                self.peek().kind,
+                TokenKind::ShiftRight | TokenKind::GreaterEqual
+            ) {
+            let whole = self.peek().span;
+            let rest = if self.peek().kind == TokenKind::ShiftRight {
+                TokenKind::Greater
+            } else {
+                TokenKind::Equal
+            };
+            if let Some(saved) = &mut self.lookahead_splits {
+                saved.push((self.current, self.tokens[self.current].clone()));
+            }
+            self.tokens[self.current] = Token {
+                kind: rest,
+                span: self.span(whole.start() + 1, whole.end()),
+            };
+            self.span(whole.start(), whole.start() + 1)
+        } else {
+            self.expect_simple(kind)?
+        };
         self.syntax.type_angles.push(span);
         Ok(())
     }
@@ -531,6 +580,19 @@ impl Parser {
             }
         }
         self.type_angle(TokenKind::Greater)?;
+        if matches!(self.peek().kind, TokenKind::ColonColon) {
+            let type_arguments = generic_arguments
+                .into_iter()
+                .map(|arg| match arg {
+                    GenericArgument::Type(ty) => Ok(ty),
+                    GenericArgument::Length { span, .. } => {
+                        Err(Diagnostic::new("enum arguments must be types", span))
+                    }
+                })
+                .collect::<ParseResult<Vec<_>>>()?;
+            let (variant, span) = self.variant_suffix(name, name_span)?;
+            return self.parse_construct(variant, span, type_arguments);
+        }
         let expr = self.parse_call(name, name_span)?;
         let ExprKind::Call {
             name,
@@ -723,7 +785,43 @@ impl Parser {
         }
     }
 
+    fn variant_suffix(&mut self, name: String, span: Span) -> ParseResult<(String, Span)> {
+        self.expect_simple(TokenKind::ColonColon)?;
+        let (variant, end) = self.expect_identifier()?;
+        Ok((
+            format!("{name}::{variant}"),
+            self.span(span.start(), end.end()),
+        ))
+    }
+    fn parse_type_arguments(&mut self) -> ParseResult<Vec<TypeRef>> {
+        self.type_angle(TokenKind::Less)?;
+        let mut args = vec![self.parse_type_ref()?];
+        while matches!(self.peek().kind, TokenKind::Comma) {
+            self.advance();
+            if matches!(
+                self.peek().kind,
+                TokenKind::Greater | TokenKind::ShiftRight | TokenKind::GreaterEqual
+            ) {
+                break;
+            }
+            args.push(self.parse_type_ref()?);
+        }
+        self.type_angle(TokenKind::Greater)?;
+        Ok(args)
+    }
     fn parse_type_ref(&mut self) -> ParseResult<TypeRef> {
+        if self.type_nesting == MAX_SYNTAX_NESTING + 1 {
+            return Err(Diagnostic::new(
+                "type nesting exceeds syntax limit",
+                self.peek().span,
+            ));
+        }
+        self.type_nesting += 1;
+        let result = self.parse_type_inner();
+        self.type_nesting -= 1;
+        result
+    }
+    fn parse_type_inner(&mut self) -> ParseResult<TypeRef> {
         if matches!(&self.peek().kind, TokenKind::LeftBracket) {
             let start = self.advance().span.start();
             let element = self.parse_type_ref()?;
@@ -777,6 +875,17 @@ impl Parser {
             })
         } else {
             let (name, span) = self.expect_path()?;
+            if matches!(self.peek().kind, TokenKind::Less) {
+                let arguments = self.parse_type_arguments()?;
+                let end = self.syntax.type_angles.last().unwrap().end();
+                return Ok(TypeRef {
+                    kind: TypeRefKind::Applied(Box::new(crate::ast::AppliedType {
+                        name,
+                        arguments,
+                    })),
+                    span: self.span(span.start(), end),
+                });
+            }
             Ok(TypeRef {
                 kind: TypeRefKind::Named(name),
                 span,
@@ -1041,7 +1150,21 @@ impl Parser {
             (None, first)
         };
         self.expect_simple(TokenKind::In)?;
-        let value = self.parse_expression()?;
+        let (value, mode) = if self.starts_borrow() {
+            let (slice, _) = self.parse_borrow()?;
+            (
+                slice.source,
+                slice.bounds.map_or(
+                    crate::ast::IterationMode::Borrow,
+                    crate::ast::IterationMode::BorrowRange,
+                ),
+            )
+        } else {
+            (
+                self.parse_expression()?,
+                crate::ast::IterationMode::Snapshot,
+            )
+        };
         let close = self.expect_simple(TokenKind::RightParen)?;
         let header_span = self.span(start, close.end());
         let (body, end) = self.parse_block()?;
@@ -1049,7 +1172,8 @@ impl Parser {
             kind: StmtKind::ForEach {
                 index,
                 element,
-                value,
+                value: Box::new(value),
+                mode,
                 body,
                 header_span,
             },
@@ -1437,7 +1561,7 @@ impl Parser {
                 } else if matches!(&self.peek().kind, TokenKind::LeftParen) {
                     self.parse_call(name, span)
                 } else if self.starts_construct() {
-                    self.parse_construct(name, span)
+                    self.parse_construct(name, span, Vec::new())
                 } else {
                     Ok(Expr {
                         kind: ExprKind::Variable(name),
@@ -1471,12 +1595,17 @@ impl Parser {
         if !matches!(&self.peek().kind, TokenKind::Less) {
             return false;
         }
-        // 通常の`convert < limit`を比較として残すため、型引数の形を先読みします。
         let saved = self.current;
+        let angles = self.syntax.type_angles.len();
+        self.lookahead_splits = Some(Vec::new());
         self.advance();
         let is_conversion = self.parse_type_ref().is_ok()
-            && matches!(&self.peek().kind, TokenKind::Greater)
-            && matches!(&self.peek_next().kind, TokenKind::LeftParen);
+            && matches!(self.peek().kind, TokenKind::Greater)
+            && matches!(self.peek_next().kind, TokenKind::LeftParen);
+        for (index, token) in self.lookahead_splits.take().unwrap() {
+            self.tokens[index] = token;
+        }
+        self.syntax.type_angles.truncate(angles);
         self.current = saved;
         is_conversion
     }
@@ -1517,11 +1646,49 @@ impl Parser {
         })
     }
 
+    fn starts_borrow(&self) -> bool {
+        matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "borrow")
+            && matches!(self.peek_next().kind, TokenKind::Identifier(_))
+    }
+
+    fn parse_borrow(&mut self) -> ParseResult<(crate::ast::BorrowedSlice, Span)> {
+        let marker = self.advance().span;
+        let (name, span) = self.expect_identifier()?;
+        let source = Expr {
+            kind: ExprKind::Variable(name),
+            span,
+        };
+        let mut end = span.end();
+        let bounds = if matches!(self.peek().kind, TokenKind::LeftBracket) {
+            self.advance();
+            let first = self.parse_expression()?;
+            self.expect_simple(TokenKind::DotDot)?;
+            let last = self.parse_expression()?;
+            end = self.expect_simple(TokenKind::RightBracket)?.end();
+            Some(Box::new([first, last]))
+        } else {
+            None
+        };
+        Ok((
+            crate::ast::BorrowedSlice { source, bounds },
+            self.span(marker.start(), end),
+        ))
+    }
+
     fn parse_call(&mut self, name: String, name_span: Span) -> ParseResult<Expr> {
         self.expect_simple(TokenKind::LeftParen)?;
         let mut arguments = Vec::new();
         while !matches!(&self.peek().kind, TokenKind::RightParen) {
-            arguments.push(self.parse_expression()?);
+            let argument = if self.starts_borrow() {
+                let (slice, span) = self.parse_borrow()?;
+                Expr {
+                    kind: ExprKind::BorrowSlice(Box::new(slice)),
+                    span,
+                }
+            } else {
+                self.parse_expression()?
+            };
+            arguments.push(argument);
             if matches!(&self.peek().kind, TokenKind::Comma) {
                 self.advance();
                 if matches!(&self.peek().kind, TokenKind::RightParen) {
@@ -1570,7 +1737,12 @@ impl Parser {
         })
     }
 
-    fn parse_construct(&mut self, type_name: String, type_name_span: Span) -> ParseResult<Expr> {
+    fn parse_construct(
+        &mut self,
+        type_name: String,
+        type_name_span: Span,
+        type_arguments: Vec<TypeRef>,
+    ) -> ParseResult<Expr> {
         let opening = self.expect_simple(TokenKind::LeftBrace)?;
         self.syntax.inline_braces.push(opening);
 
@@ -1630,6 +1802,7 @@ impl Parser {
             kind: ExprKind::Construct {
                 type_name,
                 type_name_span,
+                type_arguments,
                 base,
                 fields,
             },

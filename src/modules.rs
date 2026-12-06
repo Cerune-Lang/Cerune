@@ -296,6 +296,8 @@ fn visit(
             if !matches!(
                 import.path.as_str(),
                 "std:io"
+                    | "std:option"
+                    | "std:result"
                     | "std:env"
                     | "std:num"
                     | "std:num::float"
@@ -340,6 +342,8 @@ fn visit(
                     "std:fs::bytes" => ("std:fs::bytes", include_str!("standard/fs_bytes.ceru")),
                     "std:fs" => ("std:fs", include_str!("standard/fs.ceru")),
                     "std:io" => ("std:io", include_str!("standard/io.ceru")),
+                    "std:option" => ("std:option", include_str!("standard/option.ceru")),
+                    "std:result" => ("std:result", include_str!("standard/result.ceru")),
                     "std:env" => ("std:env", include_str!("standard/env.ceru")),
                     "std:num" => ("std:num", include_str!("standard/num.ceru")),
                     "std:num::float" => ("std:num::float", include_str!("standard/num_float.ceru")),

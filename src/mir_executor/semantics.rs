@@ -274,6 +274,10 @@ pub(crate) fn instruction<'a, R: Copy>(
                 .arrays
                 .initialize(&array, frame.get(*value)?)?;
         }
+        I::ArrayOpenSlot { value } => executor
+            .state()
+            .arrays
+            .open_slot(&dynamic(frame.get(*value)?)?)?,
         I::ArrayRetain { value } => executor
             .state()
             .arrays
@@ -282,6 +286,13 @@ pub(crate) fn instruction<'a, R: Copy>(
             .state()
             .arrays
             .free(&dynamic(frame.get(*value)?)?)?,
+        I::ArrayIndexCheck { length, index } => {
+            let length = frame.get(*length)?.integer(IntegerType::I64)?;
+            let index = frame.get(*index)?.integer(IntegerType::I64)?;
+            if index < 0 || index >= length {
+                return Err(Fault::failure(FailureCode::ArrayIndexOutOfBounds));
+            }
+        }
         I::ArrayRangeCheck { length, start, end } => {
             let length = frame.get(*length)?.integer(IntegerType::I64)?;
             let start = frame.get(*start)?.integer(IntegerType::I64)?;
@@ -557,7 +568,7 @@ fn operation<'a, R: Copy>(
             };
             Value::Array {
                 element: *element.clone(),
-                values: frame.arguments(values)?,
+                values: frame.arguments(values)?.into(),
             }
         }
         O::Construct { ty, base, fields } => {
@@ -606,6 +617,11 @@ fn operation<'a, R: Copy>(
             array_get(base, index)?
         }
         O::Call { .. } => return Err(Fault::invalid("call reached scalar semantics")),
+        O::BorrowFixed(v) => frame.get(*v)?.borrow_fixed()?,
+        O::ArrayCapacity(v) => Value::Number(Number::Integer(
+            dynamic(frame.get(*v)?)?.capacity() as i128,
+            IntegerType::I64,
+        )),
         O::ArrayLength(v) => Value::Number(Number::Integer(
             array_length(&frame.get(*v)?)? as i128,
             IntegerType::I64,
@@ -632,6 +648,24 @@ fn operation<'a, R: Copy>(
                 .strings
                 .concat(&frame.get(*left)?.string()?, &frame.get(*right)?.string()?)?,
         ),
+        O::ArrayReserve {
+            array,
+            total,
+            element_width,
+        } => {
+            let Value::DynamicArray { element, storage } = frame.get(*array)? else {
+                return Err(Fault::invalid("array reserve type"));
+            };
+            let total = u64::try_from(frame.get(*total)?.integer(IntegerType::I64)?)
+                .map_err(|_| Fault::failure(FailureCode::ArrayLengthOutOfRange))?;
+            Value::DynamicArray {
+                element,
+                storage: executor
+                    .state()
+                    .arrays
+                    .reserve(Some(&storage), total, *element_width)?,
+            }
+        }
         O::ArrayAllocate {
             length,
             element_width,
@@ -663,7 +697,7 @@ fn dynamic(v: Value) -> Result<ArrayValue<Value>> {
 }
 fn array_length(v: &Value) -> Result<usize> {
     match v {
-        Value::Array { values, .. } => Ok(values.len()),
+        Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => Ok(values.len()),
         Value::DynamicArray { storage, .. } => Ok(storage.len()),
         _ => Err(Fault::invalid("expected array")),
     }
@@ -676,7 +710,7 @@ fn checked_index(index: i128, length: usize) -> Result<usize> {
 }
 fn array_get(v: Value, index: usize) -> Result<Value> {
     match v {
-        Value::Array { values, .. } => values
+        Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => values
             .get(index)
             .cloned()
             .ok_or_else(|| Fault::invalid("invalid checked index")),
@@ -691,7 +725,7 @@ fn set_path(v: &mut Value, path: &[usize], replacement: Value) -> Result<()> {
     };
     match v {
         Value::Array { values, .. } => set_path(
-            values
+            std::rc::Rc::make_mut(values)
                 .get_mut(index)
                 .ok_or_else(|| Fault::invalid("invalid checked index"))?,
             rest,

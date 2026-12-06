@@ -126,20 +126,33 @@ pub enum InstructionOrigin {
 
 #[derive(Debug, Clone)]
 pub enum InstructionKind {
+    BorrowFixed {
+        slot: usize,
+        element: Type,
+        length: usize,
+    },
+    ArrayCapacity {
+        element: Type,
+    },
     DynamicArrayLength {
         element: Type,
     },
     DynamicIndex {
         element: Type,
     },
+    ArrayReserve {
+        element_width: u64,
+    },
     ArrayAllocate {
         element: Type,
         element_width: u64,
     },
     ArrayInitialize,
+    ArrayOpenSlot,
     ArrayRetain,
     ArrayFree,
     ArrayReleaseOwner,
+    ArrayIndexCheck,
     ArrayRangeCheck,
     ArrayLength {
         element: Type,
@@ -389,7 +402,8 @@ pub fn format_program(program: &BytecodeProgram) -> String {
         .any(|i| {
             matches!(
                 i.kind,
-                InstructionKind::ArrayAllocate { .. }
+                InstructionKind::ArrayReserve { .. }
+                    | InstructionKind::ArrayAllocate { .. }
                     | InstructionKind::DatabaseRun { .. }
                     | InstructionKind::ProcessRun { .. }
                     | InstructionKind::Tcp { .. }
@@ -538,6 +552,11 @@ impl Compiler {
                 );
                 false
             }
+            StatementKind::ArrayOpenSlot { value } => {
+                self.emit_expr(value);
+                self.emit_source(InstructionKind::ArrayOpenSlot, statement.id, statement.span);
+                false
+            }
             StatementKind::ArrayRetain { value } | StatementKind::ArrayFree { value } => {
                 self.emit_expr(value);
                 let op = if matches!(statement.kind, StatementKind::ArrayRetain { .. }) {
@@ -546,6 +565,16 @@ impl Compiler {
                     InstructionKind::ArrayFree
                 };
                 self.emit_source(op, statement.id, statement.span);
+                false
+            }
+            StatementKind::ArrayIndexCheck { length, index } => {
+                self.emit_expr(length);
+                self.emit_expr(index);
+                self.emit_source(
+                    InstructionKind::ArrayIndexCheck,
+                    statement.id,
+                    statement.span,
+                );
                 false
             }
             StatementKind::ArrayRangeCheck { length, start, end } => {
@@ -870,8 +899,24 @@ impl Compiler {
         match &expr.kind {
             ExprKind::ArrayCopy { .. }
             | ExprKind::ArrayRepeat { .. }
+            | ExprKind::ArrayTryPush { .. }
             | ExprKind::ArrayAppend { .. } => {
                 unreachable!("copies are expanded in common IR")
+            }
+            ExprKind::ArrayReserve {
+                array,
+                total,
+                element_width,
+            } => {
+                self.emit_expr(array);
+                self.emit_expr(total);
+                self.emit_source(
+                    InstructionKind::ArrayReserve {
+                        element_width: *element_width,
+                    },
+                    expr.id,
+                    expr.span,
+                );
             }
             ExprKind::ArrayAllocate {
                 length,
@@ -898,6 +943,19 @@ impl Compiler {
                 unreachable!("match expressions are lowered before code generation")
             }
             ExprKind::Constant { value, .. } => self.emit_expr(value),
+            ExprKind::ArrayCapacity { value } => {
+                let ir::Type::DynamicArray { element } = &value.ty else {
+                    unreachable!()
+                };
+                self.emit_expr(value);
+                self.emit_source(
+                    InstructionKind::ArrayCapacity {
+                        element: element.as_ref().clone().into(),
+                    },
+                    expr.id,
+                    expr.span,
+                );
+            }
             ExprKind::ArrayLength { value } => {
                 self.emit_expr(value);
                 let op = match &value.ty {
@@ -1075,6 +1133,20 @@ impl Compiler {
                 }
             },
 
+            ExprKind::BorrowFixed { id, length, .. } => {
+                let ir::Type::DynamicArray { element } = &expr.ty else {
+                    unreachable!()
+                };
+                self.emit_source(
+                    InstructionKind::BorrowFixed {
+                        slot: self.slot_map[id],
+                        element: (**element).clone().into(),
+                        length: *length,
+                    },
+                    expr.id,
+                    expr.span,
+                );
+            }
             ExprKind::Variable { id, .. } => {
                 let slot = self
                     .slot_map
@@ -1353,8 +1425,10 @@ fn collect_slots(
                 collect_slots(body, slots, slot_map);
             }
             StatementKind::ArrayInitialize { .. }
+            | StatementKind::ArrayOpenSlot { .. }
             | StatementKind::ArrayRetain { .. }
             | StatementKind::ArrayFree { .. }
+            | StatementKind::ArrayIndexCheck { .. }
             | StatementKind::ArrayRangeCheck { .. }
             | StatementKind::Assignment { .. }
             | StatementKind::StringManage { .. }
@@ -1398,6 +1472,12 @@ fn format_instruction(
     output: &mut String,
 ) {
     match instruction {
+        InstructionKind::BorrowFixed { slot, length, .. } => {
+            writeln!(output, "array.borrow-fixed {slot} {length}").unwrap();
+        }
+        InstructionKind::ArrayCapacity { element } => {
+            writeln!(output, "array.capacity {}", type_name(element, program)).unwrap();
+        }
         InstructionKind::DynamicArrayLength { element } => {
             writeln!(output, "array.len.dynamic {}", type_name(element, program)).unwrap();
         }
@@ -1408,6 +1488,9 @@ fn format_instruction(
                 type_name(element, program)
             )
             .unwrap();
+        }
+        InstructionKind::ArrayReserve { element_width } => {
+            writeln!(output, "array.reserve width={element_width}").unwrap()
         }
         InstructionKind::ArrayAllocate {
             element,
@@ -1423,6 +1506,7 @@ fn format_instruction(
         InstructionKind::ArrayInitialize => {
             writeln!(output, "array.initialize-next").unwrap();
         }
+        InstructionKind::ArrayOpenSlot => writeln!(output, "array.open-slot").unwrap(),
         InstructionKind::ArrayRetain => {
             writeln!(output, "array.retain-owner").unwrap();
         }
@@ -1431,6 +1515,9 @@ fn format_instruction(
         }
         InstructionKind::ArrayReleaseOwner => {
             writeln!(output, "array.release-owner-last").unwrap();
+        }
+        InstructionKind::ArrayIndexCheck => {
+            writeln!(output, "array.check-index").unwrap();
         }
         InstructionKind::ArrayRangeCheck => {
             writeln!(output, "array.check-range").unwrap();
@@ -1812,6 +1899,7 @@ pub(crate) fn runtime_types(types: &[crate::bytecode::TypeDefinition]) -> Vec<ir
         .iter()
         .enumerate()
         .map(|(id, t)| ir::TypeDefinition {
+            generic_origin: None,
             id: ir::TypeId(id),
             name: t.name.clone(),
             variants: t.variants.clone(),

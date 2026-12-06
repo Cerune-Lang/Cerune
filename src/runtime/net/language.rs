@@ -146,7 +146,7 @@ pub(crate) fn execute<V: Value>(
     tag_fields
         .try_reserve_exact(1)
         .map_err(|_| ArrayError::AllocationFailed)?;
-    let array = heap.allocate(capacity as u64, 8)?;
+    let array = heap.reserve(None, capacity as u64, 8)?;
     let result = network.execute(&name, request, origin);
     let r = result.report;
     heap.finish_byte_array(&array, &result.bytes, V::byte);

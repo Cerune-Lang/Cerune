@@ -42,7 +42,15 @@ Variants missing an unguarded arm, unreachable patterns after that arm, mixed en
 
 Programs can return a value such as `Error { ... }` to represent a recoverable failure. Match does not catch runtime stops such as overflow or division by zero. Failure while evaluating a subject or payload prevents subsequent evaluation and preserves the existing reason, expression span, and prior output.
 
-Whole-enum printing/equality, guards, and match expressions are supported; see the [aggregate and match rules](aggregate-values.en.md). Direct field access, product updates on enums, whole-arm wildcards, nested patterns, implicit error propagation, generic enums, and built-in Option/Result types remain unsupported.
+Whole-enum printing/equality, guards, and match expressions are supported; see the [aggregate and match rules](aggregate-values.en.md). Direct field access, product updates on enums, whole-arm wildcards, nested patterns, and implicit error propagation remain unsupported.
+
+## Generic enums
+
+Declare alternatives once, for example `enum Maybe<T> { None, Some { value: T } }`. Write the type as `Maybe<i64>`. Construct a value with `Maybe::<i64>::Some { value: 42 }` and use the same variant spelling in each match arm. The definition and its ordered type arguments identify a concrete type. Imports of the same definition share it. A different definition or payload type produces a different type. Type arguments can themselves be enums, arrays, or named products.
+
+The compiler bundles two Cerune modules. Import `std:option` for `Option<T>` (`None`, `Some { value: T }`) or `std:result` for `Result<T, E>` (`Ok { value: T }`, `Err { error: E }`). Functions can return these values and callers can branch with an exhaustive `match`. A failed operation such as division by zero still stops at its source position. [Example with both modules](../../examples/modules/option_result.ceru)
+
+Before constructing IR, the compiler substitutes the concrete payload types and applies the ordinary enum copy, comparison and match rules. `emit-ir` lists the enum template, its concrete type arguments, its definition span and each use span. A function or enum specialization counts towards the shared 256-instance limit and the expansion depth limit of 64.
 
 ## Shared representation and observation
 

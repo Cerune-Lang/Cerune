@@ -117,7 +117,7 @@ pub(super) fn located(
         out.push_str("      (br_if $invalid (i64.ne (local.get $cap) (i64.const 0)))\n");
     }
     if op == Operation::Send {
-        out.push_str("      (br_if $invalid (i32.gt_u (local.get $copy) (i32.const 1)))\n      (if (local.get $copy) (then (local.set $status (call $cerune_tcp_chunks (i32.add (local.get $send) (i32.const 56)) (local.get $count) (i32.const 8)))\n");
+        out.push_str("      (br_if $invalid (i32.gt_u (local.get $copy) (i32.const 1)))\n      (if (i32.and (local.get $copy) (i64.ne (local.get $count) (i64.const 0))) (then (local.set $status (call $cerune_tcp_chunks (call $cerune_array_element_address (local.get $send) (i64.const 0)) (local.get $count) (i32.const 8)))\n");
         chunk_status(origin, out);
         out.push_str("      ))\n");
     } else {

@@ -36,6 +36,8 @@ pub enum Type {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindingInfo {
+    pub slice_parameter: bool,
+    pub borrowed_at: Option<Span>,
     pub ty: Type,
     pub mutable: bool,
 }
@@ -70,6 +72,7 @@ pub enum ReturnType {
 
 #[derive(Debug, Clone)]
 pub struct ParameterDefinition {
+    pub borrow: Option<Span>,
     pub name: String,
     pub name_span: Span,
     pub ty: Type,
@@ -93,6 +96,7 @@ pub struct SemanticModel {
     pub type_definitions: Vec<TypeDefinition>,
     pub function_definitions: Vec<FunctionDefinition>,
     generic_calls: Vec<(crate::source::Span, String)>,
+    enum_instances: HashMap<(String, Vec<String>), TypeId>,
     constant_lengths: HashMap<String, usize>,
     type_names: HashMap<String, TypeId>,
     function_names: HashMap<String, FunctionId>,
@@ -115,6 +119,23 @@ impl SemanticModel {
                 element: Box::new(self.resolve_type_ref(element)?),
                 length: *length,
             },
+            ast::TypeRefKind::Applied(applied) => {
+                let arguments = applied
+                    .arguments
+                    .iter()
+                    .map(|ty| self.resolve_type_ref(ty).map(|ty| self.type_name(ty)))
+                    .collect::<SemanticResult<Vec<_>>>()?;
+                let id = self
+                    .enum_instances
+                    .get(&(applied.name.clone(), arguments))
+                    .ok_or_else(|| {
+                        Diagnostic::new(
+                            format!("unknown specialization of {}", applied.name),
+                            type_ref.span,
+                        )
+                    })?;
+                Type::Named(*id)
+            }
             ast::TypeRefKind::Named(_) => resolve_type_ref(type_ref, &self.type_names)?,
         };
         check_storage(&ty, self, type_ref.span)?;
@@ -141,6 +162,16 @@ impl SemanticModel {
             .get(name)
             .copied()
             .ok_or_else(|| Diagnostic::new(format!("unknown type `{name}`"), span))
+    }
+
+    fn read_array_type(&self, expr: &Expr, bindings: &Bindings) -> SemanticResult<Type> {
+        if let ExprKind::Variable(name) = &expr.kind
+            && let Some(binding) = bindings.get(name)
+            && binding.slice_parameter
+        {
+            return Ok(binding.ty.clone());
+        }
+        self.type_of_expr(expr, bindings)
     }
 
     pub fn type_of_expr(&self, expr: &Expr, bindings: &Bindings) -> SemanticResult<Type> {
@@ -184,7 +215,7 @@ pub fn check(program: &Program) -> SemanticResult<Bindings> {
     let model = analyze_lowered(&program).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
     if !model.constants.is_empty() {
-        crate::ir::builder::build_with_model(&program, &model)?;
+        crate::ir::builder::check_constants(&program, &model)?;
     }
     Ok(model.bindings)
 }
@@ -196,6 +227,11 @@ pub fn analyze(program: &Program) -> SemanticResult<SemanticModel> {
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let mut model = analyze_lowered(&program).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
+    for (name, origin) in lowered.enum_origins {
+        model
+            .enum_instances
+            .insert((origin.template, origin.arguments), model.type_names[&name]);
+    }
     model.generic_calls = lowered
         .origins
         .into_iter()
@@ -216,6 +252,7 @@ pub(crate) fn analyze_lowered(program: &Program) -> SemanticResult<SemanticModel
     let function_definitions = resolve_function_definitions(program, &type_names, &function_names)?;
     let mut model = SemanticModel {
         generic_calls: Vec::new(),
+        enum_instances: HashMap::new(),
         constant_lengths: HashMap::new(),
         constants: HashMap::new(),
         bindings: HashMap::new(),
@@ -243,11 +280,14 @@ pub(crate) fn analyze_lowered(program: &Program) -> SemanticResult<SemanticModel
                 || matches!(
                     d.name.as_str(),
                     "byte_len"
+                        | "array_capacity"
                         | "array_len"
                         | "concat"
                         | "array_copy"
                         | "array_copy_range"
                         | "array_append"
+                        | "array_try_push"
+                        | "array_reserve"
                         | "array_repeat"
                 )
                 || model.function_names.contains_key(&d.name)
@@ -345,11 +385,14 @@ fn register_function_names(program: &Program) -> SemanticResult<HashMap<String, 
         if matches!(
             definition.name.as_str(),
             "byte_len"
+                | "array_capacity"
                 | "array_len"
                 | "concat"
                 | "array_copy"
                 | "array_copy_range"
                 | "array_append"
+                | "array_try_push"
+                | "array_reserve"
                 | "array_repeat"
         ) {
             return Err(Diagnostic::new(
@@ -401,6 +444,7 @@ fn resolve_function_definitions(
             }
             let ty = resolve_type_ref(&parameter.type_ref, type_names)?;
             parameters.push(ParameterDefinition {
+                borrow: parameter.borrow,
                 name: parameter.name.clone(),
                 name_span: parameter.name_span,
                 ty,
@@ -442,6 +486,8 @@ fn check_function(function: &ast::FunctionDefinition, model: &SemanticModel) -> 
         parameter_scope.insert(
             parameter.name.clone(),
             BindingInfo {
+                slice_parameter: parameter.borrow.is_some(),
+                borrowed_at: parameter.borrow,
                 ty: parameter.ty.clone(),
                 mutable: false,
             },
@@ -592,6 +638,12 @@ fn resolve_type_ref(
     type_names: &HashMap<String, TypeId>,
 ) -> SemanticResult<Type> {
     let (element, length) = match &type_ref.kind {
+        ast::TypeRefKind::Applied(applied) => {
+            return Err(Diagnostic::new(
+                format!("unresolved generic enum {}", applied.name),
+                type_ref.span,
+            ));
+        }
         ast::TypeRefKind::Named(name) => {
             return resolve_type_name(name, type_ref.span, type_names);
         }
@@ -756,8 +808,18 @@ fn check_statements(
                 scopes.pop();
             }
             StmtKind::Match { .. } => unreachable!("match is elaborated before semantic analysis"),
-            StmtKind::ForEach { index, value, .. } => {
-                let ty = model.type_of_expr(value, &bindings)?;
+            StmtKind::ForEach {
+                index,
+                value,
+                mode,
+                header_span,
+                ..
+            } => {
+                let ty = if matches!(mode, ast::IterationMode::Snapshot) {
+                    model.type_of_expr(value, &bindings)?
+                } else {
+                    model.read_array_type(value, &bindings)?
+                };
                 if !matches!(ty, Type::Array { .. } | Type::DynamicArray { .. }) {
                     return Err(Diagnostic::new(
                         format!(
@@ -775,9 +837,39 @@ fn check_statements(
                         index.span,
                     ));
                 }
-                scopes.push(HashMap::new());
+                let expanded = crate::iteration::expand(statement);
+                let mut scope = HashMap::new();
+                let mut setup = expanded.setup.as_slice();
+                if !matches!(mode, ast::IterationMode::Snapshot) {
+                    let ExprKind::Variable(name) = &value.kind else {
+                        return Err(Diagnostic::new(
+                            "borrow requires a named array binding",
+                            value.span,
+                        ));
+                    };
+                    let mut source = bindings.get(name).cloned().ok_or_else(|| {
+                        Diagnostic::new("borrow requires a named array binding", value.span)
+                    })?;
+                    source.borrowed_at = Some(*header_span);
+                    scope.insert(name.clone(), source.clone());
+                    // The loop reads through the captured binding for the lifetime of this scope.
+                    let Some((
+                        Stmt {
+                            kind: StmtKind::Binding { name: capture, .. },
+                            ..
+                        },
+                        rest,
+                    )) = setup.split_first()
+                    else {
+                        unreachable!("iteration expansion captures its source first");
+                    };
+                    scope.insert(capture.clone(), source);
+                    setup = rest;
+                }
+                scopes.push(scope);
+                check_statements(setup, scopes, loop_depth, return_type, model)?;
                 check_statements(
-                    &crate::iteration::expand(statement),
+                    std::slice::from_ref(&expanded.iteration),
                     scopes,
                     loop_depth,
                     return_type,
@@ -841,6 +933,8 @@ fn check_statements(
                 scopes.last_mut().expect("current scope must exist").insert(
                     name.clone(),
                     BindingInfo {
+                        slice_parameter: false,
+                        borrowed_at: None,
                         ty: value_type,
                         mutable: *mutable,
                     },
@@ -861,6 +955,18 @@ fn check_statements(
                     )
                 })?;
 
+                if let Some(span) = binding.borrowed_at {
+                    return Err(Diagnostic::new(
+                        format!(
+                            "cannot assign to borrowed array `{}`; borrow at source={} bytes={}..{}",
+                            target.name,
+                            span.source_id().index(),
+                            span.start(),
+                            span.end()
+                        ),
+                        target.name_span,
+                    ));
+                }
                 if !binding.mutable {
                     return Err(Diagnostic::new(
                         format!("cannot assign to immutable binding `{}`", target.name),
@@ -1152,7 +1258,15 @@ fn type_of_expr_expected(
                 ));
             }
             let mut locals = bindings.clone();
-            locals.insert(name.clone(), BindingInfo { ty, mutable: false });
+            locals.insert(
+                name.clone(),
+                BindingInfo {
+                    ty,
+                    mutable: false,
+                    slice_parameter: false,
+                    borrowed_at: None,
+                },
+            );
             type_of_expr_expected(body, &locals, expected, model)
         }
         ExprKind::Conditional {
@@ -1312,6 +1426,13 @@ fn type_of_expr_expected(
             }
         }
 
+        ExprKind::BorrowSlice(_) => Err(Diagnostic::new(
+            "borrow requires a borrowed slice parameter",
+            expr.span,
+        )),
+        ExprKind::Variable(name) if bindings.get(name).is_some_and(|b| b.slice_parameter) => Err(
+            Diagnostic::new("use array_copy to keep a borrowed slice", expr.span),
+        ),
         ExprKind::Variable(name) => bindings
             .get(name)
             .map(|binding| binding.ty.clone())
@@ -1360,7 +1481,7 @@ fn type_of_expr_expected(
         }
 
         ExprKind::Index { base, index } => {
-            let base_ty = model.type_of_expr(base, bindings)?;
+            let base_ty = model.read_array_type(base, bindings)?;
             let (kind, element) = match base_ty {
                 Type::String => ("string", Type::Integer(IntegerType::U8)),
                 Type::Array { element, .. } | Type::DynamicArray { element } => ("array", *element),
@@ -1393,6 +1514,7 @@ fn type_of_expr_expected(
             type_name_span,
             base,
             fields,
+            ..
         } => {
             let type_id = model.resolve_type_name(type_name, *type_name_span)?;
             let definition = model.type_definition(type_id);
@@ -1721,6 +1843,68 @@ fn check_call(
             name_span,
         ));
     }
+    if matches!(name, "array_try_push" | "array_reserve") {
+        let [array, item] = arguments else {
+            return Err(Diagnostic::new(
+                format!("{name} expects two arguments"),
+                name_span,
+            ));
+        };
+        let ExprKind::Variable(target) = &array.kind else {
+            return Err(Diagnostic::new(
+                format!("{name} requires a mutable dynamic array variable"),
+                array.span,
+            ));
+        };
+        let ty = model.read_array_type(array, bindings)?;
+        let Type::DynamicArray { element } = ty else {
+            return Err(Diagnostic::new(
+                format!("{name} requires a dynamic array"),
+                array.span,
+            ));
+        };
+        let binding = bindings.get(target).ok_or_else(|| {
+            Diagnostic::new(format!("{name} requires a mutable variable"), array.span)
+        })?;
+        if let Some(span) = binding.borrowed_at {
+            return Err(Diagnostic::new(
+                format!(
+                    "cannot call {name} on borrowed array `{target}`; borrow at source={} bytes={}..{}",
+                    span.source_id().index(),
+                    span.start(),
+                    span.end()
+                ),
+                array.span,
+            ));
+        }
+        if !binding.mutable {
+            return Err(Diagnostic::new(
+                format!("cannot call {name} on immutable binding `{target}`"),
+                array.span,
+            ));
+        }
+        let expected = if name == "array_reserve" {
+            Type::Integer(IntegerType::I64)
+        } else {
+            *element
+        };
+        let actual = model.type_of_expr_expected(item, bindings, Some(expected.clone()))?;
+        if actual != expected {
+            return Err(Diagnostic::new(
+                format!(
+                    "{name} expected {}, found {}",
+                    model.type_name(expected),
+                    model.type_name(actual)
+                ),
+                item.span,
+            ));
+        }
+        return Ok(if name == "array_reserve" {
+            ReturnType::Void
+        } else {
+            ReturnType::Value(Type::Bool)
+        });
+    }
     if matches!(name, "array_copy" | "array_copy_range" | "array_append") {
         let count = match name {
             "array_copy" => 1,
@@ -1736,7 +1920,11 @@ fn check_call(
                 name_span,
             ));
         }
-        let actual = model.type_of_expr(&arguments[0], bindings)?;
+        let actual = if name == "array_append" {
+            model.type_of_expr(&arguments[0], bindings)?
+        } else {
+            model.read_array_type(&arguments[0], bindings)?
+        };
         let (Type::Array { element, .. } | Type::DynamicArray { element }) = actual else {
             return Err(Diagnostic::new(
                 format!("{name} expects an array, found {}", model.type_name(actual)),
@@ -1969,6 +2157,25 @@ fn check_call(
         }
         return Ok(ReturnType::Value(Type::String));
     }
+    if name == "array_capacity" {
+        let [value] = arguments else {
+            return Err(Diagnostic::new(
+                "array_capacity expects one dynamic array",
+                name_span,
+            ));
+        };
+        let ty = model.type_of_expr(value, bindings)?;
+        if !matches!(ty, Type::DynamicArray { .. }) {
+            return Err(Diagnostic::new(
+                format!(
+                    "array_capacity expects a dynamic array, found {}",
+                    model.type_name(ty)
+                ),
+                value.span,
+            ));
+        }
+        return Ok(ReturnType::Value(Type::Integer(IntegerType::I64)));
+    }
     if name == "array_len" {
         if arguments.len() != 1 {
             return Err(Diagnostic::new(
@@ -1976,7 +2183,7 @@ fn check_call(
                 name_span,
             ));
         }
-        let actual = model.type_of_expr(&arguments[0], bindings)?;
+        let actual = model.read_array_type(&arguments[0], bindings)?;
         if !matches!(actual, Type::Array { .. } | Type::DynamicArray { .. }) {
             return Err(Diagnostic::new(
                 format!(
@@ -2016,8 +2223,13 @@ fn check_call(
             name_span,
         ));
     }
+    let mut active = std::borrow::Cow::Borrowed(bindings);
     for (argument, parameter) in arguments.iter().zip(&function.parameters) {
-        let actual = model.type_of_expr_expected(argument, bindings, Some(parameter.ty.clone()))?;
+        if parameter.borrow.is_some() {
+            check_slice_argument(model, &mut active, argument, parameter)?;
+            continue;
+        }
+        let actual = model.type_of_expr_expected(argument, &active, Some(parameter.ty.clone()))?;
         if actual != parameter.ty {
             return Err(Diagnostic::new(
                 format!(
@@ -2031,6 +2243,61 @@ fn check_call(
         }
     }
     Ok(function.return_type.clone())
+}
+
+fn check_slice_argument(
+    model: &SemanticModel,
+    bindings: &mut std::borrow::Cow<'_, Bindings>,
+    argument: &Expr,
+    parameter: &ParameterDefinition,
+) -> SemanticResult<()> {
+    let ExprKind::BorrowSlice(slice) = &argument.kind else {
+        return Err(Diagnostic::new(
+            format!("parameter `{}` requires an explicit borrow", parameter.name),
+            argument.span,
+        ));
+    };
+    let ast::BorrowedSlice { source, bounds } = slice.as_ref();
+    let ExprKind::Variable(name) = &source.kind else {
+        return Err(Diagnostic::new(
+            "borrow requires a named array binding",
+            source.span,
+        ));
+    };
+    let Some(binding) = bindings.to_mut().get_mut(name) else {
+        return Err(Diagnostic::new(
+            "borrow requires a named array binding",
+            source.span,
+        ));
+    };
+    let Type::DynamicArray { element: expected } = &parameter.ty else {
+        return Err(Diagnostic::new(
+            "borrowed slice parameters use [T]",
+            parameter.span,
+        ));
+    };
+    let (Type::Array { element, .. } | Type::DynamicArray { element }) = &binding.ty else {
+        return Err(Diagnostic::new("borrow requires an array", source.span));
+    };
+    if element != expected {
+        return Err(Diagnostic::new(
+            format!(
+                "borrowed slice expects elements of type {}",
+                model.type_name(*expected.clone())
+            ),
+            source.span,
+        ));
+    }
+    binding.borrowed_at = Some(argument.span);
+    if let Some(bounds) = bounds {
+        let i64_type = Type::Integer(IntegerType::I64);
+        for bound in bounds.iter() {
+            if model.type_of_expr_expected(bound, bindings, Some(i64_type.clone()))? != i64_type {
+                return Err(Diagnostic::new("slice bounds must be i64", bound.span));
+            }
+        }
+    }
+    Ok(())
 }
 
 const fn scalar_type(ty: ast::Type) -> Type {

@@ -89,9 +89,17 @@ pub enum Statement {
         array: Expr,
         value: Expr,
     },
+    ArrayOpenSlot {
+        value: Expr,
+    },
     ArrayManage {
         value: Expr,
         retain: bool,
+    },
+    ArrayIndexCheck {
+        origin: Origin,
+        length: Expr,
+        index: Expr,
     },
     ArrayRangeCheck {
         origin: Origin,
@@ -222,9 +230,17 @@ pub enum ExprKind {
         name: Box<Expr>,
         max_bytes: Box<Expr>,
     },
+    ArrayReserve {
+        array: Box<Expr>,
+        total: Box<Expr>,
+        element_width: u64,
+    },
     ArrayAllocate {
         length: Box<Expr>,
         element_width: u64,
+    },
+    ArrayCapacity {
+        value: Box<Expr>,
     },
     ArrayReleaseOwner {
         value: Box<Expr>,
@@ -287,6 +303,10 @@ pub enum ExprKind {
     Float {
         text: String,
         suffix_f32: bool,
+    },
+    BorrowFixed {
+        name: String,
+        length: usize,
     },
     Variable(String),
     Construct {

@@ -236,6 +236,11 @@ fn emit_instruction(
         return;
     }
     match instruction {
+        Instruction::ArrayReserve { .. }
+        | Instruction::ArrayCapacity
+        | Instruction::ArrayOpenSlot => {
+            panic!("reserved array slots were added after the reference emitter was frozen")
+        }
         Instruction::DatabaseRun { .. }
         | Instruction::Tcp { .. }
         | Instruction::ProcessRun { .. }
@@ -250,6 +255,7 @@ fn emit_instruction(
         Instruction::ReadLine => reporter.input(output),
         Instruction::Flush => reporter.flush(output),
         Instruction::ArrayAllocate { .. }
+        | Instruction::ArrayIndexCheck { .. }
         | Instruction::ArrayRangeCheck { .. }
         | Instruction::DynamicArrayAddress { .. }
         | Instruction::ArrayInitAddress { .. }
@@ -404,6 +410,9 @@ fn emit_instruction(
             output.push_str(&format!("  movabsq ${value}, %rax\n"));
         }
 
+        Instruction::LoadStackAddress(offset) => {
+            output.push_str(&format!("  leaq {offset}(%rbp), %rax\n"));
+        }
         Instruction::LoadI64FromStack(offset) | Instruction::LoadI64ScratchToRax(offset) => {
             output.push_str(&format!("  movq {offset}(%rbp), %rax\n"));
         }

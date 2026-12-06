@@ -24,7 +24,7 @@
       local.set $err local.set $owner
       (if (local.get $err) (then (return (local.get $err))))
       (i32.store offset=@BLOB@ (local.get $out) (local.get $owner))
-      (call $db_copy_bytes (local.get $row) (local.get $col) (i32.add (local.get $owner) (i32.const 56)) (local.get $word) (i32.const 8))
+      (call $db_copy_bytes (local.get $row) (local.get $col) (call $cerune_array_element_address (local.get $owner) (i64.const 0)) (local.get $word) (i32.const 8))
       (if (local.get $owner) (then (i64.store offset=16 (local.get $owner) (local.get $word))))))
     i32.const 0)
   (func $@NAME@_row (param $row i64) (param $out i32) (result i32)
@@ -47,7 +47,7 @@
     local.set $err local.set $owner
     (if (local.get $err) (then (return (local.get $err))))
     (if (local.get $owner) (then
-      (memory.copy (i32.add (local.get $owner) (i32.const 56)) (global.get $@NAME@_pending)
+      (memory.copy (call $cerune_array_element_address (local.get $owner) (i64.const 0)) (global.get $@NAME@_pending)
         (i32.wrap_i64 (i64.mul (global.get $@NAME@_completed) (i64.const @RESULT_SIZE@))))
       (i64.store offset=16 (local.get $owner) (global.get $@NAME@_completed))))
     (global.set $@NAME@_array (local.get $owner))

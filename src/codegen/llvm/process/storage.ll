@@ -9,7 +9,7 @@ entry:
   %empty = icmp eq i64 %n, 0
   br i1 %empty, label %done, label %owner
 owner:
-  %p = call ptr @cerune.process.result.malloc(i64 32)
+  %p = call ptr @cerune.process.result.malloc(i64 ptrtoint (ptr getelementptr (%cerune.array.owner, ptr null, i64 1) to i64))
   %bad.owner = icmp eq ptr %p, null
   br i1 %bad.owner, label %fail, label %data
 data:
@@ -25,7 +25,8 @@ initialize:
   %b = insertvalue %cerune.array.owner %a, i64 1, 1
   %c = insertvalue %cerune.array.owner %b, i64 %bytes, 2
   %d = insertvalue %cerune.array.owner %c, i64 0, 3
-  store %cerune.array.owner %d, ptr %p
+  %e = insertvalue %cerune.array.owner %d, i64 %n, 4
+  store %cerune.array.owner %e, ptr %p
   %live = load i64, ptr @cerune.array.live
   %total = add i64 %live, %bytes
   store i64 %total, ptr @cerune.array.live
@@ -134,8 +135,7 @@ copied:
   %advance = add i64 %offset, %count
   br label %loop
 finish:
-  %result = insertvalue %cerune.array %value, i64 %n, 1
-  store %cerune.array %result, ptr %array
+  call void @cerune.array.set.length(%cerune.array %value, i64 %n)
   %owned = icmp ne ptr %owner, null
   br i1 %owned, label %initialized, label %done
 initialized:

@@ -67,15 +67,22 @@ pub enum LoopKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
+    ArrayReserve {
+        width: u64,
+        stride: usize,
+    },
     ArrayAllocate {
         width: u64,
         stride: usize,
     },
+    ArrayIndexCheck,
     ArrayRangeCheck,
     ArrayAddress,
     ArrayInitAddress,
     ArrayInitialized,
+    ArrayCapacity,
     ArrayLength,
+    ArrayOpenSlot,
     ArrayRetain,
     ArrayReleaseOwner,
     ArrayFree,

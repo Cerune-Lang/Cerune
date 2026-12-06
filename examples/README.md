@@ -150,6 +150,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [sum_lookup.ceru](sum_lookup.ceru) | `enum Lookup`：文字列とu64を持つ成功、値を持たない未登録 |
 | [sum_divide.ceru](sum_divide.ceru) | `enum Division`：成功値・ゼロ除算・範囲外を値で返して処理を続ける |
 | [sum_values.ceru](sum_values.ceru) | 配列・構造体を持つ選択肢、コピー、構築順と分岐内の再代入 |
+| [option_result.ceru](modules/option_result.ceru) | 配列の先頭を `Option<T>` で返す。`Result<T, string>` に変換し、値があれば `42`、空なら `empty` を表示 |
 | [modules/sum_lookup.ceru](modules/sum_lookup.ceru) | 公開enumのimport・構築・網羅的な分岐 |
 | [match_values.ceru](match_values.ceru) | match式の戻り値、ガード、型引数、定数で配列長を決める |
 | [match_guards.ceru](match_guards.ceru) | 対象を一度評価、ガードの順と省略、コピーの独立性、continue・break |

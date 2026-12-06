@@ -37,7 +37,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     }
 
     if module.array_heap_limit.is_some() {
-        output.push_str("%cerune.array = type { ptr, i64 }\n%cerune.array.owner = type { ptr, i64, i64, i64 }\n");
+        output.push_str("%cerune.array = type { ptr, i64 }\n%cerune.array.owner = type { ptr, i64, i64, i64, i64 }\n");
     }
     for definition in &module.type_definitions {
         write!(
@@ -111,7 +111,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
             output.push_str(
                 "define internal %cerune.string @cerune.string.from.utf8.bytes(%cerune.array %arr, ptr %failure) {\n\
                  entry:\n\
-                 \x20 %len = extractvalue %cerune.array %arr, 1\n\
+                 \x20 %len = call i64 @cerune.array.length(%cerune.array %arr)\n\
                  \x20 %owner = extractvalue %cerune.array %arr, 0\n\
                  \x20 %empty = icmp eq ptr %owner, null\n\
                  \x20 br i1 %empty, label %zero, label %load\n\
@@ -125,6 +125,21 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
                  }\n",
             );
         }
+    } else if module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i.instruction, Instruction::ArrayRangeCheck { .. }))
+    {
+        output.push_str(super::array::RANGE_CHECK);
+    }
+    if module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i.instruction, Instruction::ArrayIndexCheck { .. }))
+    {
+        output.push_str(super::array::INDEX_CHECK);
     }
     if binary_stdout
         && !module.uses_strings
@@ -183,6 +198,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
         output.push_str("stdout_error:\n  ret i32 1\nstdout_ready:\n");
     }
 
+    emit_view_storage(&module.instructions, &mut output);
     for slot in &module.slots {
         writeln!(
             output,
@@ -288,6 +304,7 @@ fn emit_function(
     }
     output.push_str(") {\nentry:\n");
 
+    emit_view_storage(&function.instructions, output);
     for slot in &function.slots {
         writeln!(
             output,
@@ -338,6 +355,16 @@ fn emit_instruction(
             };
             writeln!(output, "  call void @cerune.flush.{}()", node_id.0).unwrap();
         }
+        Instruction::ArrayReserve {
+            dest,
+            array,
+            length,
+            element,
+            element_width,
+        } => {
+            let ty = type_name(element, module);
+            writeln!(output,"  {} = call %cerune.array @cerune.array.reserve(%cerune.array {}, i64 {}, i64 {element_width}, i64 ptrtoint (ptr getelementptr ({ty}, ptr null, i64 1) to i64), ptr {failure})",temp(*dest),operand(*array),operand(*length)).unwrap();
+        }
         Instruction::ArrayAllocate {
             dest,
             element,
@@ -382,6 +409,12 @@ fn emit_instruction(
             writeln!(output, "  {prefix}.next = add i64 {prefix}.index, 1").unwrap();
             writeln!(output, "  store i64 {prefix}.next, ptr {prefix}.count.ptr").unwrap();
         }
+        Instruction::ArrayOpenSlot { value } => writeln!(
+            output,
+            "  call void @cerune.array.open.slot(%cerune.array {})",
+            operand(*value)
+        )
+        .unwrap(),
         Instruction::ArrayManage { value, retain } => {
             writeln!(
                 output,
@@ -395,12 +428,30 @@ fn emit_instruction(
             )
             .unwrap();
         }
+        Instruction::ArrayLength { dest, value } => {
+            writeln!(
+                output,
+                "  {} = call i64 @cerune.array.length(%cerune.array {})",
+                temp(*dest),
+                operand(*value)
+            )
+            .unwrap();
+        }
         Instruction::ArrayReleaseOwner { dest, value } => {
             writeln!(
                 output,
                 "  {} = call i1 @cerune.array.release.owner.last(%cerune.array {})",
                 temp(*dest),
                 operand(*value)
+            )
+            .unwrap();
+        }
+        Instruction::ArrayIndexCheck { length, index } => {
+            writeln!(
+                output,
+                "  call void @cerune.array.check.index(i64 {}, i64 {}, ptr {failure})",
+                operand(*length),
+                operand(*index)
             )
             .unwrap();
         }
@@ -472,7 +523,11 @@ fn emit_instruction(
                 Operation::Send => {
                     bytes = operand(arguments[1]);
                     count = format!("{result}.count");
-                    writeln!(output, "  {count} = extractvalue %cerune.array {bytes}, 1").unwrap();
+                    writeln!(
+                        output,
+                        "  {count} = call i64 @cerune.array.length(%cerune.array {bytes})"
+                    )
+                    .unwrap();
                 }
                 Operation::Receive | Operation::ReceiveExact => count = operand(arguments[1]),
                 _ => {}
@@ -667,6 +722,21 @@ fn emit_instruction(
             .unwrap();
         }
 
+        Instruction::BorrowFixed {
+            dest,
+            source,
+            length,
+        } => {
+            let id = dest.0;
+            let backing = &slot_by_id(slots, *source).name;
+            writeln!(output, "  %view.meta.{id} = insertvalue %cerune.array.owner {{ ptr null, i64 1, i64 0, i64 {length}, i64 {length} }}, ptr %cerune_{backing}, 0").unwrap();
+            writeln!(
+                output,
+                "  store %cerune.array.owner %view.meta.{id}, ptr %view.owner.{id}"
+            )
+            .unwrap();
+            writeln!(output, "  {} = insertvalue %cerune.array {{ ptr null, i64 {length} }}, ptr %view.owner.{id}, 0",temp(*dest)).unwrap();
+        }
         Instruction::Load { dest, ty, slot } => {
             writeln!(
                 output,
@@ -917,6 +987,19 @@ fn emit_instruction(
                 temp(*dest),
                 type_name(ty, module),
                 operand(*value),
+            )
+            .unwrap();
+        }
+    }
+}
+
+fn emit_view_storage(instructions: &[super::ir::LocatedInstruction], output: &mut String) {
+    for located in instructions {
+        if let Instruction::BorrowFixed { dest, .. } = located.instruction {
+            writeln!(
+                output,
+                "  %view.owner.{} = alloca %cerune.array.owner",
+                dest.0
             )
             .unwrap();
         }

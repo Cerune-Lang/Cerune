@@ -617,6 +617,7 @@ fn statement_operand(s: &Statement, index: usize) -> Option<&Expr> {
         | S::StringManage { value, .. }
         | S::Write { value, .. }
         | S::Print { value }
+        | S::ArrayOpenSlot { value }
         | S::ArrayRetain { value }
         | S::ArrayFree { value } => (index == 0).then_some(value),
         S::ArrayInitialize { array, value } => [array, value].get(index).copied(),
@@ -631,6 +632,10 @@ fn statement_operand(s: &Statement, index: usize) -> Option<&Expr> {
             max_bytes: end,
         }
         | S::ArrayRangeCheck { length, start, end } => [length, start, end].get(index).copied(),
+        S::ArrayIndexCheck {
+            length,
+            index: subscript,
+        } => [length, subscript].get(index).copied(),
         S::Call { arguments, .. } => arguments.get(index),
         S::Flush => None,
         _ => unreachable!("structured statement operands"),
@@ -645,6 +650,7 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::ReadLine { max_bytes: value }
         | E::ArrayReleaseOwner { value }
         | E::Constant { value, .. }
+        | E::ArrayCapacity { value }
         | E::ArrayLength { value }
         | E::StringByteLength { value }
         | E::StringFromUtf8Bytes { bytes: value }
@@ -659,6 +665,11 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::FileReadBytes {
             name: left,
             max_bytes: right,
+        }
+        | E::ArrayReserve {
+            array: left,
+            total: right,
+            ..
         }
         | E::StringConcat { left, right }
         | E::Logical { left, right, .. }
@@ -695,9 +706,11 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::String(_)
         | E::Integer(_)
         | E::Float { .. }
+        | E::BorrowFixed { .. }
         | E::Variable { .. }
         | E::ArgumentCount
         | E::ArrayRepeat { .. }
+        | E::ArrayTryPush { .. }
         | E::ArrayAppend { .. }
         | E::ArrayCopy { .. }
         | E::Let { .. }

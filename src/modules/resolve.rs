@@ -38,11 +38,14 @@ pub(super) fn resolve(units: &[Unit]) -> Result<(Program, Vec<FunctionDeclaratio
                     && matches!(
                         name.as_str(),
                         "byte_len"
+                            | "array_capacity"
                             | "array_len"
                             | "concat"
                             | "array_copy"
                             | "array_copy_range"
                             | "array_append"
+                            | "array_try_push"
+                            | "array_reserve"
                             | "array_repeat"
                     ))
             {
@@ -115,6 +118,11 @@ pub(super) fn resolve(units: &[Unit]) -> Result<(Program, Vec<FunctionDeclaratio
                     resolver.expr(&mut d.value)?;
                 }
                 Item::TypeDefinition(d) => {
+                    resolver.generic_parameters(&d.generic_parameters)?;
+                    let resolver = Resolver {
+                        generics: &d.generic_parameters,
+                        ..resolver
+                    };
                     let public = names[index].types[&d.name].public;
                     d.name = names[index].types[&d.name].name.clone();
                     if let Some(variants) = &mut d.variants {
@@ -265,6 +273,12 @@ impl Resolver<'_> {
 
     fn ty(&self, ty: &mut TypeRef, public: bool) -> Result<(), Diagnostic> {
         match &mut ty.kind {
+            TypeRefKind::Applied(applied) => {
+                applied.name = self.name(&applied.name, ty.span, Kind::Type, public)?;
+                for ty in &mut applied.arguments {
+                    self.ty(ty, public)?;
+                }
+            }
             TypeRefKind::Named(name)
                 if Type::from_name(name).is_none()
                     && name != "infer"
@@ -325,6 +339,9 @@ impl Resolver<'_> {
                     let (name, variant) = arm.variant.rsplit_once("::").ok_or_else(|| {
                         Diagnostic::new("a match arm requires Enum::Variant", arm.variant_span)
                     })?;
+                    for ty in &mut arm.type_arguments {
+                        self.ty(ty, false)?;
+                    }
                     arm.variant = format!(
                         "{}::{variant}",
                         self.name(name, arm.variant_span, Kind::Type, false)?
@@ -388,11 +405,17 @@ impl Resolver<'_> {
             StmtKind::ForEach {
                 index,
                 element,
+                mode,
                 value,
                 body,
                 ..
             } => {
                 self.expr(value)?;
+                if let crate::ast::IterationMode::BorrowRange(bounds) = mode {
+                    for bound in bounds.iter_mut() {
+                        self.expr(bound)?;
+                    }
+                }
                 for binding in index.iter_mut().chain(std::iter::once(element)) {
                     self.binding(&binding.name, binding.span)?;
                     if let TypeSpec::Explicit(ty) = &mut binding.type_spec {
@@ -423,6 +446,11 @@ impl Resolver<'_> {
 
     fn expr(&self, expr: &mut Expr) -> Result<(), Diagnostic> {
         match &mut expr.kind {
+            ExprKind::BorrowSlice(slice) => {
+                for operand in slice.operands_mut() {
+                    self.expr(operand)?;
+                }
+            }
             ExprKind::Match { value, arms } => {
                 let mut statement = Stmt {
                     kind: StmtKind::Match {
@@ -513,11 +541,14 @@ impl Resolver<'_> {
                         | "$string_byte_at"
                         | "$string_from_utf8_bytes"
                         | "byte_len"
+                        | "array_capacity"
                         | "array_len"
                         | "concat"
                         | "array_copy"
                         | "array_copy_range"
                         | "array_append"
+                        | "array_try_push"
+                        | "array_reserve"
                         | "array_repeat"
                 ) {
                     *name = self.name(name, *name_span, Kind::Function, false)?;
@@ -529,9 +560,13 @@ impl Resolver<'_> {
             ExprKind::Construct {
                 type_name,
                 type_name_span,
+                type_arguments,
                 base,
                 fields,
             } => {
+                for ty in type_arguments {
+                    self.ty(ty, false)?;
+                }
                 *type_name = self.constructor_name(type_name, *type_name_span)?;
                 if let Some(base) = base {
                     self.expr(base)?;

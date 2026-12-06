@@ -1,0 +1,15 @@
+import "std:fs::bytes" as fs;
+
+fn next_byte() -> u8 {
+    print("item");
+    return 7u8;
+}
+
+mut bytes: [u8] = fs::read_bytes("input.bin", 2);
+saved: [u8] = bytes;
+print(array_try_push(bytes, next_byte()));
+print(array_try_push(bytes, next_byte()));
+print(array_len(bytes));
+print(array_capacity(bytes));
+print(bytes);
+print(saved);

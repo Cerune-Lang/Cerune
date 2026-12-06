@@ -151,11 +151,18 @@ pub enum InstructionKind<R = LocalId> {
         array: R,
         value: R,
     },
+    ArrayOpenSlot {
+        value: R,
+    },
     ArrayRetain {
         value: R,
     },
     ArrayFree {
         value: R,
+    },
+    ArrayIndexCheck {
+        length: R,
+        index: R,
     },
     ArrayRangeCheck {
         length: R,
@@ -220,6 +227,8 @@ pub enum Operation<R = LocalId> {
         arguments: Vec<R>,
         ownership: ir::ArgumentOwnership,
     },
+    BorrowFixed(R),
+    ArrayCapacity(R),
     ArrayLength(R),
     ArgumentCount,
     ArgumentGet(R),
@@ -256,6 +265,11 @@ pub enum Operation<R = LocalId> {
     StringConcat {
         left: R,
         right: R,
+    },
+    ArrayReserve {
+        array: R,
+        total: R,
+        element_width: u64,
     },
     ArrayAllocate {
         length: R,
@@ -322,6 +336,7 @@ pub(crate) fn runtime_types(types: &[crate::mir::TypeDefinition]) -> Vec<ir::Typ
     types
         .iter()
         .map(|t| ir::TypeDefinition {
+            generic_origin: None,
             id: t.id,
             name: t.name.clone(),
             variants: t.variants.clone(),

@@ -12,7 +12,7 @@ read:
 ; An explicit byte conversion; Cerune u8 elements occupy i64 slots.
 define internal ptr @cerune.array.pack.bytes(%cerune.array %input, ptr %failure) {
 entry:
-  %n = extractvalue %cerune.array %input, 1
+  %n = call i64 @cerune.array.length(%cerune.array %input)
   %empty = icmp eq i64 %n, 0
   br i1 %empty, label %zero, label %allocate
 zero:

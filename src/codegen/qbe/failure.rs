@@ -9,7 +9,9 @@ fn origin(instruction: &Instruction) -> Option<FailureOrigin> {
         Instruction::DatabaseRun { origin, .. }
         | Instruction::Tcp { origin, .. }
         | Instruction::ProcessRun { origin, .. }
+        | Instruction::ArrayReserve { origin, .. }
         | Instruction::ArrayAllocate { origin, .. }
+        | Instruction::ArrayIndexCheck { origin, .. }
         | Instruction::ArrayRangeCheck { origin, .. }
         | Instruction::ArrayAddress { origin, .. }
         | Instruction::StringConcat { origin, .. }
@@ -137,6 +139,8 @@ pub(super) fn emit(module: &Module, with_trace: bool, output: &mut String) {
     if module.array_heap_limit.is_some() {
         codes.push(ArrayRangeOutOfBounds);
         codes.push(ArrayLengthOutOfRange);
+    } else if super::array::uses_range_check(module) {
+        codes.push(ArrayRangeOutOfBounds);
     }
     for code in codes {
         data(

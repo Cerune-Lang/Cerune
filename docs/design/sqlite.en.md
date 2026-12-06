@@ -209,7 +209,7 @@ A future named-statement API can resolve a name to SQL before using the same bin
 
 ## Store a packet received over TCP
 
-[tcp_blob.ceru](../../examples/sqlite/tcp_blob.ceru) receives four bytes from the endpoint named `peer` and binds them to SQL parameter `?1` as a BLOB. It echoes the four bytes after the transaction commits.
+[tcp_blob.ceru](../../examples/sqlite/tcp_blob.ceru) receives four bytes from the endpoint named `peer` and binds them to SQL parameter `?1` as a BLOB. It copies the borrowed four-byte range into a payload and reserves eight slots. The SQL BLOB and the reply both use the four initialized bytes. The peer receives the reply after the transaction commits.
 
 1. Create a table with `CREATE TABLE packets(payload BLOB NOT NULL)`. Allow reads and writes on that database in `db.json`.
 2. Register the test server's IP address and port as `peer` in `tcp.json`. Allow four bytes per send and receive. The server sends four bytes on connection and waits for the reply.

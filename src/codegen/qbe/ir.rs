@@ -140,11 +140,24 @@ pub enum Instruction {
         index: Operand,
         origin: FailureOrigin,
     },
+    ArrayReserve {
+        array: Operand,
+        dest: Temp,
+        length: Operand,
+        width: u64,
+        stride: usize,
+        origin: FailureOrigin,
+    },
     ArrayAllocate {
         dest: Temp,
         length: Operand,
         width: u64,
         stride: usize,
+        origin: FailureOrigin,
+    },
+    ArrayIndexCheck {
+        length: Operand,
+        index: Operand,
         origin: FailureOrigin,
     },
     ArrayRangeCheck {
@@ -170,8 +183,15 @@ pub enum Instruction {
         dest: Temp,
         value: Operand,
     },
+    ArrayCapacity {
+        dest: Temp,
+        value: Operand,
+    },
     ArrayReleaseOwner {
         dest: Temp,
+        value: Operand,
+    },
+    ArrayOpenSlot {
         value: Operand,
     },
     ArrayManage {

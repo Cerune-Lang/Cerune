@@ -6,7 +6,7 @@ The public line-input API uses `import "std:io" as io;` and `io::read_line(4096)
 
 ## Resolution and identity
 
-- Classify `std:` imports as standard modules. The exact identifiers `std:io`, `std:db`, `std:db::run`, `std:env`, `std:num`, `std:num::float`, `std:string`, `std:fs`, `std:fs::bytes`, `std:process`, and `std:process::run` are recognized; unknown identifiers fail without filesystem fallback.
+- Classify `std:` imports as standard modules. The exact identifiers `std:option`, `std:result`, `std:io`, `std:db`, `std:db::run`, `std:env`, `std:num`, `std:num::float`, `std:string`, `std:fs`, `std:fs::bytes`, `std:process`, and `std:process::run` are recognized; unknown identifiers fail without filesystem fallback.
 - Preserve existing relative `.ceru` resolution. Add no environment variables, search paths, network downloads, or general package manager.
 - Register each standard module once per compilation. Aliases and imports from multiple user files share ordinary struct/enum definitions across all backends.
 - `modules::from_source` resolves in-memory source and bundled modules only, rejecting relative file imports. compile(&str) and compile_to_ir(&str) use this path without implicit file I/O. APIs taking a single SourceFile preserve their existing behavior without resolving imports; use modules::from_source when the full SourceMap including standard sources is needed.

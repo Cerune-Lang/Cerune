@@ -209,7 +209,7 @@ Cerune プログラムでは `db::Outcome.results` から完了した文の行�
 
 ## TCPで受け取ったバイトを保存する
 
-[tcp_blob.ceru](../../examples/sqlite/tcp_blob.ceru) は、接続先 `peer` から4バイトを受け取り、SQLの `?1` にBLOBとして渡します。コミットが成功すると同じ4バイトを返信します。
+[tcp_blob.ceru](../../examples/sqlite/tcp_blob.ceru) は、接続先 `peer` から4バイトを受け取り、SQLの `?1` にBLOBとして渡します。受信配列から借りた4バイトをコピーし、返信用の配列に8バイト分を予約します。SQLに保存するのも、コミット後に相手に返すのも、値が入っている先頭4バイトです。
 
 1. DBに `CREATE TABLE packets(payload BLOB NOT NULL)` でテーブルを作り、`db.json` でそのDBの読取り・書込みを許可します。
 2. `tcp.json` に試験用サーバーのIP・ポートを `peer` として登録し、送受信を各4バイト許可します。サーバーは接続後に4バイト送って返信を待ちます。

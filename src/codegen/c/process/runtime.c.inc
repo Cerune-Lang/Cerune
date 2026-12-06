@@ -19,7 +19,7 @@ static int cerune_process_reserve_one(uint64_t n, cerune_dynamic_array *out) {
     if (!owner) return 2;
     owner->data = CERUNE_PROCESS_RESULT_MALLOC((size_t)n * sizeof(int64_t));
     if (!owner->data) { free(owner); return 2; }
-    owner->references = 1; owner->bytes = n * 8; owner->initialized = 0;
+    owner->references = 1; owner->bytes = n * 8; owner->initialized = 0; owner->length = (int64_t)n;
     cerune_array_live_bytes += owner->bytes;
     *out = (cerune_dynamic_array){owner, (int64_t)n};
     return 0;
@@ -42,7 +42,7 @@ static int cerune_process_reserve(uint64_t a, uint64_t b, cerune_dynamic_array *
     return status;
 }
 static void cerune_process_finalize(cerune_dynamic_array *array, uint64_t n, uint64_t channel, const char *origin) {
-    if (n > (uint64_t)array->length) cerune_process_contract(13,origin);
+    if (n > (uint64_t)array->capacity) cerune_process_contract(13,origin);
     unsigned char bytes[4096];
     for (uint64_t offset=0; offset<n;) {
         uint64_t wanted=n-offset < sizeof(bytes) ? n-offset : sizeof(bytes), copied=0;
@@ -51,6 +51,8 @@ static void cerune_process_finalize(cerune_dynamic_array *array, uint64_t n, uin
         for (uint64_t i=0; i<copied; ++i) ((int64_t *)array->owner->data)[offset+i]=bytes[i];
         offset+=copied;
     }
-    array->length=(int64_t)n;
-    if (array->owner) array->owner->initialized=(int64_t)n;
+    if (array->owner) {
+        array->owner->length=(int64_t)n;
+        array->owner->initialized=(int64_t)n;
+    }
 }

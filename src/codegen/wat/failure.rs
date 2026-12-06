@@ -9,10 +9,14 @@ pub(super) fn helper_name(instruction: &Instruction, origin: Origin) -> String {
         Instruction::Output { kind, newline, .. } => {
             format!("cerune_output_{kind}_lf{}", u8::from(*newline))
         }
+        Instruction::ArrayReserve { width, stride } => {
+            format!("cerune_array_reserve_w{width}_s{stride}")
+        }
         Instruction::ArrayAllocate { width, stride } => {
             format!("cerune_array_allocate_w{width}_s{stride}")
         }
         Instruction::ArrayAddress => "cerune_array_index".into(),
+        Instruction::ArrayIndexCheck => "cerune_slice_index".into(),
         Instruction::ArrayRangeCheck => "cerune_array_range".into(),
         Instruction::ArgumentCount => "cerune_arguments_count".into(),
         Instruction::ArgumentGet => "cerune_arguments_get".into(),

@@ -26,6 +26,10 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub(crate) enum Value {
+    BorrowedFixed {
+        element: ir::Type,
+        values: std::rc::Rc<[Value]>,
+    },
     DynamicArray {
         element: ir::Type,
         storage: crate::runtime::array_heap::ArrayValue<Value>,
@@ -39,15 +43,23 @@ pub(crate) enum Value {
     },
     Array {
         element: ir::Type,
-        values: Vec<Value>,
+        values: std::rc::Rc<[Value]>,
     },
 }
 impl Value {
+    pub(crate) fn borrow_fixed(self) -> Result<Self> {
+        match self {
+            Self::Array { element, values } => Ok(Self::BorrowedFixed { element, values }),
+            _ => Err(Error::invalid("expected a fixed array binding")),
+        }
+    }
     pub(crate) fn ty(&self) -> ir::Type {
         match self {
-            Self::DynamicArray { element, .. } => ir::Type::DynamicArray {
-                element: Box::new(element.clone()),
-            },
+            Self::BorrowedFixed { element, .. } | Self::DynamicArray { element, .. } => {
+                ir::Type::DynamicArray {
+                    element: Box::new(element.clone()),
+                }
+            }
             Self::Bool(_) => ir::Type::Bool,
             Self::String(_) => ir::Type::String,
             Self::Number(Number::Integer(_, t)) => ir::Type::Integer(*t),
@@ -324,5 +336,27 @@ impl AggregateValue for crate::vm::Value {
             Self::Aggregate { type_id, fields } => (ir::TypeId(*type_id), fields),
             _ => unreachable!("prepared process report aggregate"),
         }
+    }
+}
+
+#[cfg(test)]
+mod fixed_array_tests {
+    use super::*;
+    use std::rc::Rc;
+
+    #[test]
+    fn a_borrow_shares_fixed_element_storage_and_an_owned_write_detaches() {
+        let mut original: Rc<[Value]> = vec![Value::Bool(true)].into();
+        let source = Value::Array {
+            element: ir::Type::Bool,
+            values: original.clone(),
+        };
+        let Value::BorrowedFixed { values, .. } = source.borrow_fixed().unwrap() else {
+            panic!()
+        };
+        assert!(Rc::ptr_eq(&values, &original));
+        Rc::make_mut(&mut original)[0] = Value::Bool(false);
+        assert!(matches!(values[0], Value::Bool(true)));
+        assert!(matches!(original[0], Value::Bool(false)));
     }
 }

@@ -125,6 +125,13 @@ pub enum Instruction {
         request_type: usize,
         outcome_type: usize,
     },
+    ArrayReserve {
+        array: Operand,
+        dest: Temp,
+        element: Type,
+        length: Operand,
+        element_width: u64,
+    },
     ArrayAllocate {
         dest: Temp,
         element: Type,
@@ -137,13 +144,29 @@ pub enum Instruction {
         array: Operand,
         value: Operand,
     },
+    ArrayOpenSlot {
+        value: Operand,
+    },
     ArrayManage {
         value: Operand,
         retain: bool,
     },
+    ArrayLength {
+        dest: Temp,
+        value: Operand,
+    },
     ArrayReleaseOwner {
         dest: Temp,
         value: Operand,
+    },
+    BorrowFixed {
+        dest: Temp,
+        source: SlotId,
+        length: usize,
+    },
+    ArrayIndexCheck {
+        length: Operand,
+        index: Operand,
     },
     ArrayRangeCheck {
         length: Operand,

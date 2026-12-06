@@ -38,8 +38,9 @@ pub(super) fn index(code: Code) -> usize {
 
 fn codes(instruction: &Instruction) -> Vec<Code> {
     match instruction {
+        Instruction::ArrayIndexCheck { .. } => vec![Code::ArrayIndexOutOfBounds],
         Instruction::ArrayRangeCheck { .. } => vec![Code::ArrayRangeOutOfBounds],
-        Instruction::ArrayAllocate { .. } => vec![
+        Instruction::ArrayReserve { .. } | Instruction::ArrayAllocate { .. } => vec![
             Code::ArrayLengthOutOfRange,
             Code::AllocationSizeOverflow,
             Code::AllocationLimitExceeded,
@@ -177,6 +178,10 @@ pub(super) fn emit_data(module: &Module, with_trace: bool, output: &mut String) 
         } else {
             12
         };
+        let count = required
+            .iter()
+            .map(|code| index(*code) + 1)
+            .fold(count, usize::max);
         let mut lengths = vec![0; count];
         for code in required {
             let id = index(code);

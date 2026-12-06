@@ -6,6 +6,11 @@ IR／MIR／SSA Executor・VM・生成C・LLVM・QBE・WAT・Windows/Linux ASM・
 
 | 例 | 確認すること |
 | --- | --- |
+| [borrowed_parameter.ceru](borrowed_parameter.ceru) | 動的配列を借りて合計を求め、明示コピーと更新後の元の値を表示する |
+| [slice_argument.ceru](slice_argument.ceru) | 2要素の範囲を関数に渡して合計し、保存したコピーを表示する |
+| [fixed_slice_argument.ceru](fixed_slice_argument.ceru) | 固定長配列の一部を借りて合計し、更新後も保存した2要素を保持する |
+| [borrowed_range.ceru](borrowed_range.ceru) | 3件の測定値のうち後ろ2件を相対添字とともに表示し、ループ後に先頭を更新して合計を求める |
+| [reserve_retry.ceru](reserve_retry.ceru) | `[10]` への追加で満杯を確認し、3枠を予約して20を追加する。保存したコピーも表示 |
 | [append.ceru](append.ceru) | 空配列に測定値を2件追加し、保存した配列と更新後の配列を表示 |
 | [repeat.ceru](repeat.ceru) | 実行時の行数で表を作り、関数・要素更新・保存したコピー・反復を確認 |
 | [repeat_empty.ceru](repeat_empty.ceru) | 0個でも値→個数の順に評価し、一時値を解放。空配列の長さと反復を確認 |

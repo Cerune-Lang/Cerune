@@ -566,6 +566,12 @@ impl Executor<'_, '_> {
                     origin: None,
                 })?;
             }
+            S::ArrayOpenSlot { .. } => {
+                let Value::DynamicArray { storage, .. } = operand(values)? else {
+                    return Err(Fault::invalid("array.open-slot of non-array"));
+                };
+                self.arrays.open_slot(&storage).map_err(array_error)?;
+            }
             S::ArrayInitialize { .. } => {
                 let Value::DynamicArray { element, storage } = operand(values)? else {
                     return Err(Fault::invalid("array initialize"));
@@ -586,6 +592,13 @@ impl Executor<'_, '_> {
                     self.arrays.free(&storage)
                 }
                 .map_err(array_error)?;
+            }
+            S::ArrayIndexCheck { .. } => {
+                let length = operand(values)?.integer(IntegerType::I64)?;
+                let index = operand(values)?.integer(IntegerType::I64)?;
+                if index < 0 || index >= length {
+                    return Err(Fault::failure(FailureCode::ArrayIndexOutOfBounds));
+                }
             }
             S::ArrayRangeCheck { .. } => {
                 let length = operand(values)?.integer(IntegerType::I64)?;
@@ -659,8 +672,25 @@ impl Executor<'_, '_> {
         values: &mut impl Iterator<Item = Value>,
     ) -> Result<Value> {
         Ok(match &e.kind {
-            E::ArrayCopy { .. } | E::ArrayRepeat { .. } | E::ArrayAppend { .. } => {
+            E::ArrayCopy { .. }
+            | E::ArrayRepeat { .. }
+            | E::ArrayTryPush { .. }
+            | E::ArrayAppend { .. } => {
                 return Err(Fault::invalid("array copy must be lowered"));
+            }
+            E::ArrayReserve { element_width, .. } => {
+                let Value::DynamicArray { element, storage } = operand(values)? else {
+                    return Err(Fault::invalid("array reservation type"));
+                };
+                let n = u64::try_from(operand(values)?.integer(IntegerType::I64)?)
+                    .map_err(|_| Fault::failure(FailureCode::ArrayLengthOutOfRange))?;
+                Value::DynamicArray {
+                    element,
+                    storage: self
+                        .arrays
+                        .reserve(Some(&storage), n, *element_width)
+                        .map_err(array_error)?,
+                }
             }
             E::ArrayAllocate { element_width, .. } => {
                 let ir::Type::DynamicArray { element } = &e.ty else {
@@ -706,6 +736,12 @@ impl Executor<'_, '_> {
                 ),
                 _ => return Err(Fault::invalid("float literal type")),
             }),
+            E::BorrowFixed { id, .. } => frame
+                .get(id)
+                .ok_or_else(|| Fault::invalid("unknown fixed array binding"))?
+                .value
+                .clone()
+                .borrow_fixed()?,
             E::Variable { id, .. } => frame
                 .get(id)
                 .ok_or_else(|| Fault::invalid("read of unknown binding"))?
@@ -910,9 +946,20 @@ impl Executor<'_, '_> {
                     .ok_or_else(|| Fault::invalid("string_from_utf8_bytes expects [u8]"))?;
                 Value::String(self.heap.allocate_utf8_bytes(&raw).map_err(heap_error)?)
             }
+            E::ArrayCapacity { .. } => {
+                let Value::DynamicArray { storage, .. } = operand(values)? else {
+                    return Err(Fault::invalid("array.capacity of non-dynamic array"));
+                };
+                Value::Number(Number::Integer(
+                    storage.capacity() as i128,
+                    IntegerType::I64,
+                ))
+            }
             E::ArrayLength { .. } => {
                 let len = match operand(values)? {
-                    Value::Array { values, .. } => values.len(),
+                    Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => {
+                        values.len()
+                    }
                     Value::DynamicArray { storage, .. } => storage.len(),
                     _ => return Err(Fault::invalid("array_len of non-array")),
                 };
@@ -975,14 +1022,14 @@ impl Executor<'_, '_> {
                 }
                 Value::Array {
                     element: *element.clone(),
-                    values: items,
+                    values: items.into(),
                 }
             }
             E::Index { .. } => {
                 let base = operand(values)?;
                 let index = operand(values)?.integer(IntegerType::I64)?;
                 match base {
-                    Value::Array { values, .. } => {
+                    Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => {
                         values[checked_index(index, values.len())?].clone()
                     }
                     Value::DynamicArray { storage, .. } => storage
@@ -1086,7 +1133,7 @@ fn set_path(current: &mut Value, path: &[usize], replacement: Value) -> Result<(
     };
     match current {
         Value::Array { values, .. } => set_path(
-            values
+            std::rc::Rc::make_mut(values)
                 .get_mut(index)
                 .ok_or_else(|| Fault::invalid("invalid checked index"))?,
             rest,

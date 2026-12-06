@@ -30,7 +30,7 @@ unconfigured:
   unreachable
 prepare:
   %batch = extractvalue @REQ@ %request, @STATEMENTS@
-  %count = extractvalue %cerune.array %batch, 1
+  %count = call i64 @cerune.array.length(%cerune.array %batch)
   %finish = extractvalue @REQ@ %request, @FINISH@, 0
   %mode = trunc i64 %finish to i32
   %input = call ptr @cerune.db.statements.@ID@(%cerune.array %batch, ptr %failure)

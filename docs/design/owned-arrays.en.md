@@ -48,7 +48,31 @@ print(empty); // []
 
 Equality compares lengths and corresponding elements of dynamic arrays with the same element type. Comparing with a fixed array requires an explicit copy; ordering comparisons are not added. Display uses `[elements, ...]`, or `[]` when empty, with existing nested-string quoting. A zero-length `for … in` skips the body.
 
-Length ranges from 0 through i64::MAX. Initially capacity always equals length. A binding can be reassigned an array of a different length with the same `[T]` type. Capacity reservation and borrowed slices are planned.
+Length ranges from 0 through i64::MAX. `array_copy`, `array_append` and `array_repeat` allocate one slot per result element. A binding can be reassigned an array of a different length with the same `[T]` type. Use [`in borrow values[start..end]`](array-iteration.en.md) to read a range in a loop. A [borrowed function parameter](slice-parameters.en.md) can read all or part of a fixed or dynamic array.
+
+## Reserving capacity and pushing elements
+
+**Implemented in the shared heap.** The HIR, MIR and SSA executors and the VM track the number of reserved slots and the length. A binary file read or child process output reserves its limit before collecting bytes. Reserving four slots and reading one byte produces a length of one. Index one is out of bounds.
+
+`array_capacity` and `array_try_push` are available on every execution route. The [reserved slots example](../../examples/files/fill_reserved.ceru) continues after a push into a full array returns `false`. Use `array_reserve` to grow a full array, then retry the push.
+
+| Operation | Effect |
+| --- | --- |
+| `array_capacity(a)` | Return the number of reserved element slots in a dynamic array. |
+| `array_reserve(a, total);` | Reserve a total of at least `total` slots in a mutable array variable. An existing reservation of that size suffices. Preserve the length and elements. |
+| `array_try_push(a, item)` | Evaluate `item` once. If a slot is available, store the value, increment the length and return `true`. A full array keeps its length, capacity and elements and returns `false`. |
+
+`array_try_push` checks length and capacity after evaluating `item`. If that evaluation fills the last slot in the same array, the outer call returns `false`. On success it prepares the element copy first. The IR then shows the length change and write as `array.open-slot` and `array.initialize-next`.
+
+For example, if adding 20 to `[10]` reports that the array is full, the caller can reserve three slots and retry with 20. Save a value produced by a side effect in a variable before retrying. A copy saved before the reservation still contains `[10]`.
+
+Run the [reserve and retry example](../../examples/dynamic_arrays/reserve_retry.ceru) with `cerune run examples/dynamic_arrays/reserve_retry.ceru --array-heap-limit 32`. The saved array uses 8 bytes and the enlarged array uses 24. With a limit of 31 the program prints `false`, then stops at `array_reserve`.
+
+The current CLI can exercise a reservation and an independent copy with the [short file read](../../examples/files/short_read.ceru).
+
+- The additional charge is the number of new slots times the element width. Growing an `[i64]` from one to three slots charges 16 additional bytes. Capacity counts slots even for zero-width elements. Exceeding the budget or failing to allocate physical memory reports a failure at the reservation.
+- The caller reads the push result. Generated IR must show the original length and capacity, their comparison, and the successful element copy and write with their source origin. Reserving or pushing through a borrowed variable requires the same write check as element assignment.
+- Value copies copy initialized elements. The source retains its spare slots.
 
 ## Value copies and observation
 
@@ -121,7 +145,7 @@ To keep pointer width and padding from changing where budget failures occur, **c
 | Struct | Sum of field widths in declaration order |
 | Enum | Tag of 8 bytes plus all variants' field widths; do not allocate inactive dynamic payloads |
 
-Charge length × width(T) per allocation, plus separate storage for nested dynamic arrays. Exclude static storage, local descriptors, and management headers. String contents count once under the existing string budget. Empty arrays cost zero. Preserve the length of zero-width element types and avoid division by zero in size checks. Check **both** common accounting size and physical target layout size; inspect high bits before narrowing to wasm32.
+Charge reserved slots × width(T) per allocation, plus separate storage for nested dynamic arrays. Exclude static storage, local descriptors, and management headers. String contents count once under the existing string budget. An array with zero reserved slots costs zero. Preserve the length of zero-width element types and avoid division by zero in size checks. Check **both** common accounting size and physical target layout size; inspect high bits before narrowing to wasm32.
 
 Old and new values coexist during reassignment. Self-assignment of three i64 elements raises the array charge from 24 to 48 bytes and back to 24 after release. Reading array_len(a) or print(a) keeps it at 24. Test this difference to prevent hidden copies or changes in failure timing.
 
@@ -149,7 +173,7 @@ IR Executor and VM reclaim partially initialized regions at the execution bounda
 
 ## C support
 
-C uses an owner pointer and length descriptor. The owner tracks references, initialized elements, and logical bytes; separately allocated element storage has the target C type's alignment. Empty arrays allocate nothing. Accounting width and physical `sizeof(T)` are checked independently, before budget checks and allocation.
+C uses a descriptor containing an owner pointer and reserved slot count. The owner tracks references, current length, initialized elements, and logical bytes; separately allocated element storage has the target C type's alignment. Arrays with zero capacity allocate nothing. Accounting width and physical `sizeof(T)` are checked independently, before budget checks and allocation.
 
 Element copying, equality, display, and reverse release remain common-IR loops emitted as C. Helpers only manage storage and typed loads/stores. Tests check live accounting after success, allocator failure, and budget failure during partial copies. A runtime stop emits the existing diagnostic and terminates the process; the OS reclaims remaining storage. No recoverable execution API is added.
 
@@ -157,7 +181,7 @@ Compare the same [source](../../tests/fixtures/dynamic-arrays/source.ceru), [IR]
 
 ## LLVM support
 
-LLVM stores the owner and length as `%cerune.array = { ptr, i64 }`. The owner tracks element storage, reference count, logical bytes, and initialized count. Copy, display, equality, and reverse-release loops remain common-IR lowering; LLVM implements allocation and typed loads/stores.
+LLVM stores the owner and reserved slot count as `%cerune.array = { ptr, i64 }`. The owner tracks element storage, reference count, logical bytes, initialized count, and current length. Copy, display, equality, and reverse-release loops remain common-IR lowering; LLVM implements allocation and typed loads/stores.
 
 Logical accounting uses common-IR `width`; physical allocation uses the target type's `getelementptr` stride. Even when `bool` or `f32` uses fewer than eight physical bytes, its budget matches other routes. Both products and their signed 64-bit limits are checked before allocation. Zero length allocates nothing; zero width preserves length.
 
@@ -167,7 +191,7 @@ The [LLVM fixture](../../tests/fixtures/dynamic-arrays/llvm.ll) and `--annotate-
 
 ## QBE support
 
-QBE passes dynamic arrays as pointers to owners. Each owner has six eight-byte fields: element pointer, length, references, logical bytes, initialized count, and stride. Empty arrays are null. This is internal storage; no user-facing shared mutable pointer API is added.
+QBE passes dynamic arrays as pointers to owners. Each owner has seven eight-byte fields: element pointer, length, references, logical bytes, initialized count, stride, and reserved slots. Arrays with zero capacity are null. This is internal storage; no user-facing shared mutable pointer API is added.
 
 Following the existing QBE layout, string and dynamic-array pointers physically occupy eight bytes but count as sixteen logical bytes. Check physical element stride and common-IR accounting width separately. Allocate owner and elements with `malloc`; free the owner first if element allocation fails.
 
@@ -177,14 +201,15 @@ Explicitly select `amd64_sysv` for Linux or `amd64_win` for Windows. QBE 1.3 tes
 
 ## WAT support
 
-WAT uses private Wasm32 linear memory and passes dynamic arrays as i32 owner references. Empty arrays use zero. Owners have this layout:
+WAT uses private Wasm32 linear memory and passes dynamic arrays as i32 owner references. Arrays with zero capacity use zero. Owners have this layout:
 
 | Byte offset | Content |
 | --- | --- |
 | 0 / 4 | i32 next-block reference / freed flag |
 | 8 / 16 / 24 | i64 reference count / initialized count / length |
 | 32 / 40 / 48 | i64 logical bytes / element stride / physical capacity |
-| 56 onward | Element storage |
+| 56 | i64 reserved slot count |
+| 64 onward | Element storage |
 
 Following the existing WAT layout, scalar storage slots occupy eight bytes. String and array references are i32 values, but count as sixteen bytes in the common byte accounting. Allocate owner and elements together; validate length, logical width, and Wasm32 physical size using i64 before narrowing addresses. Check indices at full i64 width as well.
 
@@ -196,15 +221,16 @@ Common tests compare IR/VM/C/LLVM/QBE/WAT/ASM/native objects, including the [str
 
 ## Windows/Linux ASM and self-encoded objects
 
-Native passes dynamic arrays as eight-byte references to ownership headers. One `malloc` allocates the header and element storage; empty arrays use null. Common-IR copy, equality, display, and reverse-cleanup loops remain visible in lowering.
+Native passes dynamic arrays as eight-byte references to ownership headers. One `malloc` allocates the header and element storage; arrays with zero capacity use null. Common-IR copy, equality, display, and reverse-cleanup loops remain visible in lowering.
 
 | Byte offset | Content |
 | --- | --- |
 | 0 / 8 / 16 | Element base pointer / length / owner count |
 | 24 / 32 / 40 | Logical bytes / initialized count / element stride |
-| 48 onward | Element storage |
+| 48 | Reserved slot count in programs that query or change capacity. Otherwise element storage starts here. |
+| 56 onward | Element storage in programs that query or change capacity |
 
-Following the existing Native ABI, element slots and aggregate fields descend from the base address in eight-byte steps. An internal array reference occupies eight bytes but counts as sixteen bytes toward the memory limit. Logical size and physical size including the 48-byte header are checked separately before allocation. The budget increases only after successful allocation and returns on `array.free-elements` after the final owner releases the elements. This does not expose a pointer API to users.
+Following the existing Native ABI, element slots and aggregate fields descend from the base address in eight-byte steps. An internal array reference occupies eight bytes but counts as sixteen bytes toward the memory limit. Logical size and physical size including the header (48 bytes, or 56 when the program queries capacity) are checked separately before allocation. The budget increases only after successful allocation and returns on `array.free-elements` after the final owner releases the elements. This does not expose a pointer API to users.
 
 Explicit Windows/Linux targets select argument placement and OS allocation, output, and failure conventions. Shared lowering produces ASM and self-encoded COFF/ELF; both use external linking. Inspect [Linux ASM](../../tests/fixtures/dynamic-arrays/linux.s), [Windows ASM](../../tests/fixtures/dynamic-arrays/windows.s), and `--annotate-origins` to follow allocation, element loads/stores, checks, and cleanup.
 

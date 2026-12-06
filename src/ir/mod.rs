@@ -2,7 +2,7 @@ mod aggregates;
 #[cfg(test)]
 mod image_tests;
 mod input;
-pub(crate) use input::visit_program;
+pub(crate) use input::{visit_body, visit_program};
 mod ownership;
 pub(crate) mod string_usage;
 
@@ -84,19 +84,46 @@ pub struct FunctionDefinition {
 }
 
 /// 呼び出し境界の論理的な所有です。ABI上の値コピーや参照渡しとは区別します。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArgumentOwnership {
     /// 呼び出し側が準備した所有値を受け取り、calleeが解放または返却します。
     Owned,
-    /// 呼び出し中だけ読み取り、引数自体の所有は受け取りません。
+    /// 生成関数は呼出し中だけ既存の領域を使います。ソースの末尾追加は ArrayOpenSlot と ArrayInitialize を生成します。
     Borrowed,
+    /// Source calls can mix an owned value with read-only slice parameters.
+    Mixed { borrowed_indices: Vec<usize> },
+}
+
+impl ArgumentOwnership {
+    pub fn borrows(&self, parameter: usize) -> bool {
+        match self {
+            Self::Owned => false,
+            Self::Borrowed => true,
+            Self::Mixed { borrowed_indices } => borrowed_indices.binary_search(&parameter).is_ok(),
+        }
+    }
 }
 
 impl FunctionDefinition {
     /// 所有展開と表示に使う契約です。実行器は本文の明示操作を実行します。
     pub fn argument_ownership(&self) -> ArgumentOwnership {
         match self.lowering {
-            None | Some(LoweringKind::OwnershipRelease | LoweringKind::OwnershipReplace) => {
+            None => {
+                let borrowed_indices: Vec<_> = self
+                    .parameters
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| p.borrow.map(|_| i))
+                    .collect();
+                if borrowed_indices.is_empty() {
+                    ArgumentOwnership::Owned
+                } else if borrowed_indices.len() == self.parameters.len() {
+                    ArgumentOwnership::Borrowed
+                } else {
+                    ArgumentOwnership::Mixed { borrowed_indices }
+                }
+            }
+            Some(LoweringKind::OwnershipRelease | LoweringKind::OwnershipReplace) => {
                 ArgumentOwnership::Owned
             }
             Some(
@@ -105,6 +132,7 @@ impl FunctionDefinition {
                 | LoweringKind::MatchBinding
                 | LoweringKind::MatchSelect
                 | LoweringKind::OwnershipExpression
+                | LoweringKind::SliceView
                 | LoweringKind::OwnershipRetain,
             ) => ArgumentOwnership::Borrowed,
         }
@@ -113,6 +141,7 @@ impl FunctionDefinition {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoweringKind {
+    SliceView,
     AggregateEquality,
     AggregateDisplay,
     MatchBinding,
@@ -125,6 +154,7 @@ pub enum LoweringKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parameter {
+    pub borrow: Option<Span>,
     pub id: BindingId,
     pub name: String,
     pub ty: Type,
@@ -133,6 +163,7 @@ pub struct Parameter {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeDefinition {
+    pub generic_origin: Option<crate::ast::GenericOrigin>,
     /// 宣言順の選択肢名です。添字が内部タグ値に対応します。
     pub variants: Option<Vec<String>>,
     pub id: TypeId,
@@ -170,12 +201,20 @@ pub enum StatementKind {
         array: Expr,
         value: Expr,
     },
+    /// A successful capacity check allows the next initialize instruction to write one more element.
+    ArrayOpenSlot {
+        value: Expr,
+    },
     ArrayRetain {
         value: Expr,
     },
     /// 最後の所有を外した後、要素を解放済みの領域を回収します。
     ArrayFree {
         value: Expr,
+    },
+    ArrayIndexCheck {
+        length: Expr,
+        index: Expr,
     },
     ArrayRangeCheck {
         length: Expr,
@@ -290,9 +329,18 @@ pub enum ExprKind {
         value: Box<Expr>,
         range: Option<(Box<Expr>, Box<Expr>)>,
     },
+    ArrayTryPush {
+        source: Box<Expr>,
+        item: Box<Expr>,
+    },
     ArrayAppend {
         source: Box<Expr>,
         item: Box<Expr>,
+    },
+    ArrayReserve {
+        array: Box<Expr>,
+        total: Box<Expr>,
+        element_width: u64,
     },
     ArrayAllocate {
         length: Box<Expr>,
@@ -349,6 +397,9 @@ pub enum ExprKind {
         id: usize,
         value: Box<Expr>,
     },
+    ArrayCapacity {
+        value: Box<Expr>,
+    },
     /// 配列式を一度評価してから、最外側の要素数を返します。
     ArrayLength {
         value: Box<Expr>,
@@ -392,6 +443,11 @@ pub enum ExprKind {
     Integer(i128),
     Float {
         text: String,
+    },
+    BorrowFixed {
+        id: BindingId,
+        name: String,
+        length: usize,
     },
     Variable {
         id: BindingId,

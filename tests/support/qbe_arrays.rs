@@ -130,14 +130,14 @@ pub fn target() -> codegen::qbe::Target {
     }
 }
 pub fn compare(program: &ir::Program, direct: &Result<String, ir_executor::ExecutionError>) {
-    let text = codegen::qbe::emit_qbe_with_target(program, Some(target()))
-        .unwrap()
-        .replace(
+    let text = codegen::qbe::emit_qbe_with_target(program, Some(target())).unwrap();
+    let text = if text.contains("data $cerune_array_live =") {
+        let text = text.replace(
             "export function w $main()",
             "function w $cerune_sample_main()",
         );
-    let text = format!(
-        r#"{text}
+        format!(
+            r#"{text}
 export function w $main() {{
 @start
   %result =w call $cerune_sample_main()
@@ -150,7 +150,10 @@ export function w $main() {{
   ret %result
 }}
 "#
-    );
+        )
+    } else {
+        text
+    };
     // QBEは独自の最適化設定を持たないため、生成したAssemblyを一度リンクします。
     let Some(actual) = execute(&text, "-O2") else {
         return;

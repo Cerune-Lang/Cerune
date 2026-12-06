@@ -53,7 +53,16 @@ pub(super) fn build_configured(
         super::heap::append_with_options(&mut output.program, limit, uses_from_utf8);
     }
     if let Some(limit) = module.array_heap_limit {
-        super::array::append(&mut output.program, limit);
+        let mut arrays = module
+            .instructions
+            .iter()
+            .chain(module.functions.iter().flat_map(|f| &f.instructions));
+        let reserve = arrays
+            .clone()
+            .any(|i| matches!(i, Instruction::ArrayReserve { .. }));
+        let track_capacity = reserve
+            || arrays.any(|i| matches!(i, Instruction::ArrayCapacity | Instruction::ArrayOpenSlot));
+        super::array::append_configured(&mut output.program, limit, track_capacity, reserve);
     }
     if super::input::used(module) || arguments || super::files::used(module) {
         super::utf8::append(&mut output.program);
@@ -398,12 +407,16 @@ fn emit_instruction(
             );
         }
         Instruction::Flush => reporter.flush(output),
-        Instruction::ArrayAllocate { .. }
+        Instruction::ArrayReserve { .. }
+        | Instruction::ArrayAllocate { .. }
+        | Instruction::ArrayIndexCheck { .. }
         | Instruction::ArrayRangeCheck { .. }
         | Instruction::DynamicArrayAddress { .. }
         | Instruction::ArrayInitAddress { .. }
         | Instruction::ArrayInitialized { .. }
+        | Instruction::ArrayCapacity
         | Instruction::ArrayLength
+        | Instruction::ArrayOpenSlot
         | Instruction::ArrayRetain
         | Instruction::ArrayReleaseOwner
         | Instruction::ArrayFree
@@ -774,6 +787,9 @@ fn emit_instruction(
             );
         }
 
+        Instruction::LoadStackAddress(offset) => {
+            output.emit(Opcode::Lea64, [address(5, None, *offset as i128), r64(0)]);
+        }
         Instruction::LoadI64FromStack(offset) | Instruction::LoadI64ScratchToRax(offset) => {
             output.emit(
                 Opcode::Mov64,

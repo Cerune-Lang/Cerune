@@ -63,6 +63,16 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
         {
             output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
         }
+    } else if super::array::uses_range_check(module) {
+        output.push_str(super::array::RANGE_CHECK);
+    }
+    if module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i, Instruction::ArrayIndexCheck { .. }))
+    {
+        output.push_str(super::array::INDEX_CHECK);
     }
 
     output.push('\n');
@@ -480,6 +490,24 @@ fn emit_instruction(
                 origin.span.source_id().index(), origin.span.start(), origin.span.end(),
                 super::process::origin_name(*origin), super::failure::arguments(*origin)).unwrap();
         }
+        Instruction::ArrayReserve {
+            dest,
+            array,
+            length,
+            width,
+            stride,
+            origin,
+        } => {
+            writeln!(
+                output,
+                "  {} =l call $cerune_array_reserve(l {}, l {}, l {width}, l {stride}, {})",
+                temp(*dest),
+                operand(array, slots),
+                operand(length, slots),
+                super::failure::arguments(*origin)
+            )
+            .unwrap();
+        }
         Instruction::ArrayAllocate {
             dest,
             length,
@@ -492,6 +520,20 @@ fn emit_instruction(
                 "  {} =l call $cerune_array_allocate(l {}, l {width}, l {stride}, {})",
                 temp(*dest),
                 operand(length, slots),
+                super::failure::arguments(*origin)
+            )
+            .unwrap();
+        }
+        Instruction::ArrayIndexCheck {
+            length,
+            index,
+            origin,
+        } => {
+            writeln!(
+                output,
+                "  call $cerune_array_check_index(l {}, l {}, {})",
+                operand(length, slots),
+                operand(index, slots),
                 super::failure::arguments(*origin)
             )
             .unwrap();
@@ -529,10 +571,12 @@ fn emit_instruction(
             .unwrap();
         }
         Instruction::ArrayInitAddress { dest, value }
+        | Instruction::ArrayCapacity { dest, value }
         | Instruction::ArrayLength { dest, value }
         | Instruction::ArrayReleaseOwner { dest, value } => {
             let (ty, name) = match instruction {
                 Instruction::ArrayInitAddress { .. } => ("l", "init_address"),
+                Instruction::ArrayCapacity { .. } => ("l", "capacity"),
                 Instruction::ArrayLength { .. } => ("l", "length"),
                 _ => ("w", "release_owner_last"),
             };
@@ -544,8 +588,11 @@ fn emit_instruction(
             )
             .unwrap();
         }
-        Instruction::ArrayInitialized { value } | Instruction::ArrayManage { value, .. } => {
+        Instruction::ArrayOpenSlot { value }
+        | Instruction::ArrayInitialized { value }
+        | Instruction::ArrayManage { value, .. } => {
             let name = match instruction {
+                Instruction::ArrayOpenSlot { .. } => "open_slot",
                 Instruction::ArrayInitialized { .. } => "initialized",
                 Instruction::ArrayManage { retain: true, .. } => "retain_owner",
                 _ => "free_elements",

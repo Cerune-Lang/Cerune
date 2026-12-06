@@ -1,0 +1,185 @@
+use cerune_lang::{
+    ast::{ExprKind, Item, StmtKind},
+    compile, compile_to_ir,
+    format::{LetStyle, format},
+};
+
+const READINGS: &str = r#"
+const END: i64 = 3;
+fn sum(borrow values: [i64]) -> i64 {
+    mut total: i64 = 0;
+    for (value: infer in borrow values) { total = total + value; }
+    return total;
+}
+fn keep<T>(borrow values: [T]) -> [T] { return array_copy(values); }
+fn tail_sum(borrow values: [i64]) -> i64 {
+    return sum(borrow values[1 .. array_len(values)]);
+}
+mut readings: [i64] = array_copy([10,20,30]);
+print(sum(borrow readings[1 .. END]));
+fixed: [i64;3] = [10,20,30];
+print(tail_sum(borrow fixed));
+saved: [i64] = keep::<i64>(borrow readings[1 .. END]);
+readings[1] = 90;
+print(saved);
+"#;
+
+#[test]
+fn parse_format_and_check_borrowed_parameters_and_ranges() {
+    let ast = compile(READINGS).unwrap();
+    let Item::FunctionDefinition(sum) = &ast.items[1] else {
+        panic!()
+    };
+    let marker = sum.parameters[0].borrow.unwrap();
+    assert_eq!(&READINGS[marker.start()..marker.end()], "borrow");
+    let StmtKind::Print { value } = &ast.statement(1).kind else {
+        panic!()
+    };
+    let ExprKind::Call { arguments, .. } = &value.kind else {
+        panic!()
+    };
+    let ExprKind::BorrowSlice(slice) = &arguments[0].kind else {
+        panic!()
+    };
+    let [start, end] = slice.bounds.as_deref().unwrap();
+    assert_eq!(&READINGS[start.span.start()..end.span.end()], "1 .. END");
+    for style in [LetStyle::Preserve, LetStyle::Show, LetStyle::Hide] {
+        let formatted = format(READINGS, style).unwrap();
+        compile(&formatted).unwrap();
+        assert_eq!(format(&formatted, style).unwrap(), formatted);
+    }
+}
+
+fn rejects(src: &str, message: &str, excerpt: &str) {
+    let error = compile(src).unwrap_err();
+    let span = error.primary_span().unwrap();
+    assert!(error.message().contains(message), "{src}: {error:?}");
+    assert_eq!(&src[span.start()..span.end()], excerpt, "{src}: {error:?}");
+}
+
+#[test]
+fn a_borrowed_slice_can_be_read_and_explicitly_copied_but_cannot_escape() {
+    for body in [
+        "saved:infer=x;",
+        "return x;",
+        "print(x);",
+        "print([x]);",
+        "owned(x);",
+        "print(array_capacity(x));",
+        "print(array_append(x,1));",
+    ] {
+        rejects(
+            &format!(
+                "fn owned(a:[i64])->void{{}} fn f(borrow x:[i64])->[i64]{{{body}return array_copy(x);}}"
+            ),
+            "use array_copy",
+            "x",
+        );
+    }
+    for write in [
+        "x[0]=1;",
+        "array_reserve(x,4);",
+        "print(array_try_push(x,4));",
+    ] {
+        rejects(
+            &format!("fn f(borrow x:[i64])->void{{{write}}}"),
+            "borrowed array",
+            "x",
+        );
+    }
+    compile("fn f(borrow x:[[i64]])->[i64]{return x[0];}").unwrap();
+    compile("fn f(borrow x:[i64])->[i64]{return array_copy_range(x,0,array_len(x));}").unwrap();
+}
+
+#[test]
+fn function_calls_check_markers_element_types_and_argument_order() {
+    let prefix =
+        "fn view(borrow x:[i64],flag:bool)->i64{return array_len(x);} mut a:[i64]=array_copy([1]);";
+    for (arg, message, span) in [
+        ("a,true", "explicit borrow", "a"),
+        ("borrow a[true .. 1],true", "bounds must be i64", "true"),
+        ("borrow a[0 .. false],true", "bounds must be i64", "false"),
+        ("borrow a,array_try_push(a,1)", "borrowed array", "a"),
+        (
+            "borrow a[view(borrow a,array_try_push(a,1)) .. 1],true",
+            "borrowed array",
+            "a",
+        ),
+    ] {
+        rejects(&format!("{prefix}print(view({arg}));"), message, span);
+    }
+    rejects(
+        &format!("{prefix}b:[u8;1]=[1u8]; print(view(borrow b,true));"),
+        "elements of type i64",
+        "b",
+    );
+    rejects(
+        &format!("{prefix}n:i64=1; print(view(borrow n,true));"),
+        "requires an array",
+        "n",
+    );
+    rejects(
+        "fn f(x:[i64])->void{} a:[i64;1]=[1]; f(borrow a);",
+        "requires a borrowed slice parameter",
+        "borrow a",
+    );
+    compile("fn f(flag:bool,borrow x:[i64],borrow y:[i64])->void{} mut a:[i64]=array_copy([1]);f(array_try_push(a,2),borrow a,borrow a);array_reserve(a,3);").unwrap();
+}
+
+#[test]
+fn borrow_remains_an_ordinary_name_outside_the_marker_position() {
+    let src = "type borrow {n:i64} fn read(borrow:borrow)->i64{return borrow.n;} print(read(borrow{n:3}));";
+    assert_eq!(cerune_lang::run_ir(src).unwrap(), "3\n");
+    let src = "fn borrow(n:i64)->i64{return n;} print(borrow(4));";
+    assert_eq!(cerune_lang::run_vm(src).unwrap(), "4\n");
+}
+
+#[test]
+fn whole_dynamic_borrow_records_per_parameter_ownership() {
+    let src = "fn read(borrow a:[i64],n:i64)->i64{return a[n];} a:[i64]=array_copy([10,20]);print(read(borrow a,1));";
+    let program = compile_to_ir(src).unwrap();
+    let f = &program.function_definitions[0];
+    assert!(f.argument_ownership().borrows(0));
+    assert_eq!(f.parameters.len(), 3);
+    assert!(!f.argument_ownership().borrows(1)); // Two offsets describing the borrowed range.
+    assert!(!f.argument_ownership().borrows(2)); // The source parameter n.
+    let span = f.parameters[0].borrow.unwrap();
+    assert_eq!(&src[span.start()..span.end()], "borrow");
+    assert_eq!(cerune_lang::run_ir(src).unwrap(), "20\n");
+    assert_eq!(cerune_lang::run_vm(src).unwrap(), "20\n");
+}
+
+#[test]
+fn fixed_array_borrow_keeps_its_source_binding_and_range_in_hir() {
+    let src =
+        "fn read(borrow a:[i64])->i64{return array_len(a);} a:[i64;1]=[1]; print(read(borrow a));";
+    let ir = compile_to_ir(src).unwrap();
+    let text = cerune_lang::ir::text::emit(&ir);
+    assert!(text.contains("array.borrow-fixed(%a@"), "{text}");
+    assert_eq!(cerune_lang::run_ir(src).unwrap(), "1\n");
+    assert_eq!(cerune_lang::run_vm(src).unwrap(), "1\n");
+}
+
+#[test]
+fn imported_generic_slice_and_bound_diagnostics_keep_source_files() {
+    use cerune_lang::{modules, semantic};
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.ceru");
+    std::fs::write(
+        dir.path().join("part.ceru"),
+        "pub fn head<T>(borrow data:[T])->T{return data[0];} pub const END:i64=2;",
+    )
+    .unwrap();
+    let valid = r#"import "part.ceru" as p; a:[i64;3]=[10,20,30]; print(p::head::<i64>(borrow a[1 .. p::END]));"#;
+    std::fs::write(&entry, valid).unwrap();
+    let compiled = modules::load(&entry).unwrap();
+    semantic::check(&compiled.program).unwrap();
+    let invalid = valid.replace("p::END]", "false]");
+    std::fs::write(&entry, invalid).unwrap();
+    let compiled = modules::load(&entry).unwrap();
+    let error = semantic::check(&compiled.program).unwrap_err();
+    let span = error.primary_span().unwrap();
+    let (file, _) = compiled.source_position(span).unwrap();
+    assert!(file.name().ends_with("main.ceru"));
+    assert_eq!(&file.text()[span.start()..span.end()], "false");
+}

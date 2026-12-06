@@ -2,6 +2,12 @@
 
 [English](README.en.md)
 
+## 短い読取りで使う配列の容量
+
+[short_read.ceru](short_read.ceru) は `input.bin` を最大4バイト読みます。たとえば1バイトの `ff` を用意し、`cerune run examples/files/short_read.ceru --file-root <入力ディレクトリ> --array-heap-limit 40` を実行すると、読んだ長さ `1`、読取り用配列の容量 `4`、コピーの容量 `1`、編集後の配列 `[0]`、保存したコピー `[255]` の順に表示します。読取り用の4枠に32バイト、保存した1要素のコピーに8バイトを使います。空ファイルなら `0`、`4`、`0`、`[]`、`[]` です。
+
+[fill_reserved.ceru](fill_reserved.ceru) は `input.bin` を最大2バイト読み、`7` を2回追加します。1バイトの `ff` で試すと、1回目は `true`、2回目は `false`、結果は `[255, 7]` です。追加前に保存したコピーは `[255]` のままです。
+
 ## 指定位置に整数を書き込む
 
 [little_endian_fields.ceru](little_endian_fields.ceru) は `input.bin` のコピーに3つの値を書き、`fields.bin` として新規保存します。先頭を0バイト目として、1バイト目に `0x1234`、4バイト目に `0x89abcdef`、9バイト目に `0xfedcba9876543210` を書きます。各値の下位バイトから順に並べるため、最初の値は `34 12` と保存されます。

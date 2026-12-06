@@ -67,7 +67,7 @@ A zero-byte budget accepts empty files. A zero-file budget rejects the entry. Th
 
 File traversal also uses an explicit stack. Parsing a leaf in a 128-level import chain does not retain a Rust call frame for every ancestor. Registration order remains depth-first.
 
-IR construction keeps subprocess, file, and aggregate temporaries in separate helpers rather than every recursive expression frame. Existing Windows CLI tests continue to accept the expression-depth boundary and diagnose excess. This controls compilation stack use without changing the language execution call-depth limit.
+During HIR construction, unary, binary and logical operators need only their operands. The compiler creates temporaries for function calls, subprocesses, files and aggregates in the functions that lower those expressions. On Windows the debug CLI test runs `emit-ir` on a sum of 32 integers, which reaches the supported expression depth of 32. Runtime function calls use their own depth counter.
 
 ## Validation and follow-up
 

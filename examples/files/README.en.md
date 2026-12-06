@@ -2,6 +2,12 @@
 
 [日本語](README.md)
 
+## Array capacity during a short read
+
+[short_read.ceru](short_read.ceru) reads up to four bytes from `input.bin`. For a file containing the single byte `ff`, run `cerune run examples/files/short_read.ceru --file-root <input-directory> --array-heap-limit 40`. It prints the length `1`, the read buffer’s capacity `4`, the copy’s capacity `1`, the edited array `[0]`, and the saved copy `[255]`. The four reserved slots cost 32 bytes and the saved one-element copy costs eight. An empty file prints `0`, `4`, `0`, `[]`, and `[]`.
+
+[fill_reserved.ceru](fill_reserved.ceru) reads at most two bytes from `input.bin` and tries to append `7` twice. With the single input byte `ff`, the first call returns `true`, the second returns `false`, and the array contains `[255, 7]`. The copy saved before either call still contains `[255]`.
+
 ## Write integers at byte offsets
 
 [little_endian_fields.ceru](little_endian_fields.ceru) writes three values into a copy of `input.bin` and saves it as a new file, `fields.bin`. Counting from zero, it writes `0x1234` at offset 1, `0x89abcdef` at offset 4 and `0xfedcba9876543210` at offset 9. The least significant byte comes first, so the first value is stored as `34 12`.
