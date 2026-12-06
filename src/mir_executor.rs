@@ -324,21 +324,16 @@ pub fn run_connected<
     processes: Option<(&mut process::Processes<P>, usize)>,
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
-    run_configured(
+    run_with_resources(
         program,
         input,
         output,
-        files,
-        arguments,
-        processes,
+        crate::runtime::RunResources::new(files, arguments, processes),
         options,
-        #[cfg(feature = "sqlite")]
-        None,
     )
 }
 
-#[cfg(feature = "sqlite")]
-pub fn run_connected_with_database<
+pub fn run_with_resources<
     R: std::io::Read,
     W: std::io::Write,
     B: files::Backend,
@@ -347,33 +342,16 @@ pub fn run_connected_with_database<
     program: &mir::Program,
     input: &mut input::Input<R>,
     output: &mut output::Output<W>,
-    files: &mut files::Files<B>,
-    arguments: &Arguments,
-    processes: Option<(&mut process::Processes<P>, usize)>,
+    resources: crate::runtime::RunResources<'_, B, P>,
     options: RunOptions,
-    database: Option<(
-        &mut crate::runtime::db::sqlite::Database,
-        &mut Option<crate::runtime::db::Report>,
-    )>,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
-    run_configured(
-        program, input, output, files, arguments, processes, options, database,
-    )
-}
-
-fn run_configured<R: std::io::Read, W: std::io::Write, B: files::Backend, P: process::Backend>(
-    program: &mir::Program,
-    input: &mut input::Input<R>,
-    output: &mut output::Output<W>,
-    files: &mut files::Files<B>,
-    arguments: &Arguments,
-    processes: Option<(&mut process::Processes<P>, usize)>,
-    options: RunOptions,
-    #[cfg(feature = "sqlite")] database: Option<(
-        &mut crate::runtime::db::sqlite::Database,
-        &mut Option<crate::runtime::db::Report>,
-    )>,
-) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    let crate::runtime::RunResources {
+        files,
+        arguments,
+        processes,
+        #[cfg(feature = "sqlite")]
+        database,
+    } = resources;
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
     let executor = executor_for_resources(

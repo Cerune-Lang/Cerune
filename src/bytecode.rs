@@ -1761,6 +1761,49 @@ fn type_name(ty: &Type, program: &BytecodeProgram) -> String {
     }
 }
 
+pub(crate) fn runtime_types(types: &[crate::bytecode::TypeDefinition]) -> Vec<ir::TypeDefinition> {
+    fn ty(t: &crate::bytecode::Type) -> ir::Type {
+        use crate::bytecode::Type as B;
+        match t {
+            B::Bool => ir::Type::Bool,
+            B::String => ir::Type::String,
+            B::Integer(t) => ir::Type::Integer(*t),
+            B::F32 => ir::Type::F32,
+            B::F64 => ir::Type::F64,
+            B::Named(id) => ir::Type::Named(ir::TypeId(*id)),
+            B::Array { element, length } => ir::Type::Array {
+                element: Box::new(ty(element)),
+                length: *length,
+            },
+            B::DynamicArray { element } => ir::Type::DynamicArray {
+                element: Box::new(ty(element)),
+            },
+        }
+    }
+    types
+        .iter()
+        .enumerate()
+        .map(|(id, t)| ir::TypeDefinition {
+            id: ir::TypeId(id),
+            name: t.name.clone(),
+            variants: t.variants.clone(),
+            span: crate::source::Span::empty(0),
+            fields: t
+                .fields
+                .iter()
+                .enumerate()
+                .map(|(id, f)| ir::FieldDefinition {
+                    id: ir::FieldId(id),
+                    name: f.name.clone(),
+                    ty: ty(&f.ty),
+                    default: None,
+                    span: crate::source::Span::empty(0),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use crate::types::IntegerType;
@@ -1933,47 +1976,4 @@ mod tests {
         assert!(text.contains("0003  return.value"));
         assert!(text.contains("call 0 2  ; add"));
     }
-}
-
-pub(crate) fn runtime_types(types: &[crate::bytecode::TypeDefinition]) -> Vec<ir::TypeDefinition> {
-    fn ty(t: &crate::bytecode::Type) -> ir::Type {
-        use crate::bytecode::Type as B;
-        match t {
-            B::Bool => ir::Type::Bool,
-            B::String => ir::Type::String,
-            B::Integer(t) => ir::Type::Integer(*t),
-            B::F32 => ir::Type::F32,
-            B::F64 => ir::Type::F64,
-            B::Named(id) => ir::Type::Named(ir::TypeId(*id)),
-            B::Array { element, length } => ir::Type::Array {
-                element: Box::new(ty(element)),
-                length: *length,
-            },
-            B::DynamicArray { element } => ir::Type::DynamicArray {
-                element: Box::new(ty(element)),
-            },
-        }
-    }
-    types
-        .iter()
-        .enumerate()
-        .map(|(id, t)| ir::TypeDefinition {
-            id: ir::TypeId(id),
-            name: t.name.clone(),
-            variants: t.variants.clone(),
-            span: crate::source::Span::empty(0),
-            fields: t
-                .fields
-                .iter()
-                .enumerate()
-                .map(|(id, f)| ir::FieldDefinition {
-                    id: ir::FieldId(id),
-                    name: f.name.clone(),
-                    ty: ty(&f.ty),
-                    default: None,
-                    span: crate::source::Span::empty(0),
-                })
-                .collect(),
-        })
-        .collect()
 }
