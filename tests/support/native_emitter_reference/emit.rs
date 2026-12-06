@@ -236,7 +236,8 @@ fn emit_instruction(
         return;
     }
     match instruction {
-        Instruction::ProcessRun { .. }
+        Instruction::DatabaseRun { .. }
+        | Instruction::ProcessRun { .. }
         | Instruction::FileReadBytes { .. }
         | Instruction::FileWriteBytesNew { .. }
         | Instruction::FileReadText { .. }

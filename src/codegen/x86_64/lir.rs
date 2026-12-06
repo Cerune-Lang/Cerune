@@ -123,6 +123,7 @@ fn body(
         if matches!(
             i,
             Instruction::ProcessRun { .. }
+                | Instruction::DatabaseRun { .. }
                 | Instruction::ArgumentCount
                 | Instruction::ArgumentGet
                 | Instruction::ReadLine
@@ -269,27 +270,40 @@ fn body(
                 outcome_offset,
                 request_type,
                 outcome_type,
+            }
+            | DatabaseRun {
+                request_offset,
+                outcome_offset,
+                request_type,
+                outcome_type,
             } => {
+                let database = matches!(i, DatabaseRun { .. });
+                let operation = if database { "database" } else { "process" };
                 let request = layouts
                     .get(request_type.0)
-                    .ok_or_else(|| fail("missing process request type"))?;
+                    .ok_or_else(|| fail(&format!("missing {operation} request type")))?;
                 let outcome = layouts
                     .get(outcome_type.0)
-                    .ok_or_else(|| fail("missing process outcome type"))?;
+                    .ok_or_else(|| fail(&format!("missing {operation} outcome type")))?;
                 if request.slots == 0 || outcome.slots == 0 {
-                    return Err(fail("process aggregates must not be empty"));
+                    return Err(fail(&format!("{operation} aggregates must not be empty")));
                 }
                 let Origin::Source { span, .. } = origins[index] else {
                     unreachable!("checked I/O origin")
                 };
-                super::process::validate::validate(m, request_type.0, outcome_type.0, span)
-                    .map_err(fail)?;
+                if database {
+                    super::database::validate(&m.types, *request_type, *outcome_type)
+                        .map_err(fail)?;
+                } else {
+                    super::process::validate::validate(m, request_type.0, outcome_type.0, span)
+                        .map_err(fail)?;
+                }
                 stack(*request_offset, request.slots)?;
                 stack(*outcome_offset, outcome.slots)?;
                 let a = (-*request_offset) as usize;
                 let b = (-*outcome_offset) as usize;
                 if a < b + outcome.slots * 8 && b < a + request.slots * 8 {
-                    return Err(fail("process request and outcome overlap"));
+                    return Err(fail(&format!("{operation} request and outcome overlap")));
                 }
             }
             FileReadBytes { name_offset } | FileReadText { name_offset } => stack(*name_offset, 1)?,
@@ -465,6 +479,7 @@ fn body(
         if matches!(
             i,
             ProcessRun { .. }
+                | DatabaseRun { .. }
                 | ArgumentCount
                 | ArgumentGet
                 | ReadLine
@@ -482,6 +497,7 @@ fn body(
         if matches!(
             i,
             ProcessRun { .. }
+                | DatabaseRun { .. }
                 | FileReadBytes { .. }
                 | FileWriteBytesNew { .. }
                 | ArrayAllocate { .. }

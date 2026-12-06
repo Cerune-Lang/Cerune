@@ -592,7 +592,8 @@ impl Program {
             &mut |_| {},
         );
     }
-    pub(crate) fn first_database_span(&self) -> Option<Span> {
+    /// Returns the source span of the first database operation in traversal order.
+    pub fn first_database_span(&self) -> Option<Span> {
         let mut first = None;
         self.visit_database_runs(|e| {
             first.get_or_insert(e.span);

@@ -76,17 +76,11 @@ pub fn lower_with_argument_limits(
             for i in &b.instructions {
                 match &i.kind {
                     Kind::Assign {
-                        value: Op::DatabaseRun { .. },
-                        ..
-                    } => {
-                        return Err(mir::Error::new(
-                            "native lowering does not yet support db.run",
-                            i.origin,
-                        )
-                        .diagnostic());
-                    }
-                    Kind::Assign {
-                        value: Op::ArgumentCount | Op::ArgumentGet(_) | Op::ProcessRun { .. },
+                        value:
+                            Op::ArgumentCount
+                            | Op::ArgumentGet(_)
+                            | Op::ProcessRun { .. }
+                            | Op::DatabaseRun { .. },
                         ..
                     } => {
                         module.string_heap_limit = Some(program.string_heap_limit);
@@ -750,7 +744,19 @@ impl Lowerer<'_> {
                     self.push(Instruction::ArrayLength);
                 }
             },
-            Op::DatabaseRun { .. } => unreachable!("checked before lowering function body"),
+            Op::DatabaseRun {
+                request,
+                request_type,
+                outcome_type,
+            } => {
+                self.push(Instruction::DatabaseRun {
+                    request_offset: self.offset(*request),
+                    outcome_offset: self.offset(d),
+                    request_type: *request_type,
+                    outcome_type: *outcome_type,
+                });
+                return;
+            }
             Op::ProcessRun {
                 request,
                 request_type,

@@ -2,7 +2,7 @@
 
 [日本語](sqlite.ja.md)
 
-Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. Generated LLVM and QBE use the same runtime. Generated WAT uses the same SQLite adapter through the [reference host](wat-database-host.en.md). The Native connection is pending.
+Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. Generated LLVM and QBE use the same runtime. Generated WAT uses the same SQLite adapter through the [reference host](wat-database-host.en.md). Native `emit-lir` displays `DatabaseRun` with the request and outcome type IDs, stack offsets, MIR instruction and source location, including with `--ssa`. SQLite execution from ASM and Object is pending.
 
 ### Try a SELECT
 

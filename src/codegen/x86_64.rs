@@ -4,6 +4,7 @@ mod array;
 mod call;
 mod conversion;
 mod data;
+mod database;
 mod emit;
 #[cfg(test)]
 #[path = "../../tests/support/native_emitter_reference/mod.rs"]
@@ -141,6 +142,7 @@ pub fn build_program_for_execution(
     trace: bool,
 ) -> Result<NativeProgram, Diagnostic> {
     lir::validate(module)?;
+    database::check_machine_support(module)?;
     Ok(emit::build_configured(
         module,
         annotate_origins,

@@ -134,6 +134,13 @@ pub enum FloatConstant {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
+    /// Evaluated SQL batch and destination for the transaction outcome.
+    DatabaseRun {
+        request_offset: isize,
+        outcome_offset: isize,
+        request_type: crate::ir::TypeId,
+        outcome_type: crate::ir::TypeId,
+    },
     /// One evaluated request and the complete aggregate destination.
     ProcessRun {
         request_offset: isize,

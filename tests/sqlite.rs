@@ -649,10 +649,10 @@ fn database_operation_is_rejected_by_routes_without_a_database_connection() {
         .to_ir()
         .unwrap();
     for diagnostic in [
-        codegen::x86_64::lower_mir_with_call_limit(
+        codegen::x86_64::emit_asm_from_mir(
             &mir::lower(&hir).unwrap(),
             codegen::x86_64::Target::X86_64UnknownLinuxGnu,
-            128.try_into().unwrap(),
+            true,
         )
         .unwrap_err(),
         codegen::c::emit_c(&hir).unwrap_err(),

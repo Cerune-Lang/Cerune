@@ -2,7 +2,7 @@
 
 [English](sqlite.en.md)
 
-Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VM は同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。生成 LLVM と生成 QBE も同じ runtime を使います。生成 WAT は[参照ホスト](wat-database-host.ja.md)を通して同じ SQLite に接続します。Native からの接続は今後の作業です。
+Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VM は同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。生成 LLVM と生成 QBE も同じ runtime を使います。生成 WAT は[参照ホスト](wat-database-host.ja.md)を通して同じ SQLite に接続します。Native の `emit-lir` では、`DatabaseRun` に要求と結果の型 ID、スタック上の格納位置、対応する MIR 命令とソース位置が表示されます。`--ssa` を指定した場合も確認できます。ASM・Object からの SQLite 実行は今後の作業です。
 
 ### SELECT を試す
 
