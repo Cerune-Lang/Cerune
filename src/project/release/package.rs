@@ -146,6 +146,9 @@ fn archive_round_trip(
     extracted: &Path,
 ) -> io::Result<()> {
     let mut tar = tar::Builder::new(GzEncoder::new(output.as_file_mut(), Compression::fast()));
+    // The checksum inventory describes file bytes. Some filesystems report zero
+    // allocated blocks for short files that still contain inline data.
+    tar.sparse(false);
     for name in files.iter().map(|(_, name)| *name).chain(["SHA256SUMS"]) {
         tar.append_path_with_name(packed.join(name), name)?;
     }
@@ -153,4 +156,55 @@ fn archive_round_trip(
     output.rewind()?;
     fs::create_dir(extracted)?;
     tar::Archive::new(GzDecoder::new(output.as_file_mut())).unpack(extracted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn archive_preserves_small_files_and_zero_filled_ranges_as_ordinary_entries() {
+        let scratch = tempfile::tempdir().unwrap();
+        let packed = scratch.path().join("packed");
+        let extracted = scratch.path().join("extracted");
+        fs::create_dir(&packed).unwrap();
+        fs::write(packed.join("note"), b"linked\n").unwrap();
+        fs::write(packed.join("SHA256SUMS"), b"checksums\n").unwrap();
+        let mut file = fs::File::create(packed.join("image")).unwrap();
+        file.set_len(64 * 1024).unwrap();
+        file.seek(io::SeekFrom::End(-1)).unwrap();
+        file.write_all(&[42]).unwrap();
+        drop(file);
+
+        let mut archive = NamedTempFile::new_in(scratch.path()).unwrap();
+        archive_round_trip(
+            &packed,
+            &[("", "note"), ("", "image")],
+            &mut archive,
+            &extracted,
+        )
+        .unwrap();
+        archive.rewind().unwrap();
+        let mut reader = tar::Archive::new(GzDecoder::new(archive.as_file_mut()));
+        let mut names = Vec::new();
+        for entry in reader.entries().unwrap() {
+            let mut entry = entry.unwrap();
+            let name = entry.path().unwrap().into_owned();
+            assert!(entry.header().entry_type().is_file(), "{}", name.display());
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, fs::read(packed.join(&name)).unwrap());
+            assert_eq!(bytes, fs::read(extracted.join(&name)).unwrap());
+            names.push(name);
+        }
+        assert_eq!(
+            names,
+            [
+                Path::new("note"),
+                Path::new("image"),
+                Path::new("SHA256SUMS")
+            ]
+        );
+    }
 }
