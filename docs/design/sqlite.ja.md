@@ -54,10 +54,12 @@ target/query --cerune-runtime-v1 --db-config db.json --
 
 **Windows x64 (MSVC / Windows SDK)**
 
+同梱の SQLite は DLL 版の C ランタイムを使います。生成 C も同じ設定でコンパイルし、リンク時に `msvcrt.lib` を選びます。
+
 ```powershell
 cargo rustc --locked --lib --features sqlite-c-abi --target x86_64-pc-windows-msvc --crate-type staticlib
 cargo run --quiet -- emit-c examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.c
-clang -std=c11 -D_CRT_SECURE_NO_WARNINGS target/query.c target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+clang -std=c11 -fms-runtime-lib=dll -D_CRT_SECURE_NO_WARNINGS target/query.c target/x86_64-pc-windows-msvc/debug/cerune_lang.lib '-Wl,/nodefaultlib:libcmt' -lmsvcrt -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
 .\target\query.exe --cerune-runtime-v1 --db-config db.json --
 ```
 
@@ -79,7 +81,7 @@ target/query --cerune-runtime-v1 --db-config db.json --
 
 ```powershell
 cargo run --quiet -- emit-llvm examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.ll
-clang target/query.ll target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+clang target/query.ll target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions '-Wl,/nodefaultlib:libcmt' -lmsvcrt -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
 .\target\query.exe --cerune-runtime-v1 --db-config db.json --
 ```
 
@@ -101,7 +103,7 @@ target/query --cerune-runtime-v1 --db-config db.json --
 ```powershell
 cargo run --quiet -- emit-qbe examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.ssa
 qbe -t amd64_win -o target/query.s target/query.ssa
-clang target/query.s target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+clang target/query.s target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions '-Wl,/nodefaultlib:libcmt' -lmsvcrt -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
 .\target\query.exe --cerune-runtime-v1 --db-config db.json --
 ```
 
@@ -130,7 +132,7 @@ target/query --cerune-runtime-v1 --db-config db.json --
 
 ```powershell
 cargo run --quiet -- emit-obj examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.obj
-clang target/query.obj target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+clang target/query.obj target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -llegacy_stdio_definitions '-Wl,/nodefaultlib:libcmt' -lmsvcrt -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
 .\target\query.exe --cerune-runtime-v1 --db-config db.json --
 ```
 
