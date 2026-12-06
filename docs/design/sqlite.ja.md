@@ -206,3 +206,13 @@ Cerune プログラムでは `db::Outcome.results` から完了した文の行�
 今後、名前付き SQL は呼出し前に名前を SQL へ解決して既存の文・bind 処理に渡せます。クエリプランや SQLite VM 命令を残す場合は、呼出し側が選ぶ取得操作を追加し、元の SQL のダイジェストと出自に結び付けます。DB を読む処理と保存済み記録を表示する処理は、それぞれの入口から呼びます。Cerune 自身による SQL 処理系は将来の比較候補です。
 
 [SQLite のトランザクション](https://www.sqlite.org/lang_transaction.html) · [SQLite の操作許可](https://www.sqlite.org/c3ref/set_authorizer.html)
+
+## TCPで受け取ったバイトを保存する
+
+[tcp_blob.ceru](../../examples/sqlite/tcp_blob.ceru) は、接続先 `peer` から4バイトを受け取り、SQLの `?1` にBLOBとして渡します。コミットが成功すると同じ4バイトを返信します。
+
+1. DBに `CREATE TABLE packets(payload BLOB NOT NULL)` でテーブルを作り、`db.json` でそのDBの読取り・書込みを許可します。
+2. `tcp.json` に試験用サーバーのIP・ポートを `peer` として登録し、送受信を各4バイト許可します。サーバーは接続後に4バイト送って返信を待ちます。
+3. `cerune run examples/sqlite/tcp_blob.ceru --db-config db.json --tcp-config tcp.json` を実行します。
+
+[Windows・Linuxの比較試験](../../tests/sqlite/tcp_blob.rs)では、HIR・MIR・SSA・VMごとに空のテーブルを作ります。送信した `00 FF 0D 0A` が返信と保存した行の両方に残ること、書込みが許可されない場合と2バイトでEOFになった場合はテーブルが空のままで返信が0バイトであることを確かめます。

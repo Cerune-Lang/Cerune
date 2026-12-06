@@ -62,6 +62,7 @@ fn configured(
     limit: Option<std::num::NonZeroU32>,
     trace: bool,
 ) -> Result<String, Diagnostic> {
+    crate::codegen::support::reject_tcp(program, "C")?;
     if target.is_none()
         && let Some(span) = program.first_database_span()
     {

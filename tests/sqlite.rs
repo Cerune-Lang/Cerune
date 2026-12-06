@@ -787,3 +787,6 @@ print("done");
 
 #[path = "sqlite/project.rs"]
 mod project;
+
+#[path = "sqlite/tcp_blob.rs"]
+mod tcp_blob;

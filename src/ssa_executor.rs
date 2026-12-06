@@ -288,12 +288,13 @@ pub fn run_with_resources<
         files,
         arguments,
         processes,
+        network,
         #[cfg(feature = "sqlite")]
         database,
     } = resources;
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
-    let executor = executor_for_resources(
+    let mut executor = executor_for_resources(
         program,
         output,
         Some(input),
@@ -303,8 +304,7 @@ pub fn run_with_resources<
         Some(options.call_depth_limit),
     );
     #[cfg(feature = "sqlite")]
-    let executor = {
-        let mut executor = executor;
+    {
         executor.state.database =
             database.map(
                 |(db, last_report)| crate::runtime::db::language_values::Connection {
@@ -312,8 +312,8 @@ pub fn run_with_resources<
                     last_report,
                 },
             );
-        executor
-    };
+    }
+    executor.state.network = network;
     let (result, trace) = executor.run(options.trace_event_limit);
     (result.map(|_| ()), trace)
 }

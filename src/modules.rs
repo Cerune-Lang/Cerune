@@ -305,6 +305,7 @@ fn visit(
                     | "std:fs"
                     | "std:fs::bytes"
                     | "std:process"
+                    | "std:net::tcp"
                     | "std:process::run"
             ) {
                 return Err(Diagnostic::new(
@@ -330,6 +331,7 @@ fn visit(
                 let (identifier, text) = match import.path.as_str() {
                     "std:db::run" => ("std:db::run", include_str!("standard/db_run.ceru")),
                     "std:db" => ("std:db", include_str!("standard/db.ceru")),
+                    "std:net::tcp" => ("std:net::tcp", include_str!("standard/net_tcp.ceru")),
                     "std:process::run" => (
                         "std:process::run",
                         include_str!("standard/process_run.ceru"),
@@ -351,6 +353,13 @@ fn visit(
                         let internal = match (identifier, name.as_str()) {
                             ("std:db::run", "__cerune_db_run") => Some("$db_run"),
                             ("std:process::run", "__cerune_process_run") => Some("$process_run"),
+                            ("std:net::tcp", "__cerune_tcp_connect") => Some("$tcp_connect"),
+                            ("std:net::tcp", "__cerune_tcp_send") => Some("$tcp_send"),
+                            ("std:net::tcp", "__cerune_tcp_receive") => Some("$tcp_receive"),
+                            ("std:net::tcp", "__cerune_tcp_receive_exact") => {
+                                Some("$tcp_receive_exact")
+                            }
+                            ("std:net::tcp", "__cerune_tcp_disconnect") => Some("$tcp_disconnect"),
                             ("std:fs::bytes", "__cerune_file_read_bytes") => {
                                 Some("$file_read_bytes")
                             }

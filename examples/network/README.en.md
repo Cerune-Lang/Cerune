@@ -1,0 +1,17 @@
+# TCP client
+
+[日本語](README.md)
+
+[echo.ceru](echo.ceru) connects to the registered peer named `echo`. The peer sends a greeting, waits for the client's four bytes, then echoes them.
+
+```text
+server → 2A          → receive("echo", 100) returns one byte
+server ← 00 FF 0D 0A ← send
+server → 00 FF 0D 0A → receive_exact("echo", 4) returns four bytes
+```
+
+Run `cargo test --test tcp_client` to start a local peer and run the example on HIR, MIR, SSA and VM. The tests also cover a peer that finishes sending after two bytes. To use your own peer, implement the exchange above and register its IP address and port. [Sample configuration](../../docs/design/tcp-client.en.md)
+
+```sh
+cerune run examples/network/echo.ceru --tcp-config tcp.json
+```

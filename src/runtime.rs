@@ -5,6 +5,7 @@ pub mod db;
 pub mod files;
 pub mod float_output;
 pub mod input;
+pub mod net;
 pub(crate) mod numeric;
 pub mod output;
 pub mod process;
@@ -112,6 +113,7 @@ impl RuntimeFailure {
 /// Files, command-line arguments and explicitly opened services for one execution.
 pub struct RunResources<'a, B, P> {
     pub files: &'a mut files::Files<B>,
+    pub network: Option<&'a mut net::Network>,
     pub arguments: &'a arguments::Arguments,
     pub processes: Option<(&'a mut process::Processes<P>, usize)>,
     #[cfg(feature = "sqlite")]
@@ -127,6 +129,7 @@ impl<'a, B, P> RunResources<'a, B, P> {
             files,
             arguments,
             processes,
+            network: None,
             #[cfg(feature = "sqlite")]
             database: None,
         }

@@ -467,6 +467,9 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
         cerune_ir::ExprKind::DatabaseRun { request } => ExprKind::DatabaseRun {
             request: Box::new(lower_expr(request)),
         },
+        cerune_ir::ExprKind::Tcp { .. } => {
+            unreachable!("TCP operations are checked before lowering")
+        }
         cerune_ir::ExprKind::ProcessRun { request } => ExprKind::ProcessRun {
             request: Box::new(lower_expr(request)),
         },
@@ -731,7 +734,8 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
             | cerune_ir::ExprKind::ConvertNumeric { value: base, .. }
             | cerune_ir::ExprKind::ConvertInteger { value: base, .. }
             | cerune_ir::ExprKind::Unary { value: base, .. } => visit_expr(base, types),
-            cerune_ir::ExprKind::Call { arguments, .. } => {
+            cerune_ir::ExprKind::Tcp { arguments, .. }
+            | cerune_ir::ExprKind::Call { arguments, .. } => {
                 for argument in arguments {
                     visit_expr(argument, types);
                 }

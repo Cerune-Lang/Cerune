@@ -27,17 +27,21 @@ impl Application {
         root: Option<PathBuf>,
         processes: bool,
         database: bool,
+        tcp: bool,
     ) -> Result<Loaded, String> {
         if let Some(name) = &self.saved_grant {
             if database {
                 return Err("saved file grants cannot connect a database".into());
+            }
+            if tcp {
+                return Err("saved file grants cannot connect TCP endpoints".into());
             }
             #[cfg(any(target_os = "linux", windows))]
             return saved_grants::run(name, &self, root.as_deref(), processes);
             #[cfg(not(any(target_os = "linux", windows)))]
             return Err(format!("saved file grant {name} requires Windows or Linux"));
         }
-        let (source, requests) = self.load(root.is_some(), processes, database)?;
+        let (source, requests) = self.load(root.is_some(), processes, database, tcp)?;
         Ok(Loaded {
             source,
             requests,
@@ -50,10 +54,11 @@ impl Application {
         files: bool,
         processes: bool,
         database: bool,
+        tcp: bool,
     ) -> Result<(Compilation, Option<Requests>), String> {
         let list = project::read_targets(&self.manifest)?;
         let policy = list.run_permissions(&self.manifest, &self.name)?;
-        let attaching = files || processes || database;
+        let attaching = files || processes || database || tcp;
         if database
             && policy
                 .as_ref()
@@ -61,6 +66,11 @@ impl Application {
         {
             return Err(
                 "application requests no database connection in Cerune.permissions.toml".into(),
+            );
+        }
+        if tcp && policy.is_none() {
+            return Err(
+                "project TCP connections require tcp-targets in Cerune.permissions.toml".into(),
             );
         }
         if self.permissions_sha256.is_some() || (policy.is_some() && attaching) {
@@ -75,6 +85,9 @@ impl Application {
         if let Some(request) = &requests {
             if files && request.file_read.is_empty() && request.file_create.is_empty() {
                 return Err("application requests no runtime files".into());
+            }
+            if tcp && request.tcp_targets.is_empty() {
+                return Err("application requests no TCP targets".into());
             }
             if processes && request.process_targets.is_empty() {
                 return Err("application requests no process targets".into());
@@ -427,6 +440,7 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
             for (label, names) in [
                 ("file-read", policy.requests.file_read),
                 ("file-create", policy.requests.file_create),
+                ("tcp-target", policy.requests.tcp_targets),
                 ("process-target", policy.requests.process_targets),
             ] {
                 for name in names {

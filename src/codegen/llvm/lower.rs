@@ -753,6 +753,9 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
+            cerune_ir::ExprKind::Tcp { .. } => {
+                unreachable!("TCP operations are checked before lowering")
+            }
             cerune_ir::ExprKind::DatabaseRun { request }
             | cerune_ir::ExprKind::ProcessRun { request } => {
                 let request = self.lower_expr(request);

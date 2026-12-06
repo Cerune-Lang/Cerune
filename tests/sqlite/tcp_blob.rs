@@ -1,0 +1,128 @@
+use super::database_directory;
+use rusqlite::Connection;
+use serde_json::json;
+use std::{
+    fs,
+    io::{Read, Write},
+    net::{Shutdown, TcpListener},
+    path::Path,
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
+
+const PACKET: [u8; 4] = [0, 255, 13, 10];
+
+fn stored(path: &Path) -> Vec<Vec<u8>> {
+    let db = Connection::open(path).unwrap();
+    db.prepare("SELECT payload FROM packets ORDER BY rowid")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn tcp_reply_follows_sqlite_commit_on_each_route() {
+    for route in [
+        &["run"][..],
+        &["run-mir"],
+        &["run-mir", "--ssa"],
+        &["run-vm"],
+    ] {
+        for (input, write, stdout) in [
+            (&PACKET[..], true, "4\nOk{}\n"),
+            (&PACKET[..], false, "permission-denied\nOk{}\n"),
+            (&PACKET[..2], true, "short packet\nOk{}\n"),
+        ] {
+            let dir = database_directory();
+            let path = dir.path().join("test.sqlite");
+            Connection::open(&path)
+                .unwrap()
+                .execute("CREATE TABLE packets(payload BLOB NOT NULL)", [])
+                .unwrap();
+            let db = dir.path().join("db.json");
+            fs::write(
+                &db,
+                json!({"schema":"cerune-sqlite-config-v1","path":path,
+                "permissions":{"read":true,"write":write,"ddl":false},
+                "limits":{"statements":1,"sql_bytes":256,"parameters":1,"parameter_bytes":8,
+                "rows":4,"cells":4,"result_bytes":64,"work_units":100}})
+                .to_string(),
+            )
+            .unwrap();
+            let tcp = dir.path().join("tcp.json");
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            fs::write(
+                &tcp,
+                json!({"schema":"cerune-tcp-config-v1","endpoints":[{
+                "name":"peer","address":listener.local_addr().unwrap(),"send_bytes":4,
+                "receive_bytes":4,"timeout_ms":3000}]})
+                .to_string(),
+            )
+            .unwrap();
+            let expected = if write && input.len() == 4 {
+                &PACKET[..]
+            } else {
+                &[]
+            };
+            thread::scope(|scope| {
+                let peer = scope.spawn(|| {
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    let mut socket = loop {
+                        match listener.accept() {
+                            Ok((socket, _)) => break socket,
+                            Err(e)
+                                if e.kind() == std::io::ErrorKind::WouldBlock
+                                    && Instant::now() < deadline =>
+                            {
+                                thread::sleep(Duration::from_millis(5))
+                            }
+                            Err(e) => panic!("waiting for {route:?}: {e}"),
+                        }
+                    };
+                    socket.set_nonblocking(false).unwrap();
+                    socket
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    socket.write_all(input).unwrap();
+                    socket.shutdown(Shutdown::Write).unwrap();
+                    if !expected.is_empty() {
+                        let mut reply = [0; 4];
+                        socket.read_exact(&mut reply).unwrap();
+                        assert_eq!(reply, PACKET);
+                        assert_eq!(stored(&path), [PACKET.to_vec()]);
+                    }
+                    let mut extra = [0];
+                    assert_eq!(socket.read(&mut extra).unwrap(), 0);
+                });
+                let result = Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .arg(route[0])
+                    .arg(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/examples/sqlite/tcp_blob.ceru"
+                    ))
+                    .args(&route[1..])
+                    .arg("--db-config")
+                    .arg(&db)
+                    .arg("--tcp-config")
+                    .arg(&tcp)
+                    .output()
+                    .unwrap();
+                assert!(
+                    result.status.success(),
+                    "{route:?}: {}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                assert_eq!(result.stdout, stdout.as_bytes(), "{route:?}");
+                assert!(result.stderr.is_empty());
+                peer.join().unwrap();
+            });
+            if expected.is_empty() {
+                assert!(stored(&path).is_empty());
+            }
+        }
+    }
+}

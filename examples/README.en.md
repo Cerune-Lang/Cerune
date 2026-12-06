@@ -25,6 +25,7 @@ Normal examples are the `.ceru` files in this directory.
 | [stdin](stdin/README.en.md) | Actual stdin lines/blank lines/EOF, prompt flush, UTF-8 byte counts; compared across routes |
 | [io_protocol](io_protocol/README.en.md) | Output/evaluation order, explicit flush, and scripted input; distinguish EOF, empty lines, and failure (no stdin) |
 | [ir_stages](ir_stages/README.en.md) | Execute short circuits, loops, and calls; observe HIR→MIR→LIR→Native lowering and target-specific ABI |
+| [network](network/README.en.md) | Read a greeting from a named TCP peer, send four bytes, and check the reply for early EOF |
 | [process_execution](process_execution/README.en.md) | Call an explicitly registered child; receive output, exit status, and failures as values and continue |
 | [process_results](process_results/README.en.md) | Construct subprocess result values; handle nonzero exit, partial output, cleanup, and copies. Does not launch a process |
 | [modules](modules/README.en.md) | Imports, single-file comparison, and expected failures |
@@ -131,6 +132,7 @@ Integer overflow stops execution; values never wrap. Convert explicitly with `i6
 | SQL values and rows | [sqlite_values.ceru](sqlite_values.ceru) | Build the five parameters for an SQL statement and match null, integer, real, text and blob values |
 | SQLite SELECT | [query.ceru](sqlite/query.ceru) | Bind five values and read the returned row in IR, MIR, SSA, the VM, generated C, LLVM, QBE, WAT, or Native. [Connection settings](../docs/design/sqlite.en.md) |
 | Count tables in a selected DB | [table_count.ceru](sqlite/app/table_count.ceru) | A registered application runs a read-only query with permissions reviewed in `project plan`. [Run by name](../docs/design/sqlite.en.md#run-a-registered-application-by-name) |
+| Save a four-byte TCP packet to SQLite | [tcp_blob.ceru](sqlite/tcp_blob.ceru) | Insert the bytes from `peer` into `packets(payload BLOB)` and echo them after commit |
 | Product `type Point { ... }` | [product-point.ceru](product-point.ceru), [product_arrays.ceru](product_arrays.ceru) | fields, defaults, and arrays of products |
 | Nested arrays and products | [function_values.ceru](function_values.ceru), [u64_values.ceru](u64_values.ceru), [string_lookup.ceru](string_lookup.ceru) | combining numbers or strings and passing values to functions |
 | Fixed capacity and used length | [bounded_sequence.ceru](bounded_sequence.ceru) | Empty/full/invalid lengths; a capacity-four value, not a dynamic array |

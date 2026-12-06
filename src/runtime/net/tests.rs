@@ -1,0 +1,347 @@
+use super::*;
+use crate::{
+    ir::NodeId,
+    source::{SourceId, Span},
+};
+use std::{
+    net::{Shutdown, TcpListener},
+    thread,
+};
+
+fn origin(node: usize) -> Origin {
+    Origin {
+        node_id: NodeId(node),
+        span: Span::in_source(SourceId::from_index(2), 7, 15),
+    }
+}
+
+fn endpoint(listener: &TcpListener) -> Endpoint {
+    Endpoint {
+        name: "echo".into(),
+        address: listener.local_addr().unwrap(),
+        timeout_ms: NonZeroU32::new(5000).unwrap(),
+        send_bytes: Some(8),
+        receive_bytes: Some(8),
+    }
+}
+
+#[test]
+fn config_uses_named_socket_addresses_and_explicit_limits() {
+    let config = r#"{
+  "schema": "cerune-tcp-config-v1",
+  "endpoints": [
+    { "name": "echo", "address": "127.0.0.1:7000", "timeout_ms": 2000,
+      "send_bytes": 1024, "receive_bytes": 4096 }
+  ]
+}"#;
+    let mut net = Network::from_config(config.as_bytes()).unwrap();
+    assert_eq!(
+        net.execute("echo", Request::Receive(4097), origin(0))
+            .report
+            .failure,
+        Some(Failure::ByteLimit)
+    );
+    assert_eq!(
+        net.execute("echo", Request::Receive(4096), origin(0))
+            .report
+            .failure,
+        Some(Failure::NotConnected)
+    );
+    for (from, to) in [
+        ("127.0.0.1:7000", "localhost:7000"),
+        ("127.0.0.1:7000", "127.0.0.1:0"),
+        ("2000", "0"),
+        ("tcp-config-v1", "tcp-config-v2"),
+        ("send_bytes", "send_byte"),
+    ] {
+        assert!(
+            Network::from_config(config.replace(from, to).as_bytes()).is_err(),
+            "{to}"
+        );
+    }
+    let mut receive_only = Network::from_config(config.replace("1024", "null").as_bytes()).unwrap();
+    assert_eq!(
+        receive_only
+            .execute("echo", Request::Send(&[]), origin(1))
+            .report
+            .failure,
+        Some(Failure::PermissionDenied)
+    );
+    assert!(Network::from_config(&vec![b' '; Network::MAX_CONFIG_BYTES + 1]).is_err());
+}
+
+#[test]
+fn split_binary_reply_eof_and_reconnect() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut net = Network::new(vec![endpoint(&listener)]).unwrap();
+    let peer = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut got = [0; 3];
+        stream.read_exact(&mut got).unwrap();
+        assert_eq!(got, [0, 255, 10]);
+        stream.write_all(&[0, 255]).unwrap();
+        stream.write_all(b"\r\n!").unwrap();
+        stream.shutdown(Shutdown::Write).unwrap();
+        stream.read_exact(&mut got[..1]).unwrap();
+        assert_eq!(got[0], 42);
+        let (mut second, _) = listener.accept().unwrap();
+        second.write_all(b"B").unwrap();
+    });
+    let c = net.execute("echo", Request::Connect, origin(1)).report;
+    assert_eq!(c.failure, None);
+    assert_eq!(c.endpoint, Some(0));
+    assert_eq!(c.origin, origin(1));
+    assert_eq!(net.last_report(), Some(&c));
+    assert_eq!(net.last_report(), Some(&c));
+    assert_eq!(
+        net.execute("echo", Request::Connect, origin(2))
+            .report
+            .failure,
+        Some(Failure::AlreadyConnected)
+    );
+    let sent = net
+        .execute("echo", Request::Send(&[0, 255, 10]), origin(3))
+        .report;
+    assert_eq!((sent.transferred, sent.failure), (3, None));
+    let empty = net.execute("echo", Request::Receive(0), origin(4));
+    assert!(empty.bytes.is_empty() && !empty.report.eof && empty.report.failure.is_none());
+    let first = net.execute("echo", Request::ReceiveExact(4), origin(5));
+    assert_eq!(first.bytes, [0, 255, 13, 10]);
+    assert!(!first.report.eof);
+    let rest = net.execute("echo", Request::ReceiveExact(4), origin(6));
+    assert_eq!(rest.bytes, b"!");
+    assert_eq!(
+        (
+            rest.report.requested,
+            rest.report.transferred,
+            rest.report.eof,
+            rest.report.failure
+        ),
+        (4, 1, true, None)
+    );
+    assert!(
+        net.execute("echo", Request::Receive(1), origin(7))
+            .report
+            .eof
+    );
+    assert_eq!(
+        net.execute("echo", Request::Send(&[42]), origin(8))
+            .report
+            .transferred,
+        1
+    );
+    assert_eq!(
+        net.execute("echo", Request::Disconnect, origin(9))
+            .report
+            .failure,
+        None
+    );
+    assert_eq!(
+        net.execute("echo", Request::Receive(1), origin(10))
+            .report
+            .failure,
+        Some(Failure::NotConnected)
+    );
+    assert_eq!(
+        net.execute("echo", Request::Connect, origin(11))
+            .report
+            .failure,
+        None
+    );
+    let exact = net.execute("echo", Request::Receive(1), origin(12));
+    assert_eq!(exact.bytes, b"B");
+    assert!(!exact.report.eof); // Reading exactly one byte never probes for a second.
+    assert_eq!(
+        net.execute("echo", Request::Disconnect, origin(13))
+            .report
+            .failure,
+        None
+    );
+    peer.join().unwrap();
+}
+
+#[test]
+fn receive_returns_while_the_peer_waits_for_our_reply() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut ep = endpoint(&listener);
+    ep.receive_bytes = Some(100);
+    let mut net = Network::new(vec![ep]).unwrap();
+    assert_eq!(
+        net.execute("echo", Request::Connect, origin(0))
+            .report
+            .failure,
+        None
+    );
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    peer.write_all(b"abc").unwrap();
+    let mut received = Vec::new();
+    while received.len() < 3 {
+        let fragment = net.execute("echo", Request::Receive(100), origin(1));
+        assert_eq!(fragment.report.operation, Operation::Receive);
+        assert_eq!(fragment.report.requested, 100);
+        assert_eq!(fragment.report.transferred, fragment.bytes.len() as u64);
+        assert!(
+            !fragment.bytes.is_empty() && !fragment.report.eof && fragment.report.failure.is_none()
+        );
+        received.extend_from_slice(&fragment.bytes);
+    }
+    assert_eq!(received, b"abc");
+    assert_eq!(
+        net.execute("echo", Request::Send(b"!"), origin(2))
+            .report
+            .transferred,
+        1
+    );
+    let mut ack = [0; 1];
+    peer.read_exact(&mut ack).unwrap();
+    assert_eq!(ack, *b"!");
+    peer.shutdown(Shutdown::Write).unwrap();
+    let end = net.execute("echo", Request::ReceiveExact(2), origin(3));
+    assert_eq!(end.report.operation, Operation::ReceiveExact);
+    assert!(end.bytes.is_empty() && end.report.eof && end.report.failure.is_none());
+}
+
+#[test]
+fn one_receive_joins_more_than_one_socket_buffer_without_lookahead() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut ep = endpoint(&listener);
+    ep.receive_bytes = Some(16385);
+    let mut net = Network::new(vec![ep]).unwrap();
+    assert_eq!(
+        net.execute("echo", Request::Connect, origin(0))
+            .report
+            .failure,
+        None
+    );
+    let (mut peer, _) = listener.accept().unwrap();
+    let payload: Vec<u8> = (0..16385).map(|n| (n % 251) as u8).collect();
+    peer.write_all(&payload).unwrap();
+    let out = net.execute("echo", Request::ReceiveExact(16385), origin(1));
+    assert_eq!(
+        (out.report.transferred, out.report.eof, out.report.failure),
+        (16385, false, None)
+    );
+    assert_eq!(out.bytes, payload);
+    peer.shutdown(Shutdown::Write).unwrap();
+    assert!(
+        net.execute("echo", Request::Receive(1), origin(2))
+            .report
+            .eof
+    );
+}
+
+#[test]
+fn denied_and_oversize_operations_do_not_touch_the_peer() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut ep = endpoint(&listener);
+    assert!(Network::new(vec![ep.clone(), ep.clone()]).is_err());
+    ep.send_bytes = None;
+    let mut net = Network::new(vec![ep]).unwrap();
+    assert_eq!(
+        net.execute("127.0.0.1", Request::Connect, origin(0))
+            .report
+            .failure,
+        Some(Failure::Unregistered)
+    );
+    assert_eq!(
+        net.execute("echo", Request::Disconnect, origin(1))
+            .report
+            .failure,
+        Some(Failure::NotConnected)
+    );
+    assert_eq!(
+        net.execute("echo", Request::Connect, origin(2))
+            .report
+            .failure,
+        None
+    );
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    peer.write_all(b"x").unwrap();
+    let refused = net.execute("echo", Request::Send(b"secret"), origin(3));
+    assert_eq!(
+        (refused.report.failure, refused.report.transferred),
+        (Some(Failure::PermissionDenied), 0)
+    );
+    let large = net.execute("echo", Request::Receive(u64::MAX), origin(4));
+    assert_eq!(
+        (large.report.failure, large.report.transferred),
+        (Some(Failure::ByteLimit), 0)
+    );
+    assert_eq!(
+        net.execute("echo", Request::Receive(1), origin(5)).bytes,
+        b"x"
+    );
+    assert_eq!(
+        net.execute("echo", Request::Disconnect, origin(6))
+            .report
+            .failure,
+        None
+    );
+    assert_eq!(peer.read(&mut [0; 8]).unwrap(), 0);
+}
+
+#[test]
+fn receive_timeout_keeps_prefix_and_next_call_reads_only_the_suffix() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut ep = endpoint(&listener);
+    ep.timeout_ms = NonZeroU32::new(200).unwrap();
+    let mut net = Network::new(vec![ep]).unwrap();
+    assert_eq!(
+        net.execute("echo", Request::Connect, origin(0))
+            .report
+            .failure,
+        None
+    );
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.write_all(b"x").unwrap();
+    // The peer stays open with no second byte until the receive returns.
+    let out = net.execute("echo", Request::ReceiveExact(2), origin(1));
+    assert_eq!(
+        (out.report.transferred, out.report.failure, out.report.eof),
+        (1, Some(Failure::TimedOut), false)
+    );
+    assert_eq!(out.bytes, b"x");
+    peer.write_all(b"y").unwrap();
+    assert_eq!(
+        net.execute("echo", Request::Receive(1), origin(2)).bytes,
+        b"y"
+    );
+}
+
+#[test]
+fn send_retries_only_unaccepted_bytes_and_preserves_progress_on_error() {
+    let mut report = Report {
+        endpoint: Some(0),
+        operation: Operation::Send,
+        origin: origin(1),
+        requested: 5,
+        transferred: 0,
+        eof: false,
+        failure: None,
+    };
+    let mut calls = vec![];
+    let mut replies = [
+        Ok(2),
+        Err(io::ErrorKind::Interrupted.into()),
+        Ok(1),
+        Err(io::ErrorKind::BrokenPipe.into()),
+    ]
+    .into_iter();
+    let result = transfer(&mut report, Duration::from_secs(5), |offset, _| {
+        calls.push(offset);
+        replies.next().unwrap()
+    });
+    assert_eq!(result, Err(Failure::Transport));
+    assert_eq!(report.transferred, 3);
+    assert_eq!(calls, [0, 2, 2, 3]);
+    assert_eq!(
+        transfer(&mut report, Duration::from_secs(5), |_, _| Ok(0)),
+        Err(Failure::NoProgress)
+    );
+    assert_eq!(report.transferred, 3);
+}

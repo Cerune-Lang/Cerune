@@ -498,6 +498,11 @@ impl Resolver<'_> {
                     name.as_str(),
                     "$read_line"
                         | "$db_run"
+                        | "$tcp_connect"
+                        | "$tcp_send"
+                        | "$tcp_receive"
+                        | "$tcp_receive_exact"
+                        | "$tcp_disconnect"
                         | "$process_run"
                         | "$file_read_text"
                         | "$file_read_bytes"

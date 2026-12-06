@@ -61,6 +61,7 @@ fn render_message(error: &VmError) -> String {
         VmErrorKind::InvalidDatabaseOperation => {
             "invalid database operation or missing source origin".into()
         }
+        VmErrorKind::InvalidTcpOperation => "invalid TCP operation or missing source origin".into(),
         VmErrorKind::InvalidProcessOperation => {
             "invalid process operation or missing source origin".into()
         }

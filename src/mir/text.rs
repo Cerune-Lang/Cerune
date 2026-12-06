@@ -204,6 +204,16 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
             request_type.0,
             outcome_type.0
         ),
+        Operation::Tcp {
+            operation,
+            arguments,
+            outcome_type,
+        } => format!(
+            "tcp.{} {} -> type@{}",
+            operation.name(),
+            values(arguments),
+            outcome_type.0
+        ),
         Operation::ProcessRun {
             request,
             request_type,

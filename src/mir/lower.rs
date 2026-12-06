@@ -623,6 +623,19 @@ impl<'a> Builder<'a> {
                     outcome_type,
                 }
             }
+            E::Tcp {
+                operation,
+                arguments,
+            } => {
+                let ir::Type::Named(outcome_type) = e.ty else {
+                    return Err(Error::new("invalid TCP result type", o));
+                };
+                Operation::Tcp {
+                    operation: *operation,
+                    arguments: self.arguments(arguments)?,
+                    outcome_type,
+                }
+            }
             E::ProcessRun { request } => {
                 let ir::Type::Named(request_type) = request.ty else {
                     unreachable!()

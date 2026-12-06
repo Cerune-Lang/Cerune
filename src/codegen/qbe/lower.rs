@@ -810,6 +810,9 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
+            cerune_ir::ExprKind::Tcp { .. } => {
+                unreachable!("TCP operations are checked before lowering")
+            }
             cerune_ir::ExprKind::DatabaseRun { request }
             | cerune_ir::ExprKind::ProcessRun { request } => {
                 let Value::Aggregate { address, type_id } = self.lower_expr(request) else {

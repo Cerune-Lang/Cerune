@@ -1842,6 +1842,23 @@ fn check_call(
         }
         return Ok(ReturnType::Value(Type::String));
     }
+    if let Some(op) = crate::runtime::net::Operation::from_intrinsic(name) {
+        let suffix = format!("_{}", op.name());
+        let wrapper = model
+            .function_definitions
+            .iter()
+            .find(|d| d.span.source_id() == name_span.source_id() && d.name.ends_with(&suffix))
+            .ok_or_else(|| Diagnostic::new("missing standard TCP declaration", name_span))?;
+        if arguments.len() != wrapper.parameters.len() {
+            return Err(Diagnostic::new("incorrect TCP argument count", name_span));
+        }
+        for (arg, p) in arguments.iter().zip(&wrapper.parameters) {
+            if model.type_of_expr_expected(arg, bindings, Some(p.ty.clone()))? != p.ty {
+                return Err(Diagnostic::new("incorrect TCP argument type", arg.span));
+            }
+        }
+        return Ok(wrapper.return_type.clone());
+    }
     if matches!(name, "$process_run" | "$db_run") {
         // The private intrinsic occurs only inside the compiler-supplied wrapper.
         // Use its resolved signature, including the original module's nominal types.

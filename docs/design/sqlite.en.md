@@ -206,3 +206,13 @@ Report JSON omits SQL text, bound values and returned cells. A reader can displa
 A future named-statement API can resolve a name to SQL before using the same binding and execution code. Capturing a query plan or SQLite VM instructions would be an explicit additional operation associated with the original SQL digest and source location. Displaying saved records only reads stored data. A Cerune-written SQL engine remains a possible future comparison target.
 
 [SQLite transactions](https://www.sqlite.org/lang_transaction.html) · [SQLite authorizer](https://www.sqlite.org/c3ref/set_authorizer.html)
+
+## Store a packet received over TCP
+
+[tcp_blob.ceru](../../examples/sqlite/tcp_blob.ceru) receives four bytes from the endpoint named `peer` and binds them to SQL parameter `?1` as a BLOB. It echoes the four bytes after the transaction commits.
+
+1. Create a table with `CREATE TABLE packets(payload BLOB NOT NULL)`. Allow reads and writes on that database in `db.json`.
+2. Register the test server's IP address and port as `peer` in `tcp.json`. Allow four bytes per send and receive. The server sends four bytes on connection and waits for the reply.
+3. Run `cerune run examples/sqlite/tcp_blob.ceru --db-config db.json --tcp-config tcp.json`.
+
+The [Windows and Linux tests](../../tests/sqlite/tcp_blob.rs) start with a fresh table for HIR, MIR, SSA and VM. They compare the sent bytes `00 FF 0D 0A` with both the reply and the stored row. Denying write permission or closing the sending side after two bytes leaves the table empty and returns zero bytes to the peer.

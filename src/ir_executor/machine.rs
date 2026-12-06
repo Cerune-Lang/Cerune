@@ -672,6 +672,10 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
             index: right,
         } => [left.as_ref(), right.as_ref()].get(index).copied(),
         E::Array(elements)
+        | E::Tcp {
+            arguments: elements,
+            ..
+        }
         | E::Call {
             arguments: elements,
             ..
@@ -728,6 +732,7 @@ mod tests {
                 output: &mut output,
                 input: &mut input,
                 files: &mut files::unconfigured(),
+                network: None,
                 processes: None,
                 program_arguments: &arguments,
                 heap: StringHeap::new(program.string_heap_limit),

@@ -75,6 +75,15 @@ impl<R: Copy> O<R> {
                 request_type: *request_type,
                 outcome_type: *outcome_type,
             },
+            O::Tcp {
+                operation,
+                arguments,
+                outcome_type,
+            } => O::Tcp {
+                operation: *operation,
+                arguments: arguments.iter().map(|v| f(*v)).collect(),
+                outcome_type: *outcome_type,
+            },
             O::ProcessRun {
                 request,
                 request_type,

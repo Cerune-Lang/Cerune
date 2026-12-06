@@ -63,6 +63,7 @@ mod lifetime_tests {
                     database: None,
                     stdin: &mut crate::runtime::input::unconfigured(),
                     files: &mut crate::runtime::files::unconfigured(),
+                    network: None,
                     processes: None,
                     arguments: &crate::runtime::arguments::Arguments::unconfigured(),
                 },

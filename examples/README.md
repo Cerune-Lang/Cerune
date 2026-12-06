@@ -25,6 +25,7 @@
 | [stdin](stdin/README.md) | 実stdinの行・空行・EOF、promptのflush、UTF-8バイト数。全経路で比較 |
 | [io_protocol](io_protocol/README.md) | 出力と評価順、明示flush、入力値での操作分岐。EOF・空行・失敗を区別（標準入力は未使用） |
 | [ir_stages](ir_stages/README.md) | 短絡・loop・関数呼出しを実行し、HIR→MIR→LIR→Nativeの変換とtarget別ABIを観測 |
+| [network](network/README.md) | 名前で登録したTCPサーバーと挨拶を交わし、4バイトの返信と途中のEOFを読む |
 | [process_execution](process_execution/README.md) | 明示登録した子を呼び、出力・終了・失敗を値として受け取って継続 |
 | [process_results](process_results/README.md) | 子プロセスの結果型を構築し、非0終了・部分出力・後始末・コピーを処理。実際の起動はしない |
 | [modules](modules/README.md) | import、単一ファイル版との比較、意図した停止 |
@@ -130,6 +131,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | SQL の値と行 | [sqlite_values.ceru](sqlite_values.ceru) | SQL 文の5個のプレースホルダーに渡す NULL・整数・実数・文字列・バイト列を作り、型ごとに取り出す |
 | SQLite で SELECT | [query.ceru](sqlite/query.ceru) | 5種類の値をバインドし、返された行を読む。同じ例を IR・MIR・SSA・VM、生成 C・LLVM・QBE・WAT、Native で実行できる。[接続設定](../docs/design/sqlite.ja.md) |
 | DB のテーブル数 | [table_count.ceru](sqlite/app/table_count.ceru) | 登録アプリの計画で読取りの申告を確認し、起動時に選んだ DB のテーブル数を表示する。[名前で実行する手順](../docs/design/sqlite.ja.md#登録したアプリを名前で実行する) |
+| TCPで受け取った4バイトをSQLiteに保存 | [tcp_blob.ceru](sqlite/tcp_blob.ceru) | `peer` から届いたバイト列を `packets(payload BLOB)` に保存し、コミット後に同じ4バイトを返信する |
 | 固定長配列 `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru)、[bubble_sort.ceru](bubble_sort.ceru) | 添字、要素の更新、コピー後の独立性 |
 | 構造体 `type Point { ... }` | [product-point.ceru](product-point.ceru)、[product_arrays.ceru](product_arrays.ceru) | フィールド・既定値と、構造体を要素にする配列 |
 | 入れ子の配列・構造体 | [function_values.ceru](function_values.ceru)、[u64_values.ceru](u64_values.ceru)、[string_lookup.ceru](string_lookup.ceru) | 数値や文字列を組み合わせ、関数へ値として渡す |
