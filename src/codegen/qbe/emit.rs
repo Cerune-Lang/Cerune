@@ -55,6 +55,8 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
         {
             output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
         }
+    } else if super::array::uses_range_check(module) {
+        output.push_str(super::array::RANGE_CHECK);
     }
 
     output.push('\n');

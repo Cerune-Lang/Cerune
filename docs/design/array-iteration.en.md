@@ -1,4 +1,4 @@
-# Fixed-array iteration
+# Array iteration
 
 [日本語](array-iteration.ja.md)
 
@@ -16,7 +16,8 @@ print(values[1]); // 7: changing an element binding does not write back
 
 | Area | Rule |
 | --- | --- |
-| Subject | Fixed array; evaluate the complete expression once on entry and save an independent copy |
+| `in subject` | Evaluate the fixed or dynamic array expression once on entry and save an independent copy |
+| `in borrow name` | Read the named array in order. Append `[start..end]` to select a range |
 | Order | Ascending indices from zero to length minus one |
 | Element | Fresh value copy per iteration; immutable by default, optionally `mut` |
 | Index | Optional first binding; `i64` or `infer`, always immutable |
@@ -50,4 +51,16 @@ NodeIds are assigned after expansion; subject and body retain their original Spa
 
 The [observation fixture](../../tests/fixtures/observation/array-iteration/) records the source and generated representations. This feature introduces no new allocation mechanism: each route retains its existing array-copy and storage model. Optimizations may eliminate copies/checks only while preserving evaluation order and independent values.
 
-This initial design covers positive-length fixed arrays. The subsequent [dynamic array stage](owned-arrays.en.md) extends IR/VM iteration to runtime lengths, including empty arrays. String iteration, slices, references, destructuring patterns, and an iterator protocol remain unsupported. Return checking remains conservative: a `return` inside the body alone does not establish that a function returns on every path.
+An empty [dynamic array](owned-arrays.en.md) runs the body zero times. Return checking remains conservative: a `return` inside the body alone does not establish that a function returns on every path.
+
+## Read-only iteration over an array range
+
+`for (i: i64, value: infer in borrow readings[1..3])` reads `readings[1]` and `readings[2]` with indices 0 and 1. Use `in borrow readings` to visit every element. The subject names a local variable or parameter holding a fixed or dynamic array. Assigning to the source or its elements inside the loop is a compile-time error. Each element binding holds an independent value that can be changed with `mut value`.
+
+The start and end expressions have type `i64`. Evaluate each once, from left to right. Check `0 <= start <= end <= array_len(readings)` before entering the body. Equal bounds give an empty range. Invalid bounds stop at the loop header with `array-range-out-of-bounds`.
+
+`emit-ir` shows `$for_in_borrow_*`, the `array.check-range` operation, and indexed element reads. The example below visits three dynamic `i64` elements within the 24 bytes occupied by the source. Copying an element that itself contains a dynamic array still needs storage.
+
+```sh
+cerune run examples/dynamic_arrays/borrowed_range.ceru --array-heap-limit 24
+```

@@ -36,6 +36,7 @@ pub enum Type {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindingInfo {
+    pub borrowed_at: Option<Span>,
     pub ty: Type,
     pub mutable: bool,
 }
@@ -466,6 +467,7 @@ fn check_function(function: &ast::FunctionDefinition, model: &SemanticModel) -> 
         parameter_scope.insert(
             parameter.name.clone(),
             BindingInfo {
+                borrowed_at: None,
                 ty: parameter.ty.clone(),
                 mutable: false,
             },
@@ -786,7 +788,13 @@ fn check_statements(
                 scopes.pop();
             }
             StmtKind::Match { .. } => unreachable!("match is elaborated before semantic analysis"),
-            StmtKind::ForEach { index, value, .. } => {
+            StmtKind::ForEach {
+                index,
+                value,
+                mode,
+                header_span,
+                ..
+            } => {
                 let ty = model.type_of_expr(value, &bindings)?;
                 if !matches!(ty, Type::Array { .. } | Type::DynamicArray { .. }) {
                     return Err(Diagnostic::new(
@@ -805,9 +813,25 @@ fn check_statements(
                         index.span,
                     ));
                 }
-                scopes.push(HashMap::new());
+                let mut scope = HashMap::new();
+                if !matches!(mode, ast::IterationMode::Snapshot) {
+                    let ExprKind::Variable(name) = &value.kind else {
+                        return Err(Diagnostic::new(
+                            "borrow requires a named array binding",
+                            value.span,
+                        ));
+                    };
+                    let mut source = bindings.get(name).cloned().ok_or_else(|| {
+                        Diagnostic::new("borrow requires a named array binding", value.span)
+                    })?;
+                    source.borrowed_at = Some(*header_span);
+                    scope.insert(name.clone(), source);
+                }
+                scopes.push(scope);
+                let expanded = crate::iteration::expand(statement);
+                check_statements(&expanded.setup, scopes, loop_depth, return_type, model)?;
                 check_statements(
-                    &crate::iteration::expand(statement),
+                    std::slice::from_ref(&expanded.iteration),
                     scopes,
                     loop_depth,
                     return_type,
@@ -871,6 +895,7 @@ fn check_statements(
                 scopes.last_mut().expect("current scope must exist").insert(
                     name.clone(),
                     BindingInfo {
+                        borrowed_at: None,
                         ty: value_type,
                         mutable: *mutable,
                     },
@@ -891,6 +916,18 @@ fn check_statements(
                     )
                 })?;
 
+                if let Some(span) = binding.borrowed_at {
+                    return Err(Diagnostic::new(
+                        format!(
+                            "cannot assign to borrowed array `{}`; loop at source={} bytes={}..{}",
+                            target.name,
+                            span.source_id().index(),
+                            span.start(),
+                            span.end()
+                        ),
+                        target.name_span,
+                    ));
+                }
                 if !binding.mutable {
                     return Err(Diagnostic::new(
                         format!("cannot assign to immutable binding `{}`", target.name),
@@ -1182,7 +1219,14 @@ fn type_of_expr_expected(
                 ));
             }
             let mut locals = bindings.clone();
-            locals.insert(name.clone(), BindingInfo { ty, mutable: false });
+            locals.insert(
+                name.clone(),
+                BindingInfo {
+                    ty,
+                    mutable: false,
+                    borrowed_at: None,
+                },
+            );
             type_of_expr_expected(body, &locals, expected, model)
         }
         ExprKind::Conditional {

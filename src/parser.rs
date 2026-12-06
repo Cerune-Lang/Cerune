@@ -1139,7 +1139,33 @@ impl Parser {
             (None, first)
         };
         self.expect_simple(TokenKind::In)?;
-        let value = self.parse_expression()?;
+        // "borrow" can still name an ordinary variable or function.
+        let (value, mode) = if matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "borrow")
+            && matches!(self.peek_next().kind, TokenKind::Identifier(_))
+        {
+            self.advance();
+            let (name, span) = self.expect_identifier()?;
+            let value = Expr {
+                kind: ExprKind::Variable(name),
+                span,
+            };
+            let mode = if matches!(self.peek().kind, TokenKind::LeftBracket) {
+                self.advance();
+                let start = self.parse_expression()?;
+                self.expect_simple(TokenKind::DotDot)?;
+                let end = self.parse_expression()?;
+                self.expect_simple(TokenKind::RightBracket)?;
+                crate::ast::IterationMode::BorrowRange(Box::new([start, end]))
+            } else {
+                crate::ast::IterationMode::Borrow
+            };
+            (value, mode)
+        } else {
+            (
+                self.parse_expression()?,
+                crate::ast::IterationMode::Snapshot,
+            )
+        };
         let close = self.expect_simple(TokenKind::RightParen)?;
         let header_span = self.span(start, close.end());
         let (body, end) = self.parse_block()?;
@@ -1147,7 +1173,8 @@ impl Parser {
             kind: StmtKind::ForEach {
                 index,
                 element,
-                value,
+                value: Box::new(value),
+                mode,
                 body,
                 header_span,
             },

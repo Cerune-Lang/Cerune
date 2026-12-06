@@ -161,6 +161,8 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
                  }\n",
             );
         }
+    } else if support.array_range_check {
+        output.push_str(super::array::RANGE_CHECK);
     }
     if binary_files {
         output.push_str(super::files::BINARY);
@@ -1233,6 +1235,7 @@ struct RuntimeSupport {
     processes: Vec<(usize, usize)>,
     files: bool,
     binary_files: bool,
+    array_range_check: bool,
     arguments: bool,
     input: bool,
     string_byte_at: bool,
@@ -1437,6 +1440,7 @@ impl RuntimeSupport {
             Statement::ArrayRangeCheck {
                 length, start, end, ..
             } => {
+                self.array_range_check = true;
                 for value in [length, start, end] {
                     self.include_expr(value);
                 }

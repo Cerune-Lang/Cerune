@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 1 | README の言語機能を実装と突き合わせる。まず文字列のバイト添字・Unicode スカラー値の個数と、i64 以外の数値読取りを扱う。 | 同じ UTF-8 入力を各経路に渡し、結合文字、NUL、数値の上下限、書式不正の結果を比較する。 |
 | 2 | プロジェクトにローカル依存を宣言し、公開名と再エクスポートを解決する。次に Git 依存の取得とコミットの固定、許可の記録、経路別のテスト・配布をつなぐ。 | アプリとライブラリの2プロジェクトを別の場所に展開して再ビルドする。選んだ入口、依存の版、許可した操作、必須テストの結果を記録する。[プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338) |
-| 3 | 動的配列の伸長と借用、汎用 `Option` / `Result`、実行時停止を明示的に捕捉する条件を定めて実装する。 | コピー後の独立性、借用中の操作、評価順、失敗直前までの出力・停止理由・ソース位置を比較する。[エラーと回復 #341](https://github.com/Cerune-Lang/Cerune/issues/341) |
+| 3 | 要素の追加、ループ中の[読み取り専用の借用](../../examples/dynamic_arrays/borrowed_range.ceru)、汎用 `Option` / `Result` は実装済み。容量予約、スライスの受け渡し、実行時停止の捕捉が残る。 | コピー後の独立性、借用中の操作、評価順、失敗直前までの出力・停止理由・ソース位置を比較する。[エラーと回復 #341](https://github.com/Cerune-Lang/Cerune/issues/341) |
 | 4 | [SQLite で値を保存して読み戻す](sqlite.ja.md)。データベースの接続先、引数のバインド、トランザクションと失敗時の結果を定める。 | 経路ごとに新しい試験用 DB で同じ処理を行い、行の値・型・順序、取り消し後の内容を確認する。 |
 | 5 | ネットワーク I/O の接続先・許可、送受信するバイト、EOF・失敗の扱いを定める。 | ローカルの試験用サーバーで分割受信・切断を再現する。各経路に同じ入力を与え、出力・失敗・消費済みバイトを照合する。 |
 
@@ -86,7 +86,7 @@ Ceruneでは、書いた計算の意味と、それが実行される表現へ�
 | 浮動小数点 | `f32`、`f64` | 演算には各精度の丸めがある。`convert`は値を保持、整数化では丸め方と飽和を明示 | [floating_point](../../examples/floating_point.ceru) |
 | 真偽値 | `bool`、比較、`!`、短絡評価する`&&`・`||` | 数値との暗黙変換なし | [short_circuit](../../examples/short_circuit.ceru) |
 | 文字列 | `string`、表示、`==`・`!=`、`byte_len`、`concat` | `text[i]` は UTF-8 の1バイトを読み、`std:string::scalar_count` は Unicode スカラー値を数える | [string_byte_length](../../examples/string_byte_length.ceru)、[string_lookup](../../examples/string_lookup.ceru) |
-| 固定長配列 | `[T; N]`、`array_len`、`for … in`、入れ子、値渡し、`mut`な要素の更新 | 長さは型の一部。添字は`i64`。動的長には`[T]`を使う。借用スライスなし | [array_iteration](../../examples/array_iteration.ceru)、[heat_diffusion](../../examples/heat_diffusion.ceru) |
+| 固定長配列 | `[T; N]`、`array_len`、`for … in`、入れ子、値渡し、`mut`な要素の更新 | 長さは型の一部。添字は`i64`。動的長には`[T]`を使う。`in borrow a[start..end]` で範囲を走査 | [array_iteration](../../examples/array_iteration.ceru)、[heat_diffusion](../../examples/heat_diffusion.ceru) |
 | 動的配列 | `[T]`、明示コピー・範囲コピー・repeat、独立した入れ子、表示・比較・反復 | IR・MIR・VM・C・LLVM・QBE・WAT・ASM・自前Object対応。`array_repeat`も共通IRへ展開 | [copy](../../examples/dynamic_arrays/copy.ceru)、[nested](../../examples/dynamic_arrays/nested.ceru) |
 | 名前付きproduct type | フィールド、既定値、更新式、入れ子、値渡し | フィールドの直接代入なし。新しい値を構築して全体を再代入 | [product-point](../../examples/product-point.ceru)、[packet_counter](../../examples/packet_counter.ceru) |
 | 関数と制御構文 | 型付き引数・戻り値、型・長さの明示パラメーター、`void`、`if`・`else if`・`else`、`while`・`for`、`break`・`continue`・`return` | 引数数の固定上限なし。CLIの呼出し深さは既定128 | [function_values](../../examples/function_values.ceru)、[loop_control](../../examples/loop_control.ceru)、[else_if](../../examples/else_if.ceru) |

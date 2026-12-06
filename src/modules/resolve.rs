@@ -402,11 +402,17 @@ impl Resolver<'_> {
             StmtKind::ForEach {
                 index,
                 element,
+                mode,
                 value,
                 body,
                 ..
             } => {
                 self.expr(value)?;
+                if let crate::ast::IterationMode::BorrowRange(bounds) = mode {
+                    for bound in bounds.iter_mut() {
+                        self.expr(bound)?;
+                    }
+                }
                 for binding in index.iter_mut().chain(std::iter::once(element)) {
                     self.binding(&binding.name, binding.span)?;
                     if let TypeSpec::Explicit(ty) = &mut binding.type_spec {

@@ -332,8 +332,15 @@ impl Lowerer {
                 self.statements(then_body)?;
                 self.statements(else_body)?;
             }
-            StmtKind::ForEach { value, body, .. } => {
+            StmtKind::ForEach {
+                mode, value, body, ..
+            } => {
                 self.expr(value)?;
+                if let crate::ast::IterationMode::BorrowRange(bounds) = mode {
+                    for bound in bounds.iter_mut() {
+                        self.expr(bound)?;
+                    }
+                }
                 self.statements(body)?;
             }
             StmtKind::While { condition, body } => {

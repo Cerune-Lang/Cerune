@@ -1109,3 +1109,83 @@ fn append_rejects_wrong_types_arity_and_unused_results() {
         assert!(compile_to_ir(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn borrowed_iteration_uses_only_source_storage_and_indexes_relative_to_start() {
+    let source = include_str!("../examples/dynamic_arrays/borrowed_range.ceru");
+    assert_eq!(compare(source, 24).unwrap(), "0\n20\n1\n30\n90\n");
+    let text = ir::text::emit(&compile_to_ir(source).unwrap());
+    assert!(text.contains("$for_in_borrow_"));
+    assert!(text.contains("array.check-range"));
+    assert!(!text.contains("$for_in_snapshot_"));
+    let snapshot = "a:[i64]=array_copy([1,2,3]); print(9); for (x:infer in a) {print(x);}";
+    failure(snapshot, 24, "allocation-limit-exceeded", "9\n");
+}
+
+#[test]
+fn borrowed_ranges_check_both_bounds_before_entering_the_body() {
+    let header = "for (x:infer in borrow a[start()..end()])";
+    assert_eq!(
+        compare(
+            "a:[i64;3]=[1,2,3]; for (x:infer in borrow a[1..2]) {print(x);}",
+            0
+        )
+        .unwrap(),
+        "2\n"
+    );
+    for (start, end) in [(-1, 1), (2, 1), (0, 4)] {
+        let source = format!(
+            "fn start()->i64 {{print(1);return {start};}} fn end()->i64 {{print(2);return {end};}} a:[i64;3]=[1,2,3]; {header} {{ print(x); }} print(9);"
+        );
+        let error = compare(&source, 0).unwrap_err();
+        let cause = error.runtime_failure().unwrap();
+        assert_eq!(cause.code.name(), "array-range-out-of-bounds");
+        assert_eq!(&source[cause.span.start()..cause.span.end()], header);
+        assert_eq!(error.output(), "1\n2\n");
+    }
+}
+
+#[test]
+fn borrowed_iteration_scopes_preserve_owners_elements_and_control_flow() {
+    success(
+        r#"
+        fn first<T>(items:[T], fallback:T)->T {
+            for (x:infer in borrow items) {return x;} return fallback;
+        }
+        fn borrow()->[i64;1] {return [7];}
+        mut a:[[i64]]=array_copy([array_copy([1]),array_copy([2])]);
+        for (mut row:infer in borrow a) {
+            row[0]=9;
+            for (other:infer in borrow a) {print(other[0]);break;}
+            continue;
+        }
+        for (x:infer in borrow a[2..2]) {print(99);}
+        for (mut a:infer in borrow a) {a[0]=5;}
+        a[1][0]=3;
+        print(a);
+        print(first::<[i64]>(a,array_copy([0])));
+        for (x:infer in borrow()) {print(x);}
+        borrow:[i64;1]=[8]; for (x:infer in borrow) {print(x);}
+        "#,
+        "1\n1\n[[1], [3]]\n[1]\n7\n8\n",
+    );
+}
+
+#[test]
+fn borrowed_iteration_rejects_writes_to_the_active_owner() {
+    for write in [
+        "a=array_copy([2]);",
+        "a[0]=2;",
+        "for (y:infer in borrow a) {a[0]=2;}",
+    ] {
+        let source =
+            format!("mut a:[i64]=array_copy([1]); for (x:infer in borrow a) {{ {write} }}");
+        let error = compile_to_ir(&source).unwrap_err();
+        assert!(
+            error.message().contains("cannot assign to borrowed array"),
+            "{error:?}"
+        );
+        let span = error.primary_span().unwrap();
+        assert_eq!(&source[span.start()..span.end()], "a");
+    }
+}

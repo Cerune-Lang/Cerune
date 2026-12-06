@@ -1,6 +1,8 @@
 //! 要素コピーと逆順の解放は共通IRが行い、ここでは領域と所有数だけを管理します。
 pub(super) fn support(limit: u64) -> String {
-    SOURCE.replace("@LIMIT@", &limit.to_string())
+    let mut source = SOURCE.replace("@LIMIT@", &limit.to_string());
+    source.push_str(RANGE_CHECK);
+    source
 }
 // 配列のメモリ上限とCの物理配置は別々に検査し、切り詰めてから乗算しません。
 const SOURCE: &str = r#"
@@ -70,7 +72,9 @@ static void cerune_array_free_elements(cerune_dynamic_array value) {
     free(value.owner->data);
     free(value.owner);
 }
-static void cerune_array_check_range(int64_t length, int64_t start, int64_t end, const char *origin) {
+"#;
+
+pub(super) const RANGE_CHECK: &str = r#"static void cerune_array_check_range(int64_t length, int64_t start, int64_t end, const char *origin) {
     if (start < 0 || start > end || end > length)
         cerune_runtime_fail("array-range-out-of-bounds", origin);
 }

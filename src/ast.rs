@@ -229,11 +229,19 @@ pub struct Stmt {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IterationMode {
+    Snapshot,
+    Borrow,
+    BorrowRange(Box<[Expr; 2]>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
     ForEach {
         index: Option<IterationBinding>,
         element: IterationBinding,
-        value: Expr,
+        mode: IterationMode,
+        value: Box<Expr>,
         body: Vec<Stmt>,
         header_span: Span,
     },

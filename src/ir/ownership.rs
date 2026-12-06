@@ -815,10 +815,12 @@ impl Lowerer {
         match &mut s.kind {
             StatementKind::ArrayInitialize { .. }
             | StatementKind::ArrayRetain { .. }
-            | StatementKind::ArrayFree { .. }
-            | StatementKind::ArrayRangeCheck { .. } => {
+            | StatementKind::ArrayFree { .. } => {
                 unreachable!("array storage statements are generated after ownership expansion")
             }
+            // A lexical array loan reads an existing owner. Only the owner's scope releases it.
+            StatementKind::Binding { borrowed: true, .. }
+            | StatementKind::ArrayRangeCheck { .. } => {}
             StatementKind::Binding {
                 id,
                 name,

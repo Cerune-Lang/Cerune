@@ -167,6 +167,7 @@ impl Builder<'_> {
                     ResolvedBinding {
                         id,
                         info: BindingInfo {
+                            borrowed_at: None,
                             ty: parameter.ty.clone(),
                             mutable: false,
                         },
@@ -237,13 +238,48 @@ impl Builder<'_> {
         for statement in statements {
             if let ast::StmtKind::Block(body) = &statement.kind {
                 result.extend(self.with_scope(|builder| builder.build_statements(body))?);
-            } else if matches!(statement.kind, ast::StmtKind::ForEach { .. }) {
-                let expanded = crate::iteration::expand(statement);
-                result.extend(self.with_scope(|builder| builder.build_statements(&expanded))?);
+            } else if let ast::StmtKind::ForEach {
+                mode, header_span, ..
+            } = &statement.kind
+            {
+                result.extend(self.with_scope(|builder| {
+                    builder.build_iteration(statement, mode, *header_span)
+                })?);
             } else {
                 result.push(self.build_statement(statement)?);
             }
         }
+        Ok(result)
+    }
+
+    fn build_iteration(
+        &mut self,
+        statement: &ast::Stmt,
+        mode: &ast::IterationMode,
+        header: crate::source::Span,
+    ) -> Result<Vec<Statement>, Diagnostic> {
+        let expanded = crate::iteration::expand(statement);
+        let mut result = self.build_statements(&expanded.setup)?;
+        if !matches!(mode, ast::IterationMode::Snapshot) {
+            let StatementKind::Binding { borrowed, .. } = &mut result[0].kind else {
+                unreachable!("first iteration binding captures the source")
+            };
+            *borrowed = true;
+        }
+        if let Some([length, start, end]) = expanded.range_check {
+            let bindings = self.visible_bindings();
+            let kind = StatementKind::ArrayRangeCheck {
+                length: self.build_expr(&length, None, &bindings)?,
+                start: self.build_expr(&start, None, &bindings)?,
+                end: self.build_expr(&end, None, &bindings)?,
+            };
+            result.push(Statement {
+                id: self.allocate_node_id(),
+                kind,
+                span: header,
+            });
+        }
+        result.push(self.build_statement(&expanded.iteration)?);
         Ok(result)
     }
 
@@ -278,6 +314,7 @@ impl Builder<'_> {
                         ResolvedBinding {
                             id,
                             info: BindingInfo {
+                                borrowed_at: None,
                                 ty: ty.clone(),
                                 mutable: *mutable,
                             },
@@ -757,6 +794,7 @@ impl Builder<'_> {
                 let value = self.build_expr(value, Some(binding_ty.clone()), bindings)?;
                 let binding = self.allocate_binding_id();
                 let info = BindingInfo {
+                    borrowed_at: None,
                     ty: binding_ty,
                     mutable: false,
                 };

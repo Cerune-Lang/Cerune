@@ -1,7 +1,18 @@
 //! QBEの領域管理。値コピー・比較・表示・逆順解放は共通IRのループで実行します。
 //! ownerの配置: data/length/references/logical_bytes/initialized/stride（各8バイト）。
+pub(super) fn uses_range_check(module: &super::ir::Module) -> bool {
+    module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i, super::ir::Instruction::ArrayRangeCheck { .. }))
+}
+
 pub(super) fn support(limit: u64) -> String {
-    SOURCE.replace("@LIMIT@", &limit.to_string())
+    let mut source = SOURCE.replace("@LIMIT@", &limit.to_string());
+    source.push_str(RANGE_CHECK);
+    source.push_str(ARRAY_ACCESS);
+    source
 }
 const SOURCE: &str = r#"
 data $cerune_array_live = align 8 { l 0 }
@@ -199,7 +210,9 @@ function $cerune_array_free_elements(l %p) {
 @invalid
   hlt
 }
-function $cerune_array_check_range(l %length, l %start, l %end, l %origin, l %origin_len) {
+"#;
+
+pub(super) const RANGE_CHECK: &str = r#"function $cerune_array_check_range(l %length, l %start, l %end, l %origin, l %origin_len) {
 @start
   %low =w csltl %start, 0
   %reversed =w csgtl %start, %end
@@ -213,7 +226,9 @@ function $cerune_array_check_range(l %length, l %start, l %end, l %origin, l %or
 @done
   ret
 }
-function l $cerune_array_checked_address(l %p, l %index, l %origin, l %origin_len) {
+"#;
+
+const ARRAY_ACCESS: &str = r#"function l $cerune_array_checked_address(l %p, l %index, l %origin, l %origin_len) {
 @start
   %length =l call $cerune_array_length(l %p)
   %low =w csltl %index, 0

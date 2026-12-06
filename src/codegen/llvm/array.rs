@@ -1,6 +1,9 @@
 //! LLVMの領域管理プリミティブ。深いコピー・逆順の要素解放は共通IRが担当します。
 pub(super) fn support(limit: u64) -> String {
-    SOURCE.replace("@LIMIT@", &limit.to_string())
+    let mut source = SOURCE.replace("@LIMIT@", &limit.to_string());
+    source.push_str(RANGE_CHECK);
+    source.push_str(ARRAY_ACCESS);
+    source
 }
 const SOURCE: &str = r#"
 @cerune.array.live = internal global i64 0
@@ -169,7 +172,9 @@ invalid:
   call void @llvm.trap()
   unreachable
 }
-define internal void @cerune.array.check.range(i64 %length, i64 %start, i64 %end, ptr %failure) {
+"#;
+
+pub(super) const RANGE_CHECK: &str = r#"define internal void @cerune.array.check.range(i64 %length, i64 %start, i64 %end, ptr %failure) {
 entry:
   %low = icmp slt i64 %start, 0
   %reversed = icmp sgt i64 %start, %end
@@ -183,7 +188,9 @@ fail:
 done:
   ret void
 }
-define internal ptr @cerune.array.checked.data(%cerune.array %value, i64 %index, ptr %failure) {
+"#;
+
+const ARRAY_ACCESS: &str = r#"define internal ptr @cerune.array.checked.data(%cerune.array %value, i64 %index, ptr %failure) {
 entry:
   %length = extractvalue %cerune.array %value, 1
   %low = icmp slt i64 %index, 0

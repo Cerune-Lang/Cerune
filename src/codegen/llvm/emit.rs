@@ -125,6 +125,13 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
                  }\n",
             );
         }
+    } else if module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i.instruction, Instruction::ArrayRangeCheck { .. }))
+    {
+        output.push_str(super::array::RANGE_CHECK);
     }
     if binary_stdout
         && !module.uses_strings

@@ -501,7 +501,6 @@ fn body(
                 | FileReadBytes { .. }
                 | FileWriteBytesNew { .. }
                 | ArrayAllocate { .. }
-                | ArrayRangeCheck { .. }
                 | DynamicArrayAddress { .. }
                 | ArrayInitAddress { .. }
                 | ArrayInitialized { .. }

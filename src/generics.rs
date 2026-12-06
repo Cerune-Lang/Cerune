@@ -556,6 +556,7 @@ impl Expander<'_> {
             StmtKind::ForEach {
                 index,
                 element,
+                mode,
                 value,
                 body,
                 ..
@@ -565,6 +566,11 @@ impl Expander<'_> {
                     self.spec(&mut binding.type_spec)?;
                 }
                 self.expr(value)?;
+                if let crate::ast::IterationMode::BorrowRange(bounds) = mode {
+                    for bound in bounds.iter_mut() {
+                        self.expr(bound)?;
+                    }
+                }
                 self.statements(body)?;
             }
             StmtKind::Match { value, arms } => {

@@ -48,7 +48,7 @@ print(empty); // []
 
 Equality compares lengths and corresponding elements of dynamic arrays with the same element type. Comparing with a fixed array requires an explicit copy; ordering comparisons are not added. Display uses `[elements, ...]`, or `[]` when empty, with existing nested-string quoting. A zero-length `for … in` skips the body.
 
-Length ranges from 0 through i64::MAX. Initially capacity always equals length. A binding can be reassigned an array of a different length with the same `[T]` type. Capacity reservation and borrowed slices are planned.
+Length ranges from 0 through i64::MAX. Initially capacity always equals length. A binding can be reassigned an array of a different length with the same `[T]` type. Use [`in borrow values[start..end]`](array-iteration.en.md) to read a range in a loop. Capacity reservation and passing slices as values are planned.
 
 ## Value copies and observation
 

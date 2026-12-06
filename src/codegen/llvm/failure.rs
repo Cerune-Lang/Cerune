@@ -176,6 +176,10 @@ pub(super) fn emit_data(module: &Module, with_trace: bool, output: &mut String) 
         } else {
             12
         };
+        let count = required
+            .iter()
+            .map(|code| index(*code) + 1)
+            .fold(count, usize::max);
         let mut lengths = vec![0; count];
         for code in required {
             let id = index(code);
