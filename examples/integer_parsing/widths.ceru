@@ -1,0 +1,13 @@
+import "std:num" as num;
+
+reading: num::ParseI8 = num::parse_i8("-128");
+match reading {
+    num::ParseI8::Value { value: n } => { print(n); },
+    num::ParseI8::InvalidFormat {} => { print("expected decimal digits"); },
+    num::ParseI8::OutOfRange {} => { print("outside i8"); },
+}
+print(num::parse_u8("256"));
+print(num::parse_i16("-32769"));
+print(num::parse_u16("65535"));
+print(num::parse_i32("2147483648x"));
+print(num::parse_u32("4294967295"));
