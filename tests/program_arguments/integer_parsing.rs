@@ -136,6 +136,46 @@ pub(super) fn cases() -> Vec<(ir::Program, Vec<&'static str>, String)> {
         )
         .into(),
     ));
+    let mut source = String::from("import \"std:num\" as num;\n");
+    let mut output = String::new();
+    for (ty, min, max) in [
+        ("i8", i64::from(i8::MIN), i64::from(i8::MAX)),
+        ("u8", 0, i64::from(u8::MAX)),
+        ("i16", i64::from(i16::MIN), i64::from(i16::MAX)),
+        ("u16", 0, i64::from(u16::MAX)),
+        ("i32", i64::from(i32::MIN), i64::from(i32::MAX)),
+        ("u32", 0, i64::from(u32::MAX)),
+    ] {
+        for n in [min - 1, min, min + 1, 0, max - 1, max, max + 1] {
+            source.push_str(&format!("print(num::parse_{ty}(\"{n}\"));\n"));
+            if (min..=max).contains(&n) {
+                output.push_str(&format!("Value{{value: {n}}}\n"));
+            } else {
+                output.push_str("OutOfRange{}\n");
+            }
+        }
+        for (input, result) in [
+            ("-000", "Value{value: 0}"),
+            ("009", "Value{value: 9}"),
+            ("9999999999999999999999999999", "OutOfRange{}"),
+            ("9999999999999999999999999999x", "InvalidFormat{}"),
+            ("１２", "InvalidFormat{}"),
+        ] {
+            source.push_str(&format!("print(num::parse_{ty}(\"{input}\"));\n"));
+            output.push_str(result);
+            output.push('\n');
+        }
+    }
+    cases.push((hir(&source), vec![], output));
+    cases.push((
+        hir(include_str!("../../examples/integer_parsing/widths.ceru")),
+        vec![],
+        concat!(
+            "-128\nOutOfRange{}\nOutOfRange{}\nValue{value: 65535}\n",
+            "InvalidFormat{}\nValue{value: 4294967295}\n",
+        )
+        .into(),
+    ));
     // Build direct IR to exercise the complete internal byte-access contract,
     // including indices the standard parser itself never requests.
     let indices = [0i64, 1, 2, 3, -1, i64::MIN, i64::MAX];
