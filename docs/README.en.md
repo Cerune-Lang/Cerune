@@ -4,7 +4,7 @@
 
 | What you need | Start here |
 | --- | --- |
-| Work planned for v0.6.0 and its order | [Roadmap](design/language-roadmap.en.md) · [Release criteria #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
+| Changes and release criteria for v0.6.0 | [Release notes](distribution/v0.6.0-notes.en.md) · [Roadmap](design/language-roadmap.en.md) · [Release criteria #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
 | Commands and syntax in the released compiler | [CLI](reference/cli.en.md) · [Language reference](reference/language.en.md) · [Runnable examples](../examples/README.en.md) |
 | How to create, test and distribute a project | [Worked counter example](design/project-core.en.md) · [v0.5.0 changes](distribution/v0.5.0-notes.en.md) |
 | Proposals and experiment results | [Experiment ideas](idea/idea-catalog.en.md) · [Verification experiments and results](../experiments/README.en.md) |
