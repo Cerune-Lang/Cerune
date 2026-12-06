@@ -9,6 +9,7 @@ Compare imported modules with a single-file program. This directory is outside t
 | Entry | Types and expressions | Checks |
 | --- | --- | --- |
 | [main.ceru](main.ceru) | `values::Reading`, arrays, copies, short circuiting | Maximum u64, independent copies, string bytes/equality, skipped right operand |
+| [reexports/main.ceru](reexports/main.ceru) | `pub import`, public types, constants, functions and enums | Classify 0 °C through `api::readings` and print `frozen` |
 | [single.ceru](single.ceru) | The same program in one file | Identical values and output order after splitting |
 | [sum_lookup.ceru](sum_lookup.ceru) | `values::Lookup::Found`, `match` | `空\0\r\n`, missing entry, directly constructed text |
 | [aggregate_match.ceru](aggregate_match.ceru) | `values::Lookup`、`match` | Public-enum equality/array display, cross-file match expressions and guards |

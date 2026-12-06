@@ -30,7 +30,7 @@ pub fn reading(amount: u64) -> Reading {
 - Duplicate aliases and collisions between aliases and definitions, bindings, or parameters are diagnosed. Built-in type names, `infer`, `convert`, `byte_len`, and `array_len` cannot be aliases.
 - Multiple aliases may refer to one file. Diamond imports register that physical file once and preserve nominal type identity.
 
-Aliases belong only to their declaring file. A `pub enum` exposes all variants and fields, which cannot contain private types. External variants use `alias::Enum::Variant`; this does not introduce nested module paths. Re-exports, wildcard imports, nested module paths, and imported variable values are unsupported. Every user of a dependency declares its own import.
+An ordinary import alias is local to its declaring file. With `pub import "readings.ceru" as readings;`, callers can use `api::readings::state`. Each forwarded alias must be public, as must the final definition. Direct and re-exported paths to the same type share its identity. A runtime stop retains the location of the original definition. A public enum variant can be named `api::readings::State::Frozen`.
 
 ## Loading and execution
 
@@ -66,7 +66,7 @@ The [module examples](../../examples/modules/README.en.md) contain modular and s
 
 [Compile-time constants](constants.en.md) are implemented. Public constants cannot expose private types, and unused constants are evaluated before execution. Constants introduce no shared mutable globals.
 
-Package distribution, version resolution, re-exports, separate compilation, dynamic loading, and mutable module globals are outside this increment. The parameter-count limit has been lifted, and product updates and sum types are available. Next, evaluate reusable processing through examples of array-length queries and iteration.
+Package distribution, version resolution, separate compilation, dynamic loading, and mutable module globals are outside this increment. The parameter-count limit has been lifted, and product updates and sum types are available. Next, evaluate reusable processing through examples of array-length queries and iteration.
 
 Array type lengths accept public integer constants through `alias::COUNT`. A local private constant may also determine a public type length: the public type carries a resolved number without exposing the private name. See [constant array lengths](constant-array-lengths.en.md).
 

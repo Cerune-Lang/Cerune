@@ -180,7 +180,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Entry point | Top-level statements or `fn main() -> void` (not both) |
 | Control flow | `if` / `else`, `while`, `for`, array `for … in`, `break` / `continue` |
 | Constants | Typed `const`, compile-time evaluation, shared with `pub const` |
-| Modules | Explicit imports, namespaces, `pub` visibility |
+| Modules | Explicit imports, namespaces, `pub` visibility and `pub import` re-exports |
 | Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
 
@@ -189,7 +189,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 **Main limitations / not yet implemented:**
 
 - **Language:** String `text[i]` syntax, floating-point parsing, dynamic-array growth and borrowing, catching runtime stops, and generic `Option`/`Result`.
-- **I/O and modules:** Network I/O APIs, module re-exports, and package management.
+- **I/O and modules:** Network I/O APIs and package management.
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
 
 ## Examples and Development

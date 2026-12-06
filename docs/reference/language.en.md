@@ -479,7 +479,7 @@ Use external types, functions, and constants through `alias::name`. Imports prec
 
 Imported files allow only imports, types, functions, and constants at top level. Loading executes no initialization and never invokes a dependency's `main`. Relative `.ceru` paths resolve against the declaring file's directory, using `/` separators. Cycles, private access, duplicate aliases, and alias collisions with definitions or bindings are diagnosed. `import`, `as`, `pub`, and `const` are keywords.
 
-Re-exports, wildcards, imported variables, and mutable module state are unsupported. See the [rules and loading limits](../design/modules.en.md) and [executable examples](../../examples/modules/README.en.md).
+A `pub import "readings.ceru" as readings;` declaration lets callers use the alias to reach public definitions such as `api::readings::state`. Wildcards, imported variables, and mutable module state are unsupported. See the [rules and loading limits](../design/modules.en.md) and [executable examples](../../examples/modules/README.en.md).
 
 ### Line input through a virtual standard module
 

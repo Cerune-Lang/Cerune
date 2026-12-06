@@ -136,11 +136,16 @@ fn render_diagnostic(error: &Diagnostic, sources: &SourceMap, entry: SourceId) -
     }
 }
 
+struct ImportedModule {
+    target: usize,
+    public: bool,
+}
+
 struct Unit {
     id: SourceId,
     path: PathBuf,
     module: parser::Module,
-    imports: HashMap<String, usize>,
+    imports: HashMap<String, ImportedModule>,
     complete: bool,
 }
 
@@ -374,7 +379,13 @@ fn visit(
                 descend = Some(target);
                 target
             };
-            units[index].imports.insert(import.alias, target);
+            units[index].imports.insert(
+                import.alias,
+                ImportedModule {
+                    target,
+                    public: import.public,
+                },
+            );
             if let Some(target) = descend {
                 pending.push((target, 0, depth + 1));
             }
@@ -462,7 +473,13 @@ fn visit(
             descend = Some(target);
             target
         };
-        units[index].imports.insert(import.alias, target);
+        units[index].imports.insert(
+            import.alias,
+            ImportedModule {
+                target,
+                public: import.public,
+            },
+        );
         if let Some(target) = descend {
             pending.push((target, 0, depth + 1));
         }
