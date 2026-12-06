@@ -2,7 +2,10 @@
 use crate::{ast::*, diagnostic::Diagnostic, source::Span, types::IntegerType};
 use std::collections::{HashMap, HashSet, VecDeque};
 
+mod enums;
+
 pub(crate) struct Lowered {
+    pub enum_origins: Vec<(String, GenericOrigin)>,
     pub program: Program,
     pub origins: Vec<(String, GenericOrigin)>,
     pub types: Vec<TypeRef>,
@@ -16,15 +19,17 @@ impl Lowered {
         let notes: Vec<_> = self
             .origins
             .iter()
+            .map(|(_, origin)| ("called", origin))
+            .chain(self.enum_origins.iter().map(|(_, origin)| ("used", origin)))
             .filter(|(_, o)| {
                 o.definition.source_id() == span.source_id()
                     && o.definition.start() <= span.start()
                     && span.end() <= o.definition.end()
             })
-            .map(|(_, o)| {
+            .map(|(action, o)| {
                 let call = o.calls[0].span;
                 format!(
-                    "{}::<{}> called at source={} bytes={}..{}",
+                    "{}::<{}> {action} at source={} bytes={}..{}",
                     o.template,
                     o.arguments.join(", "),
                     call.source_id().index(),
@@ -56,6 +61,36 @@ impl Lowered {
         Ok(())
     }
 }
+fn check_parameters<'a>(
+    parameters: &'a [GenericParameter],
+    globals: &HashSet<&str>,
+) -> Result<HashSet<&'a str>, Diagnostic> {
+    let mut seen = HashSet::new();
+    for p in parameters {
+        if !seen.insert(p.name.as_str())
+            || globals.contains(p.name.as_str())
+            || Type::from_name(&p.name).is_some()
+            || matches!(
+                p.name.as_str(),
+                "infer"
+                    | "byte_len"
+                    | "array_len"
+                    | "concat"
+                    | "array_copy"
+                    | "array_copy_range"
+                    | "array_append"
+                    | "array_repeat"
+                    | "convert"
+            )
+        {
+            return Err(Diagnostic::new(
+                format!("conflicting generic parameter {}", p.name),
+                p.span,
+            ));
+        }
+    }
+    Ok(seen)
+}
 pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
     let mut templates = HashMap::new();
     let mut functions = HashSet::new();
@@ -69,7 +104,22 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             _ => None,
         })
         .collect();
+    let mut enum_templates = HashMap::new();
+    let mut declared_types = HashSet::new();
     for item in &program.items {
+        if let Item::TypeDefinition(d) = item {
+            if !declared_types.insert(&d.name) {
+                return Err(Diagnostic::new(
+                    format!("duplicate type `{}`", d.name),
+                    d.name_span,
+                ));
+            }
+            if !d.generic_parameters.is_empty() {
+                check_parameters(&d.generic_parameters, &globals)?;
+                crate::sums::validate_variants(d.variants.as_deref().unwrap_or_default(), d.span)?;
+                enum_templates.insert(d.name.clone(), d);
+            }
+        }
         if let Item::FunctionDefinition(d) = item {
             if !functions.insert(d.name.clone()) {
                 return Err(Diagnostic::new(
@@ -97,33 +147,10 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                     d.name_span,
                 ));
             }
-            let mut seen = HashSet::new();
-            for p in &d.generic_parameters {
-                if !seen.insert(&p.name)
-                    || globals.contains(p.name.as_str())
-                    || Type::from_name(&p.name).is_some()
-                    || matches!(
-                        p.name.as_str(),
-                        "infer"
-                            | "byte_len"
-                            | "array_len"
-                            | "concat"
-                            | "array_copy"
-                            | "array_copy_range"
-                            | "array_append"
-                            | "array_repeat"
-                            | "convert"
-                    )
-                {
-                    return Err(Diagnostic::new(
-                        format!("conflicting generic parameter {}", p.name),
-                        p.span,
-                    ));
-                }
-            }
+            let seen = check_parameters(&d.generic_parameters, &globals)?;
             let mut parameters = HashSet::new();
             for p in &d.parameters {
-                if seen.contains(&p.name) || !parameters.insert(&p.name) {
+                if seen.contains(p.name.as_str()) || !parameters.insert(&p.name) {
                     return Err(Diagnostic::new(
                         format!("conflicting function parameter {}", p.name),
                         p.name_span,
@@ -135,6 +162,10 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
     }
     let mut expander = Expander {
         source: program,
+        enum_templates,
+        enum_keys: HashMap::new(),
+        enum_pending: VecDeque::new(),
+        enum_origins: Vec::new(),
         templates,
         instances: Vec::new(),
         origins: Vec::new(),
@@ -146,9 +177,11 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
         substitutions: HashMap::new(),
     };
     let mut output = program.clone();
-    output
-        .items
-        .retain(|i| !matches!(i, Item::FunctionDefinition(d) if !d.generic_parameters.is_empty()));
+    output.items.retain(|i| match i {
+        Item::FunctionDefinition(d) => d.generic_parameters.is_empty(),
+        Item::TypeDefinition(d) => d.generic_parameters.is_empty(),
+        _ => true,
+    });
     for item in &mut output.items {
         expander.item(item)?;
     }
@@ -177,8 +210,24 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
     }
     output
         .items
-        .extend(expander.instances.into_iter().map(Item::FunctionDefinition));
+        .extend(expander.instances.drain(..).map(Item::FunctionDefinition));
+    while let Some(Pending {
+        mut definition,
+        substitutions,
+        trace,
+    }) = expander.enum_pending.pop_front()
+    {
+        expander.substitutions = substitutions;
+        expander.active = trace;
+        for variant in definition.variants.iter_mut().flatten() {
+            for field in &mut variant.fields {
+                expander.ty(&mut field.type_ref)?;
+            }
+        }
+        output.items.push(Item::TypeDefinition(definition));
+    }
     Ok(Lowered {
+        enum_origins: expander.enum_origins,
         program: output,
         origins: expander.origins,
         types: expander.types,
@@ -191,13 +240,17 @@ enum Argument {
     Type(TypeRef),
     Length(usize),
 }
-struct Pending {
-    definition: FunctionDefinition,
+struct Pending<T> {
+    definition: T,
     substitutions: HashMap<String, Argument>,
     trace: Vec<(String, Span)>,
 }
 struct Expander<'a> {
     source: &'a Program,
+    enum_templates: HashMap<String, &'a TypeDefinition>,
+    enum_keys: HashMap<(String, Vec<String>), usize>,
+    enum_pending: VecDeque<Pending<TypeDefinition>>,
+    enum_origins: Vec<(String, GenericOrigin)>,
     templates: HashMap<String, FunctionDefinition>,
     instances: Vec<FunctionDefinition>,
     origins: Vec<(String, GenericOrigin)>,
@@ -205,7 +258,7 @@ struct Expander<'a> {
     array_length_uses: Vec<crate::array_lengths::LengthUse>,
     keys: HashMap<String, usize>,
     active: Vec<(String, Span)>,
-    pending: VecDeque<Pending>,
+    pending: VecDeque<Pending<FunctionDefinition>>,
     substitutions: HashMap<String, Argument>,
 }
 fn type_key(ty: &TypeRef) -> String {
@@ -213,7 +266,7 @@ fn type_key(ty: &TypeRef) -> String {
         TypeRefKind::Named(n) => n.clone(),
         TypeRefKind::DynamicArray { element } => format!("[{}]", type_key(element)),
         TypeRefKind::Array { element, length } => format!("[{}; {length}]", type_key(element)),
-        TypeRefKind::ArrayConstant { .. } => unreachable!(),
+        TypeRefKind::Applied(_) | TypeRefKind::ArrayConstant { .. } => unreachable!(),
     }
 }
 impl Expander<'_> {
@@ -226,8 +279,18 @@ impl Expander<'_> {
         }
         Ok(())
     }
-    fn ty(&self, ty: &mut TypeRef) -> Result<(), Diagnostic> {
+    fn ty(&mut self, ty: &mut TypeRef) -> Result<(), Diagnostic> {
         match &mut ty.kind {
+            TypeRefKind::Applied(applied) => {
+                let name = self.instantiate_enum(&applied.name, &mut applied.arguments, ty.span)?;
+                ty.kind = TypeRefKind::Named(name);
+            }
+            TypeRefKind::Named(n) if self.enum_templates.contains_key(n) => {
+                return Err(Diagnostic::new(
+                    format!("generic enum {n} requires explicit type arguments"),
+                    ty.span,
+                ));
+            }
             TypeRefKind::Named(n) => match self.substitutions.get(n) {
                 Some(Argument::Type(t)) => ty.kind = t.kind.clone(),
                 Some(Argument::Length(_)) => {
@@ -341,7 +404,7 @@ impl Expander<'_> {
             });
             return Ok(name.clone());
         }
-        if self.origins.len() >= 256 || self.active.len() >= 64 {
+        if self.origins.len() + self.enum_origins.len() >= 256 || self.active.len() >= 64 {
             return Err(Diagnostic::new(
                 "generic expansion exceeds 256 instances or depth 64",
                 span,
@@ -377,6 +440,7 @@ impl Expander<'_> {
         match &ty.kind {
             TypeRefKind::Named(n)
                 if Type::from_name(n).is_some()
+                    || self.enum_origins.iter().any(|(name, _)| name == n)
                     || self
                         .source
                         .items
@@ -406,13 +470,17 @@ impl Expander<'_> {
     }
     fn item(&mut self, item: &mut Item) -> Result<(), Diagnostic> {
         match item {
-            Item::ConstantDefinition(d) => self.expr(&mut d.value)?,
+            Item::ConstantDefinition(d) => {
+                self.ty(&mut d.type_ref)?;
+                self.expr(&mut d.value)?;
+            }
             Item::TypeDefinition(d) => {
                 for field in d
                     .fields
                     .iter_mut()
                     .chain(d.variants.iter_mut().flatten().flat_map(|v| &mut v.fields))
                 {
+                    self.ty(&mut field.type_ref)?;
                     if let Some(value) = &mut field.default {
                         self.expr(value)?;
                     }
@@ -423,7 +491,7 @@ impl Expander<'_> {
         }
         Ok(())
     }
-    fn spec(&self, spec: &mut TypeSpec) -> Result<(), Diagnostic> {
+    fn spec(&mut self, spec: &mut TypeSpec) -> Result<(), Diagnostic> {
         if let TypeSpec::Explicit(ty) = spec {
             self.ty(ty)?;
         }
@@ -502,6 +570,7 @@ impl Expander<'_> {
             StmtKind::Match { value, arms } => {
                 self.expr(value)?;
                 for arm in arms {
+                    self.variant(&mut arm.variant, &mut arm.type_arguments, arm.variant_span)?;
                     for field in &arm.fields {
                         self.binding(&field.binding, field.binding_span)?;
                     }
@@ -579,7 +648,14 @@ impl Expander<'_> {
                 self.ty(target)?;
                 self.expr(value)?;
             }
-            ExprKind::Construct { base, fields, .. } => {
+            ExprKind::Construct {
+                type_name,
+                type_arguments,
+                type_name_span,
+                base,
+                fields,
+            } => {
+                self.variant(type_name, type_arguments, *type_name_span)?;
                 if let Some(base) = base {
                     self.expr(base)?;
                 }

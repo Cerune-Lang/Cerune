@@ -132,6 +132,7 @@ pub struct Parameter {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeDefinition {
+    pub generic_origin: Option<crate::ast::GenericOrigin>,
     /// 宣言順の選択肢名です。添字が内部タグ値に対応します。
     pub variants: Option<Vec<String>>,
     pub id: TypeId,

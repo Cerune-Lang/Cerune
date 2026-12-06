@@ -2,19 +2,50 @@
 use crate::{ast::*, diagnostic::Diagnostic, source::Span};
 use std::collections::{HashMap, HashSet};
 
+pub(crate) fn validate_variants(
+    variants: &[VariantDefinition],
+    span: Span,
+) -> Result<(), Diagnostic> {
+    if variants.is_empty() {
+        return Err(Diagnostic::new(
+            "an enum requires at least one variant",
+            span,
+        ));
+    }
+    let mut names = HashSet::new();
+    for variant in variants {
+        if !names.insert(&variant.name) {
+            return Err(Diagnostic::new(
+                format!("duplicate variant {}", variant.name),
+                variant.name_span,
+            ));
+        }
+        let mut fields = HashSet::new();
+        for field in &variant.fields {
+            if !fields.insert(&field.name) {
+                return Err(Diagnostic::new(
+                    format!("duplicate payload field {}", field.name),
+                    field.name_span,
+                ));
+            }
+            if field.default.is_some() {
+                return Err(Diagnostic::new(
+                    "enum payload fields cannot have defaults",
+                    field.span,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn lower(program: &Program) -> Result<Program, Diagnostic> {
     let mut output = program.clone();
     let mut types = HashMap::new();
     for item in &mut output.items {
         if let Item::TypeDefinition(d) = item {
             if let Some(variants) = &d.variants {
-                if variants.is_empty() {
-                    return Err(Diagnostic::new(
-                        "an enum requires at least one variant",
-                        d.span,
-                    ));
-                }
-                let mut names = HashSet::new();
+                validate_variants(variants, d.span)?;
                 d.fields = vec![FieldDefinition {
                     name: "$tag".into(),
                     name_span: d.name_span,
@@ -23,26 +54,7 @@ pub(crate) fn lower(program: &Program) -> Result<Program, Diagnostic> {
                     span: d.name_span,
                 }];
                 for variant in variants {
-                    if !names.insert(&variant.name) {
-                        return Err(Diagnostic::new(
-                            format!("duplicate variant {}", variant.name),
-                            variant.name_span,
-                        ));
-                    }
-                    let mut fields = HashSet::new();
                     for field in &variant.fields {
-                        if !fields.insert(&field.name) {
-                            return Err(Diagnostic::new(
-                                format!("duplicate payload field {}", field.name),
-                                field.name_span,
-                            ));
-                        }
-                        if field.default.is_some() {
-                            return Err(Diagnostic::new(
-                                "enum payload fields cannot have defaults",
-                                field.span,
-                            ));
-                        }
                         let mut storage = field.clone();
                         storage.name = payload(&variant.name, &field.name);
                         d.fields.push(storage);
@@ -377,6 +389,7 @@ impl Lowerer {
                 type_name_span,
                 base,
                 fields,
+                ..
             } => {
                 if self
                     .types
@@ -507,6 +520,12 @@ impl Lowerer {
         }
         *budget -= 1;
         let kind = match &ty.kind {
+            TypeRefKind::Applied(applied) => {
+                return Err(Diagnostic::new(
+                    format!("unresolved generic enum {}", applied.name),
+                    ty.span,
+                ));
+            }
             TypeRefKind::DynamicArray { element } => {
                 let seed = self.zero(element, span, path, budget)?;
                 let zero = Expr {
@@ -574,6 +593,7 @@ impl Lowerer {
                     ExprKind::Construct {
                         type_name: name.clone(),
                         type_name_span: span,
+                        type_arguments: Vec::new(),
                         base: None,
                         fields,
                     }

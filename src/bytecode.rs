@@ -1784,6 +1784,7 @@ pub(crate) fn runtime_types(types: &[crate::bytecode::TypeDefinition]) -> Vec<ir
         .iter()
         .enumerate()
         .map(|(id, t)| ir::TypeDefinition {
+            generic_origin: None,
             id: ir::TypeId(id),
             name: t.name.clone(),
             variants: t.variants.clone(),

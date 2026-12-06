@@ -115,6 +115,11 @@ pub(super) fn resolve(units: &[Unit]) -> Result<(Program, Vec<FunctionDeclaratio
                     resolver.expr(&mut d.value)?;
                 }
                 Item::TypeDefinition(d) => {
+                    resolver.generic_parameters(&d.generic_parameters)?;
+                    let resolver = Resolver {
+                        generics: &d.generic_parameters,
+                        ..resolver
+                    };
                     let public = names[index].types[&d.name].public;
                     d.name = names[index].types[&d.name].name.clone();
                     if let Some(variants) = &mut d.variants {
@@ -265,6 +270,12 @@ impl Resolver<'_> {
 
     fn ty(&self, ty: &mut TypeRef, public: bool) -> Result<(), Diagnostic> {
         match &mut ty.kind {
+            TypeRefKind::Applied(applied) => {
+                applied.name = self.name(&applied.name, ty.span, Kind::Type, public)?;
+                for ty in &mut applied.arguments {
+                    self.ty(ty, public)?;
+                }
+            }
             TypeRefKind::Named(name)
                 if Type::from_name(name).is_none()
                     && name != "infer"
@@ -325,6 +336,9 @@ impl Resolver<'_> {
                     let (name, variant) = arm.variant.rsplit_once("::").ok_or_else(|| {
                         Diagnostic::new("a match arm requires Enum::Variant", arm.variant_span)
                     })?;
+                    for ty in &mut arm.type_arguments {
+                        self.ty(ty, false)?;
+                    }
                     arm.variant = format!(
                         "{}::{variant}",
                         self.name(name, arm.variant_span, Kind::Type, false)?
@@ -524,9 +538,13 @@ impl Resolver<'_> {
             ExprKind::Construct {
                 type_name,
                 type_name_span,
+                type_arguments,
                 base,
                 fields,
             } => {
+                for ty in type_arguments {
+                    self.ty(ty, false)?;
+                }
                 *type_name = self.constructor_name(type_name, *type_name_span)?;
                 if let Some(base) = base {
                     self.expr(base)?;

@@ -154,7 +154,7 @@ fn lower_type_definitions(program: &cerune_ir::Program) -> Vec<TypeDefinition> {
         definitions.push(TypeDefinition {
             variants: definition.variants.clone(),
             id,
-            name: definition.name.clone(),
+            name: definition.name.replace('$', "_"),
             fields: definition
                 .fields
                 .iter()

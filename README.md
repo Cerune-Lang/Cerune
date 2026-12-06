@@ -173,7 +173,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 演算 | 算術・剰余・比較・ビット演算、論理否定、短絡評価。複合値の`==`・`!=` |
 | 数値変換 | `convert<T>(x)` / `T(x)`で値を保持。整数化は丸め方と飽和を明示して選択 |
 | 構造体 | 名前付きの型、フィールド参照・既定値、部分変更で新しい値を作る更新式、入れ子、値コピー |
-| 直和型 | `enum`の選択肢と値、網羅的な`match`文・式、`if`ガード |
+| 直和型 | 型引数を持つ `enum`、`std:option` と `std:result`、網羅的な`match`文・式、`if`ガード |
 | 配列 | 固定長配列（長さに定数も指定可）、`array_len`で要素数取得、入れ子、要素の参照・更新、値コピー |
 | 動的配列 | `[T]`、`array_copy`・`array_copy_range`・`array_repeat`・`array_append`、独立コピー、表示・比較・反復 |
 | 関数 | 型付き引数・戻り値、`void`、`return`、型・配列長のパラメーター、直接・相互再帰。複合値も受け渡し可能 |
@@ -188,7 +188,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 **主な未実装・制限：**
 
-- **言語機能：** 動的配列の容量予約・借用、実行時停止の捕捉、汎用`Option`/`Result`。
+- **言語機能：** 動的配列の容量予約・借用、実行時停止の捕捉。
 - **入出力・モジュール：** ネットワークI/O、パッケージ管理。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 

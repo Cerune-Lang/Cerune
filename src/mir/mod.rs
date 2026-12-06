@@ -317,6 +317,7 @@ pub(crate) fn runtime_types(types: &[crate::mir::TypeDefinition]) -> Vec<ir::Typ
     types
         .iter()
         .map(|t| ir::TypeDefinition {
+            generic_origin: None,
             id: t.id,
             name: t.name.clone(),
             variants: t.variants.clone(),

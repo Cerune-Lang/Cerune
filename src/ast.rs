@@ -48,6 +48,7 @@ impl TypeRef {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeRefKind {
     Named(String),
+    Applied(Box<AppliedType>),
     DynamicArray {
         element: Box<TypeRef>,
     },
@@ -59,6 +60,12 @@ pub enum TypeRefKind {
         element: Box<TypeRef>,
         length: usize,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedType {
+    pub name: String,
+    pub arguments: Vec<TypeRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,6 +176,7 @@ pub enum ReturnTypeRef {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeDefinition {
+    pub generic_parameters: Vec<GenericParameter>,
     /// enumの選択肢です。通常の構造体ではNoneです。
     pub variants: Option<Vec<VariantDefinition>>,
     pub name: String,
@@ -191,6 +199,7 @@ pub struct MatchArm {
     pub result: Option<Box<Expr>>,
     pub variant: String,
     pub variant_span: Span,
+    pub type_arguments: Vec<TypeRef>,
     pub fields: Vec<PatternField>,
     pub body: Vec<Stmt>,
     pub span: Span,
@@ -374,6 +383,7 @@ pub enum ExprKind {
     Construct {
         type_name: String,
         type_name_span: Span,
+        type_arguments: Vec<TypeRef>,
         /// 更新式の先頭で一度だけ評価する、同じ型の元の値です。
         base: Option<Box<Expr>>,
         fields: Vec<FieldValue>,

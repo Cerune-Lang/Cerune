@@ -35,8 +35,36 @@ fn meaning(tokens: &[Token], bindings: &[BindingSyntax]) -> Vec<K> {
         .map(|t| t.kind.clone())
         .collect()
 }
+fn angle_tokens(tokens: Vec<Token>, angles: &[crate::source::Span]) -> Vec<Token> {
+    let starts: BTreeSet<_> = angles.iter().map(|s| s.start()).collect();
+    let mut result = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        if matches!(token.kind, K::ShiftRight | K::GreaterEqual)
+            && starts.contains(&token.span.start())
+        {
+            let span = token.span;
+            let half = span.start() + 1;
+            result.push(Token {
+                kind: K::Greater,
+                span: crate::source::Span::in_source(span.source_id(), span.start(), half),
+            });
+            result.push(Token {
+                kind: if token.kind == K::ShiftRight {
+                    K::Greater
+                } else {
+                    K::Equal
+                },
+                span: crate::source::Span::in_source(span.source_id(), half, span.end()),
+            });
+        } else {
+            result.push(token);
+        }
+    }
+    result
+}
 fn format_tokens(source: &str, tokens: Vec<Token>, style: LetStyle) -> Result<String, Diagnostic> {
     let (_, syntax) = parser::parse_module_with_syntax(tokens.clone())?;
+    let tokens = angle_tokens(tokens, &syntax.type_angles);
     let removed = if style == LetStyle::Hide {
         prefixes(&syntax.bindings)
     } else {
@@ -92,6 +120,7 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: LetStyle) -> Result<St
     let after = lexer::lex(&output).map_err(internal_error)?;
     let (_, after_syntax) =
         parser::parse_module_with_syntax(after.clone()).map_err(internal_error)?;
+    let after = angle_tokens(after, &after_syntax.type_angles);
     if meaning(&tokens, &syntax.bindings) != meaning(&after, &after_syntax.bindings) {
         return Err(Diagnostic::without_span(
             "formatter changed the source token meaning",

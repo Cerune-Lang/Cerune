@@ -93,6 +93,7 @@ pub struct SemanticModel {
     pub type_definitions: Vec<TypeDefinition>,
     pub function_definitions: Vec<FunctionDefinition>,
     generic_calls: Vec<(crate::source::Span, String)>,
+    enum_instances: HashMap<(String, Vec<String>), TypeId>,
     constant_lengths: HashMap<String, usize>,
     type_names: HashMap<String, TypeId>,
     function_names: HashMap<String, FunctionId>,
@@ -115,6 +116,23 @@ impl SemanticModel {
                 element: Box::new(self.resolve_type_ref(element)?),
                 length: *length,
             },
+            ast::TypeRefKind::Applied(applied) => {
+                let arguments = applied
+                    .arguments
+                    .iter()
+                    .map(|ty| self.resolve_type_ref(ty).map(|ty| self.type_name(ty)))
+                    .collect::<SemanticResult<Vec<_>>>()?;
+                let id = self
+                    .enum_instances
+                    .get(&(applied.name.clone(), arguments))
+                    .ok_or_else(|| {
+                        Diagnostic::new(
+                            format!("unknown specialization of {}", applied.name),
+                            type_ref.span,
+                        )
+                    })?;
+                Type::Named(*id)
+            }
             ast::TypeRefKind::Named(_) => resolve_type_ref(type_ref, &self.type_names)?,
         };
         check_storage(&ty, self, type_ref.span)?;
@@ -196,6 +214,11 @@ pub fn analyze(program: &Program) -> SemanticResult<SemanticModel> {
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let mut model = analyze_lowered(&program).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
+    for (name, origin) in lowered.enum_origins {
+        model
+            .enum_instances
+            .insert((origin.template, origin.arguments), model.type_names[&name]);
+    }
     model.generic_calls = lowered
         .origins
         .into_iter()
@@ -216,6 +239,7 @@ pub(crate) fn analyze_lowered(program: &Program) -> SemanticResult<SemanticModel
     let function_definitions = resolve_function_definitions(program, &type_names, &function_names)?;
     let mut model = SemanticModel {
         generic_calls: Vec::new(),
+        enum_instances: HashMap::new(),
         constant_lengths: HashMap::new(),
         constants: HashMap::new(),
         bindings: HashMap::new(),
@@ -592,6 +616,12 @@ fn resolve_type_ref(
     type_names: &HashMap<String, TypeId>,
 ) -> SemanticResult<Type> {
     let (element, length) = match &type_ref.kind {
+        ast::TypeRefKind::Applied(applied) => {
+            return Err(Diagnostic::new(
+                format!("unresolved generic enum {}", applied.name),
+                type_ref.span,
+            ));
+        }
         ast::TypeRefKind::Named(name) => {
             return resolve_type_name(name, type_ref.span, type_names);
         }
@@ -1393,6 +1423,7 @@ fn type_of_expr_expected(
             type_name_span,
             base,
             fields,
+            ..
         } => {
             let type_id = model.resolve_type_name(type_name, *type_name_span)?;
             let definition = model.type_definition(type_id);

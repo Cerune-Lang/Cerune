@@ -50,6 +50,7 @@ pub(in crate::codegen::x86_64) fn validate(
         .types
         .iter()
         .map(|d| ir::TypeDefinition {
+            generic_origin: None,
             id: d.id,
             name: d.name.clone(),
             variants: d.variants.clone(),

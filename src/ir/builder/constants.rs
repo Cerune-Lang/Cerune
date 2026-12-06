@@ -63,6 +63,7 @@ impl Builder<'_> {
                         type_name_span,
                         base,
                         fields,
+                        ..
                     } => {
                         if let Some(base) = base {
                             pending.extend(fields.iter().rev().map(|f| &f.value));
@@ -176,6 +177,7 @@ impl Builder<'_> {
                 .type_definitions
                 .iter()
                 .map(|d| TypeDefinition {
+                    generic_origin: None,
                     variants: d.variants.clone(),
                     id: TypeId(d.id.0),
                     name: d.name.clone(),

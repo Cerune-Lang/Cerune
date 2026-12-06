@@ -26,6 +26,13 @@ pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
     let model = semantic::analyze_lowered(&program).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
     let mut ir = build_with_model(&program, &model).map_err(|e| lowered.context(e))?;
+    for (name, origin) in lowered.enum_origins {
+        ir.type_definitions
+            .iter_mut()
+            .find(|d| d.name == name)
+            .unwrap()
+            .generic_origin = Some(origin);
+    }
     for (name, origin) in lowered.origins {
         ir.function_definitions
             .iter_mut()
@@ -216,6 +223,7 @@ impl Builder<'_> {
             .collect::<Result<_, Diagnostic>>()?;
 
         Ok(TypeDefinition {
+            generic_origin: None,
             variants: definition.variants.clone(),
             id: TypeId(definition.id.0),
             name: definition.name.clone(),
@@ -513,6 +521,7 @@ impl Builder<'_> {
             type_name_span,
             base,
             fields,
+            ..
         } = &expr.kind
         else {
             unreachable!("aggregate expression");

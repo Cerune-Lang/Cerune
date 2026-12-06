@@ -307,6 +307,7 @@ impl Resolver<'_> {
                 type_name_span,
                 base,
                 fields,
+                ..
             } => {
                 let (root, variant) = self
                     .source

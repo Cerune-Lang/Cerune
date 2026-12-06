@@ -88,6 +88,28 @@ pub fn emit(program: &Program) -> String {
             )
             .unwrap();
         }
+        if let Some(origin) = &definition.generic_origin {
+            writeln!(
+                output,
+                "; instantiate enum {}<{}> [definition source={} bytes={}..{}]",
+                origin.template,
+                origin.arguments.join(", "),
+                origin.definition.source_id().index(),
+                origin.definition.start(),
+                origin.definition.end()
+            )
+            .unwrap();
+            for usage in &origin.calls {
+                writeln!(
+                    output,
+                    ";   use [source={} bytes={}..{}]",
+                    usage.span.source_id().index(),
+                    usage.span.start(),
+                    usage.span.end()
+                )
+                .unwrap();
+            }
+        }
         writeln!(output, "type %{}@{} {{", definition.name, definition.id.0).unwrap();
         for field in &definition.fields {
             write!(
