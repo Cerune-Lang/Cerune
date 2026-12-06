@@ -23,10 +23,5 @@ pub fn parse(args: Vec<String>) -> Result<(Vec<String>, Option<PathBuf>), String
 
 #[cfg(feature = "sqlite")]
 pub fn connect(path: PathBuf) -> Result<cerune_lang::runtime::db::sqlite::Database, String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(65_537).read_to_end(&mut bytes))
-        .map_err(|_| "db-config-v1: cannot read configuration")?;
-    cerune_lang::runtime::db::sqlite::open_config(&bytes)
+    cerune_lang::runtime::db::sqlite::open_config_file(&path)
 }

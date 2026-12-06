@@ -65,9 +65,9 @@ macro_rules! labels {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
         pub enum $ty { $( #[serde(rename = $label)] $variant ),+ }
         impl $ty {
-            pub(crate) const LABELS: &'static [&'static str] = &[$($label),+];
+            pub const LABELS: &'static [&'static str] = &[$($label),+];
             #[cfg(feature = "sqlite")]
-            pub(crate) fn label(self) -> &'static str {
+            pub fn label(self) -> &'static str {
                 match self { $( Self::$variant => $label ),+ }
             }
         }

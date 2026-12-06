@@ -3,6 +3,7 @@ pub(super) struct Options {
     pub(super) trace: Option<cerune_lang::runtime::trace::file::Config>,
     pub(super) source: PathBuf,
     pub(super) root: Option<PathBuf>,
+    pub(super) db_config: Option<PathBuf>,
     pub(super) process_target: Option<u64>,
     pub(super) process_config: Option<PathBuf>,
     pub(super) arguments: Vec<Vec<u8>>,
@@ -10,7 +11,7 @@ pub(super) struct Options {
 pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
     let usage = concat!(
         "usage: cerune-wat-host <module.wat|module.wasm> ",
-        "[--file-root <directory>] [--process-target <triple>] ",
+        "[--file-root <directory>] [--db-config <json>] [--process-target <triple>] ",
         "[--process-config <json>] [--trace <new-file> [--trace-event-limit <n>] [--trace-byte-limit <n>]] -- <program arguments>"
     );
     let source = args.next().ok_or(usage)?.into();
@@ -18,6 +19,7 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
     let mut root = None;
     let mut process_target = None;
     let mut process_config = None;
+    let mut db_config = None;
     let mut delimited = false;
     while let Some(option) = args.next() {
         if option == "--" {
@@ -35,7 +37,8 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
             )?;
             continue;
         }
-        let available = (option == "--file-root" && root.is_none())
+        let available = (option == "--db-config" && db_config.is_none())
+            || (option == "--file-root" && root.is_none())
             || (option == "--process-target" && process_target.is_none())
             || (option == "--process-config" && process_config.is_none());
         if !available {
@@ -47,6 +50,8 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
         }
         if option == "--file-root" {
             root = Some(value.into());
+        } else if option == "--db-config" {
+            db_config = Some(value.into());
         } else if option == "--process-config" {
             process_config = Some(value.into());
         } else {
@@ -79,6 +84,7 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
         .collect::<Result<_, _>>()?;
     Ok(Options {
         source,
+        db_config,
         trace: trace.finish()?,
         root,
         process_target,
@@ -127,6 +133,8 @@ mod tests {
             "p.json",
             "--file-root",
             "data",
+            "--db-config",
+            "db.json",
             "--process-target",
             "x86_64-unknown-linux-gnu",
             "--",
@@ -135,6 +143,7 @@ mod tests {
             "日本語",
         ])
         .unwrap();
+        assert_eq!(p.db_config, Some(PathBuf::from("db.json")));
         assert_eq!(p.process_target, Some(2));
         assert_eq!(p.process_config, Some(PathBuf::from("p.json")));
         assert_eq!(p.root, Some(PathBuf::from("data")));
@@ -152,6 +161,8 @@ mod tests {
     fn rejects_missing_duplicate_and_invalid_settings() {
         for args in [
             vec![],
+            vec!["--db-config", "--"],
+            vec!["--db-config", "a", "--db-config", "b", "--"],
             vec!["--process-target"],
             vec!["--process-target", "--"],
             vec!["--process-target", "bad", "--"],

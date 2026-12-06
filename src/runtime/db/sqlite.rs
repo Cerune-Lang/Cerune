@@ -17,6 +17,15 @@ use std::{
     time::Duration,
 };
 
+pub fn open_config_file(path: &Path) -> Result<Database, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(65_537).read_to_end(&mut bytes))
+        .map_err(|_| "db-config-v1: cannot read configuration")?;
+    open_config(&bytes)
+}
+
 pub fn open_config(bytes: &[u8]) -> Result<Database, String> {
     use std::path::PathBuf;
     #[derive(serde::Deserialize)]
@@ -46,6 +55,101 @@ pub struct Database {
     control: Arc<AtomicBool>,
     work: Arc<AtomicU32>,
     denied: Arc<Mutex<Option<Permission>>>,
+}
+
+/// Records the same validation result for in-memory and streamed SQL requests.
+pub struct RequestCheck {
+    remaining: Limits,
+    report: Report,
+}
+impl RequestCheck {
+    fn new(limits: Limits, count: usize) -> Self {
+        Self {
+            remaining: limits,
+            report: Report {
+                schema: ReportSchema::V1,
+                requested_statements: count,
+                transaction: Transaction::NotStarted,
+                statements: Vec::new(),
+                failure: (count > limits.statements).then(|| failure(Phase::Validate, Code::Limit)),
+                rollback_failure: None,
+            },
+        }
+    }
+    pub fn failed(&self) -> bool {
+        self.report.failure.is_some()
+    }
+    pub fn into_report(self) -> Report {
+        self.report
+    }
+    fn reject(&mut self, code: Code) -> bool {
+        self.report.failure = Some(Failure {
+            statement: self.report.statements.len().checked_sub(1),
+            ..failure(Phase::Validate, code)
+        });
+        false
+    }
+    /// Check the SQL length before the host asks for any bytes.
+    pub fn statement(&mut self, origin: Origin, sql_bytes: usize, parameters: usize) -> bool {
+        if self.failed() {
+            return false;
+        }
+        let span = origin.span;
+        self.report.statements.push(StatementReport {
+            sql_sha256: None,
+            completed: false,
+            changed_rows: 0,
+            node_id: origin.node_id.0,
+            source_id: span.source_id().index(),
+            start: span.start(),
+            end: span.end(),
+            parameters,
+            rows: 0,
+            cells: 0,
+            result_bytes: 0,
+        });
+        let Some(left) = self.remaining.sql_bytes.checked_sub(sql_bytes) else {
+            return self.reject(Code::Limit);
+        };
+        self.remaining.sql_bytes = left;
+        true
+    }
+    /// Validate the SQL text before allowing storage for the declared parameters.
+    pub fn sql(&mut self, sql: &str) -> bool {
+        if self.failed() {
+            return false;
+        }
+        let Some(stats) = self.report.statements.last_mut() else {
+            return self.reject(Code::InvalidSql);
+        };
+        stats.sql_sha256 = Some(
+            Sha256::digest(sql.as_bytes())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+        );
+        if sql.contains('\0') || sql.trim().is_empty() {
+            return self.reject(Code::InvalidSql);
+        }
+        let Some(left) = self.remaining.parameters.checked_sub(stats.parameters) else {
+            return self.reject(Code::Limit);
+        };
+        self.remaining.parameters = left;
+        true
+    }
+    pub fn parameter(&mut self, bytes: usize, is_nan: bool) -> bool {
+        if self.failed() {
+            return false;
+        }
+        if is_nan {
+            return self.reject(Code::InvalidReal);
+        }
+        let Some(left) = self.remaining.parameter_bytes.checked_sub(bytes) else {
+            return self.reject(Code::Limit);
+        };
+        self.remaining.parameter_bytes = left;
+        true
+    }
 }
 
 fn failure(phase: Phase, code: Code) -> Failure {
@@ -252,6 +356,11 @@ impl Database {
         result.map_err(|e| engine(phase, e))
     }
 
+    /// Validate the lengths of a request before copying it from a guest.
+    pub fn check_request(&self, count: usize) -> RequestCheck {
+        RequestCheck::new(self.limits, count)
+    }
+
     pub fn execute(&mut self, statements: &[Statement<'_>], finish: Finish) -> Outcome {
         self.execute_with_results(statements, finish, |_, rows| Ok(rows))
     }
@@ -264,20 +373,37 @@ impl Database {
         finish: Finish,
         mut convert: impl FnMut(Origin, Vec<Vec<Value>>) -> Result<T, MaterializeError>,
     ) -> Outcome<T> {
+        let mut check = self.check_request(statements.len());
+        for statement in statements {
+            if !check.statement(
+                statement.origin,
+                statement.sql.len(),
+                statement.parameters.len(),
+            ) || !check.sql(statement.sql)
+            {
+                break;
+            }
+            for value in statement.parameters {
+                let bytes = match value {
+                    Value::Null => 0,
+                    Value::Integer(_) | Value::Real(_) => 8,
+                    Value::Text(s) => s.len(),
+                    Value::Blob(b) => b.len(),
+                };
+                if !check.parameter(bytes, matches!(value, Value::Real(x) if x.is_nan())) {
+                    break;
+                }
+            }
+            if check.failed() {
+                break;
+            }
+        }
         let mut outcome = Outcome {
             results: Vec::new(),
-            report: Report {
-                schema: ReportSchema::V1,
-                requested_statements: statements.len(),
-                transaction: Transaction::NotStarted,
-                statements: Vec::new(),
-                failure: None,
-                rollback_failure: None,
-            },
+            report: check.into_report(),
         };
         let report = &mut outcome.report;
-        if let Err(e) = self.validate(statements, report) {
-            report.failure = Some(e);
+        if report.failure.is_some() {
             return outcome;
         }
         self.work.store(self.limits.work_units, Ordering::Relaxed);
@@ -370,66 +496,6 @@ impl Database {
             self.conn.take();
         }
         outcome
-    }
-
-    fn validate(&self, statements: &[Statement<'_>], report: &mut Report) -> Result<(), Failure> {
-        if statements.len() > self.limits.statements {
-            return Err(failure(Phase::Validate, Code::Limit));
-        }
-        let mut available = self.limits;
-        for (i, statement) in statements.iter().enumerate() {
-            let problem = |code| Failure {
-                statement: Some(i),
-                ..failure(Phase::Validate, code)
-            };
-
-            let span = statement.origin.span;
-            report.statements.push(StatementReport {
-                sql_sha256: (statement.sql.len() <= available.sql_bytes).then(|| {
-                    Sha256::digest(statement.sql.as_bytes())
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect()
-                }),
-                completed: false,
-                changed_rows: 0,
-                node_id: statement.origin.node_id.0,
-                source_id: span.source_id().index(),
-                start: span.start(),
-                end: span.end(),
-                parameters: statement.parameters.len(),
-                rows: 0,
-                cells: 0,
-                result_bytes: 0,
-            });
-            available.sql_bytes = available
-                .sql_bytes
-                .checked_sub(statement.sql.len())
-                .ok_or_else(|| problem(Code::Limit))?;
-            if statement.sql.contains('\0') || statement.sql.trim().is_empty() {
-                return Err(problem(Code::InvalidSql));
-            }
-            available.parameters = available
-                .parameters
-                .checked_sub(statement.parameters.len())
-                .ok_or_else(|| problem(Code::Limit))?;
-            for value in statement.parameters {
-                if matches!(value, Value::Real(x) if x.is_nan()) {
-                    return Err(problem(Code::InvalidReal));
-                }
-                let bytes = match value {
-                    Value::Null => 0,
-                    Value::Integer(_) | Value::Real(_) => 8,
-                    Value::Text(s) => s.len(),
-                    Value::Blob(b) => b.len(),
-                };
-                available.parameter_bytes = available
-                    .parameter_bytes
-                    .checked_sub(bytes)
-                    .ok_or_else(|| problem(Code::Limit))?;
-            }
-        }
-        Ok(())
     }
 }
 

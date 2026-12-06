@@ -1,3 +1,4 @@
+mod database;
 mod files;
 mod options;
 mod trace;
@@ -19,6 +20,7 @@ use std::{
 use wasmi::{Caller, Engine, Error, Linker, Module, Store, TrapCode};
 
 struct State {
+    database: database::Connection,
     trace: Option<trace::Capture>,
     #[cfg(all(
         target_arch = "x86_64",
@@ -264,6 +266,13 @@ fn run() -> Result<(), String> {
             )
         ))]
         process: processes,
+        database: database::Connection::new(
+            options
+                .db_config
+                .as_deref()
+                .map(cerune_lang::runtime::db::sqlite::open_config_file)
+                .transpose()?,
+        ),
         files: Files::new(directory),
         input: input::stdin().into_inner().expect("OS reader"),
         input_failed: false,
@@ -284,6 +293,7 @@ fn run() -> Result<(), String> {
     if store.data().process.is_some() {
         process::imports(&mut linker).map_err(|_| "cannot define subprocess imports")?;
     }
+    database::imports(&mut linker).map_err(|_| "cannot define db imports")?;
     imports(&mut linker).map_err(|_| "cannot define host imports")?;
     let instance = linker
         .instantiate_and_start(&mut store, &module)
@@ -349,5 +359,16 @@ impl AsMut<process::Process> for State {
         self.process
             .as_mut()
             .expect("imports require explicit process target")
+    }
+}
+
+impl AsRef<database::Connection> for State {
+    fn as_ref(&self) -> &database::Connection {
+        &self.database
+    }
+}
+impl AsMut<database::Connection> for State {
+    fn as_mut(&mut self) -> &mut database::Connection {
+        &mut self.database
     }
 }
