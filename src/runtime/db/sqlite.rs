@@ -17,6 +17,29 @@ use std::{
     time::Duration,
 };
 
+pub fn open_config(bytes: &[u8]) -> Result<Database, String> {
+    use std::path::PathBuf;
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Config {
+        schema: String,
+        path: PathBuf,
+        permissions: Permissions,
+        limits: Limits,
+    }
+    if bytes.len() > 65_536 {
+        return Err("db-config-v1: configuration exceeds 64 KiB".into());
+    }
+    let c: Config =
+        serde_json::from_slice(bytes).map_err(|_| "db-config-v1: invalid configuration")?;
+    if c.schema != "cerune-sqlite-config-v1" {
+        return Err("db-config-v1: unsupported schema".into());
+    }
+    Database::open_existing(&c.path, c.permissions, c.limits).map_err(|_| {
+        "db-config-v1: expected an accessible existing database at an absolute path".into()
+    })
+}
+
 pub struct Database {
     conn: Option<Connection>,
     limits: Limits,

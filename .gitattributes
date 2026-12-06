@@ -2,6 +2,7 @@
 *.rs linguist-language=Rust
 
 tests/fixtures/** text eol=lf
+tests/fixtures/sqlite/*.c -linguist-detectable
 tests/fixtures/dynamic-arrays/c.c -linguist-detectable
 tests/fixtures/dynamic-arrays/*.ll -linguist-detectable
 tests/fixtures/dynamic-arrays/*.ssa -linguist-detectable
@@ -11,6 +12,7 @@ tests/fixtures/dynamic-arrays/nested.stdout -text
 scripts/*.ps1 -linguist-detectable
 scripts/*.sh text eol=lf -linguist-detectable
 scripts/*.cjs text eol=lf -linguist-detectable
+scripts/check-sqlite-generated-c.py text eol=lf -linguist-detectable
 
 # 検証用言語・補助ツール・出力比較用fixtureは言語集計から外します。
 # linguist-generatedは使わず、観測結果と証明のdiffを表示したままにします。

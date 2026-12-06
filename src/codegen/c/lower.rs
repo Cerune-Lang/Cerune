@@ -11,6 +11,7 @@ pub(super) fn lower_with_call_limit(
 ) -> Module {
     let mut module = Module {
         process_target: None,
+        database_element_widths: super::database::element_widths(program),
         call_limit,
         array_heap_limit: program
             .first_dynamic_array_span()
@@ -19,6 +20,7 @@ pub(super) fn lower_with_call_limit(
             program
                 .first_file_span()
                 .or(program.first_process_span())
+                .or(program.first_database_span())
                 .map(|_| program.string_heap_limit)
         }),
         uses_write: crate::codegen::display::uses_write(program),
@@ -462,7 +464,9 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
         cerune_ir::ExprKind::StringFromUtf8Bytes { bytes } => ExprKind::StringFromUtf8Bytes {
             bytes: Box::new(lower_expr(bytes)),
         },
-        cerune_ir::ExprKind::DatabaseRun { .. } => unreachable!("checked before lowering db.run"),
+        cerune_ir::ExprKind::DatabaseRun { request } => ExprKind::DatabaseRun {
+            request: Box::new(lower_expr(request)),
+        },
         cerune_ir::ExprKind::ProcessRun { request } => ExprKind::ProcessRun {
             request: Box::new(lower_expr(request)),
         },

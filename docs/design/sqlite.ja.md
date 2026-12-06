@@ -2,7 +2,7 @@
 
 [English](sqlite.en.md)
 
-Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VMは同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成した C・LLVM・QBE・WAT・Native からの接続は今後の作業です。
+Cerune ソースに SQL を書き、`std:db::run` の `run(request)` を呼びます。共通 IR ではこの操作を `db.run` と表示します。IR・MIR・SSA の各実行器とバイトコード VMは同じ設定で SQLite に接続できます。`run`、`run-mir`、`run-mir --ssa`、`run-vm` に同じ `--db-config` を渡してください。生成 C は、指定したターゲット用の SQLite runtime とリンクして実行します。LLVM・QBE・WAT・Native からの接続は今後の作業です。
 
 ### SELECT を試す
 
@@ -25,6 +25,30 @@ cargo run --locked --features sqlite -- run examples/sqlite/query.ceru --db-conf
 ```
 
 `outcome.results[i].rows[j].cells[k]` は完了した文、行、列の順に値を取り出します。`failure.present` が真なら `phase`、`reason`、`denied` で失敗した段階・理由・権限を読めます。文番号や SQLite のコードを取得できない場合は `-1` です。`rollback_failure` は取消し中の失敗を保持します。Rust の実行 API は直近のトランザクションの記録を返します。文のソース位置はバッチを実行した `run(request)` の呼出し箇所です。各文は番号と SQL の SHA-256 で識別できます。
+
+### 生成 C で同じ例を動かす
+
+`emit-c` のターゲットと、runtime をビルドするターゲットを揃えます。実行時は `--cerune-runtime-v1` の直後に接続設定を渡します。`--` 以降はプログラムの引数です。
+
+**Linux x86-64**
+
+```sh
+cargo rustc --locked --lib --features sqlite-c-abi --target x86_64-unknown-linux-gnu --crate-type staticlib
+cargo run --quiet -- emit-c examples/sqlite/query.ceru --target x86_64-unknown-linux-gnu -o target/query.c
+clang -std=c11 target/query.c target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o target/query
+target/query --cerune-runtime-v1 --db-config db.json --
+```
+
+**Windows x64 (MSVC / Windows SDK)**
+
+```powershell
+cargo rustc --locked --lib --features sqlite-c-abi --target x86_64-pc-windows-msvc --crate-type staticlib
+cargo run --quiet -- emit-c examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.c
+clang -std=c11 -D_CRT_SECURE_NO_WARNINGS target/query.c target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+.\target\query.exe --cerune-runtime-v1 --db-config db.json --
+```
+
+生成 C は各 SQL 文の行を Cerune の配列と文字列へ変換します。SQLite は変換結果を受け取ってからコミットします。たとえば `UPDATE … RETURNING` の返却文字列がヒープ上限を超えると、SQLite は更新を取り消し、生成 C は呼出し元のソース位置で停止します。
 
 ## 文と値
 

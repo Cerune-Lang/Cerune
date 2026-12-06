@@ -97,3 +97,4 @@ libc = "0.2"
 [features]
 sqlite = ["dep:rusqlite"]
 process-c-abi = []
+sqlite-c-abi = ["sqlite"]

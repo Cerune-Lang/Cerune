@@ -2,6 +2,7 @@ mod arguments;
 mod array;
 mod call;
 mod conversion;
+mod database;
 mod emit;
 mod failure;
 mod files;
@@ -61,7 +62,14 @@ fn configured(
     limit: Option<std::num::NonZeroU32>,
     trace: bool,
 ) -> Result<String, Diagnostic> {
-    program.check_database_route("C")?;
+    if target.is_none()
+        && let Some(span) = program.first_database_span()
+    {
+        return Err(Diagnostic::new(
+            "C db.run requires an explicit --target and SQLite runtime archive".to_owned(),
+            span,
+        ));
+    }
     if target.is_none()
         && let Some(span) = program.first_process_span()
     {

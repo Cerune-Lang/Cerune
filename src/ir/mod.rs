@@ -573,23 +573,31 @@ impl Program {
         &self,
         route: &str,
     ) -> Result<(), crate::diagnostic::Diagnostic> {
-        let mut span = None;
-        input::visit_program(
-            self,
-            &mut |e| {
-                if span.is_none() && matches!(e.kind, ExprKind::DatabaseRun { .. }) {
-                    span = Some(e.span);
-                }
-            },
-            &mut |_| {},
-        );
-        if let Some(span) = span {
+        if let Some(span) = self.first_database_span() {
             return Err(crate::diagnostic::Diagnostic::new(
                 format!("{route} does not yet support db.run"),
                 span,
             ));
         }
         Ok(())
+    }
+    pub(crate) fn visit_database_runs(&self, mut visit: impl FnMut(&Expr)) {
+        input::visit_program(
+            self,
+            &mut |e| {
+                if matches!(e.kind, ExprKind::DatabaseRun { .. }) {
+                    visit(e)
+                }
+            },
+            &mut |_| {},
+        );
+    }
+    pub(crate) fn first_database_span(&self) -> Option<Span> {
+        let mut first = None;
+        self.visit_database_runs(|e| {
+            first.get_or_insert(e.span);
+        });
+        first
     }
 
     pub fn first_process_span(&self) -> Option<Span> {

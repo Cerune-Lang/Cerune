@@ -2,6 +2,8 @@
 use super::output::Origin;
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "sqlite-c-abi")]
+pub mod abi;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 
@@ -57,50 +59,57 @@ pub enum Transaction {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Phase {
-    Validate,
-    Begin,
-    Prepare,
-    Bind,
-    Step,
-    Decode,
-    Materialize,
-    Commit,
-    Rollback,
+// Use the same labels in JSON reports and std:db::Failure on every route.
+macro_rules! labels {
+    ($ty:ident { $( $variant:ident => $label:literal ),+ $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+        pub enum $ty { $( #[serde(rename = $label)] $variant ),+ }
+        #[cfg(feature = "sqlite")]
+        impl $ty {
+            pub(crate) fn label(self) -> &'static str {
+                match self { $( Self::$variant => $label ),+ }
+            }
+        }
+    };
 }
+labels! { Phase {
+    Validate => "validate",
+    Begin => "begin",
+    Prepare => "prepare",
+    Bind => "bind",
+    Step => "step",
+    Decode => "decode",
+    Materialize => "materialize",
+    Commit => "commit",
+    Rollback => "rollback",
+} }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Code {
-    Disabled,
-    Limit,
-    InvalidSql,
-    ParameterCount,
-    InvalidReal,
-    InvalidText,
-    PermissionDenied,
-    WorkLimit,
-    AllocationFailed,
-    Busy,
-    Constraint,
-    Engine,
-}
+labels! { Code {
+    Disabled => "disabled",
+    Limit => "limit",
+    InvalidSql => "invalid-sql",
+    ParameterCount => "parameter-count",
+    InvalidReal => "invalid-real",
+    InvalidText => "invalid-text",
+    PermissionDenied => "permission-denied",
+    WorkLimit => "work-limit",
+    AllocationFailed => "allocation-failed",
+    Busy => "busy",
+    Constraint => "constraint",
+    Engine => "engine",
+} }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Permission {
-    Read,
-    Write,
-    Ddl,
-    Attach,
-    Pragma,
-    Extension,
-    Transaction,
-    Function,
-    Other,
-}
+labels! { Permission {
+    Read => "read",
+    Write => "write",
+    Ddl => "ddl",
+    Attach => "attach",
+    Pragma => "pragma",
+    Extension => "extension",
+    Transaction => "transaction",
+    Function => "function",
+    Other => "other",
+} }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Failure {

@@ -182,27 +182,32 @@ fn array_field<'a>(
     Ok(element)
 }
 
-fn label<V: DbValue, T: serde::Serialize>(v: Option<T>) -> Result<V> {
-    let text = match v {
-        Some(v) => serde_json::to_value(v)
-            .map_err(|_| invalid())?
-            .as_str()
-            .ok_or_else(invalid)?
-            .to_owned(),
-        None => String::new(),
-    };
-    Ok(V::from_text(text.into()))
-}
 fn failure_value<V: DbValue>(ty: &ir::Type, f: Option<db::Failure>) -> Result<V> {
     record(
         ty,
         vec![
             V::boolean(f.is_some()),
-            label(f.map(|f| f.phase))?,
-            label(f.map(|f| f.code))?,
+            V::from_text(
+                f.map(|f| f.phase.label())
+                    .unwrap_or_default()
+                    .to_owned()
+                    .into(),
+            ),
+            V::from_text(
+                f.map(|f| f.code.label())
+                    .unwrap_or_default()
+                    .to_owned()
+                    .into(),
+            ),
             number(f.and_then(|f| f.statement).map_or(-1, |i| i as i64)),
             number(f.and_then(|f| f.sqlite_extended_code).map_or(-1, i64::from)),
-            label(f.and_then(|f| f.denied))?,
+            V::from_text(
+                f.and_then(|f| f.denied)
+                    .map(db::Permission::label)
+                    .unwrap_or_default()
+                    .to_owned()
+                    .into(),
+            ),
         ],
     )
 }

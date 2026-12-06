@@ -1,0 +1,146 @@
+"""Compare a linked C artifact with the IR executor on separate SQLite files."""
+from contextlib import closing
+import argparse
+import json
+import sqlite3
+import subprocess
+import tempfile
+from pathlib import Path
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples/sqlite/query.ceru"
+TRANSACTION = """
+import "std:db" as db;
+import "std:db::run" as database;
+a: db::Statement = db::Statement {sql: "UPDATE t SET n=n+?1 RETURNING 'hello'", parameters: array_copy([db::Value::Integer {value: 2}])};
+b: db::Statement = db::Statement {sql: "SECOND_SQL", parameters: array_copy([db::Value::Integer {value: 3}])};
+request: db::Request = db::Request {statements: array_copy([a,b]), finish: db::Finish::FINISH {}};
+print("before");
+outcome: db::Outcome = database::run(request);
+print(array_len(outcome.results));
+if outcome.failure.present { print(outcome.failure.phase); print(outcome.failure.reason); }
+print("after");
+"""
+
+
+def run(command, cwd=None):
+    return subprocess.run(command, cwd=cwd, capture_output=True, timeout=90)
+
+
+def checked(command):
+    result = run(command)
+    if result.returncode:
+        raise RuntimeError(f"{command}: {result.stderr.decode(errors='replace')}")
+
+
+def database(directory, label, page_size, write):
+    path = directory / f"{label}.db"
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(f"PRAGMA page_size={page_size}")
+        connection.execute("CREATE TABLE t(n INTEGER PRIMARY KEY)")
+        connection.execute("INSERT INTO t VALUES (1)")
+        connection.commit()
+    config = directory / f"{label}.json"
+    config.write_text(json.dumps({
+        "schema": "cerune-sqlite-config-v1", "path": str(path),
+        "permissions": {"read": True, "write": write, "ddl": False},
+        "limits": {"statements": 8, "sql_bytes": 4096, "parameters": 32, "parameter_bytes": 4096,
+                   "rows": 32, "cells": 160, "result_bytes": 8192, "work_units": 1000},
+    }), encoding="utf-8")
+    return path, config
+
+
+def link(args, c, exe):
+    windows = args.target == "x86_64-pc-windows-msvc"
+    libs = (["-D_CRT_SECURE_NO_WARNINGS", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ldbghelp", "-ladvapi32", "-lbcrypt"]
+            if windows else ["-lgcc_s", "-lutil", "-lrt", "-lpthread", "-lm", "-ldl", "-lc"])
+    checked([args.cc, "--target=" + args.target, "-std=c11", "-I", EXAMPLE.parents[2] / "src/runtime/db/abi", c, args.archive, *libs, "-o", exe])
+
+
+def check_report(args, root):
+    db, config = database(root, "report", 4096, True)
+    exe = root / ("report.exe" if args.target.endswith("msvc") else "report")
+    link(args, EXAMPLE.parents[2] / "tests/fixtures/sqlite/report.c", exe)
+    result = subprocess.run([exe], input=config.read_bytes(), capture_output=True, timeout=90, check=True)
+    first, second = map(json.loads, result.stdout.splitlines())
+    assert first == second and first["transaction"] == "rolled-back"
+    assert first["failure"]["phase"] == "materialize"
+    assert first["failure"]["code"] == "allocation-failed"
+    statement, = first["statements"]
+    assert (statement["node_id"], statement["source_id"], statement["start"], statement["end"]) == (17, 2, 40, 60)
+    assert statement["parameters"] == statement["rows"] == statement["cells"] == 1
+    assert len(statement["sql_sha256"]) == 64
+    assert set(statement) == {"sql_sha256", "completed", "changed_rows", "node_id", "source_id", "start", "end",
+                              "parameters", "rows", "cells", "result_bytes"}
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT n FROM t").fetchall() == [(3,)]
+
+
+def compare(args, directory, source, expected, stored, *, write=True, heap=None, trace=False, heap_flag="--string-heap-limit"):
+    directory.mkdir()
+    windows = args.target == "x86_64-pc-windows-msvc"
+    entry = directory / "main.ceru"
+    entry.write_text(source, encoding="utf-8")
+    c = directory / "program.c"
+    exe = directory / ("program.exe" if windows else "program")
+    options = [] if heap is None else [heap_flag, str(heap)]
+    checked([args.cerune, "emit-c", entry, "--target", args.target, *(["--with-trace"] if trace else []), *options, "-o", c])
+    link(args, c, exe)
+    ir_db, ir_config = database(directory, "ir", 4096, write)
+    c_db, c_config = database(directory, "c", 8192, write)
+    reference = run([args.cerune, "run", entry, *options, "--diagnostic-format", "runtime-v1", "--db-config", ir_config])
+    trace_path = directory / "run.trace"
+    artifact = run([exe, "--cerune-runtime-v1", "--db-config", c_config, *(["--trace", trace_path] if trace else []), "--"], cwd=directory)
+    if trace:
+        assert trace_path.is_file() and trace_path.stat().st_size > 0, artifact
+    assert reference.stdout == artifact.stdout == expected, (reference, artifact)
+    if heap is None:
+        assert reference.returncode == artifact.returncode == 0, (reference, artifact)
+    else:
+        assert reference.returncode and artifact.returncode, (reference, artifact)
+        # The C trap prepends the compiler name. Compare the complete runtime record.
+        stop = reference.stderr[reference.stderr.index(b"runtime-v1"):].strip()
+        call = b"database::run(request)"
+        start = entry.read_bytes().index(call)
+        assert b"allocation-limit-exceeded" in stop and f"bytes={start}..{start + len(call)}".encode() in stop, stop
+        assert stop in artifact.stderr.split(b"cerune: ")[-1].strip().splitlines(), (reference, artifact)
+    for path in (ir_db, c_db):
+        with closing(sqlite3.connect(path)) as connection:
+            assert connection.execute("SELECT n FROM t ORDER BY n").fetchall() == [(stored,)]
+    return exe, c_config
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cerune", required=True, type=Path)
+    parser.add_argument("--cc", required=True)
+    parser.add_argument("--archive", required=True, type=Path)
+    parser.add_argument("--target", choices=["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"], required=True)
+    args = parser.parse_args()
+    args.cerune = args.cerune.resolve()
+    args.archive = args.archive.resolve()
+    with tempfile.TemporaryDirectory(prefix="cerune-sqlite-c-") as temp:
+        root = Path(temp).resolve()
+        check_report(args, root)
+        exe, config = compare(args, root / "storage", EXAMPLE.read_text(encoding="utf-8"),
+                              b"NULL\n-7\n1.5\n6\n[0, 255]\n", 1, write=False, trace=True)
+        for argv in ([], ["--cerune-runtime-v1", "--db-config", "--"],
+                     ["--cerune-runtime-v1", "--db-config", config, "--db-config", config, "--"]):
+            stopped = run([exe, *argv])
+            assert stopped.returncode and not stopped.stdout
+        select = TRANSACTION.replace("SECOND_SQL", "SELECT n FROM t WHERE n=?1")
+        for finish, stored in [("Commit", 3), ("Rollback", 1)]:
+            compare(args, root / finish, select.replace("FINISH", finish), b"before\n2\nafter\n", stored)
+        compare(args, root / "constraint",
+                TRANSACTION.replace("SECOND_SQL", "INSERT INTO t VALUES (?1)").replace("FINISH", "Commit"),
+                b"before\n1\nstep\nconstraint\nafter\n", 1)
+        compare(args, root / "denied", select.replace("FINISH", "Commit"),
+                b"before\n0\nprepare\npermission-denied\nafter\n", 1, write=False)
+        compare(args, root / "limit", select.replace("FINISH", "Commit"), b"before\n", 1, heap=4)
+        many_rows = " UNION ALL ".join(["SELECT ?1"] * 24)
+        compare(args, root / "array-limit", TRANSACTION.replace("SECOND_SQL", many_rows).replace("FINISH", "Commit"),
+                b"before\n", 1, heap=1024, heap_flag="--array-heap-limit")
+    print(f"{args.target}: generated C and IR matched on SQLite values, transactions, permissions and guest limits")
+
+
+if __name__ == "__main__":
+    main()

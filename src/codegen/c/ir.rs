@@ -13,6 +13,7 @@ pub enum Type {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Module {
+    pub database_element_widths: std::collections::BTreeMap<usize, u64>,
     pub process_target: Option<super::Target>,
     pub call_limit: Option<std::num::NonZeroU32>,
     pub array_heap_limit: Option<u64>,
@@ -194,6 +195,9 @@ impl From<&crate::ir::Expr> for Origin {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
+    DatabaseRun {
+        request: Box<Expr>,
+    },
     ProcessRun {
         request: Box<Expr>,
     },

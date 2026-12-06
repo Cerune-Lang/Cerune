@@ -2,7 +2,7 @@
 
 [日本語](sqlite.ja.md)
 
-Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C, LLVM, QBE, WAT and Native programs still need a database connection implementation.
+Write SQL in the Cerune source and call `run(request)` from `std:db::run`. The common IR displays this operation as `db.run`. The IR, MIR and SSA executors and the bytecode VM use the same SQLite connection contract. Use `run`, `run-mir`, `run-mir --ssa` or `run-vm` and pass the same `--db-config` file. Generated C links against the SQLite runtime for its selected target. LLVM, QBE, WAT and Native still need a database connection implementation.
 
 ### Try a SELECT
 
@@ -25,6 +25,30 @@ cargo run --locked --features sqlite -- run examples/sqlite/query.ceru --db-conf
 ```
 
 `outcome.results[i].rows[j].cells[k]` addresses a completed statement, row and column. When `failure.present` is true, `phase`, `reason` and `denied` describe the failure. A missing statement index or SQLite error code is represented by `-1`. `rollback_failure` records an error during rollback. The Rust execution API returns the latest transaction report. Each statement uses the source location of the batch’s `run(request)` call, its statement index and its SQL digest.
+
+### Run the same example as generated C
+
+Select the same target for the emitter and runtime archive. Pass the connection settings after the leading `--cerune-runtime-v1` marker. Arguments after `--` go to the Cerune program.
+
+**Linux x86-64**
+
+```sh
+cargo rustc --locked --lib --features sqlite-c-abi --target x86_64-unknown-linux-gnu --crate-type staticlib
+cargo run --quiet -- emit-c examples/sqlite/query.ceru --target x86_64-unknown-linux-gnu -o target/query.c
+clang -std=c11 target/query.c target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o target/query
+target/query --cerune-runtime-v1 --db-config db.json --
+```
+
+**Windows x64 (MSVC / Windows SDK)**
+
+```powershell
+cargo rustc --locked --lib --features sqlite-c-abi --target x86_64-pc-windows-msvc --crate-type staticlib
+cargo run --quiet -- emit-c examples/sqlite/query.ceru --target x86_64-pc-windows-msvc -o target/query.c
+clang -std=c11 -D_CRT_SECURE_NO_WARNINGS target/query.c target/x86_64-pc-windows-msvc/debug/cerune_lang.lib -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -ladvapi32 -lbcrypt -o target/query.exe
+.\target\query.exe --cerune-runtime-v1 --db-config db.json --
+```
+
+Generated C copies each statement’s rows into Cerune arrays and strings. SQLite waits for that conversion before committing. If the string returned by `UPDATE … RETURNING` exceeds the guest heap limit, SQLite rolls back the update and generated C stops at the caller’s source location.
 
 ## Statements and values
 

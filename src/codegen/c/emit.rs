@@ -8,6 +8,7 @@ pub fn emit(module: &Module) -> String {
 struct Emission<'a> {
     module: &'a Module,
     trace: bool,
+    database: bool,
 }
 
 impl std::ops::Deref for Emission<'_> {
@@ -18,10 +19,15 @@ impl std::ops::Deref for Emission<'_> {
 }
 
 pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
-    let emission = Emission { module, trace };
+    let support = required_support(module);
+    let database = !support.databases.is_empty();
+    let emission = Emission {
+        module,
+        trace,
+        database,
+    };
     let module = &emission;
     let mut output = String::new();
-    let support = required_support(module);
     let binary_files = support.binary_files;
     let files = support.files;
     let processes = !support.processes.is_empty();
@@ -55,7 +61,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         output.push_str("#include <stdlib.h>\n#include <signal.h>\n");
     }
     let reads = support.input;
-    let arguments = support.arguments || files || processes;
+    let arguments = support.arguments || files || processes || database;
     let writes = super::output::used(module);
     let strings = module.uses_strings || support.strings || super::string::uses_type(module);
     if !support.conversions.is_empty() || support.nonfinite {
@@ -107,7 +113,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     }
     let string_byte_at = support.string_byte_at;
     let string_from_utf8 = support.string_from_utf8;
-    emit_i64_operation_support(support, &mut output);
+    emit_i64_operation_support(&support, &mut output);
     if strings {
         output.push_str(super::string::SUPPORT);
         if string_byte_at {
@@ -144,7 +150,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     }
     if let Some(limit) = module.array_heap_limit {
         output.push_str(&super::array::support(limit));
-        if string_from_utf8
+        if (string_from_utf8 || database)
             && strings
             && let Some(str_limit) = module.string_heap_limit
         {
@@ -204,6 +210,9 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
             emit_dynamic_array_access(element, module, &mut output);
         }
     }
+    if database {
+        output.push_str(&super::database::support(module, &support.databases));
+    }
     if processes {
         output.push_str(&super::process::support(module, &process_types));
     }
@@ -244,6 +253,9 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     } else {
         "int main(void) {\n"
     });
+    if database {
+        output.push_str("    const cerune_db_site *cerune_db_caller = NULL;\n");
+    }
     if writes || strings || module.array_heap_limit.is_some() {
         // WindowsのテキストモードによるLFの書き換えを防ぎ、VMと同じバイトを出力します。
         output.push_str("#ifdef _WIN32\n    if (_setmode(_fileno(stdout), _O_BINARY) == -1) {\n        fputs(\"cerune: cannot set stdout to binary mode\\n\", stderr);\n        return 1;\n    }\n#endif\n");
@@ -272,7 +284,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         }
         output.push_str("    ");
         output.push_str(&function_name(function.id, &function.name));
-        output.push_str("();\n");
+        output.push_str(if database { "(NULL);\n" } else { "();\n" });
         if module.call_limit.is_some() && function.source_function {
             output.push_str("    cerune_call_leave();\n");
         }
@@ -285,8 +297,8 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     output.push_str("}\n");
 
     if arguments {
-        let entry = if processes {
-            super::process::entry(files)
+        let entry = if processes || database {
+            super::process::entry(files, processes, database)
         } else if files {
             super::files::entry()
         } else {
@@ -305,7 +317,8 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     if module.trace {
         writeln!(
             output,
-            "#define CERUNE_HAS_FILE_ROOT {}\n#define CERUNE_HAS_PROCESS_CONFIG {}",
+            "#define CERUNE_HAS_DATABASE_CONFIG {}\n#define CERUNE_HAS_FILE_ROOT {}\n#define CERUNE_HAS_PROCESS_CONFIG {}",
+            u8::from(database),
             u8::from(files),
             u8::from(processes)
         )
@@ -322,7 +335,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     output
 }
 
-fn emit_function_signature(function: &super::ir::Function, module: &Module, output: &mut String) {
+fn emit_function_signature(function: &super::ir::Function, module: &Emission, output: &mut String) {
     output.push_str(
         &function
             .return_type
@@ -332,7 +345,13 @@ fn emit_function_signature(function: &super::ir::Function, module: &Module, outp
     output.push(' ');
     output.push_str(&function_name(function.id, &function.name));
     output.push('(');
-    if function.parameters.is_empty() {
+    if module.database {
+        output.push_str("const cerune_db_site *cerune_db_caller");
+        if !function.parameters.is_empty() {
+            output.push_str(", ");
+        }
+    }
+    if function.parameters.is_empty() && !module.database {
         output.push_str("void");
     } else {
         for (index, parameter) in function.parameters.iter().enumerate() {
@@ -594,7 +613,14 @@ fn emit_statement(
                 .unwrap();
                 output.push_str(&prefix);
             }
-            emit_call(*function_id, function_name, arguments, module, output);
+            emit_call(
+                *function_id,
+                function_name,
+                arguments,
+                *origin,
+                module,
+                output,
+            );
             output.push_str(";\n");
             if counted {
                 writeln!(output, "{prefix}cerune_call_leave();").unwrap();
@@ -846,6 +872,16 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
             super::failure::argument(expr.origin, output);
             output.push(')');
         }
+        ExprKind::DatabaseRun { request } => {
+            let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {
+                unreachable!()
+            };
+            write!(output, "cerune_db_run_{a}_{b}(").unwrap();
+            emit_expr(request, module, output);
+            output.push_str(", cerune_db_caller ? cerune_db_caller : ");
+            super::database::site(expr.origin, output);
+            output.push(')');
+        }
         ExprKind::ProcessRun { request } => {
             let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {
                 unreachable!()
@@ -1064,10 +1100,24 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
                     .unwrap();
                 }
                 write!(output, ", _cerune_eval_{id} = ").unwrap();
-                emit_call(*function_id, function_name, arguments, module, output);
+                emit_call(
+                    *function_id,
+                    function_name,
+                    arguments,
+                    expr.origin,
+                    module,
+                    output,
+                );
                 write!(output, ", cerune_call_leave(), _cerune_eval_{id})").unwrap();
             } else {
-                emit_call(*function_id, function_name, arguments, module, output);
+                emit_call(
+                    *function_id,
+                    function_name,
+                    arguments,
+                    expr.origin,
+                    module,
+                    output,
+                );
             }
         }
 
@@ -1179,6 +1229,7 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
 
 #[derive(Clone, Default)]
 struct RuntimeSupport {
+    databases: Vec<(usize, usize)>,
     processes: Vec<(usize, usize)>,
     files: bool,
     binary_files: bool,
@@ -1224,6 +1275,15 @@ impl RuntimeSupport {
             ExprKind::StringFromUtf8Bytes { bytes } => {
                 self.string_from_utf8 = true;
                 self.include_expr(bytes);
+            }
+            ExprKind::DatabaseRun { request } => {
+                let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {
+                    unreachable!()
+                };
+                if !self.databases.contains(&(*a, *b)) {
+                    self.databases.push((*a, *b));
+                }
+                self.include_expr(request);
             }
             ExprKind::ProcessRun { request } => {
                 let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {
@@ -1469,7 +1529,7 @@ fn required_support(module: &Module) -> RuntimeSupport {
     operations
 }
 
-fn emit_i64_operation_support(operations: RuntimeSupport, output: &mut String) {
+fn emit_i64_operation_support(operations: &RuntimeSupport, output: &mut String) {
     for &conversion in &operations.conversions {
         super::conversion::emit_support(conversion, output);
     }
@@ -1539,11 +1599,22 @@ fn emit_call(
     function_id: usize,
     name: &str,
     arguments: &[Expr],
+    origin: super::ir::Origin,
     module: &Emission<'_>,
     output: &mut String,
 ) {
     output.push_str(&function_name(function_id, name));
     output.push('(');
+    if module.database {
+        if module.functions[function_id].source_function {
+            super::database::site(origin, output)
+        } else {
+            output.push_str("cerune_db_caller")
+        }
+        if !arguments.is_empty() {
+            output.push_str(", ");
+        }
+    }
     for (index, argument) in arguments.iter().enumerate() {
         if index > 0 {
             output.push_str(", ");

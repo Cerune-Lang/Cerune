@@ -5,8 +5,8 @@ use super::{
 };
 use std::fmt::Write;
 mod entry;
-pub(super) fn entry(files: bool) -> String {
-    entry::emit(files)
+pub(super) fn entry(files: bool, processes: bool, database: bool) -> String {
+    entry::emit(files, processes, database)
 }
 fn definition(m: &Module, id: usize) -> &TypeDefinition {
     m.type_definitions.iter().find(|d| d.id == id).unwrap()
