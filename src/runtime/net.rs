@@ -42,7 +42,6 @@ pub enum Operation {
 }
 
 impl Operation {
-    #[cfg(feature = "tcp-c-abi")]
     pub(crate) fn code(self) -> u64 {
         match self {
             Self::Connect => 1,

@@ -208,15 +208,19 @@ fn receive_report_points_to_the_same_cerune_call_on_every_route() {
 #[test]
 fn generated_routes_identify_the_unavailable_tcp_operation() {
     let source = include_str!("../examples/network/echo.ceru");
-    let error = cerune_lang::compile_to_c(source).unwrap_err();
-    assert!(
-        error
-            .message()
-            .contains("requires an explicit --target and TCP runtime archive")
-    );
-    assert!(error.primary_span().is_some());
+    for result in [
+        cerune_lang::compile_to_c(source),
+        cerune_lang::compile_to_llvm(source),
+    ] {
+        let error = result.unwrap_err();
+        assert!(
+            error
+                .message()
+                .contains("requires an explicit --target and TCP runtime archive")
+        );
+        assert!(error.primary_span().is_some());
+    }
     for (route, result) in [
-        ("LLVM", cerune_lang::compile_to_llvm(source)),
         ("QBE", cerune_lang::compile_to_qbe(source)),
         ("WAT", cerune_lang::compile_to_wat(source)),
         ("Native", cerune_lang::compile_to_x86_64_win_asm(source)),

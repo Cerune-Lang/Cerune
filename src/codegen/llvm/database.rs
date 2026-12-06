@@ -73,9 +73,6 @@ pub(super) fn support(m: &Module, out: &mut String) {
             writeln!(out,"{site} = private constant %cerune.db.site {{ %cerune.db.origin {{ i64 {}, i64 {}, i64 {}, i64 {} }}, ptr {}, ptr {text} }}",node_id.0,span.source_id().index(),span.start(),span.end(),super::failure::table_name(item.origin)).unwrap();
         }
     }
-    if !super::process::used(m) {
-        super::process::entry::support(m, out);
-    }
     data(out, "@cerune.db.invalid.config", "invalid-db-config");
     data(
         out,

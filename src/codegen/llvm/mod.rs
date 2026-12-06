@@ -15,6 +15,7 @@ mod output;
 mod process;
 mod rounding;
 mod string;
+mod tcp;
 mod trace;
 mod unsigned;
 mod utf8;
@@ -136,7 +137,15 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
-    crate::codegen::support::reject_tcp(program, "LLVM")?;
+    let tcp = crate::codegen::support::first_tcp(program);
+    if options.target.is_none()
+        && let Some((operation, span)) = tcp
+    {
+        return Err(Diagnostic::new(
+            format!("LLVM tcp.{operation} requires an explicit --target and TCP runtime archive"),
+            span,
+        ));
+    }
     if options.target.is_none()
         && let Some(span) = program.first_database_span()
     {
@@ -165,6 +174,7 @@ fn emit_configured(
     if let Some(span) = program
         .first_argument_span()
         .or_else(|| program.first_file_span())
+        .or_else(|| tcp.map(|(_, span)| span))
         .or_else(|| program.first_process_span())
         .or_else(|| program.first_database_span())
     {

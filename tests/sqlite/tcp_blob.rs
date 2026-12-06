@@ -133,16 +133,22 @@ fn check_exchange(route: &str, command: impl Fn() -> Command) {
 
 #[test]
 #[ignore = "requires Clang and a static library containing the SQLite and TCP ABIs"]
-fn generated_c_stores_and_replies_after_commit() {
+fn generated_clients_store_and_reply_after_commit() {
+    for (command, extension) in [("emit-c", "c"), ("emit-llvm", "ll")] {
+        run_generated_client(command, extension);
+    }
+}
+
+fn run_generated_client(command: &str, extension: &str) {
     let dir = database_directory();
-    let source = dir.path().join("packet.c");
+    let source = dir.path().join(format!("packet.{extension}"));
     let target = std::env::var("CERUNE_TEST_TCP_TARGET").unwrap();
     let windows = target == "x86_64-pc-windows-msvc";
     let exe = dir
         .path()
         .join(if windows { "packet.exe" } else { "packet" });
     let emit = Command::new(env!("CARGO_BIN_EXE_cerune"))
-        .args(["emit-c", EXAMPLE, "--target", &target, "-o"])
+        .args([command, EXAMPLE, "--target", &target, "-o"])
         .arg(&source)
         .output()
         .unwrap();
@@ -152,7 +158,10 @@ fn generated_c_stores_and_replies_after_commit() {
         String::from_utf8_lossy(&emit.stderr)
     );
     let mut link = Command::new(std::env::var_os("CERUNE_TEST_TCP_CLANG").unwrap());
-    link.arg(format!("--target={target}")).arg("-std=c11");
+    link.arg(format!("--target={target}"));
+    if extension == "c" {
+        link.arg("-std=c11");
+    }
     if windows {
         link.args([
             "-D_CRT_SECURE_NO_WARNINGS",
@@ -164,6 +173,7 @@ fn generated_c_stores_and_replies_after_commit() {
         .arg(std::env::var_os("CERUNE_TEST_TCP_RUNTIME").unwrap());
     match target.as_str() {
         "x86_64-pc-windows-msvc" => link.args([
+            "-llegacy_stdio_definitions",
             "-lmsvcrt",
             "-lkernel32",
             "-lntdll",
@@ -186,7 +196,7 @@ fn generated_c_stores_and_replies_after_commit() {
     };
     let result = link.arg("-o").arg(&exe).output().unwrap();
     assert!(result.status.success(), "{result:?}");
-    check_exchange("generated C", || {
+    check_exchange(command, || {
         let mut cmd = Command::new(&exe);
         cmd.arg("--cerune-runtime-v1");
         cmd

@@ -139,6 +139,14 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     super::files::emit_support(module, &mut output);
     super::process::support(module, &mut output);
     super::database::support(module, &mut output);
+    if module.has_tcp || super::process::used(module) {
+        output.push_str(include_str!("array/bytes.ll"));
+    }
+    if module.has_tcp || super::process::used(module) || !module.database_element_widths.is_empty()
+    {
+        super::process::entry::support(module, &mut output);
+    }
+    super::tcp::support(module, &mut output);
     for ty in &array_types {
         emit_array_get(ty, module, &mut output);
         output.push('\n');
@@ -211,10 +219,10 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
             output,
             "  call void @{}({})",
             function_name(function),
-            if module.database_element_widths.is_empty() {
-                ""
-            } else {
-                "ptr null"
+            match (!module.database_element_widths.is_empty(), module.has_tcp) {
+                (true, true) => "ptr null, ptr null",
+                (false, false) => "",
+                _ => "ptr null",
             }
         )
         .unwrap();
@@ -236,7 +244,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
             "@cerune_trace_v1_files = constant i8 {}\n@cerune_trace_v1_processes = constant i8 {}",
             u8::from(super::files::used(module))
                 | (u8::from(!module.database_element_widths.is_empty()) << 1),
-            u8::from(super::process::used(module))
+            u8::from(super::process::used(module)) | (u8::from(module.has_tcp) << 1)
         )
         .unwrap();
         rows.emit(&mut output);
@@ -265,12 +273,15 @@ fn emit_function(
     .unwrap();
     if !module.database_element_widths.is_empty() {
         output.push_str("ptr %db.caller");
-        if !function.parameters.is_empty() {
+        if module.has_tcp {
             output.push_str(", ");
         }
     }
+    if module.has_tcp {
+        output.push_str("ptr %tcp.caller");
+    }
     for (index, parameter) in function.parameters.iter().enumerate() {
-        if index > 0 {
+        if module.has_tcp || !module.database_element_widths.is_empty() || index > 0 {
             output.push_str(", ");
         }
         write!(output, "{} %arg{index}", type_name(&parameter.ty, module)).unwrap();
@@ -445,6 +456,35 @@ fn emit_instruction(
                 "null"
             };
             writeln!(output,"  {} = call {} @cerune.db.run.{request_type}.{outcome_type}({} {}, ptr {caller}, ptr {fallback})",temp(*dest),type_name(&Type::Named(*outcome_type),module),type_name(&Type::Named(*request_type),module),operand(*request)).unwrap();
+        }
+        Instruction::Tcp {
+            dest,
+            operation,
+            arguments,
+            outcome_type,
+        } => {
+            use crate::runtime::net::Operation;
+            let name = operand(arguments[0]);
+            let mut count = "0".to_owned();
+            let mut bytes = "zeroinitializer".to_owned();
+            let result = temp(*dest);
+            match operation {
+                Operation::Send => {
+                    bytes = operand(arguments[1]);
+                    count = format!("{result}.count");
+                    writeln!(output, "  {count} = extractvalue %cerune.array {bytes}, 1").unwrap();
+                }
+                Operation::Receive | Operation::ReceiveExact => count = operand(arguments[1]),
+                _ => {}
+            }
+            let local = super::tcp::site_name(origin);
+            let caller = if current.is_some() {
+                "%tcp.caller"
+            } else {
+                "null"
+            };
+            writeln!(output,"  {result}.local = icmp eq ptr {caller}, null\n  {result}.site = select i1 {result}.local, ptr {local}, ptr {caller}").unwrap();
+            writeln!(output, "  {result} = call {} @cerune.tcp.run.{outcome_type}(i64 {}, %cerune.string {name}, i64 {count}, %cerune.array {bytes}, ptr {result}.site, ptr {failure}) ; tcp.{}",type_name(&Type::Named(*outcome_type),module),operation.code(),operation.name()).unwrap();
         }
         Instruction::ProcessRun {
             dest,
@@ -756,12 +796,24 @@ fn emit_instruction(
                     "null".into()
                 };
                 write!(output, "ptr {caller}").unwrap();
-                if !arguments.is_empty() {
+                if module.has_tcp {
                     output.push_str(", ");
                 }
             }
+            if module.has_tcp {
+                let caller = if module.source_functions[*function_id]
+                    && matches!(origin, Origin::Source { .. })
+                {
+                    super::tcp::site_name(origin)
+                } else if current.is_some() {
+                    "%tcp.caller".into()
+                } else {
+                    "null".into()
+                };
+                write!(output, "ptr {caller}").unwrap();
+            }
             for (index, (ty, argument)) in arguments.iter().enumerate() {
-                if index > 0 {
+                if module.has_tcp || !module.database_element_widths.is_empty() || index > 0 {
                     output.push_str(", ");
                 }
                 write!(output, "{} {}", type_name(ty, module), operand(*argument)).unwrap();

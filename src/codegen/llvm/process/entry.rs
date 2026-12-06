@@ -1,46 +1,46 @@
 use super::super::{Target, ir::Module};
 use std::fmt::Write;
-pub(in crate::codegen::llvm) fn adapt(
-    entry: &str,
-    files: bool,
-    processes: bool,
-    db: bool,
-) -> String {
-    let mut run = String::new();
-    if processes {
-        run.push_str("  call void @cerune.process.connect(ptr %config)\n");
+pub(in crate::codegen::llvm) fn adapt(entry: &str, m: &Module) -> String {
+    let value = super::super::files::entry::adapt(entry)
+        .replace("{ i64, ptr }", "{ i64, ptr, ptr, ptr, ptr }")
+        .replace("@cerune.files.parse", "@cerune.process.parse");
+    let mut calls = String::new();
+    if super::used(m) {
+        calls.push_str("  %config = extractvalue { i64, ptr, ptr, ptr, ptr } %configuration, 2\n  call void @cerune.process.connect(ptr %config)\n");
     }
-    if db {
-        run.push_str("  call void @cerune.db.connect(ptr %db.config)\n");
+    if !m.database_element_widths.is_empty() {
+        calls.push_str("  %db.config = extractvalue { i64, ptr, ptr, ptr, ptr } %configuration, 3\n  call void @cerune.db.connect(ptr %db.config)\n");
     }
-    run.push_str("  %result = call i32 @cerune.program()");
-    if processes {
-        run.push_str("\n  %destroyed = call i32 @cerune_process_v1_destroy(ptr @cerune.process.context)\n  call void @cerune.process.check(i32 %destroyed, i32 0, ptr @cerune.process.host)");
+    if m.has_tcp {
+        calls.push_str("  %tcp.config = extractvalue { i64, ptr, ptr, ptr, ptr } %configuration, 4\n  call void @cerune.tcp.connect(ptr %tcp.config)\n");
     }
-    if db {
-        run.push_str("\n  %db.context = load ptr, ptr @cerune.db.context\n  call void @cerune_db_v1_close(ptr %db.context)");
+    if super::super::files::used(m) {
+        calls.push_str("  call void @cerune.files.connect_optional(ptr %root)\n");
     }
-    let mut value=super::super::files::entry::adapt(entry)
-        .replace("{ i64, ptr }","{ i64, ptr, ptr, ptr }")
-        .replace("@cerune.files.parse","@cerune.process.parse")
-        .replace("  %root = extractvalue { i64, ptr, ptr, ptr } %configuration, 1",
-            "  %root = extractvalue { i64, ptr, ptr, ptr } %configuration, 1\n  %config = extractvalue { i64, ptr, ptr, ptr } %configuration, 2\n  %db.config = extractvalue { i64, ptr, ptr, ptr } %configuration, 3")
-        .replace("  %result = call i32 @cerune.program()", &run);
-    if !files {
-        value = value
-            .replace(
-                "  call void @cerune.files.connect_optional(ptr %root)\n",
-                "",
-            )
-            .replace("  call void @cerune.files.disconnect()\n", "");
+    calls.push_str("  %result = call i32 @cerune.program()\n");
+    if super::super::files::used(m) {
+        calls.push_str("  call void @cerune.files.disconnect()\n");
     }
-    value
+    if m.has_tcp {
+        calls.push_str("  %tcp.ctx = load ptr, ptr @cerune.tcp.context\n  call void @cerune_tcp_v1_destroy(ptr %tcp.ctx)\n");
+    }
+    if !m.database_element_widths.is_empty() {
+        calls.push_str("  %db.context = load ptr, ptr @cerune.db.context\n  call void @cerune_db_v1_close(ptr %db.context)\n");
+    }
+    if super::used(m) {
+        calls.push_str("  %destroyed = call i32 @cerune_process_v1_destroy(ptr @cerune.process.context)\n  call void @cerune.process.check(i32 %destroyed, i32 0, ptr @cerune.process.host)\n");
+    }
+    value.replace("  call void @cerune.files.connect_optional(ptr %root)\n  %result = call i32 @cerune.program()\n  call void @cerune.files.disconnect()\n", &calls)
 }
 pub(in crate::codegen::llvm) fn support(m: &Module, out: &mut String) {
     let windows = m.target == Some(Target::X86_64PcWindowsMsvc);
     for word in [
         "configure",
-        "invalid-root",
+        if m.has_tcp {
+            "missing-value"
+        } else {
+            "invalid-root"
+        },
         "unknown-setting",
         "duplicate-setting",
         "missing-delimiter",
@@ -52,8 +52,10 @@ pub(in crate::codegen::llvm) fn support(m: &Module, out: &mut String) {
         "@cerune.process.startup.format",
         if super::used(m) {
             "cerune-process-startup-v1 phase=%s code=%s origin=host\n"
-        } else {
+        } else if !m.database_element_widths.is_empty() {
             "cerune-db-startup-v1 phase=%s code=%s origin=host\n"
+        } else {
+            "cerune-tcp-startup-v1 phase=%s code=%s origin=host\n"
         },
     );
     for (name, value) in [
@@ -61,6 +63,7 @@ pub(in crate::codegen::llvm) fn support(m: &Module, out: &mut String) {
         ("root.option", "--file-root"),
         ("config.option", "--process-config"),
         ("db.option", "--db-config"),
+        ("tcp.option", "--tcp-config"),
         ("delimiter", "--"),
         ("mode", "rb"),
     ] {
@@ -105,13 +108,18 @@ pub(in crate::codegen::llvm) fn support(m: &Module, out: &mut String) {
         &include_str!("parse.ll")
             .replace(
                 "@DATABASE@",
-                if m.database_element_widths.is_empty() {
-                    "false"
+                &(!m.database_element_widths.is_empty()).to_string(),
+            )
+            .replace("@PROCESSES@", &super::used(m).to_string())
+            .replace(
+                "@MISSING_VALUE@",
+                if m.has_tcp {
+                    "missing-value"
                 } else {
-                    "true"
+                    "invalid-root"
                 },
             )
-            .replace("@PROCESSES@", if super::used(m) { "true" } else { "false" })
+            .replace("@TCP@", &m.has_tcp.to_string())
             .replace("@CHAR@", if windows { "i16" } else { "i8" })
             .replace("@CMP@", if windows { "wcscmp" } else { "strcmp" })
             .replace(
@@ -135,8 +143,25 @@ pub(in crate::codegen::llvm) fn support(m: &Module, out: &mut String) {
     } else {
         "  %wide = zext i32 %count to i64\n  call i64 @write(i32 2, ptr %text, i64 %wide)"
     };
+    out.push_str(&include_str!("startup-failure.ll").replace("@WRITE@", write));
     if super::used(m) {
         out.push_str(&include_str!("failure.ll").replace("@WRITE@", write));
     }
-    out.push_str(&include_str!("startup-failure.ll").replace("@WRITE@", write));
+    if m.has_tcp {
+        super::data(
+            out,
+            "@cerune.tcp.startup.format",
+            "cerune-tcp-startup-v1 phase=%s code=%s origin=host\n",
+        );
+        out.push_str(
+            &include_str!("startup-failure.ll")
+                .replace("@cerune.process.", "@cerune.tcp.")
+                .replace("@WRITE@", write),
+        );
+        out.push_str(
+            &include_str!("failure.ll")
+                .replace("@cerune.process.", "@cerune.tcp.")
+                .replace("@WRITE@", write),
+        );
+    }
 }

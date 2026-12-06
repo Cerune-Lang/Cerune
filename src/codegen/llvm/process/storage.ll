@@ -98,7 +98,7 @@ entry:
   %status = select i1 %fits, i32 0, i32 13
   call void @cerune.process.check(i32 %status, i32 0, ptr %origin)
   %owner = extractvalue %cerune.array %value, 0
-  %data = call ptr @cerune.process.array.data(%cerune.array %value)
+  %data = call ptr @cerune.array.data(%cerune.array %value)
   %context = load ptr, ptr @cerune.process.context
   br label %loop
 loop:

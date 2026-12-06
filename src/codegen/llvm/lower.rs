@@ -40,6 +40,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     Module {
         database_element_widths: crate::codegen::database::element_widths(program),
         call_limit: None,
+        has_tcp: crate::codegen::support::first_tcp(program).is_some(),
         source_functions: program
             .function_definitions
             .iter()
@@ -50,6 +51,9 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
             .first_dynamic_array_span()
             .map(|_| program.array_heap_limit),
         string_heap_limit: crate::codegen::support::string_heap_limit(program)
+            .or_else(|| {
+                crate::codegen::support::first_tcp(program).map(|_| program.string_heap_limit)
+            })
             .or_else(|| program.first_file_span().map(|_| program.string_heap_limit))
             .or_else(|| {
                 program
@@ -753,8 +757,28 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
-            cerune_ir::ExprKind::Tcp { .. } => {
-                unreachable!("TCP operations are checked before lowering")
+            cerune_ir::ExprKind::Tcp {
+                operation,
+                arguments,
+            } => {
+                let arguments = arguments
+                    .iter()
+                    .map(|a| self.lower_expr(a).operand)
+                    .collect();
+                let Type::Named(outcome_type) = expr.ty.clone().into() else {
+                    unreachable!()
+                };
+                let dest = self.next_temp();
+                self.push(Instruction::Tcp {
+                    dest,
+                    operation: *operation,
+                    arguments,
+                    outcome_type,
+                });
+                Value {
+                    ty: Type::Named(outcome_type),
+                    operand: Operand::Temp(dest),
+                }
             }
             cerune_ir::ExprKind::DatabaseRun { request }
             | cerune_ir::ExprKind::ProcessRun { request } => {

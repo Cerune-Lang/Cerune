@@ -215,4 +215,4 @@ Cerune プログラムでは `db::Outcome.results` から完了した文の行�
 2. `tcp.json` に試験用サーバーのIP・ポートを `peer` として登録し、送受信を各4バイト許可します。サーバーは接続後に4バイト送って返信を待ちます。
 3. `cerune run examples/sqlite/tcp_blob.ceru --db-config db.json --tcp-config tcp.json` を実行します。
 
-[Windows・Linuxの比較試験](../../tests/sqlite/tcp_blob.rs)では、HIR・MIR・SSA・VM・生成Cの各経路に空のテーブルを用意します。送信した `00 FF 0D 0A` が返信と保存した行の両方に残ること、書込みが許可されない場合と2バイトでEOFになった場合はテーブルが空のままで返信が0バイトであることを確かめます。
+[Windows・Linuxの比較試験](../../tests/sqlite/tcp_blob.rs)では、HIR・MIR・SSA・VM・生成C・生成LLVMの各経路に空のテーブルを用意します。送信した `00 FF 0D 0A` が返信と保存した行の両方に残ること、書込みが許可されない場合と2バイトでEOFになった場合はテーブルが空のままで返信が0バイトであることを確かめます。

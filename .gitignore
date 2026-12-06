@@ -3,6 +3,7 @@
 *.exe
 *.out
 *.ll
+!src/codegen/llvm/**/*.ll
 *.ceir
 *.ssa
 *.wat

@@ -46,6 +46,7 @@ fn codes(instruction: &Instruction) -> Vec<Code> {
             Code::AllocationFailed,
         ],
         Instruction::DatabaseRun { .. }
+        | Instruction::Tcp { .. }
         | Instruction::ProcessRun { .. }
         | Instruction::StringConcat { .. }
         | Instruction::StringFromUtf8Bytes { .. } => vec![

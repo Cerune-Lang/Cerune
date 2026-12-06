@@ -36,9 +36,9 @@
 
 HIR・MIR・SSA・VM で同じ例を実行できます。共通IRとバイトコードには `tcp.receive` と `tcp.receive_exact` が個別に現れます。Rust API の `Network::last_report()` で最後の操作、接続先の登録番号、呼出し元の NodeId・SourceId・Span、要求数・転送数、EOF、失敗理由を読めます。受信本文はプログラムが所有します。受信配列は通信前に確保し、配列の使用量上限に達した場合はそこで停止します。
 
-## 生成Cで動かす
+## 生成C・LLVMで動かす
 
-生成Cは、HIR・MIR・SSA・VMと同じRustランタイムを呼びます。下記は x86-64 Linux GNU で [echo.ceru](../../examples/network/echo.ceru) を実行する例です。相手は挨拶を1バイト送って待ち、クライアントから受け取った4バイトを返します。
+生成Cと生成LLVMは、HIR・MIR・SSA・VMと同じRustランタイムを呼びます。下記は x86-64 Linux GNU で [echo.ceru](../../examples/network/echo.ceru) を実行する例です。相手は挨拶を1バイト送って待ち、クライアントから受け取った4バイトを返します。
 
 ```sh
 cargo rustc --locked --lib --target x86_64-unknown-linux-gnu --features tcp-c-abi --crate-type staticlib
@@ -47,8 +47,14 @@ clang --target=x86_64-unknown-linux-gnu -std=c11 echo.c target/x86_64-unknown-li
 ./echo --cerune-runtime-v1 --tcp-config tcp.json --
 ```
 
-x86-64 Windows MSVC では生成とリンクに `x86_64-pc-windows-msvc` を指定し、同じターゲット向けの `cerune_lang.lib` を使います。Windowsのリンク引数は[生成Cの実行試験](../../tests/tcp_client/generated.rs)にあります。起動時の `--` 以降はプログラム引数です。
+LLVMではソースから次の `.ll` を生成し、上のリンクコマンドの `-std=c11 echo.c` を `echo.ll` に置き換えます。
 
-受信では、生成Cがランタイムに必要なバイト数を問い合わせ、Cerune配列を確保してからソケットを読みます。部分受信後の時間切れでも、読めたバイトは配列に残ります。`cerune_tcp_v1_last_report` で呼出し元の位置と転送数を再確認できます。[公開ヘッダ](../../src/runtime/net/abi/cerune_tcp_v1.h)
+```sh
+cerune emit-llvm examples/network/echo.ceru --target x86_64-unknown-linux-gnu -o echo.ll
+```
 
-LLVM・QBE・WAT・Native への接続は後続です。これらの生成経路ではTCP操作を指す診断を返します。[経路比較試験](../../tests/tcp_client.rs)・[ランタイム試験](../../src/runtime/net/tests.rs)
+x86-64 Windows MSVC では生成とリンクに `x86_64-pc-windows-msvc` を指定し、同じターゲット向けの `cerune_lang.lib` を使います。Windowsのリンク引数は[C・LLVMの実行試験](../../tests/tcp_client/generated.rs)にあります。起動時の `--` 以降はプログラム引数です。
+
+受信では、生成したプログラムがランタイムに必要なバイト数を問い合わせ、Cerune配列を確保してからソケットを読みます。部分受信後の時間切れでも、読めたバイトは配列に残ります。`cerune_tcp_v1_last_report` で呼出し元の位置と転送数を再確認できます。[公開ヘッダ](../../src/runtime/net/abi/cerune_tcp_v1.h)
+
+QBE・WAT・Native への接続は後続です。これらの生成経路ではTCP操作を指す診断を返します。[経路比較試験](../../tests/tcp_client.rs)・[ランタイム試験](../../src/runtime/net/tests.rs)
