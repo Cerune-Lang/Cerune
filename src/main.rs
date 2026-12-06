@@ -952,6 +952,7 @@ fn print_help() {
            cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]\n\
            cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]\n\
            cerune project fetch (--allow-git <https-url> | --mirror <repository> --url <https-url>) [--subdir <directory>] --rev <commit> --git <git-path> -o <new-tar>\n\
+           cerune project catalog --allow-read <package-directory> -o <new-catalog> <relative-package-file>...\n\
            cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--json]\n\

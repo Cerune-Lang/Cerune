@@ -135,6 +135,22 @@ version = "1.0.0"
 
 利用側は SHA-256 を照合してからメモリ上で読み、同じ配布ファイルを指す別名は型を共有します。ロックには配布ファイルと個々のソースの SHA-256 が残ります。1プロジェクトで読み込む Git アーカイブとソースパッケージの合計上限は64 MiBです。
 
+## パッケージ名と版の範囲で選ぶ
+
+上の手順で作った `temperature.cerupkg` を使います。`examples/project_dependencies` で一覧を作り、摂氏20度を華氏に換算します。[例のマニフェスト](../../examples/project_dependencies/Cerune.catalog.toml)
+
+```sh
+cerune project catalog --allow-read . -o temperature-catalog.json temperature.cerupkg
+cerune project run report --manifest Cerune.catalog.toml --allow-read .
+cerune project lock --manifest Cerune.catalog.toml --allow-read . -o catalog-candidate.lock
+```
+
+`report` は `68` を表示します。`[dependencies.units]` の `catalog` は、この依存を宣言したマニフェストから見た一覧のパスです。`package = "temperature"` と `require = "^1.0"` を指定すると、一覧にある 1.0.0 以上 2.0.0 未満の安定版のうち、最も新しい版を選びます。各配布ファイルのパスは一覧を置いたディレクトリから読みます。`project list` と計画表示では宣言を確認でき、実行時に `--allow-read` で許可したファイルを読みます。
+
+一覧に登録するパッケージには `1.2.3` のような完全な版番号が必要です。同じパッケージで `1.2.3+one` と `1.2.3+two` のように優先順位が等しい版を登録すると、作成時に該当する一覧を拒否します。プレリリースを選ぶには条件で明示します。[版条件の書き方](https://docs.rs/semver/latest/semver/struct.VersionReq.html)
+
+`catalog-candidate.lock` の `catalog_selections` を開くと、依存の別名ごとに条件、選んだ版、ファイル名、SHA-256 を確認できます。自分のプロジェクトで候補を `Cerune.lock` として採用し、`[project]` に `lock-dependencies = true` を指定すると、一覧を取り除いた後も記録済みの配布ファイルを照合して実行できます。依存を更新するときは `project lock` で現在の一覧から新しい候補を作ります。
+
 ## Git で公開したライブラリを使う
 
 [Git 版の温度変換例](../../examples/project_dependencies/Cerune.git.toml)は、以前のコミットにあるライブラリで摂氏20度を華氏68度に変換します。`examples/project_dependencies` で次のコマンドを実行します。`<git-path>` には Git の実行ファイルを指定してください。

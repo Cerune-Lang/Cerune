@@ -48,7 +48,16 @@ pub struct Target {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalDependency {
+    #[serde(
+        default,
+        skip_serializing_if = "String::is_empty",
+        deserialize_with = "dependency_path"
+    )]
     pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,6 +66,14 @@ pub struct LocalDependency {
     pub git: Option<GitSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+}
+
+fn dependency_path<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    let path = String::deserialize(input)?;
+    if path.is_empty() {
+        return Err(serde::de::Error::custom("empty dependency path"));
+    }
+    Ok(path)
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -215,17 +232,13 @@ fn authorized_files(
     grant: &Path,
     list: &TargetList,
 ) -> Result<dependencies::ProjectSources, String> {
-    let mut sources = project_sources(manifest, grant, list)?;
-    if list.project.lock_dependencies {
-        sources.verify_lock()?;
-    }
-    Ok(sources)
+    project_sources(manifest, grant, list, list.project.lock_dependencies)
 }
 
 #[cfg(any(unix, windows))]
 pub fn write_dependency_lock(manifest: &Path, grant: &Path, output: &Path) -> Result<(), String> {
     let list = read_targets(manifest)?;
-    let sources = project_sources(manifest, grant, &list)?;
+    let sources = project_sources(manifest, grant, &list, false)?;
     write_new_project_file(output, &sources.generate_lock()?, "dependency lock")
 }
 
@@ -236,6 +249,16 @@ pub fn pack_libraries(manifest: &Path, grant: &Path, output: &Path) -> Result<St
     let bytes = sources.pack().map_err(|e| e.to_string())?;
     write_new_project_file(output, &bytes, "source package")?;
     Ok(dependencies::digest(&bytes))
+}
+
+#[cfg(any(unix, windows))]
+pub fn write_package_catalog(
+    directory: &Path,
+    files: &[String],
+    output: &Path,
+) -> Result<(), String> {
+    let bytes = dependencies::catalog::publish(directory, files).map_err(|e| e.to_string())?;
+    write_new_project_file(output, &bytes, "package catalog")
 }
 
 #[cfg(any(unix, windows))]
@@ -256,6 +279,7 @@ fn project_sources(
     manifest: &Path,
     grant: &Path,
     list: &TargetList,
+    use_lock: bool,
 ) -> Result<dependencies::ProjectSources, String> {
     let parent = manifest_directory(manifest);
     let directory = grant
@@ -264,7 +288,8 @@ fn project_sources(
     if parent.canonicalize().map_err(|e| e.to_string())? != directory {
         return Err("--allow-read must identify the directory containing the manifest".into());
     }
-    dependencies::ProjectSources::new(&directory, list).map_err(|e| format!("project sources: {e}"))
+    dependencies::ProjectSources::new(&directory, list, use_lock)
+        .map_err(|e| format!("project sources: {e}"))
 }
 
 pub fn manifest_directory(manifest: &Path) -> &Path {
@@ -438,6 +463,28 @@ fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
             return Err(format!(
                 "dependency {name} requires a nonempty, single-line version label without surrounding whitespace"
             ));
+        }
+        if dependency.catalog.is_some() || dependency.require.is_some() {
+            if !identifier(name)
+                || !dependency.path.is_empty()
+                || dependency.git.is_some()
+                || dependency.sha256.is_some()
+                || dependency.version.is_some()
+                || dependency.package.is_none()
+                || !dependency
+                    .catalog
+                    .as_deref()
+                    .is_some_and(valid_archive_path)
+                || !dependency
+                    .require
+                    .as_deref()
+                    .is_some_and(|r| semver::VersionReq::parse(r).is_ok())
+            {
+                return Err(format!(
+                    "dependency {name} requires catalog, package and a valid version requirement together"
+                ));
+            }
+            continue;
         }
         if let Some(hash) = &dependency.sha256
             && (dependency.git.is_some() || hash.len() != 64 || !lowercase_hex(hash))

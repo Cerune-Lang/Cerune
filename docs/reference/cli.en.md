@@ -48,6 +48,7 @@ cerune project release plan --manifest <path> --tests <path> --release <path> --
 cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
 cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
 cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>
+cerune project catalog --allow-read <package-directory> -o <new-catalog> <package-file>...
 cerune project list --manifest <path> [--json]
 cerune project check --manifest <path> --allow-read <project-directory> [--json]
 cerune project matrix plan --manifest <path> --tests <path> --matrix <path> [--json]

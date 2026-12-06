@@ -222,3 +222,241 @@ fn checked_package_metadata_and_imports_only_reference_embedded_sources() {
     failure(pack(&w, "app-only"), "requires a library target");
     assert!(!w.0.join("app-only").exists());
 }
+
+fn pack_temperature(
+    author: &Workspace,
+    consumer: &Workspace,
+    version: &str,
+    file: &str,
+    result: i64,
+) {
+    author.put("Cerune.toml", &LIB.replace("1.0.0", version));
+    author.put(
+        "src/degrees.ceru",
+        &format!("pub fn fahrenheit(c: i64) -> i64 {{ return c + {result}; }}"),
+    );
+    ok(pack(author, file));
+    fs::copy(author.0.join(file), consumer.0.join(file)).unwrap();
+}
+
+#[test]
+fn catalog_selects_semantic_versions_and_lock_replays_the_reviewed_release() {
+    let author = Workspace::new();
+    let app = Workspace::new();
+    let manifest = include_str!("../../examples/project_dependencies/Cerune.catalog.toml");
+    app.put("Cerune.toml", manifest);
+    app.put(
+        "src/main.ceru",
+        include_str!("../../examples/project_dependencies/src/main.ceru"),
+    );
+    let listing = ok(project(
+        &app,
+        "list",
+        &["--manifest", "Cerune.toml", "--json"],
+    ));
+    assert_eq!(
+        serde_json::from_str::<Value>(&listing).unwrap()["dependencies"]["units"]["require"],
+        "^1.0"
+    );
+    for (version, file, result) in [
+        ("1.2.0", "first.cerupkg", 2),
+        ("2.0.0", "major.cerupkg", 200),
+        ("1.11.0-beta.1", "preview.cerupkg", 110),
+        ("1.10.0", "stable.cerupkg", 48),
+    ] {
+        pack_temperature(&author, &app, version, file, result);
+    }
+    let publish = |out: &str, files: &[&str]| {
+        let mut args = vec!["--allow-read", ".", "-o", out];
+        args.extend_from_slice(files);
+        project(&app, "catalog", &args)
+    };
+    let files = [
+        "first.cerupkg",
+        "major.cerupkg",
+        "preview.cerupkg",
+        "stable.cerupkg",
+    ];
+    let index = "temperature-catalog.json";
+    ok(publish(index, &files));
+    let published = fs::read(app.0.join(index)).unwrap();
+    let mut reversed = files;
+    reversed.reverse();
+    ok(publish("reversed.json", &reversed));
+    assert_eq!(fs::read(app.0.join("reversed.json")).unwrap(), published);
+    failure(publish(index, &files), "could not save new package catalog");
+    let run = || {
+        project(
+            &app,
+            "run",
+            &["report", "--manifest", "Cerune.toml", "--allow-read", "."],
+        )
+    };
+    let lock = |out: &str| {
+        project(
+            &app,
+            "lock",
+            &["--manifest", "Cerune.toml", "--allow-read", ".", "-o", out],
+        )
+    };
+    assert_eq!(ok(run()), "68\n");
+    app.put(
+        "Cerune.toml",
+        &manifest.replace("^1.0", ">=1.11.0-beta.1, <1.11.0"),
+    );
+    assert_eq!(ok(run()), "130\n");
+    let locked = manifest.replace(
+        "name = \"weather\"",
+        "name = \"weather\"\nlock-dependencies = true",
+    );
+    app.put("Cerune.toml", &locked);
+    ok(lock("Cerune.lock"));
+    let first = fs::read(app.0.join("Cerune.lock")).unwrap();
+    let evidence: Value = serde_json::from_slice(&first).unwrap();
+    let pin = &evidence["catalog_selections"]["units"];
+    assert_eq!(pin["catalog"], index);
+    assert_eq!(pin["require"], "^1.0");
+    assert_eq!(pin["release"]["version"], "1.10.0");
+    assert_eq!(
+        pin["release"]["sha256"],
+        sha256(&fs::read(app.0.join("stable.cerupkg")).unwrap())
+    );
+
+    pack_temperature(&author, &app, "1.12.1", "new.cerupkg", 100);
+    fs::remove_file(app.0.join(index)).unwrap();
+    assert_eq!(ok(run()), "68\n");
+    ok(publish(index, &["new.cerupkg"]));
+    assert_eq!(ok(run()), "68\n");
+    ok(lock("candidate.lock"));
+    assert_eq!(first, fs::read(app.0.join("Cerune.lock")).unwrap());
+    app.put("Cerune.toml", &locked.replace("^1.0", "^2"));
+    failure(run(), "differs from declaration");
+    app.put("Cerune.toml", &locked);
+    fs::copy(app.0.join("candidate.lock"), app.0.join("Cerune.lock")).unwrap();
+    assert_eq!(ok(run()), "120\n");
+    app.put("new.cerupkg", "changed");
+    failure(run(), "SHA-256 mismatch");
+}
+
+#[test]
+fn catalog_rejects_ambiguous_releases_and_checks_archive_identity() {
+    let author = Workspace::new();
+    let app = Workspace::new();
+    let manifest = include_str!("../../examples/project_dependencies/Cerune.catalog.toml");
+    app.put("Cerune.toml", manifest);
+    app.put(
+        "src/main.ceru",
+        include_str!("../../examples/project_dependencies/src/main.ceru"),
+    );
+    for (file, version) in [("a.pkg", "1.0.0+linux"), ("b.pkg", "1.0.0+windows")] {
+        pack_temperature(&author, &app, version, file, 48);
+    }
+    let publish = |files: &[&str]| {
+        let mut args = vec!["--allow-read", ".", "-o", "temperature-catalog.json"];
+        args.extend_from_slice(files);
+        project(&app, "catalog", &args)
+    };
+    failure(publish(&["a.pkg", "b.pkg"]), "ambiguous catalog release");
+    assert!(!app.0.join("temperature-catalog.json").exists());
+    ok(publish(&["a.pkg"]));
+    let path = app.0.join("temperature-catalog.json");
+    let original: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let run = || {
+        project(
+            &app,
+            "run",
+            &["report", "--manifest", "Cerune.toml", "--allow-read", "."],
+        )
+    };
+    for (field, value, reason) in [
+        ("version", "1.0.1", "requires version"),
+        ("version", "3.0.0", "no catalog release"),
+        ("file", "../a.pkg", "invalid catalog release"),
+        ("sha256", "abc", "invalid catalog release"),
+    ] {
+        let mut edited = original.clone();
+        edited["releases"][0][field] = value.into();
+        fs::write(&path, serde_json::to_vec(&edited).unwrap()).unwrap();
+        failure(run(), reason);
+    }
+    let mut edited = original;
+    edited["releases"][0]["package"] = "wrong".into();
+    fs::write(&path, serde_json::to_vec(&edited).unwrap()).unwrap();
+    app.put(
+        "Cerune.toml",
+        &manifest.replace("package = \"temperature\"", "package = \"wrong\""),
+    );
+    failure(run(), "requires package");
+    for decl in [
+        "require = \"banana\"",
+        "require = \"^1\"\npath = \"a.pkg\"",
+        "version = \"1.0.0\"",
+    ] {
+        app.put("Cerune.toml", &manifest.replace("require = \"^1.0\"", decl));
+        failure(
+            project(&app, "list", &["--manifest", "Cerune.toml"]),
+            "valid version requirement",
+        );
+    }
+}
+
+#[test]
+fn nested_project_catalogs_use_their_declaring_directory_and_alias() {
+    let app = Workspace::new();
+    let author = Workspace::new();
+    let wrapper = Workspace::new();
+    pack_temperature(&author, &wrapper, "1.2.3", "source.pkg", 48);
+    ok(project(
+        &wrapper,
+        "catalog",
+        &["--allow-read", ".", "-o", "index.json", "source.pkg"],
+    ));
+    let wrap = format!(
+        "{LIB}\n[dependencies.units]\ncatalog='vendor/index.json'\npackage='temperature'\nrequire='~1.2'\n"
+    );
+    app.put("packages/temperature/Cerune.toml", &wrap);
+    app.put("packages/temperature/src/degrees.ceru","import \"pkg:units::degrees\" as m; pub fn fahrenheit(c:i64)->i64{return m::fahrenheit(c);}");
+    app.put(
+        "Cerune.toml",
+        &APP.replace(
+            "name = \"weather\"",
+            "name = \"weather\"\nlock-dependencies = true",
+        ),
+    );
+    app.put(
+        "src/main.ceru",
+        include_str!("../../examples/project_dependencies/src/main.ceru"),
+    );
+    let vendor = app.0.join("packages/temperature/vendor");
+    fs::create_dir(&vendor).unwrap();
+    for file in ["source.pkg", "index.json"] {
+        fs::copy(wrapper.0.join(file), vendor.join(file)).unwrap();
+    }
+    ok(project(
+        &app,
+        "lock",
+        &[
+            "--manifest",
+            "Cerune.toml",
+            "--allow-read",
+            ".",
+            "-o",
+            "Cerune.lock",
+        ],
+    ));
+    let locked: Value =
+        serde_json::from_slice(&fs::read(app.0.join("Cerune.lock")).unwrap()).unwrap();
+    assert_eq!(
+        locked["catalog_selections"]["packages/temperature/units"]["release"]["version"],
+        "1.2.3"
+    );
+    fs::remove_file(vendor.join("index.json")).unwrap();
+    assert_eq!(
+        ok(project(
+            &app,
+            "run",
+            &["report", "--manifest", "Cerune.toml", "--allow-read", "."]
+        )),
+        "68\n"
+    );
+}

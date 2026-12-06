@@ -117,6 +117,22 @@ The UTF-8 JSON format `cerune-source-package-v1` records the public library name
 
 Cerune verifies the digest before reading the package in memory. Aliases of identical package bytes share library types. Dependency locks record the package digest and the hashes of its source files. Git archives and source packages read for a project share a 64 MiB limit.
 
+## Select a package by name and version range
+
+Use the `temperature.cerupkg` from the preceding example. Run these commands in `examples/project_dependencies` to publish a catalog and convert 20 Celsius to Fahrenheit. [Example manifest](../../examples/project_dependencies/Cerune.catalog.toml)
+
+```sh
+cerune project catalog --allow-read . -o temperature-catalog.json temperature.cerupkg
+cerune project run report --manifest Cerune.catalog.toml --allow-read .
+cerune project lock --manifest Cerune.catalog.toml --allow-read . -o catalog-candidate.lock
+```
+
+`report` prints `68`. In `[dependencies.units]`, `catalog` names a file relative to the manifest declaring the dependency. With `package = "temperature"` and `require = "^1.0"`, Cerune selects the highest listed stable version from 1.0.0 up to but excluding 2.0.0. Package file names are relative to the catalog directory. `project list` and plan commands show the declaration. Execution reads files under the `--allow-read` grant.
+
+Catalog entries require full versions such as `1.2.3`. Publishing two versions of the same package with equal precedence, such as `1.2.3+one` and `1.2.3+two`, produces an error. Select prereleases with an explicit prerelease requirement. [Version requirement syntax](https://docs.rs/semver/latest/semver/struct.VersionReq.html)
+
+Inspect `catalog_selections` in `catalog-candidate.lock` for each dependency alias, its requirement, the selected version, file and SHA-256. To adopt the candidate in your project, save it as `Cerune.lock` and set `lock-dependencies = true` under `[project]`. Execution checks the recorded package even if the catalog has since been removed. Run `project lock` against a current catalog to prepare an updated candidate.
+
 ## Use a library published in Git
 
 The [Git temperature example](../../examples/project_dependencies/Cerune.git.toml) converts 20 Celsius to 68 Fahrenheit using a library at an earlier commit. Run these commands from `examples/project_dependencies`, replacing `<git-path>` with the path to the Git executable.

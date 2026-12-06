@@ -238,6 +238,23 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
                 .map_err(|_| "invalid Unicode in Cerune command line")
         })
         .collect::<Result<Vec<_>, _>>()?;
+    if args.first().is_some_and(|s| s == "catalog") {
+        const USAGE: &str = "usage: cerune project catalog --allow-read <package-directory> -o <new-catalog> <relative-package-file>...";
+        let [_, grant_flag, directory, out_flag, output, files @ ..] = args.as_slice() else {
+            return Err(USAGE.into());
+        };
+        if grant_flag != "--allow-read" || out_flag != "-o" || files.is_empty() {
+            return Err(USAGE.into());
+        }
+        #[cfg(any(unix, windows))]
+        return cerune_lang::project::write_package_catalog(
+            Path::new(directory),
+            files,
+            Path::new(output),
+        );
+        #[cfg(not(any(unix, windows)))]
+        return Err("project catalog requires a supported host filesystem".into());
+    }
     if args.first().is_some_and(|s| s == "fetch") {
         #[cfg(any(unix, windows))]
         return git_fetch::run(&args[1..]);

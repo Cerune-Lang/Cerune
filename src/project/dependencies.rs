@@ -13,6 +13,7 @@ use std::{
 pub(super) mod git_archive;
 pub(super) use lock::digest;
 mod bundle;
+pub(super) mod catalog;
 mod lock;
 
 struct Package {
@@ -59,6 +60,7 @@ pub(super) struct ProjectSources {
     packages: BTreeMap<PathBuf, Package>,
     archives: BTreeMap<PathBuf, (super::GitSource, tempfile::TempDir)>,
     bundles: BTreeMap<PathBuf, String>,
+    catalogs: catalog::Resolver,
     archive_budget: u64,
     snapshot: Option<lock::Snapshot>,
     pub(super) lock_sha256: Option<String>,
@@ -132,12 +134,14 @@ fn read_dependency(dir: &Dir) -> io::Result<TargetList> {
 }
 
 impl ProjectSources {
-    pub(super) fn new(directory: &Path, list: &TargetList) -> io::Result<Self> {
+    pub(super) fn new(directory: &Path, list: &TargetList, use_lock: bool) -> io::Result<Self> {
         let root = Dir::open_ambient_dir(directory, cap_std::ambient_authority())?;
+        let expected = use_lock.then(|| lock::read(&root)).transpose()?;
         let mut sources = Self {
             packages: BTreeMap::new(),
             archives: BTreeMap::new(),
             bundles: BTreeMap::new(),
+            catalogs: catalog::Resolver::new(expected.as_ref().map(|(record, _)| record))?,
             archive_budget: git_archive::LIMIT,
             snapshot: None,
             lock_sha256: None,
@@ -178,6 +182,11 @@ impl ProjectSources {
                 }
             }
         }
+        if let Some((record, hash)) = expected {
+            sources
+                .verify_lock(record, hash)
+                .map_err(io::Error::other)?;
+        }
         Ok(sources)
     }
 
@@ -199,6 +208,19 @@ impl ProjectSources {
                 source_ancestors.extend(ancestor_ids(&files.directory, path)?);
             }
             for (alias, dependency) in &list.dependencies {
+                let resolved;
+                let dependency = if let Some(catalog) = &dependency.catalog {
+                    resolved = self.catalogs.resolve(
+                        &files.directory,
+                        &base,
+                        alias,
+                        catalog,
+                        dependency,
+                    )?;
+                    &resolved
+                } else {
+                    dependency
+                };
                 let path = files.directory.canonicalize(&dependency.path)?;
                 let location = base.join(&path);
                 let parent = path.parent().unwrap_or(Path::new(""));

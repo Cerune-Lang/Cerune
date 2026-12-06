@@ -241,6 +241,15 @@ fn verify_project(root: &Path, receipt: &str, extra: &[&str]) -> Output {
 
 #[test]
 fn source_package_builds_and_replays_the_distributed_temperature_example() {
+    verify_temperature_package(false);
+}
+
+#[test]
+fn catalog_pin_builds_and_replays_the_temperature_example_without_the_catalog() {
+    verify_temperature_package(true);
+}
+
+fn verify_temperature_package(use_catalog: bool) {
     let Some(clang) = driver() else { return };
     let scratch = Scratch::new();
     let root = &scratch.0;
@@ -259,10 +268,31 @@ fn source_package_builds_and_replays_the_distributed_temperature_example() {
     success(&pack);
     let receipt = String::from_utf8(pack.stdout).unwrap();
     let hash = receipt.split_whitespace().next().unwrap();
-    let manifest = text(&example, "Cerune.locked.toml").replace(
-        "path = \"packages/temperature\"",
-        &format!("path = \"units.cerupkg\"\nsha256 = \"{hash}\""),
-    );
+    let manifest = if use_catalog {
+        success(&output(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .current_dir(root)
+                .args([
+                    "project",
+                    "catalog",
+                    "--allow-read",
+                    ".",
+                    "-o",
+                    "temperature-catalog.json",
+                    "units.cerupkg",
+                ]),
+            root,
+        ));
+        text(&example, "Cerune.catalog.toml").replace(
+            "name = \"weather\"",
+            "name = \"weather\"\nlock-dependencies = true",
+        )
+    } else {
+        text(&example, "Cerune.locked.toml").replace(
+            "path = \"packages/temperature\"",
+            &format!("path = \"units.cerupkg\"\nsha256 = \"{hash}\""),
+        )
+    };
     fs::write(root.join("Cerune.toml"), manifest).unwrap();
     fs::create_dir(root.join("src")).unwrap();
     for name in ["src/main.ceru", "Cerune.test.toml", "Cerune.release.toml"] {
@@ -283,6 +313,13 @@ fn source_package_builds_and_replays_the_distributed_temperature_example() {
             ]),
         root,
     ));
+    if use_catalog {
+        fs::remove_file(root.join("temperature-catalog.json")).unwrap();
+        let lock: Value = serde_json::from_str(&text(root, "Cerune.lock")).unwrap();
+        let selected = &lock["catalog_selections"]["units"]["release"];
+        assert_eq!(selected["version"], "1.0.0");
+        assert_eq!(selected["sha256"], hash);
+    }
     success(&output(
         &mut project_build(root, "report", &["--allow-read", "."], &clang),
         root,
@@ -294,10 +331,13 @@ fn source_package_builds_and_replays_the_distributed_temperature_example() {
         report["candidate"]["observed"],
         serde_json::json!({"exit_code":0,"stdout":"68\n","stderr":""})
     );
-    assert_eq!(
-        report["plan"]["source_read"]["dependencies"]["units"]["sha256"],
-        hash
-    );
+    check_package(root, "report", &report);
+    let request = &report["plan"]["source_read"]["dependencies"]["units"];
+    if use_catalog {
+        assert_eq!(request["require"], "^1.0");
+    } else {
+        assert_eq!(request["sha256"], hash);
+    }
 }
 
 #[test]

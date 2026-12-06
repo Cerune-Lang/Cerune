@@ -30,6 +30,12 @@ struct Archive {
 }
 
 impl Archive {
+    fn decode(bytes: &[u8]) -> io::Result<Self> {
+        let archive: Self = serde_json::from_slice(bytes)?;
+        archive.validate()?;
+        Ok(archive)
+    }
+
     fn validate(&self) -> io::Result<()> {
         let limits = LoadLimits::default();
         if self.schema != SCHEMA
@@ -69,6 +75,18 @@ impl Archive {
         }
         Ok(())
     }
+}
+
+pub(super) fn identity(bytes: &[u8]) -> io::Result<(String, semver::Version)> {
+    let archive = Archive::decode(bytes)?;
+    let version = archive
+        .version
+        .as_deref()
+        .and_then(|v| semver::Version::parse(v).ok())
+        .ok_or_else(|| {
+            io::Error::other("a catalog release needs a full semantic version in its package")
+        })?;
+    Ok((archive.name, version))
 }
 
 pub(super) struct PackedSources {
@@ -191,8 +209,7 @@ impl ProjectSources {
                 "project dependency graph exceeds 128 packages",
             ));
         }
-        let archive: Archive = serde_json::from_slice(&bytes)?;
-        archive.validate()?;
+        let archive = Archive::decode(&bytes)?;
         self.packages.insert(
             location.clone(),
             Package {

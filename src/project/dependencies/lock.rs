@@ -50,6 +50,8 @@ struct Record {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     git: BTreeMap<String, crate::project::GitSource>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    catalog_selections: BTreeMap<String, super::catalog::Pin>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     source_packages: BTreeMap<String, String>,
     sources: BTreeMap<String, String>,
     imports: Imports,
@@ -129,6 +131,20 @@ fn locations(
         .collect()
 }
 
+pub(super) fn read(root: &cap_std::fs::Dir) -> io::Result<(serde_json::Value, String)> {
+    let mut bytes = Vec::new();
+    open_metadata(root, "Cerune.lock", LOCK_LIMIT)
+        .map_err(|e| io::Error::other(format!("Cerune.lock: {e}")))?
+        .take(LOCK_LIMIT + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LOCK_LIMIT {
+        return Err(io::Error::other("Cerune.lock exceeds 4 MiB"));
+    }
+    let record = serde_json::from_slice(&bytes)
+        .map_err(|_| io::Error::other("invalid JSON in Cerune.lock"))?;
+    Ok((record, digest(&bytes)))
+}
+
 impl ProjectSources {
     fn snapshot(&self) -> io::Result<Snapshot> {
         let mut record = Record {
@@ -140,6 +156,7 @@ impl ProjectSources {
                 .iter()
                 .map(|(path, (pin, _))| Ok((key(path)?, pin.clone())))
                 .collect::<io::Result<_>>()?,
+            catalog_selections: self.catalogs.selected.clone(),
             source_packages: self
                 .bundles
                 .iter()
@@ -206,22 +223,11 @@ impl ProjectSources {
         Ok(bytes)
     }
 
-    pub(in crate::project) fn verify_lock(&mut self) -> Result<(), String> {
-        let root = &self.packages[Path::new("")]
-            .directory()
-            .map_err(|e| e.to_string())?
-            .directory;
-        let file = open_metadata(root, "Cerune.lock", LOCK_LIMIT)
-            .map_err(|e| format!("Cerune.lock: {e}"))?;
-        let mut bytes = Vec::new();
-        file.take(LOCK_LIMIT + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|e| e.to_string())?;
-        if bytes.len() as u64 > LOCK_LIMIT {
-            return Err("Cerune.lock exceeds 4 MiB".into());
-        }
-        let expected: serde_json::Value =
-            serde_json::from_slice(&bytes).map_err(|_| "invalid JSON in Cerune.lock")?;
+    pub(super) fn verify_lock(
+        &mut self,
+        expected: serde_json::Value,
+        hash: String,
+    ) -> Result<(), String> {
         let snapshot = self
             .snapshot()
             .map_err(|e| format!("verifying Cerune.lock: {e}"))?;
@@ -231,6 +237,7 @@ impl ProjectSources {
                 "schema",
                 "dependencies",
                 "packages",
+                "catalog_selections",
                 "source_packages",
                 "git",
                 "sources",
@@ -248,7 +255,7 @@ impl ProjectSources {
             }
             return Err("unexpected fields in Cerune.lock".into());
         }
-        self.lock_sha256 = Some(digest(&bytes));
+        self.lock_sha256 = Some(hash);
         self.snapshot = Some(snapshot);
         Ok(())
     }

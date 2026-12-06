@@ -1,0 +1,16 @@
+schema = 1
+
+[project]
+name = "weather"
+
+[sources]
+roots = ["src"]
+
+[dependencies.units]
+catalog = "temperature-catalog.json"
+package = "temperature"
+require = "^1.0"
+
+[targets.report]
+kind = "application"
+entry = "src/main.ceru"
