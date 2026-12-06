@@ -47,6 +47,8 @@ struct Record {
     schema: &'static str,
     dependencies: BTreeMap<String, String>,
     packages: BTreeMap<String, PackageRecord>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    git: BTreeMap<String, crate::project::GitSource>,
     sources: BTreeMap<String, String>,
     imports: Imports,
 }
@@ -126,6 +128,11 @@ impl ProjectSources {
             schema: "cerune-local-dependencies-v1",
             dependencies: locations(&self.packages[Path::new("")].dependencies)?,
             packages: BTreeMap::new(),
+            git: self
+                .archives
+                .iter()
+                .map(|(path, (pin, _))| Ok((key(path)?, pin.clone())))
+                .collect::<io::Result<_>>()?,
             sources: BTreeMap::new(),
             imports: BTreeMap::new(),
         };
@@ -205,7 +212,14 @@ impl ProjectSources {
             .map_err(|e| format!("verifying Cerune.lock: {e}"))?;
         let actual = serde_json::to_value(&snapshot.record).map_err(|e| e.to_string())?;
         if expected != actual {
-            for section in ["schema", "dependencies", "packages", "sources", "imports"] {
+            for section in [
+                "schema",
+                "dependencies",
+                "packages",
+                "git",
+                "sources",
+                "imports",
+            ] {
                 if expected[section] != actual[section] {
                     let path = actual[section]
                         .as_object()

@@ -9,7 +9,7 @@ Normal examples are the `.ceru` files in this directory.
 | This directory | Standalone programs; included in the batch runner |
 | [Project entries](../docs/design/project-core.en.md) | List a product and its test, then call a shared function from either entry |
 | [Copy a permitted file](project_permissions/Cerune.toml) | Review the read and create names, copy a UTF-8 file, and print its byte count. [Run the example](../docs/design/project-core.en.md#check-which-files-and-child-processes-an-application-can-use) |
-| [Import a local project](project_dependencies/Cerune.toml) | Test `pkg:units::degrees` on four routes and verify `68` again after extracting the native distribution. |
+| [Import a local project](project_dependencies/Cerune.toml) | Test `pkg:units::degrees` on four routes and verify `68` again after extracting the native distribution. [Use a pinned Git commit](project_dependencies/Cerune.git.toml). |
 | [Temperature library](project_library/Cerune.toml) | Check the `degrees` library and run `weather` to convert 20 °C to 68 °F. |
 | [Line byte count and release plan](project_line_size/Cerune.release.toml) | Feed `桜\r\n` to `line-size` and count five bytes including the line ending. [Read the plan](../docs/design/project-core.en.md) |
 | [recursion](recursion/README.en.md) | Direct/mutual recursion, generic reuse, owned values and depth limits |

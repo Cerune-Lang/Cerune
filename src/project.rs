@@ -47,6 +47,87 @@ pub struct Target {
 #[serde(deny_unknown_fields)]
 pub struct LocalDependency {
     pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<GitSource>,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GitSource {
+    pub url: String,
+    pub rev: String,
+    pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subdir: Option<String>,
+}
+
+impl GitSource {
+    pub fn valid_request(url: &str, revision: &str, subdir: Option<&str>) -> bool {
+        valid_repository_url(url) && valid_revision(revision) && subdir.is_none_or(valid_git_path)
+    }
+
+    fn validate(&self) -> bool {
+        Self::valid_request(&self.url, &self.rev, self.subdir.as_deref())
+            && self.sha256.len() == 64
+            && lowercase_hex(&self.sha256)
+    }
+}
+
+#[cfg(any(unix, windows))]
+pub const GIT_ARCHIVE_LIMIT: u64 = dependencies::git_archive::LIMIT;
+
+/// Inspect the exact bytes to be saved by project fetch. Check the project manifest as well.
+#[cfg(any(unix, windows))]
+pub fn inspect_git_archive(
+    url: &str,
+    revision: &str,
+    subdir: Option<&str>,
+    bytes: &[u8],
+) -> Result<GitSource, String> {
+    if !GitSource::valid_request(url, revision, subdir) || bytes.len() as u64 > GIT_ARCHIVE_LIMIT {
+        return Err("invalid Git archive request".into());
+    }
+    let temp = dependencies::git_archive::unpack(bytes, revision).map_err(|e| e.to_string())?;
+    read_targets(&temp.path().join(subdir.unwrap_or("")).join("Cerune.toml"))?;
+    Ok(GitSource {
+        url: url.into(),
+        rev: revision.into(),
+        subdir: subdir.map(str::to_owned),
+        sha256: dependencies::digest(bytes),
+    })
+}
+
+fn lowercase_hex(value: &str) -> bool {
+    value
+        .bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn valid_git_path(name: &str) -> bool {
+    name.len() <= 4096
+        && name.split('/').all(|part| {
+            crate::runtime::files::validate_name(part).is_ok() && !part.eq_ignore_ascii_case(".git")
+        })
+}
+
+fn valid_revision(value: &str) -> bool {
+    matches!(value.len(), 40 | 64) && lowercase_hex(value)
+}
+
+fn valid_repository_url(value: &str) -> bool {
+    let Some((authority, path)) = value
+        .strip_prefix("https://")
+        .and_then(|s| s.split_once('/'))
+    else {
+        return false;
+    };
+    !authority.is_empty()
+        && !path.is_empty()
+        && !authority.contains('@')
+        && !value.contains(['?', '#', '\\'])
+        && !value
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
 }
 
 #[derive(Serialize)]
@@ -298,6 +379,11 @@ fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
         return Err("default-target must name a declared target".into());
     }
     for (name, dependency) in &manifest.dependencies {
+        if dependency.git.as_ref().is_some_and(|git| !git.validate()) {
+            return Err(format!(
+                "dependency {name} requires an HTTPS URL, full lowercase Git commit ID and archive SHA-256"
+            ));
+        }
         if !identifier(name) || !portable_relative(&dependency.path) {
             return Err(
                 "expected a dependency name and a portable relative project directory".into(),
