@@ -16,6 +16,8 @@ struct Manifest {
     #[serde(default)]
     dependencies: BTreeMap<String, LocalDependency>,
     targets: BTreeMap<String, Target>,
+    #[serde(default)]
+    profiles: BTreeMap<String, NativeProfile>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -26,6 +28,8 @@ pub struct Project {
     pub default_target: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lock_dependencies: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub run_permissions: bool,
 }
 
 #[derive(Deserialize)]
@@ -128,6 +132,21 @@ fn valid_repository_url(value: &str) -> bool {
             .any(|ch| ch.is_whitespace() || ch.is_control())
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeProfile {
+    backend: String,
+    transformations: Vec<String>,
+}
+impl NativeProfile {
+    pub fn uses_ssa(&self) -> bool {
+        self.transformations.iter().any(|pass| pass == "ssa")
+    }
+    pub fn record(&self, name: &str) -> serde_json::Value {
+        serde_json::json!({"name":name, "backend":self.backend, "transformations":self.transformations})
+    }
+}
+
 #[derive(Serialize)]
 pub struct TargetList {
     pub schema: &'static str,
@@ -136,7 +155,11 @@ pub struct TargetList {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dependencies: BTreeMap<String, LocalDependency>,
     pub targets: BTreeMap<String, Target>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub profiles: BTreeMap<String, NativeProfile>,
 }
+
+pub mod permissions;
 
 pub fn portable_relative(value: &str) -> bool {
     !value.contains(['\\', ':'])
@@ -232,6 +255,11 @@ pub fn manifest_directory(manifest: &Path) -> &Path {
 }
 
 impl TargetList {
+    pub fn native_profile(&self, name: &str) -> Result<&NativeProfile, String> {
+        self.profiles
+            .get(name)
+            .ok_or_else(|| format!("unknown project build profile {name}"))
+    }
     #[cfg(any(unix, windows))]
     pub fn check_read_grant(&self, manifest: &Path, grant: &Path) -> Result<(), String> {
         authorized_files(manifest, grant, self).map(|_| ())
@@ -329,6 +357,10 @@ pub fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path, kind: &str) ->
 }
 
 fn parse_manifest<T: serde::de::DeserializeOwned>(file: File, kind: &str) -> Result<T, String> {
+    parse_manifest_bytes(&read_manifest_bytes(file)?, kind)
+}
+
+fn read_manifest_bytes(file: File) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     file.take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -336,7 +368,14 @@ fn parse_manifest<T: serde::de::DeserializeOwned>(file: File, kind: &str) -> Res
     if bytes.len() as u64 > MAX_BYTES {
         return Err("manifest exceeds 65536 bytes".into());
     }
-    let source = std::str::from_utf8(&bytes).map_err(|_| "manifest must be UTF-8")?;
+    Ok(bytes)
+}
+
+fn parse_manifest_bytes<T: serde::de::DeserializeOwned>(
+    bytes: &[u8],
+    kind: &str,
+) -> Result<T, String> {
+    let source = std::str::from_utf8(bytes).map_err(|_| "manifest must be UTF-8")?;
     toml::from_str(source).map_err(|e: toml::de::Error| {
         let at = e.span().map(|s| s.start).unwrap_or(0);
         // Report the location without echoing the configuration text.
@@ -373,6 +412,18 @@ fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
             return Err(
                 "expected a dependency name and a portable relative project directory".into(),
             );
+        }
+    }
+    for (name, profile) in &manifest.profiles {
+        if !identifier(name) || profile.backend != "native" {
+            return Err(format!(
+                "profile {name} requires a valid name and the native backend"
+            ));
+        }
+        if !profile.transformations.is_empty() && profile.transformations != ["ssa"] {
+            return Err(format!(
+                "profile {name} transformations must be [] or [\"ssa\"]"
+            ));
         }
     }
     let roots = manifest.sources.roots;
@@ -415,5 +466,6 @@ fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
         roots,
         dependencies: manifest.dependencies,
         targets: manifest.targets,
+        profiles: manifest.profiles,
     })
 }

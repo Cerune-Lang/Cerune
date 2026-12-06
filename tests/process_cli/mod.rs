@@ -260,6 +260,72 @@ fn os_connections_preserve_results_and_other_execution_resources() {
         );
         assert!(out.stderr.is_empty(), "{out:?}");
     }
+    // Run the same child through a named application, then leave only another name approved.
+    w.put(
+        "Cerune.toml",
+        include_str!("../../examples/project_permissions/Cerune.toml"),
+    );
+    let (imports, body) = EXAMPLE.split_once("request:").unwrap();
+    w.put(
+        "src/copy.ceru",
+        &format!("{imports}fn main() -> void {{ request:{body} }}"),
+    );
+    for name in ["tool", "other"] {
+        w.put(
+            "Cerune.permissions.toml",
+            &format!("schema=1\n[run.copy]\nprocess-targets=[\"{name}\"]\n"),
+        );
+        let plan = w.cli(
+            "project",
+            std::path::Path::new("plan"),
+            &["copy", "--manifest", "Cerune.toml", "--json"],
+        );
+        assert!(plan.status.success(), "{plan:?}");
+        let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
+        let pin = plan["run_permissions"]["sha256"].as_str().unwrap();
+        for route in ["hir", "mir", "ssa", "vm"] {
+            let output = process::bounded_output(
+                Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .current_dir(&w.0)
+                    .args([
+                        "project",
+                        "run",
+                        "copy",
+                        "--manifest",
+                        "Cerune.toml",
+                        "--allow-read",
+                        ".",
+                        "--route",
+                        route,
+                        "--permissions-sha256",
+                        pin,
+                        "--process-config",
+                        "config.json",
+                    ])
+                    .env("CERUNE_PARENT_SENTINEL", "not inherited"),
+                &w.0,
+                "project child",
+                Duration::from_secs(30),
+            )
+            .unwrap();
+            assert!(
+                output.status.success() && output.stderr.is_empty(),
+                "{output:?}"
+            );
+            if name == "tool" {
+                assert_eq!(
+                    output.stdout,
+                    include_bytes!("../../examples/process_execution/registered.stdout")
+                );
+            } else {
+                let text = String::from_utf8(output.stdout).unwrap();
+                assert!(
+                    text.contains("Unregistered{}") && text.ends_with("continued\n"),
+                    "{text}"
+                );
+            }
+        }
+    }
     // 起動後の資源とは別に、設定と要求の上限を検査します。
     for (label, change, expected) in [
         ("not-found", "path", "NotFound{}"),

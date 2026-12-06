@@ -427,6 +427,7 @@ fn run() -> Result<(), String> {
 
         // 同じ完成済みIRから、明示された実行経路を選びます。
         "run" | "run-ir" | "run-vm" | "run-mir" => {
+            use project::testing::Route;
             enum Entry {
                 Project(project_cli::Application),
                 File(PathBuf),
@@ -436,10 +437,14 @@ fn run() -> Result<(), String> {
                 None => Entry::File(required_path(args.next(), "missing input file")?),
             };
             let rest: Vec<_> = args.collect();
-            let (rest, ssa) = if command == "run-mir" {
-                parse_ssa_option(rest)?
-            } else {
-                (rest, false)
+            let (rest, route) = match &entry {
+                Entry::Project(app) => (rest, app.route),
+                Entry::File(_) if command == "run-mir" => {
+                    let (rest, ssa) = parse_ssa_option(rest)?;
+                    (rest, if ssa { Route::Ssa } else { Route::Mir })
+                }
+                Entry::File(_) if command == "run-vm" => (rest, Route::Vm),
+                Entry::File(_) => (rest, Route::Hir),
             };
             let (rest, db_config) = db_cli::parse(rest)?;
             if db_config.is_some() {
@@ -459,23 +464,38 @@ fn run() -> Result<(), String> {
                 }
                 _ => {
                     return Err(format!(
-                        "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1]"
+                        "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--db-config <json>] [--diagnostic-format runtime-v1]"
                     ));
                 }
             };
 
-            let source = match entry {
-                Entry::Project(app) => project::read_targets(&app.manifest)?.load_application(
-                    &app.manifest,
-                    &app.grant,
-                    &app.name,
-                )?,
-                Entry::File(file) => read_source(&file)?,
+            let project_cli::Loaded {
+                source,
+                requests,
+                files,
+            } = match entry {
+                Entry::Project(app) => app.connect(file_root, process_config.is_some())?,
+                Entry::File(file) => project_cli::Loaded {
+                    source: read_source(&file)?,
+                    requests: None,
+                    files: project_cli::FileRoot::Path(file_root),
+                },
             };
-
             let ir = ir_for(&source, string_heap_limit, array_heap_limit)?;
-            let mut files = file_cli::connect(file_root)?;
-            let mut processes = process_cli::connect(process_config)?;
+            let mut files = match files {
+                project_cli::FileRoot::Path(path) => file_cli::connect(path)?,
+                #[cfg(any(windows, target_os = "linux"))]
+                project_cli::FileRoot::Approved(directory) => {
+                    cerune_lang::runtime::files::Files::new(directory)
+                }
+            };
+            let mut processes = process_cli::connect(
+                process_config,
+                requests.as_ref().map(|r| &r.process_targets),
+            )?;
+            if let Some(request) = requests {
+                files = files.restrict_names(request.file_read, request.file_create);
+            }
             let stdout = std::io::stdout();
             let mut output = cerune_lang::runtime::output::Output::new(stdout.lock());
             let mut stdin = cerune_lang::runtime::input::stdin();
@@ -495,12 +515,12 @@ fn run() -> Result<(), String> {
                 database: db.as_mut().map(|d| (d, &mut report)),
             };
             let trace;
-            let mut result = if command == "run-mir" {
+            let mut result = if matches!(route, Route::Mir | Route::Ssa) {
                 let mir = render_compilation_result(
                     cerune_lang::mir::lower(&ir).map_err(|e| e.diagnostic()),
                     &source,
                 )?;
-                if ssa {
+                if route == Route::Ssa {
                     let ssa = ssa_for(&mir, &source)?;
                     let (outcome, recorded) = cerune_lang::ssa_executor::run_with_resources(
                         &ssa,
@@ -550,7 +570,7 @@ fn run() -> Result<(), String> {
                         source.render(&error.diagnostic())
                     })
                 }
-            } else if command != "run-vm" {
+            } else if route == Route::Hir {
                 let (outcome, recorded) = cerune_lang::ir_executor::run_with_resources(
                     &ir,
                     &mut stdin,
@@ -875,8 +895,10 @@ fn print_help() {
          A small experimental language with observable code generation.\n\n\
          USAGE:\n\
            cerune check <file>\n\
-           cerune project plan <name> --manifest <path> [--json]\n\
-           cerune project run <name> --manifest <path> --allow-read <project-directory> [run options] [-- <arguments...>]\n\
+           cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\
+           cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\
+           cerune project grant <show|revoke> <name>\n\
+           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
            cerune project init <new-directory>\n\
            cerune project list --manifest <path> [--json]\n\
            cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]\n\
@@ -888,7 +910,7 @@ fn print_help() {
            cerune project fetch (--allow-git <https-url> | --mirror <repository> --url <https-url>) [--subdir <directory>] --rev <commit> --git <git-path> -o <new-tar>\n\
            cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--json]\n\
-           cerune project build native <name> --manifest <path> (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
+           cerune project build native <name> --manifest <path> [--profile <name>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\

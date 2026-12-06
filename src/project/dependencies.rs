@@ -48,7 +48,7 @@ fn ancestor_ids(parent: &Dir, path: &Path) -> io::Result<HashSet<(u64, u64)>> {
         .collect()
 }
 
-fn open_metadata(dir: &Dir, path: &str, limit: u64) -> io::Result<File> {
+pub(super) fn open_metadata(dir: &Dir, path: &str, limit: u64) -> io::Result<File> {
     if !dir.metadata(path)?.is_file() {
         return Err(io::Error::other(format!("{path} must be a regular file")));
     }

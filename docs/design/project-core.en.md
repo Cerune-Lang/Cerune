@@ -120,11 +120,54 @@ cerune project plan count --manifest examples/project/Cerune.toml
 cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project -- -2
 ```
 
-`plan` reads only the manifest. It shows the entry `src/main.ceru` for `count`, the `hir` route, the directory to grant for source reads, and the declared roots `src` and `tests`. Append `--json` for the `cerune-project-run-plan-v1` report.
+For this counter, `plan` reads only the manifest. It shows the entry `src/main.ceru` for `count`, the `hir` route, the directory to grant for source reads, and the declared roots `src` and `tests`. Append `--json` for the `cerune-project-run-plan-v1` report.
+
+Both `project plan` and `project run` accept `--route hir|mir|ssa|vm`. HIR is the default. For example, `cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project --route vm -- -2` executes the registered entry on the bytecode VM and prints `-1`. Each invocation runs the application once. File requests, process registrations and source positions apply on every route.
 
 Pass a registered target of `kind = "application"` to `run`. It reads the manifest afresh, checks the physical files for all registered entries, then checks the selected entry and its imports and passes that compilation to the IR executor. The example prints `-1`, or `5` with no arguments.
 
 `--allow-read` authorizes compiler source reads. Use `--file-root` for application file access and `--process-config` for subprocesses. As with standalone `run`, `--trace` records execution and everything after the first `--` is an application argument.
+
+### Check which files and child processes an application can use
+
+The [copy example](../../examples/project_permissions/Cerune.toml) sets `run-permissions = true` under `[project]`. The adjacent `Cerune.permissions.toml` lists the names the application requests.
+
+```toml
+schema = 1
+
+[run.copy]
+file-read = ["note.txt"]
+file-create = ["copy.txt"]
+```
+
+1. In `examples/project_permissions`, run `cerune project plan copy --manifest Cerune.toml`. The plan lists `note.txt` for reading and `copy.txt` for creation. The `permissions-sha256` value covers the exact bytes of the permissions file you reviewed.
+2. Create a working directory called `data` and place a UTF-8 file named `note.txt` inside it. Use a directory where `copy.txt` does not already exist.
+3. Substitute the digest from step 1 for `<SHA-256>` below. The app copies the input to `data/copy.txt` and prints its byte count. A changed permissions file stops the command before it reads the application sources.
+
+```sh
+cerune project run copy --manifest Cerune.toml --allow-read . --permissions-sha256 <SHA-256> --file-root data
+```
+
+Each omitted list grants zero names. Calls made by an imported library use the running application’s list. File names match exactly, including case. An unlisted read or create operation stops before the OS opens the file. Its `file-v1` record reports `permission-denied`, the source position, and zero transferred bytes. The same check covers text and binary operations.
+
+An application can request a registered child by name with `process-targets = ["formatter"]`. The caller selects its executable with `--process-config <JSON>`. A child is available only when both lists contain its name. Other names return `Unregistered`, which the application can handle. The child itself runs with the OS user's permissions.
+
+These settings apply to a named `project run`. Existing projects that omit the setting and standalone Native executables use the host connections supplied by the caller's normal launch options.
+
+### Save a file approval for later runs
+
+On Windows and Linux you can store reviewed file names and their directory in your own configuration directory. This example approves one hour of VM runs for `copy`. If the earlier example created `copy.txt`, move it aside first so the application can create it.
+
+```sh
+cerune project grant create copy-vm --manifest Cerune.toml --target copy --route vm --allow-read . --file-root data --permissions-sha256 <SHA-256> --valid-for 3600
+cerune project grant show copy-vm
+cerune project run copy --manifest Cerune.toml --allow-read . --route vm --saved-grant copy-vm --file-root data
+cerune project grant revoke copy-vm
+```
+
+`show` displays the read and create names, application, route, directories, digests, and issue and expiry times (Unix seconds) as JSON. Each run checks the project settings, permission declaration, loaded sources, dependency lock, and compiler executable. Applications with dependencies require `lock-dependencies = true` and a verified `Cerune.lock`. Directory IDs from open handles identify a directory replaced at the same path. The contents of permitted input files can change between runs.
+
+Approvals live in `.cerune-grants-v1` under `LOCALAPPDATA` on Windows or `XDG_CONFIG_HOME` on Linux (the home directory when unset). Use an existing directory under your control outside the project and runtime file directory. Windows checks that the path is under the local application data directory assigned to the account. Linux checks that the effective user owns the directory and that other users lack write permission. After a source or configuration change, revoke the old approval, review the change, and create a new approval. Expiry and revocation apply to subsequent launches. For child processes supply `--permissions-sha256` and `--process-config` at each launch.
 
 ## Build a native executable by application name
 
@@ -139,6 +182,29 @@ cerune project build native count --manifest Cerune.toml --allow-read . --target
 The preview reads only the manifest. Its JSON shows the entry, source roots, required read directory, target, linker, output directory and limits. The build rereads the manifest and checks the named application and its imports using the rules for `project run`. The last command runs the executable and prints `-1` followed by a newline. On Windows x64, select `--target x86_64-pc-windows-msvc`, supply the path to `clang.exe`, and run `.\built\program.exe -2`. Relative linker and output paths use the working directory of the command.
 
 The build manifest records the plan in `project.plan`. Compare its `project.source_sha256` to the `source_sha256` from `project test --json` for the same application sources. Inspect `source-index.json` for the source names and `link-plan.json` and `link-result.json` for the Clang invocation and result. [Generation stages and native build options](native-build.en.md)
+
+### Select the Native transformations by name
+
+The [counter project](../../examples/project/Cerune.toml) declares `backend = "native"` for both `[profiles.baseline]` and `[profiles.inspect]`. Both build the same application.
+
+| `--profile` | `transformations` | Representations in the build directory |
+| --- | --- | --- |
+| `baseline` | `[]` | HIR → MIR → LIR → Object |
+| `inspect` | `["ssa"]` | HIR → MIR → SSA → MIR → LIR → Object. The original MIR, SSA, lowered MIR and their maps are saved. |
+
+These commands package the `inspect` build on x64 Linux. On x64 Windows, select `x86_64-pc-windows-msvc` and supply the path to Clang.
+
+```sh
+cd examples/project
+cerune project build native count --manifest Cerune.toml --profile inspect --plan --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project build native count --manifest Cerune.toml --profile inspect --allow-read . --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release-inspect.toml --target x86_64-unknown-linux-gnu --allow-read . --build built --receipt inspect.json
+cerune project release package --receipt inspect.json --build built --archive count.tar.gz
+```
+
+The [release manifest](../../examples/project/Cerune.release-inspect.toml) selects `inspect` in `[native].profile`. Verification and packaging check the profile name, transformations and actual SSA setting against the build manifest. Use a release manifest without a named profile for a build made without one.
+
+The profile selects transformations. Combining `--ssa` with `--profile` is an error. The caller selects the target, linker, output path, source read permission and whether to include source text on the command line.
 
 ## Inspect declared test cases
 

@@ -520,3 +520,120 @@ fn check_package(root: &Path, app: &str, verification: &Value) {
         reject(&different_output, "stdout differs");
     }
 }
+
+#[test]
+fn native_profile_selection_requires_only_metadata_and_rejects_conflicting_options() {
+    let scratch = Scratch::new();
+    let root = &scratch.0;
+    let file = root.join("Cerune.toml");
+    let fixture = include_str!("../../examples/project/Cerune.toml");
+    fs::write(&file, fixture).unwrap();
+    let preview = |name: &str, extra: &[&str]| {
+        output(
+            project_build(
+                root,
+                "count",
+                &["--profile", name, "--plan"],
+                Path::new("missing-clang"),
+            )
+            .args(extra),
+            root,
+        )
+    };
+    for (name, ssa) in [("inspect", true), ("baseline", false)] {
+        let p = preview(name, &[]);
+        success(&p);
+        let json: Value = serde_json::from_slice(&p.stdout).unwrap();
+        assert_eq!(json["profile"]["name"], name);
+        assert_eq!(json["profile"]["backend"], "native");
+        assert_eq!(json["ssa"], ssa);
+    }
+    assert!(!preview("absent", &[]).status.success());
+    assert!(!preview("baseline", &["--ssa"]).status.success());
+    for bad in [
+        fixture.replace("[\"ssa\"]", "[\"ssa\",\"ssa\"]"),
+        fixture.replace("[\"ssa\"]", "[\"optimize\"]"),
+        fixture.replace("backend = \"native\"", "backend = \"c\""),
+        format!("{fixture}\nlinker=\"external\""),
+    ] {
+        fs::write(&file, bad).unwrap();
+        let p = preview("inspect", &[]);
+        assert!(!p.status.success() && p.stdout.is_empty(), "{p:?}");
+    }
+    assert!(!root.join("built").exists());
+}
+
+#[test]
+fn native_profile_build_verify_and_package_match_the_selected_transformations() {
+    let Some(clang) = driver() else { return };
+    let scratch = Scratch::new();
+    let root = scratch.0.join("counter");
+    success(&output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .args(["project", "init"])
+            .arg(&root),
+        &scratch.0,
+    ));
+    let release = root.join("Cerune.release.toml");
+    let inspect = include_str!("../../examples/project/Cerune.release-inspect.toml");
+    fs::write(&release, inspect).unwrap();
+    success(&output(
+        &mut project_build(
+            &root,
+            "count",
+            &["--profile", "inspect", "--allow-read", "."],
+            &clang,
+        ),
+        &root,
+    ));
+    let built = root.join("built");
+    for name in [
+        "program.mir.txt",
+        "program.ssa.txt",
+        "program.ssa-map.txt",
+        "program.ssa-lowered.mir.txt",
+        "program.lir.txt",
+    ] {
+        assert!(fs::metadata(built.join(name)).unwrap().len() > 0);
+    }
+    let manifest: Value = serde_json::from_str(&text(&built, "manifest.json")).unwrap();
+    assert_eq!(manifest["ssa"], true);
+    assert_eq!(manifest["optimization_passes"], serde_json::json!([]));
+    let profile =
+        serde_json::json!({"name":"inspect","backend":"native","transformations":["ssa"]});
+    assert_eq!(manifest["project"]["plan"]["profile"], profile);
+    fs::write(
+        &release,
+        inspect.replace("profile = \"inspect\"", "profile = \"baseline\""),
+    )
+    .unwrap();
+    let wrong = verify_project(&root, "incorrect.json", &[]);
+    assert!(
+        !wrong.status.success() && String::from_utf8_lossy(&wrong.stderr).contains("build profile")
+    );
+    assert!(!root.join("incorrect.json").exists());
+    fs::write(&release, inspect).unwrap();
+    let verified = verify_project(&root, "receipt.json", &[]);
+    success(&verified);
+    let mut receipt: Value = serde_json::from_slice(&verified.stdout).unwrap();
+    assert_eq!(receipt["plan"]["profile"], profile);
+    let archive = package_command(&root, "receipt.json", "count.tar.gz");
+    success(&archive);
+    let report: Value = serde_json::from_slice(&archive.stdout).unwrap();
+    assert_eq!(report["extracted"]["observed"]["stdout"], "-1\n");
+    assert_eq!(
+        report["extracted"]["executable_sha256"],
+        receipt["candidate"]["sha256"]
+    );
+    receipt["plan"]["profile"]["transformations"] = serde_json::json!([]);
+    fs::write(
+        root.join("wrong.json"),
+        serde_json::to_vec(&receipt).unwrap(),
+    )
+    .unwrap();
+    let wrong = package_command(&root, "wrong.json", "wrong.tar.gz");
+    assert!(
+        !wrong.status.success() && String::from_utf8_lossy(&wrong.stderr).contains("build profile")
+    );
+    assert!(!root.join("wrong.tar.gz").exists());
+}

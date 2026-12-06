@@ -122,9 +122,52 @@ cerune project run count --manifest examples/project/Cerune.toml --allow-read ex
 
 `plan` は設定ファイルだけを読み、`count` の入口 `src/main.ceru`、実行経路 `hir`、起動時に指定する読取り許可のディレクトリ、宣言されたルート `src`・`tests` を表示します。末尾に `--json` を付けると `cerune-project-run-plan-v1` 形式で取得できます。
 
+`project plan` と `project run` は `--route hir|mir|ssa|vm` で経路を選べます。既定は HIR です。たとえば `cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project --route vm -- -2` は登録済みの入口をバイトコード VM で1回実行し、`-1` を表示します。どの経路でも同じファイル名と子プロセス名を照合し、停止したソース位置を記録します。
+
 `run` には `kind = "application"` の登録名を指定します。指定した設定を読み直し、全入口の実ファイルを確認してから、選んだ入口とそのimport先を検査します。その結果をIR実行器に渡します。上の例は `-1`、引数を省くと `5` を表示します。
 
 `--allow-read` はコンパイラがソースを読む許可です。アプリからのファイル操作には `--file-root`、子プロセスの起動には `--process-config` を明示します。通常の `run` と同じく、`--trace` で実行を記録でき、最初の `--` より後はすべてアプリの引数になります。
+
+### アプリが使うファイルと子プロセスを確認する
+
+[コピーの例](../../examples/project_permissions/Cerune.toml)では、`[project]` に `run-permissions = true` を指定します。同じ場所に置く `Cerune.permissions.toml` に、アプリが使う名前を書きます。
+
+```toml
+schema = 1
+
+[run.copy]
+file-read = ["note.txt"]
+file-create = ["copy.txt"]
+```
+
+1. `examples/project_permissions` で `cerune project plan copy --manifest Cerune.toml` を実行します。読取りは `note.txt`、新規作成は `copy.txt` と表示されます。`permissions-sha256` は確認した設定ファイル全体のバイト列から計算した値です。
+2. 作業用のディレクトリ `data` を作り、UTF-8 の `data/note.txt` を用意します。`copy.txt` は新規に作るので、その名前のファイルがない場所を使います。
+3. 次のコマンドの `<SHA-256>` に手順1の値を入れます。アプリは入力をそのまま `data/copy.txt` に保存し、バイト数を表示します。実行時に設定が変わっていれば、ソースを読む前に停止します。
+
+```sh
+cerune project run copy --manifest Cerune.toml --allow-read . --permissions-sha256 <SHA-256> --file-root data
+```
+
+各リストを省略したときの許可名は0件です。依存ライブラリからファイルを開く場合も、起動したアプリのリストを使います。ファイル名は大文字・小文字を含めて照合します。許可外の読取り・新規作成では、OS がファイルを開く前に `file-v1` の `permission-denied`、ソース位置、転送済み0バイトを記録します。テキスト操作とバイナリ操作の両方に適用します。
+
+子プロセスを使うアプリでは `process-targets = ["formatter"]` のように登録名を指定し、起動する人が `--process-config <JSON>` で実行ファイルを選びます。両方にある名前だけが使えます。それ以外の名前には `Unregistered` が返り、アプリは結果を見て処理を続けられます。子プロセス自身は起動した OS ユーザーの権限で動きます。
+
+この設定を使うのは登録名を指定する `project run` です。設定を省略した既存プロジェクトや単体の Native 実行ファイルでは、呼び出した人が従来の起動オプションで接続を選びます。
+
+### ファイルの許可を保存して使う
+
+Windows と Linux では、確認したファイル名と接続先を自分の設定ディレクトリに保存できます。次の例は `copy` の VM 実行を1時間許可します。前の例で作った `copy.txt` がある場合は、新規作成を試せる空き名を用意するため、先に別名に移してください。
+
+```sh
+cerune project grant create copy-vm --manifest Cerune.toml --target copy --route vm --allow-read . --file-root data --permissions-sha256 <SHA-256> --valid-for 3600
+cerune project grant show copy-vm
+cerune project run copy --manifest Cerune.toml --allow-read . --route vm --saved-grant copy-vm --file-root data
+cerune project grant revoke copy-vm
+```
+
+`show` は読取り名・新規作成名、対象アプリ、経路、ディレクトリ、ダイジェスト、発行・失効時刻（Unix 秒）を JSON で表示します。実行時にはプロジェクトの設定値、許可宣言、読み込んだソース、依存ロック、コンパイラ本体を照合します。依存のあるアプリでは `lock-dependencies = true` と検証済みの `Cerune.lock` が必要です。同じ名前のディレクトリを置き換えた場合も、OS が開いたディレクトリの識別子を照合します。入力ファイルの中身は実行ごとに変えられます。
+
+許可は `.cerune-grants-v1` に保存します。親ディレクトリは Windows では `LOCALAPPDATA`、Linux では `XDG_CONFIG_HOME`（省略時はホーム）です。プロジェクトと実行用ファイルの外にある、本人が管理するディレクトリを使います。Windows は OS がそのアカウントに割り当てたローカルアプリデータの配下を確認します。Linux は所有者が実行者と一致し、他のユーザーが書き込めないことを確認します。設定やソースが変わったら、古い許可を取り消し、配布元と変更内容を確認してから作り直します。失効・取消しは次の起動から効きます。子プロセスの利用は起動ごとに `--permissions-sha256` と `--process-config` で指定します。
 
 ## 登録名からNative実行ファイルを作る
 
@@ -139,6 +182,29 @@ cerune project build native count --manifest Cerune.toml --allow-read . --target
 最初のコマンドは設定ファイルだけを読み、入口、ソースルート、必要な読取り許可、対象、リンカ、出力先、各上限をJSONで表示します。次のコマンドは設定を読み直し、`project run` と同じ規則で `count` とそのimport先を検査します。実行ファイルを起動するのは最後の行で、`-1` と改行を表示します。Windows x64では `--target x86_64-pc-windows-msvc` と実際の `clang.exe` のパスを指定し、`.\built\program.exe -2` で実行します。リンカと出力先の相対パスはコマンドを実行したディレクトリを基準にします。
 
 `built/manifest.json` の `project.plan` で実際に使った計画を、`project.source_sha256` でソース名と本文の組合せを確認できます。同じソースから実行した `project test --json` の `source_sha256` と照合できます。読み込んだファイルの一覧は `source-index.json`、Clangに渡した引数と結果は `link-plan.json` と `link-result.json` に残ります。[生成過程とNativeビルドオプション](native-build.ja.md)
+
+### ビルドする経路を名前で選ぶ
+
+[カウンタの設定](../../examples/project/Cerune.toml)では、`[profiles.baseline]` と `[profiles.inspect]` に `backend = "native"` を指定しています。次の表は、同じ `count` をどう生成し、どの途中結果を読み返せるかを示します。
+
+| `--profile` | `transformations` | ビルドディレクトリに残る表現 |
+| --- | --- | --- |
+| `baseline` | `[]` | HIR → MIR → LIR → Object |
+| `inspect` | `["ssa"]` | HIR → MIR → SSA → MIR → LIR → Object。元の MIR、SSA、変換後の MIR と対応表を保存 |
+
+Linux x64 で `inspect` の配布物を作る例です。Windows x64 ではターゲットを `x86_64-pc-windows-msvc` に替え、使用する Clang のパスを渡します。
+
+```sh
+cd examples/project
+cerune project build native count --manifest Cerune.toml --profile inspect --plan --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project build native count --manifest Cerune.toml --profile inspect --allow-read . --target x86_64-unknown-linux-gnu --linker /usr/bin/clang -o built
+cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release-inspect.toml --target x86_64-unknown-linux-gnu --allow-read . --build built --receipt inspect.json
+cerune project release package --receipt inspect.json --build built --archive count.tar.gz
+```
+
+[配布設定](../../examples/project/Cerune.release-inspect.toml)の `[native].profile` にも `inspect` を指定します。検証と梱包では、ビルド時の名前・変換列・実際の SSA 設定を照合します。異なるプロファイルの実行ファイルはここで検出できます。名前を使わない既存のビルドには、従来の配布設定を使います。
+
+プロファイルが指定するのは変換の選択です。`--ssa` と `--profile` の併記は診断します。対象 OS、リンカ、出力先、ソース読取りの許可、ソース本文の同梱は実行者が CLI で指定します。
 
 ## 登録したテストの計画を読む
 

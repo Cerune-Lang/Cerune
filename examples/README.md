@@ -8,6 +8,7 @@
 | --- | --- |
 | このディレクトリ | 一括実行できるプログラム |
 | [プロジェクトの入口](../docs/design/project-core.ja.md) | 製品とテストの入口を一覧にして、同じ関数を2つのプログラムから呼ぶ |
+| [許可したファイルをコピーする](project_permissions/Cerune.toml) | 読取りと新規作成の名前を確認してから、UTF-8 ファイルをコピーしてバイト数を表示する。[実行手順](../docs/design/project-core.ja.md#アプリが使うファイルと子プロセスを確認する) |
 | [別プロジェクトのライブラリを使う](project_dependencies/Cerune.toml) | `pkg:units::degrees` の温度変換を4経路でテストし、Native 配布物の展開後も `68` を確認する。 [Git の固定コミットを使う例](project_dependencies/Cerune.git.toml)。 |
 | [温度変換ライブラリ](project_library/Cerune.toml) | `degrees` を検査し、アプリ `weather` から呼び出して摂氏20度を華氏68度に換算する。 |
 | [テストする経路と順番](project/Cerune.matrix.toml) | カウンタの桁あふれを SSA と HIR で、引数 `-2` を VM で試す。 |

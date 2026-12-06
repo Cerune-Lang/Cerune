@@ -53,6 +53,7 @@ pub fn run(
     let manifest: Value = serde_json::from_slice(&manifest_bytes)
         .map_err(|e| format!("invalid build manifest: {e}"))?;
     let (built_target, executable, _) = native_release::validate_manifest(&manifest)?;
+    super::check_profile(&plan, &manifest)?;
     let record = &manifest["project"];
     let built = &record["plan"];
     if built_target != target

@@ -1,21 +1,72 @@
 #[cfg(any(unix, windows))]
 #[path = "project/git_fetch.rs"]
 mod git_fetch;
-use crate::project;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "project/saved_grants.rs"]
+mod saved_grants;
+use crate::project::{self, testing::Route};
+use cerune_lang::{modules::Compilation, project::permissions::Requests};
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
 };
 
 pub struct Application {
-    pub name: String,
-    pub manifest: PathBuf,
-    pub grant: PathBuf,
+    name: String,
+    manifest: PathBuf,
+    grant: PathBuf,
+    permissions_sha256: Option<String>,
+    saved_grant: Option<String>,
+    pub route: Route,
 }
 
 impl Application {
-    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [run options] [-- <arguments...>]";
-    pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<Self, String> {
+    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
+    pub fn connect(self, root: Option<PathBuf>, processes: bool) -> Result<Loaded, String> {
+        if let Some(name) = &self.saved_grant {
+            #[cfg(any(target_os = "linux", windows))]
+            return saved_grants::run(name, &self, root.as_deref(), processes);
+            #[cfg(not(any(target_os = "linux", windows)))]
+            return Err(format!("saved file grant {name} requires Windows or Linux"));
+        }
+        let (source, requests) = self.load(root.is_some(), processes)?;
+        Ok(Loaded {
+            source,
+            requests,
+            files: FileRoot::Path(root),
+        })
+    }
+
+    fn load(self, files: bool, processes: bool) -> Result<(Compilation, Option<Requests>), String> {
+        let list = project::read_targets(&self.manifest)?;
+        let policy = list.run_permissions(&self.manifest, &self.name)?;
+        let attaching = files || processes;
+        if self.permissions_sha256.is_some() || (policy.is_some() && attaching) {
+            let expected = self.permissions_sha256.as_deref().ok_or(
+                "pass --permissions-sha256 from project plan before connecting files or processes",
+            )?;
+            if policy.as_ref().map(|p| p.sha256.as_str()) != Some(expected) {
+                return Err("project run permissions differ from the approved SHA-256".into());
+            }
+        }
+        let requests = policy.map(|p| p.requests);
+        if let Some(request) = &requests {
+            if files && request.file_read.is_empty() && request.file_create.is_empty() {
+                return Err("application requests no runtime files".into());
+            }
+            if processes && request.process_targets.is_empty() {
+                return Err("application requests no process targets".into());
+            }
+        }
+        Ok((
+            list.load_application(&self.manifest, &self.grant, &self.name)?,
+            requests,
+        ))
+    }
+
+    pub fn parse(
+        args: &mut std::iter::Peekable<impl Iterator<Item = OsString>>,
+    ) -> Result<Self, String> {
         let (name, manifest) = target_manifest(args, Self::USAGE)?;
         if args.next().as_deref() != Some(std::ffi::OsStr::new("--allow-read")) {
             return Err(Self::USAGE.into());
@@ -25,12 +76,64 @@ impl Application {
             .filter(|p| !p.is_empty())
             .ok_or(Self::USAGE)?
             .into();
+        let mut permissions_sha256 = None;
+        let mut saved_grant = None;
+        let mut route = None;
+        while let Some(option) =
+            args.next_if(|s| s == "--route" || s == "--permissions-sha256" || s == "--saved-grant")
+        {
+            let value = args
+                .next()
+                .and_then(|s| s.into_string().ok())
+                .ok_or(Self::USAGE)?;
+            if option == "--route" {
+                if route.replace(Route::parse(&value)?).is_some() {
+                    return Err("duplicate --route".into());
+                }
+            } else if option == "--saved-grant" {
+                if saved_grant.replace(value).is_some() {
+                    return Err("duplicate --saved-grant".into());
+                }
+            } else {
+                if value.len() != 64
+                    || !value
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                {
+                    return Err(
+                        "--permissions-sha256 requires the lowercase SHA-256 from project plan"
+                            .into(),
+                    );
+                }
+                if permissions_sha256.replace(value).is_some() {
+                    return Err("duplicate --permissions-sha256".into());
+                }
+            }
+        }
+        if saved_grant.is_some() && permissions_sha256.is_some() {
+            return Err("choose either --saved-grant or --permissions-sha256".into());
+        }
         Ok(Self {
+            saved_grant,
             name,
             manifest,
             grant,
+            permissions_sha256,
+            route: route.unwrap_or_default(),
         })
     }
+}
+
+pub struct Loaded {
+    pub source: Compilation,
+    pub requests: Option<Requests>,
+    pub files: FileRoot,
+}
+
+pub enum FileRoot {
+    Path(Option<PathBuf>),
+    #[cfg(any(windows, target_os = "linux"))]
+    Approved(cerune_lang::runtime::files::Directory),
 }
 
 fn target_manifest(
@@ -53,11 +156,12 @@ pub struct Build {
     pub name: String,
     pub manifest: PathBuf,
     pub grant: Option<PathBuf>,
+    pub profile: Option<String>,
 }
 
 impl Build {
     pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<Self, String> {
-        const USAGE: &str = "usage: cerune project build native <name> --manifest <path> (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory>";
+        const USAGE: &str = "usage: cerune project build native <name> --manifest <path> [--profile <name>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory>";
         if args.next().as_deref() != Some(std::ffi::OsStr::new("native")) {
             return Err(USAGE.into());
         }
@@ -65,7 +169,18 @@ impl Build {
         manifest
             .to_str()
             .ok_or("project build manifest path must be UTF-8")?;
-        let grant = match args.next().as_deref().and_then(|arg| arg.to_str()) {
+        let mut mode = args.next();
+        let profile = if mode.as_deref() == Some(std::ffi::OsStr::new("--profile")) {
+            let name = args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE)?;
+            if !cerune_lang::project::identifier(&name) {
+                return Err(USAGE.into());
+            }
+            mode = args.next();
+            Some(name)
+        } else {
+            None
+        };
+        let grant = match mode.as_deref().and_then(|arg| arg.to_str()) {
             Some("--plan") => None,
             Some("--allow-read") => {
                 Some(args.next().filter(|p| !p.is_empty()).ok_or(USAGE)?.into())
@@ -76,6 +191,7 @@ impl Build {
             name,
             manifest,
             grant,
+            profile,
         })
     }
 }
@@ -118,6 +234,12 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         );
         #[cfg(not(any(unix, windows)))]
         return Err("project lock requires a supported host filesystem".into());
+    }
+    if args.first().is_some_and(|s| s == "grant") {
+        #[cfg(any(target_os = "linux", windows))]
+        return saved_grants::command(&args[1..]);
+        #[cfg(not(any(target_os = "linux", windows)))]
+        return Err("saved file grants require Windows or Linux".into());
     }
     if args.first().is_some_and(|s| s == "init") {
         const USAGE: &str = "usage: cerune project init <new-directory>";
@@ -232,16 +354,23 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
 }
 
 fn plan(args: &[String], json: bool) -> Result<(), String> {
-    const USAGE: &str = "usage: cerune project plan <name> --manifest <path> [--json]";
-    let [name, flag, manifest] = args else {
+    const USAGE: &str =
+        "usage: cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]";
+    let [name, flag, manifest, options @ ..] = args else {
         return Err(USAGE.into());
     };
     if flag != "--manifest" {
         return Err(USAGE.into());
     }
+    let route = match options {
+        [] => Route::default(),
+        [option, value] if option == "--route" => Route::parse(value)?,
+        _ => return Err(USAGE.into()),
+    };
     let manifest = Path::new(manifest);
     let list = project::read_targets(manifest)?;
     let app = list.application(name)?;
+    let permissions = list.run_permissions(manifest, name)?;
     let directory = project::manifest_directory(manifest);
     if json {
         let mut plan = serde_json::json!({
@@ -249,18 +378,34 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
             "project": list.project.name,
             "target": name,
             "entry": app.entry,
-            "route": "hir",
+            "route": route,
             "allow_read": directory,
             "roots": list.roots,
         });
+        if let Some(permissions) = permissions {
+            plan["run_permissions"] = serde_json::json!(permissions);
+        }
         list.record_dependencies(&mut plan);
         println!("{plan}");
     } else {
         println!(
-            "target\t{name}\nentry\t{}\nroute\thir\nallow-read\t{}",
+            "target\t{name}\nentry\t{}\nroute\t{}\nallow-read\t{}",
             app.entry,
+            route.name(),
             directory.display()
         );
+        if let Some(policy) = permissions {
+            println!("permissions-sha256\t{}", policy.sha256);
+            for (label, names) in [
+                ("file-read", policy.requests.file_read),
+                ("file-create", policy.requests.file_create),
+                ("process-target", policy.requests.process_targets),
+            ] {
+                for name in names {
+                    println!("{label}\t{name}");
+                }
+            }
+        }
         if list.project.lock_dependencies {
             println!("dependency-lock\tCerune.lock");
         }

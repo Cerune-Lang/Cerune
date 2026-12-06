@@ -118,6 +118,18 @@ pub(super) fn run(
         let mut options = Options::parse(args)?;
         let list = super::project::read_targets(&build.manifest)?;
         let target = list.application(&build.name)?;
+        let mut profile_record = None;
+        if let Some(name) = &build.profile {
+            let profile = list.native_profile(name)?;
+            if options.ssa {
+                return Err(
+                    "--profile selects transformations; remove --ssa or choose an SSA profile"
+                        .into(),
+                );
+            }
+            options.ssa = profile.uses_ssa();
+            profile_record = Some(profile.record(name));
+        }
         let mut plan = serde_json::json!({
             "schema": "cerune-project-native-build-plan-v1",
             "project": list.project.name, "application": build.name, "entry": target.entry,
@@ -133,6 +145,9 @@ pub(super) fn run(
         });
         if let Some(path) = &options.db_runtime {
             plan["db_runtime"] = serde_json::json!(path);
+        }
+        if let Some(profile) = profile_record {
+            plan["profile"] = profile;
         }
         list.record_dependencies(&mut plan);
         let Some(grant) = build.grant else {
