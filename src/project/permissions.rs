@@ -14,6 +14,8 @@ pub struct Requests {
     pub file_create: BTreeSet<String>,
     #[serde(deserialize_with = "unique")]
     pub process_targets: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub database: Option<crate::runtime::db::Permissions>,
 }
 
 fn unique<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<BTreeSet<String>, D::Error> {

@@ -784,3 +784,6 @@ print("done");
         }
     }
 }
+
+#[path = "sqlite/project.rs"]
+mod project;

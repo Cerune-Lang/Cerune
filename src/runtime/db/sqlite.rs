@@ -18,15 +18,27 @@ use std::{
 };
 
 pub fn open_config_file(path: &Path) -> Result<Database, String> {
+    open_requested_config_file(path, None)
+}
+
+/// Apply the application's reviewed operations before selecting the SQLite open flags.
+pub fn open_requested_config_file(
+    path: &Path,
+    requested: Option<Permissions>,
+) -> Result<Database, String> {
     use std::io::Read;
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .and_then(|file| file.take(65_537).read_to_end(&mut bytes))
         .map_err(|_| "db-config-v1: cannot read configuration")?;
-    open_config(&bytes)
+    open_requested_config(&bytes, requested)
 }
 
 pub fn open_config(bytes: &[u8]) -> Result<Database, String> {
+    open_requested_config(bytes, None)
+}
+
+fn open_requested_config(bytes: &[u8], requested: Option<Permissions>) -> Result<Database, String> {
     use std::path::PathBuf;
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -44,7 +56,15 @@ pub fn open_config(bytes: &[u8]) -> Result<Database, String> {
     if c.schema != "cerune-sqlite-config-v1" {
         return Err("db-config-v1: unsupported schema".into());
     }
-    Database::open_existing(&c.path, c.permissions, c.limits).map_err(|_| {
+    let permissions = match requested {
+        Some(app) => Permissions {
+            read: app.read && c.permissions.read,
+            write: app.write && c.permissions.write,
+            ddl: app.ddl && c.permissions.ddl,
+        },
+        None => c.permissions,
+    };
+    Database::open_existing(&c.path, permissions, c.limits).map_err(|_| {
         "db-config-v1: expected an accessible existing database at an absolute path".into()
     })
 }

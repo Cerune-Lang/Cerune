@@ -26,6 +26,17 @@ cargo run --locked --features sqlite -- run examples/sqlite/query.ceru --db-conf
 
 `outcome.results[i].rows[j].cells[k]` addresses a completed statement, row and column. When `failure.present` is true, `phase`, `reason` and `denied` describe the failure. A missing statement index or SQLite error code is represented by `-1`. `rollback_failure` records an error during rollback. The Rust execution API returns the latest transaction report. Each statement uses the source location of the batch’s `run(request)` call, its statement index and its SQL digest.
 
+### Run a registered application by name
+
+The `table-count` application counts tables in the database selected at startup. Its [permission file](../../examples/sqlite/Cerune.permissions.toml) requests read access. Start at the repository root with the `db.json` from the SELECT example.
+
+```sh
+cargo run --locked --features sqlite -- project plan table-count --manifest examples/sqlite/Cerune.toml --route vm
+cargo run --locked --features sqlite -- project run table-count --manifest examples/sqlite/Cerune.toml --allow-read examples/sqlite --route vm --permissions-sha256 <digest> --db-config db.json
+```
+
+Replace `<digest>` with the displayed `permissions-sha256`. Before opening the DB, Cerune enables each of `read`, `write` and `ddl` only when both the application's request and the supplied JSON enable it. For example, a connection that allows writes still gives `table-count` read access alone. HIR, MIR, SSA and VM apply these permissions to SQL from the entry and its imported libraries. The application can inspect a denied SQL operation in `outcome.failure`. A new DB with no tables prints `0`.
+
 ### Run the same example as generated C
 
 Select the same target for the emitter and runtime archive. Pass the connection settings after the leading `--cerune-runtime-v1` marker. Arguments after `--` go to the Cerune program.

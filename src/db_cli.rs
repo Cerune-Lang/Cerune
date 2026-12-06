@@ -22,6 +22,9 @@ pub fn parse(args: Vec<String>) -> Result<(Vec<String>, Option<PathBuf>), String
 }
 
 #[cfg(feature = "sqlite")]
-pub fn connect(path: PathBuf) -> Result<cerune_lang::runtime::db::sqlite::Database, String> {
-    cerune_lang::runtime::db::sqlite::open_config_file(&path)
+pub fn connect(
+    path: PathBuf,
+    requested: Option<cerune_lang::runtime::db::Permissions>,
+) -> Result<cerune_lang::runtime::db::sqlite::Database, String> {
+    cerune_lang::runtime::db::sqlite::open_requested_config_file(&path, requested)
 }

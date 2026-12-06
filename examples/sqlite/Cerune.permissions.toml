@@ -1,0 +1,4 @@
+schema = 1
+
+[run.table-count]
+database = { read = true, write = false, ddl = false }

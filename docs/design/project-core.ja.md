@@ -152,7 +152,9 @@ cerune project run copy --manifest Cerune.toml --allow-read . --permissions-sha2
 
 子プロセスを使うアプリでは `process-targets = ["formatter"]` のように登録名を指定し、起動する人が `--process-config <JSON>` で実行ファイルを選びます。両方にある名前だけが使えます。それ以外の名前には `Unregistered` が返り、アプリは結果を見て処理を続けられます。子プロセス自身は起動した OS ユーザーの権限で動きます。
 
-この設定を使うのは登録名を指定する `project run` です。設定を省略した既存プロジェクトや単体の Native 実行ファイルでは、呼び出した人が従来の起動オプションで接続を選びます。
+SQLite を使うアプリは、同じ権限ファイルに `database = { read = true, write = false, ddl = false }` のように操作を申告します。計画を確認し、`project run` にその SHA-256 と `--db-config` を渡します。DB の場所は起動時の JSON で選び、許可する操作をさらに絞れます。保存済みのファイル許可が対象にするのはファイル接続だけです。[テーブル数を表示する例](sqlite.ja.md#登録したアプリを名前で実行する)
+
+`run-permissions` を省略した既存プロジェクトでは、従来の起動オプションでファイルと子プロセスの接続を選べます。登録名を指定する `project run` で SQLite に接続するには `database` の申告が必要です。ビルド済みの Native 実行ファイルを起動するときは、実行者が `--db-config` で操作を許可します。
 
 ### ファイルの許可を保存して使う
 

@@ -28,7 +28,7 @@ pub enum Finish {
     Rollback,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Permissions {
     pub read: bool,

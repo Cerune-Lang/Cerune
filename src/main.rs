@@ -447,11 +447,8 @@ fn run() -> Result<(), String> {
                 Entry::File(_) => (rest, Route::Hir),
             };
             let (rest, db_config) = db_cli::parse(rest)?;
+            #[cfg(not(feature = "sqlite"))]
             if db_config.is_some() {
-                if matches!(entry, Entry::Project(_)) {
-                    return Err("project run does not yet grant database access".into());
-                }
-                #[cfg(not(feature = "sqlite"))]
                 return Err("--db-config requires Cerune built with the sqlite feature".into());
             }
             let (rest, process_config) = process_cli::parse(rest)?;
@@ -474,7 +471,9 @@ fn run() -> Result<(), String> {
                 requests,
                 files,
             } = match entry {
-                Entry::Project(app) => app.connect(file_root, process_config.is_some())?,
+                Entry::Project(app) => {
+                    app.connect(file_root, process_config.is_some(), db_config.is_some())?
+                }
                 Entry::File(file) => project_cli::Loaded {
                     source: read_source(&file)?,
                     requests: None,
@@ -493,6 +492,8 @@ fn run() -> Result<(), String> {
                 process_config,
                 requests.as_ref().map(|r| &r.process_targets),
             )?;
+            #[cfg(feature = "sqlite")]
+            let requested_db = requests.as_ref().and_then(|r| r.database);
             if let Some(request) = requests {
                 files = files.restrict_names(request.file_read, request.file_create);
             }
@@ -504,7 +505,9 @@ fn run() -> Result<(), String> {
                 trace_event_limit: trace_config.as_ref().map(|c| c.events),
             };
             #[cfg(feature = "sqlite")]
-            let mut db = db_config.map(db_cli::connect).transpose()?;
+            let mut db = db_config
+                .map(|path| db_cli::connect(path, requested_db))
+                .transpose()?;
             #[cfg(feature = "sqlite")]
             let mut report = None;
             let resources = cerune_lang::runtime::RunResources {

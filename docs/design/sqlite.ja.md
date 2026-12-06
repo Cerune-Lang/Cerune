@@ -26,6 +26,17 @@ cargo run --locked --features sqlite -- run examples/sqlite/query.ceru --db-conf
 
 `outcome.results[i].rows[j].cells[k]` は完了した文、行、列の順に値を取り出します。`failure.present` が真なら `phase`、`reason`、`denied` で失敗した段階・理由・権限を読めます。文番号や SQLite のコードを取得できない場合は `-1` です。`rollback_failure` は取消し中の失敗を保持します。Rust の実行 API は直近のトランザクションの記録を返します。文のソース位置はバッチを実行した `run(request)` の呼出し箇所です。各文は番号と SQL の SHA-256 で識別できます。
 
+### 登録したアプリを名前で実行する
+
+`table-count` は、起動時に選んだ DB にあるテーブルの数を表示するアプリです。[権限ファイル](../../examples/sqlite/Cerune.permissions.toml) では読取りだけを申告しています。上の SELECT の例で用意した `db.json` を使い、リポジトリのルートで実行します。
+
+```sh
+cargo run --locked --features sqlite -- project plan table-count --manifest examples/sqlite/Cerune.toml --route vm
+cargo run --locked --features sqlite -- project run table-count --manifest examples/sqlite/Cerune.toml --allow-read examples/sqlite --route vm --permissions-sha256 <digest> --db-config db.json
+```
+
+`<digest>` には表示された `permissions-sha256` を入れます。Cerune は DB を開く前に、アプリの申告と起動時の JSON の両方で有効な `read`・`write`・`ddl` を選びます。たとえば JSON で書込みを許可しても、`table-count` は読取りだけを使えます。HIR・MIR・SSA・VM とも、依存ライブラリから実行する SQL にもこの許可が及びます。SQL を拒否した理由はアプリの `outcome.failure` で読めます。テーブルがない新しい DB での表示は `0` です。
+
 ### 生成 C で同じ例を動かす
 
 `emit-c` のターゲットと、runtime をビルドするターゲットを揃えます。実行時は `--cerune-runtime-v1` の直後に接続設定を渡します。`--` 以降はプログラムの引数です。
