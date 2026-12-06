@@ -578,3 +578,99 @@ fn database_operation_is_rejected_by_routes_without_a_database_connection() {
         assert!(diagnostic.primary_span().is_some());
     }
 }
+
+#[test]
+fn source_and_adapter_agree_on_rows_and_reopened_data() {
+    use cerune_lang::{ir_executor, modules};
+    const UPDATE: &str = "UPDATE t SET n=n+?1 RETURNING n";
+    const SELECT: &str = "SELECT n FROM t WHERE n=?1";
+    const FAIL: &str = "INSERT INTO t VALUES (?1)";
+    for (second, finish, stored) in [
+        (SELECT, Finish::Commit, 3_i64),
+        (SELECT, Finish::Rollback, 1_i64),
+        (FAIL, Finish::Commit, 1_i64),
+    ] {
+        let directory = database_directory();
+        let paths = [
+            directory.path().join("source.db"),
+            directory.path().join("adapter.db"),
+        ];
+        for (path, page) in paths.iter().zip([4096, 8192]) {
+            rusqlite::Connection::open(path).unwrap().execute_batch(&format!(
+                "PRAGMA page_size={page}; CREATE TABLE t(n INTEGER PRIMARY KEY); INSERT INTO t VALUES (1);"
+            )).unwrap();
+        }
+        let source = r#"
+import "std:db" as db;
+import "std:db::run" as database;
+update: db::Statement = db::Statement {sql: "UPDATE_SQL", parameters: array_copy([db::Value::Integer {value: 2}])};
+next: db::Statement = db::Statement {sql: "SECOND_SQL", parameters: array_copy([db::Value::Integer {value: 3}])};
+outcome: db::Outcome = database::run(db::Request {statements: array_copy([update, next]), finish: db::Finish::FINISH {}});
+for (statement: infer in outcome.results) {
+    for (row: infer in statement.rows) {
+        match row.cells[0] {
+            db::Value::Integer { value: n } => { print(n); },
+            db::Value::Null {} => { print("unexpected null"); },
+            db::Value::Real { value: n } => { print(n); },
+            db::Value::Text { value: s } => { print(s); },
+            db::Value::Blob { value: b } => { print(b); }
+        }
+    }
+}
+if outcome.failure.present { print(outcome.failure.reason); }
+print("done");
+"#.replace("UPDATE_SQL", UPDATE).replace("SECOND_SQL", second)
+            .replace("FINISH", if finish == Finish::Commit { "Commit" } else { "Rollback" });
+        let hir = modules::from_source(&source).unwrap().to_ir().unwrap();
+        let (output, report) = ir_executor::run_with_database(
+            &hir,
+            &mut Database::open_existing(&paths[0], ALL, LIMITS).unwrap(),
+            128.try_into().unwrap(),
+        );
+        let output = output.unwrap();
+        assert_eq!(
+            output,
+            if second == FAIL {
+                "3\nconstraint\ndone\n"
+            } else {
+                "3\n3\ndone\n"
+            }
+        );
+        let report = report.unwrap();
+        let direct = Database::open_existing(&paths[1], ALL, LIMITS)
+            .unwrap()
+            .execute(
+                &[
+                    stmt(UPDATE, &[Value::Integer(2)], 0),
+                    stmt(second, &[Value::Integer(3)], 1),
+                ],
+                finish,
+            );
+        assert_eq!(report.transaction, direct.report.transaction);
+        assert_eq!(report.failure, direct.report.failure);
+        assert_eq!(report.rollback_failure, direct.report.rollback_failure);
+        assert_eq!(direct.results.len(), if second == FAIL { 1 } else { 2 });
+        for rows in direct.results {
+            assert_eq!(rows, [vec![Value::Integer(3)]]);
+        }
+        for (a, b) in report.statements.iter().zip(&direct.report.statements) {
+            assert_eq!(
+                (&a.sql_sha256, a.rows, a.cells, a.changed_rows, a.completed),
+                (&b.sql_sha256, b.rows, b.cells, b.changed_rows, b.completed)
+            );
+        }
+        for path in &paths {
+            let db = rusqlite::Connection::open(path).unwrap();
+            assert_eq!(
+                db.query_row("SELECT n FROM t", [], |row| row.get::<_, i64>(0))
+                    .unwrap(),
+                stored
+            );
+            assert_eq!(
+                db.query_row("SELECT count(*) FROM t", [], |row| row.get::<_, i64>(0))
+                    .unwrap(),
+                1
+            );
+        }
+    }
+}
