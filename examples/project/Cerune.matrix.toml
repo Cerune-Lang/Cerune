@@ -1,0 +1,13 @@
+schema = 1
+
+[[jobs]]
+case = "next-overflow"
+route = "ssa"
+
+[[jobs]]
+case = "next-negative"
+route = "vm"
+
+[[jobs]]
+case = "next-overflow"
+route = "hir"

@@ -31,6 +31,7 @@
 - [Optional let and source formatting](design/formatting.en.md)
 - [Compile-time constants](design/constants.en.md)
 - [Explicit integer parsing](design/integer-parsing.en.md)
+- [Read decimal strings as f32 and f64](design/float-parsing.en.md)
 - [Floating-point rounding and route comparisons](design/float-rounding.en.md)
 - [Rounding and saturation](design/rounding-conversions.en.md)
 - [Truncating conversions](design/truncating-conversions.en.md)

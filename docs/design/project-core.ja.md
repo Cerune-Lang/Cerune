@@ -211,6 +211,22 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 
 `--case` だけを指定すると、そのケースの全経路を実行します。`--route` だけなら、その経路を登録した全ケースを実行します。一致する組が0件ならエラーです。結果の形式は `cerune-project-test-selection-v1` です。上の例では `selected_runs` が1、`registered_runs` が6になり、`plan_sha256` で全件実行と同じ設定をたどれます。
 
+## 指定したケースと経路を順番に試す
+
+[カウンタの試験表](../../examples/project/Cerune.matrix.toml)は、桁あふれを SSA で、引数 `-2` を VM で、同じ桁あふれを HIR で試します。`[[jobs]]` の各行に、テスト設定で登録した `case` と `route` を書きます。
+
+```sh
+cd examples/project
+cerune project matrix plan --manifest Cerune.toml --tests Cerune.test.toml --matrix Cerune.matrix.toml
+cerune project matrix run --manifest Cerune.toml --tests Cerune.test.toml --matrix Cerune.matrix.toml --allow-read .
+```
+
+`plan` は設定3ファイルを読み、入口・実行順・今回省いたケースと経路・計画の SHA-256 を表示します。`run` に `--plan-sha256 <表示された値>` を加えると、テスト入力・期待値や経路の順番が変わったときは実行前に止まります。
+
+1件ずつ新しいプロセスでテストします。登録上限は128件、制限時間は1件10秒、全体120秒です。各経路には同じケースの引数と標準入力を渡します。外部ファイルや子プロセスの実行先は接続しません。2回の桁あふれはいずれも `counting\n` を出力した後、`src/counter.ceru` の1行41列で `integer-overflow` になれば合格です。1件失敗しても残りの結果を記録し、コマンドは終了コード1を返します。
+
+`--json` で、各ジョブの引数・標準入力・期待値、実行の判定、ソースの SHA-256、依存ロックを使った場合はその SHA-256 を取得できます。試験表で省いた経路は `omitted` に残ります。配布に必須の試験は `Cerune.release.toml` で指定します。
+
 ## Nativeアプリの配布計画を読む（v0.6.0開発版）
 
 どのアプリを配布し、どのテストを通し、最後に実行ファイルへ何を入力するかを `Cerune.release.toml` に書きます。アプリ名は `Cerune.toml` から、ケース名は `Cerune.test.toml` から選びます。既存のプロジェクトにもこのファイルを追加できます。

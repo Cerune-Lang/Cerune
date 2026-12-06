@@ -506,3 +506,15 @@ fn optional_let_formatting_llvm_preserves_execution() {
         }
     }
 }
+
+#[test]
+fn float_parsing_llvm_rounds_decimal_inputs() {
+    let case = super::float_parsing::case();
+    let p = &case.program;
+    for opt in ["-O0", "-O2"] {
+        let Some((dir, exe)) = build(&artifact(p, Limits::default()), opt, None) else {
+            return;
+        };
+        case.check_output(&run(&dir, &exe, &case.os_args()));
+    }
+}

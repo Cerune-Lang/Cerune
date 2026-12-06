@@ -49,6 +49,8 @@ cerune project release verify --manifest <path> --tests <path> --release <path> 
 cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
 cerune project list --manifest <path> [--json]
 cerune project check --manifest <path> --allow-read <project-directory> [--json]
+cerune project matrix plan --manifest <path> --tests <path> --matrix <path> [--json]
+cerune project matrix run --manifest <path> --tests <path> --matrix <path> --allow-read <project-directory> [--plan-sha256 <digest>] [--json]
 cerune project test <list|plan> --manifest <path> --tests <path> [--json]
 cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]
 cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>
