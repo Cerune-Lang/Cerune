@@ -14,6 +14,7 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 | --- | --- |
 | `native`, `--target`, `--linker`, `-o` | Required. No host-inferred target or PATH search for Clang. Linker is an absolute/relative path to an actual file |
 | Target | `x86_64-unknown-linux-gnu` → `program` (ELF64 PIE); `x86_64-pc-windows-msvc` → `program.exe` (PE32+) |
+| `--tcp-runtime <archive>` | Required for programs containing TCP operations. Link the static library for the selected target and record its filename, byte count and SHA-256 |
 | `--process-runtime <archive>` | Required for programs containing subprocess operations; explicitly select a target static archive; reject the option when unused |
 | `--db-runtime <archive>` | Select the target SQLite static archive when the program contains `db.run`. [Build and execution example](sqlite.en.md) |
 | `--ssa` | Explicit SSA transformation; retain baseline MIR. No implicit optimization passes |
@@ -29,7 +30,7 @@ Create the parent directory beforehand. Reject existing output files, directorie
 
 | Files | Contents |
 | --- | --- |
-| `manifest.json` | `cerune-native-build-v1` (v2 for subprocesses alone, v3 for SQLite), building/success/failed, Cerune version, target, limits, SSA choice and artifact list. Success is written only after final checks |
+| `manifest.json` | `cerune-native-build-v1` (v2 for subprocesses alone, v3 for SQLite, v4 for TCP, v5 for SQLite with TCP), building/success/failed, Cerune version, target, limits, SSA choice and artifact list. Success is written only after final checks |
 | `program.ceir`, `program.mir.txt` | HIR and baseline non-SSA MIR |
 | `program.ssa*` (when selected) | SSA, its origin map, lowered MIR and map |
 | `program.lir.txt`, `program.machine.txt` | LIR and typed instructions actually used for Object generation |
@@ -89,9 +90,11 @@ Subprocess operations, including those in uncalled functions, require `--process
 | Source archive | Regular file up to 128 MiB. Reject symlinks/reparse points, thin archives, empty archives, incomplete headers and Object members for a different target |
 | Link input | Save the exact bytes read as `process-runtime.a` on Linux or `process-runtime.lib` on Windows and pass this copy to Clang |
 | `process_runtime` | Record ABI name `cerune-process-v1`, version 1 and 32 Report words, target, original absolute path, saved name/size/SHA-256, system link arguments, execution-time configuration and Linux supervisor requirements |
-| Record versions | Subprocess manifest/runtime/link-plan use v2 and contain identical `cerune-native-process-runtime-v1` records. SQLite builds use v3. Programs requiring neither archive use v1 |
+| Record versions | v1 uses no additional archive, v2 uses subprocess alone, v3 links SQLite, v4 links TCP, and v5 links both SQLite and TCP. The manifest, runtime and link plan record each selected runtime. |
 | Link checks | Clang resolves required ABI symbols; check exit status, executable format and map. Archive header validation does not prove ABI implementation correctness |
 
 System link arguments are the same fixed lists as the [ASM/Object linking instructions](subprocess-native.en.md). Arbitrary additional link arguments are not accepted. Failed links retain the archive, generated files, logs and failed manifest.
 
 Build executes neither the program nor children. It embeds no connection JSON, registered executables or environment values, and bundles no Linux supervisor. At execution, pass `--cerune-runtime-v1 --process-config <json> --`; on Linux, explicitly name a separately supplied supervisor in that JSON. The source archive path is historical and is not reopened during release.
+
+`build native` requires `--tcp-runtime <archive>` for programs containing TCP operations. Supply the endpoint configuration at execution. The [TCP distribution example](tcp-client.en.md#distribute-a-tcp-application) shows how to inspect the target, saved archive and Clang arguments.

@@ -597,6 +597,19 @@ impl Program {
             &mut |_| {},
         );
     }
+    pub fn first_tcp_call(&self) -> Option<(&'static str, Span)> {
+        let mut site = None;
+        crate::ir::visit_program(
+            self,
+            &mut |e| {
+                if let crate::ir::ExprKind::Tcp { operation, .. } = &e.kind {
+                    site.get_or_insert((operation.name(), e.span));
+                }
+            },
+            &mut |_| {},
+        );
+        site
+    }
     /// Returns the source span of the first database operation in traversal order.
     pub fn first_database_span(&self) -> Option<Span> {
         let mut first = None;

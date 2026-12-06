@@ -33,6 +33,23 @@ pub(super) fn db_libraries(target: Target) -> Vec<&'static str> {
     }
     args
 }
+fn tcp_filename(target: Target) -> &'static str {
+    match target {
+        Target::X86_64PcWindowsMsvc => "tcp-runtime.lib",
+        Target::X86_64UnknownLinuxGnu => "tcp-runtime.a",
+    }
+}
+fn tcp_record(target: Target, source: &str, name: &str, bytes: &[u8]) -> Value {
+    json!({
+        "schema": "cerune-native-tcp-runtime-v1", "target": target.triple(), "linkage": "static",
+        "required_abi": {"name": "cerune-tcp-v1", "version": 1},
+        "archive": {"source_path": source, "path": name, "bytes": bytes.len(),
+            "sha256": archive::hash(bytes), "validation": "archive-members-target-and-external-link"},
+        "configuration": {"schema": "cerune-tcp-config-v1", "binding": "execution-time-json",
+            "embedded": false, "startup": {"marker": "--cerune-runtime-v1", "option": "--tcp-config", "delimiter": "--"}},
+        "system_link_args": super::link::runtime_libraries(target), "executed_for_validation": false
+    })
+}
 
 type ArchiveInputs = Vec<(&'static str, Vec<u8>)>;
 
@@ -40,37 +57,49 @@ type ArchiveInputs = Vec<(&'static str, Vec<u8>)>;
 pub(crate) struct Runtimes {
     pub process: Option<Value>,
     pub database: Option<Value>,
+    pub tcp: Option<Value>,
 }
 impl Runtimes {
     pub(super) fn snapshot(
         process: Option<Snapshot>,
         db_path: Option<&Path>,
+        tcp_path: Option<&Path>,
         target: Target,
     ) -> Result<(Self, ArchiveInputs), String> {
         let mut records = Self {
             process: process.as_ref().map(|p| p.record.clone()),
             database: None,
+            tcp: None,
         };
         let mut archives = Vec::new();
-        if let Some(path) = db_path {
+        if let Some(p) = process {
+            archives.push((p.name, p.bytes));
+        }
+        for (path, default_name, is_database) in [
+            (db_path, db_filename(target), true),
+            (tcp_path, tcp_filename(target), false),
+        ] {
+            let Some(path) = path else { continue };
             let (source, bytes) = archive::read(path, target)?;
-            let name = if let Some(p) = &process
-                && p.record["archive"]["source_path"] == source
+            let name = records.archive_name(target, &source, default_name);
+            if let Some((_, saved)) = archives.iter().find(|(n, _)| *n == name)
+                && *saved != bytes
             {
-                if bytes != p.bytes {
-                    return Err("runtime archive changed between selections".into());
-                }
-                p.name
+                return Err("runtime archive changed between selections".into());
+            }
+            let record = if is_database {
+                database_record(target, &source, name, &bytes)
             } else {
-                db_filename(target)
+                tcp_record(target, &source, name, &bytes)
             };
-            records.database = Some(database_record(target, &source, name, &bytes));
-            if name == db_filename(target) {
+            if is_database {
+                records.database = Some(record);
+            } else {
+                records.tcp = Some(record);
+            }
+            if !archives.iter().any(|(saved, _)| *saved == name) {
                 archives.push((name, bytes));
             }
-        }
-        if let Some(p) = process {
-            archives.insert(0, (p.name, p.bytes));
         }
         Ok((records, archives))
     }
@@ -78,6 +107,7 @@ impl Runtimes {
         let result = Self {
             process: manifest.get("process_runtime").cloned(),
             database: manifest.get("db_runtime").cloned(),
+            tcp: manifest.get("tcp_runtime").cloned(),
         };
         if manifest["schema"] != result.schema("cerune-native-build") {
             return Err("unsupported build schema or inconsistent runtime records".into());
@@ -85,7 +115,11 @@ impl Runtimes {
         Ok(result)
     }
     pub(crate) fn schema(&self, prefix: &str) -> String {
-        let version = if self.database.is_some() {
+        let version = if self.tcp.is_some() && self.database.is_some() {
+            5
+        } else if self.tcp.is_some() {
+            4
+        } else if self.database.is_some() {
             3
         } else if self.process.is_some() {
             2
@@ -94,34 +128,68 @@ impl Runtimes {
         };
         format!("{prefix}-v{version}")
     }
-    pub(crate) fn policy(&self) -> &'static str {
-        match (self.process.is_some(), self.database.is_some()) {
-            (false, false) => "target-system-runtime",
-            (true, false) => process_runtime::POLICY,
-            (false, true) => "target-system-runtime+db-runtime-v1",
-            (true, true) => "target-system-runtime+process-runtime-v1+db-runtime-v1",
+    pub(crate) fn policy(&self) -> String {
+        let mut policy = String::from(if self.process.is_some() {
+            process_runtime::POLICY
+        } else {
+            "target-system-runtime"
+        });
+        if self.database.is_some() {
+            policy.push_str("+db-runtime-v1");
         }
+        if self.tcp.is_some() {
+            policy.push_str("+tcp-runtime-v1");
+        }
+        policy
     }
     pub(crate) fn linked(&self) -> bool {
-        self.process.is_some() || self.database.is_some()
+        self.process.is_some() || self.database.is_some() || self.tcp.is_some()
     }
     pub(super) fn description(&self) -> &'static str {
-        if self.database.is_some() {
+        if self.database.is_some() || self.tcp.is_some() {
             "in-object-and-static-runtime-archives"
         } else {
             "in-object-and-static-process-archive"
         }
     }
-    fn shared(&self) -> bool {
-        matches!((&self.process, &self.database), (Some(p), Some(d)) if p["archive"]["source_path"] == d["archive"]["source_path"])
+    fn archive_name(
+        &self,
+        target: Target,
+        source: &str,
+        default_name: &'static str,
+    ) -> &'static str {
+        if self
+            .process
+            .as_ref()
+            .is_some_and(|p| p["archive"]["source_path"].as_str() == Some(source))
+        {
+            process_runtime::filename(target)
+        } else if self
+            .database
+            .as_ref()
+            .is_some_and(|d| d["archive"]["source_path"].as_str() == Some(source))
+        {
+            db_filename(target)
+        } else {
+            default_name
+        }
     }
     pub(crate) fn archives(&self, target: Target) -> Vec<&'static str> {
         let mut names = Vec::new();
         if self.process.is_some() {
             names.push(process_runtime::filename(target));
         }
-        if self.database.is_some() && !self.shared() {
-            names.push(db_filename(target));
+        for (record, default_name) in [
+            (&self.database, db_filename(target)),
+            (&self.tcp, tcp_filename(target)),
+        ] {
+            if let Some(r) = record {
+                let source = r["archive"]["source_path"].as_str().unwrap_or("");
+                let name = self.archive_name(target, source, default_name);
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
         }
         names
     }
@@ -133,6 +201,9 @@ impl Runtimes {
         }
         if let Some(d) = &self.database {
             record["db_runtime"] = d.clone();
+        }
+        if let Some(tcp) = &self.tcp {
+            record["tcp_runtime"] = tcp.clone();
         }
     }
     pub(crate) fn validate(
@@ -151,6 +222,7 @@ impl Runtimes {
                 "cerune_process_v1_",
             ),
             ("db_runtime", self.database.as_ref(), "cerune_db_v1_"),
+            ("tcp_runtime", self.tcp.as_ref(), "cerune_tcp_v1_"),
         ] {
             let uses = runtime["external_symbols"].as_array().is_some_and(|v| {
                 v.iter()
@@ -166,19 +238,27 @@ impl Runtimes {
         if let Some(p) = &self.process {
             process_runtime::validate(p, target, &files[process_runtime::filename(target)])?;
         }
-        if let Some(d) = &self.database {
-            let name = if self.shared() {
-                process_runtime::filename(target)
-            } else {
-                db_filename(target)
-            };
-            let bytes = &files[name];
-            let source = d["archive"]["source_path"]
+        for (record, default_name, is_database) in [
+            (&self.database, db_filename(target), true),
+            (&self.tcp, tcp_filename(target), false),
+        ] {
+            let Some(record) = record else { continue };
+            let source = record["archive"]["source_path"]
                 .as_str()
                 .filter(|s| !s.is_empty())
-                .ok_or("missing database runtime input path")?;
-            if *d != database_record(target, source, name, bytes) {
-                return Err("invalid database runtime record or archive hash".into());
+                .ok_or("missing runtime input path")?;
+            let name = self.archive_name(target, source, default_name);
+            let bytes = files.get(name).ok_or("missing runtime archive")?;
+            let expected = if is_database {
+                database_record(target, source, name, bytes)
+            } else {
+                tcp_record(target, source, name, bytes)
+            };
+            if *record != expected {
+                return Err(format!(
+                    "invalid {} runtime record or archive hash",
+                    if is_database { "database" } else { "tcp" }
+                ));
             }
             archive::validate(bytes, target)?;
         }
@@ -189,6 +269,7 @@ impl Runtimes {
             // Older Win64 v2 builds relied on the linker to resolve the UCRT printf functions.
             let legacy_args = target == Target::X86_64PcWindowsMsvc
                 && self.database.is_none()
+                && self.tcp.is_none()
                 && args
                     .last()
                     .is_some_and(|s| s == "-llegacy_stdio_definitions")

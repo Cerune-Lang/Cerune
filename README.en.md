@@ -181,6 +181,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Control flow | `if` / `else`, `while`, `for`, array `for … in`, `break` / `continue` |
 | Constants | Typed `const`, compile-time evaluation, shared with `pub const` |
 | Modules | Explicit imports, namespaces, `pub` visibility and `pub import` re-exports |
+| External connections (v0.7.0 development) | Bind values to SQL and run SQLite transactions. Connect to a named TCP endpoint, send, receive and disconnect. Select connections and permissions at startup. [SQLite](docs/design/sqlite.en.md) · [TCP](docs/design/tcp-client.en.md) |
 | Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num` and `f32`/`f64` in `std:num::float`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
 
@@ -189,7 +190,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 **Main limitations / not yet implemented:**
 
 - **Language:** Array capacity reservation and borrowing, catching runtime stops, and generic `Option`/`Result`.
-- **I/O and modules:** Network I/O APIs and package management.
+- **I/O and modules:** TCP listeners and package management.
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
 
 ## Examples and Development

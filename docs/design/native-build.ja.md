@@ -14,6 +14,7 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 | --- | --- |
 | `native`・`--target`・`--linker`・`-o` | 必須。OSからtargetを補わず、PATHからClangを探索しない。linkerは実ファイルへの絶対／相対パス |
 | target | `x86_64-unknown-linux-gnu` → `program`（ELF64 PIE）、`x86_64-pc-windows-msvc` → `program.exe`（PE32+） |
+| `--tcp-runtime <archive>` | TCP操作を含むプログラムで必須。指定した対象用の静的ライブラリをリンクし、ファイル名・バイト数・SHA-256を保存 |
 | `--process-runtime <archive>` | 子プロセス操作を含むプログラムで必須。対象targetの静的archiveを明示し、未使用時の指定は拒否 |
 | `--db-runtime <archive>` | `db.run` を含むときはターゲット用 SQLite 静的アーカイブを指定する。[構築と実行の例](sqlite.ja.md) |
 | `--ssa` | 明示的なSSA変換。基準MIRも残す。暗黙の最適化passはない |
@@ -29,7 +30,7 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 
 | 保存物 | 内容 |
 | --- | --- |
-| `manifest.json` | schema `cerune-native-build-v1`（子プロセスだけなら v2、SQLite を含む場合は v3）、building/success/failed、Cerune版、target、予算、SSA選択、成果物一覧。成功は最終確認後だけ記録 |
+| `manifest.json` | schema `cerune-native-build-v1`（子プロセスのみはv2、SQLiteはv3、TCPはv4、SQLiteとTCPの併用はv5）、building/success/failed、Cerune版、target、予算、SSA選択、成果物一覧。成功は最終確認後だけ記録 |
 | `program.ceir`・`program.mir.txt` | HIRと基準の非SSA MIR |
 | `program.ssa*`（選択時） | SSA、その出自map、SSAから戻したMIRとmap |
 | `program.lir.txt`・`program.machine.txt` | 実際にObjectへ渡すLIR・型付き命令 |
@@ -89,9 +90,11 @@ buildは `--call-depth-limit N`（既定128・範囲1〜128）を生成LIR・検
 | 入力archive | 128 MiB以下の通常ファイル。symlink/reparse point、thin archive、空archive、不完全なヘッダ、異なるtargetのObjectを拒否 |
 | リンク入力 | 読み取った同じバイト列をLinuxでは `process-runtime.a`、Windowsでは `process-runtime.lib` として保存し、Clangへ渡す |
 | `process_runtime` | ABI名 `cerune-process-v1`、版1・Report 32語、target、元の絶対パス、保存名・サイズ・SHA-256、OS別リンク引数、実行時設定・Linux監督の要求を記録 |
-| 記録の版 | 子プロセスだけを静的リンクする場合は manifest/runtime/link-plan が v2。同じ `cerune-native-process-runtime-v1` の記録を3ファイルに保持。SQLite を使う場合は v3、両方とも使わない場合は v1 |
+| 記録の版 | 追加アーカイブなしはv1、子プロセスのみはv2、SQLiteを使うとv3、TCPを使うとv4、SQLiteとTCPを併用するとv5。manifest・runtime・link-planに各アーカイブの記録を保存する |
 | リンク確認 | 必要なABI symbolの解決はClangに委ね、終了結果・実行形式・mapを確認。archiveのヘッダ確認だけでABIの実装が正しいとは判断しない |
 
 OS別ライブラリ引数は[ASM・Objectのリンク手順](subprocess-native.ja.md)と同じ固定一覧です。一般の追加リンク引数は受け付けません。リンク失敗時もarchive・生成物・ログ・failed manifestを残します。
 
 buildはプログラムや子を実行しません。接続JSON、登録先実行ファイル、環境値を埋め込まず、Linux監督も同梱しません。実行時に `--cerune-runtime-v1 --process-config <json> --` を指定し、LinuxではJSONに別途用意した監督のパスを明示します。元のarchiveパスは履歴であり、release時に再読込みしません。
+
+`build native` はTCP操作を含むプログラムに `--tcp-runtime <archive>` を要求します。接続先は実行時に指定します。対象OSの確認、保存したバイト列、Clangに渡した引数は [TCPアプリの配布手順](tcp-client.ja.md#tcpを使うアプリを配布する) からたどれます。

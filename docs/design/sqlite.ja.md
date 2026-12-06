@@ -222,4 +222,14 @@ cerune emit-wat examples/sqlite/tcp_blob.ceru -o packet.wat
 cerune-wat-host packet.wat --db-config db.json --tcp-config tcp.json --
 ```
 
+Native配布物には、SQLiteとTCPの両方を含む静的ライブラリを使えます。以下はLinux x86-64の例です。起動時の設定には、上の手順で用意したDBと試験用サーバーを使います。
+
+```sh
+cargo rustc --locked --lib --features sqlite-c-abi,tcp-c-abi --crate-type staticlib
+cerune build native examples/sqlite/tcp_blob.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin/clang --db-runtime target/debug/libcerune_lang.a --tcp-runtime target/debug/libcerune_lang.a -o packet-build
+cerune release native packet-build -o packet-release
+```
+
+`packet-release/release.json` の `entry` が実行ファイルを指します。配布先ではそのファイルに `--cerune-runtime-v1 --db-config db.json --tcp-config tcp.json --` を渡します。
+
 [Windows・Linuxの比較試験](../../tests/sqlite/tcp_blob.rs)では、HIR・MIR・SSA・VM・生成C・生成LLVM・生成QBE・生成WAT・Native ASM・Native Objectの各経路に空のテーブルを用意します。送信した `00 FF 0D 0A` が返信と保存した行の両方に残ること、書込みが許可されない場合と2バイトでEOFになった場合はテーブルが空のままで返信が0バイトであることを確かめます。Nativeでは通常のMIRとSSAを経由したMIRのそれぞれからASMとObjectを生成し、4つの実行ファイルで同じ結果を確かめます。

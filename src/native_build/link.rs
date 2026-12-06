@@ -59,13 +59,10 @@ impl Request {
             let libraries = if runtimes.database.is_some() {
                 super::runtimes::db_libraries(target)
             } else {
-                super::archive::rust_libraries(target)
+                runtime_libraries(target)
             };
             args.extend(libraries.into_iter().map(str::to_owned));
-        }
-        // Generated diagnostics call the UCRT's out-of-line printf functions.
-        // A Rust archive can change which CRT objects the driver extracts.
-        if target == Target::X86_64PcWindowsMsvc && runtimes.database.is_none() {
+        } else if target == Target::X86_64PcWindowsMsvc {
             args.push("-llegacy_stdio_definitions".into());
         }
         Self {
@@ -230,6 +227,15 @@ pub(crate) fn validate(path: &Path, target: Target) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+pub(super) fn runtime_libraries(target: Target) -> Vec<&'static str> {
+    let mut libraries = super::archive::rust_libraries(target);
+    if target == Target::X86_64PcWindowsMsvc {
+        // Generated diagnostics call the UCRT's out-of-line printf functions.
+        libraries.push("-llegacy_stdio_definitions");
+    }
+    libraries
 }
 
 // Release validates recorded arguments without discovering or invoking a tool.

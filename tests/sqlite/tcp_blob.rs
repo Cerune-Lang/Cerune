@@ -177,6 +177,109 @@ fn native_clients_store_and_reply_after_commit() {
     }
 }
 
+#[test]
+#[ignore = "requires Clang and the SQLite and TCP static runtime for the target"]
+fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
+    use serde_json::Value;
+    use sha2::{Digest, Sha256};
+    let dir = database_directory();
+    let root = dir.path();
+    let target = std::env::var("CERUNE_TEST_TCP_TARGET").unwrap();
+    let archive = std::env::var_os("CERUNE_TEST_TCP_RUNTIME").unwrap();
+    let compiler = env!("CARGO_BIN_EXE_cerune");
+    let selected = root.join("runtime archive");
+    fs::copy(&archive, &selected).unwrap();
+    let hash = |path: &Path| -> String {
+        Sha256::digest(fs::read(path).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let digest = hash(&selected);
+    let built = root.join("build");
+    let packaged = root.join("release");
+    let moved = root.join("moved");
+    let read_json =
+        |path: &Path| serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap();
+    let build = Command::new(compiler)
+        .args([
+            "build", "native", EXAMPLE, "--ssa", "--target", &target, "--linker",
+        ])
+        .arg(std::env::var_os("CERUNE_TEST_TCP_CLANG").unwrap())
+        .arg("--db-runtime")
+        .arg(&selected)
+        .arg("--tcp-runtime")
+        .arg(&selected)
+        .arg("-o")
+        .arg(&built)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    fs::remove_file(&selected).unwrap();
+    let manifest = read_json(&built.join("manifest.json"));
+    let plan = read_json(&built.join("link-plan.json"));
+    assert_eq!(manifest["schema"], "cerune-native-build-v5");
+    let name = manifest["db_runtime"]["archive"]["path"].as_str().unwrap();
+    assert_eq!(plan["inputs"], json!(["program.o", name]));
+    let release = Command::new(compiler)
+        .args(["release", "native"])
+        .arg(&built)
+        .arg("-o")
+        .arg(&packaged)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(
+        release.status.success(),
+        "{}",
+        String::from_utf8_lossy(&release.stderr)
+    );
+    fs::rename(packaged, &moved).unwrap();
+    let released = read_json(&moved.join("release.json"));
+    assert_eq!(released["schema"], "cerune-native-release-v5");
+    let requirements = read_json(&moved.join("runtime-requirements.json"));
+    let runtime = read_json(&built.join("runtime.json"));
+    for (key, config) in [
+        ("db_runtime", "--db-config"),
+        ("tcp_runtime", "--tcp-config"),
+    ] {
+        let record = &manifest[key];
+        assert_eq!(record["archive"]["path"], name);
+        assert_eq!(record["archive"]["sha256"], digest);
+        assert_eq!(record["configuration"]["startup"]["option"], config);
+        for other in [&plan, &runtime, &requirements, &released] {
+            assert_eq!(&other[key], record);
+        }
+    }
+    let saved = moved.join("build").join(name);
+    assert_eq!(hash(&saved), digest);
+    let executable = moved.join(released["entry"].as_str().unwrap());
+    check_exchange("release native", || {
+        let mut cmd = Command::new(&executable);
+        cmd.arg("--cerune-runtime-v1");
+        cmd
+    });
+
+    let mut wrong = manifest;
+    wrong["schema"] = json!("cerune-native-build-v4");
+    fs::write(built.join("manifest.json"), wrong.to_string()).unwrap();
+    let invalid = root.join("invalid-release");
+    let rejected = Command::new(compiler)
+        .args(["release", "native"])
+        .arg(&built)
+        .arg("-o")
+        .arg(&invalid)
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("inconsistent runtime records"));
+    assert!(!invalid.exists());
+}
+
 fn run_generated_client(command: &str, extension: &str, flags: &[&str]) {
     let dir = database_directory();
     let source = dir.path().join(format!("packet.{extension}"));

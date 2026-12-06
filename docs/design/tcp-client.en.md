@@ -99,3 +99,15 @@ clang --target=x86_64-unknown-linux-gnu echo.o target/x86_64-unknown-linux-gnu/d
 ```
 
 Native reserves the result array before calling the TCP runtime and copies the transferred bytes into `[u8]`. EOF and timeout preserve the bytes already received. Windows MSVC and Linux GNU tests link and run both assembly and direct objects, check the source call position, and compare the output before an array-limit stop. [Route tests](../../tests/tcp_client/generated.rs)
+
+## Distribute a TCP application
+
+Pass the static library built for the target to `--tcp-runtime`. Create `tcp.json` on the receiving machine before starting the application. On Windows, use target `x86_64-pc-windows-msvc`, archive `cerune_lang.lib`, and executable `program.exe`.
+
+```sh
+cerune build native examples/network/echo.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin/clang --tcp-runtime target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -o echo-build
+cerune release native echo-build -o echo-release
+./echo-release/build/program --cerune-runtime-v1 --tcp-config tcp.json --
+```
+
+`echo-build/link-plan.json` lists the inputs and arguments passed to Clang. `echo-release/runtime-requirements.json` records the linked bytes under `tcp_runtime.archive.sha256`. For a program using both TCP and subprocesses, pass a library containing both ABIs to `--tcp-runtime` and `--process-runtime`. The linker receives that file once.

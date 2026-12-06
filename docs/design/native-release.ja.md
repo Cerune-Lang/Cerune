@@ -8,7 +8,7 @@
 
 | 項目 | 初版の契約 |
 | --- | --- |
-| 入力 | schema `cerune-native-build-v1`・`cerune-native-build-v2`・`cerune-native-build-v3`、status `success`のbuildディレクトリ |
+| 入力 | schema `cerune-native-build-v1` から `cerune-native-build-v5`、status `success`のbuildディレクトリ |
 | 出力 | 新規ディレクトリ。親は事前に作成。既存先・入力配下への出力は拒否 |
 | target・上限・SSA | buildの選択を保持。releaseで変更するオプションはない |
 | runtime | 対象OSのシステムruntimeを要求。システムライブラリ・SDK・コンパイラは同梱しない。子プロセスと SQLite の静的アーカイブをリンク入力として保存 |
@@ -23,7 +23,7 @@
 | パス | 内容 |
 | --- | --- |
 | `build/` | 元のbuildの全規定ファイル。実行ファイル、非最適化HIR/MIR、選択したSSA/LIR、型付き命令・Object、出自・リンク記録を同じバイト列で保持 |
-| `release.json` | schema `cerune-native-release-v1`（子プロセスだけなら v2、SQLite を含む場合は v3）、status、target、入口の相対パス、本文同梱の有無、ファイル別サイズ・SHA-256。全書込みの最後に作成 |
+| `release.json` | schema `cerune-native-release-v1`（子プロセスのみはv2、SQLiteはv3、TCPはv4、SQLiteとTCPの併用はv5）、status、target、入口の相対パス、本文同梱の有無、ファイル別サイズ・SHA-256。全書込みの最後に作成 |
 | `runtime-requirements.json` | 実行ファイルを非実行で解析した直接のruntime要求と、buildから継承したファイル・子プロセス・SQLite 接続の要件 |
 | `SHA256SUMS` | payloadとrelease.jsonのSHA-256。自分自身は含まない |
 | `README.md`・`README.en.md` | target、実行方法、依存条件、観測記録・ハッシュの意味 |
@@ -88,3 +88,9 @@ Windows/Linuxの基準MIR・SSAで既存の子プロセスexampleをbuild/releas
 ## SQLite を使うプログラムの配布
 
 v3 のビルドでは、保存した SQLite アーカイブを `manifest.json`・`runtime.json`・`link-plan.json` の `db_runtime` と照合します。ターゲット、ABI、SHA-256、リンク引数を確かめてから配布物を作ります。配布先で使う `--db-config` は `runtime-requirements.json` で確認できます。SQLite と子プロセスに同じアーカイブを指定した場合は、両方の記録が `build/` 内の同じファイルを指します。[構築と実行の例](sqlite.ja.md)
+
+## TCPを使うプログラムの配布
+
+`release native` は `tcp_runtime` の対象OS・サイズ・SHA-256を、ビルド時に保存したアーカイブと照合します。同じ記録が `release.json` と `runtime-requirements.json` に入ります。起動時には配布先で用意した接続設定を指定します。[TCPアプリの配布手順](tcp-client.ja.md#tcpを使うアプリを配布する)
+
+SQLiteとTCPを併用するv5の配布物には、`db_runtime` と `tcp_runtime` の両方を記録します。同じアーカイブを指定すると、2つの記録に同じファイル名とSHA-256が残ります。

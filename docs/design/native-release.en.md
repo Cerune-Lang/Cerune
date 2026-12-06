@@ -8,7 +8,7 @@
 
 | Item | Initial contract |
 | --- | --- |
-| Input | Build directory with schema `cerune-native-build-v1`, `cerune-native-build-v2` or `cerune-native-build-v3` and status `success` |
+| Input | Build directory with schema `cerune-native-build-v1` through `cerune-native-build-v5` and status `success` |
 | Output | New directory with an existing parent. Reject existing destinations and output inside the input |
 | Target, limits, SSA | Preserve build choices; release has no options to change them |
 | Runtime | Require the target system runtime; no system libraries, SDKs or compilers bundled; preserve the selected subprocess and SQLite static archives as link inputs |
@@ -23,7 +23,7 @@ The distribution format is a directory. External archive tools may package it, p
 | Path | Contents |
 | --- | --- |
 | `build/` | Every prescribed build file, byte-for-byte: executable, baseline HIR/MIR, selected SSA/LIR, typed instructions/Object, origins and link records |
-| `release.json` | Schema `cerune-native-release-v1` (v2 for subprocesses alone, v3 for SQLite), status, target, relative entry path, source inclusion, per-file sizes and SHA-256; written last |
+| `release.json` | Schema `cerune-native-release-v1` (v2 for subprocesses alone, v3 for SQLite, v4 for TCP, v5 for SQLite with TCP), status, target, relative entry path, source inclusion, per-file sizes and SHA-256; written last |
 | `runtime-requirements.json` | Direct runtime requirements inspected without executing the binary, plus file, subprocess and SQLite connection requirements inherited from build |
 | `SHA256SUMS` | SHA-256 of all payload files and release.json, excluding itself |
 | `README.md`, `README.en.md` | Target, invocation, dependency conditions, observation records and checksum meaning |
@@ -88,3 +88,9 @@ Windows/Linux tests build/release the existing subprocess example through baseli
 ## Distribute a SQLite program
 
 For a v3 build, release checks the saved SQLite archive against `db_runtime` in `manifest.json`, `runtime.json` and `link-plan.json`. It verifies the target, ABI, SHA-256 and linker arguments before writing the distribution. `runtime-requirements.json` describes how to pass `--db-config` at execution. When the same archive supplies SQLite and subprocess calls, both records refer to the same file in `build/`. [Build and execution example](sqlite.en.md)
+
+## Distribute a TCP program
+
+`release native` checks the target, size and SHA-256 recorded in `tcp_runtime` against the saved archive. The same record appears in `release.json` and `runtime-requirements.json`. Supply the endpoint configuration on the receiving machine. [TCP distribution example](tcp-client.en.md#distribute-a-tcp-application)
+
+A v5 distribution records both `db_runtime` and `tcp_runtime`. When the same archive supplies both, the records identify the same file and SHA-256.

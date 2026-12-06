@@ -14,6 +14,7 @@ struct Options {
     linker: PathBuf,
     process_runtime: Option<PathBuf>,
     db_runtime: Option<PathBuf>,
+    tcp_runtime: Option<PathBuf>,
     ssa: bool,
     sources: bool,
     timeout: Duration,
@@ -23,6 +24,7 @@ impl Options {
         let (mut output, mut target, mut linker, mut timeout) = (None, None, None, None);
         let mut process_runtime = None;
         let mut db_runtime = None;
+        let mut tcp_runtime = None;
         let (mut ssa, mut sources) = (false, false);
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -48,6 +50,13 @@ impl Options {
                         args.next()
                             .filter(|s| !s.is_empty() && !s.starts_with("--"))
                             .ok_or("missing database runtime archive")?,
+                    ));
+                }
+                "--tcp-runtime" if tcp_runtime.is_none() => {
+                    tcp_runtime = Some(PathBuf::from(
+                        args.next()
+                            .filter(|s| !s.is_empty() && !s.starts_with("--"))
+                            .ok_or("missing tcp runtime archive")?,
                     ));
                 }
                 "--ssa" if !ssa => ssa = true,
@@ -78,6 +87,7 @@ impl Options {
             linker,
             process_runtime,
             db_runtime,
+            tcp_runtime,
             ssa,
             sources,
             timeout: timeout.unwrap_or(Duration::from_secs(60)),
@@ -146,6 +156,9 @@ pub(super) fn run(
         if let Some(path) = &options.db_runtime {
             plan["db_runtime"] = serde_json::json!(path);
         }
+        if let Some(path) = &options.tcp_runtime {
+            plan["tcp_runtime"] = serde_json::json!(path);
+        }
         if let Some(profile) = profile_record {
             plan["profile"] = profile;
         }
@@ -199,8 +212,27 @@ pub(super) fn run(
         }
         _ => {}
     }
-    let (runtimes, archives) =
-        runtimes::Runtimes::snapshot(process, options.db_runtime.as_deref(), options.target)?;
+    match (
+        hir.first_tcp_call().map(|(_, span)| span),
+        options.tcp_runtime.as_ref(),
+    ) {
+        (Some(span), None) => {
+            return Err(source.render(&cerune_lang::diagnostic::Diagnostic::new(
+                "TCP Native build requires --tcp-runtime <archive>",
+                span,
+            )));
+        }
+        (None, Some(_)) => {
+            return Err("--tcp-runtime requires a program containing tcp operations".into());
+        }
+        _ => {}
+    }
+    let (runtimes, archives) = runtimes::Runtimes::snapshot(
+        process,
+        options.db_runtime.as_deref(),
+        options.tcp_runtime.as_deref(),
+        options.target,
+    )?;
     // No external tools or filesystem output until the shared frontend/generator succeeds.
     let mut generated = generate::prepare(
         &source,

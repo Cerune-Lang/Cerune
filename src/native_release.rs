@@ -431,6 +431,9 @@ fn guide(
     if runtimes.database.is_some() {
         flags.push("--db-config <json>");
     }
+    if runtimes.tcp.is_some() {
+        flags.push("--tcp-config <json>");
+    }
     if file_connection["enabled"] == true {
         flags.push("--file-root <directory>");
     }
@@ -461,6 +464,9 @@ fn guide(
         ));
         if runtimes.database.is_some() {
             files.push_str(if english { "This executable statically links the SQLite runtime. Supply a cerune-sqlite-config-v1 JSON file at execution to select the database, permissions and limits. The archive hash is in runtime-requirements.json.\n\n" } else { "実行ファイルは SQLite runtime を静的にリンクしています。起動時に cerune-sqlite-config-v1 の JSON で DB、操作権限、上限を指定します。リンクしたアーカイブの SHA-256 は runtime-requirements.json で確認できます。\n\n" });
+        }
+        if runtimes.tcp.is_some() {
+            files.push_str(if english { "This executable statically links the TCP runtime. Supply a cerune-tcp-config-v1 JSON file at execution to select endpoint names, IP addresses, ports, byte limits and timeouts. The archive hash is in runtime-requirements.json.\n\n" } else { "実行ファイルは TCP runtime を静的にリンクしています。起動時に cerune-tcp-config-v1 の JSON で接続名、IP、ポート、送受信の上限、制限時間を指定します。リンクしたアーカイブの SHA-256 は runtime-requirements.json で確認できます。\n\n" });
         }
     }
     if english {
