@@ -42,7 +42,22 @@ The script requires all five targets in the plan and checks their runner mapping
 4. Run the extracted executable with `--help` and confirm the Cerune version recorded in the plan.
 5. Write `print(7);` to a file and execute it with `cerune run`, requiring exit code 0, stdout `7\n` and empty stderr.
 
-Compiler commands execute with an empty PATH using the absolute path of the extracted executable. Each command has a 60-second timeout. `observations.json` records the archive name, SHA-256, commands, status, stdout and stderr. Missing or damaged artifacts produce a recorded failure.
+6. Create the bundled counter with `project init`, check the registered tests and launch plan, and run the named application with `-2` to check stdout `-1\n`.
+
+The smoke test uses the absolute path of the extracted compiler. Its PATH is empty except during the native build, when Clang may invoke the system linker. Each command has a 60-second timeout. `observations.json` records the archive name, SHA-256, commands, status, stdout and stderr. Missing or damaged artifacts produce a recorded failure.
+
+## Distribution tests for v0.6.0
+
+On x64 Windows and Linux, the same packaged compiler prints each release plan, builds the registered application, verifies the candidate, packages it, and runs the extracted executable.
+
+| Application | Required tests | Matching candidate and extracted results |
+| --- | --- | --- |
+| `count` | Six runs. Four overflow routes check prior stdout `counting\n`, the stop reason and line 1, column 41 of `src/counter.ceru` | Argument `-2` produces `-1\n` |
+| `line-size` | Three runs covering a UTF-8 line and EOF | Stdin `桜\r\n` produces `5\n` |
+
+Both programs must exit with code zero and empty stderr. The Release workflow saves each application's candidate receipt, distribution receipt and tar.gz in `project-distributions-<target>`. The distribution receipt records SHA-256 for the candidate receipt, archive, extracted executable and build manifest.
+
+For a release candidate, check the five compiler archive runs, the two project distribution artifacts, and the link/run results and catalog for both subprocess runtime targets in the Release workflow for the same commit. [Runtime distribution tests](../process-runtime/README.en.md)
 
 ## Local execution
 
@@ -51,8 +66,11 @@ Rust follows the repository's `rust-toolchain.toml`. Install cargo-dist 0.32.0, 
 ```text
 dist build --artifacts=local --target=x86_64-pc-windows-msvc
 node -e "require('fs').writeFileSync('compiler-plan.json',require('child_process').execFileSync('dist',['plan','--output-format=json']))"
+$env:CERUNE_SMOKE_CLANG = (Get-Command clang -CommandType Application | Select-Object -First 1).Source
 node scripts/compiler-archive-smoke.cjs compiler-plan.json x86_64-pc-windows-msvc target/distrib C:/Temp/cerune-compiler-smoke
 ```
+
+On x64 Linux, set the absolute Clang path with `export CERUNE_SMOKE_CLANG="$(command -v clang)"`.
 
 The final argument names a new directory to create. On Linux/macOS, choose the matching target from the table and change the output path. If output placement changes, inspect `upload_files` from `dist build --output-format=json` and pass the directory containing the archives.
 

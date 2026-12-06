@@ -42,7 +42,22 @@ flowchart LR
 4. 展開した実行ファイルに `--help` を渡し、planに記録されたCerune版が表示されることを確認する。
 5. `print(7);` を書いたファイルを `cerune run` で実行し、終了コード0、標準出力 `7\n`、空の標準エラーを確認する。
 
-コンパイラの実行時はPATHを空にし、展開先の実行ファイルを絶対パスで指定します。各コマンドには60秒の上限を設け、アーカイブ名・SHA-256・実行コマンド・終了状態・標準出力・標準エラーを `observations.json` に保存します。欠落や破損を検出したら、その理由を記録して失敗します。
+6. 同梱のカウンタを `project init` で作り、登録テストと起動計画を確認して `count -2` に相当する呼出しで `-1\n` を照合する。
+
+展開したコンパイラは絶対パスで起動します。通常はPATHを空にし、NativeビルドのときだけClangとシステムリンカが動作する環境を渡します。各コマンドには60秒の上限を設け、アーカイブ名・SHA-256・実行コマンド・終了状態・標準出力・標準エラーを `observations.json` に保存します。欠落や破損を検出したら、その理由を記録して失敗します。
+
+## v0.6.0に向けた配布試験
+
+WindowsとLinuxのx64では、同じ配布コンパイラで各アプリの計画表示、Nativeビルド、候補検証、梱包・展開後の実行まで試します。
+
+| アプリ | 必須テスト | 候補と展開先で一致する結果 |
+| --- | --- | --- |
+| `count` | 計6回。オーバーフローの4経路では `counting\n` と停止理由、`src/counter.ceru` の1行41列を照合 | 引数 `-2` で `-1\n` |
+| `line-size` | 計3回。UTF-8の行とEOFを確認 | 標準入力 `桜\r\n` で `5\n` |
+
+どちらも終了コード0、標準エラーは空です。Releaseワークフローの `project-distributions-<target>` に各アプリの候補記録・配布記録・tar.gzを保存します。`distribution.json` には、候補記録・アーカイブ・展開した実行ファイル・ビルド記録のSHA-256が入ります。
+
+公開候補を選ぶ際は、同じコミットのReleaseワークフローで、コンパイラ5対象の `Compiler archive`、上の2対象のアプリ配布記録、子プロセスruntime 2対象のリンク・実行結果と配布目録を確認します。[runtimeの配布試験](../process-runtime/README.md)
 
 ## 手元で試す
 
@@ -51,8 +66,11 @@ Rustの版はリポジトリの `rust-toolchain.toml` に従います。cargo-di
 ```text
 dist build --artifacts=local --target=x86_64-pc-windows-msvc
 node -e "require('fs').writeFileSync('compiler-plan.json',require('child_process').execFileSync('dist',['plan','--output-format=json']))"
+$env:CERUNE_SMOKE_CLANG = (Get-Command clang -CommandType Application | Select-Object -First 1).Source
 node scripts/compiler-archive-smoke.cjs compiler-plan.json x86_64-pc-windows-msvc target/distrib C:/Temp/cerune-compiler-smoke
 ```
+
+Linux x64では `export CERUNE_SMOKE_CLANG="$(command -v clang)"` でClangの絶対パスを指定します。
 
 最後の引数には新しく作成するディレクトリ名を指定します。Linux/macOSでは、表から実行環境に合うtargetを選び、出力先も変更してください。保存先を変更した場合は、`dist build --output-format=json` が出力する `upload_files` でアーカイブの場所を確認し、そのディレクトリを渡します。
 
