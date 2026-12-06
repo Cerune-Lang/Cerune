@@ -298,6 +298,7 @@ fn visit(
                 "std:io"
                     | "std:env"
                     | "std:num"
+                    | "std:num::float"
                     | "std:string"
                     | "std:fs"
                     | "std:fs::bytes"
@@ -335,6 +336,7 @@ fn visit(
                     "std:io" => ("std:io", include_str!("standard/io.ceru")),
                     "std:env" => ("std:env", include_str!("standard/env.ceru")),
                     "std:num" => ("std:num", include_str!("standard/num.ceru")),
+                    "std:num::float" => ("std:num::float", include_str!("standard/num_float.ceru")),
                     "std:string" => ("std:string", include_str!("standard/string.ceru")),
                     _ => unreachable!(),
                 };
@@ -355,7 +357,9 @@ fn visit(
                             ("std:io", "__cerune_read_line_utf8") => Some("$read_line"),
                             ("std:env", "__cerune_arg_count") => Some("$arg_count"),
                             ("std:env", "__cerune_arg_get") => Some("$arg_get"),
-                            ("std:num", "__cerune_string_byte_at") => Some("$string_byte_at"),
+                            ("std:num" | "std:num::float", "__cerune_string_byte_at") => {
+                                Some("$string_byte_at")
+                            }
                             ("std:string", "__cerune_string_byte_at") => Some("$string_byte_at"),
                             ("std:string", "__cerune_string_from_utf8_bytes") => {
                                 Some("$string_from_utf8_bytes")

@@ -96,6 +96,8 @@ Integer overflow stops execution; values never wrap. Convert explicitly with `i6
 | `f32` | 32-bit floating point | [floating_point.ceru](floating_point.ceru), [logistic_map.ceru](logistic_map.ceru) | rounding and computation differences from `f64` |
 | `f64` | 64-bit floating point | [floating_point.ceru](floating_point.ceru), [small_values.ceru](small_values.ceru) | small-value display and arithmetic rounding; floats without type information default to `f64` |
 
+[Read decimal strings](float_parsing/values.ceru) compares two f32 halfway cases and prints negative zero, overflow and invalid input.
+
 [measurement_statistics.ceru](measurement_statistics.ceru) and [normalized_histogram.ceru](normalized_histogram.ceru) convert between integers and floats. `convert<T>` succeeds only when it preserves the value. `trunc<T>` discards the fractional part toward zero. These are separate from ordinary floating-point arithmetic rounding.
 
 | Conversion example | What to observe |

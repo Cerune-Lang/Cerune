@@ -46,7 +46,7 @@ The only new common IR primitive is internal, pure `StringByteAt(value, index)`.
 | String | Raw bytes including NUL; no decoding, normalization, mutation or allocation |
 | Origin | Preserve call NodeId/Span through HIR, MIR, SSA, Bytecode, LIR and code generation |
 
-Only the body of `std:num` resolves `__cerune_string_byte_at` to this operation. It is not a public user-source API. Executors and generated routes implement byte access, not separate numeric grammars or range algorithms. They do not call libc integer parsers. WAT needs no public memory or new host contract. Observation does not change input or execution state.
+The bundled sources for `std:num`, `std:num::float` and `std:string` use this internal byte read. It is not a public user-source API. Executors and generated routes implement byte access, not separate numeric grammars or range algorithms. They do not call libc integer parsers. WAT needs no public memory or new host contract. Observation does not change input or execution state.
 
 ## Verification and examples
 

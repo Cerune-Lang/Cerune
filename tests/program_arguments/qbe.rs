@@ -471,3 +471,13 @@ fn optional_let_formatting_qbe_preserves_execution() {
         super::formatting::check(&run(&dir, &exe, &[]), expected);
     }
 }
+
+#[test]
+fn float_parsing_qbe_rounds_decimal_inputs() {
+    let case = super::float_parsing::case();
+    let p = &case.program;
+    let Some((dir, exe)) = build(&artifact(p, Limits::default()), None) else {
+        return;
+    };
+    case.check_output(&run(&dir, &exe, &case.os_args()));
+}
