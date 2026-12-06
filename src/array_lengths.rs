@@ -376,6 +376,12 @@ impl Resolver<'_> {
                 self.constant_expr(left, budget, depth + 1)?;
                 self.constant_expr(right, budget, depth + 1)?;
             }
+            ExprKind::BorrowSlice(_) => {
+                return Err(Diagnostic::new(
+                    "a borrowed slice requires a function call",
+                    expr.span,
+                ));
+            }
             ExprKind::Boolean(_)
             | ExprKind::String(_)
             | ExprKind::Integer(_)
@@ -509,6 +515,11 @@ impl Resolver<'_> {
     }
     fn expr(&mut self, expr: &mut Expr) -> Result<(), Diagnostic> {
         match &mut expr.kind {
+            ExprKind::BorrowSlice(slice) => {
+                for operand in slice.operands_mut() {
+                    self.expr(operand)?;
+                }
+            }
             ExprKind::Match { value, arms } => {
                 let mut statement = Stmt {
                     kind: StmtKind::Match {

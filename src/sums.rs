@@ -364,6 +364,11 @@ impl Lowerer {
     }
     fn expr(&mut self, expr: &mut Expr) -> Result<(), Diagnostic> {
         match &mut expr.kind {
+            ExprKind::BorrowSlice(slice) => {
+                for operand in slice.operands_mut() {
+                    self.expr(operand)?;
+                }
+            }
             ExprKind::Match { value, arms } => {
                 let mut lowered_arms = arms.clone();
                 for arm in &mut lowered_arms {

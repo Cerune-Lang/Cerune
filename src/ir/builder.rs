@@ -51,33 +51,24 @@ pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
     Ok(ir)
 }
 
-pub(crate) fn build_with_model(
+pub(crate) fn check_constants(
     program: &ast::Program,
     model: &SemanticModel,
-) -> Result<Program, Diagnostic> {
-    let sources: Vec<_> = program
-        .items
-        .iter()
-        .filter_map(|item| {
-            if let ast::Item::ConstantDefinition(d) = item {
-                Some(d)
-            } else {
-                None
-            }
-        })
-        .collect();
-    let mut builder = Builder {
-        type_definitions: Vec::new(),
-        scopes: vec![HashMap::new()],
-        next_binding_id: Cell::new(0),
-        expression_bindings: RefCell::new(Vec::new()),
-        next_node_id: Cell::new(0),
-        current_return_type: None,
-        model,
-        constant_cache: RefCell::new(vec![None; sources.len()]),
-        constant_stack: RefCell::new(Vec::new()),
-        constant_sources: sources,
-    };
+) -> Result<(), Diagnostic> {
+    Builder::new(program, model).prepare_constants()
+}
+
+fn build_with_model(program: &ast::Program, model: &SemanticModel) -> Result<Program, Diagnostic> {
+    if let Some(marker) = program.items.iter().find_map(|item| match item {
+        ast::Item::FunctionDefinition(f) => f.parameters.iter().find_map(|p| p.borrow),
+        _ => None,
+    }) {
+        return Err(Diagnostic::new(
+            "borrowed slice call lowering is not available yet",
+            marker,
+        ));
+    }
+    let mut builder = Builder::new(program, model);
 
     builder.prepare_constants()?;
     let constant_definitions = builder
@@ -146,7 +137,33 @@ struct Builder<'a> {
     model: &'a SemanticModel,
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
+    fn new(program: &'a ast::Program, model: &'a SemanticModel) -> Self {
+        let sources: Vec<_> = program
+            .items
+            .iter()
+            .filter_map(|item| {
+                if let ast::Item::ConstantDefinition(d) = item {
+                    Some(d)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        Self {
+            type_definitions: Vec::new(),
+            scopes: vec![HashMap::new()],
+            next_binding_id: Cell::new(0),
+            expression_bindings: RefCell::new(Vec::new()),
+            next_node_id: Cell::new(0),
+            current_return_type: None,
+            model,
+            constant_cache: RefCell::new(vec![None; sources.len()]),
+            constant_stack: RefCell::new(Vec::new()),
+            constant_sources: sources,
+        }
+    }
+
     fn build_function(
         &mut self,
         function: &ast::FunctionDefinition,
@@ -169,6 +186,7 @@ impl Builder<'_> {
                     ResolvedBinding {
                         id,
                         info: BindingInfo {
+                            slice_parameter: false,
                             borrowed_at: None,
                             ty: parameter.ty.clone(),
                             mutable: false,
@@ -316,6 +334,7 @@ impl Builder<'_> {
                         ResolvedBinding {
                             id,
                             info: BindingInfo {
+                                slice_parameter: false,
                                 borrowed_at: None,
                                 ty: ty.clone(),
                                 mutable: *mutable,
@@ -849,6 +868,7 @@ impl Builder<'_> {
                 let value = self.build_expr(value, Some(binding_ty.clone()), bindings)?;
                 let binding = self.allocate_binding_id();
                 let info = BindingInfo {
+                    slice_parameter: false,
                     borrowed_at: None,
                     ty: binding_ty,
                     mutable: false,
@@ -897,6 +917,12 @@ impl Builder<'_> {
                         bindings,
                     )?),
                 }
+            }
+            ast::ExprKind::BorrowSlice(_) => {
+                return Err(Diagnostic::new(
+                    "borrowed slice call lowering is not available yet",
+                    expr.span,
+                ));
             }
             ast::ExprKind::GenericCall(_) => unreachable!("generic calls are lowered before IR"),
             ast::ExprKind::Boolean(value) => ExprKind::Boolean(*value),

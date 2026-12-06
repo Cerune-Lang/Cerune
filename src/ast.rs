@@ -162,6 +162,8 @@ pub struct GenericCall {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parameter {
+    /// The `borrow` marker on a read-only slice parameter.
+    pub borrow: Option<Span>,
     pub name: String,
     pub name_span: Span,
     pub type_ref: TypeRef,
@@ -351,7 +353,21 @@ impl IntegerLiteral {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BorrowedSlice {
+    pub source: Expr,
+    pub bounds: Option<Box<[Expr; 2]>>,
+}
+
+impl BorrowedSlice {
+    pub(crate) fn operands_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        std::iter::once(&mut self.source)
+            .chain(self.bounds.iter_mut().flat_map(|bounds| bounds.iter_mut()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
+    BorrowSlice(Box<BorrowedSlice>),
     Match {
         value: Box<Expr>,
         arms: Vec<MatchArm>,

@@ -17,6 +17,12 @@ impl Builder<'_> {
                     ));
                 }
                 match &expr.kind {
+                    ast::ExprKind::BorrowSlice(_) => {
+                        return Err(Diagnostic::new(
+                            "a borrowed slice cannot be used in a constant expression",
+                            expr.span,
+                        ));
+                    }
                     ast::ExprKind::Let { value, body, .. } => {
                         pending.push(body);
                         pending.push(value);

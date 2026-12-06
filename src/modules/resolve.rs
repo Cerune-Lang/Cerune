@@ -446,6 +446,11 @@ impl Resolver<'_> {
 
     fn expr(&self, expr: &mut Expr) -> Result<(), Diagnostic> {
         match &mut expr.kind {
+            ExprKind::BorrowSlice(slice) => {
+                for operand in slice.operands_mut() {
+                    self.expr(operand)?;
+                }
+            }
             ExprKind::Match { value, arms } => {
                 let mut statement = Stmt {
                     kind: StmtKind::Match {

@@ -431,6 +431,7 @@ impl Parser {
         let mut parameters = Vec::new();
 
         while !matches!(&self.peek().kind, TokenKind::RightParen) {
+            let borrow = self.starts_borrow().then(|| self.advance().span);
             let (parameter_name, parameter_name_span) = self.expect_identifier()?;
             self.expect_simple(TokenKind::Colon)?;
             let type_ref = self.parse_type_ref()?;
@@ -440,10 +441,20 @@ impl Parser {
                     type_ref.span,
                 ));
             }
+            if borrow.is_some() && !matches!(type_ref.kind, TypeRefKind::DynamicArray { .. }) {
+                return Err(Diagnostic::new(
+                    "borrowed slice parameters use [T]",
+                    type_ref.span,
+                ));
+            }
             parameters.push(Parameter {
+                borrow,
                 name: parameter_name,
                 name_span: parameter_name_span,
-                span: self.span(parameter_name_span.start(), type_ref.span.end()),
+                span: self.span(
+                    borrow.unwrap_or(parameter_name_span).start(),
+                    type_ref.span.end(),
+                ),
                 type_ref,
             });
 
@@ -1139,27 +1150,15 @@ impl Parser {
             (None, first)
         };
         self.expect_simple(TokenKind::In)?;
-        // "borrow" can still name an ordinary variable or function.
-        let (value, mode) = if matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "borrow")
-            && matches!(self.peek_next().kind, TokenKind::Identifier(_))
-        {
-            self.advance();
-            let (name, span) = self.expect_identifier()?;
-            let value = Expr {
-                kind: ExprKind::Variable(name),
-                span,
-            };
-            let mode = if matches!(self.peek().kind, TokenKind::LeftBracket) {
-                self.advance();
-                let start = self.parse_expression()?;
-                self.expect_simple(TokenKind::DotDot)?;
-                let end = self.parse_expression()?;
-                self.expect_simple(TokenKind::RightBracket)?;
-                crate::ast::IterationMode::BorrowRange(Box::new([start, end]))
-            } else {
-                crate::ast::IterationMode::Borrow
-            };
-            (value, mode)
+        let (value, mode) = if self.starts_borrow() {
+            let (slice, _) = self.parse_borrow()?;
+            (
+                slice.source,
+                slice.bounds.map_or(
+                    crate::ast::IterationMode::Borrow,
+                    crate::ast::IterationMode::BorrowRange,
+                ),
+            )
         } else {
             (
                 self.parse_expression()?,
@@ -1647,11 +1646,49 @@ impl Parser {
         })
     }
 
+    fn starts_borrow(&self) -> bool {
+        matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "borrow")
+            && matches!(self.peek_next().kind, TokenKind::Identifier(_))
+    }
+
+    fn parse_borrow(&mut self) -> ParseResult<(crate::ast::BorrowedSlice, Span)> {
+        let marker = self.advance().span;
+        let (name, span) = self.expect_identifier()?;
+        let source = Expr {
+            kind: ExprKind::Variable(name),
+            span,
+        };
+        let mut end = span.end();
+        let bounds = if matches!(self.peek().kind, TokenKind::LeftBracket) {
+            self.advance();
+            let first = self.parse_expression()?;
+            self.expect_simple(TokenKind::DotDot)?;
+            let last = self.parse_expression()?;
+            end = self.expect_simple(TokenKind::RightBracket)?.end();
+            Some(Box::new([first, last]))
+        } else {
+            None
+        };
+        Ok((
+            crate::ast::BorrowedSlice { source, bounds },
+            self.span(marker.start(), end),
+        ))
+    }
+
     fn parse_call(&mut self, name: String, name_span: Span) -> ParseResult<Expr> {
         self.expect_simple(TokenKind::LeftParen)?;
         let mut arguments = Vec::new();
         while !matches!(&self.peek().kind, TokenKind::RightParen) {
-            arguments.push(self.parse_expression()?);
+            let argument = if self.starts_borrow() {
+                let (slice, span) = self.parse_borrow()?;
+                Expr {
+                    kind: ExprKind::BorrowSlice(Box::new(slice)),
+                    span,
+                }
+            } else {
+                self.parse_expression()?
+            };
+            arguments.push(argument);
             if matches!(&self.peek().kind, TokenKind::Comma) {
                 self.advance();
                 if matches!(&self.peek().kind, TokenKind::RightParen) {
