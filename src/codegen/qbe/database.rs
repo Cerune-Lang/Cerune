@@ -12,7 +12,7 @@ pub(super) fn site(origin: FailureOrigin) -> String {
         origin.node.0
     )
 }
-pub(super) fn support(m: &Module, out: &mut String) {
+pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
     if m.database_element_widths.is_empty() {
         return;
     }
@@ -59,7 +59,7 @@ pub(super) fn support(m: &Module, out: &mut String) {
     );
     emit_labels(out, section);
     for (req, ret) in types {
-        emit_run(m, out, req, ret);
+        emit_run(m, out, req, ret, with_trace);
     }
 }
 fn emit_labels(out: &mut String, section: &str) {
@@ -91,7 +91,7 @@ fn emit_labels(out: &mut String, section: &str) {
     out.push_str(" }\n");
     out.push_str(&include_str!("database/label.ssa").replace("@COUNT@", &labels.len().to_string()));
 }
-fn emit_run(m: &Module, out: &mut String, req: usize, ret: usize) {
+fn emit_run(m: &Module, out: &mut String, req: usize, ret: usize, with_trace: bool) {
     let field = |id: usize, name: &str| {
         m.type_definitions[id]
             .fields
@@ -149,5 +149,14 @@ fn emit_run(m: &Module, out: &mut String, req: usize, ret: usize) {
             code = code.replace(&format!("@{token}_WIDTH@"), &width.to_string());
         }
     }
-    out.push_str(&code.replace("@ID@", &format!("{req}_{ret}")));
+    let trace = if with_trace {
+        "  call $cerune_trace_v1_database(l %db, l $cerune_db_v1_trace_rows)\n"
+    } else {
+        ""
+    };
+    out.push_str(
+        &code
+            .replace("@ID@", &format!("{req}_{ret}"))
+            .replace("@TRACE@", trace),
+    );
 }

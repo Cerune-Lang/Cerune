@@ -137,7 +137,7 @@ pub(super) fn finish(
     for (name, used) in [
         (
             "cerune_trace_v1_files",
-            u8::from(files) | (u8::from(database) << 1),
+            crate::codegen::trace::file_options(files, database),
         ),
         (
             "cerune_trace_v1_processes",

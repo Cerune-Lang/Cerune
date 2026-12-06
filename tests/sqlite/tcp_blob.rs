@@ -386,17 +386,40 @@ fn run_generated_client(command: &str, extension: &str, flags: &[&str]) {
         "{}",
         String::from_utf8_lossy(&emit.stderr)
     );
+    link_client(&source, extension, &target, &exe, None);
+    check_exchange(command, || {
+        let mut cmd = Command::new(&exe);
+        cmd.arg("--cerune-runtime-v1");
+        cmd
+    });
+}
+
+pub(super) fn link_client(
+    source: &Path,
+    extension: &str,
+    target: &str,
+    exe: &Path,
+    trace_runtime: Option<&Path>,
+) {
     let source = if extension == "ssa" {
         assert!(
-            !std::fs::read(&source).unwrap().contains(&b'\r'),
+            !std::fs::read(source).unwrap().contains(&b'\r'),
             "QBE IL must use LF on every host"
         );
-        let assembly = dir.path().join("packet.s");
+        let assembly = source.with_extension("s");
         let qbe = std::env::var_os("CERUNE_TEST_QBE").unwrap();
         let result = Command::new(qbe)
-            .args(["-t", if windows { "amd64_win" } else { "amd64_sysv" }, "-o"])
+            .args([
+                "-t",
+                if target == "x86_64-pc-windows-msvc" {
+                    "amd64_win"
+                } else {
+                    "amd64_sysv"
+                },
+                "-o",
+            ])
             .arg(&assembly)
-            .arg(&source)
+            .arg(source)
             .output()
             .unwrap();
         assert!(
@@ -406,17 +429,9 @@ fn run_generated_client(command: &str, extension: &str, flags: &[&str]) {
         );
         assembly
     } else {
-        source
+        source.to_path_buf()
     };
-    link_client(&source, extension, &target, &exe);
-    check_exchange(command, || {
-        let mut cmd = Command::new(&exe);
-        cmd.arg("--cerune-runtime-v1");
-        cmd
-    });
-}
 
-pub(super) fn link_client(source: &Path, extension: &str, target: &str, exe: &Path) {
     let mut link = Command::new(std::env::var_os("CERUNE_TEST_TCP_CLANG").unwrap());
     link.arg(format!("--target={target}"));
     if extension == "c" {
@@ -429,8 +444,8 @@ pub(super) fn link_client(source: &Path, extension: &str, target: &str, exe: &Pa
             "-Wl,/nodefaultlib:libcmt",
         ]);
     }
-    link.arg(source)
-        .arg(std::env::var_os("CERUNE_TEST_TCP_RUNTIME").unwrap());
+    link.arg(source).args(trace_runtime);
+    link.arg(std::env::var_os("CERUNE_TEST_TCP_RUNTIME").unwrap());
     match target {
         "x86_64-pc-windows-msvc" => link.args([
             "-llegacy_stdio_definitions",

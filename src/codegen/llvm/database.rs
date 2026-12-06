@@ -29,7 +29,7 @@ fn element(t: &Type) -> usize {
     };
     named(element)
 }
-pub(super) fn support(m: &Module, out: &mut String) {
+pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
     if m.database_element_widths.is_empty() {
         return;
     }
@@ -89,6 +89,12 @@ pub(super) fn support(m: &Module, out: &mut String) {
     } else {
         "declare i32 @cerune_db_v1_open(ptr,i64,ptr)\n"
     });
+    let trace = if with_trace {
+        out.push_str("declare i32 @cerune_db_v1_trace_rows(ptr,ptr,ptr)\ndeclare void @cerune_trace_v1_database(ptr,ptr)\n");
+        "  call void @cerune_trace_v1_database(ptr %db, ptr @cerune_db_v1_trace_rows)\n"
+    } else {
+        ""
+    };
     let origin = if windows {
         "ptr"
     } else {
@@ -164,7 +170,8 @@ pub(super) fn support(m: &Module, out: &mut String) {
         out.push_str(
             &body
                 .replace("@ID@", &format!("{req}.{ret}"))
-                .replace("@ORIGIN_ARG@", origin),
+                .replace("@ORIGIN_ARG@", origin)
+                .replace("@TRACE@", trace),
         );
     }
 }

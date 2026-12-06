@@ -15,7 +15,9 @@ HIR・MIR・SSA・VMでは `--trace <新しいファイル> --trace-db` で `dat
 
 文に変更行数があっても、後でロールバックされる場合があります。確定結果はトランザクションの行で確認してください。SQL本文・バインド値・結果の中身は記録に含めません。生成WATでは[参照ホスト](wat-database-host.ja.md#sqlの実行順を保存する)で同じ記録を取得できます。件数・バイト数の上限は記録全体に適用されます。上限に達した後もプログラムは実行を続けます。
 
-生成Cでも同じSQLの記録を取得できます。`emit-c` に `--with-trace` を付けて生成し、対象OSのSQLite runtimeとリンクします。実行例は `program --cerune-runtime-v1 --db-config db.json --trace query.jsonl --trace-db --` です。生成CはSQLの処理が終わってから `cerune_db_v1_trace_rows` で各文とトランザクションの結果を読みます。保存先や記録件数の都合で記録が途切れても、コミット済みの行と呼出し元が受け取る結果は同じです。
+生成した実行ファイルで試す場合は、`emit-c`・`emit-llvm`・`emit-qbe`・`emit-asm`・`emit-obj` に `--with-trace` を付けて、対象OSのSQLite runtimeとリンクします。生成Cには記録を書き出すコードが入ります。LLVM・QBE・Nativeでは `cerune emit-trace-runtime -o trace-runtime.c` で出力したCファイルもリンクしてください。起動例は `program --cerune-runtime-v1 --db-config db.json --trace query.jsonl --trace-db --` です。
+
+実行ファイルはSQLの処理が終わってから `cerune_db_v1_trace_rows` で各文とトランザクションの結果を読みます。たとえば取得したテキストが文字列の容量を超えた場合は、ロールバックの行、Ceruneの呼出し位置で停止した行の順に記録されます。保存先や記録件数の都合で記録が途切れても、コミット済みの行と呼出し元が受け取る結果は同じです。
 
 ### SELECT を試す
 

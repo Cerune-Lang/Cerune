@@ -54,7 +54,7 @@ allocation:
   call void @cerune.runtime.fail(ptr %failure, i64 14)
   unreachable
 guest:
-  %state.value = load %cerune.db.results, ptr %state
+@TRACE@  %state.value = load %cerune.db.results, ptr %state
   %code = extractvalue %cerune.db.results %state.value, 4
   %fault = icmp ne i32 %code, 0
   br i1 %fault, label %stop, label %reported

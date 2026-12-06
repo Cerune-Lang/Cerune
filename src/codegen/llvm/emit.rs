@@ -153,7 +153,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     super::input::emit_support(module, &mut output);
     super::files::emit_support(module, &mut output);
     super::process::support(module, &mut output);
-    super::database::support(module, &mut output);
+    super::database::support(module, with_trace, &mut output);
     if module.has_tcp || super::process::used(module) {
         output.push_str(include_str!("array/bytes.ll"));
     }
@@ -258,8 +258,10 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
         writeln!(
             output,
             "@cerune_trace_v1_files = constant i8 {}\n@cerune_trace_v1_processes = constant i8 {}",
-            u8::from(super::files::used(module))
-                | (u8::from(!module.database_element_widths.is_empty()) << 1),
+            crate::codegen::trace::file_options(
+                super::files::used(module),
+                !module.database_element_widths.is_empty()
+            ),
             u8::from(super::process::used(module)) | (u8::from(module.has_tcp) << 1)
         )
         .unwrap();

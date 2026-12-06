@@ -119,6 +119,11 @@ pub(super) fn append(o: &mut NativeProgram, f: &Fields<'_>) {
     o.label(&allocation);
     call(o, "cerune_db_fail", &[imm(3), slot(SITE)]);
     o.label(&converted);
+    if o.trace_rows.is_some() {
+        let visitor = o.symbol("cerune_db_v1_trace_rows", Linkage::External);
+        o.emit(Opcode::Lea64, [Operand::RipRelative(visitor), r64(0)]);
+        call(o, "cerune_trace_v1_database", &[slot(CALL), r64(0)]);
+    }
     let failed = format!(".L{name}_guest_failed");
     compare(o, slot(STATE + 32), 0);
     jump(o, Opcode::JumpNe, &failed);

@@ -208,6 +208,8 @@ clang -std=c11 -O2 factorial.c -o factorial
 
 On Windows, launch the compiled program as `.\factorial.exe`. A relative trace path starts in the program's working directory. Put the event and byte limits above and any supported `--file-root` or `--process-config` settings inside the same runtime marker. Arguments following `--` go to the program. The writer creates the trace file after execution. If the program has just created a file at that path, the writer preserves it and reports the save failure on stderr.
 
+To include SQLite statements and transaction outcomes in generated C, LLVM, QBE or Native traces, add `--trace-db --db-config db.json` alongside `--trace <new-file>` at launch. [Database configuration and example records](../design/sqlite.en.md#follow-successive-database-calls)
+
 ### Recording the same execution in generated LLVM IR
 
 This example targets x86-64 Linux. The first command emits LLVM IR containing the event calls. The second writes the C11 source that saves the trace. Pass both files to Clang to build the executable.

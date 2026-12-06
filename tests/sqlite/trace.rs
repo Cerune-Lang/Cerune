@@ -20,7 +20,7 @@ last: = database::run(empty);
 print(last.failure.present);
 "#;
 
-fn configure(dir: &std::path::Path) -> (Connection, std::path::PathBuf) {
+fn configure(dir: &std::path::Path, max_statements: usize) -> (Connection, std::path::PathBuf) {
     let db = dir.join("data.sqlite");
     let config = dir.join("db.json");
     let conn = Connection::open(&db).unwrap();
@@ -29,7 +29,7 @@ fn configure(dir: &std::path::Path) -> (Connection, std::path::PathBuf) {
         &config,
         json!({"schema":"cerune-sqlite-config-v1","path":db,
         "permissions":{"read":true,"write":true,"ddl":false},
-        "limits":{"statements":1,"sql_bytes":128,"parameters":1,"parameter_bytes":64,
+        "limits":{"statements":max_statements,"sql_bytes":128,"parameters":1,"parameter_bytes":64,
         "rows":4,"cells":4,"result_bytes":64,"work_units":100}})
         .to_string(),
     )
@@ -55,7 +55,7 @@ fn transaction_trace_preserves_call_order_and_effects_on_all_four_executors() {
             let source = dir.path().join("app.ceru");
             let file = dir.path().join("trace.jsonl");
             fs::write(&source, SOURCE).unwrap();
-            let (conn, config) = configure(dir.path());
+            let (conn, config) = configure(dir.path(), 1);
             let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
             cmd.arg(route)
                 .arg(source)
@@ -210,7 +210,7 @@ fn rollback_is_recorded_before_a_guest_heap_stop() {
         ("run-vm", &[]),
     ] {
         let dir = database_directory();
-        let (conn, config) = configure(dir.path());
+        let (conn, config) = configure(dir.path(), 1);
         let app = dir.path().join("limited.ceru");
         let trace = dir.path().join("stopped.jsonl");
         fs::write(&app, source).unwrap();
@@ -264,9 +264,9 @@ fn rollback_is_recorded_before_a_guest_heap_stop() {
     }
 }
 
-const TOO_MANY_STATEMENTS: &str = r#"import "std:db" as db;
+const DUPLICATE_STATEMENTS: &str = r#"import "std:db" as db;
 import "std:db::run" as database;
-statement: = db::Statement { sql: "INSERT INTO t VALUES ('unexecuted')", parameters: array_repeat::<db::Value>(db::Value::Null {}, 0) };
+statement: = db::Statement { sql: "INSERT INTO t VALUES ('duplicate')", parameters: array_repeat::<db::Value>(db::Value::Null {}, 0) };
 request: = db::Request { statements: array_copy([statement, statement]), finish: db::Finish::Commit {} };
 result: = database::run(request);
 print(result.failure.phase);
@@ -275,29 +275,62 @@ print(result.failure.phase);
 #[test]
 #[ignore = "requires CERUNE_TEST_WAT_HOST"]
 fn wat_database_trace_matches_hir() {
-    compare_generated_database_trace("wat");
+    compare_generated_database_trace("wat", &[]);
 }
 
 #[test]
 #[ignore = "requires Clang, a target and the SQLite runtime archive"]
 fn c_database_trace_matches_hir() {
-    compare_generated_database_trace("c");
+    compare_generated_database_trace("c", &[]);
 }
 
-fn compare_generated_database_trace(route: &str) {
+#[test]
+#[ignore = "requires Clang, a target and the SQLite runtime archive"]
+fn llvm_database_trace_matches_hir() {
+    compare_generated_database_trace("llvm", &[]);
+}
+
+#[test]
+#[ignore = "requires QBE, Clang, a target and the SQLite runtime archive"]
+fn qbe_database_trace_matches_hir() {
+    compare_generated_database_trace("qbe", &[]);
+}
+
+#[test]
+#[ignore = "requires Clang, a target and the SQLite runtime archive"]
+fn native_database_trace_matches_hir() {
+    for route in ["asm", "obj"] {
+        for flags in [&[][..], &["--ssa"]] {
+            compare_generated_database_trace(route, flags);
+        }
+    }
+}
+
+fn compare_generated_database_trace(route: &str, route_flags: &[&str]) {
     let compiler = env!("CARGO_BIN_EXE_cerune");
-    for (source, heap_options) in [
-        (SOURCE, &[][..]),
-        (TOO_MANY_STATEMENTS, &[]),
-        (HEAP_STOP, &["--string-heap-limit", "4"]),
+    for (source, heap_options, max_statements) in [
+        (SOURCE, &[][..], 1),
+        (DUPLICATE_STATEMENTS, &[], 1),
+        (DUPLICATE_STATEMENTS, &[], 2),
+        (HEAP_STOP, &["--string-heap-limit", "4"], 1),
     ] {
         let dir = database_directory();
         let app = dir.path().join("app.ceru");
-        let module = dir.path().join(format!("app.{route}"));
+        let extension = match route {
+            "llvm" => "ll",
+            "qbe" => "ssa",
+            "asm" => "s",
+            "obj" => "o",
+            _ => route,
+        };
+        let module = dir.path().join(format!("app.{extension}"));
         fs::write(&app, source).unwrap();
         let mut emitter = Command::new(compiler);
-        emitter.arg(format!("emit-{route}")).arg(&app);
-        let target = (route == "c").then(|| std::env::var("CERUNE_TEST_TCP_TARGET").unwrap());
+        emitter
+            .arg(format!("emit-{route}"))
+            .arg(&app)
+            .args(route_flags);
+        let target = (route != "wat").then(|| std::env::var("CERUNE_TEST_TCP_TARGET").unwrap());
         if let Some(target) = &target {
             emitter.args(["--target", target]);
         }
@@ -312,7 +345,17 @@ fn compare_generated_database_trace(route: &str) {
             .path()
             .join(format!("app{}", std::env::consts::EXE_SUFFIX));
         if let Some(target) = &target {
-            super::tcp_blob::link_client(&module, route, target, &exe);
+            let runtime = dir.path().join("trace-runtime.c");
+            let external_trace = (route != "c").then_some(runtime.as_path());
+            if let Some(path) = external_trace {
+                let out = Command::new(compiler)
+                    .args(["emit-trace-runtime", "-o"])
+                    .arg(path)
+                    .output()
+                    .unwrap();
+                assert!(out.status.success(), "{out:?}");
+            }
+            super::tcp_blob::link_client(&module, extension, target, &exe, external_trace);
         }
         for flags in [
             &[][..],
@@ -323,7 +366,7 @@ fn compare_generated_database_trace(route: &str) {
             let mut reference = None;
             for generated in [false, true] {
                 let run = database_directory();
-                let (conn, config) = configure(run.path());
+                let (conn, config) = configure(run.path(), max_statements);
                 let trace = run.path().join("events.jsonl");
                 let mut cmd = if generated {
                     if route == "wat" {
@@ -361,17 +404,39 @@ fn compare_generated_database_trace(route: &str) {
                     .lines()
                     .map(|line| serde_json::from_str(line).unwrap())
                     .collect();
-                if source == TOO_MANY_STATEMENTS {
-                    assert_eq!(out.stdout, b"validate\n");
+                if source == DUPLICATE_STATEMENTS {
+                    assert_eq!(
+                        out.stdout,
+                        if max_statements == 1 {
+                            b"validate\n".as_slice()
+                        } else {
+                            b"step\n"
+                        }
+                    );
                     if flags == ["--trace-db"] {
                         let db_rows: Vec<_> = events
                             .iter()
                             .filter(|e| e["event"].as_str().unwrap().starts_with("db-"))
                             .collect();
-                        assert_eq!(db_rows.len(), 1);
-                        assert_eq!(db_rows[0]["event"], "db-transaction");
-                        assert_eq!(db_rows[0]["transaction"], "not-started");
-                        assert_eq!(db_rows[0]["failure"]["phase"], "validate");
+                        let (txn, statements) = db_rows.split_last().unwrap();
+                        assert_eq!(txn["event"], "db-transaction");
+                        assert_eq!(txn["requested_statements"], 2);
+                        if max_statements == 1 {
+                            assert!(statements.is_empty());
+                            assert_eq!(txn["transaction"], "not-started");
+                            assert_eq!(txn["failure"]["phase"], "validate");
+                        } else {
+                            assert_eq!(statements.len(), 2);
+                            for (index, row) in statements.iter().enumerate() {
+                                assert_eq!(row["event"], "db-statement");
+                                assert_eq!(row["index"], index);
+                                assert_eq!(row["completed"], index == 0);
+                                assert_eq!(row["changed_rows"], u64::from(index == 0));
+                            }
+                            assert_eq!(txn["transaction"], "rolled-back");
+                            assert_eq!(txn["failure"]["statement"], 1);
+                            assert_eq!(txn["failure"]["code"], "constraint");
+                        }
                     }
                 }
                 let saved: Vec<String> = conn
@@ -381,6 +446,9 @@ fn compare_generated_database_trace(route: &str) {
                     .unwrap()
                     .collect::<Result<_, _>>()
                     .unwrap();
+                if source == DUPLICATE_STATEMENTS {
+                    assert!(saved.is_empty());
+                }
                 // The Windows C runtime writes diagnostic line endings as CRLF.
                 let diagnostic = String::from_utf8(out.stderr).unwrap().replace("\r\n", "\n");
                 let observation = (out.stdout, diagnostic, events, saved);

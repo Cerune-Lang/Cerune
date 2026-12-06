@@ -82,7 +82,7 @@ function $cerune_db_run_@ID@(l %result, l %request, l %caller, l %fallback) {
   call $cerune_db_fail(l $cerune_db_contract, l %site)
   hlt
 @guest
-  %error_p =l add %state, 32
+@TRACE@  %error_p =l add %state, 32
   %error =w loadw %error_p
   jnz %error, @stop, @completed
 @completed
