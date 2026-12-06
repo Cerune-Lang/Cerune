@@ -99,3 +99,15 @@ clang --target=x86_64-unknown-linux-gnu echo.o target/x86_64-unknown-linux-gnu/d
 ```
 
 Nativeは受信配列を確保してからTCPランタイムを呼びます。ランタイムが返した転送数だけを `[u8]` に書き戻すので、途中でEOFや時間切れになっても、その時点で届いたバイトを読み取れます。Windows MSVC・Linux GNUの試験ではASMと直接生成したObjectをそれぞれリンクして実行します。ソース上の呼出し位置と、確保上限で停止するまでの出力も照合します。[試験コード](../../tests/tcp_client/generated.rs)
+
+## TCPを使うアプリを配布する
+
+先ほど作った対象OS用の静的ライブラリを `--tcp-runtime` に指定します。下の例では、配布先で `tcp.json` を用意してから起動します。Windowsではターゲットに `x86_64-pc-windows-msvc`、ライブラリに `cerune_lang.lib`、起動時に `program.exe` を指定します。
+
+```sh
+cerune build native examples/network/echo.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin/clang --tcp-runtime target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -o echo-build
+cerune release native echo-build -o echo-release
+./echo-release/build/program --cerune-runtime-v1 --tcp-config tcp.json --
+```
+
+`echo-build/link-plan.json` にClangへ渡した入力と引数、`echo-release/runtime-requirements.json` の `tcp_runtime.archive.sha256` にリンクしたバイト列のSHA-256が残ります。TCPと子プロセスを一緒に使うアプリでは、両方のABIを含むライブラリを `--tcp-runtime` と `--process-runtime` に指定できます。同じファイルは1回だけリンクします。

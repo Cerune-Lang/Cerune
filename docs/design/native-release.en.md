@@ -84,3 +84,5 @@ Preserve `process-runtime.a` or `process-runtime.lib` unchanged in `build/`, the
 Distribution READMEs explain `--cerune-runtime-v1 --process-config <json> --`, Unconfigured without settings, combining a file root, and supplying a separate Linux supervisor. JSON, registered programs, environment values and the supervisor are not automatically bundled. Official supervisor distribution follows separately.
 
 Windows/Linux tests build/release the existing subprocess example through baseline MIR and SSA, relocate the distribution and compare execution with four executors. They also cover deleting the original archive, rejecting changed records/archive bytes, and release/relocated execution without PATH.
+
+`release native` checks the target, size and SHA-256 recorded in `tcp_runtime` against the saved archive. The same record appears in `release.json` and `runtime-requirements.json`. Supply the endpoint configuration on the receiving machine. [TCP distribution example](tcp-client.en.md#distribute-a-tcp-application)

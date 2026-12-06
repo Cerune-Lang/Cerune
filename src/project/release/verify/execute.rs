@@ -74,7 +74,8 @@ pub(in crate::project::release) fn replay(
     // With runtime options enabled, a leading marker in user argv must stay a program argument.
     if args.first().is_some_and(|s| s == "--cerune-runtime-v1")
         && (manifest["file_connection"]["enabled"] == true
-            || manifest.get("process_runtime").is_some())
+            || manifest.get("process_runtime").is_some()
+            || manifest.get("tcp_runtime").is_some())
     {
         cmd.args(["--cerune-runtime-v1", "--"]);
     }

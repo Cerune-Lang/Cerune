@@ -84,3 +84,5 @@ v2 buildでは、manifest/runtime/link-planの `process_runtime` が一致する
 配布物の日英READMEには `--cerune-runtime-v1 --process-config <json> --`、未設定時のUnconfigured、ファイルrootとの併用、Linux監督を別途指定する手順を載せます。JSON・登録先プログラム・環境値・Linux監督は自動同梱しません。監督の公式配布は後続です。
 
 Windows/Linuxの基準MIR・SSAで既存の子プロセスexampleをbuild/releaseし、移動した配布物を4実行器と比較します。元archiveの削除、記録・archiveの改変拒否、PATHなしのreleaseと移動後実行も検証します。
+
+`release native` は `tcp_runtime` の対象OS・サイズ・SHA-256を、ビルド時に保存したアーカイブと照合します。同じ記録が `release.json` と `runtime-requirements.json` に入ります。起動時には配布先で用意した接続設定を指定します。[TCPアプリの配布手順](tcp-client.ja.md#tcpを使うアプリを配布する)

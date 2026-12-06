@@ -1,8 +1,72 @@
 //! Inspect regular ar members without resolving external paths or executing tools.
 use cerune_lang::codegen::x86_64::Target;
+use sha2::{Digest, Sha256};
+use std::{fs, io::Read, path::Path};
+pub(super) fn rust_libraries(t: Target) -> Vec<&'static str> {
+    match t {
+        Target::X86_64PcWindowsMsvc => vec![
+            "-lkernel32",
+            "-lntdll",
+            "-luserenv",
+            "-lws2_32",
+            "-ldbghelp",
+            "-ladvapi32",
+            "-lbcrypt",
+        ],
+        Target::X86_64UnknownLinuxGnu => vec![
+            "-lgcc_s",
+            "-lutil",
+            "-lrt",
+            "-lpthread",
+            "-lm",
+            "-ldl",
+            "-lc",
+        ],
+    }
+}
+
+pub(super) fn hash(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+pub(super) fn read(path: &Path, target: Target) -> Result<(String, Vec<u8>), String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| format!("runtime archive: {e}"))?;
+    let link = meta.file_type().is_symlink();
+    #[cfg(windows)]
+    let link = {
+        use std::os::windows::fs::MetadataExt;
+        link || meta.file_attributes() & 0x400 != 0
+    };
+    if !meta.is_file() || link {
+        return Err("runtime archive must be a regular non-link file".into());
+    }
+    if meta.len() > crate::native_release::FILE_LIMIT {
+        return Err("runtime archive exceeds 128 MiB".into());
+    }
+    let path = fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    fs::File::open(&path)
+        .map_err(|e| e.to_string())?
+        .take(crate::native_release::FILE_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > crate::native_release::FILE_LIMIT {
+        return Err("runtime archive exceeds 128 MiB".into());
+    }
+    validate(&bytes, target)?;
+    let source = path
+        .to_str()
+        .ok_or("runtime archive path must be UTF-8")?
+        .to_owned();
+    Ok((source, bytes))
+}
+
 pub(super) fn validate(bytes: &[u8], target: Target) -> Result<(), String> {
     let invalid = || {
-        "invalid process runtime archive (regular ar with matching x86-64 object members required)"
+        "invalid runtime archive (regular ar with matching x86-64 object members required)"
             .to_owned()
     };
     if !bytes.starts_with(b"!<arch>\n") {

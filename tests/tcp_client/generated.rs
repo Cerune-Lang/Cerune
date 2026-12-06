@@ -120,6 +120,147 @@ fn native_clients_match_the_interpreted_exchange() {
     check_client("emit-obj", "o");
 }
 
+#[test]
+#[ignore = "requires absolute Clang path and the TCP and subprocess static runtime for the target"]
+fn native_release_runs_the_packaged_echo_and_checks_the_link_inputs() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let target = env::var("CERUNE_TEST_TCP_TARGET").unwrap();
+    let clang = env::var_os("CERUNE_TEST_TCP_CLANG").unwrap();
+    let archive = PathBuf::from(env::var_os("CERUNE_TEST_TCP_RUNTIME").unwrap());
+    let selected = dir.join("runtime archive");
+    let digest = |path: &Path| -> String {
+        Sha256::digest(fs::read(path).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let hash = digest(&archive);
+    let record = |path: PathBuf| serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap();
+    let exe = env!("CARGO_BIN_EXE_cerune");
+    let build = |src: &Path, out: &Path| {
+        let mut cmd = Command::new(exe);
+        cmd.args(["build", "native"])
+            .arg(src)
+            .args(["--target", &target, "--linker"])
+            .arg(&clang)
+            .arg("-o")
+            .arg(out);
+        cmd
+    };
+    let built = dir.join("built");
+    let missing = build(Path::new(EXAMPLE), &built).output().unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("requires --tcp-runtime"));
+    assert!(!built.exists());
+
+    let simple = dir.join("local.ceru");
+    fs::write(&simple, "print(1);").unwrap();
+    for (program, flags, expected) in [
+        (Path::new(EXAMPLE), vec!["--tcp-runtime"], "missing"),
+        (
+            Path::new(EXAMPLE),
+            vec!["--tcp-runtime", "one.a", "--tcp-runtime", "two.a"],
+            "duplicate",
+        ),
+        (
+            simple.as_path(),
+            vec!["--tcp-runtime", "unused.a"],
+            "requires a program containing",
+        ),
+    ] {
+        let result = build(program, &built).args(flags).output().unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(expected),
+            "{result:?}"
+        );
+        assert!(!built.exists());
+    }
+
+    for mixed in [false, true] {
+        let dir = tempfile::tempdir_in(dir).unwrap();
+        let built = dir.path().join("built");
+        let packaged = dir.path().join("released");
+        let moved = dir.path().join("moved");
+        let source = dir.path().join("echo.ceru");
+        fs::write(
+            &source,
+            format!(
+                "{}{}",
+                if mixed {
+                    "import \"std:process::run\" as process;\n"
+                } else {
+                    ""
+                },
+                include_str!("../../examples/network/echo.ceru")
+            ),
+        )
+        .unwrap();
+        fs::copy(&archive, &selected).unwrap();
+        let mut cmd = build(&source, &built);
+        cmd.arg("--tcp-runtime").arg(&selected);
+        if mixed {
+            cmd.arg("--process-runtime").arg(&selected).arg("--ssa");
+        }
+        checked(&mut cmd);
+        fs::remove_file(&selected).unwrap();
+        let manifest = record(built.join("manifest.json"));
+        let runtime = &manifest["tcp_runtime"];
+        assert_eq!(manifest["schema"], "cerune-native-build-v4");
+        assert_eq!(manifest["ssa"], mixed);
+        assert_eq!(runtime["target"], target);
+        assert_eq!(runtime["archive"]["sha256"], hash);
+        assert_eq!(runtime["configuration"]["embedded"], false);
+        let name = runtime["archive"]["path"].as_str().unwrap();
+        if mixed {
+            assert_eq!(manifest["process_runtime"]["archive"]["path"], name);
+        }
+        let plan = record(built.join("link-plan.json"));
+        assert_eq!(plan["inputs"], json!(["program.o", name]));
+        assert!(
+            plan["args"]
+                .as_array()
+                .unwrap()
+                .ends_with(runtime["system_link_args"].as_array().unwrap())
+        );
+        assert_eq!(&plan["tcp_runtime"], runtime);
+        assert_eq!(&record(built.join("runtime.json"))["tcp_runtime"], runtime);
+        let release = |out: &Path| {
+            let mut cmd = Command::new(exe);
+            cmd.args(["release", "native"])
+                .arg(&built)
+                .arg("-o")
+                .arg(out)
+                .env("PATH", "");
+            cmd
+        };
+        checked(&mut release(&packaged));
+        fs::rename(&packaged, &moved).unwrap();
+        let released = record(moved.join("release.json"));
+        assert_eq!(&released["tcp_runtime"], runtime);
+        assert_eq!(
+            &record(moved.join("runtime-requirements.json"))["tcp_runtime"],
+            runtime
+        );
+        assert_eq!(digest(&moved.join("build").join(name)), hash);
+        let executable = moved.join(released["entry"].as_str().unwrap());
+        for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+            echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
+        }
+        // Keep the ar header and object types intact, but change a member's bytes.
+        let mut bytes = fs::read(built.join(name)).unwrap();
+        let index = bytes.len() / 2;
+        bytes[index] ^= 1;
+        fs::write(built.join(name), bytes).unwrap();
+        let bad = release(&packaged).output().unwrap();
+        assert!(!bad.status.success());
+        assert!(!packaged.exists());
+    }
+}
+
 fn check_client(emit: &str, extension: &str) {
     let target = env::var("CERUNE_TEST_TCP_TARGET").unwrap();
     let windows = match target.as_str() {

@@ -1,5 +1,5 @@
 //! Explicit Clang-driver adapter. Object generation is not part of this module.
-use super::json;
+use super::{json, runtimes::Runtimes};
 use cerune_lang::codegen::x86_64::Target;
 use std::{
     fs,
@@ -16,7 +16,7 @@ pub(super) struct Request {
     args: Vec<String>,
     pub executable: &'static str,
     timeout: Duration,
-    process_runtime: Option<serde_json::Value>,
+    runtimes: Runtimes,
 }
 impl Request {
     pub fn clang(
@@ -24,7 +24,7 @@ impl Request {
         target: Target,
         directory: &Path,
         timeout: Duration,
-        process_runtime: Option<&serde_json::Value>,
+        runtimes: &Runtimes,
     ) -> Self {
         let executable = match target {
             Target::X86_64UnknownLinuxGnu => "program",
@@ -51,16 +51,15 @@ impl Request {
                 args.extend(["-Xlinker", "/map:program.link.map"].map(str::to_owned))
             }
         }
-        if process_runtime.is_some() {
-            args.insert(3, super::process_runtime::filename(target).into());
-            args.extend(
-                super::process_runtime::libraries(target)
-                    .into_iter()
-                    .map(str::to_owned),
+        if runtimes.linked() {
+            args.splice(
+                3..3,
+                runtimes.archives(target).into_iter().map(str::to_owned),
             );
+            args.extend(runtime_libraries(target).into_iter().map(str::to_owned));
         }
         Self {
-            process_runtime: process_runtime.cloned(),
+            runtimes: runtimes.clone(),
             driver,
             target,
             directory: directory.into(),
@@ -83,14 +82,14 @@ impl Request {
                 .join(","),
             self.timeout.as_secs()
         );
-        if let Some(process) = &self.process_runtime {
+        if self.runtimes.linked() {
             let mut plan: serde_json::Value =
                 serde_json::from_str(&text).expect("generated link plan");
-            plan["schema"] = serde_json::json!("cerune-link-plan-v2");
-            plan["runtime"] = serde_json::json!(super::process_runtime::POLICY);
-            plan["inputs"] =
-                serde_json::json!(["program.o", super::process_runtime::filename(self.target)]);
-            plan["process_runtime"] = process.clone();
+            self.runtimes
+                .write(&mut plan, "cerune-link-plan", "runtime");
+            let mut inputs = vec!["program.o"];
+            inputs.extend(self.runtimes.archives(self.target));
+            plan["inputs"] = serde_json::json!(inputs);
             serde_json::to_string_pretty(&plan).expect("link plan")
         } else {
             text
@@ -223,14 +222,23 @@ pub(crate) fn validate(path: &Path, target: Target) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) fn runtime_libraries(target: Target) -> Vec<&'static str> {
+    let mut libraries = super::archive::rust_libraries(target);
+    if target == Target::X86_64PcWindowsMsvc {
+        // Generated diagnostics call the UCRT's out-of-line printf functions.
+        libraries.push("-llegacy_stdio_definitions");
+    }
+    libraries
+}
+
 // Release validates recorded arguments without discovering or invoking a tool.
-pub(crate) fn process_arguments(target: Target, record: &serde_json::Value) -> Vec<String> {
+pub(crate) fn runtime_arguments(target: Target, runtimes: &Runtimes) -> Vec<String> {
     Request::clang(
         PathBuf::new(),
         target,
         Path::new("."),
         Duration::from_secs(1),
-        Some(record),
+        runtimes,
     )
     .args
 }

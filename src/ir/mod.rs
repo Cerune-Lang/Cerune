@@ -571,6 +571,20 @@ impl Program {
 }
 
 impl Program {
+    pub fn first_tcp_call(&self) -> Option<(&'static str, Span)> {
+        let mut site = None;
+        crate::ir::visit_program(
+            self,
+            &mut |e| {
+                if let crate::ir::ExprKind::Tcp { operation, .. } = &e.kind {
+                    site.get_or_insert((operation.name(), e.span));
+                }
+            },
+            &mut |_| {},
+        );
+        site
+    }
+
     pub fn first_process_span(&self) -> Option<Span> {
         let mut span = None;
         input::visit_program(

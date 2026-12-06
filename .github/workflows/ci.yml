@@ -157,6 +157,7 @@ jobs:
           CERUNE_TEST_TCP_CLANG: clang
           CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
         run: |
+          export CERUNE_TEST_TCP_CLANG="$(command -v clang)"
           cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
           cargo test --locked --test tcp_client -- --include-ignored --skip generated::qbe_client --skip generated::wat_client
       - name: Link and run the QBE TCP client
@@ -397,6 +398,7 @@ jobs:
           CERUNE_TEST_TCP_CLANG: clang
           CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
         run: |
+          $env:CERUNE_TEST_TCP_CLANG = (Get-Command clang -CommandType Application | Select-Object -First 1).Source
           cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --test tcp_client -- --include-ignored --skip generated::qbe_client --skip generated::wat_client

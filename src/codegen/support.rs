@@ -77,17 +77,7 @@ pub(super) fn reject_tcp(
 pub(super) fn first_tcp(
     program: &crate::ir::Program,
 ) -> Option<(&'static str, crate::source::Span)> {
-    let mut site = None;
-    crate::ir::visit_program(
-        program,
-        &mut |e| {
-            if let crate::ir::ExprKind::Tcp { operation, .. } = &e.kind {
-                site.get_or_insert((operation.name(), e.span));
-            }
-        },
-        &mut |_| {},
-    );
-    site
+    program.first_tcp_call()
 }
 
 pub(super) fn reject_process(
