@@ -2,11 +2,25 @@
 
 [日本語](language-roadmap.ja.md)
 
-This roadmap covers Cerune v0.5.0 and proposals for the next changes. [Language reference](../reference/language.en.md) · [Related projects](ecosystem.en.md)
+This roadmap covers published features, the v0.6.0 tag candidate and planned v0.7.0 work. [Language reference](../reference/language.en.md) · [Related projects](ecosystem.en.md)
 
-## Work toward v0.6.0
+## Development order for v0.7.0
 
-v0.5.0 can run and build a registered application and rerun a particular test case or route. Its distribution check knows the counter's name (`count`), argument (`-2`), and expected output. In v0.6.0, authors of another application should be able to use their own test declarations for the same verification and packaging steps. [v0.5.0 commands](project-core.en.md) · [v0.5.0 release record](https://github.com/Cerune-Lang/Cerune/issues/364)
+The [v0.6.0 candidate](../distribution/v0.6.0-notes.en.md) can test a registered application and verify it again after extracting its executable. The following work is planned.
+
+| Order | Work | How to test it |
+| --- | --- | --- |
+| 1 | Check the README against the implementation. Start with indexed byte reads, Unicode scalar counts and numeric parsing beyond i64. | Compare the routes with the same UTF-8 inputs, including combining marks and NUL, numeric limits and invalid input. |
+| 2 | Declare a local project dependency and resolve its public names and re-exports. Follow with fetching Git dependencies, pinning commits, recording permissions, and testing and packaging declared routes. | Rebuild a two-project application and library after moving them to another directory. Record the selected entry, dependency revision, permitted operations and required test results. [Project management #338](https://github.com/Cerune-Lang/Cerune/issues/338) |
+| 3 | Specify and implement dynamic-array growth and borrowing, generic `Option` / `Result`, and explicit handling of runtime stops. | Compare independent copies, operations during a borrow, evaluation order, output before a stop, its reason and source position. [Errors and recovery #341](https://github.com/Cerune-Lang/Cerune/issues/341) |
+| 4 | Write and read values through SQLite. Specify database selection, parameter binding, transactions and failure results. | Start each route with a fresh test database. Compare row values, types and order, and check the contents after rollback. |
+| 5 | Specify network endpoints and permissions, transmitted bytes, EOF and failures. | Use a local test server to exercise fragmented reads and disconnects. Compare output, failures and bytes consumed for the same input on each route. |
+
+SQLite and network tests record the operations each execution performs. Inspecting or rereading the record must preserve the database and send zero additional bytes. Each item needs a bilingual specification, a runnable example and expected results for success and failure. [Comparing external operations #104](https://github.com/Cerune-Lang/Cerune/issues/104)
+
+## Distribution checks for v0.6.0
+
+In the v0.6.0 candidate, each project declares its distribution plan, required tests, inputs and expected results. [Issue #371](https://github.com/Cerune-Lang/Cerune/issues/371) tracks the following four checks.
 
 | Order | Work | How to check it |
 | --- | --- | --- |
@@ -15,7 +29,7 @@ v0.5.0 can run and build a registered application and rerun a particular test ca
 | 3 | Package the tested candidate and run it after extraction | Reuse Native distribution. Compare executable and build manifest hashes, then verify output and termination with the specified inputs after extraction. |
 | 4 | Qualify the release with a second project | Use a different application name, entry, input, and expected result. Run both examples on x64 Windows and Linux. Test the five compiler packages and two subprocess runtime packages. |
 
-Start by writing one distribution plan using an application name from `Cerune.toml` and case names from `Cerune.test.toml`. Identify the source read permission, the operation that runs the candidate, and the operations that inspect results before choosing the manifest syntax and CLI spelling. Git dependency fetching and locking, persistent permissions, a separate CLI or GUI, and saved IR/VM distribution remain later candidates. [Release tracking issue #371](https://github.com/Cerune-Lang/Cerune/issues/371) lists the implementation PRs and test results.
+See the [counter and line-size walkthrough](project-core.en.md) for the manifests and commands.
 
 ## Available in v0.3.0
 
