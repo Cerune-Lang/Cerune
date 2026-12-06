@@ -9,6 +9,7 @@ importによる分割と単一ファイル版を比較します。このディ�
 | 入口 | 型・表現 | 確認内容 |
 | --- | --- | --- |
 | [main.ceru](main.ceru) | `values::Reading`、配列、コピー、短絡評価 | 最大u64、コピーの独立性、文字列のバイト・等値比較、右辺の省略 |
+| [reexports/main.ceru](reexports/main.ceru) | `pub import`、公開型・定数・関数・enum | `api::readings` から摂氏0度を判定して `frozen` を表示 |
 | [single.ceru](single.ceru) | 同じ処理を単一ファイルで記述 | 分割前後で値と出力順が一致 |
 | [sum_lookup.ceru](sum_lookup.ceru) | `values::Lookup::Found`、`match` | `空\0\r\n`、未登録、直接構築した文字列 |
 | [aggregate_match.ceru](aggregate_match.ceru) | `values::Lookup`、`match` | 公開enumの比較・配列表示、別ファイルのmatch式とガード |

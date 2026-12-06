@@ -1,0 +1,7 @@
+import "api.ceru" as api;
+
+reading: api::readings::Temperature = api::readings::Temperature { celsius: api::readings::FREEZING };
+match api::readings::state(reading) {
+    api::readings::State::Frozen {} => { print("frozen"); },
+    api::readings::State::Liquid {} => { print("liquid"); },
+}

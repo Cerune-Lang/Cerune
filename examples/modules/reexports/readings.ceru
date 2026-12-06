@@ -1,0 +1,10 @@
+pub const FREEZING: i64 = 0;
+
+pub type Temperature { celsius: i64, }
+
+pub enum State { Frozen, Liquid }
+
+pub fn state(t: Temperature) -> State {
+    if t.celsius <= FREEZING { return State::Frozen {}; }
+    return State::Liquid {};
+}

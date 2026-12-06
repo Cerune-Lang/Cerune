@@ -191,18 +191,34 @@ impl Resolver<'_> {
             .any(|p| p.name == name && p.length == length)
     }
 
+    fn member<'n>(&self, name: &'n str, span: Span) -> Result<(usize, &'n str), Diagnostic> {
+        let mut target = self.current;
+        let mut member = name;
+        while let Some((alias, tail)) = member.split_once("::") {
+            let Some(import) = self.units[target].imports.get(alias) else {
+                break;
+            };
+            if target != self.current && !import.public {
+                return Err(Diagnostic::new(
+                    format!("private import alias `{alias}` in `{name}`"),
+                    span,
+                ));
+            }
+            target = import.target;
+            member = tail;
+        }
+        Ok((target, member))
+    }
+
     fn name(&self, name: &str, span: Span, kind: Kind, public: bool) -> Result<String, Diagnostic> {
-        let (target, member, qualified) = if let Some((alias, member)) = name.split_once("::") {
-            (
-                *self.units[self.current].imports.get(alias).ok_or_else(|| {
-                    Diagnostic::new(format!("unknown import alias `{alias}`"), span)
-                })?,
-                member,
-                true,
-            )
-        } else {
-            (self.current, name, false)
-        };
+        let (target, member) = self.member(name, span)?;
+        let qualified = target != self.current;
+        if !qualified && let Some((alias, _)) = member.split_once("::") {
+            return Err(Diagnostic::new(
+                format!("unknown import alias `{alias}`"),
+                span,
+            ));
+        }
         let table = match kind {
             Kind::Function => &self.names[target].functions,
             Kind::Constant => &self.names[target].constants,
@@ -233,12 +249,10 @@ impl Resolver<'_> {
     }
 
     fn constructor_name(&self, path: &str, span: Span) -> Result<String, Diagnostic> {
-        if let Some((prefix, variant)) = path.rsplit_once("::")
-            && (prefix.contains("::")
-                || self.names[self.current]
-                    .types
-                    .get(prefix)
-                    .is_some_and(|s| s.is_enum))
+        let (target, member) = self.member(path, span)?;
+        if let Some((ty, _)) = member.split_once("::")
+            && self.names[target].types.get(ty).is_some_and(|s| s.is_enum)
+            && let Some((prefix, variant)) = path.rsplit_once("::")
         {
             return Ok(format!(
                 "{}::{variant}",

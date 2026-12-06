@@ -179,7 +179,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 実行開始 | トップレベル実行文、または`fn main() -> void`（併用不可） |
 | 制御構文 | `if` / `else`、`while`・`for`・配列の`for … in`、`break` / `continue` |
 | 定数 | 型付き`const`、コンパイル時評価、`pub const`で共有 |
-| モジュール | 明示的なimport、名前空間、`pub`による公開範囲 |
+| モジュール | 明示的なimport、名前空間、`pub`による公開、`pub import`による再エクスポート |
 | 標準操作 | `std:io`の行入力、`std:env`の引数取得、`std:num`のi64読取り、`std:fs`の読取り・新規保存（Windows/Linux、明示した作業ディレクトリ） |
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
 
@@ -188,7 +188,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 **主な未実装・制限：**
 
 - **言語機能：** 文字列の公開添字参照・文字数取得・i64以外の数値読取り、動的配列の伸長・借用、実行時停止の捕捉、汎用`Option`/`Result`。
-- **入出力・モジュール：** ネットワークI/O、モジュールの再エクスポート、パッケージ管理。
+- **入出力・モジュール：** ネットワークI/O、パッケージ管理。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 
 ## サンプルと開発

@@ -109,6 +109,51 @@ fn diamond_imports_share_nominal_types_and_do_not_execute_imported_main() {
 }
 
 #[test]
+fn public_imports_preserve_type_identity_visibility_and_failure_origin() {
+    let w = Workspace::new();
+    let definition = "pub type T { value: i64, } pub fn get(t: T) -> i64 { return t.value; } fn hidden() -> i64 { return 9; } pub fn fail(n: i64) -> i64 { return 1 / n; }";
+    w.put("lib.ceru", definition);
+    w.put("api.ceru", "pub import \"lib.ceru\" as lib;");
+    w.put("facade.ceru", "pub import \"api.ceru\" as api;");
+    let imports = "import \"facade.ceru\" as f; import \"lib.ceru\" as original;";
+    let entry = w.put("main.ceru", &format!("{imports} x: original::T = f::api::lib::T {{ value: 7 }}; print(f::api::lib::get(x)); print(f::api::lib::fail(0));"));
+    let program = modules::load(&entry).unwrap();
+    assert_eq!(program.sources.files().count(), 4);
+    let ir = program.to_ir().unwrap();
+    let err = run_bytecode(&bytecode::lower(&ir).unwrap()).unwrap_err();
+    assert_eq!(err.vm_error().output(), "7\n");
+    let failure = err.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "division-by-zero");
+    assert_eq!(program.sources.slice(failure.span), Some("1 / n"));
+    assert!(
+        program
+            .sources
+            .resolve(failure.span)
+            .unwrap()
+            .0
+            .name()
+            .ends_with("lib.ceru")
+    );
+    w.put(
+        "main.ceru",
+        &format!("{imports} print(f::api::lib::hidden());"),
+    );
+    assert!(
+        modules::load(&entry)
+            .unwrap_err()
+            .render()
+            .contains("private function")
+    );
+    w.put("facade.ceru", "import \"api.ceru\" as api;");
+    assert!(
+        modules::load(&entry)
+            .unwrap_err()
+            .render()
+            .contains("private import alias")
+    );
+}
+
+#[test]
 fn same_names_are_local_and_aliases_can_name_the_same_file() {
     let w = Workspace::new();
     w.put(
