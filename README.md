@@ -182,7 +182,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 定数 | 型付き`const`、コンパイル時評価、`pub const`で共有 |
 | モジュール | 明示的なimport、名前空間、`pub`による公開、`pub import`による再エクスポート |
 | 標準操作 | `std:io`の行入力、`std:env`の引数取得、`std:num` の全8整数型と `std:num::float` の `f32`・`f64` の10進読取り、`std:fs`の読取り・新規保存（Windows/Linux、明示した作業ディレクトリ） |
-| 外部接続（v0.7.0 開発版） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPクライアントは登録名で接続し、送信・受信・切断。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
+| 外部接続（v0.7.0 開発版） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPは登録名で接続・待受け・送受信。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
 
 **計算の規則：** 暗黙の数値変換はありません。整数の桁あふれ、不正な整数除算、範囲外参照、正確な変換で値を保てない場合や、丸め後に範囲を超える場合は停止します。飽和を明示すると型の端へ収めます。浮動小数点計算には丸めがあります。
@@ -190,7 +190,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 **主な未実装・制限：**
 
 - **言語機能：** 実行時停止の捕捉。
-- **入出力・モジュール：** TCPの待受け、パッケージ管理。
+- **モジュール：** パッケージ管理。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 
 ## サンプルと開発

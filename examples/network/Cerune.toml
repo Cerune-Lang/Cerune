@@ -10,3 +10,7 @@ roots = ["."]
 [targets.echo]
 kind = "application"
 entry = "echo.ceru"
+
+[targets.echo-server]
+kind = "application"
+entry = "echo_server.ceru"

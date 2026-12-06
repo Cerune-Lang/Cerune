@@ -152,7 +152,7 @@ cerune project run copy --manifest Cerune.toml --allow-read . --permissions-sha2
 
 子プロセスを使うアプリでは `process-targets = ["formatter"]` のように登録名を指定し、起動する人が `--process-config <JSON>` で実行ファイルを選びます。両方にある名前だけが使えます。それ以外の名前には `Unregistered` が返り、アプリは結果を見て処理を続けられます。子プロセス自身は起動した OS ユーザーの権限で動きます。
 
-TCPクライアントではアプリ欄に `tcp-targets = ["echo"]` を書きます。`project run` に計画の `--permissions-sha256` と実行者の `--tcp-config` を渡すと、両方に登録した名前で接続できます。保存済みのファイル許可で起動する場合はTCP接続を指定できません。[TCP設定例](tcp-client.ja.md)
+TCPクライアントではアプリ欄に `tcp-targets = ["echo"]`、待受け側では `tcp-listeners = ["inbox"]` を書きます。`project run` に計画の `--permissions-sha256` と実行者の `--tcp-config` を渡すと、両方に登録した名前で接続できます。保存済みのファイル許可で起動する場合はTCP接続を指定できません。[TCP設定例](tcp-client.ja.md)
 
 SQLite を使うアプリは、同じ権限ファイルに `database = { read = true, write = false, ddl = false }` のように操作を申告します。計画を確認し、`project run` にその SHA-256 と `--db-config` を渡します。DB の場所は起動時の JSON で選び、許可する操作をさらに絞れます。保存済みのファイル許可が対象にするのはファイル接続だけです。[テーブル数を表示する例](sqlite.ja.md#登録したアプリを名前で実行する)
 

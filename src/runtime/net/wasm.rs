@@ -60,7 +60,15 @@ impl Session {
             return Err("TCP request already active");
         }
         let operation = Operation::from_code(operation as u64).ok_or("unknown TCP operation")?;
-        if matches!(operation, Operation::Connect | Operation::Disconnect) && count != 0 {
+        if matches!(
+            operation,
+            Operation::Connect
+                | Operation::Disconnect
+                | Operation::Listen
+                | Operation::Accept
+                | Operation::CloseListener
+        ) && count != 0
+        {
             return Err("unexpected TCP byte count");
         }
         let length = usize::try_from(name_len)
@@ -194,6 +202,9 @@ impl Session {
             let request = match call.operation {
                 Operation::Send if send.len() as u64 == call.count => Request::Send(&send),
                 Operation::Send => return Err("incomplete TCP payload"),
+                Operation::Listen => Request::Listen,
+                Operation::Accept => Request::Accept,
+                Operation::CloseListener => Request::CloseListener,
                 Operation::Connect => Request::Connect,
                 Operation::Disconnect => Request::Disconnect,
                 Operation::Receive => Request::Receive(call.count),

@@ -111,3 +111,33 @@ cerune release native echo-build -o echo-release
 ```
 
 `echo-build/link-plan.json` にClangへ渡した入力と引数、`echo-release/runtime-requirements.json` の `tcp_runtime.archive.sha256` にリンクしたバイト列のSHA-256が残ります。TCPと子プロセスを一緒に使うアプリでは、両方のABIを含むライブラリを `--tcp-runtime` と `--process-runtime` に指定できます。同じファイルは1回だけリンクします。
+
+## TCPの接続を受け付ける
+
+[echo_server.ceru](../../examples/network/echo_server.ceru) は、同じ待受けで2人の相手から順番にバイト列を受け取り、そのまま返します。実行者は次の設定を `listener.json` に保存します。アドレスは自分のマシンのループバック、ポートは空いているものを選びます。
+
+```json
+{
+  "schema": "cerune-tcp-config-v2",
+  "endpoints": [],
+  "listeners": [
+    {"name": "inbox", "address": "127.0.0.1:7000", "timeout_ms": 10000,
+     "send_bytes": 4, "receive_bytes": 4}
+  ]
+}
+```
+
+```sh
+cerune run examples/network/echo_server.ceru --tcp-config listener.json
+```
+
+| 呼出し | 結果 |
+| --- | --- |
+| `server::listen("inbox")` | 指定したアドレスで待受けを始めます。待受け中に再度呼ぶと、そのまま `Ok` を返します。 |
+| `server::accept("inbox")` | 接続を1件受け取ります。時間内に来なければ `TimedOut` を返し、次の呼出しで再び待てます。待受けの開始前は `NotConnected`、前の接続を使用中なら `AlreadyConnected` が返ります。 |
+| `tcp::receive_exact`・`tcp::send`・`tcp::disconnect` | 同じ名前で接続中の相手と通信します。切断後は次の接続を受け取れます。 |
+| `server::close_listener("inbox")` | 新しい接続の待受けを終えます。すでに受け取った接続は `disconnect` まで使えます。待受けが閉じていれば `Ok` が返ります。 |
+
+`server` は `std:net::tcp::server`、`tcp` は `std:net::tcp` のimport名です。v2設定には発信用の `endpoints` と待受け用の `listeners` を両方書きます。登録名は全体で一意にします。発信用の名前で待受けようとすると `PermissionDenied` が返ります。登録アプリが待受けるには `Cerune.permissions.toml` の `tcp-listeners` に名前を書き、起動時に権限ファイルのSHA-256を指定します。登録だけではポートは開かず、最初の `listen` で開きます。
+
+`emit-ir` には `tcp.listen`、`tcp.accept`、`tcp.close_listener` が現れます。実行記録の登録番号は `endpoints` の先頭から数え、その後に `listeners` の番号が続きます。待受け操作の要求・転送バイト数はともに0です。

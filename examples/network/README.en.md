@@ -25,3 +25,5 @@ In the [test case](Cerune.test.toml), `send` lists bytes sent by the peer, and `
 ```sh
 cerune project test --manifest examples/network/Cerune.toml --tests examples/network/Cerune.test.toml --allow-read examples/network
 ```
+
+[echo_server.ceru](echo_server.ceru) accepts two connections in sequence and echoes the received bytes. [Configuration and command](../../docs/design/tcp-client.en.md#accept-incoming-tcp-connections)

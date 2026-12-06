@@ -526,6 +526,9 @@ impl Resolver<'_> {
                     name.as_str(),
                     "$read_line"
                         | "$db_run"
+                        | "$tcp_listen"
+                        | "$tcp_accept"
+                        | "$tcp_close_listener"
                         | "$tcp_connect"
                         | "$tcp_send"
                         | "$tcp_receive"

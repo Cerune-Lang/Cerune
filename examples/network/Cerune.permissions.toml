@@ -2,3 +2,6 @@ schema = 1
 
 [run.echo]
 tcp-targets = ["echo"]
+
+[run.echo-server]
+tcp-listeners = ["inbox"]

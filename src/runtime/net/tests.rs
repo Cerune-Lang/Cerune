@@ -345,3 +345,55 @@ fn send_retries_only_unaccepted_bytes_and_preserves_progress_on_error() {
     );
     assert_eq!(report.transferred, 3);
 }
+
+#[test]
+fn listener_permissions_and_socket_lifetimes_follow_each_operation() {
+    let reserved = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut ep = endpoint(&reserved);
+    ep.timeout_ms = 15.try_into().unwrap();
+    let mut outbound = Network::new(vec![ep.clone()]).unwrap();
+    assert_eq!(
+        outbound
+            .execute("echo", Request::Listen, origin(0))
+            .report
+            .failure,
+        Some(Failure::PermissionDenied)
+    );
+    assert!(Network::with_listeners(vec![ep.clone()], vec![ep.clone()]).is_err());
+    let names = ["echo".to_owned()].into_iter().collect();
+    let mut only_client = Network::with_listeners(vec![], vec![ep.clone()])
+        .unwrap()
+        .restrict_names(&names);
+    assert_eq!(
+        only_client
+            .execute("echo", Request::Listen, origin(0))
+            .report
+            .failure,
+        Some(Failure::Unregistered)
+    );
+    let addr = ep.address;
+    let mut net = Network::with_listeners(vec![], vec![ep])
+        .unwrap()
+        .restrict_roles(&Default::default(), &names);
+    let mut run = |op| net.execute("echo", op, origin(9)).report.failure;
+    assert_eq!(run(Request::Connect), Some(Failure::PermissionDenied));
+    assert_eq!(run(Request::Accept), Some(Failure::NotConnected));
+    assert_eq!(run(Request::Listen), Some(Failure::Transport));
+    drop(reserved);
+    assert_eq!(run(Request::Listen), None);
+    assert_eq!(run(Request::Listen), None);
+    assert_eq!(run(Request::Accept), Some(Failure::TimedOut));
+    let mut peer = TcpStream::connect(addr).unwrap();
+    assert_eq!(run(Request::Accept), None);
+    assert_eq!(run(Request::Accept), Some(Failure::AlreadyConnected));
+    assert_eq!(run(Request::CloseListener), None);
+    assert_eq!(run(Request::CloseListener), None);
+    assert_eq!(run(Request::Send(&[42])), None);
+    let mut byte = [0];
+    peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    peer.read_exact(&mut byte).unwrap();
+    assert_eq!(byte, [42]);
+    assert_eq!(run(Request::Disconnect), None);
+    assert_eq!(run(Request::Accept), Some(Failure::NotConnected));
+    assert_eq!(net.last_report().unwrap().origin, origin(9));
+}

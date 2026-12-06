@@ -524,8 +524,7 @@ fn run() -> Result<(), String> {
             )?;
             #[cfg(feature = "sqlite")]
             let requested_db = requests.as_ref().and_then(|r| r.database);
-            let mut network =
-                tcp_cli::connect(tcp_config, requests.as_ref().map(|r| &r.tcp_targets))?;
+            let mut network = tcp_cli::connect(tcp_config, requests.as_ref())?;
             if let Some(request) = requests {
                 files = files.restrict_names(request.file_read, request.file_create);
             }

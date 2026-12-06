@@ -152,7 +152,7 @@ Each omitted list grants zero names. Calls made by an imported library use the r
 
 An application can request a registered child by name with `process-targets = ["formatter"]`. The caller selects its executable with `--process-config <JSON>`. A child is available only when both lists contain its name. Other names return `Unregistered`, which the application can handle. The child itself runs with the OS user's permissions.
 
-For a TCP client, list `tcp-targets = ["echo"]` under the application. Pass the reviewed `--permissions-sha256` and the operator’s `--tcp-config` to `project run`. Both must list the name. Saved file grants apply only to files. [TCP configuration](tcp-client.en.md)
+For a TCP client, list `tcp-targets = ["echo"]` under the application. A server declares `tcp-listeners = ["inbox"]`. Pass the reviewed `--permissions-sha256` and the operator’s `--tcp-config` to `project run`. Both must list the name. Saved file grants apply only to files. [TCP configuration](tcp-client.en.md)
 
 A named application can also request SQLite operations in the permission file, for example `database = { read = true, write = false, ddl = false }`. Review the plan and pass its digest and `--db-config` to `project run`. The JSON selects the database and can further restrict the requested operations. Saved file grants authorize file connections only. [Run the table-count example](sqlite.en.md#run-a-registered-application-by-name)
 

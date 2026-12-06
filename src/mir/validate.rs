@@ -319,7 +319,10 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
         } => {
             use crate::runtime::net::Operation as Tcp;
             match (operation, arguments.as_slice()) {
-                (Tcp::Connect | Tcp::Disconnect, [name]) => same(ty(*name)?, &T::String)?,
+                (
+                    Tcp::Connect | Tcp::Disconnect | Tcp::Listen | Tcp::Accept | Tcp::CloseListener,
+                    [name],
+                ) => same(ty(*name)?, &T::String)?,
                 (Tcp::Send, [name, bytes]) => {
                     same(ty(*name)?, &T::String)?;
                     same(

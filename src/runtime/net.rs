@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     io::{self, Read, Write},
-    net::{SocketAddr, TcpStream},
+    net::{SocketAddr, TcpListener, TcpStream},
     num::NonZeroU32,
     time::{Duration, Instant},
 };
@@ -12,6 +12,7 @@ use std::{
 #[cfg(feature = "tcp-c-abi")]
 mod abi;
 pub(crate) mod language;
+mod listener;
 pub mod wasm;
 pub(crate) const MAX_NAME_BYTES: usize = 256;
 pub(crate) const READ_CHUNK: usize = 8192;
@@ -27,9 +28,15 @@ pub struct Endpoint {
     pub receive_bytes: Option<u32>,
 }
 
+enum Role {
+    Client,
+    Server(Option<TcpListener>),
+}
+
 struct Target {
     endpoint: Endpoint,
     id: usize,
+    role: Role,
     stream: Option<TcpStream>,
     eof: bool,
 }
@@ -41,6 +48,9 @@ pub enum Operation {
     Receive,
     ReceiveExact,
     Disconnect,
+    Listen,
+    Accept,
+    CloseListener,
 }
 
 impl Operation {
@@ -51,6 +61,9 @@ impl Operation {
             Self::Receive => 3,
             Self::ReceiveExact => 4,
             Self::Disconnect => 5,
+            Self::Listen => 6,
+            Self::Accept => 7,
+            Self::CloseListener => 8,
         }
     }
     fn from_code(code: u64) -> Option<Self> {
@@ -60,6 +73,9 @@ impl Operation {
             3 => Self::Receive,
             4 => Self::ReceiveExact,
             5 => Self::Disconnect,
+            6 => Self::Listen,
+            7 => Self::Accept,
+            8 => Self::CloseListener,
             _ => return None,
         })
     }
@@ -70,6 +86,9 @@ impl Operation {
             Self::Receive => "receive",
             Self::ReceiveExact => "receive_exact",
             Self::Disconnect => "disconnect",
+            Self::Listen => "listen",
+            Self::Accept => "accept",
+            Self::CloseListener => "close_listener",
         }
     }
 
@@ -80,12 +99,18 @@ impl Operation {
             "$tcp_receive" => Some(Self::Receive),
             "$tcp_receive_exact" => Some(Self::ReceiveExact),
             "$tcp_disconnect" => Some(Self::Disconnect),
+            "$tcp_listen" => Some(Self::Listen),
+            "$tcp_accept" => Some(Self::Accept),
+            "$tcp_close_listener" => Some(Self::CloseListener),
             _ => None,
         }
     }
 }
 
 pub enum Request<'a> {
+    Listen,
+    Accept,
+    CloseListener,
     Connect,
     Send(&'a [u8]),
     Receive(u64),
@@ -140,20 +165,28 @@ impl Network {
 
     pub fn from_config(bytes: &[u8]) -> Result<Self, &'static str> {
         #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Config {
-            schema: String,
-            endpoints: Vec<Endpoint>,
+        #[serde(tag = "schema", deny_unknown_fields)]
+        enum Config {
+            #[serde(rename = "cerune-tcp-config-v1")]
+            Client { endpoints: Vec<Endpoint> },
+            #[serde(rename = "cerune-tcp-config-v2")]
+            WithListeners {
+                endpoints: Vec<Endpoint>,
+                listeners: Vec<Endpoint>,
+            },
         }
         if bytes.len() > Self::MAX_CONFIG_BYTES {
             return Err("TCP configuration exceeds 65536 bytes");
         }
         let config: Config =
             serde_json::from_slice(bytes).map_err(|_| "invalid TCP configuration")?;
-        if config.schema != "cerune-tcp-config-v1" {
-            return Err("unsupported TCP configuration version");
+        match config {
+            Config::Client { endpoints } => Self::new(endpoints),
+            Config::WithListeners {
+                endpoints,
+                listeners,
+            } => Self::with_listeners(endpoints, listeners),
         }
-        Self::new(config.endpoints)
     }
 
     pub fn load_config(path: &std::path::Path) -> Result<Self, String> {
@@ -168,8 +201,19 @@ impl Network {
 
     /// Validating registrations performs no socket I/O.
     pub fn new(endpoints: Vec<Endpoint>) -> Result<Self, &'static str> {
+        Self::with_listeners(endpoints, Vec::new())
+    }
+
+    pub fn with_listeners(
+        endpoints: Vec<Endpoint>,
+        listeners: Vec<Endpoint>,
+    ) -> Result<Self, &'static str> {
         let mut net = Self::default();
-        for (id, endpoint) in endpoints.into_iter().enumerate() {
+        let registrations = endpoints
+            .into_iter()
+            .map(|e| (e, Role::Client))
+            .chain(listeners.into_iter().map(|e| (e, Role::Server(None))));
+        for (id, (endpoint, role)) in registrations.enumerate() {
             if !valid_name(&endpoint.name) {
                 return Err("invalid TCP endpoint name");
             }
@@ -184,6 +228,7 @@ impl Network {
                     Target {
                         endpoint,
                         id,
+                        role,
                         stream: None,
                         eof: false,
                     },
@@ -197,8 +242,19 @@ impl Network {
     }
 
     /// Keep the operator registrations requested by this application.
-    pub fn restrict_names(mut self, names: &std::collections::BTreeSet<String>) -> Self {
-        self.targets.retain(|name, _| names.contains(name));
+    pub fn restrict_names(self, names: &std::collections::BTreeSet<String>) -> Self {
+        self.restrict_roles(names, &Default::default())
+    }
+
+    pub fn restrict_roles(
+        mut self,
+        clients: &std::collections::BTreeSet<String>,
+        listeners: &std::collections::BTreeSet<String>,
+    ) -> Self {
+        self.targets.retain(|name, target| match target.role {
+            Role::Client => clients.contains(name),
+            Role::Server(_) => listeners.contains(name),
+        });
         self
     }
 
@@ -219,6 +275,9 @@ impl Network {
 
     pub fn execute(&mut self, name: &str, request: Request<'_>, origin: Origin) -> Outcome {
         let (operation, requested) = match request {
+            Request::Listen => (Operation::Listen, 0),
+            Request::Accept => (Operation::Accept, 0),
+            Request::CloseListener => (Operation::CloseListener, 0),
             Request::Connect => (Operation::Connect, 0),
             Request::Disconnect => (Operation::Disconnect, 0),
             Request::Send(bytes) => (Operation::Send, bytes.len() as u64),
@@ -282,7 +341,57 @@ impl Target {
     fn execute(&mut self, request: Request<'_>, out: &mut Outcome) -> Result<(), Failure> {
         let timeout = Duration::from_millis(self.endpoint.timeout_ms.get().into());
         match request {
+            Request::Listen => {
+                let Role::Server(listener) = &mut self.role else {
+                    return Err(Failure::PermissionDenied);
+                };
+                if listener.is_none() {
+                    let socket = listener::bind(self.endpoint.address).map_err(classify)?;
+                    socket.set_nonblocking(true).map_err(classify)?;
+                    *listener = Some(socket);
+                }
+            }
+            Request::Accept => {
+                let Role::Server(listener) = &self.role else {
+                    return Err(Failure::PermissionDenied);
+                };
+                let socket = listener.as_ref().ok_or(Failure::NotConnected)?;
+                if self.stream.is_some() {
+                    return Err(Failure::AlreadyConnected);
+                }
+                let deadline = Instant::now() + timeout;
+                loop {
+                    match socket.accept() {
+                        Ok((stream, _)) => {
+                            stream.set_nonblocking(false).map_err(classify)?;
+                            self.stream = Some(stream);
+                            self.eof = false;
+                            break;
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(
+                                Duration::from_millis(2)
+                                    .min(deadline.saturating_duration_since(Instant::now())),
+                            );
+                        }
+                        Err(e) => return Err(classify(e)),
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(Failure::TimedOut);
+                    }
+                }
+            }
+            Request::CloseListener => {
+                let Role::Server(listener) = &mut self.role else {
+                    return Err(Failure::PermissionDenied);
+                };
+                drop(listener.take());
+            }
             Request::Connect => {
+                if !matches!(self.role, Role::Client) {
+                    return Err(Failure::PermissionDenied);
+                }
                 if self.stream.is_some() {
                     return Err(Failure::AlreadyConnected);
                 }

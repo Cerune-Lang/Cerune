@@ -109,6 +109,9 @@ pub(crate) fn execute<V: Value>(
     let network = network.unwrap_or(&mut missing);
     let mut payload = Vec::new();
     let request = match (operation, rest) {
+        (Operation::Listen, []) => Request::Listen,
+        (Operation::Accept, []) => Request::Accept,
+        (Operation::CloseListener, []) => Request::CloseListener,
         (Operation::Connect, []) => Request::Connect,
         (Operation::Disconnect, []) => Request::Disconnect,
         (Operation::Send, [bytes]) => {

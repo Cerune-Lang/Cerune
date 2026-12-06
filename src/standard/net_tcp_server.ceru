@@ -1,0 +1,13 @@
+import "std:net::tcp" as tcp;
+
+pub fn listen(name: string) -> tcp::Outcome {
+    return __cerune_tcp_listen(name);
+}
+
+pub fn accept(name: string) -> tcp::Outcome {
+    return __cerune_tcp_accept(name);
+}
+
+pub fn close_listener(name: string) -> tcp::Outcome {
+    return __cerune_tcp_close_listener(name);
+}

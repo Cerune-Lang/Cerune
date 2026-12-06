@@ -91,6 +91,9 @@ fn echo_exchange(command: &mut Command, reply: Reply) {
     peer.join().unwrap();
 }
 
+#[path = "tcp_client/server.rs"]
+mod server;
+
 #[path = "tcp_client/generated.rs"]
 mod generated;
 
@@ -113,7 +116,7 @@ fn omitted_configuration_returns_unregistered_in_every_executor() {
 }
 
 #[test]
-fn receive_report_points_to_the_same_cerune_call_on_every_route() {
+fn tcp_report_points_to_the_same_cerune_call_on_every_route() {
     use cerune_lang::{
         mir,
         runtime::{self, files, input, net, output},
@@ -124,84 +127,93 @@ fn receive_report_points_to_the_same_cerune_call_on_every_route() {
     use runtime::process::linux::Linux as Backend;
     #[cfg(windows)]
     use runtime::process::windows::Windows as Backend;
-    let call = "tcp::receive_exact(\"unregistered\", 17u64)";
-    let source = format!("import \"std:net::tcp\" as tcp;\nx: = {call};\nprint(x.status);");
-    let hir = cerune_lang::compile_to_ir(&source).unwrap();
-    let mir = mir::lower(&hir).unwrap();
-    let ssa = mir::ssa::construct(&mir).unwrap();
-    let vm = cerune_lang::bytecode::lower(&hir).unwrap();
-    let mut previous = None;
-    for route in 0..4 {
-        let mut network = net::Network::default();
-        let options = runtime::RunOptions {
-            call_depth_limit: 128.try_into().unwrap(),
-            trace_event_limit: None,
-        };
-        let mut stdin = input::Input::<std::io::Empty>::unconfigured();
-        let mut stdout = output::Output::new(Vec::new());
-        let mut files = files::Files::<files::Directory>::unconfigured();
-        let args = runtime::arguments::Arguments::unconfigured();
-        let mut resources = runtime::RunResources::<_, Backend>::new(&mut files, &args, None);
-        resources.network = Some(&mut network);
-        match route {
-            0 => cerune_lang::ir_executor::run_with_resources(
-                &hir,
-                &mut stdin,
-                &mut stdout,
-                resources,
-                options,
-            )
-            .0
-            .unwrap(),
-            1 => cerune_lang::mir_executor::run_with_resources(
-                &mir,
-                &mut stdin,
-                &mut stdout,
-                resources,
-                options,
-            )
-            .0
-            .unwrap(),
-            2 => cerune_lang::ssa_executor::run_with_resources(
-                &ssa,
-                &mut stdin,
-                &mut stdout,
-                resources,
-                options,
-            )
-            .0
-            .unwrap(),
-            _ => cerune_lang::run_bytecode_with_resources(
-                &vm,
-                &mut stdin,
-                &mut stdout,
-                resources,
-                options,
-            )
-            .0
-            .unwrap(),
+    for (module, call, operation, requested) in [
+        (
+            "std:net::tcp",
+            "tcp::receive_exact(\"unregistered\", 17u64)",
+            net::Operation::ReceiveExact,
+            17,
+        ),
+        (
+            "std:net::tcp::server",
+            "tcp::accept(\"unregistered\")",
+            net::Operation::Accept,
+            0,
+        ),
+    ] {
+        let source = format!("import \"{module}\" as tcp;\nx: = {call};\nprint(x.status);");
+        let hir = cerune_lang::compile_to_ir(&source).unwrap();
+        let mir = mir::lower(&hir).unwrap();
+        let ssa = mir::ssa::construct(&mir).unwrap();
+        let vm = cerune_lang::bytecode::lower(&hir).unwrap();
+        let mut previous = None;
+        for route in 0..4 {
+            let mut network = net::Network::default();
+            let options = runtime::RunOptions {
+                call_depth_limit: 128.try_into().unwrap(),
+                trace_event_limit: None,
+            };
+            let mut stdin = input::Input::<std::io::Empty>::unconfigured();
+            let mut stdout = output::Output::new(Vec::new());
+            let mut files = files::Files::<files::Directory>::unconfigured();
+            let args = runtime::arguments::Arguments::unconfigured();
+            let mut resources = runtime::RunResources::<_, Backend>::new(&mut files, &args, None);
+            resources.network = Some(&mut network);
+            match route {
+                0 => cerune_lang::ir_executor::run_with_resources(
+                    &hir,
+                    &mut stdin,
+                    &mut stdout,
+                    resources,
+                    options,
+                )
+                .0
+                .unwrap(),
+                1 => cerune_lang::mir_executor::run_with_resources(
+                    &mir,
+                    &mut stdin,
+                    &mut stdout,
+                    resources,
+                    options,
+                )
+                .0
+                .unwrap(),
+                2 => cerune_lang::ssa_executor::run_with_resources(
+                    &ssa,
+                    &mut stdin,
+                    &mut stdout,
+                    resources,
+                    options,
+                )
+                .0
+                .unwrap(),
+                _ => cerune_lang::run_bytecode_with_resources(
+                    &vm,
+                    &mut stdin,
+                    &mut stdout,
+                    resources,
+                    options,
+                )
+                .0
+                .unwrap(),
+            }
+            let report = *network.last_report().unwrap();
+            let span = report.origin.span;
+            assert_eq!(&source[span.start()..span.end()], call, "route {route}");
+            assert_eq!(
+                (
+                    report.operation,
+                    report.requested,
+                    report.transferred,
+                    report.failure
+                ),
+                (operation, requested, 0, Some(net::Failure::Unregistered))
+            );
+            if let Some(other) = previous {
+                assert_eq!(report, other);
+            }
+            previous = Some(report);
         }
-        let report = *network.last_report().unwrap();
-        let span = report.origin.span;
-        assert_eq!(&source[span.start()..span.end()], call, "route {route}");
-        assert_eq!(
-            (
-                report.operation,
-                report.requested,
-                report.transferred,
-                report.failure
-            ),
-            (
-                net::Operation::ReceiveExact,
-                17,
-                0,
-                Some(net::Failure::Unregistered)
-            )
-        );
-        if let Some(other) = previous {
-            assert_eq!(report, other);
-        }
-        previous = Some(report);
     }
 }
 
@@ -238,7 +250,12 @@ fn registered_tcp_dialog_checks_the_reply_even_when_stdout_matches() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let example = std::path::Path::new(EXAMPLE).parent().unwrap();
-    for name in ["Cerune.toml", "Cerune.permissions.toml", "echo.ceru"] {
+    for name in [
+        "Cerune.toml",
+        "Cerune.permissions.toml",
+        "echo.ceru",
+        "echo_server.ceru",
+    ] {
         fs::copy(example.join(name), root.join(name)).unwrap();
     }
     let fixture = include_str!("../examples/network/Cerune.test.toml").replace("\r\n", "\n");

@@ -25,3 +25,5 @@ WindowsとLinuxでは生成C・LLVM・QBE・WAT・Nativeも同じ試験用サー
 ```sh
 cerune project test --manifest examples/network/Cerune.toml --tests examples/network/Cerune.test.toml --allow-read examples/network
 ```
+
+[echo_server.ceru](echo_server.ceru) は待受け側の例です。2件の接続を順番に受け取り、届いたバイトを送り返します。[設定と実行手順](../../docs/design/tcp-client.ja.md#tcpの接続を受け付ける)

@@ -4,7 +4,8 @@
 
 enum cerune_tcp_operation_v1 {
     CERUNE_TCP_CONNECT = 1, CERUNE_TCP_SEND, CERUNE_TCP_RECEIVE,
-    CERUNE_TCP_RECEIVE_EXACT, CERUNE_TCP_DISCONNECT
+    CERUNE_TCP_RECEIVE_EXACT, CERUNE_TCP_DISCONNECT,
+    CERUNE_TCP_LISTEN, CERUNE_TCP_ACCEPT, CERUNE_TCP_CLOSE_LISTENER
 };
 typedef struct cerune_tcp_context_v1 cerune_tcp_context_v1;
 typedef struct { const uint8_t *data; uint64_t len; } cerune_tcp_bytes_v1;
@@ -30,7 +31,7 @@ typedef struct {
    Language outcomes, including timeout and early EOF, return ABI success. */
 uint32_t cerune_tcp_v1_create(uint64_t target, cerune_tcp_bytes_v1 config, cerune_tcp_context_v1 **out);
 void cerune_tcp_v1_destroy(cerune_tcp_context_v1 *ctx);
-/* Operations 1..5 are connect, send, receive, receive_exact and disconnect.
+/* Operations 1..8 are connect, send, receive, receive_exact, disconnect, listen, accept and close_listener.
    Capacity is counted in packed bytes. Querying it performs no socket I/O. */
 uint32_t cerune_tcp_v1_capacity(const cerune_tcp_context_v1 *ctx, uint64_t operation,
     cerune_tcp_bytes_v1 name, uint64_t count, uint64_t *capacity);

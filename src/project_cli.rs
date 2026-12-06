@@ -70,7 +70,7 @@ impl Application {
         }
         if tcp && policy.is_none() {
             return Err(
-                "project TCP connections require tcp-targets in Cerune.permissions.toml".into(),
+                "project TCP connections require declared TCP permissions in Cerune.permissions.toml".into(),
             );
         }
         if self.permissions_sha256.is_some() || (policy.is_some() && attaching) {
@@ -86,7 +86,7 @@ impl Application {
             if files && request.file_read.is_empty() && request.file_create.is_empty() {
                 return Err("application requests no runtime files".into());
             }
-            if tcp && request.tcp_targets.is_empty() {
+            if tcp && request.tcp_targets.is_empty() && request.tcp_listeners.is_empty() {
                 return Err("application requests no TCP targets".into());
             }
             if processes && request.process_targets.is_empty() {
@@ -440,6 +440,7 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
             for (label, names) in [
                 ("file-read", policy.requests.file_read),
                 ("file-create", policy.requests.file_create),
+                ("tcp-listener", policy.requests.tcp_listeners),
                 ("tcp-target", policy.requests.tcp_targets),
                 ("process-target", policy.requests.process_targets),
             ] {

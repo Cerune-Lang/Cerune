@@ -108,6 +108,9 @@ print(tcp::disconnect("{name}").status);"#
     );
     peer.join().unwrap();
 
+    emit(Path::new(super::server::EXAMPLE), &[]);
+    super::server::exchange(&mut run());
+
     let entry = budget_source(dir.path());
     emit(&entry, &["--array-heap-limit", "15"]);
     compare_budget(dir.path(), &entry, "emit-wat", run);
@@ -571,6 +574,22 @@ print(inspect(1,2,3,4,5,6,7,8));
         for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
             echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
         }
+    }
+
+    for flags in if extension == "o" {
+        vec![vec![], vec!["--ssa"]]
+    } else {
+        vec![vec![]]
+    } {
+        checked(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .args([emit, super::server::EXAMPLE])
+                .args(flags)
+                .args(["--target", &target, "-o"])
+                .arg(&artifact),
+        );
+        link(&artifact, &executable, None);
+        super::server::exchange(Command::new(&executable).arg("--cerune-runtime-v1"));
     }
 
     // A two-byte receive needs 16 logical array bytes. With only 15,

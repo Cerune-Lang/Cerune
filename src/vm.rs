@@ -1124,7 +1124,11 @@ fn execute_until_event(
             } => {
                 use crate::runtime::net::{Operation, language};
                 let n = match operation {
-                    Operation::Connect | Operation::Disconnect => 1,
+                    Operation::Connect
+                    | Operation::Disconnect
+                    | Operation::Listen
+                    | Operation::Accept
+                    | Operation::CloseListener => 1,
                     _ => 2,
                 };
                 let base = at_instruction(

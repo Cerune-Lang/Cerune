@@ -111,3 +111,33 @@ cerune release native echo-build -o echo-release
 ```
 
 `echo-build/link-plan.json` lists the inputs and arguments passed to Clang. `echo-release/runtime-requirements.json` records the linked bytes under `tcp_runtime.archive.sha256`. For a program using both TCP and subprocesses, pass a library containing both ABIs to `--tcp-runtime` and `--process-runtime`. The linker receives that file once.
+
+## Accept incoming TCP connections
+
+[echo_server.ceru](../../examples/network/echo_server.ceru) accepts two peers in succession and echoes the bytes each sends. Save the following as `listener.json`, choosing an available loopback port.
+
+```json
+{
+  "schema": "cerune-tcp-config-v2",
+  "endpoints": [],
+  "listeners": [
+    {"name": "inbox", "address": "127.0.0.1:7000", "timeout_ms": 10000,
+     "send_bytes": 4, "receive_bytes": 4}
+  ]
+}
+```
+
+```sh
+cerune run examples/network/echo_server.ceru --tcp-config listener.json
+```
+
+| Call | Result |
+| --- | --- |
+| `server::listen("inbox")` | Starts listening at the configured address. Repeating the call keeps the listener and returns `Ok`. |
+| `server::accept("inbox")` | Accepts one peer. A timeout returns `TimedOut` and leaves the listener ready for another call. Before listening it returns `NotConnected`. While a peer is active it returns `AlreadyConnected`. |
+| `tcp::receive_exact`, `tcp::send`, `tcp::disconnect` | Exchange data with the accepted peer using the same name. After disconnecting, the program can accept the next peer. |
+| `server::close_listener("inbox")` | Stops listening. An accepted connection remains usable until disconnect. Closing an already closed listener returns `Ok`. |
+
+Import `std:net::tcp::server` as `server` and `std:net::tcp` as `tcp`. A v2 configuration lists both outbound `endpoints` and inbound `listeners`. Names must be unique across both lists. Listening on an outbound name returns `PermissionDenied`. A registered application declares incoming names under `tcp-listeners` in `Cerune.permissions.toml`. The operator supplies the permissions file's SHA-256 when running it. Loading the configuration only registers names. The first `listen` opens the port.
+
+`emit-ir` shows `tcp.listen`, `tcp.accept` and `tcp.close_listener`. Reports number outbound endpoints first, followed by listeners in declaration order. Listener operations report zero requested and transferred bytes.
