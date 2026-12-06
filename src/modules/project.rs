@@ -16,6 +16,12 @@ pub trait ProjectInput {
     fn open(&self, path: &Path, entry: bool) -> io::Result<File>;
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ProjectRoot {
+    Executable,
+    Library,
+}
+
 pub struct ProjectChecker<'a> {
     files: &'a dyn ProjectInput,
     budget: SourceBudget,
@@ -31,9 +37,21 @@ impl<'a> ProjectChecker<'a> {
         self.load_checked(entry).map(|_| ())
     }
 
+    pub fn check_library(&mut self, entry: &Path) -> Result<(), String> {
+        self.load_root(entry, ProjectRoot::Library).map(|_| ())
+    }
+
     pub fn load_checked(&mut self, entry: &Path) -> Result<super::Compilation, String> {
-        let c = load_file(entry, SourceAccess::Project(self.files), &mut self.budget)
-            .map_err(|e| e.render())?;
+        self.load_root(entry, ProjectRoot::Executable)
+    }
+
+    fn load_root(&mut self, entry: &Path, root: ProjectRoot) -> Result<super::Compilation, String> {
+        let c = load_file(
+            entry,
+            SourceAccess::Project(self.files, root),
+            &mut self.budget,
+        )
+        .map_err(|e| e.render())?;
         crate::semantic::check(&c.program).map_err(|e| c.render(&e))?;
         Ok(c)
     }
@@ -43,9 +61,13 @@ pub(super) fn validate_module(module: &Module, entry: bool) -> Result<(), Diagno
     let mut found = false;
     for item in &module.program.items {
         match item {
-            Item::Statement(s) if entry => {
+            Item::Statement(s) => {
                 return Err(Diagnostic::new(
-                    "project entry cannot contain top-level statements",
+                    if entry {
+                        "project entry cannot contain top-level statements"
+                    } else {
+                        "project library cannot contain top-level statements"
+                    },
                     s.span,
                 ));
             }

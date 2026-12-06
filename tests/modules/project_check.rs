@@ -117,3 +117,53 @@ fn links_cannot_import_an_entry_or_read_an_undeclared_file() {
     symlink("../outside/bad.ceru", w.0.join("src/alias.ceru")).unwrap();
     rejects(&w, "outside declared roots");
 }
+
+#[test]
+fn library_targets_check_their_own_source_and_supply_public_functions_to_apps() {
+    let w = Workspace::new();
+    let manifest = include_str!("../../examples/project_library/Cerune.toml");
+    let library = include_str!("../../examples/project_library/src/degrees.ceru");
+    w.put("Cerune.toml", manifest);
+    w.put("src/degrees.ceru", library);
+    w.put(
+        "src/weather.ceru",
+        include_str!("../../examples/project_library/src/weather.ceru"),
+    );
+    let out = check(&w);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let run = |name: &str| {
+        w.cli(
+            "project",
+            Path::new("run"),
+            &[name, "--manifest", "Cerune.toml", "--allow-read", "."],
+        )
+    };
+    let app = run("weather");
+    assert!(
+        app.status.success(),
+        "{}",
+        String::from_utf8_lossy(&app.stderr)
+    );
+    assert_eq!(app.stdout, b"68\n");
+    let lib = run("degrees");
+    assert!(!lib.status.success());
+    assert!(String::from_utf8_lossy(&lib.stderr).contains("expected application"));
+
+    w.put(
+        "Cerune.toml",
+        manifest.split("[targets.weather]").next().unwrap(),
+    );
+    assert!(check(&w).status.success());
+    for (source, reason) in [
+        ("fn main() -> void {}", "library cannot declare main"),
+        ("print(1);", "library cannot contain top-level statements"),
+        ("pub fn broken() -> i64 { return missing; }", "missing"),
+    ] {
+        w.put("src/degrees.ceru", source);
+        rejects(&w, reason);
+    }
+}

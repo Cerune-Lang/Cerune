@@ -1,0 +1,15 @@
+schema = 1
+
+[project]
+name = "temperature"
+
+[sources]
+roots = ["src"]
+
+[targets.degrees]
+kind = "library"
+entry = "src/degrees.ceru"
+
+[targets.weather]
+kind = "application"
+entry = "src/weather.ceru"

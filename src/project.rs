@@ -87,9 +87,13 @@ pub fn check_targets(manifest: &Path, grant: &Path) -> Result<TargetList, String
     let files = authorized_files(manifest, grant, &list)?;
     let mut checker = cerune_lang::modules::ProjectChecker::new(&files);
     for (name, target) in &list.targets {
-        checker
-            .check(Path::new(&target.entry))
-            .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
+        let entry = Path::new(&target.entry);
+        if target.kind == "library" {
+            checker.check_library(entry)
+        } else {
+            checker.check(entry)
+        }
+        .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
     }
     Ok(list)
 }
@@ -107,12 +111,8 @@ fn authorized_files(
     if parent.canonicalize().map_err(|e| e.to_string())? != directory {
         return Err("--allow-read must identify the directory containing the manifest".into());
     }
-    files::ProjectFiles::new(
-        &directory,
-        &list.roots,
-        list.targets.values().map(|t| t.entry.as_str()),
-    )
-    .map_err(|e| format!("project sources: {e}"))
+    files::ProjectFiles::new(&directory, &list.roots, list.targets.values())
+        .map_err(|e| format!("project sources: {e}"))
 }
 
 pub fn manifest_directory(manifest: &Path) -> &Path {
@@ -230,7 +230,7 @@ pub fn read_targets(path: &Path) -> Result<TargetList, String> {
         }
         if !matches!(
             target.kind.as_str(),
-            "application" | "example" | "test" | "experiment"
+            "application" | "example" | "test" | "experiment" | "library"
         ) {
             return Err(format!("unsupported kind for target {name}"));
         }

@@ -160,19 +160,19 @@ pub fn load_with_limits(entry: &Path, limits: LoadLimits) -> Result<Compilation,
 enum SourceAccess<'a> {
     Standalone,
     Memory,
-    Project(&'a dyn ProjectInput),
+    Project(&'a dyn ProjectInput, project::ProjectRoot),
 }
 
 impl SourceAccess<'_> {
     fn resolve(self, path: &Path) -> std::io::Result<PathBuf> {
         match self {
-            Self::Project(files) => files.resolve(path),
+            Self::Project(files, _) => files.resolve(path),
             _ => fs::canonicalize(path),
         }
     }
     fn open(self, path: &Path, entry: bool) -> std::io::Result<fs::File> {
         match self {
-            Self::Project(files) => files.open(path, entry),
+            Self::Project(files, _) => files.open(path, entry),
             Self::Standalone => fs::File::open(path),
             Self::Memory => Err(std::io::Error::other("file input unavailable")),
         }
@@ -207,8 +207,8 @@ fn load_file(
             }
         }
         let module = parser::parse_module(tokens)?;
-        if matches!(access, SourceAccess::Project(_)) {
-            project::validate_module(&module, true)?;
+        if let SourceAccess::Project(_, root) = access {
+            project::validate_module(&module, matches!(root, project::ProjectRoot::Executable))?;
         }
         if !modular {
             let declarations = declarations::private_functions(&module.program);
@@ -420,7 +420,7 @@ fn visit(
             let name = path.to_string_lossy().into_owned();
             let id = sources.add(name, text);
             let module = parser::parse_module(lexer::lex_source(sources.get(id).unwrap())?)?;
-            if matches!(access, SourceAccess::Project(_)) {
+            if matches!(access, SourceAccess::Project(..)) {
                 project::validate_module(&module, false)?;
             }
             if let Some(statement) = module.program.items.iter().find_map(|item| {

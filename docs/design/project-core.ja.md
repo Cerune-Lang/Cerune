@@ -30,7 +30,7 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 ## 設定の書き方
 
 - `schema = 1`、`[project].name`、`[sources].roots`、1件以上の `[targets.<名前>]` を指定します。プロジェクト名とターゲット名にはASCII英数字、ハイフン、アンダースコアが使えます。`project.version` は任意の文字列、`project.default-target` は登録済みの名前です。どちらも省略できます。
-- 各ターゲットには `kind`（`application`、`example`、`experiment`、`test`）と `entry` を書きます。入口はルート内の `.ceru` の相対パスです。区切りは `/`。ルートに `.` を指定すると設定ファイルのディレクトリを表します。ルートや入口の表記の重複、親をたどるパス、未対応のキーはエラーになります。
+- 各ターゲットには `kind`（`application`、`example`、`experiment`、`test`、`library`）と `entry` を書きます。入口はルート内の `.ceru` の相対パスです。区切りは `/`。ルートに `.` を指定すると設定ファイルのディレクトリを表します。ルートや入口の表記の重複、親をたどるパス、未対応のキーはエラーになります。
 - 一覧が示すのは設定に書かれた内容です。ソースがまだ存在しなくても表示できます。実ファイルと `main` の検査には `project check` を使います。実行に使えるファイルや外部ツールの許可は、実行する人が指定します。
 
 ## 全ターゲットを実行前に検査する
@@ -43,13 +43,22 @@ cerune project check --manifest examples/project/Cerune.toml --allow-read exampl
 
 | 調べる場所 | 確認する内容 |
 | --- | --- |
-| 各入口 | 非公開の `fn main() -> void` が1つあり、トップレベルの実行文がないこと |
-| import先 | 直接・間接の参照先が登録済み入口でなく、共有モジュールが `main` を宣言していないこと |
+| 実行するターゲットの入口 | 非公開の `fn main() -> void` が1つあり、トップレベルの実行文がないこと |
+| ライブラリと import 先 | 関数・型・定数と import を記述できる。実行するターゲットの入口への参照、`main` の宣言、トップレベル実行文はエラー |
 | ソースファイル | ディレクトリハンドルを基準にリンクを解決し、宣言ルート内の通常ファイルを開くこと。複数のハードリンクを持つソースと、同じ実ファイルを指す入口の重複はエラー |
 
 全ターゲットが通ると名前と入口を表示します。`--json` で `cerune-project-check-v1` の結果を取得できます。失敗時は標準エラーへ理由を表示し、終了コード1を返します。ソースの読込み上限は1ファイル8 MiB、1回の検査全体で64 MiB・1,024ファイル読込みです。共通ファイルを別のターゲットから読み直した場合も数えます。
 
 この検査が対象とするのは登録した各入口と、そこから到達できるソースです。未参照ファイルの棚卸しや、検査後に変更されたソースの照合は今後の課題です。実行例や外部ツールを起動する権限は別の操作で指定します。
+
+### ライブラリを登録する
+
+[温度変換の例](../../examples/project_library/Cerune.toml)では、`degrees` を `kind = "library"` として登録しています。`project check` は、まだアプリから呼ばれていないライブラリも型検査します。同じプロジェクトのアプリは相対 import で `pub fn fahrenheit` を呼べます。`examples/project_library` に移動して次のコマンドを実行すると、摂氏20度を華氏に換算して `68` を表示します。
+
+```sh
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project run weather --manifest Cerune.toml --allow-read .
+```
 
 ## 登録名でアプリを起動する
 

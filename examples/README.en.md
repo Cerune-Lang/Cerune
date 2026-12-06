@@ -8,6 +8,7 @@ Normal examples are the `.ceru` files in this directory.
 | --- | --- |
 | This directory | Standalone programs; included in the batch runner |
 | [Project entries](../docs/design/project-core.en.md) | List a product and its test, then call a shared function from either entry |
+| [Temperature library](project_library/Cerune.toml) | Check the `degrees` library and run `weather` to convert 20 °C to 68 °F. |
 | [Line byte count and release plan](project_line_size/Cerune.release.toml) | Feed `桜\r\n` to `line-size` and count five bytes including the line ending. [Read the plan](../docs/design/project-core.en.md) |
 | [recursion](recursion/README.en.md) | Direct/mutual recursion, generic reuse, owned values and depth limits |
 | [call_frames](call_frames/README.en.md) | Nested calls, independent copies, early returns, and observable WAT invocation storage |
