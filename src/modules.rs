@@ -27,6 +27,8 @@ pub struct Compilation {
     entry: SourceId,
     declarations: Vec<FunctionDeclaration>,
     pub modular: bool,
+    /// SHA-256 of the dependency lock verified for this project compilation.
+    pub dependency_lock_sha256: Option<String>,
 }
 
 impl Compilation {
@@ -170,10 +172,10 @@ impl SourceAccess<'_> {
             _ => fs::canonicalize(path),
         }
     }
-    fn open(self, path: &Path, entry: bool) -> std::io::Result<fs::File> {
+    fn reader(self, path: &Path, entry: bool) -> std::io::Result<Box<dyn std::io::Read>> {
         match self {
-            Self::Project(files, _) => files.open(path, entry),
-            Self::Standalone => fs::File::open(path),
+            Self::Project(files, _) => files.reader(path, entry),
+            Self::Standalone => Ok(Box::new(fs::File::open(path)?)),
             Self::Memory => Err(std::io::Error::other("file input unavailable")),
         }
     }
@@ -190,7 +192,7 @@ fn load_file(
         let path = access.resolve(entry).map_err(|e| {
             Diagnostic::without_span(format!("failed to read {}: {e}", entry.display()))
         })?;
-        let text = budget.read(|| access.open(&path, true)).map_err(|e| {
+        let text = budget.read(|| access.reader(&path, true)).map_err(|e| {
             Diagnostic::without_span(format!("failed to read {}: {e}", entry.display()))
         })?;
         let id = sources.add(entry.to_string_lossy(), text);
@@ -228,6 +230,7 @@ fn load_file(
     })();
     match result {
         Ok((program, declarations, modular)) => Ok(Compilation {
+            dependency_lock_sha256: None,
             declarations,
             sources,
             program,
@@ -425,7 +428,7 @@ fn visit(
             }
             target
         } else {
-            let text = budget.read(|| access.open(&path, false)).map_err(|e| {
+            let text = budget.read(|| access.reader(&path, false)).map_err(|e| {
                 Diagnostic::new(format!("cannot import `{}`: {e}", import.path), import.span)
             })?;
             // リンク名側の親へ結び付けず、診断も実際に読んだファイルを指します。
@@ -522,6 +525,7 @@ pub fn from_source(text: &str) -> Result<Compilation, LoadError> {
     })();
     match result {
         Ok((program, declarations, modular)) => Ok(Compilation {
+            dependency_lock_sha256: None,
             declarations,
             sources,
             program,

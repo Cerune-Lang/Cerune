@@ -24,6 +24,8 @@ pub struct Project {
     pub name: String,
     pub version: Option<String>,
     pub default_target: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lock_dependencies: bool,
 }
 
 #[derive(Deserialize)]
@@ -101,6 +103,36 @@ fn authorized_files(
     grant: &Path,
     list: &TargetList,
 ) -> Result<dependencies::ProjectSources, String> {
+    let mut sources = project_sources(manifest, grant, list)?;
+    if list.project.lock_dependencies {
+        sources.verify_lock()?;
+    }
+    Ok(sources)
+}
+
+#[cfg(any(unix, windows))]
+pub fn write_dependency_lock(manifest: &Path, grant: &Path, output: &Path) -> Result<(), String> {
+    use std::io::Write;
+
+    let list = read_targets(manifest)?;
+    let sources = project_sources(manifest, grant, &list)?;
+    let bytes = sources.generate_lock()?;
+    let mut file =
+        tempfile::NamedTempFile::new_in(manifest_directory(output)).map_err(|e| e.to_string())?;
+    file.write_all(&bytes)
+        .and_then(|()| file.flush())
+        .map_err(|e| e.to_string())?;
+    file.persist_noclobber(output)
+        .map_err(|e| format!("could not save new dependency lock: {e}"))?;
+    Ok(())
+}
+
+#[cfg(any(unix, windows))]
+fn project_sources(
+    manifest: &Path,
+    grant: &Path,
+    list: &TargetList,
+) -> Result<dependencies::ProjectSources, String> {
     let parent = manifest_directory(manifest);
     let directory = grant
         .canonicalize()
@@ -125,6 +157,9 @@ impl TargetList {
     }
 
     pub fn record_dependencies(&self, plan: &mut serde_json::Value) {
+        if self.project.lock_dependencies {
+            plan["dependency_lock"] = serde_json::json!("Cerune.lock");
+        }
         if !self.dependencies.is_empty() {
             plan["dependencies"] = serde_json::json!(self.dependencies);
         }
@@ -170,12 +205,14 @@ impl TargetList {
         let files = authorized_files(manifest, grant, self)?;
         let mut checker = crate::modules::ProjectChecker::new(&files);
         let entry = Path::new(&target.entry);
-        if target.kind == "library" {
+        let mut compilation = if target.kind == "library" {
             checker.load_library(entry)
         } else {
             checker.load_checked(entry)
         }
-        .map_err(|e| format!("target {name} ({}): {e}", target.entry))
+        .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
+        compilation.dependency_lock_sha256 = files.lock_sha256;
+        Ok(compilation)
     }
 
     #[cfg(not(any(unix, windows)))]

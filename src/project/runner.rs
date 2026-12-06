@@ -45,6 +45,8 @@ impl Status {
 pub(super) struct Outcome {
     status: Status,
     pub(super) source_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) dependency_lock_sha256: Option<String>,
     termination: Option<String>,
     stdout_bytes: Option<u64>,
     first_difference: Option<u64>,
@@ -61,6 +63,7 @@ impl Outcome {
         Self {
             status,
             source_sha256: None,
+            dependency_lock_sha256: None,
             termination: None,
             stdout_bytes: None,
             first_difference: None,
@@ -107,6 +110,7 @@ pub fn worker(
         let source = list.load_target(manifest, grant, &planned.case.target)?;
         let mut outcome = execute::run(&source, &planned.case, *route)?;
         outcome.source_sha256 = Some(super::source_sha256(&source));
+        outcome.dependency_lock_sha256 = source.dependency_lock_sha256;
         Ok(outcome)
     };
     let outcome = run().unwrap_or_else(|e: String| Outcome::incomplete(Status::Error, e));
@@ -299,6 +303,7 @@ pub fn suite(
     let mut results = BTreeMap::new();
     let mut passed = true;
     let mut sources = BTreeMap::new();
+    let mut dependency_lock = None;
     let filtered = selection.case.is_some() || selection.route.is_some();
     let expanded = filtered || plan.tests.values().any(|p| p.case.routes.is_some());
     let registered_runs: usize = plan
@@ -324,6 +329,12 @@ pub fn suite(
             }
             selected_runs += 1;
             let mut outcome = workers.run(name, route);
+            if let Some(hash) = &outcome.dependency_lock_sha256
+                && dependency_lock.get_or_insert_with(|| hash.clone()) != hash
+            {
+                outcome.status = Status::Error;
+                outcome.diagnostic = Some("dependency lock changed between runs".into());
+            }
             if let Some(stamp) = &outcome.source_sha256
                 && sources
                     .entry(&planned.case.target)

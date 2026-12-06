@@ -36,6 +36,12 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
     {
         return Err("expected a native project verification receipt".into());
     }
+    let lock_hash = &receipt["candidate"]["dependency_lock_sha256"];
+    match receipt["plan"]["source_read"]["dependency_lock"].as_str() {
+        Some("Cerune.lock") if lock_hash.as_str().is_some_and(is_digest) => (),
+        None if lock_hash.is_null() => (),
+        _ => return Err("invalid dependency lock in verification receipt".into()),
+    }
     let c: Candidate = serde_json::from_value(receipt["candidate"].clone())
         .map_err(|e| format!("invalid recorded candidate: {e}"))?;
     if !receipt["test_plan_sha256"].as_str().is_some_and(is_digest) {
@@ -100,6 +106,8 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
                 || result["stop"] != expected["stop"]
                 || result["stdout_bytes"] != bytes
                 || result.get("first_difference") != Some(&Value::Null)
+                || result["dependency_lock_sha256"]
+                    != receipt["candidate"]["dependency_lock_sha256"]
                 || !result["source_sha256"].as_str().is_some_and(is_digest)
                 || (case["target"] == c.application && result["source_sha256"] != c.source_sha256)
             {

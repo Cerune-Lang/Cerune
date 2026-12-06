@@ -264,6 +264,7 @@ fn verifies_required_routes_and_replays_native_applications() {
         } else if app == "report" {
             &[
                 "src/main.ceru",
+                "Cerune.lock",
                 "packages/temperature/Cerune.toml",
                 "packages/temperature/src/degrees.ceru",
                 "packages/temperature/src/scale.ceru",
@@ -277,7 +278,12 @@ fn verifies_required_routes_and_replays_native_applications() {
         {
             let dest = root.join(name);
             fs::create_dir_all(dest.parent().unwrap()).unwrap();
-            fs::copy(fixture.join(name), dest).unwrap();
+            let source = if app == "report" && name == "Cerune.toml" {
+                "Cerune.locked.toml"
+            } else {
+                name
+            };
+            fs::copy(fixture.join(source), dest).unwrap();
         }
         let built = root.join("built");
         success(&output(
@@ -310,12 +316,34 @@ fn verifies_required_routes_and_replays_native_applications() {
                 report["plan"]["source_read"]["dependencies"]["units"]["path"],
                 "packages/temperature"
             );
+            let hash = &candidate["dependency_lock_sha256"];
+            assert_eq!(hash.as_str().unwrap().len(), 64);
+            assert_eq!(hash, &record["project"]["dependency_lock_sha256"]);
+            assert!(
+                observed
+                    .iter()
+                    .all(|r| &r["result"]["dependency_lock_sha256"] == hash)
+            );
+            let lock = root.join("Cerune.lock");
+            let saved = fs::read(&lock).unwrap();
+            let mut reformatted = saved.clone();
+            reformatted.push(b'\n');
+            fs::write(&lock, reformatted).unwrap();
+            let stale_lock = verify_project(root, "stale-lock.json", &[]);
+            assert!(!stale_lock.status.success());
+            assert!(
+                String::from_utf8_lossy(&stale_lock.stderr).contains("dependency lock differs")
+            );
+            assert!(!root.join("stale-lock.json").exists());
+            fs::write(lock, saved).unwrap();
             let library = root.join("packages/temperature/src/scale.ceru");
             let unchanged_calculation = format!("{}\n", fs::read_to_string(&library).unwrap());
             fs::write(library, unchanged_calculation).unwrap();
             let stale = verify_project(root, "stale.json", &[]);
             assert!(!stale.status.success());
-            assert!(String::from_utf8_lossy(&stale.stderr).contains("different sources"));
+            assert!(
+                String::from_utf8_lossy(&stale.stderr).contains("Cerune.lock mismatch in sources")
+            );
             assert!(!root.join("stale.json").exists());
             continue;
         }
