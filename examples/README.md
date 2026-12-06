@@ -10,6 +10,7 @@
 | [プロジェクトの入口](../docs/design/project-core.ja.md) | 製品とテストの入口を一覧にして、同じ関数を2つのプログラムから呼ぶ |
 | [別プロジェクトのライブラリを使う](project_dependencies/Cerune.toml) | `pkg:units::degrees` の温度変換を4経路でテストし、Native 配布物の展開後も `68` を確認する。 [Git の固定コミットを使う例](project_dependencies/Cerune.git.toml)。 |
 | [温度変換ライブラリ](project_library/Cerune.toml) | `degrees` を検査し、アプリ `weather` から呼び出して摂氏20度を華氏68度に換算する。 |
+| [テストする経路と順番](project/Cerune.matrix.toml) | カウンタの桁あふれを SSA と HIR で、引数 `-2` を VM で試す。 |
 | [行のバイト数と配布計画](project_line_size/Cerune.release.toml) | `line-size` に `桜\r\n` を渡し、改行を含む5バイトを数える。[計画の読み方](../docs/design/project-core.ja.md) |
 | [recursion](recursion/README.md) | 直接・相互再帰、genericの再利用、所有値と深さ上限 |
 | [call_frames](call_frames/README.md) | 入れ子呼出し、コピーの独立性、早期return、WATの呼出し領域を観測 |
@@ -95,6 +96,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | --- | --- | --- | --- |
 | `f32` | 32ビット浮動小数点 | [floating_point.ceru](floating_point.ceru)、[logistic_map.ceru](logistic_map.ceru) | `f64`との丸め・計算結果の違い |
 | `f64` | 64ビット浮動小数点 | [floating_point.ceru](floating_point.ceru)、[small_values.ceru](small_values.ceru) | 小さい値の表示と計算時の丸め。型情報のない浮動小数点は`f64` |
+
+[10進文字列の読取り](float_parsing/values.ceru)では、f32 のちょうど中間にある2つの値を丸め、負のゼロ・範囲超過・書式不正の結果も表示します。
 
 [measurement_statistics.ceru](measurement_statistics.ceru)と[normalized_histogram.ceru](normalized_histogram.ceru)では整数と浮動小数点を行き来します。`convert<T>`は値を保てる場合だけ成功します。`trunc<T>`は小数部分をゼロ方向へ切り捨てます。通常の浮動小数点演算で生じる丸めとは別の規則です。
 

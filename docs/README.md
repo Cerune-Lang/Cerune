@@ -31,6 +31,7 @@
 - [optional letとソース整形](design/formatting.ja.md)
 - [コンパイル時定数](design/constants.ja.md)
 - [明示的な整数読取り](design/integer-parsing.ja.md)
+- [10進文字列を f32・f64 として読む](design/float-parsing.ja.md)
 - [浮動小数点演算の丸めと経路比較](design/float-rounding.ja.md)
 - [丸め方と飽和](design/rounding-conversions.ja.md)
 - [小数部分の切り捨て](design/truncating-conversions.ja.md)

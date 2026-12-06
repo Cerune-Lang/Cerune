@@ -1,0 +1,8 @@
+import "std:num::float" as num;
+
+print(num::parse_f64("-12.5e1"));
+print(num::parse_f32("16777217"));
+print(num::parse_f32("16777219"));
+print(num::parse_f64("-0.0"));
+print(num::parse_f64("1e309"));
+print(num::parse_f32("1.2.3"));

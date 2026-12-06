@@ -123,13 +123,8 @@ pub(super) fn finish(out: &mut NativeProgram, arguments: bool, files: bool, proc
     } else {
         "main"
     };
-    for symbol in &mut out.program.symbols {
-        if symbol.linkage == Linkage::Global && symbol.name == entry {
-            symbol.name = "cerune_trace_v1_program".into();
-        } else if symbol.linkage == Linkage::External && symbol.name == "_Exit" {
-            symbol.name = "cerune_trace_v1_exit".into();
-        }
-    }
+    out.rename_symbol(entry, "cerune_trace_v1_program", Linkage::Global);
+    out.rename_symbol("_Exit", "cerune_trace_v1_exit", Linkage::External);
     out.synthetic();
     out.push(EntryKind::Section(Section::ReadOnlyData));
     for (name, used) in [
