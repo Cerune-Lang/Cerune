@@ -30,8 +30,17 @@ Choose a new directory under an existing parent. The CLI writes `src`, `tests`, 
 ## Manifest fields
 
 - Supply `schema = 1`, `[project].name`, `[sources].roots`, and at least one `[targets.<name>]`. Project and target names use ASCII letters, digits, hyphens, and underscores. Optional `project.version` is a string. Optional `project.default-target` names a declared target.
-- Each target has a `kind` (`application`, `example`, `experiment`, or `test`) and an `entry`. Entries are relative `.ceru` paths inside a declared root. Use `/` between components and the root `.` for the manifest directory itself. Duplicate root or entry spellings, parent components, and unsupported keys produce errors.
+- Each target has a `kind` (`application`, `example`, `experiment`, `test`, or `library`) and an `entry`. Entries are relative `.ceru` paths inside a declared root. Use `/` between components and the root `.` for the manifest directory itself. Duplicate root or entry spellings, parent components, and unsupported keys produce errors.
 - Listing describes declarations even when the sources do not exist yet. Use `project check` to check files, imports, and entry declarations. The caller supplies permission to access files or tools at execution time.
+
+### Register a library
+
+The [temperature project](../../examples/project_library/Cerune.toml) declares `degrees` with `kind = "library"`. `project check` type-checks a registered library even before any application uses it. An application in the same project can import it by relative path and call its `pub fn fahrenheit`. From `examples/project_library`, run the following commands to convert 20 °C to Fahrenheit. The application prints `68`.
+
+```sh
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project run weather --manifest Cerune.toml --allow-read .
+```
 
 ## Check all targets before execution
 
@@ -43,8 +52,8 @@ Pass the manifest directory to `--allow-read` to authorize reading sources under
 
 | Location | Check |
 | --- | --- |
-| Each entry | Exactly one private `fn main() -> void` and no top-level executable statements |
-| Imports | Direct and transitive imports cannot name a registered entry; a shared module cannot declare `main` |
+| Executable target entries | Exactly one private `fn main() -> void` and no top-level executable statements |
+| Libraries and imports | May declare functions, types, constants and imports. Importing an executable target entry, declaring `main`, or using a top-level executable statement produces an error. |
 | Filesystem sources | Directory-relative handles restrict reads to regular files under declared roots. Multiple hard links to a source and duplicate physical entries produce errors. |
 
 On success the command prints each target and entry. Append `--json` for a `cerune-project-check-v1` result. Errors go to stderr with exit status 1. Reads have an 8 MiB per-file limit and a shared budget of 64 MiB and 1,024 file reads per invocation. Reading a shared module for another target counts again.

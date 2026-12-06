@@ -8,10 +8,15 @@ use std::{
 };
 
 use cerune_lang::modules::ProjectInput;
+struct RegisteredEntry {
+    path: PathBuf,
+    library: bool,
+}
+
 pub(super) struct ProjectFiles {
     directory: Dir,
     roots: Vec<(PathBuf, Dir)>,
-    entries: HashMap<(u64, u64), PathBuf>,
+    entries: HashMap<(u64, u64), RegisteredEntry>,
 }
 
 impl ProjectFiles {
@@ -19,7 +24,7 @@ impl ProjectFiles {
     pub fn new<'a>(
         directory: &Path,
         roots: &[String],
-        entries: impl Iterator<Item = &'a str>,
+        targets: impl Iterator<Item = &'a super::Target>,
     ) -> io::Result<Self> {
         let directory = Dir::open_ambient_dir(directory, cap_std::ambient_authority())?;
         let mut files = ProjectFiles {
@@ -37,13 +42,18 @@ impl ProjectFiles {
             }
             files.roots.push((path, dir));
         }
-        for entry in entries {
+        for target in targets {
+            let entry = &target.entry;
             let path = files.directory.canonicalize(entry)?;
             let (_, id) = files.open_regular(&path)?;
-            if let Some(other) = files.entries.insert(id, path) {
+            let registered = RegisteredEntry {
+                path,
+                library: target.kind == "library",
+            };
+            if let Some(other) = files.entries.insert(id, registered) {
                 return Err(io::Error::other(format!(
                     "duplicate physical entry: {entry} and {}",
-                    other.display()
+                    other.path.display()
                 )));
             }
         }
@@ -90,8 +100,10 @@ impl ProjectInput for ProjectFiles {
     fn open(&self, path: &Path, entry: bool) -> io::Result<File> {
         let (file, id) = self.open_regular(path)?;
         match (entry, self.entries.get(&id)) {
-            (false, Some(_)) => Err(io::Error::other("cannot import a project entry")),
-            (true, registered) if registered.is_none_or(|registered| registered != path) => {
+            (false, Some(registered)) if !registered.library => {
+                Err(io::Error::other("cannot import a project entry"))
+            }
+            (true, registered) if registered.is_none_or(|registered| registered.path != path) => {
                 Err(io::Error::other("project entry changed since registration"))
             }
             _ => Ok(file),
