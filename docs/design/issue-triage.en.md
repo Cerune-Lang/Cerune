@@ -2,11 +2,11 @@
 
 [日本語](issue-triage.ja.md) · [Roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-[#337](https://github.com/Cerune-Lang/Cerune/issues/337) and [#371](https://github.com/Cerune-Lang/Cerune/issues/371) are complete. Each of the 36 open Cerune issues appears once below. These are proposed updates. Link working examples and remaining tasks from parent issues to avoid duplicate implementation requests.
+[#337](https://github.com/Cerune-Lang/Cerune/issues/337) and [#371](https://github.com/Cerune-Lang/Cerune/issues/371) are complete. Each of the 36 issues open at the start of the review appears once below. These are proposed updates. Link working examples and remaining tasks from parent issues to avoid duplicate implementation requests.
 
 | Issue | Status | Suggested update |
 | --- | --- | --- |
-| [#456](https://github.com/Cerune-Lang/Cerune/issues/456) | Prototype. Repolarium | Check borrowing and copying in the [Git status example](../../examples/repolarium/README.en.md). Revisit standardization after a second use case. |
+| [#456](https://github.com/Cerune-Lang/Cerune/issues/456) | Verified in Repolarium | Complete the prototype with the [Git CLI and libgit2 comparison](https://github.com/Cerune-Lang/Repolarium/pull/2). The search functions used for ELF are now in `std:bytes`. |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Partial. Projects, tests and CLI | Link examples for locks, permissions, test matrices and distribution plans to each parent. Track discovery rules and output for external tools. |
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Partial. Standard APIs and failures | Document Option, Result and attempt coverage. List when callers can continue and what changes persist. |
 | [#89](https://github.com/Cerune-Lang/Cerune/issues/89) [#173](https://github.com/Cerune-Lang/Cerune/issues/173) | Update. I/O and application tests | Link arguments, numeric parsing, files, processes, DB and TCP. Run generation, saving, execution and comparison from a fixed seed. File concrete gaps. |

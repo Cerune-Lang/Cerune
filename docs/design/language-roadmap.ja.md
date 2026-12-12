@@ -2,7 +2,7 @@
 
 [English](language-roadmap.en.md) · [言語仕様](../reference/language.ja.md) · [Issue の整理案](issue-triage.ja.md) · [周辺プロジェクト](ecosystem.ja.md)
 
-2026-12-12 時点の正式版は **v0.7.0** です。以降の版名は検討する順序の目安です。新しい構文、ABI、互換性の約束は、それぞれの設計レビューで決めます。
+[最新の公開版](https://github.com/Cerune-Lang/Cerune/releases/latest)と [v0.8.0 の変更点](../distribution/v0.8.0-notes.ja.md)を確認できます。以降の版名は検討する順序の目安です。新しい構文、ABI、互換性の約束は、それぞれの設計レビューで決めます。
 
 ## 公開版で試せること
 
@@ -14,12 +14,12 @@
 
 [パケット保存例](../../examples/sqlite)では、HIR・MIR・SSA・VM にそれぞれ同じ初期行を入れた DB と通信相手を用意します。受信した `00 FF 0D 0A`、コミット後の返信、保存した **2 行**のハッシュを比較します。DB ファイルの配置が異なっても行の内容を照合できます。
 
-## v0.8.0 の目標
+## v0.8.0 で試せること
 
 [公開前の確認項目](../distribution/v0.8.0-readiness.ja.md) · [#456](https://github.com/Cerune-Lang/Cerune/issues/456)
 
-1. 動的配列のフィールドを直接借りる。[Repolarium](https://github.com/Cerune-Lang/Repolarium) と [Symnexa の ELF 読取り](https://github.com/Cerune-Lang/Symnexa)でバイト列検索を試す。
-2. 汎用 FFI で登録した C 関数を呼ぶ。引数、許可、途中まで処理した場合の失敗、解放を追う。
+1. 動的配列のフィールドを直接借りる。[Repolarium](https://github.com/Cerune-Lang/Repolarium) と [Symnexa の ELF 読取り](https://github.com/Cerune-Lang/Symnexa)で `std:bytes` の `find` と `starts_with` を使う。
+2. [`extern "C"` と `std:ffi`](c-ffi.ja.md) で登録した C 関数を呼ぶ。引数、許可、途中まで処理した場合の失敗、解放を追う。
 3. 同じリポジトリで libgit2 と [Git CLI の例](../../examples/repolarium/README.md)を照合する。失敗の後も次の登録先を調べられることを確かめる。
 
 ## 検証の順序

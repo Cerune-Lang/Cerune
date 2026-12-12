@@ -2,11 +2,11 @@
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-[#337](https://github.com/Cerune-Lang/Cerune/issues/337) と [#371](https://github.com/Cerune-Lang/Cerune/issues/371) は完了。以下は Cerune の未完了 36 件を一度ずつ載せた表です。各行は次の更新案です。親 Issue には実装済みの例と残件を追記し、実装の依頼先を一つに絞ります。
+[#337](https://github.com/Cerune-Lang/Cerune/issues/337) と [#371](https://github.com/Cerune-Lang/Cerune/issues/371) は完了。整理を始めた時点で未完了だった 36 件を一度ずつ載せています。各行は次の更新案です。親 Issue には実装済みの例と残件を追記し、実装の依頼先を一つに絞ります。
 
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
-| [#456](https://github.com/Cerune-Lang/Cerune/issues/456) | 試作。Repolarium | [Git の状態を読む例](../../examples/repolarium/README.md)で借用と配列コピーを確認する。検索を使う別の例ができたら標準化を検討する。 |
+| [#456](https://github.com/Cerune-Lang/Cerune/issues/456) | 実例で確認済み。Repolarium | [Git CLI と libgit2 の照合](https://github.com/Cerune-Lang/Repolarium/pull/2)を記録して試作を完了。ELF でも使った検索関数は `std:bytes` に採用。 |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 一部実装。プロジェクト、テスト、CLI | 依存固定・権限・テスト行列・配布計画の例を各親 Issue にリンクする。検出規則と外部ツール向けの出力を残件にする。 |
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 一部実装。標準 API と失敗 | Option・Result・attempt の範囲を記載。各操作で、失敗後に続行できる条件と残る更新を表にする。 |
 | [#89](https://github.com/Cerune-Lang/Cerune/issues/89) [#173](https://github.com/Cerune-Lang/Cerune/issues/173) | 更新候補。入出力と実例 | 引数・数値読取り・ファイル・子プロセス・DB・TCP の実装記録へ更新。固定 seed から生成、保存、実行、比較まで試し、不足があれば個別化する。 |

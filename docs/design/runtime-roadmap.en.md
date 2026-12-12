@@ -2,24 +2,26 @@
 
 [日本語](runtime-roadmap.ja.md) · [Roadmap](language-roadmap.en.md) · [Bundled sources](../../src/standard)
 
-## Development version: search borrowed bytes
+## Search borrowed bytes in v0.8.0
 
-[Repolarium](https://github.com/Cerune-Lang/Repolarium) reads NUL-delimited Git records. [Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/7) checks the ELF prefix and finds the end of a symbol inside the string table. Both need offsets relative to a borrowed slice. The compiler now bundles [the same two Cerune functions](../../src/standard/bytes.ceru) as `std:bytes`. [Run the examples](../../examples/repolarium/search.ceru) with `--array-heap-limit 0`.
+[Repolarium](https://github.com/Cerune-Lang/Repolarium) reads NUL-delimited Git records. [Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) checks the ELF prefix and finds the end of a symbol inside the string table. Both need offsets relative to a borrowed slice. The compiler now bundles [the same two Cerune functions](../../src/standard/bytes.ceru) as `std:bytes`. [Run the examples](../../examples/repolarium/search.ceru) with `--array-heap-limit 0`.
 
-## The 16 modules in v0.7.0
+## The 18 modules in v0.8.0
 
 Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and each operation's design for route coverage.
 
 | Task | Modules | What to check |
 | --- | --- | --- |
 | Inspect a result | `option`, `result`, `runtime` | Inspect the reason and location of [supported expression failures](runtime-diagnostics.en.md). Prior output and committed updates remain visible. |
+| Search bytes | `bytes` | Check the prefix or find the first match in a borrowed range. |
+| Call C functions | `ffi` | Select a [registration](c-ffi.en.md) by name and inspect status, progress and cleanup. |
 | Read values | `string`, `num`, `num::float` | Count UTF-8 bytes and Unicode scalars, parse integers and floating-point values. |
 | Supply inputs | `io`, `env` | Distinguish [a line from EOF](line-input.en.md) and retrieve arguments. Direct Windows console input is unsupported. |
 | Save or launch | `fs`, `fs::bytes`, `process`, `process::run` | Read and create files in a [selected directory](file-io.en.md). Inspect a [registered child process](subprocesses.en.md) result. |
 | Update rows | `db`, `db::run` | Bind values and test commit and rollback with [SQLite](sqlite.en.md). |
 | Communicate | `net::tcp`, `net::tcp::server` | [Connect or listen](tcp-client.en.md) by registered name. `receive` returns available data. `receive_exact` reads until the requested count, EOF or failure. |
 
-## A first experiment
+## [Follow four bytes through a call and cleanup](c-ffi-bytes.en.md)
 
 [WAT and JS/TS bindings](wat-js-bindings.en.md) let a host call Cerune functions with `i32` and `f64`. The [C ABI tests](c-ffi.en.md) call in the other direction. A static declaration and a dynamic request share one registry.
 
@@ -30,7 +32,7 @@ Source call site         → request four bytes → count or failure → cleanup
 ```
 
 1. **Before the call**, check the registered name, types, length and calling convention. Expect zero calls on a missing name or type mismatch. Start with a trusted test library because in-process C code has the privileges of its host.
-2. **During the call**, pass `00 FF 0D 0A`. Test success and failure after two bytes. Decide argument lifetime, result ownership and cleanup first. Record the operation, NodeId, Span, requested and processed counts and outcome by default. Require explicit permission to retain payloads or secrets.
+2. **During the call**, pass `00 FF 0D 0A`. Test success and failure after two bytes. Input lives for the duration of the call. Use the registered release function for output allocated by C. `--trace` records the call site, owner, input length, output limit, progress, output lengths and both return codes. The input payload and registered `context` go only to the C function.
 3. **After the call**, compare call counts, processed data and releases of acquired resources using an independent peer per route. Check that observation adds no calls. Compare with a subprocess if a host must survive termination by foreign code.
 4. **Before handling events**, decide how to unregister, handle reentry, choose a thread and process late notifications. Script two clicks and a close, then compare with [Tarot](https://github.com/Cerune-Lang/Tarot).
 

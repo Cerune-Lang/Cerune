@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [実行例](status.ceru) · [Issue #456](https://github.com/Cerune-Lang/Cerune/issues/456)
 
-[Repolarium](https://github.com/Cerune-Lang/Repolarium) の開発先は独立リポジトリに移りました。ここでは開発版の `borrow result.stdout` を Git の出力で試します。v0.7.0 では[移行時のアプリ](https://github.com/Cerune-Lang/Repolarium/tree/b1a8396)が動きます。
+[Repolarium](https://github.com/Cerune-Lang/Repolarium) の開発先は独立リポジトリに移りました。ここではv0.8.0 の `borrow result.stdout` を Git の出力で試します。v0.7.0 では[移行時のアプリ](https://github.com/Cerune-Lang/Repolarium/tree/b1a8396)が動きます。
 
 ## 試す
 

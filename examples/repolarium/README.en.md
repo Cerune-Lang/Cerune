@@ -2,7 +2,7 @@
 
 [日本語](README.md) · [Program](status.ceru) · [Issue #456](https://github.com/Cerune-Lang/Cerune/issues/456)
 
-[Repolarium](https://github.com/Cerune-Lang/Repolarium) now has its own repository. This regression example uses the development compiler to read `result.stdout` directly. With v0.7.0 use the [original application](https://github.com/Cerune-Lang/Repolarium/tree/b1a8396).
+[Repolarium](https://github.com/Cerune-Lang/Repolarium) now has its own repository. This regression example uses Cerune v0.8.0 to read `result.stdout` directly. With v0.7.0 use the [original application](https://github.com/Cerune-Lang/Repolarium/tree/b1a8396).
 
 ## Try it
 

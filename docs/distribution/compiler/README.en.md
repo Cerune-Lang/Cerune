@@ -52,6 +52,10 @@ The script requires all five targets in the plan and checks their runner mapping
 
 The smoke test uses the absolute path of the extracted compiler. Its PATH is empty except during the native build, when Clang may invoke the system linker. Each command has a 60-second timeout. `observations.json` records the archive name, SHA-256, commands, status, stdout and stderr. Missing or damaged artifacts produce a recorded failure.
 
+## Calling C functions in v0.8.0
+
+The [archive test](../../../scripts/ffi-archive-smoke.cjs) builds the [C test functions](../../../tests/fixtures/ffi/probe.c) on each host and registers them with the unpacked compiler. It checks numeric arguments, a four-byte success, failure after two bytes and one release on HIR, MIR, SSA and VM. The `ffi` field in `observations.json` holds the call records that matched across all four routes.
+
 ## SQLite and TCP in v0.7.0
 
 On all five targets the extracted compiler checks five SQLite value types and the table count. It runs the [packet example](../../../examples/sqlite/app/checked_packet.ceru) on HIR, MIR, SSA and VM and compares SHA-256 digests of the dependency lock, sources and stored rows.

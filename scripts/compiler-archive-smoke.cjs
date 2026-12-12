@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 const {archiveTool} = require('./archive-tool.cjs');
+const {testPackagedFfi} = require('./ffi-archive-smoke.cjs');
 const {testProjectDistributions} = require('./project-distribution-smoke.cjs');
 const hosts = {
     'x86_64-pc-windows-msvc': ['win32', 'x64', 'windows-2022'],
@@ -137,7 +138,12 @@ function smoke(plan, target, inputDir, outputDir) {
                 !entry.split('/').includes('..'), `unsafe archive entry: ${entry}`);
         }
         run(archiveTool(), ['-xf', archive, '-C', unpacked]);
-        const binaries = files(unpacked).filter(f => path.basename(f) === selected.binary);
+        const contents = files(unpacked);
+        const notices = contents.filter(f => path.basename(f) === 'LICENSE-FFI');
+        assert.equal(notices.length, 1, 'exactly one FFI license file required');
+        const notice = file => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+        assert.equal(notice(notices[0]), notice(path.join(__dirname, '../LICENSE-FFI')), 'FFI notice differs from source');
+        const binaries = contents.filter(f => path.basename(f) === selected.binary);
         assert.equal(binaries.length, 1, 'exactly one extracted compiler required');
         const exe = binaries[0], env = {...process.env, PATH: ''};
         const help = run(exe, ['--help'], env);
@@ -166,6 +172,7 @@ function smoke(plan, target, inputDir, outputDir) {
             testProjectDistributions(run, exe, target, process.env.CERUNE_SMOKE_CLANG, out, env);
         }
         testPackagedSqlite(run, exe, env, out);
+        observation.ffi = testPackagedFfi(run, exe, env, out);
         observation.success = true;
         save();
         return observation;
@@ -181,7 +188,7 @@ if (require.main === module) {
         assert(planFile && target && !extra.length, 'usage: node compiler-archive-smoke.cjs <plan.json> <validate-plan|target> [artifacts new-output]');
         const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
         if (target === 'validate-plan') { assert(!input && !output); validatePlan(plan); console.log('Five native compiler archive targets planned'); }
-        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project commands and SQLite examples passed`); }
+        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project commands, SQLite and FFI examples passed`); }
     } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 module.exports = {selectArchive, validatePlan, smoke, hosts};

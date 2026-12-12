@@ -2,24 +2,26 @@
 
 [English](runtime-roadmap.en.md) · [ロードマップ](language-roadmap.ja.md) · [同梱ソース](../../src/standard)
 
-## 開発版で配列を借りて検索する
+## v0.8.0 で配列を借りて検索する
 
-[Repolarium](https://github.com/Cerune-Lang/Repolarium) は NUL 区切りの Git レコードを読みます。[Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/7) は ELF の先頭を確認し、文字列表の中でシンボル名の終端を探します。どちらも借りた範囲の先頭を0とするので、[同じ2関数](../../src/standard/bytes.ceru)を `std:bytes` として同梱しました。[検索例](../../examples/repolarium/search.ceru) は `--array-heap-limit 0` で動きます。
+[Repolarium](https://github.com/Cerune-Lang/Repolarium) は NUL 区切りの Git レコードを読みます。[Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) は ELF の先頭を確認し、文字列表の中でシンボル名の終端を探します。どちらも借りた範囲の先頭を0とするので、[同じ2関数](../../src/standard/bytes.ceru)を `std:bytes` として同梱しました。[検索例](../../examples/repolarium/search.ceru) は `--array-heap-limit 0` で動きます。
 
-## v0.7.0 の 16 モジュール
+## v0.8.0 の 18 モジュール
 
 表では `std:` を省略しています。[仮想ソースの解決規則](standard-modules.ja.md)と各操作の設計書で、利用できる実行経路を確認できます。
 
 | 使い方 | モジュール | 確認できること |
 | --- | --- | --- |
 | 結果を調べる | `option`, `result`, `runtime` | [対応する式の失敗](runtime-diagnostics.ja.md)を理由と位置で調べる。停止までの出力や確定済みの更新は残る。 |
+| バイト列を検索する | `bytes` | 借りた範囲の先頭と一致するか、最初に一致する位置はどこかを調べる。 |
+| C 関数を呼ぶ | `ffi` | [登録先](c-ffi.ja.md)を名前で選び、成否、処理数、解放結果を読む。 |
 | 値を読む | `string`, `num`, `num::float` | UTF-8 のバイトと Unicode スカラー値を数え、整数と浮動小数点数を読む。 |
 | 入力を指定する | `io`, `env` | [行と EOF](line-input.ja.md)を判別し、引数を取得する。Windows の直接コンソール入力は未対応。 |
 | 保存・起動する | `fs`, `fs::bytes`, `process`, `process::run` | [指定したディレクトリ](file-io.ja.md)で読み、新規に保存する。[登録済みの子プロセス](subprocesses.ja.md)の結果を調べる。 |
 | 行を更新する | `db`, `db::run` | [SQLite](sqlite.ja.md) で値をバインドし、コミットとロールバックを試す。 |
 | 通信する | `net::tcp`, `net::tcp::server` | [接続と待受け](tcp-client.ja.md)を登録名で指定する。`receive` は届いた分、`receive_exact` は指定数・EOF・失敗まで読む。 |
 
-## 次の候補を一つの例で試す
+## [4バイトを渡して処理と解放を追う](c-ffi-bytes.ja.md)
 
 [WAT と JS/TS](wat-js-bindings.ja.md) にはホストから Cerune の `i32`・`f64` 関数を呼ぶ仕組みがあります。[C ABI の試験](c-ffi.ja.md)では Cerune から C を呼ぶための登録先を用意します。静的な宣言と動的な要求に同じ登録表を使います。
 
@@ -30,7 +32,7 @@ Cerune の呼出し位置 → 要求 4 バイト       → 処理数または失
 ```
 
 1. **呼出し前**に、登録名、引数の型、長さ、呼出し規約を照合します。未登録・型違いなら呼出し回数は 0 回です。テスト用の関数から始める理由は、同じプロセスで動く C コードにはプロセス自身の権限があるためです。
-2. **呼出し中**は `00 FF 0D 0A` を渡し、全件成功、2 バイト処理後の失敗を試します。引数の有効期間、返す値の所有者、解放する側を先に決めます。記録の既定項目は操作名、NodeId・Span、要求数、処理数、結果です。本文や秘密値の保存には明示の許可が必要です。
+2. **呼出し中**は `00 FF 0D 0A` を渡し、全件成功と2バイト処理後の失敗を試します。入力の寿命は呼出し中です。C が確保して返した領域は登録済みの関数で解放します。`--trace` には呼出し位置、所有者、入力長、出力上限、処理数、出力数、処理と解放の戻り値を記録します。入力本文と登録時の `context` は C 関数にだけ渡します。
 3. **呼出し後**は、各経路に用意した相手の記録を使って、呼出し回数、処理済みの内容、確保した資源の解放回数を比較します。観測を有効にしても再呼出しが起きないことを確かめます。外部コードがプロセスを停止させた場合も扱えるかは、子プロセス方式と比較して判断します。
 4. **イベントを扱う前**に、登録解除、再入、通知を受けるスレッド、終了時に届く通知の扱いを決めます。まず模擬入力で「押す → 押す → 閉じる」を再現し、[Tarot](https://github.com/Cerune-Lang/Tarot) の実例と照合します。
 
