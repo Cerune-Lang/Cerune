@@ -43,10 +43,28 @@ fn examples_have_deterministic_lir_and_machine_generation() {
         let original = mir::lower(&hir).unwrap();
         let ssa = mir::ssa::construct(&original).unwrap();
         let lowered = mir::ssa::lower(&ssa).unwrap();
+        let mut unsupported = None;
         for p in [&original, &lowered.program] {
             for target in TARGETS {
-                let m = x86_64::lower_mir(p, target)
-                    .unwrap_or_else(|e| panic!("{} {target:?}: {e:?}", file.display()));
+                let result = x86_64::lower_mir(p, target);
+                if file.parent() == Some(root.join("examples/ffi").as_path()) {
+                    let error = result.unwrap_err();
+                    assert_eq!(
+                        error.message(),
+                        "Native cannot call registered C functions yet"
+                    );
+                    let span = error.primary_span().expect("FFI source location");
+                    if let Some(f) = hir
+                        .function_definitions
+                        .iter()
+                        .find(|f| f.external.is_some())
+                    {
+                        assert_eq!(span, f.span);
+                    }
+                    assert_eq!(*unsupported.get_or_insert(span), span);
+                    continue;
+                }
+                let m = result.unwrap_or_else(|e| panic!("{} {target:?}: {e:?}", file.display()));
                 let before = m.clone();
                 let text = lir::emit(&m).unwrap();
                 assert_eq!(
@@ -69,7 +87,9 @@ fn examples_have_deterministic_lir_and_machine_generation() {
                 );
             }
         }
-        count += 1;
+        if unsupported.is_none() {
+            count += 1;
+        }
     }
     eprintln!("validated {count} runnable examples, both targets, baseline and SSA");
     assert!(count >= 120);
