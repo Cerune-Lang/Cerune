@@ -23,7 +23,7 @@ pub(crate) fn valid_digest(value: &str) -> bool {
 
 fn set_digest(slot: &mut Option<String>, flag: &str, value: String) -> Result<(), String> {
     if !valid_digest(&value) {
-        let command = if flag == "--source-sha256" {
+        let command = if matches!(flag, "--source-sha256" | "--dependency-lock-sha256") {
             "check --sources"
         } else {
             "plan"
@@ -41,7 +41,19 @@ fn set_digest(slot: &mut Option<String>, flag: &str, value: String) -> Result<()
 pub(crate) fn checked_digest(
     source: &Compilation,
     expected: Option<&str>,
+    expected_lock: Option<&str>,
 ) -> Result<String, String> {
+    if let Some(pin) = expected_lock {
+        let hash = source
+            .dependency_lock_sha256
+            .as_deref()
+            .ok_or("--dependency-lock-sha256 requires lock-dependencies = true")?;
+        if pin != hash {
+            return Err(format!(
+                "project dependency lock SHA-256 mismatch: expected {pin}, loaded {hash}"
+            ));
+        }
+    }
     let actual = project::source_sha256(source);
     if let Some(expected) = expected
         && expected != actual
@@ -59,12 +71,13 @@ pub struct Application {
     grant: PathBuf,
     permissions_sha256: Option<String>,
     source_sha256: Option<String>,
+    dependency_lock_sha256: Option<String>,
     saved_grant: Option<String>,
     pub route: Route,
 }
 
 impl Application {
-    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
+    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
     pub fn connect(
         mut self,
         root: Option<PathBuf>,
@@ -73,9 +86,10 @@ impl Application {
         tcp: bool,
     ) -> Result<Loaded, String> {
         let expected = self.source_sha256.take();
+        let lock = self.dependency_lock_sha256.take();
         let loaded = self.load_connection(root, processes, database, tcp)?;
-        if expected.is_some() {
-            checked_digest(&loaded.source, expected.as_deref())?;
+        if expected.is_some() || lock.is_some() {
+            checked_digest(&loaded.source, expected.as_deref(), lock.as_deref())?;
         }
         Ok(loaded)
     }
@@ -170,12 +184,14 @@ impl Application {
             .ok_or(Self::USAGE)?
             .into();
         let mut source_sha256 = None;
+        let mut dependency_lock_sha256 = None;
         let mut permissions_sha256 = None;
         let mut saved_grant = None;
         let mut route = None;
         while let Some(option) = args.next_if(|s| {
             s == "--route"
                 || s == "--source-sha256"
+                || s == "--dependency-lock-sha256"
                 || s == "--permissions-sha256"
                 || s == "--saved-grant"
         }) {
@@ -191,6 +207,12 @@ impl Application {
                 if saved_grant.replace(value).is_some() {
                     return Err("duplicate --saved-grant".into());
                 }
+            } else if option == "--dependency-lock-sha256" {
+                set_digest(
+                    &mut dependency_lock_sha256,
+                    "--dependency-lock-sha256",
+                    value,
+                )?;
             } else if option == "--source-sha256" {
                 set_digest(&mut source_sha256, "--source-sha256", value)?;
             } else {
@@ -206,6 +228,7 @@ impl Application {
             manifest,
             grant,
             source_sha256,
+            dependency_lock_sha256,
             permissions_sha256,
             route: route.unwrap_or_default(),
         })
@@ -246,11 +269,12 @@ pub struct Build {
     pub grant: Option<PathBuf>,
     pub profile: Option<String>,
     pub source_sha256: Option<String>,
+    pub dependency_lock_sha256: Option<String>,
 }
 
 impl Build {
     pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<Self, String> {
-        const USAGE: &str = "usage: cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory>";
+        const USAGE: &str = "usage: cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory>";
         if args.next().as_deref() != Some(std::ffi::OsStr::new("native")) {
             return Err(USAGE.into());
         }
@@ -260,6 +284,7 @@ impl Build {
             .ok_or("project build manifest path must be UTF-8")?;
         let mut profile = None;
         let mut source_sha256 = None;
+        let mut dependency_lock_sha256 = None;
         let grant = loop {
             match args.next().as_deref().and_then(|arg| arg.to_str()) {
                 Some("--profile") if profile.is_none() => {
@@ -268,6 +293,14 @@ impl Build {
                         return Err(USAGE.into());
                     }
                     profile = Some(value);
+                }
+                Some("--dependency-lock-sha256") => {
+                    let value = args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE)?;
+                    set_digest(
+                        &mut dependency_lock_sha256,
+                        "--dependency-lock-sha256",
+                        value,
+                    )?;
                 }
                 Some("--source-sha256") => {
                     let value = args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE)?;
@@ -285,6 +318,7 @@ impl Build {
             manifest,
             grant,
             source_sha256,
+            dependency_lock_sha256,
             profile,
         })
     }

@@ -77,6 +77,16 @@ cerune project check --manifest examples/project_dependencies/Cerune.locked.toml
 
 `Cerune.lock` の末尾に空行を足すと、ファイル全体のバイト列から計算する `sources.report.dependency_lock_sha256` が変わります。読み込むソースの名前と本文が同じなら `sources.report.source_sha256` は元の値を保ちます。
 
+両方の値を指定して、確認した版の温度変換アプリを実行する例です。PowerShell で `examples/project_dependencies` に移動します。
+
+```powershell
+$inventory = cerune project check --manifest Cerune.locked.toml --allow-read . --sources --json | ConvertFrom-Json
+$app = $inventory.sources.report
+cerune project run report --manifest Cerune.locked.toml --allow-read . --source-sha256 $app.source_sha256 --dependency-lock-sha256 $app.dependency_lock_sha256
+```
+
+両方が一致すると `68` を表示します。`--dependency-lock-sha256` は `lock-dependencies = true` のプロジェクトで使えます。`Cerune.lock` だけが変わっても、指定した値と異なればアプリを起動する前に止まります。
+
 ### ライブラリを登録する
 
 [温度変換の例](../../examples/project_library/Cerune.toml)では、`degrees` を `kind = "library"` として登録しています。`project check` は、まだアプリから呼ばれていないライブラリも型検査します。同じプロジェクトのアプリは相対 import で `pub fn fahrenheit` を呼べます。`examples/project_library` に移動して次のコマンドを実行すると、摂氏20度を華氏に換算して `68` を表示します。
@@ -293,6 +303,8 @@ cerune project build native count --manifest Cerune.toml --allow-read . --target
 | `release native` | 計画に期待値がある場合は、ビルド記録の実測値と一致することを確認 |
 
 `built/manifest.json` の `project.plan` で実際に使った計画を、`project.source_sha256` でソース名と本文の組合せを確認できます。同じソースから実行した `project test --json` の `source_sha256` と照合できます。読み込んだファイルの一覧は `source-index.json`、Clangに渡した引数と結果は `link-plan.json` と `link-result.json` に残ります。[生成過程とNativeビルドオプション](native-build.ja.md)
+
+依存を固定したアプリでは、`--plan` と `--allow-read` のそれぞれの前に `--dependency-lock-sha256` と確認済みの値を指定できます。計画には `expected_dependency_lock_sha256` が入り、ビルド時に読み込んだ `Cerune.lock` と照合します。不一致なら出力先の作成前に止まります。配布時にも、計画の値と `project.dependency_lock_sha256` が一致することを検査します。
 
 ### ビルドする経路を名前で選ぶ
 

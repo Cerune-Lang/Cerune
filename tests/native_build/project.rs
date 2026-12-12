@@ -488,10 +488,35 @@ fn verifies_required_routes_and_replays_native_applications() {
             fs::copy(fixture.join(source), dest).unwrap();
         }
         let built = root.join("built");
-        success(&output(
-            &mut project_build(root, app, &["--allow-read", "."], &clang),
-            root,
-        ));
+        let flag = "--dependency-lock-sha256";
+        let mut mode = vec!["--allow-read", "."];
+        let pin;
+        if app == "report" {
+            pin = hash(&fs::read(root.join("Cerune.lock")).unwrap());
+            let plan = output(
+                &mut project_build(root, app, &[flag, &pin, "--plan"], &clang),
+                root,
+            );
+            success(&plan);
+            let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
+            assert_eq!(plan["expected_dependency_lock_sha256"], pin);
+            assert!(plan.get("dependency_lock_sha256").is_none());
+            let wrong = output(
+                &mut project_build(
+                    root,
+                    app,
+                    &[flag, &"0".repeat(64), "--allow-read", "."],
+                    &clang,
+                ),
+                root,
+            );
+            assert!(!wrong.status.success() && !built.exists());
+            assert!(
+                String::from_utf8_lossy(&wrong.stderr).contains("dependency lock SHA-256 mismatch")
+            );
+            mode = vec![flag, &pin, "--allow-read", "."];
+        }
+        success(&output(&mut project_build(root, app, &mode, &clang), root));
         let out = verify_project(root, "receipt.json", &[]);
         success(&out);
         let report: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -523,6 +548,25 @@ fn verifies_required_routes_and_replays_native_applications() {
             assert_eq!(units["version"], "1.0.0");
             let hash = &candidate["dependency_lock_sha256"];
             assert_eq!(hash.as_str().unwrap().len(), 64);
+            assert_eq!(
+                hash,
+                &record["project"]["plan"]["expected_dependency_lock_sha256"]
+            );
+            let mut changed_plan = record.clone();
+            changed_plan["project"]["plan"]["expected_dependency_lock_sha256"] =
+                "0".repeat(64).into();
+            fs::write(
+                built.join("manifest.json"),
+                serde_json::to_vec(&changed_plan).unwrap(),
+            )
+            .unwrap();
+            let invalid = verify_project(root, "invalid-plan.json", &[]);
+            assert!(!invalid.status.success() && !root.join("invalid-plan.json").exists());
+            assert!(
+                String::from_utf8_lossy(&invalid.stderr)
+                    .contains("dependency lock SHA-256 differs from the build plan")
+            );
+            fs::write(built.join("manifest.json"), &build_manifest).unwrap();
             assert_eq!(hash, &record["project"]["dependency_lock_sha256"]);
             assert!(
                 observed
@@ -727,14 +771,15 @@ fn package_command(root: &Path, receipt: &str, archive: &str) -> Output {
     )
 }
 
-fn check_package(root: &Path, app: &str, verification: &Value) {
+fn hash(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    let hash = |bytes: &[u8]| {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    };
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn check_package(root: &Path, app: &str, verification: &Value) {
     let out = package_command(root, "receipt.json", "app.tar.gz");
     success(&out);
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();

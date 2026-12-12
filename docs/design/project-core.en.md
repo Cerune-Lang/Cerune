@@ -212,6 +212,16 @@ cerune project check --manifest examples/project_dependencies/Cerune.locked.toml
 
 Adding a blank line at the end of `Cerune.lock` changes `sources.report.dependency_lock_sha256`, which covers every byte of the file. `sources.report.source_sha256` stays the same when the source names and contents in load order stay the same.
 
+To run the reviewed temperature converter, change into `examples/project_dependencies` in PowerShell and pass both digests.
+
+```powershell
+$inventory = cerune project check --manifest Cerune.locked.toml --allow-read . --sources --json | ConvertFrom-Json
+$app = $inventory.sources.report
+cerune project run report --manifest Cerune.locked.toml --allow-read . --source-sha256 $app.source_sha256 --dependency-lock-sha256 $app.dependency_lock_sha256
+```
+
+The program prints `68` when both digests match. Use `--dependency-lock-sha256` with `lock-dependencies = true`. A change to `Cerune.lock` alone causes the check to fail before the application starts.
+
 ## Run an application by name
 
 ```sh
@@ -291,6 +301,8 @@ To build the checked sources, set `digest` to `sources.count.source_sha256` from
 | `--plan` | Displays the supplied `expected_source_sha256`. The build reads the sources later. |
 | `--allow-read .` | Hashes the loaded sources, checks the expected digest, compiles that same input and records the measured `project.source_sha256`. |
 | `release native` | Checks the expected digest in the plan, when present, against the measured digest in the build record. |
+
+For a locked application, pass `--dependency-lock-sha256` and the reviewed digest before `--plan` or `--allow-read`. The plan records `expected_dependency_lock_sha256`. The build checks it against the loaded `Cerune.lock` before creating the output directory. Release validation compares it with `project.dependency_lock_sha256` in the build record.
 
 The build manifest records the plan in `project.plan`. Compare its `project.source_sha256` to the `source_sha256` from `project test --json` for the same application sources. Inspect `source-index.json` for the source names and `link-plan.json` and `link-result.json` for the Clang invocation and result. [Generation stages and native build options](native-build.en.md)
 

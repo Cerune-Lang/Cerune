@@ -312,13 +312,24 @@ pub(crate) fn validate_manifest(
     ] {
         require(m, key, value)?;
     }
-    if let Some(expected) = m["project"]["plan"].get("expected_source_sha256")
-        && (!expected
-            .as_str()
-            .is_some_and(super::project_cli::valid_digest)
-            || expected != &m["project"]["source_sha256"])
-    {
-        return Err("project source SHA-256 differs from the build plan".into());
+    for (pin, measured, label) in [
+        ("expected_source_sha256", "source_sha256", "source"),
+        (
+            "expected_dependency_lock_sha256",
+            "dependency_lock_sha256",
+            "dependency lock",
+        ),
+    ] {
+        if let Some(expected) = m["project"]["plan"].get(pin)
+            && (!expected
+                .as_str()
+                .is_some_and(super::project_cli::valid_digest)
+                || expected != &m["project"][measured])
+        {
+            return Err(format!(
+                "project {label} SHA-256 differs from the build plan"
+            ));
+        }
     }
     if m["cerune_version"].as_str().is_none_or(str::is_empty) {
         return Err("missing build Cerune version".into());
