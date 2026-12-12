@@ -62,7 +62,7 @@ The browser uses DOM and SVG. The [Qt presenter](../../tools/gui/qt_host.py) cre
 | key_canvas with keyboard focus | K, ID, direction | KEY, x is LEFT, UP, RIGHT or DOWN (1–4) |
 | load_setting / save_setting | S, ID, value, status | SETTING, x holds the value, y holds the status |
 
-Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opacity` sets alpha from 0 to 100 for subsequent shapes and resets to 100 on the next canvas. Qt uses scrollbars for large layouts. CSS applies to the offline browser only. Compare events and coordinates across displays, since fonts and native controls vary.
+Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opacity` sets alpha from 0 to 100 for subsequent shapes and resets to 100 on the next canvas. Qt uses scrollbars for large layouts. Use CSS for the browser or a trusted local Qt style sheet (`--qt-style FILE.qss`) for Qt. Select `column("menu")` with `QWidget#menu`. The host expands `@paper`, `@ink` and `@accent` to the three frame colors. Compare events and coordinates across displays, since fonts and native controls vary.
 
 ## Remembering a preference
 

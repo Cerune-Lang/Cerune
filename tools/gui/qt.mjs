@@ -2,9 +2,9 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
-export async function qtDisplay({python,headless,viewport},notify,close,fail) {
+export async function qtDisplay({python,headless,viewport,qtStyle},notify,close,fail) {
   const file = fileURLToPath(new URL('./qt_host.py',import.meta.url));
-  const child = spawn(python,['-I','-u',file,String(viewport.width),String(viewport.height)],{
+  const child = spawn(python,['-I','-u',file,String(viewport.width),String(viewport.height),...(qtStyle ? [qtStyle] : [])],{
     windowsHide:true,stdio:['pipe','pipe','inherit'],
     env:headless ? {...process.env,QT_QPA_PLATFORM:'offscreen'} : process.env
   });

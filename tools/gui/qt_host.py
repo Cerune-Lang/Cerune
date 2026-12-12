@@ -6,7 +6,7 @@ import threading
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase, QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+    QApplication, QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget,
 )
 
@@ -38,6 +38,8 @@ class Surface(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         if self.target:
             self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        else:
+            self.setFixedSize(self.w, self.h)
 
     def origin(self):
         return (self.width() - self.w) // 2, (self.height() - self.h) // 2
@@ -108,9 +110,11 @@ class Action(QPushButton):
 
 
 class View(QScrollArea):
-    def __init__(self, emit):
+    def __init__(self, emit, style=""):
         super().__init__()
         self.emit = emit
+        self.style_text = style
+        self.theme = None
         self.busy = True
         self.frame = 0
         self.targets = {}
@@ -171,17 +175,24 @@ class View(QScrollArea):
         commands = payload["frame"]
         _, paper, ink, accent, *_, title = commands[0]
         self.setWindowTitle(title)
-        self.setStyleSheet(
-            f"QWidget {{background:{color(paper)};color:{color(ink)};font-size:15px}}"
-            "QLabel {background:transparent} QPushButton, QLineEdit {padding:6px;"
-            f"border:1px solid {color(accent)};border-radius:8px}}"
-            f"QPushButton:checked, :focus {{border:2px solid {color(accent)}}}"
-        )
+        if self.theme != (paper, ink, accent):
+            self.theme = (paper, ink, accent)
+            custom = (self.style_text.replace("@paper", color(paper))
+                      .replace("@ink", color(ink)).replace("@accent", color(accent)))
+            self.setStyleSheet(
+                f"QScrollArea, QWidget#scene {{background:{color(paper)}}}"
+                f"QWidget {{color:{color(ink)};font-size:15px}}"
+                "QLabel {background:transparent} QPushButton, QLineEdit {padding:6px;"
+                f"background:{color(paper)};border:1px solid {color(accent)};border-radius:8px}}"
+                f"QPushButton:checked, :focus {{border:2px solid {color(accent)}}}"
+                + custom
+            )
         focus = next((i for i, w in self.targets.items() if w.hasFocus()), None)
         fields = {i: w.text() for i, w in self.targets.items() if isinstance(w, QLineEdit)}
         scroll = self.verticalScrollBar().value()
         self.targets = {}
         root = QWidget()
+        root.setObjectName("scene")
         layouts = [QVBoxLayout(root)]
         canvas = None
         action = None
@@ -203,8 +214,15 @@ class View(QScrollArea):
                 self.tick, delay = a, b
                 continue
             if op == 10:
-                group = QHBoxLayout() if a else QVBoxLayout()
-                layouts[-1].addLayout(group)
+                container = QFrame()
+                container.setObjectName(text)
+                if action is not None:
+                    container.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                group = QHBoxLayout(container) if a else QVBoxLayout(container)
+                group.setContentsMargins(0, 0, 0, 0)
+                if not a:
+                    group.setAlignment(Qt.AlignmentFlag.AlignTop)
+                layouts[-1].addWidget(container)
                 layouts.append(group)
                 continue
             if op in (12, 13):
@@ -217,7 +235,7 @@ class View(QScrollArea):
                     action.setAccessibleName((action.accessibleName() + " " + value).strip())
             elif op == 14:
                 widget = Action()
-                QVBoxLayout(widget)
+                QVBoxLayout(widget).setContentsMargins(10, 7, 10, 7)
                 widget.setCheckable(b != 2)
                 widget.setChecked(b == 1)
                 widget.clicked.connect(lambda checked, key=a: self.send("activate", key))
@@ -250,6 +268,7 @@ class View(QScrollArea):
                 action = widget
                 layouts.append(widget.layout())
             if op in (14, 15, 16, 17, 20) and a:
+                widget.setObjectName("control-" + str(a))
                 self.targets[a] = widget
         layouts[0].addStretch()
         root.setMinimumSize(layouts[0].minimumSize())
@@ -280,7 +299,11 @@ class Pipe(QObject):
 if __name__ == "__main__":
     app = application()
     sys.excepthook = lambda *args: (sys.__excepthook__(*args), app.exit(1))
-    view = View(lambda event: print(json.dumps(event), flush=True))
+    theme = ""
+    if len(sys.argv) == 4:
+        with open(sys.argv[3], encoding="utf8") as stream:
+            theme = stream.read()
+    view = View(lambda event: print(json.dumps(event), flush=True), theme)
     view.resize(int(sys.argv[1]), int(sys.argv[2]))
     view.show()
     pipe = Pipe()

@@ -15,11 +15,11 @@ app = application()
 assert QFontDatabase.families()
 assert app.platformName() == "offscreen"
 events = []
-view = View(events.append)
+view = View(events.append, "QWidget#orbit QLabel {color:@accent}")
 view.resize(480, 500)
 view.show()
 app.processEvents()
-frame = json.load(sys.stdin)
+frame = json.load(sys.stdin.buffer)
 
 
 def show():
@@ -28,6 +28,7 @@ def show():
 
 
 show()
+assert view.targets[2].parentWidget().objectName() == "orbit"
 assert view.horizontalScrollBar().maximum() == 0
 if os.environ.get("GUI_PREVIEW") == "1":
     output = Path("target/gui-preview")
