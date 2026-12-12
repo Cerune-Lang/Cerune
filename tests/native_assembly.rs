@@ -109,6 +109,12 @@ impl Drop for Workspace {
 }
 
 fn cases() -> Vec<(String, String)> {
+    let mut cases = value_cases();
+    cases.extend(example_cases());
+    cases
+}
+
+fn value_cases() -> Vec<(String, String)> {
     let mut cases: Vec<_> = string_cases::CASES
         .iter()
         .chain(
@@ -141,6 +147,11 @@ fn cases() -> Vec<(String, String)> {
     cases.push((format!("print(\"large frame\"); fn take(values: [u64; 600], x: f64, y: u64, z: f32) -> u64 {{ print(x + f64(z)); return values[599] + y; }} data: [u64; 600] = [{values}]; print(take(data, 2.5, 0, 1.5));"), "large frame\n4\n18446744073709551615\n".into()));
     cases.push((format!("print(\"large return\"); fn copy(values: [u64; 600]) -> [u64; 600] {{ return values; }} data: [u64; 600] = [{values}]; mut copied: [u64; 600] = copy(data); copied[599] = 7; print(data[599]); print(copied[599]);"), "large return\n18446744073709551615\n7\n".into()));
     cases.push((include_str!("../examples/native_values.ceru").into(), "native values\n18446744073709551615\n-7\n4\n4\n18446744073709551615\n9223372036854775808\n日本語\0\n".into()));
+    cases
+}
+
+fn example_cases() -> Vec<(String, String)> {
+    let mut cases = Vec::new();
     let mut paths: Vec<_> =
         fs::read_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples"))
             .unwrap()
@@ -367,6 +378,34 @@ fn linux_assembly_executes_all_examples_and_rejects_invalid_operations() {
 
 #[test]
 fn machine_artifacts_execute_examples_and_retain_origin_symbols() {
+    check_machine_artifacts(example_cases(), std::iter::empty());
+}
+
+#[test]
+fn machine_artifacts_check_values_and_traps() {
+    let failures = u64_cases::FAILURES
+        .iter()
+        .chain(string_cases::OUT_OF_BOUNDS)
+        .chain(
+            [
+                "print(7); print(1 / 0);",
+                include_str!("../examples/runtime_failures/overflow.ceru"),
+                include_str!("../examples/runtime_failures/array_update.ceru"),
+                include_str!("../examples/runtime_failures/function_division.ceru"),
+                include_str!("../examples/runtime_failures/call_sequence.ceru"),
+            ]
+            .iter(),
+        )
+        .copied();
+    check_machine_artifacts(value_cases(), failures);
+}
+
+// Each test owns its workspace. Compare both encoders for a case before
+// reusing the source path, including when libtest runs both tests together.
+fn check_machine_artifacts(
+    cases: Vec<(String, String)>,
+    failures: impl IntoIterator<Item = &'static str>,
+) {
     let node = std::env::var_os("CERUNE_TEST_NODE").unwrap_or_else(|| "node".into());
     let cc = std::env::var_os(if cfg!(windows) {
         "CERUNE_TEST_ASM_CLANG"
@@ -431,7 +470,7 @@ fn machine_artifacts_execute_examples_and_retain_origin_symbols() {
         assert!(object.contains("cerune_origin_n") && object.contains(".text"));
         directory
     };
-    for (index, (source, expected)) in cases().into_iter().enumerate() {
+    for (index, (source, expected)) in cases.into_iter().enumerate() {
         let directory = invoke(&source, &format!("success-{index}"), false, "external");
         let own = invoke(&source, &format!("encoded-{index}"), false, "cerune");
         assert_eq!(
@@ -501,21 +540,7 @@ fn machine_artifacts_execute_examples_and_retain_origin_symbols() {
             );
         }
     }
-    for (index, source) in u64_cases::FAILURES
-        .iter()
-        .chain(string_cases::OUT_OF_BOUNDS)
-        .chain(
-            [
-                "print(7); print(1 / 0);",
-                include_str!("../examples/runtime_failures/overflow.ceru"),
-                include_str!("../examples/runtime_failures/array_update.ceru"),
-                include_str!("../examples/runtime_failures/function_division.ceru"),
-                include_str!("../examples/runtime_failures/call_sequence.ceru"),
-            ]
-            .iter(),
-        )
-        .enumerate()
-    {
+    for (index, source) in failures.into_iter().enumerate() {
         invoke(source, &format!("failure-{index}"), true, "external");
         invoke(source, &format!("encoded-failure-{index}"), true, "cerune");
     }

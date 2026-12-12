@@ -27,3 +27,20 @@ test('ci-gate depends directly on every other CI job', () => {
     assert.match(gate, /CI_JOB_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
     assert.match(gate, /run: node scripts\/check-ci-gate\.cjs/);
 });
+
+test('Linux and Windows each run the complete Native SQLite comparison once', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
+    for (const os of ['linux', 'windows']) {
+        const job = workflow.split('  ' + os + '-backends:')[1].split(/^  [\w-]+:\s*$/m)[0];
+        const steps = job.split(/^      - name: /m).filter(s => s.includes('--route native-abi'));
+        assert.equal(steps.length, 1, os);
+        const [step] = steps;
+        assert.match(step, /if: \$\{\{ matrix\.suite == 'cross-io' \}\}/);
+        assert.match(job, /- suite: cross-io/);
+        assert.deepEqual([...step.matchAll(/--route (native-[a-z]+)/g)].map(m => m[1]),
+            ['native-abi', 'native-asm', 'native-obj', 'native-build']);
+        assert.match(step, /--route native-obj .* --ssa /);
+        assert.match(step, /tcp_blob::native_ project::native_catalog_candidate trace::native_database_trace_matches_hir/);
+        if (os === 'windows') assert.match(step, /--test-threads=1/);
+    }
+});

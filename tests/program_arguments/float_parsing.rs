@@ -191,13 +191,32 @@ pub(super) fn case() -> Case {
     Case { program, inputs }
 }
 
-#[test]
-fn float_parsing_matches_rust_ieee_results_and_preserves_signed_zero_on_four_routes() {
+// Give each executor its own libtest slot. Even when run alone, each
+// route must match Rust's IEEE bits, including the sign of zero.
+fn check_ieee(route: usize) {
     let case = case();
     let args = snapshot(&case.args());
-    for route in 0..4 {
-        case.check(&execute(route, &case.program, &args).unwrap());
-    }
+    case.check(&execute(route, &case.program, &args).unwrap());
+}
+
+#[test]
+fn float_parsing_matches_rust_ieee_hir() {
+    check_ieee(0);
+}
+
+#[test]
+fn float_parsing_matches_rust_ieee_mir() {
+    check_ieee(1);
+}
+
+#[test]
+fn float_parsing_matches_rust_ieee_ssa() {
+    check_ieee(2);
+}
+
+#[test]
+fn float_parsing_matches_rust_ieee_vm() {
+    check_ieee(3);
 }
 
 #[test]
