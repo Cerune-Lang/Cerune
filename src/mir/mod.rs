@@ -46,6 +46,7 @@ pub struct TypeDefinition {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
+    pub external: Option<String>,
     pub id: Option<ir::FunctionId>,
     pub name: String,
     pub declaration: Option<Span>,
@@ -287,6 +288,7 @@ pub struct Terminator {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminatorKind {
+    External,
     Jump(BlockId),
     Branch {
         condition: LocalId,

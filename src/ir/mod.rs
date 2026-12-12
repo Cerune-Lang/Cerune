@@ -75,6 +75,8 @@ pub enum ReturnType {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionDefinition {
+    /// The registered C symbol name before source modules are qualified.
+    pub external: Option<String>,
     pub lowering: Option<LoweringKind>,
     pub generic_origin: Option<crate::ast::GenericOrigin>,
     pub id: FunctionId,

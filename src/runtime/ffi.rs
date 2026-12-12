@@ -2,11 +2,16 @@
 //! Only the embedding host supplies library paths, symbols and C signatures.
 
 use super::call::Origin;
+#[cfg(any(unix, windows))]
 mod config;
 use crate::types::{IntegerType as I, NumericType as N};
+#[cfg(any(unix, windows))]
 use libffi::middle::{Arg, Cif, CodePtr, Type};
+#[cfg(any(unix, windows))]
 use libloading::Library;
-use std::{collections::BTreeMap, path::PathBuf};
+#[cfg(any(unix, windows))]
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 pub const MAX_PARAMETERS: usize = 64;
 
@@ -30,6 +35,7 @@ pub enum Error {
     InvalidRegistration,
     InvalidConfig,
     DuplicateName,
+    Unconfigured,
     Unregistered,
     PermissionDenied,
     SignatureMismatch,
@@ -56,13 +62,16 @@ macro_rules! scalars {
             pub fn kind(&self) -> N {
                 match self { $(Self::$case(_) => $($ty)+),+ }
             }
+#[cfg(any(unix, windows))]
             fn argument(&self) -> Arg<'_> {
                 match self { $(Self::$case(value) => Arg::new(value)),+ }
             }
         }
+#[cfg(any(unix, windows))]
         fn native_type(ty: N) -> Type {
             match ty { $($($ty)+ => Type::$rust()),+ }
         }
+#[cfg(any(unix, windows))]
         unsafe fn invoke(cif: &Cif, address: CodePtr, arguments: &[Arg<'_>], result: Option<N>) -> Option<Scalar> {
             // SAFETY: called only with the registered function and checked argument storage.
             unsafe {
@@ -90,6 +99,7 @@ scalars! {
     F64(f64) => [N::F64],
 }
 
+#[cfg(any(unix, windows))]
 struct Entry {
     id: usize,
     binding: Binding,
@@ -98,6 +108,7 @@ struct Entry {
 }
 
 /// Libraries stay loaded across calls and are released with this execution.
+#[cfg(any(unix, windows))]
 #[derive(Default)]
 pub struct Registry {
     entries: BTreeMap<String, Entry>,
@@ -105,6 +116,7 @@ pub struct Registry {
     last: Option<Report>,
 }
 
+#[cfg(any(unix, windows))]
 impl Registry {
     /// Register host configuration without loading native code.
     ///
@@ -211,6 +223,7 @@ impl Registry {
     }
 }
 
+#[cfg(any(unix, windows))]
 unsafe fn load(path: &std::path::Path) -> Result<Library, libloading::Error> {
     #[cfg(windows)]
     {
@@ -232,5 +245,25 @@ unsafe fn load(path: &std::path::Path) -> Result<Library, libloading::Error> {
     }
 }
 
-#[cfg(test)]
+mod language;
+#[cfg(all(test, any(unix, windows)))]
 mod tests;
+pub(crate) use language::{call, call_vm};
+#[cfg(not(any(unix, windows)))]
+pub struct Registry;
+
+impl Error {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Unconfigured => "ffi-unconfigured",
+            Self::Unregistered => "ffi-unregistered",
+            Self::PermissionDenied => "ffi-permission-denied",
+            Self::SignatureMismatch => "ffi-signature-mismatch",
+            Self::MissingSymbol => "ffi-missing-symbol",
+            Self::LoadFailed => "ffi-load-failed",
+            Self::InvalidConfig => "ffi-invalid-config",
+            Self::InvalidRegistration => "ffi-invalid-registration",
+            Self::DuplicateName => "ffi-duplicate-name",
+        }
+    }
+}

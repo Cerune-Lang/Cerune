@@ -500,6 +500,31 @@ fn check_function(function: &ast::FunctionDefinition, model: &SemanticModel) -> 
             },
         );
     }
+    if function.external.is_some() {
+        if definition.parameters.len() > crate::runtime::ffi::MAX_PARAMETERS {
+            return Err(Diagnostic::new(
+                "C functions accept at most 64 arguments",
+                function.span,
+            ));
+        }
+        for parameter in &definition.parameters {
+            if !is_numeric(&parameter.ty) || parameter.borrow.is_some() {
+                return Err(Diagnostic::new(
+                    "C parameters require fixed-width integers or floats",
+                    parameter.span,
+                ));
+            }
+        }
+        if let ReturnType::Value(ty) = &definition.return_type
+            && !is_numeric(ty)
+        {
+            return Err(Diagnostic::new(
+                "C results require a fixed-width integer, float or void",
+                function.span,
+            ));
+        }
+        return Ok(());
+    }
     let mut scopes = vec![parameter_scope];
     check_statements(
         &function.body,

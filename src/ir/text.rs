@@ -204,6 +204,14 @@ pub fn emit(program: &Program) -> String {
             )
             .unwrap();
         }
+        if let Some(name) = &function.external {
+            let result = match &function.return_type {
+                ReturnType::Void => "void".to_owned(),
+                ReturnType::Value(ty) => type_name(ty, program),
+            };
+            writeln!(output, ") -> {result} extern \"C\" {name:?};").unwrap();
+            continue;
+        }
         match &function.return_type {
             ReturnType::Void => writeln!(output, ") -> void {{").unwrap(),
             ReturnType::Value(ty) => {

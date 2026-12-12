@@ -154,6 +154,25 @@ impl Parser {
                 });
                 continue;
             }
+            // Keep existing variables named "extern" valid.
+            let external = if matches!(&self.peek().kind, TokenKind::Identifier(word) if word == "extern")
+                && matches!(&self.peek_next().kind, TokenKind::String(_))
+            {
+                self.advance();
+                let abi = self.advance().clone();
+                if !matches!(&abi.kind, TokenKind::String(name) if name == "C") {
+                    return Err(Diagnostic::new(
+                        "expected the C calling convention",
+                        abi.span,
+                    ));
+                }
+                if !matches!(self.peek().kind, TokenKind::Fn) {
+                    return Err(self.error("expected fn after extern ABI".into()));
+                }
+                Some(start)
+            } else {
+                None
+            };
             if public {
                 if !matches!(
                     self.peek().kind,
@@ -176,7 +195,9 @@ impl Parser {
             } else if matches!(&self.peek().kind, TokenKind::Type) {
                 items.push(Item::TypeDefinition(self.parse_type_definition()?));
             } else if matches!(&self.peek().kind, TokenKind::Fn) {
-                items.push(Item::FunctionDefinition(self.parse_function_definition()?));
+                items.push(Item::FunctionDefinition(
+                    self.parse_function_definition(external)?,
+                ));
             } else {
                 items.push(Item::Statement(self.parse_statement()?));
             }
@@ -423,8 +444,12 @@ impl Parser {
         })
     }
 
-    fn parse_function_definition(&mut self) -> ParseResult<FunctionDefinition> {
-        let start = self.advance().span.start();
+    fn parse_function_definition(
+        &mut self,
+        external: Option<usize>,
+    ) -> ParseResult<FunctionDefinition> {
+        let keyword = self.advance().span;
+        let start = external.unwrap_or(keyword.start());
         let (name, name_span) = self.expect_identifier()?;
         let generic_parameters = self.parse_generic_parameters()?;
         self.expect_simple(TokenKind::LeftParen)?;
@@ -482,9 +507,20 @@ impl Parser {
             }
             ReturnTypeRef::Value(type_ref)
         };
-        let (body, end) = self.parse_block()?;
+        let (body, end) = if external.is_some() {
+            if !generic_parameters.is_empty() || name == "main" {
+                return Err(Diagnostic::new(
+                    "external functions require a concrete signature and a name other than main",
+                    name_span,
+                ));
+            }
+            (vec![], self.expect_simple(TokenKind::Semicolon)?.end())
+        } else {
+            self.parse_block()?
+        };
 
         Ok(FunctionDefinition {
+            external: external.map(|_| name.clone()),
             generic_parameters,
             name,
             name_span,

@@ -74,6 +74,7 @@ pub struct Terminator {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminatorKind {
+    External,
     Jump(Edge),
     Branch {
         condition: ValueId,
@@ -91,7 +92,7 @@ impl TerminatorKind {
                 else_edge,
                 ..
             } => vec![then_edge, else_edge],
-            Self::Return(_) => vec![],
+            Self::External | Self::Return(_) => vec![],
         }
     }
 }

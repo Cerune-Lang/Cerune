@@ -248,6 +248,7 @@ impl Lowerer {
         let id = FunctionId(self.base + self.functions.len());
         let name = format!("$ownership{}", id.0);
         self.functions.push(FunctionDefinition {
+            external: None,
             lowering: Some(kind),
             generic_origin: None,
             id,

@@ -44,6 +44,7 @@ pub struct BytecodeProgram {
 
 #[derive(Debug, Clone)]
 pub struct BytecodeFunction {
+    pub external: Option<String>,
     pub declaration: Span,
     /// 名前で推測せず、生成補助関数の区分を保持します。
     pub lowering: Option<ir::LoweringKind>,
@@ -328,7 +329,7 @@ pub fn lower(program: &Program) -> Result<BytecodeProgram, Diagnostic> {
                 loops: Vec::new(),
             };
             let terminates = compiler.emit_statements(&function.body);
-            if !terminates {
+            if !terminates && function.external.is_none() {
                 compiler
                     .instructions
                     .push(Instruction::synthetic(InstructionKind::Return {
@@ -336,6 +337,7 @@ pub fn lower(program: &Program) -> Result<BytecodeProgram, Diagnostic> {
                     }));
             }
             BytecodeFunction {
+                external: function.external.clone(),
                 declaration: function.span,
                 lowering: function.lowering,
                 name: function.name.clone(),
@@ -457,6 +459,9 @@ pub fn format_program(program: &BytecodeProgram) -> String {
 
     for (function_id, function) in program.functions.iter().enumerate() {
         writeln!(output).unwrap();
+        if let Some(name) = &function.external {
+            writeln!(output, ".extern C {name:?}").unwrap();
+        }
         write!(output, ".function {function_id} {}(", function.name).unwrap();
         for parameter_index in 0..function.parameter_count {
             if parameter_index > 0 {

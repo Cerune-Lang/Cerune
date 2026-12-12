@@ -63,6 +63,9 @@ pub(super) fn origin(o: Origin) -> String {
     }
 }
 fn function(out: &mut String, f: &Function) {
+    if let Some(name) = &f.external {
+        writeln!(out, "extern C {name:?}").unwrap();
+    }
     let id = f.id.map_or("main".into(), |id| format!("@{}", id.0));
     let ret = match &f.return_type {
         ir::ReturnType::Void => "void".into(),
@@ -118,6 +121,7 @@ fn function(out: &mut String, f: &Function) {
                 then_block.0,
                 else_block.0
             ),
+            TerminatorKind::External => "external".into(),
             TerminatorKind::Return(v) => {
                 v.map_or("return".into(), |v| format!("return {}", value(v)))
             }

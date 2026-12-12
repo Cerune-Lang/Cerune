@@ -104,6 +104,7 @@ pub fn emit(p: &Program) -> Result<String, mir::Error> {
                     edge(then_edge),
                     edge(else_edge)
                 ),
+                TerminatorKind::External => "external".into(),
                 TerminatorKind::Return(v) => v.map_or("return".into(), |v| format!("return {v}")),
             };
             writeln!(

@@ -101,6 +101,7 @@ fn fixture(locals: Vec<mir::Local>, mappings: &[usize], bodies: Vec<Body>) -> Pr
                 then_block: then_edge.target,
                 else_block: else_edge.target,
             },
+            TerminatorKind::External => mir::TerminatorKind::External,
             TerminatorKind::Return(value) => mir::TerminatorKind::Return(value.map(local)),
         };
         original.main.blocks.push(mir::Block {

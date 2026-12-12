@@ -478,6 +478,13 @@ fn run() -> Result<(), String> {
                 return Err("--trace-db requires Cerune built with the sqlite feature".into());
             }
             let (rest, process_config) = config_path(rest, "--process-config")?;
+            let (rest, ffi_config) = config_path(rest, "--ffi-config")?;
+            if ffi_config.is_some() && matches!(entry, Entry::Project(_)) {
+                return Err(
+                    "project run requires declared FFI permissions before using --ffi-config"
+                        .into(),
+                );
+            }
             let (rest, tcp_config) = config_path(rest, "--tcp-config")?;
             let (rest, file_root) = file_cli::parse(rest)?;
             let runtime_format = match rest.as_slice() {
@@ -488,7 +495,7 @@ fn run() -> Result<(), String> {
                 }
                 _ => {
                     return Err(format!(
-                        "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--db-config <json>] [--tcp-config <json>] [--diagnostic-format runtime-v1]"
+                        "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]"
                     ));
                 }
             };
@@ -524,6 +531,15 @@ fn run() -> Result<(), String> {
             )?;
             #[cfg(feature = "sqlite")]
             let requested_db = requests.as_ref().and_then(|r| r.database);
+            let mut ffi = ffi_config
+                .map(|path| {
+                    let bytes =
+                        std::fs::read(path).map_err(|_| "cannot read --ffi-config".to_owned())?;
+                    // SAFETY: only the operator supplies this trusted list of exact C prototypes.
+                    unsafe { cerune_lang::runtime::ffi::Registry::from_config(&bytes, |_| true) }
+                        .map_err(|e| format!("--ffi-config: {}", e.name()))
+                })
+                .transpose()?;
             let mut network = tcp_cli::connect(tcp_config, requests.as_ref())?;
             if trace_config.as_ref().is_some_and(|c| c.tcp) {
                 network
@@ -556,6 +572,7 @@ fn run() -> Result<(), String> {
                 processes: processes.as_mut().map(|(p, n)| (p, *n)),
                 #[cfg(feature = "sqlite")]
                 database: db.as_mut().map(|d| (d, &mut report)),
+                ffi: ffi.as_mut(),
                 network: network.as_mut(),
             };
             let trace;
@@ -975,10 +992,10 @@ fn print_help() {
            cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>\n\
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
-           cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune --version\n\n\
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
          run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\

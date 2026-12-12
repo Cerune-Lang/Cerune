@@ -113,6 +113,8 @@ pub struct ConstantDefinition {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionDefinition {
+    /// Original host registration name, before module qualification.
+    pub external: Option<String>,
     pub generic_parameters: Vec<GenericParameter>,
     pub name: String,
     pub name_span: Span,

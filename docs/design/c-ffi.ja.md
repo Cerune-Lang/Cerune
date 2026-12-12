@@ -2,7 +2,7 @@
 
 [English](c-ffi.en.md) · [標準モジュールと外部関数](runtime-roadmap.ja.md)
 
-現在は Rust から[共通ランタイム](../../src/runtime/ffi.rs)を呼んで検証できます。Cerune からは次の2通りで呼べるようにする予定です。
+[実行例](../../examples/ffi/README.md)では、`extern "C"` で宣言した関数を HIR、MIR、SSA、VM から呼べます。次に動的な `std:ffi` を[同じ登録表](../../src/runtime/ffi.rs)につなぎます。
 
 ```text
 静的  extern "C" fn mixed(...) -> f64; ─ 宣言と引数 ──┐
@@ -37,6 +37,7 @@
 
 ```sh
 cargo test --locked --lib runtime::ffi::
+cargo test --locked --test modules ffi::
 ```
 
 試験では `CERUNE_TEST_CC`（既定は Windows が clang、Unix が cc）で [C ライブラリ](../../tests/fixtures/ffi/probe.c)を作ります。`mixed` に `-1, 4, -2, 6, 0.25, 0.5` を渡すと `7.75` が返ります。どちらの呼出しでもカウンタは1回増えます。記録を2回読んでも同じ回数を確認できます。

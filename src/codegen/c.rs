@@ -88,6 +88,7 @@ fn configured(
             span,
         ));
     }
+    crate::codegen::support::reject_ffi(program, "C")?;
     let mut module = lower::lower_with_call_limit(program, limit);
     module.process_target = target;
     Ok(emit::emit_with_trace(&module, trace))

@@ -211,6 +211,7 @@ fn emit_configured(
         ));
     }
 
+    crate::codegen::support::reject_ffi(program, "QBE")?;
     let mut module = lower(program);
     if target.is_none()
         && let Some(span) = output::first_span(&module)

@@ -60,6 +60,9 @@ impl Drop for Workspace {
     }
 }
 
+#[path = "modules/ffi.rs"]
+mod ffi;
+
 #[path = "modules/project_init.rs"]
 mod project_init;
 

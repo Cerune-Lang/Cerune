@@ -218,6 +218,7 @@ impl<'a> Builder<'a> {
                 }
             }
             Ok(FunctionDefinition {
+                external: function.external.clone(),
                 lowering: None,
                 generic_origin: None,
                 id: FunctionId(definition.id.0),

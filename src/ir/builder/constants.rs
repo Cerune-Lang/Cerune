@@ -207,6 +207,7 @@ impl Builder<'_> {
                 constant_definitions: Vec::new(),
                 type_definitions: types,
                 function_definitions: vec![FunctionDefinition {
+                    external: None,
                     lowering: None,
                     generic_origin: None,
                     id: FunctionId(0),

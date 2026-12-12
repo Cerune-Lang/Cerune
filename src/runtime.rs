@@ -2,7 +2,6 @@ pub mod arguments;
 pub(crate) mod array_heap;
 pub mod call;
 pub mod db;
-#[cfg(any(unix, windows))]
 pub mod ffi;
 pub mod files;
 pub mod float_output;
@@ -38,6 +37,7 @@ pub enum FailureCode {
     ArrayIndexOutOfBounds,
     ArrayRangeOutOfBounds,
     ArrayLengthOutOfRange,
+    Foreign(ffi::Error),
 }
 
 impl FailureCode {
@@ -59,6 +59,7 @@ impl FailureCode {
             Self::ConversionNegativeZero => "conversion-negative-zero",
             Self::ArrayIndexOutOfBounds => "array-index-out-of-bounds",
             Self::ArrayRangeOutOfBounds => "array-range-out-of-bounds",
+            Self::Foreign(e) => e.name(),
             Self::ArrayLengthOutOfRange => "array-length-out-of-range",
         }
     }
@@ -85,6 +86,7 @@ impl FailureCode {
             },
             VmErrorKind::ArrayIndexOutOfBounds { .. } => Self::ArrayIndexOutOfBounds,
             VmErrorKind::ArrayRangeOutOfBounds => Self::ArrayRangeOutOfBounds,
+            VmErrorKind::Foreign(e) => Self::Foreign(e),
             VmErrorKind::ArrayLengthOutOfRange => Self::ArrayLengthOutOfRange,
             _ => return None,
         })
@@ -115,6 +117,7 @@ impl RuntimeFailure {
 /// Files, command-line arguments and explicitly opened services for one execution.
 pub struct RunResources<'a, B, P> {
     pub files: &'a mut files::Files<B>,
+    pub ffi: Option<&'a mut crate::runtime::ffi::Registry>,
     pub network: Option<&'a mut net::Network>,
     pub arguments: &'a arguments::Arguments,
     pub processes: Option<(&'a mut process::Processes<P>, usize)>,
@@ -131,6 +134,7 @@ impl<'a, B, P> RunResources<'a, B, P> {
             files,
             arguments,
             processes,
+            ffi: None,
             network: None,
             #[cfg(feature = "sqlite")]
             database: None,

@@ -334,6 +334,7 @@ impl Lowerer {
         let name = format!("$display{}", id.0);
         let input = self.param("$value", ty.clone(), span);
         self.functions.push(FunctionDefinition {
+            external: None,
             lowering: Some(LoweringKind::AggregateDisplay),
             generic_origin: None,
             id,
@@ -591,6 +592,7 @@ impl Lowerer {
         let a = self.param("$left", ty.clone(), span);
         let b = self.param("$right", ty.clone(), span);
         self.functions.push(FunctionDefinition {
+            external: None,
             lowering: Some(LoweringKind::AggregateEquality),
             generic_origin: None,
             id,
@@ -806,6 +808,7 @@ impl Lowerer {
         // Allocate argument nodes after the match body to keep existing origins stable.
         let arguments = self.capture_arguments(captures);
         self.functions.push(FunctionDefinition {
+            external: None,
             lowering: Some(if bound.is_some() {
                 LoweringKind::MatchBinding
             } else {

@@ -49,6 +49,7 @@ pub enum VmErrorKind {
     ArgumentOriginMissing,
     Output(Box<output::Failure>),
     ArrayRangeOutOfBounds,
+    Foreign(crate::runtime::ffi::Error),
     ArrayLengthOutOfRange,
     InvalidArrayOwnership,
     AllocationSizeOverflow,
@@ -405,6 +406,7 @@ pub(crate) fn run_connected<
         files,
         arguments,
         processes,
+        ffi,
         network,
         #[cfg(feature = "sqlite")]
         database,
@@ -428,6 +430,7 @@ pub(crate) fn run_connected<
                 },
             );
     }
+    connection.ffi = ffi;
     connection.network = network;
     connection.trace = options.trace_event_limit.map(Trace::new);
     let result = execute_program(program, output, &mut connection);
@@ -472,6 +475,7 @@ struct ExecutionInput<'a> {
     fail_frame_after: Option<usize>,
     stdin: &'a mut dyn Source,
     files: &'a mut dyn files::Access,
+    ffi: Option<&'a mut crate::runtime::ffi::Registry>,
     network: Option<&'a mut crate::runtime::net::Network>,
     processes: Option<process_access::Connection<'a, Value>>,
     arguments: &'a Arguments,
@@ -493,6 +497,7 @@ impl<'a> ExecutionInput<'a> {
             fail_frame_after: None,
             stdin,
             files,
+            ffi: None,
             network: None,
             processes,
             arguments,
@@ -625,6 +630,7 @@ pub(crate) fn execute_function(
             fail_frame_after: None,
             stdin: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
+            ffi: None,
             network: None,
             processes: None,
             arguments: &crate::runtime::arguments::Arguments::unconfigured(),
@@ -801,6 +807,43 @@ fn execute_frame(
                                     call::EnterError::Allocation => VmErrorKind::AllocationFailed,
                                 })
                             })?;
+                    }
+                    if let Some(name) = &function.external {
+                        let site = origin.ok_or_else(|| {
+                            fault(VmErrorKind::Foreign(
+                                crate::runtime::ffi::Error::InvalidRegistration,
+                            ))
+                        })?;
+                        if let Some(trace) = &mut input.trace {
+                            trace.record(Event::Call {
+                                function: crate::ir::FunctionId(function_id),
+                                site: function_site(call_site, function),
+                            });
+                        }
+                        let result = crate::runtime::ffi::call_vm(
+                            input.ffi.as_deref_mut(),
+                            name,
+                            &function.return_type,
+                            &arguments,
+                            site,
+                        );
+                        if counted {
+                            input.calls.as_mut().unwrap().leave();
+                        }
+                        if let Some(value) = result.map_err(|e| fault(VmErrorKind::Foreign(e)))? {
+                            current
+                                .stack
+                                .try_reserve(1)
+                                .map_err(|_| fault(VmErrorKind::AllocationFailed))?;
+                            current.stack.push(value);
+                        }
+                        if let Some(trace) = &mut input.trace {
+                            trace.record(Event::Return {
+                                function: crate::ir::FunctionId(function_id),
+                                site: function_site(call_site, function),
+                            });
+                        }
+                        continue;
                     }
                     let callee = (|| {
                         active
@@ -2897,6 +2940,7 @@ mod tests {
                 fail_frame_after: Some(after),
                 stdin: &mut stdin,
                 files: &mut crate::runtime::files::unconfigured(),
+                ffi: None,
                 network: None,
                 processes: None,
                 arguments: &arguments,
@@ -2965,6 +3009,7 @@ mod tests {
                 fail_frame_after: None,
                 stdin: &mut crate::runtime::input::unconfigured(),
                 files: &mut crate::runtime::files::unconfigured(),
+                ffi: None,
                 network: None,
                 processes: None,
                 arguments: &crate::runtime::arguments::Arguments::unconfigured(),

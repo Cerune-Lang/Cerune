@@ -241,6 +241,7 @@ pub fn emit_library(compilation: &Compilation, selected: &[&str]) -> Result<Libr
             span: d.name_span(),
         });
     }
+    crate::codegen::support::reject_ffi(&program, "WAT library")?;
     program.check_database_route("WAT library")?;
     let module = super::lower(&program);
     let wat = super::emit::emit_library(&module, &exports);

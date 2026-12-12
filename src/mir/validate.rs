@@ -629,6 +629,25 @@ fn function(
         )?;
     }
     require(f.entry.0 < f.blocks.len(), "unknown entry block", INTERNAL)?;
+    if f.external.is_some() {
+        require(
+            f.id.is_some()
+                && f.lowering.is_none()
+                && f.declaration.is_some()
+                && f.blocks.len() == 1
+                && f.blocks[0].instructions.is_empty()
+                && matches!(f.blocks[0].terminator.kind, TerminatorKind::External)
+                && f.parameters
+                    .iter()
+                    .all(|p| f.locals.get(p.0).is_some_and(|l| is_numeric(&l.ty)))
+                && match &f.return_type {
+                    ir::ReturnType::Void => true,
+                    ir::ReturnType::Value(t) => is_numeric(t),
+                },
+            "invalid external function",
+            INTERNAL,
+        )?;
+    }
     let mut bindings = HashSet::new();
     for l in &f.locals {
         check_type(p, &l.ty)?;
@@ -700,6 +719,11 @@ fn function(
             TerminatorKind::Branch { condition, .. } => require(
                 local(f, *condition, t.origin)? == &T::Bool,
                 "branch condition type",
+                t.origin,
+            )?,
+            TerminatorKind::External => require(
+                f.external.is_some(),
+                "missing external function declaration",
                 t.origin,
             )?,
             TerminatorKind::Return(v) => match (&f.return_type, v) {

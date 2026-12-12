@@ -349,6 +349,7 @@ pub fn run_with_resources<
         files,
         arguments,
         processes,
+        ffi,
         network,
         #[cfg(feature = "sqlite")]
         database,
@@ -374,6 +375,7 @@ pub fn run_with_resources<
                 },
             );
     }
+    executor.state.ffi = ffi;
     executor.state.network = network;
     let (result, trace) = executor.run(options.trace_event_limit);
     (result.map(|_| ()), trace)
@@ -547,6 +549,21 @@ impl<'a, 'o> Executor<'a, 'o> {
                         semantics::call_site(&instruction.kind)
                     {
                         let args = frame.data.arguments(arguments).map_err(fault)?;
+                        if let Some(f) = self.program.functions.get(id.0)
+                            && let Some(name) = &f.external
+                        {
+                            let result = self
+                                .state
+                                .foreign(f, name, &args, instruction.origin)
+                                .map_err(fault)?;
+                            semantics::ReturnTo {
+                                destination,
+                                location,
+                                origin: instruction.origin,
+                            }
+                            .resume(&mut frame.data, result)?;
+                            continue;
+                        }
                         let mut callee = self
                             .activation(
                                 Some(id),
@@ -608,6 +625,9 @@ impl<'a, 'o> Executor<'a, 'o> {
                     }
                     T::Unreachable => {
                         return Err(fault(Fault::invalid("reached unreachable MIR block")));
+                    }
+                    T::External => {
+                        return Err(fault(Fault::invalid("external call entered a local frame")));
                     }
                     T::Return(value) => {
                         let result = value

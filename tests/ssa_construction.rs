@@ -151,6 +151,7 @@ fn correspondence(p: &ssa::Program) -> Result<(), String> {
                         else_block: f.blocks[else_edge.target.0].original_block,
                     }
                 }
+                ssa::TerminatorKind::External => T::External,
                 ssa::TerminatorKind::Return(v) => {
                     if let Some(v) = v {
                         read(*v, &state)?;

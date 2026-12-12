@@ -1,0 +1,2 @@
+extern "C" fn hypot(x: f64, y: f64) -> f64;
+print(hypot(3.0f64, 4.0f64));

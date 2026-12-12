@@ -1,0 +1,16 @@
+{
+  "schema": "cerune-ffi-v1",
+  "functions": [
+    {
+      "name": "hypot",
+      "library": "/lib/x86_64-linux-gnu/libm.so.6",
+      "symbol": "hypot",
+      "abi": "C",
+      "parameters": [
+        "f64",
+        "f64"
+      ],
+      "result": "f64"
+    }
+  ]
+}
