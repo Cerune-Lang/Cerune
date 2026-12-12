@@ -120,9 +120,15 @@ function collectLicenses(metadata, sysroot, dir) {
         if (pkg.license_file && !files.includes(pkg.license_file)) files.push(pkg.license_file);
         // r-efi ships its license grants and copyright notices in AUTHORS.
         if (pkg.name === 'r-efi' && pkg.version === '6.0.0') files.push('AUTHORS');
+        // These crate archives omit the repository's top-level license texts.
+        // Recheck the notices before changing either pinned version.
+        const bundled = (pkg.name === 'libffi' && pkg.version === '5.3.0') ||
+            (pkg.name === 'libffi-sys' && pkg.version === '4.2.5');
+        if (bundled) files.push('LICENSE-FFI');
+        if (bundled && pkg.name === 'libffi-sys') files.push('libffi/LICENSE', 'libffi/LICENSE-BUILDTOOLS');
         if (!files.length) throw Error(`missing license files for ${pkg.name} ${pkg.version}`);
         const prefix = `licenses/dependencies/${pkg.name}-${pkg.version}/`;
-        for (const file of files) copyFile(path.join(base, file), dir, prefix + relative(file));
+        for (const file of files) copyFile(path.join(bundled && file === 'LICENSE-FFI' ? root : base, file), dir, prefix + relative(file));
         entries.push({name: pkg.name, version: pkg.version, license: pkg.license, files: files.map(f => prefix + f)});
     }
     const rustDocs = path.join(sysroot, 'share/doc/rust');
@@ -182,4 +188,4 @@ if (require.main === module) {
         else { const m = verify(target, path.resolve(output)); console.log(`${m.schema}: ${m.target}: ${m.files.length} files verified`); }
     } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
-module.exports = {build, verify, recordFiles, hash, hostTarget, commandRunner, targets};
+module.exports = {build, verify, collectLicenses, recordFiles, hash, hostTarget, commandRunner, targets};

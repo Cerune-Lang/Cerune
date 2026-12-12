@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {test} = require('node:test');
-const {verify, recordFiles, targets} = require('./process-runtime-bundle.cjs');
+const {verify, recordFiles, targets, collectLicenses} = require('./process-runtime-bundle.cjs');
 function fixture(t, target = 'x86_64-pc-windows-msvc') {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cerune-runtime-manifest-'));
     t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
@@ -81,4 +81,30 @@ test('Windows tar selection ignores Git Bash PATH and rejects missing SystemRoot
     assert.throws(() => archiveTool('win32', {}), /SystemRoot/);
     assert.throws(() => archiveTool('win32', {SystemRoot: 'Windows'}), /SystemRoot/);
     assert.equal(archiveTool('linux', {}), 'tar');
+});
+
+test('include the pinned FFI notices and continue rejecting missing licenses', t => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'cerune-ffi-notices-'));
+    t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+    const crate = path.join(base, 'crate');
+    const dir = path.join(base, 'bundle');
+    fs.mkdirSync(path.join(crate, 'libffi'), {recursive: true});
+    for (const name of ['LICENSE', 'LICENSE-BUILDTOOLS']) {
+        fs.writeFileSync(path.join(crate, 'libffi', name), name);
+    }
+    const rust = path.join(base, 'share/doc/rust');
+    fs.mkdirSync(path.join(rust, 'licenses'), {recursive: true});
+    fs.writeFileSync(path.join(rust, 'COPYRIGHT-library.html'), 'rust');
+    const pkg = (name, version) => ({name, version, manifest_path: path.join(crate, 'Cargo.toml')});
+    collectLicenses({packages: [pkg('libffi', '5.3.0'), pkg('libffi-sys', '4.2.5')]}, base, dir);
+    const {packages} = JSON.parse(fs.readFileSync(path.join(dir, 'licenses/index.json')));
+    assert.deepEqual(packages.map(p => p.files.length), [1, 3]);
+    for (const p of packages) {
+        const notice = fs.readFileSync(path.join(dir, p.files[0]), 'utf8');
+        assert.match(notice, /Apache License/);
+        assert.match(notice, /Anthony Green/);
+        assert.match(notice, /Permission is hereby granted/);
+    }
+    assert.throws(() => collectLicenses({packages: [pkg('libffi', '5.3.1')]},
+        base, path.join(base, 'other')), /missing license files for libffi 5.3.1/);
 });

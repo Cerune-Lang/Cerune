@@ -21,7 +21,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 
 ## A first experiment
 
-[WAT and JS/TS bindings](wat-js-bindings.en.md) let a host call Cerune functions with `i32` and `f64`. A general API for calling C libraries from Cerune is still missing. The proposal starts with one registered test function.
+[WAT and JS/TS bindings](wat-js-bindings.en.md) let a host call Cerune functions with `i32` and `f64`. The [C ABI tests](c-ffi.en.md) call in the other direction. A static declaration and a dynamic request share one registry.
 
 ```text
 Name allowed by operator → check types and calling convention → C test function

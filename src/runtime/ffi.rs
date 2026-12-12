@@ -1,0 +1,236 @@
+//! Execution-local C bindings shared by typed declarations and dynamic calls.
+//! Only the embedding host supplies library paths, symbols and C signatures.
+
+use super::call::Origin;
+mod config;
+use crate::types::{IntegerType as I, NumericType as N};
+use libffi::middle::{Arg, Cif, CodePtr, Type};
+use libloading::Library;
+use std::{collections::BTreeMap, path::PathBuf};
+
+pub const MAX_PARAMETERS: usize = 64;
+
+/// Fixed-arity functions using the platform C calling convention. None means void.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Signature {
+    pub parameters: Vec<N>,
+    pub result: Option<N>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Binding {
+    pub name: String,
+    pub library: PathBuf,
+    pub symbol: String,
+    pub signature: Signature,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    InvalidRegistration,
+    InvalidConfig,
+    DuplicateName,
+    Unregistered,
+    PermissionDenied,
+    SignatureMismatch,
+    LoadFailed,
+    MissingSymbol,
+}
+
+/// A snapshot never retains argument data, return data, paths or library handles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    pub origin: Origin,
+    pub binding: Option<usize>,
+    pub argument_count: usize,
+    pub outcome: Result<(), Error>,
+}
+
+// Keep the Rust storage, C type and result decoding in one table. In particular,
+// the address passed to libffi must point to the actual width of the argument.
+macro_rules! scalars {
+    ($($case:ident($rust:ident) => [$($ty:tt)+]),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq)]
+        pub enum Scalar { $($case($rust)),+ }
+        impl Scalar {
+            pub fn kind(&self) -> N {
+                match self { $(Self::$case(_) => $($ty)+),+ }
+            }
+            fn argument(&self) -> Arg<'_> {
+                match self { $(Self::$case(value) => Arg::new(value)),+ }
+            }
+        }
+        fn native_type(ty: N) -> Type {
+            match ty { $($($ty)+ => Type::$rust()),+ }
+        }
+        unsafe fn invoke(cif: &Cif, address: CodePtr, arguments: &[Arg<'_>], result: Option<N>) -> Option<Scalar> {
+            // SAFETY: called only with the registered function and checked argument storage.
+            unsafe {
+                match result {
+                    $(Some($($ty)+) => Some(Scalar::$case(cif.call::<$rust>(address, arguments))),)+
+                    None => {
+                        cif.call_return_into(address, arguments, libffi::middle::Ret::void());
+                        None
+                    }
+                }
+            }
+        }
+    }
+}
+scalars! {
+    I8(i8) => [N::Integer(I::I8)],
+    U8(u8) => [N::Integer(I::U8)],
+    I16(i16) => [N::Integer(I::I16)],
+    U16(u16) => [N::Integer(I::U16)],
+    I32(i32) => [N::Integer(I::I32)],
+    U32(u32) => [N::Integer(I::U32)],
+    I64(i64) => [N::Integer(I::I64)],
+    U64(u64) => [N::Integer(I::U64)],
+    F32(f32) => [N::F32],
+    F64(f64) => [N::F64],
+}
+
+struct Entry {
+    id: usize,
+    binding: Binding,
+    allowed: bool,
+    cif: Cif,
+}
+
+/// Libraries stay loaded across calls and are released with this execution.
+#[derive(Default)]
+pub struct Registry {
+    entries: BTreeMap<String, Entry>,
+    libraries: BTreeMap<PathBuf, Library>,
+    last: Option<Report>,
+}
+
+impl Registry {
+    /// Register host configuration without loading native code.
+    ///
+    /// # Safety
+    /// The host must trust the library (including its dependencies, constructors
+    /// and destructors) and keep it at the given path. The symbol must match the
+    /// declared non-variadic C prototype exactly, accept every value of each
+    /// declared type and never unwind through the C ABI.
+    pub unsafe fn register(&mut self, binding: Binding, allowed: bool) -> Result<(), Error> {
+        let valid = |name: &str| !name.is_empty() && name.len() <= 256 && !name.contains('\0');
+        if !valid(&binding.name)
+            || !valid(&binding.symbol)
+            || !binding.library.is_absolute()
+            || binding.library.as_os_str().as_encoded_bytes().contains(&0)
+            || binding.signature.parameters.len() > MAX_PARAMETERS
+        {
+            return Err(Error::InvalidRegistration);
+        }
+        if self.entries.contains_key(&binding.name) {
+            return Err(Error::DuplicateName);
+        }
+        let cif = Cif::new(
+            binding
+                .signature
+                .parameters
+                .iter()
+                .copied()
+                .map(native_type),
+            binding
+                .signature
+                .result
+                .map_or_else(Type::void, native_type),
+        );
+        self.entries.insert(
+            binding.name.clone(),
+            Entry {
+                id: self.entries.len(),
+                binding,
+                allowed,
+                cif,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn last_report(&self) -> Option<&Report> {
+        self.last.as_ref()
+    }
+
+    /// A typed call supplies its source declaration. A dynamic call gets the
+    /// result type from the same registration and checks each supplied scalar.
+    pub fn call(
+        &mut self,
+        name: &str,
+        declaration: Option<&Signature>,
+        args: &[Scalar],
+        origin: Origin,
+    ) -> Result<Option<Scalar>, Error> {
+        let entry = self.entries.get(name);
+        let result = entry.ok_or(Error::Unregistered).and_then(|entry| {
+            if !entry.allowed {
+                return Err(Error::PermissionDenied);
+            }
+            let binding = &entry.binding;
+            let signature = &binding.signature;
+            if declaration.is_some_and(|d| d != signature)
+                || !args
+                    .iter()
+                    .map(Scalar::kind)
+                    .eq(signature.parameters.iter().copied())
+            {
+                return Err(Error::SignatureMismatch);
+            }
+            let library = match self.libraries.entry(binding.library.clone()) {
+                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    // SAFETY: the host granted this exact library at registration.
+                    let lib = unsafe { load(e.key()) }.map_err(|_| Error::LoadFailed)?;
+                    e.insert(lib)
+                }
+            };
+            let arguments = args.iter().map(Scalar::argument).collect::<Vec<_>>();
+            // SAFETY: the checked CIF and argument types match the trusted prototype.
+            // Neither the argument storage nor the owning library can move during the call.
+            unsafe {
+                let symbol = library
+                    .get::<unsafe extern "C" fn()>(binding.symbol.as_bytes())
+                    .map_err(|_| Error::MissingSymbol)?;
+                Ok(invoke(
+                    &entry.cif,
+                    CodePtr::from_fun(*symbol),
+                    &arguments,
+                    signature.result,
+                ))
+            }
+        });
+        self.last = Some(Report {
+            origin,
+            binding: entry.map(|e| e.id),
+            argument_count: args.len(),
+            outcome: result.map(|_| ()),
+        });
+        result
+    }
+}
+
+unsafe fn load(path: &std::path::Path) -> Result<Library, libloading::Error> {
+    #[cfg(windows)]
+    {
+        use libloading::os::windows::{
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, Library as WinLibrary,
+        };
+        // Restrict dependency lookup to the approved DLL directory and System32.
+        unsafe {
+            WinLibrary::load_with_flags(
+                path,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+            )
+            .map(Into::into)
+        }
+    }
+    #[cfg(unix)]
+    unsafe {
+        Library::new(path)
+    }
+}
+
+#[cfg(test)]
+mod tests;

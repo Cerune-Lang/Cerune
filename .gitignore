@@ -16,6 +16,7 @@
 # 動的配列の生成過程を比較するAssembly fixture
 !tests/fixtures/dynamic-arrays/*.s
 !tests/fixtures/sqlite/report.c
+!tests/fixtures/ffi/probe.c
 !src/codegen/llvm/database/*.ll
 !src/codegen/llvm/process/startup-failure.ll
 

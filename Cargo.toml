@@ -90,6 +90,8 @@ inherits = "release"
 lto = "thin"
 
 [target.'cfg(any(unix, windows))'.dependencies]
+libffi = "5.3"
+libloading = "0.9"
 url = "2.5"
 socket2 = "0.6"
 tempfile = "3"
