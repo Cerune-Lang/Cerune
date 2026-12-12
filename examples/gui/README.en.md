@@ -41,6 +41,24 @@ tools/gui/native/target/debug/cerune-gui --display wayland --font "$CERUNE_GUI_T
 
 Click **Add one**, then press Enter. The count reaches 2. Resize the window and look for `event R target 0` in the terminal. Select **Close** to exit. For X11, change `--display wayland` to `--display x11`. Interactive display on WSL 2 requires a display server such as WSLg.
 
+## Replay and display on macOS
+
+Use Rust and Xcode Command Line Tools. These commands replay Ink and then open Counter with the development build. You can substitute a local TrueType font. Choose a new output directory.
+
+```sh
+cargo build --locked --bin cerune
+cargo build --locked --manifest-path tools/gui/native/Cargo.toml --bin cerune-gui
+export CERUNE="$PWD/target/debug/cerune"
+export CERUNE_GUI_TEST_FONT="/System/Library/Fonts/Supplemental/Arial.ttf"
+tools/gui/native/target/debug/cerune-gui --font "$CERUNE_GUI_TEST_FONT" \
+  --size 520x590 --replay examples/gui/ink.txt --out target/ink-mac \
+  -- run examples/gui/ink.ceru
+tools/gui/native/target/debug/cerune-gui --font "$CERUNE_GUI_TEST_FONT" \
+  --size 400x380 --observe --display appkit -- run examples/gui/counter.ceru
+```
+
+Click **Add one** and press Enter to reach 2. Select **Close** to exit. See [Events and drawing](../../docs/design/gui.en.md) for CI coverage.
+
 ## Draw directly on Windows
 
 Build both executables with Rust. At runtime they use Cerune and Windows APIs.
