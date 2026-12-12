@@ -1,17 +1,18 @@
-use crate::{
-    Result, files,
-    win::{Masks, Window},
-};
+#[cfg(target_os = "linux")]
+use crate::linux::Masks;
+#[cfg(windows)]
+use crate::win::{Masks, Window};
+use crate::{Result, files};
 use cerune_gui::{
     Input, Theme, Ui,
     frame::{Frame, Node},
     raster::Surface,
 };
+#[cfg(windows)]
+use std::{collections::VecDeque, os::windows::process::CommandExt};
 use std::{
-    collections::VecDeque,
     env, fs,
     io::{BufReader, Write},
-    os::windows::process::CommandExt,
     path::PathBuf,
     process::{Command, Stdio},
     sync::mpsc,
@@ -27,7 +28,9 @@ struct View {
     w: i32,
     h: i32,
     frame: Frame,
+    #[cfg(windows)]
     window: Option<Window>,
+    #[cfg(windows)]
     deadline: Option<Instant>,
 }
 impl View {
@@ -40,6 +43,7 @@ impl View {
             &mut surface,
             &mut self.fonts,
         );
+        #[cfg(windows)]
         if let Some(win) = &mut self.window {
             win.present(&self.pixels, self.w, self.h, &self.frame.root.text);
         }
@@ -142,6 +146,8 @@ impl View {
 
 pub fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
+    #[cfg(target_os = "linux")]
+    let mut font = None;
     let mut replay = None;
     let mut out = None;
     let mut settings = None;
@@ -154,6 +160,10 @@ pub fn main() -> Result<()> {
         match option.to_str() {
             Some("--") => break,
             Some("--program") => program = args.next().ok_or("program")?,
+            #[cfg(target_os = "linux")]
+            Some("--font") if font.is_none() => {
+                font = Some(PathBuf::from(args.next().ok_or("font")?))
+            }
             Some("--replay") => replay = Some(fs::read_to_string(args.next().ok_or("script")?)?),
             Some("--out") => out = Some(PathBuf::from(args.next().ok_or("output")?)),
             Some("--settings") => settings = Some(PathBuf::from(args.next().ok_or("settings")?)),
@@ -175,6 +185,15 @@ pub fn main() -> Result<()> {
             _ => return Err("unknown option".into()),
         }
     }
+    #[cfg(target_os = "linux")]
+    let fonts = {
+        if replay.is_none() {
+            return Err("Linux requires --replay FILE and --font FONT.ttf".into());
+        }
+        Masks::load(&font.ok_or("Linux replay requires --font FONT.ttf")?)?
+    };
+    #[cfg(windows)]
+    let fonts = Masks::new()?;
     if let Some(dir) = &out {
         if replay.is_none() {
             return Err("--out needs --replay".into());
@@ -188,24 +207,28 @@ pub fn main() -> Result<()> {
     });
     let mut view = View {
         ui: Ui::default(),
-        fonts: Masks::new()?,
+        fonts,
         theme,
         pixels: vec![],
         w,
         h,
         frame: Frame::default(),
+        #[cfg(windows)]
         window: if replay.is_none() {
             Some(Window::new(w, h, true)?)
         } else {
             None
         },
+        #[cfg(windows)]
         deadline: None,
     };
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    let mut child = command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .creation_flags(0x08000000)
         .spawn()?;
     let mut input = child.stdin.take().unwrap();
     let mut reader = BufReader::new(child.stdout.take().unwrap());
@@ -220,12 +243,15 @@ pub fn main() -> Result<()> {
         }
     });
     let result = (|| -> Result<()> {
+        #[cfg(windows)]
         let mut queue = VecDeque::new();
+        #[cfg(windows)]
         let mut resize = false;
         let mut ready = false;
         let mut index = 0;
         let mut since = Instant::now();
         loop {
+            #[cfg(windows)]
             if let Some(window) = &mut view.window {
                 let Some((w, h)) = window.poll(|ev| {
                     if matches!(ev, Input::Move(..))
@@ -262,9 +288,12 @@ pub fn main() -> Result<()> {
                             } else {
                                 view.frame = frame;
                                 view.paint();
-                                view.deadline = view.frame.timer.map(|(_, ms)| {
-                                    Instant::now() + Duration::from_millis(ms as u64)
-                                });
+                                #[cfg(windows)]
+                                {
+                                    view.deadline = view.frame.timer.map(|(_, ms)| {
+                                        Instant::now() + Duration::from_millis(ms as u64)
+                                    });
+                                }
                                 ready = true;
                             }
                         }
@@ -288,18 +317,24 @@ pub fn main() -> Result<()> {
                 if let Some(script) = &mut script {
                     let Some(line) = script.next() else { break };
                     wire = view.step(line, &out)?;
-                } else if let Some(ev) = queue.pop_front() {
-                    wire = view.input(ev)
-                } else if child.try_wait()?.is_some() {
-                    break;
-                } else if resize {
-                    resize = false;
-                    wire = Some(format!("R\n{}\n{}\n", view.w, view.h));
-                } else if view.ui.pressed == 0 && view.deadline.is_some_and(|d| Instant::now() >= d)
-                {
-                    wire = Some(view.tick()?)
                 } else {
-                    thread::sleep(Duration::from_millis(8))
+                    #[cfg(windows)]
+                    {
+                        if let Some(ev) = queue.pop_front() {
+                            wire = view.input(ev)
+                        } else if child.try_wait()?.is_some() {
+                            break;
+                        } else if resize {
+                            resize = false;
+                            wire = Some(format!("R\n{}\n{}\n", view.w, view.h));
+                        } else if view.ui.pressed == 0
+                            && view.deadline.is_some_and(|d| Instant::now() >= d)
+                        {
+                            wire = Some(view.tick()?)
+                        } else {
+                            thread::sleep(Duration::from_millis(8))
+                        }
+                    }
                 }
             }
             if let Some(wire) = wire {

@@ -2,7 +2,7 @@
 
 [日本語](README.md) · [Source](counter.ceru) · [Events and drawing](../../docs/design/gui.en.md)
 
-Run at the v0.9.0 repository root. [Release builds and gallery](../gallery/README.en.md)
+Run at the repository root. [Release builds and gallery](../gallery/README.en.md)
 
 | Sample | Try it |
 | --- | --- |
@@ -12,6 +12,23 @@ Run at the v0.9.0 repository root. [Release builds and gallery](../gallery/READM
 | [Counter](counter.ceru) | Press a button and place a point. |
 
 <img src="ink.png" width="42%" alt="Twelve rotated strokes"> <img src="prism.png" width="42%" alt="Cube in perspective">
+
+## Replay on Linux and WSL 2
+
+Use this checkout's development build of `cerune-gui` to replay the [Ink gestures](ink.txt). Start at the repository root with Rust and a trusted TrueType font that covers the text in your application. Choose a new output directory.
+
+```sh
+cargo build --locked --bin cerune
+cargo build --locked --manifest-path tools/gui/native/Cargo.toml --bin cerune-gui
+export CERUNE="$PWD/target/debug/cerune"
+export CERUNE_GUI_TEST_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+tools/gui/native/target/debug/cerune-gui --font "$CERUNE_GUI_TEST_FONT" \
+  --size 520x590 --observe --replay examples/gui/ink.txt --out target/ink-linux \
+  -- run examples/gui/ink.ceru
+cargo test --locked --manifest-path tools/gui/native/Cargo.toml
+```
+
+The first `save` writes the twelve strokes to `ink.png`. After clearing the checkbox, the next save writes `single.png`. Linux replay draws in memory and runs without a display. An interactive Linux window is planned.
 
 ## Draw directly on Windows
 

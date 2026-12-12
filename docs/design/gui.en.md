@@ -23,7 +23,7 @@ Of the [options in issues #254–257](https://github.com/Cerune-Lang/Cerune/issu
                                            ↓
 [pen samples] ────────────────→ std:draw lines and triangles
                                            ↓
-[std:gui buttons and sliders] → one command stream → Windows pixels / browser SVG
+[std:gui buttons and sliders] → one command stream → Windows pixels / Linux PNGs / browser SVG
 ```
 
 [2D](../../src/standard/draw.ceru) uses integer coordinates. In `compose(a, b)`, b acts first. Linear coefficients use 1000 for unit scale. A turn has 72 steps. Integer division truncates toward zero in both composition and application. Rotate original points at each step to avoid accumulating rounding errors.
@@ -33,6 +33,8 @@ Of the [options in issues #254–257](https://github.com/Cerune-Lang/Cerune/issu
 ## Windows and other displays
 
 The [drawing library](../../tools/gui/native/src/lib.rs) uses `no_std` with `alloc`. Supply 32-bit XRGB rows, stride in pixels and glyph coverage. Cerune computes wrapping, widget placement, hit testing and blending. The [Windows adapter](../../tools/gui/native/src/win.rs) provides input, glyph masks and presentation. A LiseOS port needs allocation, fonts, input, display transfer and timing.
+
+[Linux replay](../../examples/gui/README.en.md) takes the event sequence from `--replay` and one font from `--font`. The [glyph adapter](../../tools/gui/native/src/linux.rs) uses the Rust crate ab_glyph to calculate coverage for each character. Choose a font with Japanese glyphs for Japanese text. Glyph widths affect line breaks and widget positions, so use the same OS, font, dimensions and initial settings when comparing PNGs. Each recorded `tick` advances the animation by one step.
 
 Pass `--style FILE.json` to style named groups. For instance `{"menu":{"width":220,"gap":8,"pad":12,"panel":true}}` draws a menu 220 pixels wide. Use `grow` to share spare row width, `font` for text height, `accent` for emphasis and `lightInk` and `darkInk` for integer RGB colors on light and dark backgrounds. Tab and Shift+Tab change focus. The wheel scrolls.
 

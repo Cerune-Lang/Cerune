@@ -1,5 +1,52 @@
-#![cfg(windows)]
-use std::{fs, os::windows::process::CommandExt, path::Path, process::Command};
+#![cfg(any(windows, target_os = "linux"))]
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+use std::{fs, path::Path, process::Command};
+
+fn gui() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_cerune-gui"));
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    #[cfg(target_os = "linux")]
+    command.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+    command
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_checks_replay_and_font_before_starting_the_program() {
+    let temp = tempfile::tempdir().unwrap();
+    let bad = temp.path().join("bad.ttf");
+    fs::write(&bad, b"not a font").unwrap();
+    let script = temp.path().join("input.txt");
+    fs::write(&script, b"save test\n").unwrap();
+    let out = temp.path().join("frames");
+    for (with_script, with_font, message) in [
+        (false, true, "--replay"),
+        (true, false, "--font"),
+        (true, true, "invalid --font data"),
+    ] {
+        let mut cmd = gui();
+        if with_script {
+            cmd.arg("--replay").arg(&script);
+        }
+        if with_font {
+            cmd.arg("--font").arg(&bad);
+        }
+        let result = cmd
+            .arg("--program")
+            .arg(temp.path().join("absent"))
+            .arg("--out")
+            .arg(&out)
+            .arg("--")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(message), "{error}");
+        assert!(!out.exists());
+    }
+}
 
 #[test]
 fn replay_the_same_actions_and_compare_the_pixels() {
@@ -21,21 +68,28 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         let source_path = format!("examples/{folder}/{source}.ceru");
         let mut routes = vec![
             ("run", &[][..]),
+            ("run", &[]), // Repeat HIR with observation enabled and fresh settings.
             ("run-mir", &[]),
             ("run-mir", &["--ssa"]),
             ("run-vm", &[]),
         ];
         let build = temp.path().join(format!("{source}-build"));
         if let Some(linker) = linker {
-            let result = Command::new(&program)
+            let mut compiler = Command::new(&program);
+            #[cfg(windows)]
+            compiler.creation_flags(0x08000000);
+            let result = compiler
                 .current_dir(&root)
-                .creation_flags(0x08000000)
                 .args([
                     "build",
                     "native",
                     &source_path,
                     "--target",
-                    "x86_64-pc-windows-msvc",
+                    if cfg!(windows) {
+                        "x86_64-pc-windows-msvc"
+                    } else {
+                        "x86_64-unknown-linux-gnu"
+                    },
                     "--linker",
                 ])
                 .arg(linker)
@@ -52,10 +106,18 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         }
         for (index, (route, flags)) in routes.into_iter().enumerate() {
             let dir = temp.path().join(format!("{source}-{index}"));
-            let mut command = Command::new(env!("CARGO_BIN_EXE_cerune-gui"));
+            let mut command = gui();
+            #[cfg(target_os = "linux")]
+            command.arg("--font").arg(
+                std::env::var_os("CERUNE_GUI_TEST_FONT")
+                    .expect("set CERUNE_GUI_TEST_FONT to a TrueType file"),
+            );
+            let observe = index == 1;
+            if observe {
+                command.arg("--observe");
+            }
             command
                 .current_dir(&root)
-                .creation_flags(0x08000000)
                 .args([
                     "--replay",
                     &format!("examples/{folder}/{source}.txt"),
@@ -66,7 +128,13 @@ fn replay_the_same_actions_and_compare_the_pixels() {
                 .arg(dir.join("prefs.json"))
                 .args(["--size", size, "--program"]);
             if route == "native" {
-                command.arg(build.join("program.exe")).arg("--");
+                command
+                    .arg(build.join(if cfg!(windows) {
+                        "program.exe"
+                    } else {
+                        "program"
+                    }))
+                    .arg("--");
             } else {
                 command
                     .arg(&program)
@@ -78,6 +146,10 @@ fn replay_the_same_actions_and_compare_the_pixels() {
                 result.status.success(),
                 "{source} {index}: {}",
                 String::from_utf8_lossy(&result.stderr)
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&result.stderr).contains("frame 1 commands "),
+                observe
             );
             let captures: Vec<_> = images
                 .iter()
