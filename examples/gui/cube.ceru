@@ -1,0 +1,83 @@
+import "std:draw" as d;
+import "std:draw::space" as s;
+import "std:gui" as ui;
+
+fn scene(angle: i64, pitch: i64, focal: i64, faces: bool) -> void {
+    cam: s::Camera = s::Camera { x: 240, y: 170, focal: focal, near: 40 };
+    ice: i64 = d::rgb(172, 240, 253);
+    blue: i64 = d::rgb(63, 163, 244);
+    d::key_canvas(1, 480, 340, "Cube, turn with arrow keys");
+    d::rounded(0, 0, 480, 340, 18, d::rgb(14, 35, 70));
+    d::opacity(24);
+    for (mut i: i64 = -5; i <= 5; i = i + 1) {
+        s::line(cam, s::vertex(i*60, 132, 180), s::vertex(i*60, 132, 820), 1, blue);
+        s::line(cam, s::vertex(-300, 132, 500+i*60), s::vertex(300, 132, 500+i*60), 1, blue);
+    }
+    mut v: [s::Vertex; 8] = [
+        s::vertex(-84,-84,-84), s::vertex(84,-84,-84), s::vertex(84,84,-84), s::vertex(-84,84,-84),
+        s::vertex(-84,-84,84), s::vertex(84,-84,84), s::vertex(84,84,84), s::vertex(-84,84,84)
+    ];
+    for (mut i: i64 = 0; i < 8; i = i + 1) {
+        v[i] = s::shift(s::turn(v[i], angle, pitch), 0, 0, 450);
+    }
+    if faces {
+        d::opacity(36);
+        for (mut i: i64 = 0; i < 4; i = i + 1) {
+            j: i64 = (i+1)%4;
+            s::triangle(cam, v[i], v[j], v[j+4], blue);
+            s::triangle(cam, v[i], v[j+4], v[i+4], ice);
+        }
+        s::triangle(cam, v[0], v[1], v[2], ice);
+        s::triangle(cam, v[0], v[2], v[3], blue);
+        s::triangle(cam, v[4], v[5], v[6], blue);
+        s::triangle(cam, v[4], v[6], v[7], ice);
+    }
+    d::opacity(100);
+    for (mut i: i64 = 0; i < 4; i = i + 1) {
+        j: i64 = (i+1)%4;
+        s::line(cam, v[i+4], v[j+4], 2, blue);
+        s::line(cam, v[i], v[j], 2, ice);
+        s::line(cam, v[i], v[i+4], 2, ice);
+    }
+    d::text(20, 30, 14, "01    /    PERSPECTIVE", ice);
+    d::end();
+}
+
+fn main() -> void {
+    mut angle: i64 = 7;
+    mut pitch: i64 = 5;
+    mut zoom: i64 = 220;
+    mut faces: bool = true;
+    mut play: bool = false;
+    while true {
+        d::begin("Prism", d::rgb(235,246,254), d::rgb(18,49,82), d::rgb(22,94,164));
+        scene(angle, pitch, 140 + zoom, faces);
+        ui::row("options");
+        ui::checkbox(2, "Rotate", play);
+        ui::checkbox(3, "Glass", faces);
+        ui::button(4, "Reset");
+        ui::end();
+        ui::slider(5, "Focal length", zoom, 300);
+        ui::row("angles");
+        ui::label("Yaw"); ui::number(angle * 5);
+        ui::label("Pitch"); ui::number(pitch * 5);
+        ui::label("Lens"); ui::number(140 + zoom);
+        ui::end();
+        if play { ui::after(6, 40); }
+        d::present();
+        e: ui::Event = ui::next_event();
+        if e.kind == ui::CLOSE || e.kind == ui::INVALID { return; }
+        if e.id == 2 { play = e.x == 1; }
+        if e.id == 3 { faces = e.x == 1; }
+        if e.id == 4 { play = false; pitch = 5; angle = 7; zoom = 220; faces = true; }
+        if e.id == 5 { zoom = e.x; }
+        if e.kind == ui::TICK { angle = (angle + 1) % 72; }
+        if e.kind == ui::KEY {
+            play = false;
+            if e.x == ui::LEFT { angle = (angle + 71) % 72; }
+            if e.x == ui::RIGHT { angle = (angle + 1) % 72; }
+            if e.x == ui::UP { pitch = (pitch + 71) % 72; }
+            if e.x == ui::DOWN { pitch = (pitch + 1) % 72; }
+        }
+    }
+}

@@ -16,6 +16,28 @@ return     ← next_event ←───────────── close the w
 
 Of the [options in issues #254–257](https://github.com/Cerune-Lang/Cerune/issues/256), the first implementation delivers events as values. Direct callbacks would need per-platform rules for reentry, threads and lifetimes after unregistering. Chrome handles DOM focus, keyboard controls, text layout and SVG. Application code uses ordinary Cerune functions, loops and value copies.
 
+## From a cube edge to the screen
+
+```text
+[x, y, z] → std:draw::space rotation, near clipping and perspective
+                                           ↓
+[pen samples] ────────────────→ std:draw lines and triangles
+                                           ↓
+[std:gui buttons and sliders] → one command stream → Windows pixels / browser SVG
+```
+
+[2D](../../src/standard/draw.ceru) uses integer coordinates. In `compose(a, b)`, b acts first. Linear coefficients use 1000 for unit scale. A turn has 72 steps. Integer division truncates toward zero in both composition and application. Rotate original points at each step to avoid accumulating rounding errors.
+
+[3D](../../src/standard/draw_space.ceru) uses increasing z away from the camera. Clip lines and triangles at `near`, then offset the centre by `x * focal / z` to the right and `y * focal / z` down. Nonpositive near or focal values skip the primitive. Keep intermediate calculations within i64 and projected coordinates within ±1000000. Draw opaque faces far to near. Intersecting surfaces would need per-pixel depth testing.
+
+## Windows and other displays
+
+The [drawing library](../../tools/gui/native/src/lib.rs) uses `no_std` with `alloc`. Supply 32-bit XRGB rows, stride in pixels and glyph coverage. Cerune computes wrapping, widget placement, hit testing and blending. The [Windows adapter](../../tools/gui/native/src/win.rs) provides input, glyph masks and presentation. A LiseOS port needs allocation, fonts, input, display transfer and timing.
+
+Pass `--style FILE.json` to style named groups. For instance `{"menu":{"width":220,"gap":8,"pad":12,"panel":true}}` draws a menu 220 pixels wide. Use `grow` to share spare row width, `font` for text height, `accent` for emphasis and `lightInk` and `darkInk` for integer RGB colors on light and dark backgrounds. Tab and Shift+Tab change focus. The wheel scrolls.
+
+[Replay tests](../../tools/gui/native/tests/replay.rs) use display pixels relative to a widget and exercise hit testing. When motion outpaces drawing, the latest pending move wins. Across displays compare delivered input and commands because fonts and edge coverage vary.
+
 ## Drawing
 
 Pass a title and background, foreground and accent colors to `begin`. Use `rgb(r, g, b)` to construct colors. Close each group and canvas with `end()`.
@@ -44,25 +66,26 @@ The [host](../../tools/gui/host.mjs) starts the selected presenter and a Cerune 
 | Q or EOF before an event | CLOSE |
 | Unknown command or truncated input | INVALID. End the loop. |
 
-Invalid UTF-8 and oversized lines follow the standard input stop rules. The host accepts one response per frame. Extra activations during processing and stale frame numbers are ignored. Closing the page sends Q and EOF. After five seconds the host requests termination if the child is still running. The browser closes on process exit.
+Invalid UTF-8 and oversized lines follow the standard input stop rules. The host accepts one response per frame. In the browser, extra activations during processing and stale frame numbers are ignored. Closing the page sends Q and EOF. After five seconds the host requests termination if the child is still running. The browser closes on process exit.
 
 ## Observation and scope
 
-Host option `--observe` writes frame number, kind and target ID to stderr. `snapshot()` returns an immutable copy of the latest 256 entries. Both omit search text and frame bodies. Use `emit-sources` to read the bundled source and `emit-ir` to inspect its input and drawing operations. Saved frames contain user-supplied text.
+Host option `--observe` writes frame number, kind and target ID to stderr. In the browser, `snapshot()` returns an immutable copy of the latest 256 entries. Both omit search text and frame bodies. Use `emit-sources` to read the bundled source and `emit-ir` to inspect its input and drawing operations. Saved frames contain user-supplied text.
 
 
 ## Animation and input
 
-The browser uses DOM and SVG. The [Qt presenter](../../tools/gui/qt_host.py) creates widgets and paints on the Qt main thread. A reader thread forwards complete frames. Each presenter returns at most one event per frame. A tick becomes eligible after the specified delay following presentation. Input cancels the pending tick. Request another with `after(id, ms)` outside the layout, once per frame (16–60000 ms). Step the simulation on TICK, never on a redraw alone. This gives reproducible step order, with no fixed frame rate guarantee.
+The browser uses DOM and SVG. On Windows, Cerune paints the pixels and transfers them to a window. Each presenter returns at most one event per frame. A tick becomes eligible after the specified delay following presentation. Input cancels the pending tick. Request another with `after(id, ms)` outside the layout, once per frame (16–60000 ms). Step the simulation on TICK, never on a redraw alone. This gives reproducible step order, with no fixed frame rate guarantee.
 
 | Request | Input | Event |
 | --- | --- | --- |
 | checkbox / slider (0 to maximum) | V, ID, value | CHANGE, x is 0 or 1 for a checkbox |
+| sketch | D, M or U followed by ID, x, y | PRESS, DRAG or RELEASE in canvas coordinates |
 | after | F, ID | TICK |
 | key_canvas with keyboard focus | K, ID, direction | KEY, x is LEFT, UP, RIGHT or DOWN (1–4) |
 | load_setting / save_setting | S, ID, value, status | SETTING, x holds the value, y holds the status |
 
-Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opacity` sets alpha from 0 to 100 for subsequent shapes and resets to 100 on the next canvas. Qt uses scrollbars for large layouts. Use CSS for the browser or a trusted local Qt style sheet (`--qt-style FILE.qss`) for Qt. Select `column("menu")` with `QWidget#menu`. The host expands `@paper`, `@ink` and `@accent` to the three frame colors. Compare events and coordinates across displays, since fonts and native controls vary.
+Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opacity` sets alpha from 0 to 100 for subsequent shapes and resets to 100 on the next canvas.
 
 ## Remembering a preference
 

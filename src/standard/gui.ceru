@@ -1,5 +1,6 @@
 // gui-v1. One numeric header followed by exactly byte_len(body) bytes and LF.
 import "std:io" as io;
+import "std:draw" as draw;
 import "std:string" as utf;
 
 pub const CLOSE: i64 = 0;
@@ -13,6 +14,9 @@ pub const CHANGE: i64 = 6;
 pub const TICK: i64 = 7;
 pub const KEY: i64 = 8;
 pub const SETTING: i64 = 9;
+pub const PRESS: i64 = 10;
+pub const DRAG: i64 = 11;
+pub const RELEASE: i64 = 12;
 pub const LEFT: i64 = 1;
 pub const UP: i64 = 2;
 pub const RIGHT: i64 = 3;
@@ -36,16 +40,15 @@ fn send(op: i64, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, color: i64, bod
 }
 
 pub fn rgb(red: u8, green: u8, blue: u8) -> i64 {
-    return i64(red) * 65536 + i64(green) * 256 + i64(blue);
+    return draw::rgb(red, green, blue);
 }
 
 pub fn begin(title: string, background: i64, foreground: i64, accent: i64) -> void {
-    send(100, background, foreground, accent, 0, 0, 0, 0, title);
+    draw::begin(title, background, foreground, accent);
 }
 
 pub fn present() -> void {
-    send(101, 0, 0, 0, 0, 0, 0, 0, "");
-    flush();
+    draw::present();
 }
 
 // A named group stacks children vertically. row wraps them horizontally.
@@ -58,7 +61,7 @@ pub fn row(part: string) -> void {
 }
 
 pub fn end() -> void {
-    send(11, 0, 0, 0, 0, 0, 0, 0, "");
+    draw::end();
 }
 
 pub fn label(value: string) -> void {
@@ -113,39 +116,43 @@ pub fn save_setting(id: i64, key: string, value: i64) -> void {
 
 // Zero identifies a decorative canvas. Positive IDs accept pointer events.
 pub fn canvas(id: i64, width: i64, height: i64, description: string) -> void {
-    send(20, id, width, height, 0, 0, 0, 0, description);
+    draw::canvas(id, width, height, description);
 }
 
 pub fn key_canvas(id: i64, width: i64, height: i64, description: string) -> void {
-    send(20, id, width, height, 1, 0, 0, 0, description);
+    draw::key_canvas(id, width, height, description);
+}
+
+pub fn sketch(id: i64, width: i64, height: i64, description: string) -> void {
+    draw::sketch(id, width, height, description);
 }
 
 pub fn text(x: i64, baseline: i64, size: i64, value: string, rgb: i64) -> void {
-    send(25, x, baseline, size, 0, 0, 0, rgb, value);
+    draw::text(x, baseline, size, value, rgb);
 }
 
 pub fn rounded(x: i64, y: i64, width: i64, height: i64, radius: i64, rgb: i64) -> void {
-    send(26, x, y, width, height, radius, 0, rgb, "");
+    draw::rounded(x, y, width, height, radius, rgb);
 }
 
 pub fn opacity(percent: i64) -> void {
-    send(27, percent, 0, 0, 0, 0, 0, 0, "");
+    draw::opacity(percent);
 }
 
 pub fn rect(x: i64, y: i64, width: i64, height: i64, rgb: i64) -> void {
-    send(21, x, y, width, height, 0, 0, rgb, "");
+    draw::rect(x, y, width, height, rgb);
 }
 
 pub fn circle(x: i64, y: i64, radius: i64, rgb: i64) -> void {
-    send(22, x, y, radius, 0, 0, 0, rgb, "");
+    draw::circle(x, y, radius, rgb);
 }
 
 pub fn line(x: i64, y: i64, x2: i64, y2: i64, width: i64, rgb: i64) -> void {
-    send(23, x, y, x2, y2, width, 0, rgb, "");
+    draw::line(x, y, x2, y2, width, rgb);
 }
 
 pub fn triangle(x: i64, y: i64, x2: i64, y2: i64, x3: i64, y3: i64, rgb: i64) -> void {
-    send(24, x, y, x2, y2, x3, y3, rgb, "");
+    draw::triangle(x, y, x2, y2, x3, y3, rgb);
 }
 
 fn line_value(max: i64) -> string {
@@ -171,7 +178,7 @@ fn natural() -> i64 {
 pub fn next_event() -> Event {
     op: string = line_value(8);
     if op == "" || op == "Q\n" { return Event { kind: CLOSE }; }
-    if op != "A\n" && op != "P\n" && op != "R\n" && op != "T\n" && op != "V\n" && op != "K\n" && op != "F\n" && op != "S\n" { return Event { kind: INVALID }; }
+    if op != "A\n" && op != "P\n" && op != "R\n" && op != "T\n" && op != "V\n" && op != "K\n" && op != "F\n" && op != "S\n" && op != "D\n" && op != "M\n" && op != "U\n" { return Event { kind: INVALID }; }
     mut id: i64 = 0;
     if op != "R\n" {
         id = natural();
@@ -199,5 +206,8 @@ pub fn next_event() -> Event {
         return Event { kind: SETTING, id: id, x: x, y: y };
     }
     if op == "R\n" { return Event { kind: RESIZE, x: x, y: y }; }
+    if op == "D\n" { return Event { kind: PRESS, id: id, x: x, y: y }; }
+    if op == "M\n" { return Event { kind: DRAG, id: id, x: x, y: y }; }
+    if op == "U\n" { return Event { kind: RELEASE, id: id, x: x, y: y }; }
     return Event { kind: POINTER, id: id, x: x, y: y };
 }

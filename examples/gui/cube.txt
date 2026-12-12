@@ -1,0 +1,16 @@
+# Match keyboard focus on both reference frames.
+click 4
+save prism
+click 2
+tick
+tick
+click 2
+click 1
+key up
+expect 45
+expect 20
+click 3
+save wire
+click 4
+expect 35
+save reset

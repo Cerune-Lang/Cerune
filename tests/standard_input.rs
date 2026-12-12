@@ -598,3 +598,48 @@ fn gui_handles_text_and_truncated_events() {
         }
     }
 }
+
+#[test]
+fn gui_projects_clipped_geometry_before_emitting_a_frame() {
+    let source = r#"import "std:draw" as d;
+        import "std:draw::space" as s;
+        cam: s::Camera = s::Camera { x: 40, y: 40, focal: 20, near: 10 };
+        a: s::Vertex = s::vertex(10, 0, 0);
+        b: s::Vertex = s::vertex(10, 10, 20);
+        c: s::Vertex = s::vertex(0, 20, 20);
+        d::begin("Geometry", 0, 1, 2);
+        d::canvas(0, 80, 80, "Near clipping");
+        s::line(cam, a, b, 2, 1);
+        s::line(cam, a, a, 1, 1);
+        s::triangle(cam, a, a, a, 1);
+        s::triangle(cam, a, b, c, 2);
+        p: d::Point = d::apply(d::compose(d::translate(5, 8), d::rotate(-18)), d::point(3, 0));
+        d::circle(p.x, p.y, 1, 2);
+        d::end();
+        d::present();"#;
+    let module = modules::from_source(source).unwrap();
+    assert!(
+        module
+            .source_manifest()
+            .contains(r#""module":"std:draw::space""#)
+    );
+    let hir = module.to_ir().unwrap();
+    for route in 0..4 {
+        let (mut input, mut output, _) = connections(b"", None, false, 100, false);
+        execute(route, &hir, &mut input, &mut output).unwrap();
+        let text = String::from_utf8(output.into_inner().bytes).unwrap();
+        let shapes: Vec<_> = text
+            .lines()
+            .filter(|l| l.starts_with("[2") && !l.starts_with("[20,"))
+            .collect();
+        assert_eq!(
+            shapes,
+            [
+                "[23, 60, 50, 50, 50, 2, 0, 1, 0]",
+                "[24, 50, 60, 60, 50, 50, 50, 2, 0]",
+                "[24, 50, 60, 50, 50, 40, 60, 2, 0]",
+                "[22, 5, 5, 1, 0, 0, 0, 2, 0]"
+            ]
+        );
+    }
+}

@@ -10,7 +10,6 @@ import { setting } from './settings.mjs';
 
 const executable = process.env.CERUNE || 'target/debug/cerune';
 const file = 'examples/gui/orbit.ceru';
-const python = process.env.CERUNE_PYTHON;
 
 function directory(t) {
   const path = mkdtempSync(join(tmpdir(),'gui-store-'));
@@ -44,18 +43,15 @@ test('scripted motion, directional keys and widgets agree across executors',asyn
   assert.equal(views.length,6);
   assert.deepEqual(views.map(f=>f.some(x=>x[0]===18)),[false,true,true,false,false,true]);
   assert.equal(views[4].find(x=>x[0]===17)[2],200);
-  if (python) execFileSync(python,['-B','tools/gui/test_qt.py'],
-    {input:JSON.stringify(views[1]),windowsHide:true,timeout:25000});
+
 });
 
-test('animation ends after four ticks on each display', {timeout:45000}, async t=>{
-  for (const backend of python ? ['qt','browser'] : ['browser']) {
-    const app = await launch({backend,executable,args:['run',file,'--','preview']});
-    t.after(app.close);
-    await app.done;
-    assert.equal(app.snapshot().filter(e=>e.kind==='tick').length,4);
-    assert.equal(app.snapshot().at(-1).kind,'exit');
-  }
+test('animation ends after four ticks in the browser', {timeout:45000}, async t=>{
+  const app = await launch({executable,args:['run',file,'--','preview']});
+  t.after(app.close);
+  await app.done;
+  assert.equal(app.snapshot().filter(e=>e.kind==='tick').length,4);
+  assert.equal(app.snapshot().at(-1).kind,'exit');
 });
 
 test('pause, step, save and reopen without exposing preferences in the trace', {timeout:45000},async t=>{
@@ -82,4 +78,51 @@ test('pause, step, save and reopen without exposing preferences in the trace', {
   await b.page.getByText('221',{exact:true}).waitFor();
   await b.page.getByText('Close',{exact:true}).click();
   await b.done;
+});
+
+test('the same drawing commands reach each presenter', async () => {
+  for (const [source,input,checks] of [
+    ['cube','V\n2\n1\nF\n6\nK\n1\n3\nV\n3\n0\nQ\n',[12,12,12,12,0]],
+    ['ink','D\n1\n120\n50\nM\n1\n140\n60\nU\n1\n160\n90\nV\n2\n0\nQ\n',[0,12,24,36,3]]
+  ]) {
+    let reference;
+    for (const [route,...flags] of [['run'],['run-mir'],['run-mir','--ssa'],['run-vm']]) {
+      const bytes = execFileSync(executable,[route,'examples/gui/'+source+'.ceru',...flags],
+        {windowsHide:true,input,timeout:30000});
+      if (reference) assert.ok(reference.equals(bytes),source+' '+route);
+      reference = bytes;
+    }
+    const counts = [];
+    for await (const frame of frames([reference]))
+      counts.push(frame.filter(row=>row[0]===(source==='cube'?24:22)).length);
+    assert.deepEqual(counts,checks);
+  }
+});
+
+test('sketch keeps the release when drag samples outpace redraw', {timeout:45000}, async t=>{
+  const app = await launch({executable,args:['run','examples/gui/ink.ceru'],headless:true});
+  t.after(async()=>{app.close();await app.done;});
+  const page = app.page;
+  page.setDefaultTimeout(10000);
+  const canvas = page.locator('svg');
+  const {x,y} = await canvas.boundingBox();
+  await page.mouse.move(x+30,y+50);
+  await page.mouse.down();
+  await page.mouse.move(x+95,y+50,{steps:6});
+  await page.mouse.up();
+  const deadline = Date.now()+15000;
+  while (!app.snapshot().some(e=>e.kind==='release') && Date.now()<deadline)
+    await new Promise(resolve=>setTimeout(resolve,20));
+  const release = app.snapshot().find(e=>e.kind==='release');
+  assert.ok(release);
+  await page.locator('main[data-frame="'+(release.frame+1)+'"]').waitFor();
+  assert.ok(await page.locator('circle').count() >= 36);
+  const events=app.snapshot().map(e=>e.kind).filter(k=>k!=='present');
+  assert.equal(events[0],'press');
+  assert.ok(events.includes('drag'));
+  assert.equal(events.at(-1),'release');
+  await page.getByRole('button',{name:'Clear'}).click();
+  await page.locator('.number',{hasText:'0'}).waitFor();
+  assert.equal(await page.locator('circle').count(),0);
+  assert.throws(()=>encode({kind:'drag',target:1,x:1,y:1},[[20,1,2,2,1]]));
 });

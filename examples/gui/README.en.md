@@ -1,6 +1,42 @@
-# Press a button twice
+# Draw and interact
 
 [日本語](README.md) · [Source](counter.ceru) · [Events and drawing](../../docs/design/gui.en.md)
+
+Use a development build from the repository root.
+
+| Sample | Try it |
+| --- | --- |
+| [Ink](ink.ceru) | Drag to draw. Radial repeats the stroke every 30 degrees. Clear resets the 128 sample buffer. |
+| [Prism](cube.ceru) | Select the cube and turn with arrow keys. Toggle Glass and adjust focal length. |
+| [Orbit](orbit.ceru) | Pause, step through the animation and save the interval. |
+| [Counter](counter.ceru) | Press a button and place a point. |
+
+<img src="ink.png" width="42%" alt="Twelve rotated strokes"> <img src="prism.png" width="42%" alt="Cube in perspective">
+
+## Draw directly on Windows
+
+Build both executables with Rust. At runtime they use Cerune and Windows APIs.
+
+```powershell
+cargo build --locked --bin cerune
+cargo build --locked --release --manifest-path tools/gui/native/Cargo.toml
+$env:CERUNE = (Resolve-Path target/debug/cerune.exe).Path
+$gui = "tools/gui/native/target/release/cerune-gui.exe"
+& $gui --size 560x650 -- run examples/gui/cube.ceru
+```
+
+Replay the [pen strokes](ink.txt) in memory. Choose a new directory. The final test compares PNGs for three samples across HIR, MIR, SSA and VM on the same machine.
+
+```powershell
+& $gui --observe --size 520x590 --replay examples/gui/ink.txt --out target/ink -- run examples/gui/ink.ceru
+cargo test --locked --manifest-path tools/gui/native/Cargo.toml
+```
+
+Set `$env:CERUNE_GUI_LINKER = (Get-Command clang.exe).Source` before testing to compare executables produced by `build native` as well.
+
+Try the [cube script](cube.txt) as well. The [Orbit script](orbit.txt) checks saving, so add `--settings target/orbit.json` before the first `--`.
+
+## Press a button twice in a browser
 
 From the repository root, use Node.js 22 or later and Google Chrome. Set `CERUNE` to the built executable or put this build of `cerune` on PATH. The final command opens a new window.
 
@@ -31,20 +67,3 @@ Standard output contains three frames. In each line starting with `[13,`, the se
 ```sh
 node tools/gui/host.mjs --settings target/orbit.json -- run examples/gui/orbit.ceru
 ```
-
-### Qt Widgets
-
-Use Python 3.12 or 3.14 and Node.js 22+. The Qt presenter uses native widgets and QPainter. For offscreen tests on Ubuntu, install `libegl1`, `libgl1`, `libxkbcommon0` and `fonts-dejavu-core`.
-
-```sh
-python -m venv target/gui-qt
-```
-
-Activate with `target/gui-qt/Scripts/Activate.ps1` in PowerShell or `. target/gui-qt/bin/activate` on Linux. Set `CERUNE` to the compiler as above.
-
-```sh
-python -m pip install --only-binary=:all: -r tools/gui/requirements.txt
-node tools/gui/host.mjs --backend qt --settings target/orbit.json -- run examples/gui/orbit.ceru
-```
-
-Set `CERUNE_PYTHON` to the virtual environment's Python executable to include Qt in `node --test tools/gui/motion.test.mjs`. With `GUI_PREVIEW=1`, the offscreen test saves its own widget to `target/gui-preview/orbit-qt.png`.

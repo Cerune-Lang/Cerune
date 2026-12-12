@@ -18,6 +18,29 @@ export function install() {
     root.ariaBusy = 'true';
     window.notify({ ...event, frame: Number(root.dataset.frame) });
   }
+  // The root survives draw(). Capture here so a refreshed SVG cannot lose pointerup.
+  let pen;
+  const queue = [];
+  function deliver() {
+    if (root.ariaBusy === 'true') return;
+    while (queue.length) {
+      const ev = queue.shift();
+      if (root.querySelector('svg[data-pen][data-id="'+ev.target+'"]')) return send(ev);
+    }
+  }
+  function sample(e, kind) {
+    if (!pen || e.pointerId !== pen.pointer) return;
+    const { target, width, height, matrix } = pen;
+    const p = new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix);
+    const clamp = (n, limit) => Math.min(limit-1,Math.max(0,Math.floor(n)));
+    const ev = {kind,target,x:clamp(p.x,width),y:clamp(p.y,height)};
+    if (kind === 'drag' && queue.at(-1)?.kind === 'drag') queue.pop();
+    queue.push(ev);
+    if (kind === 'release') pen = undefined;
+    deliver();
+  }
+  root.onpointermove = e => sample(e,'drag');
+  root.onpointerup = root.onpointercancel = e => sample(e,'release');
   function resize() {
     if (!pendingSize || root.ariaBusy === 'true') return;
     pendingSize = false;
@@ -112,7 +135,17 @@ export function install() {
           node.dataset.id = a;
           node.setAttribute('tabindex', '0');
           const choose = (x,y) => send({kind:'pointer', target:a, x:Math.floor(x), y:Math.floor(y)});
-          node.onclick = event => {
+          if (d === 2) {
+            node.dataset.pen = 'true';
+            node.style.touchAction = 'none';
+            node.onpointerdown = event => {
+              if (pen || queue.length || !event.isPrimary || event.button !== 0) return;
+              root.setPointerCapture(event.pointerId);
+              node.focus({preventScroll:true});
+              pen = {pointer:event.pointerId,target:a,width:b,height:c,matrix:node.getScreenCTM().inverse()};
+              sample(event,'press');
+            };
+          } else node.onclick = event => {
             const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(node.getScreenCTM().inverse());
             if (point.x >= 0 && point.y >= 0 && point.x < b && point.y < c) choose(point.x,point.y);
           };
@@ -144,6 +177,7 @@ export function install() {
     root.ariaBusy = 'false';
     for (const n of root.querySelectorAll('[data-part]')) n.scrollTop = scroll.get(n.dataset.part) ?? 0;
     if (focus) root.querySelector('[data-id="'+focus+'"]')?.focus({preventScroll:true});
+    deliver();
     if (pendingSize) requestAnimationFrame(resize);
   };
 }

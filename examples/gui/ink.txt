@@ -1,0 +1,15 @@
+down 1 240 180
+move 1 268 151
+move 1 272 112
+move 1 240 36
+move 1 204 102
+move 1 236 112
+move 1 274 68
+move 1 240 150
+up 1 240 180
+expect 9
+save ink
+click 2
+save single
+click 3
+expect 0

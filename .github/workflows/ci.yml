@@ -201,11 +201,8 @@ jobs:
         if: ${{ matrix.suite == 'core' }}
         run: |
           npm ci --prefix tools/gui --ignore-scripts --no-audit --no-fund
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 fonts-dejavu-core
-          python3 -m venv target/gui-qt
-          target/gui-qt/bin/python -m pip install --only-binary=:all: -r tools/gui/requirements.txt
-          CERUNE_PYTHON="$PWD/target/gui-qt/bin/python" node --test tools/gui/test.mjs tools/gui/motion.test.mjs
+          node --test tools/gui/test.mjs tools/gui/motion.test.mjs
+          cargo test --locked --manifest-path tools/gui/native/Cargo.toml
       - name: Link and run the C, LLVM and Native TCP clients
         if: ${{ matrix.suite == 'c-llvm' }}
         shell: bash
@@ -506,6 +503,13 @@ jobs:
           CERUNE_TEST_OBJDUMP: llvm-objdump
           CERUNE_TEST_OBJCOPY: llvm-objcopy
           CERUNE_TEST_NODE: node
+      - name: Replay Windows graphics in private buffers
+        if: ${{ matrix.suite == 'core' }}
+        shell: pwsh
+        run: |
+          $env:CERUNE = (Resolve-Path target/debug/cerune.exe).Path
+          $env:CERUNE_GUI_LINKER = (Get-Command clang.exe).Source
+          cargo test --locked --manifest-path tools/gui/native/Cargo.toml
       - name: Link and run the C, LLVM and Native TCP clients
         if: ${{ matrix.suite == 'c-llvm' }}
         shell: pwsh

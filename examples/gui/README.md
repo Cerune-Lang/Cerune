@@ -1,6 +1,42 @@
-# ボタンを2回押す
+# 図形を描いて動かす
 
 [English](README.en.md) · [ソース](counter.ceru) · [イベントと描画](../../docs/design/gui.ja.md)
+
+ソースからビルドした開発版を使います。リポジトリのルートで実行してください。
+
+| サンプル | 操作 |
+| --- | --- |
+| [Ink](ink.ceru) | ドラッグして線を描く。Radial で同じ線を30度ずつ回転して12本に増やす。128点まで記録でき、Clear で消せる |
+| [Prism](cube.ceru) | 立方体を選んで方向キーで回す。Glass で面を表示し、スライダーで焦点距離を変える |
+| [Orbit](orbit.ceru) | 再生を止めて1コマずつ確認し、再生間隔を保存する |
+| [Counter](counter.ceru) | ボタンを押した回数と図を押した位置を確認する |
+
+<img src="ink.png" width="42%" alt="12方向に描いた線"> <img src="prism.png" width="42%" alt="透視投影した立方体">
+
+## Windows で直接描く
+
+Rust で2つの実行ファイルを作ります。実行時に使うのは Cerune と Windows の標準 API です。
+
+```powershell
+cargo build --locked --bin cerune
+cargo build --locked --release --manifest-path tools/gui/native/Cargo.toml
+$env:CERUNE = (Resolve-Path target/debug/cerune.exe).Path
+$gui = "tools/gui/native/target/release/cerune-gui.exe"
+& $gui --size 560x650 -- run examples/gui/cube.ceru
+```
+
+次のコマンドはウィンドウを開かず、[手描きの操作](ink.txt)を再生します。保存先には新しいディレクトリ名を指定してください。最後のテストは3例を HIR・MIR・SSA・VM で実行し、同じ端末で PNG を照合します。
+
+```powershell
+& $gui --observe --size 520x590 --replay examples/gui/ink.txt --out target/ink -- run examples/gui/ink.ceru
+cargo test --locked --manifest-path tools/gui/native/Cargo.toml
+```
+
+`$env:CERUNE_GUI_LINKER = (Get-Command clang.exe).Source` も設定すると、`build native` で作った実行ファイルを同じ試験に加えます。
+
+[立方体の操作](cube.txt)も同様です。[Orbit の操作](orbit.txt)では保存を試すため、最初の `--` の前に `--settings target/orbit.json` を加えます。
+
+## ブラウザでボタンを2回押す
 
 リポジトリのルートで Node.js 22 以降と Google Chrome を使います。ビルドした実行ファイルのパスを環境変数 `CERUNE` に設定するか、`cerune` を PATH に登録してください。最後の行が新しいウィンドウを開きます。
 
@@ -31,20 +67,3 @@ Q
 ```sh
 node tools/gui/host.mjs --settings target/orbit.json -- run examples/gui/orbit.ceru
 ```
-
-### Qt Widgets で表示する
-
-Python 3.12 または 3.14 と Node.js 22 以降を使います。Qt のウィジェットと QPainter が画面を描きます。Ubuntu の画面を使わない試験では `libegl1`、`libgl1`、`libxkbcommon0`、`fonts-dejavu-core` をインストールします。
-
-```sh
-python -m venv target/gui-qt
-```
-
-PowerShell では `target/gui-qt/Scripts/Activate.ps1`、Linux では `. target/gui-qt/bin/activate` で環境を有効にします。コンパイラは先ほどと同じく `CERUNE` で指定します。
-
-```sh
-python -m pip install --only-binary=:all: -r tools/gui/requirements.txt
-node tools/gui/host.mjs --backend qt --settings target/orbit.json -- run examples/gui/orbit.ceru
-```
-
-`CERUNE_PYTHON` に仮想環境の Python 実行ファイルを指定すると、`node --test tools/gui/motion.test.mjs` で Qt も検査します。`GUI_PREVIEW=1` で実行した場合は、画面に出さずに描いたテスト用ウィジェットを `target/gui-preview/orbit-qt.png` に保存します。

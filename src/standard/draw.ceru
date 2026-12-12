@@ -1,0 +1,124 @@
+// Canvas coordinates increase to the right and down. Colors use 0xRRGGBB.
+fn send(op: i64, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, color: i64, body: string) -> void {
+    print([op, a, b, c, d, e, f, color, byte_len(body)]);
+    print(body);
+}
+
+pub fn rgb(red: u8, green: u8, blue: u8) -> i64 {
+    return i64(red) * 65536 + i64(green) * 256 + i64(blue);
+}
+
+pub fn text(x: i64, baseline: i64, size: i64, value: string, rgb: i64) -> void {
+    send(25, x, baseline, size, 0, 0, 0, rgb, value);
+}
+
+pub fn rounded(x: i64, y: i64, width: i64, height: i64, radius: i64, rgb: i64) -> void {
+    send(26, x, y, width, height, radius, 0, rgb, "");
+}
+
+pub fn opacity(percent: i64) -> void {
+    send(27, percent, 0, 0, 0, 0, 0, 0, "");
+}
+
+pub fn rect(x: i64, y: i64, width: i64, height: i64, rgb: i64) -> void {
+    send(21, x, y, width, height, 0, 0, rgb, "");
+}
+
+pub fn circle(x: i64, y: i64, radius: i64, rgb: i64) -> void {
+    send(22, x, y, radius, 0, 0, 0, rgb, "");
+}
+
+pub fn line(x: i64, y: i64, x2: i64, y2: i64, width: i64, rgb: i64) -> void {
+    send(23, x, y, x2, y2, width, 0, rgb, "");
+}
+
+pub fn triangle(x: i64, y: i64, x2: i64, y2: i64, x3: i64, y3: i64, rgb: i64) -> void {
+    send(24, x, y, x2, y2, x3, y3, rgb, "");
+}
+
+
+// Fixed-point 2D affine maps. The linear part is in thousandths.
+pub type Point { x: i64, y: i64 }
+pub type Map {
+    a: i64 = 1000, b: i64 = 0, c: i64 = 0, d: i64 = 1000,
+    x: i64 = 0, y: i64 = 0,
+}
+
+pub fn point(x: i64, y: i64) -> Point {
+    return Point { x: x, y: y };
+}
+
+pub fn apply(m: Map, p: Point) -> Point {
+    return point(m.x + (m.a * p.x + m.c * p.y) / 1000, m.y + (m.b * p.x + m.d * p.y) / 1000);
+}
+
+pub fn compose(outer: Map, inner: Map) -> Map {
+    origin: Point = apply(outer, point(inner.x, inner.y));
+    return Map {
+        a: (outer.a * inner.a + outer.c * inner.b) / 1000,
+        b: (outer.b * inner.a + outer.d * inner.b) / 1000,
+        c: (outer.a * inner.c + outer.c * inner.d) / 1000,
+        d: (outer.b * inner.c + outer.d * inner.d) / 1000,
+        x: origin.x, y: origin.y,
+    };
+}
+
+pub fn translate(x: i64, y: i64) -> Map { return Map { x: x, y: y }; }
+pub fn scale(x: i64, y: i64) -> Map { return Map { a: x, d: y }; }
+
+// Seventy-two equal steps per revolution. One quadrant supplies all four.
+fn sine(step: i64) -> i64 {
+    table: [i64; 19] = [0, 87, 174, 259, 342, 423, 500, 574, 643, 707, 766, 819, 866, 906, 940, 966, 985, 996, 1000];
+    n: i64 = (step % 72 + 72) % 72;
+    if n <= 18 { return table[n]; }
+    if n <= 36 { return table[36 - n]; }
+    if n <= 54 { return -table[n - 36]; }
+    return -table[72 - n];
+}
+
+pub fn rotate(step: i64) -> Map {
+    cos: i64 = sine(step % 72 + 18);
+    sin: i64 = sine(step);
+    return Map { a: cos, b: sin, c: -sin, d: cos };
+}
+
+pub fn stroke(a: Point, b: Point, width: i64, color: i64) -> void {
+    line(a.x, a.y, b.x, b.y, width, color);
+}
+
+pub fn quadratic(a: Point, control: Point, b: Point, segments: i64, width: i64, color: i64) -> void {
+    mut prev: Point = a;
+    for (mut i: i64 = 1; i <= segments; i = i + 1) {
+        k: i64 = segments - i;
+        next: Point = point(
+            (k*k*a.x + 2*k*i*control.x + i*i*b.x) / (segments*segments),
+            (k*k*a.y + 2*k*i*control.y + i*i*b.y) / (segments*segments));
+        stroke(prev, next, width, color);
+        prev = next;
+    }
+}
+
+pub fn begin(title: string, background: i64, foreground: i64, accent: i64) -> void {
+    send(100, background, foreground, accent, 0, 0, 0, 0, title);
+}
+
+pub fn present() -> void {
+    send(101, 0, 0, 0, 0, 0, 0, 0, "");
+    flush();
+}
+
+pub fn end() -> void {
+    send(11, 0, 0, 0, 0, 0, 0, 0, "");
+}
+
+pub fn canvas(id: i64, width: i64, height: i64, description: string) -> void {
+    send(20, id, width, height, 0, 0, 0, 0, description);
+}
+
+pub fn sketch(id: i64, width: i64, height: i64, description: string) -> void {
+    send(20, id, width, height, 2, 0, 0, 0, description);
+}
+
+pub fn key_canvas(id: i64, width: i64, height: i64, description: string) -> void {
+    send(20, id, width, height, 1, 0, 0, 0, description);
+}

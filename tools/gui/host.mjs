@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setting } from './settings.mjs';
-import { qtDisplay } from './qt.mjs';
 import { frames, encode } from './protocol.mjs';
 import { install } from './render.mjs';
 
@@ -32,12 +31,8 @@ async function browserDisplay({channel, headless, viewport, css}, notify, close)
   }
 }
 
-export async function launch({ args, executable = 'cerune', channel = 'chrome', backend = 'browser',
-  python = process.env.CERUNE_PYTHON || 'python', settings, qtStyle,
+export async function launch({ args, executable = 'cerune', channel = 'chrome', settings,
   css = '', headless = true, viewport = {width:1280,height:820}, observe = false }) {
-  if (backend !== 'qt' && backend !== 'browser') throw Error('Unknown backend');
-  if (backend === 'qt' && css) throw Error('--style requires the browser backend');
-  if (backend !== 'qt' && qtStyle) throw Error('--qt-style requires the Qt backend');
   let current, index = 0, closing = false, timeout, failure;
   const history = [];
   function record(kind, target = 0) {
@@ -77,11 +72,9 @@ export async function launch({ args, executable = 'cerune', channel = 'chrome', 
       close();
     }
   }
-  const open = backend === 'qt' ? qtDisplay : browserDisplay;
   let display;
   try {
-    display = await open({python,channel,headless,viewport,css,qtStyle},notify,close,
-      error => { failure = error; close(); });
+    display = await browserDisplay({channel,headless,viewport,css},notify,close);
   } catch (error) {
     child.kill();
     await stream.return();
@@ -124,14 +117,12 @@ export async function launch({ args, executable = 'cerune', channel = 'chrome', 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const argv = process.argv.slice(2);
   const pos = argv.indexOf('--');
-  if (pos < 0 || pos + 1 === argv.length) throw new Error('host.mjs [--backend browser|qt] [--settings FILE] [--style FILE|--qt-style FILE] [--observe] -- run FILE ...');
+  if (pos < 0 || pos + 1 === argv.length) throw new Error('host.mjs [--settings FILE] [--style FILE] [--observe] -- run FILE ...');
   const options = {args:argv.slice(pos + 1), executable:process.env.CERUNE,
     channel:process.env.CERUNE_BROWSER, headless:false};
   for (let i = 0; i < pos; i++) {
     if (argv[i] === '--observe') options.observe = true;
-    else if (argv[i] === '--backend' && i + 1 < pos) options.backend = argv[++i];
     else if (argv[i] === '--settings' && i + 1 < pos) options.settings = resolve(argv[++i]);
-    else if (argv[i] === '--qt-style' && i + 1 < pos) options.qtStyle = resolve(argv[++i]);
     else if (argv[i] === '--style' && i + 1 < pos) options.css = readFileSync(argv[++i],'utf8');
     else throw new Error('Invalid host option');
   }

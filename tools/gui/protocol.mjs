@@ -90,7 +90,7 @@ function validate(frame) {
     }
     if (op === 19) safe(frame.length === 3 && b >= 0 && b <= 999999999 &&
       (c === 0 || c === 1) && /^[a-z][a-z0-9.-]{0,63}$/.test(text));
-    if (op === 20) safe((d === 0 || (d === 1 && id(a))) && b > 0 && c > 0 && b <= 1000000 && c <= 1000000);
+    if (op === 20) safe((d === 0 || ((d === 1 || d === 2) && id(a))) && b > 0 && c > 0 && b <= 1000000 && c <= 1000000);
     if ((op >= 14 && op <= 19) || (op === 20 && a !== 0)) {
       safe(!stack.includes(14) && id(a) && !ids.has(a));
       ids.add(a);
@@ -114,11 +114,13 @@ export function encode(event, frame) {
     safe(Number.isInteger(x) && x >= 0 && x <= (control[0] === 16 ? 1 : control[3]));
     return 'V\n' + target + '\n' + x + '\n';
   }
-  if (control[0] === 20 && control[4] === 1 && kind === 'key') {
+  if (control[0] === 20 && control[4] >= 1 && kind === 'key') {
     safe(Number.isInteger(x) && x >= 1 && x <= 4);
     return 'K\n' + target + '\n' + x + '\n';
   }
-  safe(control[0] === 20 && kind === 'pointer' && Number.isInteger(x) && Number.isInteger(y));
+  const op = kind === 'pointer' ? 'P' : control[4] === 2 &&
+    new Map([['press','D'], ['drag','M'], ['release','U']]).get(kind);
+  safe(control[0] === 20 && op && Number.isInteger(x) && Number.isInteger(y));
   safe(x >= 0 && y >= 0 && x < control[2] && y < control[3]);
-  return 'P\n' + target + '\n' + x + '\n' + y + '\n';
+  return op + '\n' + target + '\n' + x + '\n' + y + '\n';
 }
