@@ -69,6 +69,14 @@ cerune project run count --manifest Cerune.toml --allow-read . --source-sha256 "
 
 `--sources` は全ターゲットの検査成功後に一覧を出します。本文はコンパイラ内に留まります。`count` が参照しないテスト専用ファイルの編集は `count` の値に影響しません。実行時の接続許可は `--permissions-sha256` または保存した許可で照合します。
 
+`lock-dependencies = true` のプロジェクトでは、検査に使った `Cerune.lock` の SHA-256 も確認できます。リポジトリのルートで次の例を試せます。
+
+```sh
+cerune project check --manifest examples/project_dependencies/Cerune.locked.toml --allow-read examples/project_dependencies --sources --json
+```
+
+`Cerune.lock` の末尾に空行を足すと、ファイル全体のバイト列から計算する `sources.report.dependency_lock_sha256` が変わります。読み込むソースの名前と本文が同じなら `sources.report.source_sha256` は元の値を保ちます。
+
 ### ライブラリを登録する
 
 [温度変換の例](../../examples/project_library/Cerune.toml)では、`degrees` を `kind = "library"` として登録しています。`project check` は、まだアプリから呼ばれていないライブラリも型検査します。同じプロジェクトのアプリは相対 import で `pub fn fahrenheit` を呼べます。`examples/project_library` に移動して次のコマンドを実行すると、摂氏20度を華氏に換算して `68` を表示します。
@@ -401,6 +409,10 @@ Ceruneはケースと経路の組ごとに子プロセスを起動します。�
 | FAIL | 出力、終了のしかた、停止理由、ソース位置のいずれかが期待と異なった。停止までに出力したバイト数も読める。 |
 | ERROR | ソースの検査や変換に失敗した、子プロセスが異常終了した、または設定や同じターゲットのソースが実行の途中で変わった。 |
 | TIMEOUT / CANCELLED | 実行中のケースが制限時間に達した、または全体の制限時間に達してケースを開始できなかった。 |
+
+各経路の実行前に、テスト計画と、依存を固定した場合は `Cerune.lock` をテスト開始時の記録と照合します。ソースの SHA-256 はターゲットごとに最初の検査で記録し、同じターゲットを使う後続のケースと経路で照合します。配布候補のアプリには最初のケースから Native ビルド時の値を使います。
+
+値が異なる経路は `ERROR` になり、テスト用の SQLite や TCP 相手を準備する前に止まります。梱包時にも、同じターゲットに異なるソースの SHA-256 が混在する検証記録を拒否します。
 
 ケース名の順に、各ケースの経路を指定順で実行します。制限時間はソース検査を含めて各経路10秒、全体で120秒です。経路の一つが失敗しても、時間内は後続の経路とケースを検査します。終了コードが0になる条件は、ケースが1件以上あり、すべてのケースで指定した全経路がPASSになることです。
 

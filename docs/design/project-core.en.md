@@ -204,6 +204,14 @@ A match prints `-1`. Append a blank line to `src/counter.ceru` after checking an
 
 `--sources` prints the inventory once all targets pass. Source text stays in the compiler. Editing a test-only file outside the imports of `count` leaves its digest unchanged. Use `--permissions-sha256` or a saved grant to check runtime permissions.
 
+With `lock-dependencies = true`, the inventory also reports the SHA-256 of the accepted `Cerune.lock`. Try this example from the repository root.
+
+```sh
+cerune project check --manifest examples/project_dependencies/Cerune.locked.toml --allow-read examples/project_dependencies --sources --json
+```
+
+Adding a blank line at the end of `Cerune.lock` changes `sources.report.dependency_lock_sha256`, which covers every byte of the file. `sources.report.source_sha256` stays the same when the source names and contents in load order stay the same.
+
 ## Run an application by name
 
 ```sh
@@ -401,6 +409,10 @@ For each route of each case, Cerune starts a fresh worker, checks the registered
 | FAIL | Output, termination, stop reason or source position differed. The report includes the number of bytes written before the stop. |
 | ERROR | Cerune could not check or lower the program, a worker failed, or the plan or a repeated target’s sources changed. |
 | TIMEOUT / CANCELLED | A running worker reached its deadline, or the suite ran out of time before starting the case. |
+
+Before each route runs, the worker compares the test plan and, for locked projects, `Cerune.lock` with the records from the start of the suite. The first source check for each target sets the SHA-256 for later cases and routes using that target. For a release candidate, the application uses the Native build's digest from the first case onward.
+
+A mismatch gives that route an `ERROR` before the worker sets up a test SQLite database or TCP peer. Packaging also rejects a verification record that lists different source digests for the same target.
 
 Cases run in name order. Each case runs its routes in declaration order. The runner allows 10 seconds per worker (including source checks) and 120 seconds for all workers. It continues with later routes and cases after a failure while time remains. Exit status 0 requires at least one case and a PASS on every requested route.
 
