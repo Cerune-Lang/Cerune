@@ -2,7 +2,7 @@
 
 [English](c-ffi.en.md) · [標準モジュールと外部関数](runtime-roadmap.ja.md)
 
-[実行例](../../examples/ffi/README.md)では、`extern "C"` で宣言した関数を HIR、MIR、SSA、VM から呼べます。次に動的な `std:ffi` を[同じ登録表](../../src/runtime/ffi.rs)につなぎます。
+[静的宣言と動的呼出しの例](../../examples/ffi/README.md)を、ファイル指定で HIR、MIR、SSA、VM から実行できます。どちらも `--ffi-config` で指定した[同じ登録表](../../src/runtime/ffi.rs)を使います。プロジェクト指定の権限と生成経路への接続は今後の課題です。
 
 ```text
 静的  extern "C" fn mixed(...) -> f64; ─ 宣言と引数 ──┐
@@ -12,6 +12,19 @@
 ```
 
 静的な呼出しではコンパイル時に宣言と引数を照合し、実行時に戻り値を含む宣言全体を登録内容と照合します。動的な呼出しでは実行時に名前を検索し、引数の型を順に照合します。戻り値の型は登録内容から取得し、呼出しに失敗した場合は呼出し元が結果を受け取ります。どちらも対象環境の C 呼出し規約を使います。
+
+## 動的な呼出し
+
+[std:ffi](../../src/standard/ffi.ceru) の `ffi::call(name, borrow args)` は、選択した範囲の要素を順に検査して `Outcome` を返します。引数の各要素に `Value::U64` などの型を指定します。引数に `Void` を渡すと型違いになります。
+
+| status | value と次の処理 |
+| --- | --- |
+| `Ok` | 登録型の値。C の void 関数では `Void` |
+| `Unconfigured`、`Unregistered`、`PermissionDenied` | 設定なし、名前なし、権限不足。別の登録先を選択できる |
+| `SignatureMismatch` | 引数の個数か型が不一致。型と順番を確認する |
+| `LoadFailed`、`MissingSymbol` | ライブラリかシンボルを取得できない。実行者が登録を点検する |
+
+失敗時の `value` は `Void` です。成功かどうかは `status` で判断します。`--trace` で両方式の `ffi` 行に登録番号、引数の個数、成否と呼出し位置を記録します。登録番号は設定の先頭を 0 とし、名前が見つからない場合は `null` です。
 
 ## 登録例
 

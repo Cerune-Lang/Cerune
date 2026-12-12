@@ -161,3 +161,103 @@ fn external_declarations_are_concrete_and_preserve_the_registration_name() {
     let formatted = cerune_lang::format::format(source, Default::default()).unwrap();
     assert!(formatted.contains("extern \"C\" fn hypot"), "{formatted}");
 }
+
+#[test]
+fn dynamic_calls_share_grants_with_static_calls_and_keep_going() {
+    let w = Workspace::new();
+    let lib = probe::build(&w.0);
+    let cfg=w.put("ffi.json",&json!({"schema":"cerune-ffi-v1","functions":[
+        {"name":"integer","library":lib,"symbol":"echo_u64","parameters":["u64"],"result":"u64","abi":"C"},
+        {"name":"count_calls","library":lib,"symbol":"count_calls","parameters":[],"result":"u64","abi":"C"},
+        {"name":"mark","library":lib,"symbol":"mark","parameters":[],"result":"void","abi":"C"},
+        {"name":"absent","library":lib,"symbol":"missing","parameters":[],"result":"void","abi":"C"},
+        {"name":"load","library":w.0.join("gone.dll"),"symbol":"missing","parameters":[],"result":"void","abi":"C"}
+    ]}).to_string());
+    let source = r#"import "std:ffi" as ffi;
+extern "C" fn count_calls() -> u64;
+fn pick(borrow items: [ffi::Value]) -> ffi::Outcome {
+    return ffi::call(concat("inte", "ger"), borrow items[0..1]);
+}
+values: = [ffi::Value::Void {}, ffi::Value::U64 {value: 18446744073709551615u64}, ffi::Value::I64 {value: 42i64}];
+print(ffi::call("private_alias", borrow values[1..2]).status);
+print(ffi::call("integer", borrow values[0..1]).status);
+print(ffi::call("integer", borrow values[2..3]).status);
+print(ffi::call("integer", borrow values[1..3]).status);
+print(ffi::call("absent", borrow values[1..1]).status);
+print(ffi::call("load", borrow values[3..3]).status);
+print(count_calls());
+selected: = array_copy(values);
+print(pick(borrow selected[1..3]).value);
+print(ffi::call("mark", borrow values[0..0]).value);
+print(count_calls());
+"#;
+    let p = w.put("mixed.ceru", source);
+    let mut expected = None;
+    for (index, &(route, flags)) in ROUTES.iter().enumerate() {
+        let mut options = flags.to_vec();
+        options.extend(["--ffi-config", cfg.to_str().unwrap()]);
+        let plain = w.cli(route, &p, &options);
+        assert!(
+            plain.status.success(),
+            "{route}: {}",
+            String::from_utf8_lossy(&plain.stderr)
+        );
+        assert_eq!(
+            std::str::from_utf8(&plain.stdout).unwrap(),
+            concat!(
+                "Unregistered{}\nSignatureMismatch{}\nSignatureMismatch{}\nSignatureMismatch{}\n",
+                "MissingSymbol{}\nLoadFailed{}\n0\nU64{value: 18446744073709551615}\nVoid{}\n2\n"
+            ),
+            "{route}"
+        );
+        let path = w.0.join(format!("dynamic-{index}.jsonl"));
+        options.extend(["--trace", path.to_str().unwrap()]);
+        let out = w.cli(route, &p, &options);
+        assert!(out.status.success(), "{route}: {out:?}");
+        assert_eq!(out.stdout, plain.stdout);
+        let trace = std::fs::read_to_string(path).unwrap();
+        assert!(
+            !trace.contains("private_alias")
+                && !trace.contains("18446744073709551615")
+                && !trace.contains("probe."),
+            "{trace}"
+        );
+        let events: Vec<_> = trace
+            .lines()
+            .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap())
+            .filter(|e| e["event"] == "ffi")
+            .collect();
+        assert_eq!(events.len(), 10, "{trace}");
+        assert_eq!(events[0]["status"], "ffi-unregistered");
+        assert!(events[0]["binding"].is_null());
+        assert_eq!(events[3]["argument_count"], 2);
+        assert_eq!(events[7]["binding"], 0);
+        assert_eq!(events[7]["status"], "ok");
+        assert!(events[7]["node"].is_number());
+        assert_eq!(events[7]["start"], source.find("ffi::call(concat").unwrap());
+        assert_eq!(expected.get_or_insert(events.clone()), &events, "{route}");
+    }
+}
+
+#[test]
+fn dynamic_missing_configuration_is_an_observable_value() {
+    let w = Workspace::new();
+    let p = w.put(
+        "dynamic.ceru",
+        include_str!("../../examples/ffi/dynamic.ceru"),
+    );
+    for &(route, flags) in ROUTES {
+        let mut options = flags.to_vec();
+        options.extend(["--array-heap-limit", "0"]);
+        let out = w.cli(route, &p, &options);
+        assert!(out.status.success(), "{route}: {out:?}");
+        assert_eq!(out.stdout, b"Unconfigured{}\nVoid{}\n");
+    }
+    for command in ["emit-ir", "emit-mir", "emit-bytecode"] {
+        let out = w.cli(command, &p, &[]);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("ffi.call"),
+            "{command}"
+        );
+    }
+}

@@ -364,6 +364,9 @@ pub enum ExprKind {
     DatabaseRun {
         request: Box<Expr>,
     },
+    FfiCall {
+        arguments: Vec<Expr>,
+    },
     Tcp {
         operation: crate::runtime::net::Operation,
         arguments: Vec<Expr>,
@@ -659,6 +662,27 @@ impl Program {
             &mut |_| {},
         );
     }
+    pub fn first_ffi_span(&self) -> Option<Span> {
+        if let Some(function) = self
+            .function_definitions
+            .iter()
+            .find(|f| f.external.is_some())
+        {
+            return Some(function.span);
+        }
+        let mut first = None;
+        crate::ir::visit_program(
+            self,
+            &mut |e| {
+                if matches!(e.kind, ExprKind::FfiCall { .. }) {
+                    first.get_or_insert(e.span);
+                }
+            },
+            &mut |_| {},
+        );
+        first
+    }
+
     pub fn first_tcp_call(&self) -> Option<(&'static str, Span)> {
         let mut site = None;
         crate::ir::visit_program(

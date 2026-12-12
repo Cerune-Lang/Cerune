@@ -69,12 +69,14 @@ cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-asm <file> [--with-trace] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] --target <triple> [--annotate-origins] -o <output.o>
 cerune emit-bytecode <file> [-o <output.cebc>]
-cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-mir <file> [--ssa] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-vm <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
+cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
+cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
+cerune run-mir <file> [--ssa] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
+cerune run-vm <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
 cerune --version
 ```
+
+`--ffi-config` registers trusted C libraries and their function signatures. See [calls and traces](../design/c-ffi.en.md) for `extern "C"` and `std:ffi`.
 
 ## Native release
 

@@ -36,10 +36,7 @@ pub fn lower_with_argument_limits(
         .find(|f| f.external.is_some())
         .and_then(|f| f.declaration)
     {
-        return Err(crate::diagnostic::Diagnostic::new(
-            "Native cannot call registered C functions yet",
-            span,
-        ));
+        return Err(unsupported_ffi(Some(span)));
     }
     mir::validate(program).map_err(|e| e.diagnostic())?;
     let mut module = Module {
@@ -86,6 +83,12 @@ pub fn lower_with_argument_limits(
             }
             for i in &b.instructions {
                 match &i.kind {
+                    Kind::Assign {
+                        value: Op::FfiCall { .. },
+                        ..
+                    } => {
+                        return Err(unsupported_ffi(i.origin.source().map(|o| o.span)));
+                    }
                     Kind::Assign {
                         value:
                             Op::Tcp { .. }
@@ -810,6 +813,7 @@ impl Lowerer<'_> {
                 });
                 return;
             }
+            Op::FfiCall { .. } => unreachable!("FFI rejected before lowering"),
             Op::Tcp {
                 operation,
                 arguments,
@@ -1111,5 +1115,13 @@ const fn compare_op(op: hir::BinaryOp) -> Option<CompareOp> {
         hir::BinaryOp::LessEqual => Some(CompareOp::LessEqual),
         hir::BinaryOp::Greater => Some(CompareOp::Greater),
         hir::BinaryOp::GreaterEqual => Some(CompareOp::GreaterEqual),
+    }
+}
+
+fn unsupported_ffi(span: Option<crate::source::Span>) -> crate::diagnostic::Diagnostic {
+    const MESSAGE: &str = "Native cannot call registered C functions yet";
+    match span {
+        Some(span) => crate::diagnostic::Diagnostic::new(MESSAGE, span),
+        None => crate::diagnostic::Diagnostic::without_span(MESSAGE),
     }
 }

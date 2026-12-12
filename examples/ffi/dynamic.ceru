@@ -1,0 +1,7 @@
+import "std:ffi" as ffi;
+
+args: = [ffi::Value::F64 { value: 3.0f64 }, ffi::Value::F64 { value: 4.0f64 }];
+name: = concat("hyp", "ot");
+result: = ffi::call(name, borrow args);
+print(result.status);
+print(result.value);

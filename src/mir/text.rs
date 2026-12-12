@@ -210,6 +210,10 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
             request_type.0,
             outcome_type.0
         ),
+        Operation::FfiCall {
+            arguments,
+            outcome_type,
+        } => format!("ffi.call {} -> type@{}", values(arguments), outcome_type.0),
         Operation::Tcp {
             operation,
             arguments,

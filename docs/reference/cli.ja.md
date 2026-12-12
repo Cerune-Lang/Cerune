@@ -69,12 +69,14 @@ cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-asm <file> [--with-trace] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] --target <triple> [--annotate-origins] -o <output.o>
 cerune emit-bytecode <file> [-o <output.cebc>]
-cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-mir <file> [--ssa] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-vm <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
+cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
+cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
+cerune run-mir <file> [--ssa] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
+cerune run-vm <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
 cerune --version
 ```
+
+`--ffi-config` は実行者が確認した C ライブラリと関数の型を登録します。`extern "C"` と `std:ffi` の[呼出し例とトレース](../design/c-ffi.ja.md)を参照してください。
 
 ## Native release
 

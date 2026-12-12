@@ -6,7 +6,7 @@
 
 ## 解決と同一性
 
-- `std:`で始まるimportを標準モジュールとして分類し、現在は完全一致の`std:bytes`・`std:option`・`std:result`・`std:runtime`・`std:io`・`std:db`・`std:db::run`・`std:env`・`std:num`・`std:num::float`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run`・`std:net::tcp`・`std:net::tcp::server`を認識します。未知の識別子は診断し、ファイル読取りへフォールバックしません。
+- `std:`で始まるimportを標準モジュールとして分類し、現在は完全一致の`std:ffi`・`std:bytes`・`std:option`・`std:result`・`std:runtime`・`std:io`・`std:db`・`std:db::run`・`std:env`・`std:num`・`std:num::float`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run`・`std:net::tcp`・`std:net::tcp::server`を認識します。未知の識別子は診断し、ファイル読取りへフォールバックしません。
 - 相対`.ceru`パスの解決規則は維持します。標準モジュールのための環境変数・検索パス・ネットワーク取得・一般的なパッケージ管理は追加しません。
 - 1コンパイルにつき各標準モジュールを一度だけ登録し、別名や別ファイルからのimportでも同じ型定義へ解決します。公開型は通常の構造体・enumであり、backendごとの専用型を作りません。
 - `modules::from_source`はメモリ中のソースと同梱標準モジュールだけを解決します。相対ファイルimportは明示的に拒否します。compile(&str)・compile_to_ir(&str)はこの処理を使い、暗黙のファイルI/Oを導入しません。単独のSourceFileを受けるcompile_source系は従来どおりimportを解決せず、標準ソースを含むSourceMapが必要な場合はmodules::from_sourceを使います。
@@ -52,6 +52,10 @@ arg_count／arg／Argumentの宣言を同梱し、同じSourceMap・名前解決
 ## ファイル操作 std:fs
 
 `read_text`／`write_new`の宣言も同梱仮想ソースです。共通IRを通じ、HIR・MIR・SSA・VMに明示したファイル接続を使います。Windows/LinuxのCLIは`--file-root`で実接続を指定します。生成C・LLVM・QBEは専用マーカー付き起動で接続を指定します。WATは版付きhost経由で対応し、Windows/Linuxの[実OS参照host](../../experiments/wat_host/README.md)も提供します。NativeのWindows/Linux実接続も実装済みです。[契約とRust API](file-io.ja.md)・[保存・読戻しのexample](../../examples/files/README.md)を参照してください。
+
+## C 関数を呼ぶ std:ffi
+
+[実行時に選んだ登録名と引数の型](c-ffi.ja.md)を照合し、成否と戻り値を返します。
 
 ## 子プロセスのデータ型 std:process
 

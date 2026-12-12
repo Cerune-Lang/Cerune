@@ -282,6 +282,9 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
             }
         }
         ExprKind::Array(values)
+        | ExprKind::FfiCall {
+            arguments: values, ..
+        }
         | ExprKind::Tcp {
             arguments: values, ..
         }

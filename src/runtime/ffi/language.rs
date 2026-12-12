@@ -1,3 +1,4 @@
+use super::dynamic::Argument;
 use super::{Error, I, N, Origin, Registry, Scalar, Signature};
 use crate::{
     bytecode, ir,
@@ -7,12 +8,12 @@ use crate::{
 
 macro_rules! integers {
     ($($variant:ident),+) => {
-        fn integer(n:i128, ty:I) -> Result<Scalar,Error> {
+        pub(super) fn integer(n:i128, ty:I) -> Result<Scalar,Error> {
             match ty {
                 $(I::$variant => n.try_into().map(Scalar::$variant).map_err(|_| Error::SignatureMismatch)),+
             }
         }
-        fn number(scalar:Scalar) -> Number {
+        pub(super) fn number(scalar:Scalar) -> Number {
             match scalar {
                 $(Scalar::$variant(value)=>Number::Integer(value.into(),I::$variant),)+
                 Scalar::F32(n)=>Number::F32(n),
@@ -23,33 +24,65 @@ macro_rules! integers {
 }
 integers!(I8, U8, I16, U16, I32, U32, I64, U64);
 
+use crate::runtime::trace::{Event, Trace};
+
+pub(super) fn dispatch(
+    registry: Option<&mut Registry>,
+    trace: Option<&mut Trace>,
+    name: &str,
+    declaration: Option<&Signature>,
+    args: Option<&[Scalar]>,
+    argument_count: usize,
+    origin: Origin,
+) -> Result<Option<Scalar>, Error> {
+    #[cfg(any(unix, windows))]
+    if let Some(registry) = registry {
+        let result = registry.checked_call(name, declaration, args, argument_count, origin);
+        if let (Some(trace), Some(report)) = (trace, registry.last_report()) {
+            trace.record(Event::Ffi(*report));
+        }
+        return result;
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = (registry, name, declaration, args);
+    if let Some(trace) = trace {
+        trace.record(Event::Ffi(super::Report {
+            binding: None,
+            argument_count,
+            origin,
+            outcome: Err(Error::Unconfigured),
+        }));
+    }
+    Err(Error::Unconfigured)
+}
+
 fn invoke(
     registry: Option<&mut Registry>,
+    trace: Option<&mut Trace>,
     name: &str,
     result: Option<N>,
     arguments: Vec<Scalar>,
     origin: Origin,
 ) -> Result<Option<Number>, Error> {
-    #[cfg(any(unix, windows))]
-    {
-        let signature = Signature {
-            parameters: arguments.iter().map(Scalar::kind).collect(),
-            result,
-        };
-        registry
-            .ok_or(Error::Unconfigured)?
-            .call(name, Some(&signature), &arguments, origin)
-            .map(|v| v.map(number))
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (registry, name, result, arguments, origin);
-        Err(Error::Unconfigured)
-    }
+    let signature = Signature {
+        parameters: arguments.iter().map(Scalar::kind).collect(),
+        result,
+    };
+    dispatch(
+        registry,
+        trace,
+        name,
+        Some(&signature),
+        Some(&arguments),
+        arguments.len(),
+        origin,
+    )
+    .map(|v| v.map(number))
 }
 
 pub(crate) fn call<'a>(
     registry: Option<&mut Registry>,
+    trace: Option<&mut Trace>,
     name: &str,
     result: &ir::ReturnType,
     arguments: impl Iterator<Item = &'a Value>,
@@ -63,18 +96,14 @@ pub(crate) fn call<'a>(
         _ => return Err(Error::SignatureMismatch),
     };
     let args = arguments
-        .map(|v| match v {
-            Value::Number(Number::Integer(n, t)) => integer(*n, *t),
-            Value::Number(Number::F32(n)) => Ok(Scalar::F32(*n)),
-            Value::Number(Number::F64(n)) => Ok(Scalar::F64(*n)),
-            _ => Err(Error::SignatureMismatch),
-        })
+        .map(|v| v.scalar().ok_or(Error::SignatureMismatch))
         .collect::<Result<_, _>>()?;
-    invoke(registry, name, result, args, origin).map(|v| v.map(Value::Number))
+    invoke(registry, trace, name, result, args, origin).map(|v| v.map(Value::Number))
 }
 
 pub(crate) fn call_vm(
     registry: Option<&mut Registry>,
+    trace: Option<&mut Trace>,
     name: &str,
     result: &bytecode::ReturnType,
     arguments: &[vm::Value],
@@ -89,18 +118,7 @@ pub(crate) fn call_vm(
     };
     let args = arguments
         .iter()
-        .map(|v| match v {
-            vm::Value::Integer(n, t) => integer(*n, *t),
-            vm::Value::F32(n) => Ok(Scalar::F32(*n)),
-            vm::Value::F64(n) => Ok(Scalar::F64(*n)),
-            _ => Err(Error::SignatureMismatch),
-        })
+        .map(|v| v.scalar().ok_or(Error::SignatureMismatch))
         .collect::<Result<_, _>>()?;
-    invoke(registry, name, result, args, origin).map(|value| {
-        value.map(|n| match n {
-            Number::Integer(n, t) => vm::Value::Integer(n, t),
-            Number::F32(n) => vm::Value::F32(n),
-            Number::F64(n) => vm::Value::F64(n),
-        })
-    })
+    invoke(registry, trace, name, result, args, origin).map(|v| v.map(vm::Value::numeric))
 }

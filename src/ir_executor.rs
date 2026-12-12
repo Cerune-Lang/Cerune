@@ -809,6 +809,37 @@ impl Executor<'_, '_> {
                     origin: Some(origin),
                 });
             }
+            E::FfiCall { arguments } => {
+                let ir::Type::Named(outcome_type) = e.ty else {
+                    return Err(Fault::invalid("FFI outcome type"));
+                };
+                let args = arguments
+                    .iter()
+                    .map(|_| operand(values))
+                    .collect::<Result<Vec<_>>>()?;
+                let origin = self
+                    .calls
+                    .as_ref()
+                    .and_then(call::Stack::current_call)
+                    .unwrap_or(output::Origin {
+                        node_id: e.id,
+                        span: e.span,
+                    });
+                crate::runtime::ffi::dynamic::execute(
+                    self.ffi.as_deref_mut(),
+                    trace,
+                    &self.program.type_definitions,
+                    outcome_type,
+                    &args,
+                    origin,
+                )
+                .map_err(|err| match err {
+                    crate::runtime::ffi::dynamic::Error::Invalid => {
+                        Fault::invalid("invalid FFI operation")
+                    }
+                    crate::runtime::ffi::dynamic::Error::Array(e) => array_error(e),
+                })?
+            }
             E::Tcp {
                 operation,
                 arguments,

@@ -804,6 +804,7 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
+            cerune_ir::ExprKind::FfiCall { .. } => unreachable!("FFI rejected before lowering"),
             cerune_ir::ExprKind::Tcp {
                 operation,
                 arguments,
