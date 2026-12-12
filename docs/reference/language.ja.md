@@ -2,7 +2,7 @@
 
 [English](language.en.md)
 
-この文書では、Cerune v0.3の構文と意味を定義します。
+この文書では、Cerune の構文と意味を定義します。
 
 ## 文法
 
@@ -14,6 +14,7 @@ program     := item* EOF
 item        := enum_definition
              | type_definition
              | function_definition
+             | external_declaration
              | constant_definition
              | statement
 
@@ -33,6 +34,9 @@ pattern_fields := (IDENT ":" IDENT) ("," IDENT ":" IDENT)* ","?
 constant_definition := "const" IDENT ":" type_ref "=" expression ";"
 
 field_definition := IDENT ":" type_ref ("=" expression)?
+
+external_declaration :=
+    "extern" '"C"' "fn" IDENT "(" parameters? ")" "->" return_type ";"
 
 function_definition :=
     "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type block
@@ -575,6 +579,17 @@ print(first::<string, 2>(["日本語", "予備"]));
 `T`は型、`const N: i64`は正の配列長です。`::<...>`へ宣言順に全引数を書きます。型は既存の具体型、長さは正の整数リテラル・整数定数名・外側の長さ仮引数を使い、長さは本文でi64値としても参照できます。型仮引数への数値変換は`convert<T>(value)`です。`pub fn`や`alias::first::<string, COUNT>(values)`にも対応します。
 
 同じ型・長さは一つの通常関数へ具体化します。本文は使われた具体型ごとに検査し、未使用テンプレートの本文全体の型検査は保証しません。短絡で実行されない呼び出しも型検査します。値引数の評価順・コピー・停止規則は通常の関数と同じです。同じ具体化への再帰は既存の関数を再利用します。`enum` にも型引数を指定できます。[型引数を持つ enum](../design/sum-types.ja.md#型引数を持つ-enum) に書き方を示します。関数の型引数の推論・trait・型引数を持つ構造体の宣言は今後の項目です。詳細な制限と観測形式は[設計](../design/generic-functions.ja.md)、実行例は[generic_functions.ceru](../../examples/generic_functions.ceru)にあります。
+
+### C 関数の宣言
+
+```ceru
+extern "C" fn hypot(x: f64, y: f64) -> f64;
+print(hypot(3.0f64, 4.0f64));
+```
+
+引数は固定個数で最大64個です。各引数には8・16・32・64ビットの符号付き整数または符号なし整数、`f32`、`f64` を指定できます。戻り値には同じ型のほか `void` を指定できます。関数名は `main` 以外を選び、すべての型を宣言時に確定します。
+
+呼出し時に、実行者が [登録した型](../design/c-ffi.ja.md)と照合します。実行中に登録名を選ぶ場合は `std:ffi` の `call`、バイト列を渡す場合は [`call_bytes`](../design/c-ffi-bytes.ja.md) を使います。
 
 ## 可変な束縛と再代入
 

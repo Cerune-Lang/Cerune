@@ -2,7 +2,7 @@
 
 [日本語](language.ja.md)
 
-This document defines the syntax and semantics of Cerune v0.3.
+This document defines the syntax and semantics of Cerune.
 
 ## Grammar
 
@@ -14,6 +14,7 @@ program     := item* EOF
 item        := enum_definition
              | type_definition
              | function_definition
+             | external_declaration
              | constant_definition
              | statement
 
@@ -33,6 +34,9 @@ pattern_fields := (IDENT ":" IDENT) ("," IDENT ":" IDENT)* ","?
 constant_definition := "const" IDENT ":" type_ref "=" expression ";"
 
 field_definition := IDENT ":" type_ref ("=" expression)?
+
+external_declaration :=
+    "extern" '"C"' "fn" IDENT "(" parameters? ")" "->" return_type ";"
 
 function_definition :=
     "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type block
@@ -575,6 +579,17 @@ print(first::<string, 2>(["日本語", "予備"]));
 `T` is a type parameter and `const N: i64` is a positive length parameter. Supply every argument in declaration order using `::<...>`. Types are existing concrete types; lengths are positive integer literals, integer constant names, or enclosing length parameters. A length parameter is also an i64 body value. Convert to a type parameter with `convert<T>(value)`. `pub fn` and `alias::first::<string, COUNT>(values)` are supported.
 
 Equal resolved types/lengths share one ordinary function instance. Bodies are checked for each used concrete type; unused templates do not guarantee complete body type checking. Calls skipped by short-circuiting are still checked. Value-argument order, copying, and failure rules remain those of ordinary functions. Recursive calls reuse the same specialization. Enum declarations can also take explicit type arguments. See [generic enums](../design/sum-types.en.md#generic-enums). Function type-argument inference, traits, and generic product declarations remain open. See the [design](../design/generic-functions.en.md) for limits and observation formats and [generic_functions.ceru](../../examples/generic_functions.ceru) for a runnable example.
+
+### Declaring a C function
+
+```ceru
+extern "C" fn hypot(x: f64, y: f64) -> f64;
+print(hypot(3.0f64, 4.0f64));
+```
+
+A declaration takes up to 64 fixed parameters. Use signed or unsigned 8-, 16-, 32- or 64-bit integers, `f32` or `f64`. Results can also be `void`. Choose a name other than `main` and specify concrete types in the declaration.
+
+Each call checks the [registered signature](../design/c-ffi.en.md). Use `call` in `std:ffi` to choose a name at runtime or [`call_bytes`](../design/c-ffi-bytes.en.md) to transfer bytes.
 
 ## Mutable bindings and reassignment
 
