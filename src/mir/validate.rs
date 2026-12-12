@@ -312,6 +312,32 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             )?;
             same(dst, &T::String)
         }
+        Operation::FfiCall {
+            arguments,
+            outcome_type,
+        } => {
+            let [name, values, window] = arguments.as_slice() else {
+                return Err(Error::new("invalid FFI operands", o));
+            };
+            same(ty(*name)?, &T::String)?;
+            let (_, value) =
+                crate::runtime::ffi::dynamic::layout(&runtime_types(&p.types), *outcome_type)
+                    .ok_or_else(|| Error::new("invalid FFI outcome", o))?;
+            same(
+                ty(*values)?,
+                &T::DynamicArray {
+                    element: Box::new(T::Named(value)),
+                },
+            )?;
+            same(
+                ty(*window)?,
+                &T::Array {
+                    element: Box::new(T::Integer(IntegerType::I64)),
+                    length: 2,
+                },
+            )?;
+            same(dst, &T::Named(*outcome_type))
+        }
         Operation::Tcp {
             operation,
             arguments,
@@ -557,6 +583,9 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
             vec![*left, *right]
         }
         Operation::Array(values)
+        | Operation::FfiCall {
+            arguments: values, ..
+        }
         | Operation::Tcp {
             arguments: values, ..
         }

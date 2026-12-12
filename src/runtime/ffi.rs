@@ -44,7 +44,7 @@ pub enum Error {
 }
 
 /// A snapshot never retains argument data, return data, paths or library handles.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Report {
     pub origin: Origin,
     pub binding: Option<usize>,
@@ -175,11 +175,22 @@ impl Registry {
         args: &[Scalar],
         origin: Origin,
     ) -> Result<Option<Scalar>, Error> {
+        self.checked_call(name, declaration, Some(args), args.len(), origin)
+    }
+    fn checked_call(
+        &mut self,
+        name: &str,
+        declaration: Option<&Signature>,
+        args: Option<&[Scalar]>,
+        argument_count: usize,
+        origin: Origin,
+    ) -> Result<Option<Scalar>, Error> {
         let entry = self.entries.get(name);
         let result = entry.ok_or(Error::Unregistered).and_then(|entry| {
             if !entry.allowed {
                 return Err(Error::PermissionDenied);
             }
+            let args = args.ok_or(Error::SignatureMismatch)?;
             let binding = &entry.binding;
             let signature = &binding.signature;
             if declaration.is_some_and(|d| d != signature)
@@ -216,7 +227,7 @@ impl Registry {
         self.last = Some(Report {
             origin,
             binding: entry.map(|e| e.id),
-            argument_count: args.len(),
+            argument_count,
             outcome: result.map(|_| ()),
         });
         result
@@ -245,6 +256,7 @@ unsafe fn load(path: &std::path::Path) -> Result<Library, libloading::Error> {
     }
 }
 
+pub(crate) mod dynamic;
 mod language;
 #[cfg(all(test, any(unix, windows)))]
 mod tests;

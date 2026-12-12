@@ -339,6 +339,41 @@ impl AggregateValue for crate::vm::Value {
     }
 }
 
+pub(crate) trait IoValue:
+    AggregateValue + crate::runtime::array_heap::io_values::ArrayIoValue
+{
+    fn fields(&self, id: ir::TypeId) -> Option<&[Self]>;
+    fn text(&self) -> Option<&StringValue>;
+}
+impl IoValue for crate::runtime::value::Value {
+    fn fields(&self, id: ir::TypeId) -> Option<&[Self]> {
+        match self {
+            Self::Aggregate { type_id, fields } if *type_id == id => Some(fields),
+            _ => None,
+        }
+    }
+    fn text(&self) -> Option<&StringValue> {
+        match self {
+            Self::String(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+impl IoValue for crate::vm::Value {
+    fn fields(&self, id: ir::TypeId) -> Option<&[Self]> {
+        match self {
+            Self::Aggregate { type_id, fields } if *type_id == id.0 => Some(fields),
+            _ => None,
+        }
+    }
+    fn text(&self) -> Option<&StringValue> {
+        match self {
+            Self::String(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod fixed_array_tests {
     use super::*;

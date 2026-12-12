@@ -87,6 +87,16 @@ pub fn lower_with_argument_limits(
             for i in &b.instructions {
                 match &i.kind {
                     Kind::Assign {
+                        value: Op::FfiCall { .. },
+                        ..
+                    } => {
+                        return Err(mir::Error::new(
+                            "Native cannot call registered C functions yet",
+                            i.origin,
+                        )
+                        .diagnostic());
+                    }
+                    Kind::Assign {
                         value:
                             Op::Tcp { .. }
                             | Op::ArgumentCount
@@ -810,6 +820,7 @@ impl Lowerer<'_> {
                 });
                 return;
             }
+            Op::FfiCall { .. } => unreachable!("FFI rejected before lowering"),
             Op::Tcp {
                 operation,
                 arguments,

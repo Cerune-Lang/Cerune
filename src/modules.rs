@@ -319,6 +319,7 @@ fn visit(
             if !matches!(
                 import.path.as_str(),
                 "std:io"
+                    | "std:ffi"
                     | "std:bytes"
                     | "std:option"
                     | "std:result"
@@ -372,6 +373,7 @@ fn visit(
                     "std:fs::bytes" => ("std:fs::bytes", include_str!("standard/fs_bytes.ceru")),
                     "std:fs" => ("std:fs", include_str!("standard/fs.ceru")),
                     "std:io" => ("std:io", include_str!("standard/io.ceru")),
+                    "std:ffi" => ("std:ffi", include_str!("standard/ffi.ceru")),
                     "std:bytes" => ("std:bytes", include_str!("standard/bytes.ceru")),
                     "std:option" => ("std:option", include_str!("standard/option.ceru")),
                     "std:runtime" => ("std:runtime", include_str!("standard/runtime.ceru")),
@@ -394,6 +396,7 @@ fn visit(
                             ("std:net::tcp::server", "__cerune_tcp_close_listener") => {
                                 Some("$tcp_close_listener")
                             }
+                            ("std:ffi", "__cerune_ffi_call") => Some("$ffi_call"),
                             ("std:net::tcp", "__cerune_tcp_connect") => Some("$tcp_connect"),
                             ("std:net::tcp", "__cerune_tcp_send") => Some("$tcp_send"),
                             ("std:net::tcp", "__cerune_tcp_receive") => Some("$tcp_receive"),

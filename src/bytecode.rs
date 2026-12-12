@@ -165,6 +165,9 @@ pub enum InstructionKind {
         request_type: usize,
         outcome_type: usize,
     },
+    FfiCall {
+        outcome_type: usize,
+    },
     Tcp {
         operation: crate::runtime::net::Operation,
         outcome_type: usize,
@@ -408,6 +411,7 @@ pub fn format_program(program: &BytecodeProgram) -> String {
                     | InstructionKind::ArrayAllocate { .. }
                     | InstructionKind::DatabaseRun { .. }
                     | InstructionKind::ProcessRun { .. }
+                    | InstructionKind::FfiCall { .. }
                     | InstructionKind::Tcp { .. }
             )
         })
@@ -987,6 +991,21 @@ impl Compiler {
                 self.emit_expr(index);
                 self.emit_source(InstructionKind::ArgumentGet, expr.id, expr.span);
             }
+            ExprKind::FfiCall { arguments } => {
+                for arg in arguments {
+                    self.emit_expr(arg);
+                }
+                let ir::Type::Named(outcome_type) = expr.ty else {
+                    unreachable!("typed FFI operation")
+                };
+                self.emit_source(
+                    InstructionKind::FfiCall {
+                        outcome_type: outcome_type.0,
+                    },
+                    expr.id,
+                    expr.span,
+                );
+            }
             ExprKind::Tcp {
                 operation,
                 arguments,
@@ -1560,6 +1579,9 @@ fn format_instruction(
             outcome_type,
         } => {
             writeln!(output, "db.run type@{request_type} -> type@{outcome_type}").unwrap();
+        }
+        InstructionKind::FfiCall { outcome_type } => {
+            writeln!(output, "ffi.call -> type@{outcome_type}").unwrap()
         }
         InstructionKind::Tcp {
             operation,

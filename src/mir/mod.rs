@@ -238,6 +238,10 @@ pub enum Operation<R = LocalId> {
         request_type: ir::TypeId,
         outcome_type: ir::TypeId,
     },
+    FfiCall {
+        arguments: Vec<R>,
+        outcome_type: ir::TypeId,
+    },
     Tcp {
         operation: crate::runtime::net::Operation,
         arguments: Vec<R>,

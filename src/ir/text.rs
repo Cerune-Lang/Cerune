@@ -588,6 +588,11 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             emit_expr(request, program, output);
             output.push(')');
         }
+        ExprKind::FfiCall { arguments } => {
+            output.push_str("ffi.call(");
+            emit_arguments(arguments, program, output);
+            write!(output, "):{}", type_name(&expr.ty, program)).unwrap();
+        }
         ExprKind::Tcp {
             operation,
             arguments,

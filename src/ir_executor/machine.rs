@@ -283,13 +283,14 @@ impl<'a, 't> Machine<'a, 't> {
             let site = destination
                 .origin()
                 .ok_or_else(|| Fault::invalid("external call requires a source location"))?;
-            let frame = self.frame();
+            let frame = self.active.last().unwrap();
             let args = function
                 .parameters
                 .iter()
                 .map(|p| &frame.bindings[&p.id].value);
             let result = crate::runtime::ffi::call(
                 executor.ffi.as_deref_mut(),
+                self.trace.as_deref_mut(),
                 name,
                 &function.return_type,
                 args,
@@ -707,6 +708,10 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
             index: right,
         } => [left.as_ref(), right.as_ref()].get(index).copied(),
         E::Array(elements)
+        | E::FfiCall {
+            arguments: elements,
+            ..
+        }
         | E::Tcp {
             arguments: elements,
             ..

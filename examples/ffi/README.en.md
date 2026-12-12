@@ -13,4 +13,6 @@ This example uses [Linux x86-64](math.linux.example.json). On [Windows x64](math
 
 Use the same configuration with `run-mir`, `run-mir` with `--ssa`, or `run-vm`. A type mismatch stops execution with `ffi-signature-mismatch` at the call site.
 
+[dynamic.ceru](dynamic.ceru) builds the name at runtime and calls the same registration with `ffi::call(name, borrow args)`. Substitute that source file in the command above for `Ok{}` and `F64{value: 5}`. Omit the configuration for `Unconfigured{}` and `Void{}`.
+
 [mixed.ceru](mixed.ceru) checks integers, floats and call counts using the [test library](../../tests/fixtures/ffi/probe.c). See [registration and testing](../../docs/design/c-ffi.en.md).

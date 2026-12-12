@@ -817,6 +817,11 @@ impl<'a> Builder<'a> {
             },
             ast::ExprKind::Call {
                 name, arguments, ..
+            } if name == "$ffi_call" => ExprKind::FfiCall {
+                arguments: self.build_ffi_arguments(arguments, bindings)?,
+            },
+            ast::ExprKind::Call {
+                name, arguments, ..
             } if let Some(operation) = crate::runtime::net::Operation::from_intrinsic(name) => {
                 ExprKind::Tcp {
                     operation,
@@ -1175,6 +1180,25 @@ impl<'a> Builder<'a> {
             .iter()
             .rev()
             .find_map(|scope| scope.get(name).cloned())
+    }
+
+    fn build_ffi_arguments(
+        &self,
+        arguments: &[ast::Expr],
+        bindings: &Bindings,
+    ) -> Result<Vec<Expr>, Diagnostic> {
+        let name = self.build_expr(&arguments[0], Some(semantic::Type::String), bindings)?;
+        let ast::ExprKind::BorrowSlice(slice) = &arguments[1].kind else {
+            unreachable!("checked std:ffi declaration")
+        };
+        let source = self.build_expr(&slice.source, None, bindings)?;
+        let window = self.borrow_window(
+            &source,
+            slice.bounds.as_deref(),
+            arguments[1].span,
+            bindings,
+        )?;
+        Ok(vec![name, source, window])
     }
 
     fn build_call(

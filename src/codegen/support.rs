@@ -97,14 +97,10 @@ pub(super) fn reject_ffi(
     program: &crate::ir::Program,
     backend: &str,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
-    if let Some(f) = program
-        .function_definitions
-        .iter()
-        .find(|f| f.external.is_some())
-    {
+    if let Some(span) = program.first_ffi_span() {
         return Err(crate::diagnostic::Diagnostic::new(
             format!("{backend} cannot call registered C functions yet"),
-            f.span,
+            span,
         ));
     }
     Ok(())

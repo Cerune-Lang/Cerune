@@ -3,7 +3,7 @@ use crate::{
     ir::{Type, TypeDefinition, TypeId},
     runtime::{
         array_heap::{ArrayError, ArrayHeap, io_values::Element},
-        process::language_values::Value,
+        value::IoValue as Value,
     },
     types::IntegerType,
 };

@@ -13,4 +13,6 @@ cerune run examples/ffi/hypot.ceru --ffi-config examples/ffi/math.linux.example.
 
 `run-mir`、`run-mir` と `--ssa` の組合せ、`run-vm` でも同じ設定を使えます。型が一致しないと、呼出し位置で `ffi-signature-mismatch` を報告して停止します。
 
+[dynamic.ceru](dynamic.ceru) は実行中に関数名を作り、同じ登録先に `ffi::call(name, borrow args)` で問い合わせます。上のコマンドでファイル名だけ変更すると、`Ok{}` と `F64{value: 5}` が表示されます。設定を省いた場合は `Unconfigured{}` と `Void{}` を表示して終了します。
+
 [mixed.ceru](mixed.ceru) では[試験用ライブラリ](../../tests/fixtures/ffi/probe.c)を使い、整数と浮動小数点数の受渡しと呼出し回数を確認します。[登録方法と試験手順](../../docs/design/c-ffi.ja.md)を参照してください。

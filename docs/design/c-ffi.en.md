@@ -2,7 +2,7 @@
 
 [日本語](c-ffi.ja.md) · [Runtime plan](runtime-roadmap.en.md)
 
-The [example](../../examples/ffi/README.en.md) calls an `extern "C"` declaration from HIR, MIR, SSA and VM. The planned `std:ffi` module will use the [same registry](../../src/runtime/ffi.rs).
+Run the [static and dynamic examples](../../examples/ffi/README.en.md) by file on HIR, MIR, SSA or VM. Both use the [same registry](../../src/runtime/ffi.rs) from `--ffi-config`. Project permissions and compiled routes are still pending.
 
 ```text
 Static   extern "C" fn mixed(...) -> f64; ─ declaration + values ┐
@@ -11,7 +11,20 @@ Dynamic  std:ffi                          ─ name + typed values ┴─ permiss
                                         source location ← result ← C symbol (one call)
 ```
 
-A static call checks the declaration during compilation and compares the full signature at execution. A dynamic call looks up the name at execution, compares the argument types in order and gets the result type from the registration. The caller will receive a value for a dynamic failure. Both use the platform C calling convention.
+A static call checks the declaration during compilation and compares the full signature at execution. A dynamic call looks up the name at execution, compares the argument types in order and gets the result type from the registration. The caller receives a value for a dynamic failure. Both use the platform C calling convention.
+
+## Dynamic calls
+
+[std:ffi](../../src/standard/ffi.ceru) checks the selected slice in order and returns an `Outcome` from `ffi::call(name, borrow args)`. Each argument carries a type such as `Value::U64`. Passing `Void` as an argument gives a signature mismatch.
+
+| status | value and next step |
+| --- | --- |
+| `Ok` | Registered result or `Void` for C void |
+| `Unconfigured`, `Unregistered`, `PermissionDenied` | Missing configuration, unknown name or denied grant. The program can select another name. |
+| `SignatureMismatch` | Check argument count, order and types. |
+| `LoadFailed`, `MissingSymbol` | The operator should check the library or symbol. |
+
+Check `status` to distinguish success from failure. Every failure carries `Void`. The `ffi` rows in `--trace` include registration index, argument count, outcome and call site for both forms. Indices start at zero in configuration order. An unknown name has index `null`.
 
 ## Example registration
 

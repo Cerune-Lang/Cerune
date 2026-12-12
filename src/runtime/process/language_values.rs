@@ -2,10 +2,7 @@
 use super::{Backend, Origin, Outcome, Processes, Request, ReservationError, report_value};
 use crate::{
     ir,
-    runtime::{
-        array_heap::{ArrayError, ArrayHeap, byte_outputs::ReservedByteOutputs},
-        string_heap::StringValue,
-    },
+    runtime::array_heap::{ArrayError, ArrayHeap, byte_outputs::ReservedByteOutputs},
     types::IntegerType,
 };
 use report_value::PreparedReport;
@@ -31,41 +28,9 @@ impl From<report_value::Error> for Error {
         Self::Report(value)
     }
 }
-use crate::runtime::array_heap::io_values::ArrayIoValue;
 pub(crate) use crate::runtime::array_heap::io_values::Element;
 
-pub(crate) trait Value: report_value::Value + ArrayIoValue {
-    fn fields(&self, id: ir::TypeId) -> Option<&[Self]>;
-    fn text(&self) -> Option<&StringValue>;
-}
-impl Value for crate::runtime::value::Value {
-    fn fields(&self, id: ir::TypeId) -> Option<&[Self]> {
-        match self {
-            Self::Aggregate { type_id, fields } if *type_id == id => Some(fields),
-            _ => None,
-        }
-    }
-    fn text(&self) -> Option<&StringValue> {
-        match self {
-            Self::String(s) => Some(s),
-            _ => None,
-        }
-    }
-}
-impl Value for crate::vm::Value {
-    fn fields(&self, id: ir::TypeId) -> Option<&[Self]> {
-        match self {
-            Self::Aggregate { type_id, fields } if *type_id == id.0 => Some(fields),
-            _ => None,
-        }
-    }
-    fn text(&self) -> Option<&StringValue> {
-        match self {
-            Self::String(s) => Some(s),
-            _ => None,
-        }
-    }
-}
+pub(crate) use crate::runtime::value::IoValue as Value;
 
 /// 返却の外側・Report・失敗時の空配列を、runtime呼出し前から所有します。
 pub(crate) struct PreparedOutcome<'d, 'h, V: Value> {

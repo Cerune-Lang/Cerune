@@ -132,6 +132,11 @@ enum Kind<S> {
     Stop {
         code: S,
     },
+    Ffi {
+        binding: Option<usize>,
+        argument_count: usize,
+        status: S,
+    },
     Tcp {
         operation: S,
         endpoint: Option<usize>,
@@ -212,6 +217,20 @@ impl super::DatabaseEvent {
 }
 fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
     let (kind, site) = match *event {
+        Event::Ffi(report) => (
+            Kind::Ffi {
+                binding: report.binding,
+                argument_count: report.argument_count,
+                status: report
+                    .outcome
+                    .err()
+                    .map_or("ok", crate::runtime::ffi::Error::name),
+            },
+            Site {
+                node: Some(report.origin.node_id),
+                span: report.origin.span,
+            },
+        ),
         Event::Tcp(report) => return report.fields(),
         Event::Database(ref event) => return event.fields(),
         Event::Call { function, site } => (

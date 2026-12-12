@@ -636,6 +636,15 @@ impl<'a> Builder<'a> {
                     outcome_type,
                 }
             }
+            E::FfiCall { arguments } => {
+                let ir::Type::Named(outcome_type) = e.ty else {
+                    return Err(Error::new("invalid FFI result type", o));
+                };
+                Operation::FfiCall {
+                    arguments: self.arguments(arguments)?,
+                    outcome_type,
+                }
+            }
             E::Tcp {
                 operation,
                 arguments,

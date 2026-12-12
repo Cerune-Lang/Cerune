@@ -379,6 +379,42 @@ fn operation<'a, R: Copy>(
                 location: None,
             });
         }
+        O::FfiCall {
+            arguments,
+            outcome_type,
+        } => {
+            let args = arguments
+                .iter()
+                .map(|r| frame.get(*r))
+                .collect::<Result<Vec<_>>>()?;
+            let o = origin
+                .source()
+                .ok_or_else(|| Fault::invalid("FFI operation lacks source origin"))?;
+            let definitions = mir::runtime_types(executor.types());
+            let state = executor.state();
+            let site = state
+                .calls
+                .as_ref()
+                .and_then(call::Stack::current_call)
+                .unwrap_or(output::Origin {
+                    node_id: o.node_id,
+                    span: o.span,
+                });
+            crate::runtime::ffi::dynamic::execute(
+                state.ffi.as_deref_mut(),
+                state.trace.as_mut(),
+                &definitions,
+                *outcome_type,
+                &args,
+                site,
+            )
+            .map_err(|err| match err {
+                crate::runtime::ffi::dynamic::Error::Invalid => {
+                    Fault::invalid("invalid FFI operation")
+                }
+                crate::runtime::ffi::dynamic::Error::Array(e) => Fault::from(e),
+            })?
+        }
         O::Tcp {
             operation,
             arguments,
@@ -828,6 +864,7 @@ impl State<'_> {
         }
         let result = crate::runtime::ffi::call(
             self.ffi.as_deref_mut(),
+            self.trace.as_mut(),
             name,
             &f.return_type,
             args.iter(),

@@ -1,0 +1,19 @@
+pub enum Value {
+    Void,
+    I8 { value: i8 }, U8 { value: u8 },
+    I16 { value: i16 }, U16 { value: u16 },
+    I32 { value: i32 }, U32 { value: u32 },
+    I64 { value: i64 }, U64 { value: u64 },
+    F32 { value: f32 }, F64 { value: f64 },
+}
+
+pub enum Status {
+    Ok, Unconfigured, Unregistered, PermissionDenied, SignatureMismatch,
+    LoadFailed, MissingSymbol,
+}
+
+pub type Outcome { status: Status, value: Value }
+
+pub fn call(name: string, borrow arguments: [Value]) -> Outcome {
+    return __cerune_ffi_call(name, borrow arguments);
+}

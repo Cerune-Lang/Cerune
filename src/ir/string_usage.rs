@@ -202,6 +202,9 @@ fn string_expr(expr: &Expr) -> Option<Span> {
             .and_then(|base| string_expr(base))
             .or_else(|| fields.iter().find_map(|field| string_expr(&field.value))),
         ExprKind::Array(values)
+        | ExprKind::FfiCall {
+            arguments: values, ..
+        }
         | ExprKind::Tcp {
             arguments: values, ..
         }

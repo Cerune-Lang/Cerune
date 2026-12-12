@@ -40,6 +40,7 @@ pub enum VmErrorKind {
     Arguments(Box<arguments::Failure>),
     Files(Box<files::Failure>),
     Input(Box<input::Failure>),
+    InvalidFfiOperation,
     InvalidTcpOperation,
     InvalidProcessOperation,
     InvalidDatabaseOperation,
@@ -822,6 +823,7 @@ fn execute_frame(
                         }
                         let result = crate::runtime::ffi::call_vm(
                             input.ffi.as_deref_mut(),
+                            input.trace.as_mut(),
                             name,
                             &function.return_type,
                             &arguments,
@@ -1160,6 +1162,42 @@ fn execute_until_event(
                     })?;
                     stack.push(value);
                 }
+            }
+            InstructionKind::FfiCall { outcome_type } => {
+                use crate::runtime::ffi::dynamic;
+                let n = 3;
+                let base = at_instruction(
+                    stack
+                        .len()
+                        .checked_sub(n)
+                        .ok_or(VmErrorKind::StackUnderflow),
+                    pc,
+                )?;
+                let crate::bytecode::InstructionOrigin::Source { node_id, span } =
+                    instruction.origin
+                else {
+                    return Err(VmError::new(VmErrorKind::InvalidFfiOperation, pc));
+                };
+                let site = input
+                    .calls
+                    .as_ref()
+                    .and_then(call::Stack::current_call)
+                    .unwrap_or(output::Origin { node_id, span });
+                let definitions = crate::bytecode::runtime_types(&program.type_definitions);
+                let value = dynamic::execute(
+                    input.ffi.as_deref_mut(),
+                    input.trace.as_mut(),
+                    &definitions,
+                    crate::ir::TypeId(*outcome_type),
+                    &stack[base..],
+                    site,
+                )
+                .map_err(|err| match err {
+                    dynamic::Error::Invalid => VmErrorKind::InvalidFfiOperation,
+                    dynamic::Error::Array(e) => array_error(e),
+                });
+                stack.truncate(base);
+                stack.push(at_instruction(value, pc)?);
             }
             InstructionKind::Tcp {
                 operation,
