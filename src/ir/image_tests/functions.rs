@@ -74,7 +74,7 @@ pub(super) fn checked_span(
 
 impl SavedFunction {
     pub(super) fn encode(f: &FunctionDefinition) -> Result<Self, &'static str> {
-        if f.lowering.is_some() || f.generic_origin.is_some() {
+        if f.external.is_some() || f.lowering.is_some() || f.generic_origin.is_some() {
             return Err("expected a source function");
         }
         let ReturnType::Value(ty) = &f.return_type else {
@@ -181,6 +181,7 @@ impl Decoder<'_> {
         }
         self.bindings.clear();
         Ok(FunctionDefinition {
+            external: None,
             id: FunctionId(signature.id as usize),
             name: signature.name.clone(),
             parameters,
