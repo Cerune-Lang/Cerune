@@ -24,7 +24,8 @@ fn reads_git_status_without_changing_the_index_and_continues_after_errors() {
         fs::create_dir(dir).unwrap();
     }
     for dir in [&clean, &dirty] {
-        git(dir, &["init", "-q", "-b", "main"]);
+        git(dir, &["init", "--quiet", "--template="]);
+        git(dir, &["symbolic-ref", "HEAD", "refs/heads/main"]);
         fs::write(dir.join("tracked"), "original").unwrap();
         git(dir, &["add", "tracked"]);
         git(dir, &["commit", "-qm", "initial"]);
