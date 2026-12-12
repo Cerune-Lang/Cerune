@@ -66,6 +66,7 @@ fn check_protected_integer(expr: &Expr) -> Result<(), Diagnostic> {
     match &expr.kind {
         ExprKind::Integer(_) | ExprKind::Variable(_) => Ok(()),
         ExprKind::Call { arguments, .. } => arguments.iter().try_for_each(check_protected_integer),
+        ExprKind::Convert { value, .. } => check_protected_integer(value),
         ExprKind::Unary {
             op: UnaryOp::Negate,
             value,
@@ -79,7 +80,7 @@ fn check_protected_integer(expr: &Expr) -> Result<(), Diagnostic> {
             check_protected_integer(right)
         }
         _ => Err(Diagnostic::new(
-            "attempt currently supports integer values, negation, division and remainder",
+            "attempt currently supports integer values, calls, integer conversions, negation, division and remainder",
             expr.span,
         )),
     }

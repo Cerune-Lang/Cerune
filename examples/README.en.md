@@ -29,6 +29,7 @@ Normal examples are the `.ceru` files in this directory.
 | [process_execution](process_execution/README.en.md) | Call an explicitly registered child; receive output, exit status, and failures as values and continue |
 | [process_results](process_results/README.en.md) | Construct subprocess result values; handle nonzero exit, partial output, cleanup, and copies. Does not launch a process |
 | [modules](modules/README.en.md) | Imports, single-file comparison, and expected failures |
+| [runtime_conversion.ceru](runtime_conversion.ceru) | Convert −1, 0, 255 and 256 to `u8` and identify out-of-range inputs |
 | [runtime_conditions.ceru](runtime_conditions.ceru) | Trace short circuits and updates after `continue`, then catch division by zero |
 | [runtime_capture.ceru](runtime_capture.ceru) | Match a quotient or its failure reason and continue |
 | [runtime_failures](runtime_failures/README.en.md) | Five expected stops: prior output and failing expressions |

@@ -50,6 +50,10 @@ pub const CASES: &[(&str, &str)] = &[
         "[7, 9]\n[42, 9]\n",
     ),
     (
+        include_str!("../../examples/runtime_conversion.ceru"),
+        "integer-conversion-out-of-range\n0\n255\ninteger-conversion-out-of-range\ncontinued\n",
+    ),
+    (
         include_str!("../../examples/runtime_conditions.ceru"),
         "0\n8\n4\n2\n8\n4\ndivision-by-zero\ncontinued\n",
     ),

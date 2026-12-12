@@ -150,6 +150,43 @@ impl Lowerer {
             ExprKind::Variable { .. } | ExprKind::Integer(_) | ExprKind::Constant { .. } => {
                 return Ok(value);
             }
+            ExprKind::ConvertInteger {
+                value: child,
+                from,
+                to,
+                syntax,
+            } => {
+                let child = self.protected_integer(*child, capture, body)?;
+                let operand = self.capture_operand(child, body);
+                // Compare in the original type. Only bounds inside its range can be crossed.
+                for (op, limit, required) in [
+                    (BinaryOp::Less, to.minimum(), from.minimum() < to.minimum()),
+                    (
+                        BinaryOp::Greater,
+                        to.maximum(),
+                        from.maximum() > to.maximum(),
+                    ),
+                ] {
+                    if required {
+                        let input = self.var(&operand, span);
+                        let bound = self.expr(Type::Integer(from), ExprKind::Integer(limit), span);
+                        let outside = self.binary(Type::Bool, op, input, bound, span);
+                        self.return_if_failure(
+                            outside,
+                            FailureCode::IntegerConversionOutOfRange,
+                            site,
+                            capture,
+                            body,
+                        )?;
+                    }
+                }
+                value.kind = ExprKind::ConvertInteger {
+                    value: Box::new(self.var(&operand, span)),
+                    from,
+                    to,
+                    syntax,
+                };
+            }
             ExprKind::Unary {
                 op: UnaryOp::Negate,
                 value: child,
@@ -235,7 +272,7 @@ impl Lowerer {
             }
             _ => {
                 return Err(Diagnostic::new(
-                    "attempt currently supports integer values, negation, division and remainder",
+                    "attempt currently supports integer values, calls, integer conversions, negation, division and remainder",
                     span,
                 ));
             }

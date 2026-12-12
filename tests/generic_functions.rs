@@ -509,6 +509,26 @@ fn show<T>(outcome: rt::result::Result<T, rt::Stop>) -> void {
                 format!("-low{width}"),
                 "integer-overflow".to_owned(),
             ),
+            (
+                &unsigned,
+                format!("{unsigned}(low{width})"),
+                "integer-conversion-out-of-range".to_owned(),
+            ),
+            (
+                &signed,
+                format!("convert<{signed}>({max}{unsigned})"),
+                "integer-conversion-out-of-range".to_owned(),
+            ),
+            (
+                &signed,
+                format!("convert<{signed}>({}{unsigned})", max / 2),
+                (max / 2).to_string(),
+            ),
+            (
+                &unsigned,
+                format!("convert<{unsigned}>(0{signed})"),
+                "0".to_owned(),
+            ),
             (&unsigned, format!("{max}{unsigned} / 1"), max.to_string()),
             (
                 &unsigned,
@@ -570,6 +590,17 @@ print(outer(0));"#;
 #[test]
 fn local_integer_operations_keep_the_first_failed_site_and_prior_output() {
     for (statement, expression, code) in [
+        (
+            "print(u8(-1i64));",
+            "u8(-1i64)",
+            "integer-conversion-out-of-range",
+        ),
+        (
+            "print(convert<i64>(18446744073709551615u64));",
+            "convert<i64>(18446744073709551615u64)",
+            "integer-conversion-out-of-range",
+        ),
+        ("print(u8(8i8 / d));", "8i8 / d", "division-by-zero"),
         ("let v:i8 = 8i8 / d;", "8i8 / d", "division-by-zero"),
         ("v = 15i8 % d;", "15i8 % d", "remainder-by-zero"),
         (

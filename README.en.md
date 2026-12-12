@@ -192,7 +192,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 **Main limitations / not yet implemented:**
 
-- **Language:** Integer negation, division and remainder can [return a failure as a value](examples/runtime_capture.ceru). Integer functions can propagate failures while initializing or assigning variables, printing integers, or computing a return value. Catching index and conversion failures is under development.
+- **Language:** Integer negation, division, remainder and conversions between integer types can [return a failure as a value](examples/runtime_capture.ceru). Integer functions can propagate failures while initializing or assigning variables, printing integers, or computing a return value. Catching indexing and floating-point conversion failures is under development.
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
 
 ## Examples and Development

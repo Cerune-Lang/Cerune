@@ -1,0 +1,14 @@
+import "std:runtime" as rt;
+
+fn show(value: i64) -> void {
+    match rt::attempt::<u8>(convert<u8>(value)) {
+        rt::result::Result::<u8, rt::Stop>::Ok { value: byte } => { print(byte); },
+        rt::result::Result::<u8, rt::Stop>::Err { error: stop } => { print(stop.code); },
+    }
+}
+
+show(-1);
+show(0);
+show(255);
+show(256);
+print("continued");

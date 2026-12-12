@@ -131,7 +131,13 @@ The protected expression can combine integer literals, variables, constants, neg
 
 Inspect `divide` in `emit-ir` for its function ID, declaration site and the added `$capture_failures` argument. Ordinary calls pass `false` and `attempt` passes `true`. Both enter the same function and count once toward call depth. For the local `quotient`, the division checks and the branch returning `Err` precede the binding. The helper that checks the return expression is labeled `stop-capture`. Exceeding the depth limit stops at the original call site.
 
-A protected callee currently takes integer arguments (or none) and returns an integer. A local initializer, reassignment to a variable, integer passed to `print`, or return expression may use the supported operations and call another integer function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Catching array indexing and numeric conversions remains future work. The compiler reports the location of an unsupported expression.
+A protected callee currently takes integer arguments (or none) and returns an integer. A local initializer, reassignment to a variable, integer passed to `print`, or return expression may use the supported operations and call another integer function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Catching array indexing and floating-point conversions remains future work. The compiler reports the location of an unsupported expression.
+
+### Converting integers
+
+The [conversion example](../../examples/runtime_conversion.ceru) uses `rt::attempt::<u8>(convert<u8>(value))` to convert an `i64` to a `u8`. Values 0 and 255 pass through. For −1 and 256 the result contains `integer-conversion-out-of-range` and the location of the conversion. The spelling `u8(value)` has the same behavior.
+
+Inspect `emit-ir` to see the range checks in the original type before conversion. For example, converting `u64` to `i64` only needs to check whether the value exceeds 9223372036854775807. If evaluating the argument fails first, the result identifies that operation and its reason.
 
 ### Conditions and loops
 
