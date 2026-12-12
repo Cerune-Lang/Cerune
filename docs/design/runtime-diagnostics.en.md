@@ -123,7 +123,7 @@ receive 4 bytes → insert and commit → echo the 4 bytes → print 4 and LF
 
 A passing run delivers the four bytes to the peer, leaves both expected rows in the database, writes exactly `4\n`, and reports division by zero at the expected expression. Changing the transaction to roll back makes the test fail on the missing second row.
 
-### Handle calculation and conversion failures (v0.7.0 development)
+### Handle calculation and conversion failures (v0.7.0)
 
 Import `"std:runtime" as rt` and use `rt::attempt::<i64>(n / d)` to obtain a `Result<i64, rt::Stop>`. For `8 / 2`, the `Ok` payload is 4. For `8 / 0`, the `Err` payload contains `division-by-zero`, the division’s NodeId and SourceId, and its UTF-8 byte range. The caller can match the result and continue. [Runnable example](../../examples/runtime_capture.ceru)
 

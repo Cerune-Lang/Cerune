@@ -20,7 +20,7 @@ Cerune is an experimental programming language with static typing, direct IR exe
 
 | Use case | Supported / recommended environment |
 | --- | --- |
-| Prebuilt release (v0.6.0) | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
+| Prebuilt release (v0.7.0) | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
 | Basic execution (`run` / `run-mir` / `run-vm`) | Cerune prebuilt binary for your platform; Clang, Node.js, and WABT are not required |
 | Building from source / development | Git and Rust / Cargo; this repository pins Rust 1.98.0 in `rust-toolchain.toml` |
 | Compiling / running generated code | Route-dependent tools such as Clang / GCC, QBE 1.3, WABT, or an OS linker / SDK (see [External Tools](#external-tools)) |
@@ -29,20 +29,20 @@ These are release targets and task-specific recommendations, not guarantees abou
 
 ## Installation
 
-Prebuilt Cerune v0.6.0 binaries for Windows, Linux, and macOS are available from [GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.6.0). [Release notes](docs/distribution/v0.6.0-notes.en.md)
+Prebuilt Cerune v0.7.0 binaries for Windows, Linux, and macOS are available from [GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.7.0). [Release notes](docs/distribution/v0.7.0-notes.en.md)
 
 ### Release binaries
 
 **Windows (PowerShell)**
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.6.0/cerune-lang-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.7.0/cerune-lang-installer.ps1 | iex"
 ```
 
 **Linux / macOS (Shell)**
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.6.0/cerune-lang-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.7.0/cerune-lang-installer.sh | sh
 ```
 
 ### Build from source (latest master)
@@ -58,7 +58,7 @@ cargo run --quiet -- run examples/floating_point.ceru
 To install from source:
 
 ```sh
-cargo install --path .
+cargo install --locked --path . --features sqlite
 ```
 
 ## Quick Start
@@ -185,13 +185,13 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Structs | Named types, field access and defaults, updates that create new values, nesting, value copies |
 | Sum types | `enum` with type parameters, `std:option` and `std:result`, exhaustive `match` statements/expressions with `if` guards |
 | Arrays | Fixed length (including named constants), element counts with `array_len`, nesting, element access and updates, value copies |
-| Dynamic arrays | `[T]`, `array_copy`, `array_copy_range`, `array_repeat`, `array_append`, independent copies, display, equality, borrowed range iteration |
+| Dynamic arrays | `[T]`, `array_copy`, `array_copy_range`, `array_repeat`, `array_append`, [reserve and retry](examples/dynamic_arrays/reserve_retry.ceru), independent copies, display, equality, borrowed range iteration |
 | Functions | Typed parameters/results, `void`, `return`, type/array-length parameters, direct/mutual recursion; aggregate arguments and results, read-only array ranges with `borrow a[start .. end]` |
 | Entry point | Top-level statements or `fn main() -> void` (not both) |
 | Control flow | `if` / `else`, `while`, `for`, array `for … in`, `break` / `continue` |
 | Constants | Typed `const`, compile-time evaluation, shared with `pub const` |
 | Modules | Explicit imports, namespaces, `pub` visibility and `pub import` re-exports |
-| External connections (v0.7.0 development) | Bind values to SQL and run SQLite transactions. Connect to a named TCP endpoint or listen and accept a peer. Select connections and permissions at startup. [SQLite](docs/design/sqlite.en.md) · [TCP](docs/design/tcp-client.en.md) |
+| External connections (v0.7.0) | Bind values to SQL and run SQLite transactions. Connect to a named TCP endpoint or listen and accept a peer. Select connections and permissions at startup. [SQLite](docs/design/sqlite.en.md) · [TCP](docs/design/tcp-client.en.md) |
 | Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num` and `f32`/`f64` in `std:num::float`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
 

@@ -123,7 +123,7 @@ Linux CIでは使い捨てrunnerの`kernel.core_pattern`をファイル型に変
 
 合格には、相手が受け取った4バイト、確定した2行、標準出力の `4\n`、除算の停止理由と式の位置がすべて一致する必要があります。同じ例で SQL の終了方法をロールバックに替えると、2行目が欠けるため試験は失敗します。
 
-### 計算や変換の失敗を受け取る（v0.7.0 開発版）
+### 計算や変換の失敗を受け取る（v0.7.0）
 
 `import "std:runtime" as rt;` を書くと、`rt::attempt::<i64>(n / d)` で `Result<i64, rt::Stop>` を受け取れます。`8 / 2` は `Ok` に 4 を格納します。`8 / 0` は `Err` に `division-by-zero` と除算の NodeId・SourceId・UTF-8 の開始／終了バイト位置を格納します。呼出し側は `match` で次の処理を選べます。[実行例](../../examples/runtime_capture.ceru)
 

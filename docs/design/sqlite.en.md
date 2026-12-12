@@ -21,7 +21,7 @@ After SQLite finishes, the executable reads the statement and transaction record
 
 ### Try a SELECT
 
-The compiler packaging configuration for v0.7.0 includes SQLite in `cerune` for all five targets. When running an extracted compiler, replace `cargo run --locked --features sqlite --` below with `cerune`. The archive test checks five SQL value types and runs the registered `table-count` application on HIR, MIR, SSA and the VM.
+All five prebuilt v0.7.0 compilers include SQLite. When running an extracted compiler, replace `cargo run --locked --features sqlite --` below with `cerune`. The archive test checks five SQL value types and runs the registered `table-count` application on HIR, MIR, SSA and the VM.
 
 The [example](../../examples/sqlite/query.ceru) passes five values to SELECT and reads them back from the returned row. Save the following JSON as `db.json` and set `path` to an existing database's absolute path. On Windows, a path such as `D:/data/example.sqlite` works. An empty file can serve as a new SQLite database.
 

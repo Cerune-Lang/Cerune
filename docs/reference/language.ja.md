@@ -876,7 +876,7 @@ f64 op f64 -> f64
 
 整数の`+`、`-`、`*`と、符号付き整数の単項`-`は、結果がその整数型の範囲を超えた場合に実行を停止します。範囲の端から反対側の値へ暗黙に折り返しません。整数の0による除算と、符号付き整数の最小値を`-1`で割る演算も停止します。符号なし整数`u8`・`u16`・`u32`への単項`-`は禁止し、`-0u8`や`-0u32`もエラーです。整数除算は0方向へ丸めます。
 
-v0.7.0 開発版では `import "std:runtime" as rt;` を書くと、`rt::attempt::<u8>(255u8 + 1)` で `integer-overflow` と加算の位置を `Err` として受け取れます。[失敗時の評価順](../design/runtime-diagnostics.ja.md)と[パケットのサイズを計算する例](../../examples/runtime_arithmetic.ceru)を参照してください。
+v0.7.0では `import "std:runtime" as rt;` を書くと、`rt::attempt::<u8>(255u8 + 1)` で `integer-overflow` と加算の位置を `Err` として受け取れます。[失敗時の評価順](../design/runtime-diagnostics.ja.md)と[パケットのサイズを計算する例](../../examples/runtime_arithmetic.ceru)を参照してください。
 
 `rt::attempt::<bool>(d != 0 && 8 / d > 1)` は `d` が 0 なら左辺で判定を終え、`Ok` に `false` を返します。`rt::attempt::<bool>(8 / d > 1)` では同じ入力で除算を実行し、`Err` に `division-by-zero` と除算の位置を返します。[真偽値の例](../../examples/runtime_boolean.ceru)
 

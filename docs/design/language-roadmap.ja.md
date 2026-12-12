@@ -2,13 +2,13 @@
 
 [English](language-roadmap.en.md)
 
-公開済みの機能、v0.6.0 の正式タグ候補、v0.7.0 に向けた作業を示します。[言語仕様](../reference/language.ja.md)・[関連プロジェクト](ecosystem.ja.md)
+[v0.7.0 の変更点](../distribution/v0.7.0-notes.ja.md) と確認方法を示します。[言語仕様](../reference/language.ja.md)・[関連プロジェクト](ecosystem.ja.md)
 
-## v0.7.0 の開発順
+## v0.7.0 の機能と確認方法
 
-出発点は、登録アプリをテストし、展開した実行ファイルでも結果を照合できる [v0.6.0 候補](../distribution/v0.6.0-notes.ja.md)です。各項目に開発版で使える操作と確認方法を示します。
+出発点は、登録アプリをテストし、展開した実行ファイルでも結果を照合できる [v0.6.0](../distribution/v0.6.0-notes.ja.md)です。
 
-| 順 | 開発版でできること | 確認する例 |
+| 順 | できること | 確認する例 |
 | --- | --- | --- |
 | 1 | 文字列のバイト添字、[Unicodeスカラー値の個数](../../examples/string_scalar_count.ceru)、各幅の符号付き・符号なし整数と f32・f64 への変換 | 同じ UTF-8 入力で結合文字・NUL・数値の上下限・書式不正を比較する |
 | 2 | [プロジェクト管理](project-core.ja.md)ではローカル、固定 Git コミット、ソースパッケージを利用できる。HTTPS の一覧から名前と版の範囲で選び、`Cerune.lock` に固定できる | [温度変換](../../examples/project_dependencies/Cerune.toml)のアプリとライブラリを移動して Native で再ビルドし、入口・依存ロック・ソース・出力を比較する |
@@ -37,7 +37,7 @@ SQLite とネットワークの試験では、実行が外部へ行った操作�
 
 ## v0.6.0 の配布試験
 
-v0.6.0 の候補では、各アプリの作者が配布計画・必須テスト・入力と期待結果を宣言できます。次の4点を [#371](https://github.com/Cerune-Lang/Cerune/issues/371) で確認しています。
+v0.6.0 では、各アプリの作者が配布計画・必須テスト・入力と期待結果を宣言できます。次の4点を [#371](https://github.com/Cerune-Lang/Cerune/issues/371) で確認しています。
 
 | 順 | 作業 | 確認すること |
 | --- | --- | --- |
@@ -134,7 +134,7 @@ NativeはLIRからSASHIMIの型付きProgramを構築し、同じProgramからAS
 | 一部実験済み | [Lean検証](lean-verification.ja.md) | u8のincrement・choose・advanceでHIR→Lean／HIR→MIRの対応と性質を検証。if・短絡・while／for・break／continue・入れ子・更新停止出自と明示上限内の完了まで対象。全言語・全lowering・処理系全体の証明や公開`emit-lean`は未実装 |
 | 一部実装済み | [SSA変換](mir-ssa.ja.md)・後続の最適化pass | scalar SSAと残存slotの表現・構造検証・観測テキスト・自動変換・Rust APIでの直接実行を実装。公開CLI・bundleもSSAに対応。SSA→MIR／Nativeも対応。MIR→SSA→MIRの有限例のLean検証も対応。定数畳み込みは設計済み・未実装で当面保留。一般の証明も後続 |
 | 実装済み | [LIRの観測・構造検証](lir-observation.ja.md) | `emit-lir`・`observe --lir`・検証器・両targetのexample比較。直接実行は調査を終えて保留 |
-| 配布済み | コンパイラのバイナリ v0.6.0 | Windows x64、Linux x64/arm64、macOS x64/arm64向けに公開。Ceruneプログラムのbuild/releaseやDarwin Native backendの実装とは別 |
+| 配布済み | コンパイラのバイナリ v0.7.0 | Windows x64、Linux x64/arm64、macOS x64/arm64向けに公開。Ceruneプログラムのbuild/releaseやDarwin Native backendの実装とは別 |
 | 一部実装 | [IR・VM・Nativeのbuild / release](owned-routes.ja.md)。Native build/release初版を実装済み | [#81](https://github.com/Cerune-Lang/Cerune/issues/81)の責務整理を基準に、完成成果物・配布を最適化と分ける |
 
 ## 着手順と技術的依存・後続候補
@@ -194,7 +194,7 @@ SSAは構築・直接実行・Nativeへの変換・有限例のLean検証まで�
 | 分野 | Issue | 未完了の内容 |
 | --- | --- | --- |
 | 生成過程 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | コンパイル時の表現と、MIR・LIRでの変換前後を観測する。 |
-| プロジェクト管理 | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | v0.6.0では登録アプリの配布計画と候補検証に対応。依存管理・永続許可・独立CLIは後続候補。 |
+| プロジェクト管理 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 依存の固定と実行許可の保存に対応。テストの自動検出と独立 CLI は検討段階。 |
 | 標準ライブラリとエラー | [#341](https://github.com/Cerune-Lang/Cerune/issues/341), [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 標準モジュールの公開API、失敗を値で返す操作と停止する操作の設計。 |
 | 標準I/O・比較用入力 | [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#104](https://github.com/Cerune-Lang/Cerune/issues/104), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | UTF-8ファイルと子プロセスは利用可能。バイナリI/OはHIR・MIR・SSA・VM・Native・生成C・LLVM・QBE・WATで利用可能。外部操作を繰り返さずに経路を比較する方法が残る。 |
 | 演算・ソースの書き方 | [#88](https://github.com/Cerune-Lang/Cerune/issues/88), [#105](https://github.com/Cerune-Lang/Cerune/issues/105), [#198](https://github.com/Cerune-Lang/Cerune/issues/198), [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 明示的なwrapping演算、配列反復の型推論・条件式、ブロックコメント、インデント形式の各提案。 |

@@ -4,8 +4,8 @@
 
 | 知りたいこと | 最初に読む文書 |
 | --- | --- |
-| v0.7.0に向けた開発順 | [ロードマップ](design/language-roadmap.ja.md) |
-| v0.6.0の変更点と公開条件 | [リリースノート](distribution/v0.6.0-notes.ja.md)・[公開判定 #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
+| v0.7.0の変更点と実行例 | [リリースノート](distribution/v0.7.0-notes.ja.md)・[ロードマップ](design/language-roadmap.ja.md) |
+| v0.6.0の変更点と検証記録 | [リリースノート](distribution/v0.6.0-notes.ja.md)・[公開判定 #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
 | 配布版で使えるコマンド・構文 | [CLI](reference/cli.ja.md)・[言語仕様](reference/language.ja.md)・[動かせる例](../examples/README.md) |
 | プロジェクトを作り、テストして配布する手順 | [カウンタの実行例](design/project-core.ja.md)・[v0.5.0の変更点](distribution/v0.5.0-notes.ja.md) |
 | 提案や実験で何を試したか | [実験テーマ集](idea/idea-catalog.ja.md)・[検証実験と結果](../experiments/README.md) |
