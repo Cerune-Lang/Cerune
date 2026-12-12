@@ -24,11 +24,12 @@ enum CapturedValue {
     Forward(Expr),
 }
 
-fn numeric_zero(ty: &Type) -> ExprKind {
+fn scalar_zero(ty: &Type) -> ExprKind {
     match ty {
+        Type::Bool => ExprKind::Boolean(false),
         Type::Integer(_) => ExprKind::Integer(0),
         Type::F32 | Type::F64 => ExprKind::Float { text: "0.0".into() },
-        _ => unreachable!("attempt requires a numeric result"),
+        _ => unreachable!("expected a number or boolean in attempt"),
     }
 }
 
@@ -101,9 +102,12 @@ impl Lowerer {
         calls: &ProtectedCalls,
         mode: Option<&Parameter>,
     ) -> Result<ExprKind, Diagnostic> {
-        if !matches!(value.ty, Type::Integer(_) | Type::F32 | Type::F64) {
+        if !matches!(
+            value.ty,
+            Type::Bool | Type::Integer(_) | Type::F32 | Type::F64
+        ) {
             return Err(Diagnostic::new(
-                "attempt currently requires an integer or floating-point expression",
+                "attempt currently requires an integer, floating-point or boolean expression",
                 value.span,
             ));
         }
@@ -121,7 +125,7 @@ impl Lowerer {
             mode: local_mode.as_ref(),
         };
         let mut body = Vec::new();
-        let value = self.protected_number(value, &capture, &mut body)?;
+        self.lower_statement_value(&mut value, &capture, &mut body)?;
         let success = self.capture_result(template, CapturedValue::Success(value))?;
         body.push(self.ret(success, span));
         let id = FunctionId(self.base + self.functions.len());
@@ -262,7 +266,7 @@ impl Lowerer {
             ExprKind::Call { .. } => return self.protected_call(value, capture, body),
             _ => {
                 return Err(Diagnostic::new(
-                    "attempt currently supports numeric expressions, calls, array reads and numeric conversions",
+                    "attempt currently supports numeric and boolean expressions, calls, array reads and numeric conversions",
                     span,
                 ));
             }
@@ -302,12 +306,9 @@ impl Lowerer {
                 values.push(arg);
                 continue;
             }
-            let evaluated = if matches!(arg.ty, Type::Array { .. }) {
-                self.protected_array(arg, capture, body)?
-            } else {
-                self.protected_number(arg, capture, body)?
-            };
-            let slot = self.capture_operand(evaluated, body);
+            let mut arg = arg;
+            self.lower_statement_value(&mut arg, capture, body)?;
+            let slot = self.capture_operand(arg, body);
             values.push(self.var(&slot, span));
         }
         values.push(match capture.mode {
@@ -455,7 +456,7 @@ impl Lowerer {
                 Type::Array { length: 2, .. } => {
                     ExprKind::Array(vec![self.int(0, span), self.int(0, span)])
                 }
-                _ => numeric_zero(&ok.value.ty),
+                _ => scalar_zero(&ok.value.ty),
             };
             tag.value.kind = ExprKind::Integer(1);
         }

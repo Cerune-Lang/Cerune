@@ -22,12 +22,13 @@
 - テストに SQLite の初期行・期待行と [TCP の相手](../../examples/network/README.md) を指定できます。[パケット保存例](../../examples/sqlite/app/tcp_blob.ceru)は受信した4バイトを BLOB として保存し、コミット後に返信します。
 - TCP は HIR・MIR・SSA・VM・生成 C・LLVM・QBE・WAT・Native で比較します。Native のビルド・配布記録にはリンクした TCP ランタイムの対象と SHA-256 が残ります。
 
-### 数値式の失敗を捕捉する例
+### 数値や真偽値を求める途中の失敗を捕捉する例
 
 [実行時診断](runtime-diagnostics.ja.md)では、各経路で評価順と失敗直前までの出力・理由・ソース位置を照合します。[エラーと回復 #341](https://github.com/Cerune-Lang/Cerune/issues/341)
 
 | 例 | 呼出し側で確認すること |
 | --- | --- |
+| [真偽値と短絡評価](../../examples/runtime_boolean.ceru) | 判定結果が偽なら `Ok` に `false`、判定中のゼロ除算なら `Err` に理由と位置が入る |
 | [整数演算とシフト](../../examples/runtime_arithmetic.ceru)、[条件式とループの更新](../../examples/runtime_conditions.ceru) | 数値を返す関数の初期化・再代入・整数表示・戻り値の計算で、どの演算が失敗したか |
 | [整数変換](../../examples/runtime_conversion.ceru)、[浮動小数点変換](../../examples/runtime_float.ceru) | 範囲外や精度の損失が起きた位置 |
 | 配列の[読み取り](../../examples/runtime_index.ceru)と[代入](../../examples/runtime_assignment.ceru) | 最初に範囲外となった位置 |

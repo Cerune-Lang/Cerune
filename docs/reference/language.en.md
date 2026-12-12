@@ -876,6 +876,8 @@ Integer `+`, `-`, `*`, and signed integer unary `-` stop execution when their re
 
 In the v0.7.0 development version, import `"std:runtime" as rt` and use `rt::attempt::<u8>(255u8 + 1)` to receive `Err` with `integer-overflow` and the location of the addition. See [handling arithmetic failures](../design/runtime-diagnostics.en.md) and the [packet size example](../../examples/runtime_arithmetic.ceru).
 
+With `d` equal to zero, `rt::attempt::<bool>(d != 0 && 8 / d > 1)` stops evaluating after the left operand and returns `Ok` with `false`. For the same input, `rt::attempt::<bool>(8 / d > 1)` evaluates the division and returns `Err` with `division-by-zero` and the location of the division. [Boolean example](../../examples/runtime_boolean.ceru)
+
 The Cerune VM diagnoses the failing operation kind, type, bytecode instruction index, and source location. Generated C, LLVM IR, QBE IR, WebAssembly Text, and Windows x86-64 assembly retain corresponding checks or traps, making the enforcement point observable.
 
 Cerune v0.3 performs no implicit numeric conversion.

@@ -20,6 +20,12 @@ impl Lowerer {
         let span = value.span;
         match &mut value.kind {
             E::Variable { .. } | E::Constant { .. } | E::Boolean(_) | E::String(_) => {}
+            E::Call { .. } if value.ty == Type::Bool => {
+                *value = self.protected_call(value.clone(), capture, preceding)?;
+            }
+            E::Index { .. } if value.ty == Type::Bool => {
+                *value = self.protected_index(value.clone(), capture, preceding)?;
+            }
             E::Unary {
                 op: UnaryOp::Not,
                 value,

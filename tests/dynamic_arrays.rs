@@ -1295,6 +1295,110 @@ print(update(1,4294967296));"#;
 }
 
 #[test]
+fn protected_booleans_short_circuit_and_resume_after_failure() {
+    let source = include_str!("../examples/runtime_boolean.ceru");
+    assert_eq!(
+        compare(source, 0).unwrap(),
+        "false\ntrue\n0\ndivision-by-zero\n3\ntrue\n"
+    );
+}
+
+#[test]
+fn protected_booleans_mix_result_types_and_evaluate_arguments_once() {
+    let source = r#"import "std:runtime" as rt;
+fn mark(n:i64)->i64 { print(n); return n; }
+fn flag(value:bool)->bool { print(value); return !value; }
+fn choose(test:bool, n:i64)->i64 { if test { return n; } return 0; }
+a:[bool;2]=[false,true];
+print(rt::attempt::<bool>(flag(a[mark(1)]) || (mark(2) < mark(3))));
+print(rt::attempt::<bool>(flag(false) == flag(true)));
+print(rt::attempt::<bool>(false && a[mark(9)]));
+print(rt::attempt::<bool>(true || (mark(4) / mark(0) > 3)));
+print(rt::attempt::<bool>("日本語" == "日本語"));
+print(rt::attempt::<i64>(choose(flag(a[mark(0)]),mark(5))));
+print(choose(flag(true),mark(6)));"#;
+    assert_eq!(
+        compare(source, 0).unwrap(),
+        concat!(
+            "1\ntrue\n2\n3\nOk{value: true}\nfalse\ntrue\nOk{value: false}\n",
+            "Ok{value: false}\nOk{value: true}\nOk{value: true}\n",
+            "0\nfalse\n5\nOk{value: 5}\ntrue\n6\n0\n"
+        )
+    );
+}
+
+#[test]
+fn protected_booleans_release_temporary_arrays_but_keep_resource_stops() {
+    let source = r#"import "std:runtime" as rt;
+print(rt::attempt::<bool>(true || array_copy([false])[0]));
+print(rt::attempt::<bool>(array_copy([true])[0] == array_copy([true])[0]));
+print("done");"#;
+    assert_eq!(
+        compare(source, 8).unwrap(),
+        "Ok{value: true}\nOk{value: true}\ndone\n"
+    );
+    failure(source, 7, "allocation-limit-exceeded", "Ok{value: true}\n");
+}
+
+#[test]
+fn protected_booleans_report_the_numeric_callee_before_comparing_the_right_side() {
+    let source = r#"import "std:runtime" as rt;
+fn divide(d:i64)->i64 { print(d); return 8 / d; }
+fn check(d:i64)->bool { return divide(d) < divide(2); }
+match rt::attempt::<bool>(check(0)) {
+    rt::result::Result::<bool,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<bool,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(check(0));"#;
+    let error = compare(source, 0).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "division-by-zero");
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "8 / d");
+    assert_eq!(
+        error.output(),
+        format!(
+            "0\ndivision-by-zero\n{}\n{}\n{}\n{}\n0\n",
+            stop.node_id.0,
+            stop.span.source_id().index(),
+            stop.span.start(),
+            stop.span.end()
+        )
+    );
+}
+
+#[test]
+fn protected_booleans_propagate_a_slice_failure_before_the_next_argument() {
+    let source = r#"import "std:runtime" as rt;
+fn read(borrow bits:[bool],i:i64)->bool { print(i); return bits[i]; }
+fn later()->i64 { print("later"); return 2; }
+fn choose(valid:bool,n:i64)->i64 { if valid { return n; } return 0; }
+bits:[bool]=array_copy([true,false,true]);
+match rt::attempt::<i64>(choose(read(borrow bits[1 .. 2],1),later())) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(read(borrow bits[1 .. 2],1));"#;
+    let error = compare(source, 24).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "array-index-out-of-bounds");
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "bits[i]");
+    assert_eq!(
+        error.output(),
+        format!(
+            "1\narray-index-out-of-bounds\n{}\n{}\n{}\n{}\n1\n",
+            stop.node_id.0,
+            stop.span.source_id().index(),
+            stop.span.start(),
+            stop.span.end()
+        )
+    );
+}
+
+#[test]
 fn protected_slices_borrow_fixed_and_dynamic_storage() {
     let source = include_str!("../examples/runtime_slice.ceru");
     assert_eq!(

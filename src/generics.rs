@@ -62,47 +62,36 @@ impl Lowered {
     }
 }
 // Validate the protected syntax during ordinary semantic checks, before an emitter is selected.
-fn check_protected_number(expr: &Expr) -> Result<(), Diagnostic> {
+fn check_protected_expression(expr: &Expr) -> Result<(), Diagnostic> {
     match &expr.kind {
-        ExprKind::Integer(_) | ExprKind::Float { .. } | ExprKind::Variable(_) => Ok(()),
-        ExprKind::Call { arguments, .. } => arguments.iter().try_for_each(check_protected_number),
-        ExprKind::Convert { value, .. } => check_protected_number(value),
+        ExprKind::Boolean(_)
+        | ExprKind::String(_)
+        | ExprKind::Integer(_)
+        | ExprKind::Float { .. }
+        | ExprKind::Variable(_) => Ok(()),
+        ExprKind::Call { arguments, .. } => {
+            arguments.iter().try_for_each(check_protected_expression)
+        }
+        ExprKind::Convert { value, .. } => check_protected_expression(value),
         ExprKind::BorrowSlice(slice) => {
-            check_protected_number(&slice.source)?;
+            check_protected_expression(&slice.source)?;
             if let Some(bounds) = &slice.bounds {
-                bounds.iter().try_for_each(check_protected_number)?;
+                bounds.iter().try_for_each(check_protected_expression)?;
             }
             Ok(())
         }
-        ExprKind::Array(elements) => elements.iter().try_for_each(check_protected_number),
+        ExprKind::Array(elements) => elements.iter().try_for_each(check_protected_expression),
         ExprKind::Index { base, index } => {
-            check_protected_number(base)?;
-            check_protected_number(index)
+            check_protected_expression(base)?;
+            check_protected_expression(index)
         }
-        ExprKind::Unary {
-            op: UnaryOp::Negate | UnaryOp::BitNot,
-            value,
-        } => check_protected_number(value),
-        ExprKind::Binary {
-            op:
-                BinaryOp::Add
-                | BinaryOp::Subtract
-                | BinaryOp::Multiply
-                | BinaryOp::Divide
-                | BinaryOp::Remainder
-                | BinaryOp::BitAnd
-                | BinaryOp::BitOr
-                | BinaryOp::BitXor
-                | BinaryOp::ShiftLeft
-                | BinaryOp::ShiftRight,
-            left,
-            right,
-        } => {
-            check_protected_number(left)?;
-            check_protected_number(right)
+        ExprKind::Unary { value, .. } => check_protected_expression(value),
+        ExprKind::Binary { left, right, .. } | ExprKind::Logical { left, right, .. } => {
+            check_protected_expression(left)?;
+            check_protected_expression(right)
         }
         _ => Err(Diagnostic::new(
-            "attempt currently supports numeric expressions, calls, array reads and numeric conversions",
+            "attempt currently supports numeric and boolean expressions, calls, array reads and numeric conversions",
             expr.span,
         )),
     }
@@ -449,15 +438,16 @@ impl Expander<'_> {
         }
         if call.name == crate::modules::RUNTIME_ATTEMPT {
             if !descriptions.first().is_some_and(|name| {
-                IntegerType::from_name(name).is_some() || matches!(name.as_str(), "f32" | "f64")
+                IntegerType::from_name(name).is_some()
+                    || matches!(name.as_str(), "bool" | "f32" | "f64")
             }) {
                 return Err(Diagnostic::new(
-                    "attempt currently requires an integer or floating-point expression",
+                    "attempt currently requires an integer, floating-point or boolean expression",
                     span,
                 ));
             }
             if let [operand] = call.arguments.as_slice() {
-                check_protected_number(operand)?;
+                check_protected_expression(operand)?;
             }
         }
         // 本文の展開前に登録した具体化も再利用します。再帰は通常のcallとして残します。

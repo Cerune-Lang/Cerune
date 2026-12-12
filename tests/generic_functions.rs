@@ -459,7 +459,7 @@ print(rt::attempt::<i64>(callee()));"#;
             .contains("attempt currently supports")
     );
     assert!(
-        compile(&source.replace("::<i64>(callee())", "::<bool>(true)"))
+        compile(&source.replace("::<i64>(callee())", "::<string>(\"hello\")"))
             .unwrap_err()
             .message()
             .contains("requires an integer")

@@ -22,12 +22,13 @@ The [v0.6.0 candidate](../distribution/v0.6.0-notes.en.md) can test a registered
 - Tests can specify initial and expected SQLite rows and a [TCP peer](../../examples/network/README.en.md). The [packet example](../../examples/sqlite/app/tcp_blob.ceru) stores four received bytes as a BLOB, commits and then replies.
 - Compare TCP on HIR, MIR, SSA, VM, generated C, LLVM, QBE, WAT and Native. Native build and release records identify the linked TCP runtime by target and SHA-256.
 
-### Capture failures in numeric expressions
+### Capture failures in numeric and boolean expressions
 
 Use [runtime diagnostics](runtime-diagnostics.en.md) to compare evaluation order, output before failure, reason and source location across routes. [Errors and recovery #341](https://github.com/Cerune-Lang/Cerune/issues/341)
 
 | Example | What the caller can inspect |
 | --- | --- |
+| [Booleans and short-circuit evaluation](../../examples/runtime_boolean.ceru) | A false condition returns `Ok` with `false`. Division by zero during evaluation returns `Err` with the reason and location. |
 | [Integer arithmetic and shifts](../../examples/runtime_arithmetic.ceru), [conditions and loop updates](../../examples/runtime_conditions.ceru) | The operation that failed in an initializer, assignment, integer output or return expression in a function returning a number |
 | [Integer conversions](../../examples/runtime_conversion.ceru), [floating-point conversions](../../examples/runtime_float.ceru) | Where a range error or loss of precision occurred |
 | Array [reads](../../examples/runtime_index.ceru) and [writes](../../examples/runtime_assignment.ceru) | The first out-of-bounds access |

@@ -878,6 +878,8 @@ f64 op f64 -> f64
 
 v0.7.0 開発版では `import "std:runtime" as rt;` を書くと、`rt::attempt::<u8>(255u8 + 1)` で `integer-overflow` と加算の位置を `Err` として受け取れます。[失敗時の評価順](../design/runtime-diagnostics.ja.md)と[パケットのサイズを計算する例](../../examples/runtime_arithmetic.ceru)を参照してください。
 
+`rt::attempt::<bool>(d != 0 && 8 / d > 1)` は `d` が 0 なら左辺で判定を終え、`Ok` に `false` を返します。`rt::attempt::<bool>(8 / d > 1)` では同じ入力で除算を実行し、`Err` に `division-by-zero` と除算の位置を返します。[真偽値の例](../../examples/runtime_boolean.ceru)
+
 Cerune VMでは、失敗した演算の種類、型、bytecode命令番号、ソース位置を診断します。生成されるC、LLVM IR、QBE IR、WebAssembly Text、Windows x86-64 assemblyにも対応する検査またはtrapが残るため、どこで範囲を守っているか観測できます。
 
 Cerune v0.3は暗黙の数値変換を行いません。

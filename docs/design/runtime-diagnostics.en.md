@@ -131,9 +131,22 @@ The protected expression can combine numeric literals, variables, constants, neg
 
 Inspect `divide` in `emit-ir` for its function ID, declaration site and the added `$capture_failures` argument. Ordinary calls pass `false` and `attempt` passes `true`. Both enter the same function and count once toward call depth. For the local `quotient`, the division checks and the branch returning `Err` precede the binding. The helper that checks the return expression is labeled `stop-capture`. Exceeding the depth limit stops at the original call site.
 
-A protected callee returns an integer, `f32` or `f64`. It can take numbers of these types, fixed arrays of numbers, read-only numeric slices, or no arguments.
+A protected callee returns an integer, `f32`, `f64` or `bool`. It accepts these values, fixed arrays or read-only slices of them, or no arguments.
 
-A local initializer, reassignment to a variable, number passed to `print`, or return expression may use the supported operations and call another numeric function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. The compiler reports the location of an unsupported expression.
+A local initializer, reassignment to a variable, number or boolean passed to `print`, or return expression can use these operations and call another function returning a number or boolean. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. The compiler reports the location of an unsupported expression.
+
+### When a condition is false or its evaluation fails
+
+Run the [boolean example](../../examples/runtime_boolean.ceru) with `cerune run examples/runtime_boolean.ceru`. The function `positive(d)` prints its argument before testing `12 / d > 0`. Each printed argument shows one call.
+
+| Expression inside `rt::attempt::<bool>(...)` | Output from `positive` | Result |
+| --- | --- | --- |
+| `false && positive(0)` | None | `Ok` with `false` |
+| `true || positive(0)` | None | `Ok` with `true` |
+| `positive(0)` | `0` | `Err` with `division-by-zero` and the location of `12 / d` |
+| `positive(3)` | `3` | `Ok` with `true` |
+
+Run `cerune emit-ir examples/runtime_boolean.ceru` to see the call on the right and the check for its failure in the same branch. The left operand determines the answer in the first two rows.
 
 ### Locate a failure when passing or reading a slice
 

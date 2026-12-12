@@ -9,6 +9,13 @@ pub(super) struct CallPlan {
 }
 pub(super) type ProtectedCalls = HashMap<FunctionId, CallPlan>;
 
+fn scalar_name(ty: &Type) -> &'static str {
+    match ty {
+        Type::Bool => "bool",
+        _ => builder::numeric_type(ty).name(),
+    }
+}
+
 impl Lowerer {
     pub(super) fn plan_protected_calls(
         &mut self,
@@ -46,31 +53,31 @@ impl Lowerer {
         let mut shapes = HashMap::new();
         for (id, template) in templates {
             let ty = &program.function_definitions[id.0].parameters[0].ty;
-            shapes.insert(builder::numeric_type(ty).name(), template.clone());
+            shapes.insert(scalar_name(ty), template.clone());
         }
         let mut calls = HashMap::new();
         while let Some(id) = queue.pop_front() {
             let f = &mut program.function_definitions[id.0];
             let slice = f.lowering == Some(LoweringKind::SliceView);
             let (ty, shape) = match &f.return_type {
-                ReturnType::Value(ty @ (Type::Integer(_) | Type::F32 | Type::F64)) => {
-                    (ty, builder::numeric_type(ty).name())
+                ReturnType::Value(ty @ (Type::Bool | Type::Integer(_) | Type::F32 | Type::F64)) => {
+                    (ty, scalar_name(ty))
                 }
                 // The range helper returns the two absolute endpoints after checking them.
                 ReturnType::Value(ty @ Type::Array { .. }) if slice => (ty, "slice_window"),
                 _ => {
                     return Err(Diagnostic::new(
-                        "a protected callee must return a number",
+                        "a protected callee must return a number or boolean",
                         f.span,
                     ));
                 }
             };
             if (f.lowering.is_some() && !slice)
-                || f.parameters.iter().any(|p| !arrays::number_or_fixed_array(&p.ty)
-                    && !matches!(&p.ty, Type::DynamicArray { element } if p.borrow.is_some() && arrays::number_or_fixed_array(element)))
+                || f.parameters.iter().any(|p| !arrays::scalar_or_fixed_array(&p.ty)
+                    && !matches!(&p.ty, Type::DynamicArray { element } if p.borrow.is_some() && arrays::scalar_or_fixed_array(element)))
             {
                 return Err(Diagnostic::new(
-                    "a protected callee requires numbers, fixed arrays of numbers or borrowed numeric slices",
+                    "a protected callee accepts numbers, booleans, fixed arrays and borrowed slices of these types",
                     f.span,
                 ));
             }
@@ -78,7 +85,7 @@ impl Lowerer {
             let template = shapes
                 .entry(shape)
                 .or_insert_with(|| {
-                    // A nested argument can return a different numeric type even when
+                    // A nested argument can return a different scalar type even when
                     // the source only names Result for the outer call.
                     let mut t = first.clone();
                     let ExprKind::Construct {

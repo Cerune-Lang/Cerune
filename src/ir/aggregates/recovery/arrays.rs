@@ -1,10 +1,10 @@
 //! Evaluate array subscripts once and report the first invalid access.
 use super::*;
 
-pub(super) fn number_or_fixed_array(ty: &Type) -> bool {
+pub(super) fn scalar_or_fixed_array(ty: &Type) -> bool {
     match ty {
-        Type::Integer(_) | Type::F32 | Type::F64 => true,
-        Type::Array { element, .. } => number_or_fixed_array(element),
+        Type::Bool | Type::Integer(_) | Type::F32 | Type::F64 => true,
+        Type::Array { element, .. } => scalar_or_fixed_array(element),
         _ => false,
     }
 }
@@ -90,7 +90,7 @@ impl Lowerer {
             ExprKind::Variable { .. } | ExprKind::Constant { .. } => {}
             ExprKind::Call { .. } => return self.protected_call(array, capture, body),
             ExprKind::Index { .. } => return self.protected_index(array, capture, body),
-            ExprKind::Array(items) if number_or_fixed_array(&array.ty) => {
+            ExprKind::Array(items) if scalar_or_fixed_array(&array.ty) => {
                 for item in items {
                     self.lower_statement_value(item, capture, body)?;
                     let slot = self.capture_operand(item.clone(), body);
@@ -145,20 +145,21 @@ impl Lowerer {
         };
         // Ownership lowering releases locals when a branch ends. Finish the read
         // in that scope so the next operand can reuse the temporary's storage.
-        if matches!(read.ty, Type::Integer(_) | Type::F32 | Type::F64)
-            && body[first_step..].iter().any(|step| {
-                matches!(
-                    step.kind,
-                    StatementKind::Binding {
-                        borrowed: false,
-                        ty: Type::DynamicArray { .. },
-                        ..
-                    }
-                )
-            })
-        {
+        if matches!(
+            read.ty,
+            Type::Bool | Type::Integer(_) | Type::F32 | Type::F64
+        ) && body[first_step..].iter().any(|step| {
+            matches!(
+                step.kind,
+                StatementKind::Binding {
+                    borrowed: false,
+                    ty: Type::DynamicArray { .. },
+                    ..
+                }
+            )
+        }) {
             let mut steps = body.split_off(first_step);
-            let zero = self.expr(read.ty.clone(), numeric_zero(&read.ty), span);
+            let zero = self.expr(read.ty.clone(), scalar_zero(&read.ty), span);
             let result = self.mutable_slot("$element", zero, body);
             steps.push(self.set_slot(&result, read));
             let condition = self.bool(true, span);
