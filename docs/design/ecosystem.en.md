@@ -2,11 +2,12 @@
 
 [日本語](ecosystem.ja.md) · [Core roadmap](language-roadmap.en.md) · [Issue triage](issue-triage.en.md)
 
-This inventory covers the [organization's](https://github.com/Cerune-Lang) 15 public repositories on 2026-12-12. The examples suggest checks when updating Cerune.
+This inventory covers the [organization's](https://github.com/Cerune-Lang) 16 public repositories on 2026-12-12. The examples suggest checks when updating Cerune.
 
 | Repository | Purpose and example check |
 | --- | --- |
 | [Cerune](https://github.com/Cerune-Lang/Cerune) | Language, IR, execution, generated code, standard modules and releases. Record the version tested by each application. |
+| [Repolarium](https://github.com/Cerune-Lang/Repolarium) | Read Git status across repositories. Compare Git CLI and libgit2, including failures and cleanup. |
 | [Sashimi](https://github.com/Cerune-Lang/Sashimi) | Produces ASM, ELF64 and COFF from typed x86-64 instructions. Check instructions and byte ranges by origin. |
 | [Symnexa](https://github.com/Cerune-Lang/Symnexa) | Experimental Rust ELF64 linker. Compare one relocation applied in Cerune against Rust. |
 | [LiseOS](https://github.com/Cerune-Lang/LiseOS) | Uses ld.lld by default. Compare x86-64 kernel boot results in Symnexa tests. |

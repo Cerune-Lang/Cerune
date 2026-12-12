@@ -8,6 +8,7 @@ Run with IR/MIR/SSA Executors, VM, generated C, LLVM, QBE, WAT, Windows/Linux AS
 | --- | --- |
 | [borrowed_parameter.ceru](borrowed_parameter.ceru) | Read a dynamic array to compute its total and compare an explicit copy with the updated source |
 | [slice_argument.ceru](slice_argument.ceru) | Pass two elements to a function, sum them, then print the saved copy |
+| [field_slice.ceru](field_slice.ceru) | Borrow a nested byte array for a sum and a loop. The four input elements use 32 bytes. |
 | [fixed_slice_argument.ceru](fixed_slice_argument.ceru) | Read part of a fixed array and keep an independent two-element copy |
 | [borrowed_range.ceru](borrowed_range.ceru) | Print the last two readings with relative indices, then update the first reading and sum all three |
 | [reserve_retry.ceru](reserve_retry.ceru) | Try to add 20 to `[10]`, reserve three slots after `false`, then retry and print the saved copy |

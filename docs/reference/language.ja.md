@@ -320,7 +320,9 @@ if (Flags { enabled: true, }).enabled {
 
 `array_repeat`は値、個数の順に一度ずつ評価してから、個数が非負か検査します。負なら`array-length-out-of-range`です。0個でも両式を評価して一時値を解放し、結果の領域は確保しません。各要素内の動的配列も独立します。
 
-`--array-heap-limit <bytes>`は配列要素領域の予算で、既定64 MiB、文字列予算とは独立です。コピーは新旧の領域が同時に必要になります。表示・長さ・比較のためだけにコピーはしません。`array_reserve(a, n)` で容量を予約できます。関数には `borrow a[start .. end]` で範囲を貸し、呼出し後も値を保持する場合は `array_copy` でコピーします。`const` 内の動的配列は未対応です。[実行例](../../examples/dynamic_arrays/README.md)と[所有・生成過程の設計](../design/owned-arrays.ja.md)を参照してください。
+`import "std:bytes" as scan;` で借りたバイト列を検索できます。`scan::find(borrow data, borrow needle)` は範囲の先頭を0として最初に一致した位置を `std:option` の `Option<i64>` で返し、一致がなければ `None` です。`scan::starts_with(borrow data, borrow prefix)` は先頭の一致を `bool` で返します。空の検索語は空の入力でも位置0で一致します。
+
+`--array-heap-limit <bytes>`は配列要素領域の予算で、既定64 MiB、文字列予算とは独立です。コピーは新旧の領域が同時に必要になります。表示・長さ・比較のためだけにコピーはしません。`array_reserve(a, n)` で容量を予約できます。関数には `borrow a[start .. end]` で範囲を貸します。動的配列のフィールドも [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) と直接書けます。呼出し後も値を保持する場合は `array_copy` でコピーします。`const` 内の動的配列は未対応です。[実行例](../../examples/dynamic_arrays/README.md)と[所有・生成過程の設計](../design/owned-arrays.ja.md)を参照してください。
 
 ## 固定長配列
 

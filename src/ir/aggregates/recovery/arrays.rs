@@ -1,6 +1,16 @@
 //! Evaluate array subscripts once and report the first invalid access.
 use super::*;
 
+pub(super) fn named_backing(mut source: &Expr) -> bool {
+    while let ExprKind::FieldAccess { base, .. } = &source.kind {
+        source = base;
+    }
+    matches!(
+        source.kind,
+        ExprKind::Variable { .. } | ExprKind::BorrowFixed { .. }
+    )
+}
+
 pub(super) fn scalar_or_fixed_array(ty: &Type) -> bool {
     match ty {
         Type::Bool | Type::Integer(_) | Type::F32 | Type::F64 => true,
@@ -86,8 +96,11 @@ impl Lowerer {
         capture: &Capture<'_>,
         body: &mut Vec<Statement>,
     ) -> Result<Expr, Diagnostic> {
+        if named_backing(&array) {
+            return Ok(array);
+        }
         match &mut array.kind {
-            ExprKind::Variable { .. } | ExprKind::Constant { .. } => {}
+            ExprKind::Constant { .. } => {}
             ExprKind::Call { .. } => return self.protected_call(array, capture, body),
             ExprKind::Index { .. } => return self.protected_index(array, capture, body),
             ExprKind::Array(items) if scalar_or_fixed_array(&array.ty) => {
@@ -124,10 +137,11 @@ impl Lowerer {
         let base = self.protected_array(*base, capture, body)?;
         // Existing storage stays live through the read. A temporary such as array_copy
         // instead needs its own owner, including when the index returns an error.
-        let borrowed = matches!(
-            base.kind,
-            ExprKind::Variable { .. } | ExprKind::Constant { .. } | ExprKind::Index { .. }
-        );
+        let borrowed = named_backing(&base)
+            || matches!(
+                base.kind,
+                ExprKind::Constant { .. } | ExprKind::Index { .. }
+            );
         let source = self.bind_operand(base, borrowed, body);
         let index = self.protected_number(*index, capture, body)?;
         let position = self.capture_operand(index, body);

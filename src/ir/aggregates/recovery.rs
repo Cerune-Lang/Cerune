@@ -296,11 +296,7 @@ impl Lowerer {
         let mut values = Vec::with_capacity(arguments.len() + 1);
         for arg in arguments {
             if matches!(arg.ty, Type::DynamicArray { .. }) {
-                // A borrowed backing is a binding, never a new owner or a temporary.
-                if !matches!(
-                    arg.kind,
-                    ExprKind::Variable { .. } | ExprKind::BorrowFixed { .. }
-                ) {
+                if !arrays::named_backing(&arg) {
                     return Err(Diagnostic::new("expected a named slice backing", arg.span));
                 }
                 values.push(arg);
