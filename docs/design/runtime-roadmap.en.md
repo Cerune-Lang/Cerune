@@ -19,7 +19,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Update rows | `db`, `db::run` | Bind values and test commit and rollback with [SQLite](sqlite.en.md). |
 | Communicate | `net::tcp`, `net::tcp::server` | [Connect or listen](tcp-client.en.md) by registered name. `receive` returns available data. `receive_exact` reads until the requested count, EOF or failure. |
 
-## A first experiment
+## [Follow four bytes through a call and cleanup](c-ffi-bytes.en.md)
 
 [WAT and JS/TS bindings](wat-js-bindings.en.md) let a host call Cerune functions with `i32` and `f64`. The [C ABI tests](c-ffi.en.md) call in the other direction. A static declaration and a dynamic request share one registry.
 
@@ -30,7 +30,7 @@ Source call site         → request four bytes → count or failure → cleanup
 ```
 
 1. **Before the call**, check the registered name, types, length and calling convention. Expect zero calls on a missing name or type mismatch. Start with a trusted test library because in-process C code has the privileges of its host.
-2. **During the call**, pass `00 FF 0D 0A`. Test success and failure after two bytes. Decide argument lifetime, result ownership and cleanup first. Record the operation, NodeId, Span, requested and processed counts and outcome by default. Require explicit permission to retain payloads or secrets.
+2. **During the call**, pass `00 FF 0D 0A`. Test success and failure after two bytes. Input lives for the duration of the call. Use the registered release function for output allocated by C. `--trace` records the call site, owner, input length, output limit, progress, output lengths and both return codes. The input payload and registered `context` go only to the C function.
 3. **After the call**, compare call counts, processed data and releases of acquired resources using an independent peer per route. Check that observation adds no calls. Compare with a subprocess if a host must survive termination by foreign code.
 4. **Before handling events**, decide how to unregister, handle reentry, choose a thread and process late notifications. Script two clicks and a close, then compare with [Tarot](https://github.com/Cerune-Lang/Tarot).
 

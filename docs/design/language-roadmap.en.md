@@ -2,7 +2,7 @@
 
 [日本語](language-roadmap.ja.md) · [Language reference](../reference/language.en.md) · [Issue triage](issue-triage.en.md) · [Related projects](ecosystem.en.md)
 
-**v0.7.0** is the latest release as of 2026-12-12. Later version numbers suggest a sequence for discussion. Syntax, ABI and compatibility guarantees each need design review.
+See the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) and [changes in v0.8.0](../distribution/v0.8.0-notes.en.md). Later version numbers suggest a sequence for discussion. Syntax, ABI and compatibility guarantees each need design review.
 
 ## What you can try today
 
@@ -14,12 +14,12 @@
 
 The [packet storage example](../../examples/sqlite) gives HIR, MIR, SSA and the VM their own peer and database with the same initial row. Check the incoming `00 FF 0D 0A`, the reply after commit and the hash of **two rows**. This comparison works across different physical database layouts.
 
-## v0.8.0 targets
+## What to try in v0.8.0
 
 [Release checks](../distribution/v0.8.0-readiness.en.md) · [#456](https://github.com/Cerune-Lang/Cerune/issues/456)
 
-1. Read a dynamic array field directly. Test byte search in [Repolarium](https://github.com/Cerune-Lang/Repolarium) and the [Symnexa ELF reader](https://github.com/Cerune-Lang/Symnexa).
-2. Call registered C functions through a general FFI. Trace arguments, permissions, partial failures and cleanup.
+1. Read a dynamic array field directly. Use `find` and `starts_with` from `std:bytes` in [Repolarium](https://github.com/Cerune-Lang/Repolarium) and the [Symnexa ELF reader](https://github.com/Cerune-Lang/Symnexa).
+2. Call registered C functions with [`extern "C"` and `std:ffi`](c-ffi.en.md). Trace arguments, permissions, partial failures and cleanup.
 3. Compare libgit2 with the [Git CLI example](../../examples/repolarium/README.en.md) on the same repositories. Check that an error leaves the next query usable.
 
 ## Verification order

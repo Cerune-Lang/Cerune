@@ -20,7 +20,7 @@ Cerune is an experimental programming language with static typing, direct IR exe
 
 | Use case | Supported / recommended environment |
 | --- | --- |
-| Prebuilt release (v0.7.0) | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
+| Prebuilt release | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
 | Linux archives | Both x64 and ARM64 reference `GLIBC_2.34`. [Check before installing](docs/distribution/compiler/README.en.md#glibc-on-linux) |
 | Basic execution (`run` / `run-mir` / `run-vm`) | Cerune prebuilt binary for your platform; Clang, Node.js, and WABT are not required |
 | Building from source / development | Git and Rust / Cargo; this repository pins Rust 1.98.0 in `rust-toolchain.toml` |
@@ -30,20 +30,20 @@ These are release targets and task-specific recommendations, not guarantees abou
 
 ## Installation
 
-Prebuilt Cerune v0.7.0 binaries for Windows, Linux, and macOS are available from [GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.7.0). [Release notes](docs/distribution/v0.7.0-notes.en.md)
+Install the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) for Windows, Linux or macOS. [Changes in v0.8.0](docs/distribution/v0.8.0-notes.en.md)
 
 ### Release binaries
 
 **Windows (PowerShell)**
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.7.0/cerune-lang-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/latest/download/cerune-lang-installer.ps1 | iex"
 ```
 
 **Linux / macOS (Shell)**
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.7.0/cerune-lang-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/latest/download/cerune-lang-installer.sh | sh
 ```
 
 ### Build from source (latest master)
@@ -192,6 +192,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Control flow | `if` / `else`, `while`, `for`, array `for … in`, `break` / `continue` |
 | Constants | Typed `const`, compile-time evaluation, shared with `pub const` |
 | Modules | Explicit imports, namespaces, `pub` visibility and `pub import` re-exports |
+| Bytes and C functions (v0.8.0) | Borrow array fields and search with `std:bytes`. Call registered functions with `extern "C"` or `std:ffi` and inspect progress and release results. [Examples](docs/distribution/v0.8.0-notes.en.md) |
 | External connections (v0.7.0) | Bind values to SQL and run SQLite transactions. Connect to a named TCP endpoint or listen and accept a peer. Select connections and permissions at startup. [SQLite](docs/design/sqlite.en.md) · [TCP](docs/design/tcp-client.en.md) |
 | Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num` and `f32`/`f64` in `std:num::float`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |

@@ -4,6 +4,7 @@
 
 | What you need | Start here |
 | --- | --- |
+| Changes and examples in v0.8.0 | [Release notes](distribution/v0.8.0-notes.en.md) · [Register C functions](design/c-ffi.en.md) · [Bytes and cleanup](design/c-ffi-bytes.en.md) |
 | Changes and examples in v0.7.0 | [Release notes](distribution/v0.7.0-notes.en.md) · [Roadmap](design/language-roadmap.en.md) |
 | Changes and verification records for v0.6.0 | [Release notes](distribution/v0.6.0-notes.en.md) · [Release criteria #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
 | Commands and syntax in the released compiler | [CLI](reference/cli.en.md) · [Language reference](reference/language.en.md) · [Runnable examples](../examples/README.en.md) |

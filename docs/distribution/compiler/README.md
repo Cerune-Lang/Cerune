@@ -52,6 +52,10 @@ flowchart LR
 
 展開したコンパイラは絶対パスで起動します。通常はPATHを空にし、NativeビルドのときだけClangとシステムリンカが動作する環境を渡します。各コマンドには60秒の上限を設け、アーカイブ名・SHA-256・実行コマンド・終了状態・標準出力・標準エラーを `observations.json` に保存します。欠落や破損を検出したら、その理由を記録して失敗します。
 
+## v0.8.0 の C 関数呼出し
+
+[配布試験](../../../scripts/ffi-archive-smoke.cjs)では、各実行環境で [C の試験用関数](../../../tests/fixtures/ffi/probe.c)をコンパイルし、展開した Cerune に登録します。HIR・MIR・SSA・VM で数値の受渡し、4バイトの成功、2バイト処理後の失敗、解放1回を確認します。`observations.json` の `ffi` に4経路で一致した呼出し記録を保存します。
+
 ## v0.7.0 の SQLite と TCP
 
 5対象とも、展開したコンパイラで SQLite の5種類の値とテーブル数を確認します。さらに [パケット保存例](../../../examples/sqlite/app/checked_packet.ceru) を HIR・MIR・SSA・VM で実行し、各経路で依存ロック、ソース、保存した行の SHA-256 を照合します。
