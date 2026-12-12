@@ -32,6 +32,7 @@ Normal examples are the `.ceru` files in this directory.
 | [runtime_conversion.ceru](runtime_conversion.ceru) | Convert −1, 0, 255 and 256 to `u8` and identify out-of-range inputs |
 | [runtime_float.ceru](runtime_float.ceru) | Compare exact conversion, rounding and saturation, then handle precision loss and NaN |
 | [runtime_index.ceru](runtime_index.ceru) | Catch an out-of-bounds read, then update the array and inspect the original copy |
+| [runtime_slice.ceru](runtime_slice.ceru) | Identify an invalid slice at the call site and an invalid index inside the function |
 | [runtime_assignment.ceru](runtime_assignment.ceru) | Trace the row, column and value in an assignment and see which step failed |
 | [runtime_conditions.ceru](runtime_conditions.ceru) | Trace short circuits and updates after `continue`, then catch division by zero |
 | [runtime_capture.ceru](runtime_capture.ceru) | Match a quotient or its failure reason and continue |

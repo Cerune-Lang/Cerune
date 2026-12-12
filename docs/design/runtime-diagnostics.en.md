@@ -131,9 +131,23 @@ The protected expression can combine numeric literals, variables, constants, neg
 
 Inspect `divide` in `emit-ir` for its function ID, declaration site and the added `$capture_failures` argument. Ordinary calls pass `false` and `attempt` passes `true`. Both enter the same function and count once toward call depth. For the local `quotient`, the division checks and the branch returning `Err` precede the binding. The helper that checks the return expression is labeled `stop-capture`. Exceeding the depth limit stops at the original call site.
 
-A protected callee returns an integer, `f32` or `f64`. It can take numbers of these types, fixed arrays of numbers, or no arguments.
+A protected callee returns an integer, `f32` or `f64`. It can take numbers of these types, fixed arrays of numbers, read-only numeric slices, or no arguments.
 
-A local initializer, reassignment to a variable, number passed to `print`, or return expression may use the supported operations and call another numeric function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Slice parameters remain future work. The compiler reports the location of an unsupported expression.
+A local initializer, reassignment to a variable, number passed to `print`, or return expression may use the supported operations and call another numeric function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. The compiler reports the location of an unsupported expression.
+
+### Locate a failure when passing or reading a slice
+
+The [example](../../examples/runtime_slice.ceru) passes part of `[10, 20, 30, 40]` to `read`. The slice `borrow values[1 .. 3]` contains 20 and 30. Its first element has index 0 inside the function.
+
+| Expression evaluated by `attempt` | Result | Failing expression |
+| --- | --- | --- |
+| `read(borrow values[1 .. 3], 0)` | `Ok` holding 20 | — |
+| `read(borrow values[1 .. 3], 2)` | `array-index-out-of-bounds` | `values[index]` in the function |
+| `read(borrow values[1 .. 5], 0)` | `array-range-out-of-bounds` | `borrow values[1 .. 5]` at the call site |
+
+The start and end are each evaluated once, in order. Evaluation reaches the next argument only if the range is valid. The last call borrows the whole array and reads index 3, printing the original 40.
+
+Look for `slice-view` in `cerune emit-ir examples/runtime_slice.ceru`. The `$slice_range` helper checks the bounds and `$slice_index` checks the index. With `$capture_failures` enabled, `Err` carries the same NodeId, SourceId and byte positions as an ordinary stop. Taking a subslice checks the bounds against the length of the slice received by the function.
 
 ### Finding the expression that overflowed
 

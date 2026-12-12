@@ -32,6 +32,7 @@
 | [runtime_conversion.ceru](runtime_conversion.ceru) | −1、0、255、256 を `u8` に変換し、範囲外の値を判別する |
 | [runtime_float.ceru](runtime_float.ceru) | 正確な変換・丸め・飽和を比較し、精度の損失や NaN を受け取る |
 | [runtime_index.ceru](runtime_index.ceru) | 範囲外の読み取りを捕捉し、動的配列を更新してコピー元と見比べる |
+| [runtime_slice.ceru](runtime_slice.ceru) | 関数へ渡す範囲の誤りと、関数内で読む添字の誤りを見分ける |
 | [runtime_assignment.ceru](runtime_assignment.ceru) | 配列に代入するとき、行・列・右辺のどこまで実行したかを表示で確かめる |
 | [runtime_conditions.ceru](runtime_conditions.ceru) | 短絡評価と `continue` 後の更新を追い、ゼロ除算を受け取る |
 | [runtime_capture.ceru](runtime_capture.ceru) | 除算の成功値または停止理由を受け取り、処理を続ける |

@@ -1295,6 +1295,134 @@ print(update(1,4294967296));"#;
 }
 
 #[test]
+fn protected_slices_borrow_fixed_and_dynamic_storage() {
+    let source = include_str!("../examples/runtime_slice.ceru");
+    assert_eq!(
+        compare(source, 0).unwrap(),
+        "20\narray-index-out-of-bounds\narray-range-out-of-bounds\n40\n"
+    );
+    let nested = r#"import "std:runtime" as rt;
+fn sum(borrow x:[i64])->i64 {
+    mut n:i64 = 0;
+    for (v:infer in borrow x) { n = n + v; }
+    return n;
+}
+fn inner(borrow x:[i64], end:i64)->i64 {
+    return sum(borrow x[1 .. end]);
+}
+mut a:[i64]=array_copy([10,20,30,40]);
+print(rt::attempt::<i64>(inner(borrow a[1 .. 3],2)));
+print(rt::attempt::<i64>(inner(borrow a[1 .. 3],1)));
+a[2] = 90;
+print(inner(borrow a,3));
+print(a);"#;
+    assert_eq!(
+        compare(nested, 32).unwrap(),
+        "Ok{value: 30}\nOk{value: 0}\n110\n[10, 20, 90, 40]\n"
+    );
+}
+
+#[test]
+fn protected_slices_evaluate_bounds_before_the_next_argument() {
+    let src = r#"import "std:runtime" as rt;
+fn mark(n:i64)->i64 { print(n); return n; }
+fn get(borrow y:[i64],i:i64)->i64 { print("get"); return y[i]; }
+fn show(r:rt::result::Result<i64,rt::Stop>)->void {
+    match r {
+        rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+        rt::result::Result::<i64,rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+a:[i64;3] = [10,20,30];
+show(rt::attempt::<i64>(get(borrow a[mark(-1) .. mark(3)],mark(1))));
+show(rt::attempt::<i64>(get(borrow a[mark(2) .. mark(1)],mark(1))));
+show(rt::attempt::<i64>(get(borrow a[mark(1) / mark(0) .. mark(3)],mark(1))));
+show(rt::attempt::<i64>(get(borrow a[mark(1) .. mark(3)],mark(9223372036854775807))));
+show(rt::attempt::<i64>(get(borrow a[mark(1) .. mark(3)],mark(-1))));
+show(rt::attempt::<i64>(get(borrow a[mark(1) .. mark(3)],mark(0)) + a[0]));"#;
+    assert_eq!(
+        compare(src, 0).unwrap(),
+        concat!(
+            "-1\n3\narray-range-out-of-bounds\n2\n1\narray-range-out-of-bounds\n1\n0\ndivision-by-zero\n",
+            "1\n3\n9223372036854775807\nget\narray-index-out-of-bounds\n1\n3\n-1\nget\narray-index-out-of-bounds\n",
+            "1\n3\n0\nget\n30\n"
+        )
+    );
+}
+
+#[test]
+fn protected_slices_check_a_loop_range_relative_to_the_received_view() {
+    let src = r#"import "std:runtime" as rt;
+fn sum(borrow x:[i32], count:i64)->i32 {
+    mut total:i32 = 0;
+    for (v:infer in borrow x[0 .. count]) { print(v); total = total + v; }
+    return total;
+}
+a:[i32;4] = [10,20,30,40];
+print(rt::attempt::<i32>(sum(borrow a[1 .. 3],2)));
+match rt::attempt::<i32>(sum(borrow a[1 .. 3],3)) {
+    rt::result::Result::<i32,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i32,rt::Stop>::Err {error:e} => { print(e.code); print(e.node_id); },
+}
+print(sum(borrow a[1 .. 3],3));"#;
+    let error = compare(src, 0).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "array-range-out-of-bounds");
+    assert_eq!(
+        error.output(),
+        format!(
+            "20\n30\nOk{{value: 50}}\narray-range-out-of-bounds\n{}\n",
+            stop.node_id.0
+        )
+    );
+}
+
+#[test]
+fn protected_slices_report_the_same_origin_as_the_ordinary_stop() {
+    for (end, i, code, excerpt, prior) in [
+        (
+            3,
+            0,
+            "array-range-out-of-bounds",
+            "borrow x[mark(0) .. mark(end)]",
+            "0\n3\n",
+        ),
+        (2, 2, "array-index-out-of-bounds", "y[i]", "0\n2\n2\n"),
+    ] {
+        let src = r#"import "std:runtime" as rt;
+fn mark(n:i64)->i64 { print(n); return n; }
+fn get(borrow y:[i64],i:i64)->i64 { return y[i]; }
+fn read(borrow x:[i64], end:i64, i:i64)->i64 {
+    return get(borrow x[mark(0) .. mark(end)], mark(i));
+}
+a:[i64]=array_copy([10,20,30,40]);
+match rt::attempt::<i64>(read(borrow a[1 .. 3],END,INDEX)) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(read(borrow a[1 .. 3],END,INDEX));"#
+            .replace("END", &end.to_string())
+            .replace("INDEX", &i.to_string());
+        let error = compare(&src, 32).unwrap_err();
+        let stop = error.runtime_failure().unwrap();
+        assert_eq!(stop.code.name(), code);
+        assert_eq!(&src[stop.span.start()..stop.span.end()], excerpt);
+        assert_eq!(
+            error.output(),
+            format!(
+                "{prior}{code}\n{}\n{}\n{}\n{}\n{prior}",
+                stop.node_id.0,
+                stop.span.source_id().index(),
+                stop.span.start(),
+                stop.span.end()
+            )
+        );
+    }
+}
+
+#[test]
 fn protected_index_borrows_existing_storage_and_preserves_the_owner() {
     let source = include_str!("../examples/runtime_index.ceru");
     assert_eq!(

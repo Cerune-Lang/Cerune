@@ -108,7 +108,7 @@ impl Lowerer {
             ));
         }
         let (mut parameters, captures) = self.capture_parameters(&mut value, None);
-        let mut arguments: Vec<_> = captures.iter().map(|p| self.var(p, p.span)).collect();
+        let mut arguments = self.capture_arguments(captures);
         let local_mode = mode.map(|flag| {
             let local = self.param("$capture", Type::Bool, span);
             parameters.push(local.clone());
@@ -259,38 +259,7 @@ impl Lowerer {
                     right: Box::new(self.var(&b, span)),
                 };
             }
-            ExprKind::Call {
-                function_id,
-                function_name,
-                arguments,
-            } => {
-                let call = capture
-                    .calls
-                    .get(&function_id)
-                    .ok_or_else(|| Diagnostic::new("missing protected callee", span))?;
-                let mut values = Vec::with_capacity(arguments.len() + 1);
-                for arg in arguments {
-                    let evaluated = if matches!(arg.ty, Type::Array { .. }) {
-                        self.protected_array(arg, capture, body)?
-                    } else {
-                        self.protected_number(arg, capture, body)?
-                    };
-                    let slot = self.capture_operand(evaluated, body);
-                    values.push(self.var(&slot, span));
-                }
-                values.push(match capture.mode {
-                    Some(flag) => self.var(flag, span),
-                    None => self.bool(true, span),
-                });
-                value.ty = call.template.ty.clone();
-                value.kind = ExprKind::Call {
-                    function_id,
-                    function_name,
-                    arguments: values,
-                };
-                let outcome = self.capture_operand(value, body);
-                return self.unpack_call(&outcome, capture, span, body);
-            }
+            ExprKind::Call { .. } => return self.protected_call(value, capture, body),
             _ => {
                 return Err(Diagnostic::new(
                     "attempt currently supports numeric expressions, calls, array reads and numeric conversions",
@@ -299,6 +268,60 @@ impl Lowerer {
             }
         }
         Ok(value)
+    }
+
+    fn protected_call(
+        &mut self,
+        mut value: Expr,
+        capture: &Capture<'_>,
+        body: &mut Vec<Statement>,
+    ) -> Result<Expr, Diagnostic> {
+        let span = value.span;
+        let ExprKind::Call {
+            function_id,
+            function_name,
+            arguments,
+        } = value.kind
+        else {
+            unreachable!()
+        };
+        let call = capture
+            .calls
+            .get(&function_id)
+            .ok_or_else(|| Diagnostic::new("missing protected callee", span))?;
+        let mut values = Vec::with_capacity(arguments.len() + 1);
+        for arg in arguments {
+            if matches!(arg.ty, Type::DynamicArray { .. }) {
+                // A borrowed backing is a binding, never a new owner or a temporary.
+                if !matches!(
+                    arg.kind,
+                    ExprKind::Variable { .. } | ExprKind::BorrowFixed { .. }
+                ) {
+                    return Err(Diagnostic::new("expected a named slice backing", arg.span));
+                }
+                values.push(arg);
+                continue;
+            }
+            let evaluated = if matches!(arg.ty, Type::Array { .. }) {
+                self.protected_array(arg, capture, body)?
+            } else {
+                self.protected_number(arg, capture, body)?
+            };
+            let slot = self.capture_operand(evaluated, body);
+            values.push(self.var(&slot, span));
+        }
+        values.push(match capture.mode {
+            Some(flag) => self.var(flag, span),
+            None => self.bool(true, span),
+        });
+        value.ty = call.template.ty.clone();
+        value.kind = ExprKind::Call {
+            function_id,
+            function_name,
+            arguments: values,
+        };
+        let outcome = self.capture_operand(value, body);
+        self.unpack_call(&outcome, capture, span, body)
     }
 
     fn capture_operand(&mut self, value: Expr, body: &mut Vec<Statement>) -> Parameter {
@@ -427,7 +450,13 @@ impl Lowerer {
             ));
         }
         if !matches!(outcome, CapturedValue::Success(_)) {
-            ok.value.kind = numeric_zero(&ok.value.ty);
+            ok.value.kind = match ok.value.ty {
+                // Inactive payload of an internal slice-window result.
+                Type::Array { length: 2, .. } => {
+                    ExprKind::Array(vec![self.int(0, span), self.int(0, span)])
+                }
+                _ => numeric_zero(&ok.value.ty),
+            };
             tag.value.kind = ExprKind::Integer(1);
         }
         match outcome {

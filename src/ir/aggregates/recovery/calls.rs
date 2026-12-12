@@ -46,32 +46,37 @@ impl Lowerer {
         let mut shapes = HashMap::new();
         for (id, template) in templates {
             let ty = &program.function_definitions[id.0].parameters[0].ty;
-            shapes.insert(builder::numeric_type(ty), template.clone());
+            shapes.insert(builder::numeric_type(ty).name(), template.clone());
         }
         let mut calls = HashMap::new();
         while let Some(id) = queue.pop_front() {
             let f = &mut program.function_definitions[id.0];
-            let ReturnType::Value(ref ty @ (Type::Integer(_) | Type::F32 | Type::F64)) =
-                f.return_type
-            else {
-                return Err(Diagnostic::new(
-                    "a protected callee must return a number",
-                    f.span,
-                ));
+            let slice = f.lowering == Some(LoweringKind::SliceView);
+            let (ty, shape) = match &f.return_type {
+                ReturnType::Value(ty @ (Type::Integer(_) | Type::F32 | Type::F64)) => {
+                    (ty, builder::numeric_type(ty).name())
+                }
+                // The range helper returns the two absolute endpoints after checking them.
+                ReturnType::Value(ty @ Type::Array { .. }) if slice => (ty, "slice_window"),
+                _ => {
+                    return Err(Diagnostic::new(
+                        "a protected callee must return a number",
+                        f.span,
+                    ));
+                }
             };
-            if f.lowering.is_some()
-                || f.parameters
-                    .iter()
-                    .any(|p| !arrays::number_or_fixed_array(&p.ty))
+            if (f.lowering.is_some() && !slice)
+                || f.parameters.iter().any(|p| !arrays::number_or_fixed_array(&p.ty)
+                    && !matches!(&p.ty, Type::DynamicArray { element } if p.borrow.is_some() && arrays::number_or_fixed_array(element)))
             {
                 return Err(Diagnostic::new(
-                    "a protected callee currently requires numbers or fixed arrays of numbers as parameters",
+                    "a protected callee requires numbers, fixed arrays of numbers or borrowed numeric slices",
                     f.span,
                 ));
             }
             visit_body(&mut f.body, &mut |e| discover(e, &mut queue), &mut |_| {});
             let template = shapes
-                .entry(builder::numeric_type(ty))
+                .entry(shape)
                 .or_insert_with(|| {
                     // A nested argument can return a different numeric type even when
                     // the source only names Result for the outer call.
@@ -87,7 +92,7 @@ impl Lowerer {
                     };
                     let mut d = self.types[type_id.0].clone();
                     d.id = TypeId(self.types.len());
-                    d.name = format!("$protected_result_{}", builder::numeric_type(ty).name());
+                    d.name = format!("$protected_result_{shape}");
                     d.generic_origin = None;
                     // Every internal result constructor supplies all three fields.
                     for field in &mut d.fields {
@@ -128,7 +133,11 @@ impl Lowerer {
                 calls,
                 mode: Some(&plan.mode),
             };
-            self.lower_protected_body(&mut body, &capture)?;
+            if f.lowering == Some(LoweringKind::SliceView) {
+                self.protect_slice_view(&mut body, &capture)?;
+            } else {
+                self.lower_protected_body(&mut body, &capture)?;
+            }
             f.parameters.push(plan.mode.clone());
             f.return_type = ReturnType::Value(plan.template.ty.clone());
             bodies.push((f.id, body));
@@ -216,6 +225,9 @@ impl Lowerer {
                     let prefix = self.lower_for_update(update, capture, body)?;
                     self.lower_protected_body(nested, capture)?;
                     self.lower_loop_test(condition, nested, capture, prefix)?;
+                }
+                S::ArrayRangeCheck { .. } => {
+                    self.guard_slice_check(&mut statement, capture, body)?;
                 }
                 S::Flush | S::Break | S::Continue => {}
                 _ => {

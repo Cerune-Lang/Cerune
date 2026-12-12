@@ -804,7 +804,7 @@ impl Lowerer {
             _ => unreachable!(),
         };
         // Allocate argument nodes after the match body to keep existing origins stable.
-        let arguments = captures.iter().map(|p| self.var(p, p.span)).collect();
+        let arguments = self.capture_arguments(captures);
         self.functions.push(FunctionDefinition {
             lowering: Some(if bound.is_some() {
                 LoweringKind::MatchBinding
@@ -836,34 +836,46 @@ impl Lowerer {
         &mut self,
         expr: &mut Expr,
         bound: Option<BindingId>,
-    ) -> (Vec<Parameter>, Vec<Parameter>) {
-        let mut captures = Vec::<Parameter>::new();
+    ) -> (Vec<Parameter>, Vec<Expr>) {
+        // A fixed array can be both read by value and lent as a view in one expression.
+        // Create the view at the original binding and pass only its descriptor.
+        let mut captures: Vec<(BindingId, Parameter, Expr)> = Vec::new();
         visit_expr(expr, &mut |e| {
-            if let ExprKind::Variable { id, name } = &e.kind
-                && Some(*id) != bound
-                && !captures.iter().any(|p| p.id == *id)
+            let id = match e.kind {
+                ExprKind::Variable { id, .. } | ExprKind::BorrowFixed { id, .. }
+                    if Some(id) != bound =>
+                {
+                    id
+                }
+                _ => return,
+            };
+            let p = if let Some((_, p, _)) = captures
+                .iter()
+                .find(|(key, p, _)| *key == id && p.ty == e.ty)
             {
-                captures.push(Parameter {
-                    borrow: None,
-                    id: *id,
-                    name: name.clone(),
-                    ty: e.ty.clone(),
-                    span: e.span,
-                });
-            }
+                p.clone()
+            } else {
+                let prefix = if matches!(e.kind, ExprKind::BorrowFixed { .. }) {
+                    "$capture_view"
+                } else {
+                    "$capture"
+                };
+                let p = self.param(&format!("{prefix}{}", id.0), e.ty.clone(), e.span);
+                captures.push((id, p.clone(), e.clone()));
+                p
+            };
+            e.kind = ExprKind::Variable {
+                id: p.id,
+                name: p.name,
+            };
         });
-        let parameters: Vec<_> = captures
-            .iter()
-            .map(|p| self.param(&format!("$capture{}", p.id.0), p.ty.clone(), p.span))
-            .collect();
-        visit_expr(expr, &mut |e| {
-            if let ExprKind::Variable { id, name } = &mut e.kind
-                && let Some(index) = captures.iter().position(|p| p.id == *id)
-            {
-                *id = parameters[index].id;
-                *name = parameters[index].name.clone();
-            }
-        });
-        (parameters, captures)
+        captures.into_iter().map(|(_, p, e)| (p, e)).unzip()
+    }
+
+    fn capture_arguments(&mut self, captures: Vec<Expr>) -> Vec<Expr> {
+        captures
+            .into_iter()
+            .map(|e| self.expr(e.ty, e.kind, e.span))
+            .collect()
     }
 }

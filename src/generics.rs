@@ -67,6 +67,13 @@ fn check_protected_number(expr: &Expr) -> Result<(), Diagnostic> {
         ExprKind::Integer(_) | ExprKind::Float { .. } | ExprKind::Variable(_) => Ok(()),
         ExprKind::Call { arguments, .. } => arguments.iter().try_for_each(check_protected_number),
         ExprKind::Convert { value, .. } => check_protected_number(value),
+        ExprKind::BorrowSlice(slice) => {
+            check_protected_number(&slice.source)?;
+            if let Some(bounds) = &slice.bounds {
+                bounds.iter().try_for_each(check_protected_number)?;
+            }
+            Ok(())
+        }
         ExprKind::Array(elements) => elements.iter().try_for_each(check_protected_number),
         ExprKind::Index { base, index } => {
             check_protected_number(base)?;

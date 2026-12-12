@@ -10,6 +10,76 @@ pub(super) fn number_or_fixed_array(ty: &Type) -> bool {
 }
 
 impl Lowerer {
+    // SliceView checks the relative bounds before adding the parent offset. Keep the
+    // original check (and its NodeId) on ordinary calls. Once checked, the absolute
+    // offset is at most the length of the backing array.
+    pub(super) fn protect_slice_view(
+        &mut self,
+        body: &mut Vec<Statement>,
+        capture: &Capture<'_>,
+    ) -> Result<(), Diagnostic> {
+        let mut original = std::mem::take(body);
+        let [check, result] = original.as_mut_slice() else {
+            return Err(Diagnostic::new(
+                "expected a checked slice view",
+                capture.template.span,
+            ));
+        };
+        self.guard_slice_check(check, capture, body)?;
+        let StatementKind::Return { value: Some(value) } = &mut result.kind else {
+            return Err(Diagnostic::new(
+                "expected slice offset or range",
+                result.span,
+            ));
+        };
+        *value = self.capture_result(capture.template, CapturedValue::Success(value.clone()))?;
+        body.append(&mut original);
+        Ok(())
+    }
+
+    pub(super) fn guard_slice_check(
+        &mut self,
+        check: &mut Statement,
+        capture: &Capture<'_>,
+        body: &mut Vec<Statement>,
+    ) -> Result<(), Diagnostic> {
+        let span = check.span;
+        let (length, start, end) = match &mut check.kind {
+            StatementKind::ArrayRangeCheck { length, start, end } => (length, start, Some(end)),
+            StatementKind::ArrayIndexCheck { length, index } => (length, index, None),
+            _ => return Err(Diagnostic::new("expected a slice bounds check", span)),
+        };
+        // Bind once, in the same order as the original check. Both paths use the slots.
+        let mut bind = |value: &mut Expr| {
+            let slot = self.capture_operand(value.clone(), body);
+            *value = self.var(&slot, value.span);
+            slot
+        };
+        let length = bind(length);
+        let start = bind(start);
+        let end = end.map(bind);
+        let negative = self.compare_integer(&start, BinaryOp::Less, 0, span);
+        let first = self.var(&start, span);
+        let limit = self.var(&length, span);
+        let (invalid, code) = if let Some(end) = end {
+            let last = self.var(&end, span);
+            let reversed = self.binary(Type::Bool, BinaryOp::Greater, first, last, span);
+            let last = self.var(&end, span);
+            let past = self.binary(Type::Bool, BinaryOp::Greater, last, limit, span);
+            (
+                self.combine_checks(LogicalOp::Or, reversed, past, span),
+                FailureCode::ArrayRangeOutOfBounds,
+            )
+        } else {
+            (
+                self.binary(Type::Bool, BinaryOp::GreaterEqual, first, limit, span),
+                FailureCode::ArrayIndexOutOfBounds,
+            )
+        };
+        let outside = self.combine_checks(LogicalOp::Or, negative, invalid, span);
+        self.return_if_failure(outside, code, (check.id, span), capture, body)
+    }
+
     pub(super) fn protected_array(
         &mut self,
         mut array: Expr,
@@ -18,6 +88,7 @@ impl Lowerer {
     ) -> Result<Expr, Diagnostic> {
         match &mut array.kind {
             ExprKind::Variable { .. } | ExprKind::Constant { .. } => {}
+            ExprKind::Call { .. } => return self.protected_call(array, capture, body),
             ExprKind::Index { .. } => return self.protected_index(array, capture, body),
             ExprKind::Array(items) if number_or_fixed_array(&array.ty) => {
                 for item in items {
