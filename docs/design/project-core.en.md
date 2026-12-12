@@ -350,6 +350,8 @@ The Native candidate and extracted executable each receive a fresh database. A r
 
 Declare a TCP exchange under `[tests.<name>.tcp]`. Each run starts a new loopback peer. A registered app can use a name in its `tcp-targets` declaration. Write `send` and `expect` steps from the peer's point of view. Each `expect` reads the specified number of bytes and compares their contents. After the final step, the peer ends its write side and checks that the app closes without sending extra bytes. A mismatch identifies the byte offset in the reply. [Runnable dialogue](../../examples/network/README.en.md)
 
+If the test peer fails to start, `project test --json` reports `ERROR`. In `diagnostic`, `TCP test peer (bind)` identifies a failure to bind the listening port, and `TCP test peer (spawn worker)` identifies a failure to start the worker thread. The OS error follows the operation name. A missing or extra reply byte after the application runs produces `FAIL` with the zero-based offset in the reply.
+
 Each case allows up to 64 steps and 16 KiB of declared data in total. Set `send_limit` and `receive_limit` for individual transfers by the app. A release with a required TCP case and no seeded tables uses v3. Plans include the declared test bytes. The extracted executable repeats the exchange with a fresh peer and port.
 
 ### Expect a runtime stop

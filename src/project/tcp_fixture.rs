@@ -53,9 +53,14 @@ impl TcpFixture {
 
     pub fn start(&self) -> Result<Peer, String> {
         self.validate()?;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(peer_error)?;
-        listener.set_nonblocking(true).map_err(peer_error)?;
-        let address = listener.local_addr().map_err(peer_error)?;
+        let listener =
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| peer_error("bind", e))?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|e| peer_error("listener nonblocking", e))?;
+        let address = listener
+            .local_addr()
+            .map_err(|e| peer_error("local address", e))?;
         let steps = self.steps.clone();
         let worker = thread::Builder::new()
             .spawn(move || {
@@ -73,12 +78,12 @@ impl TcpFixture {
                         Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                             return Err("TCP fixture did not receive a connection".into());
                         }
-                        Err(e) => return Err(peer_error(e)),
+                        Err(e) => return Err(peer_error("accept", e)),
                     }
                 };
                 exchange(&mut stream, &steps)
             })
-            .map_err(peer_error)?;
+            .map_err(|e| peer_error("spawn worker", e))?;
         Ok(Peer {
             address,
             worker: Some(worker),
@@ -104,8 +109,8 @@ impl TcpFixture {
     }
 }
 
-fn peer_error(e: io::Error) -> String {
-    format!("TCP test peer: {e}")
+fn peer_error(operation: &str, e: io::Error) -> String {
+    format!("TCP test peer ({operation}): {e}")
 }
 
 fn remaining(deadline: Instant) -> Result<Duration, String> {
@@ -117,7 +122,9 @@ fn remaining(deadline: Instant) -> Result<Duration, String> {
 }
 
 fn exchange(socket: &mut TcpStream, steps: &[Step]) -> Result<(), String> {
-    socket.set_nonblocking(false).map_err(peer_error)?;
+    socket
+        .set_nonblocking(false)
+        .map_err(|e| peer_error("stream blocking", e))?;
     let deadline = Instant::now() + TIMEOUT;
     let mut offset = 0;
     let mut chunk = [0; 1024];
@@ -126,20 +133,20 @@ fn exchange(socket: &mut TcpStream, steps: &[Step]) -> Result<(), String> {
             Step::Send(data) => {
                 socket
                     .set_write_timeout(Some(remaining(deadline)?))
-                    .map_err(peer_error)?;
-                socket.write_all(data).map_err(peer_error)?;
+                    .map_err(|e| peer_error("write timeout", e))?;
+                socket.write_all(data).map_err(|e| peer_error("send", e))?;
             }
             Step::Expect(data) => {
                 let mut rest = data.as_slice();
                 while !rest.is_empty() {
                     socket
                         .set_read_timeout(Some(remaining(deadline)?))
-                        .map_err(peer_error)?;
+                        .map_err(|e| peer_error("read timeout", e))?;
                     let wanted = chunk.len().min(rest.len());
                     let n = match socket.read(&mut chunk[..wanted]) {
                         Ok(n) => n,
                         Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(e) => return Err(peer_error(e)),
+                        Err(e) => return Err(peer_error("receive", e)),
                     };
                     if n == 0 {
                         return Err(format!("TCP peer reply ended at byte {offset}"));
@@ -155,8 +162,12 @@ fn exchange(socket: &mut TcpStream, steps: &[Step]) -> Result<(), String> {
     }
     // Once both peers have closed their write halves Darwin rejects setsockopt.
     // Configure the final read first and keep checking the original deadline.
-    socket.set_nonblocking(true).map_err(peer_error)?;
-    socket.shutdown(Shutdown::Write).map_err(peer_error)?;
+    socket
+        .set_nonblocking(true)
+        .map_err(|e| peer_error("stream nonblocking", e))?;
+    socket
+        .shutdown(Shutdown::Write)
+        .map_err(|e| peer_error("shutdown write", e))?;
     loop {
         let wait = remaining(deadline)?;
         match socket.read(&mut chunk[..1]) {
@@ -166,7 +177,7 @@ fn exchange(socket: &mut TcpStream, steps: &[Step]) -> Result<(), String> {
                 thread::sleep(wait.min(Duration::from_millis(2)));
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(peer_error(e)),
+            Err(e) => return Err(peer_error("check EOF", e)),
         }
     }
 }
@@ -197,6 +208,15 @@ impl Drop for Peer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn peer_diagnostics_distinguish_operations_with_the_same_os_error() {
+        for operation in ["bind", "accept", "send", "receive", "check EOF"] {
+            let error = io::Error::from_raw_os_error(2);
+            let expected = format!("TCP test peer ({operation}): {error}");
+            assert_eq!(peer_error(operation, error), expected);
+        }
+    }
 
     #[test]
     fn exchange_checks_trailing_bytes_when_client_has_sent_eof() {
