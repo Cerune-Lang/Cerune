@@ -23,6 +23,7 @@
 | [integer_parsing](integer_parsing/README.md) | 明示的なi64読取り・書式不正・範囲外 |
 | [files](files/README.md) | テキストの保存と読戻し、整数のバイナリ書込み、ELFヘッダのコピーと再配置の読取り |
 | [stdin](stdin/README.md) | 実stdinの行・空行・EOF、promptのflush、UTF-8バイト数。全経路で比較 |
+| [GUI](gui/README.md) | ボタン、座標、サイズ変更を入力し、画面の変化を照合 |
 | [io_protocol](io_protocol/README.md) | 出力と評価順、明示flush、入力値での操作分岐。EOF・空行・失敗を区別（標準入力は未使用） |
 | [ir_stages](ir_stages/README.md) | 短絡・loop・関数呼出しを実行し、HIR→MIR→LIR→Nativeの変換とtarget別ABIを観測 |
 | [network](network/README.md) | 名前で登録したTCPサーバーと挨拶を交わし、4バイトの返信と途中のEOFを読む |
