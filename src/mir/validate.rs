@@ -313,20 +313,37 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             same(dst, &T::String)
         }
         Operation::FfiCall {
+            operation,
             arguments,
             outcome_type,
         } => {
-            let [name, values, window] = arguments.as_slice() else {
-                return Err(Error::new("invalid FFI operands", o));
+            let [name, values, window, rest @ ..] = arguments.as_slice() else {
+                return Err(Error::new("invalid FFI arguments", o));
             };
             same(ty(*name)?, &T::String)?;
-            let (_, value) =
-                crate::runtime::ffi::dynamic::layout(&runtime_types(&p.types), *outcome_type)
-                    .ok_or_else(|| Error::new("invalid FFI outcome", o))?;
+            let types = runtime_types(&p.types);
+            use crate::runtime::ffi::{Operation as Ffi, dynamic};
+            let element = match (operation, rest) {
+                (Ffi::Call, []) => {
+                    let (_, value) = dynamic::layout(&types, *outcome_type)
+                        .ok_or_else(|| Error::new("invalid FFI outcome", o))?;
+                    T::Named(value)
+                }
+                (Ffi::CallBytes, [cap]) => {
+                    same(ty(*cap)?, &T::Integer(IntegerType::U64))?;
+                    require(
+                        dynamic::byte_layout(&types, *outcome_type).is_some(),
+                        "invalid FFI byte outcome",
+                        o,
+                    )?;
+                    T::Integer(IntegerType::U8)
+                }
+                _ => return Err(Error::new("invalid FFI operands", o)),
+            };
             same(
                 ty(*values)?,
                 &T::DynamicArray {
-                    element: Box::new(T::Named(value)),
+                    element: Box::new(element),
                 },
             )?;
             same(

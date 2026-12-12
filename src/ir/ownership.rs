@@ -776,7 +776,7 @@ impl Lowerer {
                     child(v, Transfer, self, body);
                 }
             }
-            ExprKind::FfiCall { arguments } | ExprKind::Tcp { arguments, .. } => {
+            ExprKind::FfiCall { arguments, .. } | ExprKind::Tcp { arguments, .. } => {
                 for v in arguments {
                     child(v, Read, self, body);
                 }

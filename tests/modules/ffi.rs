@@ -261,3 +261,103 @@ fn dynamic_missing_configuration_is_an_observable_value() {
         );
     }
 }
+
+#[test]
+fn byte_calls_report_progress_and_lifetime_without_exposing_input() {
+    let w = Workspace::new();
+    let lib = probe::build(&w.0);
+    let config = json!({"schema":"cerune-ffi-v1","functions":[
+        {"name":"full","abi":"cerune-buffer-v1","library":lib,"symbol":"copy_buffer","context":"private_context"},
+        {"name":"partial","abi":"cerune-owned-v1","library":lib,"symbol":"copy_owned","release":"release_output","context":"partial"},
+        {"name":"count_calls","abi":"C","library":lib,"symbol":"count_calls","parameters":[],"result":"u64"},
+        {"name":"count_releases","abi":"C","library":lib,"symbol":"count_releases","parameters":[],"result":"u64"}
+    ]});
+    let cfg = w.put("bytes.json", &config.to_string());
+    let source = concat!(
+        include_str!("../../examples/ffi/bytes.ceru"),
+        r#"
+extern "C" fn count_calls() -> u64;
+extern "C" fn count_releases() -> u64;
+print(count_calls());
+print(count_releases());
+"#
+    );
+    let p = w.put("bytes.ceru", source);
+    let mut expected = None;
+    for (index, &(route, flags)) in ROUTES.iter().enumerate() {
+        let denied = w.0.join(format!("no-space-{index}.jsonl"));
+        let mut limited = flags.to_vec();
+        limited.extend([
+            "--ffi-config",
+            cfg.to_str().unwrap(),
+            "--array-heap-limit",
+            "31",
+            "--trace",
+            denied.to_str().unwrap(),
+            "--diagnostic-format",
+            "runtime-v1",
+        ]);
+        let stopped = w.cli(route, &p, &limited);
+        assert!(!stopped.status.success() && stopped.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&stopped.stderr).contains("allocation-limit-exceeded"),
+            "{route}: {stopped:?}"
+        );
+        assert!(
+            !std::fs::read_to_string(denied)
+                .unwrap()
+                .contains("ffi-bytes")
+        );
+        let path = w.0.join(format!("bytes-{index}.jsonl"));
+        let mut options = flags.to_vec();
+        options.extend([
+            "--ffi-config",
+            cfg.to_str().unwrap(),
+            "--array-heap-limit",
+            "32",
+        ]);
+        let plain = w.cli(route, &p, &options);
+        assert!(
+            plain.status.success(),
+            "{route}: {}",
+            String::from_utf8_lossy(&plain.stderr)
+        );
+        assert_eq!(
+            std::str::from_utf8(&plain.stdout).unwrap(),
+            "Ok{}\nCerune{}\n0\n4\n[0, 255, 13, 10]\nfalse\nCallFailed{}\nC{}\n-7\n2\n[0, 255]\ntrue\n2\n1\n"
+        );
+        options.extend(["--trace", path.to_str().unwrap()]);
+        let out = w.cli(route, &p, &options);
+        assert!(out.status.success(), "{route}: {out:?}");
+        assert_eq!(out.stdout, plain.stdout);
+        let trace = std::fs::read_to_string(path).unwrap();
+        assert!(
+            !trace.contains("private_context")
+                && !trace.contains("probe.")
+                && !trace.contains("[0,255"),
+            "{trace}"
+        );
+        let events: Vec<_> = trace
+            .lines()
+            .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap())
+            .filter(|e| e["event"] == "ffi-bytes")
+            .collect();
+        assert_eq!(events.len(), 2, "{trace}");
+        for (i, e) in events.iter().enumerate() {
+            assert_eq!(e["binding"], i);
+            assert_eq!(e["capacity"], 4);
+            assert_eq!(e["input"], 4);
+            assert_eq!(e["written"], if i == 0 { 4 } else { 2 });
+            assert_eq!(e["copied"], e["written"]);
+            assert_eq!(e["processed"], e["written"]);
+            assert!(e["node"].is_number());
+            assert_eq!(e["start"], source.find("ffi::call_bytes").unwrap());
+        }
+        assert_eq!(events[0]["owner"], "cerune");
+        assert!(events[0]["release_code"].is_null());
+        assert_eq!(events[1]["owner"], "c");
+        assert_eq!(events[1]["release_code"], 0);
+        assert_eq!(events[1]["code"], -7);
+        assert_eq!(expected.get_or_insert(events.clone()), &events);
+    }
+}

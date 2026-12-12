@@ -189,3 +189,126 @@ fn configuration_is_explicit_and_rejects_ambiguous_or_unsupported_entries() {
         assert!(load(json!([bad])).is_err(), "{key}");
     }
 }
+
+#[test]
+fn both_byte_abis_preserve_progress_and_release_each_transfer_once() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let file = probe::build(dir.path());
+    let owned = |name: &str, context: &str, release: &str| json!({"name":name,"abi":"cerune-owned-v1","library":file,"symbol":"copy_owned","context":context,"release":release});
+    let buffer = |name: &str, context: &str| json!({"name":name,"abi":"cerune-buffer-v1","library":file,"symbol":"copy_buffer","context":context});
+    let config = json!({"schema":"cerune-ffi-v1","functions":[
+        buffer("borrow",""),buffer("short","partial"),buffer("bad","overread"),
+        owned("owned","","release_output"),owned("limited","partial","release_output"),
+        owned("double","partial","release_error"),owned("error","","release_error"),
+        owned("overrun","overrun","release_output"),owned("null","missing","release_output"),
+        owned("denied","","release_output"),owned("absent","","missing_release")
+    ]});
+    // SAFETY: all present symbols implement the header. Invalid counts do
+    // not involve invalid writes. The missing release must prevent entry.
+    let mut registry =
+        unsafe { Registry::from_config(config.to_string().as_bytes(), |name| name != "denied") }
+            .unwrap();
+    for name in ["count_calls", "count_releases"] {
+        bind(
+            &mut registry,
+            &file,
+            name,
+            Signature {
+                parameters: vec![],
+                result: Some(N::Integer(I::U64)),
+            },
+            true,
+        );
+    }
+    let input = [0, 255, 13, 10];
+    let mut out = [0; 4];
+    let counter = |registry: &mut Registry, name: &str| {
+        registry.call(name, None, &[], SITE).unwrap().unwrap()
+    };
+    for (name, reason) in [
+        ("unknown", Error::Unregistered),
+        ("denied", Error::PermissionDenied),
+        ("count_calls", Error::SignatureMismatch),
+        ("absent", Error::MissingSymbol),
+    ] {
+        let report = registry.call_bytes(name, &input, &mut out, SITE);
+        assert_eq!(report.outcome, Err(reason));
+        assert_eq!(report.code, None);
+        assert_eq!(report.release_code, None);
+    }
+    assert_eq!(
+        registry.call("owned", None, &[], SITE),
+        Err(Error::SignatureMismatch)
+    );
+    assert_eq!(counter(&mut registry, "count_calls"), Scalar::U64(0));
+    let mut released = 0;
+    for (name, len, reason, release) in [
+        ("borrow", 4, None, None),
+        ("short", 2, Some(Error::CallFailed), None),
+        ("bad", 0, Some(Error::InvalidResult), None),
+        ("owned", 4, None, Some(0)),
+        ("limited", 2, Some(Error::CallFailed), Some(0)),
+        ("error", 4, Some(Error::ReleaseFailed), Some(-9)),
+        ("double", 2, Some(Error::CallFailed), Some(-9)),
+        ("overrun", 0, Some(Error::InvalidResult), Some(0)),
+        ("null", 0, Some(Error::InvalidResult), None),
+    ] {
+        out.fill(42);
+        let report = registry.call_bytes(name, &input, &mut out, SITE);
+        assert_eq!(report.origin, SITE);
+        assert_eq!(report.outcome.err(), reason, "{name}: {report:?}");
+        assert_eq!(report.release_code, release);
+        assert_eq!(report.copied, len);
+        if len == 2 {
+            assert_eq!(
+                (report.processed, report.written, report.code),
+                (2, 2, Some(-7))
+            );
+        }
+        assert_eq!(out[..len as usize], input[..len as usize]);
+        released += u64::from(release.is_some());
+        assert_eq!(
+            counter(&mut registry, "count_releases"),
+            Scalar::U64(released)
+        );
+    }
+    let empty = registry.call_bytes("owned", &[], &mut [], SITE);
+    assert_eq!(empty.release_code, Some(0));
+    assert_eq!(
+        counter(&mut registry, "count_releases"),
+        Scalar::U64(released + 1)
+    );
+    assert_eq!(counter(&mut registry, "count_calls"), Scalar::U64(10));
+}
+
+#[test]
+fn byte_profiles_require_explicit_lifetimes_and_unique_names() {
+    use serde_json::json;
+    let entry = json!({"name":"bytes","library":std::env::current_dir().unwrap().join("absent"),"symbol":"read_bytes","abi":"cerune-owned-v1","release":"release_bytes"});
+    let load = |functions| {
+        let config = json!({"schema":"cerune-ffi-v1","functions":functions});
+        // SAFETY: no code can be loaded. Every registration is denied.
+        unsafe { Registry::from_config(config.to_string().as_bytes(), |_| false) }
+    };
+    for (key, value) in [
+        ("abi", "cerune-buffer-v1"),
+        ("context", "a\0b"),
+        ("release", "read_bytes"),
+        ("release", ""),
+        ("release", "a\0"),
+        ("library", "relative"),
+    ] {
+        let mut bad = entry.clone();
+        bad[key] = json!(value);
+        assert!(load(json!([bad])).is_err(), "{key}");
+    }
+    let mut missing = entry.clone();
+    missing.as_object_mut().unwrap().remove("release");
+    assert!(load(json!([missing])).is_err());
+    let scalar = json!({"name":"bytes","library":entry["library"],"symbol":"size","abi":"C","parameters":[],"result":"u64"});
+    assert_eq!(
+        load(json!([scalar, entry])).err(),
+        Some(Error::DuplicateName)
+    );
+}

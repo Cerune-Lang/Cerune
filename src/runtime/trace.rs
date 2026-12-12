@@ -21,6 +21,7 @@ pub enum Event {
     Stop(RuntimeFailure),
     Database(DatabaseEvent),
     Ffi(super::ffi::Report),
+    FfiBytes(super::ffi::ByteReport),
     Tcp(super::net::Report),
 }
 

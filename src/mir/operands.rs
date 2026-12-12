@@ -78,9 +78,11 @@ impl<R: Copy> O<R> {
                 outcome_type: *outcome_type,
             },
             O::FfiCall {
+                operation,
                 arguments,
                 outcome_type,
             } => O::FfiCall {
+                operation: *operation,
                 arguments: arguments.iter().map(|v| f(*v)).collect(),
                 outcome_type: *outcome_type,
             },

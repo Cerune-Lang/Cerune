@@ -380,6 +380,7 @@ fn operation<'a, R: Copy>(
             });
         }
         O::FfiCall {
+            operation,
             arguments,
             outcome_type,
         } => {
@@ -401,6 +402,8 @@ fn operation<'a, R: Copy>(
                     span: o.span,
                 });
             crate::runtime::ffi::dynamic::execute(
+                *operation,
+                &mut state.arrays,
                 state.ffi.as_deref_mut(),
                 state.trace.as_mut(),
                 &definitions,

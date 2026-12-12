@@ -1,0 +1,15 @@
+import "std:ffi" as ffi;
+
+fn inspect(name: string, borrow data: [u8]) -> void {
+    result: = ffi::call_bytes(name, borrow data, 4u64);
+    print(result.status);
+    print(result.owner);
+    print(result.code);
+    print(result.processed);
+    print(result.bytes);
+    print(result.release_called);
+}
+
+packet: = [42u8, 0u8, 255u8, 13u8, 10u8, 42u8];
+inspect("full", borrow packet[1..5]);
+inspect("partial", borrow packet[1..5]);

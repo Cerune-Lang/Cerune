@@ -1163,9 +1163,12 @@ fn execute_until_event(
                     stack.push(value);
                 }
             }
-            InstructionKind::FfiCall { outcome_type } => {
+            InstructionKind::FfiCall {
+                operation,
+                outcome_type,
+            } => {
                 use crate::runtime::ffi::dynamic;
-                let n = 3;
+                let n = operation.operands();
                 let base = at_instruction(
                     stack
                         .len()
@@ -1185,6 +1188,8 @@ fn execute_until_event(
                     .unwrap_or(output::Origin { node_id, span });
                 let definitions = crate::bytecode::runtime_types(&program.type_definitions);
                 let value = dynamic::execute(
+                    *operation,
+                    arrays,
                     input.ffi.as_deref_mut(),
                     input.trace.as_mut(),
                     &definitions,

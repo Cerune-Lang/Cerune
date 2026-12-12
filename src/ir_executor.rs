@@ -809,7 +809,10 @@ impl Executor<'_, '_> {
                     origin: Some(origin),
                 });
             }
-            E::FfiCall { arguments } => {
+            E::FfiCall {
+                operation,
+                arguments,
+            } => {
                 let ir::Type::Named(outcome_type) = e.ty else {
                     return Err(Fault::invalid("FFI outcome type"));
                 };
@@ -826,6 +829,8 @@ impl Executor<'_, '_> {
                         span: e.span,
                     });
                 crate::runtime::ffi::dynamic::execute(
+                    *operation,
+                    &mut self.arrays,
                     self.ffi.as_deref_mut(),
                     trace,
                     &self.program.type_definitions,

@@ -16,3 +16,5 @@ cerune run examples/ffi/hypot.ceru --ffi-config examples/ffi/math.linux.example.
 [dynamic.ceru](dynamic.ceru) は実行中に関数名を作り、同じ登録先に `ffi::call(name, borrow args)` で問い合わせます。上のコマンドでファイル名だけ変更すると、`Ok{}` と `F64{value: 5}` が表示されます。設定を省いた場合は `Unconfigured{}` と `Void{}` を表示して終了します。
 
 [mixed.ceru](mixed.ceru) では[試験用ライブラリ](../../tests/fixtures/ffi/probe.c)を使い、整数と浮動小数点数の受渡しと呼出し回数を確認します。[登録方法と試験手順](../../docs/design/c-ffi.ja.md)を参照してください。
+
+[bytes.ceru](bytes.ceru) は4バイトの成功と2バイト処理後の失敗を比較します。[2通りの出力領域と解放の記録](../../docs/design/c-ffi-bytes.ja.md)を確認できます。

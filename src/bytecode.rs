@@ -166,6 +166,7 @@ pub enum InstructionKind {
         outcome_type: usize,
     },
     FfiCall {
+        operation: crate::runtime::ffi::Operation,
         outcome_type: usize,
     },
     Tcp {
@@ -991,7 +992,10 @@ impl Compiler {
                 self.emit_expr(index);
                 self.emit_source(InstructionKind::ArgumentGet, expr.id, expr.span);
             }
-            ExprKind::FfiCall { arguments } => {
+            ExprKind::FfiCall {
+                operation,
+                arguments,
+            } => {
                 for arg in arguments {
                     self.emit_expr(arg);
                 }
@@ -1000,6 +1004,7 @@ impl Compiler {
                 };
                 self.emit_source(
                     InstructionKind::FfiCall {
+                        operation: *operation,
                         outcome_type: outcome_type.0,
                     },
                     expr.id,
@@ -1580,9 +1585,10 @@ fn format_instruction(
         } => {
             writeln!(output, "db.run type@{request_type} -> type@{outcome_type}").unwrap();
         }
-        InstructionKind::FfiCall { outcome_type } => {
-            writeln!(output, "ffi.call -> type@{outcome_type}").unwrap()
-        }
+        InstructionKind::FfiCall {
+            operation,
+            outcome_type,
+        } => writeln!(output, "ffi.{} -> type@{outcome_type}", operation.name()).unwrap(),
         InstructionKind::Tcp {
             operation,
             outcome_type,
