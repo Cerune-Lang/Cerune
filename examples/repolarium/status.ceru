@@ -1,4 +1,4 @@
-import "bytes.ceru" as scan;
+import "std:bytes" as scan;
 import "std:option" as opt;
 import "std:env" as env;
 import "std:process" as types;

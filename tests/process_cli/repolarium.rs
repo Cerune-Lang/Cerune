@@ -9,10 +9,6 @@ use std::fs;
 )]
 fn reads_git_status_without_changing_the_index_and_continues_after_errors() {
     let w = Workspace::new();
-    w.put(
-        "bytes.ceru",
-        include_str!("../../examples/repolarium/bytes.ceru"),
-    );
     let source = w.put(
         "status.ceru",
         include_str!("../../examples/repolarium/status.ceru"),
@@ -91,10 +87,6 @@ fn reads_git_status_without_changing_the_index_and_continues_after_errors() {
 #[test]
 fn repolarium_borrows_byte_ranges_without_an_extra_array() {
     let w = Workspace::new();
-    w.put(
-        "bytes.ceru",
-        include_str!("../../examples/repolarium/bytes.ceru"),
-    );
     let search = w.put(
         "search.ceru",
         include_str!("../../examples/repolarium/search.ceru"),
@@ -102,7 +94,7 @@ fn repolarium_borrows_byte_ranges_without_an_extra_array() {
     let dynamic = w.put(
         "dynamic.ceru",
         r#"
-import "bytes.ceru" as scan;
+import "std:bytes" as scan;
 mut values: [u8] = array_repeat::<u8>(1u8, 1024);
 values[1023] = 0u8;
 mark: [u8; 2] = [1u8, 0u8];

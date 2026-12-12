@@ -2006,3 +2006,25 @@ fn field_slice_failure_is_recoverable_inside_attempt() {
     "#;
     assert_eq!(compare(src, 16).unwrap(), "array-index-out-of-bounds\n10\n");
 }
+
+#[test]
+fn standard_byte_search_uses_slice_relative_offsets_and_reads_no_neighbouring_byte() {
+    let source = include_str!("../examples/repolarium/search.ceru");
+    assert_eq!(
+        compare(source, 0).unwrap(),
+        "0\n-1\n0\n1\n0\n2\n3\n-1\n-1\n-1\n5\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\n"
+    );
+    let record = r#"
+        import "std:bytes" as scan;
+        type Record { bytes: [u8] }
+        rec: Record = Record { bytes: array_copy([0u8,255u8,0u8,13u8]) };
+        nul: [u8;1] = [0u8];
+        print(scan::find(borrow rec.bytes[1 .. 2], borrow nul));
+        print(scan::find(borrow rec.bytes[1 .. 3], borrow nul));
+        print(scan::starts_with(borrow rec.bytes[1 .. 4], borrow rec.bytes[1 .. 3]));
+    "#;
+    assert_eq!(
+        compare(record, 32).unwrap(),
+        "None{}\nSome{value: 1}\ntrue\n"
+    );
+}

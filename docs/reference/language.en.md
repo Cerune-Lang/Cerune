@@ -320,6 +320,8 @@ Range copies evaluate source, start, and end once from left to right, then check
 
 `array_repeat` evaluates value and count once, in that order, then checks that count is nonnegative. Negative counts report `array-length-out-of-range`. Zero still evaluates both expressions and releases temporaries without allocating result storage. Nested dynamic arrays in each element are independent.
 
+Import `"std:bytes" as scan` to search a borrowed byte range. `scan::find(borrow data, borrow needle)` returns the first offset relative to that range as `std:option`’s `Option<i64>`, or `None` for no match. `scan::starts_with(borrow data, borrow prefix)` returns `bool`. An empty pattern matches at offset zero even for empty input.
+
 `--array-heap-limit <bytes>` limits logical element storage, defaulting to 64 MiB independently of strings. Copies require old and new storage simultaneously. Display, length, and equality do not copy solely to read. Use `array_reserve(a, n)` to reserve slots and `borrow a[start .. end]` to pass a range to a borrowed parameter. For a dynamic array field, pass [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) directly. Use `array_copy` to keep the elements after the call. Dynamic arrays in `const` remain unsupported. See [examples](../../examples/dynamic_arrays/README.en.md) and [ownership and generation design](../design/owned-arrays.en.md).
 
 ## Fixed arrays
