@@ -1,0 +1,8 @@
+expect 305
+save solstice
+click 1
+key right
+expect 310
+click 2
+tick
+expect 315

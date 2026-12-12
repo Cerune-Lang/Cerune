@@ -317,11 +317,15 @@ impl<F: Fonts> View<'_, '_, F> {
                         ),
                     );
                     if n.op == 15 {
-                        let value = self.ui.fields.get(&id).map(String::as_str).unwrap_or("");
+                        let (value, caret) = self
+                            .ui
+                            .fields
+                            .get(&id)
+                            .map_or(("", 0), |f| (f.text.as_str(), f.caret));
                         let mut shown = value;
                         if focus {
                             let mut available = max(1, r.w - 24);
-                            for (offset, ch) in value.char_indices().rev() {
+                            for (offset, ch) in value[..caret].char_indices().rev() {
                                 available -= self.fonts.glyph(ch, st.font).width;
                                 if available < 0 {
                                     shown = &value[offset + ch.len_utf8()..];
@@ -330,7 +334,12 @@ impl<F: Fonts> View<'_, '_, F> {
                             }
                             s.rect(
                                 Rect::new(
-                                    r.x + 10 + extent(self.fonts, shown, st.font),
+                                    r.x + 10
+                                        + extent(
+                                            self.fonts,
+                                            &shown[..caret - (value.len() - shown.len())],
+                                            st.font,
+                                        ),
                                     r.y + 8,
                                     2,
                                     st.font + 5,
@@ -416,6 +425,12 @@ impl Ui {
         let targets = &self.targets;
         self.fields
             .retain(|id, _| targets.iter().any(|t| t.id == *id && t.op == 15));
+        if self.target(self.focus).is_none() {
+            self.focus = 0;
+        }
+        if self.target(self.pressed).is_none() {
+            self.pressed = 0;
+        }
         if self.limit > 0 {
             let h = (i64::from(r.h) * i64::from(r.h) / i64::from(height)).max(14) as i32;
             let y = (i64::from(r.h - h) * i64::from(self.scroll) / i64::from(self.limit)) as i32;

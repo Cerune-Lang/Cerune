@@ -36,7 +36,7 @@ export async function launch({ args, executable = 'cerune', channel = 'chrome', 
   let current, index = 0, closing = false, timeout, failure;
   const history = [];
   function record(kind, target = 0) {
-    const entry = Object.freeze({ frame:index, kind, target });
+    const entry = Object.freeze({ frame:index, kind, target, ...(observe && current ? {commands: current.length} : {}) });
     if (history.length === 256) history.shift();
     history.push(entry);
     if (observe) console.error(JSON.stringify(entry));

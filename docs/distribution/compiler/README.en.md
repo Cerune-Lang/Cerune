@@ -89,3 +89,7 @@ On x64 Linux, set the absolute Clang path with `export CERUNE_SMOKE_CLANG="$(com
 The final argument names a new directory to create. On Linux/macOS, choose the matching target from the table and change the output path. If output placement changes, inspect `upload_files` from `dist build --output-format=json` and pass the directory containing the archives.
 
 To change the Release workflow, edit cargo-dist configuration and run `dist generate`. Also require `dist generate --check` to pass. Follow the [runtime bundle instructions](../process-runtime/README.en.md) to build subprocess runtime candidates.
+
+## Windows graphics in v0.9.0
+
+The [archive check](../../../scripts/package-gui.ps1) extracts a companion ZIP and uses the compiler built in the same workflow. It compares two Studio frames with observation on and off, then renders a 96×54 PNG with the offline program. [Instructions](../../../examples/gallery/README.en.md)

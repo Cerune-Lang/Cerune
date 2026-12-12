@@ -1,0 +1,9 @@
+expect 520
+save tides
+click 2
+tick
+down 1 50 50
+move 1 140 120
+up 1 140 120
+click 3
+save current

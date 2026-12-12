@@ -1,4 +1,4 @@
-# Compare three private-buffer replays on Windows x64. Run at the repository root.
+# Compare four private-buffer replays on Windows x64. Run at the repository root.
 param(
     [Parameter(Mandatory)][string]$Qbe,
     [Parameter(Mandatory)][string]$WatHost,
@@ -17,9 +17,10 @@ function Invoke-CheckedProgram([string]$File, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$File exited with $LASTEXITCODE" }
 }
 
-foreach ($source in 'cube','ink','orbit') {
-    $size = @{cube='520x540'; ink='520x590'; orbit='420x550'}[$source]
-    $path = "examples/gui/$source.ceru"
+foreach ($source in 'cube','ink','orbit','studio') {
+    $size = @{cube='520x540'; ink='520x590'; orbit='420x550'; studio='680x620'}[$source]
+    $folder = if ($source -eq "studio") { "gallery" } else { "gui" }
+    $path = "examples/$folder/$source.ceru"
     $prefix = "$output/$source"
     Invoke-CheckedProgram $Compiler @('emit-c',$path,'-o',"$prefix.c")
     Invoke-CheckedProgram $Compiler @('emit-llvm',$path,'--target',$target,'-o',"$prefix.ll")
@@ -38,7 +39,7 @@ foreach ($source in 'cube','ink','orbit') {
             Invoke-CheckedProgram $Clang @("--target=$target","$prefix.$route",'-o',"$dir.exe")
             $command = @("$dir.exe",'--')
         }
-        $options = @('--replay',"examples/gui/$source.txt",'--size',$size,'--out',$dir,'--settings',"$dir/prefs.json",'--program')
+        $options = @('--replay',"examples/$folder/$source.txt",'--size',$size,'--out',$dir,'--settings',"$dir/prefs.json",'--program')
         Invoke-CheckedProgram $Gui ($options + $command)
         $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.png' -File)
         if (!$files.Count -or ($route -ne 'hir' -and $files.Count -ne $reference.Count)) {

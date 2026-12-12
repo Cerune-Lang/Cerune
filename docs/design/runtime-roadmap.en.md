@@ -6,13 +6,14 @@
 
 [Repolarium](https://github.com/Cerune-Lang/Repolarium) reads NUL-delimited Git records. [Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) checks the ELF prefix and finds the end of a symbol inside the string table. Both need offsets relative to a borrowed slice. The compiler now bundles [the same two Cerune functions](../../src/standard/bytes.ceru) as `std:bytes`. [Run the examples](../../examples/repolarium/search.ceru) with `--array-heap-limit 0`.
 
-## The 18 modules in v0.8.0
+## The 22 modules in v0.9.0
 
 Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and each operation's design for route coverage.
 
 | Task | Modules | What to check |
 | --- | --- | --- |
 | Inspect a result | `option`, `result`, `runtime` | Inspect the reason and location of [supported expression failures](runtime-diagnostics.en.md). Prior output and committed updates remain visible. |
+| Draw | `draw`, `draw::space`, `draw::batch`, `gui` | Replay [frames and input](gui.en.md) and compare pixels on one display. |
 | Search bytes | `bytes` | Check the prefix or find the first match in a borrowed range. |
 | Call C functions | `ffi` | Select a [registration](c-ffi.en.md) by name and inspect status, progress and cleanup. |
 | Read values | `string`, `num`, `num::float` | Count UTF-8 bytes and Unicode scalars, parse integers and floating-point values. |

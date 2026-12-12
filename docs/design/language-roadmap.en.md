@@ -2,7 +2,7 @@
 
 [日本語](language-roadmap.ja.md) · [Language reference](../reference/language.en.md) · [Issue triage](issue-triage.en.md) · [Related projects](ecosystem.en.md)
 
-See the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) and [changes in v0.8.0](../distribution/v0.8.0-notes.en.md). Later version numbers suggest a sequence for discussion. Syntax, ABI and compatibility guarantees each need design review.
+See the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) and [changes in v0.9.0](../distribution/v0.9.0-notes.en.md). Later version numbers suggest a sequence for discussion. Syntax, ABI and compatibility guarantees each need design review.
 
 ## What you can try today
 
@@ -29,7 +29,7 @@ v0.7.0  Registered apps, dependencies, permissions and tests per route
     ↓
 v0.8.0  C ABI, byte search and read-only Git status
     ↓
-v0.9 candidate  Reuse the connection to handle ordered events
+v0.9.0  Replay, GUI, batched drawing and CPU rendering to PNG
     ↓
 v1.0 candidate  Check public API compatibility and optimization results
 ```
@@ -40,12 +40,12 @@ v1.0 candidate  Check public API compatibility and optimization results
 | 2. [Graphics and GUI](gui.en.md) | Draw a stroke, turn a cube and save a preference. | Compare input and drawing commands, then compare pixels across execution routes on the same display. |
 | 3. [Compatibility and optimization](compiler-roadmap.en.md) | Check a project from the previous release and run identical inputs before and after optimization. | Keep the original program observable. Report changes, migration steps, timing and peak memory. |
 
-Verification continues throughout. Type checking and optimization experiments can proceed while comparing GUI options. The [longer-term plan for tools, self-hosting and research](compiler-roadmap.en.md) follows technical prerequisites.
+Verification continues throughout. Type checking and optimization experiments can proceed alongside work on drawing and input. The [longer-term plan for tools, self-hosting and research](compiler-roadmap.en.md) follows technical prerequisites.
 
 ## Evidence for each change
 
 1. Provide a small program, inputs, permissions and expected output. Check that enabling observation preserves call counts and results.
 2. Give [each route](owned-routes.en.md) the same initial state. Compare return values, output and updates on success. For stops, match **reason, source location and all prior output**. Identify unsupported routes and explain why.
-3. Include an example tracing the generated code back to source, bilingual documentation and regression tests. Follow the [release checks](../distribution/v0.8.0-readiness.en.md) for distribution.
+3. Include an example tracing the generated code back to source, bilingual documentation and regression tests. Follow the [release checks](../distribution/v0.9.0-readiness.en.md) for distribution.
 
 [Earlier feature inventory and verification records at v0.7.0](https://github.com/Cerune-Lang/Cerune/blob/v0.7.0/docs/design/language-roadmap.en.md)

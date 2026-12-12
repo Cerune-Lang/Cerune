@@ -1,0 +1,97 @@
+import "std:draw::batch" as batch;
+import "std:draw" as d;
+import "std:draw::space" as s;
+import "std:gui" as ui;
+
+// A sampled standing wave. Coordinates and heights are in model units.
+fn height(x: i64, z: i64, phase: i64) -> i64 {
+    a: d::Point = d::apply(d::rotate(4*x), d::point(60, 0));
+    b: d::Point = d::apply(d::rotate(3*z), d::point(100, 0));
+    c: d::Point = d::apply(d::rotate(phase), d::point(100, 0));
+    return a.x*b.x*c.x / 10000;
+}
+
+fn position(x: i64, z: i64, phase: i64, tilt: i64) -> s::Vertex {
+    p: s::Vertex = s::vertex(21*x, -height(x,z,phase), 21*z);
+    return s::shift(s::turn(p,0,tilt), 0, 0, 660);
+}
+
+fn view(cam: s::Camera, p: s::Vertex) -> d::Point {
+    return d::point(cam.x+p.x*cam.focal/p.z, cam.y+p.y*cam.focal/p.z);
+}
+
+fn surface(phase: i64, tilt: i64, slice: i64) -> void {
+    d::key_canvas(1, 640, 450, "Standing wave, arrow keys change phase and tilt");
+    cam: s::Camera = s::Camera { x: 320, y: 198, focal: 640, near: 20 };
+    ice: i64 = d::rgb(204, 241, 255);
+    mint: i64 = d::rgb(101, 255, 215);
+    d::rounded(0,0,640,450,16,d::rgb(16,37,67));
+    d::text(20,28,14,"01    /    STANDING WAVE",ice);
+    for (mut z: i64 = 7; z >= -8; z = z-1) {
+        mut row: [batch::Shape] = array_repeat::<batch::Shape>(batch::opacity(100), 140);
+        for (mut x: i64 = -10; x < 10; x = x+1) {
+            a: s::Vertex = position(x,z,phase,tilt);
+            b: s::Vertex = position(x+1,z,phase,tilt);
+            c: s::Vertex = position(x+1,z+1,phase,tilt);
+            e: s::Vertex = position(x,z+1,phase,tilt);
+            h: i64 = height(x,z,phase)+60;
+            tone: i64 = d::rgb(u8(30+h/2),u8(75+h),u8(125+h));
+            j: i64 = (x+10)*7;
+            aa: d::Point = view(cam,a);
+            bb: d::Point = view(cam,b);
+            cc: d::Point = view(cam,c);
+            ee: d::Point = view(cam,e);
+            row[j] = batch::facet(aa,bb,cc,tone);
+            row[j+1] = batch::facet(aa,cc,ee,tone);
+            row[j+2] = batch::opacity(42);
+            row[j+3] = batch::segment(aa,ee,1,ice);
+            row[j+4] = batch::segment(bb,cc,1,ice);
+            row[j+5] = batch::segment(aa,bb,1,ice);
+        }
+        if !batch::submit(borrow row) { return; }
+    }
+    // Overlay a sampled row and show its values along the same x-axis.
+    d::line(40,387,600,387,1,d::rgb(95,134,174));
+    for (mut x: i64 = -10; x < 10; x = x+1) {
+        s::line(cam,position(x,slice,phase,tilt),position(x+1,slice,phase,tilt),3,mint);
+        y: i64 = 387-height(x,slice,phase)*2/3;
+        dy: i64 = 387-height(x+1,slice,phase)*2/3;
+        d::line(320+28*x,y,348+28*x,dy,2,mint);
+        d::circle(320+28*x,y,3,ice);
+        if x == 9 { d::circle(600,dy,3,ice); }
+    }
+    d::text(20,336,14,"02    /    SECTION",ice);
+    d::end();
+}
+
+fn main() -> void {
+    mut phase: i64 = 0;
+    mut tilt: i64 = 6;
+    mut slice: i64 = 0;
+    mut play: bool = false;
+    while true {
+        d::begin("Wave study",d::rgb(236,246,255),d::rgb(20,46,82),d::rgb(26,94,168));
+        surface(phase,tilt,slice);
+        ui::row("readout");
+        ui::checkbox(2,"Play", play);
+        ui::label("Phase"); ui::number(phase*5);
+        ui::label("Slice z"); ui::number(slice);
+        ui::label("Centre height"); ui::number(height(0,slice,phase));
+        ui::end();
+        ui::slider(3,"Section",slice+8,16);
+        if play { ui::after(4,80); }
+        d::present();
+        e: ui::Event = ui::next_event();
+        if e.kind == ui::CLOSE || e.kind == ui::INVALID { return; }
+        if e.id == 2 { play = e.x == 1; }
+        if e.id == 3 { slice = e.x-8; }
+        if e.kind == ui::TICK { phase = (phase+2)%72; }
+        if e.kind == ui::KEY {
+            play = false;
+            if e.x == ui::LEFT { phase = (phase+70)%72; }
+            if e.x == ui::RIGHT { phase = (phase+2)%72; }
+            if e.x == ui::UP && tilt < 12 { tilt = tilt+1; }
+            if e.x == ui::DOWN && tilt > 2 { tilt = tilt-1; }
+        }
+    }
+}

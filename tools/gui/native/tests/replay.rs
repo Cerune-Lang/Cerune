@@ -10,13 +10,15 @@ fn replay_the_same_actions_and_compare_the_pixels() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let temp = tempfile::tempdir().unwrap();
     for (source, size, images) in [
+        ("studio", "680x620", &["studio", "night"][..]),
         ("cube", "520x540", &["prism", "wire", "reset"][..]),
         ("ink", "520x590", &["ink", "single"][..]),
         ("orbit", "420x550", &["orbit-native"][..]),
     ] {
         let mut reference = None;
         let linker = std::env::var_os("CERUNE_GUI_LINKER");
-        let source_path = format!("examples/gui/{source}.ceru");
+        let folder = if source == "studio" { "gallery" } else { "gui" };
+        let source_path = format!("examples/{folder}/{source}.ceru");
         let mut routes = vec![
             ("run", &[][..]),
             ("run-mir", &[]),
@@ -54,7 +56,11 @@ fn replay_the_same_actions_and_compare_the_pixels() {
             command
                 .current_dir(&root)
                 .creation_flags(0x08000000)
-                .args(["--replay", &format!("examples/gui/{source}.txt"), "--out"])
+                .args([
+                    "--replay",
+                    &format!("examples/{folder}/{source}.txt"),
+                    "--out",
+                ])
                 .arg(&dir)
                 .arg("--settings")
                 .arg(dir.join("prefs.json"))

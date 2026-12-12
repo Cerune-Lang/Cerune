@@ -8,7 +8,10 @@ export function install() {
     return node;
   };
   let animation, pendingSize, timer, width = innerWidth, height = innerHeight;
-  let held = false;
+  let held = false, composing = false;
+  root.addEventListener('compositionstart', () => { composing = true; });
+  root.addEventListener('compositionend', () => { composing = false; });
+  root.addEventListener('focusout', () => { composing = false; });
   root.addEventListener('pointerdown', () => { held = true; });
   for (const name of ['pointerup','pointercancel','blur'])
     window.addEventListener(name, () => { held = false; });
@@ -57,7 +60,7 @@ export function install() {
     clearTimeout(animation);
     let alpha = 1;
     const focus = document.activeElement?.dataset.id;
-    const fields = new Map([...root.querySelectorAll('input[type=search]')].map(n => [n.dataset.id, n.value]));
+    const fields = new Map([...root.querySelectorAll('input[type=search]')].map(n => [n.dataset.id, n]));
     const scroll = new Map([...root.querySelectorAll('[data-part]')].filter(n => n.scrollTop)
       .map(n => [n.dataset.part, n.scrollTop]));
     const tree = document.createDocumentFragment();
@@ -93,7 +96,11 @@ export function install() {
         node.dataset.id = a;
         node.setAttribute('aria-label', text);
         node.placeholder = text;
-        node.value = fields.get(String(a)) ?? '';
+        const old = fields.get(String(a));
+        if (old) {
+          node.value = old.value;
+          node.setSelectionRange(old.selectionStart, old.selectionEnd, old.selectionDirection);
+        }
         node.onkeydown = event => {
           if (event.isComposing || event.key !== 'Enter') return;
           if (new TextEncoder().encode(node.value).length <= 4096)
@@ -122,7 +129,7 @@ export function install() {
         node.append(control, document.createTextNode(text));
       } else if (op === 18) {
         function tick() {
-          if (held) animation = setTimeout(tick, 32);
+          if (held || composing) animation = setTimeout(tick, 32);
           else send({kind:'tick', target:a});
         }
         animation = setTimeout(tick, b);
@@ -177,6 +184,8 @@ export function install() {
     root.ariaBusy = 'false';
     for (const n of root.querySelectorAll('[data-part]')) n.scrollTop = scroll.get(n.dataset.part) ?? 0;
     if (focus) root.querySelector('[data-id="'+focus+'"]')?.focus({preventScroll:true});
+    for (const n of root.querySelectorAll('input[type=search]'))
+      n.scrollLeft = fields.get(n.dataset.id)?.scrollLeft ?? 0;
     deliver();
     if (pendingSize) requestAnimationFrame(resize);
   };

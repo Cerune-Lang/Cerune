@@ -1,0 +1,76 @@
+import "std:draw" as d;
+import "std:draw::space" as s;
+import "std:draw::batch" as b;
+import "std:gui" as ui;
+
+fn ring(angle: i64, radius: i64, tilt: i64) -> d::Point {
+    p: d::Point = d::apply(d::rotate(angle), d::point(radius, 0));
+    return d::apply(d::compose(d::translate(320, 215), d::rotate(-4)), d::point(p.x, p.y*tilt/100));
+}
+
+fn rings(first: i64, tilt: i64) -> void {
+    for (mut j: i64 = 0; j < 20; j = j+1) {
+        if j != 6 && j != 7 && j != 15 {
+            radius: i64 = 164+j*5;
+            color: i64 = d::mix(d::rgb(49,64,124), d::rgb(255,211,156), (17*j+24)%100);
+            mut strip: [b::Shape] = array_repeat::<b::Shape>(b::opacity(100),36);
+            for (mut i: i64 = 0; i < 36; i = i+1) {
+                strip[i] = b::segment(ring(first+i,radius,tilt),ring(first+i+1,radius,tilt),4,color);
+            }
+            if !b::submit(borrow strip) { return; }
+        }
+    }
+}
+
+// Orthographic sphere sampled in four-pixel cells. z points away from us.
+fn planet(phase: i64) -> void {
+    light: s::Vertex = s::turn(s::vertex(0,0,-1000),phase,-5);
+    for (mut y: i64 = -32; y <= 32; y = y+1) {
+        mut strip: [b::Shape] = array_repeat::<b::Shape>(b::opacity(100),65);
+        for (mut x: i64 = -32; x <= 32; x = x+1) {
+            mut z: i64 = 0;
+            while x*x+y*y+(z+1)*(z+1) <= 1024 { z = z+1; }
+            if x*x+y*y <= 1024 {
+                n: s::Vertex = s::vertex(x*1000/32, y*1000/32, -z*1000/32);
+                band: i64 = (128+y+z/6)%12;
+                lit: i64 = d::mix(d::rgb(242,118,81), d::rgb(255,240,195), 8*band);
+                color: i64 = s::diffuse(n,light,d::rgb(51,33,79),lit);
+                strip[x+32] = b::disc(d::point(320+4*x,215+4*y),4,color);
+            }
+        }
+        if !b::submit(borrow strip) { return; }
+    }
+}
+
+fn main() -> void {
+    mut phase: i64 = 61;
+    mut tilt: i64 = 27;
+    mut play: bool = false;
+    while true {
+        d::begin("Solstice",d::rgb(18,16,40),d::rgb(255,231,202),d::rgb(243,166,108));
+        d::key_canvas(1,640,430,"Ringed planet. Left and right move the sun.");
+        for (mut i: i64 = 0; i < 175; i = i+1) {
+            d::circle((i*i*7+17*i+14)%640,(i*i*11+71*i+9)%430,1+i%2,d::rgb(119,123,169));
+        }
+        d::text(14,24,15,"SOLSTICE    /    01",d::rgb(255,225,194));
+        rings(36,tilt);
+        planet(phase);
+        rings(0,tilt);
+        moon: d::Point = ring(phase,292,tilt);
+        d::circle(moon.x,moon.y,12,d::rgb(255,221,171));
+        d::end();
+        ui::row("solar");
+        ui::checkbox(2,"Play",play);
+        ui::label("Sun angle"); ui::number(phase*5);
+        ui::end();
+        ui::slider(3,"Ring tilt",tilt-10,40);
+        if play { ui::after(4,80); }
+        d::present();
+        e: ui::Event = ui::next_event();
+        if e.kind == ui::CLOSE || e.kind == ui::INVALID { return; }
+        if e.id == 2 { play = e.x == 1; }
+        if e.id == 3 { tilt = 10+e.x; }
+        if e.kind == ui::TICK || e.x == ui::RIGHT && e.kind == ui::KEY { phase = (phase+1)%72; }
+        if e.kind == ui::KEY && e.x == ui::LEFT { phase = (phase+71)%72; }
+    }
+}

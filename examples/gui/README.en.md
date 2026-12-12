@@ -2,7 +2,7 @@
 
 [日本語](README.md) · [Source](counter.ceru) · [Events and drawing](../../docs/design/gui.en.md)
 
-Use a development build from the repository root.
+Run at the v0.9.0 repository root. [Release builds and gallery](../gallery/README.en.md)
 
 | Sample | Try it |
 | --- | --- |
@@ -25,7 +25,7 @@ $gui = "tools/gui/native/target/release/cerune-gui.exe"
 & $gui --size 560x650 -- run examples/gui/cube.ceru
 ```
 
-Replay the [pen strokes](ink.txt) in memory. Choose a new directory. The final test compares PNGs for three samples across HIR, MIR, SSA and VM on the same machine.
+Replay the [pen strokes](ink.txt) in memory. Choose a new directory. The final test compares PNGs for four samples across HIR, MIR, SSA and VM on the same machine.
 
 ```powershell
 & $gui --observe --size 520x590 --replay examples/gui/ink.txt --out target/ink -- run examples/gui/ink.ceru

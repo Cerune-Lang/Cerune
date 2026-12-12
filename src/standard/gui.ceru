@@ -211,3 +211,9 @@ pub fn next_event() -> Event {
     if op == "U\n" { return Event { kind: RELEASE, id: id, x: x, y: y }; }
     return Event { kind: POINTER, id: id, x: x, y: y };
 }
+
+pub fn choice(id: i64, title: string, selected: bool) -> void {
+    action(id, selected);
+    label(title);
+    end();
+}

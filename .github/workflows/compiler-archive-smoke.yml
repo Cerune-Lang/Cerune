@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.plan).ci.github.artifacts_matrix }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: ${{ matrix.host == 'x86_64-pc-windows-msvc' && 18 || 10 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,6 +43,19 @@ jobs:
           "CERUNE_SMOKE_CLANG=$clangPath" >> $env:GITHUB_ENV
       - name: Extract and run the packaged compiler
         run: node scripts/compiler-archive-smoke.cjs compiler-plan.json ${{ matrix.host }} compiler-artifacts "${{ runner.temp }}/compiler-archive-smoke"
+      - name: Package and replay Windows graphics with the extracted compiler
+        if: matrix.host == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $binary = @(Get-ChildItem "$env:RUNNER_TEMP/compiler-archive-smoke/unpacked" -File -Recurse -Filter cerune.exe)
+          if ($binary.Count -ne 1) { throw 'Expected one Windows compiler' }
+          ./scripts/package-gui.ps1 -Compiler $binary[0].FullName -OutputDir "$env:RUNNER_TEMP/gui-archives"
+      - uses: actions/upload-artifact@v7
+        if: matrix.host == 'x86_64-pc-windows-msvc'
+        with:
+          name: artifacts-gui-x86_64-pc-windows-msvc
+          path: ${{ runner.temp }}/gui-archives/
+          if-no-files-found: error
       - name: Save command results
         if: always()
         uses: actions/upload-artifact@v7

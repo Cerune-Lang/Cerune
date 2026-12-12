@@ -126,3 +126,35 @@ test('sketch keeps the release when drag samples outpace redraw', {timeout:45000
   assert.equal(await page.locator('circle').count(),0);
   assert.throws(()=>encode({kind:'drag',target:1,x:1,y:1},[[20,1,2,2,1]]));
 });
+
+test('studio keeps selection during resize, saves its theme and omits text from observation', {timeout:60000},async t=>{
+  const settings = directory(t);
+  async function studio(){
+    const app = await launch({executable,settings,observe:true,args:['run','examples/gallery/studio.ceru']});
+    t.after(app.close);
+    app.page.setDefaultTimeout(15000);
+    return app;
+  }
+  const app = await studio();
+  const p = app.page;
+  const input = p.getByRole('searchbox');
+  await input.fill('Sea🌊');
+  await input.evaluate(n=>n.setSelectionRange(1,3));
+  await p.setViewportSize({width:340,height:480});
+  await p.locator('main[data-frame="3"]').waitFor();
+  assert.deepEqual(await input.evaluate(n=>[n.selectionStart,n.selectionEnd]),[1,3]);
+  await input.press('Enter');
+  await p.getByText('Caption updated').waitFor();
+  await p.getByText('Night',{exact:true}).click();
+  await p.getByText('Preview').waitFor();
+  await p.getByText('Save theme').click();
+  await p.getByText('Saved').waitFor();
+  assert.ok(app.snapshot().some(e=>e.commands>10));
+  assert.ok(!JSON.stringify(app.snapshot()).includes('Sea'));
+  await p.getByText('Close',{exact:true}).click();
+  await app.done;
+  const next = await studio();
+  await next.page.getByRole('button',{name:'Night',pressed:true}).waitFor();
+  await next.page.getByText('Close',{exact:true}).click();
+  await next.done;
+});

@@ -70,7 +70,7 @@ Invalid UTF-8 and oversized lines follow the standard input stop rules. The host
 
 ## Observation and scope
 
-Host option `--observe` writes frame number, kind and target ID to stderr. In the browser, `snapshot()` returns an immutable copy of the latest 256 entries. Both omit search text and frame bodies. Use `emit-sources` to read the bundled source and `emit-ir` to inspect its input and drawing operations. Saved frames contain user-supplied text.
+Host option `--observe` writes frame number, kind, target ID and command count on presentation to stderr. In the browser, `snapshot()` returns an immutable copy of the latest 256 entries. Both omit search text and frame bodies. Use `emit-sources` to read the bundled source and `emit-ir` to inspect its input and drawing operations. Saved frames contain user-supplied text.
 
 
 ## Animation and input
@@ -94,3 +94,22 @@ Use a dedicated file per application with `--settings FILE`. The application sen
 The host accepts a local JSON file with schema `cerune-settings-v1` and a values object. Up to 256 keys may contain 1–64 lower-case ASCII letters, digits, dots or hyphens, starting with a letter. Values are integers from 0 through 999999999. Use a trusted directory and a single writer. A sibling temporary file replaces a valid store after writing. An unrelated file is rejected. Store presentation preferences only. The trace omits names and values.
 
 [Orbit](../../examples/gui/README.en.md) exercises both displays. [Project studies](../../experiments/gui/README.en.md) use local code and artifacts. GPU rendering and a display driver inside LiseOS remain future work.
+
+## Sending a row at a time
+
+[Waves](../../examples/gallery/waves.ceru) splits the surface into 16 rows. Each row contains 20 quads. Each quad takes two triangles, two opacity changes and three lines.
+
+```text
+20 × 7 commands → submit(borrow row) → format numbers and line feeds → one print
+16 rows and a cross section → present() → flush → display → next event
+```
+
+[std:draw::batch](../../src/standard/draw_batch.ceru) checks up to 256 discs, segments, facets and opacity changes in order. An empty submission succeeds. Invalid count, opcode, coordinates (±1 million), radius, width, color or opacity returns false before sending the row. A write failure stops with io-v1 at the print site and reports requested and accepted bytes. Accepted bytes remain visible. Formatting requires dynamic array and string storage.
+
+This keeps the same wire stream for Windows and the browser. A future direct connection should first reproduce command order and failure locations in replay. The [offline example](../../examples/gallery/print.ceru) supplies RGB bands of up to 32 rows to a [PNG writer](../../tools/gui/native/src/bin/cerune-print.rs) that checks their lengths.
+
+## Color and editing
+
+- `mix` interpolates RGB channels over 0–100%. `cubic` samples a cubic Bézier curve at i/n for n in 1–4096. `diffuse` blends shadow and light colors using a normal and light direction scaled to length 1000.
+- `choice` marks the selected button. Windows fields support Left, Right, Home, End, Delete and Backspace at Unicode scalar positions. PageUp and PageDown scroll the view. Browser redraws preserve the selection and timers wait during composition.
+- [Studio](../../examples/gallery/studio.ceru) previews and saves a theme. With observation off each snapshot entry retains the three fields frame, kind and target.

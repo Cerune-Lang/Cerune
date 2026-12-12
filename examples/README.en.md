@@ -24,6 +24,7 @@ Normal examples are the `.ceru` files in this directory.
 | [files](files/README.en.md) | Save and read back text, write binary integer fields, copy an ELF object, and look up a relocation's symbol name |
 | [stdin](stdin/README.en.md) | Actual stdin lines/blank lines/EOF, prompt flush, UTF-8 byte counts; compared across routes |
 | [Drawing and GUI](gui/README.en.md) | Draw radial patterns, project a cube, try buttons and save settings |
+| [Gallery](gallery/README.en.md) | Grow a recursive flower, guide particles and trace rays to PNG |
 | [io_protocol](io_protocol/README.en.md) | Output/evaluation order, explicit flush, and scripted input; distinguish EOF, empty lines, and failure (no stdin) |
 | [ir_stages](ir_stages/README.en.md) | Execute short circuits, loops, and calls; observe HIR→MIR→LIR→Native lowering and target-specific ABI |
 | [network](network/README.en.md) | Read a greeting from a named TCP peer, send four bytes, and check the reply for early EOF |

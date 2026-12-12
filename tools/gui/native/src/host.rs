@@ -87,6 +87,12 @@ impl View {
                 }
                 return Ok(None);
             }
+            ("key", ["home"]) => Input::Home,
+            ("key", ["end"]) => Input::End,
+            ("key", ["delete"]) => Input::Delete,
+            ("key", ["backspace"]) => Input::Back,
+            ("key", ["pageup"]) => Input::Page(true),
+            ("key", ["pagedown"]) => Input::Page(false),
             ("tab", []) => Input::Tab(false),
             ("enter", []) => Input::Enter,
             ("key", ["left"]) => Input::Arrow(1),
@@ -249,7 +255,7 @@ pub fn main() -> Result<()> {
                         Some(frame) => {
                             index += 1;
                             if observe {
-                                eprintln!("frame {index}")
+                                eprintln!("frame {index} commands {}", frame.commands)
                             }
                             if let Some(n) = frame.setting {
                                 wire = Some(files::setting(settings.as_deref(), &n));

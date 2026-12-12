@@ -5,6 +5,7 @@
 | 知りたいこと | 最初に読む文書 |
 | --- | --- |
 | テストを追加し、CI の時間を調べる | [CI の担当と所要時間](design/ci.ja.md)・[開発への参加](../CONTRIBUTING.md) |
+| v0.9.0 の描画と入力 | [リリースノート](distribution/v0.9.0-notes.ja.md)・[作品](../examples/gallery/README.md)・[検証](distribution/v0.9.0-readiness.ja.md) |
 | v0.8.0の変更点と実行例 | [リリースノート](distribution/v0.8.0-notes.ja.md)・[C 関数の登録](design/c-ffi.ja.md)・[バイト列と解放](design/c-ffi-bytes.ja.md) |
 | v0.7.0の変更点と実行例 | [リリースノート](distribution/v0.7.0-notes.ja.md)・[ロードマップ](design/language-roadmap.ja.md) |
 | v0.6.0の変更点と検証記録 | [リリースノート](distribution/v0.6.0-notes.ja.md)・[公開判定 #371](https://github.com/Cerune-Lang/Cerune/issues/371) |

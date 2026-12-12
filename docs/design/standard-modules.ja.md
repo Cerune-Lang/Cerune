@@ -6,7 +6,7 @@
 
 ## 解決と同一性
 
-- `std:`で始まるimportを標準モジュールとして分類し、現在は完全一致の`std:ffi`・`std:draw`・`std:draw::space`・`std:gui`・`std:bytes`・`std:option`・`std:result`・`std:runtime`・`std:io`・`std:db`・`std:db::run`・`std:env`・`std:num`・`std:num::float`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run`・`std:net::tcp`・`std:net::tcp::server`を認識します。未知の識別子は診断し、ファイル読取りへフォールバックしません。
+- `std:`で始まるimportを標準モジュールとして分類し、現在は完全一致の`std:ffi`・`std:draw`・`std:draw::space`・`std:draw::batch`・`std:gui`・`std:bytes`・`std:option`・`std:result`・`std:runtime`・`std:io`・`std:db`・`std:db::run`・`std:env`・`std:num`・`std:num::float`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run`・`std:net::tcp`・`std:net::tcp::server`を認識します。未知の識別子は診断し、ファイル読取りへフォールバックしません。
 - 相対`.ceru`パスの解決規則は維持します。標準モジュールのための環境変数・検索パス・ネットワーク取得・一般的なパッケージ管理は追加しません。
 - 1コンパイルにつき各標準モジュールを一度だけ登録し、別名や別ファイルからのimportでも同じ型定義へ解決します。公開型は通常の構造体・enumであり、backendごとの専用型を作りません。
 - `modules::from_source`はメモリ中のソースと同梱標準モジュールだけを解決します。相対ファイルimportは明示的に拒否します。compile(&str)・compile_to_ir(&str)はこの処理を使い、暗黙のファイルI/Oを導入しません。単独のSourceFileを受けるcompile_source系は従来どおりimportを解決せず、標準ソースを含むSourceMapが必要な場合はmodules::from_sourceを使います。
@@ -66,6 +66,10 @@ arg_count／arg／Argumentの宣言を同梱し、同じSourceMap・名前解決
 ## std:draw / std:draw::space
 
 `std:draw` は点や座標変換を計算し、図形を1画面ずつ送ります。`std:draw::space` はカメラの前で線と三角形を切り、平面へ投影して `std:draw` で描きます。[2D と 3D の実行例](../../examples/gui/README.md)
+
+## std:draw::batch
+
+[波面](../../examples/gallery/waves.ceru)は1行140命令を順番に送ります。`submit` は最大256命令を検査します。[転送の手順](gui.ja.md)
 
 ## std:gui
 

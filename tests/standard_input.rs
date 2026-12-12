@@ -643,3 +643,38 @@ fn gui_projects_clipped_geometry_before_emitting_a_frame() {
         );
     }
 }
+
+#[test]
+fn gui_batches_preserve_wire_order_and_reject_invalid_rows_atomically() {
+    let source = r#"import "std:draw" as d;
+        import "std:draw::batch" as b;
+        import "std:draw::space" as s;
+        p: d::Point = d::point(-1000000, 0);
+        q: d::Point = d::point(2, 9);
+        v: s::Vertex = s::vertex(0,0,-1000);
+        r: d::Point = d::cubic(q, q, q, q, 2, 4);
+        color: i64 = s::diffuse(v, v, 0, 16777215);
+        row: [b::Shape] = array_copy([b::disc(p, 0, color), b::opacity(0),
+            b::segment(p, q, 1, 0), b::facet(p, q, r, d::mix(0, color, 50))]);
+        bad: [b::Shape] = array_copy([row[0], b::opacity(101)]);
+        print(b::submit(borrow bad));
+        print(b::submit(borrow row));
+        d::circle(p.x,p.y,0,16777215);
+        d::opacity(0);
+        d::stroke(p,q,1,0);
+        d::triangle(p.x,p.y,q.x,q.y,q.x,q.y,8355711);"#;
+    let hir = modules::from_source(source).unwrap().to_ir().unwrap();
+    for route in 0..4 {
+        for limit in [0, 100] {
+            let (mut input, mut output, _) = connections(b"", None, false, limit, false);
+            execute(route, &hir, &mut input, &mut output).unwrap();
+            let bytes = output.into_inner().bytes;
+            let text = std::str::from_utf8(&bytes)
+                .unwrap()
+                .strip_prefix("false\n")
+                .unwrap();
+            let (batch, direct) = text.split_once("true\n").unwrap();
+            assert_eq!(batch, direct);
+        }
+    }
+}

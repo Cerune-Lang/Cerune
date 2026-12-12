@@ -287,6 +287,11 @@ impl Window {
                         WM_KEYDOWN => match msg.wParam as u16 {
                             VK_TAB => push(Input::Tab(GetKeyState(VK_SHIFT as i32) < 0)),
                             VK_RETURN => push(Input::Enter),
+                            VK_HOME => push(Input::Home),
+                            VK_END => push(Input::End),
+                            VK_DELETE => push(Input::Delete),
+                            VK_PRIOR => push(Input::Page(true)),
+                            VK_NEXT => push(Input::Page(false)),
                             VK_BACK => push(Input::Back),
                             VK_LEFT..=VK_DOWN => {
                                 push(Input::Arrow(msg.wParam as i32 - VK_LEFT as i32 + 1))

@@ -1,0 +1,72 @@
+import "std:draw" as d;
+import "std:draw::batch" as b;
+import "std:gui" as ui;
+
+// Compare five warm runs of the same replay, in milliseconds.
+fn chart(night: bool, title: string) -> void {
+    mut ink: i64 = d::rgb(19,53,77);
+    mut panel: i64 = d::rgb(255,255,255);
+    if night { ink = d::rgb(224,243,255); panel = d::rgb(23,50,78); }
+    one: [i64; 5] = [2871,2769,2824,2863,2842];
+    many: [i64; 5] = [981,929,923,925,934];
+    d::canvas(0,640,300,"38 wave frames. Individual median 2842 ms. Batched median 929 ms.");
+    d::rounded(0,0,640,300,18,panel);
+    d::text(22,34,18,title,ink);
+    d::text(22,65,14,"Windows x64   /   38 frames   /   ms",ink);
+    mut bars: [b::Shape] = array_repeat::<b::Shape>(b::opacity(100),10);
+    for (mut i: i64 = 0; i < 5; i = i+1) {
+        y: i64 = 96+i*35;
+        bars[i*2] = b::segment(d::point(32,y),d::point(32+one[i]/5,y),10,d::rgb(67,139,211));
+        bars[i*2+1] = b::segment(d::point(32,y+12),d::point(32+many[i]/5,y+12),10,d::rgb(31,178,158));
+    }
+    if !b::submit(borrow bars) { ui::end(); return; }
+    d::circle(33,275,6,d::rgb(67,139,211));
+    d::text(48,280,15,"Individual    2842",ink);
+    d::circle(258,275,6,d::rgb(31,178,158));
+    d::text(273,280,15,"Batch    929",ink);
+    d::end();
+}
+
+fn main() -> void {
+    ui::begin("Studio",0,1,2);
+    ui::load_setting(9,"studio.night",0);
+    ui::present();
+    pref: ui::Event = ui::next_event();
+    if pref.kind != ui::SETTING { return; }
+    mut night: bool = pref.x == 1;
+    mut title: string = "Wave replay";
+    mut status: string = "Enter a short caption, then press Enter.";
+    while true {
+        if night { ui::begin("Studio",d::rgb(9,28,49),d::rgb(221,237,251),d::rgb(110,205,250)); }
+        else { ui::begin("Studio",d::rgb(234,244,251),d::rgb(19,53,77),d::rgb(26,94,168)); }
+        ui::row("themes");
+        ui::choice(1,"Day",!night);
+        ui::choice(2,"Night",night);
+        ui::button(3,"Save theme");
+        ui::end();
+        chart(night,title);
+        ui::input(4,"Caption");
+        ui::label(status);
+        ui::button(5,"Close");
+        ui::present();
+        e: ui::Event = ui::next_event();
+        if e.kind == ui::CLOSE || e.kind == ui::INVALID || e.id == 5 { return; }
+        if e.id == 1 || e.id == 2 { night = e.id == 2; status = "Preview"; }
+        if e.id == 4 {
+            if byte_len(e.text) > 24 { status = "Use at most 24 UTF-8 bytes."; }
+            else { title = e.text; status = "Caption updated"; }
+        }
+        if e.id == 3 {
+            mut value: i64 = 0;
+            if night { value = 1; }
+            ui::begin("Studio",0,1,2);
+            ui::save_setting(9,"studio.night",value);
+            ui::present();
+            result: ui::Event = ui::next_event();
+            if result.kind != ui::SETTING { return; }
+            status = "Check the settings path.";
+            if result.y == ui::OK { status = "Saved"; }
+            if result.y == ui::DISABLED { status = "Choose a settings file with --settings."; }
+        }
+    }
+}

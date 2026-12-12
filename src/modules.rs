@@ -322,6 +322,7 @@ fn visit(
                     | "std:gui"
                     | "std:draw"
                     | "std:draw::space"
+                    | "std:draw::batch"
                     | "std:ffi"
                     | "std:bytes"
                     | "std:option"
@@ -375,6 +376,9 @@ fn visit(
                     "std:process" => ("std:process", include_str!("standard/process.ceru")),
                     "std:fs::bytes" => ("std:fs::bytes", include_str!("standard/fs_bytes.ceru")),
                     "std:fs" => ("std:fs", include_str!("standard/fs.ceru")),
+                    "std:draw::batch" => {
+                        ("std:draw::batch", include_str!("standard/draw_batch.ceru"))
+                    }
                     "std:draw::space" => {
                         ("std:draw::space", include_str!("standard/draw_space.ceru"))
                     }

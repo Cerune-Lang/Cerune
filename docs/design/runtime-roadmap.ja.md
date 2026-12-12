@@ -6,13 +6,14 @@
 
 [Repolarium](https://github.com/Cerune-Lang/Repolarium) は NUL 区切りの Git レコードを読みます。[Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) は ELF の先頭を確認し、文字列表の中でシンボル名の終端を探します。どちらも借りた範囲の先頭を0とするので、[同じ2関数](../../src/standard/bytes.ceru)を `std:bytes` として同梱しました。[検索例](../../examples/repolarium/search.ceru) は `--array-heap-limit 0` で動きます。
 
-## v0.8.0 の 18 モジュール
+## v0.9.0 の 22 モジュール
 
 表では `std:` を省略しています。[仮想ソースの解決規則](standard-modules.ja.md)と各操作の設計書で、利用できる実行経路を確認できます。
 
 | 使い方 | モジュール | 確認できること |
 | --- | --- | --- |
 | 結果を調べる | `option`, `result`, `runtime` | [対応する式の失敗](runtime-diagnostics.ja.md)を理由と位置で調べる。停止までの出力や確定済みの更新は残る。 |
+| 描く | `draw`, `draw::space`, `draw::batch`, `gui` | [画面と入力](gui.ja.md)を再生し、同じ表示先で画素を照合する。 |
 | バイト列を検索する | `bytes` | 借りた範囲の先頭と一致するか、最初に一致する位置はどこかを調べる。 |
 | C 関数を呼ぶ | `ffi` | [登録先](c-ffi.ja.md)を名前で選び、成否、処理数、解放結果を読む。 |
 | 値を読む | `string`, `num`, `num::float` | UTF-8 のバイトと Unicode スカラー値を数え、整数と浮動小数点数を読む。 |
