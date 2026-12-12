@@ -159,7 +159,56 @@ fn all_self_contained_examples_preserve_semantic_ir() {
         out
     }
     fn semantic_text(program: &crate::ir::Program) -> String {
-        crate::ir::text::emit(program)
+        use crate::ir::{ExprKind, FieldValueOrigin};
+        // Formatting moves the failing expression. Verify the generated Stop against
+        // its own program before comparing the two programs by operation ID.
+        let mut spans = std::collections::HashMap::new();
+        crate::ir::visit_program(
+            program,
+            &mut |e| {
+                spans.insert(e.id.0 as i128, e.span);
+            },
+            &mut |_| {},
+        );
+        let mut normalized = program.clone();
+        crate::ir::visit_program_mut(
+            &mut normalized,
+            &mut |e| {
+                let ExprKind::Construct { fields, .. } = &mut e.kind else {
+                    return;
+                };
+                let [code, node, source, start, end] = fields.as_mut_slice() else {
+                    return;
+                };
+                if !matches!(code.origin, FieldValueOrigin::Generated { .. })
+                    || [
+                        code.name.as_str(),
+                        node.name.as_str(),
+                        source.name.as_str(),
+                        start.name.as_str(),
+                        end.name.as_str(),
+                    ] != ["code", "node_id", "source_id", "byte_start", "byte_end"]
+                    || !matches!(&code.value.kind, ExprKind::String(name) if !name.is_empty())
+                {
+                    return;
+                }
+                let ExprKind::Integer(id) = node.value.kind else {
+                    panic!("expected a Stop node ID")
+                };
+                let span = spans[&id];
+                assert_eq!(e.span, span);
+                assert_eq!(
+                    source.value.kind,
+                    ExprKind::Integer(span.source_id().index() as i128)
+                );
+                assert_eq!(start.value.kind, ExprKind::Integer(span.start() as i128));
+                assert_eq!(end.value.kind, ExprKind::Integer(span.end() as i128));
+                start.value.kind = ExprKind::Integer(0);
+                end.value.kind = ExprKind::Integer(0);
+            },
+            &mut |_| {},
+        );
+        crate::ir::text::emit(&normalized)
             .lines()
             .map(|line| {
                 if line.starts_with(';') || line.starts_with("  array-length ") {
