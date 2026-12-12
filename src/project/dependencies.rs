@@ -11,6 +11,7 @@ use std::{
 };
 
 pub(super) mod git_archive;
+pub(super) mod graph;
 pub(super) use lock::digest;
 mod bundle;
 pub(super) mod catalog;

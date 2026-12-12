@@ -122,7 +122,7 @@ impl ProjectInput for Recorder<'_> {
     }
 }
 
-fn locations(
+pub(super) fn locations(
     paths: &BTreeMap<String, super::ResolvedDependency>,
 ) -> io::Result<BTreeMap<String, String>> {
     paths

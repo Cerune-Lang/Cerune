@@ -222,6 +222,36 @@ cerune project run report --manifest Cerune.locked.toml --allow-read . --source-
 
 The program prints `68` when both digests match. Use `--dependency-lock-sha256` with `lock-dependencies = true`. A change to `Cerune.lock` alone causes the check to fail before the application starts.
 
+Project records use `/` in file names such as `src/counter.ceru`. If an older Windows record used `\`, obtain the new digest with `project check --sources`. The digest covers the exact UTF-8 bytes, so changing LF to CRLF changes it.
+
+### Follow imports from an entry file
+
+`project graph` shows the files loaded for one registered target and where each `import` leads. The compiler uses the read grant, dependency resolution and type checks of `project run`, then exits before executing the application. Run these examples from the repository root.
+
+```sh
+cerune project graph report --manifest examples/project_dependencies/Cerune.locked.toml --allow-read examples/project_dependencies
+cerune project graph packet-store --manifest examples/sqlite/Cerune.toml --allow-read examples/sqlite
+```
+
+The [temperature converter](../../examples/project_dependencies/src/main.ceru) starts at `#1`. The name `units` comes from `Cerune.locked.toml`. File `#2` imports `scale.ceru` from its own directory.
+
+```text
+#1 src/main.ceru
+   └─ pkg:units::degrees → #2 packages/temperature/src/degrees.ceru
+                             └─ scale.ceru → #3 packages/temperature/src/scale.ceru
+```
+
+In [packet storage](../../examples/sqlite/app/tcp_blob.ceru), both the entry and `std:db::run` import `std:db`. The two lines `#1 -> #3` and `#4 -> #3` point to the same standard module. You can inspect this example without configuring a database or a TCP connection.
+
+Append `--json` for a `cerune-project-graph-v1` report.
+
+| Field | How to read it |
+| --- | --- |
+| `entry`, `sources` | Entry source ID and the target's file list and hashes from `check --sources`. A single file with no imports or public declarations uses ID 0. |
+| `imports` | One entry per declaration in source load order, then declaration order. `from` and `to` are source IDs. Each entry records `path`, `alias`, `public` and the declaration's UTF-8 byte range `[byte_start, byte_end)`. |
+| `packages` | The root is `.`. Each package lists its version, dependency aliases and destinations, manifest digest and source IDs. An unused dependency has empty `source_ids`. Git revisions and archive hashes appear where applicable. |
+| `catalog_selections` | Requested range, selected version and file for each catalog dependency. Locked projects use the recorded selection. |
+
 ## Run an application by name
 
 ```sh

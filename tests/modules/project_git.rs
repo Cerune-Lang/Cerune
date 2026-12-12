@@ -140,6 +140,10 @@ fn pinned_git_archive_runs_offline_after_relocation_and_detects_changes() {
     ok(lock());
     let record: serde_json::Value =
         serde_json::from_slice(&fs::read(moved.0.join("Cerune.lock")).unwrap()).unwrap();
+    let graph = super::project_graph::graph(&moved, "report");
+    assert_eq!(graph["packages"]["units.tar"]["git_revision"], rev);
+    assert_eq!(graph["packages"]["units.tar"]["archive_sha256"], hash);
+    assert!(!graph.to_string().contains(URL));
     assert_eq!(record["git"]["units.tar"], receipt["git"]);
     assert_eq!(ok(run()), "68\n");
     ok(moved.cli(

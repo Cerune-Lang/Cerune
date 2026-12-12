@@ -25,8 +25,20 @@ pub trait ProjectInput {
     }
 }
 
+/// One import declaration, with the SourceIds selected by the module loader.
+#[derive(Debug, serde::Serialize)]
+pub struct ResolvedImport {
+    pub from: usize,
+    pub to: usize,
+    pub path: String,
+    pub alias: String,
+    pub public: bool,
+    pub byte_start: usize,
+    pub byte_end: usize,
+}
+
 #[derive(Clone, Copy)]
-pub(super) enum ProjectRoot {
+pub(crate) enum ProjectRoot {
     Executable,
     Library,
 }
@@ -51,18 +63,24 @@ impl<'a> ProjectChecker<'a> {
     }
 
     pub fn load_library(&mut self, entry: &Path) -> Result<super::Compilation, String> {
-        self.load_root(entry, ProjectRoot::Library)
+        self.load_root(entry, ProjectRoot::Library, None)
     }
 
     pub fn load_checked(&mut self, entry: &Path) -> Result<super::Compilation, String> {
-        self.load_root(entry, ProjectRoot::Executable)
+        self.load_root(entry, ProjectRoot::Executable, None)
     }
 
-    fn load_root(&mut self, entry: &Path, root: ProjectRoot) -> Result<super::Compilation, String> {
+    pub(crate) fn load_root(
+        &mut self,
+        entry: &Path,
+        root: ProjectRoot,
+        imports: Option<&mut Vec<ResolvedImport>>,
+    ) -> Result<super::Compilation, String> {
         let c = load_file(
             entry,
             SourceAccess::Project(self.files, root),
             &mut self.budget,
+            imports,
         )
         .map_err(|e| e.render())?;
         crate::semantic::check(&c.program).map_err(|e| c.render(&e))?;

@@ -168,10 +168,10 @@ pub(in crate::project) fn publish(directory: &Path, files: &[String]) -> io::Res
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Pin {
-    catalog: String,
-    require: String,
-    release: CatalogRelease,
+pub struct Pin {
+    pub catalog: String,
+    pub require: String,
+    pub release: CatalogRelease,
 }
 
 struct Request {

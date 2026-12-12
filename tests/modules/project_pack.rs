@@ -112,6 +112,17 @@ fn public_libraries_and_transitive_sources_travel_together() {
         serde_json::from_slice(&fs::read(app.0.join("Cerune.lock")).unwrap()).unwrap();
     assert_eq!(lock["dependencies"]["units"], lock["dependencies"]["copy"]);
     let base = lock["dependencies"]["units"].as_str().unwrap();
+    let graph = super::project_graph::graph(&app, "report");
+    assert_eq!(graph["packages"][base]["archive_sha256"], hash);
+    assert_eq!(graph["packages"]["."]["dependencies"], lock["dependencies"]);
+    assert_eq!(graph["imports"][0]["to"], graph["imports"][1]["to"]);
+    assert_eq!(
+        graph["packages"][base]["source_ids"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
     assert_eq!(lock["source_packages"][base], hash);
     assert_eq!(lock["sources"].as_object().unwrap().len(), 3);
     let run = || {
@@ -534,6 +545,12 @@ fn catalog_chooses_one_version_across_the_root_and_a_dependency() {
         "1.2.3"
     );
     fs::remove_file(vendor.join("index.json")).unwrap();
+    let graph = super::project_graph::graph(&app, "report");
+    assert_eq!(graph["catalog_selections"], data["catalog_selections"]);
+    assert_eq!(
+        graph["packages"]["."]["dependencies"]["direct"],
+        graph["packages"]["packages/temperature"]["dependencies"]["inner"]
+    );
     assert_eq!(ok(run()), "68\n68\n");
     let catalog: Value =
         serde_json::from_slice(&fs::read(packages.0.join("index.json")).unwrap()).unwrap();

@@ -324,6 +324,47 @@ impl Build {
     }
 }
 
+#[cfg(any(unix, windows))]
+fn graph(args: &[String], json: bool) -> Result<(), String> {
+    const USAGE: &str = "usage: cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]";
+    let [name, flag, manifest, allow, grant] = args else {
+        return Err(USAGE.into());
+    };
+    if flag != "--manifest" || allow != "--allow-read" || manifest.is_empty() || grant.is_empty() {
+        return Err(USAGE.into());
+    }
+    let graph = cerune_lang::project::project_graph(Path::new(manifest), Path::new(grant), name)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&graph).map_err(|e| e.to_string())?
+        );
+        return Ok(());
+    }
+    println!(
+        "{} / {} ({}) -> #{}",
+        graph.project, graph.target, graph.kind, graph.entry
+    );
+    for (path, package) in &graph.packages {
+        let version = package.version.as_deref().unwrap_or("-");
+        println!("package {path}  {} {version}", package.name);
+        for (alias, dependency) in &package.dependencies {
+            println!("  {alias} -> {dependency}");
+        }
+    }
+    for file in &graph.sources.files {
+        println!("#{} {}", file.id, file.name);
+    }
+    for edge in &graph.imports {
+        let visibility = if edge.public { "pub " } else { "" };
+        println!(
+            "#{} -> #{}  {visibility}import {:?} as {}  [{}..{}]",
+            edge.from, edge.to, edge.path, edge.alias, edge.byte_start, edge.byte_end
+        );
+    }
+    Ok(())
+}
+
 pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     let args = args
         .map(|arg| {
@@ -421,6 +462,12 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     };
     if args.first().is_some_and(|s| s == "plan") {
         return plan(&args[1..], json);
+    }
+    if args.first().is_some_and(|s| s == "graph") {
+        #[cfg(any(unix, windows))]
+        return graph(&args[1..], json);
+        #[cfg(not(any(unix, windows)))]
+        return Err("project graph requires a supported host filesystem".into());
     }
     if args.first().is_some_and(|s| s == "release") {
         #[cfg(any(unix, windows))]

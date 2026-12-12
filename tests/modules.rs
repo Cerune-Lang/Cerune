@@ -72,6 +72,9 @@ mod project_pack;
 #[path = "modules/project_dependencies.rs"]
 mod project_dependencies;
 
+#[path = "modules/project_graph.rs"]
+mod project_graph;
+
 #[path = "modules/project_check.rs"]
 mod project_check;
 

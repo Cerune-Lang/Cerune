@@ -101,10 +101,20 @@ async function test(root, cerune, curl) {
     await cli('catalog', '--allow-read', '.', '-o', 'temperature-catalog.json', 'temperature.cerupkg');
     await cli('lock', '--manifest', 'Cerune.toml', '--allow-read', '.', '-o', 'Cerune.lock');
     await fs.unlink(inWorkspace('temperature-catalog.json'));
+    const graph = JSON.parse((await cli('graph', 'report', '--manifest', 'Cerune.toml', '--allow-read', '.', '--json')).stdout);
+    const location = graph.packages['.'].dependencies.units;
+    assert.equal(graph.catalog_selections.units.release.sha256, graph.packages[location].archive_sha256);
+    assert.equal(graph.catalog_selections.units.release.package, 'temperature');
+    assert.equal(graph.imports[0].path, 'pkg:units::degrees');
+    assert.ok(graph.packages[location].source_ids.includes(graph.imports[0].to));
     const checked = await cli('test', '--manifest', 'Cerune.toml', '--tests', 'Cerune.test.toml', '--allow-read', '.', '--json');
     const report = JSON.parse(checked.stdout);
     const runs = report.tests['room-temperature'].runs;
     assert.deepEqual(runs.map(r => r.route), ['hir', 'mir', 'ssa', 'vm']);
+    for (const { result } of runs) {
+        assert.equal(result.source_sha256, graph.sources.source_sha256);
+        assert.equal(result.dependency_lock_sha256, graph.sources.dependency_lock_sha256);
+    }
     assert.ok(runs.every(r => r.result.status === 'PASS'));
     assert.equal((await cli('run', 'report', '--manifest', 'Cerune.toml', '--allow-read', '.')).stdout, '68\n');
 }

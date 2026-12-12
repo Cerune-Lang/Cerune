@@ -87,6 +87,36 @@ cerune project run report --manifest Cerune.locked.toml --allow-read . --source-
 
 両方が一致すると `68` を表示します。`--dependency-lock-sha256` は `lock-dependencies = true` のプロジェクトで使えます。`Cerune.lock` だけが変わっても、指定した値と異なればアプリを起動する前に止まります。
 
+プロジェクト内のファイル名は `src/counter.ceru` のように `/` で記録します。Windows で以前の記録に `\` が含まれる場合、`project check --sources` で SHA-256 を取り直してください。本文は改行も含めた UTF-8 バイト列で比較するため、LF を CRLF に変えると値が変わります。
+
+### 入口から import をたどる
+
+`project graph` は登録名を1つ指定して、その入口から読み込んだファイルと、各 `import` が指す先を表示します。コンパイラは `project run` と同じ読取り許可・依存の解決規則・型検査を使い、結果を表示して終了します。次の例はリポジトリのルートで実行します。
+
+```sh
+cerune project graph report --manifest examples/project_dependencies/Cerune.locked.toml --allow-read examples/project_dependencies
+cerune project graph packet-store --manifest examples/sqlite/Cerune.toml --allow-read examples/sqlite
+```
+
+[温度変換](../../examples/project_dependencies/src/main.ceru)の入口は `#1` です。`units` は `Cerune.locked.toml` で指定した依存名です。`#2` の中の `scale.ceru` は `#2` と同じディレクトリから読み込みます。
+
+```text
+#1 src/main.ceru
+   └─ pkg:units::degrees → #2 packages/temperature/src/degrees.ceru
+                             └─ scale.ceru → #3 packages/temperature/src/scale.ceru
+```
+
+[パケット保存](../../examples/sqlite/app/tcp_blob.ceru)では、入口と `std:db::run` の両方が `std:db` を読み込みます。出力の `#1 -> #3` と `#4 -> #3` から、両者が同じ標準モジュールを使うことが分かります。DB や TCP の接続設定は不要です。
+
+末尾に `--json` を加えると `cerune-project-graph-v1` を取得できます。
+
+| 項目 | 読み方 |
+| --- | --- |
+| `entry`、`sources` | 入口のソース ID と `check --sources` で得られる対象のファイル一覧・SHA-256。単一ファイルで import も pub もないとき、入口は 0 |
+| `imports` | 読み込んだファイル順、各ファイルの宣言順に並ぶ。`from` と `to` はソース ID。`path`、`alias`、`public` と、宣言の UTF-8 バイト範囲 `[byte_start, byte_end)` を記録 |
+| `packages` | `.` がこのプロジェクト。各パッケージの版、依存名と解決先、設定の SHA-256、該当するソース ID を記録。選んだ入口から使わない依存の `source_ids` は空。Git のコミットとアーカイブの SHA-256 は該当時に記録 |
+| `catalog_selections` | 一覧から選んだパッケージごとの要求範囲、確定した版とファイル。依存を固定した場合はロックの記録を使用 |
+
 ### ライブラリを登録する
 
 [温度変換の例](../../examples/project_library/Cerune.toml)では、`degrees` を `kind = "library"` として登録しています。`project check` は、まだアプリから呼ばれていないライブラリも型検査します。同じプロジェクトのアプリは相対 import で `pub fn fahrenheit` を呼べます。`examples/project_library` に移動して次のコマンドを実行すると、摂氏20度を華氏に換算して `68` を表示します。

@@ -15,7 +15,9 @@ mod declarations;
 pub use declarations::FunctionDeclaration;
 mod limits;
 mod project;
-pub use project::{ProjectChecker, ProjectInput};
+#[cfg(any(unix, windows))]
+pub(crate) use project::ProjectRoot;
+pub use project::{ProjectChecker, ProjectInput, ResolvedImport};
 mod resolve;
 pub use limits::LoadLimits;
 use limits::SourceBudget;
@@ -160,6 +162,7 @@ pub fn load_with_limits(entry: &Path, limits: LoadLimits) -> Result<Compilation,
         entry,
         SourceAccess::Standalone,
         &mut SourceBudget::new(limits),
+        None,
     )
 }
 
@@ -190,6 +193,7 @@ fn load_file(
     entry: &Path,
     access: SourceAccess<'_>,
     budget: &mut SourceBudget,
+    imports: Option<&mut Vec<ResolvedImport>>,
 ) -> Result<Compilation, LoadError> {
     let mut sources = SourceMap::new();
     let mut entry_id = None;
@@ -231,6 +235,23 @@ fn load_file(
         let mut paths = HashMap::from([(units[0].path.clone(), 0)]);
         visit(0, &mut units, &mut paths, &mut sources, 0, access, budget)?;
         let (program, declarations) = resolve::resolve(&units, &sources)?;
+        if let Some(imports) = imports {
+            // Source order is stable even when several aliases resolve to one file.
+            for unit in &units {
+                for import in &unit.module.imports {
+                    let target = unit.imports[&import.alias].target;
+                    imports.push(ResolvedImport {
+                        from: unit.id.index(),
+                        to: units[target].id.index(),
+                        path: import.path.clone(),
+                        alias: import.alias.clone(),
+                        public: import.public,
+                        byte_start: import.span.start(),
+                        byte_end: import.span.end(),
+                    });
+                }
+            }
+        }
         Ok((program, declarations, true))
     })();
     match result {
@@ -479,7 +500,14 @@ fn visit(
                 Diagnostic::new(format!("cannot import `{}`: {e}", import.path), import.span)
             })?;
             // リンク名側の親へ結び付けず、診断も実際に読んだファイルを指します。
-            let name = path.to_string_lossy().into_owned();
+            // Keep the OS path for opening the file and resolving its imports.
+            // Project records hash the portable name used in the manifest and lock.
+            let name = match access {
+                SourceAccess::Project(..) if std::path::MAIN_SEPARATOR != '/' => path
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/"),
+                _ => path.to_string_lossy().into_owned(),
+            };
             let id = sources.add(name, text);
             let module = parser::parse_module(lexer::lex_source(sources.get(id).unwrap())?)?;
             if matches!(access, SourceAccess::Project(..)) {

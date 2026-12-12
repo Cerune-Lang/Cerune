@@ -101,7 +101,7 @@ impl GitSource {
 }
 
 #[cfg(any(unix, windows))]
-pub use dependencies::catalog::CatalogRelease;
+pub use dependencies::catalog::{CatalogRelease, Pin as CatalogSelection};
 #[cfg(any(unix, windows))]
 pub const PACKAGE_CATALOG_LIMIT: u64 = MAX_BYTES;
 #[cfg(any(unix, windows))]
@@ -209,6 +209,8 @@ pub fn identifier(value: &str) -> bool {
 #[cfg(any(unix, windows))]
 mod dependencies;
 #[cfg(any(unix, windows))]
+pub use dependencies::graph::{PackageInfo, ProjectGraph, project_graph};
+#[cfg(any(unix, windows))]
 mod files;
 
 mod checked;
@@ -254,17 +256,31 @@ fn check_all(
     let files = authorized_files(manifest, grant, &list)?;
     let mut checker = crate::modules::ProjectChecker::new(&files);
     for (name, target) in &list.targets {
-        let entry = Path::new(&target.entry);
-        let mut source = if target.kind == "library" {
-            checker.load_library(entry)
-        } else {
-            checker.load_checked(entry)
-        }
-        .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
-        source.dependency_lock_sha256 = files.lock_sha256.clone();
+        let source = check_one(&mut checker, name, target, &files, None)?;
         record(name, &source);
     }
     Ok(list)
+}
+
+#[cfg(any(unix, windows))]
+fn check_one(
+    checker: &mut crate::modules::ProjectChecker<'_>,
+    name: &str,
+    target: &Target,
+    files: &dependencies::ProjectSources,
+    imports: Option<&mut Vec<crate::modules::ResolvedImport>>,
+) -> Result<crate::modules::Compilation, String> {
+    use crate::modules::ProjectRoot;
+    let root = if target.kind == "library" {
+        ProjectRoot::Library
+    } else {
+        ProjectRoot::Executable
+    };
+    let mut source = checker
+        .load_root(Path::new(&target.entry), root, imports)
+        .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
+    source.dependency_lock_sha256 = files.lock_sha256.clone();
+    Ok(source)
 }
 
 #[cfg(any(unix, windows))]
@@ -409,15 +425,7 @@ impl TargetList {
             .ok_or_else(|| format!("unknown project target: {name}"))?;
         let files = authorized_files(manifest, grant, self)?;
         let mut checker = crate::modules::ProjectChecker::new(&files);
-        let entry = Path::new(&target.entry);
-        let mut compilation = if target.kind == "library" {
-            checker.load_library(entry)
-        } else {
-            checker.load_checked(entry)
-        }
-        .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
-        compilation.dependency_lock_sha256 = files.lock_sha256;
-        Ok(compilation)
+        check_one(&mut checker, name, target, &files, None)
     }
 
     #[cfg(not(any(unix, windows)))]
