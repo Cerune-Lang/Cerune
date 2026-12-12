@@ -1,7 +1,7 @@
 use cerune_lang::codegen::x86_64::Target;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
 pub(super) struct Candidate {
@@ -83,6 +83,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
         .as_array()
         .ok_or("missing required run results")?
         .iter();
+    let mut sources = BTreeMap::new();
     let mut cases = BTreeSet::new();
     for case in required {
         let name = case["case"].as_str().ok_or("missing required case name")?;
@@ -143,6 +144,18 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
             }
             let run = runs.next().ok_or("incomplete verification receipt")?;
             let result = &run["result"];
+            let target = case["target"]
+                .as_str()
+                .ok_or("missing required test target")?;
+            let source = result["source_sha256"]
+                .as_str()
+                .filter(|s| is_digest(s))
+                .ok_or("invalid required source SHA-256")?;
+            if *sources.entry(target).or_insert(source) != source {
+                return Err(format!(
+                    "inconsistent source SHA-256 for {target} during {name} on {route}"
+                ));
+            }
             let origin: Option<crate::project::runner::StopOrigin> =
                 serde_json::from_value(result["stop_origin"].clone())
                     .map_err(|e| format!("invalid stop origin for {name} on {route}: {e}"))?;
@@ -166,7 +179,6 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
                 || result.get("first_difference") != Some(&Value::Null)
                 || result["dependency_lock_sha256"]
                     != receipt["candidate"]["dependency_lock_sha256"]
-                || !result["source_sha256"].as_str().is_some_and(is_digest)
                 || (case["target"] == c.application && result["source_sha256"] != c.source_sha256)
             {
                 return Err(format!(

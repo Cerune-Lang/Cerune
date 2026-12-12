@@ -112,17 +112,28 @@ pub(super) fn settings(
     Ok((list, plan, digest))
 }
 
+// Passed by the supervisor to a single worker. A new target has no source pin
+// until its first run. The lock is known when the supervisor checks the read grant.
+#[derive(Serialize, Deserialize)]
+struct WorkerInputs<'a> {
+    test_plan_sha256: &'a str,
+    source_sha256: Option<&'a str>,
+    dependency_lock_sha256: Option<&'a str>,
+}
+
 pub fn worker(
     manifest: &Path,
     tests: &Path,
     grant: &Path,
     name: &str,
     route_name: &str,
-    digest: &str,
+    inputs: &str,
 ) -> Result<(), String> {
     let run = || {
+        let expected: WorkerInputs<'_> =
+            serde_json::from_str(inputs).map_err(|_| "invalid test worker inputs")?;
         let (list, plan, current) = settings(manifest, tests)?;
-        if current != digest {
+        if current != expected.test_plan_sha256 {
             return Err("test plan changed before case execution".into());
         }
         let planned = plan.tests.get(name).ok_or("unknown test case")?;
@@ -133,8 +144,23 @@ pub fn worker(
             .find(|r| r.name() == route_name)
             .ok_or("route is not in this case's test plan")?;
         let source = list.load_target(manifest, grant, &planned.case.target)?;
-        let mut outcome = execute::run(&source, &planned.case, *route)?;
-        outcome.source_sha256 = Some(super::source_sha256(&source));
+        let stamp = super::source_sha256(&source);
+        // Use the checked compilation directly. Even the test peer and database
+        // must wait until the inputs match.
+        if source.dependency_lock_sha256.as_deref() != expected.dependency_lock_sha256 {
+            return Err("dependency lock changed before case execution".into());
+        }
+        if let Some(pin) = expected.source_sha256
+            && pin != stamp
+        {
+            return Err(format!(
+                "different sources for target {} before case execution: expected {pin}, loaded {stamp}",
+                planned.case.target
+            ));
+        }
+        let mut outcome = execute::run(&source, &planned.case, *route)
+            .unwrap_or_else(|reason| Outcome::incomplete(Status::Error, reason));
+        outcome.source_sha256 = Some(stamp);
         outcome.dependency_lock_sha256 = source.dependency_lock_sha256;
         Ok(outcome)
     };
@@ -270,6 +296,7 @@ pub(super) struct Workers<'a> {
     digest: &'a str,
     exe: std::path::PathBuf,
     until: Instant,
+    compared: ComparedRuns,
 }
 impl<'a> Workers<'a> {
     pub(super) fn new(
@@ -279,8 +306,12 @@ impl<'a> Workers<'a> {
         digest: &'a str,
         list: &TargetList,
     ) -> Result<Self, String> {
-        list.check_read_grant(manifest, grant)?;
+        let lock = list.checked_dependency_lock(manifest, grant)?;
         Ok(Self {
+            compared: ComparedRuns {
+                dependency_lock: lock,
+                ..ComparedRuns::default()
+            },
             manifest,
             tests,
             grant,
@@ -289,7 +320,28 @@ impl<'a> Workers<'a> {
             until: Instant::now() + SUITE_TIME,
         })
     }
-    pub(super) fn run(&self, name: &str, route: Route, case: &super::testing::Case) -> Outcome {
+    pub(super) fn pin_build(
+        &mut self,
+        application: &str,
+        source: &str,
+        lock: Option<&str>,
+    ) -> Result<(), String> {
+        if self.compared.dependency_lock.as_deref() != lock {
+            return Err("dependency lock differs from native build before required tests".into());
+        }
+        self.compared
+            .sources
+            .insert(application.to_owned(), source.to_owned());
+        Ok(())
+    }
+
+    pub(super) fn run(&mut self, name: &str, route: Route, case: &super::testing::Case) -> Outcome {
+        let mut outcome = self.run_worker(name, route, case);
+        self.compared.check(&case.target, name, &mut outcome);
+        outcome
+    }
+
+    fn run_worker(&self, name: &str, route: Route, case: &super::testing::Case) -> Outcome {
         let start = Instant::now();
         if start >= self.until {
             Outcome::incomplete(
@@ -317,7 +369,14 @@ impl<'a> Workers<'a> {
                 .arg(self.grant)
                 .arg(name)
                 .arg(route.name())
-                .arg(self.digest);
+                .arg(
+                    serde_json::to_string(&WorkerInputs {
+                        test_plan_sha256: self.digest,
+                        source_sha256: self.compared.sources.get(&case.target).map(String::as_str),
+                        dependency_lock_sha256: self.compared.dependency_lock.as_deref(),
+                    })
+                    .expect("worker inputs contain only SHA-256 strings"),
+                );
             supervise(&mut cmd, self.until.min(start + CASE_TIME))
                 .unwrap_or_else(|e| Outcome::incomplete(Status::Error, e.to_string()))
         }
@@ -325,25 +384,22 @@ impl<'a> Workers<'a> {
 }
 
 #[derive(Default)]
-pub(super) struct ComparedRuns {
+struct ComparedRuns {
     stop_origins: BTreeMap<String, StopOrigin>,
     sources: BTreeMap<String, String>,
-    dependency_lock: Option<Option<String>>,
+    dependency_lock: Option<String>,
 }
 
 impl ComparedRuns {
-    pub(super) fn check(&mut self, target: &str, case: &str, outcome: &mut Outcome) {
+    fn check(&mut self, target: &str, case: &str, outcome: &mut Outcome) {
         let Some(stamp) = &outcome.source_sha256 else {
             return;
         };
-        let lock = self
-            .dependency_lock
-            .get_or_insert_with(|| outcome.dependency_lock_sha256.clone());
         let source = self
             .sources
             .entry(target.to_owned())
             .or_insert_with(|| stamp.clone());
-        let reason = if lock != &outcome.dependency_lock_sha256 {
+        let reason = if self.dependency_lock != outcome.dependency_lock_sha256 {
             Some("dependency lock changed between runs")
         } else if source != stamp {
             Some("target sources changed between runs")
@@ -379,10 +435,9 @@ pub fn suite(
     if plan.tests.is_empty() {
         return Err("no registered test cases".into());
     }
-    let workers = Workers::new(manifest, tests, grant, &digest, &list)?;
+    let mut workers = Workers::new(manifest, tests, grant, &digest, &list)?;
     let mut results = BTreeMap::new();
     let mut passed = true;
-    let mut inputs = ComparedRuns::default();
     let filtered = selection.case.is_some() || selection.route.is_some();
     let expanded = filtered || plan.tests.values().any(|p| p.case.routes.is_some());
     let registered_runs: usize = plan
@@ -408,8 +463,7 @@ pub fn suite(
                 continue;
             }
             selected_runs += 1;
-            let mut outcome = workers.run(name, route, &planned.case);
-            inputs.check(&planned.case.target, name, &mut outcome);
+            let outcome = workers.run(name, route, &planned.case);
             case_passed &= outcome.status == Status::Pass;
             if !json {
                 print_outcome(name, planned, route, &outcome, expanded)?;
@@ -523,7 +577,10 @@ mod tests {
             }
         }
         for (first, second) in [(None, Some("a")), (Some("a"), None), (Some("a"), Some("b"))] {
-            let mut inputs = ComparedRuns::default();
+            let mut inputs = ComparedRuns {
+                dependency_lock: first.map(str::to_owned),
+                ..ComparedRuns::default()
+            };
             inputs.check("a", "case-a", &mut observed("code-a", first));
             let mut result = observed("code-b", second);
             inputs.check("b", "case-b", &mut result);

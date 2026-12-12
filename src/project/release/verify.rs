@@ -83,14 +83,17 @@ pub fn run(
         return Err("candidate executable differs from the linked executable SHA-256".into());
     }
 
-    let workers = runner::Workers::new(project, tests, grant, &digest, &targets)?;
+    let mut workers = runner::Workers::new(project, tests, grant, &digest, &targets)?;
     let mut observations = Vec::new();
-    let mut compared = runner::ComparedRuns::default();
+    workers.pin_build(
+        &native.application,
+        source_hash,
+        record["dependency_lock_sha256"].as_str(),
+    )?;
     for name in &native.required_tests {
         let case = &test_plan.tests[name];
         for &route in case.case.planned_routes() {
-            let mut result = workers.run(name, route, &case.case);
-            compared.check(&case.case.target, name, &mut result);
+            let result = workers.run(name, route, &case.case);
             if !result.passed() {
                 return Err(format!(
                     "required case {name} on {}: {}",

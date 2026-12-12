@@ -529,15 +529,45 @@ fn verifies_required_routes_and_replays_native_applications() {
                     .iter()
                     .all(|r| &r["result"]["dependency_lock_sha256"] == hash)
             );
+            let check = || {
+                let out = output(
+                    Command::new(env!("CARGO_BIN_EXE_cerune"))
+                        .current_dir(root)
+                        .args([
+                            "project",
+                            "check",
+                            "--manifest",
+                            "Cerune.toml",
+                            "--allow-read",
+                            ".",
+                            "--sources",
+                            "--json",
+                        ]),
+                    root,
+                );
+                success(&out);
+                let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+                report["sources"]["report"].clone()
+            };
+            let checked = check();
+            assert_eq!(&checked["dependency_lock_sha256"], hash);
+            assert_eq!(checked["source_sha256"], candidate["source_sha256"]);
             let lock = root.join("Cerune.lock");
             let saved = fs::read(&lock).unwrap();
             let mut reformatted = saved.clone();
             reformatted.push(b'\n');
             fs::write(&lock, reformatted).unwrap();
+            let changed = check();
+            assert_eq!(changed["source_sha256"], checked["source_sha256"]);
+            assert_ne!(
+                changed["dependency_lock_sha256"],
+                checked["dependency_lock_sha256"]
+            );
             let stale_lock = verify_project(root, "stale-lock.json", &[]);
             assert!(!stale_lock.status.success());
             assert!(
-                String::from_utf8_lossy(&stale_lock.stderr).contains("dependency lock differs")
+                String::from_utf8_lossy(&stale_lock.stderr)
+                    .contains("dependency lock differs from native build before required tests")
             );
             assert!(!root.join("stale-lock.json").exists());
             fs::write(lock, saved).unwrap();
@@ -654,8 +684,16 @@ fn verifies_required_routes_and_replays_native_applications() {
         reject(&[], "planned project");
         fs::write(built.join("manifest.json"), &build_manifest).unwrap();
         let source = text(root, "app/measure.ceru");
-        fs::write(root.join("app/measure.ceru"), format!("{source}\n")).unwrap();
-        reject(&[], "different sources");
+        // Executing this replacement would report a stdout mismatch instead.
+        fs::write(
+            root.join("app/measure.ceru"),
+            "fn main() -> void { print(999); }",
+        )
+        .unwrap();
+        reject(
+            &[],
+            "different sources for target line-size before case execution",
+        );
         fs::write(root.join("app/measure.ceru"), source).unwrap();
         let mut bytes = fs::read(exe(&built)).unwrap();
         bytes.push(0);
@@ -723,6 +761,29 @@ fn check_package(root: &Path, app: &str, verification: &Value) {
             .success()
     );
     assert_eq!(archive, fs::read(root.join("app.tar.gz")).unwrap());
+    if app == "count" {
+        // The overflow case targets a test entry, not the packaged application.
+        let mut edited = verification.clone();
+        let run = edited["required_runs"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|run| run["case"] == "next-overflow" && run["route"] == "vm")
+            .unwrap();
+        run["result"]["source_sha256"] = "0".repeat(64).into();
+        fs::write(
+            root.join("mixed.json"),
+            serde_json::to_vec(&edited).unwrap(),
+        )
+        .unwrap();
+        let failed = package_command(root, "mixed.json", "mixed.tar.gz");
+        assert!(!failed.status.success());
+        assert!(
+            String::from_utf8_lossy(&failed.stderr)
+                .contains("inconsistent source SHA-256 for count-overflow")
+        );
+        assert!(!root.join("mixed.tar.gz").exists());
+    }
     if app == "count" {
         let mut edited = verification.clone();
         let run = edited["required_runs"]

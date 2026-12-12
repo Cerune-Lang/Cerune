@@ -22,6 +22,8 @@ pub fn source_sha256(source: &Compilation) -> String {
 #[derive(Serialize)]
 pub struct CheckedSources {
     pub source_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dependency_lock_sha256: Option<String>,
     pub files: Vec<CheckedFile>,
 }
 
@@ -67,6 +69,7 @@ impl From<&Compilation> for CheckedSources {
             })
             .collect();
         Self {
+            dependency_lock_sha256: source.dependency_lock_sha256.clone(),
             source_sha256: source_sha256(source),
             files,
         }

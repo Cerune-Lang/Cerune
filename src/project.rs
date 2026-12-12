@@ -255,12 +255,13 @@ fn check_all(
     let mut checker = crate::modules::ProjectChecker::new(&files);
     for (name, target) in &list.targets {
         let entry = Path::new(&target.entry);
-        let source = if target.kind == "library" {
+        let mut source = if target.kind == "library" {
             checker.load_library(entry)
         } else {
             checker.load_checked(entry)
         }
         .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
+        source.dependency_lock_sha256 = files.lock_sha256.clone();
         record(name, &source);
     }
     Ok(list)
@@ -347,7 +348,17 @@ impl TargetList {
     }
     #[cfg(any(unix, windows))]
     pub fn check_read_grant(&self, manifest: &Path, grant: &Path) -> Result<(), String> {
-        authorized_files(manifest, grant, self).map(|_| ())
+        self.checked_dependency_lock(manifest, grant).map(|_| ())
+    }
+
+    /// Verify the read grant and return the digest of the exact lock bytes accepted by the loader.
+    #[cfg(any(unix, windows))]
+    pub fn checked_dependency_lock(
+        &self,
+        manifest: &Path,
+        grant: &Path,
+    ) -> Result<Option<String>, String> {
+        Ok(authorized_files(manifest, grant, self)?.lock_sha256)
     }
 
     pub fn record_dependencies(&self, plan: &mut serde_json::Value) {

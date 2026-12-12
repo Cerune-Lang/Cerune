@@ -451,6 +451,9 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
             } else {
                 for (name, target) in sources {
                     println!("source-sha256\t{name}\t{}", target.source_sha256);
+                    if let Some(lock) = target.dependency_lock_sha256 {
+                        println!("dependency-lock-sha256\t{name}\t{lock}");
+                    }
                     for file in target.files {
                         println!(
                             "  file\t{}\t{}\t{}\t{}",
@@ -612,7 +615,7 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
         directory,
         name,
         route,
-        digest,
+        inputs,
     ] = args
         && action == "--case-worker"
         && manifest == "--manifest"
@@ -625,7 +628,7 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
             Path::new(directory),
             name,
             route,
-            digest,
+            inputs,
         );
     }
     let [action, manifest_flag, project_file, tests_flag, tests_file] = args else {
