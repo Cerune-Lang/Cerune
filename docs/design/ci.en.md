@@ -1,0 +1,72 @@
+# Test ownership and CI timing
+
+[日本語](ci.ja.md) · [Contributing](../../translations/CONTRIBUTING.en.md) · [CI workflow](../../.github/workflows/ci.yml)
+
+## Add a test
+
+```text
+New tests/*.rs target
+  ├─ Linux     Assign one owner. Lean has dedicated jobs.
+  ├─ Windows   Assign a suite or document the exclusion.
+  └─ macOS     Select coverage for both Intel and Apple Silicon.
+                  ↓
+      Check inventory → Run jobs → ci-gate checks every group for success
+```
+
+For example, `native` covers Native object generation. The SQLite tests that commit a write before replying over TCP run in `cross-io` after the other links in that job have finished. On Windows these SQLite tests run one at a time.
+
+1. Assign the target in the [workflow](../../.github/workflows/ci.yml). Add any new top-level job to `ci-gate.needs` too.
+2. Run the checks below. The Linux sanitizer, Windows QBE and macOS WAT suites repeat selected tests with specific tools or instrumentation.
+3. For external tools, inspect setup and execution logs. Compare the Cargo `ignored` count with the names run by dedicated steps.
+
+```sh
+node scripts/check-ci-linux-coverage.cjs
+node scripts/check-ci-windows-coverage.cjs
+node scripts/check-ci-macos-coverage.cjs
+node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/ci-timing.test.cjs
+```
+
+The required checks on `master` are `rust`, `ci-gate` and `Dependency Review`. The PR [distribution workflow](../../.github/workflows/release.yml) checks five compiler targets and two subprocess runtime targets. A release tag also triggers publication.
+
+## Compare durations
+
+Use a GitHub CLI account with read access to Cerune Actions. Give the [timing script](../../scripts/ci-timing.cjs) two CI run IDs for the same event. Every job must have succeeded on the first attempt. The JSON output uses seconds.
+
+```sh
+gh run list --repo Cerune-Lang/Cerune --workflow ci.yml --status success
+node scripts/ci-timing.cjs BEFORE_ID AFTER_ID
+```
+
+| Field | Interpretation |
+| --- | --- |
+| `wall` | Workflow creation to last update, including time waiting to start |
+| `jobSeconds` | Sum of job start-to-finish durations, counting parallel jobs individually |
+| `medianWait` | Median time from job creation to start. The late `ci-gate` job uses its own creation time. |
+| `longest` | Longest running job. Inspect its steps in Actions to locate the cost. |
+
+A new commit to a PR cancels the previous CI run for that PR. Each push to `master` gets its own run. Compare matching job names and record which other workflows ran concurrently.
+
+## Reuse dependencies
+
+Linux, Windows and macOS backend suites use [rust-cache](https://github.com/Swatinem/rust-cache). The `core` job on `master` saves a cache per OS and CPU. Other suites and PRs can restore it. Cerune itself builds from the checked-out source. Check the `Reuse Cargo dependencies` log for a hit or miss.
+
+Ephemeral runners disable incremental Rust builds and retain line numbers. Debug assertions and overflow checks stay enabled. To start a new cache, bump the version in `shared-key` and measure both the first run and the next.
+
+## Measurements for PR #464
+
+Each run included the same 30 jobs. All times are in seconds. The first master run with the new cache keys saves dependencies for subsequent runs.
+
+| Run | Wall | Sum of job times | Median wait | Windows native | Windows cross-io |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [PR #463](https://github.com/Cerune-Lang/Cerune/actions/runs/48973042739) | 1777 | 9229 | 660.5 | 664 | 194 |
+| [PR #464](https://github.com/Cerune-Lang/Cerune/actions/runs/48979850593) | 940 | 7831 | 4.5 | 338 | 279 |
+| [master f195d4cd](https://github.com/Cerune-Lang/Cerune/actions/runs/48976081626) | 1181 | 9046 | 3 | 907 | 151 |
+| [master 8684c491](https://github.com/Cerune-Lang/Cerune/actions/runs/48981657662) | 812 | 8030 | 2 | 310 | 432 |
+
+Other pushes were running during PR #463. Queue times and runner speeds vary. Compare the job totals as well as elapsed time. Read the two Windows columns together because the Native SQLite checks moved to cross-io.
+
+For the two PR runs, compare the Cargo test names in core, native, cross-io and cross-runtime. Passed counts rose from 1,605 to 1,609 on Linux and 1,334 to 1,338 on Windows. One float parsing test became four route tests, and the Native examples and trap cases now run independently. The ignored counts stayed at 20 and 18 respectively.
+
+```sh
+node scripts/ci-timing.cjs 48976081626 48981657662
+```

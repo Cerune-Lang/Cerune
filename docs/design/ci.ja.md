@@ -1,0 +1,72 @@
+# テストの担当と CI の所要時間
+
+[English](ci.en.md) · [開発手順](../../CONTRIBUTING.md) · [CI の定義](../../.github/workflows/ci.yml)
+
+## テストを追加する
+
+```text
+tests/*.rs を追加
+  ├─ Linux     担当を1つ決める。Lean は専用ジョブ
+  ├─ Windows   担当を決めるか、対象外とする理由を記す
+  └─ macOS     Intel と Apple Silicon の両方で試せる範囲を選ぶ
+                  ↓
+      担当表を検査 → 各ジョブを実行 → ci-gate が全グループの成功を確認
+```
+
+たとえば、Native のオブジェクト生成は `native`、生成物を通じて SQLite に書き込み、TCP で返信する試験は `cross-io` が担当します。後者は同じジョブ内の他のリンク処理が終わってから実行します。Windows では SQLite 試験の同時実行数を1に保ちます。
+
+1. [CI の定義](../../.github/workflows/ci.yml)に対象を追加します。新しい最上位ジョブには `ci-gate.needs` への追加も必要です。
+2. 下のコマンドで割当を確認します。Linux のサニタイザー、Windows の QBE、macOS の WAT は専用の設定でも同じ対象を検査します。
+3. 外部ツールが必要な場合はセットアップと実行ログも確認します。Cargo の `ignored` 件数と、専用ステップで実行した試験名を照らし合わせます。
+
+```sh
+node scripts/check-ci-linux-coverage.cjs
+node scripts/check-ci-windows-coverage.cjs
+node scripts/check-ci-macos-coverage.cjs
+node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/ci-timing.test.cjs
+```
+
+`master` の必須チェックは `rust`、`ci-gate`、`Dependency Review` です。PR の[配布試験](../../.github/workflows/release.yml)ではコンパイラ5対象と子プロセス用ランタイム2対象を確認します。正式タグで公開処理まで進みます。
+
+## 所要時間を比較する
+
+GitHub CLI で Cerune の Actions を読める環境を使います。[集計スクリプト](../../scripts/ci-timing.cjs)には、同じイベントで起動し、初回に全ジョブが成功した通常 CI の実行 ID を2つ渡します。結果は秒単位の JSON です。
+
+```sh
+gh run list --repo Cerune-Lang/Cerune --workflow ci.yml --status success
+node scripts/ci-timing.cjs BEFORE_ID AFTER_ID
+```
+
+| 項目 | 読み方 |
+| --- | --- |
+| `wall` | ワークフロー作成から最終更新まで。実行開始を待つ時間も含む |
+| `jobSeconds` | 各ジョブで開始から完了までにかかった秒数の合計。並行していた時間も個別に足す |
+| `medianWait` | 各ジョブの作成から開始までの秒数の中央値。後から作成される `ci-gate` も自身の作成時刻から測る |
+| `longest` | 開始から完了までが最も長いジョブ。個々の処理は Actions のステップで確認する |
+
+同じ PR にコミットを追加すると、以前のコミットで動いている通常 CI は取り消されます。`master` は各 push を検査します。比較にはジョブ名が一致する実行を使い、同時に動いた他のワークフローも記録してください。
+
+## 依存物を再利用する
+
+Linux、Windows、macOS の各テストで [rust-cache](https://github.com/Swatinem/rust-cache) を使います。保存元は `master` の各 OS・CPU の `core` ジョブです。ほかのジョブと PR は読み込む側です。Cerune 本体は作業中のソースからビルドします。再利用の有無は `Reuse Cargo dependencies` のログで確認できます。
+
+使い切りのランナーでは Rust の増分ビルドを切り、行番号を残します。デバッグ時のアサーションとオーバーフロー検査は有効です。キャッシュを作り直す場合は `shared-key` の版を上げ、初回と次回を測ります。
+
+## PR #464 の計測例
+
+各回とも同じ30ジョブを実行しました。単位は秒です。変更後の master で初めて依存物をキャッシュに保存しました。
+
+| 実行 | 全体 | ジョブの合計 | 待ち時間の中央値 | Windows native | Windows cross-io |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [PR #463](https://github.com/Cerune-Lang/Cerune/actions/runs/48973042739) | 1777 | 9229 | 660.5 | 664 | 194 |
+| [PR #464](https://github.com/Cerune-Lang/Cerune/actions/runs/48979850593) | 940 | 7831 | 4.5 | 338 | 279 |
+| [master f195d4cd](https://github.com/Cerune-Lang/Cerune/actions/runs/48976081626) | 1181 | 9046 | 3 | 907 | 151 |
+| [master 8684c491](https://github.com/Cerune-Lang/Cerune/actions/runs/48981657662) | 812 | 8030 | 2 | 310 | 432 |
+
+PR #463 の実行中にはほかの push の検査も動いていました。順番待ちと実行機の速度が毎回異なるため、全体の時間とジョブの合計を併せて見ます。Native の SQLite 試験を cross-io に移した効果は、Windows の右2列を足すと確認できます。
+
+両 PR の core、native、cross-io、cross-runtime で Cargo のテスト名を照合しました。成功件数は Linux が1,605件から1,609件、Windows が1,334件から1,338件になりました。浮動小数点の読取りを HIR・MIR・SSA・VM で1件ずつ実行し、Native のサンプルと異常停止の検査も個別に実行するため、各 OS で4件増えました。ignored の件数は Linux が20件、Windows が18件のままです。
+
+```sh
+node scripts/ci-timing.cjs 48976081626 48981657662
+```

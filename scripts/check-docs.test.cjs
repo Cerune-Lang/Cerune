@@ -19,7 +19,7 @@ test('relative files, directories, encoded names, references, and translations',
     'docs/README.en.md': '[JP](README.md)\n[other](https://github.com/Hokutaka/stelle)\n[anchor](#local)',
     'docs/topic.ja.md': '[EN](topic.en.md)',
     'docs/topic.en.md': '[JA](topic.ja.md)',
-    'src/a.rs': '', 'src/a b.rs': '', 'SECURITY.md': 'Policy',
+    'src/a.rs': '', 'src/a b.rs': '', 'SECURITY.md': '方針', 'translations/SECURITY.en.md': 'Policy',
   });
   assert.deepEqual(check(f.root, f.files).errors, []);
 });
@@ -38,4 +38,12 @@ test('old Cerune URL is rejected without rejecting other projects', t => {
 });
 test('code examples are not mistaken for documentation links', () => {
   assert.deepEqual(destinations('```md\n[x](missing)\n```\n~~~\n[y](missing)\n~~~\n`[z](missing)`\n    [indented](missing)\n![real](image.png)'), ['image.png']);
+});
+
+test('GitHub policies have root Japanese and translated English copies', t => {
+  const f = fixture(t, {
+    'CODE_OF_CONDUCT.md': '', 'translations/CODE_OF_CONDUCT.en.md': '',
+    'translations/CONTRIBUTING.en.md': '', 'SECURITY.md': '', 'ACCESSIBILITY.en.md': '',
+  });
+  assert.equal(check(f.root, f.files).errors.length, 3);
 });

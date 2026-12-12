@@ -4,6 +4,7 @@
 
 | 知りたいこと | 最初に読む文書 |
 | --- | --- |
+| テストを追加し、CI の時間を調べる | [CI の担当と所要時間](design/ci.ja.md)・[開発への参加](../CONTRIBUTING.md) |
 | v0.8.0の変更点と実行例 | [リリースノート](distribution/v0.8.0-notes.ja.md)・[C 関数の登録](design/c-ffi.ja.md)・[バイト列と解放](design/c-ffi-bytes.ja.md) |
 | v0.7.0の変更点と実行例 | [リリースノート](distribution/v0.7.0-notes.ja.md)・[ロードマップ](design/language-roadmap.ja.md) |
 | v0.6.0の変更点と検証記録 | [リリースノート](distribution/v0.6.0-notes.ja.md)・[公開判定 #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
@@ -144,6 +145,6 @@ node scripts/check-docs.cjs
 node --test scripts/check-docs.test.cjs
 ```
 
-Git管理対象と未追跡・非除外ファイルのMarkdownについて、リンク先のファイル／ディレクトリ、旧Cerune URL、日英ペアを確認します。公開ガイドは `.ja.md`／`.en.md`、READMEは `README.md`／`README.en.md` に揃えます。GitHub用の英語方針文書 `SECURITY.md` はペア検査の対象外です。
+Git管理対象と未追跡・非除外ファイルのMarkdownについて、リンク先のファイル／ディレクトリ、旧Cerune URL、日英ペアを確認します。公開ガイドは `.ja.md`／`.en.md`、READMEは `README.md`／`README.en.md` に揃えます。行動規範、貢献方法、セキュリティ、アクセシビリティの4文書は、ルートの日本語版と `translations/` の英語版を照合します。
 
 検査は本文のインラインリンク・画像・参照リンク定義を対象とし、コード例は除外します。外部URLの到達性、見出しアンカー、日英の内容一致、実装状況の正しさは人が確認します。構文全体を解析するMarkdown検証器ではありません。
