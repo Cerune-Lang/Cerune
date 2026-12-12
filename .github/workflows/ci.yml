@@ -6,6 +6,11 @@ on:
       - master
   pull_request:
 
+# Supersede only an older revision of the same PR. Every push to master runs.
+concurrency:
+  group: cerune-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -15,6 +20,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98.0
         with:
           components: rustfmt, clippy
@@ -45,6 +52,10 @@ jobs:
     name: Linux / ${{ matrix.suite }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.timeout }}
+    # Fresh runners discard incremental state. Retain source lines and debug checks.
+    env: &backend-profile
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +105,17 @@ jobs:
               --test c_strings --test dynamic_arrays --test standard_input
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98.0
+      # One producer per OS/architecture. PRs and other suites only restore.
+      - &backend-cache
+        name: Reuse Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: cerune-backends-v1-${{ runner.os }}-${{ runner.arch }}
+          cache-workspace-crates: "false"
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && matrix.suite == 'core' }}
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -118,7 +139,7 @@ jobs:
         run: |
           bash scripts/fetch-qbe.sh target/qbe-1.3.tar.xz
           tar -xf target/qbe-1.3.tar.xz -C target
-          make -C target/qbe-1.3
+          make -C target/qbe-1.3 -j2
           target/qbe-1.3/qbe -h
           echo "CERUNE_TEST_QBE=$GITHUB_WORKSPACE/target/qbe-1.3/qbe" >> "$GITHUB_ENV"
       - name: Install and validate WAT execution tool
@@ -238,8 +259,9 @@ jobs:
         run: |
           cargo build --locked --features sqlite --bin cerune
           python3 scripts/check-sqlite-generated.py --route wat --target x86_64-unknown-linux-gnu --cerune target/debug/cerune --wat-host target/wat-host/debug/cerune-wat-host
+      # Cross-IO already has Clang. Keep the Native TCP peer isolated from other links.
       - name: Compare SQLite from Native assembly and object with IR
-        if: ${{ matrix.suite == 'native' }}
+        if: ${{ matrix.suite == 'cross-io' }}
         env:
           CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
           CERUNE_TEST_TCP_CLANG: clang
@@ -294,6 +316,8 @@ jobs:
         suite: [lean_verification, lean_ssa]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98.0
       - name: Install pinned Lean
         run: |
@@ -320,6 +344,7 @@ jobs:
     name: Windows / ${{ matrix.suite }}
     runs-on: windows-latest
     timeout-minutes: ${{ matrix.timeout }}
+    env: *backend-profile
     strategy:
       fail-fast: false
       matrix:
@@ -361,7 +386,10 @@ jobs:
               --test stdin_routes
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98.0
+      - *backend-cache
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -384,7 +412,7 @@ jobs:
           if ($suite -in @('c-llvm', 'native', 'cross-io', 'cross-runtime', 'qbe')) {
             $tools += 'clang'
           }
-          if ($suite -in @('native', 'cross-runtime')) {
+          if ($suite -in @('native', 'cross-io', 'cross-runtime')) {
             $tools += 'llvm-objdump'
           }
           foreach ($tool in $tools) {
@@ -542,8 +570,9 @@ jobs:
           cargo build --locked --features sqlite --bin cerune
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check-sqlite-generated.py --route wat --target x86_64-pc-windows-msvc --cerune target/debug/cerune.exe --wat-host target/wat-host/debug/cerune-wat-host.exe
+      # Cross-IO already has Clang. Keep the Native TCP peer isolated from other links.
       - name: Compare SQLite from Native assembly and object with IR
-        if: ${{ matrix.suite == 'native' }}
+        if: ${{ matrix.suite == 'cross-io' }}
         env:
           CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
           CERUNE_TEST_TCP_CLANG: clang
@@ -608,6 +637,7 @@ jobs:
     name: macOS / ${{ matrix.runner }} / ${{ matrix.suite }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    env: *backend-profile
     strategy:
       fail-fast: false
       matrix:
@@ -615,7 +645,10 @@ jobs:
         suite: [core, c, wat]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98.0
+      - *backend-cache
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -696,6 +729,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98.0
         with:
           targets: wasm32-unknown-unknown
@@ -741,6 +776,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: msys2/setup-msys2@v2
         if: ${{ matrix.os == 'windows-latest' }}
@@ -909,6 +946,8 @@ jobs:
             archive: process-runtime.lib
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98.0
         with:
           components: rust-docs
