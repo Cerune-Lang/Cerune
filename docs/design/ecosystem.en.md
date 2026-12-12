@@ -23,6 +23,18 @@ This inventory covers the [organization's](https://github.com/Cerune-Lang) 16 pu
 | [website](https://github.com/Cerune-Lang/website) | Guides for users. Check examples and commands against the indicated release. |
 | [.github](https://github.com/Cerune-Lang/.github) | Organization profile. Maintain links to projects. |
 
+## Testing v0.9.1 with applications
+
+The [Repolarium board](https://github.com/Cerune-Lang/Repolarium/blob/main/docs/board.md) exercises Git in temporary working trees. The [six rendering experiments](../../experiments/gui/README.en.md) use code or data from individual projects in small test views.
+
+| Example | Next check |
+| --- | --- |
+| Repolarium | Search a long diff, rescale the window and follow the selection. Reopen the view to check the saved theme. |
+| stelle and Tarot | Replay key presses and timestamps. Compare movement and animation order. |
+| Nerune Studio, Tint* and Cisa | Select a point or instruction and trace it to a value, source location or execution state. |
+| LiseOS | Render the same figure into pixel buffers with different row strides using the portable drawing code. |
+| Whitebase | Measure computation time, bytes transferred and peak memory by route with matching inputs and build settings. |
+
 ## Nerune research records
 
 The [Nerune research overview](https://github.com/Cerune-Lang/Nerune/blob/main/docs/research-overview.ja.md) covers the bidirectional Rust compiler and Studio, Python and NumPy audits, PyTorch training experiments and Lean 4 checks. Keep model identities, training conditions, before and after values, and counterexamples in Nerune. Reduce any reproducible Cerune arithmetic difference to a small test with inputs and expected values.

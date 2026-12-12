@@ -5,9 +5,10 @@
 | 知りたいこと | 最初に読む文書 |
 | --- | --- |
 | テストを追加し、CI の時間を調べる | [CI の担当と所要時間](design/ci.ja.md)・[開発への参加](../CONTRIBUTING.md) |
+| v0.9.1 の開発状況と今後の計画 | [ロードマップ](design/language-roadmap.ja.md)・[進捗表 #472](https://github.com/Cerune-Lang/Cerune/issues/472) |
 | v0.9.0 の描画と入力 | [リリースノート](distribution/v0.9.0-notes.ja.md)・[作品](../examples/gallery/README.md)・[検証](distribution/v0.9.0-readiness.ja.md) |
 | v0.8.0の変更点と実行例 | [リリースノート](distribution/v0.8.0-notes.ja.md)・[C 関数の登録](design/c-ffi.ja.md)・[バイト列と解放](design/c-ffi-bytes.ja.md) |
-| v0.7.0の変更点と実行例 | [リリースノート](distribution/v0.7.0-notes.ja.md)・[ロードマップ](design/language-roadmap.ja.md) |
+| v0.7.0の変更点と実行例 | [リリースノート](distribution/v0.7.0-notes.ja.md) |
 | v0.6.0の変更点と検証記録 | [リリースノート](distribution/v0.6.0-notes.ja.md)・[公開判定 #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
 | 配布版で使えるコマンド・構文 | [CLI](reference/cli.ja.md)・[言語仕様](reference/language.ja.md)・[動かせる例](../examples/README.md) |
 | プロジェクトを作り、テストして配布する手順 | [カウンタの実行例](design/project-core.ja.md)・[v0.5.0の変更点](distribution/v0.5.0-notes.ja.md) |
