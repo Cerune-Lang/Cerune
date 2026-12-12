@@ -56,6 +56,9 @@ jobs:
     env: &backend-profile
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # Replay every example through all interpreters. Keep debug assertions and overflow checks.
+      RUST_TEST_NOCAPTURE: ${{ matrix.suite == 'ssa-replay' && '1' || '0' }}
+      CARGO_PROFILE_TEST_OPT_LEVEL: ${{ matrix.suite == 'ssa-replay' && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -66,13 +69,17 @@ jobs:
               --features sqlite --test sqlite --lib --bins --examples --test modules --test tcp_client --test borrowed_slices --test product_updates --test constants --test sums
               --test array_length --test array_iteration --test constant_array_lengths --test generic_functions
               --test truncating_conversions --test rounding_conversions --test aggregate_values
-              --test std_string --test string_concat --test ir_executor --test mir_executor --test ssa_executor --test ssa_cli
+              --test std_string --test string_concat --test ir_executor --test mir_executor --test ssa_cli
               --test observation_bundle --test execution_output_cli --test line_input --test standard_input
               --test diagnostics_cli --test examples --test fixed_width_integers --test float_output
               --test integer_bit_operations --test integer_conversions --test integer_types --test main_entry
               --test mir --test mir_ssa --test numeric_conversions --test observation_cli --test short_circuit
               --test small_integers --test ssa_construction --test string_lexing --test string_values
               --test u64_values
+          - suite: ssa-replay
+            timeout: 25
+            tests: >-
+              --features sqlite --test ssa_executor
           - suite: c-llvm
             timeout: 25
             tests: >-
@@ -362,8 +369,12 @@ jobs:
               --test array_length --test array_iteration --test constant_array_lengths
               --test generic_functions --test truncating_conversions --test rounding_conversions
               --test aggregate_values --test std_string --test string_concat --test ir_executor --test mir_executor
-              --test ssa_executor --test ssa_cli --test observation_bundle --test execution_output_cli
+              --test ssa_cli --test observation_bundle --test execution_output_cli
               --test line_input --test standard_input
+          - suite: ssa-replay
+            timeout: 25
+            tests: >-
+              --features sqlite --test ssa_executor
           - suite: c-llvm
             timeout: 15
             tests: >-
@@ -655,7 +666,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15-intel, macos-15]
-        suite: [core, c, wat]
+        suite: [core, ssa-replay, c, wat]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -706,12 +717,15 @@ jobs:
                 --test integer_types --test ir_executor --test line_input --test main_entry --test mir \
                 --test mir_executor --test mir_ssa --test modules --test tcp_client --test borrowed_slices --test numeric_conversions \
                 --test product_updates --test rounding_conversions --test short_circuit \
-                --test small_integers --test ssa_cli --test ssa_construction --test ssa_executor \
+                --test small_integers --test ssa_cli --test ssa_construction \
                 --test standard_input --test std_string --test string_concat --test string_lexing --test string_values \
                 --test sums --test truncating_conversions --test u64_values
                 printf 'print(7);\n' > target/macos-smoke.ceru
                 test "$(cargo run --quiet -- run-ir target/macos-smoke.ceru)" = 7
                 test "$(cargo run --quiet -- run-vm target/macos-smoke.ceru)" = 7
+                ;;
+              ssa-replay)
+                cargo test --features sqlite --test ssa_executor
                 ;;
               c)
                 cargo test --test c_strings --test c_output

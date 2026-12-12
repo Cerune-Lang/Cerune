@@ -16,10 +16,10 @@ function check(workflow, integrationTargets) {
   const mac = workflow.split(/^  macos-backends:\s*$/m)[1]?.split(/^  host-call-probe:\s*$/m)[0];
   assert.ok(mac, 'macos-backends job is missing');
   assert.match(mac, /runner: \[macos-15-intel, macos-15\]/, 'expected both macOS architectures');
-  assert.match(mac, /suite: \[core, c, wat\]/, 'macOS suites changed');
-  const branches = [...mac.matchAll(/^ {14}(core|c|wat)\)\r?\n([\s\S]*?)^ {16};;/gm)];
-  assert.deepEqual(branches.map(branch => branch[1]), ['core', 'c', 'wat'],
-    'expected one core/c/wat shell branch in order');
+  assert.match(mac, /suite: \[core, ssa-replay, c, wat\]/, 'macOS suites changed');
+  const branches = [...mac.matchAll(/^ {14}(core|ssa-replay|c|wat)\)\r?\n([\s\S]*?)^ {16};;/gm)];
+  assert.deepEqual(branches.map(branch => branch[1]), ['core', 'ssa-replay', 'c', 'wat'],
+    'expected one core/ssa-replay/c/wat shell branch in order');
   const assigned = [];
   for (const [, suite, body] of branches) {
     const joined = body.replace(/\\\r?\n\s*/g, ' ');
@@ -27,6 +27,9 @@ function check(workflow, integrationTargets) {
     assert.ok(commands.length, 'missing cargo test in macOS ' + suite);
     for (const command of commands) {
       const flags = command[1].trim().split(/\s+/);
+      if (suite === 'ssa-replay') {
+        assert.deepEqual(flags, ['--features', 'sqlite', '--test', 'ssa_executor']);
+      }
       const names = [];
       for (let i = 0; i < flags.length; i++) {
         if (flags[i] === '--test') {
