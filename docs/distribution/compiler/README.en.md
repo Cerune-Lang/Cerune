@@ -46,7 +46,11 @@ The script requires all five targets in the plan and checks their runner mapping
 
 The smoke test uses the absolute path of the extracted compiler. Its PATH is empty except during the native build, when Clang may invoke the system linker. Each command has a 60-second timeout. `observations.json` records the archive name, SHA-256, commands, status, stdout and stderr. Missing or damaged artifacts produce a recorded failure.
 
-## Distribution tests for v0.6.0
+## SQLite and TCP in v0.7.0
+
+On all five targets the extracted compiler checks five SQLite value types and the table count. It runs the [packet example](../../../examples/sqlite/app/checked_packet.ceru) on HIR, MIR, SSA and VM and compares SHA-256 digests of the dependency lock, sources and stored rows.
+
+## Distribution tests since v0.6.0
 
 On x64 Windows and Linux, the same packaged compiler prints each release plan, builds the registered application, verifies the candidate, packages it, and runs the extracted executable.
 

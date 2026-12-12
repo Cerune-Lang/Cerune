@@ -21,7 +21,7 @@ HIR・MIR・SSA・VMでは `--trace <新しいファイル> --trace-db` で `dat
 
 ### SELECT を試す
 
-v0.7.0 に向けたコンパイラ配布設定では、5対象の `cerune` に SQLite を組み込みます。アーカイブから展開した `cerune` では、以下の `cargo run --locked --features sqlite --` を `cerune` に置き換えて実行できます。配布試験では5種類の SQL 値と、登録アプリ `table-count` の HIR・MIR・SSA・VM での出力を確認します。
+v0.7.0 の配布版 `cerune` は全5対象で SQLite を内蔵します。アーカイブから展開した `cerune` では、以下の `cargo run --locked --features sqlite --` を `cerune` に置き換えて実行できます。配布試験では5種類の SQL 値と、登録アプリ `table-count` の HIR・MIR・SSA・VM での出力を確認します。
 
 [実行例](../../examples/sqlite/query.ceru)は5種類の値を SELECT に渡し、返された行から同じ値を読みます。次の JSON を `db.json` に保存し、`path` に既存 DB ファイルの絶対パスを指定してください。Windows のパスも `D:/data/example.sqlite` と書けます。SQLite の空の DB として新しい空ファイルも使えます。
 

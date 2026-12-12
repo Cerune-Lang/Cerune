@@ -25,7 +25,7 @@ cerune project run count --manifest Cerune.toml --allow-read . -- -2
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
 ```
 
-既存の親ディレクトリの下に、新しい名前を指定します。CLIに同梱したカウンタ例から `src`、`tests`、`Cerune.toml`、`Cerune.test.toml`（v0.6.0開発版では `Cerune.release.toml` も）を作成します。ディレクトリ名は自由で、ひな形のプロジェクト名は `counter`、アプリ名は `count` です。既存のファイルやディレクトリを指定すると、書込み前にエラーで終了します。上の例は `-1` を表示し、続くテストでは3ケースが通ります。
+既存の親ディレクトリの下に、新しい名前を指定します。CLIに同梱したカウンタ例から `src`、`tests`、`Cerune.toml`、`Cerune.test.toml`、`Cerune.release.toml`を作成します。ディレクトリ名は自由で、ひな形のプロジェクト名は `counter`、アプリ名は `count` です。既存のファイルやディレクトリを指定すると、書込み前にエラーで終了します。上の例は `-1` を表示し、続くテストでは3ケースが通ります。
 
 ## 設定の書き方
 
@@ -486,7 +486,7 @@ cerune project matrix run --manifest Cerune.toml --tests Cerune.test.toml --matr
 
 `--json` で、各ジョブの引数・標準入力・期待値、実行の判定、ソースの SHA-256、依存ロックを使った場合はその SHA-256 を取得できます。試験表で省いた経路は `omitted` に残ります。配布に必須の試験は `Cerune.release.toml` で指定します。
 
-## Nativeアプリの配布計画を読む（v0.6.0開発版）
+## Nativeアプリの配布計画を読む
 
 どのアプリを配布し、どのテストを通し、最後に実行ファイルへ何を入力するかを `Cerune.release.toml` に書きます。アプリ名は `Cerune.toml` から、ケース名は `Cerune.test.toml` から選びます。既存のプロジェクトにもこのファイルを追加できます。
 
@@ -512,7 +512,7 @@ cerune project release plan --manifest Cerune.toml --tests Cerune.test.toml --re
 
 もう一つの例は `examples/project_line_size` です。同じコマンドで、`line-size` が標準入力の `桜\r\n` を5バイトと数えて `5\n` を表示する計画を読めます。どちらの例でも、ここに表示する値は実行前の期待値です。
 
-### 配布候補の実行結果を保存する（v0.6.0開発版）
+### 配布候補の実行結果を保存する
 
 Linux x64で `examples/project_line_size` から次の2行を実行します。Windows x64では、両方のターゲットを `x86_64-pc-windows-msvc` に変更し、`--linker` にClangの実際のパスを指定します。
 
@@ -527,7 +527,7 @@ cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --
 
 合格すると、配布計画、経路ごとの結果、候補に渡した入力、実際の出力・終了コード、ソース・実行ファイル・ビルド記録のSHA-256を `candidate.json` に保存します。この例では `桜\r\n` を渡し、標準出力が `5\n`、標準エラーが空、終了コードが0であることを確かめます。`--receipt` にはビルドディレクトリの外に新しいファイル名を指定してください。不一致は標準エラーと終了コード1で確認できます。
 
-### 梱包して展開先で試す（v0.6.0開発版）
+### 梱包して展開先で試す
 
 上の例で作った `candidate.json` と `built` を使い、候補を検証したものと同じ対象OSで実行します。
 

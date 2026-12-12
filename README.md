@@ -20,7 +20,7 @@ Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコ�
 
 | 用途 | 対応・推奨環境 |
 | --- | --- |
-| 配布版（v0.5.0） | Windows x64、Linux x64 / ARM64、macOS Intel（x64）/ Apple Silicon（ARM64）向けのバイナリを提供 |
+| 配布版（v0.7.0） | Windows x64、Linux x64 / ARM64、macOS Intel（x64）/ Apple Silicon（ARM64）向けのバイナリを提供 |
 | 基本的な実行（`run` / `run-mir` / `run-vm`） | 対応する配布版のCerune本体。Clang・Node.js・WABTは不要 |
 | ソースからのビルド・開発 | Git、Rust / Cargo。リポジトリは `rust-toolchain.toml` で Rust 1.98.0 を指定 |
 | コード生成結果のコンパイル・実行 | 経路に応じたClang / GCC、QBE 1.3、WABT、OSのリンカ・SDKなど（[外部ツール](#外部ツール)参照） |
@@ -29,20 +29,20 @@ Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコ�
 
 ## インストール
 
-Cerune v0.5.0は、Windows・Linux・macOS向けのビルド済みバイナリを[GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.5.0)からインストールできます。
+Cerune v0.7.0は、Windows・Linux・macOS向けのビルド済みバイナリを[GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.7.0)からインストールできます。 [変更点](docs/distribution/v0.7.0-notes.ja.md)
 
 ### リリース版
 
 **Windows（PowerShell）**
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.5.0/cerune-lang-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.7.0/cerune-lang-installer.ps1 | iex"
 ```
 
 **Linux / macOS（Shell）**
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.5.0/cerune-lang-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.7.0/cerune-lang-installer.sh | sh
 ```
 
 ### 開発版をソースからビルド
@@ -58,7 +58,7 @@ cargo run --quiet -- run examples/floating_point.ceru
 ソースからインストールする場合：
 
 ```sh
-cargo install --path .
+cargo install --locked --path . --features sqlite
 ```
 
 ## クイックスタート
@@ -120,6 +120,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | テスト名と対象の入口を一覧表示する |
 | `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | 各テストの引数・入力・実行経路・期待値を表示する |
 | `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | テストを実行し、出力・終了結果・停止位置を期待値と照合する |
+| `cerune project release plan` → `verify` → `package` | 配布するアプリを選び、必須テストと実行ファイルを検証。展開後の出力も照合する |
 
 [温度変換ライブラリ](examples/project_dependencies/packages/temperature/Cerune.toml)のように、ライブラリを配布・利用する場合は次のコマンドも使えます。
 
@@ -184,14 +185,14 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 構造体 | 名前付きの型、フィールド参照・既定値、部分変更で新しい値を作る更新式、入れ子、値コピー |
 | 直和型 | 型引数を持つ `enum`、`std:option` と `std:result`、網羅的な`match`文・式、`if`ガード |
 | 配列 | 固定長配列（長さに定数も指定可）、`array_len`で要素数取得、入れ子、要素の参照・更新、値コピー |
-| 動的配列 | `[T]`、`array_copy`・`array_copy_range`・`array_repeat`・`array_append`、独立コピー、表示・比較、範囲の借用反復 |
+| 動的配列 | `[T]`、`array_copy`・`array_copy_range`・`array_repeat`・`array_append`、[容量の予約と追加](examples/dynamic_arrays/reserve_retry.ceru)、独立コピー、表示・比較、範囲の借用反復 |
 | 関数 | 型付き引数・戻り値、`void`、`return`、型・配列長のパラメーター、直接・相互再帰。複合値の受け渡し、`borrow a[start .. end]` による配列範囲の読み取り |
 | 実行開始 | トップレベル実行文、または`fn main() -> void`（併用不可） |
 | 制御構文 | `if` / `else`、`while`・`for`・配列の`for … in`、`break` / `continue` |
 | 定数 | 型付き`const`、コンパイル時評価、`pub const`で共有 |
 | モジュール | 明示的なimport、名前空間、`pub`による公開、`pub import`による再エクスポート |
 | 標準操作 | `std:io`の行入力、`std:env`の引数取得、`std:num` の全8整数型と `std:num::float` の `f32`・`f64` の10進読取り、`std:fs`の読取り・新規保存（Windows/Linux、明示した作業ディレクトリ） |
-| 外部接続（v0.7.0 開発版） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPは登録名で接続・待受け・送受信。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
+| 外部接続（v0.7.0） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPは登録名で接続・待受け・送受信。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
 
 **計算の規則：** 暗黙の数値変換はありません。整数の桁あふれ、不正な整数除算、範囲外参照、正確な変換で値を保てない場合や、丸め後に範囲を超える場合は停止します。飽和を明示すると型の端へ収めます。浮動小数点計算には丸めがあります。

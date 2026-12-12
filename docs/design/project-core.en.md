@@ -25,7 +25,7 @@ cerune project run count --manifest Cerune.toml --allow-read . -- -2
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
 ```
 
-Choose a new directory under an existing parent. The CLI writes `src`, `tests`, and the manifests `Cerune.toml` and `Cerune.test.toml` (also `Cerune.release.toml` in the v0.6.0 development version) from its bundled counter example. The directory can have any valid name. The template names the project `counter` and the application `count`. An existing file or directory produces an error before any write. The example prints `-1`, and all three test cases pass.
+Choose a new directory under an existing parent. The CLI writes `src`, `tests`, and the manifests `Cerune.toml`, `Cerune.test.toml` and `Cerune.release.toml` from its bundled counter example. The directory can have any valid name. The template names the project `counter` and the application `count`. An existing file or directory produces an error before any write. The example prints `-1`, and all three test cases pass.
 
 ## Manifest fields
 
@@ -486,7 +486,7 @@ Jobs run sequentially in fresh processes. A matrix holds up to 128 jobs, with 10
 
 Add `--json` for each job’s arguments, standard input, expectation, verdict, the source SHA-256 and the dependency lock SHA-256 when present. The `omitted` list identifies registered pairs outside this matrix. The required distribution tests are declared in `Cerune.release.toml`.
 
-## Read a native application release plan (v0.6.0 development version)
+## Read a native application release plan
 
 Use `Cerune.release.toml` to choose the application to distribute, the tests it must pass, and the case to replay against its executable. Choose the application from `Cerune.toml` and the cases from `Cerune.test.toml`. Existing projects can add this file.
 
@@ -512,7 +512,7 @@ cerune project release plan --manifest Cerune.toml --tests Cerune.test.toml --re
 
 Run the same command in `examples/project_line_size` to see a second plan. Its application, `line-size`, should count the five bytes in the stdin line `桜\r\n` and print `5\n`. Both plans describe the expected results before execution.
 
-### Save the results for a native candidate (v0.6.0 development version)
+### Save the results for a native candidate
 
 Run these commands from `examples/project_line_size` on x64 Linux. On x64 Windows use `x86_64-pc-windows-msvc` in both commands and supply the installed Clang path to `--linker`.
 
@@ -527,7 +527,7 @@ cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --
 
 On success, `candidate.json` contains the plan, each route result, candidate input, observed output and exit code, and SHA-256 digests of the sources, executable and build manifest. For this example, `桜\r\n` on stdin must produce `5\n` on stdout, empty stderr and exit code zero. Use a new receipt filename outside the build directory. A mismatch produces a diagnostic on stderr and exit code 1.
 
-### Package and run the extracted application (v0.6.0 development version)
+### Package and run the extracted application
 
 Use the `candidate.json` and `built` directory from the previous example. Run on the OS used to verify the candidate.
 

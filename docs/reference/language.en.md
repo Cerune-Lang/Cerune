@@ -874,7 +874,7 @@ Each floating-point operation rounds to its type using round-to-nearest, ties-to
 
 Integer `+`, `-`, `*`, and signed integer unary `-` stop execution when their result is outside that integer type's range. They do not silently wrap from one end of the range to the other. Integer division by zero and division of the minimum signed integer value by `-1` also stop execution. Unary minus is rejected for unsigned `u8`, `u16`, and `u32`, including `-0u8` and `-0u32`. Integer division rounds toward zero.
 
-In the v0.7.0 development version, import `"std:runtime" as rt` and use `rt::attempt::<u8>(255u8 + 1)` to receive `Err` with `integer-overflow` and the location of the addition. See [handling arithmetic failures](../design/runtime-diagnostics.en.md) and the [packet size example](../../examples/runtime_arithmetic.ceru).
+In v0.7.0, import `"std:runtime" as rt` and use `rt::attempt::<u8>(255u8 + 1)` to receive `Err` with `integer-overflow` and the location of the addition. See [handling arithmetic failures](../design/runtime-diagnostics.en.md) and the [packet size example](../../examples/runtime_arithmetic.ceru).
 
 With `d` equal to zero, `rt::attempt::<bool>(d != 0 && 8 / d > 1)` stops evaluating after the left operand and returns `Ok` with `false`. For the same input, `rt::attempt::<bool>(8 / d > 1)` evaluates the division and returns `Err` with `division-by-zero` and the location of the division. [Boolean example](../../examples/runtime_boolean.ceru)
 
