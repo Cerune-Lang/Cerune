@@ -9,6 +9,9 @@ use std::{
     time::Duration,
 };
 
+#[cfg(any(windows, target_os = "linux"))]
+mod repolarium;
+
 const EXAMPLE: &str = include_str!("../../examples/process_execution/registered.ceru");
 const ROUTES: &[(&str, &[&str])] = &[
     ("run", &[]),

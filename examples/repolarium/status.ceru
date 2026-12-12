@@ -1,0 +1,107 @@
+import "std:env" as env;
+import "std:process" as types;
+import "std:process::run" as process;
+import "std:string" as text;
+
+type Status {
+    repository: string,
+    branch: string,
+    changes: i64,
+}
+
+fn starts_with(borrow bytes: [u8], prefix: string) -> bool {
+    if array_len(bytes) < byte_len(prefix) {
+        return false;
+    }
+    for (mut i: i64 = 0; i < byte_len(prefix); i = i + 1) {
+        if bytes[i] != prefix[i] {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn summarize(name: string, borrow bytes: [u8]) -> void {
+    mut branch: string = "";
+    mut changes: i64 = 0;
+    mut start: i64 = 0;
+    for (mut end: i64 = 0; end < array_len(bytes); end = end + 1) {
+        if bytes[end] != 0u8 {
+            continue;
+        }
+        if starts_with(borrow bytes[start .. end], "# branch.head ") {
+            if branch != "" {
+                print(name);
+                print("duplicate branch");
+                return;
+            }
+            first: i64 = start + byte_len("# branch.head ");
+            match text::try_from_utf8(array_copy_range(bytes, first, end)) {
+                text::FromUtf8::Ok { text: head } => {
+                    branch = head;
+                },
+                text::FromUtf8::Invalid { offset: offset } => {
+                    print(name);
+                    print("invalid branch encoding");
+                    return;
+                },
+            }
+        } else if starts_with(borrow bytes[start .. end], "1 ") || starts_with(borrow bytes[start .. end], "u ") || starts_with(borrow bytes[start .. end], "? ") {
+            changes = changes + 1;
+        } else if !starts_with(borrow bytes[start .. end], "# ") {
+            print(name);
+            print("unexpected status record");
+            return;
+        }
+        start = end + 1;
+    }
+    if start != array_len(bytes) || branch == "" {
+        print(name);
+        print("incomplete git status");
+        return;
+    }
+    print(Status { repository: name, branch: branch, changes: changes });
+}
+
+fn inspect(name: string) -> void {
+    result: types::Outcome = process::run(types::Request { target: name, arguments: array_copy(["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=normal", "--ignore-submodules=all"]), stdin: array_repeat::<u8>(0u8, 0), stdout_limit: 65536, stderr_limit: 4096, timeout_ms: 10000, });
+    match result.report.failure {
+        types::Failure::None {} => {},
+        types::Failure::Reason { code: code, phase: phase } => {
+            print(name);
+            print(result.report.failure);
+            return;
+        },
+    }
+    ok: bool = match result.report.exit {
+        types::Exit::Code { value: code } => code == 0u32,
+        types::Exit::Signal { value: signal } => false,
+        types::Exit::Absent {} => false,
+    };
+    if !ok {
+        print(name);
+        print(result.report.exit);
+        return;
+    }
+    bytes: [u8] = result.stdout;
+    if !result.report.progress_known || result.report.stdout_read != u64(array_len(bytes)) {
+        print(name);
+        print("incomplete output");
+        return;
+    }
+    summarize(name, borrow bytes);
+}
+
+if env::arg_count() == 0 {
+    inspect("repo");
+}
+for (mut i: i64 = 0; i < env::arg_count(); i = i + 1) {
+    match env::arg(i) {
+        env::Argument::Value { text: name } => {
+            inspect(name);
+        },
+        env::Argument::Missing {} => {
+            print("missing argument");
+        },
+    }
+}

@@ -16,7 +16,7 @@ The [packet storage example](../../examples/sqlite) gives HIR, MIR, SSA and the 
 
 ## Repolarium is the first use case for v0.8.0
 
-Prototype a Git client for multiple repositories in Cerune. Start with [subprocesses in v0.7.0](subprocess-cli.en.md). Read the branch and change count from registered working directories. Check the exit status and byte counts before counting records. Keep filenames out of the display.
+Check multiple repositories with the [Repolarium example](../../examples/repolarium/README.en.md). Track findings in [#456](https://github.com/Cerune-Lang/Cerune/issues/456). Start with [subprocesses in v0.7.0](subprocess-cli.en.md). Read the branch and change count from registered working directories. Check the exit status and byte counts before counting records. Keep filenames out of the display.
 
 1. Compare clean, dirty and non-repository cases on HIR, MIR, SSA and the VM. Report failures explicitly and continue to the next registration.
 2. Look for repeated operations that could belong in the standard library. Write examples and tests before deciding on public names and types.

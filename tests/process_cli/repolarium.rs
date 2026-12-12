@@ -1,0 +1,84 @@
+use super::{ROUTES, Workspace, config, json};
+use crate::project_git::{driver, git};
+use std::fs;
+
+#[test]
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "requires CERUNE_TEST_PROCESS_SUPERVISOR"
+)]
+fn reads_git_status_without_changing_the_index_and_continues_after_errors() {
+    let w = Workspace::new();
+    let source = w.put(
+        "status.ceru",
+        include_str!("../../examples/repolarium/status.ceru"),
+    );
+    let clean = w.0.join("clean");
+    let dirty = w.0.join("dirty");
+    let outside = w.0.join("outside");
+    for dir in [&clean, &dirty, &outside] {
+        fs::create_dir(dir).unwrap();
+    }
+    for dir in [&clean, &dirty] {
+        git(dir, &["init", "-q", "-b", "main"]);
+        fs::write(dir.join("tracked"), "original").unwrap();
+        git(dir, &["add", "tracked"]);
+        git(dir, &["commit", "-qm", "initial"]);
+    }
+    fs::write(dirty.join("tracked"), "edited").unwrap();
+    fs::write(dirty.join("untracked 日本語"), "new").unwrap();
+    #[cfg(unix)]
+    fs::write(dirty.join("line\n? embedded"), "new").unwrap();
+    let entries = git(&dirty, &["status", "--porcelain=v2", "-z"]);
+    let changes = entries.bytes().filter(|b| *b == 0).count();
+    assert_eq!(changes, if cfg!(unix) { 3 } else { 2 });
+    let snapshot = || {
+        [&dirty, &clean].map(|dir| {
+            [".git/HEAD", ".git/index", "tracked"].map(|file| fs::read(dir.join(file)).unwrap())
+        })
+    };
+    let initial = snapshot();
+    let mut cfg = config(&w);
+    cfg["limits"]["output_bytes"] = json!(69632);
+    cfg["transfer_bytes"] = json!(81920);
+    if cfg!(target_os = "linux") {
+        cfg["linux_supervisor"] = json!(std::env::var("CERUNE_TEST_PROCESS_SUPERVISOR").unwrap());
+    }
+    let target = |name, dir| {
+        let mut env = vec![
+            json!(["GIT_CONFIG_NOSYSTEM", "1"]),
+            json!(["GIT_CONFIG_GLOBAL", w.0.join("no-global-config")]),
+            json!(["GIT_CEILING_DIRECTORIES", w.0]),
+        ];
+        if let Ok(root) = std::env::var("SystemRoot") {
+            env.push(json!(["SystemRoot", root]));
+        }
+        json!({"name":name, "executable":driver(), "directory":dir, "environment":env})
+    };
+    cfg["targets"] = json!([
+        target("clean", &clean),
+        target("dirty", &dirty),
+        target("outside", &outside)
+    ]);
+    let file = w.put("git.json", &cfg.to_string());
+    let expected = format!(
+        "outside\nCode{{value: 128}}\n\
+         {{repository: \"dirty\", branch: \"main\", changes: {changes}}}\n\
+         {{repository: \"clean\", branch: \"main\", changes: 0}}\n"
+    );
+    for (route, flags) in ROUTES {
+        let mut args = flags.to_vec();
+        args.extend([
+            "--process-config",
+            file.to_str().unwrap(),
+            "--",
+            "outside",
+            "dirty",
+            "clean",
+        ]);
+        let out = w.cli(route, &source, &args);
+        assert!(out.status.success(), "{route} {out:?}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{route}");
+        assert_eq!(snapshot(), initial, "{route}");
+    }
+}
