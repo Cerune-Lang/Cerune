@@ -6,10 +6,10 @@ pub(super) fn from_utf8_bytes_support(limit: u64) -> String {
     FROM_UTF8_BYTES.replace("@LIMIT@", &limit.to_string())
 }
 const FROM_UTF8_BYTES: &str = r#"
-define internal %cerune.string @cerune.string.from.raw.bytes(ptr %src, i64 %length, ptr %failure) {
+define internal %cerune.string @cerune.string.from.slots(ptr %src, i64 %length, ptr %failure) {
 entry:
   %out = alloca %cerune.string
-  %code = call i32 @cerune.string.try.bytes(ptr %src, i64 %length, ptr %out)
+  %code = call i32 @cerune.string.copy.bytes(ptr %src, i64 %length, ptr %out, i1 true)
   %ok = icmp eq i32 %code, 0
   br i1 %ok, label %done, label %fail
 done:
@@ -21,6 +21,10 @@ fail:
   unreachable
 }
 define internal i32 @cerune.string.try.bytes(ptr %src, i64 %length, ptr %out) {
+  %code = call i32 @cerune.string.copy.bytes(ptr %src, i64 %length, ptr %out, i1 false)
+  ret i32 %code
+}
+define internal i32 @cerune.string.copy.bytes(ptr %src, i64 %length, ptr %out, i1 %slots) {
 entry:
   %empty = icmp sle i64 %length, 0
   br i1 %empty, label %zero, label %check.overflow
@@ -48,7 +52,22 @@ copy:
   %lenptr = getelementptr i8, ptr %p, i64 16
   store i64 %length, ptr %lenptr
   %data = getelementptr i8, ptr %p, i64 24
+  ; A Cerune u8 array uses i64 slots. Database text already uses packed bytes.
+  br i1 %slots, label %pack, label %raw
+pack:
+  %i = phi i64 [ 0, %copy ], [ %next, %pack ]
+  %slot = getelementptr i64, ptr %src, i64 %i
+  %wide = load i64, ptr %slot
+  %byte = trunc i64 %wide to i8
+  %at = getelementptr i8, ptr %data, i64 %i
+  store i8 %byte, ptr %at
+  %next = add i64 %i, 1
+  %finished = icmp eq i64 %next, %length
+  br i1 %finished, label %publish, label %pack
+raw:
   call ptr @memcpy(ptr %data, ptr %src, i64 %length)
+  br label %publish
+publish:
   store ptr %p, ptr @cerune.string.owners
   %total = add i64 %live, %length
   store i64 %total, ptr @cerune.string.live

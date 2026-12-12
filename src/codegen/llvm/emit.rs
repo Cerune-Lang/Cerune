@@ -116,11 +116,11 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
                  \x20 %empty = icmp eq ptr %owner, null\n\
                  \x20 br i1 %empty, label %zero, label %load\n\
                  zero:\n\
-                 \x20 %z = call %cerune.string @cerune.string.from.raw.bytes(ptr null, i64 0, ptr %failure)\n\
+                 \x20 %z = call %cerune.string @cerune.string.from.slots(ptr null, i64 0, ptr %failure)\n\
                  \x20 ret %cerune.string %z\n\
                  load:\n\
                  \x20 %data = load ptr, ptr %owner\n\
-                 \x20 %res = call %cerune.string @cerune.string.from.raw.bytes(ptr %data, i64 %len, ptr %failure)\n\
+                 \x20 %res = call %cerune.string @cerune.string.from.slots(ptr %data, i64 %len, ptr %failure)\n\
                  \x20 ret %cerune.string %res\n\
                  }\n",
             );
