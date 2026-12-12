@@ -191,7 +191,7 @@ impl Lowerer {
                     then_body,
                     else_body,
                 } => {
-                    check_plain_value(condition)?;
+                    self.lower_statement_value(condition, capture, body)?;
                     self.lower_protected_body(then_body, capture)?;
                     self.lower_protected_body(else_body, capture)?;
                 }
@@ -199,8 +199,8 @@ impl Lowerer {
                     condition,
                     body: nested,
                 } => {
-                    check_plain_value(condition)?;
                     self.lower_protected_body(nested, capture)?;
+                    self.lower_loop_test(condition, nested, capture, Vec::new())?;
                 }
                 S::For {
                     initializer,
@@ -208,23 +208,10 @@ impl Lowerer {
                     update,
                     body: nested,
                 } => {
-                    // Header expressions stay in the loop so continue still runs the update.
-                    for header in [initializer, update] {
-                        match &header.kind {
-                            S::Binding { value, .. } => check_plain_value(value)?,
-                            S::Assignment { target, value } if target.projections.is_empty() => {
-                                check_plain_value(value)?;
-                            }
-                            _ => {
-                                return Err(Diagnostic::new(
-                                    "unsupported for header in a function called by attempt",
-                                    header.span,
-                                ));
-                            }
-                        }
-                    }
-                    check_plain_value(condition)?;
+                    self.lower_header_value(initializer, capture, body)?;
+                    let prefix = self.lower_for_update(update, capture, body)?;
                     self.lower_protected_body(nested, capture)?;
+                    self.lower_loop_test(condition, nested, capture, prefix)?;
                 }
                 S::Flush | S::Break | S::Continue => {}
                 _ => {
@@ -237,21 +224,6 @@ impl Lowerer {
             body.push(statement);
         }
         Ok(())
-    }
-
-    fn lower_statement_value(
-        &mut self,
-        value: &mut Expr,
-        capture: &Capture<'_>,
-        preceding: &mut Vec<Statement>,
-    ) -> Result<(), Diagnostic> {
-        if matches!(value.ty, Type::Integer(_)) {
-            // A failed guard returns from the source function before the store or output.
-            *value = self.protected_integer(value.clone(), capture, preceding)?;
-            Ok(())
-        } else {
-            check_plain_value(value)
-        }
     }
 
     pub(super) fn unpack_call(
@@ -290,38 +262,5 @@ impl Lowerer {
         ));
         let result = self.var(outcome, span);
         Ok(self.field(result, id, &ok, span))
-    }
-}
-
-fn check_plain_value(e: &Expr) -> Result<(), Diagnostic> {
-    match &e.kind {
-        ExprKind::Variable { .. }
-        | ExprKind::Constant { .. }
-        | ExprKind::Integer(_)
-        | ExprKind::Boolean(_)
-        | ExprKind::String(_) => Ok(()),
-        ExprKind::Binary {
-            op:
-                BinaryOp::Equal
-                | BinaryOp::NotEqual
-                | BinaryOp::Less
-                | BinaryOp::LessEqual
-                | BinaryOp::Greater
-                | BinaryOp::GreaterEqual,
-            left,
-            right,
-        }
-        | ExprKind::Logical { left, right, .. } => {
-            check_plain_value(left)?;
-            check_plain_value(right)
-        }
-        ExprKind::Unary {
-            op: UnaryOp::Not,
-            value,
-        } => check_plain_value(value),
-        _ => Err(Diagnostic::new(
-            "unsupported checked expression in a condition, for header or non-integer value in a function called by attempt",
-            e.span,
-        )),
     }
 }

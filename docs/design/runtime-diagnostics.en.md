@@ -131,4 +131,16 @@ The protected expression can combine integer literals, variables, constants, neg
 
 Inspect `divide` in `emit-ir` for its function ID, declaration site and the added `$capture_failures` argument. Ordinary calls pass `false` and `attempt` passes `true`. Both enter the same function and count once toward call depth. For the local `quotient`, the division checks and the branch returning `Err` precede the binding. The helper that checks the return expression is labeled `stop-capture`. Exceeding the depth limit stops at the original call site.
 
-A protected callee currently takes integer arguments (or none) and returns an integer. A local initializer, reassignment to a variable, integer passed to `print`, or return expression may use the supported operations and call another integer function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. Conditions and `for` headers still require plain values or comparisons. Catching array indexing and numeric conversions remains future work. The compiler reports the location of an unsupported expression.
+A protected callee currently takes integer arguments (or none) and returns an integer. A local initializer, reassignment to a variable, integer passed to `print`, or return expression may use the supported operations and call another integer function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Catching array indexing and numeric conversions remains future work. The compiler reports the location of an unsupported expression.
+
+### Conditions and loops
+
+The [condition example](../../examples/runtime_conditions.ceru) prints the dividend on entry to `divide`. The output shows when the condition or update calls that function.
+
+| Call | Output in order | Evaluation |
+| --- | --- | --- |
+| `report(0, 2)` | `0` | A true `n == 0` skips the right side of `||` and returns 0. |
+| `report(8, 2)` | `8 → 4 → 2 → 8` | The condition prints 8. Each `continue` runs the update, printing 4 then 2. At 1, `break` exits and the function returns 8. |
+| `report(8, 0)` | `4 → division-by-zero` | A false `d != 0` skips the right side of `&&`. The first update prints 4 before division fails. |
+
+The caller then prints `continued`. Inspect `emit-ir` to see the branch that evaluates the right operand and the condition test that follows each update.

@@ -464,14 +464,14 @@ print(rt::attempt::<i64>(callee()));"#;
             .message()
             .contains("requires an integer")
     );
-    let local = source.replace("return 1 + 2;", "if 1 / 0 == 0 { return 2; } return 1;");
+    let local = source.replace("return 1 + 2;", "if 1 + 2 == 0 { return 2; } return 1;");
     for error in [
         compile(&local).unwrap_err(),
         compile_to_ir(&local).unwrap_err(),
     ] {
-        assert!(error.message().contains("in a condition"));
+        assert!(error.message().contains("attempt currently supports"));
         let span = error.primary_span().unwrap();
-        assert_eq!(&local[span.start()..span.end()], "1 / 0");
+        assert_eq!(&local[span.start()..span.end()], "1 + 2");
     }
     let ordinary = r#"fn attempt<T>(value:T)->T { return value; }
 print(attempt::<i64>(1 / 0));"#;
@@ -572,6 +572,36 @@ fn local_integer_operations_keep_the_first_failed_site_and_prior_output() {
     for (statement, expression, code) in [
         ("let v:i8 = 8i8 / d;", "8i8 / d", "division-by-zero"),
         ("v = 15i8 % d;", "15i8 % d", "remainder-by-zero"),
+        (
+            "if d == 0 && 8i8 / d > 0 { print(1); }",
+            "8i8 / d",
+            "division-by-zero",
+        ),
+        (
+            "if d != 0 || 8i8 % d == 0 { print(1); }",
+            "8i8 % d",
+            "remainder-by-zero",
+        ),
+        (
+            "while 8i8 / v > 0 { v = d; continue; }",
+            "8i8 / v",
+            "division-by-zero",
+        ),
+        (
+            "for (mut i:i8 = 8i8 / d; i > 0; i = 0i8) { break; }",
+            "8i8 / d",
+            "division-by-zero",
+        ),
+        (
+            "for (mut i:i8 = v; 8i8 / i > 0; i = d) { continue; }",
+            "8i8 / i",
+            "division-by-zero",
+        ),
+        (
+            "for (mut i:i8 = v; i > 0; i = 8i8 / d) { continue; }",
+            "8i8 / d",
+            "division-by-zero",
+        ),
         ("print(-(-128i8));", "-(-128i8)", "integer-overflow"),
     ] {
         let source = format!(

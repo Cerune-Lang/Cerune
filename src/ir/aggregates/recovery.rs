@@ -6,6 +6,7 @@ use crate::{
 };
 
 mod calls;
+mod conditions;
 use calls::ProtectedCalls;
 
 struct Capture<'a> {
