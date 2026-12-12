@@ -61,10 +61,10 @@ impl Lowerer {
             if f.lowering.is_some()
                 || f.parameters
                     .iter()
-                    .any(|p| !matches!(p.ty, Type::Integer(_)))
+                    .any(|p| !arrays::integer_or_fixed_array(&p.ty))
             {
                 return Err(Diagnostic::new(
-                    "a protected callee currently requires integer parameters",
+                    "a protected callee currently requires integers or fixed arrays of integers as parameters",
                     f.span,
                 ));
             }

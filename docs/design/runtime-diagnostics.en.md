@@ -131,7 +131,17 @@ The protected expression can combine integer literals, variables, constants, neg
 
 Inspect `divide` in `emit-ir` for its function ID, declaration site and the added `$capture_failures` argument. Ordinary calls pass `false` and `attempt` passes `true`. Both enter the same function and count once toward call depth. For the local `quotient`, the division checks and the branch returning `Err` precede the binding. The helper that checks the return expression is labeled `stop-capture`. Exceeding the depth limit stops at the original call site.
 
-A protected callee currently takes integer arguments (or none) and returns an integer. A local initializer, reassignment to a variable, integer passed to `print`, or return expression may use the supported operations and call another integer function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Catching array indexing and floating-point conversions remains future work. The compiler reports the location of an unsupported expression.
+A protected callee returns an integer. It can take integers, fixed arrays of integers, or no arguments. A local initializer, reassignment to a variable, integer passed to `print`, or return expression may use the supported operations and call another integer function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Indexed writes, slice parameters and floating-point conversions remain future work. The compiler reports the location of an unsupported expression.
+
+### Reading an array element
+
+The [array example](../../examples/runtime_index.ceru) copies a fixed array into a dynamic array named `values`. The expression `rt::attempt::<i64>(values[1])` returns 20 in `Ok`. A negative index or one at or beyond the length returns `Err` with `array-index-out-of-bounds` and the read site. Even with three slots reserved, an array containing one element only allows a read at index 0.
+
+Inspect `rows[i()][j()]` in `emit-ir`. The program calls `i()` once and checks the row. Only if the row exists does it call `j()` once and check the column. The result identifies the first failing read by NodeId and Span.
+
+The example stores two eight-byte integers. Reads borrow those 16 bytes, so even with a 16-byte limit the caller can update `values[1]` to 30 after handling the error. With a 15-byte limit the initial copy stops with `allocation-limit-exceeded`.
+
+In `array_copy([8])[0] / array_copy([2])[0]`, the first temporary array is released after the left operand is read. The right operand can reuse those eight bytes, so an eight-byte limit is enough to compute 4.
 
 ### Converting integers
 

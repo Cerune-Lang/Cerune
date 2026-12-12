@@ -1111,6 +1111,65 @@ fn append_rejects_wrong_types_arity_and_unused_results() {
 }
 
 #[test]
+fn protected_index_borrows_existing_storage_and_preserves_the_owner() {
+    let source = include_str!("../examples/runtime_index.ceru");
+    assert_eq!(
+        compare(source, 16).unwrap(),
+        "array-index-out-of-bounds\n20\narray-index-out-of-bounds\n[10, 30]\n[10, 20]\n"
+    );
+    failure(source, 15, "allocation-limit-exceeded", "");
+}
+
+#[test]
+fn protected_index_releases_temporaries_and_checks_length_after_reserving() {
+    let source = r#"import "std:runtime" as rt;
+fn show(r:rt::result::Result<i64, rt::Stop>)->void {
+    match r {
+        rt::result::Result::<i64, rt::Stop>::Ok {value:v} => { print(v); },
+        rt::result::Result::<i64, rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+show(rt::attempt::<i64>(array_copy([8,7,6,5])[0] / array_copy([2,3,4,5])[0]));
+show(rt::attempt::<i64>(array_copy([1,2,3,4])[4]));
+show(rt::attempt::<i64>(array_copy([1,2,3,4])[0]));
+show(rt::attempt::<i64>(array_copy([1,2,3,4])[-1]));
+mut a:[i64] = array_copy([5]);
+array_reserve(a, 3);
+print(array_capacity(a));
+show(rt::attempt::<i64>(a[1]));
+print(array_try_push(a, 6));
+show(rt::attempt::<i64>(a[1]));"#;
+    assert_eq!(
+        compare(source, 32).unwrap(),
+        "4\narray-index-out-of-bounds\n1\narray-index-out-of-bounds\n3\narray-index-out-of-bounds\ntrue\n6\n"
+    );
+}
+
+#[test]
+fn protected_index_evaluates_each_subscript_once_and_stops_at_the_first_failure() {
+    let source = r#"import "std:runtime" as rt;
+fn index(n:i64)->i64 { print(n); return n; }
+fn pick(row:[i64;2], i:i64)->i64 { return row[index(i)]; }
+fn show(r:rt::result::Result<i64, rt::Stop>)->void {
+    match r {
+        rt::result::Result::<i64, rt::Stop>::Ok {value:v} => { print(v); },
+        rt::result::Result::<i64, rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+rows:[[i64];2] = [array_copy([10,20]),array_copy([30])];
+show(rt::attempt::<i64>(rows[index(2)][index(0)]));
+show(rt::attempt::<i64>(rows[index(1)][index(4294967296)]));
+show(rt::attempt::<i64>(rows[index(0)][index(1)]));
+show(rt::attempt::<i64>(pick([7,8], -1)));
+show(rt::attempt::<i64>(pick([7,8], 1)));
+print(rows);"#;
+    assert_eq!(
+        compare(source, 24).unwrap(),
+        "2\narray-index-out-of-bounds\n1\n4294967296\narray-index-out-of-bounds\n0\n1\n20\n-1\narray-index-out-of-bounds\n1\n8\n[[10, 20], [30]]\n"
+    );
+}
+
+#[test]
 fn borrowed_iteration_uses_only_source_storage_and_indexes_relative_to_start() {
     let source = include_str!("../examples/dynamic_arrays/borrowed_range.ceru");
     assert_eq!(compare(source, 24).unwrap(), "0\n20\n1\n30\n90\n");

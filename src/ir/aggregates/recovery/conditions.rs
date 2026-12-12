@@ -13,6 +13,10 @@ impl Lowerer {
             *value = self.protected_integer(value.clone(), capture, preceding)?;
             return Ok(());
         }
+        if matches!(value.ty, Type::Array { .. } | Type::DynamicArray { .. }) {
+            *value = self.protected_array(value.clone(), capture, preceding)?;
+            return Ok(());
+        }
         let span = value.span;
         match &mut value.kind {
             E::Variable { .. } | E::Constant { .. } | E::Boolean(_) | E::String(_) => {}
@@ -48,9 +52,9 @@ impl Lowerer {
                 let mut right_steps = Vec::new();
                 self.lower_statement_value(right, capture, &mut right_steps)?;
                 if !right_steps.is_empty() {
-                    let result = self.capture_flag((**left).clone(), preceding);
+                    let result = self.mutable_slot("$decision", (**left).clone(), preceding);
                     let condition = self.var(&result, left.span);
-                    right_steps.push(self.set_flag(&result, (**right).clone()));
+                    right_steps.push(self.set_slot(&result, (**right).clone()));
                     let (then_body, else_body) = match op {
                         LogicalOp::And => (right_steps, Vec::new()),
                         LogicalOp::Or => (Vec::new(), right_steps),
@@ -120,9 +124,9 @@ impl Lowerer {
         // Each back edge (including continue) arms the update. Break skips it.
         let span = update.span;
         let initial = self.bool(false, span);
-        let armed = self.capture_flag(initial, preceding);
+        let armed = self.mutable_slot("$decision", initial, preceding);
         let enabled = self.bool(true, span);
-        steps.push(std::mem::replace(update, self.set_flag(&armed, enabled)));
+        steps.push(std::mem::replace(update, self.set_slot(&armed, enabled)));
         let condition = self.var(&armed, span);
         Ok(vec![self.stmt(
             StatementKind::If {
@@ -153,33 +157,38 @@ impl Lowerer {
         self.lower_statement_value(value, capture, steps)
     }
 
-    fn capture_flag(&mut self, value: Expr, body: &mut Vec<Statement>) -> Parameter {
+    pub(super) fn mutable_slot(
+        &mut self,
+        name: &str,
+        value: Expr,
+        body: &mut Vec<Statement>,
+    ) -> Parameter {
         let span = value.span;
-        let flag = self.param("$decision", Type::Bool, span);
+        let slot = self.param(name, value.ty.clone(), span);
         body.push(self.stmt(
             StatementKind::Binding {
                 borrowed: false,
-                id: flag.id,
+                id: slot.id,
                 mutable: true,
-                name: flag.name.clone(),
-                ty: Type::Bool,
+                name: slot.name.clone(),
+                ty: slot.ty.clone(),
                 value,
             },
             span,
         ));
-        flag
+        slot
     }
 
-    fn set_flag(&mut self, flag: &Parameter, value: Expr) -> Statement {
+    pub(super) fn set_slot(&mut self, slot: &Parameter, value: Expr) -> Statement {
         let span = value.span;
         self.stmt(
             StatementKind::Assignment {
                 target: AssignmentTarget {
-                    id: flag.id,
-                    name: flag.name.clone(),
-                    root_ty: Type::Bool,
+                    id: slot.id,
+                    name: slot.name.clone(),
+                    root_ty: slot.ty.clone(),
                     projections: Vec::new(),
-                    ty: Type::Bool,
+                    ty: slot.ty.clone(),
                 },
                 value,
             },

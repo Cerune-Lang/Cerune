@@ -169,6 +169,7 @@ fn executors_match_hir_events_output_and_stops() {
         (values.as_path(), &[][..], true),
         (overflow_max.as_path(), &[][..], false),
         (overflow.as_path(), &[][..], false),
+        (Path::new("examples/runtime_index.ceru"), &[][..], true),
         (Path::new("examples/runtime_conversion.ceru"), &[][..], true),
         (Path::new("examples/runtime_conditions.ceru"), &[][..], true),
         (Path::new("examples/runtime_capture.ceru"), &[][..], true),

@@ -600,6 +600,31 @@ fn local_integer_operations_keep_the_first_failed_site_and_prior_output() {
             "convert<i64>(18446744073709551615u64)",
             "integer-conversion-out-of-range",
         ),
+        (
+            "a:[i64;2] = [11,22]; print(a[-1]);",
+            "a[-1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "a:[i64] = array_copy([11,22]); print(a[2]);",
+            "a[2]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "a:[[i64;1];1] = [[9]]; print(a[1][0]);",
+            "a[1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "a:[[i64;1];1] = [[9]]; print(a[0][1]);",
+            "a[0][1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "a:[i64;1] = [9]; print(a[8 / 0]);",
+            "8 / 0",
+            "division-by-zero",
+        ),
         ("print(u8(8i8 / d));", "8i8 / d", "division-by-zero"),
         ("let v:i8 = 8i8 / d;", "8i8 / d", "division-by-zero"),
         ("v = 15i8 % d;", "15i8 % d", "remainder-by-zero"),

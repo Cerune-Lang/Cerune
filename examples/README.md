@@ -30,6 +30,7 @@
 | [process_results](process_results/README.md) | 子プロセスの結果型を構築し、非0終了・部分出力・後始末・コピーを処理。実際の起動はしない |
 | [modules](modules/README.md) | import、単一ファイル版との比較、意図した停止 |
 | [runtime_conversion.ceru](runtime_conversion.ceru) | −1、0、255、256 を `u8` に変換し、範囲外の値を判別する |
+| [runtime_index.ceru](runtime_index.ceru) | 範囲外の読み取りを捕捉し、動的配列を更新してコピー元と見比べる |
 | [runtime_conditions.ceru](runtime_conditions.ceru) | 短絡評価と `continue` 後の更新を追い、ゼロ除算を受け取る |
 | [runtime_capture.ceru](runtime_capture.ceru) | 除算の成功値または停止理由を受け取り、処理を続ける |
 | [runtime_failures](runtime_failures/README.md) | 停止前の出力と失敗する式を追う5例 |

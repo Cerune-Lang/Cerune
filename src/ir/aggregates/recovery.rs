@@ -5,6 +5,7 @@ use crate::{
     runtime::{FailureCode, RuntimeFailure},
 };
 
+mod arrays;
 mod calls;
 mod conditions;
 use calls::ProtectedCalls;
@@ -150,6 +151,13 @@ impl Lowerer {
             ExprKind::Variable { .. } | ExprKind::Integer(_) | ExprKind::Constant { .. } => {
                 return Ok(value);
             }
+            ExprKind::Index { .. } => return self.protected_index(value, capture, body),
+            ExprKind::ArrayLength { value: array } => {
+                let array = self.protected_array(*array, capture, body)?;
+                value.kind = ExprKind::ArrayLength {
+                    value: Box::new(array),
+                };
+            }
             ExprKind::ConvertInteger {
                 value: child,
                 from,
@@ -253,7 +261,11 @@ impl Lowerer {
                     .ok_or_else(|| Diagnostic::new("missing protected callee", span))?;
                 let mut values = Vec::with_capacity(arguments.len() + 1);
                 for arg in arguments {
-                    let evaluated = self.protected_integer(arg, capture, body)?;
+                    let evaluated = if matches!(arg.ty, Type::Array { .. }) {
+                        self.protected_array(arg, capture, body)?
+                    } else {
+                        self.protected_integer(arg, capture, body)?
+                    };
                     let slot = self.capture_operand(evaluated, body);
                     values.push(self.var(&slot, span));
                 }
@@ -272,7 +284,7 @@ impl Lowerer {
             }
             _ => {
                 return Err(Diagnostic::new(
-                    "attempt currently supports integer values, calls, integer conversions, negation, division and remainder",
+                    "attempt currently supports integer values, calls, array reads, integer conversions, negation, division and remainder",
                     span,
                 ));
             }
@@ -281,11 +293,20 @@ impl Lowerer {
     }
 
     fn capture_operand(&mut self, value: Expr, body: &mut Vec<Statement>) -> Parameter {
+        self.bind_operand(value, false, body)
+    }
+
+    fn bind_operand(
+        &mut self,
+        value: Expr,
+        borrowed: bool,
+        body: &mut Vec<Statement>,
+    ) -> Parameter {
         let span = value.span;
         let p = self.param("$operand", value.ty.clone(), span);
         body.push(self.stmt(
             StatementKind::Binding {
-                borrowed: false,
+                borrowed,
                 id: p.id,
                 mutable: false,
                 name: p.name.clone(),
