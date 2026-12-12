@@ -1,3 +1,5 @@
+#[cfg(test)]
+pub(crate) use aggregates::visit_program as visit_program_mut;
 mod aggregates;
 #[cfg(test)]
 mod image_tests;

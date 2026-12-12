@@ -92,7 +92,7 @@ fn node_id_max(stmt: &Statement, binding: &mut usize) {
 }
 
 // 定数の初期化式・既定値も、実行される式と同じ展開を受けます。
-pub(super) fn visit_program(
+pub(crate) fn visit_program(
     p: &mut Program,
     expr: &mut impl FnMut(&mut Expr),
     stmt: &mut impl FnMut(&mut Statement),
@@ -758,7 +758,7 @@ impl Lowerer {
         } else {
             None
         };
-        let (parameters, arguments) = self.capture_parameters(&mut expr, bound);
+        let (parameters, captures) = self.capture_parameters(&mut expr, bound);
         let id = FunctionId(self.base + self.functions.len());
         let name = format!(
             "$match_{}{}",
@@ -803,6 +803,8 @@ impl Lowerer {
             }
             _ => unreachable!(),
         };
+        // Allocate argument nodes after the match body to keep existing origins stable.
+        let arguments = captures.iter().map(|p| self.var(p, p.span)).collect();
         self.functions.push(FunctionDefinition {
             lowering: Some(if bound.is_some() {
                 LoweringKind::MatchBinding
@@ -834,7 +836,7 @@ impl Lowerer {
         &mut self,
         expr: &mut Expr,
         bound: Option<BindingId>,
-    ) -> (Vec<Parameter>, Vec<Expr>) {
+    ) -> (Vec<Parameter>, Vec<Parameter>) {
         let mut captures = Vec::<Parameter>::new();
         visit_expr(expr, &mut |e| {
             if let ExprKind::Variable { id, name } = &e.kind
@@ -862,7 +864,6 @@ impl Lowerer {
                 *name = parameters[index].name.clone();
             }
         });
-        let arguments = captures.iter().map(|p| self.var(p, p.span)).collect();
-        (parameters, arguments)
+        (parameters, captures)
     }
 }

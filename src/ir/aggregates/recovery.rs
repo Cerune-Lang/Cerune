@@ -95,7 +95,8 @@ impl Lowerer {
                 value.span,
             ));
         }
-        let (mut parameters, mut arguments) = self.capture_parameters(&mut value, None);
+        let (mut parameters, captures) = self.capture_parameters(&mut value, None);
+        let mut arguments: Vec<_> = captures.iter().map(|p| self.var(p, p.span)).collect();
         let local_mode = mode.map(|flag| {
             let local = self.param("$capture", Type::Bool, span);
             parameters.push(local.clone());
