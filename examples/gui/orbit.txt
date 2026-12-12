@@ -1,0 +1,9 @@
+tick
+tick
+click 2
+tab
+key right
+expect 221
+click 4
+expect Saved.
+save orbit-native

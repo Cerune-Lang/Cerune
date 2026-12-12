@@ -1,0 +1,29 @@
+import "std:gui" as g;
+import "cards.ceru" as deck;
+
+mut index: i64 = 0;
+mut reverse: bool = false;
+while true {
+    card: deck::Card = deck::CARDS[index];
+    g::begin("Tarot", 2296375, 16774625, 16767665);
+    g::column("studio");
+    g::label("Tarot  /  78 cards");
+    g::canvas(0, 248, 296, "");
+    g::rounded(0, 0, 248, 296, 22, 16767665);
+    g::rounded(4, 4, 240, 288, 19, 3352159);
+    g::circle(124, 135, 77, 5646701);
+    g::text(24, 34, 16, card.en, 16774625);
+    g::text(96, 160, 60, card.symbol, 16767665);
+    g::text(24, 262, 18, card.name, 16774625);
+    g::end();
+    if reverse { g::label(card.reversed); } else { g::label(card.upright); }
+    g::slider(1, "Card", index, 77);
+    g::checkbox(2, "Reversed", reverse);
+    g::button(3, "Close");
+    g::end();
+    g::present();
+    e: g::Event = g::next_event();
+    if e.kind == g::CLOSE || e.kind == g::INVALID || e.id == 3 { break; }
+    if e.id == 1 && e.x < 78 { index = e.x; }
+    if e.id == 2 { reverse = e.x == 1; }
+}

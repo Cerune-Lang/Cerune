@@ -1,0 +1,33 @@
+import "std:gui" as g;
+import "series.ceru" as data;
+
+mut selected: i64 = 0;
+size: i64 = array_len(data::ITEMS);
+while true {
+    g::begin(data::TITLE, 15463423, 1453136, 1854371);
+    g::column("studio");
+    g::label(data::TITLE);
+    g::key_canvas(1, 420, 180, "Choose a column or press an arrow key");
+    for (mut i: i64 = 0; i < size; i = i + 1) {
+        width: i64 = 420 / size;
+        height: i64 = data::ITEMS[i].height;
+        mut color: i64 = 4947099;
+        if i == selected { color = 1854371; }
+        g::rounded(i * width, 172 - height, width - 3, height, 4, color);
+    }
+    g::end();
+    g::label(data::ITEMS[selected].title);
+    g::label(data::ITEMS[selected].detail);
+    g::slider(2, "Index", selected, size - 1);
+    g::button(3, "Close");
+    g::end();
+    g::present();
+    e: g::Event = g::next_event();
+    if e.kind == g::CLOSE || e.kind == g::INVALID || e.id == 3 { break; }
+    if e.kind == g::POINTER && e.x / (420 / size) < size { selected = e.x / (420 / size); }
+    if e.id == 2 && e.x < size { selected = e.x; }
+    if e.kind == g::KEY {
+        if e.x == g::LEFT || e.x == g::UP { selected = (selected + size - 1) % size; }
+        else { selected = (selected + 1) % size; }
+    }
+}

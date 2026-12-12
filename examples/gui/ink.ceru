@@ -1,0 +1,56 @@
+import "std:draw" as d;
+import "std:gui" as ui;
+
+type Sample { p: d::Point, start: bool }
+
+fn main() -> void {
+    seed: Sample = Sample { p: d::point(0, 0), start: true };
+    mut path: [Sample] = array_copy_range([seed], 0, 0);
+    array_reserve(path, 128);
+    mut repeat: bool = true;
+    mut brush: i64 = 2;
+    while true {
+        d::begin("Ink", d::rgb(237,247,255), d::rgb(25,51,88), d::rgb(27,95,164));
+        d::sketch(1, 480, 400, "Draw a stroke");
+        d::rounded(0, 0, 480, 400, 18, d::rgb(17,41,77));
+        mut copies: i64 = 1;
+        if repeat { copies = 12; }
+        for (mut k: i64 = 0; k < copies; k = k + 1) {
+            map: d::Map = d::compose(d::translate(240,200), d::rotate(k*6));
+            tone: i64 = d::rgb(99,188,248);
+            d::opacity(32);
+            d::quadratic(d::point(240,200), d::apply(map,d::point(72,-70)), d::apply(map,d::point(0,-172)), 12, 1, tone);
+            d::opacity(100);
+            mut prev: d::Point = d::point(240,200);
+            for (mut i: i64 = 0; i < array_len(path); i = i + 1) {
+                q: d::Point = d::apply(map, path[i].p);
+                if !path[i].start { d::stroke(prev, q, 1 + brush, tone); }
+                d::circle(q.x, q.y, 1 + brush/2, d::rgb(165,241,255));
+                prev = q;
+            }
+        }
+        d::end();
+        ui::row("tools");
+        ui::checkbox(2, "Radial", repeat);
+        ui::button(3, "Clear");
+        ui::label("Samples");
+        ui::number(array_len(path));
+        ui::end();
+        ui::slider(4, "Stroke width", brush, 12);
+        if array_len(path) >= 128 { ui::label("128 samples. Clear to start again."); }
+        else { ui::label("Drag across the canvas to draw."); }
+        d::present();
+        e: ui::Event = ui::next_event();
+        if e.kind == ui::CLOSE || e.kind == ui::INVALID { return; }
+        if e.id == 2 { repeat = e.x == 1; }
+        if e.id == 3 {
+            path = array_copy_range([seed], 0, 0);
+            array_reserve(path, 128);
+        }
+        if e.id == 4 { brush = e.x; }
+        if e.kind == ui::PRESS || e.kind == ui::DRAG || e.kind == ui::RELEASE || e.kind == ui::POINTER {
+            sample: Sample = Sample { p: d::point(e.x-240,e.y-200), start: e.kind == ui::PRESS || e.kind == ui::POINTER };
+            if array_len(path) < 128 && !array_try_push(path, sample) { return; }
+        }
+    }
+}

@@ -1,0 +1,429 @@
+use crate::{Target, Ui, frame::Node, raster::*};
+use alloc::{collections::BTreeMap, string::String};
+use core::cmp::{max, min};
+
+#[derive(Clone, Copy, Default)]
+pub struct Style {
+    pub width: i32,
+    pub pad: i32,
+    pub gap: i32,
+    pub font: i32,
+    pub accent: bool,
+    pub light_ink: Option<u32>,
+    pub dark_ink: Option<u32>,
+    pub panel: bool,
+    pub grow: bool,
+}
+pub type Theme = BTreeMap<String, Style>;
+
+fn extent(f: &mut impl Fonts, text: &str, size: i32) -> i32 {
+    text.lines()
+        .map(|line| {
+            line.chars()
+                .take(2048)
+                .map(|c| f.glyph(c, size).width)
+                .sum()
+        })
+        .max()
+        .unwrap_or(0)
+}
+fn measure(n: &mut Node, f: &mut impl Fonts, theme: &Theme, parent: i32) {
+    let a = n.args[0];
+    let mut s = Style {
+        font: parent,
+        gap: 8,
+        ..Style::default()
+    };
+    match n.op {
+        100 => {
+            s.pad = 20;
+            s.gap = 12;
+        }
+        10 => {
+            if let Some(custom) = theme.get(&n.text) {
+                s = *custom;
+                if s.font == 0 {
+                    s.font = parent;
+                }
+            }
+        }
+        14 => {
+            s.pad = 10;
+            s.gap = 4;
+        }
+        _ => {}
+    }
+    n.style = s;
+    for child in &mut n.children {
+        measure(child, f, theme, s.font)
+    }
+    if n.op == 14 && n.children.iter().any(|c| c.style.grow) {
+        n.style.grow = true;
+    }
+    let natural = match n.op {
+        10 if a == 1 => n
+            .children
+            .iter()
+            .fold(-s.gap, |w, c| (w + c.width + s.gap).min(32768)),
+        10 | 100 | 14 => n.children.iter().map(|c| c.width).max().unwrap_or(0),
+        15 => 300,
+        16 => extent(f, &n.text, s.font) + 38,
+        17 => 300,
+        20 => n.args[1],
+        12 | 13 => extent(f, &n.text, s.font),
+        _ => 0,
+    };
+    n.width = if s.width > 0 {
+        s.width
+    } else {
+        (natural + s.pad * 2).clamp(1, 32768)
+    };
+}
+
+fn line_breaks(f: &mut impl Fonts, text: &str, size: i32, w: i32) -> i32 {
+    let mut x = 0;
+    let mut lines = 1;
+    for c in text.chars() {
+        if c == '\n' {
+            x = 0;
+            lines += 1;
+            continue;
+        }
+        let advance = f.glyph(c, size).width;
+        if x > 0 && x + advance > w {
+            x = 0;
+            lines += 1
+        }
+        x += advance;
+    }
+    lines
+}
+
+fn place(n: &mut Node, f: &mut impl Fonts, x: i32, y: i32, w: i32) -> i32 {
+    let s = n.style;
+    let pad = s.pad.min(w / 4);
+    let inner = (w - 2 * pad).max(1);
+    let left = x + pad;
+    let height = match n.op {
+        12 | 13 => line_breaks(f, &n.text, s.font, w) * (s.font + 6),
+        15 => s.font + 22,
+        16 => max(
+            36,
+            line_breaks(f, &n.text, s.font, max(w - 34, 1)) * (s.font + 6),
+        ),
+        17 => line_breaks(f, &n.text, s.font, w) * (s.font + 6) + 28,
+        20 => ((i64::from(w) * i64::from(n.args[2]) / i64::from(n.args[1])).clamp(1, 65536)) as i32,
+        10 if n.args[0] == 1 => {
+            let fixed = n
+                .children
+                .iter()
+                .filter(|c| !c.style.grow)
+                .fold(0, |a, c| (a + c.width).min(32768));
+            let flex = n.children.iter().filter(|c| c.style.grow).count() as i32;
+            let gaps = s.gap * (n.children.len().saturating_sub(1) as i32);
+            let share = if flex == 0 {
+                0
+            } else {
+                (inner - fixed - gaps) / flex
+            };
+            let mut px = 0;
+            let mut py = 0;
+            let mut line = 0;
+            for child in &mut n.children {
+                let mut width = min(child.width, inner);
+                if child.style.grow {
+                    width = if share < min(inner, 120) {
+                        inner
+                    } else {
+                        share
+                    }
+                }
+                if px > 0 && px + width > inner {
+                    px = 0;
+                    py += line + s.gap;
+                    line = 0;
+                }
+                line = max(line, place(child, f, left + px, y + pad + py, width));
+                px += width + s.gap;
+            }
+            py + line + pad * 2
+        }
+        _ => {
+            let mut top = 0;
+            for child in &mut n.children {
+                if top > 0 {
+                    top += s.gap
+                }
+                let width =
+                    if child.op == 20 || child.style.width > 0 || (child.op == 14 && n.op == 100) {
+                        min(child.width, inner)
+                    } else {
+                        inner
+                    };
+                top += place(child, f, left, y + pad + top, width);
+            }
+            (top + 2 * pad).max(if n.op == 14 { 36 } else { 1 })
+        }
+    };
+    n.rect = Rect::new(x, y, w, height);
+    height
+}
+
+fn words(s: &mut Surface, f: &mut impl Fonts, r: Rect, value: &str, px: i32, color: u32) {
+    let old = s.clip;
+    s.clip = old.intersect(r);
+    let (mut x, mut y) = (r.x, r.y);
+    for c in value.chars() {
+        if c == '\n' {
+            x = r.x;
+            y += px + 6;
+            continue;
+        }
+        let g = f.glyph(c, px);
+        if x > r.x && x + g.width > r.x + r.w {
+            x = r.x;
+            y += px + 6;
+        }
+        if y >= s.clip.y + s.clip.h {
+            break;
+        }
+        s.glyph(g, x, y + px + 2 - g.ascent, color);
+        x += g.width;
+    }
+    s.clip = old;
+}
+
+fn canvas(s: &mut Surface, f: &mut impl Fonts, n: &Node, r: Rect) {
+    let old = s.clip;
+    s.clip = s.clip.intersect(r);
+    let scale = |a: i32| {
+        ((i64::from(a) * i64::from(r.w) / i64::from(n.args[1])).clamp(-2000000, 2000000)) as i32
+    };
+    for item in &n.children {
+        let [a, b, c, d, e, g, color] = item.args;
+        let (x, y) = (r.x + scale(a), r.y + scale(b));
+        let ink = color as u32;
+        match item.op {
+            21 | 26 => s.rect(
+                Rect::new(x, y, scale(c), scale(d)),
+                if item.op == 26 { scale(e) } else { 0 },
+                ink,
+            ),
+            22 => s.circle(x, y, scale(c), ink),
+            23 => s.line([x, y, r.x + scale(c), r.y + scale(d)], scale(e).max(1), ink),
+            24 => s.triangle(
+                [
+                    x,
+                    y,
+                    r.x + scale(c),
+                    r.y + scale(d),
+                    r.x + scale(e),
+                    r.y + scale(g),
+                ],
+                ink,
+            ),
+            25 => {
+                let size = scale(c).clamp(1, 256);
+                let mut cursor = x;
+                for ch in item.text.chars() {
+                    if cursor >= r.x + r.w {
+                        break;
+                    }
+                    let gl = f.glyph(ch, size);
+                    s.glyph(gl, cursor, y - gl.ascent, ink);
+                    cursor += gl.width;
+                }
+            }
+            27 => s.alpha = a as u32 * 255 / 100,
+            _ => unreachable!(),
+        }
+    }
+    s.alpha = 255;
+    s.clip = old;
+}
+
+struct View<'a, 'b, F> {
+    surface: &'a mut Surface<'b>,
+    fonts: &'a mut F,
+    ui: &'a mut Ui,
+    palette: [u32; 3],
+}
+impl<F: Fonts> View<'_, '_, F> {
+    fn paint(&mut self, n: &Node, inherited: u32) {
+        let [paper, ink, accent] = self.palette;
+        let [id, b, c, d, ..] = n.args;
+        let focus = self.ui.focus == id && id > 0;
+        let st = n.style;
+        let mut r = n.rect;
+        r.y -= self.ui.scroll;
+        let selected = n.op == 14 && b == 1;
+        let override_ink =
+            if (paper >> 16) * 299 + ((paper >> 8) & 255) * 587 + (paper & 255) * 114 >= 128000 {
+                st.light_ink
+            } else {
+                st.dark_ink
+            };
+        let tone = override_ink.unwrap_or(if st.accent || selected {
+            accent
+        } else {
+            inherited
+        });
+        let interactive = matches!(n.op, 14..=17 | 20) && id > 0;
+        if interactive {
+            self.ui.targets.push(Target {
+                id,
+                op: n.op,
+                r,
+                b,
+                c,
+                d,
+            })
+        }
+        let s = &mut *self.surface;
+        let visible = r.y < s.clip.h && r.y + r.h > 0;
+        if visible {
+            if st.panel {
+                s.rect(r, 16, mix(paper, accent, 19))
+            }
+            if focus && interactive {
+                s.rect(Rect::new(r.x - 2, r.y - 2, r.w + 4, r.h + 4), 11, accent);
+                s.rect(r, 10, paper);
+            }
+            match n.op {
+                12 | 13 => words(s, self.fonts, r, &n.text, st.font, tone),
+                14 | 15 => {
+                    s.rect(
+                        r,
+                        9,
+                        if selected {
+                            accent
+                        } else {
+                            mix(paper, accent, 68)
+                        },
+                    );
+                    s.rect(
+                        Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2),
+                        8,
+                        mix(
+                            paper,
+                            accent,
+                            if selected {
+                                36
+                            } else if self.ui.pressed == id {
+                                60
+                            } else {
+                                8
+                            },
+                        ),
+                    );
+                    if n.op == 15 {
+                        let value = self.ui.fields.get(&id).map(String::as_str).unwrap_or("");
+                        let mut shown = value;
+                        if focus {
+                            let mut available = max(1, r.w - 24);
+                            for (offset, ch) in value.char_indices().rev() {
+                                available -= self.fonts.glyph(ch, st.font).width;
+                                if available < 0 {
+                                    shown = &value[offset + ch.len_utf8()..];
+                                    break;
+                                }
+                            }
+                            s.rect(
+                                Rect::new(
+                                    r.x + 10 + extent(self.fonts, shown, st.font),
+                                    r.y + 8,
+                                    2,
+                                    st.font + 5,
+                                ),
+                                0,
+                                accent,
+                            );
+                        }
+                        let hint = value.is_empty() && !focus;
+                        words(
+                            s,
+                            self.fonts,
+                            Rect::new(r.x + 10, r.y + 8, r.w - 20, st.font + 6),
+                            if hint { &n.text } else { shown },
+                            st.font,
+                            if hint { mix(paper, ink, 190) } else { ink },
+                        );
+                    }
+                }
+                16 => {
+                    s.rect(Rect::new(r.x + 1, r.y + 6, 22, 22), 5, accent);
+                    if b == 0 {
+                        s.rect(Rect::new(r.x + 3, r.y + 8, 18, 18), 4, paper);
+                    } else {
+                        s.line([r.x + 6, r.y + 17, r.x + 10, r.y + 21], 2, paper);
+                        s.line([r.x + 10, r.y + 21, r.x + 18, r.y + 12], 2, paper);
+                    }
+                    words(
+                        s,
+                        self.fonts,
+                        Rect::new(
+                            r.x + 32,
+                            r.y + (r.h - st.font - 6).clamp(0, 6),
+                            r.w - 32,
+                            r.h,
+                        ),
+                        &n.text,
+                        st.font,
+                        ink,
+                    );
+                }
+                17 => {
+                    words(s, self.fonts, r, &n.text, st.font, ink);
+                    let w = (r.w - 20).max(1);
+                    let dx = (i64::from(b) * i64::from(w) / i64::from(c)) as i32;
+                    s.rect(
+                        Rect::new(r.x + 10, r.y + r.h - 15, w, 6),
+                        3,
+                        mix(paper, ink, 55),
+                    );
+                    s.rect(Rect::new(r.x + 10, r.y + r.h - 15, dx, 6), 3, accent);
+                    s.circle(r.x + 10 + dx, r.y + r.h - 12, 9, accent);
+                }
+                20 => canvas(s, self.fonts, n, r),
+                _ => {}
+            }
+        }
+        if n.op != 20 {
+            for child in &n.children {
+                self.paint(child, tone)
+            }
+        }
+    }
+}
+
+impl Ui {
+    pub fn draw(&mut self, root: &mut Node, theme: &Theme, s: &mut Surface, f: &mut impl Fonts) {
+        let [bg, fg, accent, ..] = root.args;
+        let r = s.clip;
+        measure(root, f, theme, 16);
+        let height = place(root, f, 0, 0, r.w);
+        self.limit = (height - r.h).max(0);
+        self.scroll = self.scroll.clamp(0, self.limit);
+        self.targets.clear();
+        s.rect(r, 0, bg as u32);
+        View {
+            surface: s,
+            fonts: f,
+            ui: self,
+            palette: [bg as u32, fg as u32, accent as u32],
+        }
+        .paint(root, fg as u32);
+        let targets = &self.targets;
+        self.fields
+            .retain(|id, _| targets.iter().any(|t| t.id == *id && t.op == 15));
+        if self.limit > 0 {
+            let h = (i64::from(r.h) * i64::from(r.h) / i64::from(height)).max(14) as i32;
+            let y = (i64::from(r.h - h) * i64::from(self.scroll) / i64::from(self.limit)) as i32;
+            s.rect(
+                Rect::new(r.w - 6, y, 5, h),
+                2,
+                mix(bg as u32, fg as u32, 110),
+            );
+        }
+    }
+}

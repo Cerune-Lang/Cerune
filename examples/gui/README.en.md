@@ -1,6 +1,49 @@
-# Press a button twice
+# Draw and interact
 
 [日本語](README.md) · [Source](counter.ceru) · [Events and drawing](../../docs/design/gui.en.md)
+
+Use a development build from the repository root.
+
+| Sample | Try it |
+| --- | --- |
+| [Ink](ink.ceru) | Drag to draw. Radial repeats the stroke every 30 degrees. Clear resets the 128 sample buffer. |
+| [Prism](cube.ceru) | Select the cube and turn with arrow keys. Toggle Glass and adjust focal length. |
+| [Orbit](orbit.ceru) | Pause, step through the animation and save the interval. |
+| [Counter](counter.ceru) | Press a button and place a point. |
+
+<img src="ink.png" width="42%" alt="Twelve rotated strokes"> <img src="prism.png" width="42%" alt="Cube in perspective">
+
+## Draw directly on Windows
+
+Build both executables with Rust. At runtime they use Cerune and Windows APIs.
+
+```powershell
+cargo build --locked --bin cerune
+cargo build --locked --release --manifest-path tools/gui/native/Cargo.toml
+$env:CERUNE = (Resolve-Path target/debug/cerune.exe).Path
+$gui = "tools/gui/native/target/release/cerune-gui.exe"
+& $gui --size 560x650 -- run examples/gui/cube.ceru
+```
+
+Replay the [pen strokes](ink.txt) in memory. Choose a new directory. The final test compares PNGs for three samples across HIR, MIR, SSA and VM on the same machine.
+
+```powershell
+& $gui --observe --size 520x590 --replay examples/gui/ink.txt --out target/ink -- run examples/gui/ink.ceru
+cargo test --locked --manifest-path tools/gui/native/Cargo.toml
+```
+
+Set `$env:CERUNE_GUI_LINKER = (Get-Command clang.exe).Source` before testing to compare executables produced by `build native` as well.
+
+Try the [cube script](cube.txt) as well. The [Orbit script](orbit.txt) checks saving, so add `--settings target/orbit.json` before the first `--`.
+
+For generated C, LLVM, direct assembly, QBE and WAT, install Clang and QBE 1.3 and adjust the QBE path below. The [comparison script](../../scripts/check-gui-generated.ps1) keeps the generated files in a fresh directory and checks each PNG against its HIR SHA-256.
+
+```powershell
+cargo build --locked --manifest-path experiments/wat_host/Cargo.toml --target-dir target/wat-host
+./scripts/check-gui-generated.ps1 -Qbe C:/tools/qbe.exe -WatHost target/wat-host/debug/cerune-wat-host.exe
+```
+
+## Press a button twice in a browser
 
 From the repository root, use Node.js 22 or later and Google Chrome. Set `CERUNE` to the built executable or put this build of `cerune` on PATH. The final command opens a new window.
 
@@ -23,3 +66,11 @@ Q
 ```
 
 Standard output contains three frames. In each line starting with `[13,`, the second number is the count, successively 0, 1 and 2.
+
+## Play and step through a drawing
+
+[Orbit](orbit.ceru) requests one tick per frame. Select the dial and use the arrow keys to pause and step. Change the interval, press Save interval and launch again.
+
+```sh
+node tools/gui/host.mjs --settings target/orbit.json -- run examples/gui/orbit.ceru
+```

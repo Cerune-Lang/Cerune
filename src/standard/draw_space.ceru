@@ -1,0 +1,71 @@
+import "std:draw" as d;
+
+// Camera space. +x right, +y down, +z away from the eye.
+pub type Vertex { x: i64, y: i64, z: i64 }
+pub type Camera { x: i64, y: i64, focal: i64, near: i64 = 1 }
+
+pub fn vertex(x: i64, y: i64, z: i64) -> Vertex {
+    return Vertex { x: x, y: y, z: z };
+}
+
+pub fn shift(v: Vertex, x: i64, y: i64, z: i64) -> Vertex {
+    return vertex(v.x + x, v.y + y, v.z + z);
+}
+
+pub fn turn(v: Vertex, yaw: i64, pitch: i64) -> Vertex {
+    side: d::Point = d::apply(d::rotate(yaw), d::point(v.x, v.z));
+    tilt: d::Point = d::apply(d::rotate(pitch), d::point(v.y, side.y));
+    return vertex(side.x, tilt.x, tilt.y);
+}
+
+fn visible(cam: Camera, v: Vertex) -> bool {
+    return cam.near > 0 && cam.focal > 0 && v.z >= cam.near;
+}
+
+fn crossing(cam: Camera, a: Vertex, b: Vertex) -> Vertex {
+    return vertex(
+        (a.x * (b.z - cam.near) + b.x * (cam.near - a.z)) / (b.z - a.z),
+        (a.y * (b.z - cam.near) + b.y * (cam.near - a.z)) / (b.z - a.z),
+        cam.near);
+}
+
+fn project(cam: Camera, v: Vertex) -> d::Point {
+    return d::point(cam.x + v.x * cam.focal / v.z, cam.y + v.y * cam.focal / v.z);
+}
+
+pub fn line(cam: Camera, a: Vertex, b: Vertex, width: i64, color: i64) -> void {
+    if !visible(cam, a) && !visible(cam, b) { return; }
+    mut start: Vertex = a;
+    mut finish: Vertex = b;
+    if !visible(cam, a) { start = crossing(cam, a, b); }
+    if !visible(cam, b) { finish = crossing(cam, a, b); }
+    d::stroke(project(cam, start), project(cam, finish), width, color);
+}
+
+fn face(cam: Camera, a: Vertex, b: Vertex, c: Vertex, color: i64) -> void {
+    p: d::Point = project(cam, a);
+    q: d::Point = project(cam, b);
+    r: d::Point = project(cam, c);
+    d::triangle(p.x, p.y, q.x, q.y, r.x, r.y, color);
+}
+
+// Clip before perspective division. Submit far faces first for opaque surfaces.
+pub fn triangle(cam: Camera, a: Vertex, b: Vertex, c: Vertex, color: i64) -> void {
+    src: [Vertex; 3] = [a, b, c];
+    mut dst: [Vertex; 4] = [a, b, c, a];
+    mut n: i64 = 0;
+    for (mut i: i64 = 0; i < 3; i = i + 1) {
+        prev: Vertex = src[(i + 2) % 3];
+        next: Vertex = src[i];
+        if visible(cam, prev) != visible(cam, next) {
+            dst[n] = crossing(cam, prev, next);
+            n = n + 1;
+        }
+        if visible(cam, next) {
+            dst[n] = next;
+            n = n + 1;
+        }
+    }
+    if n >= 3 { face(cam, dst[0], dst[1], dst[2], color); }
+    if n == 4 { face(cam, dst[0], dst[2], dst[3], color); }
+}

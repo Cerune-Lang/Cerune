@@ -37,7 +37,7 @@ v1.0 candidate  Check public API compatibility and optimization results
 | Step | First example | Evidence to collect |
 | --- | --- | --- |
 | 1. [External calls and standard modules](runtime-roadmap.en.md) | Pass bytes to a C test function and return the number processed. | Only registered functions run. Compare failure locations, call counts and releases. |
-| 2. Events and GUI | Click a button twice and close the window. Start with scripted input, then try an existing toolkit. | Explain notification order, displayed values, thread ownership, late events and cleanup. |
+| 2. [Graphics and GUI](gui.en.md) | Draw a stroke, turn a cube and save a preference. | Compare input and drawing commands, then compare pixels across execution routes on the same display. |
 | 3. [Compatibility and optimization](compiler-roadmap.en.md) | Check a project from the previous release and run identical inputs before and after optimization. | Keep the original program observable. Report changes, migration steps, timing and peak memory. |
 
 Verification continues throughout. Type checking and optimization experiments can proceed while comparing GUI options. The [longer-term plan for tools, self-hosting and research](compiler-roadmap.en.md) follows technical prerequisites.

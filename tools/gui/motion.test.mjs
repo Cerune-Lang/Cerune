@@ -1,0 +1,128 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { launch } from './host.mjs';
+import { encode, frames } from './protocol.mjs';
+import { setting } from './settings.mjs';
+
+const executable = process.env.CERUNE || 'target/debug/cerune';
+const file = 'examples/gui/orbit.ceru';
+
+function directory(t) {
+  const path = mkdtempSync(join(tmpdir(),'gui-store-'));
+  t.after(()=>rmSync(path,{recursive:true,force:true}));
+  return join(path,'prefs.json');
+}
+
+test('bounded setting values, missing store and unrelated file', t=>{
+  const path = directory(t);
+  const request = [19,2,30,0,0,0,0,0,'test.delay'];
+  assert.equal(setting(undefined,request),'S\n2\n30\n2\n');
+  assert.equal(setting(path,request),'S\n2\n30\n1\n');
+  request[3] = 1;
+  writeFileSync(path,'{}');
+  assert.equal(setting(path,request),'S\n2\n30\n3\n');
+  assert.equal(readFileSync(path,'utf8'),'{}');
+  assert.throws(()=>encode({kind:'change',target:3,x:11},[[17,3,0,10]]));
+  assert.throws(()=>encode({kind:'key',target:2,x:1},[[20,2,40,40,0]]));
+});
+
+test('scripted motion, directional keys and widgets agree across executors',async ()=>{
+  let reference;
+  for (const [route,...flags] of [['run'],['run-mir'],['run-mir','--ssa'],['run-vm']]) {
+    const bytes = execFileSync(executable,[route,file,...flags],{windowsHide:true,
+      input:'S\n9\n220\n1\nF\n6\nK\n1\n1\nV\n3\n200\nV\n2\n1\nQ\n'});
+    if (reference) assert.ok(reference.equals(bytes));
+    reference = bytes;
+  }
+  const views = [];
+  for await (const frame of frames([reference])) views.push(frame);
+  assert.equal(views.length,6);
+  assert.deepEqual(views.map(f=>f.some(x=>x[0]===18)),[false,true,true,false,false,true]);
+  assert.equal(views[4].find(x=>x[0]===17)[2],200);
+
+});
+
+test('animation ends after four ticks in the browser', {timeout:45000}, async t=>{
+  const app = await launch({executable,args:['run',file,'--','preview']});
+  t.after(app.close);
+  await app.done;
+  assert.equal(app.snapshot().filter(e=>e.kind==='tick').length,4);
+  assert.equal(app.snapshot().at(-1).kind,'exit');
+});
+
+test('pause, step, save and reopen without exposing preferences in the trace', {timeout:45000},async t=>{
+  const settings = directory(t);
+  const start = async ()=>{
+    const app = await launch({executable,settings,args:['run',file]});
+    t.after(async()=>{ app.close(); await app.done; });
+    app.page.setDefaultTimeout(10000);
+    return app;
+  };
+  const a = await start();
+  const p = a.page;
+  await p.locator('svg').press('ArrowLeft');
+  await p.locator('input[type=checkbox]:not(:checked)').waitFor();
+  await p.getByRole('slider').press('ArrowRight');
+  await p.getByText('221',{exact:true}).waitFor();
+  await p.getByText('Save interval').click();
+  await p.getByText('Saved.').waitFor();
+  assert.equal(JSON.parse(readFileSync(settings)).values['orbit.delay'],221);
+  assert.ok(!JSON.stringify(a.snapshot()).includes('orbit.delay'));
+  await p.close();
+  await a.done;
+  const b = await start();
+  await b.page.getByText('221',{exact:true}).waitFor();
+  await b.page.getByText('Close',{exact:true}).click();
+  await b.done;
+});
+
+test('the same drawing commands reach each presenter', async () => {
+  for (const [source,input,checks] of [
+    ['cube','V\n2\n1\nF\n6\nK\n1\n3\nV\n3\n0\nQ\n',[12,12,12,12,0]],
+    ['ink','D\n1\n120\n50\nM\n1\n140\n60\nU\n1\n160\n90\nV\n2\n0\nQ\n',[0,12,24,36,3]]
+  ]) {
+    let reference;
+    for (const [route,...flags] of [['run'],['run-mir'],['run-mir','--ssa'],['run-vm']]) {
+      const bytes = execFileSync(executable,[route,'examples/gui/'+source+'.ceru',...flags],
+        {windowsHide:true,input,timeout:30000});
+      if (reference) assert.ok(reference.equals(bytes),source+' '+route);
+      reference = bytes;
+    }
+    const counts = [];
+    for await (const frame of frames([reference]))
+      counts.push(frame.filter(row=>row[0]===(source==='cube'?24:22)).length);
+    assert.deepEqual(counts,checks);
+  }
+});
+
+test('sketch keeps the release when drag samples outpace redraw', {timeout:45000}, async t=>{
+  const app = await launch({executable,args:['run','examples/gui/ink.ceru'],headless:true});
+  t.after(async()=>{app.close();await app.done;});
+  const page = app.page;
+  page.setDefaultTimeout(10000);
+  const canvas = page.locator('svg');
+  const {x,y} = await canvas.boundingBox();
+  await page.mouse.move(x+30,y+50);
+  await page.mouse.down();
+  await page.mouse.move(x+95,y+50,{steps:6});
+  await page.mouse.up();
+  const deadline = Date.now()+15000;
+  while (!app.snapshot().some(e=>e.kind==='release') && Date.now()<deadline)
+    await new Promise(resolve=>setTimeout(resolve,20));
+  const release = app.snapshot().find(e=>e.kind==='release');
+  assert.ok(release);
+  await page.locator('main[data-frame="'+(release.frame+1)+'"]').waitFor();
+  assert.ok(await page.locator('circle').count() >= 36);
+  const events=app.snapshot().map(e=>e.kind).filter(k=>k!=='present');
+  assert.equal(events[0],'press');
+  assert.ok(events.includes('drag'));
+  assert.equal(events.at(-1),'release');
+  await page.getByRole('button',{name:'Clear'}).click();
+  await page.locator('.number',{hasText:'0'}).waitFor();
+  assert.equal(await page.locator('circle').count(),0);
+  assert.throws(()=>encode({kind:'drag',target:1,x:1,y:1},[[20,1,2,2,1]]));
+});
