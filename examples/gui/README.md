@@ -39,7 +39,7 @@ tools/gui/native/target/debug/cerune-gui --display wayland --font "$CERUNE_GUI_T
   --size 400x380 --observe -- run examples/gui/counter.ceru
 ```
 
-**Add one** をクリックし、続けて Enter を押すと表示が 2 になります。ウィンドウの大きさを変え、端末に `event R target 0` が出ることを確認します。**Close** で終了します。WSL 2 で対話表示するには WSLg などの Wayland 接続先が必要です。
+**Add one** をクリックし、続けて Enter を押すと表示が 2 になります。ウィンドウの大きさを変え、端末に `event R target 0` が出ることを確認します。**Close** で終了します。X11 を使う場合は `--display wayland` を `--display x11` に替えます。WSL 2 で対話表示するには WSLg などの接続先が必要です。
 
 ## Windows で直接描く
 

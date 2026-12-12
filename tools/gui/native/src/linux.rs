@@ -4,7 +4,35 @@ use crate::Result;
 use ab_glyph::{Font, FontVec, ScaleFont};
 use cerune_gui::raster::{Fonts, Glyph};
 use std::{collections::HashMap, fs, path::Path};
-pub use wayland::Window;
+mod x11;
+use cerune_gui::Input;
+use std::ffi::OsStr;
+
+pub enum Window {
+    Wayland(Box<wayland::Window>),
+    X11(Box<x11::Window>),
+}
+impl Window {
+    pub fn new(kind: &OsStr, w: i32, h: i32) -> Result<Self> {
+        match kind.to_str() {
+            Some("wayland") => Ok(Self::Wayland(Box::new(wayland::Window::new(w, h)?))),
+            Some("x11") => Ok(Self::X11(Box::new(x11::Window::new(w, h)?))),
+            _ => Err("expected --display wayland or --display x11".into()),
+        }
+    }
+    pub fn poll(&mut self, push: impl FnMut(Input)) -> Result<Option<(i32, i32)>> {
+        match self {
+            Self::Wayland(window) => window.poll(push),
+            Self::X11(window) => window.poll(push),
+        }
+    }
+    pub fn present(&mut self, pixels: &[u32], w: i32, h: i32, title: &str) -> Result<bool> {
+        match self {
+            Self::Wayland(window) => window.present(pixels, w, h, title),
+            Self::X11(window) => window.present(pixels, w, h, title),
+        }
+    }
+}
 
 pub struct Masks {
     font: FontVec,

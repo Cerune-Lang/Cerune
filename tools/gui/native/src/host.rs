@@ -156,7 +156,7 @@ pub fn main() -> Result<()> {
     let (mut w, mut h) = (1280, 850);
     loop {
         #[cfg(target_os = "linux")]
-        let usage = "expected --font file (--display wayland | --replay file) [options] -- args";
+        let usage = "expected --font file (--display wayland | --display x11 | --replay file) [options] -- args";
         #[cfg(windows)]
         let usage = "expected [--replay file] [--out dir] [--style json] [--settings file] [--observe] [--size WxH] [--program exe] -- args";
         let option = args.next().ok_or(usage)?;
@@ -195,7 +195,7 @@ pub fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
     let fonts = {
         if replay.is_some() == display.is_some() {
-            return Err("choose --replay FILE or --display wayland".into());
+            return Err("choose --replay FILE, --display wayland or --display x11".into());
         }
         Masks::load(&font.ok_or("Linux requires --font FONT.ttf")?)?
     };
