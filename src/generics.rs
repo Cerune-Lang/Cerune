@@ -74,7 +74,9 @@ fn check_protected_expression(expr: &Expr) -> Result<(), Diagnostic> {
         }
         ExprKind::Convert { value, .. } => check_protected_expression(value),
         ExprKind::BorrowSlice(slice) => {
-            check_protected_expression(&slice.source)?;
+            // Borrowing only permits a field path rooted at a binding. The
+            // ordinary argument checker resolves each field and its element type.
+            check_protected_expression(slice.source.field_root())?;
             if let Some(bounds) = &slice.bounds {
                 bounds.iter().try_for_each(check_protected_expression)?;
             }

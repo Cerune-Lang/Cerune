@@ -8,6 +8,7 @@ IR／MIR／SSA Executor・VM・生成C・LLVM・QBE・WAT・Windows/Linux ASM・
 | --- | --- |
 | [borrowed_parameter.ceru](borrowed_parameter.ceru) | 動的配列を借りて合計を求め、明示コピーと更新後の元の値を表示する |
 | [slice_argument.ceru](slice_argument.ceru) | 2要素の範囲を関数に渡して合計し、保存したコピーを表示する |
+| [field_slice.ceru](field_slice.ceru) | 入れ子の動的配列を関数とループで借りる。配列の使用量は入力4要素の32バイト |
 | [fixed_slice_argument.ceru](fixed_slice_argument.ceru) | 固定長配列の一部を借りて合計し、更新後も保存した2要素を保持する |
 | [borrowed_range.ceru](borrowed_range.ceru) | 3件の測定値のうち後ろ2件を相対添字とともに表示し、ループ後に先頭を更新して合計を求める |
 | [reserve_retry.ceru](reserve_retry.ceru) | `[10]` への追加で満杯を確認し、3枠を予約して20を追加する。保存したコピーも表示 |

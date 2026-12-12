@@ -183,3 +183,31 @@ fn imported_generic_slice_and_bound_diagnostics_keep_source_files() {
     assert!(file.name().ends_with("main.ceru"));
     assert_eq!(&file.text()[span.start()..span.end()], "false");
 }
+
+#[test]
+fn field_borrow_validates_the_field_and_keeps_the_owner_live() {
+    let prefix = "type P { data:[i64], n:i64, fixed:[i64;1] }
+        fn head(borrow v:[i64])->i64 { return v[0]; }
+        mut p:P=P{data:array_copy([3]),n:1,fixed:[4]};";
+    for (arg, message, excerpt) in [
+        ("p.n", "requires an array", "p.n"),
+        ("p.missing", "has no field", "missing"),
+        ("p.data[0 .. true]", "bounds must be i64", "true"),
+        ("p.fixed", "fixed array field", "p.fixed"),
+    ] {
+        rejects(
+            &format!("{prefix}print(head(borrow {arg}));"),
+            message,
+            excerpt,
+        );
+    }
+    rejects(
+        &format!("{prefix}for (v:infer in borrow p.data){{p=p;}}"),
+        "borrowed array",
+        "p",
+    );
+    let source = format!("{prefix}print(head(borrow p.data[0 .. 1]));p=p;");
+    let formatted = format(&source, LetStyle::Preserve).unwrap();
+    assert!(formatted.contains("borrow p.data[0 .. 1]"));
+    compile(&formatted).unwrap();
+}

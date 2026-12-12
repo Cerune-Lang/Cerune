@@ -2,6 +2,10 @@
 
 [日本語](runtime-roadmap.ja.md) · [Roadmap](language-roadmap.en.md) · [Bundled sources](../../src/standard)
 
+## Development version: search borrowed bytes
+
+[Repolarium](https://github.com/Cerune-Lang/Repolarium) reads NUL-delimited Git records. [Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/7) checks the ELF prefix and finds the end of a symbol inside the string table. Both need offsets relative to a borrowed slice. The compiler now bundles [the same two Cerune functions](../../src/standard/bytes.ceru) as `std:bytes`. [Run the examples](../../examples/repolarium/search.ceru) with `--array-heap-limit 0`.
+
 ## The 16 modules in v0.7.0
 
 Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and each operation's design for route coverage.

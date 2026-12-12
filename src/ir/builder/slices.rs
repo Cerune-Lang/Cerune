@@ -181,8 +181,16 @@ impl Builder<'_> {
                         self.slice_expr(integer_type(), ExprKind::Integer(*length as i128), span)
                     }
                     _ => {
-                        let source =
-                            self.slice_expr(backing.ty.clone(), backing.kind.clone(), backing.span);
+                        // A field path also contains nodes for its parent bindings.
+                        let mut source = backing.clone();
+                        let mut node = &mut source;
+                        loop {
+                            node.id = self.allocate_node_id();
+                            let ExprKind::FieldAccess { base, .. } = &mut node.kind else {
+                                break;
+                            };
+                            node = base;
+                        }
                         self.slice_expr(
                             integer_type(),
                             ExprKind::ArrayLength {

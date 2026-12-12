@@ -14,20 +14,20 @@
 
 [パケット保存例](../../examples/sqlite)では、HIR・MIR・SSA・VM にそれぞれ同じ初期行を入れた DB と通信相手を用意します。受信した `00 FF 0D 0A`、コミット後の返信、保存した **2 行**のハッシュを比較します。DB ファイルの配置が異なっても行の内容を照合できます。
 
-## v0.8.0 の最初の利用例は Repolarium
+## v0.8.0 の目標
 
-[Repolarium の例](../../examples/repolarium/README.md)で複数のリポジトリの状態を調べます。[検討記録は #456](https://github.com/Cerune-Lang/Cerune/issues/456) にまとめます。まず v0.7.0 の [子プロセス実行](subprocess-cli.ja.md)を使い、登録した作業ディレクトリでブランチ名と変更件数を読みます。ファイル名は表示せず、Git の終了状態と取得したバイト数を確かめてから集計します。
+[公開前の確認項目](../distribution/v0.8.0-readiness.ja.md) · [#456](https://github.com/Cerune-Lang/Cerune/issues/456)
 
-1. 変更なし、変更あり、Git 管理外で HIR・MIR・SSA・VM の結果を照合する。失敗したリポジトリを「変更なし」と表示せず、次の登録先を調べる。
-2. 実例で繰り返し必要になった処理を標準ライブラリの候補にする。まず利用例と試験を作り、公開名や型を決める。
-3. 外部関数の呼出しを検証できたら、同じ状態を Git CLI と libgit2 で取得して比較する。GUI ではこの結果を表示する。
+1. 動的配列のフィールドを直接借りる。[Repolarium](https://github.com/Cerune-Lang/Repolarium) と [Symnexa の ELF 読取り](https://github.com/Cerune-Lang/Symnexa)でバイト列検索を試す。
+2. 汎用 FFI で登録した C 関数を呼ぶ。引数、許可、途中まで処理した場合の失敗、解放を追う。
+3. 同じリポジトリで libgit2 と [Git CLI の例](../../examples/repolarium/README.md)を照合する。失敗の後も次の登録先を調べられることを確かめる。
 
 ## 検証の順序
 
 ```text
 v0.7.0  登録アプリ・依存先・権限・経路ごとの試験
     ↓
-v0.8 候補  外部関数を 1 回呼び、値・失敗・解放を追う
+v0.8.0  C ABI・バイト列検索・Git 状態の読取り
     ↓
 v0.9 候補  同じ接続を使い、イベントを順番に処理する
     ↓
@@ -46,6 +46,6 @@ v1.0 候補  公開 API の互換性と、最適化前後の一致を判定す�
 
 1. 小さな実行例、入力、許可した操作、期待する出力を用意する。観測の有無を切り替えても呼出し回数と結果が一致することを試す。
 2. [各経路](owned-routes.ja.md)で同じ初期状態を用意する。正常時は戻り値・出力・更新内容、異常時は**停止理由・元の位置・停止までの出力**を照合する。未対応の経路と理由も記載する。
-3. 変更した生成物からソースへたどる例、日英の説明、回帰テストを添える。配布時は[公開前の確認](../distribution/release-readiness.ja.md)に従う。
+3. 変更した生成物からソースへたどる例、日英の説明、回帰テストを添える。配布時は[公開前の確認](../distribution/v0.8.0-readiness.ja.md)に従う。
 
 [従来の機能別一覧と検証記録（v0.7.0 固定）](https://github.com/Cerune-Lang/Cerune/blob/v0.7.0/docs/design/language-roadmap.ja.md)

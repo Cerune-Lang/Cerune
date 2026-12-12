@@ -1481,23 +1481,28 @@ impl Parser {
         Ok(expr)
     }
 
+    fn parse_field_access(&mut self, base: Expr) -> ParseResult<Expr> {
+        self.expect_simple(TokenKind::Dot)?;
+        let (field_name, field_name_span) = self.expect_identifier()?;
+        let span = self.span(base.span.start(), field_name_span.end());
+        let expr = Expr {
+            kind: ExprKind::FieldAccess {
+                base: Box::new(base),
+                field_name,
+                field_name_span,
+            },
+            span,
+        };
+        limits::expression(&expr, self.block_nesting)?;
+        Ok(expr)
+    }
+
     fn parse_postfix(&mut self) -> ParseResult<Expr> {
         let mut expr = self.parse_primary()?;
 
         loop {
             if matches!(&self.peek().kind, TokenKind::Dot) {
-                self.advance();
-                let (field_name, field_name_span) = self.expect_identifier()?;
-                let span = self.span(expr.span.start(), field_name_span.end());
-                expr = Expr {
-                    kind: ExprKind::FieldAccess {
-                        base: Box::new(expr),
-                        field_name,
-                        field_name_span,
-                    },
-                    span,
-                };
-                limits::expression(&expr, self.block_nesting)?;
+                expr = self.parse_field_access(expr)?;
             } else if matches!(&self.peek().kind, TokenKind::LeftBracket) {
                 self.advance();
                 let index = self.parse_expression()?;
@@ -1690,11 +1695,14 @@ impl Parser {
     fn parse_borrow(&mut self) -> ParseResult<(crate::ast::BorrowedSlice, Span)> {
         let marker = self.advance().span;
         let (name, span) = self.expect_identifier()?;
-        let source = Expr {
+        let mut source = Expr {
             kind: ExprKind::Variable(name),
             span,
         };
-        let mut end = span.end();
+        while matches!(self.peek().kind, TokenKind::Dot) {
+            source = self.parse_field_access(source)?;
+        }
+        let mut end = source.span.end();
         let bounds = if matches!(self.peek().kind, TokenKind::LeftBracket) {
             self.advance();
             let first = self.parse_expression()?;

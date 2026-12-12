@@ -1,4 +1,4 @@
-import "bytes.ceru" as scan;
+import "std:bytes" as scan;
 import "std:option" as opt;
 
 fn index(found: opt::Option<i64>) -> i64 {

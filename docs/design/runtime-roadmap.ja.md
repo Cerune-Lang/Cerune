@@ -2,6 +2,10 @@
 
 [English](runtime-roadmap.en.md) · [ロードマップ](language-roadmap.ja.md) · [同梱ソース](../../src/standard)
 
+## 開発版で配列を借りて検索する
+
+[Repolarium](https://github.com/Cerune-Lang/Repolarium) は NUL 区切りの Git レコードを読みます。[Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/7) は ELF の先頭を確認し、文字列表の中でシンボル名の終端を探します。どちらも借りた範囲の先頭を0とするので、[同じ2関数](../../src/standard/bytes.ceru)を `std:bytes` として同梱しました。[検索例](../../examples/repolarium/search.ceru) は `--array-heap-limit 0` で動きます。
+
 ## v0.7.0 の 16 モジュール
 
 表では `std:` を省略しています。[仮想ソースの解決規則](standard-modules.ja.md)と各操作の設計書で、利用できる実行経路を確認できます。

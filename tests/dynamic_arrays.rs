@@ -1953,3 +1953,78 @@ fn borrowed_fixed_aggregate_elements_keep_their_owners() {
     "#;
     success(source, "[\"日本\"]\n[2, 3]\n[9]\n");
 }
+
+#[test]
+fn field_slice_uses_existing_storage_for_calls_and_iteration() {
+    let example = include_str!("../examples/dynamic_arrays/field_slice.ceru");
+    assert_eq!(compare(example, 32).unwrap(), "278\n23\n0\n255\n13\n");
+    failure(example, 31, "allocation-limit-exceeded", "");
+    let src = r#"
+        type Frame { data: [i64] }
+        fn first<T>(borrow data: [T]) -> T { return data[0]; }
+        fn same(borrow a:[i64],borrow b:[i64])->bool{return a[0]==b[0];}
+        mut f:Frame=Frame{data:array_copy([4,5])};
+        print(first::<i64>(borrow f.data[1 .. 2]));
+        print(same(borrow f.data,borrow f.data[0 .. 1]));
+        f=Frame{data:array_copy([9])};
+        print(first::<i64>(borrow f.data));
+    "#;
+    assert_eq!(compare(src, 24).unwrap(), "5\ntrue\n9\n");
+}
+
+#[test]
+fn field_slice_checks_bounds_before_later_arguments_and_preserves_the_origin() {
+    let src = r#"
+        type Frame { data:[i64] }
+        fn log(n:i64)->i64{print(n);return n;}
+        fn get(borrow x:[i64],i:i64)->i64{return x[i];}
+        frame:Frame=Frame{data:array_copy([10,20])};
+        print(get(borrow frame.data[log(1) .. log(3)],log(0)));
+    "#;
+    let error = compare(src, 16).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "array-range-out-of-bounds");
+    assert_eq!(error.output(), "1\n3\n");
+    assert_eq!(
+        &src[stop.span.start()..stop.span.end()],
+        "borrow frame.data[log(1) .. log(3)]"
+    );
+}
+
+#[test]
+fn field_slice_failure_is_recoverable_inside_attempt() {
+    let src = r#"
+        import "std:runtime" as rt;
+        type Frame { data:[i64] }
+        fn get(borrow data:[i64])->i64{return data[0];}
+        frame:Frame=Frame{data:array_copy([10,20])};
+        match rt::attempt::<i64>(get(borrow frame.data[2 .. 2])) {
+            rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+            rt::result::Result::<i64,rt::Stop>::Err {error:e} => { print(e.code); },
+        }
+        print(get(borrow frame.data));
+    "#;
+    assert_eq!(compare(src, 16).unwrap(), "array-index-out-of-bounds\n10\n");
+}
+
+#[test]
+fn standard_byte_search_uses_slice_relative_offsets_and_reads_no_neighbouring_byte() {
+    let source = include_str!("../examples/repolarium/search.ceru");
+    assert_eq!(
+        compare(source, 0).unwrap(),
+        "0\n-1\n0\n1\n0\n2\n3\n-1\n-1\n-1\n5\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\n"
+    );
+    let record = r#"
+        import "std:bytes" as scan;
+        type Record { bytes: [u8] }
+        rec: Record = Record { bytes: array_copy([0u8,255u8,0u8,13u8]) };
+        nul: [u8;1] = [0u8];
+        print(scan::find(borrow rec.bytes[1 .. 2], borrow nul));
+        print(scan::find(borrow rec.bytes[1 .. 3], borrow nul));
+        print(scan::starts_with(borrow rec.bytes[1 .. 4], borrow rec.bytes[1 .. 3]));
+    "#;
+    assert_eq!(
+        compare(record, 32).unwrap(),
+        "None{}\nSome{value: 1}\ntrue\n"
+    );
+}
