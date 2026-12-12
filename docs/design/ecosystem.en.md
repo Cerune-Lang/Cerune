@@ -1,6 +1,6 @@
 # Cerune and related projects
 
-[日本語](ecosystem.ja.md) · [Proposed core roadmap](language-roadmap.en.md) · [Issue triage](issue-triage.en.md)
+[日本語](ecosystem.ja.md) · [Core roadmap](language-roadmap.en.md) · [Issue triage](issue-triage.en.md)
 
 This inventory covers the [organization's](https://github.com/Cerune-Lang) 15 public repositories on 2026-12-12. The examples suggest checks when updating Cerune.
 

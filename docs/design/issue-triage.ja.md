@@ -1,6 +1,6 @@
 # Issue 整理案（2026-12-12）
 
-[English](issue-triage.en.md) · [ロードマップ案](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
+[English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
 [#337](https://github.com/Cerune-Lang/Cerune/issues/337) と [#371](https://github.com/Cerune-Lang/Cerune/issues/371) は完了。以下は Cerune の未完了 35 件を一度ずつ載せた表です。各行は次の更新案です。親 Issue には実装済みの例と残件を追記し、実装の依頼先を一つに絞ります。
 

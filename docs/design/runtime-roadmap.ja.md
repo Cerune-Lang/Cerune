@@ -1,6 +1,6 @@
 # 標準モジュールと外部関数の検討順
 
-[English](runtime-roadmap.en.md) · [ロードマップ案](language-roadmap.ja.md) · [同梱ソース](../../src/standard)
+[English](runtime-roadmap.en.md) · [ロードマップ](language-roadmap.ja.md) · [同梱ソース](../../src/standard)
 
 ## v0.7.0 の 16 モジュール
 

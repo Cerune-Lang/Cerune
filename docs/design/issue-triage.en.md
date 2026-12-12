@@ -1,6 +1,6 @@
 # Proposed issue triage, 2026-12-12
 
-[日本語](issue-triage.ja.md) · [Proposed roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
+[日本語](issue-triage.ja.md) · [Roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
 [#337](https://github.com/Cerune-Lang/Cerune/issues/337) and [#371](https://github.com/Cerune-Lang/Cerune/issues/371) are complete. Each of the 35 open Cerune issues appears once below. These are proposed updates. Link working examples and remaining tasks from parent issues to avoid duplicate implementation requests.
 

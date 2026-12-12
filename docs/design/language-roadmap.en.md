@@ -1,4 +1,4 @@
-# Proposed Cerune roadmap
+# Cerune roadmap
 
 [日本語](language-roadmap.ja.md) · [Language reference](../reference/language.en.md) · [Issue triage](issue-triage.en.md) · [Related projects](ecosystem.en.md)
 
@@ -14,7 +14,15 @@
 
 The [packet storage example](../../examples/sqlite) gives HIR, MIR, SSA and the VM their own peer and database with the same initial row. Check the incoming `00 FF 0D 0A`, the reply after commit and the hash of **two rows**. This comparison works across different physical database layouts.
 
-## Proposed order
+## Repolarium is the first use case for v0.8.0
+
+Prototype a Git client for multiple repositories in Cerune. Start with [subprocesses in v0.7.0](subprocess-cli.en.md). Read the branch and change count from registered working directories. Check the exit status and byte counts before counting records. Keep filenames out of the display.
+
+1. Compare clean, dirty and non-repository cases on HIR, MIR, SSA and the VM. Report failures explicitly and continue to the next registration.
+2. Look for repeated operations that could belong in the standard library. Write examples and tests before deciding on public names and types.
+3. Once external calls are testable, compare Git CLI and libgit2 on the same state. Use those results in a future GUI.
+
+## Verification order
 
 ```text
 v0.7.0  Registered apps, dependencies, permissions and tests per route

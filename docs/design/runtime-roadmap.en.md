@@ -1,6 +1,6 @@
 # Standard modules and external calls
 
-[日本語](runtime-roadmap.ja.md) · [Proposed roadmap](language-roadmap.en.md) · [Bundled sources](../../src/standard)
+[日本語](runtime-roadmap.ja.md) · [Roadmap](language-roadmap.en.md) · [Bundled sources](../../src/standard)
 
 ## The 16 modules in v0.7.0
 

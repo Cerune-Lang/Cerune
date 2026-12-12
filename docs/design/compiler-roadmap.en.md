@@ -1,6 +1,6 @@
 # Compiler development and verification
 
-[日本語](compiler-roadmap.ja.md) · [Proposed roadmap](language-roadmap.en.md) · [Routes](architecture.en.md) · [Experiment catalog](../idea/idea-catalog.en.md)
+[日本語](compiler-roadmap.ja.md) · [Roadmap](language-roadmap.en.md) · [Routes](architecture.en.md) · [Experiment catalog](../idea/idea-catalog.en.md)
 
 ## Paths available in v0.7.0
 

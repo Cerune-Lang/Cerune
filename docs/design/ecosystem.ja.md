@@ -1,6 +1,6 @@
 # Cerune と周辺プロジェクト
 
-[English](ecosystem.en.md) · [本体のロードマップ案](language-roadmap.ja.md) · [Issue 整理案](issue-triage.ja.md)
+[English](ecosystem.en.md) · [本体のロードマップ](language-roadmap.ja.md) · [Issue 整理案](issue-triage.ja.md)
 
 2026-12-12 に [Organization](https://github.com/Cerune-Lang) の公開リポジトリ 15 件を確認しました。表は各プロジェクトの用途と、Cerune を更新したときに試せる例です。
 

@@ -1,6 +1,6 @@
 # コンパイラと検証の進め方
 
-[English](compiler-roadmap.en.md) · [ロードマップ案](language-roadmap.ja.md) · [実行経路](architecture.ja.md) · [実験テーマ集](../idea/idea-catalog.ja.md)
+[English](compiler-roadmap.en.md) · [ロードマップ](language-roadmap.ja.md) · [実行経路](architecture.ja.md) · [実験テーマ集](../idea/idea-catalog.ja.md)
 
 ## v0.7.0 でたどれる経路
 
