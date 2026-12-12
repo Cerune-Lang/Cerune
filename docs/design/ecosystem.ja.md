@@ -23,6 +23,18 @@
 | [website](https://github.com/Cerune-Lang/website) | 利用者向けの解説。例の対象版とコマンドを公開版で照合する。 |
 | [.github](https://github.com/Cerune-Lang/.github) | Organization の案内。各プロジェクトの入口を更新する。 |
 
+## v0.9.1 でアプリを使って確かめること
+
+[Repolarium の画面](https://github.com/Cerune-Lang/Repolarium/blob/main/docs/board.md)では実際の Git 操作をテスト用の作業ツリーで試します。[6つの描画実験](../../experiments/gui/README.md)は、各プロジェクトのコードやデータを小さな画面で試すところまで進んでいます。
+
+| 使う例 | 次に確かめること |
+| --- | --- |
+| Repolarium | 長い差分を検索し、表示倍率を変えても選択行を追えるか。閉じて再度開くとテーマが戻るか。 |
+| stelle・Tarot | 同じキー入力と時刻を再生したとき、移動先とアニメーションの順序が一致するか。 |
+| Nerune Studio・Tint*・Cisa | 選んだ点や命令から、数値、ソース位置、実行時の状態をたどれるか。 |
+| LiseOS | OS に依存しない描画処理で、行の間隔が異なる画素バッファに同じ図を描けるか。 |
+| Whitebase | 同じ入力とビルド条件で、経路ごとの計算時間、転送量、最大メモリを比較できるか。 |
+
 ## Nerune の研究記録
 
 [Nerune の研究概要](https://github.com/Cerune-Lang/Nerune/blob/main/docs/research-overview.ja.md)では、Rust の双方向コンパイラと Studio、Python・NumPy による監査、PyTorch の学習実験、Lean 4 による検証をたどれます。モデル、学習条件、変換前後の値、反例は Nerune で記録します。Cerune 本体で再現できる演算の差は、入力と期待値を添えた小さなテストにします。

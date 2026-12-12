@@ -2,7 +2,7 @@
 
 [日本語](compiler-roadmap.ja.md) · [Roadmap](language-roadmap.en.md) · [Routes](architecture.en.md) · [Experiment catalog](../idea/idea-catalog.en.md)
 
-## Paths available in v0.7.0
+## Execution and code generation today
 
 ```text
 Source → HIR ┬→ run / run-ir
@@ -26,9 +26,18 @@ Source → HIR ┬→ run / run-ir
 | Self-hosting | Research proposal with Rust as a reference. | Port one small task and compare inputs and diagnostics. Compare IR, output and stops from a compiler built by Rust and its successor. Select representative routes for PRs and expand coverage in scheduled tests. |
 | CPUs and operating systems | x86-64 objects provide a reference. | Start with Sashimi RV64I encoding and ELF tests, then MIR instruction selection, ABI and Linux execution. Check memory layout and hardware I/O with LiseOS. |
 
+## Two stages of GPU work
+
+```text
+v0.10.0  Drawing commands → render a scene on CPU and GPU → compare images and transfer time
+v0.11.0  Numeric program → emit GPU instructions and run in parallel → compare with CPU results
+```
+
+First replay [Waves](../../examples/gallery/waves.ceru) at a fixed time and viewpoint. Record command order and color differences. Then compute array elements and trace each source expression to generated instructions, execution order, bytes transferred and numerical error. Keep the original MIR and baseline results during optimization.
+
 ## Research that can proceed independently
 
 - **Semantics** — [K](../../experiments/k/README.en.md) and [Lean](../../experiments/lean/README.en.md) agree on all 256 inputs of `choose`. Input 128 returns 130. Input 254 short-circuits and stops at the selected addition. The example covers four executors and generated C, LLVM, QBE, WAT and Native (baseline and via SSA). Document the property proved and the inputs tested for each example.
 - **Cranelift** — A proposed experiment would emit CLIF from the same HIR used by other external emitters and read it in a dedicated tool. Start with `choose` results and stop locations. Record the target, ABI and tool version.
-- **GPU and FPGA** — Use a small CPU reference calculation or virtual CPU to study transfer costs, numerical error and state at each clock tick. Define records for ordering and completion before adding asynchronous work.
+- **FPGA** — [#93](https://github.com/Cerune-Lang/Cerune/issues/93) uses a small virtual CPU as a reference for comparing inputs, registers and outputs at each clock tick.
 - **Automating transformations** — Use an independent checker for generated candidates. Retain the original, candidate, counterexample and reproduction steps to evaluate pre-link optimization or automated fixes.

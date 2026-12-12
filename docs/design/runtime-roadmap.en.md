@@ -35,7 +35,13 @@ Source call site         → request four bytes → count or failure → cleanup
 1. **Before the call**, check the registered name, types, length and calling convention. Expect zero calls on a missing name or type mismatch. Start with a trusted test library because in-process C code has the privileges of its host.
 2. **During the call**, pass `00 FF 0D 0A`. Test success and failure after two bytes. Input lives for the duration of the call. Use the registered release function for output allocated by C. `--trace` records the call site, owner, input length, output limit, progress, output lengths and both return codes. The input payload and registered `context` go only to the C function.
 3. **After the call**, compare call counts, processed data and releases of acquired resources using an independent peer per route. Check that observation adds no calls. Compare with a subprocess if a host must survive termination by foreign code.
-4. **Before handling events**, decide how to unregister, handle reentry, choose a thread and process late notifications. Script two clicks and a close, then compare with [Tarot](https://github.com/Cerune-Lang/Tarot).
+4. **For notifications**, specify unregistration, reentry, thread choice and handling of late events during shutdown. Start by [replaying two presses and a close](gui.en.md).
+
+## Asynchronous work and networking in v0.10.0
+
+In Repolarium, select another entry while it checks several working trees. Today a user can stop before the next check starts. Next, request cancellation during a check and replay both possible orders of completion and cancellation.
+
+Compare with synchronous calls using the same input and permissions. Tie start, deadline, cancellation and completion to the source call. Verify that a late result cannot overwrite the new selection. Use independent simulated peers or sanitized recordings for network tests. Track external operation counts in [#104](https://github.com/Cerune-Lang/Cerune/issues/104).
 
 ## Evaluating standard library additions
 

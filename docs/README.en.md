@@ -5,9 +5,10 @@
 | What you need | Start here |
 | --- | --- |
 | Add a test or compare CI runs | [CI jobs and timing](design/ci.en.md) · [Contributing](../translations/CONTRIBUTING.en.md) |
+| v0.9.1 and later plans | [Roadmap](design/language-roadmap.en.md) · [Progress in #472](https://github.com/Cerune-Lang/Cerune/issues/472) |
 | Graphics and input in v0.9.0 | [Release notes](distribution/v0.9.0-notes.en.md) · [Gallery](../examples/gallery/README.en.md) · [Checks](distribution/v0.9.0-readiness.en.md) |
 | Changes and examples in v0.8.0 | [Release notes](distribution/v0.8.0-notes.en.md) · [Register C functions](design/c-ffi.en.md) · [Bytes and cleanup](design/c-ffi-bytes.en.md) |
-| Changes and examples in v0.7.0 | [Release notes](distribution/v0.7.0-notes.en.md) · [Roadmap](design/language-roadmap.en.md) |
+| Changes and examples in v0.7.0 | [Release notes](distribution/v0.7.0-notes.en.md) |
 | Changes and verification records for v0.6.0 | [Release notes](distribution/v0.6.0-notes.en.md) · [Release criteria #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
 | Commands and syntax in the released compiler | [CLI](reference/cli.en.md) · [Language reference](reference/language.en.md) · [Runnable examples](../examples/README.en.md) |
 | How to create, test and distribute a project | [Worked counter example](design/project-core.en.md) · [v0.5.0 changes](distribution/v0.5.0-notes.en.md) |

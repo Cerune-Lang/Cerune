@@ -1,10 +1,48 @@
 # Cerune roadmap
 
-[日本語](language-roadmap.ja.md) · [Language reference](../reference/language.en.md) · [Issue triage](issue-triage.en.md) · [Related projects](ecosystem.en.md)
+[日本語](language-roadmap.ja.md) · [Language reference](../reference/language.en.md) · [Issue inventory](issue-triage.en.md) · [Related projects](ecosystem.en.md)
 
-See the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) and [changes in v0.9.0](../distribution/v0.9.0-notes.en.md). Later version numbers suggest a sequence for discussion. Syntax, ABI and compatibility guarantees each need design review.
+**[Get v0.9.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.9.0)** · **[Track v0.9.1 in #472](https://github.com/Cerune-Lang/Cerune/issues/472)**
 
-## What you can try today
+## Releases and plans
+
+| Version | Focus | How to check it |
+| --- | --- | --- |
+| [v0.9.0](../distribution/v0.9.0-notes.en.md) released | GUI, 2D, 3D and CPU rendering | Animate a wave in the [gallery](../../examples/gallery/README.en.md), replay the controls and render a planet to PNG on the CPU. |
+| **v0.9.1 in development** | GUI, graphics and executor performance | Use the same app on Windows, Linux and macOS. Compare input, commands, pixels and elapsed time. |
+| v0.10.0 planned | GPU rendering, asynchronous work and networking | Render the same commands on CPU and GPU. Keep the UI responsive during a request and trace permissions, completion order, cancellation and timeouts. |
+| v0.11.0 planned | GPU code generation, parallel computing and optimization | Follow an expression to the generated GPU instructions. Compare results with CPU and unoptimized runs and report numerical error. |
+| v0.12.0 planned | Developer tools, standard library and language features | Edit, diagnose, test and distribute real projects. Standardize operations needed by several applications. |
+| v1.0.0 target | Language specification, public APIs, compatibility and reliability | Publish the scope of long-term support and migration steps. Keep testing projects from earlier releases. |
+
+The v0.9.x series gives the GUI time to mature. We plan to ship these improvements together in v0.9.1, with fixes in v0.9.2 and later as needed. Subsequent releases follow the goals and measurements for each theme. General language improvements from application development can land throughout.
+
+## Work planned for v0.9.1
+
+| Environment | Available today | Next check |
+| --- | --- | --- |
+| Windows x64 | Released window and replay tools | Test IME input, scaling and focus across windows. |
+| Linux x64 and WSL 2 | [Replay to PNG in the development build](../../examples/gui/README.en.md) ([#471](https://github.com/Cerune-Lang/Cerune/pull/471)) | Open, interact with, resize and close a window on Wayland, then X11. |
+| macOS Intel and Apple Silicon | Build the compiler, extract it and run it on both architectures | Add rendering and replay to CI. Document hardware tested and gaps for windows, IME and Retina displays. |
+| Browser | Interact with [Bloom](https://cerune.hokutaka.dev/en/examples/gallery/) and inspect the commands | Compare selection, timers and repaint order for the same gestures. |
+
+1. **Display and input.** Start with interactive Linux windows. Keep layout and hit testing in the [shared renderer](gui.en.md) and receive input through each OS.
+2. **Rendering time.** Use [Waves](../../examples/gallery/waves.ceru). [Measurements in v0.9.0](../distribution/v0.9.0-readiness.en.md) show that batching improved Native time but slowed HIR, MIR, SSA and the VM. [#469](https://github.com/Cerune-Lang/Cerune/issues/469) tracks formatting and array costs. A direct transfer experiment should replay the same commands.
+3. **Applications and examples.** Search and scroll through a diff in Repolarium, save the view and restore it. Exercise 2D transforms and images, 3D depth and materials in animation and high-resolution stills. The [six integration experiments](../../experiments/gui/README.en.md) use data or logic from other projects. Record results when the projects themselves adopt the GUI.
+
+Link PRs and test results in the [tracker](https://github.com/Cerune-Lang/Cerune/issues/472). Keep additions and reasons for deferrals visible. Check CI, CodeQL and the extracted packages. Resolve major issues and failing tests before publication.
+
+## Research across releases
+
+[Compiler development and verification](compiler-roadmap.en.md) covers Ouroboros and multi-route self-hosting, RISC-V, FPGA, search and learning for optimization, Lean and K verification, and running independently on LiseOS. [Standard modules and external calls](runtime-roadmap.en.md) tracks inputs, permissions and external effects. Use counterexamples from experiments as regression tests.
+
+## Evidence for each change
+
+1. Provide a small program, inputs, permissions and expected output. Check that enabling observation preserves call counts and results.
+2. Give [each route](owned-routes.en.md) the same initial state. Compare return values, output and updates on success. For stops, match **reason, source location and all prior output**. Identify unsupported routes and explain why.
+3. Include an example tracing the generated code back to source, bilingual documentation and regression tests. Use the [v0.9.0 checks](../distribution/v0.9.0-readiness.en.md) as an example and record the settings and results for the new release.
+
+## Earlier releases
 
 | Release | What changed |
 | --- | --- |
@@ -14,38 +52,12 @@ See the [latest published release](https://github.com/Cerune-Lang/Cerune/release
 
 The [packet storage example](../../examples/sqlite) gives HIR, MIR, SSA and the VM their own peer and database with the same initial row. Check the incoming `00 FF 0D 0A`, the reply after commit and the hash of **two rows**. This comparison works across different physical database layouts.
 
-## What to try in v0.8.0
+### What to try in v0.8.0
 
 [Release checks](../distribution/v0.8.0-readiness.en.md) · [#456](https://github.com/Cerune-Lang/Cerune/issues/456)
 
 1. Read a dynamic array field directly. Use `find` and `starts_with` from `std:bytes` in [Repolarium](https://github.com/Cerune-Lang/Repolarium) and the [Symnexa ELF reader](https://github.com/Cerune-Lang/Symnexa).
 2. Call registered C functions with [`extern "C"` and `std:ffi`](c-ffi.en.md). Trace arguments, permissions, partial failures and cleanup.
 3. Compare libgit2 with the [Git CLI example](../../examples/repolarium/README.en.md) on the same repositories. Check that an error leaves the next query usable.
-
-## Verification order
-
-```text
-v0.7.0  Registered apps, dependencies, permissions and tests per route
-    ↓
-v0.8.0  C ABI, byte search and read-only Git status
-    ↓
-v0.9.0  Replay, GUI, batched drawing and CPU rendering to PNG
-    ↓
-v1.0 candidate  Check public API compatibility and optimization results
-```
-
-| Step | First example | Evidence to collect |
-| --- | --- | --- |
-| 1. [External calls and standard modules](runtime-roadmap.en.md) | Pass bytes to a C test function and return the number processed. | Only registered functions run. Compare failure locations, call counts and releases. |
-| 2. [Graphics and GUI](gui.en.md) | Draw a stroke, turn a cube and save a preference. | Compare input and drawing commands, then compare pixels across execution routes on the same display. |
-| 3. [Compatibility and optimization](compiler-roadmap.en.md) | Check a project from the previous release and run identical inputs before and after optimization. | Keep the original program observable. Report changes, migration steps, timing and peak memory. |
-
-Verification continues throughout. Type checking and optimization experiments can proceed alongside work on drawing and input. The [longer-term plan for tools, self-hosting and research](compiler-roadmap.en.md) follows technical prerequisites.
-
-## Evidence for each change
-
-1. Provide a small program, inputs, permissions and expected output. Check that enabling observation preserves call counts and results.
-2. Give [each route](owned-routes.en.md) the same initial state. Compare return values, output and updates on success. For stops, match **reason, source location and all prior output**. Identify unsupported routes and explain why.
-3. Include an example tracing the generated code back to source, bilingual documentation and regression tests. Follow the [release checks](../distribution/v0.9.0-readiness.en.md) for distribution.
 
 [Earlier feature inventory and verification records at v0.7.0](https://github.com/Cerune-Lang/Cerune/blob/v0.7.0/docs/design/language-roadmap.en.md)
