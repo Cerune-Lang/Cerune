@@ -534,3 +534,67 @@ fn known_eof_needs_no_free_string_budget_and_invalid_limits_never_read() {
 
 #[path = "file_io/mod.rs"]
 mod file_io;
+
+#[test]
+fn gui_replays_frames_and_stops_reading_at_close() {
+    let module = modules::from_source(include_str!("../examples/gui/counter.ceru")).unwrap();
+    assert!(
+        module
+            .source_manifest()
+            .contains(r#""module":"std:gui","version":1"#)
+    );
+    let hir = module.to_ir().unwrap();
+    let events = b"A\n1\nA\n1\nP\n2\n5\n6\nR\n800\n600\nQ\n";
+    let bytes = [events.as_slice(), b"A\n1\n"].concat();
+    let mut reference = None;
+    for route in 0..4 {
+        for trace in [0, 100] {
+            let (mut input, mut output, log) = connections(&bytes, None, false, trace, false);
+            execute(route, &hir, &mut input, &mut output).unwrap();
+            assert_eq!(input.into_inner().unwrap().position, events.len());
+            let text = String::from_utf8(output.into_inner().bytes).unwrap();
+            let counts: Vec<_> = text
+                .lines()
+                .filter_map(|line| line.strip_prefix("[13, "))
+                .map(|line| line.split(',').next().unwrap())
+                .collect();
+            assert_eq!(counts, ["0", "1", "2", "2", "2"]);
+            assert_eq!(text.matches("[22, 5, 6, 6,").count(), 2);
+            assert_eq!(text.matches("[101,").count(), 5);
+            let actions = log.borrow();
+            assert!(
+                actions
+                    .iter()
+                    .filter(|a| matches!(a, Action::Flush))
+                    .count()
+                    >= 5
+            );
+            assert_eq!(reference.get_or_insert_with(|| text.clone()), &text);
+        }
+    }
+}
+
+#[test]
+fn gui_handles_text_and_truncated_events() {
+    let hir = modules::from_source(
+        r#"import "std:gui" as gui;
+        event: gui::Event = gui::next_event();
+        print(event.kind); print(event.text);"#,
+    )
+    .unwrap()
+    .to_ir()
+    .unwrap();
+    for route in 0..4 {
+        for (bytes, expected) in [
+            ("T\n9\n空\n", "4\n空\n"),
+            ("T\n9\n\n", "4\n\n"),
+            ("P\n1\n2\n", "5\n\n"),
+            ("A\n-1\n", "5\n\n"),
+            ("", "0\n\n"),
+        ] {
+            let (mut input, mut output, _) = connections(bytes.as_bytes(), None, false, 0, false);
+            execute(route, &hir, &mut input, &mut output).unwrap();
+            assert_eq!(output.into_inner().bytes, expected.as_bytes());
+        }
+    }
+}

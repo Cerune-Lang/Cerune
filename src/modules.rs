@@ -319,6 +319,7 @@ fn visit(
             if !matches!(
                 import.path.as_str(),
                 "std:io"
+                    | "std:gui"
                     | "std:ffi"
                     | "std:bytes"
                     | "std:option"
@@ -372,6 +373,7 @@ fn visit(
                     "std:process" => ("std:process", include_str!("standard/process.ceru")),
                     "std:fs::bytes" => ("std:fs::bytes", include_str!("standard/fs_bytes.ceru")),
                     "std:fs" => ("std:fs", include_str!("standard/fs.ceru")),
+                    "std:gui" => ("std:gui", include_str!("standard/gui.ceru")),
                     "std:io" => ("std:io", include_str!("standard/io.ceru")),
                     "std:ffi" => ("std:ffi", include_str!("standard/ffi.ceru")),
                     "std:bytes" => ("std:bytes", include_str!("standard/bytes.ceru")),

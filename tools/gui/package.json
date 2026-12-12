@@ -1,0 +1,14 @@
+{
+  "name": "@cerune-lang/gui-host",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

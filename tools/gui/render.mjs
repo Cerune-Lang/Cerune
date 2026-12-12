@@ -1,0 +1,104 @@
+// Runs in the isolated page. Only data from a validated frame reaches this function.
+export function install() {
+  const root = document.querySelector('main');
+  const rgb = n => '#' + n.toString(16).padStart(6, '0');
+  const svg = (name, attrs) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    return node;
+  };
+  let pendingSize, timer, width = innerWidth, height = innerHeight;
+  function send(event) {
+    if (root.ariaBusy === 'true') return;
+    root.ariaBusy = 'true';
+    window.notify({ ...event, frame: Number(root.dataset.frame) });
+  }
+  function resize() {
+    if (!pendingSize || root.ariaBusy === 'true') return;
+    pendingSize = false;
+    send({ kind:'resize', x:innerWidth, y:innerHeight });
+  }
+  window.addEventListener('resize', () => {
+    if (width === innerWidth && height === innerHeight) return;
+    width = innerWidth;
+    height = innerHeight;
+    clearTimeout(timer);
+    timer = setTimeout(() => { pendingSize = true; resize(); }, 100);
+  });
+  window.draw = ({ frame, index }) => {
+    const focus = document.activeElement?.dataset.id;
+    const fields = new Map([...root.querySelectorAll('input')].map(n => [n.dataset.id, n.value]));
+    const scroll = new Map([...root.querySelectorAll('[data-part]')].filter(n => n.scrollTop)
+      .map(n => [n.dataset.part, n.scrollTop]));
+    const tree = document.createDocumentFragment();
+    const stack = [tree];
+    for (const [op,a,b,c,d,e,f,color,text] of frame) {
+      const parent = stack.at(-1);
+      let node;
+      if (op === 100) {
+        document.title = text;
+        document.body.style.setProperty('--paper', rgb(a));
+        document.body.style.setProperty('--ink', rgb(b));
+        document.body.style.setProperty('--accent', rgb(c));
+        continue;
+      }
+      if (op === 101) break;
+      if (op === 11) { stack.pop(); continue; }
+      if (op === 10) {
+        node = document.createElement('span');
+        node.dataset.part = text;
+        node.className = a ? 'row' : 'column';
+      } else if (op === 12 || op === 13) {
+        node = document.createElement('span');
+        node.className = op === 12 ? 'label' : 'number';
+        node.textContent = op === 12 ? text : a;
+      } else if (op === 14) {
+        node = document.createElement('button');
+        node.dataset.id = a;
+        if (b !== 2) node.setAttribute('aria-pressed', String(b === 1));
+        node.onclick = () => send({ kind:'activate', target:a });
+      } else if (op === 15) {
+        node = document.createElement('input');
+        node.type = 'search';
+        node.dataset.id = a;
+        node.setAttribute('aria-label', text);
+        node.placeholder = text;
+        node.value = fields.get(String(a)) ?? '';
+        node.onkeydown = event => {
+          if (event.isComposing || event.key !== 'Enter') return;
+          if (new TextEncoder().encode(node.value).length <= 4096)
+            send({ kind:'submit', target:a, text:node.value });
+        };
+        node.onsearch = () => {
+          if (!node.value) send({ kind:'submit', target:a, text:'' });
+        };
+      } else if (op === 20) {
+        node = svg('svg', {viewBox:'0 0 '+b+' '+c, width:b, height:c,
+          role:a ? 'button' : 'img', 'aria-label':text});
+        if (a) {
+          node.dataset.id = a;
+          node.setAttribute('tabindex', '0');
+          const choose = (x,y) => send({kind:'pointer', target:a, x:Math.floor(x), y:Math.floor(y)});
+          node.onclick = event => {
+            const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(node.getScreenCTM().inverse());
+            if (point.x >= 0 && point.y >= 0 && point.x < b && point.y < c) choose(point.x,point.y);
+          };
+          node.onkeydown = event => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(b/2,c/2); }
+          };
+        }
+      } else if (op === 21) node = svg('rect', {x:a,y:b,width:c,height:d,fill:rgb(color)});
+      else if (op === 22) node = svg('circle', {cx:a,cy:b,r:c,fill:rgb(color)});
+      else if (op === 23) node = svg('line', {x1:a,y1:b,x2:c,y2:d,'stroke-width':e,stroke:rgb(color)});
+      else if (op === 24) node = svg('polygon', {points:[a,b,c,d,e,f].join(' '),fill:rgb(color)});
+      parent.append(node);
+      if ([10,14,20].includes(op)) stack.push(node);
+    }
+    root.replaceChildren(tree);
+    root.dataset.frame = index;
+    root.ariaBusy = 'false';
+    for (const n of root.querySelectorAll('[data-part]')) n.scrollTop = scroll.get(n.dataset.part) ?? 0;
+    if (focus) root.querySelector('[data-id="'+focus+'"]')?.focus({preventScroll:true});
+    if (pendingSize) requestAnimationFrame(resize);
+  };
+}

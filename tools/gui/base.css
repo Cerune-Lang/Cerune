@@ -1,0 +1,15 @@
+* { box-sizing:border-box }
+body { margin:0; font:16px/1.5 system-ui, sans-serif; color:var(--ink); background:var(--paper) }
+main { padding:clamp(12px,4vw,40px); max-width:1280px; margin:auto }
+.row,.column { display:flex; gap:12px; min-width:0 }
+.column { flex-direction:column }
+.row { flex-wrap:wrap; align-items:center }
+button,input { font:inherit; border:1px solid var(--accent); border-radius:10px; padding:.6rem 1rem;
+  background:var(--paper); color:var(--ink); min-width:0; max-width:100%; }
+button,[role=button] { cursor:pointer }
+button:hover,button[aria-pressed=true] { background:color-mix(in srgb,var(--accent) 14%,var(--paper)) }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px }
+.label,.number { overflow-wrap:anywhere; min-width:0; white-space:pre-wrap; unicode-bidi:isolate }
+.number { font-variant-numeric:tabular-nums }
+svg { max-width:100%; height:auto; display:block }
+main[aria-busy=true] { cursor:progress }

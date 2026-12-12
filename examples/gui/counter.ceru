@@ -1,0 +1,32 @@
+import "std:gui" as gui;
+
+fn main() -> void {
+    mut count: i64 = 0;
+    mut x: i64 = 80;
+    mut y: i64 = 40;
+    while true {
+        gui::begin("Counter", gui::rgb(239, 248, 255), gui::rgb(18, 57, 89), gui::rgb(23, 97, 173));
+        gui::column("counter");
+        gui::label("Clicks");
+        gui::number(count);
+        gui::button(1, "Add one");
+        gui::canvas(2, 160, 80, "Choose a point");
+        gui::rect(0, 0, 160, 80, gui::rgb(214, 234, 251));
+        gui::line(0, 0, x, y, 2, gui::rgb(25, 121, 172));
+        gui::circle(x, y, 6, gui::rgb(3, 84, 150));
+        gui::end();
+        gui::button(3, "Close");
+        gui::end();
+        gui::present();
+        event: gui::Event = gui::next_event();
+        if event.kind == gui::CLOSE || event.kind == gui::INVALID { return; }
+        if event.kind == gui::ACTIVATE {
+            if event.id == 3 { return; }
+            if event.id == 1 { count = count + 1; }
+        }
+        if event.kind == gui::POINTER && event.id == 2 {
+            x = event.x;
+            y = event.y;
+        }
+    }
+}
