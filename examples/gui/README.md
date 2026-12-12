@@ -13,9 +13,11 @@
 
 <img src="ink.png" width="42%" alt="12方向に描いた線"> <img src="prism.png" width="42%" alt="透視投影した立方体">
 
-## Linux と WSL 2 で操作を再生する
+## Linux と WSL 2 で再生・表示する
 
 この開発版の `cerune-gui` で、[Ink の操作](ink.txt)を再生します。リポジトリのルートで次のコマンドを実行してください。Rust と、画面で使う文字を収録した信頼できる TrueType フォントを用意します。出力先には新しいディレクトリ名を指定します。
+
+Ubuntu ではビルドに `libxkbcommon-dev`、次のテストに `xkb-data` と `fonts-dejavu-core` を使います。
 
 ```sh
 cargo build --locked --bin cerune
@@ -28,7 +30,16 @@ tools/gui/native/target/debug/cerune-gui --font "$CERUNE_GUI_TEST_FONT" \
 cargo test --locked --manifest-path tools/gui/native/Cargo.toml
 ```
 
-最初の `save` で12方向に広がる線を `ink.png` に、チェックを外した後の線を `single.png` に保存します。Linux 版はメモリ上で描画するため、ディスプレイのない環境でも動きます。対話用の Linux ウィンドウは今後の作業です。
+最初の `save` で12方向に広がる線を `ink.png` に、チェックを外した後の線を `single.png` に保存します。Linux 版はメモリ上で描画するため、ディスプレイのない環境でも動きます。
+
+Wayland が使える環境では、上のビルドと環境変数を使って [Counter](counter.ceru) を開けます。
+
+```sh
+tools/gui/native/target/debug/cerune-gui --display wayland --font "$CERUNE_GUI_TEST_FONT" \
+  --size 400x380 --observe -- run examples/gui/counter.ceru
+```
+
+**Add one** をクリックし、続けて Enter を押すと表示が 2 になります。ウィンドウの大きさを変え、端末に `event R target 0` が出ることを確認します。**Close** で終了します。WSL 2 で対話表示するには WSLg などの Wayland 接続先が必要です。
 
 ## Windows で直接描く
 

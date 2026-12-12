@@ -245,7 +245,7 @@ impl Window {
             })
         }
     }
-    pub fn present(&mut self, pixels: &[u32], w: i32, h: i32, title: &str) {
+    pub fn present(&mut self, pixels: &[u32], w: i32, h: i32, title: &str) -> Result<bool> {
         self.image.w = w;
         self.image.h = h;
         self.image.pixels.clear();
@@ -255,8 +255,9 @@ impl Window {
             SetWindowTextW(self.hwnd, title.as_ptr());
             InvalidateRect(self.hwnd, null(), 0);
         }
+        Ok(true)
     }
-    pub fn poll(&mut self, mut push: impl FnMut(Input)) -> Option<(i32, i32)> {
+    pub fn poll(&mut self, mut push: impl FnMut(Input)) -> Result<Option<(i32, i32)>> {
         unsafe {
             let mut msg = MSG::default();
             for _ in 0..128 {
@@ -264,7 +265,7 @@ impl Window {
                     break;
                 }
                 if msg.message == WM_QUIT {
-                    return None;
+                    return Ok(None);
                 }
                 if msg.hwnd == self.hwnd {
                     let x = msg.lParam as i16 as i32;
@@ -322,9 +323,9 @@ impl Window {
             }
             let mut r = RECT::default();
             if GetClientRect(self.hwnd, &mut r) == 0 {
-                return None;
+                return Ok(None);
             }
-            Some((r.right, r.bottom))
+            Ok(Some((r.right, r.bottom)))
         }
     }
 }
@@ -340,7 +341,7 @@ impl Drop for Window {
 #[test]
 fn private_window_handles_its_own_messages_while_hidden() {
     let mut window = Window::new(400, 300, false).unwrap();
-    window.present(&[0xff; 16], 4, 4, "Test");
+    window.present(&[0xff; 16], 4, 4, "Test").unwrap();
     unsafe {
         assert_eq!(IsWindowVisible(window.hwnd), 0);
         // Post only to this hidden handle. No system input simulation.
@@ -354,6 +355,7 @@ fn private_window_handles_its_own_messages_while_hidden() {
     assert!(
         window
             .poll(|ev| left |= matches!(ev, Input::Arrow(1)))
+            .unwrap()
             .is_some()
     );
     assert!(left);

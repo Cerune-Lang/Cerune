@@ -22,7 +22,7 @@ v0.9.x は GUI 導入後の安定化期間です。機能追加を含む改善�
 | 環境 | いま試せること | 次の確認 |
 | --- | --- | --- |
 | Windows x64 | 公開版のウィンドウ表示と操作再生 | 日本語入力、表示倍率、複数ウィンドウでのフォーカス移動 |
-| Linux x64・WSL 2 | [開発版で操作記録から PNG を生成](../../examples/gui/README.md)（[#471](https://github.com/Cerune-Lang/Cerune/pull/471)） | Wayland、続いて X11 で表示、入力、サイズ変更、終了を試す |
+| Linux x64・WSL 2 | [操作記録から PNG を生成し、Wayland の表示と照合](../../examples/gui/README.md) | X11 で表示、入力、サイズ変更、終了を試す。通常のデスクトップでの操作も記録する |
 | macOS Intel・Apple Silicon | 両方でコンパイラをビルドし、配布版を展開して実行 | GUI の描画と再生を CI に加える。ウィンドウ、IME、Retina は確認した機種と未確認の操作を記録する |
 | ブラウザ | [Bloom](https://cerune.hokutaka.dev/examples/gallery/) を操作し、命令列を読める | 同じ操作で選択位置、タイマー、画面更新の順序を比較する |
 
