@@ -1,3 +1,5 @@
+import "bytes.ceru" as scan;
+import "std:option" as opt;
 import "std:env" as env;
 import "std:process" as types;
 import "std:process::run" as process;
@@ -9,33 +11,35 @@ type Status {
     changes: i64,
 }
 
-fn starts_with(borrow bytes: [u8], prefix: string) -> bool {
-    if array_len(bytes) < byte_len(prefix) {
-        return false;
-    }
-    for (mut i: i64 = 0; i < byte_len(prefix); i = i + 1) {
-        if bytes[i] != prefix[i] {
-            return false;
-        }
-    }
-    return true;
-}
-
 fn summarize(name: string, borrow bytes: [u8]) -> void {
     mut branch: string = "";
     mut changes: i64 = 0;
     mut start: i64 = 0;
-    for (mut end: i64 = 0; end < array_len(bytes); end = end + 1) {
-        if bytes[end] != 0u8 {
-            continue;
+    nul: [u8; 1] = [0u8];
+    head_key: [u8] = text::to_bytes("# branch.head ");
+    header: [u8] = text::to_bytes("# ");
+    ordinary: [u8] = text::to_bytes("1 ");
+    unmerged: [u8] = text::to_bytes("u ");
+    untracked: [u8] = text::to_bytes("? ");
+    while start < array_len(bytes) {
+        mut end: i64 = start;
+        match scan::find(borrow bytes[start .. array_len(bytes)], borrow nul) {
+            opt::Option::<i64>::Some { value: offset } => {
+                end = start + offset;
+            },
+            opt::Option::<i64>::None {} => {
+                print(name);
+                print("incomplete git status");
+                return;
+            },
         }
-        if starts_with(borrow bytes[start .. end], "# branch.head ") {
+        if scan::starts_with(borrow bytes[start .. end], borrow head_key) {
             if branch != "" {
                 print(name);
                 print("duplicate branch");
                 return;
             }
-            first: i64 = start + byte_len("# branch.head ");
+            first: i64 = start + array_len(head_key);
             match text::try_from_utf8(array_copy_range(bytes, first, end)) {
                 text::FromUtf8::Ok { text: head } => {
                     branch = head;
@@ -46,16 +50,16 @@ fn summarize(name: string, borrow bytes: [u8]) -> void {
                     return;
                 },
             }
-        } else if starts_with(borrow bytes[start .. end], "1 ") || starts_with(borrow bytes[start .. end], "u ") || starts_with(borrow bytes[start .. end], "? ") {
+        } else if scan::starts_with(borrow bytes[start .. end], borrow ordinary) || scan::starts_with(borrow bytes[start .. end], borrow unmerged) || scan::starts_with(borrow bytes[start .. end], borrow untracked) {
             changes = changes + 1;
-        } else if !starts_with(borrow bytes[start .. end], "# ") {
+        } else if !scan::starts_with(borrow bytes[start .. end], borrow header) {
             print(name);
             print("unexpected status record");
             return;
         }
         start = end + 1;
     }
-    if start != array_len(bytes) || branch == "" {
+    if branch == "" {
         print(name);
         print("incomplete git status");
         return;

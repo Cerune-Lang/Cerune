@@ -9,6 +9,10 @@ use std::fs;
 )]
 fn reads_git_status_without_changing_the_index_and_continues_after_errors() {
     let w = Workspace::new();
+    w.put(
+        "bytes.ceru",
+        include_str!("../../examples/repolarium/bytes.ceru"),
+    );
     let source = w.put(
         "status.ceru",
         include_str!("../../examples/repolarium/status.ceru"),
@@ -80,5 +84,66 @@ fn reads_git_status_without_changing_the_index_and_continues_after_errors() {
         assert!(out.status.success(), "{route} {out:?}");
         assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{route}");
         assert_eq!(snapshot(), initial, "{route}");
+    }
+}
+
+#[test]
+fn repolarium_borrows_byte_ranges_without_an_extra_array() {
+    let w = Workspace::new();
+    w.put(
+        "bytes.ceru",
+        include_str!("../../examples/repolarium/bytes.ceru"),
+    );
+    let search = w.put(
+        "search.ceru",
+        include_str!("../../examples/repolarium/search.ceru"),
+    );
+    let dynamic = w.put(
+        "dynamic.ceru",
+        r#"
+import "bytes.ceru" as scan;
+mut values: [u8] = array_repeat::<u8>(1u8, 1024);
+values[1023] = 0u8;
+mark: [u8; 2] = [1u8, 0u8];
+print(scan::find(borrow values, borrow mark));
+print(scan::starts_with(borrow values[1022 .. 1024], borrow mark));
+print(scan::find(borrow values, borrow values[1022 .. 1024]));
+print(values[1023]);
+"#,
+    );
+    for (route, flags) in ROUTES {
+        for (file, limit, expected) in [
+            (
+                &search,
+                "0",
+                "0\n-1\n0\n1\n0\n2\n3\n-1\n-1\n-1\n5\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\n",
+            ),
+            (
+                &dynamic,
+                "8192",
+                "Some{value: 1022}\ntrue\nSome{value: 1022}\n0\n",
+            ),
+        ] {
+            let mut args = flags.to_vec();
+            args.extend(["--array-heap-limit", limit]);
+            let out = w.cli(route, file, &args);
+            assert!(out.status.success(), "{route} {file:?}: {out:?}");
+            assert_eq!(
+                String::from_utf8(out.stdout).unwrap(),
+                expected,
+                "{route} {file:?}"
+            );
+        }
+        let mut args = flags.to_vec();
+        args.extend(["--array-heap-limit", "8191"]);
+        let out = w.cli(route, &dynamic, &args);
+        assert!(
+            !out.status.success() && out.stdout.is_empty(),
+            "{route}: {out:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("allocation-limit-exceeded"),
+            "{route}: {out:?}"
+        );
     }
 }
