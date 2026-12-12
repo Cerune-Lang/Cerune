@@ -1111,6 +1111,74 @@ fn append_rejects_wrong_types_arity_and_unused_results() {
 }
 
 #[test]
+fn protected_float_conversions_check_width_rounding_and_nonfinite_inputs() {
+    let source = r#"import "std:runtime" as rt;
+fn show<T>(r:rt::result::Result<T,rt::Stop>)->void {
+    match r {
+        rt::result::Result::<T,rt::Stop>::Ok {value:n} => { print(n); },
+        rt::result::Result::<T,rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+values:[f64] = array_copy([-0.0, 0.0 / 0.0, 1.0 / 0.0, -128.5, 127.5, 0.5]);
+show::<i8>(rt::attempt::<i8>(i8(values[0])));
+show::<i8>(rt::attempt::<i8>(i8(values[1])));
+show::<f32>(rt::attempt::<f32>(f32(values[1])));
+show::<i64>(rt::attempt::<i64>(trunc<i64>(values[2])));
+show::<i8>(rt::attempt::<i8>(saturating_trunc<i8>(values[2])));
+show::<i8>(rt::attempt::<i8>(round_ties_even<i8>(values[3])));
+show::<i8>(rt::attempt::<i8>(round<i8>(values[3])));
+show::<i8>(rt::attempt::<i8>(round_ties_even<i8>(values[4])));
+show::<i8>(rt::attempt::<i8>(floor<i8>(values[4])));
+show::<i8>(rt::attempt::<i8>(ceil<i8>(values[4])));
+show::<f32>(rt::attempt::<f32>(f32(values[5])));
+show::<i8>(rt::attempt::<i8>(i8(values[5])));
+show::<f32>(rt::attempt::<f32>(f32(16777217)));
+show::<f64>(rt::attempt::<f64>(f64(18446744073709551615u64)));
+show::<u64>(rt::attempt::<u64>(u64(18446744073709551616.0)));"#;
+    assert_eq!(
+        compare(source, 48).unwrap(),
+        concat!(
+            "conversion-negative-zero\nconversion-not-finite\nconversion-nan\n",
+            "conversion-not-finite\n127\n-128\nconversion-out-of-range\n",
+            "conversion-out-of-range\n127\nconversion-out-of-range\n0.5\n",
+            "conversion-inexact\nconversion-inexact\nconversion-inexact\nconversion-out-of-range\n",
+        )
+    );
+}
+
+#[test]
+fn protected_float_conversions_keep_the_first_site_across_numeric_calls() {
+    let source = r#"import "std:runtime" as rt;
+fn narrow(n:f64)->f32 { print("narrow"); return f32(n); }
+fn read(i:i64)->i64 {
+    a:[f64] = array_copy([1.0, 0.1]);
+    return i64(narrow(a[i]));
+}
+print(rt::attempt::<i64>(read(0)));
+match rt::attempt::<i64>(read(1)) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(read(1));"#;
+    let error = compare(source, 16).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "conversion-inexact");
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "f32(n)");
+    assert_eq!(
+        error.output(),
+        format!(
+            "narrow\nOk{{value: 1}}\nnarrow\nconversion-inexact\n{}\n{}\n{}\n{}\nnarrow\n",
+            stop.node_id.0,
+            stop.span.source_id().index(),
+            stop.span.start(),
+            stop.span.end(),
+        )
+    );
+}
+
+#[test]
 fn protected_assignment_checks_each_subscript_before_the_value() {
     let source = include_str!("../examples/runtime_assignment.ceru");
     assert_eq!(

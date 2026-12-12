@@ -1,0 +1,23 @@
+import "std:runtime" as rt;
+
+fn show<T>(result: rt::result::Result<T, rt::Stop>) -> void {
+    match result {
+        rt::result::Result::<T, rt::Stop>::Ok { value: n } => { print(n); },
+        rt::result::Result::<T, rt::Stop>::Err { error: e } => { print(e.code); },
+    }
+}
+
+fn byte(value: f64) -> u8 {
+    return convert<u8>(value);
+}
+
+show::<u8>(rt::attempt::<u8>(byte(42.0)));
+show::<u8>(rt::attempt::<u8>(byte(42.5)));
+show::<u8>(rt::attempt::<u8>(byte(-0.0)));
+show::<u8>(rt::attempt::<u8>(byte(1.0 / 0.0)));
+show::<u8>(rt::attempt::<u8>(round<u8>(255.5)));
+show::<u8>(rt::attempt::<u8>(saturating_round<u8>(255.5)));
+show::<f32>(rt::attempt::<f32>(f32(0.5)));
+show::<f32>(rt::attempt::<f32>(f32(0.0 / 0.0)));
+show::<f32>(rt::attempt::<f32>(f32(16777217)));
+print("continued");

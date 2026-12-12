@@ -81,4 +81,8 @@ fn report(n:i8)->void {
 report(0); print(packet(2)); report(2);"#,
         "tiny\ndivision-by-zero\ntiny\n4\nlater\nchoose\n18446744073709551615\ntiny\n4\nlater\nchoose\n18446744073709551615\n",
     ),
+    (
+        include_str!("../../examples/runtime_float.ceru"),
+        "42\nconversion-inexact\nconversion-negative-zero\nconversion-not-finite\nconversion-out-of-range\n255\n0.5\nconversion-nan\nconversion-inexact\ncontinued\n",
+    ),
 ];

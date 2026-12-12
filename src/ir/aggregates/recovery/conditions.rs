@@ -9,8 +9,8 @@ impl Lowerer {
         preceding: &mut Vec<Statement>,
     ) -> Result<(), Diagnostic> {
         use ExprKind as E;
-        if matches!(value.ty, Type::Integer(_)) {
-            *value = self.protected_integer(value.clone(), capture, preceding)?;
+        if matches!(value.ty, Type::Integer(_) | Type::F32 | Type::F64) {
+            *value = self.protected_number(value.clone(), capture, preceding)?;
             return Ok(());
         }
         if matches!(value.ty, Type::Array { .. } | Type::DynamicArray { .. }) {

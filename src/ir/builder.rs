@@ -1282,7 +1282,7 @@ impl From<ast::BinaryOp> for BinaryOp {
     }
 }
 
-fn numeric_type(ty: &Type) -> crate::types::NumericType {
+pub(super) fn numeric_type(ty: &Type) -> crate::types::NumericType {
     use crate::types::NumericType;
     match ty {
         Type::Integer(ty) => NumericType::Integer(*ty),

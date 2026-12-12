@@ -45,34 +45,35 @@ impl Lowerer {
         let first = templates.iter().min_by_key(|(id, _)| id.0).unwrap().1;
         let mut shapes = HashMap::new();
         for (id, template) in templates {
-            if let Type::Integer(ty) = program.function_definitions[id.0].parameters[0].ty {
-                shapes.insert(ty, template.clone());
-            }
+            let ty = &program.function_definitions[id.0].parameters[0].ty;
+            shapes.insert(builder::numeric_type(ty), template.clone());
         }
         let mut calls = HashMap::new();
         while let Some(id) = queue.pop_front() {
             let f = &mut program.function_definitions[id.0];
-            let ReturnType::Value(Type::Integer(ty)) = f.return_type else {
+            let ReturnType::Value(ref ty @ (Type::Integer(_) | Type::F32 | Type::F64)) =
+                f.return_type
+            else {
                 return Err(Diagnostic::new(
-                    "a protected callee must return an integer",
+                    "a protected callee must return a number",
                     f.span,
                 ));
             };
             if f.lowering.is_some()
                 || f.parameters
                     .iter()
-                    .any(|p| !arrays::integer_or_fixed_array(&p.ty))
+                    .any(|p| !arrays::number_or_fixed_array(&p.ty))
             {
                 return Err(Diagnostic::new(
-                    "a protected callee currently requires integers or fixed arrays of integers as parameters",
+                    "a protected callee currently requires numbers or fixed arrays of numbers as parameters",
                     f.span,
                 ));
             }
             visit_body(&mut f.body, &mut |e| discover(e, &mut queue), &mut |_| {});
             let template = shapes
-                .entry(ty)
+                .entry(builder::numeric_type(ty))
                 .or_insert_with(|| {
-                    // A nested argument can return a different integer width even when
+                    // A nested argument can return a different numeric type even when
                     // the source only names Result for the outer call.
                     let mut t = first.clone();
                     let ExprKind::Construct {
@@ -86,14 +87,14 @@ impl Lowerer {
                     };
                     let mut d = self.types[type_id.0].clone();
                     d.id = TypeId(self.types.len());
-                    d.name = format!("$protected_result_{}", ty.name());
+                    d.name = format!("$protected_result_{}", builder::numeric_type(ty).name());
                     d.generic_origin = None;
                     // Every internal result constructor supplies all three fields.
                     for field in &mut d.fields {
                         field.default = None;
                     }
-                    d.fields[1].ty = Type::Integer(ty);
-                    fields[1].value.ty = Type::Integer(ty);
+                    d.fields[1].ty = ty.clone();
+                    fields[1].value.ty = ty.clone();
                     *type_id = d.id;
                     type_name.clone_from(&d.name);
                     t.ty = Type::Named(d.id);

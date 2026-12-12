@@ -62,30 +62,30 @@ impl Lowered {
     }
 }
 // Validate the protected syntax during ordinary semantic checks, before an emitter is selected.
-fn check_protected_integer(expr: &Expr) -> Result<(), Diagnostic> {
+fn check_protected_number(expr: &Expr) -> Result<(), Diagnostic> {
     match &expr.kind {
-        ExprKind::Integer(_) | ExprKind::Variable(_) => Ok(()),
-        ExprKind::Call { arguments, .. } => arguments.iter().try_for_each(check_protected_integer),
-        ExprKind::Convert { value, .. } => check_protected_integer(value),
-        ExprKind::Array(elements) => elements.iter().try_for_each(check_protected_integer),
+        ExprKind::Integer(_) | ExprKind::Float { .. } | ExprKind::Variable(_) => Ok(()),
+        ExprKind::Call { arguments, .. } => arguments.iter().try_for_each(check_protected_number),
+        ExprKind::Convert { value, .. } => check_protected_number(value),
+        ExprKind::Array(elements) => elements.iter().try_for_each(check_protected_number),
         ExprKind::Index { base, index } => {
-            check_protected_integer(base)?;
-            check_protected_integer(index)
+            check_protected_number(base)?;
+            check_protected_number(index)
         }
         ExprKind::Unary {
             op: UnaryOp::Negate,
             value,
-        } => check_protected_integer(value),
+        } => check_protected_number(value),
         ExprKind::Binary {
             op: BinaryOp::Divide | BinaryOp::Remainder,
             left,
             right,
         } => {
-            check_protected_integer(left)?;
-            check_protected_integer(right)
+            check_protected_number(left)?;
+            check_protected_number(right)
         }
         _ => Err(Diagnostic::new(
-            "attempt currently supports integer values, calls, array reads, integer conversions, negation, division and remainder",
+            "attempt currently supports numbers, calls, array reads, numeric conversions, negation, division and remainder",
             expr.span,
         )),
     }
@@ -431,17 +431,16 @@ impl Expander<'_> {
             substitutions.insert(parameter.name.clone(), resolved);
         }
         if call.name == crate::modules::RUNTIME_ATTEMPT {
-            if !descriptions
-                .first()
-                .is_some_and(|name| IntegerType::from_name(name).is_some())
-            {
+            if !descriptions.first().is_some_and(|name| {
+                IntegerType::from_name(name).is_some() || matches!(name.as_str(), "f32" | "f64")
+            }) {
                 return Err(Diagnostic::new(
-                    "attempt currently requires an integer expression",
+                    "attempt currently requires an integer or floating-point expression",
                     span,
                 ));
             }
             if let [operand] = call.arguments.as_slice() {
-                check_protected_integer(operand)?;
+                check_protected_number(operand)?;
             }
         }
         // 本文の展開前に登録した具体化も再利用します。再帰は通常のcallとして残します。

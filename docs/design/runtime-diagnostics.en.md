@@ -123,15 +123,17 @@ receive 4 bytes → insert and commit → echo the 4 bytes → print 4 and LF
 
 A passing run delivers the four bytes to the peer, leaves both expected rows in the database, writes exactly `4\n`, and reports division by zero at the expected expression. Changing the transaction to roll back makes the test fail on the missing second row.
 
-### Receive a checked integer failure (v0.7.0 development)
+### Handle calculation and conversion failures (v0.7.0 development)
 
 Import `"std:runtime" as rt` and use `rt::attempt::<i64>(n / d)` to obtain a `Result<i64, rt::Stop>`. For `8 / 2`, the `Ok` payload is 4. For `8 / 0`, the `Err` payload contains `division-by-zero`, the division’s NodeId and SourceId, and its UTF-8 byte range. The caller can match the result and continue. [Runnable example](../../examples/runtime_capture.ceru)
 
-The protected expression can combine integer literals, variables, constants, negation, division, remainder and calls such as `rt::attempt::<i64>(divide(8, 0))`. If `quotient: i64 = n / d;` fails inside `divide`, the `Err` points to that division. Arguments are evaluated from left to right until the first failure. The SQLite test catches a division in an imported file, prints the reason, then disconnects the TCP peer with the committed rows and delivered reply intact.
+The protected expression can combine numeric literals, variables, constants, negation, division, integer remainder, numeric conversions and calls such as `rt::attempt::<i64>(divide(8, 0))`. If `quotient: i64 = n / d;` fails inside `divide`, the `Err` points to that division. Arguments are evaluated from left to right until the first failure. The SQLite test catches a division in an imported file, prints the reason, then disconnects the TCP peer with the committed rows and delivered reply intact.
 
 Inspect `divide` in `emit-ir` for its function ID, declaration site and the added `$capture_failures` argument. Ordinary calls pass `false` and `attempt` passes `true`. Both enter the same function and count once toward call depth. For the local `quotient`, the division checks and the branch returning `Err` precede the binding. The helper that checks the return expression is labeled `stop-capture`. Exceeding the depth limit stops at the original call site.
 
-A protected callee returns an integer. It can take integers, fixed arrays of integers, or no arguments. A local initializer, reassignment to a variable, integer passed to `print`, or return expression may use the supported operations and call another integer function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Slice parameters and floating-point conversions remain future work. The compiler reports the location of an unsupported expression.
+A protected callee returns an integer, `f32` or `f64`. It can take numbers of these types, fixed arrays of numbers, or no arguments.
+
+A local initializer, reassignment to a variable, number passed to `print`, or return expression may use the supported operations and call another numeric function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Slice parameters remain future work. The compiler reports the location of an unsupported expression.
 
 ### Reading an array element
 
@@ -167,6 +169,20 @@ Inspect `update` in `emit-ir` for an `array.check-index` instruction per subscri
 The [conversion example](../../examples/runtime_conversion.ceru) uses `rt::attempt::<u8>(convert<u8>(value))` to convert an `i64` to a `u8`. Values 0 and 255 pass through. For −1 and 256 the result contains `integer-conversion-out-of-range` and the location of the conversion. The spelling `u8(value)` has the same behavior.
 
 Inspect `emit-ir` to see the range checks in the original type before conversion. For example, converting `u64` to `i64` only needs to check whether the value exceeds 9223372036854775807. If evaluating the argument fails first, the result identifies that operation and its reason.
+
+### Conversions involving floating-point numbers
+
+The [conversion example](../../examples/runtime_float.ceru) converts the same value in two ways. With `round<u8>(255.5)`, rounding produces 256, so `attempt` reports `conversion-out-of-range`. With `saturating_round<u8>(255.5)` the result is 255.
+
+| Conversion | Checks in order |
+| --- | --- |
+| Float → integer, exact | Nonfinite input → negative zero → range → fractional part |
+| Float → integer, checked rounding | Nonfinite input → range of the rounded result |
+| Integer → float | Significant bits. `f32(16777216)` succeeds and `f32(16777217)` reports `conversion-inexact` |
+| `f64` → `f32` | NaN → range of finite values → exact representation |
+| `f32` → `f64` | NaN reports `conversion-nan`. Infinities retain their sign |
+
+Inspect `byte` in `emit-ir` to follow the checks after a single evaluation of the argument. For `byte(42.5)`, the program converts the integer part 42 back to the original type for comparison and reports `conversion-inexact` at `convert<u8>(value)`. If the argument fails first, the result identifies that earlier expression and its reason.
 
 ### Conditions and loops
 

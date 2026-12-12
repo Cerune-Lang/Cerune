@@ -8,6 +8,7 @@ use crate::{
 mod arrays;
 mod calls;
 mod conditions;
+mod conversions;
 use calls::ProtectedCalls;
 
 struct Capture<'a> {
@@ -20,6 +21,14 @@ enum CapturedValue {
     Success(Expr),
     Failure(RuntimeFailure),
     Forward(Expr),
+}
+
+fn numeric_zero(ty: &Type) -> ExprKind {
+    match ty {
+        Type::Integer(_) => ExprKind::Integer(0),
+        Type::F32 | Type::F64 => ExprKind::Float { text: "0.0".into() },
+        _ => unreachable!("attempt requires a numeric result"),
+    }
 }
 
 impl Lowerer {
@@ -91,9 +100,9 @@ impl Lowerer {
         calls: &ProtectedCalls,
         mode: Option<&Parameter>,
     ) -> Result<ExprKind, Diagnostic> {
-        if !matches!(value.ty, Type::Integer(_)) {
+        if !matches!(value.ty, Type::Integer(_) | Type::F32 | Type::F64) {
             return Err(Diagnostic::new(
-                "attempt currently requires an integer expression",
+                "attempt currently requires an integer or floating-point expression",
                 value.span,
             ));
         }
@@ -111,7 +120,7 @@ impl Lowerer {
             mode: local_mode.as_ref(),
         };
         let mut body = Vec::new();
-        let value = self.protected_integer(value, &capture, &mut body)?;
+        let value = self.protected_number(value, &capture, &mut body)?;
         let success = self.capture_result(template, CapturedValue::Success(value))?;
         body.push(self.ret(success, span));
         let id = FunctionId(self.base + self.functions.len());
@@ -133,7 +142,7 @@ impl Lowerer {
         })
     }
 
-    fn protected_integer(
+    fn protected_number(
         &mut self,
         mut value: Expr,
         capture: &Capture<'_>,
@@ -141,14 +150,21 @@ impl Lowerer {
     ) -> Result<Expr, Diagnostic> {
         let span = value.span;
         let site = (value.id, span);
-        let Type::Integer(ty) = value.ty else {
-            return Err(Diagnostic::new(
-                "expected an integer operand in attempt",
-                span,
-            ));
+        let integer = match value.ty {
+            Type::Integer(ty) => Some(ty),
+            Type::F32 | Type::F64 => None,
+            _ => {
+                return Err(Diagnostic::new(
+                    "expected a numeric operand in attempt",
+                    span,
+                ));
+            }
         };
         match value.kind {
-            ExprKind::Variable { .. } | ExprKind::Integer(_) | ExprKind::Constant { .. } => {
+            ExprKind::Variable { .. }
+            | ExprKind::Integer(_)
+            | ExprKind::Float { .. }
+            | ExprKind::Constant { .. } => {
                 return Ok(value);
             }
             ExprKind::Index { .. } => return self.protected_index(value, capture, body),
@@ -158,13 +174,31 @@ impl Lowerer {
                     value: Box::new(array),
                 };
             }
+            ExprKind::ConvertNumeric {
+                mode,
+                from,
+                to,
+                syntax,
+                value: child,
+            } => {
+                let child = self.protected_number(*child, capture, body)?;
+                let operand = self.capture_operand(child, body);
+                self.guard_conversion(&operand, (from, to, mode), site, capture, body)?;
+                value.kind = ExprKind::ConvertNumeric {
+                    mode,
+                    from,
+                    to,
+                    syntax,
+                    value: Box::new(self.var(&operand, span)),
+                };
+            }
             ExprKind::ConvertInteger {
                 value: child,
                 from,
                 to,
                 syntax,
             } => {
-                let child = self.protected_integer(*child, capture, body)?;
+                let child = self.protected_number(*child, capture, body)?;
                 let operand = self.capture_operand(child, body);
                 // Compare in the original type. Only bounds inside its range can be crossed.
                 for (op, limit, required) in [
@@ -176,9 +210,7 @@ impl Lowerer {
                     ),
                 ] {
                     if required {
-                        let input = self.var(&operand, span);
-                        let bound = self.expr(Type::Integer(from), ExprKind::Integer(limit), span);
-                        let outside = self.binary(Type::Bool, op, input, bound, span);
+                        let outside = self.compare_integer(&operand, op, limit, span);
                         self.return_if_failure(
                             outside,
                             FailureCode::IntegerConversionOutOfRange,
@@ -199,10 +231,12 @@ impl Lowerer {
                 op: UnaryOp::Negate,
                 value: child,
             } => {
-                let child = self.protected_integer(*child, capture, body)?;
+                let child = self.protected_number(*child, capture, body)?;
                 let operand = self.capture_operand(child, body);
-                let min = self.equals_integer(&operand, ty.minimum(), span);
-                self.return_if_failure(min, FailureCode::IntegerOverflow, site, capture, body)?;
+                if let Some(ty) = integer {
+                    let min = self.equals_integer(&operand, ty.minimum(), span);
+                    self.return_if_failure(min, FailureCode::IntegerOverflow, site, capture, body)?;
+                }
                 value.kind = ExprKind::Unary {
                     op: UnaryOp::Negate,
                     value: Box::new(self.var(&operand, span)),
@@ -213,36 +247,38 @@ impl Lowerer {
                 left,
                 right,
             } => {
-                let left = self.protected_integer(*left, capture, body)?;
+                let left = self.protected_number(*left, capture, body)?;
                 let a = self.capture_operand(left, body);
-                let right = self.protected_integer(*right, capture, body)?;
+                let right = self.protected_number(*right, capture, body)?;
                 let b = self.capture_operand(right, body);
-                let zero = self.equals_integer(&b, 0, span);
-                let code = if op == BinaryOp::Divide {
-                    FailureCode::DivisionByZero
-                } else {
-                    FailureCode::RemainderByZero
-                };
-                self.return_if_failure(zero, code, site, capture, body)?;
-                if op == BinaryOp::Divide && ty.is_signed() {
-                    let min = self.equals_integer(&a, ty.minimum(), span);
-                    let minus_one = self.equals_integer(&b, -1, span);
-                    let overflow = self.expr(
-                        Type::Bool,
-                        ExprKind::Logical {
-                            op: LogicalOp::And,
-                            left: Box::new(min),
-                            right: Box::new(minus_one),
-                        },
-                        span,
-                    );
-                    self.return_if_failure(
-                        overflow,
-                        FailureCode::DivisionOverflow,
-                        site,
-                        capture,
-                        body,
-                    )?;
+                if let Some(ty) = integer {
+                    let zero = self.equals_integer(&b, 0, span);
+                    let code = if op == BinaryOp::Divide {
+                        FailureCode::DivisionByZero
+                    } else {
+                        FailureCode::RemainderByZero
+                    };
+                    self.return_if_failure(zero, code, site, capture, body)?;
+                    if op == BinaryOp::Divide && ty.is_signed() {
+                        let min = self.equals_integer(&a, ty.minimum(), span);
+                        let minus_one = self.equals_integer(&b, -1, span);
+                        let overflow = self.expr(
+                            Type::Bool,
+                            ExprKind::Logical {
+                                op: LogicalOp::And,
+                                left: Box::new(min),
+                                right: Box::new(minus_one),
+                            },
+                            span,
+                        );
+                        self.return_if_failure(
+                            overflow,
+                            FailureCode::DivisionOverflow,
+                            site,
+                            capture,
+                            body,
+                        )?;
+                    }
                 }
                 value.kind = ExprKind::Binary {
                     op,
@@ -264,7 +300,7 @@ impl Lowerer {
                     let evaluated = if matches!(arg.ty, Type::Array { .. }) {
                         self.protected_array(arg, capture, body)?
                     } else {
-                        self.protected_integer(arg, capture, body)?
+                        self.protected_number(arg, capture, body)?
                     };
                     let slot = self.capture_operand(evaluated, body);
                     values.push(self.var(&slot, span));
@@ -284,7 +320,7 @@ impl Lowerer {
             }
             _ => {
                 return Err(Diagnostic::new(
-                    "attempt currently supports integer values, calls, array reads, integer conversions, negation, division and remainder",
+                    "attempt currently supports numbers, calls, array reads, numeric conversions, negation, division and remainder",
                     span,
                 ));
             }
@@ -318,10 +354,14 @@ impl Lowerer {
         p
     }
 
+    fn compare_integer(&mut self, input: &Parameter, op: BinaryOp, n: i128, span: Span) -> Expr {
+        let x = self.var(input, span);
+        let y = self.expr(input.ty.clone(), ExprKind::Integer(n), span);
+        self.binary(Type::Bool, op, x, y, span)
+    }
+
     fn equals_integer(&mut self, p: &Parameter, n: i128, span: Span) -> Expr {
-        let value = self.var(p, span);
-        let literal = self.expr(p.ty.clone(), ExprKind::Integer(n), span);
-        self.binary(Type::Bool, BinaryOp::Equal, value, literal, span)
+        self.compare_integer(p, BinaryOp::Equal, n, span)
     }
 
     fn return_if_failure(
@@ -401,16 +441,16 @@ impl Lowerer {
                 span,
             ));
         }
+        if !matches!(outcome, CapturedValue::Success(_)) {
+            ok.value.kind = numeric_zero(&ok.value.ty);
+            tag.value.kind = ExprKind::Integer(1);
+        }
         match outcome {
             CapturedValue::Success(value) => ok.value = value,
             CapturedValue::Forward(stop) => {
-                ok.value.kind = ExprKind::Integer(0);
-                tag.value.kind = ExprKind::Integer(1);
                 err.value = stop;
             }
             CapturedValue::Failure(failure) => {
-                ok.value.kind = ExprKind::Integer(0);
-                tag.value.kind = ExprKind::Integer(1);
                 let ExprKind::Construct { fields, .. } = &mut err.value.kind else {
                     return Err(Diagnostic::new("invalid std:runtime Stop", span));
                 };

@@ -1,10 +1,10 @@
 //! Evaluate array subscripts once and report the first invalid access.
 use super::*;
 
-pub(super) fn integer_or_fixed_array(ty: &Type) -> bool {
+pub(super) fn number_or_fixed_array(ty: &Type) -> bool {
     match ty {
-        Type::Integer(_) => true,
-        Type::Array { element, .. } => integer_or_fixed_array(element),
+        Type::Integer(_) | Type::F32 | Type::F64 => true,
+        Type::Array { element, .. } => number_or_fixed_array(element),
         _ => false,
     }
 }
@@ -19,7 +19,7 @@ impl Lowerer {
         match &mut array.kind {
             ExprKind::Variable { .. } | ExprKind::Constant { .. } => {}
             ExprKind::Index { .. } => return self.protected_index(array, capture, body),
-            ExprKind::Array(items) if integer_or_fixed_array(&array.ty) => {
+            ExprKind::Array(items) if number_or_fixed_array(&array.ty) => {
                 for item in items {
                     self.lower_statement_value(item, capture, body)?;
                     let slot = self.capture_operand(item.clone(), body);
@@ -58,7 +58,7 @@ impl Lowerer {
             ExprKind::Variable { .. } | ExprKind::Constant { .. } | ExprKind::Index { .. }
         );
         let source = self.bind_operand(base, borrowed, body);
-        let index = self.protected_integer(*index, capture, body)?;
+        let index = self.protected_number(*index, capture, body)?;
         let position = self.capture_operand(index, body);
         let outside = self.index_outside(&source, &position, span);
         self.return_if_failure(
@@ -74,7 +74,7 @@ impl Lowerer {
         };
         // Ownership lowering releases locals when a branch ends. Finish the read
         // in that scope so the next operand can reuse the temporary's storage.
-        if matches!(read.ty, Type::Integer(_))
+        if matches!(read.ty, Type::Integer(_) | Type::F32 | Type::F64)
             && body[first_step..].iter().any(|step| {
                 matches!(
                     step.kind,
@@ -87,7 +87,7 @@ impl Lowerer {
             })
         {
             let mut steps = body.split_off(first_step);
-            let zero = self.expr(read.ty.clone(), ExprKind::Integer(0), span);
+            let zero = self.expr(read.ty.clone(), numeric_zero(&read.ty), span);
             let result = self.mutable_slot("$element", zero, body);
             steps.push(self.set_slot(&result, read));
             let condition = self.bool(true, span);
@@ -150,7 +150,7 @@ impl Lowerer {
                 span,
             }) = projection;
             let span = *span;
-            let evaluated = self.protected_integer(index.clone(), capture, body)?;
+            let evaluated = self.protected_number(index.clone(), capture, body)?;
             let position = self.capture_operand(evaluated, body);
             *index = self.var(&position, index.span);
 

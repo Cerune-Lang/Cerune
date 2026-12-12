@@ -479,6 +479,123 @@ print(attempt::<i64>(1 / 0));"#;
 }
 
 #[test]
+fn protected_numeric_conversions_agree_with_ordinary_execution() {
+    fn compare(ty: &str, expressions: &[String]) {
+        let mut source = String::from(
+            r#"import "std:runtime" as rt;
+fn show<T>(outcome: rt::result::Result<T, rt::Stop>) -> void {
+    match outcome {
+        rt::result::Result::<T, rt::Stop>::Ok {value:n} => { print(n); },
+        rt::result::Result::<T, rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+"#,
+        );
+        let mut expected = String::new();
+        for expr in expressions {
+            match run_vm(&format!("print({expr});")) {
+                Ok(s) => expected.push_str(&s),
+                Err(cerune_lang::RunError::Execution(e)) => {
+                    expected.push_str(e.runtime_failure().unwrap().code.name());
+                    expected.push('\n');
+                }
+                Err(e) => panic!("{expr}: {e:?}"),
+            }
+            source.push_str(&format!("show::<{ty}>(rt::attempt::<{ty}>({expr}));\n"));
+        }
+        let hir = compile_to_ir(&source).unwrap();
+        assert_eq!(
+            cerune_lang::ir_executor::run(&hir).unwrap(),
+            expected,
+            "{expressions:?}"
+        );
+        assert_eq!(run_vm(&source).unwrap(), expected, "{expressions:?}");
+    }
+
+    for bits in [8, 16, 32, 64] {
+        for signed in [false, true] {
+            let ty = format!("{}{bits}", if signed { "i" } else { "u" });
+            let end = (1u128 << (bits - i32::from(signed))) as f64;
+            let min = if signed { -end } else { 0.0 };
+            for suffix in ["f32", "f64"] {
+                let values = [
+                    min - 1.0,
+                    min - 0.75,
+                    min - 0.5,
+                    min - 0.25,
+                    min,
+                    -0.0,
+                    0.5,
+                    1.0,
+                    end - 1.0,
+                    end - 0.75,
+                    end - 0.5,
+                    end - 0.25,
+                    end,
+                ];
+                for mode in [
+                    "convert",
+                    "trunc",
+                    "floor",
+                    "ceil",
+                    "round",
+                    "round_ties_even",
+                ] {
+                    let exprs = values.map(|n| format!("{mode}<{ty}>({n:?}{suffix})"));
+                    compare(&ty, &exprs);
+                }
+            }
+        }
+    }
+    for ty in ["f32", "f64"] {
+        for n in [24, 53] {
+            let limit = 1i128 << n;
+            let values = [
+                limit - 1,
+                limit,
+                limit + 1,
+                limit + 2,
+                2 * limit + 2,
+                -limit,
+                -limit - 1,
+                -limit - 2,
+                i64::MIN as i128,
+                i64::MAX as i128,
+            ];
+            compare(ty, &values.map(|v| format!("{ty}({v})")));
+        }
+        compare(
+            ty,
+            &[
+                "18446744073709551615u64",
+                "9223372036854775808u64",
+                "0.0 / 0.0",
+                "0.0f32 / 0.0f32",
+                "1.0 / 0.0",
+                "-1.0 / 0.0",
+                "-0.0",
+                "1.0f32 / 0.0f32",
+                "0.0",
+                "0.1",
+            ]
+            .map(|v| format!("{ty}({v})")),
+        );
+    }
+    for n in [f32::from_bits(1), f32::MIN_POSITIVE, 0.5, 1.0, f32::MAX] {
+        let x = f64::from(n);
+        let values = [
+            x.next_down(),
+            x,
+            x.next_up(),
+            -x.next_down(),
+            -x,
+            -x.next_up(),
+        ];
+        compare("f32", &values.map(|v| format!("f32({v:?})")));
+    }
+}
+
+#[test]
 fn captures_checked_integer_operations_across_widths() {
     let mut source = String::from(
         r#"import "std:runtime" as rt;
@@ -590,6 +707,28 @@ print(outer(0));"#;
 #[test]
 fn local_integer_operations_keep_the_first_failed_site_and_prior_output() {
     for (statement, expression, code) in [
+        ("print(i8(-0.0));", "i8(-0.0)", "conversion-negative-zero"),
+        ("print(f32(0.0 / 0.0));", "f32(0.0 / 0.0)", "conversion-nan"),
+        (
+            "print(f64(18446744073709551615u64));",
+            "f64(18446744073709551615u64)",
+            "conversion-inexact",
+        ),
+        (
+            "print(ceil<u8>(255.25));",
+            "ceil<u8>(255.25)",
+            "conversion-out-of-range",
+        ),
+        (
+            "print(round<i32>(1.0f32 / 0.0f32));",
+            "round<i32>(1.0f32 / 0.0f32)",
+            "conversion-not-finite",
+        ),
+        (
+            "print(saturating_round<i64>(f64(1 / 0)));",
+            "1 / 0",
+            "division-by-zero",
+        ),
         (
             "print(u8(-1i64));",
             "u8(-1i64)",

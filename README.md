@@ -192,7 +192,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 **主な未実装・制限：**
 
-- **言語機能：** 整数の負号・除算・剰余・整数型間の変換は [停止理由を値として取得](examples/runtime_capture.ceru)できます。整数関数では、変数への代入・表示・戻り値の計算中に起きた失敗も呼出し側で受け取れます。配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)では範囲外の添字の位置を確認できます。浮動小数点変換の捕捉は開発中です。
+- **言語機能：** `attempt` で[整数の負号・除算・剰余](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)の失敗理由と位置を取得できます。加算・減算・乗算での桁あふれの捕捉は今後の対象です。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 
 ## サンプルと開発
