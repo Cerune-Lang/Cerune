@@ -1,0 +1,12 @@
+schema = 1
+
+[project]
+name = "packet-format"
+version = "1.0.0"
+
+[sources]
+roots = ["src"]
+
+[targets.frame]
+kind = "library"
+entry = "src/frame.ceru"

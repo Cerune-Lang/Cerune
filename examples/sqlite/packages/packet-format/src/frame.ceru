@@ -1,0 +1,11 @@
+import "std:result" as result;
+
+pub fn validate(borrow bytes: [u8]) -> result::Result<[u8], string> {
+    if array_len(bytes) != 4 {
+        return result::Result::<[u8], string>::Err { error: "short packet" };
+    }
+    if bytes[2] != 13u8 || bytes[3] != 10u8 {
+        return result::Result::<[u8], string>::Err { error: "invalid terminator" };
+    }
+    return result::Result::<[u8], string>::Ok { value: array_copy(bytes) };
+}

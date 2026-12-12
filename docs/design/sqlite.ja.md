@@ -268,3 +268,22 @@ cerune project release package --receipt packet.json --build packet-build --arch
 ```
 
 実際にパケットを保存する試験では、展開した実行ファイルに試験用のSQLiteとTCPサーバーを接続し、コミットされた4バイトと返信を照合します。`table-count` 自体を配布する場合は、同アプリをビルドして [カタログ用の配布設定](../../examples/sqlite/Cerune.release-catalog.toml) を選ぶと、候補と展開後の両方で空のDBを問い合わせます。
+
+### 保存前に4バイトの末尾を検査する
+
+`examples/sqlite` で [Cerune.locked.toml](../../examples/sqlite/Cerune.locked.toml) を選ぶと、`packet-store` の入口は [checked_packet.ceru](../../examples/sqlite/app/checked_packet.ceru) です。受信した配列を [packet-format 1.0.0](../../examples/sqlite/packages/packet-format/src/frame.ceru) に貸し、検査に通ったときだけ4バイトをコピーします。
+
+| `peer` からの入力 | 検査結果 | 保存と返信 |
+| --- | --- | --- |
+| `00 FF 0D 0A` | `Ok` | CR と LF を含めて保存し、コミット後に同じ4バイトを返信 |
+| `00 FF` で送信終了 | `Err` → `short packet` | 追加0行、返信0バイト、切断 |
+| `00 FF 0A 0D` | `Err` → `invalid terminator` | 追加0行、返信0バイト、切断 |
+
+```sh
+cerune project graph packet-store --manifest Cerune.locked.toml --allow-read . --json
+cerune project test --manifest Cerune.locked.toml --tests Cerune.test.toml --allow-read . --case store-packet --json
+```
+
+1行目で `pkg:wire::frame` の読込み先と `sources` の2つの SHA-256 を確認します。2行目は試験用の相手とDBを用意し、正常な入力を4経路で試します。`runs[].result` の `source_sha256` と `dependency_lock_sha256` を1行目と、`sqlite_rows_sha256` を4経路間で照合できます。
+
+上の Native 手順でもビルドと検証の両方に `Cerune.locked.toml` を指定します。ビルドでは `--allow-read` の前に `--source-sha256 <ソースの値> --dependency-lock-sha256 <ロックの値>` を置きます。展開後は `build/manifest.json` の `project` に両方の値が残ります。

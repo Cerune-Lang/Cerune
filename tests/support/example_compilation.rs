@@ -9,8 +9,12 @@ pub fn load(path: &Path) -> modules::Compilation {
         .skip(1)
         .take_while(|d| d.starts_with(&examples))
     {
-        let manifest = directory.join("Cerune.toml");
-        if manifest.is_file() {
+        let mut project_root = false;
+        for manifest in ["Cerune.toml", "Cerune.locked.toml"].map(|name| directory.join(name)) {
+            if !manifest.is_file() {
+                continue;
+            }
+            project_root = true;
             let targets = project::read_targets(&manifest).expect("valid example manifest");
             if let Some((name, _)) = targets
                 .targets
@@ -21,6 +25,8 @@ pub fn load(path: &Path) -> modules::Compilation {
                     .load_target(&manifest, directory, name)
                     .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             }
+        }
+        if project_root {
             break;
         }
     }

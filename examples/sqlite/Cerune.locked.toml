@@ -1,0 +1,22 @@
+schema = 1
+
+[project]
+name = "catalog"
+run-permissions = true
+lock-dependencies = true
+
+[sources]
+roots = ["app"]
+
+[dependencies.wire]
+package = "packet-format"
+version = "1.0.0"
+path = "packages/packet-format"
+
+[targets.table-count]
+kind = "application"
+entry = "app/table_count.ceru"
+
+[targets.packet-store]
+kind = "application"
+entry = "app/checked_packet.ceru"

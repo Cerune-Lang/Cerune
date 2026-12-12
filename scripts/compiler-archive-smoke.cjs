@@ -72,6 +72,24 @@ function testPackagedSqlite(run, exe, env, out) {
     const digest = createHash('sha256').update(fs.readFileSync(path.join(project, 'Cerune.permissions.toml'))).digest('hex');
     assert.equal(plan.run_permissions.sha256, digest);
 
+    const graph = JSON.parse(cli(['project', 'graph', 'packet-store', '--manifest', 'Cerune.locked.toml',
+        '--allow-read', '.', '--json']));
+    assert.equal(graph.packages['packages/packet-format'].version, '1.0.0');
+    const lock = createHash('sha256').update(fs.readFileSync(path.join(project, 'Cerune.lock'))).digest('hex');
+    assert.equal(graph.sources.dependency_lock_sha256, lock);
+    const suite = JSON.parse(cli(['project', 'test', '--manifest', 'Cerune.locked.toml',
+        '--tests', 'Cerune.test.toml', '--allow-read', '.', '--case', 'store-packet', '--json']));
+    const packet = suite.tests['store-packet'];
+    assert.equal(packet.passed, true);
+    assert.equal(packet.permissions_sha256, digest);
+    assert.deepEqual(packet.runs.map(r => r.route), ['hir', 'mir', 'ssa', 'vm']);
+    for (const {result} of packet.runs) {
+        assert.equal(result.source_sha256, graph.sources.source_sha256);
+        assert.equal(result.dependency_lock_sha256, lock);
+        assert.match(result.sqlite_rows_sha256, /^[0-9a-f]{64}$/);
+        assert.equal(result.sqlite_rows_sha256, packet.runs[0].result.sqlite_rows_sha256);
+    }
+
     // Each interpreter reads its own empty database with the packaged SQLite library.
     for (const route of ['hir', 'mir', 'ssa', 'vm']) {
         const db = path.join(fs.realpathSync(project), route + '.sqlite');

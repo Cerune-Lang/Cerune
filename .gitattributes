@@ -84,3 +84,6 @@ src/codegen/wat/process/*.wat.inc text eol=lf -linguist-detectable
 # The example lock records the exact UTF-8 library files used on every host.
 examples/project_dependencies/packages/**/*.ceru text eol=lf
 examples/project_dependencies/Cerune.lock text eol=lf
+examples/sqlite/app/checked_packet.ceru text eol=lf
+examples/sqlite/packages/** text eol=lf
+examples/sqlite/Cerune.lock text eol=lf

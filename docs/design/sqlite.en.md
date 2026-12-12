@@ -268,3 +268,22 @@ cerune project release package --receipt packet.json --build packet-build --arch
 ```
 
 The connected packet test launches the extracted executable with a test database and TCP server and compares the four committed bytes with the reply. To distribute `table-count` itself, build that application and choose the [catalog release manifest](../../examples/sqlite/Cerune.release-catalog.toml). Both the candidate and the extracted program then query an empty database.
+
+### Check the last two bytes before storing a packet
+
+From `examples/sqlite`, select [Cerune.locked.toml](../../examples/sqlite/Cerune.locked.toml) to run [checked_packet.ceru](../../examples/sqlite/app/checked_packet.ceru) as `packet-store`. The [packet-format 1.0.0 library](../../examples/sqlite/packages/packet-format/src/frame.ceru) borrows the received array and copies the four bytes only after validation.
+
+| Input from `peer` | Result | Storage and reply |
+| --- | --- | --- |
+| `00 FF 0D 0A` | `Ok` | Store all four bytes including CR and LF, then echo them after commit |
+| EOF after `00 FF` | `Err` → `short packet` | Zero rows added, zero bytes sent, disconnect |
+| `00 FF 0A 0D` | `Err` → `invalid terminator` | Zero rows added, zero bytes sent, disconnect |
+
+```sh
+cerune project graph packet-store --manifest Cerune.locked.toml --allow-read . --json
+cerune project test --manifest Cerune.locked.toml --tests Cerune.test.toml --allow-read . --case store-packet --json
+```
+
+The first command shows where `pkg:wire::frame` resolves and lists two SHA-256 digests under `sources`. The second supplies a test peer and database for a valid packet on four routes. Compare `source_sha256` and `dependency_lock_sha256` in each `runs[].result` with the first command, then compare `sqlite_rows_sha256` across the four routes.
+
+For the Native steps above, select `Cerune.locked.toml` for both build and verification. Put `--source-sha256 <source-digest> --dependency-lock-sha256 <lock-digest>` before `--allow-read` when building. After extraction, look for both digests under `project` in `build/manifest.json`.

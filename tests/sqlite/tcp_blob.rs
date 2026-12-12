@@ -43,21 +43,20 @@ fn tcp_reply_follows_sqlite_commit_on_each_route() {
     }
 }
 
-#[test]
-fn registered_packet_store_commits_before_reply_under_the_reviewed_permissions() {
-    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/sqlite");
-    let cli = || {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
-        cmd.current_dir(&project);
-        cmd
-    };
-    let plan = cli()
+fn project_cli() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
+    cmd.current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/sqlite"));
+    cmd
+}
+
+fn packet_permissions(manifest: &str) -> String {
+    let plan = project_cli()
         .args([
             "project",
             "plan",
             "packet-store",
             "--manifest",
-            "Cerune.toml",
+            manifest,
             "--json",
         ])
         .output()
@@ -70,9 +69,14 @@ fn registered_packet_store_commits_before_reply_under_the_reviewed_permissions()
         json!({"read":false, "write":true, "ddl":false})
     );
     assert_eq!(permissions["tcp-targets"], json!(["peer"]));
-    let pin = permissions["sha256"].as_str().unwrap();
+    permissions["sha256"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn registered_packet_store_commits_before_reply_under_the_reviewed_permissions() {
+    let pin = packet_permissions("Cerune.toml");
     let run = |target: &str, route: &str| {
-        let mut cmd = cli();
+        let mut cmd = project_cli();
         cmd.args([
             "project",
             "run",
@@ -84,7 +88,7 @@ fn registered_packet_store_commits_before_reply_under_the_reviewed_permissions()
             "--route",
             route,
             "--permissions-sha256",
-            pin,
+            &pin,
         ]);
         cmd
     };
@@ -110,12 +114,83 @@ fn registered_packet_store_commits_before_reply_under_the_reviewed_permissions()
     );
 }
 
+fn locked_packet_graph() -> serde_json::Value {
+    let output = project_cli()
+        .args([
+            "project",
+            "graph",
+            "packet-store",
+            "--manifest",
+            "Cerune.locked.toml",
+            "--allow-read",
+            ".",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let graph: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let library = &graph["packages"]["packages/packet-format"];
+    assert_eq!(library["version"], "1.0.0");
+    let edge = graph["imports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["path"] == "pkg:wire::frame")
+        .unwrap();
+    assert_eq!(edge["from"], graph["entry"]);
+    assert_eq!(library["source_ids"], json!([edge["to"]]));
+    graph
+}
+
+#[test]
+fn locked_packet_store_checks_the_frame_before_writing_or_replying() {
+    let graph = locked_packet_graph();
+    let sources = &graph["sources"];
+    let pin = packet_permissions("Cerune.locked.toml");
+    for route in ["hir", "mir", "ssa", "vm"] {
+        check_frames(route, true, || {
+            let mut cmd = project_cli();
+            cmd.args([
+                "project",
+                "run",
+                "packet-store",
+                "--manifest",
+                "Cerune.locked.toml",
+                "--allow-read",
+                ".",
+                "--route",
+                route,
+                "--permissions-sha256",
+                &pin,
+                "--source-sha256",
+                sources["source_sha256"].as_str().unwrap(),
+                "--dependency-lock-sha256",
+                sources["dependency_lock_sha256"].as_str().unwrap(),
+            ]);
+            cmd
+        });
+    }
+}
+
 fn check_exchange(route: &str, trace: bool, command: impl Fn() -> Command) {
-    for (input, write, stdout) in [
+    check_packets(route, trace, command, false);
+}
+
+fn check_frames(route: &str, trace: bool, command: impl Fn() -> Command) {
+    check_packets(route, trace, command, true);
+}
+
+fn check_packets(route: &str, trace: bool, command: impl Fn() -> Command, framed: bool) {
+    let mut cases = vec![
         (&PACKET[..], true, "4\nOk{}\n"),
         (&PACKET[..], false, "permission-denied\nOk{}\n"),
         (&PACKET[..2], true, "short packet\nOk{}\n"),
-    ] {
+    ];
+    if framed {
+        cases.push((&[0, 255, 10, 13], true, "invalid terminator\nOk{}\n"));
+    }
+    for (input, write, stdout) in cases {
         let dir = database_directory();
         let path = dir.path().join("test.sqlite");
         Connection::open(&path)
@@ -143,7 +218,7 @@ fn check_exchange(route: &str, trace: bool, command: impl Fn() -> Command) {
             .to_string(),
         )
         .unwrap();
-        let expected = if write && input.len() == 4 {
+        let expected = if write && input == PACKET {
             &PACKET[..]
         } else {
             &[]
@@ -215,7 +290,7 @@ fn check_exchange(route: &str, trace: bool, command: impl Fn() -> Command) {
                         _ => None,
                     })
                     .collect();
-                let expected_ops: &[&str] = if input.len() < 4 {
+                let expected_ops: &[&str] = if input != PACKET {
                     &["connect", "receive_exact", "disconnect"][..]
                 } else if write {
                     &[
@@ -316,15 +391,20 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
     let moved = root.join("moved");
     let read_json =
         |path: &Path| serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap();
-    let build = Command::new(compiler)
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/sqlite"))
+    let graph = locked_packet_graph();
+    let sources = &graph["sources"];
+    let build = project_cli()
         .args([
             "project",
             "build",
             "native",
             "packet-store",
             "--manifest",
-            "Cerune.toml",
+            "Cerune.locked.toml",
+            "--source-sha256",
+            sources["source_sha256"].as_str().unwrap(),
+            "--dependency-lock-sha256",
+            sources["dependency_lock_sha256"].as_str().unwrap(),
             "--allow-read",
             ".",
             "--ssa",
@@ -352,18 +432,17 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
     assert_eq!(manifest["schema"], "cerune-native-build-v5");
     let application = &manifest["project"]["plan"];
     assert_eq!(application["application"], "packet-store");
-    assert_eq!(application["entry"], "app/tcp_blob.ceru");
+    assert_eq!(application["entry"], "app/checked_packet.ceru");
     assert_eq!(application["ssa"], true);
     let name = manifest["db_runtime"]["archive"]["path"].as_str().unwrap();
     assert_eq!(plan["inputs"], json!(["program.o", name]));
-    let verified = Command::new(compiler)
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/sqlite"))
+    let verified = project_cli()
         .args([
             "project",
             "release",
             "verify",
             "--manifest",
-            "Cerune.toml",
+            "Cerune.locked.toml",
             "--tests",
             "Cerune.test.toml",
             "--release",
@@ -482,7 +561,13 @@ fn native_release_runs_with_sqlite_and_tcp_after_relocation() {
     let saved = moved.join("build").join(name);
     assert_eq!(hash(&saved), digest);
     let executable = moved.join(released["entry"].as_str().unwrap());
-    check_exchange("release native", false, || {
+    let extracted = read_json(&moved.join("build/manifest.json"));
+    for key in ["source_sha256", "dependency_lock_sha256"] {
+        assert_eq!(manifest["project"][key], sources[key]);
+        assert_eq!(candidate["candidate"][key], sources[key]);
+        assert_eq!(extracted["project"][key], sources[key]);
+    }
+    check_frames("release native", false, || {
         let mut cmd = Command::new(&executable);
         cmd.arg("--cerune-runtime-v1");
         cmd

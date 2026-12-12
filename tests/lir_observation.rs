@@ -36,8 +36,9 @@ fn examples_have_deterministic_lir_and_machine_generation() {
             continue;
         }
         let compilation = example_compilation::load(&file);
-        let tcp_example =
-            file.ends_with("network/echo.ceru") || file.ends_with("sqlite/app/tcp_blob.ceru");
+        let tcp_example = file.ends_with("network/echo.ceru")
+            || file.ends_with("sqlite/app/tcp_blob.ceru")
+            || file.ends_with("sqlite/app/checked_packet.ceru");
         let hir = compilation.to_ir().unwrap();
         let original = mir::lower(&hir).unwrap();
         let ssa = mir::ssa::construct(&original).unwrap();

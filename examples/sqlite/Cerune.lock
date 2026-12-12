@@ -1,0 +1,21 @@
+{
+  "schema": "cerune-local-dependencies-v1",
+  "dependencies": {
+    "wire": "packages/packet-format"
+  },
+  "packages": {
+    "packages/packet-format": {
+      "name": "packet-format",
+      "version": "1.0.0",
+      "manifest_sha256": "722c4819b9e27d92ef531631352fdec60995b5f427530e3372bf47d4d0e32e93",
+      "dependencies": {},
+      "libraries": {
+        "frame": "packages/packet-format/src/frame.ceru"
+      }
+    }
+  },
+  "sources": {
+    "packages/packet-format/src/frame.ceru": "4d6cea276e82a3716f38eafc41c97a3287e5a1c3037419cbd6aa2fb831333908"
+  },
+  "imports": {}
+}
