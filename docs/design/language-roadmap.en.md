@@ -2,11 +2,11 @@
 
 [日本語](language-roadmap.ja.md)
 
-This roadmap covers Cerune v0.5.0 and proposals for the next changes. [Language reference](../reference/language.en.md) · [Related projects](ecosystem.en.md)
+This roadmap covers Cerune v0.6.0 and proposals for the next changes. [Language reference](../reference/language.en.md) · [Related projects](ecosystem.en.md)
 
-## Work toward v0.6.0
+## Distribution checks in v0.6.0
 
-v0.5.0 can run and build a registered application and rerun a particular test case or route. Its distribution check knows the counter's name (`count`), argument (`-2`), and expected output. In v0.6.0, authors of another application should be able to use their own test declarations for the same verification and packaging steps. [v0.5.0 commands](project-core.en.md) · [v0.5.0 release record](https://github.com/Cerune-Lang/Cerune/issues/364)
+v0.5.0 can run and build a registered application and rerun a particular test case or route. Its distribution check knows the counter's name (`count`), argument (`-2`), and expected output. In v0.6.0, application authors can use their own test declarations for the same verification and packaging steps. [v0.5.0 commands](project-core.en.md) · [v0.5.0 release record](https://github.com/Cerune-Lang/Cerune/issues/364)
 
 | Order | Work | How to check it |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ Language features are tracked separately from compiler stages, distribution, and
 | Partial experiment | [Lean verification](lean-verification.en.md) | HIR→Lean/HIR→MIR correspondence and properties checked for u8 increment/choose/advance, including if/short-circuiting/while/for/break/continue/nesting, update-failure origins, and completion within explicit bounds; no whole-language, general-lowering, or whole-compiler proof, or public `emit-lean` |
 | Partly implemented | [SSA construction](mir-ssa.en.md) and later optimization passes | Scalar SSA/residual-slot representation, structural validator, observation text, automatic construction, and direct execution through the Rust API implemented; public SSA CLI/bundle support also implemented; SSA→MIR/Native also implemented; finite-fixture Lean checks for MIR→SSA→MIR implemented; constant folding is designed but unimplemented and deferred; general proofs also remain future work |
 | Implemented | [LIR observation and validation](lir-observation.en.md) | `emit-lir`, `observe --lir`, validator, and example comparisons for both targets. Direct execution investigated and deferred |
-| Distributed | Compiler binaries v0.5.0 | Published for Windows x64, Linux x64/arm64, and macOS x64/arm64. Separate from Cerune program build/release and a Darwin Native backend |
+| Distributed | Compiler binaries v0.6.0 | Published for Windows x64, Linux x64/arm64, and macOS x64/arm64. Separate from Cerune program build/release and a Darwin Native backend |
 | Partially implemented | [IR/VM/Native build / release](owned-routes.en.md); Native build/initial release implemented | Follow [#81](https://github.com/Cerune-Lang/Cerune/issues/81), keeping completed artifacts and distribution separate from optimization |
 
 ## Implementation order, technical dependencies, and later candidates
@@ -163,7 +163,7 @@ The table groups outstanding work by use. [Open GitHub issues](https://github.co
 | Area | Issues | Remaining work |
 | --- | --- | --- |
 | Compilation and execution records | [#60](https://github.com/Cerune-Lang/Cerune/issues/60), [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | Inspect compile-time representations and the results of MIR and LIR transformations. |
-| Project management | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | v0.6.0 focuses on a distribution plan and candidate verification for registered applications. Dependency management, persistent grants and a separate CLI remain later candidates. |
+| Project management | [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#338](https://github.com/Cerune-Lang/Cerune/issues/338), [#339](https://github.com/Cerune-Lang/Cerune/issues/339), [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | v0.6.0 supports a distribution plan and candidate verification for registered applications. Dependency management, persistent grants and a separate CLI remain later candidates. |
 | Standard library and errors | [#341](https://github.com/Cerune-Lang/Cerune/issues/341), [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Public APIs for standard modules, recoverable failures and runtime stops. |
 | I/O and repeatable inputs | [#89](https://github.com/Cerune-Lang/Cerune/issues/89), [#104](https://github.com/Cerune-Lang/Cerune/issues/104), [#173](https://github.com/Cerune-Lang/Cerune/issues/173), [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | UTF-8 files and child processes are available. HIR, MIR, SSA, VM, Native, generated C, LLVM, QBE and WAT support binary I/O. Comparisons that avoid repeating external effects remain open. |
 | Arithmetic and source syntax | [#88](https://github.com/Cerune-Lang/Cerune/issues/88), [#105](https://github.com/Cerune-Lang/Cerune/issues/105), [#198](https://github.com/Cerune-Lang/Cerune/issues/198), [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | Proposals for explicit wrapping, inference in array iteration and conditional expressions, block comments, and indentation-based blocks. |

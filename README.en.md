@@ -20,7 +20,7 @@ Cerune is an experimental programming language with static typing, direct IR exe
 
 | Use case | Supported / recommended environment |
 | --- | --- |
-| Prebuilt release (v0.5.0) | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
+| Prebuilt release (v0.6.0) | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
 | Basic execution (`run` / `run-mir` / `run-vm`) | Cerune prebuilt binary for your platform; Clang, Node.js, and WABT are not required |
 | Building from source / development | Git and Rust / Cargo; this repository pins Rust 1.98.0 in `rust-toolchain.toml` |
 | Compiling / running generated code | Route-dependent tools such as Clang / GCC, QBE 1.3, WABT, or an OS linker / SDK (see [External Tools](#external-tools)) |
@@ -29,20 +29,20 @@ These are release targets and task-specific recommendations, not guarantees abou
 
 ## Installation
 
-Prebuilt Cerune v0.5.0 binaries for Windows, Linux, and macOS are available from [GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.5.0).
+Prebuilt Cerune v0.6.0 binaries for Windows, Linux, and macOS are available from [GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.6.0). [Release notes](docs/distribution/v0.6.0-notes.en.md)
 
 ### Release binaries
 
 **Windows (PowerShell)**
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.5.0/cerune-lang-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.6.0/cerune-lang-installer.ps1 | iex"
 ```
 
 **Linux / macOS (Shell)**
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.5.0/cerune-lang-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.6.0/cerune-lang-installer.sh | sh
 ```
 
 ### Build from source (latest master)
@@ -119,6 +119,7 @@ Try these commands in the new project. `--allow-read .` lets the compiler read p
 | `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | List test cases and their entry files |
 | `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | Show arguments, stdin, routes and expected results for each test |
 | `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | Run the tests and check output, termination and expected stop locations |
+| `cerune project release plan` → `verify` → `package` | Select an application, run its required tests and verify the executable again after extraction |
 
 [Manifest fields and worked test cases](docs/design/project-core.en.md)
 

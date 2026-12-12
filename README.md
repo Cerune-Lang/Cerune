@@ -20,7 +20,7 @@ Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコ�
 
 | 用途 | 対応・推奨環境 |
 | --- | --- |
-| 配布版（v0.5.0） | Windows x64、Linux x64 / ARM64、macOS Intel（x64）/ Apple Silicon（ARM64）向けのバイナリを提供 |
+| 配布版（v0.6.0） | Windows x64、Linux x64 / ARM64、macOS Intel（x64）/ Apple Silicon（ARM64）向けのバイナリを提供 |
 | 基本的な実行（`run` / `run-mir` / `run-vm`） | 対応する配布版のCerune本体。Clang・Node.js・WABTは不要 |
 | ソースからのビルド・開発 | Git、Rust / Cargo。リポジトリは `rust-toolchain.toml` で Rust 1.98.0 を指定 |
 | コード生成結果のコンパイル・実行 | 経路に応じたClang / GCC、QBE 1.3、WABT、OSのリンカ・SDKなど（[外部ツール](#外部ツール)参照） |
@@ -29,20 +29,20 @@ Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコ�
 
 ## インストール
 
-Cerune v0.5.0は、Windows・Linux・macOS向けのビルド済みバイナリを[GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.5.0)からインストールできます。
+Cerune v0.6.0は、Windows・Linux・macOS向けのビルド済みバイナリを[GitHub Releases](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.6.0)からインストールできます。 [変更点](docs/distribution/v0.6.0-notes.ja.md)
 
 ### リリース版
 
 **Windows（PowerShell）**
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.5.0/cerune-lang-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/download/v0.6.0/cerune-lang-installer.ps1 | iex"
 ```
 
 **Linux / macOS（Shell）**
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.5.0/cerune-lang-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/download/v0.6.0/cerune-lang-installer.sh | sh
 ```
 
 ### 開発版をソースからビルド
@@ -119,6 +119,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | テスト名と対象の入口を一覧表示する |
 | `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | 各テストの引数・入力・実行経路・期待値を表示する |
 | `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | テストを実行し、出力・終了結果・停止位置を期待値と照合する |
+| `cerune project release plan` → `verify` → `package` | 配布するアプリを選び、必須テストと実行ファイルを検証。展開後の出力も照合する |
 
 [設定ファイルの書き方とテストの判定例](docs/design/project-core.ja.md)
 
