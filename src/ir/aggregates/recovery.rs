@@ -70,7 +70,8 @@ impl Lowerer {
                 value.span,
             ));
         }
-        let (parameters, arguments) = self.capture_parameters(&mut value, None);
+        let (parameters, captures) = self.capture_parameters(&mut value, None);
+        let arguments = captures.iter().map(|p| self.var(p, p.span)).collect();
         let mut body = Vec::new();
         let value = self.protected_integer(value, template, &mut body)?;
         let success = self.capture_result(template, Ok(value))?;
