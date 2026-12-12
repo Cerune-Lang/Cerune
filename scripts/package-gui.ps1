@@ -31,6 +31,16 @@ $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant
 Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $name" -Encoding ascii
 $extracted = Join-Path $root 'extracted'
 Expand-Archive -LiteralPath $zip -DestinationPath $extracted
+# Source spans count bytes. Check unfiltered files so CRLF changes cannot pass silently.
+$examples = @(git ls-files -- 'examples/gallery/*.ceru')
+if ($LASTEXITCODE -or !$examples.Count) { throw 'No gallery sources' }
+foreach ($example in $examples) {
+    $blob = git rev-parse "HEAD:$example"
+    if ($LASTEXITCODE) { throw "Missing source at HEAD for $example" }
+    $copy = Join-Path "$extracted/gallery" (Split-Path -Leaf $example)
+    $actual = git hash-object --no-filters -- $copy
+    if ($LASTEXITCODE -or $blob -ne $actual) { throw "Packaged source differs from Git for $example" }
+}
 $hostExe = Join-Path $extracted 'cerune-gui.exe'
 $source = Join-Path $extracted 'gallery/studio.ceru'
 foreach ($mode in 'quiet','trace') {

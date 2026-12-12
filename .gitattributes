@@ -29,6 +29,8 @@ examples/io_protocol/explicit_flush.stdout -text
 
 # 同梱仮想ソースの本文とSpanをcheckout先OSに依存させません。
 src/standard/*.ceru text eol=lf
+# Release examples and the web gallery share byte offsets in diagnostics.
+examples/gallery/*.ceru text eol=lf
 
 # project init embeds these files in the compiler for every host.
 examples/project/*.toml text eol=lf
