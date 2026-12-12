@@ -34,7 +34,7 @@ node tools/gui/host.mjs --settings target/orbit.json -- run examples/gui/orbit.c
 
 ### Qt Widgets
 
-Use Python 3.12 or 3.14 and Node.js 22+. The Qt presenter uses native widgets and QPainter. It needs neither Chrome nor CSS.
+Use Python 3.12 or 3.14 and Node.js 22+. The Qt presenter uses native widgets and QPainter. For offscreen tests on Ubuntu, install `libegl1`, `libgl1`, `libxkbcommon0` and `fonts-dejavu-core`.
 
 ```sh
 python -m venv target/gui-qt

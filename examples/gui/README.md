@@ -34,7 +34,7 @@ node tools/gui/host.mjs --settings target/orbit.json -- run examples/gui/orbit.c
 
 ### Qt Widgets で表示する
 
-Python 3.12 または 3.14 と Node.js 22 以降を使います。Qt のウィジェットと QPainter が画面を描きます。Chrome と CSS は不要です。
+Python 3.12 または 3.14 と Node.js 22 以降を使います。Qt のウィジェットと QPainter が画面を描きます。Ubuntu の画面を使わない試験では `libegl1`、`libgl1`、`libxkbcommon0`、`fonts-dejavu-core` をインストールします。
 
 ```sh
 python -m venv target/gui-qt
