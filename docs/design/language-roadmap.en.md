@@ -14,20 +14,20 @@
 
 The [packet storage example](../../examples/sqlite) gives HIR, MIR, SSA and the VM their own peer and database with the same initial row. Check the incoming `00 FF 0D 0A`, the reply after commit and the hash of **two rows**. This comparison works across different physical database layouts.
 
-## Repolarium is the first use case for v0.8.0
+## v0.8.0 targets
 
-Check multiple repositories with the [Repolarium example](../../examples/repolarium/README.en.md). Track findings in [#456](https://github.com/Cerune-Lang/Cerune/issues/456). Start with [subprocesses in v0.7.0](subprocess-cli.en.md). Read the branch and change count from registered working directories. Check the exit status and byte counts before counting records. Keep filenames out of the display.
+[Release checks](../distribution/v0.8.0-readiness.en.md) · [#456](https://github.com/Cerune-Lang/Cerune/issues/456)
 
-1. Compare clean, dirty and non-repository cases on HIR, MIR, SSA and the VM. Report failures explicitly and continue to the next registration.
-2. Look for repeated operations that could belong in the standard library. Write examples and tests before deciding on public names and types.
-3. Once external calls are testable, compare Git CLI and libgit2 on the same state. Use those results in a future GUI.
+1. Read a dynamic array field directly. Test byte search in [Repolarium](https://github.com/Cerune-Lang/Repolarium) and the [Symnexa ELF reader](https://github.com/Cerune-Lang/Symnexa).
+2. Call registered C functions through a general FFI. Trace arguments, permissions, partial failures and cleanup.
+3. Compare libgit2 with the [Git CLI example](../../examples/repolarium/README.en.md) on the same repositories. Check that an error leaves the next query usable.
 
 ## Verification order
 
 ```text
 v0.7.0  Registered apps, dependencies, permissions and tests per route
     ↓
-v0.8 candidate  Trace one external call, its result, failures and cleanup
+v0.8.0  C ABI, byte search and read-only Git status
     ↓
 v0.9 candidate  Reuse the connection to handle ordered events
     ↓
@@ -46,6 +46,6 @@ Verification continues throughout. Type checking and optimization experiments ca
 
 1. Provide a small program, inputs, permissions and expected output. Check that enabling observation preserves call counts and results.
 2. Give [each route](owned-routes.en.md) the same initial state. Compare return values, output and updates on success. For stops, match **reason, source location and all prior output**. Identify unsupported routes and explain why.
-3. Include an example tracing the generated code back to source, bilingual documentation and regression tests. Follow the [release checks](../distribution/release-readiness.en.md) for distribution.
+3. Include an example tracing the generated code back to source, bilingual documentation and regression tests. Follow the [release checks](../distribution/v0.8.0-readiness.en.md) for distribution.
 
 [Earlier feature inventory and verification records at v0.7.0](https://github.com/Cerune-Lang/Cerune/blob/v0.7.0/docs/design/language-roadmap.en.md)

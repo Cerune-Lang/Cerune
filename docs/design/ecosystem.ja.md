@@ -2,11 +2,12 @@
 
 [English](ecosystem.en.md) · [本体のロードマップ](language-roadmap.ja.md) · [Issue 整理案](issue-triage.ja.md)
 
-2026-12-12 に [Organization](https://github.com/Cerune-Lang) の公開リポジトリ 15 件を確認しました。表は各プロジェクトの用途と、Cerune を更新したときに試せる例です。
+2026-12-12 に [Organization](https://github.com/Cerune-Lang) の公開リポジトリ 16 件を確認しました。表は各プロジェクトの用途と、Cerune を更新したときに試せる例です。
 
 | リポジトリ | 用途と確認例 |
 | --- | --- |
 | [Cerune](https://github.com/Cerune-Lang/Cerune) | 言語仕様、IR、実行器、生成コード、標準モジュール、配布。各アプリで試した版を記録する。 |
+| [Repolarium](https://github.com/Cerune-Lang/Repolarium) | 複数リポジトリの Git 状態を読む。Git CLI と libgit2 の結果、失敗、解放を照合する。 |
 | [Sashimi](https://github.com/Cerune-Lang/Sashimi) | 型付きの x86-64 命令から ASM・ELF64・COFF を生成。出自ごとに命令とバイト範囲を照合する。 |
 | [Symnexa](https://github.com/Cerune-Lang/Symnexa) | Rust の実験用 ELF64 リンカ。Cerune で再配置を 1 件適用する例を Rust と照合する。 |
 | [LiseOS](https://github.com/Cerune-Lang/LiseOS) | 通常のリンクは ld.lld。Symnexa の試験で x86-64 カーネルの起動を比較する。 |
