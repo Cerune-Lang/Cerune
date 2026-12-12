@@ -55,4 +55,4 @@ cargo test --locked --test modules ffi::
 
 The test builds [a C library](../../tests/fixtures/ffi/probe.c) with `CERUNE_TEST_CC` (default clang on Windows, cc on Unix). Passing `-1, 4, -2, 6, 0.25, 0.5` to `mixed` gives `7.75`. Both call forms increment the same counter once. Reading the report twice preserves the count.
 
-The scalar prototype accepts up to 64 fixed arguments using signed and unsigned integers of 8, 16, 32 or 64 bits, plus f32 and f64. Results may also be void. Next checks cover byte transfers, partial failure and resource release. Repolarium will manage libgit2 handles in a small C adapter and compare read-only status with Git CLI.
+The scalar prototype accepts up to 64 fixed arguments using signed and unsigned integers of 8, 16, 32 or 64 bits, plus f32 and f64. Results may also be void. See [passing bytes to C](c-ffi-bytes.en.md) for partial results and release tracking. Repolarium will manage libgit2 handles in a small C adapter and compare read-only status with Git CLI.

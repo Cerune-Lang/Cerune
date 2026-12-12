@@ -817,9 +817,12 @@ impl<'a> Builder<'a> {
             },
             ast::ExprKind::Call {
                 name, arguments, ..
-            } if name == "$ffi_call" => ExprKind::FfiCall {
-                arguments: self.build_ffi_arguments(arguments, bindings)?,
-            },
+            } if let Some(operation) = crate::runtime::ffi::Operation::intrinsic(name) => {
+                ExprKind::FfiCall {
+                    operation,
+                    arguments: self.build_ffi_arguments(arguments, bindings)?,
+                }
+            }
             ast::ExprKind::Call {
                 name, arguments, ..
             } if let Some(operation) = crate::runtime::net::Operation::from_intrinsic(name) => {
@@ -1198,7 +1201,11 @@ impl<'a> Builder<'a> {
             arguments[1].span,
             bindings,
         )?;
-        Ok(vec![name, source, window])
+        let mut args = vec![name, source, window];
+        if let Some(limit) = arguments.get(2) {
+            args.push(self.build_expr(limit, None, bindings)?);
+        }
+        Ok(args)
     }
 
     fn build_call(

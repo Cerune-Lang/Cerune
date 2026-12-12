@@ -365,6 +365,7 @@ pub enum ExprKind {
         request: Box<Expr>,
     },
     FfiCall {
+        operation: crate::runtime::ffi::Operation,
         arguments: Vec<Expr>,
     },
     Tcp {

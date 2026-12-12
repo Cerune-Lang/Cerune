@@ -23,7 +23,7 @@ const VALUES: [(&str, Scalar); 10] = [
     ("F32", Scalar::F32(0.0)),
     ("F64", Scalar::F64(0.0)),
 ];
-const STATUS: [&str; 7] = [
+const STATUS: [&str; 10] = [
     "Ok",
     "Unconfigured",
     "Unregistered",
@@ -31,6 +31,9 @@ const STATUS: [&str; 7] = [
     "SignatureMismatch",
     "LoadFailed",
     "MissingSymbol",
+    "InvalidResult",
+    "CallFailed",
+    "ReleaseFailed",
 ];
 
 pub(crate) trait Argument: IoValue {
@@ -143,7 +146,35 @@ pub(crate) fn layout(types: &[TypeDefinition], id: TypeId) -> Option<(TypeId, Ty
     Some((*s, *v))
 }
 
+mod bytes;
+pub(crate) use bytes::byte_layout;
+
+fn status_code(failure: Option<Failure>) -> i128 {
+    match failure {
+        None => 0,
+        Some(Failure::Unconfigured) => 1,
+        Some(Failure::Unregistered) => 2,
+        Some(Failure::PermissionDenied) => 3,
+        Some(Failure::SignatureMismatch) => 4,
+        Some(Failure::LoadFailed) => 5,
+        Some(Failure::MissingSymbol) => 6,
+        Some(Failure::InvalidResult) => 7,
+        Some(Failure::CallFailed) => 8,
+        Some(Failure::ReleaseFailed) => 9,
+        _ => unreachable!("configuration errors precede execution"),
+    }
+}
+fn range<V: Argument>(window: &V) -> Result<std::ops::Range<usize>, Error> {
+    let [start, end] = window.window().ok_or(Error::Invalid)? else {
+        return Err(Error::Invalid);
+    };
+    Ok(start.index().ok_or(Error::Invalid)?..end.index().ok_or(Error::Invalid)?)
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn execute<V: Argument>(
+    operation: super::Operation,
+    heap: &mut crate::runtime::array_heap::ArrayHeap<V>,
     registry: Option<&mut Registry>,
     trace: Option<&mut crate::runtime::trace::Trace>,
     types: &[TypeDefinition],
@@ -155,15 +186,15 @@ pub(crate) fn execute<V: Argument>(
         node_id: site.node_id,
         span: site.span,
     };
+    if operation == super::Operation::CallBytes {
+        return bytes::execute(registry, trace, heap, types, outcome, args, origin);
+    }
     let (status, value) = layout(types, outcome).ok_or(Error::Invalid)?;
     let [name, storage, window] = args else {
         return Err(Error::Invalid);
     };
     let name = name.text().ok_or(Error::Invalid)?.borrow_text();
-    let [start, end] = window.window().ok_or(Error::Invalid)? else {
-        return Err(Error::Invalid);
-    };
-    let range = start.index().ok_or(Error::Invalid)?..end.index().ok_or(Error::Invalid)?;
+    let range = range(window)?;
     // Allocate the complete result before native code can have side effects.
     let index = |n: usize| V::integer(n as i128, I::I64);
     let mut fields = Vec::with_capacity(VALUES.len() + 1);
@@ -215,26 +246,15 @@ pub(crate) fn execute<V: Argument>(
         origin,
     );
     let (_, outer) = result.parts();
-    let code = match response {
-        Ok(Some(n)) => {
-            let tag = 1 + VALUES
-                .iter()
-                .position(|(_, zero)| n.kind() == zero.kind())
-                .ok_or(Error::Invalid)?;
-            let (_, fields) = outer[1].parts();
-            fields[0] = index(tag);
-            fields[tag] = V::numeric(super::language::number(n));
-            0
-        }
-        Ok(None) => 0,
-        Err(Failure::Unconfigured) => 1,
-        Err(Failure::Unregistered) => 2,
-        Err(Failure::PermissionDenied) => 3,
-        Err(Failure::SignatureMismatch) => 4,
-        Err(Failure::LoadFailed) => 5,
-        Err(Failure::MissingSymbol) => 6,
-        Err(_) => return Err(Error::Invalid),
-    };
-    outer[0].parts().1[0] = index(code);
+    if let Ok(Some(n)) = response {
+        let tag = 1 + VALUES
+            .iter()
+            .position(|(_, zero)| n.kind() == zero.kind())
+            .ok_or(Error::Invalid)?;
+        let (_, fields) = outer[1].parts();
+        fields[0] = index(tag);
+        fields[tag] = V::numeric(super::language::number(n));
+    }
+    outer[0].parts().1[0] = V::integer(status_code(response.err()), I::I64);
     Ok(result)
 }

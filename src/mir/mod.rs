@@ -239,6 +239,7 @@ pub enum Operation<R = LocalId> {
         outcome_type: ir::TypeId,
     },
     FfiCall {
+        operation: crate::runtime::ffi::Operation,
         arguments: Vec<R>,
         outcome_type: ir::TypeId,
     },

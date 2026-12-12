@@ -2,6 +2,34 @@
 //! Only the embedding host supplies library paths, symbols and C signatures.
 
 use super::call::Origin;
+mod bytes;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    Call,
+    CallBytes,
+}
+impl Operation {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Call => "call",
+            Self::CallBytes => "call_bytes",
+        }
+    }
+    pub(crate) fn intrinsic(s: &str) -> Option<Self> {
+        match s {
+            "$ffi_call" => Some(Self::Call),
+            "$ffi_call_bytes" => Some(Self::CallBytes),
+            _ => None,
+        }
+    }
+    pub(crate) fn operands(self) -> usize {
+        match self {
+            Self::Call => 3,
+            Self::CallBytes => 4,
+        }
+    }
+}
+pub use bytes::{ByteReport, Owner};
 #[cfg(any(unix, windows))]
 mod config;
 use crate::types::{IntegerType as I, NumericType as N};
@@ -41,6 +69,9 @@ pub enum Error {
     SignatureMismatch,
     LoadFailed,
     MissingSymbol,
+    InvalidResult,
+    CallFailed,
+    ReleaseFailed,
 }
 
 /// A snapshot never retains argument data, return data, paths or library handles.
@@ -102,9 +133,40 @@ scalars! {
 #[cfg(any(unix, windows))]
 struct Entry {
     id: usize,
-    binding: Binding,
+    library: PathBuf,
+    symbol: String,
     allowed: bool,
-    cif: Cif,
+    target: Target,
+}
+#[cfg(any(unix, windows))]
+enum Target {
+    Scalar {
+        signature: Signature,
+        cif: Cif,
+    },
+    Bytes {
+        context: std::ffi::CString,
+        release: Option<String>,
+    },
+}
+#[cfg(any(unix, windows))]
+fn valid(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 256 && !name.contains('\0')
+}
+
+#[cfg(any(unix, windows))]
+fn library<'a>(
+    libraries: &'a mut BTreeMap<PathBuf, Library>,
+    path: &std::path::Path,
+) -> Result<&'a Library, Error> {
+    Ok(match libraries.entry(path.to_owned()) {
+        std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+        std::collections::btree_map::Entry::Vacant(e) => {
+            // SAFETY: the host granted this library at registration.
+            let lib = unsafe { load(e.key()) }.map_err(|_| Error::LoadFailed)?;
+            e.insert(lib)
+        }
+    })
 }
 
 /// Libraries stay loaded across calls and are released with this execution.
@@ -126,17 +188,8 @@ impl Registry {
     /// declared non-variadic C prototype exactly, accept every value of each
     /// declared type and never unwind through the C ABI.
     pub unsafe fn register(&mut self, binding: Binding, allowed: bool) -> Result<(), Error> {
-        let valid = |name: &str| !name.is_empty() && name.len() <= 256 && !name.contains('\0');
-        if !valid(&binding.name)
-            || !valid(&binding.symbol)
-            || !binding.library.is_absolute()
-            || binding.library.as_os_str().as_encoded_bytes().contains(&0)
-            || binding.signature.parameters.len() > MAX_PARAMETERS
-        {
+        if binding.signature.parameters.len() > MAX_PARAMETERS {
             return Err(Error::InvalidRegistration);
-        }
-        if self.entries.contains_key(&binding.name) {
-            return Err(Error::DuplicateName);
         }
         let cif = Cif::new(
             binding
@@ -150,13 +203,43 @@ impl Registry {
                 .result
                 .map_or_else(Type::void, native_type),
         );
+        self.insert(
+            binding.name,
+            binding.library,
+            binding.symbol,
+            allowed,
+            Target::Scalar {
+                signature: binding.signature,
+                cif,
+            },
+        )
+    }
+    fn insert(
+        &mut self,
+        name: String,
+        library: PathBuf,
+        symbol: String,
+        allowed: bool,
+        target: Target,
+    ) -> Result<(), Error> {
+        if !valid(&name)
+            || !valid(&symbol)
+            || !library.is_absolute()
+            || library.as_os_str().as_encoded_bytes().contains(&0)
+        {
+            return Err(Error::InvalidRegistration);
+        }
+        if self.entries.contains_key(&name) {
+            return Err(Error::DuplicateName);
+        }
         self.entries.insert(
-            binding.name.clone(),
+            name,
             Entry {
                 id: self.entries.len(),
-                binding,
+                library,
+                symbol,
                 allowed,
-                cif,
+                target,
             },
         );
         Ok(())
@@ -191,8 +274,9 @@ impl Registry {
                 return Err(Error::PermissionDenied);
             }
             let args = args.ok_or(Error::SignatureMismatch)?;
-            let binding = &entry.binding;
-            let signature = &binding.signature;
+            let Target::Scalar { signature, cif } = &entry.target else {
+                return Err(Error::SignatureMismatch);
+            };
             if declaration.is_some_and(|d| d != signature)
                 || !args
                     .iter()
@@ -201,23 +285,16 @@ impl Registry {
             {
                 return Err(Error::SignatureMismatch);
             }
-            let library = match self.libraries.entry(binding.library.clone()) {
-                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
-                std::collections::btree_map::Entry::Vacant(e) => {
-                    // SAFETY: the host granted this exact library at registration.
-                    let lib = unsafe { load(e.key()) }.map_err(|_| Error::LoadFailed)?;
-                    e.insert(lib)
-                }
-            };
+            let library = library(&mut self.libraries, &entry.library)?;
             let arguments = args.iter().map(Scalar::argument).collect::<Vec<_>>();
             // SAFETY: the checked CIF and argument types match the trusted prototype.
             // Neither the argument storage nor the owning library can move during the call.
             unsafe {
                 let symbol = library
-                    .get::<unsafe extern "C" fn()>(binding.symbol.as_bytes())
+                    .get::<unsafe extern "C" fn()>(entry.symbol.as_bytes())
                     .map_err(|_| Error::MissingSymbol)?;
                 Ok(invoke(
-                    &entry.cif,
+                    cif,
                     CodePtr::from_fun(*symbol),
                     &arguments,
                     signature.result,
@@ -271,6 +348,9 @@ impl Error {
             Self::Unregistered => "ffi-unregistered",
             Self::PermissionDenied => "ffi-permission-denied",
             Self::SignatureMismatch => "ffi-signature-mismatch",
+            Self::InvalidResult => "ffi-invalid-result",
+            Self::CallFailed => "ffi-call-failed",
+            Self::ReleaseFailed => "ffi-release-failed",
             Self::MissingSymbol => "ffi-missing-symbol",
             Self::LoadFailed => "ffi-load-failed",
             Self::InvalidConfig => "ffi-invalid-config",

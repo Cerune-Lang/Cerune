@@ -39,7 +39,11 @@ fn recursive_example_records_the_executed_path() {
                 )
             }
             Event::Branch { taken, site } => (if taken { "true" } else { "false" }, site),
-            Event::Stop(_) | Event::Database(_) | Event::Ffi(_) | Event::Tcp(_) => {
+            Event::Stop(_)
+            | Event::Database(_)
+            | Event::FfiBytes(_)
+            | Event::Ffi(_)
+            | Event::Tcp(_) => {
                 panic!("unexpected event in factorial: {event:?}")
             }
         };

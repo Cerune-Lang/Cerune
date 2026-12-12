@@ -132,6 +132,19 @@ enum Kind<S> {
     Stop {
         code: S,
     },
+    #[serde(rename = "ffi-bytes")]
+    FfiBytes {
+        binding: Option<usize>,
+        owner: Option<crate::runtime::ffi::Owner>,
+        input: u64,
+        capacity: u64,
+        processed: u64,
+        written: u64,
+        copied: u64,
+        code: Option<i32>,
+        release_code: Option<i32>,
+        status: S,
+    },
     Ffi {
         binding: Option<usize>,
         argument_count: usize,
@@ -217,6 +230,27 @@ impl super::DatabaseEvent {
 }
 fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
     let (kind, site) = match *event {
+        Event::FfiBytes(r) => (
+            Kind::FfiBytes {
+                binding: r.binding,
+                owner: r.owner,
+                input: r.input,
+                capacity: r.capacity,
+                processed: r.processed,
+                written: r.written,
+                copied: r.copied,
+                code: r.code,
+                release_code: r.release_code,
+                status: r
+                    .outcome
+                    .err()
+                    .map_or("ok", crate::runtime::ffi::Error::name),
+            },
+            Site {
+                node: Some(r.origin.node_id),
+                span: r.origin.span,
+            },
+        ),
         Event::Ffi(report) => (
             Kind::Ffi {
                 binding: report.binding,

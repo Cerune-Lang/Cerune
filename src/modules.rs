@@ -396,6 +396,7 @@ fn visit(
                             ("std:net::tcp::server", "__cerune_tcp_close_listener") => {
                                 Some("$tcp_close_listener")
                             }
+                            ("std:ffi", "__cerune_ffi_call_bytes") => Some("$ffi_call_bytes"),
                             ("std:ffi", "__cerune_ffi_call") => Some("$ffi_call"),
                             ("std:net::tcp", "__cerune_tcp_connect") => Some("$tcp_connect"),
                             ("std:net::tcp", "__cerune_tcp_send") => Some("$tcp_send"),

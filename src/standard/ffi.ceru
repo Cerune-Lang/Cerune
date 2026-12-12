@@ -9,11 +9,29 @@ pub enum Value {
 
 pub enum Status {
     Ok, Unconfigured, Unregistered, PermissionDenied, SignatureMismatch,
-    LoadFailed, MissingSymbol,
+    LoadFailed, MissingSymbol, InvalidResult, CallFailed, ReleaseFailed,
 }
 
 pub type Outcome { status: Status, value: Value }
 
 pub fn call(name: string, borrow arguments: [Value]) -> Outcome {
     return __cerune_ffi_call(name, borrow arguments);
+}
+
+pub enum Owner { None, Cerune, C }
+
+pub type ByteOutcome {
+    status: Status,
+    owner: Owner,
+    called: bool,
+    code: i32,
+    processed: u64,
+    written: u64,
+    release_called: bool,
+    release_code: i32,
+    bytes: [u8],
+}
+
+pub fn call_bytes(name: string, borrow input: [u8], capacity: u64) -> ByteOutcome {
+    return __cerune_ffi_call_bytes(name, borrow input, capacity);
 }

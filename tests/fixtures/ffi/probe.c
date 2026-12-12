@@ -24,3 +24,47 @@ ECHO(i64, int64_t)
 ECHO(u64, uint64_t)
 ECHO(f32, float)
 ECHO(f64, double)
+
+#include <stdlib.h>
+#include <string.h>
+#include "../../../src/runtime/ffi/abi/cerune_ffi_bytes_v1.h"
+
+static uint64_t releases;
+API uint64_t count_releases(void) { return releases; }
+API int32_t release_output(uint8_t *bytes) {
+    releases++;
+    free(bytes);
+    return 0;
+}
+API int32_t release_error(uint8_t *bytes) {
+    release_output(bytes);
+    return -9;
+}
+
+API int32_t copy_buffer(const char *context, const uint8_t *input, uint64_t length,
+                        uint8_t *output, uint64_t capacity, uint64_t *processed, uint64_t *written) {
+    calls++;
+    uint64_t n = length < capacity ? length : capacity;
+    if (!strcmp(context, "partial") && n > 2) n = 2;
+    if (n) memcpy(output, input, (size_t)n);
+    *processed = !strcmp(context, "overread") ? length + 1 : n;
+    *written = !strcmp(context, "overrun") ? capacity + 1 : n;
+    return n == length ? 0 : -7;
+}
+
+API int32_t copy_owned(const char *context, const uint8_t *input, uint64_t length,
+                       uint8_t **output, uint64_t capacity, uint64_t *processed, uint64_t *written) {
+    if (!strcmp(context, "missing")) {
+        calls++;
+        *output = NULL;
+        *processed = *written = 1;
+        return 0;
+    }
+    *output = malloc(capacity ? (size_t)capacity : 1);
+    if (!*output) {
+        calls++;
+        *processed = *written = 0;
+        return -2;
+    }
+    return copy_buffer(context, input, length, *output, capacity, processed, written);
+}

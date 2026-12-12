@@ -542,6 +542,7 @@ impl Resolver<'_> {
                         | "$tcp_listen"
                         | "$tcp_accept"
                         | "$tcp_close_listener"
+                        | "$ffi_call_bytes"
                         | "$ffi_call"
                         | "$tcp_connect"
                         | "$tcp_send"

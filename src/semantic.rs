@@ -2058,24 +2058,24 @@ fn check_call(
         }
         return Ok(ReturnType::Value(Type::String));
     }
-    if name == "$ffi_call" {
+    if let Some(op) = crate::runtime::ffi::Operation::intrinsic(name) {
+        let suffix = format!("_{}", op.name());
         let wrapper = model
             .function_definitions
             .iter()
-            .find(|d| d.span.source_id() == name_span.source_id() && d.name.ends_with("_call"))
+            .find(|d| d.span.source_id() == name_span.source_id() && d.name.ends_with(&suffix))
             .ok_or_else(|| Diagnostic::new("missing std:ffi call declaration", name_span))?;
-        let ([target, args], [_, values]) = (arguments, wrapper.parameters.as_slice()) else {
+        if arguments.len() != wrapper.parameters.len() {
             return Err(Diagnostic::new("invalid std:ffi call signature", name_span));
-        };
-        if model.type_of_expr_expected(target, bindings, Some(Type::String))? != Type::String {
-            return Err(Diagnostic::new("expected a registered name", target.span));
         }
-        check_slice_argument(
-            model,
-            &mut std::borrow::Cow::Borrowed(bindings),
-            args,
-            values,
-        )?;
+        let mut active = std::borrow::Cow::Borrowed(bindings);
+        for (arg, p) in arguments.iter().zip(&wrapper.parameters) {
+            if p.borrow.is_some() {
+                check_slice_argument(model, &mut active, arg, p)?;
+            } else if model.type_of_expr_expected(arg, &active, Some(p.ty.clone()))? != p.ty {
+                return Err(Diagnostic::new("incorrect std:ffi argument type", arg.span));
+            }
+        }
         return Ok(wrapper.return_type.clone());
     }
     if let Some(op) = crate::runtime::net::Operation::from_intrinsic(name) {
