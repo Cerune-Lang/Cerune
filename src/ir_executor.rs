@@ -35,6 +35,7 @@ pub enum ErrorKind {
     Arguments(Box<arguments::Failure>),
     Files(Box<files::Failure>),
     Input(Box<input::Failure>),
+    DatabaseUnconfigured,
     Output(Box<output::Failure>),
     Runtime(FailureCode),
     InvalidIr(&'static str),
@@ -76,6 +77,9 @@ impl ExecutionError {
             ErrorKind::CallDepth(failure) => failure.to_string(),
             ErrorKind::Arguments(failure) => failure.to_string(),
             ErrorKind::Files(failure) => failure.to_string(),
+            ErrorKind::DatabaseUnconfigured => {
+                "db.run requires an explicit database connection".into()
+            }
             ErrorKind::Input(failure) => failure.to_string(),
             ErrorKind::Output(failure) => failure.to_string(),
             ErrorKind::Runtime(code) => format!("runtime error: {}", code.name()),
@@ -129,21 +133,10 @@ impl Fault {
     }
 }
 fn array_error(e: ArrayError) -> Fault {
-    match e {
-        ArrayError::AllocationSizeOverflow => Fault::failure(FailureCode::AllocationSizeOverflow),
-        ArrayError::AllocationLimitExceeded => Fault::failure(FailureCode::AllocationLimitExceeded),
-        ArrayError::AllocationFailed => Fault::failure(FailureCode::AllocationFailed),
-        ArrayError::IndexOutOfBounds => Fault::failure(FailureCode::ArrayIndexOutOfBounds),
-        ArrayError::InvalidOwnership => Fault::invalid("invalid array ownership"),
-    }
+    value::array_error(e).into()
 }
 fn heap_error(e: HeapError) -> Fault {
-    match e {
-        HeapError::AllocationSizeOverflow => Fault::failure(FailureCode::AllocationSizeOverflow),
-        HeapError::AllocationLimitExceeded => Fault::failure(FailureCode::AllocationLimitExceeded),
-        HeapError::AllocationFailed => Fault::failure(FailureCode::AllocationFailed),
-        HeapError::InvalidStringOwnership => Fault::invalid("invalid string ownership"),
-    }
+    value::heap_error(e).into()
 }
 struct Binding {
     value: Value,
@@ -151,13 +144,20 @@ struct Binding {
     initializer: Option<ir::NodeId>,
 }
 type Frame = HashMap<ir::BindingId, Binding>;
+#[cfg(feature = "sqlite")]
+mod database;
 mod machine;
+#[cfg(feature = "sqlite")]
+pub use database::run_with_database;
 struct Executor<'a, 'o> {
+    #[cfg(feature = "sqlite")]
+    database: Option<crate::runtime::db::language_values::Connection<'o>>,
     calls: Option<call::Stack>,
     program: &'a ir::Program,
     output: &'o mut dyn Sink,
     input: &'o mut dyn Source,
     files: &'o mut dyn files::Access,
+    network: Option<&'o mut crate::runtime::net::Network>,
     processes: Option<process_access::Connection<'o, Value>>,
     program_arguments: &'o Arguments,
     heap: StringHeap,
@@ -316,10 +316,39 @@ pub fn run_connected<
     processes: Option<(&mut process::Processes<P>, usize)>,
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    run_with_resources(
+        program,
+        input,
+        output,
+        crate::runtime::RunResources::new(files, arguments, processes),
+        options,
+    )
+}
+
+pub fn run_with_resources<
+    R: std::io::Read,
+    W: std::io::Write,
+    B: files::Backend,
+    P: process::Backend,
+>(
+    program: &ir::Program,
+    input: &mut input::Input<R>,
+    output: &mut output::Output<W>,
+    resources: crate::runtime::RunResources<'_, B, P>,
+    options: RunOptions,
+) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    let crate::runtime::RunResources {
+        files,
+        arguments,
+        processes,
+        network,
+        #[cfg(feature = "sqlite")]
+        database,
+    } = resources;
     let mut trace = options.trace_event_limit.map(Trace::new);
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
-    let result = executor_for_resources(
+    let mut executor = executor_for_resources(
         program,
         output,
         input,
@@ -327,9 +356,19 @@ pub fn run_connected<
         files,
         processes,
         Some(options.call_depth_limit),
-    )
-    .run(trace.as_mut())
-    .map(|_| ());
+    );
+    #[cfg(feature = "sqlite")]
+    {
+        executor.database =
+            database.map(
+                |(db, last_report)| crate::runtime::db::language_values::Connection {
+                    db,
+                    last_report,
+                },
+            );
+    }
+    executor.network = network;
+    let result = executor.run(trace.as_mut()).map(|_| ());
     (result, trace)
 }
 
@@ -415,12 +454,15 @@ fn executor_for_resources<'a, 'o>(
     limit: Option<NonZeroU32>,
 ) -> Executor<'a, 'o> {
     Executor {
+        #[cfg(feature = "sqlite")]
+        database: None,
         calls: limit.map(call::Stack::new),
         program,
         output,
         input,
         program_arguments,
         files,
+        network: None,
         processes,
         heap: StringHeap::new(program.string_heap_limit),
         arrays: ArrayHeap::new(program.array_heap_limit),
@@ -524,6 +566,12 @@ impl Executor<'_, '_> {
                     origin: None,
                 })?;
             }
+            S::ArrayOpenSlot { .. } => {
+                let Value::DynamicArray { storage, .. } = operand(values)? else {
+                    return Err(Fault::invalid("array.open-slot of non-array"));
+                };
+                self.arrays.open_slot(&storage).map_err(array_error)?;
+            }
             S::ArrayInitialize { .. } => {
                 let Value::DynamicArray { element, storage } = operand(values)? else {
                     return Err(Fault::invalid("array initialize"));
@@ -544,6 +592,13 @@ impl Executor<'_, '_> {
                     self.arrays.free(&storage)
                 }
                 .map_err(array_error)?;
+            }
+            S::ArrayIndexCheck { .. } => {
+                let length = operand(values)?.integer(IntegerType::I64)?;
+                let index = operand(values)?.integer(IntegerType::I64)?;
+                if index < 0 || index >= length {
+                    return Err(Fault::failure(FailureCode::ArrayIndexOutOfBounds));
+                }
             }
             S::ArrayRangeCheck { .. } => {
                 let length = operand(values)?.integer(IntegerType::I64)?;
@@ -612,12 +667,31 @@ impl Executor<'_, '_> {
     fn apply_expr(
         &mut self,
         e: &Expr,
+        caller: Option<Origin>,
+        trace: Option<&mut Trace>,
         frame: &Frame,
         values: &mut impl Iterator<Item = Value>,
     ) -> Result<Value> {
         Ok(match &e.kind {
-            E::ArrayCopy { .. } | E::ArrayRepeat { .. } | E::ArrayAppend { .. } => {
+            E::ArrayCopy { .. }
+            | E::ArrayRepeat { .. }
+            | E::ArrayTryPush { .. }
+            | E::ArrayAppend { .. } => {
                 return Err(Fault::invalid("array copy must be lowered"));
+            }
+            E::ArrayReserve { element_width, .. } => {
+                let Value::DynamicArray { element, storage } = operand(values)? else {
+                    return Err(Fault::invalid("array reservation type"));
+                };
+                let n = u64::try_from(operand(values)?.integer(IntegerType::I64)?)
+                    .map_err(|_| Fault::failure(FailureCode::ArrayLengthOutOfRange))?;
+                Value::DynamicArray {
+                    element,
+                    storage: self
+                        .arrays
+                        .reserve(Some(&storage), n, *element_width)
+                        .map_err(array_error)?,
+                }
             }
             E::ArrayAllocate { element_width, .. } => {
                 let ir::Type::DynamicArray { element } = &e.ty else {
@@ -663,6 +737,12 @@ impl Executor<'_, '_> {
                 ),
                 _ => return Err(Fault::invalid("float literal type")),
             }),
+            E::BorrowFixed { id, .. } => frame
+                .get(id)
+                .ok_or_else(|| Fault::invalid("unknown fixed array binding"))?
+                .value
+                .clone()
+                .borrow_fixed()?,
             E::Variable { id, .. } => frame
                 .get(id)
                 .ok_or_else(|| Fault::invalid("read of unknown binding"))?
@@ -698,6 +778,68 @@ impl Executor<'_, '_> {
                             origin: None,
                         })?,
                 )
+            }
+            E::DatabaseRun { .. } => {
+                let origin = caller.unwrap_or(Origin {
+                    node_id: e.id,
+                    span: e.span,
+                });
+                #[cfg(feature = "sqlite")]
+                if let Some(connection) = &mut self.database {
+                    return crate::runtime::db::language_values::execute(
+                        connection,
+                        &self.program.type_definitions,
+                        (&mut self.heap, &mut self.arrays),
+                        trace,
+                        output::Origin {
+                            node_id: origin.node_id,
+                            span: origin.span,
+                        },
+                        operand(values)?,
+                        &e.ty,
+                    )
+                    .map_err(|e| Fault::from(e).at(origin.node_id, origin.span));
+                }
+                return Err(Fault {
+                    kind: ErrorKind::DatabaseUnconfigured,
+                    origin: Some(origin),
+                });
+            }
+            E::Tcp {
+                operation,
+                arguments,
+            } => {
+                let ir::Type::Named(outcome_type) = e.ty else {
+                    return Err(Fault::invalid("TCP outcome type"));
+                };
+                let args = arguments
+                    .iter()
+                    .map(|_| operand(values))
+                    .collect::<Result<Vec<_>>>()?;
+                let origin = self
+                    .calls
+                    .as_ref()
+                    .and_then(call::Stack::current_call)
+                    .unwrap_or(output::Origin {
+                        node_id: e.id,
+                        span: e.span,
+                    });
+                crate::runtime::net::language::execute(
+                    self.network.as_deref_mut(),
+                    trace,
+                    &self.program.type_definitions,
+                    outcome_type,
+                    *operation,
+                    &args,
+                    &mut self.arrays,
+                    origin,
+                )
+                .map_err(|err| match err {
+                    crate::runtime::net::language::Error::Invalid => {
+                        Fault::invalid("invalid TCP operation")
+                    }
+                    crate::runtime::net::language::Error::Array(e) => array_error(e),
+                })?
             }
             E::ProcessRun { request } => {
                 let ir::Type::Named(request_type) = request.ty else {
@@ -806,9 +948,20 @@ impl Executor<'_, '_> {
                     .ok_or_else(|| Fault::invalid("string_from_utf8_bytes expects [u8]"))?;
                 Value::String(self.heap.allocate_utf8_bytes(&raw).map_err(heap_error)?)
             }
+            E::ArrayCapacity { .. } => {
+                let Value::DynamicArray { storage, .. } = operand(values)? else {
+                    return Err(Fault::invalid("array.capacity of non-dynamic array"));
+                };
+                Value::Number(Number::Integer(
+                    storage.capacity() as i128,
+                    IntegerType::I64,
+                ))
+            }
             E::ArrayLength { .. } => {
                 let len = match operand(values)? {
-                    Value::Array { values, .. } => values.len(),
+                    Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => {
+                        values.len()
+                    }
                     Value::DynamicArray { storage, .. } => storage.len(),
                     _ => return Err(Fault::invalid("array_len of non-array")),
                 };
@@ -871,14 +1024,14 @@ impl Executor<'_, '_> {
                 }
                 Value::Array {
                     element: *element.clone(),
-                    values: items,
+                    values: items.into(),
                 }
             }
             E::Index { .. } => {
                 let base = operand(values)?;
                 let index = operand(values)?.integer(IntegerType::I64)?;
                 match base {
-                    Value::Array { values, .. } => {
+                    Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => {
                         values[checked_index(index, values.len())?].clone()
                     }
                     Value::DynamicArray { storage, .. } => storage
@@ -982,7 +1135,7 @@ fn set_path(current: &mut Value, path: &[usize], replacement: Value) -> Result<(
     };
     match current {
         Value::Array { values, .. } => set_path(
-            values
+            std::rc::Rc::make_mut(values)
                 .get_mut(index)
                 .ok_or_else(|| Fault::invalid("invalid checked index"))?,
             rest,
@@ -1039,11 +1192,14 @@ mod tests {
         let program = crate::compile_to_ir(source).unwrap();
         let mut captured = Capture::default();
         let mut executor = Executor {
+            #[cfg(feature = "sqlite")]
+            database: None,
             calls: None,
             program: &program,
             output: &mut captured,
             input: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
+            network: None,
             processes: None,
             program_arguments: &Arguments::unconfigured(),
             heap: StringHeap::new(program.string_heap_limit),
@@ -1087,11 +1243,14 @@ mod tests {
         let p = crate::compile_to_ir(source).unwrap();
         let mut captured = Capture::default();
         let mut executor = Executor {
+            #[cfg(feature = "sqlite")]
+            database: None,
             calls: None,
             program: &p,
             output: &mut captured,
             input: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
+            network: None,
             processes: None,
             program_arguments: &Arguments::unconfigured(),
             heap: StringHeap::new(p.string_heap_limit),

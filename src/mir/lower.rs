@@ -84,13 +84,13 @@ impl<'a> Builder<'a> {
         };
         b.new_block(ENTRY);
         if let Some(f) = f {
-            for p in &f.parameters {
+            for (i, p) in f.parameters.iter().enumerate() {
                 let local = b.binding(
                     p.id,
                     &p.name,
                     &p.ty,
                     false,
-                    f.argument_ownership() == ir::ArgumentOwnership::Borrowed,
+                    b.function.argument_ownership.borrows(i),
                     ENTRY,
                 )?;
                 b.function.parameters.push(local);
@@ -413,6 +413,10 @@ impl<'a> Builder<'a> {
                 let value = self.expr(value)?;
                 self.emit(InstructionKind::ArrayInitialize { array, value }, o);
             }
+            S::ArrayOpenSlot { value } => {
+                let value = self.expr(value)?;
+                self.emit(InstructionKind::ArrayOpenSlot { value }, o);
+            }
             S::ArrayRetain { value } => {
                 let value = self.expr(value)?;
                 self.emit(InstructionKind::ArrayRetain { value }, o);
@@ -430,6 +434,11 @@ impl<'a> Builder<'a> {
                     },
                     o,
                 );
+            }
+            S::ArrayIndexCheck { length, index } => {
+                let length = self.expr(length)?;
+                let index = self.expr(index)?;
+                self.emit(InstructionKind::ArrayIndexCheck { length, index }, o);
             }
             S::ArrayRangeCheck { length, start, end } => {
                 let length = self.expr(length)?;
@@ -493,6 +502,7 @@ impl<'a> Builder<'a> {
             E::String(v) => Operation::Literal(Literal::String(v.clone())),
             E::Integer(v) => Operation::Literal(Literal::Integer(*v)),
             E::Float { text } => Operation::Literal(Literal::Float(text.clone())),
+            E::BorrowFixed { id, .. } => Operation::BorrowFixed(self.lookup(*id, o)?),
             E::Variable { id, .. } => Operation::Copy(self.lookup(*id, o)?),
             E::Constant { value, .. } => Operation::Copy(self.expr(value)?),
             E::Unary { op, value } => Operation::Unary {
@@ -607,9 +617,36 @@ impl<'a> Builder<'a> {
                 arguments: self.arguments(arguments)?,
                 ownership: self.ownership(*function_id, o)?,
             },
+            E::ArrayCapacity { value } => Operation::ArrayCapacity(self.expr(value)?),
             E::ArrayLength { value } => Operation::ArrayLength(self.expr(value)?),
             E::ArgumentCount => Operation::ArgumentCount,
             E::ArgumentGet { index } => Operation::ArgumentGet(self.expr(index)?),
+            E::DatabaseRun { request } => {
+                let ir::Type::Named(request_type) = request.ty else {
+                    unreachable!()
+                };
+                let ir::Type::Named(outcome_type) = e.ty else {
+                    unreachable!()
+                };
+                Operation::DatabaseRun {
+                    request: self.expr(request)?,
+                    request_type,
+                    outcome_type,
+                }
+            }
+            E::Tcp {
+                operation,
+                arguments,
+            } => {
+                let ir::Type::Named(outcome_type) = e.ty else {
+                    return Err(Error::new("invalid TCP result type", o));
+                };
+                Operation::Tcp {
+                    operation: *operation,
+                    arguments: self.arguments(arguments)?,
+                    outcome_type,
+                }
+            }
             E::ProcessRun { request } => {
                 let ir::Type::Named(request_type) = request.ty else {
                     unreachable!()
@@ -643,6 +680,15 @@ impl<'a> Builder<'a> {
                 let right = self.expr(right)?;
                 Operation::StringConcat { left, right }
             }
+            E::ArrayReserve {
+                array,
+                total,
+                element_width,
+            } => Operation::ArrayReserve {
+                array: self.expr(array)?,
+                total: self.expr(total)?,
+                element_width: *element_width,
+            },
             E::ArrayAllocate {
                 length,
                 element_width,
@@ -652,6 +698,7 @@ impl<'a> Builder<'a> {
             },
             E::ArrayReleaseOwner { value } => Operation::ArrayReleaseOwner(self.expr(value)?),
             E::ArrayRepeat { .. }
+            | E::ArrayTryPush { .. }
             | E::ArrayAppend { .. }
             | E::ArrayCopy { .. }
             | E::Let { .. }

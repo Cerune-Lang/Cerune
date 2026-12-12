@@ -1,9 +1,11 @@
 pub mod arguments;
 pub(crate) mod array_heap;
 pub mod call;
+pub mod db;
 pub mod files;
 pub mod float_output;
 pub mod input;
+pub mod net;
 pub(crate) mod numeric;
 pub mod output;
 pub mod process;
@@ -108,6 +110,31 @@ impl RuntimeFailure {
     }
 }
 
+/// Files, command-line arguments and explicitly opened services for one execution.
+pub struct RunResources<'a, B, P> {
+    pub files: &'a mut files::Files<B>,
+    pub network: Option<&'a mut net::Network>,
+    pub arguments: &'a arguments::Arguments,
+    pub processes: Option<(&'a mut process::Processes<P>, usize)>,
+    #[cfg(feature = "sqlite")]
+    pub database: Option<(&'a mut db::sqlite::Database, &'a mut Option<db::Report>)>,
+}
+impl<'a, B, P> RunResources<'a, B, P> {
+    pub fn new(
+        files: &'a mut files::Files<B>,
+        arguments: &'a arguments::Arguments,
+        processes: Option<(&'a mut process::Processes<P>, usize)>,
+    ) -> Self {
+        Self {
+            files,
+            arguments,
+            processes,
+            network: None,
+            #[cfg(feature = "sqlite")]
+            database: None,
+        }
+    }
+}
 /// 実行前に指定するソース関数の深さ上限と、任意の観測件数です。
 pub struct RunOptions {
     pub call_depth_limit: std::num::NonZeroU32,

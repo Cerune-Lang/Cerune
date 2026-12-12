@@ -1,0 +1,13 @@
+fn sum(borrow values: [i64]) -> i64 {
+    mut total: i64 = 0;
+    for (value: i64 in borrow values) { total = total + value; }
+    return total;
+}
+
+fn keep(borrow values: [i64]) -> [i64] { return array_copy(values); }
+
+mut readings: [i64] = array_copy([10, 20, 30]);
+print(sum(borrow readings[1 .. 3]));
+saved: [i64] = keep(borrow readings[1 .. 3]);
+readings[1] = 90;
+print(saved);

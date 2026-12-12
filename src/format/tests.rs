@@ -123,9 +123,16 @@ fn all_self_contained_examples_preserve_semantic_ir() {
         let mut escaped = false;
         while !rest.is_empty() {
             if !quoted {
-                let prefix = ["%$for_in_snapshot_", "%$for_in_cursor_", "%$for_in_length_"]
-                    .into_iter()
-                    .find(|p| rest.starts_with(p));
+                let prefix = [
+                    "%$for_in_snapshot_",
+                    "%$for_in_borrow_",
+                    "%$for_in_cursor_",
+                    "%$for_in_length_",
+                    "%$for_in_start_",
+                    "%$for_in_end_",
+                ]
+                .into_iter()
+                .find(|p| rest.starts_with(p));
                 if let Some(prefix) = prefix {
                     let suffix = &rest[prefix.len()..];
                     let end = suffix
@@ -152,7 +159,98 @@ fn all_self_contained_examples_preserve_semantic_ir() {
         out
     }
     fn semantic_text(program: &crate::ir::Program) -> String {
-        crate::ir::text::emit(program)
+        use crate::ir::{ExprKind, FieldValueOrigin, StatementKind};
+        use std::collections::{HashMap, HashSet};
+        // Formatting moves the failing expression. Verify the generated Stop against
+        // its own program before comparing the two programs by operation ID.
+        let mut spans = HashMap::new();
+        let mut literals = HashMap::new();
+        let mut check_spans = HashMap::new();
+        crate::ir::visit_program(
+            program,
+            &mut |e| {
+                spans.insert(e.id.0 as i128, e.span);
+            },
+            &mut |s| {
+                if matches!(
+                    s.kind,
+                    StatementKind::ArrayIndexCheck { .. } | StatementKind::ArrayRangeCheck { .. }
+                ) {
+                    check_spans.insert(s.id.0 as i128, s.span);
+                }
+                // Array ownership lowering can bind each Stop field to a temporary.
+                if let StatementKind::Binding {
+                    id,
+                    mutable: false,
+                    value,
+                    ..
+                } = &s.kind
+                    && matches!(value.kind, ExprKind::Integer(_) | ExprKind::String(_))
+                {
+                    literals.insert(*id, value.clone());
+                }
+            },
+        );
+        spans.extend(check_spans);
+        let mut offsets = HashSet::new();
+        crate::ir::visit_program(
+            program,
+            &mut |e| {
+                let ExprKind::Construct { fields, .. } = &e.kind else {
+                    return;
+                };
+                let [code, node, source, start, end] = fields.as_slice() else {
+                    return;
+                };
+                if !matches!(code.origin, FieldValueOrigin::Generated { .. })
+                    || [
+                        code.name.as_str(),
+                        node.name.as_str(),
+                        source.name.as_str(),
+                        start.name.as_str(),
+                        end.name.as_str(),
+                    ] != ["code", "node_id", "source_id", "byte_start", "byte_end"]
+                {
+                    return;
+                }
+                let [code, node, source, start, end] = [code, node, source, start, end].map(|f| {
+                    if let ExprKind::Variable { id, .. } = f.value.kind {
+                        literals.get(&id).unwrap_or(&f.value)
+                    } else {
+                        &f.value
+                    }
+                });
+                if !matches!(&code.kind, ExprKind::String(name) if !name.is_empty()) {
+                    return;
+                }
+                let ExprKind::Integer(id) = node.kind else {
+                    panic!("expected a Stop node ID")
+                };
+                let span = *spans.get(&id).unwrap_or_else(|| {
+                    panic!("Stop refers to missing operation {id} at {:?}", e.span)
+                });
+                assert_eq!(e.span, span);
+                assert_eq!(
+                    source.kind,
+                    ExprKind::Integer(span.source_id().index() as i128)
+                );
+                assert_eq!(start.kind, ExprKind::Integer(span.start() as i128));
+                assert_eq!(end.kind, ExprKind::Integer(span.end() as i128));
+                offsets.extend([start.id, end.id]);
+            },
+            &mut |_| {},
+        );
+        let mut normalized = program.clone();
+        crate::ir::visit_program_mut(
+            &mut normalized,
+            &mut |e| {
+                if offsets.contains(&e.id) {
+                    e.kind = ExprKind::Integer(0);
+                }
+            },
+            &mut |_| {},
+        );
+        crate::ir::text::emit(&normalized)
             .lines()
             .map(|line| {
                 if line.starts_with(';') || line.starts_with("  array-length ") {

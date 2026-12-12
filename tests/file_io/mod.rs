@@ -485,3 +485,9 @@ mod os;
 mod c;
 #[cfg(any(windows, target_os = "linux"))]
 mod generated;
+
+const GROW_AFTER_SHORT_READ: &str = concat!(
+    include_str!("../../examples/files/short_read.ceru"),
+    "\narray_reserve(bytes, 6); print(array_len(bytes)); print(array_capacity(bytes));",
+    "print(array_try_push(bytes, 7u8)); print(bytes); print(saved);"
+);

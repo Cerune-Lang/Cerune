@@ -123,6 +123,8 @@ fn body(
         if matches!(
             i,
             Instruction::ProcessRun { .. }
+                | Instruction::DatabaseRun { .. }
+                | Instruction::Tcp { .. }
                 | Instruction::ArgumentCount
                 | Instruction::ArgumentGet
                 | Instruction::ReadLine
@@ -179,7 +181,9 @@ fn body(
         };
         use Instruction::*;
         let helper = match i {
-            ArrayAllocate { label, .. }
+            ArrayReserve { label, .. }
+            | ArrayAllocate { label, .. }
+            | ArrayIndexCheck { label, .. }
             | ArrayRangeCheck { label, .. }
             | DynamicArrayAddress { label, .. }
             | LoadStringByte { label, .. }
@@ -242,7 +246,8 @@ fn body(
                     stack(*offset, 1)?;
                 }
             }
-            LoadI64FromStack(o)
+            LoadStackAddress(o)
+            | LoadI64FromStack(o)
             | StoreI64ToStack(o)
             | LoadF32FromStack(o)
             | StoreF32ToStack(o)
@@ -258,38 +263,82 @@ fn body(
             | LoadFromPointer {
                 pointer_offset: o, ..
             }
+            | ArrayReserve {
+                owner_offset: o, ..
+            }
             | ArrayInitialized { owner_offset: o }
             | LoadStringByte {
                 string_offset: o, ..
             }
             | StringConcat { left_offset: o, .. }
             | CompareString { left_offset: o, .. } => stack(*o, 1)?,
+            Tcp {
+                operation,
+                name_offset,
+                argument_offset,
+                outcome_offset,
+                outcome_type,
+            } => {
+                use crate::runtime::net::Operation;
+                let needs_argument = matches!(
+                    operation,
+                    Operation::Send | Operation::Receive | Operation::ReceiveExact
+                );
+                if argument_offset.is_some() != needs_argument {
+                    return Err(fail("invalid TCP operands"));
+                }
+                let definitions = crate::mir::runtime_types(&m.types);
+                crate::runtime::net::language::layout(&definitions, *outcome_type)
+                    .map_err(|_| fail("invalid TCP outcome type"))?;
+                let slots = layouts[outcome_type.0].slots;
+                stack(*outcome_offset, slots)?;
+                for &offset in std::iter::once(name_offset).chain(argument_offset) {
+                    stack(offset, 1)?;
+                    let distance = *outcome_offset as i128 - offset as i128;
+                    if (0..slots as i128 * 8).contains(&distance) {
+                        return Err(fail("TCP operand overlaps outcome"));
+                    }
+                }
+            }
             ProcessRun {
                 request_offset,
                 outcome_offset,
                 request_type,
                 outcome_type,
+            }
+            | DatabaseRun {
+                request_offset,
+                outcome_offset,
+                request_type,
+                outcome_type,
             } => {
+                let database = matches!(i, DatabaseRun { .. });
+                let operation = if database { "database" } else { "process" };
                 let request = layouts
                     .get(request_type.0)
-                    .ok_or_else(|| fail("missing process request type"))?;
+                    .ok_or_else(|| fail(&format!("missing {operation} request type")))?;
                 let outcome = layouts
                     .get(outcome_type.0)
-                    .ok_or_else(|| fail("missing process outcome type"))?;
+                    .ok_or_else(|| fail(&format!("missing {operation} outcome type")))?;
                 if request.slots == 0 || outcome.slots == 0 {
-                    return Err(fail("process aggregates must not be empty"));
+                    return Err(fail(&format!("{operation} aggregates must not be empty")));
                 }
                 let Origin::Source { span, .. } = origins[index] else {
                     unreachable!("checked I/O origin")
                 };
-                super::process::validate::validate(m, request_type.0, outcome_type.0, span)
-                    .map_err(fail)?;
+                if database {
+                    super::database::validate(&m.types, *request_type, *outcome_type)
+                        .map_err(fail)?;
+                } else {
+                    super::process::validate::validate(m, request_type.0, outcome_type.0, span)
+                        .map_err(fail)?;
+                }
                 stack(*request_offset, request.slots)?;
                 stack(*outcome_offset, outcome.slots)?;
                 let a = (-*request_offset) as usize;
                 let b = (-*outcome_offset) as usize;
                 if a < b + outcome.slots * 8 && b < a + request.slots * 8 {
-                    return Err(fail("process request and outcome overlap"));
+                    return Err(fail(&format!("{operation} request and outcome overlap")));
                 }
             }
             FileReadBytes { name_offset } | FileReadText { name_offset } => stack(*name_offset, 1)?,
@@ -304,6 +353,7 @@ fn body(
                 stack(*name_offset, 1)?;
                 stack(*text_offset, 1)?;
             }
+            ArrayIndexCheck { length_offset, .. } => stack(*length_offset, 1)?,
             ArrayRangeCheck {
                 length_offset,
                 start_offset,
@@ -401,7 +451,9 @@ fn body(
             ObserveOnly
             | Unreachable
             | ArrayAllocate { .. }
+            | ArrayCapacity
             | ArrayLength
+            | ArrayOpenSlot
             | ArrayRetain
             | ArrayReleaseOwner
             | ArrayFree
@@ -465,6 +517,8 @@ fn body(
         if matches!(
             i,
             ProcessRun { .. }
+                | DatabaseRun { .. }
+                | Tcp { .. }
                 | ArgumentCount
                 | ArgumentGet
                 | ReadLine
@@ -482,14 +536,18 @@ fn body(
         if matches!(
             i,
             ProcessRun { .. }
+                | DatabaseRun { .. }
+                | Tcp { .. }
                 | FileReadBytes { .. }
                 | FileWriteBytesNew { .. }
+                | ArrayReserve { .. }
                 | ArrayAllocate { .. }
-                | ArrayRangeCheck { .. }
                 | DynamicArrayAddress { .. }
                 | ArrayInitAddress { .. }
                 | ArrayInitialized { .. }
+                | ArrayCapacity
                 | ArrayLength
+                | ArrayOpenSlot
                 | ArrayRetain
                 | ArrayReleaseOwner
                 | ArrayFree

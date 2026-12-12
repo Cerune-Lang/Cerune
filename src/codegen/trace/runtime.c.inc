@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
@@ -21,12 +22,25 @@ static size_t cerune_trace_count, cerune_trace_capacity;
 static const char *cerune_trace_end = CERUNE_TRACE_END("complete");
 static int cerune_trace_incomplete;
 
-static void cerune_trace_record(const char *row) {
-    if (!cerune_trace_path || cerune_trace_incomplete) return;
+static int cerune_trace_database_enabled;
+static int cerune_trace_tcp_enabled;
+typedef struct cerune_trace_owned_row {
+    struct cerune_trace_owned_row *next;
+    char text[];
+} cerune_trace_owned_row;
+static cerune_trace_owned_row *cerune_trace_owned;
+
+static void cerune_trace_allocation_failed(void) {
+    cerune_trace_end = CERUNE_TRACE_END("allocation-failed");
+    cerune_trace_incomplete = 1;
+}
+
+static int cerune_trace_reserve(void) {
+    if (!cerune_trace_path || cerune_trace_incomplete) return 0;
     if (cerune_trace_count == cerune_trace_events) {
         cerune_trace_end = CERUNE_TRACE_END("event-limit");
         cerune_trace_incomplete = 1;
-        return;
+        return 0;
     }
     if (cerune_trace_count == cerune_trace_capacity) {
         size_t next = cerune_trace_capacity > SIZE_MAX / 2 ? SIZE_MAX :
@@ -37,14 +51,61 @@ static void cerune_trace_record(const char *row) {
             realloc(cerune_trace_rows, next * sizeof(*rows)) : NULL;
         errno = saved_errno;
         if (!rows) {
-            cerune_trace_end = CERUNE_TRACE_END("allocation-failed");
-            cerune_trace_incomplete = 1;
-            return;
+            cerune_trace_allocation_failed();
+            return 0;
         }
         cerune_trace_rows = rows;
         cerune_trace_capacity = next;
     }
-    cerune_trace_rows[cerune_trace_count++] = row;
+    return 1;
+}
+
+static void cerune_trace_record(const char *row) {
+    if (cerune_trace_reserve()) cerune_trace_rows[cerune_trace_count++] = row;
+}
+
+static uint32_t cerune_trace_runtime_row(void *unused, const uint8_t *fields, size_t length) {
+    (void)unused;
+    if (!cerune_trace_reserve()) return 0;
+    int saved_errno = errno;
+    cerune_trace_owned_row *row = length <= SIZE_MAX - sizeof(*row) - 2 ?
+        malloc(sizeof(*row) + length + 2) : NULL;
+    errno = saved_errno;
+    if (!row) {
+        cerune_trace_allocation_failed();
+        return 0;
+    }
+    /* The shared writer prepends the opening brace, schema and sequence number. */
+    memcpy(row->text, fields, length);
+    row->text[0] = ',';
+    row->text[length] = '\n';
+    row->text[length + 1] = '\0';
+    row->next = cerune_trace_owned;
+    cerune_trace_owned = row;
+    cerune_trace_rows[cerune_trace_count++] = row->text;
+    return 1;
+}
+
+struct cerune_db_context_v1;
+typedef uint32_t (*cerune_trace_db_visit)(const struct cerune_db_context_v1 *, void *,
+    uint32_t (*)(void *, const uint8_t *, size_t));
+
+static void cerune_trace_database(const struct cerune_db_context_v1 *ctx, cerune_trace_db_visit visit) {
+    if (!cerune_trace_database_enabled || !cerune_trace_path || cerune_trace_incomplete) return;
+    int saved_errno = errno;
+    if (visit(ctx, NULL, cerune_trace_runtime_row)) cerune_trace_allocation_failed();
+    errno = saved_errno;
+}
+
+struct cerune_tcp_context_v1;
+typedef uint32_t (*cerune_trace_tcp_visit)(const struct cerune_tcp_context_v1 *, void *,
+    uint32_t (*)(void *, const uint8_t *, size_t));
+
+static void cerune_trace_tcp(const struct cerune_tcp_context_v1 *ctx, cerune_trace_tcp_visit visit) {
+    if (!cerune_trace_tcp_enabled || !cerune_trace_path || cerune_trace_incomplete) return;
+    int saved_errno = errno;
+    if (visit(ctx, NULL, cerune_trace_runtime_row)) cerune_trace_allocation_failed();
+    errno = saved_errno;
 }
 
 static void cerune_trace_save(void) {
@@ -75,6 +136,11 @@ static void cerune_trace_save(void) {
         }
         if (!failed && fputs(end, f) == EOF) failed = 1;
         if (fclose(f) != 0) failed = 1;
+    }
+    while (cerune_trace_owned) {
+        cerune_trace_owned_row *next = cerune_trace_owned->next;
+        free(cerune_trace_owned);
+        cerune_trace_owned = next;
     }
     free(cerune_trace_rows);
     if (failed) fputs("cerune: trace-v1: could not save trace file\n", stderr);

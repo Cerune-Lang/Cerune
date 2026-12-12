@@ -49,7 +49,73 @@ cerune project check --manifest examples/project/Cerune.toml --allow-read exampl
 
 全ターゲットが通ると名前と入口を表示します。`--json` で `cerune-project-check-v1` の結果を取得できます。失敗時は標準エラーへ理由を表示し、終了コード1を返します。ソースの読込み上限は1ファイル8 MiB、1回の検査全体で64 MiB・1,024ファイル読込みです。共通ファイルを別のターゲットから読み直した場合も数えます。
 
-この検査が対象とするのは登録した各入口と、そこから到達できるソースです。未参照ファイルの棚卸しや、検査後に変更されたソースの照合は今後の課題です。実行例や外部ツールを起動する権限は別の操作で指定します。
+### 検査したソースで起動する
+
+リポジトリのルートから PowerShell で次の例を実行します。`$digest` にはカウンタが読み込む全ソースの SHA-256 が入ります。
+
+```powershell
+Set-Location examples/project
+$report = cerune project check --manifest Cerune.toml --allow-read . --sources --json | ConvertFrom-Json
+$digest = $report.sources.count.source_sha256
+cerune project run count --manifest Cerune.toml --allow-read . --source-sha256 "$digest" -- -2
+```
+
+一致すると `-1` が表示されます。検査後に `src/counter.ceru` の末尾へ空行を加えて最後の行だけを再実行すると、アプリの開始前に終了コード1で停止し、期待値と読み込んだ値を標準エラーへ出します。照合に使ったメモリ上のソースをそのまま HIR・MIR・SSA・VM で使います。
+
+| `cerune-project-sources-v1` の項目 | 確かめられること |
+| --- | --- |
+| `sources.count.files` | 入口から import をたどった順に、ソースID・名前・UTF-8バイト数・本文のSHA-256を記録。標準モジュールは `kind` に名前と版が入る |
+| `sources.count.source_sha256` | 読み込んだ順に各ファイルの名前と本文を並べ、各項目の前にバイト数を符号なし64ビットのリトルエンディアンで付けて計算。`project test` と Native ビルドでも同じ値を記録する |
+
+`--sources` は全ターゲットの検査成功後に一覧を出します。本文はコンパイラ内に留まります。`count` が参照しないテスト専用ファイルの編集は `count` の値に影響しません。実行時の接続許可は `--permissions-sha256` または保存した許可で照合します。
+
+`lock-dependencies = true` のプロジェクトでは、検査に使った `Cerune.lock` の SHA-256 も確認できます。リポジトリのルートで次の例を試せます。
+
+```sh
+cerune project check --manifest examples/project_dependencies/Cerune.locked.toml --allow-read examples/project_dependencies --sources --json
+```
+
+`Cerune.lock` の末尾に空行を足すと、ファイル全体のバイト列から計算する `sources.report.dependency_lock_sha256` が変わります。読み込むソースの名前と本文が同じなら `sources.report.source_sha256` は元の値を保ちます。
+
+両方の値を指定して、確認した版の温度変換アプリを実行する例です。PowerShell で `examples/project_dependencies` に移動します。
+
+```powershell
+$inventory = cerune project check --manifest Cerune.locked.toml --allow-read . --sources --json | ConvertFrom-Json
+$app = $inventory.sources.report
+cerune project run report --manifest Cerune.locked.toml --allow-read . --source-sha256 $app.source_sha256 --dependency-lock-sha256 $app.dependency_lock_sha256
+```
+
+両方が一致すると `68` を表示します。`--dependency-lock-sha256` は `lock-dependencies = true` のプロジェクトで使えます。`Cerune.lock` だけが変わっても、指定した値と異なればアプリを起動する前に止まります。
+
+プロジェクト内のファイル名は `src/counter.ceru` のように `/` で記録します。Windows で以前の記録に `\` が含まれる場合、`project check --sources` で SHA-256 を取り直してください。本文は改行も含めた UTF-8 バイト列で比較するため、LF を CRLF に変えると値が変わります。
+
+### 入口から import をたどる
+
+`project graph` は登録名を1つ指定して、その入口から読み込んだファイルと、各 `import` が指す先を表示します。コンパイラは `project run` と同じ読取り許可・依存の解決規則・型検査を使い、結果を表示して終了します。次の例はリポジトリのルートで実行します。
+
+```sh
+cerune project graph report --manifest examples/project_dependencies/Cerune.locked.toml --allow-read examples/project_dependencies
+cerune project graph packet-store --manifest examples/sqlite/Cerune.toml --allow-read examples/sqlite
+```
+
+[温度変換](../../examples/project_dependencies/src/main.ceru)の入口は `#1` です。`units` は `Cerune.locked.toml` で指定した依存名です。`#2` の中の `scale.ceru` は `#2` と同じディレクトリから読み込みます。
+
+```text
+#1 src/main.ceru
+   └─ pkg:units::degrees → #2 packages/temperature/src/degrees.ceru
+                             └─ scale.ceru → #3 packages/temperature/src/scale.ceru
+```
+
+[パケット保存](../../examples/sqlite/app/tcp_blob.ceru)では、入口と `std:db::run` の両方が `std:db` を読み込みます。出力の `#1 -> #3` と `#4 -> #3` から、両者が同じ標準モジュールを使うことが分かります。DB や TCP の接続設定は不要です。
+
+末尾に `--json` を加えると `cerune-project-graph-v1` を取得できます。
+
+| 項目 | 読み方 |
+| --- | --- |
+| `entry`、`sources` | 入口のソース ID と `check --sources` で得られる対象のファイル一覧・SHA-256。単一ファイルで import も pub もないとき、入口は 0 |
+| `imports` | 読み込んだファイル順、各ファイルの宣言順に並ぶ。`from` と `to` はソース ID。`path`、`alias`、`public` と、宣言の UTF-8 バイト範囲 `[byte_start, byte_end)` を記録 |
+| `packages` | `.` がこのプロジェクト。各パッケージの版、依存名と解決先、設定の SHA-256、該当するソース ID を記録。選んだ入口から使わない依存の `source_ids` は空。Git のコミットとアーカイブの SHA-256 は該当時に記録 |
+| `catalog_selections` | 一覧から選んだパッケージごとの要求範囲、確定した版とファイル。依存を固定した場合はロックの記録を使用 |
 
 ### ライブラリを登録する
 
@@ -62,7 +128,18 @@ cerune project run weather --manifest Cerune.toml --allow-read .
 
 ### 別プロジェクトの公開関数を使う
 
+[版を指定する温度変換例](../../examples/project_dependencies/Cerune.locked.toml)では、アプリが次のように依存先を指定します。
+
+```toml
+[dependencies.units]
+path = "packages/temperature"
+package = "temperature"
+version = "1.0.0"
+```
+
 [2プロジェクトの温度変換例](../../examples/project_dependencies/Cerune.toml)では、アプリ側の `[dependencies.units]` に `path = "packages/temperature"` を指定します。ライブラリ側の `Cerune.toml` には `degrees` という library ターゲットがあります。アプリは `import "pkg:units::degrees" as degrees;` と書き、`degrees::fahrenheit(20)` を呼びます。どのモジュールを公開するかはライブラリ側が選び、関数や型を使うにはそのモジュールの `pub` 宣言が必要です。
+
+ローカル依存と固定Git依存では、`package` と `version` をそれぞれ省略できます。指定すると、依存先の `[project]` に書かれた名前・版と文字列で照合します。たとえば `1.0` と `1.0.0` は異なる版です。`project plan` でアプリが要求した値を確認できます。実行やロック作成時には、ライブラリ自身が宣言した依存先も照合します。要求した版が違う場合や版の宣言が欠けている場合は、依存名と理由を表示して停止します。
 
 `examples/project_dependencies` で次のコマンドを順に実行します。
 
@@ -97,6 +174,68 @@ cerune project run report --manifest Cerune.locked.toml --allow-read .
 | テスト・Native 配布 | テスト結果・ビルド記録・検証記録に、実際に使ったロックファイル自体の SHA-256 を残します。 |
 
 `check`・`run`・テスト・ビルドは利用者の読取り許可を受け、アプリを処理する前に全依存のライブラリを確かめます。処理には照合済みの本文と import 先を使います。アプリ側の本文は引き続き編集できます。照合の対象は起点プロジェクトの設定で選びます。計画表示は設定を読むだけです。ロックファイルの上限は4 MiBで、ライブラリの読込みには通常のソース上限を適用します。
+
+## ライブラリを1ファイルで渡す
+
+温度換算の例で試せます。`examples/project_dependencies` で次のコマンドを実行してください。
+
+```sh
+cerune project pack --manifest packages/temperature/Cerune.toml --allow-read packages/temperature -o temperature.cerupkg
+```
+
+`pack` は公開ターゲット `degrees` を型検査し、入口と、そこから読む `scale.ceru` を新規ファイルに保存します。標準出力の先頭に、配布ファイル全体の SHA-256 が表示されます。
+
+1. 空のディレクトリに `temperature.cerupkg`、アプリの `Cerune.toml`、`src/main.ceru` を同じ配置でコピーします。
+2. コピーしたマニフェストの `[dependencies.units]` を次の内容に変更し、`<SHA-256>` に受け取りを認めた64桁の値を入れます。
+3. コピー先で `cerune project run report --manifest Cerune.toml --allow-read .` を実行すると `68` を表示します。
+
+```toml
+[dependencies.units]
+path = "temperature.cerupkg"
+sha256 = "<SHA-256>"
+package = "temperature"
+version = "1.0.0"
+```
+
+配布形式 `cerune-source-package-v1` は UTF-8 の JSON です。公開ライブラリ名、コンパイラが実際に読んだ各ソースの本文・相対パス、各 import の宣言と解決先を確認できます。推移依存の本文も含むため、受け手は配布ファイルだけでライブラリを読み込めます。利用側が import に指定できる入口は作者の公開ターゲットです。仮想標準モジュールは利用側のコンパイラが提供します。
+
+利用側は SHA-256 を照合してからメモリ上で読み、同じ配布ファイルを指す別名は型を共有します。ロックには配布ファイルと個々のソースの SHA-256 が残ります。1プロジェクトで読み込む Git アーカイブとソースパッケージの合計上限は64 MiBです。
+
+## パッケージ名と版の範囲で選ぶ
+
+上の手順で作った `temperature.cerupkg` を使います。`examples/project_dependencies` で一覧を作り、摂氏20度を華氏に換算します。[例のマニフェスト](../../examples/project_dependencies/Cerune.catalog.toml)
+
+```sh
+cerune project catalog --allow-read . -o temperature-catalog.json temperature.cerupkg
+cerune project run report --manifest Cerune.catalog.toml --allow-read .
+cerune project lock --manifest Cerune.catalog.toml --allow-read . -o catalog-candidate.lock
+```
+
+`report` は `68` を表示します。`[dependencies.units]` の `catalog` は、この依存を宣言したマニフェストから見た一覧のパスです。`package = "temperature"` と `require = "^1.0"` を指定すると、一覧にある 1.0.0 以上 2.0.0 未満の安定版のうち、最も新しい版を選びます。各配布ファイルのパスは一覧を置いたディレクトリから読みます。`project list` と計画表示では宣言を確認でき、実行時に `--allow-read` で許可したファイルを読みます。
+
+たとえばアプリが `temperature` に `^1` を、依存ライブラリが同じ一覧の `temperature` に `~1.2` を要求したとします。一覧に `1.2.0`・`1.2.3`・`1.8.0` があると、どちらも `1.2.3` を使います。アプリの条件を `~1.8` にすると、共通の版がないため、両方の依存の別名と条件を表示して停止します。比較には宣言元から解決した一覧のディレクトリ、一覧のファイル名、パッケージ名を使います。他の一覧に同名のライブラリがあれば、そちらは独立して版を選べます。
+
+一覧に登録するパッケージには `1.2.3` のような完全な版番号が必要です。同じパッケージで `1.2.3+one` と `1.2.3+two` のように優先順位が等しい版を登録すると、作成時に該当する一覧を拒否します。プレリリースを選ぶには条件で明示します。[版条件の書き方](https://docs.rs/semver/latest/semver/struct.VersionReq.html)
+
+`catalog-candidate.lock` の `catalog_selections` を開くと、依存の別名ごとに条件、選んだ版、ファイル名、SHA-256 を確認できます。自分のプロジェクトで候補を `Cerune.lock` として採用し、`[project]` に `lock-dependencies = true` を指定すると、一覧を取り除いた後も記録済みの配布ファイルを照合して実行できます。依存を更新するときは `project lock` で現在の一覧から新しい候補を作ります。
+
+同じ一覧の同じパッケージを指す別名は、ロック内でも版・ファイル・SHA-256 が一致する必要があります。以前のロックが別名ごとに異なる版を記録している場合は、`project lock` で新しい候補を作り、選択された版を確認して採用してください。
+
+## HTTPS 配布元からライブラリを取得する
+
+配布する人は `project pack` で作ったファイルと `project catalog` で作った一覧を、同じ相対パスで HTTPS サーバーに置きます。利用する人は一覧の URL と curl 実行ファイルを指定します。温度換算例を新しいディレクトリにコピーし、次のように `temperature` を取得すると、最後のコマンドが `68` を表示します。
+
+```sh
+cerune project fetch --allow-registry <HTTPS-URL> --package temperature --require "^1.0" --curl <curl-path> -o temperature.cerupkg
+cerune project catalog --allow-read . -o temperature-catalog.json temperature.cerupkg
+cerune project run report --manifest Cerune.catalog.toml --allow-read .
+```
+
+`fetch` は一覧を読み、条件を満たす最新版を選んで、その1ファイルを取得します。HTTP 200 の応答を受け、SHA-256、ファイル内部のパッケージ名と版が一覧に一致したときに、新しいファイルを保存します。標準出力の JSON に、一覧の URL・SHA-256、要求した版の範囲、実際に取得した URL・版・SHA-256 が残ります。取得後のチェック・テスト・ビルドはローカルのファイルを使います。`project lock` で採用した版を記録すれば、前節の手順でオフライン実行できます。
+
+初版の配布元は、認証情報を必要としない静的な HTTPS サーバーです。curl の証明書検証を使い、組織内の認証局は `--ca-file <PEMファイル>` で指定できます。リダイレクトは受け付けず、一覧は64 KiB、パッケージは64 MiB、各取得は30秒までです。通信は直接接続で、curl のユーザー設定・プロキシ環境変数を読み込まずに実行します。
+
+手元で配布から実行まで試すには `cargo test --locked --features sqlite --test modules project_fetches_from_https -- --ignored` を実行します。テストは Node.js、OpenSSL、curl を使ってローカルの配布元を起動し、取得後に停止します。4つの実行器で温度換算を比較し、Windows・Linux の x64 では Clang でリンクした実行ファイルでも `68` を確認します。
 
 ## Git で公開したライブラリを使う
 
@@ -152,7 +291,11 @@ cerune project run copy --manifest Cerune.toml --allow-read . --permissions-sha2
 
 子プロセスを使うアプリでは `process-targets = ["formatter"]` のように登録名を指定し、起動する人が `--process-config <JSON>` で実行ファイルを選びます。両方にある名前だけが使えます。それ以外の名前には `Unregistered` が返り、アプリは結果を見て処理を続けられます。子プロセス自身は起動した OS ユーザーの権限で動きます。
 
-この設定を使うのは登録名を指定する `project run` です。設定を省略した既存プロジェクトや単体の Native 実行ファイルでは、呼び出した人が従来の起動オプションで接続を選びます。
+TCPクライアントではアプリ欄に `tcp-targets = ["echo"]`、待受け側では `tcp-listeners = ["inbox"]` を書きます。`project run` に計画の `--permissions-sha256` と実行者の `--tcp-config` を渡すと、両方に登録した名前で接続できます。保存済みのファイル許可で起動する場合はTCP接続を指定できません。[TCP設定例](tcp-client.ja.md)
+
+SQLite を使うアプリは、同じ権限ファイルに `database = { read = true, write = false, ddl = false }` のように操作を申告します。計画を確認し、`project run` にその SHA-256 と `--db-config` を渡します。DB の場所は起動時の JSON で選び、許可する操作をさらに絞れます。保存済みのファイル許可が対象にするのはファイル接続だけです。[テーブル数を表示する例](sqlite.ja.md#登録したアプリを名前で実行する)
+
+`run-permissions` を省略した既存プロジェクトでは、従来の起動オプションでファイルと子プロセスの接続を選べます。登録名を指定する `project run` で SQLite に接続するには `database` の申告が必要です。ビルド済みの Native 実行ファイルを起動するときは、実行者が `--db-config` で操作を許可します。
 
 ### ファイルの許可を保存して使う
 
@@ -181,7 +324,17 @@ cerune project build native count --manifest Cerune.toml --allow-read . --target
 
 最初のコマンドは設定ファイルだけを読み、入口、ソースルート、必要な読取り許可、対象、リンカ、出力先、各上限をJSONで表示します。次のコマンドは設定を読み直し、`project run` と同じ規則で `count` とそのimport先を検査します。実行ファイルを起動するのは最後の行で、`-1` と改行を表示します。Windows x64では `--target x86_64-pc-windows-msvc` と実際の `clang.exe` のパスを指定し、`.\built\program.exe -2` で実行します。リンカと出力先の相対パスはコマンドを実行したディレクトリを基準にします。
 
+検査済みのソースをビルドするには、`project check --sources --json` から `sources.count.source_sha256` を取り出し、`--plan` と `--allow-read` のそれぞれの直前に `--source-sha256 "$digest"` を加えます。たとえば共有ファイル `src/counter.ceru` に空行を追加した場合も、検査時の値と一致するまでビルドは出力先の作成やリンカの起動に進みません。
+
+| 手順 | SHA-256 の確認 |
+| --- | --- |
+| `--plan` | 指定した期待値を `expected_source_sha256` に表示。ソースを読むのはビルド時 |
+| `--allow-read .` | メモリに読み込んだソースから計算して期待値と照合。一致したソースをコンパイルし、実測値を `project.source_sha256` に保存 |
+| `release native` | 計画に期待値がある場合は、ビルド記録の実測値と一致することを確認 |
+
 `built/manifest.json` の `project.plan` で実際に使った計画を、`project.source_sha256` でソース名と本文の組合せを確認できます。同じソースから実行した `project test --json` の `source_sha256` と照合できます。読み込んだファイルの一覧は `source-index.json`、Clangに渡した引数と結果は `link-plan.json` と `link-result.json` に残ります。[生成過程とNativeビルドオプション](native-build.ja.md)
+
+依存を固定したアプリでは、`--plan` と `--allow-read` のそれぞれの前に `--dependency-lock-sha256` と確認済みの値を指定できます。計画には `expected_dependency_lock_sha256` が入り、ビルド時に読み込んだ `Cerune.lock` と照合します。不一致なら出力先の作成前に止まります。配布時にも、計画の値と `project.dependency_lock_sha256` が一致することを検査します。
 
 ### ビルドする経路を名前で選ぶ
 
@@ -208,7 +361,7 @@ cerune project release package --receipt inspect.json --build built --archive co
 
 ## 登録したテストの計画を読む
 
-[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらもコマンドで指定した2個の設定ファイルを各65,536バイトまで読みます。ソースが未作成でも計画を確認できます。
+[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらも指定した2個の設定ファイルを各65,536バイトまで読みます。SQLiteを使う登録アプリのケースでは、同じディレクトリの `Cerune.permissions.toml` も読みます。ソースが未作成でも計画を確認できます。
 
 ```sh
 cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
@@ -225,6 +378,40 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 
 正常終了を期待するケースでは `[tests.<ケース名>.expect]` に `termination = "normal"` と `stdout` を書きます。期待出力はTOML文字列を復号したUTF-8の全バイトです。末尾のLFも `"true\n"` のように書きます。末尾に `--json` を付けると、`list` は `cerune-project-test-list-v1` で登録したケースを表示します。`plan` は入力と期待値も表示します。`routes` を使う設定では `cerune-project-test-plan-v2` の各ケースに実行順の配列が入り、単一経路の従来の設定では `cerune-project-test-plan-v1` の `route` が読めます。
 
+### 空のSQLiteデータベースでアプリを試す
+
+[SQLiteのテスト設定](../../examples/sqlite/Cerune.test.toml)の `empty-catalog` は、テーブル数を表示するアプリに空のDBを渡します。リポジトリのルートで次を実行すると、HIR・MIR・SSA・VMの各経路で `0\n` を照合できます。
+
+```sh
+cerune project test --manifest examples/sqlite/Cerune.toml --tests examples/sqlite/Cerune.test.toml --allow-read examples/sqlite --case empty-catalog --json
+```
+
+`[tests.<名前>.sqlite]` で `initial = "empty"`、許可する `read`・`write`・`ddl`、SQLの実行上限を指定します。各経路が専用のDBを受け取るので、ケース内で作ったテーブルは次の実行時には存在しません。登録アプリでは、ケースの許可がアプリの申告に収まることを計画時に確認します。`project test plan --json` で設定と権限ファイルのSHA-256を読めます。
+
+初期データを用意する例が `store-packet` です。`initial = "tables"` とし、同じケースの `sqlite.tables` に次のように書きます。
+
+```toml
+[[tests.store-packet.sqlite.tables]]
+name = "packets"
+columns = [{ name = "payload", type = "blob" }]
+rows = [[{ blob = [1, 2] }]]
+expect_rows = [[{ blob = [1, 2] }], [{ blob = [0, 255, 13, 10] }]]
+```
+
+初期行を使う試験にはSQLite対応のコンパイラを使います。テストは新しいDBにSQLiteのSTRICTテーブルを作り、`rows` の値を順番にバインドして挿入します。アプリは宣言された権限で開きます。実行後、テストが読取り専用でDBを開き、宣言した表の列名・型と、rowid順の全行を照合します。列は `integer`、`real`、`text`、`blob`、`any` を使えます。セルには `"null"` または `{ integer = 7 }` のような型付きの値を書きます。`any` は各セルのSQLite型を保持します。実数には有限値を指定します。
+
+表名・列名には64文字までの半角英数字とアンダースコアを使います。接頭辞 `sqlite_` は表名で、`rowid`・`_rowid_`・`oid` は列名で予約されています。1ケース16表、各表32列、初期行・期待行は各256行まで、表宣言のJSONは合計64 KiBまでです。計画と配布記録に宣言した値が載るため、公開できる試験データを使ってください。不一致の診断には表名と行番号、セルの違いなら列名も載ります。
+
+Native候補と展開後の実行ファイルも毎回新しいDBで試します。表を指定する必須ケースがあると、配布計画・検証記録・展開結果の形式はv4です。各経路で表の照合に成功すると、表名と期待行のJSONのSHA-256が `sqlite_rows_sha256` に残ります。空のDBだけを使うSQLiteの配布試験はv2です。
+
+### TCPの対話をテストする
+
+TCPの対話は `[tests.<名前>.tcp]` で宣言します。テスト実行時にループバックで新しい相手を起動し、登録アプリの `tcp-targets` に含まれる名前で接続します。`steps` には相手側から見た `send` と `expect` を順に書きます。各 `expect` は指定したバイト数が揃うまで読み、内容を照合します。最後に相手が送信を終え、アプリが追加のバイトを送らずに接続を閉じるところまで確かめます。誤った返信は先頭から数えたバイト位置で分かります。[対話の実行例](../../examples/network/README.md)
+
+試験用の相手が待受けを始める前に失敗すると、`project test --json` は `ERROR` を返します。`diagnostic` の `TCP test peer (bind)` はポートの確保、`TCP test peer (spawn worker)` は通信を担当するスレッドの起動で失敗したことを示します。続くメッセージに OS のエラーが残ります。アプリを実行した後に返信の不足や余分なバイトを検出すると、判定は `FAIL` となり、受信した何バイト目で差が出たかを 0 から数えて表示します。
+
+1ケースの上限は64手順、宣言する送受信の合計は16 KiBです。`send_limit` と `receive_limit` でアプリの1回の転送上限を指定します。TCPを使い、初期データ付きの表を使わない配布試験はv3です。計画にはテスト用のバイト列が載ります。実行時に割り当てたポート番号は保存先に持ち越さず、展開後に新しい相手と同じ対話を試します。
+
 ### 異常停止を期待値にする
 
 `next-overflow` は `counting` と表示してから、`i64` の最大値を `next` に渡します。import先の式 `value + 1` で上限を超えるので、次のように書けます。
@@ -240,7 +427,9 @@ stdout = "counting\n"
 stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 1, column = 41 }
 ```
 
-`family` と `code` は診断の種類と停止理由です。実測値は `project test --json` の `result.stop` で読めます。数値演算には `runtime-v1`、呼出し深さには `call-v1`、引数・ファイル・標準入出力にはそれぞれ `arguments-v1`、`file-v1`、`io-v1` を使います。`source` には表示されたプロジェクト相対パス（区切りは `/`）か、`std:io` などの仮想ソース名を指定します。`line` と `column` は停止した式の先頭を指し、どちらも1始まりです。列はUnicodeスカラー値で数えます。実行器が記録したNodeIdとバイト範囲も診断で確認できます。
+`family` と `code` は診断の種類と停止理由です。実測値は `project test --json` の `result.stop` で読めます。数値演算には `runtime-v1`、呼出し深さには `call-v1`、引数・ファイル・標準入出力にはそれぞれ `arguments-v1`、`file-v1`、`io-v1` を使います。`source` には表示されたプロジェクト相対パス（区切りは `/`）か、`std:io` などの仮想ソース名を指定します。`line` と `column` は停止した式の先頭を指し、どちらも1始まりです。列はUnicodeスカラー値で数えます。停止した式は `result.stop_origin` の `node_id`、`source_id` と UTF-8 のバイト範囲 `[byte_start, byte_end)` で確認できます。
+
+たとえば `(a + b) / c` のどの演算で止まったかを調べるには、各経路の `node_id` と範囲を照合します。同じケースで開始行・列が一致しても、異なる式を報告した経路は FAIL です。登録テスト、テスト行列、配布前の必須テストで同じ照合を行います。
 
 ## 登録したケースを実行する
 
@@ -262,6 +451,10 @@ Ceruneはケースと経路の組ごとに子プロセスを起動します。�
 | FAIL | 出力、終了のしかた、停止理由、ソース位置のいずれかが期待と異なった。停止までに出力したバイト数も読める。 |
 | ERROR | ソースの検査や変換に失敗した、子プロセスが異常終了した、または設定や同じターゲットのソースが実行の途中で変わった。 |
 | TIMEOUT / CANCELLED | 実行中のケースが制限時間に達した、または全体の制限時間に達してケースを開始できなかった。 |
+
+各経路の実行前に、テスト計画と、依存を固定した場合は `Cerune.lock` をテスト開始時の記録と照合します。ソースの SHA-256 はターゲットごとに最初の検査で記録し、同じターゲットを使う後続のケースと経路で照合します。配布候補のアプリには最初のケースから Native ビルド時の値を使います。
+
+値が異なる経路は `ERROR` になり、テスト用の SQLite や TCP 相手を準備する前に止まります。梱包時にも、同じターゲットに異なるソースの SHA-256 が混在する検証記録を拒否します。
 
 ケース名の順に、各ケースの経路を指定順で実行します。制限時間はソース検査を含めて各経路10秒、全体で120秒です。経路の一つが失敗しても、時間内は後続の経路とケースを検査します。終了コードが0になる条件は、ケースが1件以上あり、すべてのケースで指定した全経路がPASSになることです。
 

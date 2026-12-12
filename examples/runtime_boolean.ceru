@@ -1,0 +1,18 @@
+import "std:runtime" as rt;
+
+fn positive(d: i64) -> bool {
+    print(d);
+    return 12 / d > 0;
+}
+
+fn show(result: rt::result::Result<bool, rt::Stop>) -> void {
+    match result {
+        rt::result::Result::<bool, rt::Stop>::Ok { value: answer } => { print(answer); },
+        rt::result::Result::<bool, rt::Stop>::Err { error: stop } => { print(stop.code); },
+    }
+}
+
+show(rt::attempt::<bool>(false && positive(0)));
+show(rt::attempt::<bool>(true || positive(0)));
+show(rt::attempt::<bool>(positive(0)));
+show(rt::attempt::<bool>(positive(3)));

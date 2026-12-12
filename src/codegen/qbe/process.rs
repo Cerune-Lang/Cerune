@@ -33,7 +33,7 @@ pub(super) fn data(m: &Module, s: &mut String, name: &str, value: &str) {
     }
     s.push_str(" }\n");
 }
-fn field<'a>(m: &'a Module, id: usize, name: &str) -> &'a super::ir::Field {
+pub(super) fn field<'a>(m: &'a Module, id: usize, name: &str) -> &'a super::ir::Field {
     m.type_definitions[id]
         .fields
         .iter()
@@ -93,7 +93,6 @@ pub(super) fn support(m: &Module, s: &mut String) {
             .replace("@LIMIT@", &m.array_heap_limit.unwrap().to_string()),
     );
     s.push_str(include_str!("process/perform.ssa"));
-    entry::support(m, s);
     for (req, out) in types {
         emit_run(m, req, out, s);
     }

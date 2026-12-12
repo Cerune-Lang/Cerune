@@ -151,11 +151,18 @@ pub enum InstructionKind<R = LocalId> {
         array: R,
         value: R,
     },
+    ArrayOpenSlot {
+        value: R,
+    },
     ArrayRetain {
         value: R,
     },
     ArrayFree {
         value: R,
+    },
+    ArrayIndexCheck {
+        length: R,
+        index: R,
     },
     ArrayRangeCheck {
         length: R,
@@ -220,9 +227,21 @@ pub enum Operation<R = LocalId> {
         arguments: Vec<R>,
         ownership: ir::ArgumentOwnership,
     },
+    BorrowFixed(R),
+    ArrayCapacity(R),
     ArrayLength(R),
     ArgumentCount,
     ArgumentGet(R),
+    DatabaseRun {
+        request: R,
+        request_type: ir::TypeId,
+        outcome_type: ir::TypeId,
+    },
+    Tcp {
+        operation: crate::runtime::net::Operation,
+        arguments: Vec<R>,
+        outcome_type: ir::TypeId,
+    },
     ProcessRun {
         request: R,
         request_type: ir::TypeId,
@@ -246,6 +265,11 @@ pub enum Operation<R = LocalId> {
     StringConcat {
         left: R,
         right: R,
+    },
+    ArrayReserve {
+        array: R,
+        total: R,
+        element_width: u64,
     },
     ArrayAllocate {
         length: R,
@@ -306,4 +330,28 @@ impl Error {
             None => crate::diagnostic::Diagnostic::without_span(message),
         }
     }
+}
+
+pub(crate) fn runtime_types(types: &[crate::mir::TypeDefinition]) -> Vec<ir::TypeDefinition> {
+    types
+        .iter()
+        .map(|t| ir::TypeDefinition {
+            generic_origin: None,
+            id: t.id,
+            name: t.name.clone(),
+            variants: t.variants.clone(),
+            span: crate::source::Span::empty(0),
+            fields: t
+                .fields
+                .iter()
+                .map(|(id, name, ty)| ir::FieldDefinition {
+                    id: *id,
+                    name: name.clone(),
+                    ty: ty.clone(),
+                    default: None,
+                    span: crate::source::Span::empty(0),
+                })
+                .collect(),
+        })
+        .collect()
 }

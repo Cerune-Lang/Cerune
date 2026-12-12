@@ -1,0 +1,16 @@
+schema = 1
+
+[project]
+name = "catalog"
+run-permissions = true
+
+[sources]
+roots = ["app"]
+
+[targets.table-count]
+kind = "application"
+entry = "app/table_count.ceru"
+
+[targets.packet-store]
+kind = "application"
+entry = "app/tcp_blob.ceru"

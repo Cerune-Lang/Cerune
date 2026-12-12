@@ -1,0 +1,15 @@
+pub import "std:result" as result;
+
+pub type Stop {
+    code: string,
+    node_id: u64,
+    source_id: u64,
+    byte_start: u64,
+    byte_end: u64
+}
+
+// The compiler lowers this call before evaluating its argument.
+// The body describes the successful result.
+pub fn attempt<T>(value: T) -> result::Result<T, Stop> {
+    return result::Result::<T, Stop>::Ok { value: value };
+}

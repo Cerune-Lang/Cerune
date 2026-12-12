@@ -40,7 +40,10 @@ pub enum VmErrorKind {
     Arguments(Box<arguments::Failure>),
     Files(Box<files::Failure>),
     Input(Box<input::Failure>),
+    InvalidTcpOperation,
     InvalidProcessOperation,
+    InvalidDatabaseOperation,
+    DatabaseUnconfigured,
     FileOriginMissing,
     InputOriginMissing,
     ArgumentOriginMissing,
@@ -178,6 +181,7 @@ pub enum VmErrorKind {
 pub struct VmError {
     kind: VmErrorKind,
     instruction_index: usize,
+    pub(crate) source_override: Option<Box<crate::bytecode::InstructionOrigin>>,
     function_id: Option<usize>,
     output: Box<str>,
 }
@@ -193,6 +197,7 @@ impl VmError {
         Self {
             kind,
             instruction_index,
+            source_override: None,
             function_id: None,
             output: Box::from(""),
         }
@@ -228,6 +233,10 @@ impl VmError {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Value {
+    BorrowedFixed {
+        element: Type,
+        values: std::rc::Rc<[Value]>,
+    },
     DynamicArray {
         element: Type,
         storage: ArrayValue<Value>,
@@ -243,16 +252,18 @@ pub(crate) enum Value {
     },
     Array {
         element: Type,
-        values: Vec<Value>,
+        values: std::rc::Rc<[Value]>,
     },
 }
 
 impl Value {
     fn ty(&self) -> Type {
         match self {
-            Self::DynamicArray { element, .. } => Type::DynamicArray {
-                element: Box::new(element.clone()),
-            },
+            Self::BorrowedFixed { element, .. } | Self::DynamicArray { element, .. } => {
+                Type::DynamicArray {
+                    element: Box::new(element.clone()),
+                }
+            }
             Self::Bool(_) => Type::Bool,
             Self::String(_) => Type::String,
             Self::Integer(_, ty) => Type::Integer(*ty),
@@ -369,9 +380,7 @@ pub fn run_with_io_files_processes_arguments_and_call_limit<
         program,
         input,
         output,
-        files,
-        arguments,
-        processes,
+        crate::runtime::RunResources::new(files, arguments, processes),
         RunOptions {
             call_depth_limit: limit,
             trace_event_limit: None,
@@ -389,11 +398,17 @@ pub(crate) fn run_connected<
     program: &BytecodeProgram,
     input: &mut input::Input<R>,
     output: &mut output::Output<W>,
-    files: &mut files::Files<B>,
-    arguments: &Arguments,
-    processes: Option<(&mut process::Processes<P>, usize)>,
+    resources: crate::runtime::RunResources<'_, B, P>,
     options: RunOptions,
 ) -> (Result<(), VmError>, Option<Trace>) {
+    let crate::runtime::RunResources {
+        files,
+        arguments,
+        processes,
+        network,
+        #[cfg(feature = "sqlite")]
+        database,
+    } = resources;
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
     let mut connection = ExecutionInput::new(
@@ -403,6 +418,17 @@ pub(crate) fn run_connected<
         arguments,
         Some(options.call_depth_limit),
     );
+    #[cfg(feature = "sqlite")]
+    {
+        connection.database =
+            database.map(
+                |(db, last_report)| crate::runtime::db::language_values::Connection {
+                    db,
+                    last_report,
+                },
+            );
+    }
+    connection.network = network;
     connection.trace = options.trace_event_limit.map(Trace::new);
     let result = execute_program(program, output, &mut connection);
     (result.map(|_| ()), connection.trace)
@@ -438,12 +464,15 @@ pub fn run_with_io_and_arguments<R: std::io::Read, W: std::io::Write>(
     run_connections(program, output, input, arguments).map(|_| ())
 }
 struct ExecutionInput<'a> {
+    #[cfg(feature = "sqlite")]
+    database: Option<crate::runtime::db::language_values::Connection<'a>>,
     trace: Option<Trace>,
     calls: Option<call::Stack>,
     #[cfg(test)]
     fail_frame_after: Option<usize>,
     stdin: &'a mut dyn Source,
     files: &'a mut dyn files::Access,
+    network: Option<&'a mut crate::runtime::net::Network>,
     processes: Option<process_access::Connection<'a, Value>>,
     arguments: &'a Arguments,
 }
@@ -457,15 +486,41 @@ impl<'a> ExecutionInput<'a> {
     ) -> Self {
         Self {
             trace: None,
+            #[cfg(feature = "sqlite")]
+            database: None,
             calls: limit.map(call::Stack::new),
             #[cfg(test)]
             fail_frame_after: None,
             stdin,
             files,
+            network: None,
             processes,
             arguments,
         }
     }
+}
+/// Execute bytecode with an explicitly opened database and capture the program's output.
+#[cfg(feature = "sqlite")]
+pub fn run_with_database(
+    program: &BytecodeProgram,
+    database: &mut crate::runtime::db::sqlite::Database,
+    limit: NonZeroU32,
+) -> (
+    Result<String, crate::ExecutionError>,
+    Option<crate::runtime::db::Report>,
+) {
+    let mut stdin = input::unconfigured();
+    let mut files = files::unconfigured();
+    let args = Arguments::unconfigured();
+    let mut report = None;
+    let mut connection = ExecutionInput::new(&mut stdin, &mut files, None, &args, Some(limit));
+    connection.database = Some(crate::runtime::db::language_values::Connection {
+        db: database,
+        last_report: &mut report,
+    });
+    let result = execute_program(program, &mut Capture::default(), &mut connection)
+        .map_err(|e| crate::ExecutionError::from_vm_error(program, e));
+    (result, report)
 }
 fn run_connections(
     program: &BytecodeProgram,
@@ -563,11 +618,14 @@ pub(crate) fn execute_function(
         &mut ArrayHeap::new(program.array_heap_limit),
         &mut crate::vm::ExecutionInput {
             trace: None,
+            #[cfg(feature = "sqlite")]
+            database: None,
             calls: None,
             #[cfg(test)]
             fail_frame_after: None,
             stdin: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
+            network: None,
             processes: None,
             arguments: &crate::runtime::arguments::Arguments::unconfigured(),
         },
@@ -591,6 +649,7 @@ struct Activation<'a> {
     initializers: Vec<Option<usize>>,
     pc: usize,
     counted: bool,
+    caller: Option<crate::bytecode::InstructionOrigin>,
 }
 fn empty_slots<T>(len: usize) -> Result<Vec<Option<T>>, VmError> {
     let mut values = Vec::new();
@@ -674,6 +733,7 @@ impl<'a> Activation<'a> {
             initializers,
             pc: 0,
             counted: false,
+            caller: None,
         })
     }
 }
@@ -713,6 +773,11 @@ fn execute_frame(
                 } => {
                     let function = &program.functions[function_id];
                     let call_site = current.instructions[pc].origin;
+                    let source_caller = if function.lowering.is_none() {
+                        Some(call_site)
+                    } else {
+                        current.caller
+                    };
                     let origin = match call_site {
                         crate::bytecode::InstructionOrigin::Source { node_id, span } => {
                             Some(call::Origin { node_id, span })
@@ -761,6 +826,7 @@ fn execute_frame(
                     match callee {
                         Ok(mut callee) => {
                             callee.counted = counted;
+                            callee.caller = source_caller;
                             active.push(callee);
                             if let Some(trace) = &mut input.trace
                                 && function.lowering.is_none()
@@ -853,6 +919,18 @@ fn execute_until_event(
             .try_reserve(1)
             .map_err(|_| VmError::new(VmErrorKind::AllocationFailed, pc))?;
         match &instruction.kind {
+            InstructionKind::ArrayReserve { element_width } => {
+                let n = u64::try_from(at_instruction(pop_i64(stack), pc)?)
+                    .map_err(|_| VmError::new(VmErrorKind::ArrayLengthOutOfRange, pc))?;
+                let (element, storage) = at_instruction(pop_dynamic_array(stack), pc)?;
+                let storage = at_instruction(
+                    arrays
+                        .reserve(Some(&storage), n, *element_width)
+                        .map_err(array_error),
+                    pc,
+                )?;
+                stack.push(Value::DynamicArray { element, storage });
+            }
             InstructionKind::ArrayAllocate {
                 element,
                 element_width,
@@ -866,6 +944,10 @@ fn execute_until_event(
                     element: element.clone(),
                     storage,
                 });
+            }
+            InstructionKind::ArrayOpenSlot => {
+                let (_, storage) = at_instruction(pop_dynamic_array(stack), pc)?;
+                at_instruction(arrays.open_slot(&storage).map_err(array_error), pc)?;
             }
             InstructionKind::ArrayInitialize => {
                 let value = at_instruction(pop_value(stack), pc)?;
@@ -901,6 +983,19 @@ fn execute_until_event(
                     }
                 }
             }
+            InstructionKind::ArrayIndexCheck => {
+                let index = at_instruction(pop_i64(stack), pc)?;
+                let length = at_instruction(pop_i64(stack), pc)?;
+                if index < 0 || index >= length {
+                    return Err(VmError::new(
+                        VmErrorKind::ArrayIndexOutOfBounds {
+                            index,
+                            length: usize::try_from(length).unwrap_or_default(),
+                        },
+                        pc,
+                    ));
+                }
+            }
             InstructionKind::ArrayRangeCheck => {
                 let end = at_instruction(pop_i64(stack), pc)?;
                 let start = at_instruction(pop_i64(stack), pc)?;
@@ -909,33 +1004,20 @@ fn execute_until_event(
                     return Err(VmError::new(VmErrorKind::ArrayRangeOutOfBounds, pc));
                 }
             }
-            InstructionKind::DynamicArrayLength { element }
+            InstructionKind::ArrayCapacity { element }
+            | InstructionKind::DynamicArrayLength { element }
             | InstructionKind::DynamicIndex { element } => {
                 let index = if matches!(instruction.kind, InstructionKind::DynamicIndex { .. }) {
                     Some(at_instruction(pop_i64(stack), pc)?)
                 } else {
                     None
                 };
-                let (actual, storage) = at_instruction(pop_dynamic_array(stack), pc)?;
-                if actual != *element {
-                    return Err(VmError::new(
-                        VmErrorKind::TypeMismatch {
-                            expected: Type::DynamicArray {
-                                element: Box::new(element.clone()),
-                            },
-                            actual: Type::DynamicArray {
-                                element: Box::new(actual),
-                            },
-                        },
-                        pc,
-                    ));
-                }
-                if let Some(index) = index {
-                    let index = at_instruction(array_index(index, storage.len()), pc)?;
-                    stack.push(at_instruction(storage.get(index).map_err(array_error), pc)?);
-                } else {
-                    stack.push(Value::Integer(storage.len() as i128, IntegerType::I64));
-                }
+                let array = at_instruction(pop_value(stack), pc)?;
+                let capacity = matches!(instruction.kind, InstructionKind::ArrayCapacity { .. });
+                stack.push(at_instruction(
+                    read_array(array, element, index, capacity),
+                    pc,
+                )?);
             }
             InstructionKind::ArrayLength { element, length } => {
                 let value = at_instruction(pop_value(stack), pc)?;
@@ -976,6 +1058,114 @@ fn execute_until_event(
                     pc,
                 )?);
             }
+            InstructionKind::DatabaseRun {
+                request_type,
+                outcome_type,
+            } => {
+                let site = activation.caller.unwrap_or(instruction.origin);
+                let fault = |kind| {
+                    let mut error = VmError::new(kind, pc);
+                    error.source_override = Some(Box::new(site));
+                    error
+                };
+                #[cfg(not(feature = "sqlite"))]
+                {
+                    let _ = (request_type, outcome_type);
+                    return Err(fault(VmErrorKind::DatabaseUnconfigured));
+                }
+                #[cfg(feature = "sqlite")]
+                {
+                    use crate::runtime::{FailureCode, db::language_values, value::Error};
+                    let connection = input
+                        .database
+                        .as_mut()
+                        .ok_or_else(|| fault(VmErrorKind::DatabaseUnconfigured))?;
+                    let crate::bytecode::InstructionOrigin::Source { node_id, span } = site else {
+                        return Err(fault(VmErrorKind::InvalidDatabaseOperation));
+                    };
+                    let request = stack
+                        .pop()
+                        .ok_or_else(|| fault(VmErrorKind::StackUnderflow))?;
+                    if request.ty() != Type::Named(*request_type)
+                        || *outcome_type >= program.type_definitions.len()
+                    {
+                        return Err(fault(VmErrorKind::InvalidDatabaseOperation));
+                    }
+                    let defs = crate::bytecode::runtime_types(&program.type_definitions);
+                    let value = language_values::execute(
+                        connection,
+                        &defs,
+                        (heap, arrays),
+                        input.trace.as_mut(),
+                        output::Origin { node_id, span },
+                        request,
+                        &crate::ir::Type::Named(crate::ir::TypeId(*outcome_type)),
+                    )
+                    .map_err(|e| {
+                        fault(match e {
+                            Error::Runtime(FailureCode::AllocationFailed) => {
+                                VmErrorKind::AllocationFailed
+                            }
+                            Error::Runtime(FailureCode::AllocationLimitExceeded) => {
+                                VmErrorKind::AllocationLimitExceeded
+                            }
+                            Error::Runtime(FailureCode::AllocationSizeOverflow) => {
+                                VmErrorKind::AllocationSizeOverflow
+                            }
+                            _ => VmErrorKind::InvalidDatabaseOperation,
+                        })
+                    })?;
+                    stack.push(value);
+                }
+            }
+            InstructionKind::Tcp {
+                operation,
+                outcome_type,
+            } => {
+                use crate::runtime::net::{Operation, language};
+                let n = match operation {
+                    Operation::Connect
+                    | Operation::Disconnect
+                    | Operation::Listen
+                    | Operation::Accept
+                    | Operation::CloseListener => 1,
+                    _ => 2,
+                };
+                let base = at_instruction(
+                    stack
+                        .len()
+                        .checked_sub(n)
+                        .ok_or(VmErrorKind::StackUnderflow),
+                    pc,
+                )?;
+                let crate::bytecode::InstructionOrigin::Source { node_id, span } =
+                    instruction.origin
+                else {
+                    return Err(VmError::new(VmErrorKind::InvalidTcpOperation, pc));
+                };
+                let site = input
+                    .calls
+                    .as_ref()
+                    .and_then(call::Stack::current_call)
+                    .unwrap_or(output::Origin { node_id, span });
+                let definitions = crate::bytecode::runtime_types(&program.type_definitions);
+                let value = language::execute(
+                    input.network.as_deref_mut(),
+                    input.trace.as_mut(),
+                    &definitions,
+                    crate::ir::TypeId(*outcome_type),
+                    *operation,
+                    &stack[base..],
+                    arrays,
+                    site,
+                )
+                .map_err(|err| match err {
+                    language::Error::Invalid => VmErrorKind::InvalidTcpOperation,
+                    language::Error::Array(e) => array_error(e),
+                });
+                stack.truncate(base);
+                stack.push(at_instruction(value, pc)?);
+            }
             InstructionKind::ProcessRun {
                 request_type,
                 outcome_type,
@@ -986,7 +1176,7 @@ fn execute_until_event(
                 else {
                     return Err(VmError::new(VmErrorKind::InvalidProcessOperation, pc));
                 };
-                let definitions = process_access::bytecode_types(&program.type_definitions);
+                let definitions = crate::bytecode::runtime_types(&program.type_definitions);
                 let value = process_access::execute(
                     &mut input.processes,
                     process_access::Call {
@@ -1189,6 +1379,39 @@ fn execute_until_event(
                 stack.push(Value::F64(*value));
             }
 
+            InstructionKind::BorrowFixed {
+                slot,
+                element,
+                length,
+            } => {
+                let value = slots
+                    .get(*slot)
+                    .ok_or_else(|| VmError::new(VmErrorKind::InvalidSlot { slot: *slot }, pc))?
+                    .as_ref()
+                    .ok_or_else(|| {
+                        VmError::new(VmErrorKind::UninitializedSlot { slot: *slot }, pc)
+                    })?;
+                let expected = Type::Array {
+                    element: Box::new(element.clone()),
+                    length: *length,
+                };
+                if value.ty() != expected {
+                    return Err(VmError::new(
+                        VmErrorKind::TypeMismatch {
+                            expected,
+                            actual: value.ty(),
+                        },
+                        pc,
+                    ));
+                }
+                let Value::Array { element, values } = value else {
+                    unreachable!()
+                };
+                stack.push(Value::BorrowedFixed {
+                    element: element.clone(),
+                    values: values.clone(),
+                });
+            }
             InstructionKind::Load(slot) => {
                 let value = slots
                     .get(*slot)
@@ -1481,7 +1704,7 @@ fn execute_until_event(
                 values.reverse();
                 stack.push(Value::Array {
                     element: element.clone(),
-                    values,
+                    values: values.into(),
                 });
             }
 
@@ -2086,6 +2309,48 @@ fn pop_dynamic_array(stack: &mut Vec<Value>) -> VmResult<(Type, ArrayValue<Value
         _ => Err(VmErrorKind::InvalidArrayOwnership),
     }
 }
+fn read_array(value: Value, element: &Type, index: Option<i64>, capacity: bool) -> VmResult<Value> {
+    match value {
+        Value::BorrowedFixed {
+            element: actual,
+            values,
+        } if &actual == element => {
+            if capacity {
+                return Err(VmErrorKind::InvalidArrayOwnership);
+            }
+            match index {
+                Some(i) => Ok(values[array_index(i, values.len())?].clone()),
+                None => Ok(Value::Integer(values.len() as i128, IntegerType::I64)),
+            }
+        }
+        Value::DynamicArray {
+            element: actual,
+            storage,
+        } if &actual == element => match index {
+            Some(i) => storage
+                .get(array_index(i, storage.len())?)
+                .map_err(array_error),
+            None => {
+                let n = if capacity {
+                    storage.capacity()
+                } else {
+                    storage.len()
+                };
+                Ok(Value::Integer(n as i128, IntegerType::I64))
+            }
+        },
+        other @ (Value::DynamicArray { .. } | Value::BorrowedFixed { .. }) => {
+            Err(VmErrorKind::TypeMismatch {
+                expected: Type::DynamicArray {
+                    element: Box::new(element.clone()),
+                },
+                actual: other.ty(),
+            })
+        }
+        _ => Err(VmErrorKind::InvalidArrayOwnership),
+    }
+}
+
 fn array_index(index: i64, length: usize) -> VmResult<usize> {
     usize::try_from(index)
         .ok()
@@ -2146,7 +2411,7 @@ fn assign_array_path(
     }
     match current {
         Value::Array { values, .. } => {
-            values[i] = child;
+            std::rc::Rc::make_mut(values)[i] = child;
             Ok(())
         }
         Value::DynamicArray { storage, .. } => storage.set(i, child).map_err(array_error),
@@ -2624,12 +2889,15 @@ mod tests {
             let arguments = crate::runtime::arguments::Arguments::unconfigured();
             let mut input = super::ExecutionInput {
                 trace: None,
+                #[cfg(feature = "sqlite")]
+                database: None,
                 calls: Some(crate::runtime::call::Stack::new(
                     std::num::NonZeroU32::new(limit).unwrap(),
                 )),
                 fail_frame_after: Some(after),
                 stdin: &mut stdin,
                 files: &mut crate::runtime::files::unconfigured(),
+                network: None,
                 processes: None,
                 arguments: &arguments,
             };
@@ -2690,11 +2958,14 @@ mod tests {
             &mut arrays,
             &mut crate::vm::ExecutionInput {
                 trace: None,
+                #[cfg(feature = "sqlite")]
+                database: None,
                 calls: None,
                 #[cfg(test)]
                 fail_frame_after: None,
                 stdin: &mut crate::runtime::input::unconfigured(),
                 files: &mut crate::runtime::files::unconfigured(),
+                network: None,
                 processes: None,
                 arguments: &crate::runtime::arguments::Arguments::unconfigured(),
             },

@@ -12,7 +12,9 @@ pub enum Type {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Module {
+    pub database_element_widths: std::collections::BTreeMap<usize, u64>,
     pub call_limit: Option<std::num::NonZeroU32>,
+    pub has_tcp: bool,
     pub source_functions: Vec<bool>,
     pub argument_limits: crate::runtime::arguments::Limits,
     pub array_heap_limit: Option<u64>,
@@ -105,11 +107,30 @@ pub enum CompareOp {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
+    DatabaseRun {
+        dest: Temp,
+        request: Operand,
+        request_type: usize,
+        outcome_type: usize,
+    },
+    Tcp {
+        dest: Temp,
+        operation: crate::runtime::net::Operation,
+        arguments: Vec<Operand>,
+        outcome_type: usize,
+    },
     ProcessRun {
         dest: Temp,
         request: Operand,
         request_type: usize,
         outcome_type: usize,
+    },
+    ArrayReserve {
+        array: Operand,
+        dest: Temp,
+        element: Type,
+        length: Operand,
+        element_width: u64,
     },
     ArrayAllocate {
         dest: Temp,
@@ -123,13 +144,29 @@ pub enum Instruction {
         array: Operand,
         value: Operand,
     },
+    ArrayOpenSlot {
+        value: Operand,
+    },
     ArrayManage {
         value: Operand,
         retain: bool,
     },
+    ArrayLength {
+        dest: Temp,
+        value: Operand,
+    },
     ArrayReleaseOwner {
         dest: Temp,
         value: Operand,
+    },
+    BorrowFixed {
+        dest: Temp,
+        source: SlotId,
+        length: usize,
+    },
+    ArrayIndexCheck {
+        length: Operand,
+        index: Operand,
     },
     ArrayRangeCheck {
         length: Operand,

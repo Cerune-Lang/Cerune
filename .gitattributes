@@ -2,6 +2,7 @@
 *.rs linguist-language=Rust
 
 tests/fixtures/** text eol=lf
+tests/fixtures/sqlite/*.c -linguist-detectable
 tests/fixtures/dynamic-arrays/c.c -linguist-detectable
 tests/fixtures/dynamic-arrays/*.ll -linguist-detectable
 tests/fixtures/dynamic-arrays/*.ssa -linguist-detectable
@@ -11,6 +12,7 @@ tests/fixtures/dynamic-arrays/nested.stdout -text
 scripts/*.ps1 -linguist-detectable
 scripts/*.sh text eol=lf -linguist-detectable
 scripts/*.cjs text eol=lf -linguist-detectable
+scripts/check-sqlite-generated.py text eol=lf -linguist-detectable
 
 # 検証用言語・補助ツール・出力比較用fixtureは言語集計から外します。
 # linguist-generatedは使わず、観測結果と証明のdiffを表示したままにします。
@@ -62,9 +64,11 @@ src/codegen/c/trace/*.c.inc text eol=lf -linguist-detectable
 experiments/subprocess/llvm_abi/* text eol=lf
 
 src/codegen/llvm/process/*.ll text eol=lf -linguist-detectable
+src/codegen/llvm/database/*.ll text eol=lf -linguist-detectable
 experiments/subprocess/qbe_abi/* text eol=lf
 
-src/codegen/qbe/process/*.ssa text eol=lf -linguist-detectable
+src/codegen/qbe/**/*.ssa text eol=lf -linguist-detectable
+tests/fixtures/sqlite/*.ssa text eol=lf -linguist-detectable
 
 experiments/subprocess/native_abi/* text eol=lf
 
@@ -80,3 +84,6 @@ src/codegen/wat/process/*.wat.inc text eol=lf -linguist-detectable
 # The example lock records the exact UTF-8 library files used on every host.
 examples/project_dependencies/packages/**/*.ceru text eol=lf
 examples/project_dependencies/Cerune.lock text eol=lf
+examples/sqlite/app/checked_packet.ceru text eol=lf
+examples/sqlite/packages/** text eol=lf
+examples/sqlite/Cerune.lock text eol=lf

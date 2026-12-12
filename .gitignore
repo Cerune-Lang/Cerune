@@ -3,8 +3,10 @@
 *.exe
 *.out
 *.ll
+!src/codegen/llvm/**/*.ll
 *.ceir
 *.ssa
+!src/codegen/qbe/**/*.ssa
 *.wat
 *.s
 *.cebc
@@ -13,6 +15,9 @@
 !tests/fixtures/observation/**/expected/**
 # 動的配列の生成過程を比較するAssembly fixture
 !tests/fixtures/dynamic-arrays/*.s
+!tests/fixtures/sqlite/report.c
+!src/codegen/llvm/database/*.ll
+!src/codegen/llvm/process/startup-failure.ll
 
 # Input allocation measurement harness
 !tests/support/input_memory.c

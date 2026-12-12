@@ -248,7 +248,7 @@ fn dynamic_array_operations_and_budget_are_preserved_without_inlining_helpers() 
     assert_eq!(p.functions.len(), hir.function_definitions.len());
     for (f, h) in p.functions.iter().zip(&hir.function_definitions) {
         assert_eq!(
-            (f.id, f.lowering, f.argument_ownership),
+            (f.id, f.lowering, f.argument_ownership.clone()),
             (Some(h.id), h.lowering, h.argument_ownership())
         );
     }

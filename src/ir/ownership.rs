@@ -15,6 +15,8 @@ pub(super) fn lower(program: &mut Program) {
                         | ExprKind::StringFromUtf8Bytes { .. }
                         | ExprKind::ArgumentGet { .. }
                         | ExprKind::ReadLine { .. }
+                        | ExprKind::DatabaseRun { .. }
+                        | ExprKind::Tcp { .. }
                         | ExprKind::ProcessRun { .. }
                         | ExprKind::FileReadText { .. }
                         | ExprKind::FileReadBytes { .. }
@@ -32,6 +34,8 @@ pub(super) fn lower(program: &mut Program) {
                     | ExprKind::StringFromUtf8Bytes { .. }
                     | ExprKind::ArgumentGet { .. }
                     | ExprKind::ReadLine { .. }
+                    | ExprKind::DatabaseRun { .. }
+                    | ExprKind::Tcp { .. }
                     | ExprKind::ProcessRun { .. }
                     | ExprKind::FileReadText { .. }
                     | ExprKind::FileReadBytes { .. }
@@ -83,12 +87,15 @@ pub(super) fn lower(program: &mut Program) {
     for f in &mut program.function_definitions {
         // 利用者の関数は準備済みの所有を受け取ります。入口で再度保持しません。
         // 比較・表示・matchの生成関数は、呼び出し中だけ引数を借ります。
-        l.scopes
-            .push(if f.argument_ownership() == ArgumentOwnership::Owned {
-                f.parameters.clone()
-            } else {
-                vec![]
-            });
+        let ownership = &l.arguments[f.id.0];
+        l.scopes.push(
+            f.parameters
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| !ownership.borrows(*i))
+                .map(|(_, p)| p.clone())
+                .collect(),
+        );
         let mut body = l.body(std::mem::take(&mut f.body));
         l.cleanup(0, &mut body);
         l.scopes.pop();
@@ -128,6 +135,7 @@ impl Lowerer {
         let id = BindingId(self.binding);
         self.binding += 1;
         Parameter {
+            borrow: None,
             id,
             name: format!("$owned{}", id.0),
             ty,
@@ -481,30 +489,32 @@ impl Lowerer {
     fn wrap(&mut self, mut value: Expr) -> Expr {
         let span = value.span;
         let ty = value.ty.clone();
-        let mut captures = Vec::<Parameter>::new();
+        // Capture a fixed-array loan at its source so the helper receives only the view.
+        let mut captures: Vec<(BindingId, Parameter, Expr)> = Vec::new();
         visit_expr(&mut value, &mut |e| {
-            if let ExprKind::Variable { id, name } = &e.kind
-                && !captures.iter().any(|p| p.id == *id)
+            let id = match &e.kind {
+                ExprKind::Variable { id, .. } | ExprKind::BorrowFixed { id, .. } => *id,
+                _ => return,
+            };
+            let parameter = if let Some((_, p, _)) = captures
+                .iter()
+                .find(|(key, p, _)| *key == id && p.ty == e.ty)
             {
-                captures.push(Parameter {
-                    id: *id,
-                    name: name.clone(),
-                    ty: e.ty.clone(),
-                    span: e.span,
-                });
-            }
+                p.clone()
+            } else {
+                let p = self.param(e.ty.clone(), e.span);
+                captures.push((id, p.clone(), e.clone()));
+                p
+            };
+            e.kind = ExprKind::Variable {
+                id: parameter.id,
+                name: parameter.name,
+            };
         });
-        let parameters: Vec<_> = captures
-            .iter()
-            .map(|p| self.param(p.ty.clone(), p.span))
-            .collect();
-        visit_expr(&mut value, &mut |e| {
-            if let ExprKind::Variable { id, name } = &mut e.kind {
-                let i = captures.iter().position(|p| p.id == *id).unwrap();
-                *id = parameters[i].id;
-                *name = parameters[i].name.clone();
-            }
-        });
+        let (parameters, mut arguments): (Vec<_>, Vec<_>) = captures
+            .into_iter()
+            .map(|(_, p, argument)| (p, argument))
+            .unzip();
         let (id, name) = self.function(
             LoweringKind::OwnershipExpression,
             parameters,
@@ -520,7 +530,10 @@ impl Lowerer {
             span,
         ));
         self.functions[id.0 - self.base].body = body;
-        let arguments = captures.iter().map(|p| self.var(p)).collect();
+        for argument in &mut arguments {
+            argument.id = NodeId(self.node);
+            self.node += 1;
+        }
         self.expr(
             ty,
             ExprKind::Call {
@@ -535,7 +548,8 @@ impl Lowerer {
     fn read(&mut self, mut value: Expr, body: &mut Vec<Statement>) -> ReadValue {
         let mut parent = None;
         match &mut value.kind {
-            ExprKind::Variable { .. }
+            ExprKind::BorrowFixed { .. }
+            | ExprKind::Variable { .. }
             | ExprKind::Constant { .. }
             | ExprKind::Boolean(_)
             | ExprKind::String(_)
@@ -601,6 +615,9 @@ impl Lowerer {
                 self.manage(seed.value, false, body);
             }
             return result;
+        }
+        if let ExprKind::ArrayTryPush { source, item } = value.kind {
+            return self.try_push(*source, *item, span, body);
         }
         if let ExprKind::ArrayAppend { source, item } = value.kind {
             let source = self.read(*source, body);
@@ -671,35 +688,43 @@ impl Lowerer {
                 | ExprKind::StringFromUtf8Bytes { .. }
                 | ExprKind::ArgumentGet { .. }
                 | ExprKind::ReadLine { .. }
+                | ExprKind::DatabaseRun { .. }
+                | ExprKind::Tcp { .. }
                 | ExprKind::ProcessRun { .. }
                 | ExprKind::FileReadText { .. }
                 | ExprKind::FileReadBytes { .. }
                 | ExprKind::Array(_)
                 | ExprKind::Construct { base: None, .. }
         );
-        let transfer = match &value.kind {
-            ExprKind::Call { function_id, .. } => {
-                self.arguments[function_id.0] == ArgumentOwnership::Owned
-            }
-            ExprKind::Array(_) | ExprKind::Construct { base: None, .. } => true,
-            _ => false,
-        };
+        #[derive(Clone, Copy)]
+        enum OperandUse {
+            Read,
+            Transfer,
+            TemporaryCopy,
+        }
+        use OperandUse::{Read, TemporaryCopy, Transfer};
         let mut children = vec![];
-        let mut child = |e: &mut Expr, own: bool, this: &mut Self, body: &mut Vec<Statement>| {
-            *e = if own {
-                let owned = this.owned(e.clone(), body);
-                children.push(this.copy(&owned));
-                owned
-            } else {
-                let read = this.read(e.clone(), body);
-                if read.owned {
-                    children.push(this.copy(&read.value));
-                }
-                read.value
+        let mut child =
+            |e: &mut Expr, usage: OperandUse, this: &mut Self, body: &mut Vec<Statement>| {
+                *e = match usage {
+                    Transfer | TemporaryCopy => {
+                        let value = this.owned(e.clone(), body);
+                        children.push((this.copy(&value), usage));
+                        value
+                    }
+                    Read => {
+                        let read = this.read(e.clone(), body);
+                        if read.owned {
+                            children.push((this.copy(&read.value), Read));
+                        }
+                        read.value
+                    }
+                };
             };
-        };
         match &mut value.kind {
-            ExprKind::ArrayLength { value }
+            ExprKind::ArrayCapacity { value }
+            | ExprKind::ArrayLength { value }
+            | ExprKind::DatabaseRun { request: value }
             | ExprKind::ProcessRun { request: value }
             | ExprKind::ArgumentGet { index: value }
             | ExprKind::ReadLine { max_bytes: value }
@@ -707,7 +732,7 @@ impl Lowerer {
             | ExprKind::StringFromUtf8Bytes { bytes: value }
             | ExprKind::ConvertNumeric { value, .. }
             | ExprKind::ConvertInteger { value, .. }
-            | ExprKind::Unary { value, .. } => child(value, false, self, body),
+            | ExprKind::Unary { value, .. } => child(value, Read, self, body),
             ExprKind::StringByteAt {
                 value: left,
                 index: right,
@@ -722,25 +747,48 @@ impl Lowerer {
             }
             | ExprKind::StringConcat { left, right }
             | ExprKind::Binary { left, right, .. } => {
-                child(left, false, self, body);
-                child(right, false, self, body);
+                child(left, Read, self, body);
+                child(right, Read, self, body);
             }
             ExprKind::Construct { base, fields, .. } => {
                 if let Some(base) = base {
-                    child(base, true, self, body);
+                    child(base, TemporaryCopy, self, body);
                 }
                 for f in fields {
-                    child(&mut f.value, true, self, body);
+                    child(
+                        &mut f.value,
+                        if base.is_none() {
+                            Transfer
+                        } else {
+                            TemporaryCopy
+                        },
+                        self,
+                        body,
+                    );
                 }
             }
             ExprKind::Array(values) => {
                 for v in values {
-                    child(v, true, self, body);
+                    child(v, Transfer, self, body);
                 }
             }
-            ExprKind::Call { arguments, .. } => {
+            ExprKind::Tcp { arguments, .. } => {
                 for v in arguments {
-                    child(v, transfer, self, body);
+                    child(v, Read, self, body);
+                }
+            }
+            ExprKind::Call {
+                function_id,
+                arguments,
+                ..
+            } => {
+                for (i, v) in arguments.iter_mut().enumerate() {
+                    let usage = if self.arguments[function_id.0].borrows(i) {
+                        Read
+                    } else {
+                        Transfer
+                    };
+                    child(v, usage, self, body);
                 }
             }
             ExprKind::Let { .. } | ExprKind::Conditional { .. } => {
@@ -754,9 +802,9 @@ impl Lowerer {
             self.manage(v, true, body);
         }
         // 引数や新しい複合値へ渡した所有は、ここで重ねて解放しません。
-        if !transfer {
-            for v in children.into_iter().rev() {
-                self.manage(v, false, body);
+        for (value, usage) in children.into_iter().rev() {
+            if !matches!(usage, Transfer) {
+                self.manage(value, false, body);
             }
         }
         self.var(&p)
@@ -809,12 +857,16 @@ impl Lowerer {
     fn statement(&mut self, mut s: Statement, out: &mut Vec<Statement>) {
         let span = s.span;
         match &mut s.kind {
-            StatementKind::ArrayInitialize { .. }
+            StatementKind::ArrayOpenSlot { .. }
+            | StatementKind::ArrayInitialize { .. }
             | StatementKind::ArrayRetain { .. }
-            | StatementKind::ArrayFree { .. }
-            | StatementKind::ArrayRangeCheck { .. } => {
+            | StatementKind::ArrayFree { .. } => {
                 unreachable!("array storage statements are generated after ownership expansion")
             }
+            // A lexical array loan reads an existing owner. Only the owner's scope releases it.
+            StatementKind::Binding { borrowed: true, .. }
+            | StatementKind::ArrayIndexCheck { .. }
+            | StatementKind::ArrayRangeCheck { .. } => {}
             StatementKind::Binding {
                 id,
                 name,
@@ -824,11 +876,23 @@ impl Lowerer {
             } => {
                 *value = self.wrap(value.clone());
                 self.scopes.last_mut().unwrap().push(Parameter {
+                    borrow: None,
                     id: *id,
                     name: name.clone(),
                     ty: ty.clone(),
                     span,
                 });
+            }
+            StatementKind::Assignment {
+                value:
+                    Expr {
+                        kind: ExprKind::ArrayReserve { total, .. },
+                        ..
+                    },
+                ..
+            } => {
+                // The reservation passes ownership of the existing elements to its result.
+                **total = self.wrap((**total).clone());
             }
             StatementKind::Assignment { target, value } => {
                 let mut old = self.expr(
@@ -908,10 +972,9 @@ impl Lowerer {
                 arguments,
                 ..
             } => {
-                let transfer = self.arguments[function_id.0] == ArgumentOwnership::Owned;
                 let mut owners = vec![];
-                for a in arguments {
-                    *a = if transfer {
+                for (i, a) in arguments.iter_mut().enumerate() {
+                    *a = if !self.arguments[function_id.0].borrows(i) {
                         let evaluated = self.wrap(a.clone());
                         let p = self.bind(evaluated, false, out);
                         self.var(&p)

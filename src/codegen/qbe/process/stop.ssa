@@ -1,0 +1,19 @@
+function $cerune_process_stop(l %text, w %length) {
+@start
+  %positive =w csgtw %length, 0
+  jnz %positive, @bound, @exit
+@bound
+  %fits =w cultw %length, 512
+  jnz %fits, @fit, @truncate
+@fit
+  jmp @write
+@truncate
+  jmp @write
+@write
+  %count =w phi @fit %length, @truncate 511
+@WRITE@
+  jmp @exit
+@exit
+  call $_Exit(w 1)
+  hlt
+}

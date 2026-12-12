@@ -169,6 +169,15 @@ fn executors_match_hir_events_output_and_stops() {
         (values.as_path(), &[][..], true),
         (overflow_max.as_path(), &[][..], false),
         (overflow.as_path(), &[][..], false),
+        (Path::new("examples/runtime_index.ceru"), &[][..], true),
+        (Path::new("examples/runtime_boolean.ceru"), &[][..], true),
+        (Path::new("examples/runtime_slice.ceru"), &[][..], true),
+        (Path::new("examples/runtime_assignment.ceru"), &[][..], true),
+        (Path::new("examples/runtime_float.ceru"), &[][..], true),
+        (Path::new("examples/runtime_arithmetic.ceru"), &[][..], true),
+        (Path::new("examples/runtime_conversion.ceru"), &[][..], true),
+        (Path::new("examples/runtime_conditions.ceru"), &[][..], true),
+        (Path::new("examples/runtime_capture.ceru"), &[][..], true),
         (Path::new("examples/loop_control.ceru"), &[][..], true),
         (Path::new("examples/short_circuit.ceru"), &[][..], true),
         (
@@ -407,7 +416,12 @@ fn check_generated_files(route: Route) {
     let Some(exe) = route.compile(&dir.join("arguments"), src, &[]) else {
         return;
     };
-    let data = ["--cerune-runtime-v1", "--trace", "private-example-argument"];
+    let data = [
+        "--cerune-runtime-v1",
+        "--trace",
+        "--trace-db",
+        "private-example-argument",
+    ];
     let hir_trace = dir.join("hir");
     let reference = run("run", src, Some(&hir_trace), &[&["--"][..], &data].concat());
     let expected = fs::read(hir_trace).unwrap();
@@ -440,6 +454,8 @@ fn check_generated_files(route: Route) {
         );
     }
     for bad in [
+        vec!["--trace-db", "--"],
+        vec!["--trace", "never", "--trace-db", "--trace-db", "--"],
         vec!["--trace-event-limit", "1", "--"],
         vec!["--trace", "never", "--trace-byte-limit", "64", "--"],
         vec!["--trace", "never", "--trace", "other", "--"],

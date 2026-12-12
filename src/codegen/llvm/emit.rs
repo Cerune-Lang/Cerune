@@ -37,7 +37,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     }
 
     if module.array_heap_limit.is_some() {
-        output.push_str("%cerune.array = type { ptr, i64 }\n%cerune.array.owner = type { ptr, i64, i64, i64 }\n");
+        output.push_str("%cerune.array = type { ptr, i64 }\n%cerune.array.owner = type { ptr, i64, i64, i64, i64 }\n");
     }
     for definition in &module.type_definitions {
         write!(
@@ -103,7 +103,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
             .iter()
             .chain(module.functions.iter().flat_map(|f| f.instructions.iter()))
             .any(|i| matches!(i.instruction, Instruction::StringFromUtf8Bytes { .. }));
-        if uses_from_utf8
+        if (uses_from_utf8 || !module.database_element_widths.is_empty())
             && module.uses_strings
             && let Some(str_limit) = module.string_heap_limit
         {
@@ -111,7 +111,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
             output.push_str(
                 "define internal %cerune.string @cerune.string.from.utf8.bytes(%cerune.array %arr, ptr %failure) {\n\
                  entry:\n\
-                 \x20 %len = extractvalue %cerune.array %arr, 1\n\
+                 \x20 %len = call i64 @cerune.array.length(%cerune.array %arr)\n\
                  \x20 %owner = extractvalue %cerune.array %arr, 0\n\
                  \x20 %empty = icmp eq ptr %owner, null\n\
                  \x20 br i1 %empty, label %zero, label %load\n\
@@ -125,6 +125,21 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
                  }\n",
             );
         }
+    } else if module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i.instruction, Instruction::ArrayRangeCheck { .. }))
+    {
+        output.push_str(super::array::RANGE_CHECK);
+    }
+    if module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i.instruction, Instruction::ArrayIndexCheck { .. }))
+    {
+        output.push_str(super::array::INDEX_CHECK);
     }
     if binary_stdout
         && !module.uses_strings
@@ -138,6 +153,15 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     super::input::emit_support(module, &mut output);
     super::files::emit_support(module, &mut output);
     super::process::support(module, &mut output);
+    super::database::support(module, with_trace, &mut output);
+    if module.has_tcp || super::process::used(module) {
+        output.push_str(include_str!("array/bytes.ll"));
+    }
+    if module.has_tcp || super::process::used(module) || !module.database_element_widths.is_empty()
+    {
+        super::process::entry::support(module, &mut output);
+    }
+    super::tcp::support(module, with_trace, &mut output);
     for ty in &array_types {
         emit_array_get(ty, module, &mut output);
         output.push('\n');
@@ -174,6 +198,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
         output.push_str("stdout_error:\n  ret i32 1\nstdout_ready:\n");
     }
 
+    emit_view_storage(&module.instructions, &mut output);
     for slot in &module.slots {
         writeln!(
             output,
@@ -206,7 +231,17 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
         {
             rows.function("call", function, Origin::Synthetic, &mut output);
         }
-        writeln!(output, "  call void @{}()", function_name(function)).unwrap();
+        writeln!(
+            output,
+            "  call void @{}({})",
+            function_name(function),
+            match (!module.database_element_widths.is_empty(), module.has_tcp) {
+                (true, true) => "ptr null, ptr null",
+                (false, false) => "",
+                _ => "ptr null",
+            }
+        )
+        .unwrap();
         super::call::leave(module, function_id, &mut output);
     }
 
@@ -223,8 +258,11 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
         writeln!(
             output,
             "@cerune_trace_v1_files = constant i8 {}\n@cerune_trace_v1_processes = constant i8 {}",
-            u8::from(super::files::used(module)),
-            u8::from(super::process::used(module))
+            crate::codegen::trace::file_options(
+                super::files::used(module),
+                !module.database_element_widths.is_empty()
+            ),
+            u8::from(super::process::used(module)) | (u8::from(module.has_tcp) << 1)
         )
         .unwrap();
         rows.emit(&mut output);
@@ -251,14 +289,24 @@ fn emit_function(
         function_name(function)
     )
     .unwrap();
+    if !module.database_element_widths.is_empty() {
+        output.push_str("ptr %db.caller");
+        if module.has_tcp {
+            output.push_str(", ");
+        }
+    }
+    if module.has_tcp {
+        output.push_str("ptr %tcp.caller");
+    }
     for (index, parameter) in function.parameters.iter().enumerate() {
-        if index > 0 {
+        if module.has_tcp || !module.database_element_widths.is_empty() || index > 0 {
             output.push_str(", ");
         }
         write!(output, "{} %arg{index}", type_name(&parameter.ty, module)).unwrap();
     }
     output.push_str(") {\nentry:\n");
 
+    emit_view_storage(&function.instructions, output);
     for slot in &function.slots {
         writeln!(
             output,
@@ -309,6 +357,16 @@ fn emit_instruction(
             };
             writeln!(output, "  call void @cerune.flush.{}()", node_id.0).unwrap();
         }
+        Instruction::ArrayReserve {
+            dest,
+            array,
+            length,
+            element,
+            element_width,
+        } => {
+            let ty = type_name(element, module);
+            writeln!(output,"  {} = call %cerune.array @cerune.array.reserve(%cerune.array {}, i64 {}, i64 {element_width}, i64 ptrtoint (ptr getelementptr ({ty}, ptr null, i64 1) to i64), ptr {failure})",temp(*dest),operand(*array),operand(*length)).unwrap();
+        }
         Instruction::ArrayAllocate {
             dest,
             element,
@@ -353,6 +411,12 @@ fn emit_instruction(
             writeln!(output, "  {prefix}.next = add i64 {prefix}.index, 1").unwrap();
             writeln!(output, "  store i64 {prefix}.next, ptr {prefix}.count.ptr").unwrap();
         }
+        Instruction::ArrayOpenSlot { value } => writeln!(
+            output,
+            "  call void @cerune.array.open.slot(%cerune.array {})",
+            operand(*value)
+        )
+        .unwrap(),
         Instruction::ArrayManage { value, retain } => {
             writeln!(
                 output,
@@ -366,12 +430,30 @@ fn emit_instruction(
             )
             .unwrap();
         }
+        Instruction::ArrayLength { dest, value } => {
+            writeln!(
+                output,
+                "  {} = call i64 @cerune.array.length(%cerune.array {})",
+                temp(*dest),
+                operand(*value)
+            )
+            .unwrap();
+        }
         Instruction::ArrayReleaseOwner { dest, value } => {
             writeln!(
                 output,
                 "  {} = call i1 @cerune.array.release.owner.last(%cerune.array {})",
                 temp(*dest),
                 operand(*value)
+            )
+            .unwrap();
+        }
+        Instruction::ArrayIndexCheck { length, index } => {
+            writeln!(
+                output,
+                "  call void @cerune.array.check.index(i64 {}, i64 {}, ptr {failure})",
+                operand(*length),
+                operand(*index)
             )
             .unwrap();
         }
@@ -413,6 +495,53 @@ fn emit_instruction(
                 super::arguments::origin_name(origin)
             )
             .unwrap();
+        }
+        Instruction::DatabaseRun {
+            dest,
+            request,
+            request_type,
+            outcome_type,
+        } => {
+            let fallback = super::database::site_name(origin);
+            let caller = if current.is_some() {
+                "%db.caller"
+            } else {
+                "null"
+            };
+            writeln!(output,"  {} = call {} @cerune.db.run.{request_type}.{outcome_type}({} {}, ptr {caller}, ptr {fallback})",temp(*dest),type_name(&Type::Named(*outcome_type),module),type_name(&Type::Named(*request_type),module),operand(*request)).unwrap();
+        }
+        Instruction::Tcp {
+            dest,
+            operation,
+            arguments,
+            outcome_type,
+        } => {
+            use crate::runtime::net::Operation;
+            let name = operand(arguments[0]);
+            let mut count = "0".to_owned();
+            let mut bytes = "zeroinitializer".to_owned();
+            let result = temp(*dest);
+            match operation {
+                Operation::Send => {
+                    bytes = operand(arguments[1]);
+                    count = format!("{result}.count");
+                    writeln!(
+                        output,
+                        "  {count} = call i64 @cerune.array.length(%cerune.array {bytes})"
+                    )
+                    .unwrap();
+                }
+                Operation::Receive | Operation::ReceiveExact => count = operand(arguments[1]),
+                _ => {}
+            }
+            let local = super::tcp::site_name(origin);
+            let caller = if current.is_some() {
+                "%tcp.caller"
+            } else {
+                "null"
+            };
+            writeln!(output,"  {result}.local = icmp eq ptr {caller}, null\n  {result}.site = select i1 {result}.local, ptr {local}, ptr {caller}").unwrap();
+            writeln!(output, "  {result} = call {} @cerune.tcp.run.{outcome_type}(i64 {}, %cerune.string {name}, i64 {count}, %cerune.array {bytes}, ptr {result}.site, ptr {failure}) ; tcp.{}",type_name(&Type::Named(*outcome_type),module),operation.code(),operation.name()).unwrap();
         }
         Instruction::ProcessRun {
             dest,
@@ -595,6 +724,21 @@ fn emit_instruction(
             .unwrap();
         }
 
+        Instruction::BorrowFixed {
+            dest,
+            source,
+            length,
+        } => {
+            let id = dest.0;
+            let backing = &slot_by_id(slots, *source).name;
+            writeln!(output, "  %view.meta.{id} = insertvalue %cerune.array.owner {{ ptr null, i64 1, i64 0, i64 {length}, i64 {length} }}, ptr %cerune_{backing}, 0").unwrap();
+            writeln!(
+                output,
+                "  store %cerune.array.owner %view.meta.{id}, ptr %view.owner.{id}"
+            )
+            .unwrap();
+            writeln!(output, "  {} = insertvalue %cerune.array {{ ptr null, i64 {length} }}, ptr %view.owner.{id}, 0",temp(*dest)).unwrap();
+        }
         Instruction::Load { dest, ty, slot } => {
             writeln!(
                 output,
@@ -715,8 +859,33 @@ fn emit_instruction(
                 function_name(function)
             )
             .unwrap();
+            if !module.database_element_widths.is_empty() {
+                let caller = if module.source_functions[*function_id] {
+                    super::database::site_name(origin)
+                } else if current.is_some() {
+                    "%db.caller".into()
+                } else {
+                    "null".into()
+                };
+                write!(output, "ptr {caller}").unwrap();
+                if module.has_tcp {
+                    output.push_str(", ");
+                }
+            }
+            if module.has_tcp {
+                let caller = if module.source_functions[*function_id]
+                    && matches!(origin, Origin::Source { .. })
+                {
+                    super::tcp::site_name(origin)
+                } else if current.is_some() {
+                    "%tcp.caller".into()
+                } else {
+                    "null".into()
+                };
+                write!(output, "ptr {caller}").unwrap();
+            }
             for (index, (ty, argument)) in arguments.iter().enumerate() {
-                if index > 0 {
+                if module.has_tcp || !module.database_element_widths.is_empty() || index > 0 {
                     output.push_str(", ");
                 }
                 write!(output, "{} {}", type_name(ty, module), operand(*argument)).unwrap();
@@ -820,6 +989,19 @@ fn emit_instruction(
                 temp(*dest),
                 type_name(ty, module),
                 operand(*value),
+            )
+            .unwrap();
+        }
+    }
+}
+
+fn emit_view_storage(instructions: &[super::ir::LocatedInstruction], output: &mut String) {
+    for located in instructions {
+        if let Instruction::BorrowFixed { dest, .. } = located.instruction {
+            writeln!(
+                output,
+                "  %view.owner.{} = alloca %cerune.array.owner",
+                dest.0
             )
             .unwrap();
         }

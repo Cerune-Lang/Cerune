@@ -114,7 +114,14 @@ pub(super) fn stop(
         call(out, "cerune_trace_v1_save");
     }
 }
-pub(super) fn finish(out: &mut NativeProgram, arguments: bool, files: bool, process: bool) {
+pub(super) fn finish(
+    out: &mut NativeProgram,
+    arguments: bool,
+    files: bool,
+    process: bool,
+    database: bool,
+    tcp: bool,
+) {
     // References use SymbolId. Rename the entry and the non-returning exit import
     // without changing the instructions or source map of runtime helpers.
     let entry = if arguments && out.program.target == sashimi_assembler::Target::X86_64PcWindowsMsvc
@@ -128,11 +135,17 @@ pub(super) fn finish(out: &mut NativeProgram, arguments: bool, files: bool, proc
     out.synthetic();
     out.push(EntryKind::Section(Section::ReadOnlyData));
     for (name, used) in [
-        ("cerune_trace_v1_files", files),
-        ("cerune_trace_v1_processes", process),
+        (
+            "cerune_trace_v1_files",
+            crate::codegen::trace::file_options(files, database),
+        ),
+        (
+            "cerune_trace_v1_processes",
+            u8::from(process) | (u8::from(tcp) << 1),
+        ),
     ] {
         out.global_label(name);
-        out.push(EntryKind::Data(vec![u8::from(used)]));
+        out.push(EntryKind::Data(vec![used]));
     }
     let rows = out.trace_rows.take().expect("traced program");
     for (row, id) in rows.entries() {

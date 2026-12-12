@@ -4,6 +4,7 @@ use std::{
 };
 
 mod constants;
+mod slices;
 
 use crate::{
     ast,
@@ -25,7 +26,25 @@ pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let model = semantic::analyze_lowered(&program).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
-    let mut ir = build_with_model(&program, &model).map_err(|e| lowered.context(e))?;
+    let mut ir = lower_typed(&program, &model, lowered, uses)?;
+    super::ownership::lower(&mut ir);
+    Ok(ir)
+}
+
+pub(crate) fn lower_typed(
+    program: &ast::Program,
+    model: &SemanticModel,
+    lowered: crate::generics::Lowered,
+    uses: Vec<crate::array_lengths::LengthUse>,
+) -> Result<Program, Diagnostic> {
+    let mut ir = build_with_model(program, model).map_err(|e| lowered.context(e))?;
+    for (name, origin) in lowered.enum_origins {
+        ir.type_definitions
+            .iter_mut()
+            .find(|d| d.name == name)
+            .unwrap()
+            .generic_origin = Some(origin);
+    }
     for (name, origin) in lowered.origins {
         ir.function_definitions
             .iter_mut()
@@ -39,37 +58,19 @@ pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
             .array_length_uses
             .push(usage.span);
     }
-    super::aggregates::lower(&mut ir);
-    super::ownership::lower(&mut ir);
+    super::aggregates::lower(&mut ir)?;
     Ok(ir)
 }
 
-pub(crate) fn build_with_model(
+pub(crate) fn check_constants(
     program: &ast::Program,
     model: &SemanticModel,
-) -> Result<Program, Diagnostic> {
-    let sources: Vec<_> = program
-        .items
-        .iter()
-        .filter_map(|item| {
-            if let ast::Item::ConstantDefinition(d) = item {
-                Some(d)
-            } else {
-                None
-            }
-        })
-        .collect();
-    let mut builder = Builder {
-        scopes: vec![HashMap::new()],
-        next_binding_id: Cell::new(0),
-        expression_bindings: RefCell::new(Vec::new()),
-        next_node_id: Cell::new(0),
-        current_return_type: None,
-        model,
-        constant_cache: RefCell::new(vec![None; sources.len()]),
-        constant_stack: RefCell::new(Vec::new()),
-        constant_sources: sources,
-    };
+) -> Result<(), Diagnostic> {
+    Builder::new(program, model).prepare_constants()
+}
+
+fn build_with_model(program: &ast::Program, model: &SemanticModel) -> Result<Program, Diagnostic> {
+    let mut builder = Builder::new(program, model);
 
     builder.prepare_constants()?;
     let constant_definitions = builder
@@ -78,13 +79,13 @@ pub(crate) fn build_with_model(
         .iter()
         .map(|value| value.as_ref().unwrap().0.clone())
         .collect();
-    let type_definitions = model
+    builder.type_definitions = model
         .type_definitions
         .iter()
         .map(|definition| builder.build_type_definition(definition))
         .collect::<Result<_, _>>()?;
 
-    let function_definitions = program
+    let mut function_definitions: Vec<_> = program
         .items
         .iter()
         .filter_map(|item| match item {
@@ -109,11 +110,12 @@ pub(crate) fn build_with_model(
         .collect::<Result<Vec<_>, _>>()?;
 
     let statements = statements.into_iter().flatten().collect();
+    function_definitions.extend(builder.slice_helpers.into_inner());
     Ok(Program {
         string_heap_limit: super::DEFAULT_STRING_HEAP_LIMIT,
         array_heap_limit: super::DEFAULT_ARRAY_HEAP_LIMIT,
         constant_definitions,
-        type_definitions,
+        type_definitions: builder.type_definitions,
         function_definitions,
         statements,
     })
@@ -126,6 +128,9 @@ struct ResolvedBinding {
 }
 
 struct Builder<'a> {
+    slice_windows: HashMap<BindingId, Parameter>,
+    slice_helpers: RefCell<Vec<FunctionDefinition>>,
+    type_definitions: Vec<TypeDefinition>,
     constant_sources: Vec<&'a ast::ConstantDefinition>,
     constant_cache: RefCell<Vec<Option<(super::ConstantDefinition, crate::vm::Value)>>>,
     constant_stack: RefCell<Vec<usize>>,
@@ -137,7 +142,35 @@ struct Builder<'a> {
     model: &'a SemanticModel,
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
+    fn new(program: &'a ast::Program, model: &'a SemanticModel) -> Self {
+        let sources: Vec<_> = program
+            .items
+            .iter()
+            .filter_map(|item| {
+                if let ast::Item::ConstantDefinition(d) = item {
+                    Some(d)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        Self {
+            type_definitions: Vec::new(),
+            scopes: vec![HashMap::new()],
+            next_binding_id: Cell::new(0),
+            expression_bindings: RefCell::new(Vec::new()),
+            next_node_id: Cell::new(0),
+            current_return_type: None,
+            model,
+            constant_cache: RefCell::new(vec![None; sources.len()]),
+            constant_stack: RefCell::new(Vec::new()),
+            constant_sources: sources,
+            slice_windows: HashMap::new(),
+            slice_helpers: RefCell::default(),
+        }
+    }
+
     fn build_function(
         &mut self,
         function: &ast::FunctionDefinition,
@@ -160,17 +193,29 @@ impl Builder<'_> {
                     ResolvedBinding {
                         id,
                         info: BindingInfo {
+                            slice_parameter: false,
+                            borrowed_at: None,
                             ty: parameter.ty.clone(),
                             mutable: false,
                         },
                     },
                 );
                 parameters.push(Parameter {
+                    borrow: parameter.borrow,
                     id,
                     name: parameter.name.clone(),
                     ty: ir_type(parameter.ty.clone()),
                     span: parameter.span,
                 });
+                if parameter.borrow.is_some() {
+                    let window = self.slice_parameter(
+                        &format!("$window_{}", id.0),
+                        slices::window_type(),
+                        parameter.span,
+                    );
+                    self.slice_windows.insert(id, window.clone());
+                    parameters.push(window);
+                }
             }
             Ok(FunctionDefinition {
                 lowering: None,
@@ -216,6 +261,7 @@ impl Builder<'_> {
             .collect::<Result<_, Diagnostic>>()?;
 
         Ok(TypeDefinition {
+            generic_origin: None,
             variants: definition.variants.clone(),
             id: TypeId(definition.id.0),
             name: definition.name.clone(),
@@ -229,13 +275,58 @@ impl Builder<'_> {
         for statement in statements {
             if let ast::StmtKind::Block(body) = &statement.kind {
                 result.extend(self.with_scope(|builder| builder.build_statements(body))?);
-            } else if matches!(statement.kind, ast::StmtKind::ForEach { .. }) {
-                let expanded = crate::iteration::expand(statement);
-                result.extend(self.with_scope(|builder| builder.build_statements(&expanded))?);
+            } else if let ast::StmtKind::ForEach {
+                mode, header_span, ..
+            } = &statement.kind
+            {
+                result.extend(self.with_scope(|builder| {
+                    builder.build_iteration(statement, mode, *header_span)
+                })?);
             } else {
                 result.push(self.build_statement(statement)?);
             }
         }
+        Ok(result)
+    }
+
+    fn build_iteration(
+        &mut self,
+        statement: &ast::Stmt,
+        mode: &ast::IterationMode,
+        header: crate::source::Span,
+    ) -> Result<Vec<Statement>, Diagnostic> {
+        let expanded = crate::iteration::expand(statement);
+        let mut result = self.build_statements(&expanded.setup[..1])?;
+        if !matches!(mode, ast::IterationMode::Snapshot) {
+            let StatementKind::Binding {
+                borrowed,
+                id,
+                value,
+                ..
+            } = &mut result[0].kind
+            else {
+                unreachable!("first iteration binding captures the source")
+            };
+            *borrowed = true;
+            if let Some(window) = self.window_for(value).cloned() {
+                self.slice_windows.insert(*id, window);
+            }
+        }
+        result.extend(self.build_statements(&expanded.setup[1..])?);
+        if let Some([length, start, end]) = expanded.range_check {
+            let bindings = self.visible_bindings();
+            let kind = StatementKind::ArrayRangeCheck {
+                length: self.build_expr(&length, None, &bindings)?,
+                start: self.build_expr(&start, None, &bindings)?,
+                end: self.build_expr(&end, None, &bindings)?,
+            };
+            result.push(Statement {
+                id: self.allocate_node_id(),
+                kind,
+                span: header,
+            });
+        }
+        result.push(self.build_statement(&expanded.iteration)?);
         Ok(result)
     }
 
@@ -270,6 +361,8 @@ impl Builder<'_> {
                         ResolvedBinding {
                             id,
                             info: BindingInfo {
+                                slice_parameter: false,
+                                borrowed_at: None,
                                 ty: ty.clone(),
                                 mutable: *mutable,
                             },
@@ -350,7 +443,42 @@ impl Builder<'_> {
                 else {
                     unreachable!("parser only creates call statements from calls")
                 };
-                if matches!(name.as_str(), "$file_write_new" | "$file_write_bytes_new") {
+                if name == "array_reserve" {
+                    let array = self.build_expr(&arguments[0], None, &bindings)?;
+                    let ExprKind::Variable { id, name } = &array.kind else {
+                        unreachable!()
+                    };
+                    let Type::DynamicArray { element } = &array.ty else {
+                        unreachable!()
+                    };
+                    let total = self.build_expr(
+                        &arguments[1],
+                        Some(semantic::Type::Integer(IntegerType::I64)),
+                        &bindings,
+                    )?;
+                    StatementKind::Assignment {
+                        target: AssignmentTarget {
+                            id: *id,
+                            name: name.clone(),
+                            root_ty: array.ty.clone(),
+                            ty: array.ty.clone(),
+                            projections: vec![],
+                        },
+                        value: Expr {
+                            id: self.allocate_node_id(),
+                            span: value.span,
+                            ty: array.ty.clone(),
+                            kind: ExprKind::ArrayReserve {
+                                element_width: super::element_width(
+                                    &self.type_definitions,
+                                    element,
+                                ),
+                                array: Box::new(array),
+                                total: Box::new(total),
+                            },
+                        },
+                    }
+                } else if matches!(name.as_str(), "$file_write_new" | "$file_write_bytes_new") {
                     let file_name =
                         self.build_expr(&arguments[0], Some(semantic::Type::String), &bindings)?;
                     let payload = self.build_expr(&arguments[1], None, &bindings)?;
@@ -466,14 +594,18 @@ impl Builder<'_> {
         })
     }
 
-    // 子プロセス用の一時値を、全ての再帰的な式のstack frameへ積まないよう分けます。
-    fn build_process_run(
+    // Keep the request temporary out of the recursive expression builder frame.
+    fn build_request_run(
         &self,
+        name: &str,
         arguments: &[ast::Expr],
         bindings: &semantic::Bindings,
     ) -> Result<ExprKind, Diagnostic> {
-        Ok(ExprKind::ProcessRun {
-            request: Box::new(self.build_expr(&arguments[0], None, bindings)?),
+        let request = Box::new(self.build_expr(&arguments[0], None, bindings)?);
+        Ok(match name {
+            "$db_run" => ExprKind::DatabaseRun { request },
+            "$process_run" => ExprKind::ProcessRun { request },
+            _ => unreachable!("resolved standard run operation"),
         })
     }
 
@@ -509,6 +641,7 @@ impl Builder<'_> {
             type_name_span,
             base,
             fields,
+            ..
         } = &expr.kind
         else {
             unreachable!("aggregate expression");
@@ -599,6 +732,74 @@ impl Builder<'_> {
         let id = self.allocate_node_id();
         let ty = self.model.type_of_expr_expected(expr, bindings, expected)?;
 
+        // Operator trees can reach the expression depth limit. Keep their recursive frames small.
+        let kind = match &expr.kind {
+            ast::ExprKind::Unary { op, value } => {
+                let is_minimum_literal = if *op == ast::UnaryOp::Negate {
+                    if let ast::ExprKind::Integer(literal) = &value.kind {
+                        let semantic::Type::Integer(integer) = ty else {
+                            unreachable!()
+                        };
+                        semantic::resolve_integer_literal(literal, integer, true, expr.span)?
+                            == integer.minimum()
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+
+                if is_minimum_literal {
+                    let semantic::Type::Integer(integer) = ty else {
+                        unreachable!()
+                    };
+                    ExprKind::Integer(integer.minimum())
+                } else {
+                    ExprKind::Unary {
+                        op: (*op).into(),
+                        value: Box::new(self.build_expr(value, Some(ty.clone()), bindings)?),
+                    }
+                }
+            }
+            ast::ExprKind::Logical { op, left, right } => ExprKind::Logical {
+                op: match op {
+                    ast::LogicalOp::And => super::LogicalOp::And,
+                    ast::LogicalOp::Or => super::LogicalOp::Or,
+                },
+                left: Box::new(self.build_expr(left, Some(semantic::Type::Bool), bindings)?),
+                right: Box::new(self.build_expr(right, Some(semantic::Type::Bool), bindings)?),
+            },
+            ast::ExprKind::Binary { op, left, right } => {
+                let (left_expected, right_expected) = if is_comparison(*op) {
+                    semantic::comparison_operand_types(left, right, bindings, self.model)?
+                } else {
+                    (ty.clone(), ty.clone())
+                };
+
+                ExprKind::Binary {
+                    op: (*op).into(),
+                    left: Box::new(self.build_expr(left, Some(left_expected), bindings)?),
+                    right: Box::new(self.build_expr(right, Some(right_expected), bindings)?),
+                }
+            }
+            _ => return self.build_value(expr, ty, bindings, id),
+        };
+
+        Ok(Expr {
+            id,
+            ty: ir_type(ty),
+            kind,
+            span: expr.span,
+        })
+    }
+
+    fn build_value(
+        &self,
+        expr: &ast::Expr,
+        ty: semantic::Type,
+        bindings: &Bindings,
+        id: NodeId,
+    ) -> Result<Expr, Diagnostic> {
         let kind = match &expr.kind {
             ast::ExprKind::Call {
                 name, arguments, ..
@@ -615,7 +816,20 @@ impl Builder<'_> {
             },
             ast::ExprKind::Call {
                 name, arguments, ..
-            } if name == "$process_run" => self.build_process_run(arguments, bindings)?,
+            } if let Some(operation) = crate::runtime::net::Operation::from_intrinsic(name) => {
+                ExprKind::Tcp {
+                    operation,
+                    arguments: arguments
+                        .iter()
+                        .map(|arg| self.build_expr(arg, None, bindings))
+                        .collect::<Result<_, _>>()?,
+                }
+            }
+            ast::ExprKind::Call {
+                name, arguments, ..
+            } if matches!(name.as_str(), "$db_run" | "$process_run") => {
+                self.build_request_run(name, arguments, bindings)?
+            }
             ast::ExprKind::Call {
                 name, arguments, ..
             } if matches!(name.as_str(), "$file_read_text" | "$file_read_bytes") => {
@@ -646,6 +860,19 @@ impl Builder<'_> {
             },
             ast::ExprKind::Call {
                 name, arguments, ..
+            } if name == "array_try_push" => {
+                let semantic::Type::DynamicArray { element } =
+                    self.model.type_of_expr(&arguments[0], bindings)?
+                else {
+                    unreachable!()
+                };
+                ExprKind::ArrayTryPush {
+                    source: Box::new(self.build_expr(&arguments[0], None, bindings)?),
+                    item: Box::new(self.build_expr(&arguments[1], Some(*element), bindings)?),
+                }
+            }
+            ast::ExprKind::Call {
+                name, arguments, ..
             } if name == "array_append" => {
                 let semantic::Type::DynamicArray { element } = &ty else {
                     unreachable!()
@@ -662,31 +889,24 @@ impl Builder<'_> {
             ast::ExprKind::Call {
                 name, arguments, ..
             } if matches!(name.as_str(), "array_copy" | "array_copy_range") => {
-                ExprKind::ArrayCopy {
-                    value: Box::new(self.build_expr(&arguments[0], None, bindings)?),
-                    range: if name == "array_copy_range" {
-                        Some((
-                            Box::new(self.build_expr(
-                                &arguments[1],
-                                Some(semantic::Type::Integer(IntegerType::I64)),
-                                bindings,
-                            )?),
-                            Box::new(self.build_expr(
-                                &arguments[2],
-                                Some(semantic::Type::Integer(IntegerType::I64)),
-                                bindings,
-                            )?),
-                        ))
-                    } else {
-                        None
-                    },
-                }
+                self.build_slice_copy(arguments, expr.span, bindings)?
             }
             ast::ExprKind::Call {
                 name, arguments, ..
-            } if name == "array_len" => ExprKind::ArrayLength {
+            } if name == "array_capacity" => ExprKind::ArrayCapacity {
                 value: Box::new(self.build_expr(&arguments[0], None, bindings)?),
             },
+            ast::ExprKind::Call {
+                name, arguments, ..
+            } if name == "array_len" => {
+                let source = self.build_expr(&arguments[0], None, bindings)?;
+                match self.window_for(&source) {
+                    Some(window) => self.window_length(window, expr.span).kind,
+                    None => ExprKind::ArrayLength {
+                        value: Box::new(source),
+                    },
+                }
+            }
             ast::ExprKind::Call {
                 name, arguments, ..
             } if name == "byte_len" => ExprKind::StringByteLength {
@@ -742,6 +962,8 @@ impl Builder<'_> {
                 let value = self.build_expr(value, Some(binding_ty.clone()), bindings)?;
                 let binding = self.allocate_binding_id();
                 let info = BindingInfo {
+                    slice_parameter: false,
+                    borrowed_at: None,
                     ty: binding_ty,
                     mutable: false,
                 };
@@ -789,6 +1011,12 @@ impl Builder<'_> {
                         bindings,
                     )?),
                 }
+            }
+            ast::ExprKind::BorrowSlice(_) => {
+                return Err(Diagnostic::new(
+                    "borrowed slice call lowering is not available yet",
+                    expr.span,
+                ));
             }
             ast::ExprKind::GenericCall(_) => unreachable!("generic calls are lowered before IR"),
             ast::ExprKind::Boolean(value) => ExprKind::Boolean(*value),
@@ -871,53 +1099,10 @@ impl Builder<'_> {
                     arguments,
                 }
             }
-            ast::ExprKind::Unary { op, value } => {
-                let is_minimum_literal = if *op == ast::UnaryOp::Negate {
-                    if let ast::ExprKind::Integer(literal) = &value.kind {
-                        let semantic::Type::Integer(integer) = ty else {
-                            unreachable!()
-                        };
-                        semantic::resolve_integer_literal(literal, integer, true, expr.span)?
-                            == integer.minimum()
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                };
-
-                if is_minimum_literal {
-                    let semantic::Type::Integer(integer) = ty else {
-                        unreachable!()
-                    };
-                    ExprKind::Integer(integer.minimum())
-                } else {
-                    ExprKind::Unary {
-                        op: (*op).into(),
-                        value: Box::new(self.build_expr(value, Some(ty.clone()), bindings)?),
-                    }
-                }
-            }
-            ast::ExprKind::Logical { op, left, right } => ExprKind::Logical {
-                op: match op {
-                    ast::LogicalOp::And => super::LogicalOp::And,
-                    ast::LogicalOp::Or => super::LogicalOp::Or,
-                },
-                left: Box::new(self.build_expr(left, Some(semantic::Type::Bool), bindings)?),
-                right: Box::new(self.build_expr(right, Some(semantic::Type::Bool), bindings)?),
-            },
-            ast::ExprKind::Binary { op, left, right } => {
-                let (left_expected, right_expected) = if is_comparison(*op) {
-                    semantic::comparison_operand_types(left, right, bindings, self.model)?
-                } else {
-                    (ty.clone(), ty.clone())
-                };
-
-                ExprKind::Binary {
-                    op: (*op).into(),
-                    left: Box::new(self.build_expr(left, Some(left_expected), bindings)?),
-                    right: Box::new(self.build_expr(right, Some(right_expected), bindings)?),
-                }
+            ast::ExprKind::Unary { .. }
+            | ast::ExprKind::Logical { .. }
+            | ast::ExprKind::Binary { .. } => {
+                unreachable!("operators are built in build_expr")
             }
         };
 
@@ -942,6 +1127,10 @@ impl Builder<'_> {
             Some(semantic::Type::Integer(IntegerType::I64)),
             bindings,
         )?);
+        let index = match self.window_for(&base) {
+            Some(window) => Box::new(self.slice_index(window, *index, span)),
+            None => index,
+        };
         if base.ty != Type::String {
             return Ok(ExprKind::Index { base, index });
         }
@@ -996,14 +1185,27 @@ impl Builder<'_> {
     ) -> Result<(FunctionId, Vec<Expr>), Diagnostic> {
         let semantic_id = self.model.resolve_function_name(name, name_span)?;
         let function = self.model.function_definition(semantic_id);
-        let arguments = arguments
-            .iter()
-            .zip(&function.parameters)
-            .map(|(argument, parameter)| {
-                self.build_expr(argument, Some(parameter.ty.clone()), bindings)
-            })
-            .collect::<Result<_, _>>()?;
-        Ok((FunctionId(semantic_id.0), arguments))
+        let mut lowered = Vec::with_capacity(arguments.len());
+        for (argument, parameter) in arguments.iter().zip(&function.parameters) {
+            if let ast::ExprKind::BorrowSlice(slice) = &argument.kind {
+                let mut source = self.build_expr(&slice.source, None, bindings)?;
+                source.span = argument.span;
+                let window =
+                    self.borrow_window(&source, slice.bounds.as_deref(), argument.span, bindings)?;
+                if let Type::Array { element, length } = source.ty {
+                    let ExprKind::Variable { id, name } = source.kind else {
+                        unreachable!("a fixed slice argument names an array binding")
+                    };
+                    source.ty = Type::DynamicArray { element };
+                    source.kind = ExprKind::BorrowFixed { id, name, length };
+                }
+                lowered.push(source);
+                lowered.push(window);
+            } else {
+                lowered.push(self.build_expr(argument, Some(parameter.ty.clone()), bindings)?);
+            }
+        }
+        Ok((FunctionId(semantic_id.0), lowered))
     }
 
     fn visible_bindings(&self) -> Bindings {
@@ -1080,7 +1282,7 @@ impl From<ast::BinaryOp> for BinaryOp {
     }
 }
 
-fn numeric_type(ty: &Type) -> crate::types::NumericType {
+pub(super) fn numeric_type(ty: &Type) -> crate::types::NumericType {
     use crate::types::NumericType;
     match ty {
         Type::Integer(ty) => NumericType::Integer(*ty),

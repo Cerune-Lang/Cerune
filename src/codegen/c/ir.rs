@@ -13,6 +13,7 @@ pub enum Type {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Module {
+    pub database_element_widths: std::collections::BTreeMap<usize, u64>,
     pub process_target: Option<super::Target>,
     pub call_limit: Option<std::num::NonZeroU32>,
     pub array_heap_limit: Option<u64>,
@@ -26,6 +27,15 @@ pub struct Module {
     pub functions: Vec<Function>,
     pub explicit_main: Option<usize>,
     pub statements: Vec<Statement>,
+}
+
+impl Module {
+    pub(super) fn definition(&self, id: usize) -> &TypeDefinition {
+        self.type_definitions
+            .iter()
+            .find(|d| d.id == id)
+            .expect("C IR type definition")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,9 +89,17 @@ pub enum Statement {
         array: Expr,
         value: Expr,
     },
+    ArrayOpenSlot {
+        value: Expr,
+    },
     ArrayManage {
         value: Expr,
         retain: bool,
+    },
+    ArrayIndexCheck {
+        origin: Origin,
+        length: Expr,
+        index: Expr,
     },
     ArrayRangeCheck {
         origin: Origin,
@@ -194,6 +212,13 @@ impl From<&crate::ir::Expr> for Origin {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
+    DatabaseRun {
+        request: Box<Expr>,
+    },
+    Tcp {
+        operation: crate::runtime::net::Operation,
+        arguments: Vec<Expr>,
+    },
     ProcessRun {
         request: Box<Expr>,
     },
@@ -205,9 +230,17 @@ pub enum ExprKind {
         name: Box<Expr>,
         max_bytes: Box<Expr>,
     },
+    ArrayReserve {
+        array: Box<Expr>,
+        total: Box<Expr>,
+        element_width: u64,
+    },
     ArrayAllocate {
         length: Box<Expr>,
         element_width: u64,
+    },
+    ArrayCapacity {
+        value: Box<Expr>,
     },
     ArrayReleaseOwner {
         value: Box<Expr>,
@@ -270,6 +303,10 @@ pub enum ExprKind {
     Float {
         text: String,
         suffix_f32: bool,
+    },
+    BorrowFixed {
+        name: String,
+        length: usize,
     },
     Variable(String),
     Construct {

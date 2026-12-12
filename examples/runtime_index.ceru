@@ -1,0 +1,17 @@
+import "std:runtime" as rt;
+
+fn show(result: rt::result::Result<i64, rt::Stop>) -> void {
+    match result {
+        rt::result::Result::<i64, rt::Stop>::Ok { value: n } => { print(n); },
+        rt::result::Result::<i64, rt::Stop>::Err { error: e } => { print(e.code); },
+    }
+}
+
+fixed: [i64; 2] = [10, 20];
+mut values: [i64] = array_copy(fixed);
+show(rt::attempt::<i64>(fixed[-1]));
+show(rt::attempt::<i64>(values[1]));
+show(rt::attempt::<i64>(values[array_len(values)]));
+values[1] = 30;
+print(values);
+print(fixed);

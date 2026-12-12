@@ -46,9 +46,11 @@ impl ExecutionError {
                 function.instructions.as_slice()
             });
 
-        let origin = instructions
-            .get(vm_error.instruction_index())
-            .map(|instruction| instruction.origin);
+        let origin = vm_error.source_override.as_deref().copied().or_else(|| {
+            instructions
+                .get(vm_error.instruction_index())
+                .map(|instruction| instruction.origin)
+        });
 
         Self {
             vm_error: Box::new(vm_error),
@@ -328,9 +330,37 @@ pub fn run_bytecode_connected<
     processes: Option<(&mut runtime::process::Processes<P>, usize)>,
     options: runtime::RunOptions,
 ) -> (Result<(), ExecutionError>, Option<runtime::trace::Trace>) {
-    let (result, mut trace) = vm::run_connected(
-        bytecode, input, output, files, arguments, processes, options,
-    );
+    run_bytecode_with_resources(
+        bytecode,
+        input,
+        output,
+        runtime::RunResources::new(files, arguments, processes),
+        options,
+    )
+}
+
+pub fn run_bytecode_with_resources<
+    R: std::io::Read,
+    W: std::io::Write,
+    B: runtime::files::Backend,
+    P: runtime::process::Backend,
+>(
+    bytecode: &bytecode::BytecodeProgram,
+    input: &mut runtime::input::Input<R>,
+    output: &mut runtime::output::Output<W>,
+    resources: runtime::RunResources<'_, B, P>,
+    options: runtime::RunOptions,
+) -> (Result<(), ExecutionError>, Option<runtime::trace::Trace>) {
+    finish_bytecode_run(
+        bytecode,
+        vm::run_connected(bytecode, input, output, resources, options),
+    )
+}
+
+fn finish_bytecode_run(
+    bytecode: &bytecode::BytecodeProgram,
+    (result, mut trace): (Result<(), vm::VmError>, Option<runtime::trace::Trace>),
+) -> (Result<(), ExecutionError>, Option<runtime::trace::Trace>) {
     let result = result.map_err(|err| ExecutionError::from_vm_error(bytecode, err));
     if let Some(trace) = &mut trace
         && let Err(error) = &result

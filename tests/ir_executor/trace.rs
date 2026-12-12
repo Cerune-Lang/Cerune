@@ -39,7 +39,9 @@ fn recursive_example_records_the_executed_path() {
                 )
             }
             Event::Branch { taken, site } => (if taken { "true" } else { "false" }, site),
-            Event::Stop(_) => panic!("unexpected stop"),
+            Event::Stop(_) | Event::Database(_) | Event::Tcp(_) => {
+                panic!("unexpected event in factorial: {event:?}")
+            }
         };
         assert!(site.node.is_some());
         seen.push((kind, &source[site.span.start()..site.span.end()]));

@@ -44,6 +44,66 @@ fn run(w: &Workspace, cases: &str, grant: &str) -> std::process::Output {
 }
 
 #[test]
+fn worker_rejects_changed_inputs_before_running_the_loaded_program() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    w.put("src/main.ceru", "fn main() -> void { print(1); }");
+    let out = run(&w, &case("first", "hir", "1\\n"), ".");
+    assert!(out.status.success(), "{out:?}");
+    let suite: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let inputs = serde_json::json!({
+        "test_plan_sha256": suite["plan_sha256"],
+        "source_sha256": suite["tests"]["first"]["result"]["source_sha256"],
+        "dependency_lock_sha256": null
+    });
+    assert!(inputs["source_sha256"].is_string());
+    let worker = |expected: &Value| {
+        let out = w.cli(
+            "project",
+            Path::new("test"),
+            &[
+                "--case-worker",
+                "--manifest",
+                "Cerune.toml",
+                "--tests",
+                "tests.toml",
+                "--allow-read",
+                ".",
+                "first",
+                "hir",
+                &expected.to_string(),
+            ],
+        );
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    assert_eq!(worker(&inputs)["status"], "PASS");
+    let mut other_lock = inputs.clone();
+    other_lock["dependency_lock_sha256"] = "a".repeat(64).into();
+    let lock_error = worker(&other_lock);
+    assert_eq!(lock_error["status"], "ERROR");
+    assert!(lock_error["stdout_bytes"].is_null());
+    assert!(
+        lock_error["diagnostic"]
+            .as_str()
+            .unwrap()
+            .contains("dependency lock changed")
+    );
+    w.put("src/main.ceru", "fn main() -> void { print(999); }");
+    let result = worker(&inputs);
+    assert_eq!(result["status"], "ERROR");
+    assert!(result["stdout_bytes"].is_null());
+    assert!(result["termination"].is_null());
+    assert!(
+        result["diagnostic"]
+            .as_str()
+            .unwrap()
+            .contains("different sources")
+    );
+    assert!(!result.to_string().contains("999);"));
+}
+
+#[test]
 fn registered_routes_read_the_same_bytes_and_argument() {
     let w = Workspace::new();
     w.put("Cerune.toml", PROJECT);
@@ -103,10 +163,8 @@ fn stop_requires_exact_reason_source_location_and_prior_output() {
         r#"import "math.ceru" as math;
 fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
     );
-    w.put(
-        "src/math.ceru",
-        "pub fn divide(n: i64) -> i64 {\r\n    return 7 / n;\r\n}",
-    );
+    let math = "pub fn divide(n: i64) -> i64 {\r\n    return 7 / n;\r\n}";
+    w.put("src/math.ceru", math);
     let mut cases =
         stop_case("all", "hir").replace("route=\"hir\"", r#"routes=["hir","mir","ssa","vm"]"#);
     for (name, from, to) in [
@@ -132,6 +190,12 @@ fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
     assert_eq!(runs.len(), 4);
     for run in runs {
         assert_eq!(run["result"]["status"], "PASS", "{run}");
+        let origin = &run["result"]["stop_origin"];
+        assert!(origin["node_id"].is_u64() && origin["source_id"].is_u64());
+        let start = math.find("7 / n").unwrap();
+        assert_eq!(origin["byte_start"], start);
+        assert_eq!(origin["byte_end"], start + "7 / n".len());
+        assert_eq!(origin, &runs[0]["result"]["stop_origin"]);
         assert_eq!(run["result"]["stop"], matched["expected_stop"]);
         assert_eq!(run["result"]["stdout_bytes"], 7);
     }

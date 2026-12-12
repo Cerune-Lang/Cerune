@@ -1,0 +1,29 @@
+import "std:runtime" as rt;
+
+fn column(index: i64) -> i64 {
+    print("column");
+    return index;
+}
+
+fn replacement(divisor: i64) -> i64 {
+    print("value");
+    return 24 / divisor;
+}
+
+fn update(row: i64, col: i64, divisor: i64) -> i64 {
+    mut rows: [[i64; 2]] = array_copy([[1, 2], [3, 4]]);
+    rows[row][column(col)] = replacement(divisor);
+    return rows[0][1];
+}
+
+fn show(result: rt::result::Result<i64, rt::Stop>) -> void {
+    match result {
+        rt::result::Result::<i64, rt::Stop>::Ok { value: n } => { print(n); },
+        rt::result::Result::<i64, rt::Stop>::Err { error: e } => { print(e.code); },
+    }
+}
+
+show(rt::attempt::<i64>(update(2, 0, 0)));
+show(rt::attempt::<i64>(update(0, -1, 0)));
+show(rt::attempt::<i64>(update(0, 1, 0)));
+show(rt::attempt::<i64>(update(0, 1, 3)));

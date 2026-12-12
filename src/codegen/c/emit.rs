@@ -6,8 +6,10 @@ pub fn emit(module: &Module) -> String {
 }
 
 struct Emission<'a> {
+    tcp: bool,
     module: &'a Module,
     trace: bool,
+    database: bool,
 }
 
 impl std::ops::Deref for Emission<'_> {
@@ -18,10 +20,17 @@ impl std::ops::Deref for Emission<'_> {
 }
 
 pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
-    let emission = Emission { module, trace };
+    let support = required_support(module);
+    let database = !support.databases.is_empty();
+    let tcp = !support.tcp.is_empty();
+    let emission = Emission {
+        module,
+        trace,
+        database,
+        tcp,
+    };
     let module = &emission;
     let mut output = String::new();
-    let support = required_support(module);
     let binary_files = support.binary_files;
     let files = support.files;
     let processes = !support.processes.is_empty();
@@ -55,7 +64,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         output.push_str("#include <stdlib.h>\n#include <signal.h>\n");
     }
     let reads = support.input;
-    let arguments = support.arguments || files || processes;
+    let arguments = support.arguments || files || processes || database || tcp;
     let writes = super::output::used(module);
     let strings = module.uses_strings || support.strings || super::string::uses_type(module);
     if !support.conversions.is_empty() || support.nonfinite {
@@ -68,10 +77,10 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
 
     output.push_str("#include <stdint.h>\n");
     if module.array_heap_limit.is_some() {
-        output.push_str("#include <stddef.h>\n#include <assert.h>\n");
+        output.push_str("#include <stddef.h>\n#include <string.h>\n#include <assert.h>\n");
     }
     output.push_str("#include <stdio.h>\n");
-    if strings {
+    if strings && module.array_heap_limit.is_none() {
         output.push_str("#include <stddef.h>\n#include <string.h>\n");
     }
     if writes || strings || module.array_heap_limit.is_some() {
@@ -107,7 +116,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     }
     let string_byte_at = support.string_byte_at;
     let string_from_utf8 = support.string_from_utf8;
-    emit_i64_operation_support(support, &mut output);
+    emit_i64_operation_support(&support, &mut output);
     if strings {
         output.push_str(super::string::SUPPORT);
         if string_byte_at {
@@ -144,17 +153,19 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     }
     if let Some(limit) = module.array_heap_limit {
         output.push_str(&super::array::support(limit));
-        if string_from_utf8
+        if (string_from_utf8 || database)
             && strings
             && let Some(str_limit) = module.string_heap_limit
         {
             output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
             output.push_str(
                 "static cerune_string cerune_string_from_utf8_bytes(cerune_dynamic_array arr, const char *origin) {\n\
-                 \x20   return cerune_string_from_raw_bytes(arr.owner ? arr.owner->data : NULL, arr.length, origin);\n\
+                 \x20   return cerune_string_from_raw_bytes(arr.owner ? arr.owner->data : NULL, cerune_array_length(arr), origin);\n\
                  }\n",
             );
         }
+    } else if support.array_range_check {
+        output.push_str(super::array::RANGE_CHECK);
     }
     if binary_files {
         output.push_str(super::files::BINARY);
@@ -204,6 +215,16 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
             emit_dynamic_array_access(element, module, &mut output);
         }
     }
+    if database {
+        output.push_str(&super::database::support(
+            module,
+            &support.databases,
+            module.trace,
+        ));
+    }
+    if tcp {
+        output.push_str(&super::tcp::support(module, &support.tcp, module.trace));
+    }
     if processes {
         output.push_str(&super::process::support(module, &process_types));
     }
@@ -244,6 +265,12 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     } else {
         "int main(void) {\n"
     });
+    if database {
+        output.push_str("    const cerune_db_site *cerune_db_caller = NULL;\n");
+    }
+    if tcp {
+        output.push_str("    const cerune_tcp_site *cerune_tcp_caller = NULL;\n");
+    }
     if writes || strings || module.array_heap_limit.is_some() {
         // WindowsのテキストモードによるLFの書き換えを防ぎ、VMと同じバイトを出力します。
         output.push_str("#ifdef _WIN32\n    if (_setmode(_fileno(stdout), _O_BINARY) == -1) {\n        fputs(\"cerune: cannot set stdout to binary mode\\n\", stderr);\n        return 1;\n    }\n#endif\n");
@@ -272,7 +299,11 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         }
         output.push_str("    ");
         output.push_str(&function_name(function.id, &function.name));
-        output.push_str("();\n");
+        output.push_str(match (database, tcp) {
+            (true, true) => "(NULL, NULL);\n",
+            (false, false) => "();\n",
+            _ => "(NULL);\n",
+        });
         if module.call_limit.is_some() && function.source_function {
             output.push_str("    cerune_call_leave();\n");
         }
@@ -285,8 +316,8 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     output.push_str("}\n");
 
     if arguments {
-        let entry = if processes {
-            super::process::entry(files)
+        let entry = if processes || tcp || database {
+            super::runtime_entry::emit(files, processes, tcp, database)
         } else if files {
             super::files::entry()
         } else {
@@ -305,9 +336,10 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     if module.trace {
         writeln!(
             output,
-            "#define CERUNE_HAS_FILE_ROOT {}\n#define CERUNE_HAS_PROCESS_CONFIG {}",
+            "#define CERUNE_HAS_TCP_TRACE 1\n#define CERUNE_HAS_DATABASE_TRACE 1\n#define CERUNE_HAS_DATABASE_CONFIG {}\n#define CERUNE_HAS_FILE_ROOT {}\n#define CERUNE_HAS_PROCESS_CONFIG {}\n#define CERUNE_HAS_TCP_CONFIG {}",
+            u8::from(database),
             u8::from(files),
-            u8::from(processes)
+            u8::from(processes), u8::from(tcp)
         )
         .unwrap();
         output.push_str(&crate::codegen::trace::ENTRY.replace(
@@ -322,7 +354,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     output
 }
 
-fn emit_function_signature(function: &super::ir::Function, module: &Module, output: &mut String) {
+fn emit_function_signature(function: &super::ir::Function, module: &Emission, output: &mut String) {
     output.push_str(
         &function
             .return_type
@@ -332,7 +364,19 @@ fn emit_function_signature(function: &super::ir::Function, module: &Module, outp
     output.push(' ');
     output.push_str(&function_name(function.id, &function.name));
     output.push('(');
-    if function.parameters.is_empty() {
+    if module.database {
+        output.push_str("const cerune_db_site *cerune_db_caller");
+        if module.tcp || !function.parameters.is_empty() {
+            output.push_str(", ");
+        }
+    }
+    if module.tcp {
+        output.push_str("const cerune_tcp_site *cerune_tcp_caller");
+        if !function.parameters.is_empty() {
+            output.push_str(", ");
+        }
+    }
+    if function.parameters.is_empty() && !module.database && !module.tcp {
         output.push_str("void");
     } else {
         for (index, parameter) in function.parameters.iter().enumerate() {
@@ -415,8 +459,13 @@ fn emit_statement(
             )
             .unwrap();
             emit_expr(value, module, output);
-            writeln!(output, ";\n{prefix}    assert(array.owner && array.owner->references && array.owner->initialized < array.length);").unwrap();
+            writeln!(output, ";\n{prefix}    assert(array.owner && array.owner->references && array.owner->initialized < array.owner->length);").unwrap();
             writeln!(output, "{prefix}    (({} *)array.owner->data)[array.owner->initialized++] = value;\n{prefix}}}", c_type(&value.ty, module)).unwrap();
+        }
+        Statement::ArrayOpenSlot { value } => {
+            write!(output, "{prefix}cerune_array_open_slot(").unwrap();
+            emit_expr(value, module, output);
+            output.push_str(");\n");
         }
         Statement::ArrayManage { value, retain } => {
             write!(
@@ -431,6 +480,21 @@ fn emit_statement(
             .unwrap();
             emit_expr(value, module, output);
             output.push_str(");\n");
+        }
+        Statement::ArrayIndexCheck {
+            origin,
+            length,
+            index,
+        } => {
+            writeln!(output, "{prefix}{{").unwrap();
+            for (name, value) in [("length", length), ("index", index)] {
+                write!(output, "{prefix}    int64_t {name} = ").unwrap();
+                emit_expr(value, module, output);
+                output.push_str(";\n");
+            }
+            write!(output, "{prefix}    if (index < 0 || index >= length) cerune_runtime_fail(\"array-index-out-of-bounds\"").unwrap();
+            super::failure::argument(*origin, output);
+            writeln!(output, ");\n{prefix}}}").unwrap();
         }
         Statement::ArrayRangeCheck {
             origin,
@@ -594,7 +658,14 @@ fn emit_statement(
                 .unwrap();
                 output.push_str(&prefix);
             }
-            emit_call(*function_id, function_name, arguments, module, output);
+            emit_call(
+                *function_id,
+                function_name,
+                arguments,
+                *origin,
+                module,
+                output,
+            );
             output.push_str(";\n");
             if counted {
                 writeln!(output, "{prefix}cerune_call_leave();").unwrap();
@@ -787,6 +858,27 @@ fn emit_output(
 
 fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
     match &expr.kind {
+        ExprKind::ArrayReserve {
+            array,
+            total,
+            element_width,
+        } => {
+            let Type::DynamicArray { element } = &expr.ty else {
+                unreachable!()
+            };
+            output.push_str("cerune_array_reserve(");
+            emit_expr(array, module, output);
+            output.push_str(", ");
+            emit_expr(total, module, output);
+            write!(
+                output,
+                ", UINT64_C({element_width}), sizeof({})",
+                c_type(element, module)
+            )
+            .unwrap();
+            super::failure::argument(expr.origin, output);
+            output.push(')');
+        }
         ExprKind::ArrayAllocate {
             length,
             element_width,
@@ -805,6 +897,11 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
             super::failure::argument(expr.origin, output);
             output.push(')');
         }
+        ExprKind::ArrayCapacity { value } => {
+            output.push_str("cerune_array_capacity(");
+            emit_expr(value, module, output);
+            output.push(')');
+        }
         ExprKind::ArrayReleaseOwner { value } => {
             output.push_str("cerune_array_release_owner_last(");
             emit_expr(value, module, output);
@@ -817,9 +914,9 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
                 emit_expr(value, module, output);
                 write!(output, "), INT64_C({length}))").unwrap();
             } else {
-                output.push('(');
+                output.push_str("cerune_array_length(");
                 emit_expr(value, module, output);
-                output.push_str(").length");
+                output.push(')');
             }
         }
         ExprKind::ArgumentCount => {
@@ -843,6 +940,48 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
             emit_expr(name, module, output);
             output.push_str(", ");
             emit_expr(max_bytes, module, output);
+            super::failure::argument(expr.origin, output);
+            output.push(')');
+        }
+        ExprKind::DatabaseRun { request } => {
+            let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {
+                unreachable!()
+            };
+            write!(output, "cerune_db_run_{a}_{b}(").unwrap();
+            emit_expr(request, module, output);
+            output.push_str(", cerune_db_caller ? cerune_db_caller : ");
+            super::database::site(expr.origin, output);
+            output.push(')');
+        }
+        ExprKind::Tcp {
+            operation,
+            arguments,
+        } => {
+            use crate::runtime::net::Operation;
+            let Type::Named(id) = expr.ty else {
+                unreachable!()
+            };
+            write!(
+                output,
+                "cerune_tcp_run_{id}(CERUNE_TCP_{}, ",
+                operation.name().to_ascii_uppercase()
+            )
+            .unwrap();
+            emit_expr(&arguments[0], module, output);
+            output.push_str(", ");
+            match operation {
+                Operation::Send => {
+                    output.push_str("0, ");
+                    emit_expr(&arguments[1], module, output);
+                }
+                Operation::Receive | Operation::ReceiveExact => {
+                    emit_expr(&arguments[1], module, output);
+                    output.push_str(", (cerune_dynamic_array){0}");
+                }
+                _ => output.push_str("0, (cerune_dynamic_array){0}"),
+            }
+            output.push_str(", cerune_tcp_caller ? cerune_tcp_caller : ");
+            super::tcp::site(expr.origin, output);
             super::failure::argument(expr.origin, output);
             output.push(')');
         }
@@ -971,6 +1110,9 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
             }
         }
 
+        ExprKind::BorrowFixed { name, length } => {
+            write!(output, "(cerune_dynamic_array){{ &(cerune_array_owner){{ .data = cerune_{name}.items, .references = 1, .initialized = {length}, .length = {length} }}, {length} }}").unwrap();
+        }
         ExprKind::Variable(name) => {
             output.push_str("cerune_");
             output.push_str(name);
@@ -1064,10 +1206,24 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
                     .unwrap();
                 }
                 write!(output, ", _cerune_eval_{id} = ").unwrap();
-                emit_call(*function_id, function_name, arguments, module, output);
+                emit_call(
+                    *function_id,
+                    function_name,
+                    arguments,
+                    expr.origin,
+                    module,
+                    output,
+                );
                 write!(output, ", cerune_call_leave(), _cerune_eval_{id})").unwrap();
             } else {
-                emit_call(*function_id, function_name, arguments, module, output);
+                emit_call(
+                    *function_id,
+                    function_name,
+                    arguments,
+                    expr.origin,
+                    module,
+                    output,
+                );
             }
         }
 
@@ -1179,9 +1335,12 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
 
 #[derive(Clone, Default)]
 struct RuntimeSupport {
+    databases: Vec<(usize, usize)>,
+    tcp: Vec<usize>,
     processes: Vec<(usize, usize)>,
     files: bool,
     binary_files: bool,
+    array_range_check: bool,
     arguments: bool,
     input: bool,
     string_byte_at: bool,
@@ -1225,6 +1384,26 @@ impl RuntimeSupport {
                 self.string_from_utf8 = true;
                 self.include_expr(bytes);
             }
+            ExprKind::DatabaseRun { request } => {
+                let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {
+                    unreachable!()
+                };
+                if !self.databases.contains(&(*a, *b)) {
+                    self.databases.push((*a, *b));
+                }
+                self.include_expr(request);
+            }
+            ExprKind::Tcp { arguments, .. } => {
+                let Type::Named(id) = expr.ty else {
+                    unreachable!()
+                };
+                if !self.tcp.contains(&id) {
+                    self.tcp.push(id);
+                }
+                for arg in arguments {
+                    self.include_expr(arg);
+                }
+            }
             ExprKind::ProcessRun { request } => {
                 let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {
                     unreachable!()
@@ -1250,8 +1429,13 @@ impl RuntimeSupport {
                 self.input = true;
                 self.include_expr(max_bytes);
             }
+            ExprKind::ArrayReserve { array, total, .. } => {
+                self.include_expr(array);
+                self.include_expr(total);
+            }
             ExprKind::ArrayAllocate { length: value, .. }
             | ExprKind::ArrayReleaseOwner { value }
+            | ExprKind::ArrayCapacity { value }
             | ExprKind::ArrayLength { value, .. }
             | ExprKind::StringByteLength { value } => self.include_expr(value),
             ExprKind::Sequence { bindings, value } => {
@@ -1345,6 +1529,7 @@ impl RuntimeSupport {
             | ExprKind::Temporary(_)
             | ExprKind::Integer(_)
             | ExprKind::Float { .. }
+            | ExprKind::BorrowFixed { .. }
             | ExprKind::Variable(_) => {}
         }
     }
@@ -1374,14 +1559,20 @@ impl RuntimeSupport {
                 self.include_expr(array);
                 self.include_expr(value);
             }
+            Statement::ArrayIndexCheck { length, index, .. } => {
+                self.include_expr(length);
+                self.include_expr(index);
+            }
             Statement::ArrayRangeCheck {
                 length, start, end, ..
             } => {
+                self.array_range_check = true;
                 for value in [length, start, end] {
                     self.include_expr(value);
                 }
             }
-            Statement::ArrayManage { value, .. }
+            Statement::ArrayOpenSlot { value }
+            | Statement::ArrayManage { value, .. }
             | Statement::Binding { value, .. }
             | Statement::StringManage { value, .. }
             | Statement::Write { value, .. }
@@ -1469,7 +1660,7 @@ fn required_support(module: &Module) -> RuntimeSupport {
     operations
 }
 
-fn emit_i64_operation_support(operations: RuntimeSupport, output: &mut String) {
+fn emit_i64_operation_support(operations: &RuntimeSupport, output: &mut String) {
     for &conversion in &operations.conversions {
         super::conversion::emit_support(conversion, output);
     }
@@ -1539,11 +1730,32 @@ fn emit_call(
     function_id: usize,
     name: &str,
     arguments: &[Expr],
+    origin: super::ir::Origin,
     module: &Emission<'_>,
     output: &mut String,
 ) {
     output.push_str(&function_name(function_id, name));
     output.push('(');
+    if module.database {
+        if module.functions[function_id].source_function {
+            super::database::site(origin, output);
+        } else {
+            output.push_str("cerune_db_caller");
+        }
+        if module.tcp || !arguments.is_empty() {
+            output.push_str(", ");
+        }
+    }
+    if module.tcp {
+        if module.functions[function_id].source_function {
+            super::tcp::site(origin, output);
+        } else {
+            output.push_str("cerune_tcp_caller");
+        }
+        if !arguments.is_empty() {
+            output.push_str(", ");
+        }
+    }
     for (index, argument) in arguments.iter().enumerate() {
         if index > 0 {
             output.push_str(", ");
@@ -1720,8 +1932,10 @@ fn statement_uses_bool(statement: &Statement) -> bool {
         Statement::ArrayInitialize { array, value } => {
             array.ty == Type::Bool || value.ty == Type::Bool
         }
-        Statement::ArrayRangeCheck { .. } => false,
-        Statement::ArrayManage { value, .. } => value.ty == Type::Bool,
+        Statement::ArrayIndexCheck { .. } | Statement::ArrayRangeCheck { .. } => false,
+        Statement::ArrayOpenSlot { value } | Statement::ArrayManage { value, .. } => {
+            value.ty == Type::Bool
+        }
         Statement::Binding { ty, value, .. } => *ty == Type::Bool || value.ty == Type::Bool,
         Statement::StringManage { value, .. }
         | Statement::Assignment { value, .. }
@@ -1774,13 +1988,13 @@ fn emit_dynamic_array_access(element: &Type, module: &Module, output: &mut Strin
     writeln!(
         output,
         r#"static {ty} {get}(cerune_dynamic_array value, int64_t index, const char *origin) {{
-    if (index < 0 || index >= value.length)
+    if (index < 0 || index >= cerune_array_length(value))
         cerune_runtime_fail("array-index-out-of-bounds", origin);
     assert(value.owner && index < value.owner->initialized);
     return (({ty} *)value.owner->data)[index];
 }}
 static {ty} *{at}(cerune_dynamic_array *value, int64_t index, const char *origin) {{
-    if (index < 0 || index >= value->length)
+    if (index < 0 || index >= cerune_array_length(*value))
         cerune_runtime_fail("array-index-out-of-bounds", origin);
     assert(value->owner && index < value->owner->initialized);
     return &(({ty} *)value->owner->data)[index];

@@ -1,0 +1,24 @@
+import "std:net::tcp" as tcp;
+import "std:net::tcp::server" as server;
+
+fn serve_one() -> void {
+    peer: = server::accept("inbox");
+    if (peer.status != tcp::Status::Ok {}) { print(peer.status); return; }
+
+    request: = tcp::receive_exact("inbox", 4u64);
+    if (request.status == tcp::Status::Ok {}) {
+        reply: = tcp::send("inbox", request.bytes);
+        print(reply.transferred);
+    } else { print(request.status); }
+    print(tcp::disconnect("inbox").status);
+}
+
+fn main() -> void {
+    opened: = server::listen("inbox");
+    if (opened.status != tcp::Status::Ok {}) { print(opened.status); return; }
+    print("listening");
+    flush();
+    serve_one();
+    serve_one();
+    print(server::close_listener("inbox").status);
+}

@@ -13,15 +13,13 @@ impl<T: Clone> ArrayHeap<T> {
         &mut self,
         array: &ArrayValue<T>,
         bytes: &[u8],
-        from_byte: impl FnMut(u8) -> T,
+        mut from_byte: impl FnMut(u8) -> T,
     ) {
-        self.validate(array)
-            .expect("reserved array belongs to this heap");
-        let mut storage = array.storage.borrow_mut();
-        assert!(storage.alive && storage.owners == 1 && storage.values.is_empty());
-        assert!(bytes.len() <= storage.length);
-        storage.values.extend(bytes.iter().copied().map(from_byte));
-        storage.length = bytes.len();
+        assert_eq!(array.len(), 0);
+        let fits = self
+            .extend_reserved(array, bytes, |b| from_byte(*b))
+            .expect("publishing a uniquely owned byte array");
+        assert!(fits, "byte result exceeded its reservation");
     }
     pub(crate) fn reserve_byte_outputs(
         &mut self,
@@ -29,8 +27,8 @@ impl<T: Clone> ArrayHeap<T> {
         stderr: u64,
     ) -> Result<ReservedByteOutputs<'_, T>> {
         // u8も共通の配列格納表現では64ビットです。転送bufferの使用量とは別です。
-        let first = self.allocate(stdout, 8)?;
-        let second = match self.allocate(stderr, 8) {
+        let first = self.reserve(None, stdout, 8)?;
+        let second = match self.reserve(None, stderr, 8) {
             Ok(value) => value,
             Err(error) => {
                 self.discard_unpublished(&first);
@@ -71,7 +69,11 @@ impl<T: Clone> ReservedByteOutputs<'_, T> {
         mut from_byte: impl FnMut(u8) -> T,
     ) -> Result<[ArrayValue<T>; 2]> {
         let arrays = self.arrays.as_ref().unwrap();
-        if arrays.iter().zip(bytes).any(|(a, b)| b.len() > a.len()) {
+        if arrays
+            .iter()
+            .zip(bytes)
+            .any(|(a, b)| b.len() > a.capacity())
+        {
             return Err(ArrayError::IndexOutOfBounds);
         }
         for (array, bytes) in arrays.iter().zip(bytes) {
@@ -117,6 +119,8 @@ mod tests {
             let s = array.storage.borrow();
             assert_eq!((s.values.as_ptr(), s.values.capacity()), before);
         }
+        assert_eq!(stdout.capacity(), 8);
+        assert_eq!(stderr.capacity(), 2);
         assert_eq!(stdout.len(), 4);
         assert_eq!(stderr.len(), 0);
         assert_eq!(stdout.get(0), Ok(255));

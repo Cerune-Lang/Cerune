@@ -9,6 +9,8 @@ cargo-dist-version = "0.32.0"
 ci = "github"
 # Build the actual compiler archives on PRs and test them before hosting.
 pr-run-mode = "upload"
+# Ship the bundled SQLite adapter in every compiler archive.
+features = ["sqlite"]
 local-artifacts-jobs = ["./process-runtime-release"]
 global-artifacts-jobs = ["./compiler-archive-smoke", "./process-runtime-catalog"]
 # The installers to generate for each app

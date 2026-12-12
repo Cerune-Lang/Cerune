@@ -14,7 +14,10 @@ pub enum Type {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Module {
-    pub process_types: Vec<crate::ir::TypeDefinition>,
+    pub uses_database: bool,
+    pub uses_tcp: bool,
+    pub uses_process: bool,
+    pub host_types: Vec<crate::ir::TypeDefinition>,
     pub call_limit: Option<std::num::NonZeroU32>,
     pub source_functions: Vec<bool>,
     pub entry_frame_size: usize,
@@ -64,21 +67,36 @@ pub enum LoopKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
+    ArrayReserve {
+        width: u64,
+        stride: usize,
+    },
     ArrayAllocate {
         width: u64,
         stride: usize,
     },
+    ArrayIndexCheck,
     ArrayRangeCheck,
     ArrayAddress,
     ArrayInitAddress,
     ArrayInitialized,
+    ArrayCapacity,
     ArrayLength,
+    ArrayOpenSlot,
     ArrayRetain,
     ArrayReleaseOwner,
     ArrayFree,
     ArgumentCount,
     ArgumentGet,
     ReadLine,
+    DatabaseRun {
+        request: usize,
+        outcome: usize,
+    },
+    Tcp {
+        operation: crate::runtime::net::Operation,
+        outcome: usize,
+    },
     ProcessRun {
         request: usize,
         outcome: usize,

@@ -40,6 +40,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     lowerer.lower_statements(&program.statements);
 
     Module {
+        database_element_widths: crate::codegen::database::element_widths(program),
         type_definitions: program
             .type_definitions
             .iter()
@@ -52,6 +53,13 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
                     .map(|f| super::ir::Field {
                         name: f.name.clone(),
                         offset: field_offset(program, d.id.0, f.id.0),
+                        named_element: match &f.ty {
+                            cerune_ir::Type::DynamicArray { element } => match **element {
+                                cerune_ir::Type::Named(id) => Some(id.0),
+                                _ => None,
+                            },
+                            _ => None,
+                        },
                         named: if let cerune_ir::Type::Named(id) = f.ty {
                             Some(id.0)
                         } else {
@@ -62,6 +70,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
             })
             .collect(),
         call_limit: None,
+        has_tcp: crate::codegen::support::first_tcp(program).is_some(),
         source_functions: program
             .function_definitions
             .iter()
@@ -74,6 +83,8 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
         string_heap_limit: crate::codegen::support::string_heap_limit(program).or_else(|| {
             program
                 .first_process_span()
+                .or_else(|| program.first_database_span())
+                .or_else(|| crate::codegen::support::first_tcp(program).map(|(_, span)| span))
                 .map(|_| program.string_heap_limit)
         }),
         target: None,
@@ -264,12 +275,30 @@ impl Lowerer<'_> {
                     .push(Instruction::ArrayInitialized { value: array });
                 false
             }
+            cerune_ir::StatementKind::ArrayOpenSlot { value } => {
+                let (_, value) = self.lower_scalar_expr(value);
+                self.instructions.push(Instruction::ArrayOpenSlot { value });
+                false
+            }
             cerune_ir::StatementKind::ArrayRetain { value }
             | cerune_ir::StatementKind::ArrayFree { value } => {
                 let (_, value) = self.lower_scalar_expr(value);
                 self.instructions.push(Instruction::ArrayManage {
                     value,
                     retain: matches!(statement.kind, cerune_ir::StatementKind::ArrayRetain { .. }),
+                });
+                false
+            }
+            cerune_ir::StatementKind::ArrayIndexCheck { length, index } => {
+                let (_, length) = self.lower_scalar_expr(length);
+                let (_, index) = self.lower_scalar_expr(index);
+                self.instructions.push(Instruction::ArrayIndexCheck {
+                    length,
+                    index,
+                    origin: FailureOrigin {
+                        node: statement.id,
+                        span: statement.span,
+                    },
                 });
                 false
             }
@@ -703,8 +732,33 @@ impl Lowerer<'_> {
             }
             cerune_ir::ExprKind::ArrayCopy { .. }
             | cerune_ir::ExprKind::ArrayRepeat { .. }
+            | cerune_ir::ExprKind::ArrayTryPush { .. }
             | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
+            }
+            cerune_ir::ExprKind::ArrayReserve {
+                array,
+                total: length,
+                element_width,
+            } => {
+                let cerune_ir::Type::DynamicArray { element } = &expr.ty else {
+                    unreachable!()
+                };
+                let (_, array) = self.lower_scalar_expr(array);
+                let (_, length) = self.lower_scalar_expr(length);
+                let dest = self.next_temp();
+                self.instructions.push(Instruction::ArrayReserve {
+                    dest,
+                    array,
+                    length,
+                    width: *element_width,
+                    stride: type_size(self.program, element),
+                    origin: expr.into(),
+                });
+                Value::Scalar {
+                    ty: Type::DynamicArray,
+                    operand: Operand::Temp(dest),
+                }
             }
             cerune_ir::ExprKind::ArrayAllocate {
                 length,
@@ -724,6 +778,16 @@ impl Lowerer<'_> {
                 });
                 Value::Scalar {
                     ty: Type::DynamicArray,
+                    operand: Operand::Temp(dest),
+                }
+            }
+            cerune_ir::ExprKind::ArrayCapacity { value } => {
+                let (_, value) = self.lower_scalar_expr(value);
+                let dest = self.next_temp();
+                self.instructions
+                    .push(Instruction::ArrayCapacity { dest, value });
+                Value::Scalar {
+                    ty: Type::I64,
                     operand: Operand::Temp(dest),
                 }
             }
@@ -801,7 +865,33 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
-            cerune_ir::ExprKind::ProcessRun { request } => {
+            cerune_ir::ExprKind::Tcp {
+                operation,
+                arguments,
+            } => {
+                let arguments = arguments
+                    .iter()
+                    .map(|argument| self.lower_scalar_expr(argument).1)
+                    .collect();
+                let cerune_ir::Type::Named(outcome) = expr.ty else {
+                    unreachable!()
+                };
+                let address =
+                    Operand::Slot(self.allocate_aggregate(type_size(self.program, &expr.ty)));
+                self.instructions.push(Instruction::Tcp {
+                    result: address.clone(),
+                    operation: *operation,
+                    arguments,
+                    outcome_type: outcome.0,
+                    origin: expr.into(),
+                });
+                Value::Aggregate {
+                    type_id: outcome.0,
+                    address,
+                }
+            }
+            cerune_ir::ExprKind::DatabaseRun { request }
+            | cerune_ir::ExprKind::ProcessRun { request } => {
                 let Value::Aggregate { address, type_id } = self.lower_expr(request) else {
                     unreachable!()
                 };
@@ -809,13 +899,25 @@ impl Lowerer<'_> {
                     unreachable!()
                 };
                 let slot = self.allocate_aggregate(type_size(self.program, &expr.ty));
-                self.instructions.push(Instruction::ProcessRun {
-                    result: Operand::Slot(slot),
-                    request: address,
-                    request_type: type_id,
-                    outcome_type: outcome.0,
-                    origin: expr.into(),
-                });
+                self.instructions.push(
+                    if matches!(expr.kind, cerune_ir::ExprKind::DatabaseRun { .. }) {
+                        Instruction::DatabaseRun {
+                            result: Operand::Slot(slot),
+                            request: address,
+                            request_type: type_id,
+                            outcome_type: outcome.0,
+                            origin: expr.into(),
+                        }
+                    } else {
+                        Instruction::ProcessRun {
+                            result: Operand::Slot(slot),
+                            request: address,
+                            request_type: type_id,
+                            outcome_type: outcome.0,
+                            origin: expr.into(),
+                        }
+                    },
+                );
                 Value::Aggregate {
                     type_id: outcome.0,
                     address: Operand::Slot(slot),
@@ -952,6 +1054,34 @@ impl Lowerer<'_> {
                     _ => unreachable!("a float literal has a float type"),
                 },
             },
+            cerune_ir::ExprKind::BorrowFixed { id, length, .. } => {
+                let cerune_ir::Type::DynamicArray { element } = &expr.ty else {
+                    unreachable!()
+                };
+                let stride = type_size(self.program, element) as i64;
+                let header = Operand::Slot(self.allocate_aggregate(56));
+                let length = *length as i64;
+                for (offset, value) in [
+                    (0, Operand::Slot(self.slot(*id))),
+                    (8, Operand::Integer(length)),
+                    (16, Operand::Integer(1)),
+                    (24, Operand::Integer(0)),
+                    (32, Operand::Integer(length)),
+                    (40, Operand::Integer(stride)),
+                    (48, Operand::Integer(length)),
+                ] {
+                    let address = self.address(header.clone(), offset);
+                    self.instructions.push(Instruction::Store {
+                        address,
+                        ty: Type::I64,
+                        value,
+                    });
+                }
+                Value::Scalar {
+                    ty: Type::DynamicArray,
+                    operand: header,
+                }
+            }
             cerune_ir::ExprKind::Variable { id, .. } => match &expr.ty {
                 cerune_ir::Type::Named(type_id) => Value::Aggregate {
                     type_id: type_id.0,
@@ -1615,8 +1745,10 @@ fn collect_slots(
     for statement in statements {
         match &statement.kind {
             cerune_ir::StatementKind::ArrayInitialize { .. }
+            | cerune_ir::StatementKind::ArrayOpenSlot { .. }
             | cerune_ir::StatementKind::ArrayRetain { .. }
             | cerune_ir::StatementKind::ArrayFree { .. }
+            | cerune_ir::StatementKind::ArrayIndexCheck { .. }
             | cerune_ir::StatementKind::ArrayRangeCheck { .. } => {}
             cerune_ir::StatementKind::Binding { id, name, ty, .. } => {
                 let count = name_counts.entry(name.clone()).or_default();

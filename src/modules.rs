@@ -15,7 +15,9 @@ mod declarations;
 pub use declarations::FunctionDeclaration;
 mod limits;
 mod project;
-pub use project::{ProjectChecker, ProjectInput};
+#[cfg(any(unix, windows))]
+pub(crate) use project::ProjectRoot;
+pub use project::{ProjectChecker, ProjectInput, ResolvedImport};
 mod resolve;
 pub use limits::LoadLimits;
 use limits::SourceBudget;
@@ -160,6 +162,7 @@ pub fn load_with_limits(entry: &Path, limits: LoadLimits) -> Result<Compilation,
         entry,
         SourceAccess::Standalone,
         &mut SourceBudget::new(limits),
+        None,
     )
 }
 
@@ -190,6 +193,7 @@ fn load_file(
     entry: &Path,
     access: SourceAccess<'_>,
     budget: &mut SourceBudget,
+    imports: Option<&mut Vec<ResolvedImport>>,
 ) -> Result<Compilation, LoadError> {
     let mut sources = SourceMap::new();
     let mut entry_id = None;
@@ -230,7 +234,24 @@ fn load_file(
         }];
         let mut paths = HashMap::from([(units[0].path.clone(), 0)]);
         visit(0, &mut units, &mut paths, &mut sources, 0, access, budget)?;
-        let (program, declarations) = resolve::resolve(&units)?;
+        let (program, declarations) = resolve::resolve(&units, &sources)?;
+        if let Some(imports) = imports {
+            // Source order is stable even when several aliases resolve to one file.
+            for unit in &units {
+                for import in &unit.module.imports {
+                    let target = unit.imports[&import.alias].target;
+                    imports.push(ResolvedImport {
+                        from: unit.id.index(),
+                        to: units[target].id.index(),
+                        path: import.path.clone(),
+                        alias: import.alias.clone(),
+                        public: import.public,
+                        byte_start: import.span.start(),
+                        byte_end: import.span.end(),
+                    });
+                }
+            }
+        }
         Ok((program, declarations, true))
     })();
     match result {
@@ -249,6 +270,8 @@ fn load_file(
         }),
     }
 }
+
+pub(crate) const RUNTIME_ATTEMPT: &str = "$runtime_attempt";
 
 fn visit(
     index: usize,
@@ -296,13 +319,20 @@ fn visit(
             if !matches!(
                 import.path.as_str(),
                 "std:io"
+                    | "std:option"
+                    | "std:result"
+                    | "std:runtime"
                     | "std:env"
                     | "std:num"
                     | "std:num::float"
+                    | "std:db"
+                    | "std:db::run"
                     | "std:string"
                     | "std:fs"
                     | "std:fs::bytes"
                     | "std:process"
+                    | "std:net::tcp::server"
+                    | "std:net::tcp"
                     | "std:process::run"
             ) {
                 return Err(Diagnostic::new(
@@ -326,6 +356,13 @@ fn visit(
                 target
             } else {
                 let (identifier, text) = match import.path.as_str() {
+                    "std:db::run" => ("std:db::run", include_str!("standard/db_run.ceru")),
+                    "std:db" => ("std:db", include_str!("standard/db.ceru")),
+                    "std:net::tcp::server" => (
+                        "std:net::tcp::server",
+                        include_str!("standard/net_tcp_server.ceru"),
+                    ),
+                    "std:net::tcp" => ("std:net::tcp", include_str!("standard/net_tcp.ceru")),
                     "std:process::run" => (
                         "std:process::run",
                         include_str!("standard/process_run.ceru"),
@@ -334,6 +371,9 @@ fn visit(
                     "std:fs::bytes" => ("std:fs::bytes", include_str!("standard/fs_bytes.ceru")),
                     "std:fs" => ("std:fs", include_str!("standard/fs.ceru")),
                     "std:io" => ("std:io", include_str!("standard/io.ceru")),
+                    "std:option" => ("std:option", include_str!("standard/option.ceru")),
+                    "std:runtime" => ("std:runtime", include_str!("standard/runtime.ceru")),
+                    "std:result" => ("std:result", include_str!("standard/result.ceru")),
                     "std:env" => ("std:env", include_str!("standard/env.ceru")),
                     "std:num" => ("std:num", include_str!("standard/num.ceru")),
                     "std:num::float" => ("std:num::float", include_str!("standard/num_float.ceru")),
@@ -345,7 +385,20 @@ fn visit(
                 for token in &mut tokens {
                     if let lexer::TokenKind::Identifier(name) = &mut token.kind {
                         let internal = match (identifier, name.as_str()) {
+                            ("std:db::run", "__cerune_db_run") => Some("$db_run"),
                             ("std:process::run", "__cerune_process_run") => Some("$process_run"),
+                            ("std:net::tcp::server", "__cerune_tcp_listen") => Some("$tcp_listen"),
+                            ("std:net::tcp::server", "__cerune_tcp_accept") => Some("$tcp_accept"),
+                            ("std:net::tcp::server", "__cerune_tcp_close_listener") => {
+                                Some("$tcp_close_listener")
+                            }
+                            ("std:net::tcp", "__cerune_tcp_connect") => Some("$tcp_connect"),
+                            ("std:net::tcp", "__cerune_tcp_send") => Some("$tcp_send"),
+                            ("std:net::tcp", "__cerune_tcp_receive") => Some("$tcp_receive"),
+                            ("std:net::tcp", "__cerune_tcp_receive_exact") => {
+                                Some("$tcp_receive_exact")
+                            }
+                            ("std:net::tcp", "__cerune_tcp_disconnect") => Some("$tcp_disconnect"),
                             ("std:fs::bytes", "__cerune_file_read_bytes") => {
                                 Some("$file_read_bytes")
                             }
@@ -447,7 +500,14 @@ fn visit(
                 Diagnostic::new(format!("cannot import `{}`: {e}", import.path), import.span)
             })?;
             // リンク名側の親へ結び付けず、診断も実際に読んだファイルを指します。
-            let name = path.to_string_lossy().into_owned();
+            // Keep the OS path for opening the file and resolving its imports.
+            // Project records hash the portable name used in the manifest and lock.
+            let name = match access {
+                SourceAccess::Project(..) if std::path::MAIN_SEPARATOR != '/' => path
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/"),
+                _ => path.to_string_lossy().into_owned(),
+            };
             let id = sources.add(name, text);
             let module = parser::parse_module(lexer::lex_source(sources.get(id).unwrap())?)?;
             if matches!(access, SourceAccess::Project(..)) {
@@ -541,7 +601,7 @@ pub fn from_source(text: &str) -> Result<Compilation, LoadError> {
             SourceAccess::Memory,
             &mut SourceBudget::new(LoadLimits::default()),
         )?;
-        let (program, declarations) = resolve::resolve(&units)?;
+        let (program, declarations) = resolve::resolve(&units, &sources)?;
         Ok((program, declarations, true))
     })();
     match result {

@@ -308,6 +308,9 @@ See the [syntax and evaluation design](../design/product-updates.en.md) and [exa
 | `array_repeat::<T>(value, count)` | Create `[T]` with an `i64` count of independent copies of an explicitly typed value |
 | `array_append(values, item)` | Return an independent `[T]` containing the fixed or dynamic array’s elements followed by one item of the same type |
 | `array_len(values)`, indexing, display, equality, `for … in` | Existing array rules; compare the same type and iterate an independent entry snapshot |
+| `array_capacity(values)` | Evaluate a dynamic array `[T]` once and return its reserved slot count as `i64`. Reading one byte into four slots gives length 1 and capacity 4. |
+| `array_reserve(a, total);` | Grow a mutable dynamic array to `total` slots (`i64`). A smaller request preserves capacity. Length and elements stay the same. A negative request stops at the call. |
+| `array_try_push(a, item)` | Append one element to a mutable dynamic array variable with a spare slot. Return `true` on success or `false` when full. Evaluate `item` once in either case. |
 
 `[1, 2]` remains fixed; no implicit conversion is added. Create an empty array with `array_copy_range([1], 0, 0)`. Binding, argument, return, and aggregate copies are independent even when nested. A `mut` binding permits element updates and reassignment to a different length. Generic type arguments, modules, structs, and enums can contain dynamic arrays.
 
@@ -317,7 +320,7 @@ Range copies evaluate source, start, and end once from left to right, then check
 
 `array_repeat` evaluates value and count once, in that order, then checks that count is nonnegative. Negative counts report `array-length-out-of-range`. Zero still evaluates both expressions and releases temporaries without allocating result storage. Nested dynamic arrays in each element are independent.
 
-`--array-heap-limit <bytes>` limits logical element storage, defaulting to 64 MiB independently of strings. Copies require old and new storage simultaneously. Display, length, and equality do not copy solely to read. Dynamic arrays in `const`, growth operations, and borrowed slices remain unsupported. See [examples](../../examples/dynamic_arrays/README.en.md) and [ownership and generation design](../design/owned-arrays.en.md).
+`--array-heap-limit <bytes>` limits logical element storage, defaulting to 64 MiB independently of strings. Copies require old and new storage simultaneously. Display, length, and equality do not copy solely to read. Use `array_reserve(a, n)` to reserve slots and `borrow a[start .. end]` to pass a range to a borrowed parameter. Use `array_copy` to keep the elements after the call. Dynamic arrays in `const` remain unsupported. See [examples](../../examples/dynamic_arrays/README.en.md) and [ownership and generation design](../design/owned-arrays.en.md).
 
 ## Fixed arrays
 
@@ -427,13 +430,15 @@ for (index: i64, mut value: infer in values) {
 print(values[1]); // 7
 ```
 
-Use `for (element: type in subject)` or `for (index: type, element: type in subject)` to visit a fixed array from the beginning. Every binding requires an explicit type or `infer`. The index is immutable `i64`; the subject determines the element type. `for (v: u8 in [1])` is a type error; specify the subject as e.g. `[1u8]`. `in` is reserved.
+Use `for (element: type in subject)` or `for (index: type, element: type in subject)` to visit a fixed or dynamic array from the beginning. Every binding requires an explicit type or `infer`. The index is immutable `i64`; the subject determines the element type. `for (v: u8 in [1])` is a type error; specify the subject as e.g. `[1u8]`. `in` is reserved.
 
 Evaluate and copy the subject once on entry, in the outer scope. Changes to the original array inside the body do not affect this snapshot. Each element is also copied; `mut` permits changing that iteration's copy only. Bindings are body-local; duplicate declarations in that body and shadowing constants/import aliases are diagnosed.
 
-`continue` advances to the next element; `break`/`return` retain their existing meaning. An immediate `break` still follows complete subject evaluation. Subject/body failures stop at the original failing expression. A `return` inside iteration alone does not establish that the function returns on every path. Empty arrays, string iteration, references, and destructuring patterns are unsupported.
+`continue` advances to the next element; `break`/`return` retain their existing meaning. An immediate `break` still follows complete subject evaluation. Subject/body failures stop at the original failing expression. A `return` inside iteration alone does not establish that the function returns on every path. An empty dynamic array runs the body zero times.
 
-Cerune IR exposes the snapshot, length, and cursor as internal `$for_in_*` bindings and an existing `for`. Subject/body source locations are retained; generated control expressions point to the header. See the [design](../design/array-iteration.en.md) and [aggregation/search example](../../examples/array_iteration.ceru).
+Use `in borrow values` or `in borrow values[start..end]` to read the source array. Indices start at zero within the range. Update the source after the loop. [Runnable example](../../examples/dynamic_arrays/borrowed_range.ceru)
+
+For ordinary iteration, Cerune IR exposes the snapshot, length, and cursor as internal `$for_in_*` bindings and an existing `for`. Subject/body source locations are retained; generated control expressions point to the header. See the [design](../design/array-iteration.en.md) and [aggregation/search example](../../examples/array_iteration.ceru).
 
 ## Sum types and match
 
@@ -567,7 +572,7 @@ print(first::<string, 2>(["日本語", "予備"]));
 
 `T` is a type parameter and `const N: i64` is a positive length parameter. Supply every argument in declaration order using `::<...>`. Types are existing concrete types; lengths are positive integer literals, integer constant names, or enclosing length parameters. A length parameter is also an i64 body value. Convert to a type parameter with `convert<T>(value)`. `pub fn` and `alias::first::<string, COUNT>(values)` are supported.
 
-Equal resolved types/lengths share one ordinary function instance. Bodies are checked for each used concrete type; unused templates do not guarantee complete body type checking. Calls skipped by short-circuiting are still checked. Value-argument order, copying, and failure rules remain those of ordinary functions. Recursive calls reuse the same specialization. Type-argument inference, traits, and generic type definitions are unsupported. See the [design](../design/generic-functions.en.md) for limits and observation formats and [generic_functions.ceru](../../examples/generic_functions.ceru) for a runnable example.
+Equal resolved types/lengths share one ordinary function instance. Bodies are checked for each used concrete type; unused templates do not guarantee complete body type checking. Calls skipped by short-circuiting are still checked. Value-argument order, copying, and failure rules remain those of ordinary functions. Recursive calls reuse the same specialization. Enum declarations can also take explicit type arguments. See [generic enums](../design/sum-types.en.md#generic-enums). Function type-argument inference, traits, and generic product declarations remain open. See the [design](../design/generic-functions.en.md) for limits and observation formats and [generic_functions.ceru](../../examples/generic_functions.ceru) for a runnable example.
 
 ## Mutable bindings and reassignment
 
@@ -868,6 +873,10 @@ f64 op f64 -> f64
 Each floating-point operation rounds to its type using round-to-nearest, ties-to-even. Multiplication and addition must not contract into FMA when this changes the result. Signed zeros are preserved; NaN payloads need not match across routes. See the [rounding contract, external compiler conditions, and examples](../design/float-rounding.en.md).
 
 Integer `+`, `-`, `*`, and signed integer unary `-` stop execution when their result is outside that integer type's range. They do not silently wrap from one end of the range to the other. Integer division by zero and division of the minimum signed integer value by `-1` also stop execution. Unary minus is rejected for unsigned `u8`, `u16`, and `u32`, including `-0u8` and `-0u32`. Integer division rounds toward zero.
+
+In the v0.7.0 development version, import `"std:runtime" as rt` and use `rt::attempt::<u8>(255u8 + 1)` to receive `Err` with `integer-overflow` and the location of the addition. See [handling arithmetic failures](../design/runtime-diagnostics.en.md) and the [packet size example](../../examples/runtime_arithmetic.ceru).
+
+With `d` equal to zero, `rt::attempt::<bool>(d != 0 && 8 / d > 1)` stops evaluating after the left operand and returns `Ok` with `false`. For the same input, `rt::attempt::<bool>(8 / d > 1)` evaluates the division and returns `Err` with `division-by-zero` and the location of the division. [Boolean example](../../examples/runtime_boolean.ceru)
 
 The Cerune VM diagnoses the failing operation kind, type, bytecode instruction index, and source location. Generated C, LLVM IR, QBE IR, WebAssembly Text, and Windows x86-64 assembly retain corresponding checks or traps, making the enforcement point observable.
 

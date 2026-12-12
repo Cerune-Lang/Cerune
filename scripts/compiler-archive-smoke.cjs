@@ -58,6 +58,55 @@ function files(dir) {
         return [file];
     });
 }
+function testPackagedSqlite(run, exe, env, out) {
+    const project = path.join(out, 'sqlite-example');
+    fs.cpSync(path.join(__dirname, '../examples/sqlite'), project, {recursive: true});
+    const cli = args => {
+        const r = run(exe, args, env, project);
+        assert.equal(r.stderr, '', 'packaged SQLite diagnostics');
+        return r.stdout;
+    };
+    const rights = {read: true, write: false, ddl: false};
+    const plan = JSON.parse(cli(['project', 'plan', 'table-count', '--manifest', 'Cerune.toml', '--json']));
+    assert.deepEqual(plan.run_permissions.database, rights);
+    const digest = createHash('sha256').update(fs.readFileSync(path.join(project, 'Cerune.permissions.toml'))).digest('hex');
+    assert.equal(plan.run_permissions.sha256, digest);
+
+    const graph = JSON.parse(cli(['project', 'graph', 'packet-store', '--manifest', 'Cerune.locked.toml',
+        '--allow-read', '.', '--json']));
+    assert.equal(graph.packages['packages/packet-format'].version, '1.0.0');
+    const lock = createHash('sha256').update(fs.readFileSync(path.join(project, 'Cerune.lock'))).digest('hex');
+    assert.equal(graph.sources.dependency_lock_sha256, lock);
+    const suite = JSON.parse(cli(['project', 'test', '--manifest', 'Cerune.locked.toml',
+        '--tests', 'Cerune.test.toml', '--allow-read', '.', '--case', 'store-packet', '--json']));
+    const packet = suite.tests['store-packet'];
+    assert.equal(packet.passed, true);
+    assert.equal(packet.permissions_sha256, digest);
+    assert.deepEqual(packet.runs.map(r => r.route), ['hir', 'mir', 'ssa', 'vm']);
+    for (const {result} of packet.runs) {
+        assert.equal(result.source_sha256, graph.sources.source_sha256);
+        assert.equal(result.dependency_lock_sha256, lock);
+        assert.match(result.sqlite_rows_sha256, /^[0-9a-f]{64}$/);
+        assert.equal(result.sqlite_rows_sha256, packet.runs[0].result.sqlite_rows_sha256);
+    }
+
+    // Each interpreter reads its own empty database with the packaged SQLite library.
+    for (const route of ['hir', 'mir', 'ssa', 'vm']) {
+        const db = path.join(fs.realpathSync(project), route + '.sqlite');
+        fs.writeFileSync(db, '', {flag: 'wx'});
+        const config = route + '.json';
+        fs.writeFileSync(path.join(project, config), JSON.stringify({
+            schema: 'cerune-sqlite-config-v1', path: db, permissions: rights,
+            limits: {statements: 4, sql_bytes: 1024, parameters: 8, parameter_bytes: 1024,
+                rows: 16, cells: 16, result_bytes: 1024, work_units: 100},
+        }));
+        assert.equal(cli(['project', 'run', 'table-count', '--manifest', 'Cerune.toml', '--allow-read', '.',
+            '--route', route, '--permissions-sha256', digest, '--db-config', config]), '0\n', route + ' table count');
+        if (route === 'hir') {
+            assert.equal(cli(['run', 'query.ceru', '--db-config', config]), 'NULL\n-7\n1.5\n6\n[0, 255]\n', 'five SQLite values');
+        }
+    }
+}
 function smoke(plan, target, inputDir, outputDir) {
     assert.deepEqual(hosts[target]?.slice(0, 2), [process.platform, process.arch], 'target must match the executing OS and CPU');
     const selected = selectArchive(plan, target);
@@ -116,6 +165,7 @@ function smoke(plan, target, inputDir, outputDir) {
         if (target === 'x86_64-pc-windows-msvc' || target === 'x86_64-unknown-linux-gnu') {
             testProjectDistributions(run, exe, target, process.env.CERUNE_SMOKE_CLANG, out, env);
         }
+        testPackagedSqlite(run, exe, env, out);
         observation.success = true;
         save();
         return observation;
@@ -131,7 +181,7 @@ if (require.main === module) {
         assert(planFile && target && !extra.length, 'usage: node compiler-archive-smoke.cjs <plan.json> <validate-plan|target> [artifacts new-output]');
         const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
         if (target === 'validate-plan') { assert(!input && !output); validatePlan(plan); console.log('Five native compiler archive targets planned'); }
-        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project init, test, plan and run passed`); }
+        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project commands and SQLite examples passed`); }
     } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 module.exports = {selectArchive, validatePlan, smoke, hosts};

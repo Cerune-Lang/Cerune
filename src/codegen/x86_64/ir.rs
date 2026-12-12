@@ -134,6 +134,21 @@ pub enum FloatConstant {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
+    /// Evaluated SQL batch and destination for the transaction outcome.
+    DatabaseRun {
+        request_offset: isize,
+        outcome_offset: isize,
+        request_type: crate::ir::TypeId,
+        outcome_type: crate::ir::TypeId,
+    },
+    /// The endpoint and optional send buffer or byte count have already been evaluated.
+    Tcp {
+        operation: crate::runtime::net::Operation,
+        name_offset: isize,
+        argument_offset: Option<isize>,
+        outcome_offset: isize,
+        outcome_type: crate::ir::TypeId,
+    },
     /// One evaluated request and the complete aggregate destination.
     ProcessRun {
         request_offset: isize,
@@ -145,9 +160,19 @@ pub enum Instruction {
     ObserveOnly,
     /// 到達不能blockの末尾。言語の異常停止とは区別します。
     Unreachable,
+    ArrayReserve {
+        owner_offset: isize,
+        width: u64,
+        stride: usize,
+        label: usize,
+    },
     ArrayAllocate {
         width: u64,
         stride: usize,
+        label: usize,
+    },
+    ArrayIndexCheck {
+        length_offset: isize,
         label: usize,
     },
     ArrayRangeCheck {
@@ -168,7 +193,9 @@ pub enum Instruction {
     ArrayInitialized {
         owner_offset: isize,
     },
+    ArrayCapacity,
     ArrayLength,
+    ArrayOpenSlot,
     ArrayRetain,
     ArrayReleaseOwner,
     ArrayFree,
@@ -250,6 +277,7 @@ pub enum Instruction {
 
     MovI64ImmediateToRax(i64),
 
+    LoadStackAddress(isize),
     LoadI64FromStack(isize),
     StoreI64ToStack(isize),
 

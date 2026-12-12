@@ -1,0 +1,31 @@
+import "std:runtime" as rt;
+
+fn divide(n: i64, d: i64) -> i64 {
+    print(n);
+    return n / d;
+}
+
+fn inspect(n: i64, d: i64) -> i64 {
+    if n == 0 || (d != 0 && divide(n, d) == 0) {
+        return 0;
+    }
+    for (mut i: i64 = n / 2; i > 0; i = divide(i, d)) {
+        if i == 1 {
+            break;
+        }
+        continue;
+    }
+    return n;
+}
+
+fn report(n: i64, d: i64) -> void {
+    match rt::attempt::<i64>(inspect(n, d)) {
+        rt::result::Result::<i64, rt::Stop>::Ok { value: v } => { print(v); },
+        rt::result::Result::<i64, rt::Stop>::Err { error: e } => { print(e.code); },
+    }
+}
+
+report(0, 2);
+report(8, 2);
+report(8, 0);
+print("continued");

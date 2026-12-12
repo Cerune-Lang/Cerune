@@ -19,6 +19,35 @@ pub enum Event {
     Branch { taken: bool, site: Site },
     Return { function: FunctionId, site: Site },
     Stop(RuntimeFailure),
+    Database(DatabaseEvent),
+    Tcp(super::net::Report),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatabaseEvent {
+    Statement {
+        site: Site,
+        index: usize,
+        sql_sha256: Option<[u8; 64]>,
+        progress: StatementProgress,
+    },
+    Transaction {
+        site: Site,
+        requested_statements: usize,
+        transaction: super::db::Transaction,
+        failure: Option<super::db::Failure>,
+        rollback_failure: Option<super::db::Failure>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StatementProgress {
+    pub completed: bool,
+    pub parameters: usize,
+    pub changed_rows: u64,
+    pub rows: usize,
+    pub cells: usize,
+    pub result_bytes: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +65,14 @@ impl Trace {
     }
     pub(crate) fn record(&mut self, event: Event) {
         self.0.record(event);
+    }
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn record_database(
+        &mut self,
+        origin: super::output::Origin,
+        report: &super::db::Report,
+    ) {
+        self.0.record_database(origin, report);
     }
     pub fn events(&self) -> &[Event] {
         self.0.events()
@@ -78,4 +115,60 @@ impl<T> BoundedEvents<T> {
             self.events.push(event);
         }
     }
+}
+
+impl From<DatabaseEvent> for Event {
+    fn from(event: DatabaseEvent) -> Self {
+        Self::Database(event)
+    }
+}
+
+#[cfg(feature = "sqlite")]
+impl<T: From<DatabaseEvent>> BoundedEvents<T> {
+    pub fn record_database(&mut self, origin: super::output::Origin, report: &super::db::Report) {
+        for event in database_events(origin, report) {
+            if self.incomplete().is_some() {
+                break;
+            }
+            self.record(event.into());
+        }
+    }
+}
+
+#[cfg(feature = "sqlite")]
+pub(crate) fn database_events(
+    origin: super::output::Origin,
+    report: &super::db::Report,
+) -> impl Iterator<Item = DatabaseEvent> + '_ {
+    let site = Site {
+        node: Some(origin.node_id),
+        span: origin.span,
+    };
+    report
+        .statements
+        .iter()
+        .enumerate()
+        .map(move |(index, statement)| DatabaseEvent::Statement {
+            site,
+            index,
+            sql_sha256: statement
+                .sql_sha256
+                .as_ref()
+                .and_then(|hex| hex.as_bytes().try_into().ok()),
+            progress: StatementProgress {
+                completed: statement.completed,
+                parameters: statement.parameters,
+                changed_rows: statement.changed_rows,
+                rows: statement.rows,
+                cells: statement.cells,
+                result_bytes: statement.result_bytes,
+            },
+        })
+        .chain(std::iter::once(DatabaseEvent::Transaction {
+            site,
+            requested_statements: report.requested_statements,
+            transaction: report.transaction,
+            failure: report.failure,
+            rollback_failure: report.rollback_failure,
+        }))
 }

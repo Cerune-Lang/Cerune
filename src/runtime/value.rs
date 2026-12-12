@@ -26,6 +26,10 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub(crate) enum Value {
+    BorrowedFixed {
+        element: ir::Type,
+        values: std::rc::Rc<[Value]>,
+    },
     DynamicArray {
         element: ir::Type,
         storage: crate::runtime::array_heap::ArrayValue<Value>,
@@ -39,15 +43,23 @@ pub(crate) enum Value {
     },
     Array {
         element: ir::Type,
-        values: Vec<Value>,
+        values: std::rc::Rc<[Value]>,
     },
 }
 impl Value {
+    pub(crate) fn borrow_fixed(self) -> Result<Self> {
+        match self {
+            Self::Array { element, values } => Ok(Self::BorrowedFixed { element, values }),
+            _ => Err(Error::invalid("expected a fixed array binding")),
+        }
+    }
     pub(crate) fn ty(&self) -> ir::Type {
         match self {
-            Self::DynamicArray { element, .. } => ir::Type::DynamicArray {
-                element: Box::new(element.clone()),
-            },
+            Self::BorrowedFixed { element, .. } | Self::DynamicArray { element, .. } => {
+                ir::Type::DynamicArray {
+                    element: Box::new(element.clone()),
+                }
+            }
             Self::Bool(_) => ir::Type::Bool,
             Self::String(_) => ir::Type::String,
             Self::Number(Number::Integer(_, t)) => ir::Type::Integer(*t),
@@ -262,4 +274,89 @@ pub(crate) fn write_quoted(output: &mut String, text: &str) {
         }
     }
     output.push('"');
+}
+
+use crate::runtime::{FailureCode, array_heap::ArrayError, string_heap::HeapError};
+pub(crate) fn array_error(e: ArrayError) -> Error {
+    match e {
+        ArrayError::AllocationSizeOverflow => Error::failure(FailureCode::AllocationSizeOverflow),
+        ArrayError::AllocationLimitExceeded => Error::failure(FailureCode::AllocationLimitExceeded),
+        ArrayError::AllocationFailed => Error::failure(FailureCode::AllocationFailed),
+        ArrayError::IndexOutOfBounds => Error::failure(FailureCode::ArrayIndexOutOfBounds),
+        ArrayError::InvalidOwnership => Error::invalid("invalid array ownership"),
+    }
+}
+pub(crate) fn heap_error(e: HeapError) -> Error {
+    match e {
+        HeapError::AllocationSizeOverflow => Error::failure(FailureCode::AllocationSizeOverflow),
+        HeapError::AllocationLimitExceeded => Error::failure(FailureCode::AllocationLimitExceeded),
+        HeapError::AllocationFailed => Error::failure(FailureCode::AllocationFailed),
+        HeapError::InvalidStringOwnership => Error::invalid("invalid string ownership"),
+    }
+}
+
+pub(crate) trait AggregateValue: Sized {
+    fn integer(value: i128, ty: IntegerType) -> Self;
+    fn boolean(value: bool) -> Self;
+    fn aggregate(id: ir::TypeId, fields: Vec<Self>) -> Self;
+    fn parts(&mut self) -> (ir::TypeId, &mut [Self]);
+}
+impl AggregateValue for crate::runtime::value::Value {
+    fn integer(value: i128, ty: IntegerType) -> Self {
+        Self::Number(crate::runtime::numeric::Number::Integer(value, ty))
+    }
+    fn boolean(value: bool) -> Self {
+        Self::Bool(value)
+    }
+    fn aggregate(type_id: ir::TypeId, fields: Vec<Self>) -> Self {
+        Self::Aggregate { type_id, fields }
+    }
+    fn parts(&mut self) -> (ir::TypeId, &mut [Self]) {
+        match self {
+            Self::Aggregate { type_id, fields } => (*type_id, fields),
+            _ => unreachable!("prepared process report aggregate"),
+        }
+    }
+}
+impl AggregateValue for crate::vm::Value {
+    fn integer(value: i128, ty: IntegerType) -> Self {
+        Self::Integer(value, ty)
+    }
+    fn boolean(value: bool) -> Self {
+        Self::Bool(value)
+    }
+    fn aggregate(type_id: ir::TypeId, fields: Vec<Self>) -> Self {
+        Self::Aggregate {
+            type_id: type_id.0,
+            fields,
+        }
+    }
+    fn parts(&mut self) -> (ir::TypeId, &mut [Self]) {
+        match self {
+            Self::Aggregate { type_id, fields } => (ir::TypeId(*type_id), fields),
+            _ => unreachable!("prepared process report aggregate"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod fixed_array_tests {
+    use super::*;
+    use std::rc::Rc;
+
+    #[test]
+    fn a_borrow_shares_fixed_element_storage_and_an_owned_write_detaches() {
+        let mut original: Rc<[Value]> = vec![Value::Bool(true)].into();
+        let source = Value::Array {
+            element: ir::Type::Bool,
+            values: original.clone(),
+        };
+        let Value::BorrowedFixed { values, .. } = source.borrow_fixed().unwrap() else {
+            panic!()
+        };
+        assert!(Rc::ptr_eq(&values, &original));
+        Rc::make_mut(&mut original)[0] = Value::Bool(false);
+        assert!(matches!(values[0], Value::Bool(true)));
+        assert!(matches!(original[0], Value::Bool(false)));
+    }
 }

@@ -112,14 +112,23 @@ Try these commands in the new project. `--allow-read .` lets the compiler read p
 | Command | Purpose |
 | --- | --- |
 | `cerune project list --manifest Cerune.toml` | List registered targets and their entry files |
-| `cerune project check --manifest Cerune.toml --allow-read .` | Check entry files, imports and types for all targets |
-| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | Record dependency versions and source SHA-256 hashes in a new lock file |
+| `cerune project check --manifest Cerune.toml --allow-read .` | Check entries, imports and types for all targets. Add `--sources` to list loaded files and SHA-256 digests |
+| `cerune project graph count --manifest Cerune.toml --allow-read .` | Follow imports from `count` to source files and standard modules |
 | `cerune project plan count --manifest Cerune.toml` | Show the entry, source read permissions and execution route for `count` |
 | `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | Run `count` with `-2`. It prints `-1` |
 | `cerune project build native count …` | Build the registered application. Preview its entry, target, linker and output with `--plan`. [Example](docs/design/project-core.en.md) |
 | `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | List test cases and their entry files |
 | `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | Show arguments, stdin, routes and expected results for each test |
 | `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | Run the tests and check output, termination and expected stop locations |
+
+For projects that publish or consume libraries such as the [temperature library](examples/project_dependencies/packages/temperature/Cerune.toml), use these commands.
+
+| Command | Purpose |
+| --- | --- |
+| `cerune project pack --manifest Cerune.toml --allow-read . -o lib.cerupkg` | Pack public libraries and the sources they import into one file |
+| `cerune project catalog --allow-read . -o index.json lib.cerupkg` | List package names, versions and SHA-256 digests for version selection |
+| `cerune project fetch --allow-registry <catalog-url> …` | Download a package by name and version range from an HTTPS catalog and verify its contents |
+| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | Record dependency versions and source SHA-256 hashes in a new lock file |
 
 [Manifest fields and worked test cases](docs/design/project-core.en.md)
 
@@ -173,14 +182,15 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Operators | Arithmetic, remainder, comparisons, bit operations, logical negation, short-circuit evaluation; aggregate `==` / `!=` |
 | Numeric conversion | `convert<T>(x)` / `T(x)` preserve values; float-to-integer conversions offer explicit rounding and saturation |
 | Structs | Named types, field access and defaults, updates that create new values, nesting, value copies |
-| Sum types | `enum` variants with payloads; exhaustive `match` statements/expressions with `if` guards |
+| Sum types | `enum` with type parameters, `std:option` and `std:result`, exhaustive `match` statements/expressions with `if` guards |
 | Arrays | Fixed length (including named constants), element counts with `array_len`, nesting, element access and updates, value copies |
-| Dynamic arrays | `[T]`, `array_copy`, `array_copy_range`, `array_repeat`, `array_append`, independent copies, display, equality, iteration |
-| Functions | Typed parameters/results, `void`, `return`, type/array-length parameters, direct/mutual recursion; aggregate values can be passed and returned |
+| Dynamic arrays | `[T]`, `array_copy`, `array_copy_range`, `array_repeat`, `array_append`, independent copies, display, equality, borrowed range iteration |
+| Functions | Typed parameters/results, `void`, `return`, type/array-length parameters, direct/mutual recursion; aggregate arguments and results, read-only array ranges with `borrow a[start .. end]` |
 | Entry point | Top-level statements or `fn main() -> void` (not both) |
 | Control flow | `if` / `else`, `while`, `for`, array `for … in`, `break` / `continue` |
 | Constants | Typed `const`, compile-time evaluation, shared with `pub const` |
 | Modules | Explicit imports, namespaces, `pub` visibility and `pub import` re-exports |
+| External connections (v0.7.0 development) | Bind values to SQL and run SQLite transactions. Connect to a named TCP endpoint or listen and accept a peer. Select connections and permissions at startup. [SQLite](docs/design/sqlite.en.md) · [TCP](docs/design/tcp-client.en.md) |
 | Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num` and `f32`/`f64` in `std:num::float`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
 
@@ -188,8 +198,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 **Main limitations / not yet implemented:**
 
-- **Language:** Array capacity reservation and borrowing, catching runtime stops, and generic `Option`/`Result`.
-- **I/O and modules:** Network I/O APIs and package management.
+- **Language:** `attempt` takes a numeric or [boolean expression](examples/runtime_boolean.ceru) and reports the reason and location of failures in [integer arithmetic and shifts](examples/runtime_arithmetic.ceru), [division](examples/runtime_capture.ceru), [integer](examples/runtime_conversion.ceru) and [floating-point conversions](examples/runtime_float.ceru), and array [reads](examples/runtime_index.ceru), [writes](examples/runtime_assignment.ceru) and [slices](examples/runtime_slice.ceru).
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
 
 ## Examples and Development

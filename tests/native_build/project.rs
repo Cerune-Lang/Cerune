@@ -40,6 +40,33 @@ fn project_build_plan_reads_only_the_named_manifest() {
     assert_eq!(plan["linker"], "absent-clang");
     assert_eq!(plan["output"], "built");
     assert_eq!(plan["call_depth_limit"], 48);
+    let pin = "b".repeat(64);
+    let pinned = output(
+        &mut project_build(
+            &scratch.0,
+            "count",
+            &["--profile", "inspect", "--source-sha256", &pin, "--plan"],
+            missing,
+        ),
+        &scratch.0,
+    );
+    success(&pinned);
+    let preview: Value = serde_json::from_slice(&pinned.stdout).unwrap();
+    assert_eq!(preview["expected_source_sha256"], pin);
+    assert!(preview.get("source_sha256").is_none());
+    assert!(plan.get("expected_source_sha256").is_none());
+    for options in [
+        &["--source-sha256", "invalid", "--plan"][..],
+        &["--source-sha256", &pin, "--source-sha256", &pin, "--plan"],
+    ] {
+        let err = output(
+            &mut project_build(&scratch.0, "count", options, missing),
+            &scratch.0,
+        );
+        assert!(!err.status.success());
+        assert!(err.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&err.stderr).contains("--source-sha256"));
+    }
     for app in ["count-test", "unregistered"] {
         let err = output(
             &mut project_build(&scratch.0, app, &["--plan"], missing),
@@ -72,20 +99,65 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
     );
     assert!(!denied.status.success());
     assert!(!built.exists());
+    let check = output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(&root)
+            .args([
+                "project",
+                "check",
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "--sources",
+                "--json",
+            ]),
+        &scratch.0,
+    );
+    success(&check);
+    let inventory: Value = serde_json::from_slice(&check.stdout).unwrap();
+    let checked = &inventory["sources"]["count"];
+    let pin = checked["source_sha256"].as_str().unwrap();
+    let imported = root.join("src/counter.ceru");
+    let original = fs::read(&imported).unwrap();
+    let mut changed = original.clone();
+    changed.push(b'\n');
+    fs::write(&imported, changed).unwrap();
+    let stale = output(
+        &mut project_build(
+            &root,
+            "count",
+            &["--source-sha256", pin, "--allow-read", "."],
+            &clang,
+        ),
+        &scratch.0,
+    );
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("project source SHA-256 mismatch"));
+    assert!(stale.stdout.is_empty());
+    assert!(!built.exists());
+    fs::write(&imported, original).unwrap();
+
     let preview = output(
-        &mut project_build(&root, "count", &["--plan"], &clang),
+        &mut project_build(&root, "count", &["--source-sha256", pin, "--plan"], &clang),
         &scratch.0,
     );
     success(&preview);
     let plan: Value = serde_json::from_slice(&preview.stdout).unwrap();
     let result = output(
-        &mut project_build(&root, "count", &["--allow-read", "."], &clang),
+        &mut project_build(
+            &root,
+            "count",
+            &["--source-sha256", pin, "--allow-read", "."],
+            &clang,
+        ),
         &scratch.0,
     );
     success(&result);
     assert!(result.stdout.is_empty());
     let manifest: Value = serde_json::from_str(&text(&built, "manifest.json")).unwrap();
     assert_eq!(manifest["project"]["plan"], plan);
+    assert_eq!(plan["expected_source_sha256"], pin);
     assert_eq!(manifest["status"], "success");
     assert_eq!(manifest["executed"], false);
     let index: Value = serde_json::from_str(&text(&built, "source-index.json")).unwrap();
@@ -98,6 +170,16 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
         "{index}"
     );
     assert!(!built.join("sources.json").exists());
+
+    assert_eq!(
+        checked["source_sha256"],
+        manifest["project"]["source_sha256"]
+    );
+    let mut files = checked["files"].clone();
+    for file in files.as_array_mut().unwrap() {
+        assert!(file.as_object_mut().unwrap().remove("sha256").is_some());
+    }
+    assert_eq!(files, index["files"]);
 
     let suite = output(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
@@ -126,6 +208,25 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
     let execution = output(Command::new(exe(&built)).arg("-2"), &scratch.0);
     success(&execution);
     assert_eq!(execution.stdout, b"-1\n");
+    let manifest_path = built.join("manifest.json");
+    let original_manifest = fs::read(&manifest_path).unwrap();
+    let mut wrong_plan = manifest.clone();
+    wrong_plan["project"]["plan"]["expected_source_sha256"] = "0".repeat(64).into();
+    fs::write(&manifest_path, serde_json::to_vec(&wrong_plan).unwrap()).unwrap();
+    let rejected = output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(&root)
+            .args(["release", "native", "built", "-o", "rejected"]),
+        &scratch.0,
+    );
+    assert!(!rejected.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr)
+            .contains("source SHA-256 differs from the build plan")
+    );
+    assert!(!root.join("rejected").exists());
+    fs::write(&manifest_path, original_manifest).unwrap();
+
     let release = output(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
             .current_dir(&root)
@@ -240,6 +341,107 @@ fn verify_project(root: &Path, receipt: &str, extra: &[&str]) -> Output {
 }
 
 #[test]
+fn source_package_builds_and_replays_the_distributed_temperature_example() {
+    verify_temperature_package(false);
+}
+
+#[test]
+fn catalog_pin_builds_and_replays_the_temperature_example_without_the_catalog() {
+    verify_temperature_package(true);
+}
+
+fn verify_temperature_package(use_catalog: bool) {
+    let Some(clang) = driver() else { return };
+    let scratch = Scratch::new();
+    let root = &scratch.0;
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/project_dependencies");
+    let author = example.join("packages/temperature");
+    let pack = output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(root)
+            .args(["project", "pack", "--manifest"])
+            .arg(author.join("Cerune.toml"))
+            .arg("--allow-read")
+            .arg(author)
+            .args(["-o", "units.cerupkg"]),
+        root,
+    );
+    success(&pack);
+    let receipt = String::from_utf8(pack.stdout).unwrap();
+    let hash = receipt.split_whitespace().next().unwrap();
+    let manifest = if use_catalog {
+        success(&output(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .current_dir(root)
+                .args([
+                    "project",
+                    "catalog",
+                    "--allow-read",
+                    ".",
+                    "-o",
+                    "temperature-catalog.json",
+                    "units.cerupkg",
+                ]),
+            root,
+        ));
+        text(&example, "Cerune.catalog.toml").replace(
+            "name = \"weather\"",
+            "name = \"weather\"\nlock-dependencies = true",
+        )
+    } else {
+        text(&example, "Cerune.locked.toml").replace(
+            "path = \"packages/temperature\"",
+            &format!("path = \"units.cerupkg\"\nsha256 = \"{hash}\""),
+        )
+    };
+    fs::write(root.join("Cerune.toml"), manifest).unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    for name in ["src/main.ceru", "Cerune.test.toml", "Cerune.release.toml"] {
+        fs::copy(example.join(name), root.join(name)).unwrap();
+    }
+    success(&output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(root)
+            .args([
+                "project",
+                "lock",
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "-o",
+                "Cerune.lock",
+            ]),
+        root,
+    ));
+    if use_catalog {
+        fs::remove_file(root.join("temperature-catalog.json")).unwrap();
+        let lock: Value = serde_json::from_str(&text(root, "Cerune.lock")).unwrap();
+        let selected = &lock["catalog_selections"]["units"]["release"];
+        assert_eq!(selected["version"], "1.0.0");
+        assert_eq!(selected["sha256"], hash);
+    }
+    success(&output(
+        &mut project_build(root, "report", &["--allow-read", "."], &clang),
+        root,
+    ));
+    let verified = verify_project(root, "receipt.json", &[]);
+    success(&verified);
+    let report: Value = serde_json::from_slice(&verified.stdout).unwrap();
+    assert_eq!(
+        report["candidate"]["observed"],
+        serde_json::json!({"exit_code":0,"stdout":"68\n","stderr":""})
+    );
+    check_package(root, "report", &report);
+    let request = &report["plan"]["source_read"]["dependencies"]["units"];
+    if use_catalog {
+        assert_eq!(request["require"], "^1.0");
+    } else {
+        assert_eq!(request["sha256"], hash);
+    }
+}
+
+#[test]
 fn verifies_required_routes_and_replays_native_applications() {
     let Some(clang) = driver() else {
         return;
@@ -286,10 +488,35 @@ fn verifies_required_routes_and_replays_native_applications() {
             fs::copy(fixture.join(source), dest).unwrap();
         }
         let built = root.join("built");
-        success(&output(
-            &mut project_build(root, app, &["--allow-read", "."], &clang),
-            root,
-        ));
+        let flag = "--dependency-lock-sha256";
+        let mut mode = vec!["--allow-read", "."];
+        let pin;
+        if app == "report" {
+            pin = hash(&fs::read(root.join("Cerune.lock")).unwrap());
+            let plan = output(
+                &mut project_build(root, app, &[flag, &pin, "--plan"], &clang),
+                root,
+            );
+            success(&plan);
+            let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
+            assert_eq!(plan["expected_dependency_lock_sha256"], pin);
+            assert!(plan.get("dependency_lock_sha256").is_none());
+            let wrong = output(
+                &mut project_build(
+                    root,
+                    app,
+                    &[flag, &"0".repeat(64), "--allow-read", "."],
+                    &clang,
+                ),
+                root,
+            );
+            assert!(!wrong.status.success() && !built.exists());
+            assert!(
+                String::from_utf8_lossy(&wrong.stderr).contains("dependency lock SHA-256 mismatch")
+            );
+            mode = vec![flag, &pin, "--allow-read", "."];
+        }
+        success(&output(&mut project_build(root, app, &mode, &clang), root));
         let out = verify_project(root, "receipt.json", &[]);
         success(&out);
         let report: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -316,35 +543,114 @@ fn verifies_required_routes_and_replays_native_applications() {
                 report["plan"]["source_read"]["dependencies"]["units"]["path"],
                 "packages/temperature"
             );
+            let units = &report["plan"]["source_read"]["dependencies"]["units"];
+            assert_eq!(units["package"], "temperature");
+            assert_eq!(units["version"], "1.0.0");
             let hash = &candidate["dependency_lock_sha256"];
             assert_eq!(hash.as_str().unwrap().len(), 64);
+            assert_eq!(
+                hash,
+                &record["project"]["plan"]["expected_dependency_lock_sha256"]
+            );
+            let mut changed_plan = record.clone();
+            changed_plan["project"]["plan"]["expected_dependency_lock_sha256"] =
+                "0".repeat(64).into();
+            fs::write(
+                built.join("manifest.json"),
+                serde_json::to_vec(&changed_plan).unwrap(),
+            )
+            .unwrap();
+            let invalid = verify_project(root, "invalid-plan.json", &[]);
+            assert!(!invalid.status.success() && !root.join("invalid-plan.json").exists());
+            assert!(
+                String::from_utf8_lossy(&invalid.stderr)
+                    .contains("dependency lock SHA-256 differs from the build plan")
+            );
+            fs::write(built.join("manifest.json"), &build_manifest).unwrap();
             assert_eq!(hash, &record["project"]["dependency_lock_sha256"]);
             assert!(
                 observed
                     .iter()
                     .all(|r| &r["result"]["dependency_lock_sha256"] == hash)
             );
+            let check = || {
+                let out = output(
+                    Command::new(env!("CARGO_BIN_EXE_cerune"))
+                        .current_dir(root)
+                        .args([
+                            "project",
+                            "check",
+                            "--manifest",
+                            "Cerune.toml",
+                            "--allow-read",
+                            ".",
+                            "--sources",
+                            "--json",
+                        ]),
+                    root,
+                );
+                success(&out);
+                let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+                report["sources"]["report"].clone()
+            };
+            let checked = check();
+            assert_eq!(&checked["dependency_lock_sha256"], hash);
+            assert_eq!(checked["source_sha256"], candidate["source_sha256"]);
             let lock = root.join("Cerune.lock");
             let saved = fs::read(&lock).unwrap();
             let mut reformatted = saved.clone();
             reformatted.push(b'\n');
             fs::write(&lock, reformatted).unwrap();
+            let changed = check();
+            assert_eq!(changed["source_sha256"], checked["source_sha256"]);
+            assert_ne!(
+                changed["dependency_lock_sha256"],
+                checked["dependency_lock_sha256"]
+            );
             let stale_lock = verify_project(root, "stale-lock.json", &[]);
             assert!(!stale_lock.status.success());
             assert!(
-                String::from_utf8_lossy(&stale_lock.stderr).contains("dependency lock differs")
+                String::from_utf8_lossy(&stale_lock.stderr)
+                    .contains("dependency lock differs from native build before required tests")
             );
             assert!(!root.join("stale-lock.json").exists());
             fs::write(lock, saved).unwrap();
             let library = root.join("packages/temperature/src/scale.ceru");
-            let unchanged_calculation = format!("{}\n", fs::read_to_string(&library).unwrap());
-            fs::write(library, unchanged_calculation).unwrap();
+            let original = fs::read_to_string(&library).unwrap();
+            fs::write(&library, format!("{original}\n")).unwrap();
             let stale = verify_project(root, "stale.json", &[]);
             assert!(!stale.status.success());
             assert!(
                 String::from_utf8_lossy(&stale.stderr).contains("Cerune.lock mismatch in sources")
             );
             assert!(!root.join("stale.json").exists());
+            fs::write(library, original).unwrap();
+
+            // Move the project inputs, leaving the first executable and receipt behind.
+            let moved = Scratch::new();
+            for name in [
+                "Cerune.toml",
+                "Cerune.test.toml",
+                "Cerune.release.toml",
+                "Cerune.lock",
+                "src",
+                "packages",
+            ] {
+                fs::rename(root.join(name), moved.0.join(name)).unwrap();
+            }
+            success(&output(
+                &mut project_build(&moved.0, app, &["--allow-read", "."], &clang),
+                &moved.0,
+            ));
+            let rebuilt = verify_project(&moved.0, "receipt.json", &[]);
+            success(&rebuilt);
+            let rebuilt: Value = serde_json::from_slice(&rebuilt.stdout).unwrap();
+            assert_eq!(rebuilt["plan"], report["plan"]);
+            assert_eq!(rebuilt["test_plan_sha256"], report["test_plan_sha256"]);
+            for field in ["dependency_lock_sha256", "source_sha256", "observed"] {
+                assert_eq!(rebuilt["candidate"][field], candidate[field], "{field}");
+            }
+            check_package(&moved.0, app, &rebuilt);
             continue;
         }
         if app == "count" {
@@ -422,8 +728,16 @@ fn verifies_required_routes_and_replays_native_applications() {
         reject(&[], "planned project");
         fs::write(built.join("manifest.json"), &build_manifest).unwrap();
         let source = text(root, "app/measure.ceru");
-        fs::write(root.join("app/measure.ceru"), format!("{source}\n")).unwrap();
-        reject(&[], "different sources");
+        // Executing this replacement would report a stdout mismatch instead.
+        fs::write(
+            root.join("app/measure.ceru"),
+            "fn main() -> void { print(999); }",
+        )
+        .unwrap();
+        reject(
+            &[],
+            "different sources for target line-size before case execution",
+        );
         fs::write(root.join("app/measure.ceru"), source).unwrap();
         let mut bytes = fs::read(exe(&built)).unwrap();
         bytes.push(0);
@@ -457,14 +771,15 @@ fn package_command(root: &Path, receipt: &str, archive: &str) -> Output {
     )
 }
 
-fn check_package(root: &Path, app: &str, verification: &Value) {
+fn hash(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    let hash = |bytes: &[u8]| {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    };
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn check_package(root: &Path, app: &str, verification: &Value) {
     let out = package_command(root, "receipt.json", "app.tar.gz");
     success(&out);
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -491,6 +806,49 @@ fn check_package(root: &Path, app: &str, verification: &Value) {
             .success()
     );
     assert_eq!(archive, fs::read(root.join("app.tar.gz")).unwrap());
+    if app == "count" {
+        // The overflow case targets a test entry, not the packaged application.
+        let mut edited = verification.clone();
+        let run = edited["required_runs"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|run| run["case"] == "next-overflow" && run["route"] == "vm")
+            .unwrap();
+        run["result"]["source_sha256"] = "0".repeat(64).into();
+        fs::write(
+            root.join("mixed.json"),
+            serde_json::to_vec(&edited).unwrap(),
+        )
+        .unwrap();
+        let failed = package_command(root, "mixed.json", "mixed.tar.gz");
+        assert!(!failed.status.success());
+        assert!(
+            String::from_utf8_lossy(&failed.stderr)
+                .contains("inconsistent source SHA-256 for count-overflow")
+        );
+        assert!(!root.join("mixed.tar.gz").exists());
+    }
+    if app == "count" {
+        let mut edited = verification.clone();
+        let run = edited["required_runs"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|run| run["case"] == "next-overflow" && run["route"] == "vm")
+            .unwrap();
+        let node = run["result"]["stop_origin"]["node_id"].as_u64().unwrap();
+        run["result"]["stop_origin"]["node_id"] = (node + 1).into();
+        fs::write(
+            root.join("changed.json"),
+            serde_json::to_vec(&edited).unwrap(),
+        )
+        .unwrap();
+        let failed = package_command(root, "changed.json", "changed.tar.gz");
+        assert!(!failed.status.success());
+        assert!(String::from_utf8_lossy(&failed.stderr).contains("inconsistent stop origin"));
+        assert!(!root.join("changed.tar.gz").exists());
+    }
     if app == "line-size" {
         let reject = |receipt: &Value, message: &str| {
             fs::write(

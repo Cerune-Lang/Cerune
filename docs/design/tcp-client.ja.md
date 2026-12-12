@@ -1,0 +1,165 @@
+# 許可した接続先と TCP で通信する
+
+[English](tcp-client.en.md)
+
+実行者が接続名に IP アドレスとポートを割り当てます。たとえば `echo` を `127.0.0.1:7000` に登録すると、プログラムは `echo` を指定して接続できます。登録するときに送信・受信それぞれの許可と1操作の最大バイト数、時間上限を決めます。登録と記録の読取りはソケットを開きません。
+
+```json
+{
+  "schema": "cerune-tcp-config-v1",
+  "endpoints": [
+    { "name": "echo", "address": "127.0.0.1:7000", "timeout_ms": 2000,
+      "send_bytes": 1024, "receive_bytes": 4096 }
+  ]
+}
+```
+
+設定ファイルの上限は65,536バイトです。`send_bytes`・`receive_bytes` は省略または `null` でその方向を拒否し、0なら空の転送だけを許可します。アドレスには数値の IPv4 または IPv6 とポート番号を指定します。
+
+| 操作 | プログラムから見える結果 |
+| --- | --- |
+| 接続 | 選んだ名前で TCP 接続を1本開きます。同じ名前で接続中にもう一度開くと `AlreadyConnected` が返ります。 |
+| 送信 | 順に書き込み、OS が受理したバイト数を返します。短い書込みの続きは未送信の先頭から送ります。相手が受信・保存したことまで示す数ではありません。 |
+| `receive(max)` | 1回の読取りで届いた分を返します。上限100に対して3バイト届けば、相手が接続を開いたままでも返事を送れます。TCPはメッセージの区切りを持たないため、複数回に分かれることがあります。 |
+| `receive_exact(count)` | 指定した個数になるまで TCP の分割をつないで読みます。先に EOF、時間切れ、読取りエラーが来たら、その時点までのバイト列を返します。個数ちょうどなら先読みせず、次の正の長さの受信で EOF を確認します。 |
+| 切断 | ローカルのソケットを閉じます。その後同じ名前で明示的に接続すると、新しいバイト列の先頭から通信できます。 |
+
+送受信の許可と上限を確かめてからソケットに触れます。各操作に設定した時間は、短い送受信や割込みが起きても、最初の要求から数えます。空の送受信はバイトを消費しません。相手が送信を終えたことを一度観測すると、以後の受信は EOF を返します。こちらから相手への送信は続けられます。
+
+たとえば `receive_exact(4)` を呼び、 `00 FF` を受け取った後に時間切れになれば、結果には `00 FF`、要求数4、転送数2、`TimedOut` が入ります。次の受信はその続きから読みます。経路比較は経路ごとに新しく起動したローカルの試験用サーバーで行います。
+
+## Cerune から使う
+
+`import "std:net::tcp" as tcp;` で5つの関数を読み込みます。各関数が返す `tcp::Outcome` には、`status`、要求数 `requested`、転送数 `transferred`、相手の送信終了を表す `eof`、受信済みの配列 `bytes: [u8]` が入ります。たとえば `tcp::receive_exact("echo", 4u64)` は、2バイトで相手が送信を終えた場合、`status = Ok`、`transferred = 2`、`eof = true` とその2バイトを返します。時間切れなら `status = TimedOut` で、呼出し元が処理を続けられます。
+
+`cerune run examples/network/echo.ceru --tcp-config tcp.json` で上記の設定を渡します。設定を省略すると `connect` は `Unregistered` を返します。プロジェクトでは `Cerune.permissions.toml` のアプリ欄に `tcp-targets = ["echo"]` を書き、`project plan` で確認した `--permissions-sha256` と設定ファイルを `project run` に渡します。アプリの一覧と設定ファイルの両方に載る名前を使用できます。
+
+HIR・MIR・SSA・VM で同じ例を実行できます。共通IRとバイトコードには `tcp.receive` と `tcp.receive_exact` が個別に現れます。Rust API の `Network::last_report()` で最後の操作、接続先の登録番号、呼出し元の NodeId・SourceId・Span、要求数・転送数、EOF、失敗理由を読めます。受信本文はプログラムが所有します。受信配列は通信前に確保し、配列の使用量上限に達した場合はそこで停止します。
+
+## 通信の順序とソース位置を読む
+
+```sh
+cerune run examples/network/echo.ceru --tcp-config tcp.json --trace echo.jsonl --trace-tcp
+```
+
+`event = "tcp"` の行が接続・送受信・切断・待受けの各呼出しに対応します。`seq` は実行順、`node`・`file`・`start`・`end` は呼び出した式の位置です。`endpoint` には設定上の登録番号が入り、未登録なら `null` になります。通信先の名前・アドレス・本文は記録から省きます。
+
+たとえば相手が2バイト送って送信を終えると、上の例では次の順に読めます。
+
+| `operation` | 要求バイト数 | 転送バイト数 | `eof` |
+| --- | ---: | ---: | --- |
+| `connect` | 0 | 0 | false |
+| `receive` | 100 | 1 | false |
+| `send` | 4 | 4 | false |
+| `receive_exact` | 4 | 2 | true |
+| `disconnect` | 0 | 0 | false |
+
+`status` は呼出しが返した結果です。相手が2バイト送ったまま待つと、同じ `receive_exact` の行が `TimedOut`、転送数2、`eof = false` になります。記録上限に達してもアプリは続行します。SQLiteを使う例では `--trace-db` を併用すると、受信、コミット、返信の順序を同じファイルで確認できます。
+
+HIR・MIR・SSA・VM の各実行コマンドで同じ指定を使えます。生成物には `--with-trace` を指定し、WATでは参照ホストへ、C・LLVM・QBE・Nativeでは実行ファイルの `--cerune-runtime-v1` と `--` の間にトレース設定を渡します。LLVM・QBE・Nativeでは `emit-trace-runtime` のCファイルもリンクします。TCPを使うプログラムを `--with-trace` 付きでリンクするには、`cerune_tcp_v1_trace_row` を含む同じ版のTCPランタイムが必要です。
+
+## 生成したクライアントを動かす
+
+生成C・LLVM・QBEは、HIR・MIR・SSA・VMと同じRustランタイムを呼びます。下記は x86-64 Linux GNU で [echo.ceru](../../examples/network/echo.ceru) を実行する例です。相手は挨拶を1バイト送って待ち、クライアントから受け取った4バイトを返します。
+
+```sh
+cargo rustc --locked --lib --target x86_64-unknown-linux-gnu --features tcp-c-abi --crate-type staticlib
+cerune emit-c examples/network/echo.ceru --target x86_64-unknown-linux-gnu -o echo.c
+clang --target=x86_64-unknown-linux-gnu -std=c11 echo.c target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o echo
+./echo --cerune-runtime-v1 --tcp-config tcp.json --
+```
+
+LLVMではソースから次の `.ll` を生成し、上のリンクコマンドの `-std=c11 echo.c` を `echo.ll` に置き換えます。
+
+```sh
+cerune emit-llvm examples/network/echo.ceru --target x86_64-unknown-linux-gnu -o echo.ll
+```
+
+QBE 1.3では、次の2コマンドでQBE ILをアセンブリに変換します。上のリンクコマンドには `-std=c11 echo.c` の位置に `echo.s` を渡します。
+
+```sh
+cerune emit-qbe examples/network/echo.ceru --target x86_64-unknown-linux-gnu -o echo.ssa
+qbe -t amd64_sysv -o echo.s echo.ssa
+```
+
+x86-64 Windows MSVC では生成とリンクに `x86_64-pc-windows-msvc` を指定し、同じターゲット向けの `cerune_lang.lib` を使います。QBEには `-t amd64_win` を渡します。Windowsのリンク引数は[生成経路の実行試験](../../tests/tcp_client/generated.rs)にあります。起動時の `--` 以降はプログラム引数です。
+
+受信では、生成したプログラムがランタイムに必要なバイト数を問い合わせ、Cerune配列を確保してからソケットを読みます。部分受信後の時間切れでも、読めたバイトは配列に残ります。`cerune_tcp_v1_last_report` で呼出し元の位置と転送数を再確認できます。[公開ヘッダ](../../src/runtime/net/abi/cerune_tcp_v1.h)
+
+## WATで動かす
+
+同じ設定ファイルをRustの参照ホストに渡します。生成したモジュールが公開する関数は `main` だけです。
+
+~~~sh
+cerune emit-wat examples/network/echo.ceru -o echo.wat
+cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- echo.wat --tcp-config tcp.json --
+~~~
+
+| ホストが提供する関数 | 値の流れ |
+| --- | --- |
+| `tcp_begin_v1`・`tcp_chunk_v1` | WATが操作番号・要求数・呼出し元のNodeIdとソース範囲を渡し、接続名を8バイトずつ送る。各チャンクの先頭は整数の下位8ビット。 |
+| `tcp_prepare_v1` | ホストが接続名と許可を照合し、必要な受信容量と送信本文を渡す必要があるかを返す。WATが受信配列を確保し、送信時は許可された本文をチャンクで渡す。 |
+| `tcp_execute_v1` | 予約した容量を渡すと、ホストが指定された操作を1回実行し、状態番号・転送数・EOFを返す。 |
+| `tcp_copy_v1`・`tcp_release_v1` | WATが受信済みの列から最大8バイトずつ取り出す。コピー後にホストの一時領域を解放する。同じ範囲を二度読んでもソケット上の次のバイトは消費されない。 |
+
+ホストが設定を省略したときは `Unregistered` が返ります。設定した接続先への送受信は他経路と同じRustランタイムが担当します。位置と件数はホストの `Session::last_report()` で再確認できます。スカラー関数の公開用WATライブラリでTCPを使うと、生成時に操作の位置を表示します。[経路比較試験](../../tests/tcp_client.rs)・[ランタイム試験](../../src/runtime/net/tests.rs)
+
+## Native LIRでTCP命令を読む
+
+`cerune emit-lir examples/network/echo.ceru --target x86_64-pc-windows-msvc` で、5つの操作と各操作の引数・結果の格納位置を読めます。Linux 向けには `x86_64-unknown-linux-gnu` を指定します。`--ssa` を付けると SSA を経由した命令を表示します。
+
+`Receive` と `ReceiveExact` はそれぞれ独立した命令です。`name_offset` は接続名、`argument_offset` は受信バイト数、`outcome_offset` は `tcp::Outcome` を置く位置を示します。直後の `source` と `mir` から、標準モジュール本文の入力位置と、変換前のMIR命令をたどれます。
+
+## Nativeの実行ファイルで通信する
+
+上のClangのリンク例で、生成Cの代わりに `emit-asm` の出力または `emit-obj` の出力を渡します。Linux x86-64でObjectを直接作る例です。
+
+```sh
+cerune emit-obj examples/network/echo.ceru --target x86_64-unknown-linux-gnu -o echo.o
+clang --target=x86_64-unknown-linux-gnu echo.o target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc -o echo
+./echo --cerune-runtime-v1 --tcp-config tcp.json --
+```
+
+Nativeは受信配列を確保してからTCPランタイムを呼びます。ランタイムが返した転送数だけを `[u8]` に書き戻すので、途中でEOFや時間切れになっても、その時点で届いたバイトを読み取れます。Windows MSVC・Linux GNUの試験ではASMと直接生成したObjectをそれぞれリンクして実行します。ソース上の呼出し位置と、確保上限で停止するまでの出力も照合します。[試験コード](../../tests/tcp_client/generated.rs)
+
+## TCPを使うアプリを配布する
+
+先ほど作った対象OS用の静的ライブラリを `--tcp-runtime` に指定します。下の例では、配布先で `tcp.json` を用意してから起動します。Windowsではターゲットに `x86_64-pc-windows-msvc`、ライブラリに `cerune_lang.lib`、起動時に `program.exe` を指定します。
+
+```sh
+cerune build native examples/network/echo.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin/clang --tcp-runtime target/x86_64-unknown-linux-gnu/debug/libcerune_lang.a -o echo-build
+cerune release native echo-build -o echo-release
+./echo-release/build/program --cerune-runtime-v1 --tcp-config tcp.json --
+```
+
+`echo-build/link-plan.json` にClangへ渡した入力と引数、`echo-release/runtime-requirements.json` の `tcp_runtime.archive.sha256` にリンクしたバイト列のSHA-256が残ります。TCPと子プロセスを一緒に使うアプリでは、両方のABIを含むライブラリを `--tcp-runtime` と `--process-runtime` に指定できます。同じファイルは1回だけリンクします。
+
+## TCPの接続を受け付ける
+
+[echo_server.ceru](../../examples/network/echo_server.ceru) は、同じ待受けで2人の相手から順番にバイト列を受け取り、そのまま返します。実行者は次の設定を `listener.json` に保存します。アドレスは自分のマシンのループバック、ポートは空いているものを選びます。
+
+```json
+{
+  "schema": "cerune-tcp-config-v2",
+  "endpoints": [],
+  "listeners": [
+    {"name": "inbox", "address": "127.0.0.1:7000", "timeout_ms": 10000,
+     "send_bytes": 4, "receive_bytes": 4}
+  ]
+}
+```
+
+```sh
+cerune run examples/network/echo_server.ceru --tcp-config listener.json
+```
+
+| 呼出し | 結果 |
+| --- | --- |
+| `server::listen("inbox")` | 指定したアドレスで待受けを始めます。待受け中に再度呼ぶと、そのまま `Ok` を返します。 |
+| `server::accept("inbox")` | 接続を1件受け取ります。時間内に来なければ `TimedOut` を返し、次の呼出しで再び待てます。待受けの開始前は `NotConnected`、前の接続を使用中なら `AlreadyConnected` が返ります。 |
+| `tcp::receive_exact`・`tcp::send`・`tcp::disconnect` | 同じ名前で接続中の相手と通信します。切断後は次の接続を受け取れます。 |
+| `server::close_listener("inbox")` | 新しい接続の待受けを終えます。すでに受け取った接続は `disconnect` まで使えます。待受けが閉じていれば `Ok` が返ります。 |
+
+`server` は `std:net::tcp::server`、`tcp` は `std:net::tcp` のimport名です。v2設定には発信用の `endpoints` と待受け用の `listeners` を両方書きます。登録名は全体で一意にします。発信用の名前で待受けようとすると `PermissionDenied` が返ります。登録アプリが待受けるには `Cerune.permissions.toml` の `tcp-listeners` に名前を書き、起動時に権限ファイルのSHA-256を指定します。登録だけではポートは開かず、最初の `listen` で開きます。
+
+`emit-ir` には `tcp.listen`、`tcp.accept`、`tcp.close_listener` が現れます。実行記録の登録番号は `endpoints` の先頭から数え、その後に `listeners` の番号が続きます。待受け操作の要求・転送バイト数はともに0です。

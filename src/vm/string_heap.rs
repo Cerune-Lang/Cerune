@@ -24,7 +24,7 @@ pub(super) fn freeze(value: Value) -> Value {
         Value::String(v) => Value::String(v.text().into()),
         Value::Array { element, values } => Value::Array {
             element,
-            values: values.into_iter().map(freeze).collect(),
+            values: values.iter().cloned().map(freeze).collect(),
         },
         Value::Aggregate { type_id, fields } => Value::Aggregate {
             type_id,
@@ -59,8 +59,11 @@ mod lifetime_tests {
                     trace: None,
                     calls: None,
                     fail_frame_after: None,
+                    #[cfg(feature = "sqlite")]
+                    database: None,
                     stdin: &mut crate::runtime::input::unconfigured(),
                     files: &mut crate::runtime::files::unconfigured(),
+                    network: None,
                     processes: None,
                     arguments: &crate::runtime::arguments::Arguments::unconfigured(),
                 },

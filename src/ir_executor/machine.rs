@@ -455,9 +455,23 @@ impl<'a, 't> Machine<'a, 't> {
                 } else if let E::Call { function_id, .. } = &e.kind {
                     self.enter(executor, *function_id, base, Destination::Value(e))?;
                 } else {
-                    let frame = self.frame();
-                    let value =
-                        executor.apply_expr(e, &frame.bindings, &mut frame.values.drain(base..))?;
+                    let caller = if matches!(e.kind, E::DatabaseRun { .. }) {
+                        self.active
+                            .iter()
+                            .rev()
+                            .find(|frame| frame.function.is_some_and(|f| f.lowering.is_none()))
+                            .and_then(|frame| frame.destination.origin())
+                    } else {
+                        None
+                    };
+                    let frame = self.active.last_mut().expect("active execution frame");
+                    let value = executor.apply_expr(
+                        e,
+                        caller,
+                        self.trace.as_deref_mut(),
+                        &frame.bindings,
+                        &mut frame.values.drain(base..),
+                    )?;
                     value.check(&e.ty)?;
                     self.put(value)?;
                 }
@@ -604,6 +618,7 @@ fn statement_operand(s: &Statement, index: usize) -> Option<&Expr> {
         | S::StringManage { value, .. }
         | S::Write { value, .. }
         | S::Print { value }
+        | S::ArrayOpenSlot { value }
         | S::ArrayRetain { value }
         | S::ArrayFree { value } => (index == 0).then_some(value),
         S::ArrayInitialize { array, value } => [array, value].get(index).copied(),
@@ -618,6 +633,10 @@ fn statement_operand(s: &Statement, index: usize) -> Option<&Expr> {
             max_bytes: end,
         }
         | S::ArrayRangeCheck { length, start, end } => [length, start, end].get(index).copied(),
+        S::ArrayIndexCheck {
+            length,
+            index: subscript,
+        } => [length, subscript].get(index).copied(),
         S::Call { arguments, .. } => arguments.get(index),
         S::Flush => None,
         _ => unreachable!("structured statement operands"),
@@ -626,11 +645,13 @@ fn statement_operand(s: &Statement, index: usize) -> Option<&Expr> {
 fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
     match &e.kind {
         E::ArrayAllocate { length, .. } => (index == 0).then_some(length),
-        E::ProcessRun { request: value }
+        E::DatabaseRun { request: value }
+        | E::ProcessRun { request: value }
         | E::ArgumentGet { index: value }
         | E::ReadLine { max_bytes: value }
         | E::ArrayReleaseOwner { value }
         | E::Constant { value, .. }
+        | E::ArrayCapacity { value }
         | E::ArrayLength { value }
         | E::StringByteLength { value }
         | E::StringFromUtf8Bytes { bytes: value }
@@ -646,6 +667,11 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
             name: left,
             max_bytes: right,
         }
+        | E::ArrayReserve {
+            array: left,
+            total: right,
+            ..
+        }
         | E::StringConcat { left, right }
         | E::Logical { left, right, .. }
         | E::Binary { left, right, .. }
@@ -658,6 +684,10 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
             index: right,
         } => [left.as_ref(), right.as_ref()].get(index).copied(),
         E::Array(elements)
+        | E::Tcp {
+            arguments: elements,
+            ..
+        }
         | E::Call {
             arguments: elements,
             ..
@@ -677,9 +707,11 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::String(_)
         | E::Integer(_)
         | E::Float { .. }
+        | E::BorrowFixed { .. }
         | E::Variable { .. }
         | E::ArgumentCount
         | E::ArrayRepeat { .. }
+        | E::ArrayTryPush { .. }
         | E::ArrayAppend { .. }
         | E::ArrayCopy { .. }
         | E::Let { .. }
@@ -707,11 +739,14 @@ mod tests {
             let mut input = input::unconfigured();
             let arguments = Arguments::unconfigured();
             let mut executor = Executor {
+                #[cfg(feature = "sqlite")]
+                database: None,
                 calls: Some(call::Stack::new(NonZeroU32::new(1).unwrap())),
                 program: &program,
                 output: &mut output,
                 input: &mut input,
                 files: &mut files::unconfigured(),
+                network: None,
                 processes: None,
                 program_arguments: &arguments,
                 heap: StringHeap::new(program.string_heap_limit),

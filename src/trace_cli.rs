@@ -3,7 +3,7 @@ pub fn parse(args: Vec<String>) -> Result<(Vec<String>, Option<Config>), String>
     if !args.iter().any(|arg| {
         matches!(
             arg.as_str(),
-            "--trace" | "--trace-event-limit" | "--trace-byte-limit"
+            "--trace" | "--trace-tcp" | "--trace-db" | "--trace-event-limit" | "--trace-byte-limit"
         )
     }) {
         return Ok((args, None));
@@ -12,6 +12,14 @@ pub fn parse(args: Vec<String>) -> Result<(Vec<String>, Option<Config>), String>
     let mut rest = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
+        if arg == "--trace-tcp" {
+            options.include_tcp()?;
+            continue;
+        }
+        if arg == "--trace-db" {
+            options.include_database()?;
+            continue;
+        }
         if !matches!(
             arg.as_str(),
             "--trace" | "--trace-event-limit" | "--trace-byte-limit"
@@ -21,6 +29,8 @@ pub fn parse(args: Vec<String>) -> Result<(Vec<String>, Option<Config>), String>
                 "--file-root"
                     | "--diagnostic-format"
                     | "--process-config"
+                    | "--db-config"
+                    | "--tcp-config"
                     | "--argument-count-limit"
                     | "--argument-byte-limit"
                     | "--string-heap-limit"

@@ -95,7 +95,7 @@ fn transitive_imports_use_the_declaring_projects_aliases() {
     );
     w.put(
         "packages/temperature/Cerune.toml",
-        &format!("{LIBRARY}\n[dependencies.math]\npath = \"math\"\n"),
+        &format!("{LIBRARY}\n[dependencies.math]\npath = \"math\"\npackage = \"math\"\nversion = \"1.0.0\"\n"),
     );
     w.put("packages/temperature/src/degrees.ceru", "import \"pkg:math::degrees\" as m; pub fn fahrenheit(c: i64) -> i64 { return m::convert(c); }");
     w.put(
@@ -124,6 +124,181 @@ fn transitive_imports_use_the_declaring_projects_aliases() {
     let out = check(&w);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("undeclared dependency math"));
+    w.put(
+        "packages/temperature/math/Cerune.toml",
+        &LIBRARY
+            .replace("temperature", "math")
+            .replace("1.0.0", "2.0.0"),
+    );
+    let mismatch = check(&w);
+    assert!(!mismatch.status.success());
+    assert!(
+        String::from_utf8_lossy(&mismatch.stderr).contains("project temperature dependency math"),
+        "{mismatch:?}"
+    );
+}
+
+#[test]
+fn every_alias_checks_its_requested_package_and_exact_version_before_locking() {
+    let w = Workspace::new();
+    let pinned = include_str!("../../examples/project_dependencies/Cerune.locked.toml");
+    w.put("Cerune.toml", pinned);
+    let plan = w.cli(
+        "project",
+        Path::new("plan"),
+        &["report", "--manifest", "Cerune.toml", "--json"],
+    );
+    assert!(plan.status.success());
+    let plan: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
+    assert_eq!(plan["dependencies"]["units"]["package"], "temperature");
+    assert_eq!(plan["dependencies"]["units"]["version"], "1.0.0");
+    w.put(
+        "src/main.ceru",
+        include_str!("../../examples/project_dependencies/src/main.ceru"),
+    );
+    let lock = || {
+        w.cli(
+            "project",
+            Path::new("lock"),
+            &[
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "-o",
+                "candidate.lock",
+            ],
+        )
+    };
+    for (manifest, library, reason) in [
+        (
+            pinned.to_owned(),
+            LIBRARY.replace("temperature", "weather"),
+            "requires package \"temperature\", found \"weather\"",
+        ),
+        (
+            pinned.to_owned(),
+            LIBRARY.replace("1.0.0", "1.0.1"),
+            "requires version \"1.0.0\", found \"1.0.1\"",
+        ),
+        (
+            pinned.to_owned(),
+            LIBRARY
+                .lines()
+                .filter(|s| !s.starts_with("version"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            "found no declared version",
+        ),
+        (
+            format!("{pinned}\n[dependencies.second]\npath='packages/temperature'\nversion='1.0'"),
+            LIBRARY.to_owned(),
+            "dependency second at packages",
+        ),
+    ] {
+        w.put("Cerune.toml", &manifest);
+        w.put("packages/temperature/Cerune.toml", &library);
+        w.put(
+            "packages/temperature/src/degrees.ceru",
+            "pub fn fahrenheit(c: i64) -> i64 { return c; }",
+        );
+        let out = lock();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{out:?}"
+        );
+        assert!(!w.0.join("candidate.lock").exists());
+    }
+}
+
+#[test]
+fn run_checks_the_reviewed_lock_even_when_sources_are_unchanged() {
+    let w = Workspace::new();
+    w.put(
+        "Cerune.toml",
+        include_str!("../../examples/project_dependencies/Cerune.locked.toml"),
+    );
+    w.put(
+        "src/main.ceru",
+        include_str!("../../examples/project_dependencies/src/main.ceru"),
+    );
+    w.put("packages/temperature/Cerune.toml", LIBRARY);
+    w.put(
+        "packages/temperature/src/degrees.ceru",
+        "pub fn fahrenheit(c:i64)->i64 { return c * 9 / 5 + 32; }",
+    );
+    assert!(
+        w.cli(
+            "project",
+            Path::new("lock"),
+            &[
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "-o",
+                "Cerune.lock"
+            ]
+        )
+        .status
+        .success()
+    );
+    let checked = w.cli(
+        "project",
+        Path::new("check"),
+        &[
+            "--manifest",
+            "Cerune.toml",
+            "--allow-read",
+            ".",
+            "--sources",
+            "--json",
+        ],
+    );
+    assert!(checked.status.success(), "{checked:?}");
+    let inventory: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+    let target = &inventory["sources"]["report"];
+    let source = target["source_sha256"].as_str().unwrap();
+    let pin = target["dependency_lock_sha256"].as_str().unwrap();
+    let flag = "--dependency-lock-sha256";
+    let run = |route, options: &[&str]| {
+        let mut args = vec![
+            "report",
+            "--manifest",
+            "Cerune.toml",
+            "--allow-read",
+            ".",
+            "--route",
+            route,
+        ];
+        args.extend_from_slice(options);
+        w.cli("project", Path::new("run"), &args)
+    };
+    for bad in [&[flag, "invalid"][..], &[flag, pin, flag, pin]] {
+        let out = run("hir", bad);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains(flag));
+    }
+    let both = ["--source-sha256", source, flag, pin];
+    let routes = ["hir", "mir", "ssa", "vm"];
+    for route in routes {
+        let out = run(route, &both);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"68\n");
+    }
+    let lock = std::fs::read_to_string(w.0.join("Cerune.lock")).unwrap();
+    w.put("Cerune.lock", &format!("{lock}\n"));
+    assert_eq!(run("hir", &["--source-sha256", source]).stdout, b"68\n");
+    for route in routes {
+        let out = run(route, &both);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("dependency lock SHA-256 mismatch"));
+    }
+    w.put("Cerune.toml", MANIFEST);
+    let unlocked = run("hir", &[flag, pin]);
+    assert!(!unlocked.status.success() && unlocked.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&unlocked.stderr).contains("lock-dependencies = true"));
 }
 
 #[test]

@@ -130,7 +130,7 @@ fn function(out: &mut String, f: &Function) {
 fn call<R: Copy + std::fmt::Display>(
     f: ir::FunctionId,
     args: &[R],
-    own: ir::ArgumentOwnership,
+    own: &ir::ArgumentOwnership,
 ) -> String {
     format!("call @{} ({}) ownership={own:?}", f.0, values(args))
 }
@@ -190,10 +190,32 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
             function,
             arguments,
             ownership,
-        } => call(*function, arguments, *ownership),
+        } => call(*function, arguments, ownership),
+        Operation::BorrowFixed(v) => format!("array.borrow_fixed {}", value(*v)),
+        Operation::ArrayCapacity(v) => format!("array.capacity {}", value(*v)),
         Operation::ArrayLength(v) => format!("array.length {}", value(*v)),
         Operation::ArgumentCount => "arguments.count".into(),
         Operation::ArgumentGet(v) => format!("arguments.get {}", value(*v)),
+        Operation::DatabaseRun {
+            request,
+            request_type,
+            outcome_type,
+        } => format!(
+            "db.run {} type@{} -> type@{}",
+            value(*request),
+            request_type.0,
+            outcome_type.0
+        ),
+        Operation::Tcp {
+            operation,
+            arguments,
+            outcome_type,
+        } => format!(
+            "tcp.{} {} -> type@{}",
+            operation.name(),
+            values(arguments),
+            outcome_type.0
+        ),
         Operation::ProcessRun {
             request,
             request_type,
@@ -219,6 +241,15 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
         Operation::StringConcat { left, right } => {
             format!("string.concat {}, {}", value(*left), value(*right))
         }
+        Operation::ArrayReserve {
+            array,
+            total,
+            element_width,
+        } => format!(
+            "array.reserve {} {} element_width={element_width}",
+            value(*array),
+            value(*total)
+        ),
         Operation::ArrayAllocate {
             length,
             element_width,
@@ -239,7 +270,7 @@ pub(super) fn instruction<R: Copy + std::fmt::Display>(i: &InstructionKind<R>) -
             function,
             arguments,
             ownership,
-        } => call(*function, arguments, *ownership),
+        } => call(*function, arguments, ownership),
         InstructionKind::CheckIndex { root, path } => {
             format!("index.check {} [{}]", value(*root), values(path))
         }
@@ -277,8 +308,12 @@ pub(super) fn instruction<R: Copy + std::fmt::Display>(i: &InstructionKind<R>) -
         InstructionKind::ArrayInitialize { array, value: v } => {
             format!("array.initialize {} {}", value(*array), value(*v))
         }
+        InstructionKind::ArrayOpenSlot { value: v } => format!("array.open-slot {}", value(*v)),
         InstructionKind::ArrayRetain { value: v } => format!("array.retain {}", value(*v)),
         InstructionKind::ArrayFree { value: v } => format!("array.free {}", value(*v)),
+        InstructionKind::ArrayIndexCheck { length, index } => {
+            format!("array.index_check {} {}", value(*length), value(*index))
+        }
         InstructionKind::ArrayRangeCheck { length, start, end } => format!(
             "array.range_check {} {} {}",
             value(*length),

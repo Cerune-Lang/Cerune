@@ -27,9 +27,9 @@ read:
   %error = icmp ne ptr %code, null
   br i1 %error, label %failure, label %success
 failure:
-  %unused = insertvalue %cerune.array %array, i64 0, 1
-  call i1 @cerune.array.release.owner.last(%cerune.array %unused)
-  call void @cerune.array.free.elements(%cerune.array %unused)
+  call void @cerune.array.set.length(%cerune.array %array, i64 0)
+  call i1 @cerune.array.release.owner.last(%cerune.array %array)
+  call void @cerune.array.free.elements(%cerune.array %array)
   call void @cerune.files.read_failed(ptr @cerune.files.read-bytes, i64 %limit, %cerune.files.read.result %read.result, ptr %origin)
   unreachable
 success:
@@ -53,12 +53,12 @@ adopt:
   store i64 %length, ptr %initialized
   br label %done
 done:
-  %result = insertvalue %cerune.array %array, i64 %length, 1
-  ret %cerune.array %result
+  call void @cerune.array.set.length(%cerune.array %array, i64 %length)
+  ret %cerune.array %array
 }
 define internal void @cerune.files.write_bytes_new(%cerune.string %name, %cerune.array %array, i64 %limit, ptr %origin) {
 entry:
-  %length = extractvalue %cerune.array %array, 1
+  %length = call i64 @cerune.array.length(%cerune.array %array)
   call void @cerune.files.validate_write(ptr @cerune.files.write-bytes-new, %cerune.string %name, i64 %length, i64 %limit, ptr %origin)
   %empty = icmp eq i64 %length, 0
   br i1 %empty, label %write, label %allocate

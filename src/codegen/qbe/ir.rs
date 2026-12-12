@@ -1,7 +1,9 @@
 #[derive(Debug, Clone)]
 pub struct Module {
+    pub database_element_widths: std::collections::BTreeMap<usize, u64>,
     pub type_definitions: Vec<TypeDefinition>,
     pub call_limit: Option<std::num::NonZeroU32>,
+    pub has_tcp: bool,
     pub source_functions: Vec<bool>,
     pub argument_limits: crate::runtime::arguments::Limits,
     pub array_heap_limit: Option<u64>,
@@ -103,6 +105,20 @@ pub enum CompareOp {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
+    DatabaseRun {
+        result: Operand,
+        request: Operand,
+        request_type: usize,
+        outcome_type: usize,
+        origin: FailureOrigin,
+    },
+    Tcp {
+        result: Operand,
+        operation: crate::runtime::net::Operation,
+        arguments: Vec<Operand>,
+        outcome_type: usize,
+        origin: FailureOrigin,
+    },
     ProcessRun {
         result: Operand,
         request: Operand,
@@ -124,11 +140,24 @@ pub enum Instruction {
         index: Operand,
         origin: FailureOrigin,
     },
+    ArrayReserve {
+        array: Operand,
+        dest: Temp,
+        length: Operand,
+        width: u64,
+        stride: usize,
+        origin: FailureOrigin,
+    },
     ArrayAllocate {
         dest: Temp,
         length: Operand,
         width: u64,
         stride: usize,
+        origin: FailureOrigin,
+    },
+    ArrayIndexCheck {
+        length: Operand,
+        index: Operand,
         origin: FailureOrigin,
     },
     ArrayRangeCheck {
@@ -154,8 +183,15 @@ pub enum Instruction {
         dest: Temp,
         value: Operand,
     },
+    ArrayCapacity {
+        dest: Temp,
+        value: Operand,
+    },
     ArrayReleaseOwner {
         dest: Temp,
+        value: Operand,
+    },
+    ArrayOpenSlot {
         value: Operand,
     },
     ArrayManage {
@@ -341,4 +377,5 @@ pub struct Field {
     pub name: String,
     pub offset: usize,
     pub named: Option<usize>,
+    pub named_element: Option<usize>,
 }

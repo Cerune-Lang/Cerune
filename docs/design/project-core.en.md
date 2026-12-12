@@ -60,6 +60,17 @@ The plan lists the dependency alias and declared directory using only the select
 - Relative imports in a dependency resolve within its source roots. A `pkg:` import uses the aliases of the project containing the import. Two aliases referring to the same library share its public types.
 - A graph can include up to 128 projects including the root. Each manifest can occupy up to 65,536 bytes. Existing source read limits apply to compilation.
 
+The application can state which package it expects at a local path or in a Git archive. For example, the [locked temperature example](../../examples/project_dependencies/Cerune.locked.toml) imports `pkg:units::degrees` with these settings.
+
+```toml
+[dependencies.units]
+path = "packages/temperature"
+package = "temperature"
+version = "1.0.0"
+```
+
+Both `package` and `version` are optional. Each compares the declared text exactly. For example, `1.0` and `1.0.0` are different labels. `project plan` shows the requested values. When Cerune opens the projects it checks every alias, including those declared by dependencies. A missing or different required version stops compilation and lock creation. The lock records the resolved packages and source bytes.
+
 ### Pin local dependency versions and source bytes
 
 Set `lock-dependencies = true` in the application's `[project]` table and keep `Cerune.lock` beside its manifest. Try the [temperature manifest](../../examples/project_dependencies/Cerune.locked.toml) and [its lock file](../../examples/project_dependencies/Cerune.lock).
@@ -79,6 +90,68 @@ The first command writes a new candidate file. The second checks the supplied `C
 | Tests and native distribution | Test results, native build records and verification receipts carry SHA-256 of the actual lock file. |
 
 With a read grant, checking, running, testing and building verify every dependency library before using its recorded text and import destinations. Application sources remain editable. The root project's setting selects verification for the whole graph. Displaying a plan only reads its configuration. The lock file can occupy up to 4 MiB. Reading the library files uses the usual source limits.
+
+## Share a library as one file
+
+From `examples/project_dependencies`, pack the temperature conversion library:
+
+```sh
+cerune project pack --manifest packages/temperature/Cerune.toml --allow-read packages/temperature -o temperature.cerupkg
+```
+
+`pack` type-checks the exported `degrees` library and writes its entry and imported `scale.ceru` to a new file. The first field on stdout is the SHA-256 of that file.
+
+1. Copy `temperature.cerupkg`, the application's `Cerune.toml`, and `src/main.ceru` into an empty directory, preserving these paths.
+2. Replace the copied manifest's `[dependencies.units]` table with the one below. Substitute the approved 64-digit digest for `<SHA-256>`.
+3. In the copy, run `cerune project run report --manifest Cerune.toml --allow-read .`. It prints `68`.
+
+```toml
+[dependencies.units]
+path = "temperature.cerupkg"
+sha256 = "<SHA-256>"
+package = "temperature"
+version = "1.0.0"
+```
+
+The UTF-8 JSON format `cerune-source-package-v1` records the public library names, relative paths and text of the files the compiler read, and the destination of each import. It includes sources reached through transitive dependencies. Consumers can import the author's public library targets. Their compiler supplies the virtual standard modules.
+
+Cerune verifies the digest before reading the package in memory. Aliases of identical package bytes share library types. Dependency locks record the package digest and the hashes of its source files. Git archives and source packages read for a project share a 64 MiB limit.
+
+## Select a package by name and version range
+
+Use the `temperature.cerupkg` from the preceding example. Run these commands in `examples/project_dependencies` to publish a catalog and convert 20 Celsius to Fahrenheit. [Example manifest](../../examples/project_dependencies/Cerune.catalog.toml)
+
+```sh
+cerune project catalog --allow-read . -o temperature-catalog.json temperature.cerupkg
+cerune project run report --manifest Cerune.catalog.toml --allow-read .
+cerune project lock --manifest Cerune.catalog.toml --allow-read . -o catalog-candidate.lock
+```
+
+`report` prints `68`. In `[dependencies.units]`, `catalog` names a file relative to the manifest declaring the dependency. With `package = "temperature"` and `require = "^1.0"`, Cerune selects the highest listed stable version from 1.0.0 up to but excluding 2.0.0. Package file names are relative to the catalog directory. `project list` and plan commands show the declaration. Execution reads files under the `--allow-read` grant.
+
+Suppose an app requests `temperature` at `^1` and a library requests `~1.2` from the same catalog. Given `1.2.0`, `1.2.3` and `1.8.0`, both use `1.2.3`. Changing the app requirement to `~1.8` produces a diagnostic listing both aliases and requirements. Cerune groups requests by the resolved catalog directory, catalog file name and package name. A different catalog can publish a package with the same name and have its version selected independently.
+
+Catalog entries require full versions such as `1.2.3`. Publishing two versions of the same package with equal precedence, such as `1.2.3+one` and `1.2.3+two`, produces an error. Select prereleases with an explicit prerelease requirement. [Version requirement syntax](https://docs.rs/semver/latest/semver/struct.VersionReq.html)
+
+Inspect `catalog_selections` in `catalog-candidate.lock` for each dependency alias, its requirement, the selected version, file and SHA-256. To adopt the candidate in your project, save it as `Cerune.lock` and set `lock-dependencies = true` under `[project]`. Execution checks the recorded package even if the catalog has since been removed. Run `project lock` against a current catalog to prepare an updated candidate.
+
+Aliases of one package from one catalog must also agree on the version, file and SHA-256 in the lock. If an older lock selected a different release for each alias, use `project lock` to generate a new candidate and review the common release before adopting it.
+
+## Download a library from an HTTPS registry
+
+Serve the files produced by `project pack` and `project catalog` on an HTTPS server, preserving the package paths relative to the catalog. The consumer supplies the catalog URL and curl executable. From a fresh copy of the temperature example, these commands download `temperature` and print `68`.
+
+```sh
+cerune project fetch --allow-registry <HTTPS-URL> --package temperature --require "^1.0" --curl <curl-path> -o temperature.cerupkg
+cerune project catalog --allow-read . -o temperature-catalog.json temperature.cerupkg
+cerune project run report --manifest Cerune.catalog.toml --allow-read .
+```
+
+`fetch` reads the catalog, selects the highest matching release, and requests its package file. It saves a new file after receiving HTTP 200 and checking its SHA-256 and embedded package name and version. The JSON on stdout records the catalog URL and SHA-256, requested range, downloaded URL, version and package SHA-256. Checking, testing and building subsequently use local files. Use `project lock` as described above to pin the selected version and run offline.
+
+The initial registry is a static HTTPS server with anonymous access. curl verifies the certificate. Pass `--ca-file <PEM-file>` to trust a private certificate authority. Redirects produce an error. The catalog limit is 64 KiB, the package limit is 64 MiB, and each transfer has a 30-second timeout. curl connects directly with its user configuration and proxy environment disabled.
+
+Run `cargo test --locked --features sqlite --test modules project_fetches_from_https -- --ignored` to try the whole exchange locally. The test uses Node.js, OpenSSL and curl to start a local registry and stops it after downloading. It compares the temperature conversion on four executors. On x64 Windows and Linux it also links a native executable with Clang and checks that it prints `68`.
 
 ## Use a library published in Git
 
@@ -111,7 +184,73 @@ Pass the manifest directory to `--allow-read` to authorize reading sources under
 
 On success the command prints each target and entry. Append `--json` for a `cerune-project-check-v1` result. Errors go to stderr with exit status 1. Reads have an 8 MiB per-file limit and a shared budget of 64 MiB and 1,024 file reads per invocation. Reading a shared module for another target counts again.
 
-The report covers every declared entry and its reachable sources. Unreferenced-file inventory and identifying edits after the check are future work. Running programs or external tools requires a separate operation.
+### Run an application with the checked sources
+
+Run the following PowerShell commands at the repository root. `$digest` holds the SHA-256 of all sources loaded for the counter.
+
+```powershell
+Set-Location examples/project
+$report = cerune project check --manifest Cerune.toml --allow-read . --sources --json | ConvertFrom-Json
+$digest = $report.sources.count.source_sha256
+cerune project run count --manifest Cerune.toml --allow-read . --source-sha256 "$digest" -- -2
+```
+
+A match prints `-1`. Append a blank line to `src/counter.ceru` after checking and repeat only the last command. The CLI exits with status 1 before starting the application and reports the expected and loaded digests on stderr. HIR, MIR, SSA and VM use the same in-memory compilation that passed the comparison.
+
+| Field in `cerune-project-sources-v1` | What it records |
+| --- | --- |
+| `sources.count.files` | Source ID, name, UTF-8 byte length and content SHA-256 in load order, starting with the entry. For standard modules, `kind` gives the module name and version. |
+| `sources.count.source_sha256` | SHA-256 over each file name followed by its text in load order. Each field starts with its byte length as an unsigned little-endian 64-bit integer. Project tests and Native builds record the same digest. |
+
+`--sources` prints the inventory once all targets pass. Source text stays in the compiler. Editing a test-only file outside the imports of `count` leaves its digest unchanged. Use `--permissions-sha256` or a saved grant to check runtime permissions.
+
+With `lock-dependencies = true`, the inventory also reports the SHA-256 of the accepted `Cerune.lock`. Try this example from the repository root.
+
+```sh
+cerune project check --manifest examples/project_dependencies/Cerune.locked.toml --allow-read examples/project_dependencies --sources --json
+```
+
+Adding a blank line at the end of `Cerune.lock` changes `sources.report.dependency_lock_sha256`, which covers every byte of the file. `sources.report.source_sha256` stays the same when the source names and contents in load order stay the same.
+
+To run the reviewed temperature converter, change into `examples/project_dependencies` in PowerShell and pass both digests.
+
+```powershell
+$inventory = cerune project check --manifest Cerune.locked.toml --allow-read . --sources --json | ConvertFrom-Json
+$app = $inventory.sources.report
+cerune project run report --manifest Cerune.locked.toml --allow-read . --source-sha256 $app.source_sha256 --dependency-lock-sha256 $app.dependency_lock_sha256
+```
+
+The program prints `68` when both digests match. Use `--dependency-lock-sha256` with `lock-dependencies = true`. A change to `Cerune.lock` alone causes the check to fail before the application starts.
+
+Project records use `/` in file names such as `src/counter.ceru`. If an older Windows record used `\`, obtain the new digest with `project check --sources`. The digest covers the exact UTF-8 bytes, so changing LF to CRLF changes it.
+
+### Follow imports from an entry file
+
+`project graph` shows the files loaded for one registered target and where each `import` leads. The compiler uses the read grant, dependency resolution and type checks of `project run`, then exits before executing the application. Run these examples from the repository root.
+
+```sh
+cerune project graph report --manifest examples/project_dependencies/Cerune.locked.toml --allow-read examples/project_dependencies
+cerune project graph packet-store --manifest examples/sqlite/Cerune.toml --allow-read examples/sqlite
+```
+
+The [temperature converter](../../examples/project_dependencies/src/main.ceru) starts at `#1`. The name `units` comes from `Cerune.locked.toml`. File `#2` imports `scale.ceru` from its own directory.
+
+```text
+#1 src/main.ceru
+   └─ pkg:units::degrees → #2 packages/temperature/src/degrees.ceru
+                             └─ scale.ceru → #3 packages/temperature/src/scale.ceru
+```
+
+In [packet storage](../../examples/sqlite/app/tcp_blob.ceru), both the entry and `std:db::run` import `std:db`. The two lines `#1 -> #3` and `#4 -> #3` point to the same standard module. You can inspect this example without configuring a database or a TCP connection.
+
+Append `--json` for a `cerune-project-graph-v1` report.
+
+| Field | How to read it |
+| --- | --- |
+| `entry`, `sources` | Entry source ID and the target's file list and hashes from `check --sources`. A single file with no imports or public declarations uses ID 0. |
+| `imports` | One entry per declaration in source load order, then declaration order. `from` and `to` are source IDs. Each entry records `path`, `alias`, `public` and the declaration's UTF-8 byte range `[byte_start, byte_end)`. |
+| `packages` | The root is `.`. Each package lists its version, dependency aliases and destinations, manifest digest and source IDs. An unused dependency has empty `source_ids`. Git revisions and archive hashes appear where applicable. |
+| `catalog_selections` | Requested range, selected version and file for each catalog dependency. Locked projects use the recorded selection. |
 
 ## Run an application by name
 
@@ -152,7 +291,11 @@ Each omitted list grants zero names. Calls made by an imported library use the r
 
 An application can request a registered child by name with `process-targets = ["formatter"]`. The caller selects its executable with `--process-config <JSON>`. A child is available only when both lists contain its name. Other names return `Unregistered`, which the application can handle. The child itself runs with the OS user's permissions.
 
-These settings apply to a named `project run`. Existing projects that omit the setting and standalone Native executables use the host connections supplied by the caller's normal launch options.
+For a TCP client, list `tcp-targets = ["echo"]` under the application. A server declares `tcp-listeners = ["inbox"]`. Pass the reviewed `--permissions-sha256` and the operator’s `--tcp-config` to `project run`. Both must list the name. Saved file grants apply only to files. [TCP configuration](tcp-client.en.md)
+
+A named application can also request SQLite operations in the permission file, for example `database = { read = true, write = false, ddl = false }`. Review the plan and pass its digest and `--db-config` to `project run`. The JSON selects the database and can further restrict the requested operations. Saved file grants authorize file connections only. [Run the table-count example](sqlite.en.md#run-a-registered-application-by-name)
+
+Projects that omit `run-permissions` can still connect files and child processes through the launch options. A named `project run` needs a `database` declaration to connect SQLite. When launching a built Native executable, the operator selects the allowed database operations in `--db-config`.
 
 ### Save a file approval for later runs
 
@@ -181,6 +324,16 @@ cerune project build native count --manifest Cerune.toml --allow-read . --target
 
 The preview reads only the manifest. Its JSON shows the entry, source roots, required read directory, target, linker, output directory and limits. The build rereads the manifest and checks the named application and its imports using the rules for `project run`. The last command runs the executable and prints `-1` followed by a newline. On Windows x64, select `--target x86_64-pc-windows-msvc`, supply the path to `clang.exe`, and run `.\built\program.exe -2`. Relative linker and output paths use the working directory of the command.
 
+To build the checked sources, set `digest` to `sources.count.source_sha256` from `project check --sources --json`. Insert `--source-sha256 "$digest"` immediately before `--plan` and before `--allow-read` in the respective commands above. Even adding a blank line to the shared `src/counter.ceru` stops the build before it creates the output directory or starts the linker.
+
+| Step | How the digest is used |
+| --- | --- |
+| `--plan` | Displays the supplied `expected_source_sha256`. The build reads the sources later. |
+| `--allow-read .` | Hashes the loaded sources, checks the expected digest, compiles that same input and records the measured `project.source_sha256`. |
+| `release native` | Checks the expected digest in the plan, when present, against the measured digest in the build record. |
+
+For a locked application, pass `--dependency-lock-sha256` and the reviewed digest before `--plan` or `--allow-read`. The plan records `expected_dependency_lock_sha256`. The build checks it against the loaded `Cerune.lock` before creating the output directory. Release validation compares it with `project.dependency_lock_sha256` in the build record.
+
 The build manifest records the plan in `project.plan`. Compare its `project.source_sha256` to the `source_sha256` from `project test --json` for the same application sources. Inspect `source-index.json` for the source names and `link-plan.json` and `link-result.json` for the Clang invocation and result. [Generation stages and native build options](native-build.en.md)
 
 ### Select the Native transformations by name
@@ -208,7 +361,7 @@ The profile selects transformations. Combining `--ssa` with `--profile` is an er
 
 ## Inspect declared test cases
 
-The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two explicitly supplied configuration files, up to 65,536 bytes each. You can inspect a plan before creating the sources.
+The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two supplied configuration files, up to 65,536 bytes each. An application case with a SQLite fixture also reads the project’s `Cerune.permissions.toml`. You can inspect a plan before creating the sources.
 
 ```sh
 cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
@@ -225,6 +378,40 @@ Set `schema = 1`. In each `[tests.<case>]`, `target` names a declared `test` or 
 
 For normal completion, set `termination = "normal"` and `stdout` in `[tests.<case>.expect]`. The expected bytes are the UTF-8 encoding of the decoded TOML string, including any final LF. For example, use `"true\n"`. Append `--json` for the `cerune-project-test-list-v1` inventory. The plan includes inputs and expectations. When any case uses `routes`, `cerune-project-test-plan-v2` shows an ordered array for every case. Existing single-route manifests produce `cerune-project-test-plan-v1` with a scalar `route`.
 
+### Test an application with an empty SQLite database
+
+The `empty-catalog` case in the [SQLite test manifest](../../examples/sqlite/Cerune.test.toml) gives the table-counting application an empty database. Run this from the repository root to compare `0\n` on HIR, MIR, SSA and the VM.
+
+```sh
+cerune project test --manifest examples/sqlite/Cerune.toml --tests examples/sqlite/Cerune.test.toml --allow-read examples/sqlite --case empty-catalog --json
+```
+
+In `[tests.<name>.sqlite]`, specify `initial = "empty"`, the allowed `read`, `write` and `ddl` operations, and the SQL execution limits. Each run receives a private database, so a table created by one case or route is absent at the start of the next run. For applications, planning checks the requested operations against the application’s declared permissions. Inspect the fixture and the permission file’s SHA-256 with `project test plan --json`.
+
+The `store-packet` case starts with a row in the database. Set `initial = "tables"` and declare the table under that case's `sqlite.tables`.
+
+```toml
+[[tests.store-packet.sqlite.tables]]
+name = "packets"
+columns = [{ name = "payload", type = "blob" }]
+rows = [[{ blob = [1, 2] }]]
+expect_rows = [[{ blob = [1, 2] }], [{ blob = [0, 255, 13, 10] }]]
+```
+
+Use a compiler built with SQLite support for seeded tests. The runner creates SQLite STRICT tables in a new database, binds the initial cells and inserts the rows in order. The application opens the database with its declared permissions. After execution the runner reopens it read-only and compares the declared tables' column names and types and every row in rowid order. Column types are `integer`, `real`, `text`, `blob` and `any`. Write a cell as `"null"` or a typed value such as `{ integer = 7 }`. An `any` column preserves each cell's SQLite storage class. Real values must be finite.
+
+Use up to 64 ASCII letters, digits or underscores per name. The prefix `sqlite_` is reserved for tables and `rowid`, `_rowid_` and `oid` are reserved for columns. Each case allows 16 tables with up to 32 columns and 256 initial and 256 expected rows per table. The table declarations may occupy 64 KiB in JSON. Use synthetic data suitable for publication because plans and release records include these declarations. Mismatch diagnostics identify the table, row number and, for differing cells, the column name.
+
+The Native candidate and extracted executable each receive a fresh database. A required case with declared tables uses v4 release plans, verification receipts and distribution records. After all rows match, each run records the SHA-256 of the table names and expected rows in JSON as `sqlite_rows_sha256`. SQLite-only runs with empty databases keep v2.
+
+### Test a TCP dialogue
+
+Declare a TCP exchange under `[tests.<name>.tcp]`. Each run starts a new loopback peer. A registered app can use a name in its `tcp-targets` declaration. Write `send` and `expect` steps from the peer's point of view. Each `expect` reads the specified number of bytes and compares their contents. After the final step, the peer ends its write side and checks that the app closes without sending extra bytes. A mismatch identifies the byte offset in the reply. [Runnable dialogue](../../examples/network/README.en.md)
+
+If the test peer fails to start, `project test --json` reports `ERROR`. In `diagnostic`, `TCP test peer (bind)` identifies a failure to bind the listening port, and `TCP test peer (spawn worker)` identifies a failure to start the worker thread. The OS error follows the operation name. A missing or extra reply byte after the application runs produces `FAIL` with the zero-based offset in the reply.
+
+Each case allows up to 64 steps and 16 KiB of declared data in total. Set `send_limit` and `receive_limit` for individual transfers by the app. A release with a required TCP case and no seeded tables uses v3. Plans include the declared test bytes. The extracted executable repeats the exchange with a fresh peer and port.
+
 ### Expect a runtime stop
 
 The `next-overflow` case prints `counting` and calls `next` with the largest `i64`. Adding one stops execution at `value + 1` in the imported module.
@@ -240,7 +427,9 @@ stdout = "counting\n"
 stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 1, column = 41 }
 ```
 
-Use the diagnostic family and reason code reported by `project test --json` in `result.stop`. Arithmetic uses `runtime-v1`, call depth uses `call-v1`, and arguments, file operations and standard I/O use `arguments-v1`, `file-v1` and `io-v1`. The source is the reported project-relative path with `/` separators, or a virtual module name such as `std:io`. Line and column identify the start of the failing expression, both counting from one. Columns count Unicode scalar values. The diagnostic also retains the runtime record with its NodeId and byte span when available.
+Use the diagnostic family and reason code reported by `project test --json` in `result.stop`. Arithmetic uses `runtime-v1`, call depth uses `call-v1`, and arguments, file operations and standard I/O use `arguments-v1`, `file-v1` and `io-v1`. The source is the reported project-relative path with `/` separators, or a virtual module name such as `std:io`. Line and column identify the start of the failing expression, both counting from one. Columns count Unicode scalar values. Read `result.stop_origin` for the failing expression’s `node_id`, `source_id`, and half-open UTF-8 byte range `[byte_start, byte_end)`.
+
+For example, compare the node and range to see which operation in `(a + b) / c` failed. A route that identifies a different expression in the same case fails even when the starting line and column agree. Registered tests, the test matrix and required release tests all make this comparison.
 
 ## Run the registered cases
 
@@ -262,6 +451,10 @@ For each route of each case, Cerune starts a fresh worker, checks the registered
 | FAIL | Output, termination, stop reason or source position differed. The report includes the number of bytes written before the stop. |
 | ERROR | Cerune could not check or lower the program, a worker failed, or the plan or a repeated target’s sources changed. |
 | TIMEOUT / CANCELLED | A running worker reached its deadline, or the suite ran out of time before starting the case. |
+
+Before each route runs, the worker compares the test plan and, for locked projects, `Cerune.lock` with the records from the start of the suite. The first source check for each target sets the SHA-256 for later cases and routes using that target. For a release candidate, the application uses the Native build's digest from the first case onward.
+
+A mismatch gives that route an `ERROR` before the worker sets up a test SQLite database or TCP peer. Packaging also rejects a verification record that lists different source digests for the same target.
 
 Cases run in name order. Each case runs its routes in declaration order. The runner allows 10 seconds per worker (including source checks) and 120 seconds for all workers. It continues with later routes and cases after a failure while time remains. Exit status 0 requires at least one case and a PASS on every requested route.
 

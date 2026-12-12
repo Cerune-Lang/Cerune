@@ -61,11 +61,31 @@ impl<R: Copy> O<R> {
             } => O::Call {
                 function: *function,
                 arguments: arguments.iter().map(|v| f(*v)).collect(),
-                ownership: *ownership,
+                ownership: ownership.clone(),
             },
+            O::BorrowFixed(v) => O::BorrowFixed(f(*v)),
+            O::ArrayCapacity(v) => O::ArrayCapacity(f(*v)),
             O::ArrayLength(v) => O::ArrayLength(f(*v)),
             O::ArgumentCount => O::ArgumentCount,
             O::ArgumentGet(v) => O::ArgumentGet(f(*v)),
+            O::DatabaseRun {
+                request,
+                request_type,
+                outcome_type,
+            } => O::DatabaseRun {
+                request: f(*request),
+                request_type: *request_type,
+                outcome_type: *outcome_type,
+            },
+            O::Tcp {
+                operation,
+                arguments,
+                outcome_type,
+            } => O::Tcp {
+                operation: *operation,
+                arguments: arguments.iter().map(|v| f(*v)).collect(),
+                outcome_type: *outcome_type,
+            },
             O::ProcessRun {
                 request,
                 request_type,
@@ -94,6 +114,15 @@ impl<R: Copy> O<R> {
                 left: f(*left),
                 right: f(*right),
             },
+            O::ArrayReserve {
+                array,
+                total,
+                element_width,
+            } => O::ArrayReserve {
+                array: f(*array),
+                total: f(*total),
+                element_width: *element_width,
+            },
             O::ArrayAllocate {
                 length,
                 element_width,
@@ -120,7 +149,7 @@ impl<R: Copy> I<R> {
             } => I::Call {
                 function: *function,
                 arguments: arguments.iter().map(|v| f(*v)).collect(),
-                ownership: *ownership,
+                ownership: ownership.clone(),
             },
             I::CheckIndex { root, path } => I::CheckIndex {
                 root: f(*root),
@@ -163,8 +192,13 @@ impl<R: Copy> I<R> {
                 array: f(*array),
                 value: f(*value),
             },
+            I::ArrayOpenSlot { value } => I::ArrayOpenSlot { value: f(*value) },
             I::ArrayRetain { value } => I::ArrayRetain { value: f(*value) },
             I::ArrayFree { value } => I::ArrayFree { value: f(*value) },
+            I::ArrayIndexCheck { length, index } => I::ArrayIndexCheck {
+                length: f(*length),
+                index: f(*index),
+            },
             I::ArrayRangeCheck { length, start, end } => I::ArrayRangeCheck {
                 length: f(*length),
                 start: f(*start),

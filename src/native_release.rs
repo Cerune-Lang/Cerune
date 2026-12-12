@@ -1,5 +1,6 @@
 //! Package an existing successful build; never compile, link, or execute it.
 mod dependencies;
+use super::native_build::runtimes::Runtimes;
 use cerune_lang::codegen::x86_64::Target;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -119,16 +120,14 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
         &parse(&files["runtime.json"])?,
         target,
     )?;
-    let process_runtime = super::native_build::process_runtime::validate_records(&files, target)?;
-    let process = process_runtime.is_some();
+    let runtimes = Runtimes::read(&manifest)?;
+    runtimes.validate(&files, target)?;
     let mut requirements = dependencies::inspect(&files[executable], target)?;
     requirements["file_connection"] = file_connection.clone();
-    if let Some(record) = &process_runtime {
-        requirements["schema"] = json!("cerune-native-requirements-v2");
-        requirements["policy"] = json!(super::native_build::process_runtime::POLICY);
+    if runtimes.linked() {
+        runtimes.write(&mut requirements, "cerune-native-requirements", "policy");
         requirements["libraries_bundled"] = json!(true);
         requirements["system_libraries_bundled"] = json!(false);
-        requirements["process_runtime"] = record.clone();
     }
     #[cfg(unix)]
     if target == Target::X86_64UnknownLinuxGnu {
@@ -150,11 +149,11 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
     payload.insert("runtime-requirements.json".into(), encoded(&requirements)?);
     payload.insert(
         "README.md".into(),
-        guide(target, executable, false, &file_connection, process).into_bytes(),
+        guide(target, executable, false, &file_connection, &runtimes).into_bytes(),
     );
     payload.insert(
         "README.en.md".into(),
-        guide(target, executable, true, &file_connection, process).into_bytes(),
+        guide(target, executable, true, &file_connection, &runtimes).into_bytes(),
     );
     payload.insert(
         "CERUNE-LICENSE-MIT".into(),
@@ -176,12 +175,14 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
         "call_depth_limit":manifest["call_depth_limit"],
         "file_connection":file_connection
     });
-    if let Some(record) = process_runtime {
-        release_record["schema"] = json!("cerune-native-release-v2");
-        release_record["runtime_policy"] = json!(super::native_build::process_runtime::POLICY);
+    if runtimes.linked() {
+        runtimes.write(
+            &mut release_record,
+            "cerune-native-release",
+            "runtime_policy",
+        );
         release_record["libraries_bundled"] = json!(true);
         release_record["system_libraries_bundled"] = json!(false);
-        release_record["process_runtime"] = record;
     }
     let release = encoded(&release_record)?;
     let mut sums = payload
@@ -298,29 +299,37 @@ fn require(value: &Value, key: &str, expected: Value) -> Result<(), String> {
 pub(crate) fn validate_manifest(
     m: &Value,
 ) -> Result<(Target, &'static str, BTreeSet<String>), String> {
-    let process = match m["schema"].as_str() {
-        Some("cerune-native-build-v1") => false,
-        Some("cerune-native-build-v2") => true,
-        _ => return Err("unsupported build schema".into()),
-    };
+    let runtimes = Runtimes::read(m)?;
     for (key, value) in [
         ("status", json!("success")),
         ("route", json!("native")),
         ("executed", json!(false)),
         ("error", Value::Null),
         ("optimization_passes", json!([])),
-        (
-            "runtime_policy",
-            json!(if process {
-                super::native_build::process_runtime::POLICY
-            } else {
-                "target-system-runtime"
-            }),
-        ),
+        ("runtime_policy", json!(runtimes.policy())),
         ("link_plan", json!("link-plan.json")),
         ("link_result", json!("link-result.json")),
     ] {
         require(m, key, value)?;
+    }
+    for (pin, measured, label) in [
+        ("expected_source_sha256", "source_sha256", "source"),
+        (
+            "expected_dependency_lock_sha256",
+            "dependency_lock_sha256",
+            "dependency lock",
+        ),
+    ] {
+        if let Some(expected) = m["project"]["plan"].get(pin)
+            && (!expected
+                .as_str()
+                .is_some_and(super::project_cli::valid_digest)
+                || expected != &m["project"][measured])
+        {
+            return Err(format!(
+                "project {label} SHA-256 differs from the build plan"
+            ));
+        }
     }
     if m["cerune_version"].as_str().is_none_or(str::is_empty) {
         return Err("missing build Cerune version".into());
@@ -357,9 +366,7 @@ pub(crate) fn validate_manifest(
         .as_bool()
         .ok_or("missing source inclusion selection")?;
     let mut artifacts: BTreeSet<String> = BASE.iter().map(|s| s.to_string()).collect();
-    if process {
-        artifacts.insert(super::native_build::process_runtime::filename(target).into());
-    }
+    artifacts.extend(runtimes.archives(target).into_iter().map(str::to_owned));
     if ssa {
         artifacts.extend(SSA.iter().map(|s| s.to_string()));
     }
@@ -395,17 +402,10 @@ fn validate_records(
             return Err("failed linker phase record".into());
         }
     }
-    let process = parse(&files["manifest.json"])?["schema"] == "cerune-native-build-v2";
+    let runtimes = Runtimes::read(&parse(&files["manifest.json"])?)?;
     let plan = parse(&files["link-plan.json"])?;
     for (key, value) in [
-        (
-            "schema",
-            json!(if process {
-                "cerune-link-plan-v2"
-            } else {
-                "cerune-link-plan-v1"
-            }),
-        ),
+        ("schema", json!(runtimes.schema("cerune-link-plan"))),
         ("target", json!(target.triple())),
         ("input", json!("program.o")),
         ("output", json!(executable)),
@@ -414,22 +414,8 @@ fn validate_records(
     }
     let runtime = parse(&files["runtime.json"])?;
     for (key, value) in [
-        (
-            "schema",
-            json!(if process {
-                "cerune-native-runtime-v2"
-            } else {
-                "cerune-native-runtime-v1"
-            }),
-        ),
-        (
-            "policy",
-            json!(if process {
-                super::native_build::process_runtime::POLICY
-            } else {
-                "target-system-runtime"
-            }),
-        ),
+        ("schema", json!(runtimes.schema("cerune-native-runtime"))),
+        ("policy", json!(runtimes.policy())),
         ("target", json!(target.triple())),
         ("system_libraries_bundled", json!(false)),
     ] {
@@ -451,35 +437,56 @@ fn guide(
     executable: &str,
     english: bool,
     file_connection: &Value,
-    process: bool,
+    runtimes: &Runtimes,
 ) -> String {
     let command = match target {
         Target::X86_64UnknownLinuxGnu => format!("./build/{executable}"),
         Target::X86_64PcWindowsMsvc => format!(".\\build\\{executable}"),
     };
-    let command = if process {
+    let mut flags = Vec::new();
+    if runtimes.process.is_some() {
+        flags.push("--process-config <json>");
+    }
+    if runtimes.database.is_some() {
+        flags.push("--db-config <json>");
+    }
+    if runtimes.tcp.is_some() {
+        flags.push("--tcp-config <json>");
+    }
+    if file_connection["enabled"] == true {
+        flags.push("--file-root <directory>");
+    }
+    let command = if flags.is_empty() {
+        format!("{command} 3")
+    } else {
         format!(
-            "{command} --cerune-runtime-v1 --process-config <json>{} -- <arguments...>",
-            if file_connection["enabled"] == true {
-                " --file-root <directory>"
+            "{command} --cerune-runtime-v1 {} --{}",
+            flags.join(" "),
+            if runtimes.linked() {
+                " <arguments...>"
             } else {
                 ""
             }
         )
-    } else if file_connection["enabled"] == true {
-        format!("{command} --cerune-runtime-v1 --file-root <directory> --")
-    } else {
-        format!("{command} 3")
     };
     let mut files = file_guide(target, executable, english, file_connection);
-    if process {
+    if runtimes.linked() {
         files = files
             .replace(" or interpret the file startup marker", "")
             .replace(
                 "ファイル接続を生成せず、ファイル接続用の起動マーカーを解釈しません",
                 "ファイル接続を生成しません",
             );
-        files.push_str(&super::native_build::process_runtime::guide(english, true));
+        files.push_str(&super::native_build::process_runtime::guide(
+            english,
+            runtimes.process.is_some(),
+        ));
+        if runtimes.database.is_some() {
+            files.push_str(if english { "This executable statically links the SQLite runtime. Supply a cerune-sqlite-config-v1 JSON file at execution to select the database, permissions and limits. The archive hash is in runtime-requirements.json.\n\n" } else { "実行ファイルは SQLite runtime を静的にリンクしています。起動時に cerune-sqlite-config-v1 の JSON で DB、操作権限、上限を指定します。リンクしたアーカイブの SHA-256 は runtime-requirements.json で確認できます。\n\n" });
+        }
+        if runtimes.tcp.is_some() {
+            files.push_str(if english { "This executable statically links the TCP runtime. Supply a cerune-tcp-config-v1 JSON file at execution to select endpoint names, IP addresses, ports, byte limits and timeouts. The archive hash is in runtime-requirements.json.\n\n" } else { "実行ファイルは TCP runtime を静的にリンクしています。起動時に cerune-tcp-config-v1 の JSON で接続名、IP、ポート、送受信の上限、制限時間を指定します。リンクしたアーカイブの SHA-256 は runtime-requirements.json で確認できます。\n\n" });
+        }
     }
     if english {
         format!(

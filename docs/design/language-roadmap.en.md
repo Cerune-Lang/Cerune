@@ -6,15 +6,32 @@ This roadmap covers published features, the v0.6.0 tag candidate and planned v0.
 
 ## Development order for v0.7.0
 
-The [v0.6.0 candidate](../distribution/v0.6.0-notes.en.md) can test a registered application and verify it again after extracting its executable. The following work is planned.
+The [v0.6.0 candidate](../distribution/v0.6.0-notes.en.md) can test a registered application and verify it again after extracting its executable. The table lists operations available on the development branch and how to verify them.
 
-| Order | Work | How to test it |
+| Order | Available on the development branch | What to check |
 | --- | --- | --- |
-| 1 | Check the README against the implementation. Start with indexed byte reads, Unicode scalar counts and numeric parsing beyond i64. | Compare the routes with the same UTF-8 inputs, including combining marks and NUL, numeric limits and invalid input. |
-| 2 | Declare a local project dependency and resolve its public names and re-exports. Follow with fetching Git dependencies, pinning commits, recording permissions, and testing and packaging declared routes. | Rebuild a two-project application and library after moving them to another directory. Record the selected entry, dependency revision, permitted operations and required test results. [Project management #338](https://github.com/Cerune-Lang/Cerune/issues/338) |
-| 3 | Specify and implement dynamic-array growth and borrowing, generic `Option` / `Result`, and explicit handling of runtime stops. | Compare independent copies, operations during a borrow, evaluation order, output before a stop, its reason and source position. [Errors and recovery #341](https://github.com/Cerune-Lang/Cerune/issues/341) |
-| 4 | Write and read values through SQLite. Specify database selection, parameter binding, transactions and failure results. | Start each route with a fresh test database. Compare row values, types and order, and check the contents after rollback. |
-| 5 | Specify network endpoints and permissions, transmitted bytes, EOF and failures. | Use a local test server to exercise fragmented reads and disconnects. Compare output, failures and bytes consumed for the same input on each route. |
+| 1 | Byte indexing, [Unicode scalar counts](../../examples/string_scalar_count.ceru), parsing each signed and unsigned integer width, f32 and f64 | Compare combining marks, NUL, numeric limits and invalid formats with the same UTF-8 input |
+| 2 | [Projects](project-core.en.md) load local directories, pinned Git commits and source packages. Select by name and version range from an HTTPS catalog and pin in `Cerune.lock`. | Move the [temperature app](../../examples/project_dependencies/Cerune.toml) and library, rebuild Native and compare the entry, dependency lock, loaded sources and output |
+| 3 | [Reserve and retry](../../examples/dynamic_arrays/reserve_retry.ceru), [read-only loop borrows](../../examples/dynamic_arrays/borrowed_range.ceru), [read-only slice parameters](slice-parameters.en.md), generic `Option` and `Result`, and failure capture | Check independent copies, operations during a borrow and the failures below |
+| 4 | Select a [SQLite database](sqlite.en.md) at startup and bind values to SQL parameters | Give each route a fresh database with identical rows. Compare values, types, order, rows after rollback and call locations and order in `--trace-db`. |
+| 5 | Connect, send, receive and disconnect via a registered [TCP endpoint](tcp-client.en.md). A [listener](../../examples/network/echo_server.ceru) accepts successive connections. | Try fragmented reads and a disconnect in the [dialog](../../examples/network/echo.ceru). Compare output and the call site, byte counts, EOF and status in `--trace-tcp`. |
+
+### Check a registered application
+
+- Pass the SHA-256 from `project check --sources` to `project run --source-sha256` to verify the loaded sources before startup. [Project management #338](https://github.com/Cerune-Lang/Cerune/issues/338)
+- Tests can specify initial and expected SQLite rows and a [TCP peer](../../examples/network/README.en.md). The [packet example](../../examples/sqlite/app/tcp_blob.ceru) stores four received bytes as a BLOB, commits and then replies.
+- Compare TCP on HIR, MIR, SSA, VM, generated C, LLVM, QBE, WAT and Native. Native build and release records identify the linked TCP runtime by target and SHA-256.
+
+### Capture failures in numeric and boolean expressions
+
+Use [runtime diagnostics](runtime-diagnostics.en.md) to compare evaluation order, output before failure, reason and source location across routes. [Errors and recovery #341](https://github.com/Cerune-Lang/Cerune/issues/341)
+
+| Example | What the caller can inspect |
+| --- | --- |
+| [Booleans and short-circuit evaluation](../../examples/runtime_boolean.ceru) | A false condition returns `Ok` with `false`. Division by zero during evaluation returns `Err` with the reason and location. |
+| [Integer arithmetic and shifts](../../examples/runtime_arithmetic.ceru), [conditions and loop updates](../../examples/runtime_conditions.ceru) | The operation that failed in an initializer, assignment, integer output or return expression in a function returning a number |
+| [Integer conversions](../../examples/runtime_conversion.ceru), [floating-point conversions](../../examples/runtime_float.ceru) | Where a range error or loss of precision occurred |
+| Array [reads](../../examples/runtime_index.ceru) and [writes](../../examples/runtime_assignment.ceru) | The first out-of-bounds access |
 
 SQLite and network tests record the operations each execution performs. Inspecting or rereading the record must preserve the database and send zero additional bytes. Each item needs a bilingual specification, a runnable example and expected results for success and failure. [Comparing external operations #104](https://github.com/Cerune-Lang/Cerune/issues/104)
 
@@ -86,12 +103,12 @@ Cerune prioritizes explaining a computation's meaning and its transformation int
 | Floating point | `f32`, `f64` | Arithmetic rounds at the selected precision; `convert` preserves values; float-to-integer rounding and saturation are explicit | [floating_point](../../examples/floating_point.ceru) |
 | Booleans | `bool`, comparisons, `!`, short-circuiting `&&` and `||` | No implicit numeric conversion | [short_circuit](../../examples/short_circuit.ceru) |
 | Strings | `string`, printing, `==`, `!=`, `byte_len`, `concat` | `text[i]` reads one UTF-8 byte. `std:string::scalar_count` counts Unicode scalar values | [string_byte_length](../../examples/string_byte_length.ceru), [string_lookup](../../examples/string_lookup.ceru) |
-| Fixed arrays | `[T; N]`, `array_len`, `for … in`, nesting, value passing, updates through `mut` | Length belongs to the type; indices are `i64`; use `[T]` for dynamic lengths; no borrowed slices | [array_iteration](../../examples/array_iteration.ceru), [heat_diffusion](../../examples/heat_diffusion.ceru) |
+| Fixed arrays | `[T; N]`, `array_len`, `for … in`, nesting, value passing, updates through `mut` | Length belongs to the type; indices are `i64`; use `[T]` for dynamic lengths; `in borrow a[start..end]` visits a range | [array_iteration](../../examples/array_iteration.ceru), [heat_diffusion](../../examples/heat_diffusion.ceru) |
 | Dynamic arrays | `[T]`, explicit/range/repeat copies, independent nesting, display/equality/iteration | IR/MIR/VM/C/LLVM/QBE/WAT/ASM/native objects supported; `array_repeat` expands into common IR | [copy](../../examples/dynamic_arrays/copy.ceru), [nested](../../examples/dynamic_arrays/nested.ceru) |
 | Named product types | Fields, defaults, update expressions, nesting, value passing | No direct field assignment; construct a new value and reassign the whole binding | [product-point](../../examples/product-point.ceru), [packet_counter](../../examples/packet_counter.ceru) |
 | Functions and control flow | Typed parameters/results, explicit type/length parameters, `void`, `if`/`else if`/`else`, `while`/`for`, `break`/`continue`/`return` | No fixed parameter-count limit; recursive CLI calls default to depth 128 | [function_values](../../examples/function_values.ceru), [loop_control](../../examples/loop_control.ceru), [else_if](../../examples/else_if.ceru) |
 | Bindings and conversions | Immutable by default, `mut`, explicit `infer`, `T(value)` and `convert<T>(value)` | `infer` is not a runtime type; five float-to-integer rounding modes and explicit saturation are supported | [integer_conversions](../../examples/integer_conversions.ceru) |
-| Sum types | `enum` payload variants, exhaustive `match` statements/expressions and guards | No generic Option/Result | [sum_lookup](../../examples/sum_lookup.ceru) |
+| Sum types | `enum` payload variants, exhaustive `match` statements/expressions and guards | Use explicit type arguments with `std:option` and `std:result` and match on each alternative | [sum_lookup](../../examples/sum_lookup.ceru), [option_result](../../examples/modules/option_result.ceru) |
 | Compile-time constants | Typed `const`, dependency evaluation, array type lengths, `pub const` | No function calls or block-local declarations | [constants](../../examples/constants.ceru) |
 | Modules | Explicit imports, namespaces, function/type/constant visibility | Cycles/private access diagnosed; no re-exports, module variables, or package distribution | [modules](../../examples/modules/README.en.md) |
 
@@ -160,7 +177,7 @@ Separate existing behavior from decisions for the next design.
 | Standard output | `print` displays values; `run`/`run-mir`/`run-vm` deliver output during execution and flush at completion; captured Rust APIs remain | `flush();` is implemented; C/LLVM/QBE/WAT/Native write failures are also implemented; dialogue tests already verify prompts before waiting for input |
 | Standard error | Used for compiler/runtime diagnostics; no general program-facing write API | Distinguish program output from runtime diagnostics and define write failures |
 | Standard input/arguments | io::read_line and the line/EOF enum work in four executors, CLI, generated C/LLVM/QBE/Native, and versioned WAT hosts | Windows console support remains; arguments work in four executors, CLI and generated C/LLVM/QBE/WAT/Native; see the [file I/O design](file-io.en.md) for supported operations; FFI and networking follow separately |
-| Standard library | The compiler bundles `std:io`, `std:env`, `std:num`, `std:string`, `std:fs`, `std:fs::bytes`, `std:process`, and `std:process::run`. Use `emit-sources` to inspect their text and origins | Distinguish language built-ins, runtime connections to external resources, and libraries written in Cerune |
+| Standard library | The compiler bundles `std:option`, `std:result`, `std:db`, `std:db::run`, `std:io`, `std:env`, `std:num`, `std:num::float`, `std:string`, `std:fs`, `std:fs::bytes`, `std:process`, and `std:process::run`. Use `emit-sources` to inspect their text and origins | Distinguish language built-ins, runtime connections to external resources, and libraries written in Cerune |
 
 The [standard I/O design](standard-io.en.md) records responsibilities and implementation order. The [input-value branching example](../../examples/io_protocol/README.en.md) runs today but does not use stdin. The [line-input contract and shared Rust connection](line-input.en.md) are added. The initial API returns a line or EOF and stops on errors; existing enums suffice without generic Result. Virtual std:io read_line/ReadLine are connected to four executors. CLI/C/LLVM/QBE/Native stdin is implemented within the [initial scope](stdin-connections.en.md); versioned WAT input hosts are implemented; Native input is implemented. Compare with identical inputs and controlled output destinations, testing real connections separately. A general record/replay or effect system is not a prerequisite.
 

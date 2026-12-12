@@ -6,22 +6,29 @@ pub(super) fn from_utf8_bytes_support(limit: u64) -> String {
     FROM_UTF8_BYTES.replace("@LIMIT@", &limit.to_string())
 }
 const FROM_UTF8_BYTES: &str = r#"
-static cerune_string cerune_string_from_raw_bytes(const void *data, int64_t raw_length, const char *origin) {
-    if (raw_length <= 0) return (cerune_string){(const unsigned char *)"", 0};
+static const char *cerune_string_try_from_bytes(const void *data, int64_t raw_length, cerune_string *out) {
+    if (raw_length <= 0) { *out = (cerune_string){(const unsigned char *)"", 0}; return NULL; }
     if ((uint64_t)raw_length > SIZE_MAX - sizeof(cerune_string_owner))
-        cerune_runtime_fail("allocation-size-overflow", origin);
+        return "allocation-size-overflow";
     size_t length = (size_t)raw_length;
     if ((uint64_t)length > UINT64_C(@LIMIT@) - cerune_string_live_bytes)
-        cerune_runtime_fail("allocation-limit-exceeded", origin);
+        return "allocation-limit-exceeded";
     cerune_string_owner *p = malloc(sizeof(cerune_string_owner) + length);
-    if (!p) cerune_runtime_fail("allocation-failed", origin);
+    if (!p) return "allocation-failed";
     p->next = cerune_string_owners;
     p->references = 1;
     p->length = length;
     if (data) memcpy(p->data, data, length);
     cerune_string_owners = p;
     cerune_string_live_bytes += length;
-    return (cerune_string){p->data, length};
+    *out = (cerune_string){p->data, length};
+    return NULL;
+}
+static cerune_string cerune_string_from_raw_bytes(const void *data, int64_t length, const char *origin) {
+    cerune_string out;
+    const char *failure = cerune_string_try_from_bytes(data, length, &out);
+    if (failure) cerune_runtime_fail(failure, origin);
+    return out;
 }
 "#;
 const SOURCE: &str = r#"

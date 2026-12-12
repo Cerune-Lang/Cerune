@@ -20,12 +20,15 @@ use crate::{
 };
 
 pub(crate) struct State<'a> {
+    #[cfg(feature = "sqlite")]
+    pub database: Option<crate::runtime::db::language_values::Connection<'a>>,
     pub calls: Option<call::Stack>,
     pub trace: Option<Trace>,
     #[cfg(test)]
     pub fail_frame_after: Option<usize>,
     pub output: &'a mut dyn Sink,
     pub input: Option<&'a mut dyn Source>,
+    pub network: Option<&'a mut crate::runtime::net::Network>,
     pub processes: Option<crate::runtime::process::access::Connection<'a, Value>>,
     pub files: Option<&'a mut dyn files::Access>,
     pub arguments: Option<&'a Arguments>,
@@ -35,6 +38,8 @@ pub(crate) struct State<'a> {
 impl<'a> State<'a> {
     pub fn new(string_limit: u64, array_limit: u64, output: &'a mut dyn Sink) -> Self {
         Self {
+            #[cfg(feature = "sqlite")]
+            database: None,
             calls: None,
             trace: None,
             #[cfg(test)]
@@ -42,6 +47,7 @@ impl<'a> State<'a> {
             output,
             input: None,
             files: None,
+            network: None,
             processes: None,
             arguments: None,
             strings: StringHeap::new(string_limit),
@@ -268,6 +274,10 @@ pub(crate) fn instruction<'a, R: Copy>(
                 .arrays
                 .initialize(&array, frame.get(*value)?)?;
         }
+        I::ArrayOpenSlot { value } => executor
+            .state()
+            .arrays
+            .open_slot(&dynamic(frame.get(*value)?)?)?,
         I::ArrayRetain { value } => executor
             .state()
             .arrays
@@ -276,6 +286,13 @@ pub(crate) fn instruction<'a, R: Copy>(
             .state()
             .arrays
             .free(&dynamic(frame.get(*value)?)?)?,
+        I::ArrayIndexCheck { length, index } => {
+            let length = frame.get(*length)?.integer(IntegerType::I64)?;
+            let index = frame.get(*index)?.integer(IntegerType::I64)?;
+            if index < 0 || index >= length {
+                return Err(Fault::failure(FailureCode::ArrayIndexOutOfBounds));
+            }
+        }
         I::ArrayRangeCheck { length, start, end } => {
             let length = frame.get(*length)?.integer(IntegerType::I64)?;
             let start = frame.get(*start)?.integer(IntegerType::I64)?;
@@ -328,6 +345,77 @@ fn operation<'a, R: Copy>(
                 location: None,
             })?
         }
+        O::DatabaseRun { request, .. } => {
+            let site = origin
+                .source()
+                .ok_or_else(|| Fault::invalid("db.run lacks a source origin"))?;
+            #[cfg(feature = "sqlite")]
+            {
+                let request = frame.get(*request)?;
+                let definitions = mir::runtime_types(executor.types());
+                let state = executor.state();
+                if let Some(connection) = &mut state.database {
+                    return Ok(crate::runtime::db::language_values::execute(
+                        connection,
+                        &definitions,
+                        (&mut state.strings, &mut state.arrays),
+                        state.trace.as_mut(),
+                        output::Origin {
+                            node_id: site.node_id,
+                            span: site.span,
+                        },
+                        request,
+                        ty,
+                    )?);
+                }
+            }
+            #[cfg(not(feature = "sqlite"))]
+            let _ = request;
+            return Err(Fault {
+                kind: super::ErrorKind::DatabaseUnconfigured,
+                origin: Some(site),
+                location: None,
+            });
+        }
+        O::Tcp {
+            operation,
+            arguments,
+            outcome_type,
+        } => {
+            let args = arguments
+                .iter()
+                .map(|r| frame.get(*r))
+                .collect::<Result<Vec<_>>>()?;
+            let o = origin
+                .source()
+                .ok_or_else(|| Fault::invalid("TCP operation lacks source origin"))?;
+            let definitions = mir::runtime_types(executor.types());
+            let state = executor.state();
+            let site = state
+                .calls
+                .as_ref()
+                .and_then(call::Stack::current_call)
+                .unwrap_or(output::Origin {
+                    node_id: o.node_id,
+                    span: o.span,
+                });
+            crate::runtime::net::language::execute(
+                state.network.as_deref_mut(),
+                state.trace.as_mut(),
+                &definitions,
+                *outcome_type,
+                *operation,
+                &args,
+                &mut state.arrays,
+                site,
+            )
+            .map_err(|err| match err {
+                crate::runtime::net::language::Error::Invalid => {
+                    Fault::invalid("invalid TCP operation")
+                }
+                crate::runtime::net::language::Error::Array(e) => Fault::from(e),
+            })?
+        }
         O::ProcessRun {
             request,
             request_type,
@@ -337,7 +425,7 @@ fn operation<'a, R: Copy>(
             let o = origin
                 .source()
                 .ok_or_else(|| Fault::invalid("process operation lacks source origin"))?;
-            let definitions = crate::runtime::process::access::mir_types(executor.types());
+            let definitions = mir::runtime_types(executor.types());
             let state = executor.state();
             crate::runtime::process::access::execute(
                 &mut state.processes,
@@ -481,7 +569,7 @@ fn operation<'a, R: Copy>(
             };
             Value::Array {
                 element: *element.clone(),
-                values: frame.arguments(values)?,
+                values: frame.arguments(values)?.into(),
             }
         }
         O::Construct { ty, base, fields } => {
@@ -530,6 +618,11 @@ fn operation<'a, R: Copy>(
             array_get(base, index)?
         }
         O::Call { .. } => return Err(Fault::invalid("call reached scalar semantics")),
+        O::BorrowFixed(v) => frame.get(*v)?.borrow_fixed()?,
+        O::ArrayCapacity(v) => Value::Number(Number::Integer(
+            dynamic(frame.get(*v)?)?.capacity() as i128,
+            IntegerType::I64,
+        )),
         O::ArrayLength(v) => Value::Number(Number::Integer(
             array_length(&frame.get(*v)?)? as i128,
             IntegerType::I64,
@@ -556,6 +649,24 @@ fn operation<'a, R: Copy>(
                 .strings
                 .concat(&frame.get(*left)?.string()?, &frame.get(*right)?.string()?)?,
         ),
+        O::ArrayReserve {
+            array,
+            total,
+            element_width,
+        } => {
+            let Value::DynamicArray { element, storage } = frame.get(*array)? else {
+                return Err(Fault::invalid("array reserve type"));
+            };
+            let total = u64::try_from(frame.get(*total)?.integer(IntegerType::I64)?)
+                .map_err(|_| Fault::failure(FailureCode::ArrayLengthOutOfRange))?;
+            Value::DynamicArray {
+                element,
+                storage: executor
+                    .state()
+                    .arrays
+                    .reserve(Some(&storage), total, *element_width)?,
+            }
+        }
         O::ArrayAllocate {
             length,
             element_width,
@@ -587,7 +698,7 @@ fn dynamic(v: Value) -> Result<ArrayValue<Value>> {
 }
 fn array_length(v: &Value) -> Result<usize> {
     match v {
-        Value::Array { values, .. } => Ok(values.len()),
+        Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => Ok(values.len()),
         Value::DynamicArray { storage, .. } => Ok(storage.len()),
         _ => Err(Fault::invalid("expected array")),
     }
@@ -600,7 +711,7 @@ fn checked_index(index: i128, length: usize) -> Result<usize> {
 }
 fn array_get(v: Value, index: usize) -> Result<Value> {
     match v {
-        Value::Array { values, .. } => values
+        Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => values
             .get(index)
             .cloned()
             .ok_or_else(|| Fault::invalid("invalid checked index")),
@@ -615,7 +726,7 @@ fn set_path(v: &mut Value, path: &[usize], replacement: Value) -> Result<()> {
     };
     match v {
         Value::Array { values, .. } => set_path(
-            values
+            std::rc::Rc::make_mut(values)
                 .get_mut(index)
                 .ok_or_else(|| Fault::invalid("invalid checked index"))?,
             rest,
@@ -661,6 +772,24 @@ impl<R: Copy> ReturnTo<R> {
         result.map_err(|e: Fault| e.at(self.location, self.origin))
     }
 }
+pub(crate) fn execution_origin<R>(
+    i: &I<R>,
+    origin: mir::Origin,
+    caller: Option<mir::SourceOrigin>,
+) -> mir::Origin {
+    if matches!(
+        i,
+        I::Assign {
+            value: O::DatabaseRun { .. },
+            ..
+        }
+    ) {
+        caller.map(mir::Origin::Source).unwrap_or(origin)
+    } else {
+        origin
+    }
+}
+
 pub(crate) fn call_site<R: Copy>(instruction: &I<R>) -> Option<(ir::FunctionId, Option<R>, &[R])> {
     match instruction {
         I::Call {

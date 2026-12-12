@@ -8,10 +8,25 @@ pub(super) fn from_utf8_bytes_support(limit: u64) -> String {
 const FROM_UTF8_BYTES: &str = r#"
 define internal %cerune.string @cerune.string.from.raw.bytes(ptr %src, i64 %length, ptr %failure) {
 entry:
+  %out = alloca %cerune.string
+  %code = call i32 @cerune.string.try.bytes(ptr %src, i64 %length, ptr %out)
+  %ok = icmp eq i32 %code, 0
+  br i1 %ok, label %done, label %fail
+done:
+  %value = load %cerune.string, ptr %out
+  ret %cerune.string %value
+fail:
+  %wide = zext i32 %code to i64
+  call void @cerune.runtime.fail(ptr %failure, i64 %wide)
+  unreachable
+}
+define internal i32 @cerune.string.try.bytes(ptr %src, i64 %length, ptr %out) {
+entry:
   %empty = icmp sle i64 %length, 0
   br i1 %empty, label %zero, label %check.overflow
 zero:
-  ret %cerune.string { ptr @cerune.string.empty, i64 0 }
+  store %cerune.string { ptr @cerune.string.empty, i64 0 }, ptr %out
+  ret i32 0
 check.overflow:
   %overflow = icmp ugt i64 %length, 9223372036854775783
   br i1 %overflow, label %size.fail, label %budget
@@ -39,16 +54,14 @@ copy:
   store i64 %total, ptr @cerune.string.live
   %result.data = insertvalue %cerune.string poison, ptr %data, 0
   %result = insertvalue %cerune.string %result.data, i64 %length, 1
-  ret %cerune.string %result
+  store %cerune.string %result, ptr %out
+  ret i32 0
 size.fail:
-  call void @cerune.runtime.fail(ptr %failure, i64 12)
-  unreachable
+  ret i32 12
 limit.fail:
-  call void @cerune.runtime.fail(ptr %failure, i64 13)
-  unreachable
+  ret i32 13
 allocation.fail:
-  call void @cerune.runtime.fail(ptr %failure, i64 14)
-  unreachable
+  ret i32 14
 }
 "#;
 const SOURCE: &str = r#"

@@ -56,7 +56,7 @@ Records exclude paths, source text, and runtime values. Interpret them with the 
 | `allocation-failed` | Allocation reports failure after validation |
 | `array-index-out-of-bounds` | Array index is outside its bounds |
 
-For array assignments, the NodeId identifies the assignment and the range identifies the failing `[...]`. Nested indices are checked left to right; failure prevents right-hand-side evaluation. An integer-to-float conversion that rounds beyond a range still reports `conversion-inexact`: it cannot preserve the original integer value.
+For array assignments, the NodeId identifies the assignment or instruction that checked the index. The byte range identifies the failing `[...]`. The program checks indices from left to right and evaluates the right-hand side only after all checks pass. An integer-to-float conversion that rounds beyond a range still reports `conversion-inexact`: it cannot preserve the original integer value.
 
 This format does not classify compilation diagnostics, invalid-bytecode internals, OS resource failures, or output I/O failures as language check failures. The VM uses existing diagnostics for those cases; unexpected generated-code crashes must not receive fabricated common records.
 
@@ -111,3 +111,129 @@ C, LLVM, QBE, and WAT run these 49 cases plus the expected-failure examples and 
 This failure test limits linking to 30 seconds and generated execution to 10 seconds. A timeout fails with the case name and captured output. Stdout/stderr use temporary files, separating child termination from pipe EOF. `CERUNE_TEST_TRACE=1` reports each case's start and end. Linux CI limits the full test command to eight minutes (with a ten-second termination grace period), limits the job to fifteen minutes, and preserves the test log as an artifact.
 
 Linux CI sets the disposable runner's `kernel.core_pattern` to a file pattern and applies `ulimit -c 0` in the test shell. Core size limits alone do not disable piped crash collection. This configures the CI observation environment; generated `ud2` instructions and diagnostic checks remain unchanged. Core files are not used by these assertions. Tracing also records successful comparisons and temporary-directory cleanup. The eight-minute deadline covers the entire pipeline, including the log collector `tee`.
+
+## What completed before a callee stopped?
+
+The [SQLite and TCP test](../../tests/sqlite/project.rs) runs the following program on HIR, MIR, SSA and VM. Each run gets a fresh TCP peer and a private database with the same initial row.
+
+```text
+receive 4 bytes → insert and commit → echo the 4 bytes → print 4 and LF
+  → call divide(0) → stop at 8 / n in divide.ceru
+```
+
+A passing run delivers the four bytes to the peer, leaves both expected rows in the database, writes exactly `4\n`, and reports division by zero at the expected expression. Changing the transaction to roll back makes the test fail on the missing second row.
+
+### Handle calculation and conversion failures (v0.7.0 development)
+
+Import `"std:runtime" as rt` and use `rt::attempt::<i64>(n / d)` to obtain a `Result<i64, rt::Stop>`. For `8 / 2`, the `Ok` payload is 4. For `8 / 0`, the `Err` payload contains `division-by-zero`, the division’s NodeId and SourceId, and its UTF-8 byte range. The caller can match the result and continue. [Runnable example](../../examples/runtime_capture.ceru)
+
+The protected expression can combine numeric literals, variables, constants, negation, arithmetic, integer remainder, bitwise operations, shifts, numeric conversions and calls such as `rt::attempt::<i64>(divide(8, 0))`. If `quotient: i64 = n / d;` fails inside `divide`, the `Err` points to that division. Arguments are evaluated from left to right until the first failure. The SQLite test catches a division in an imported file, prints the reason, then disconnects the TCP peer with the committed rows and delivered reply intact.
+
+Inspect `divide` in `emit-ir` for its function ID, declaration site and the added `$capture_failures` argument. Ordinary calls pass `false` and `attempt` passes `true`. Both enter the same function and count once toward call depth. For the local `quotient`, the division checks and the branch returning `Err` precede the binding. The helper that checks the return expression is labeled `stop-capture`. Exceeding the depth limit stops at the original call site.
+
+A protected callee returns an integer, `f32`, `f64` or `bool`. It accepts these values, fixed arrays or read-only slices of them, or no arguments.
+
+A local initializer, reassignment to a variable, number or boolean passed to `print`, or return expression can use these operations and call another function returning a number or boolean. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. The compiler reports the location of an unsupported expression.
+
+### When a condition is false or its evaluation fails
+
+Run the [boolean example](../../examples/runtime_boolean.ceru) with `cerune run examples/runtime_boolean.ceru`. The function `positive(d)` prints its argument before testing `12 / d > 0`. Each printed argument shows one call.
+
+| Expression inside `rt::attempt::<bool>(...)` | Output from `positive` | Result |
+| --- | --- | --- |
+| `false && positive(0)` | None | `Ok` with `false` |
+| `true || positive(0)` | None | `Ok` with `true` |
+| `positive(0)` | `0` | `Err` with `division-by-zero` and the location of `12 / d` |
+| `positive(3)` | `3` | `Ok` with `true` |
+
+Run `cerune emit-ir examples/runtime_boolean.ceru` to see the call on the right and the check for its failure in the same branch. The left operand determines the answer in the first two rows.
+
+### Locate a failure when passing or reading a slice
+
+The [example](../../examples/runtime_slice.ceru) passes part of `[10, 20, 30, 40]` to `read`. The slice `borrow values[1 .. 3]` contains 20 and 30. Its first element has index 0 inside the function.
+
+| Expression evaluated by `attempt` | Result | Failing expression |
+| --- | --- | --- |
+| `read(borrow values[1 .. 3], 0)` | `Ok` holding 20 | — |
+| `read(borrow values[1 .. 3], 2)` | `array-index-out-of-bounds` | `values[index]` in the function |
+| `read(borrow values[1 .. 5], 0)` | `array-range-out-of-bounds` | `borrow values[1 .. 5]` at the call site |
+
+The start and end are each evaluated once, in order. Evaluation reaches the next argument only if the range is valid. The last call borrows the whole array and reads index 3, printing the original 40.
+
+Look for `slice-view` in `cerune emit-ir examples/runtime_slice.ceru`. The `$slice_range` helper checks the bounds and `$slice_index` checks the index. With `$capture_failures` enabled, `Err` carries the same NodeId, SourceId and byte positions as an ordinary stop. Taking a subslice checks the bounds against the length of the slice received by the function.
+
+### Finding the expression that overflowed
+
+The [packet example](../../examples/runtime_arithmetic.ceru) multiplies the item count by the size of one item and adds eight bytes for the header. Here `max` is the largest `u64` value.
+
+| Call | Result | First failing expression |
+| --- | --- | --- |
+| `packet_size(3, 4)` | 20 | None |
+| `packet_size(max, 2)` | `integer-overflow` | `count * item_bytes` |
+| `packet_size(max, 1)` | `integer-overflow` | `payload + 8` |
+| `packet_size(max - 8, 1)` | `max` | None |
+
+Inspect `emit-ir` for the check `item_bytes > 0 && count > max / item_bytes` before the multiplication. The division runs only when `item_bytes` is positive. The addition checks `payload > max - 8`. Operands are evaluated once from left to right. Each check and its operation use the same values.
+
+A shift count must be at least zero and less than the integer width in bits. The expression `1u8 << 8` reports `invalid-shift-count`. The expression `2u8 << 7` reports `integer-overflow` because 256 exceeds the range of `u8`.
+
+### Reading an array element
+
+The [array example](../../examples/runtime_index.ceru) copies a fixed array into a dynamic array named `values`. The expression `rt::attempt::<i64>(values[1])` returns 20 in `Ok`. A negative index or one at or beyond the length returns `Err` with `array-index-out-of-bounds` and the read site. Even with three slots reserved, an array containing one element only allows a read at index 0.
+
+Inspect `rows[i()][j()]` in `emit-ir`. The program calls `i()` once and checks the row. Only if the row exists does it call `j()` once and check the column. The result identifies the first failing read by NodeId and Span.
+
+The example stores two eight-byte integers. Reads borrow those 16 bytes, so even with a 16-byte limit the caller can update `values[1]` to 30 after handling the error. With a 15-byte limit the initial copy stops with `allocation-limit-exceeded`.
+
+In `array_copy([8])[0] / array_copy([2])[0]`, the first temporary array is released after the left operand is read. The right operand can reuse those eight bytes, so an eight-byte limit is enough to compute 4.
+
+### Assigning an array element
+
+In the [assignment example](../../examples/runtime_assignment.ceru), `rt::attempt::<i64>(update(row, col, divisor))` calls a function containing this assignment.
+
+```ceru
+rows[row][column(col)] = replacement(divisor);
+```
+
+Valid rows and columns are 0 and 1. Calling `column` prints `column`, and calling `replacement` prints `value`.
+
+| Arguments | Output before the result | Result received by the caller |
+| --- | --- | --- |
+| `2, 0, 0` | None | Out of bounds at `[row]` |
+| `0, -1, 0` | `column` | Out of bounds at `[column(col)]` |
+| `0, 1, 0` | `column` → `value` | Division by zero at `24 / divisor` |
+| `0, 1, 3` | `column` → `value` | Updated value 8 |
+
+Inspect `update` in `emit-ir` for an `array.check-index` instruction per subscript. Each subscript is evaluated once and the check and store use that same value. An ordinary call stops at the failing check. An `attempt` returns its NodeId and source location in `Err`.
+
+### Converting integers
+
+The [conversion example](../../examples/runtime_conversion.ceru) uses `rt::attempt::<u8>(convert<u8>(value))` to convert an `i64` to a `u8`. Values 0 and 255 pass through. For −1 and 256 the result contains `integer-conversion-out-of-range` and the location of the conversion. The spelling `u8(value)` has the same behavior.
+
+Inspect `emit-ir` to see the range checks in the original type before conversion. For example, converting `u64` to `i64` only needs to check whether the value exceeds 9223372036854775807. If evaluating the argument fails first, the result identifies that operation and its reason.
+
+### Conversions involving floating-point numbers
+
+The [conversion example](../../examples/runtime_float.ceru) converts the same value in two ways. With `round<u8>(255.5)`, rounding produces 256, so `attempt` reports `conversion-out-of-range`. With `saturating_round<u8>(255.5)` the result is 255.
+
+| Conversion | Checks in order |
+| --- | --- |
+| Float → integer, exact | Nonfinite input → negative zero → range → fractional part |
+| Float → integer, checked rounding | Nonfinite input → range of the rounded result |
+| Integer → float | Significant bits. `f32(16777216)` succeeds and `f32(16777217)` reports `conversion-inexact` |
+| `f64` → `f32` | NaN → range of finite values → exact representation |
+| `f32` → `f64` | NaN reports `conversion-nan`. Infinities retain their sign |
+
+Inspect `byte` in `emit-ir` to follow the checks after a single evaluation of the argument. For `byte(42.5)`, the program converts the integer part 42 back to the original type for comparison and reports `conversion-inexact` at `convert<u8>(value)`. If the argument fails first, the result identifies that earlier expression and its reason.
+
+### Conditions and loops
+
+The [condition example](../../examples/runtime_conditions.ceru) prints the dividend on entry to `divide`. The output shows when the condition or update calls that function.
+
+| Call | Output in order | Evaluation |
+| --- | --- | --- |
+| `report(0, 2)` | `0` | A true `n == 0` skips the right side of `||` and returns 0. |
+| `report(8, 2)` | `8 → 4 → 2 → 8` | The condition prints 8. Each `continue` runs the update, printing 4 then 2. At 1, `break` exits and the function returns 8. |
+| `report(8, 0)` | `4 → division-by-zero` | A false `d != 0` skips the right side of `&&`. The first update prints 4 before division fails. |
+
+The caller then prints `continued`. Inspect `emit-ir` to see the branch that evaluates the right operand and the condition test that follows each update.

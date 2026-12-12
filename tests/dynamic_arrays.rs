@@ -1109,3 +1109,847 @@ fn append_rejects_wrong_types_arity_and_unused_results() {
         assert!(compile_to_ir(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn protected_arithmetic_checks_the_operands_once_before_the_next_call() {
+    let source = r#"import "std:runtime" as rt;
+fn trace(n:i64)->i64 { print(n); return n; }
+fn calculate(left:i64, right:i64)->i64 {
+    values:[i64] = array_copy([left, right]);
+    return trace(values[0]) * trace(values[1]) + trace(1);
+}
+min:i64 = -9223372036854775808;
+print(rt::attempt::<i64>(calculate(min,0)));
+print(rt::attempt::<i64>(calculate(3,-1)));
+match rt::attempt::<i64>(calculate(min,-1)) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(calculate(min,-1));"#;
+    let error = compare(source, 16).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "integer-overflow");
+    assert_eq!(
+        &source[stop.span.start()..stop.span.end()],
+        "trace(values[0]) * trace(values[1])"
+    );
+    let min = i64::MIN;
+    assert_eq!(
+        error.output(),
+        format!(
+            "{min}\n0\n1\nOk{{value: 1}}\n3\n-1\n1\nOk{{value: -2}}\n{min}\n-1\ninteger-overflow\n{}\n{}\n{}\n{}\n{min}\n-1\n",
+            stop.node_id.0,
+            stop.span.source_id().index(),
+            stop.span.start(),
+            stop.span.end()
+        )
+    );
+}
+
+#[test]
+fn protected_arithmetic_checks_shift_counts_before_left_shift_overflow() {
+    let source = r#"import "std:runtime" as rt;
+fn show<T>(r:rt::result::Result<T,rt::Stop>)->void {
+    match r {
+        rt::result::Result::<T,rt::Stop>::Ok {value:n} => { print(n); },
+        rt::result::Result::<T,rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+values:[i8] = array_copy([-128i8,127i8,-1i8,0i8,1i8,7i8,8i8]);
+show::<i8>(rt::attempt::<i8>(values[2] << values[5]));
+show::<i8>(rt::attempt::<i8>(values[4] << values[5]));
+show::<i8>(rt::attempt::<i8>(values[0] << values[6]));
+show::<i8>(rt::attempt::<i8>(values[0] >> values[2]));
+show::<i8>(rt::attempt::<i8>(values[0] >> values[5]));
+show::<i8>(rt::attempt::<i8>(values[0] - values[4]));
+show::<i8>(rt::attempt::<i8>(values[1] - values[2]));
+show::<i8>(rt::attempt::<i8>(values[0] + values[2]));
+show::<i8>(rt::attempt::<i8>((~values[0] & values[1]) ^ values[1]));
+show::<u64>(rt::attempt::<u64>(0u64 - 1));
+show::<u64>(rt::attempt::<u64>(1u64 << 63));
+show::<u64>(rt::attempt::<u64>(1u64 << 18446744073709551615u64));
+show::<u64>(rt::attempt::<u64>(18446744073709551615u64 * 2));
+show::<f64>(rt::attempt::<f64>((1.5 + 2.0) * 3.0 - 0.5));"#;
+    assert_eq!(
+        compare(source, 7 * 8).unwrap(),
+        concat!(
+            "-128\ninteger-overflow\ninvalid-shift-count\ninvalid-shift-count\n-1\n",
+            "integer-overflow\ninteger-overflow\ninteger-overflow\n0\ninteger-overflow\n",
+            "9223372036854775808\ninvalid-shift-count\ninteger-overflow\n10\n",
+        )
+    );
+}
+
+#[test]
+fn protected_float_conversions_check_width_rounding_and_nonfinite_inputs() {
+    let source = r#"import "std:runtime" as rt;
+fn show<T>(r:rt::result::Result<T,rt::Stop>)->void {
+    match r {
+        rt::result::Result::<T,rt::Stop>::Ok {value:n} => { print(n); },
+        rt::result::Result::<T,rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+values:[f64] = array_copy([-0.0, 0.0 / 0.0, 1.0 / 0.0, -128.5, 127.5, 0.5]);
+show::<i8>(rt::attempt::<i8>(i8(values[0])));
+show::<i8>(rt::attempt::<i8>(i8(values[1])));
+show::<f32>(rt::attempt::<f32>(f32(values[1])));
+show::<i64>(rt::attempt::<i64>(trunc<i64>(values[2])));
+show::<i8>(rt::attempt::<i8>(saturating_trunc<i8>(values[2])));
+show::<i8>(rt::attempt::<i8>(round_ties_even<i8>(values[3])));
+show::<i8>(rt::attempt::<i8>(round<i8>(values[3])));
+show::<i8>(rt::attempt::<i8>(round_ties_even<i8>(values[4])));
+show::<i8>(rt::attempt::<i8>(floor<i8>(values[4])));
+show::<i8>(rt::attempt::<i8>(ceil<i8>(values[4])));
+show::<f32>(rt::attempt::<f32>(f32(values[5])));
+show::<i8>(rt::attempt::<i8>(i8(values[5])));
+show::<f32>(rt::attempt::<f32>(f32(16777217)));
+show::<f64>(rt::attempt::<f64>(f64(18446744073709551615u64)));
+show::<u64>(rt::attempt::<u64>(u64(18446744073709551616.0)));"#;
+    assert_eq!(
+        compare(source, 48).unwrap(),
+        concat!(
+            "conversion-negative-zero\nconversion-not-finite\nconversion-nan\n",
+            "conversion-not-finite\n127\n-128\nconversion-out-of-range\n",
+            "conversion-out-of-range\n127\nconversion-out-of-range\n0.5\n",
+            "conversion-inexact\nconversion-inexact\nconversion-inexact\nconversion-out-of-range\n",
+        )
+    );
+}
+
+#[test]
+fn protected_float_conversions_keep_the_first_site_across_numeric_calls() {
+    let source = r#"import "std:runtime" as rt;
+fn narrow(n:f64)->f32 { print("narrow"); return f32(n); }
+fn read(i:i64)->i64 {
+    a:[f64] = array_copy([1.0, 0.1]);
+    return i64(narrow(a[i]));
+}
+print(rt::attempt::<i64>(read(0)));
+match rt::attempt::<i64>(read(1)) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(read(1));"#;
+    let error = compare(source, 16).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "conversion-inexact");
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "f32(n)");
+    assert_eq!(
+        error.output(),
+        format!(
+            "narrow\nOk{{value: 1}}\nnarrow\nconversion-inexact\n{}\n{}\n{}\n{}\nnarrow\n",
+            stop.node_id.0,
+            stop.span.source_id().index(),
+            stop.span.start(),
+            stop.span.end(),
+        )
+    );
+}
+
+#[test]
+fn protected_assignment_checks_each_subscript_before_the_value() {
+    let source = include_str!("../examples/runtime_assignment.ceru");
+    assert_eq!(
+        compare(source, 32).unwrap(),
+        "array-index-out-of-bounds\ncolumn\narray-index-out-of-bounds\ncolumn\nvalue\ndivision-by-zero\ncolumn\nvalue\n8\n"
+    );
+    failure(source, 31, "allocation-limit-exceeded", "");
+}
+
+#[test]
+fn protected_assignment_preserves_order_and_prior_output_on_an_ordinary_stop() {
+    let source = r#"import "std:runtime" as rt;
+fn trace(n:i64)->i64 { print(n); return n; }
+fn update(i:i64, j:i64)->i64 {
+    mut a:[[i64;2];2] = [[1,2],[3,4]];
+    a[trace(i)][trace(j)] = trace(7);
+    return a[1][0];
+}
+print(update(1,0));
+print(rt::attempt::<i64>(update(1,0)));
+match rt::attempt::<i64>(update(1,4294967296)) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(update(1,4294967296));"#;
+    let error = compare(source, 0).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "array-index-out-of-bounds");
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "[trace(j)]");
+    assert_eq!(
+        error.output(),
+        format!(
+            "1\n0\n7\n7\n1\n0\n7\nOk{{value: 7}}\n1\n4294967296\narray-index-out-of-bounds\n{}\n{}\n{}\n{}\n1\n4294967296\n",
+            stop.node_id.0,
+            stop.span.source_id().index(),
+            stop.span.start(),
+            stop.span.end(),
+        )
+    );
+}
+
+#[test]
+fn protected_booleans_short_circuit_and_resume_after_failure() {
+    let source = include_str!("../examples/runtime_boolean.ceru");
+    assert_eq!(
+        compare(source, 0).unwrap(),
+        "false\ntrue\n0\ndivision-by-zero\n3\ntrue\n"
+    );
+}
+
+#[test]
+fn protected_booleans_mix_result_types_and_evaluate_arguments_once() {
+    let source = r#"import "std:runtime" as rt;
+fn mark(n:i64)->i64 { print(n); return n; }
+fn flag(value:bool)->bool { print(value); return !value; }
+fn choose(test:bool, n:i64)->i64 { if test { return n; } return 0; }
+a:[bool;2]=[false,true];
+print(rt::attempt::<bool>(flag(a[mark(1)]) || (mark(2) < mark(3))));
+print(rt::attempt::<bool>(flag(false) == flag(true)));
+print(rt::attempt::<bool>(false && a[mark(9)]));
+print(rt::attempt::<bool>(true || (mark(4) / mark(0) > 3)));
+print(rt::attempt::<bool>("日本語" == "日本語"));
+print(rt::attempt::<i64>(choose(flag(a[mark(0)]),mark(5))));
+print(choose(flag(true),mark(6)));"#;
+    assert_eq!(
+        compare(source, 0).unwrap(),
+        concat!(
+            "1\ntrue\n2\n3\nOk{value: true}\nfalse\ntrue\nOk{value: false}\n",
+            "Ok{value: false}\nOk{value: true}\nOk{value: true}\n",
+            "0\nfalse\n5\nOk{value: 5}\ntrue\n6\n0\n"
+        )
+    );
+}
+
+#[test]
+fn protected_booleans_release_temporary_arrays_but_keep_resource_stops() {
+    let source = r#"import "std:runtime" as rt;
+print(rt::attempt::<bool>(true || array_copy([false])[0]));
+print(rt::attempt::<bool>(array_copy([true])[0] == array_copy([true])[0]));
+print("done");"#;
+    assert_eq!(
+        compare(source, 8).unwrap(),
+        "Ok{value: true}\nOk{value: true}\ndone\n"
+    );
+    failure(source, 7, "allocation-limit-exceeded", "Ok{value: true}\n");
+}
+
+#[test]
+fn protected_booleans_report_the_numeric_callee_before_comparing_the_right_side() {
+    let source = r#"import "std:runtime" as rt;
+fn divide(d:i64)->i64 { print(d); return 8 / d; }
+fn check(d:i64)->bool { return divide(d) < divide(2); }
+match rt::attempt::<bool>(check(0)) {
+    rt::result::Result::<bool,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<bool,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(check(0));"#;
+    let error = compare(source, 0).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "division-by-zero");
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "8 / d");
+    assert_eq!(
+        error.output(),
+        format!(
+            "0\ndivision-by-zero\n{}\n{}\n{}\n{}\n0\n",
+            stop.node_id.0,
+            stop.span.source_id().index(),
+            stop.span.start(),
+            stop.span.end()
+        )
+    );
+}
+
+#[test]
+fn protected_booleans_propagate_a_slice_failure_before_the_next_argument() {
+    let source = r#"import "std:runtime" as rt;
+fn read(borrow bits:[bool],i:i64)->bool { print(i); return bits[i]; }
+fn later()->i64 { print("later"); return 2; }
+fn choose(valid:bool,n:i64)->i64 { if valid { return n; } return 0; }
+bits:[bool]=array_copy([true,false,true]);
+match rt::attempt::<i64>(choose(read(borrow bits[1 .. 2],1),later())) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(read(borrow bits[1 .. 2],1));"#;
+    let error = compare(source, 24).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "array-index-out-of-bounds");
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "bits[i]");
+    assert_eq!(
+        error.output(),
+        format!(
+            "1\narray-index-out-of-bounds\n{}\n{}\n{}\n{}\n1\n",
+            stop.node_id.0,
+            stop.span.source_id().index(),
+            stop.span.start(),
+            stop.span.end()
+        )
+    );
+}
+
+#[test]
+fn protected_slices_borrow_fixed_and_dynamic_storage() {
+    let source = include_str!("../examples/runtime_slice.ceru");
+    assert_eq!(
+        compare(source, 0).unwrap(),
+        "20\narray-index-out-of-bounds\narray-range-out-of-bounds\n40\n"
+    );
+    let nested = r#"import "std:runtime" as rt;
+fn sum(borrow x:[i64])->i64 {
+    mut n:i64 = 0;
+    for (v:infer in borrow x) { n = n + v; }
+    return n;
+}
+fn inner(borrow x:[i64], end:i64)->i64 {
+    return sum(borrow x[1 .. end]);
+}
+mut a:[i64]=array_copy([10,20,30,40]);
+print(rt::attempt::<i64>(inner(borrow a[1 .. 3],2)));
+print(rt::attempt::<i64>(inner(borrow a[1 .. 3],1)));
+a[2] = 90;
+print(inner(borrow a,3));
+print(a);"#;
+    assert_eq!(
+        compare(nested, 32).unwrap(),
+        "Ok{value: 30}\nOk{value: 0}\n110\n[10, 20, 90, 40]\n"
+    );
+}
+
+#[test]
+fn protected_slices_evaluate_bounds_before_the_next_argument() {
+    let src = r#"import "std:runtime" as rt;
+fn mark(n:i64)->i64 { print(n); return n; }
+fn get(borrow y:[i64],i:i64)->i64 { print("get"); return y[i]; }
+fn show(r:rt::result::Result<i64,rt::Stop>)->void {
+    match r {
+        rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+        rt::result::Result::<i64,rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+a:[i64;3] = [10,20,30];
+show(rt::attempt::<i64>(get(borrow a[mark(-1) .. mark(3)],mark(1))));
+show(rt::attempt::<i64>(get(borrow a[mark(2) .. mark(1)],mark(1))));
+show(rt::attempt::<i64>(get(borrow a[mark(1) / mark(0) .. mark(3)],mark(1))));
+show(rt::attempt::<i64>(get(borrow a[mark(1) .. mark(3)],mark(9223372036854775807))));
+show(rt::attempt::<i64>(get(borrow a[mark(1) .. mark(3)],mark(-1))));
+show(rt::attempt::<i64>(get(borrow a[mark(1) .. mark(3)],mark(0)) + a[0]));"#;
+    assert_eq!(
+        compare(src, 0).unwrap(),
+        concat!(
+            "-1\n3\narray-range-out-of-bounds\n2\n1\narray-range-out-of-bounds\n1\n0\ndivision-by-zero\n",
+            "1\n3\n9223372036854775807\nget\narray-index-out-of-bounds\n1\n3\n-1\nget\narray-index-out-of-bounds\n",
+            "1\n3\n0\nget\n30\n"
+        )
+    );
+}
+
+#[test]
+fn protected_slices_check_a_loop_range_relative_to_the_received_view() {
+    let src = r#"import "std:runtime" as rt;
+fn sum(borrow x:[i32], count:i64)->i32 {
+    mut total:i32 = 0;
+    for (v:infer in borrow x[0 .. count]) { print(v); total = total + v; }
+    return total;
+}
+a:[i32;4] = [10,20,30,40];
+print(rt::attempt::<i32>(sum(borrow a[1 .. 3],2)));
+match rt::attempt::<i32>(sum(borrow a[1 .. 3],3)) {
+    rt::result::Result::<i32,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i32,rt::Stop>::Err {error:e} => { print(e.code); print(e.node_id); },
+}
+print(sum(borrow a[1 .. 3],3));"#;
+    let error = compare(src, 0).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "array-range-out-of-bounds");
+    assert_eq!(
+        error.output(),
+        format!(
+            "20\n30\nOk{{value: 50}}\narray-range-out-of-bounds\n{}\n",
+            stop.node_id.0
+        )
+    );
+}
+
+#[test]
+fn protected_slices_report_the_same_origin_as_the_ordinary_stop() {
+    for (end, i, code, excerpt, prior) in [
+        (
+            3,
+            0,
+            "array-range-out-of-bounds",
+            "borrow x[mark(0) .. mark(end)]",
+            "0\n3\n",
+        ),
+        (2, 2, "array-index-out-of-bounds", "y[i]", "0\n2\n2\n"),
+    ] {
+        let src = r#"import "std:runtime" as rt;
+fn mark(n:i64)->i64 { print(n); return n; }
+fn get(borrow y:[i64],i:i64)->i64 { return y[i]; }
+fn read(borrow x:[i64], end:i64, i:i64)->i64 {
+    return get(borrow x[mark(0) .. mark(end)], mark(i));
+}
+a:[i64]=array_copy([10,20,30,40]);
+match rt::attempt::<i64>(read(borrow a[1 .. 3],END,INDEX)) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(read(borrow a[1 .. 3],END,INDEX));"#
+            .replace("END", &end.to_string())
+            .replace("INDEX", &i.to_string());
+        let error = compare(&src, 32).unwrap_err();
+        let stop = error.runtime_failure().unwrap();
+        assert_eq!(stop.code.name(), code);
+        assert_eq!(&src[stop.span.start()..stop.span.end()], excerpt);
+        assert_eq!(
+            error.output(),
+            format!(
+                "{prior}{code}\n{}\n{}\n{}\n{}\n{prior}",
+                stop.node_id.0,
+                stop.span.source_id().index(),
+                stop.span.start(),
+                stop.span.end()
+            )
+        );
+    }
+}
+
+#[test]
+fn protected_index_borrows_existing_storage_and_preserves_the_owner() {
+    let source = include_str!("../examples/runtime_index.ceru");
+    assert_eq!(
+        compare(source, 16).unwrap(),
+        "array-index-out-of-bounds\n20\narray-index-out-of-bounds\n[10, 30]\n[10, 20]\n"
+    );
+    failure(source, 15, "allocation-limit-exceeded", "");
+}
+
+#[test]
+fn protected_index_releases_temporaries_and_checks_length_after_reserving() {
+    let source = r#"import "std:runtime" as rt;
+fn show(r:rt::result::Result<i64, rt::Stop>)->void {
+    match r {
+        rt::result::Result::<i64, rt::Stop>::Ok {value:v} => { print(v); },
+        rt::result::Result::<i64, rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+show(rt::attempt::<i64>(array_copy([8,7,6,5])[0] / array_copy([2,3,4,5])[0]));
+show(rt::attempt::<i64>(array_copy([1,2,3,4])[4]));
+show(rt::attempt::<i64>(array_copy([1,2,3,4])[0]));
+show(rt::attempt::<i64>(array_copy([1,2,3,4])[-1]));
+mut a:[i64] = array_copy([5]);
+array_reserve(a, 3);
+print(array_capacity(a));
+show(rt::attempt::<i64>(a[1]));
+print(array_try_push(a, 6));
+show(rt::attempt::<i64>(a[1]));"#;
+    assert_eq!(
+        compare(source, 32).unwrap(),
+        "4\narray-index-out-of-bounds\n1\narray-index-out-of-bounds\n3\narray-index-out-of-bounds\ntrue\n6\n"
+    );
+}
+
+#[test]
+fn protected_index_evaluates_each_subscript_once_and_stops_at_the_first_failure() {
+    let source = r#"import "std:runtime" as rt;
+fn index(n:i64)->i64 { print(n); return n; }
+fn pick(row:[i64;2], i:i64)->i64 { return row[index(i)]; }
+fn show(r:rt::result::Result<i64, rt::Stop>)->void {
+    match r {
+        rt::result::Result::<i64, rt::Stop>::Ok {value:v} => { print(v); },
+        rt::result::Result::<i64, rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+rows:[[i64];2] = [array_copy([10,20]),array_copy([30])];
+show(rt::attempt::<i64>(rows[index(2)][index(0)]));
+show(rt::attempt::<i64>(rows[index(1)][index(4294967296)]));
+show(rt::attempt::<i64>(rows[index(0)][index(1)]));
+show(rt::attempt::<i64>(pick([7,8], -1)));
+show(rt::attempt::<i64>(pick([7,8], 1)));
+print(rows);"#;
+    assert_eq!(
+        compare(source, 24).unwrap(),
+        "2\narray-index-out-of-bounds\n1\n4294967296\narray-index-out-of-bounds\n0\n1\n20\n-1\narray-index-out-of-bounds\n1\n8\n[[10, 20], [30]]\n"
+    );
+}
+
+#[test]
+fn borrowed_iteration_uses_only_source_storage_and_indexes_relative_to_start() {
+    let source = include_str!("../examples/dynamic_arrays/borrowed_range.ceru");
+    assert_eq!(compare(source, 24).unwrap(), "0\n20\n1\n30\n90\n");
+    let text = ir::text::emit(&compile_to_ir(source).unwrap());
+    assert!(text.contains("$for_in_borrow_"));
+    assert!(text.contains("array.check-range"));
+    assert!(!text.contains("$for_in_snapshot_"));
+    let snapshot = "a:[i64]=array_copy([1,2,3]); print(9); for (x:infer in a) {print(x);}";
+    failure(snapshot, 24, "allocation-limit-exceeded", "9\n");
+}
+
+#[test]
+fn borrowed_ranges_check_both_bounds_before_entering_the_body() {
+    let header = "for (x:infer in borrow a[start()..end()])";
+    assert_eq!(
+        compare(
+            "a:[i64;3]=[1,2,3]; for (x:infer in borrow a[1..2]) {print(x);}",
+            0
+        )
+        .unwrap(),
+        "2\n"
+    );
+    for (start, end) in [(-1, 1), (2, 1), (0, 4)] {
+        let source = format!(
+            "fn start()->i64 {{print(1);return {start};}} fn end()->i64 {{print(2);return {end};}} a:[i64;3]=[1,2,3]; {header} {{ print(x); }} print(9);"
+        );
+        let error = compare(&source, 0).unwrap_err();
+        let cause = error.runtime_failure().unwrap();
+        assert_eq!(cause.code.name(), "array-range-out-of-bounds");
+        assert_eq!(&source[cause.span.start()..cause.span.end()], header);
+        assert_eq!(error.output(), "1\n2\n");
+    }
+}
+
+#[test]
+fn borrowed_iteration_scopes_preserve_owners_elements_and_control_flow() {
+    success(
+        r#"
+        fn first<T>(items:[T], fallback:T)->T {
+            for (x:infer in borrow items) {return x;} return fallback;
+        }
+        fn borrow()->[i64;1] {return [7];}
+        mut a:[[i64]]=array_copy([array_copy([1]),array_copy([2])]);
+        for (mut row:infer in borrow a) {
+            row[0]=9;
+            for (other:infer in borrow a) {print(other[0]);break;}
+            continue;
+        }
+        for (x:infer in borrow a[2..2]) {print(99);}
+        for (mut a:infer in borrow a) {a[0]=5;}
+        a[1][0]=3;
+        print(a);
+        print(first::<[i64]>(a,array_copy([0])));
+        for (x:infer in borrow()) {print(x);}
+        borrow:[i64;1]=[8]; for (x:infer in borrow) {print(x);}
+        "#,
+        "1\n1\n[[1], [3]]\n[1]\n7\n8\n",
+    );
+}
+
+#[test]
+fn borrowed_iteration_rejects_writes_to_the_active_owner() {
+    for write in [
+        "a=array_copy([2]);",
+        "a[0]=2;",
+        "for (y:infer in borrow a) {a[0]=2;}",
+    ] {
+        let source =
+            format!("mut a:[i64]=array_copy([1]); for (x:infer in borrow a) {{ {write} }}");
+        let error = compile_to_ir(&source).unwrap_err();
+        assert!(
+            error.message().contains("cannot assign to borrowed array"),
+            "{error:?}"
+        );
+        let span = error.primary_span().unwrap();
+        assert_eq!(&source[span.start()..span.end()], "a");
+    }
+}
+
+#[test]
+fn capacity_reads_temporary_once_and_preserves_element_storage() {
+    let source = r#"
+        fn readings()->[i64] {print("make"); return array_copy([20,30]);}
+        fn slots()->i64 { return array_capacity(readings()); }
+        print(slots());
+        a:[i64]=array_copy_range([7],0,0);
+        print(array_capacity(a));
+        mut indexed:[[i64];1]=[array_copy([5])];
+        print(array_capacity(indexed[0]));
+    "#;
+    success(source, "make\n2\n0\n1\n");
+    let program = compile_to_ir(source).unwrap();
+    assert!(ir::text::emit(&program).contains("array.capacity("));
+    assert!(
+        bytecode::format_program(&bytecode::lower(&program).unwrap()).contains("array.capacity ")
+    );
+    success(
+        "fn slots()->i64 { return array_capacity(array_copy([1])); } print(slots());",
+        "1\n",
+    );
+    for invalid in [
+        "array_capacity()",
+        "array_capacity([1,2])",
+        "array_capacity(1)",
+        "array_capacity(array_copy([1]), 2)",
+    ] {
+        assert!(
+            compile_to_ir(&format!("print({invalid});"))
+                .unwrap_err()
+                .message()
+                .contains("array_capacity")
+        );
+    }
+}
+
+#[test]
+fn try_push_checks_mutability_and_evaluates_even_when_full() {
+    let source = r#"
+        fn make()->[i64] {print("item");return array_copy([99]);}
+        mut data:[[i64]]=array_copy([array_copy([10])]);
+        print(false && array_try_push(data,make()));
+        print(array_try_push(data,make()));
+        print(data);
+    "#;
+    success(source, "false\nitem\nfalse\n[[10]]\n");
+    let p = compile_to_ir(source).unwrap();
+    let text = ir::text::emit(&p);
+    assert!(text.contains("array.capacity("));
+    assert!(text.contains("array.open-slot"));
+    assert!(bytecode::format_program(&bytecode::lower(&p).unwrap()).contains("array.open-slot"));
+    for (src, message) in [
+        (
+            "mut a:[i64]=array_copy([1]); for (x:infer in borrow a) {print(array_try_push(a,2));}",
+            "borrowed array",
+        ),
+        (
+            "a:[i64]=array_copy([1]); print(array_try_push(a,2));",
+            "immutable",
+        ),
+        (
+            "mut a:[i64;1]=[1]; print(array_try_push(a,2));",
+            "dynamic array",
+        ),
+        ("print(array_try_push(array_copy([1]),2));", "variable"),
+        (
+            "mut a:[i64]=array_copy([1]); print(array_try_push(a,true));",
+            "expected i64",
+        ),
+        (
+            "mut a:[i64]=array_copy([1]); array_try_push(a,2);",
+            "must be used",
+        ),
+    ] {
+        assert!(
+            compile_to_ir(src).unwrap_err().message().contains(message),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn reserve_retry_charges_only_added_slots_and_preserves_the_source_copy() {
+    let src = include_str!("../examples/dynamic_arrays/reserve_retry.ceru");
+    assert_eq!(
+        compare(src, 32).unwrap(),
+        "false\ntrue\n[10, 20]\n3\n[10]\n"
+    );
+    let error = compare(src, 31).unwrap_err();
+    let failure = error.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "allocation-limit-exceeded");
+    assert_eq!(error.output(), "false\n");
+    assert_eq!(
+        &src[failure.span.start()..failure.span.end()],
+        "array_reserve(values, 3)"
+    );
+    let p = compile_to_ir(src).unwrap();
+    assert!(ir::text::emit(&p).contains("array.reserve"));
+    assert!(bytecode::format_program(&bytecode::lower(&p).unwrap()).contains("array.reserve"));
+}
+
+#[test]
+fn reserve_moves_nested_owners_and_handles_empty_arrays_and_smaller_requests() {
+    let src = r#"
+        fn size(n:i64)->i64 {print(n);return n;}
+        mut data:[[string]]=array_copy_range([array_copy(["x"])],0,0);
+        array_reserve(data,size(0));
+        array_reserve(data,size(2));
+        print(array_len(data));
+        print(array_try_push(data,array_copy([concat("a","b")])));
+        print(array_try_push(data,array_copy(["other"])));
+        array_reserve(data,size(1));
+        array_reserve(data,size(2));
+        array_reserve(data,size(4));
+        print(array_capacity(data));
+        print(data);
+        copy:[[string]]=data;
+        data[0][0]="new";
+        print(copy[0][0]);
+        print(data[0][0]);
+    "#;
+    success(
+        src,
+        "0\n2\n0\ntrue\ntrue\n1\n2\n4\n4\n[[\"ab\"], [\"other\"]]\nab\nnew\n",
+    );
+}
+#[test]
+fn reserve_checks_requested_size_after_evaluation_and_before_later_statements() {
+    for (total, code) in [
+        ("-1", "array-length-out-of-range"),
+        ("9223372036854775807", "allocation-size-overflow"),
+    ] {
+        let src = format!(
+            "fn n()->i64 {{print(2);return {total};}} mut a:[i64]=array_copy([1]);print(1);array_reserve(a,n());print(3);"
+        );
+        failure(&src, 24, code, "1\n2\n");
+    }
+    for (src, message) in [
+        ("a:[i64]=array_copy([1]);array_reserve(a,2);", "immutable"),
+        ("mut a:[i64;1]=[1];array_reserve(a,2);", "dynamic array"),
+        (
+            "mut a:[i64]=array_copy([1]);array_reserve(a,true);",
+            "expected i64",
+        ),
+        (
+            "mut a:[i64]=array_copy([1]);for (x:infer in borrow a) {array_reserve(a,2);}",
+            "borrowed array",
+        ),
+        ("array_reserve(array_copy([1]),2);", "variable"),
+        (
+            "mut a:[i64]=array_copy([1]);print(array_reserve(a,2));",
+            "void",
+        ),
+    ] {
+        let e = compile_to_ir(src).unwrap_err();
+        assert!(e.message().contains(message), "{src}: {e:?}");
+    }
+}
+
+#[test]
+fn borrowed_parameters_read_without_element_storage_and_copy_on_request() {
+    let source = include_str!("../examples/dynamic_arrays/borrowed_parameter.ceru");
+    assert_eq!(
+        compare(source, 48).unwrap(),
+        "60\n[10, 20, 30]\n[99, 20, 30]\n"
+    );
+    failure(source, 24, "allocation-limit-exceeded", "60\n");
+    let mixed = "fn show(borrow a:[i64],owned:[i64],borrow b:[i64])->void{print(a[0]+owned[0]+b[0]);}
+        fn read(borrow a:[i64],n:i64)->i64{return a[n];}
+        fn again(borrow a:[i64])->i64{return read(borrow a,0);}
+        mut x:[i64]=array_copy([7]); show(borrow x,x,borrow x); print(again(borrow x)); x[0]=42;print(x[0]);";
+    assert_eq!(compare(mixed, 16).unwrap(), "21\n7\n42\n");
+    failure(mixed, 15, "allocation-limit-exceeded", "");
+}
+
+#[test]
+fn borrowed_range_reads_and_copies_only_selected_elements() {
+    let source = include_str!("../examples/dynamic_arrays/slice_argument.ceru");
+    assert_eq!(compare(source, 40).unwrap(), "50\n[20, 30]\n");
+    failure(source, 39, "allocation-limit-exceeded", "50\n");
+    let nested = r#"
+        fn first(borrow x:[i64])->i64{return x[0];}
+        fn show(borrow x:[i64])->void {
+            print(array_len(x)); print(first(borrow x[1 .. 2]));
+            print(array_copy_range(x, 0, 1));
+            for (v:infer in borrow x[1 .. 2]) {print(v);}
+        }
+        fn length(borrow x:[i64])->i64{return array_len(x);}
+        a:[i64]=array_copy([10,20,30,40]);
+        show(borrow a[1 .. 3]); print(length(borrow a[4 .. 4]));
+    "#;
+    assert_eq!(compare(nested, 40).unwrap(), "2\n30\n[20]\n30\n0\n");
+}
+
+#[test]
+fn borrowed_range_checks_relative_bounds_before_later_effects() {
+    let base = "fn bound(i:i64)->i64{print(i);return i;} fn read(borrow x:[i64],i:i64)->i64{return x[i];} a:[i64]=array_copy([10,20,30]);";
+    for (call, code, output, excerpt) in [
+        (
+            "read(borrow a[bound(2) .. bound(1)],bound(0))",
+            "array-range-out-of-bounds",
+            "2\n1\n",
+            "borrow a[bound(2) .. bound(1)]",
+        ),
+        (
+            "read(borrow a[bound(0) .. bound(1)],bound(1))",
+            "array-index-out-of-bounds",
+            "0\n1\n1\n",
+            "x[i]",
+        ),
+        (
+            "read(borrow a[1 .. 2],9223372036854775807)",
+            "array-index-out-of-bounds",
+            "",
+            "x[i]",
+        ),
+        (
+            "read(borrow a[1 .. 2],-1)",
+            "array-index-out-of-bounds",
+            "",
+            "x[i]",
+        ),
+    ] {
+        let src = format!("{base}print({call});");
+        let error = compare(&src, 24).unwrap_err();
+        let failure = error.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), code);
+        assert_eq!(error.output(), output);
+        assert_eq!(&src[failure.span.start()..failure.span.end()], excerpt);
+    }
+}
+
+#[test]
+fn borrowed_fixed_arguments_use_the_original_storage_and_copy_explicitly() {
+    let src = include_str!("../examples/dynamic_arrays/fixed_slice_argument.ceru");
+    assert_eq!(compare(src, 16).unwrap(), "50\n[20, 30]\n170\n");
+    failure(src, 0, "allocation-limit-exceeded", "50\n");
+    let src = r#"
+        fn at(borrow a:[i64],i:i64)->i64{return a[i];}
+        fn sum(borrow a:[i64],borrow b:[i64])->i64{return at(borrow a[1 .. 2],0)+b[0];}
+        fn local(a:[i64;4])->i64{return sum(borrow a[1 .. 3],borrow a[0 .. 1]);}
+        mut a:[i64;4]=[1,2,3,4];
+        for (mut i:i64=0;i<3;i=i+1) {a[2]=i;print(local(a));}
+    "#;
+    assert_eq!(compare(src, 0).unwrap(), "1\n2\n3\n");
+}
+
+#[test]
+fn borrowed_fixed_ranges_stop_at_the_selected_source_span() {
+    let prefix = "fn show(i:i64)->i64{print(i);return i;} fn at(borrow a:[i64],i:i64)->i64{return a[i];} a:[i64;3]=[1,2,3];";
+    for (call, code, prior, site) in [
+        (
+            "at(borrow a[show(1) .. show(4)],show(0))",
+            "array-range-out-of-bounds",
+            "1\n4\n",
+            "borrow a[show(1) .. show(4)]",
+        ),
+        (
+            "at(borrow a[1 .. 1],show(0))",
+            "array-index-out-of-bounds",
+            "0\n",
+            "a[i]",
+        ),
+    ] {
+        let src = format!("{prefix}print({call});");
+        let error = compare(&src, 0).unwrap_err();
+        let f = error.runtime_failure().unwrap();
+        assert_eq!(f.code.name(), code);
+        assert_eq!(error.output(), prior);
+        assert_eq!(&src[f.span.start()..f.span.end()], site);
+    }
+}
+
+#[test]
+fn borrowed_fixed_aggregate_elements_keep_their_owners() {
+    let source = r#"
+        type Reading { values: [i64], label: string }
+        fn second(borrow rows:[Reading])->Reading { return rows[0]; }
+        fn saved<T>(borrow data:[T])->[T] {return array_copy(data);}
+        mut rows:[Reading;2]=[Reading{values:array_copy([1]),label:"first"},Reading{values:array_copy([2,3]),label:concat("日","本")}];
+        selected:Reading=second(borrow rows[1 .. 2]);
+        labels:[string;2]=[selected.label,"end"];
+        print(saved::<string>(borrow labels[0 .. 1]));
+        rows[1]=Reading{values:array_copy([9]),label:"new"};
+        print(selected.values); print(rows[1].values);
+    "#;
+    success(source, "[\"日本\"]\n[2, 3]\n[9]\n");
+}

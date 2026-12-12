@@ -46,6 +46,14 @@ pub(super) fn expression(root: &Expr, blocks: usize) -> Result<(), Diagnostic> {
         let mut push = |child| pending.push((child, depth + 1));
         match &expr.kind {
             ExprKind::Unary { value, .. } | ExprKind::Convert { value, .. } => push(value),
+            ExprKind::BorrowSlice(slice) => {
+                push(&slice.source);
+                if let Some(bounds) = &slice.bounds {
+                    for bound in bounds.iter() {
+                        push(bound);
+                    }
+                }
+            }
             ExprKind::FieldAccess { base, .. } => push(base),
             ExprKind::Binary { left, right, .. } | ExprKind::Logical { left, right, .. } => {
                 push(left);

@@ -208,6 +208,20 @@ fn process_runtime_build_release_keeps_exact_inputs_and_runs_after_relocation() 
         let disconnected = output(&mut Command::new(&executable), &scratch.0);
         success(&disconnected);
         assert!(String::from_utf8_lossy(&disconnected.stdout).contains("Unconfigured{}"));
+        if !ssa && cfg!(windows) {
+            let mut legacy = record(&hidden, "link-plan.json");
+            let original = legacy.clone();
+            assert_eq!(
+                legacy["args"].as_array_mut().unwrap().pop(),
+                Some(json!("-llegacy_stdio_definitions"))
+            );
+            save(&hidden, "link-plan.json", &legacy);
+            success(&output(
+                &mut release(&hidden, &scratch.0.join("legacy-v2")),
+                &scratch.0,
+            ));
+            save(&hidden, "link-plan.json", &original);
+        }
         if !ssa {
             reject_mutations(&hidden, &scratch.0);
         }

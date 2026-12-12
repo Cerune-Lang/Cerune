@@ -6,8 +6,12 @@ use super::ir::{BinaryOp, FailureOrigin, Instruction, Module};
 
 fn origin(instruction: &Instruction) -> Option<FailureOrigin> {
     match instruction {
-        Instruction::ProcessRun { origin, .. }
+        Instruction::DatabaseRun { origin, .. }
+        | Instruction::Tcp { origin, .. }
+        | Instruction::ProcessRun { origin, .. }
+        | Instruction::ArrayReserve { origin, .. }
         | Instruction::ArrayAllocate { origin, .. }
+        | Instruction::ArrayIndexCheck { origin, .. }
         | Instruction::ArrayRangeCheck { origin, .. }
         | Instruction::ArrayAddress { origin, .. }
         | Instruction::StringConcat { origin, .. }
@@ -30,7 +34,7 @@ fn origin(instruction: &Instruction) -> Option<FailureOrigin> {
     }
 }
 
-fn suffix(origin: FailureOrigin) -> String {
+pub(super) fn suffix(origin: FailureOrigin) -> String {
     format!(
         " node={}{} bytes={}..{}\n",
         origin.node.0,
@@ -40,7 +44,7 @@ fn suffix(origin: FailureOrigin) -> String {
     )
 }
 
-fn symbol(origin: FailureOrigin) -> String {
+pub(super) fn symbol(origin: FailureOrigin) -> String {
     format!(
         "cerune_origin_{}_{}_{}",
         origin.node.0,
@@ -86,7 +90,12 @@ pub(super) fn emit(module: &Module, with_trace: bool, output: &mut String) {
         .instructions
         .iter()
         .chain(module.functions.iter().flat_map(|f| &f.instructions))
-        .filter_map(origin)
+        .filter_map(|i| match i {
+            Instruction::Call { origin, .. } if !module.database_element_widths.is_empty() => {
+                Some(*origin)
+            }
+            _ => origin(i),
+        })
     {
         if !origins.contains(&item) {
             origins.push(item);
@@ -97,7 +106,13 @@ pub(super) fn emit(module: &Module, with_trace: bool, output: &mut String) {
         return;
     }
     for origin in origins {
-        data(module, &symbol(origin), &suffix(origin), with_trace, output);
+        data(
+            module,
+            &symbol(origin),
+            &suffix(origin),
+            with_trace || !module.database_element_widths.is_empty(),
+            output,
+        );
     }
     use FailureCode::*;
     let mut codes = vec![
@@ -124,6 +139,8 @@ pub(super) fn emit(module: &Module, with_trace: bool, output: &mut String) {
     if module.array_heap_limit.is_some() {
         codes.push(ArrayRangeOutOfBounds);
         codes.push(ArrayLengthOutOfRange);
+    } else if super::array::uses_range_check(module) {
+        codes.push(ArrayRangeOutOfBounds);
     }
     for code in codes {
         data(

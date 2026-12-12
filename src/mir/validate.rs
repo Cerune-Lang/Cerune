@@ -98,7 +98,7 @@ fn call<'a>(
     f: &Function,
     id: ir::FunctionId,
     args: &[LocalId],
-    ownership: ir::ArgumentOwnership,
+    ownership: &ir::ArgumentOwnership,
     o: Origin,
 ) -> Result<&'a ir::ReturnType, Error> {
     let callee = p
@@ -111,7 +111,7 @@ fn call<'a>(
         o,
     )?;
     require(
-        callee.argument_ownership == ownership,
+        &callee.argument_ownership == ownership,
         "call ownership mismatch",
         o,
     )?;
@@ -271,10 +271,25 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             function,
             arguments,
             ownership,
-        } => match call(p, f, *function, arguments, *ownership, o)? {
+        } => match call(p, f, *function, arguments, ownership, o)? {
             ir::ReturnType::Value(t) => same(dst, t),
             _ => Err(Error::new("void call used as a value", o)),
         },
+        Operation::BorrowFixed(v) => {
+            let super::ir::Type::Array { element, .. } = ty(*v)? else {
+                return Err(Error::new("fixed array borrow source", o));
+            };
+            same(
+                dst,
+                &super::ir::Type::DynamicArray {
+                    element: element.clone(),
+                },
+            )
+        }
+        Operation::ArrayCapacity(v) => {
+            dynamic(ty(*v)?, o)?;
+            same(dst, &I64)
+        }
         Operation::ArrayLength(v) => {
             element(ty(*v)?, o)?;
             same(dst, &I64)
@@ -297,7 +312,40 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             )?;
             same(dst, &T::String)
         }
-        Operation::ProcessRun {
+        Operation::Tcp {
+            operation,
+            arguments,
+            outcome_type,
+        } => {
+            use crate::runtime::net::Operation as Tcp;
+            match (operation, arguments.as_slice()) {
+                (
+                    Tcp::Connect | Tcp::Disconnect | Tcp::Listen | Tcp::Accept | Tcp::CloseListener,
+                    [name],
+                ) => same(ty(*name)?, &T::String)?,
+                (Tcp::Send, [name, bytes]) => {
+                    same(ty(*name)?, &T::String)?;
+                    same(
+                        ty(*bytes)?,
+                        &T::DynamicArray {
+                            element: Box::new(T::Integer(IntegerType::U8)),
+                        },
+                    )?;
+                }
+                (Tcp::Receive | Tcp::ReceiveExact, [name, n]) => {
+                    same(ty(*name)?, &T::String)?;
+                    same(ty(*n)?, &T::Integer(IntegerType::U64))?;
+                }
+                _ => return Err(Error::new("invalid TCP operands", o)),
+            }
+            same(dst, &T::Named(*outcome_type))
+        }
+        Operation::DatabaseRun {
+            request,
+            request_type,
+            outcome_type,
+        }
+        | Operation::ProcessRun {
             request,
             request_type,
             outcome_type,
@@ -329,6 +377,11 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             same(ty(*left)?, &T::String)?;
             same(ty(*right)?, &T::String)?;
             same(dst, &T::String)
+        }
+        Operation::ArrayReserve { array, total, .. } => {
+            dynamic(dst, o)?;
+            same(dst, ty(*array)?)?;
+            same(ty(*total)?, &I64)
         }
         Operation::ArrayAllocate { length, .. } => {
             same(ty(*length)?, &I64)?;
@@ -386,7 +439,7 @@ fn instruction(p: &Program, f: &Function, i: &Instruction) -> Result<(), Error> 
             arguments,
             ownership,
         } => {
-            call(p, f, *function, arguments, *ownership, o)?;
+            call(p, f, *function, arguments, ownership, o)?;
             Ok(())
         }
         InstructionKind::CheckIndex { root, path } => {
@@ -449,8 +502,16 @@ fn instruction(p: &Program, f: &Function, i: &Instruction) -> Result<(), Error> 
             "array initialize type mismatch",
             o,
         ),
-        InstructionKind::ArrayRetain { value } | InstructionKind::ArrayFree { value } => {
+        InstructionKind::ArrayOpenSlot { value }
+        | InstructionKind::ArrayRetain { value }
+        | InstructionKind::ArrayFree { value } => {
             dynamic(local(f, *value, o)?, o)?;
+            Ok(())
+        }
+        InstructionKind::ArrayIndexCheck { length, index } => {
+            for &v in [length, index] {
+                require(local(f, v, o)? == &I64, "index operand type", o)?;
+            }
             Ok(())
         }
         InstructionKind::ArrayRangeCheck { length, start, end } => {
@@ -468,6 +529,8 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
     match op {
         Operation::ArgumentCount | Operation::Literal(_) => vec![],
         Operation::Copy(v)
+        | Operation::BorrowFixed(v)
+        | Operation::ArrayCapacity(v)
         | Operation::ArrayLength(v)
         | Operation::ArgumentGet(v)
         | Operation::ReadLine(v)
@@ -494,6 +557,9 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
             vec![*left, *right]
         }
         Operation::Array(values)
+        | Operation::Tcp {
+            arguments: values, ..
+        }
         | Operation::Call {
             arguments: values, ..
         } => values.clone(),
@@ -504,7 +570,10 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
             .collect(),
         Operation::Field { base, .. } => vec![*base],
         Operation::Index { base, index } => vec![*base, *index],
-        Operation::ProcessRun { request, .. } => vec![*request],
+        Operation::DatabaseRun { request, .. } | Operation::ProcessRun { request, .. } => {
+            vec![*request]
+        }
+        Operation::ArrayReserve { array, total, .. } => vec![*array, *total],
         Operation::ArrayAllocate { length, .. } => vec![*length],
     }
 }
@@ -531,10 +600,12 @@ pub(super) fn reads(i: &InstructionKind) -> Vec<LocalId> {
         } => vec![*name, *bytes, *max_bytes],
         InstructionKind::Flush => vec![],
         InstructionKind::Output { value, .. }
+        | InstructionKind::ArrayOpenSlot { value }
         | InstructionKind::ArrayRetain { value }
         | InstructionKind::ArrayFree { value }
         | InstructionKind::StringManage { value, .. } => vec![*value],
         InstructionKind::ArrayInitialize { array, value } => vec![*array, *value],
+        InstructionKind::ArrayIndexCheck { length, index } => vec![*length, *index],
         InstructionKind::ArrayRangeCheck { length, start, end } => vec![*length, *start, *end],
     }
 }
@@ -569,12 +640,24 @@ fn function(
         check_type(p, t)?;
     }
     let mut params = HashSet::new();
-    for &id in &f.parameters {
+    if let ir::ArgumentOwnership::Mixed { borrowed_indices } = &f.argument_ownership {
+        require(
+            !borrowed_indices.is_empty()
+                && borrowed_indices.len() < f.parameters.len()
+                && borrowed_indices.windows(2).all(|w| w[0] < w[1])
+                && borrowed_indices
+                    .last()
+                    .is_some_and(|i| *i < f.parameters.len()),
+            "invalid borrowed parameter indices",
+            INTERNAL,
+        )?;
+    }
+    for (i, &id) in f.parameters.iter().enumerate() {
         local(f, id, INTERNAL)?;
         require(params.insert(id), "duplicate parameter", INTERNAL)?;
         require(
             matches!(f.locals[id.0].kind,LocalKind::Binding{mutable:false,borrowed,..}
-            if borrowed==(f.argument_ownership==ir::ArgumentOwnership::Borrowed))
+            if borrowed==f.argument_ownership.borrows(i))
                 || (block_parameters.is_some()
                     && matches!(f.locals[id.0].kind, LocalKind::Temporary)
                     && super::ssa::is_scalar(&f.locals[id.0].ty)),

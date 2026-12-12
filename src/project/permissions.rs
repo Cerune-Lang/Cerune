@@ -14,6 +14,15 @@ pub struct Requests {
     pub file_create: BTreeSet<String>,
     #[serde(deserialize_with = "unique")]
     pub process_targets: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub database: Option<crate::runtime::db::Permissions>,
+    #[serde(deserialize_with = "unique")]
+    pub tcp_targets: BTreeSet<String>,
+    #[serde(
+        deserialize_with = "unique",
+        skip_serializing_if = "BTreeSet::is_empty"
+    )]
+    pub tcp_listeners: BTreeSet<String>,
 }
 
 fn unique<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<BTreeSet<String>, D::Error> {
@@ -69,6 +78,14 @@ impl TargetList {
                     .any(|n| crate::runtime::files::validate_name(n).is_err())
                 {
                     return Err(format!("{FILENAME}: invalid runtime file name for {name}"));
+                }
+                if request
+                    .tcp_targets
+                    .iter()
+                    .chain(&request.tcp_listeners)
+                    .any(|n| !crate::runtime::net::valid_name(n))
+                {
+                    return Err(format!("{FILENAME}: invalid TCP target name for {name}"));
                 }
                 if request
                     .process_targets

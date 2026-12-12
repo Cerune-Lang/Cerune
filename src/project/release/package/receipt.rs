@@ -1,7 +1,7 @@
 use cerune_lang::codegen::x86_64::Target;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
 pub(super) struct Candidate {
@@ -14,11 +14,14 @@ pub(super) struct Candidate {
     pub build_manifest_sha256: String,
     pub args: Vec<String>,
     pub stdin: String,
+    pub sqlite: Option<crate::project::testing::SqliteFixture>,
+    pub tcp: Option<crate::project::tcp_fixture::TcpFixture>,
     pub observed: Observation,
 }
 #[derive(Deserialize)]
 pub(super) struct Observation {
     pub stdout: String,
+    sqlite_rows_sha256: Option<String>,
     stderr: String,
     exit_code: i32,
 }
@@ -30,8 +33,14 @@ impl Candidate {
 
 pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
     let plan = &receipt["plan"];
-    if receipt["schema"] != "cerune-project-release-verification-v1"
-        || plan["schema"] != "cerune-project-release-plan-v1"
+    let required = plan["required_tests"]
+        .as_array()
+        .ok_or("missing required cases")?;
+    let version = super::super::fixture_version(required);
+    let receipt_schema = format!("cerune-project-release-verification-v{version}");
+    let plan_schema = format!("cerune-project-release-plan-v{version}");
+    if receipt["schema"] != receipt_schema
+        || plan["schema"] != plan_schema
         || plan["route"] != "native"
     {
         return Err("expected a native project verification receipt".into());
@@ -47,6 +56,12 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
     if !receipt["test_plan_sha256"].as_str().is_some_and(is_digest) {
         return Err("missing test plan SHA-256".into());
     }
+    if let Some(fixture) = &c.sqlite {
+        fixture.validate()?;
+    }
+    if c.observed.sqlite_rows_sha256 != c.sqlite.as_ref().and_then(|f| f.expected_hash()) {
+        return Err("candidate SQLite row verification differs from the test fixture".into());
+    }
     let invocation = &plan["candidate"];
     if plan["target"] != c.target
         || plan["application"] != c.application
@@ -55,6 +70,9 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
         || invocation["stdin"] != c.stdin
         || c.observed.exit_code != 0
         || !c.observed.stderr.is_empty()
+        || invocation["tcp"] != receipt["candidate"]["tcp"]
+        || invocation["sqlite"] != receipt["candidate"]["sqlite"]
+        || invocation["permissions_sha256"] != receipt["candidate"]["permissions_sha256"]
         || invocation["expect"]
             != json!({"termination":"normal","exit_code":0,"stderr":"","stdout":c.observed.stdout})
     {
@@ -65,18 +83,46 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
         .as_array()
         .ok_or("missing required run results")?
         .iter();
+    let mut sources = BTreeMap::new();
     let mut cases = BTreeSet::new();
-    for case in plan["required_tests"]
-        .as_array()
-        .ok_or("missing required cases")?
-    {
+    for case in required {
         let name = case["case"].as_str().ok_or("missing required case name")?;
+        let sqlite = case
+            .get("sqlite")
+            .cloned()
+            .map(serde_json::from_value::<crate::project::testing::SqliteFixture>)
+            .transpose()
+            .map_err(|e| format!("invalid SQLite fixture for {name}: {e}"))?;
+        if let Some(fixture) = &sqlite {
+            fixture.validate()?;
+        }
+        let expected_rows = json!(sqlite.as_ref().and_then(|f| f.expected_hash()));
+        if let Some(value) = case.get("tcp") {
+            serde_json::from_value::<crate::project::tcp_fixture::TcpFixture>(value.clone())
+                .map_err(|e| format!("invalid TCP fixture for {name}: {e}"))?
+                .validate()?;
+        }
+        if let Some(pin) = case.get("permissions_sha256")
+            && ((case.get("sqlite").is_none() && case.get("tcp").is_none())
+                || !pin.as_str().is_some_and(is_digest))
+        {
+            return Err(format!("invalid fixture permissions SHA-256 for {name}"));
+        }
+        if name == c.case
+            && (c.sqlite.is_some() || c.tcp.is_some())
+            && case.get("permissions_sha256").is_none()
+        {
+            return Err("missing candidate fixture permissions SHA-256".into());
+        }
         if !cases.insert(name) {
             return Err("duplicate required case".into());
         }
         if name == c.case
             && (case["target"] != c.application
                 || case["entry"] != plan["entry"]
+                || case["tcp"] != invocation["tcp"]
+                || case["sqlite"] != invocation["sqlite"]
+                || case["permissions_sha256"] != invocation["permissions_sha256"]
                 || case["stdin"] != c.stdin
                 || case["args"] != json!(c.args)
                 || case["expect"] != json!({"stdout":c.observed.stdout,"termination":"normal"}))
@@ -90,6 +136,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
         expectation.validate()?;
         let bytes = expectation.stdout.len();
         let mut routes = BTreeSet::new();
+        let mut first_origin = None;
         for route in case["routes"].as_array().ok_or("missing required routes")? {
             let route = route.as_str().ok_or("invalid route")?;
             if !matches!(route, "hir" | "mir" | "ssa" | "vm") || !routes.insert(route) {
@@ -97,10 +144,34 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
             }
             let run = runs.next().ok_or("incomplete verification receipt")?;
             let result = &run["result"];
+            let target = case["target"]
+                .as_str()
+                .ok_or("missing required test target")?;
+            let source = result["source_sha256"]
+                .as_str()
+                .filter(|s| is_digest(s))
+                .ok_or("invalid required source SHA-256")?;
+            if *sources.entry(target).or_insert(source) != source {
+                return Err(format!(
+                    "inconsistent source SHA-256 for {target} during {name} on {route}"
+                ));
+            }
+            let origin: Option<crate::project::runner::StopOrigin> =
+                serde_json::from_value(result["stop_origin"].clone())
+                    .map_err(|e| format!("invalid stop origin for {name} on {route}: {e}"))?;
+            if (origin.is_some() && expected["termination"] != "runtime-stop")
+                || first_origin.get_or_insert(origin) != &origin
+            {
+                return Err(format!("inconsistent stop origin for {name} on {route}"));
+            }
             if run["case"] != name
+                || run["tcp"] != case["tcp"]
+                || run["sqlite"] != case["sqlite"]
+                || run["permissions_sha256"] != case["permissions_sha256"]
                 || run["entry"] != case["entry"]
                 || run["target"] != case["target"]
                 || run["route"] != route
+                || result["sqlite_rows_sha256"] != expected_rows
                 || result["status"] != "PASS"
                 || result["termination"] != expected["termination"]
                 || result["stop"] != expected["stop"]
@@ -108,7 +179,6 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
                 || result.get("first_difference") != Some(&Value::Null)
                 || result["dependency_lock_sha256"]
                     != receipt["candidate"]["dependency_lock_sha256"]
-                || !result["source_sha256"].as_str().is_some_and(is_digest)
                 || (case["target"] == c.application && result["source_sha256"] != c.source_sha256)
             {
                 return Err(format!(

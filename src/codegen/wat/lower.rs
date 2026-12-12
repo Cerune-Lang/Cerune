@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ir as cerune_ir;
 use crate::runtime::{FailureCode, RuntimeFailure};
@@ -24,8 +24,10 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     let mut locals = Vec::new();
     let mut locations = HashMap::new();
     let mut name_counts = HashMap::new();
+    let borrowed = fixed_borrow_sources(&program.statements);
     collect_locations(
         &program.statements,
+        &borrowed,
         program,
         &mut locals,
         &mut locations,
@@ -49,6 +51,20 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     context.lower_statements(&program.statements, &mut instructions);
 
     let entry_frame_size = context.next_address;
+    let uses_database = program.first_database_span().is_some();
+    if uses_database {
+        use crate::runtime::db::{Code, Permission, Phase};
+        for label in Phase::LABELS
+            .iter()
+            .chain(Code::LABELS)
+            .chain(Permission::LABELS)
+        {
+            if !strings.iter().any(|(_, value)| value == label) {
+                strings.push((static_address, (*label).to_owned()));
+                static_address += 8 + label.len();
+            }
+        }
+    }
     let uses_frames = entry_frame_size > 0 || functions.iter().any(|f| f.frame_size > 0);
     if crate::codegen::support::string_heap_limit(program).is_some()
         || program.first_dynamic_array_span().is_some()
@@ -56,8 +72,13 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     {
         static_address = static_address.div_ceil(8) * 8 + 8;
     }
+    let uses_tcp = crate::codegen::support::first_tcp(program).is_some();
+    let uses_process = program.first_process_span().is_some();
     Module {
-        process_types: if program.first_process_span().is_some() {
+        uses_database,
+        uses_tcp,
+        uses_process,
+        host_types: if uses_process || uses_database || uses_tcp {
             program.type_definitions.clone()
         } else {
             vec![]
@@ -79,13 +100,15 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
             .first_dynamic_array_span()
             .map(|_| program.array_heap_limit),
         string_heap_start: static_address,
-        string_heap_limit: crate::codegen::support::string_heap_limit(program),
+        string_heap_limit: crate::codegen::support::string_heap_limit(program)
+            .or_else(|| uses_database.then_some(program.string_heap_limit)),
         uses_input: program.first_input_span().is_some(),
         uses_files: program.first_file_span().is_some(),
         uses_binary_files: program.first_binary_file_span().is_some(),
         uses_write: uses_output,
         uses_flush: crate::codegen::support::first_flush_span(program).is_some(),
-        uses_strings: crate::codegen::support::first_string_span(program).is_some(),
+        uses_strings: uses_database
+            || crate::codegen::support::first_string_span(program).is_some(),
         memory_pages: if static_address == 0 {
             0
         } else {
@@ -139,6 +162,7 @@ fn lower_function(
         address
     });
     let mut aggregate_parameters = Vec::new();
+    let borrowed = fixed_borrow_sources(&function.body);
     for parameter in &function.parameters {
         name_counts.insert(parameter.name.clone(), 1);
         match &parameter.ty {
@@ -184,6 +208,9 @@ fn lower_function(
                 });
                 let source_pointer = *next_address;
                 *next_address += 4;
+                if borrowed.contains(&parameter.id) {
+                    *next_address += FIXED_VIEW_HEADER;
+                }
                 let destination = *next_address;
                 *next_address += type_size(program, &parameter.ty);
                 locations.insert(
@@ -205,6 +232,7 @@ fn lower_function(
     }
     collect_locations(
         &function.body,
+        &borrowed,
         program,
         &mut locals,
         &mut locations,
@@ -376,6 +404,10 @@ impl LoweringContext<'_> {
                 self.emit_address(Address::Indirect(owner), instructions);
                 instructions.push(Instruction::ArrayInitialized);
             }
+            cerune_ir::StatementKind::ArrayOpenSlot { value } => {
+                self.lower_expr(value, instructions);
+                instructions.push(Instruction::ArrayOpenSlot);
+            }
             cerune_ir::StatementKind::ArrayRetain { value } => {
                 self.lower_expr(value, instructions);
                 instructions.push(Instruction::ArrayRetain);
@@ -383,6 +415,17 @@ impl LoweringContext<'_> {
             cerune_ir::StatementKind::ArrayFree { value } => {
                 self.lower_expr(value, instructions);
                 instructions.push(Instruction::ArrayFree);
+            }
+            cerune_ir::StatementKind::ArrayIndexCheck { length, index } => {
+                self.lower_expr(length, instructions);
+                self.lower_expr(index, instructions);
+                instructions.push(Instruction::Located {
+                    origin: Origin {
+                        node_id: statement.id,
+                        span: statement.span,
+                    },
+                    instruction: Box::new(Instruction::ArrayIndexCheck),
+                });
             }
             cerune_ir::StatementKind::ArrayRangeCheck { length, start, end } => {
                 self.lower_expr(length, instructions);
@@ -852,8 +895,28 @@ impl LoweringContext<'_> {
             }
             cerune_ir::ExprKind::ArrayCopy { .. }
             | cerune_ir::ExprKind::ArrayRepeat { .. }
+            | cerune_ir::ExprKind::ArrayTryPush { .. }
             | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
+            }
+            cerune_ir::ExprKind::ArrayReserve {
+                array,
+                total: length,
+                element_width,
+            } => {
+                let cerune_ir::Type::DynamicArray { element } = &expr.ty else {
+                    unreachable!()
+                };
+                self.lower_expr(array, instructions);
+                self.lower_expr(length, instructions);
+                instructions.push(
+                    Instruction::ArrayReserve {
+                        width: *element_width,
+                        stride: type_size(self.program, element),
+                    }
+                    .at(expr),
+                );
+                Value::Scalar(Type::DynamicArray)
             }
             cerune_ir::ExprKind::ArrayAllocate {
                 length,
@@ -871,6 +934,11 @@ impl LoweringContext<'_> {
                     .at(expr),
                 );
                 Value::Scalar(Type::DynamicArray)
+            }
+            cerune_ir::ExprKind::ArrayCapacity { value } => {
+                self.lower_expr(value, instructions);
+                instructions.push(Instruction::ArrayCapacity);
+                Value::Scalar(Type::I64)
             }
             cerune_ir::ExprKind::ArrayReleaseOwner { value } => {
                 self.lower_expr(value, instructions);
@@ -905,7 +973,32 @@ impl LoweringContext<'_> {
                 instructions.push(Instruction::StringFromUtf8Bytes.at(expr));
                 Value::Scalar(Type::String)
             }
-            cerune_ir::ExprKind::ProcessRun { request } => {
+            cerune_ir::ExprKind::Tcp {
+                operation,
+                arguments,
+            } => {
+                for argument in arguments {
+                    self.lower_expr(argument, instructions);
+                }
+                let cerune_ir::Type::Named(outcome) = expr.ty else {
+                    unreachable!()
+                };
+                let destination = self.allocate(type_size(self.program, &expr.ty));
+                instructions.push(Instruction::FrameAddress(destination));
+                instructions.push(
+                    Instruction::Tcp {
+                        operation: *operation,
+                        outcome: outcome.0,
+                    }
+                    .at(expr),
+                );
+                Value::Aggregate {
+                    type_id: outcome.0,
+                    address: Address::Frame(destination),
+                }
+            }
+            cerune_ir::ExprKind::DatabaseRun { request }
+            | cerune_ir::ExprKind::ProcessRun { request } => {
                 let Value::Aggregate {
                     type_id: request_id,
                     address,
@@ -920,10 +1013,17 @@ impl LoweringContext<'_> {
                 self.emit_address(address, instructions);
                 instructions.push(Instruction::FrameAddress(destination));
                 instructions.push(
-                    Instruction::ProcessRun {
-                        request: request_id,
-                        outcome: outcome.0,
-                    }
+                    (if matches!(expr.kind, cerune_ir::ExprKind::DatabaseRun { .. }) {
+                        Instruction::DatabaseRun {
+                            request: request_id,
+                            outcome: outcome.0,
+                        }
+                    } else {
+                        Instruction::ProcessRun {
+                            request: request_id,
+                            outcome: outcome.0,
+                        }
+                    })
                     .at(expr),
                 );
                 Value::Aggregate {
@@ -1009,6 +1109,31 @@ impl LoweringContext<'_> {
                     }
                 }
                 Value::Scalar(ty)
+            }
+            cerune_ir::ExprKind::BorrowFixed { id, length, .. } => {
+                let Location::Array {
+                    address, element, ..
+                } = &self.locations[id]
+                else {
+                    unreachable!()
+                };
+                let header = address - FIXED_VIEW_HEADER;
+                let stride = array_element_size(self.program, element) as i64;
+                let length = *length as i64;
+                for (offset, value) in [
+                    (8, 1),
+                    (16, length),
+                    (24, length),
+                    (32, 0),
+                    (40, stride),
+                    (56, length),
+                ] {
+                    instructions.push(Instruction::FrameAddress(header));
+                    instructions.push(Instruction::I64Const(value));
+                    instructions.push(Instruction::I64Store { offset });
+                }
+                instructions.push(Instruction::FrameAddress(header));
+                Value::Scalar(Type::DynamicArray)
             }
             cerune_ir::ExprKind::Variable { id, .. } => match &self.locations[id] {
                 Location::Scalar(name) => {
@@ -1631,8 +1756,26 @@ fn array_failure(origin: Origin) -> Instruction {
     })
 }
 
+// The WAT array reader finds the payload 64 bytes after its header. Reserve
+// those bytes in the invocation frame immediately before a borrowed fixed array.
+const FIXED_VIEW_HEADER: usize = 64;
+fn fixed_borrow_sources(body: &[cerune_ir::Statement]) -> HashSet<cerune_ir::BindingId> {
+    let mut sources = HashSet::new();
+    cerune_ir::visit_body(
+        body,
+        &mut |expr| {
+            if let cerune_ir::ExprKind::BorrowFixed { id, .. } = expr.kind {
+                sources.insert(id);
+            }
+        },
+        &mut |_| {},
+    );
+    sources
+}
+
 fn collect_locations(
     statements: &[cerune_ir::Statement],
+    borrowed: &HashSet<cerune_ir::BindingId>,
     program: &cerune_ir::Program,
     locals: &mut Vec<Local>,
     locations: &mut HashMap<cerune_ir::BindingId, Location>,
@@ -1642,8 +1785,10 @@ fn collect_locations(
     for statement in statements {
         match &statement.kind {
             cerune_ir::StatementKind::ArrayInitialize { .. }
+            | cerune_ir::StatementKind::ArrayOpenSlot { .. }
             | cerune_ir::StatementKind::ArrayRetain { .. }
             | cerune_ir::StatementKind::ArrayFree { .. }
+            | cerune_ir::StatementKind::ArrayIndexCheck { .. }
             | cerune_ir::StatementKind::ArrayRangeCheck { .. } => {}
             cerune_ir::StatementKind::Binding { id, name, ty, .. } => match ty {
                 cerune_ir::Type::Named(type_id) => {
@@ -1658,6 +1803,9 @@ fn collect_locations(
                     );
                 }
                 cerune_ir::Type::Array { element, length } => {
+                    if borrowed.contains(id) {
+                        *next_address += FIXED_VIEW_HEADER;
+                    }
                     let address = *next_address;
                     *next_address += type_size(program, ty);
                     locations.insert(
@@ -1691,6 +1839,7 @@ fn collect_locations(
             } => {
                 collect_locations(
                     then_body,
+                    borrowed,
                     program,
                     locals,
                     locations,
@@ -1699,6 +1848,7 @@ fn collect_locations(
                 );
                 collect_locations(
                     else_body,
+                    borrowed,
                     program,
                     locals,
                     locations,
@@ -1706,9 +1856,15 @@ fn collect_locations(
                     next_address,
                 );
             }
-            cerune_ir::StatementKind::While { body, .. } => {
-                collect_locations(body, program, locals, locations, name_counts, next_address)
-            }
+            cerune_ir::StatementKind::While { body, .. } => collect_locations(
+                body,
+                borrowed,
+                program,
+                locals,
+                locations,
+                name_counts,
+                next_address,
+            ),
             cerune_ir::StatementKind::For {
                 initializer,
                 update,
@@ -1717,6 +1873,7 @@ fn collect_locations(
             } => {
                 collect_locations(
                     std::slice::from_ref(initializer),
+                    borrowed,
                     program,
                     locals,
                     locations,
@@ -1725,13 +1882,22 @@ fn collect_locations(
                 );
                 collect_locations(
                     std::slice::from_ref(update),
+                    borrowed,
                     program,
                     locals,
                     locations,
                     name_counts,
                     next_address,
                 );
-                collect_locations(body, program, locals, locations, name_counts, next_address);
+                collect_locations(
+                    body,
+                    borrowed,
+                    program,
+                    locals,
+                    locations,
+                    name_counts,
+                    next_address,
+                );
             }
             cerune_ir::StatementKind::Assignment { .. }
             | cerune_ir::StatementKind::StringManage { .. }

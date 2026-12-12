@@ -160,6 +160,7 @@ impl Decoder<'_> {
         let mut parameters = Vec::new();
         for p in &signature.parameters {
             parameters.push(Parameter {
+                borrow: None,
                 id: self.register(p.binding.clone(), false)?,
                 name: p.binding.name.clone(),
                 ty: p.binding.ty.ir(),

@@ -1,0 +1,84 @@
+type :cerune_tcp_bytes = { l, l }
+type :cerune_tcp_origin = { l, l, l, l }
+data $cerune_tcp_context = align 8 { l 0 }
+
+function $cerune_tcp_check(w %status, l %text) {
+@start
+  jnz %status, @fail, @done
+@fail
+  call $cerune_tcp_fail(w %status, l %text)
+  hlt
+@done
+  ret
+}
+
+function $cerune_tcp_bytes(l %out, l %ptr, l %len) {
+@start
+  storel %ptr, %out
+  %n =l add %out, 8
+  storel %len, %n
+  ret
+}
+
+# Reserve the Cerune array before the operation can consume socket data.
+function l $cerune_tcp_perform(l %op, l %name, l %count, l %send, l %site, l %result, l %failure, l %failure_len) {
+@start
+  %ctx =l loadl $cerune_tcp_context
+  %text =l add %site, 32
+  %endpoint =l alloc8 16
+  %name_len =l loadl %name
+  %name_data =l add %name, 8
+  call $cerune_tcp_bytes(l %endpoint, l %name_data, l %name_len)
+  %size =l alloc8 8
+  %queried =w call $cerune_tcp_v1_capacity(l %ctx, l %op, :cerune_tcp_bytes %endpoint, l %count, l %size)
+  call $cerune_tcp_check(w %queried, l %text)
+  %cap =l loadl %size
+  %array =l call $cerune_array_allocate(l %cap, l 8, l 8, l %failure, l %failure_len)
+  %received =l call $cerune_array_data(l %array)
+  %packed =l call $cerune_array_pack_bytes(l %send, l %failure, l %failure_len)
+  %send_len =l call $cerune_array_length(l %send)
+  %bytes =l alloc8 16
+  call $cerune_tcp_bytes(l %bytes, l %packed, l %send_len)
+  %status =w call $cerune_tcp_v1_execute(l %ctx, l %op, :cerune_tcp_bytes %endpoint, l %count, :cerune_tcp_bytes %bytes, :cerune_tcp_origin %site, l %received, l %cap, l %result)
+  call $free(l %packed)
+  call $cerune_tcp_check(w %status, l %text)
+@TRACE@  %some =w ceql %op, 3
+  %exact =w ceql %op, 4
+  %read =w or %some, %exact
+  jnz %read, @transferred, @empty
+@transferred
+  %transferred_ptr =l add %result, 16
+  %transferred =l loadl %transferred_ptr
+  jmp @length
+@empty
+  jmp @length
+@length
+  %length =l phi @transferred %transferred, @empty 0
+  %excess =w cugtl %length, %cap
+  jnz %excess, @invalid, @loop
+@invalid
+  call $cerune_tcp_fail(w 1, l %text)
+  hlt
+@loop
+  %remaining =l phi @length %length, @expand %index
+  jnz %remaining, @expand, @finish
+@expand
+  # Widen backwards to preserve unread packed bytes.
+  %index =l sub %remaining, 1
+  %from =l add %received, %index
+  %byte =l loadub %from
+  %offset =l mul %index, 8
+  %to =l add %received, %offset
+  storel %byte, %to
+  jmp @loop
+@finish
+  jnz %array, @initialize, @return
+@initialize
+  %len_slot =l add %array, 8
+  %init_slot =l add %array, 32
+  storel %length, %len_slot
+  storel %length, %init_slot
+  jmp @return
+@return
+  ret %array
+}

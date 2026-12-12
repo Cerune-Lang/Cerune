@@ -1,0 +1,28 @@
+  (global $db_busy (mut i32) (i32.const 0))
+  ;; Return only bytes inside this field, including in the final word.
+  (func $db_pack (param $data i32) (param $length i64) (param $offset i64) (param $stride i32) (result i64)
+    (local $i i32) (local $word i64) (local $at i32)
+    (if (i32.or (i64.ge_u (local.get $offset) (local.get $length))
+                (i64.ne (i64.and (local.get $offset) (i64.const 7)) (i64.const 0))) (then unreachable))
+    (local.set $at (i32.add (local.get $data) (i32.mul (i32.wrap_i64 (local.get $offset)) (local.get $stride))))
+    (loop $pack
+      (local.set $word (i64.or (local.get $word) (i64.shl (i64.load8_u (local.get $at))
+        (i64.extend_i32_u (i32.mul (local.get $i) (i32.const 8))))))
+      (local.set $at (i32.add (local.get $at) (local.get $stride)))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br_if $pack (i32.and (i32.lt_u (local.get $i) (i32.const 8))
+        (i64.lt_u (i64.extend_i32_u (local.get $i)) (i64.sub (local.get $length) (local.get $offset))))))
+    local.get $word)
+  (func $db_copy_bytes (param $row i64) (param $cell i64) (param $data i32) (param $length i64) (param $stride i32)
+    (local $at i64) (local $word i64)
+    (block $done (loop $bytes
+      (br_if $done (i64.eq (local.get $at) (local.get $length)))
+      (if (i64.eqz (i64.and (local.get $at) (i64.const 7))) (then
+        (local.set $word (call $db_row_v1 (i32.const 3) (local.get $row) (local.get $cell) (local.get $at)))))
+      (if (i32.eq (local.get $stride) (i32.const 1))
+        (then (i64.store8 (local.get $data) (local.get $word)))
+        (else (i64.store (local.get $data) (i64.and (local.get $word) (i64.const 255)))))
+      (local.set $word (i64.shr_u (local.get $word) (i64.const 8)))
+      (local.set $data (i32.add (local.get $data) (local.get $stride)))
+      (local.set $at (i64.add (local.get $at) (i64.const 1)))
+      br $bytes)))

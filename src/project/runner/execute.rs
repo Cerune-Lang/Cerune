@@ -1,12 +1,14 @@
-use super::{Outcome, Status};
+use super::{Outcome, Status, StopOrigin};
 use crate::{
     call_depth_cli,
     project::testing::{Case, Family, Route, Stop, Termination},
 };
+use cerune_lang::{ir::NodeId, source::Span};
 use cerune_lang::{
     modules::Compilation,
     runtime::{
         arguments::{Arguments, Limits},
+        files::{Directory, Files},
         input::Input,
         output::Output,
     },
@@ -40,7 +42,7 @@ impl Write for Comparison<'_> {
 struct Failure {
     family: Family,
     code: &'static str,
-    span: Option<cerune_lang::source::Span>,
+    origin: Option<(NodeId, Span)>,
     record: String,
 }
 
@@ -48,29 +50,33 @@ impl Failure {
     fn new(
         family: Family,
         code: &'static str,
-        span: Option<cerune_lang::source::Span>,
+        origin: Option<(NodeId, Span)>,
         record: String,
     ) -> Self {
         Self {
             family,
             code,
-            span,
+            origin,
             record,
         }
     }
 
-    fn resolve(self, compilation: &Compilation) -> (String, Option<Stop>) {
-        let stop =
-            self.span
-                .and_then(|s| compilation.source_position(s))
-                .map(|(file, position)| Stop {
-                    family: self.family,
-                    code: self.code.to_owned(),
-                    source: file.name().replace(std::path::MAIN_SEPARATOR, "/"),
-                    line: position.line().try_into().expect("one-based line"),
-                    column: position.column().try_into().expect("one-based column"),
-                });
-        (self.record, stop)
+    fn resolve(self, compilation: &Compilation) -> (String, Option<Stop>, Option<StopOrigin>) {
+        let stop = self
+            .origin
+            .and_then(|(_, span)| compilation.source_position(span))
+            .map(|(file, position)| Stop {
+                family: self.family,
+                code: self.code.to_owned(),
+                source: file.name().replace(std::path::MAIN_SEPARATOR, "/"),
+                line: position.line().try_into().expect("one-based line"),
+                column: position.column().try_into().expect("one-based column"),
+            });
+        (
+            self.record,
+            stop,
+            self.origin.map(|(node, span)| StopOrigin::new(node, span)),
+        )
     }
 }
 
@@ -82,25 +88,25 @@ macro_rules! stop_record {
             K::Arguments(f) => Ok(Failure::new(
                 Family::Arguments,
                 f.code.name(),
-                Some(f.origin.span),
+                Some((f.origin.node_id, f.origin.span)),
                 f.record(),
             )),
             K::CallDepth(f) => Ok(Failure::new(
                 Family::Call,
                 "depth-limit",
-                f.attempted().origin.map(|o| o.span),
+                f.attempted().origin.map(|o| (o.node_id, o.span)),
                 f.record(),
             )),
             K::Files(f) => Ok(Failure::new(
                 Family::File,
                 f.code.name(),
-                Some(f.details.origin.span),
+                Some((f.details.origin.node_id, f.details.origin.span)),
                 f.record(),
             )),
             K::Input(f) => Ok(Failure::new(
                 Family::Io,
                 f.code.name(),
-                Some(f.origin.span),
+                Some((f.origin.node_id, f.origin.span)),
                 f.record(),
             )),
             K::Output(f) => {
@@ -112,12 +118,19 @@ macro_rules! stop_record {
                 Ok(Failure::new(
                     Family::Io,
                     code,
-                    f.origin.map(|o| o.span),
+                    f.origin.map(|o| (o.node_id, o.span)),
                     f.record(),
                 ))
             }
             _ => $runtime
-                .map(|f| Failure::new(Family::Runtime, f.code.name(), Some(f.span), f.record()))
+                .map(|f| {
+                    Failure::new(
+                        Family::Runtime,
+                        f.code.name(),
+                        Some((f.node_id, f.span)),
+                        f.record(),
+                    )
+                })
                 .ok_or_else(|| $diagnostic),
         }
     }};
@@ -134,15 +147,69 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         difference: None,
     };
     let mut output = Output::new(&mut cmp);
-    let limit = call_depth_cli::DEFAULT;
+    let mut files = Files::<Directory>::unconfigured();
+    let resources = cerune_lang::runtime::RunResources::<_, crate::process_cli::OsBackend>::new(
+        &mut files, &args, None,
+    );
+    #[cfg(feature = "sqlite")]
+    let scratch = case
+        .sqlite
+        .as_ref()
+        .filter(|f| f.has_tables())
+        .map(|f| f.prepare())
+        .transpose()?;
+    #[cfg(feature = "sqlite")]
+    let mut db = case
+        .sqlite
+        .as_ref()
+        .map(|fixture| {
+            use cerune_lang::runtime::db::sqlite::Database;
+            match &scratch {
+                Some(db) => Database::open_existing(
+                    &db.database_path(),
+                    fixture.permissions,
+                    fixture.limits,
+                ),
+                None => Database::memory(fixture.permissions, fixture.limits),
+            }
+            .map_err(|e| format!("SQLite test fixture: {e}"))
+        })
+        .transpose()?;
+    #[cfg(feature = "sqlite")]
+    let mut report = None;
+    #[cfg(feature = "sqlite")]
+    let resources = cerune_lang::runtime::RunResources {
+        database: db.as_mut().map(|db| (db, &mut report)),
+        ..resources
+    };
+    #[cfg(not(feature = "sqlite"))]
+    if case.sqlite.is_some() {
+        return Err("SQLite test fixtures require a compiler built with SQLite support".into());
+    }
+    let peer = case.tcp.as_ref().map(|tcp| tcp.start()).transpose()?;
+    let mut network = case
+        .tcp
+        .as_ref()
+        .zip(peer.as_ref())
+        .map(|(tcp, peer)| tcp.network(peer))
+        .transpose()?;
+    let resources = cerune_lang::runtime::RunResources {
+        network: network.as_mut(),
+        ..resources
+    };
+    let options = cerune_lang::runtime::RunOptions {
+        call_depth_limit: call_depth_cli::DEFAULT,
+        trace_event_limit: None,
+    };
     let result = match route {
-        Route::Hir => cerune_lang::ir_executor::run_with_io_arguments_and_call_limit(
+        Route::Hir => cerune_lang::ir_executor::run_with_resources(
             &ir,
             &mut input,
             &mut output,
-            &args,
-            limit,
+            resources,
+            options,
         )
+        .0
         .err()
         .map(|e| {
             stop_record!(
@@ -156,13 +223,14 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
             let mir = cerune_lang::mir::lower(&ir).map_err(|e| source.render(&e.diagnostic()))?;
             if matches!(route, Route::Ssa) {
                 let ssa = crate::ssa_for(&mir, source)?;
-                cerune_lang::ssa_executor::run_with_io_arguments_and_call_limit(
+                cerune_lang::ssa_executor::run_with_resources(
                     &ssa,
                     &mut input,
                     &mut output,
-                    &args,
-                    limit,
+                    resources,
+                    options,
                 )
+                .0
                 .err()
                 .map(|e| {
                     stop_record!(
@@ -173,13 +241,14 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
                     )
                 })
             } else {
-                cerune_lang::mir_executor::run_with_io_arguments_and_call_limit(
+                cerune_lang::mir_executor::run_with_resources(
                     &mir,
                     &mut input,
                     &mut output,
-                    &args,
-                    limit,
+                    resources,
+                    options,
                 )
+                .0
                 .err()
                 .map(|e| {
                     stop_record!(
@@ -193,13 +262,14 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         }
         Route::Vm => {
             let bytecode = cerune_lang::bytecode::lower(&ir).map_err(|e| source.render(&e))?;
-            cerune_lang::run_bytecode_with_io_arguments_and_call_limit(
+            cerune_lang::run_bytecode_with_resources(
                 &bytecode,
                 &mut input,
                 &mut output,
-                &args,
-                limit,
+                resources,
+                options,
             )
+            .0
             .err()
             .map(|e| {
                 stop_record!(
@@ -212,38 +282,54 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         }
     }
     .transpose()?;
+    drop(network);
+    let peer_failure = peer.and_then(|peer| peer.finish().err());
+    #[cfg(feature = "sqlite")]
+    let database_check = {
+        drop(db);
+        match (&case.sqlite, &scratch) {
+            (Some(fixture), Some(db)) => fixture.check_rows(db),
+            _ => Ok(None),
+        }
+    };
+    #[cfg(not(feature = "sqlite"))]
+    let database_check: Result<Option<String>, String> = Ok(None);
     if cmp.difference.is_none() && cmp.bytes < cmp.expected.len() as u64 {
         cmp.difference = Some(cmp.bytes);
     }
-    let (diagnostic, stop) = match result {
+    let (diagnostic, stop, stop_origin) = match result {
         Some(failure) => {
-            let (record, stop) = failure.resolve(source);
-            (Some(record), stop)
+            let (record, stop, origin) = failure.resolve(source);
+            (Some(record), stop, origin)
         }
-        None => (None, None),
+        None => (None, None, None),
     };
     let termination_matches = match case.expect.termination {
         Termination::Normal => diagnostic.is_none(),
         Termination::RuntimeStop => stop.is_some() && case.expect.stop == stop,
     };
+    let stopped = diagnostic.is_some();
+    let passed = termination_matches
+        && cmp.difference.is_none()
+        && peer_failure.is_none()
+        && database_check.is_ok();
+    let (sqlite_rows_sha256, database_failure) = match database_check {
+        Ok(hash) => (hash, None),
+        Err(error) => (None, Some(error)),
+    };
+    let diagnostic = [diagnostic, peer_failure, database_failure]
+        .into_iter()
+        .flatten()
+        .reduce(|first, next| format!("{first}\n{next}"));
     Ok(Outcome {
-        status: if termination_matches && cmp.difference.is_none() {
-            Status::Pass
-        } else {
-            Status::Fail
-        },
-        termination: Some(
-            if diagnostic.is_none() {
-                "normal"
-            } else {
-                "runtime-stop"
-            }
-            .into(),
-        ),
+        status: if passed { Status::Pass } else { Status::Fail },
+        termination: Some(if !stopped { "normal" } else { "runtime-stop" }.into()),
+        sqlite_rows_sha256,
         stdout_bytes: Some(cmp.bytes),
         first_difference: cmp.difference,
         diagnostic,
         stop,
+        stop_origin,
         source_sha256: None,
         dependency_lock_sha256: None,
     })

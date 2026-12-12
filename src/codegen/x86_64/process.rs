@@ -1,35 +1,13 @@
 //! 子プロセスの要求・配列・結果を、Nativeの型付き命令から共通C ABIへ渡します。
+use super::host_call::*;
 use super::ir::{Instruction, Module};
 use super::machine::{EntryKind, Linkage, Opcode, Operand, Scale, Section, r8, r32, r64};
 use super::program::{NativeProgram, address};
-mod entry;
+pub(super) mod entry;
 mod perform;
 mod report;
 mod storage;
 pub(super) mod validate;
-fn linux(o: &NativeProgram) -> bool {
-    o.program.target == sashimi_assembler::Target::X86_64UnknownLinuxGnu
-}
-fn slot(n: i128) -> Operand {
-    address(4, None, n)
-}
-fn imm(n: i128) -> Operand {
-    Operand::Immediate(n)
-}
-fn mov(o: &mut NativeProgram, a: Operand, b: Operand) {
-    o.emit(Opcode::Mov64, [a, b]);
-}
-fn copy(o: &mut NativeProgram, a: Operand, b: Operand) {
-    mov(o, a, r64(0));
-    mov(o, r64(0), b);
-}
-fn ptr(o: &mut NativeProgram, n: i128, d: i128) {
-    o.emit(Opcode::Lea64, [slot(n), r64(0)]);
-    mov(o, r64(0), slot(d));
-}
-fn local(o: &mut NativeProgram, n: &str) -> Operand {
-    Operand::RipRelative(o.symbol(n, Linkage::Local))
-}
 fn label(o: &mut NativeProgram, n: &str) {
     o.label(&format!(".Lprocess_{n}"));
 }
@@ -37,59 +15,10 @@ fn branch(o: &mut NativeProgram, op: Opcode, n: &str) {
     let s = o.symbol(&format!(".Lprocess_{n}"), Linkage::Local);
     o.emit(op, [Operand::Symbol(s)]);
 }
-fn compare(o: &mut NativeProgram, a: Operand, n: i128) {
-    o.emit(Opcode::Cmp64, [imm(n), a]);
-}
-fn test(o: &mut NativeProgram) {
-    o.emit(Opcode::Test64, [r64(0), r64(0)]);
-}
 fn literal(o: &mut NativeProgram, n: &str, d: i128) {
     let p = local(o, &format!(".Lprocess_text_{}", n.replace('-', "_")));
     o.emit(Opcode::Lea64, [p, r64(0)]);
     mov(o, r64(0), slot(d));
-}
-fn call(o: &mut NativeProgram, n: &str, args: &[Operand]) {
-    let regs: &[u8] = if linux(o) {
-        &[7, 6, 2, 1, 8, 9]
-    } else {
-        &[1, 2, 8, 9]
-    };
-    for (i, a) in args.iter().enumerate() {
-        if i < regs.len() {
-            mov(o, a.clone(), r64(regs[i]));
-        } else {
-            copy(o, a.clone(), slot(32 + 8 * (i - regs.len()) as i128));
-        }
-    }
-    if linux(o) {
-        o.emit(Opcode::Xor32, [r32(0), r32(0)]);
-    }
-    let s = o.symbol(
-        n,
-        if n.starts_with("cerune_process_v1_") || !n.starts_with("cerune_") {
-            Linkage::External
-        } else {
-            Linkage::Local
-        },
-    );
-    o.emit(Opcode::Call, [Operand::Symbol(s)]);
-}
-fn start(o: &mut NativeProgram, n: &str, frame: i128, args: usize) {
-    assert!(frame < 4096 && frame % 16 == 8);
-    o.label(n);
-    o.emit(Opcode::Sub64, [imm(frame), r64(4)]);
-    let regs: &[u8] = if linux(o) {
-        &[7, 6, 2, 1, 8, 9]
-    } else {
-        &[1, 2, 8, 9]
-    };
-    for (i, r) in regs.iter().take(args).enumerate() {
-        mov(o, r64(*r), slot(128 + 8 * i as i128));
-    }
-}
-fn finish(o: &mut NativeProgram, n: i128) {
-    o.emit(Opcode::Add64, [imm(n), r64(4)]);
-    o.emit(Opcode::Ret, []);
 }
 fn check(o: &mut NativeProgram, expected: i128, origin: Operand) {
     mov(o, r64(0), slot(96));
@@ -144,7 +73,7 @@ fn path(m: &Module, id: usize, names: &[&str]) -> (i128, Option<usize>) {
     }
     (displacement, id)
 }
-pub(super) fn append(o: &mut NativeProgram, m: &Module, files: bool) {
+pub(super) fn append(o: &mut NativeProgram, m: &Module) {
     o.push(EntryKind::Section(Section::Data));
     o.push(EntryKind::Align(3));
     for n in [
@@ -155,7 +84,6 @@ pub(super) fn append(o: &mut NativeProgram, m: &Module, files: bool) {
         o.push(EntryKind::Data64(0));
     }
     o.push(EntryKind::Section(Section::Text));
-    entry::append(o, files);
     storage::append(o);
     for (request, outcome) in pairs(m) {
         perform::append(o, m, request, outcome);

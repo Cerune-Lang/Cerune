@@ -4,6 +4,7 @@ mod array;
 mod call;
 mod conversion;
 mod data;
+mod database;
 mod emit;
 #[cfg(test)]
 #[path = "../../tests/support/native_emitter_reference/mod.rs"]
@@ -11,6 +12,7 @@ mod emitter_reference;
 mod failure;
 mod files;
 mod heap;
+mod host_call;
 mod input;
 pub mod ir;
 mod layout;
@@ -21,6 +23,7 @@ mod machine;
 mod object;
 mod process;
 mod program;
+mod tcp;
 pub use program::{NativeProgram, Origin as NativeOrigin};
 #[cfg(test)]
 #[path = "../../tests/support/native_object_reference/mod.rs"]

@@ -37,7 +37,13 @@ fn emit_module(
             "  (import \"cerune\" \"trace_event_v1\" (func $trace_event_v1 (param i32)))\n",
         );
     }
-    if !module.process_types.is_empty() {
+    if module.uses_database {
+        output.push_str(super::database::IMPORT);
+    }
+    if module.uses_tcp {
+        output.push_str(super::tcp::IMPORT);
+    }
+    if module.uses_process {
         output.push_str(super::process::IMPORT);
     }
     if module.uses_arguments {
@@ -63,7 +69,8 @@ fn emit_module(
     if module.uses_flush
         || module.uses_arguments
         || module.uses_files
-        || !module.process_types.is_empty()
+        || module.uses_tcp
+        || module.uses_process
     {
         output.push_str(
             "  (import \"cerune\" \"flush_stdout_v1\" (func $flush_stdout_v1 (result i32)))\n",
@@ -99,8 +106,11 @@ fn emit_module(
     if module.uses_write {
         super::output::support(module, &mut output);
     }
-    if module.uses_input || module.uses_arguments || module.uses_files {
+    if module.uses_input || module.uses_arguments || module.uses_files || module.uses_database {
         output.push_str(super::utf8::SUPPORT);
+    }
+    if module.uses_database {
+        super::database::support(module, &mut output);
     }
     if module.uses_input {
         output.push_str(&super::input::support(module.string_heap_start));
@@ -111,7 +121,13 @@ fn emit_module(
     if module.uses_files {
         super::files::support(module, &mut output);
     }
-    if !module.process_types.is_empty() {
+    if module.uses_tcp || module.uses_process {
+        output.push_str(include_str!("diagnostic-number.wat.inc"));
+    }
+    if module.uses_tcp {
+        output.push_str(super::tcp::SUPPORT);
+    }
+    if module.uses_process {
         super::process::support(module, &mut output);
     }
     for function in &module.functions {
@@ -141,7 +157,10 @@ fn emit_module(
             writeln!(output).unwrap();
         }
 
-        if !module.process_types.is_empty() {
+        if module.uses_tcp {
+            output.push_str("    call $cerune_tcp_start\n");
+        }
+        if module.uses_process {
             output.push_str("    call $cerune_process_start\n");
         }
         if module.uses_files {
@@ -171,6 +190,12 @@ fn emit_module(
                 "    ",
                 &mut output,
             );
+            if module.uses_database {
+                output.push_str("    i32.const 0\n");
+            }
+            if module.uses_tcp {
+                super::tcp::caller(None, false, "    ", &mut output);
+            }
             output.function("call", module, function_id, None, "    ");
             writeln!(
                 output,
@@ -189,6 +214,9 @@ fn emit_module(
         writeln!(output, "  (export \"main\" (func $main))").unwrap();
     }
 
+    if module.uses_database {
+        super::database::sites(&mut output);
+    }
     output.finish()
 }
 
@@ -321,11 +349,19 @@ fn emit_helper(
         Instruction::Output { kind, newline, .. } => {
             super::output::located(kind, *newline, origin, name, output)
         }
-        Instruction::ArrayAllocate { .. }
+        Instruction::ArrayReserve { .. }
+        | Instruction::ArrayAllocate { .. }
         | Instruction::ArrayAddress
+        | Instruction::ArrayIndexCheck
         | Instruction::ArrayRangeCheck => super::array::checked(instruction, origin, name, output),
         Instruction::ArgumentCount | Instruction::ArgumentGet => {
             super::arguments::located(instruction, origin, name, output)
+        }
+        Instruction::DatabaseRun { request, outcome } => {
+            super::database::located(module, *request, *outcome, name, output)
+        }
+        Instruction::Tcp { operation, outcome } => {
+            super::tcp::located(module, *operation, *outcome, origin, name, output)
         }
         Instruction::ProcessRun { request, outcome } => {
             super::process::located(module, *request, *outcome, origin, name, output)
@@ -382,6 +418,12 @@ fn emit_function(function: &Function, module: &Module, output: &mut super::trace
         .unwrap();
     }
     write!(output, " (param $cerune.frame.base i32)").unwrap();
+    if module.uses_database {
+        output.push_str(" (param $cerune.db.caller i32)");
+    }
+    if module.uses_tcp {
+        output.push_str(" (param $tcp.node i64) (param $tcp.source i64) (param $tcp.start i64) (param $tcp.end i64)");
+    }
     if let Some(return_type) = function.return_type {
         write!(output, " (result {})", wat_type(return_type)).unwrap();
     }
@@ -451,12 +493,25 @@ fn emit_instruction(
         Instruction::Located {
             origin,
             instruction,
-        } => writeln!(
-            output,
-            "{prefix}call ${}",
-            super::failure::helper_name(instruction, *origin)
-        )
-        .unwrap(),
+        } => {
+            if matches!(&**instruction, Instruction::DatabaseRun { .. }) {
+                let fallback = output.db_site(*origin);
+                if current.is_some() {
+                    writeln!(output,"{prefix}(select (local.get $cerune.db.caller) (i32.const {fallback}) (local.get $cerune.db.caller))").unwrap();
+                } else {
+                    writeln!(output, "{prefix}i32.const {fallback}").unwrap();
+                }
+            }
+            if matches!(instruction.as_ref(), Instruction::Tcp { .. }) {
+                super::tcp::caller(None, current.is_some(), &prefix, output);
+            }
+            writeln!(
+                output,
+                "{prefix}call ${}",
+                super::failure::helper_name(instruction, *origin)
+            )
+            .unwrap();
+        }
         Instruction::Failure(record) => super::failure::emit(*record, &prefix, output),
         Instruction::Output { origin, .. } => {
             writeln!(
@@ -470,8 +525,10 @@ fn emit_instruction(
         Instruction::I64LeU => writeln!(output, "{prefix}i64.le_u").unwrap(),
         Instruction::I64GtU => writeln!(output, "{prefix}i64.gt_u").unwrap(),
         Instruction::I64GeU => writeln!(output, "{prefix}i64.ge_u").unwrap(),
-        Instruction::ArrayAllocate { .. }
+        Instruction::ArrayReserve { .. }
+        | Instruction::ArrayAllocate { .. }
         | Instruction::ArrayAddress
+        | Instruction::ArrayIndexCheck
         | Instruction::ArrayRangeCheck => unreachable!("checked arrays carry their source origin"),
         Instruction::ArrayInitAddress => {
             writeln!(output, "{prefix}call $cerune_array_init_address").unwrap()
@@ -479,7 +536,13 @@ fn emit_instruction(
         Instruction::ArrayInitialized => {
             writeln!(output, "{prefix}call $cerune_array_initialized").unwrap()
         }
+        Instruction::ArrayCapacity => {
+            writeln!(output, "{prefix}call $cerune_array_capacity").unwrap()
+        }
         Instruction::ArrayLength => writeln!(output, "{prefix}call $cerune_array_length").unwrap(),
+        Instruction::ArrayOpenSlot => {
+            writeln!(output, "{prefix}call $cerune_array_open_slot").unwrap()
+        }
         Instruction::ArrayRetain => writeln!(output, "{prefix}call $cerune_array_retain").unwrap(),
         Instruction::ArrayReleaseOwner => {
             writeln!(output, "{prefix}call $cerune_array_release_owner").unwrap()
@@ -488,7 +551,11 @@ fn emit_instruction(
         Instruction::ArgumentCount | Instruction::ArgumentGet => {
             unreachable!("arguments carry source origin")
         }
-        Instruction::ProcessRun { .. } => unreachable!("process carries source origin"),
+        Instruction::Tcp { .. }
+        | Instruction::DatabaseRun { .. }
+        | Instruction::ProcessRun { .. } => {
+            unreachable!("host calls carry a source origin")
+        }
         Instruction::ReadLine => unreachable!("input carries its source origin"),
         Instruction::FileReadText
         | Instruction::FileWriteNew
@@ -657,6 +724,24 @@ fn emit_instruction(
                 &prefix,
                 output,
             );
+            if module.uses_database {
+                if module.source_functions[*function_id] {
+                    let site = output.db_site(*origin);
+                    writeln!(output, "{prefix}i32.const {site}").unwrap();
+                } else if current.is_some() {
+                    writeln!(output, "{prefix}local.get $cerune.db.caller").unwrap();
+                } else {
+                    writeln!(output, "{prefix}i32.const 0").unwrap();
+                }
+            }
+            if module.uses_tcp {
+                super::tcp::caller(
+                    module.source_functions[*function_id].then_some(*origin),
+                    current.is_some(),
+                    &prefix,
+                    output,
+                );
+            }
             output.function("call", module, *function_id, Some(*origin), &prefix);
             writeln!(
                 output,

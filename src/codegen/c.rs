@@ -2,6 +2,7 @@ mod arguments;
 mod array;
 mod call;
 mod conversion;
+mod database;
 mod emit;
 mod failure;
 mod files;
@@ -14,8 +15,10 @@ mod output;
 mod process;
 pub use super::x86_64::Target;
 mod rounding;
+mod runtime_entry;
 mod sequence;
 mod string;
+mod tcp;
 mod trace;
 mod unsigned;
 mod utf8;
@@ -61,6 +64,22 @@ fn configured(
     limit: Option<std::num::NonZeroU32>,
     trace: bool,
 ) -> Result<String, Diagnostic> {
+    if target.is_none()
+        && let Some((operation, span)) = crate::codegen::support::first_tcp(program)
+    {
+        return Err(Diagnostic::new(
+            format!("C tcp.{operation} requires an explicit --target and TCP runtime archive"),
+            span,
+        ));
+    }
+    if target.is_none()
+        && let Some(span) = program.first_database_span()
+    {
+        return Err(Diagnostic::new(
+            "C db.run requires an explicit --target and SQLite runtime archive".to_owned(),
+            span,
+        ));
+    }
     if target.is_none()
         && let Some(span) = program.first_process_span()
     {

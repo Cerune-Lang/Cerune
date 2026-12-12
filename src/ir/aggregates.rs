@@ -2,7 +2,9 @@
 use super::*;
 use crate::source::Span;
 
-pub(super) fn lower(program: &mut Program) {
+mod recovery;
+
+pub(super) fn lower(program: &mut Program) -> Result<(), crate::diagnostic::Diagnostic> {
     let mut node = 0;
     let mut binding = 0;
     visit_program(
@@ -34,6 +36,7 @@ pub(super) fn lower(program: &mut Program) {
         types: program.type_definitions.clone(),
         functions: Vec::new(),
     };
+    lowerer.lower_attempts(program)?;
     visit_program(
         program,
         &mut |expr| {
@@ -74,6 +77,7 @@ pub(super) fn lower(program: &mut Program) {
         }
     });
     program.function_definitions.extend(lowerer.functions);
+    Ok(())
 }
 
 fn node_id_max(stmt: &Statement, binding: &mut usize) {
@@ -88,7 +92,7 @@ fn node_id_max(stmt: &Statement, binding: &mut usize) {
 }
 
 // 定数の初期化式・既定値も、実行される式と同じ展開を受けます。
-pub(super) fn visit_program(
+pub(crate) fn visit_program(
     p: &mut Program,
     expr: &mut impl FnMut(&mut Expr),
     stmt: &mut impl FnMut(&mut Statement),
@@ -135,7 +139,12 @@ pub(super) fn visit_body(
                 visit_expr(start, f);
                 visit_expr(end, f);
             }
-            StatementKind::ArrayRetain { value }
+            StatementKind::ArrayIndexCheck { length, index } => {
+                visit_expr(length, f);
+                visit_expr(index, f);
+            }
+            StatementKind::ArrayOpenSlot { value }
+            | StatementKind::ArrayRetain { value }
             | StatementKind::ArrayFree { value }
             | StatementKind::StringManage { value, .. }
             | StatementKind::Binding { value, .. }
@@ -213,7 +222,9 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         ExprKind::ArrayAllocate { length: value, .. }
         | ExprKind::ArrayReleaseOwner { value }
         | ExprKind::Constant { value, .. }
+        | ExprKind::ArrayCapacity { value }
         | ExprKind::ArrayLength { value }
+        | ExprKind::DatabaseRun { request: value }
         | ExprKind::ProcessRun { request: value }
         | ExprKind::ArgumentGet { index: value }
         | ExprKind::ReadLine { max_bytes: value }
@@ -223,7 +234,11 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::ConvertInteger { value, .. }
         | ExprKind::Unary { value, .. }
         | ExprKind::FieldAccess { base: value, .. } => visit_expr(value, f),
-        ExprKind::ArrayAppend {
+        ExprKind::ArrayTryPush {
+            source: left,
+            item: right,
+        }
+        | ExprKind::ArrayAppend {
             source: left,
             item: right,
         }
@@ -242,6 +257,11 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::FileReadBytes {
             name: left,
             max_bytes: right,
+        }
+        | ExprKind::ArrayReserve {
+            array: left,
+            total: right,
+            ..
         }
         | ExprKind::StringConcat { left, right }
         | ExprKind::Logical { left, right, .. }
@@ -262,6 +282,9 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
             }
         }
         ExprKind::Array(values)
+        | ExprKind::Tcp {
+            arguments: values, ..
+        }
         | ExprKind::Call {
             arguments: values, ..
         } => {
@@ -492,6 +515,7 @@ impl Lowerer {
         let id = BindingId(self.binding);
         self.binding += 1;
         Parameter {
+            borrow: None,
             id,
             name: name.into(),
             ty,
@@ -734,32 +758,7 @@ impl Lowerer {
         } else {
             None
         };
-        let mut captures = Vec::<Parameter>::new();
-        visit_expr(&mut expr, &mut |e| {
-            if let ExprKind::Variable { id, name } = &e.kind
-                && Some(*id) != bound
-                && !captures.iter().any(|p| p.id == *id)
-            {
-                captures.push(Parameter {
-                    id: *id,
-                    name: name.clone(),
-                    ty: e.ty.clone(),
-                    span: e.span,
-                });
-            }
-        });
-        let parameters: Vec<_> = captures
-            .iter()
-            .map(|p| self.param(&format!("$capture{}", p.id.0), p.ty.clone(), p.span))
-            .collect();
-        visit_expr(&mut expr, &mut |e| {
-            if let ExprKind::Variable { id, name } = &mut e.kind
-                && let Some(index) = captures.iter().position(|p| p.id == *id)
-            {
-                *id = parameters[index].id;
-                *name = parameters[index].name.clone();
-            }
-        });
+        let (parameters, captures) = self.capture_parameters(&mut expr, bound);
         let id = FunctionId(self.base + self.functions.len());
         let name = format!(
             "$match_{}{}",
@@ -804,7 +803,8 @@ impl Lowerer {
             }
             _ => unreachable!(),
         };
-        let arguments = captures.iter().map(|p| self.var(p, p.span)).collect();
+        // Allocate argument nodes after the match body to keep existing origins stable.
+        let arguments = self.capture_arguments(captures);
         self.functions.push(FunctionDefinition {
             lowering: Some(if bound.is_some() {
                 LoweringKind::MatchBinding
@@ -828,5 +828,54 @@ impl Lowerer {
             },
             span,
         )
+    }
+}
+
+impl Lowerer {
+    fn capture_parameters(
+        &mut self,
+        expr: &mut Expr,
+        bound: Option<BindingId>,
+    ) -> (Vec<Parameter>, Vec<Expr>) {
+        // A fixed array can be both read by value and lent as a view in one expression.
+        // Create the view at the original binding and pass only its descriptor.
+        let mut captures: Vec<(BindingId, Parameter, Expr)> = Vec::new();
+        visit_expr(expr, &mut |e| {
+            let id = match e.kind {
+                ExprKind::Variable { id, .. } | ExprKind::BorrowFixed { id, .. }
+                    if Some(id) != bound =>
+                {
+                    id
+                }
+                _ => return,
+            };
+            let p = if let Some((_, p, _)) = captures
+                .iter()
+                .find(|(key, p, _)| *key == id && p.ty == e.ty)
+            {
+                p.clone()
+            } else {
+                let prefix = if matches!(e.kind, ExprKind::BorrowFixed { .. }) {
+                    "$capture_view"
+                } else {
+                    "$capture"
+                };
+                let p = self.param(&format!("{prefix}{}", id.0), e.ty.clone(), e.span);
+                captures.push((id, p.clone(), e.clone()));
+                p
+            };
+            e.kind = ExprKind::Variable {
+                id: p.id,
+                name: p.name,
+            };
+        });
+        captures.into_iter().map(|(_, p, e)| (p, e)).unzip()
+    }
+
+    fn capture_arguments(&mut self, captures: Vec<Expr>) -> Vec<Expr> {
+        captures
+            .into_iter()
+            .map(|e| self.expr(e.ty, e.kind, e.span))
+            .collect()
     }
 }

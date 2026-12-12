@@ -1,0 +1,5 @@
+import "std:db" as db;
+
+pub fn run(request: db::Request) -> db::Outcome {
+    return __cerune_db_run(request);
+}

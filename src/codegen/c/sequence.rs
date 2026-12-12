@@ -36,6 +36,11 @@ fn statements(body: &mut [Statement], temporaries: &mut Vec<Type>, counted: &[bo
                 expression(array, temporaries, counted);
                 expression(value, temporaries, counted);
             }
+            Statement::ArrayIndexCheck { length, index, .. } => {
+                for value in [length, index] {
+                    expression(value, temporaries, counted);
+                }
+            }
             Statement::ArrayRangeCheck {
                 length, start, end, ..
             } => {
@@ -43,7 +48,8 @@ fn statements(body: &mut [Statement], temporaries: &mut Vec<Type>, counted: &[bo
                     expression(value, temporaries, counted);
                 }
             }
-            Statement::ArrayManage { value, .. }
+            Statement::ArrayOpenSlot { value }
+            | Statement::ArrayManage { value, .. }
             | Statement::Binding { value, .. }
             | Statement::StringManage { value, .. }
             | Statement::Write { value, .. }
@@ -136,6 +142,11 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
             value: left,
             index: right,
         }
+        | ExprKind::ArrayReserve {
+            array: left,
+            total: right,
+            ..
+        }
         | ExprKind::StringConcat { left, right }
         | ExprKind::Binary { left, right, .. }
         | ExprKind::Index {
@@ -148,6 +159,9 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
             fields.iter_mut().map(|field| &mut field.value).collect()
         }
         ExprKind::Array(values)
+        | ExprKind::Tcp {
+            arguments: values, ..
+        }
         | ExprKind::Call {
             arguments: values, ..
         } => values.iter_mut().collect(),
@@ -159,8 +173,10 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
         }
         ExprKind::ArrayAllocate { length: value, .. }
         | ExprKind::ArrayReleaseOwner { value }
+        | ExprKind::ArrayCapacity { value }
         | ExprKind::ArrayLength { value, .. }
         | ExprKind::ArgumentGet { index: value }
+        | ExprKind::DatabaseRun { request: value }
         | ExprKind::ProcessRun { request: value }
         | ExprKind::ReadLine { max_bytes: value }
         | ExprKind::StringByteLength { value }
@@ -178,6 +194,7 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
         | ExprKind::String(_)
         | ExprKind::Integer(_)
         | ExprKind::Float { .. }
+        | ExprKind::BorrowFixed { .. }
         | ExprKind::Variable(_)
         | ExprKind::Temporary(_) => return,
     };
@@ -229,7 +246,8 @@ fn order(children: Vec<&mut Expr>, temporaries: &mut Vec<Type>, force: bool) -> 
 
 fn observable(expr: &Expr) -> bool {
     match &expr.kind {
-        ExprKind::ArrayAllocate { .. }
+        ExprKind::ArrayReserve { .. }
+        | ExprKind::ArrayAllocate { .. }
         | ExprKind::ArrayReleaseOwner { .. }
         | ExprKind::StringConcat { .. }
         | ExprKind::StringFromUtf8Bytes { .. }
@@ -237,6 +255,8 @@ fn observable(expr: &Expr) -> bool {
         | ExprKind::ArgumentGet { .. }
         | ExprKind::FileReadBytes { .. }
         | ExprKind::FileReadText { .. }
+        | ExprKind::DatabaseRun { .. }
+        | ExprKind::Tcp { .. }
         | ExprKind::ProcessRun { .. }
         | ExprKind::ReadLine { .. }
         | ExprKind::Call { .. }
@@ -261,7 +281,8 @@ fn observable(expr: &Expr) -> bool {
             index: right,
         }
         | ExprKind::Logical { left, right, .. } => observable(left) || observable(right),
-        ExprKind::ArrayLength { value: base, .. }
+        ExprKind::ArrayCapacity { value: base }
+        | ExprKind::ArrayLength { value: base, .. }
         | ExprKind::StringByteLength { value: base }
         | ExprKind::FieldAccess { base, .. } => observable(base),
         ExprKind::Construct { base, fields, .. } => {
@@ -272,6 +293,7 @@ fn observable(expr: &Expr) -> bool {
         | ExprKind::String(_)
         | ExprKind::Integer(_)
         | ExprKind::Float { .. }
+        | ExprKind::BorrowFixed { .. }
         | ExprKind::Variable(_)
         | ExprKind::Temporary(_) => false,
     }

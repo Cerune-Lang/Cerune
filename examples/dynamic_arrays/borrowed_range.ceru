@@ -1,0 +1,13 @@
+// 範囲の添字は0から始まります。 / Indices start at zero within the range.
+mut readings: [i64] = array_copy([10, 20, 30]);
+for (index: i64, value: infer in borrow readings[1 .. 3]) {
+    print(index);
+    print(value);
+}
+
+readings[0] = 40;
+mut total: i64 = 0;
+for (value: infer in borrow readings) {
+    total = total + value;
+}
+print(total);

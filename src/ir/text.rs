@@ -88,6 +88,28 @@ pub fn emit(program: &Program) -> String {
             )
             .unwrap();
         }
+        if let Some(origin) = &definition.generic_origin {
+            writeln!(
+                output,
+                "; instantiate enum {}<{}> [definition source={} bytes={}..{}]",
+                origin.template,
+                origin.arguments.join(", "),
+                origin.definition.source_id().index(),
+                origin.definition.start(),
+                origin.definition.end()
+            )
+            .unwrap();
+            for usage in &origin.calls {
+                writeln!(
+                    output,
+                    ";   use [source={} bytes={}..{}]",
+                    usage.span.source_id().index(),
+                    usage.span.start(),
+                    usage.span.end()
+                )
+                .unwrap();
+            }
+        }
         writeln!(output, "type %{}@{} {{", definition.name, definition.id.0).unwrap();
         for field in &definition.fields {
             write!(
@@ -113,9 +135,11 @@ pub fn emit(program: &Program) -> String {
     for (index, function) in program.function_definitions.iter().enumerate() {
         if let Some(kind) = function.lowering {
             let name = match kind {
+                super::LoweringKind::SliceView => "slice-view",
                 super::LoweringKind::AggregateEquality => "aggregate-equality",
                 super::LoweringKind::AggregateDisplay => "aggregate-display",
                 super::LoweringKind::MatchBinding => "match-binding",
+                super::LoweringKind::StopCapture => "stop-capture",
                 super::LoweringKind::MatchSelect => "match-selection",
                 super::LoweringKind::OwnershipExpression => "ownership-expression",
                 super::LoweringKind::OwnershipRetain => "ownership-retain",
@@ -155,8 +179,11 @@ pub fn emit(program: &Program) -> String {
         }
         if ownership_lowered {
             let arguments = match function.argument_ownership() {
-                super::ArgumentOwnership::Owned => "owned",
-                super::ArgumentOwnership::Borrowed => "borrowed",
+                super::ArgumentOwnership::Owned => "owned".to_string(),
+                super::ArgumentOwnership::Borrowed => "borrowed".to_string(),
+                super::ArgumentOwnership::Mixed { borrowed_indices } => {
+                    format!("borrowed-indices={borrowed_indices:?}")
+                }
             };
             writeln!(output, "; ownership arguments={arguments}").unwrap();
         }
@@ -164,6 +191,9 @@ pub fn emit(program: &Program) -> String {
         for (parameter_index, parameter) in function.parameters.iter().enumerate() {
             if parameter_index > 0 {
                 output.push_str(", ");
+            }
+            if parameter.borrow.is_some() {
+                output.push_str("borrow ");
             }
             write!(
                 output,
@@ -208,6 +238,11 @@ fn emit_statement(statement: &Statement, indent: usize, program: &Program, outpu
             emit_expr(value, program, output);
             output.push('\n');
         }
+        StatementKind::ArrayOpenSlot { value } => {
+            write!(output, "{prefix}{node}array.open-slot ").unwrap();
+            emit_expr(value, program, output);
+            output.push('\n');
+        }
         StatementKind::ArrayRetain { value } | StatementKind::ArrayFree { value } => {
             write!(
                 output,
@@ -220,6 +255,13 @@ fn emit_statement(statement: &Statement, indent: usize, program: &Program, outpu
             )
             .unwrap();
             emit_expr(value, program, output);
+            output.push('\n');
+        }
+        StatementKind::ArrayIndexCheck { length, index } => {
+            write!(output, "{prefix}{node}array.check-index ").unwrap();
+            emit_expr(length, program, output);
+            output.push_str(", ");
+            emit_expr(index, program, output);
             output.push('\n');
         }
         StatementKind::ArrayRangeCheck { length, start, end } => {
@@ -434,8 +476,12 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             emit_expr(count, program, output);
             output.push(')');
         }
-        ExprKind::ArrayAppend { source, item } => {
-            output.push_str("array.append(");
+        ExprKind::ArrayTryPush { source, item } | ExprKind::ArrayAppend { source, item } => {
+            output.push_str(if matches!(expr.kind, ExprKind::ArrayTryPush { .. }) {
+                "array.try-push("
+            } else {
+                "array.append("
+            });
             emit_expr(source, program, output);
             output.push_str(", ");
             emit_expr(item, program, output);
@@ -450,6 +496,17 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
                 output.push_str(", ");
                 emit_expr(end, program, output);
             }
+            output.push(')');
+        }
+        ExprKind::ArrayReserve {
+            array,
+            total,
+            element_width,
+        } => {
+            write!(output, "array.reserve<width={element_width}>(").unwrap();
+            emit_expr(array, program, output);
+            output.push_str(", ");
+            emit_expr(total, program, output);
             output.push(')');
         }
         ExprKind::ArrayAllocate {
@@ -495,6 +552,11 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             .unwrap();
             emit_expr(value, program, output);
         }
+        ExprKind::ArrayCapacity { value } => {
+            output.push_str("array.capacity(");
+            emit_expr(value, program, output);
+            output.push(')');
+        }
         ExprKind::ArrayLength { value } => {
             output.push_str("array_len(");
             emit_expr(value, program, output);
@@ -512,6 +574,19 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             output.push_str("arguments.get(");
             emit_expr(index, program, output);
             output.push(')');
+        }
+        ExprKind::DatabaseRun { request } => {
+            output.push_str("db.run(");
+            emit_expr(request, program, output);
+            output.push(')');
+        }
+        ExprKind::Tcp {
+            operation,
+            arguments,
+        } => {
+            write!(output, "tcp.{}(", operation.name()).unwrap();
+            emit_arguments(arguments, program, output);
+            write!(output, "):{}", type_name(&expr.ty, program)).unwrap();
         }
         ExprKind::ProcessRun { request } => {
             output.push_str("process.run(");
@@ -602,6 +677,9 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
         }
         ExprKind::Float { text } => {
             write!(output, "{text}{}", type_name(&expr.ty, program)).unwrap();
+        }
+        ExprKind::BorrowFixed { id, name, length } => {
+            write!(output, "array.borrow-fixed(%{name}@{}, {length})", id.0).unwrap();
         }
         ExprKind::Variable { id, name } => {
             write!(output, "%{name}@{}:{}", id.0, type_name(&expr.ty, program)).unwrap();

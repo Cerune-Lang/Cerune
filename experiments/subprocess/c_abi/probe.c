@@ -34,6 +34,24 @@ static int child(const char *mode) {
     if (fwrite(err,1,sizeof err,stderr)!=sizeof err) return 91;
     return 7;
 }
+/* The stop report was read before release. A known transfer count and a
+   completed cleanup allow the echo request to run on the same context. */
+static int check_after_stop(cerune_process_context *c, cerune_process_request_v1 *echo,
+                            int progress_known) {
+    uint64_t report[32];
+    CHECK(cerune_process_v1_release(c)==CERUNE_PROCESS_OK);
+    if (progress_known) {
+        CHECK(cerune_process_v1_prepare(c,echo)==CERUNE_PROCESS_PENDING);
+        CHECK(cerune_process_v1_execute(c,0)==CERUNE_PROCESS_READY);
+        CHECK(cerune_process_v1_report(c,report,32)==CERUNE_PROCESS_OK);
+        CHECK(report[19]==0 && report[17]==1 && report[18]==7);
+    } else {
+        CHECK(cerune_process_v1_prepare(c,echo)==CERUNE_PROCESS_READY);
+        CHECK(cerune_process_v1_report(c,report,32)==CERUNE_PROCESS_OK);
+        CHECK(report[19]==5 && report[20]==1 && report[6]==0);
+    }
+    return 0;
+}
 int main(int argc,char **argv) {
     if (argc==3 && !strcmp(argv[1],"--child")) return child(argv[2]);
     CHECK(argc==2);
@@ -45,6 +63,8 @@ int main(int argc,char **argv) {
     CHECK(cerune_process_v1_create(1,3,bytes(config,size),&c)==CERUNE_PROCESS_TARGET && !c);
     CHECK(cerune_process_v1_create(1,TARGET,bytes("{",1),&c)==CERUNE_PROCESS_CONFIG && !c);
     CHECK(cerune_process_v1_create(1,TARGET,bytes(config,size),&c)==0 && c);
+    cerune_process_context *timeout_context=NULL;
+    CHECK(cerune_process_v1_create(1,TARGET,bytes(config,size),&timeout_context)==0 && timeout_context);
     memset(config,0,size); /* Context must own registration and limits. */
     char target[]="fixture", arg0[]="--child", mode[]="echo";
     unsigned char input[]={255,0,13,10};
@@ -115,22 +135,18 @@ int main(int argc,char **argv) {
     CHECK(cerune_process_v1_prepare(c,&r)==1); CHECK(cerune_process_v1_execute(c,0)==2);
     CHECK(cerune_process_v1_report(c,report,32)==0 && report[19]==18 && report[14]==2 && report[12]==3);
     CHECK(cerune_process_v1_copy(c,1,0,out,8,&n)==0 && n==2 && out[0]==255 && out[1]==0);
-    CHECK(cerune_process_v1_release(c)==0); r.stdout_limit=32;
-    args[1]=bytes("sleep",5); r.timeout_ms=100;
-    CHECK(cerune_process_v1_prepare(c,&r)==1); CHECK(cerune_process_v1_execute(c,0)==2);
-    CHECK(cerune_process_v1_report(c,report,32)==0 && report[19]==19 && report[22]==1);
-    const int unknown_progress=report[16]==0;
-    CHECK(cerune_process_v1_release(c)==0);
-    args[1]=bytes(mode,4); r.timeout_ms=10000;
-    if (unknown_progress) {
-        /* Releasing a result must not re-enable an uncertain connection. */
-        CHECK(cerune_process_v1_prepare(c,&r)==2);
-        CHECK(cerune_process_v1_report(c,report,32)==0 && report[19]==5 && report[6]==0);
-    } else {
-        CHECK(cerune_process_v1_prepare(c,&r)==1); CHECK(cerune_process_v1_execute(c,0)==2);
-        CHECK(cerune_process_v1_report(c,report,32)==0 && report[19]==0 && report[18]==7);
-    }
+    CHECK(report[22]==1);
+    r.stdout_limit=32;
+    CHECK(check_after_stop(c,&r,report[16]!=0)==0);
     CHECK(cerune_process_v1_destroy(&c)==0 && !c);
+
+    args[1]=bytes("sleep",5); r.timeout_ms=100;
+    CHECK(cerune_process_v1_prepare(timeout_context,&r)==CERUNE_PROCESS_PENDING);
+    CHECK(cerune_process_v1_execute(timeout_context,0)==CERUNE_PROCESS_READY);
+    CHECK(cerune_process_v1_report(timeout_context,report,32)==0 && report[19]==19 && report[22]==1);
+    args[1]=bytes(mode,4); r.timeout_ms=10000;
+    CHECK(check_after_stop(timeout_context,&r,report[16]!=0)==0);
+    CHECK(cerune_process_v1_destroy(&timeout_context)==0 && !timeout_context);
     CHECK(cerune_process_v1_destroy(&c)==CERUNE_PROCESS_SHAPE);
     CHECK(cerune_process_v1_create(1,TARGET,bytes(NULL,0),&c)==0);
     CHECK(cerune_process_v1_prepare(c,&r)==2);

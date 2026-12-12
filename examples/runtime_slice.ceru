@@ -1,0 +1,18 @@
+import "std:runtime" as rt;
+
+fn read(borrow values: [i64], index: i64) -> i64 {
+    return values[index];
+}
+
+fn show(result: rt::result::Result<i64, rt::Stop>) -> void {
+    match result {
+        rt::result::Result::<i64, rt::Stop>::Ok { value: n } => { print(n); },
+        rt::result::Result::<i64, rt::Stop>::Err { error: stop } => { print(stop.code); },
+    }
+}
+
+values: [i64; 4] = [10, 20, 30, 40];
+show(rt::attempt::<i64>(read(borrow values[1 .. 3], 0)));
+show(rt::attempt::<i64>(read(borrow values[1 .. 3], 2)));
+show(rt::attempt::<i64>(read(borrow values[1 .. 5], 0)));
+print(read(borrow values, 3));

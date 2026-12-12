@@ -38,7 +38,9 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     lowerer.lower_statements(&program.statements);
 
     Module {
+        database_element_widths: crate::codegen::database::element_widths(program),
         call_limit: None,
+        has_tcp: crate::codegen::support::first_tcp(program).is_some(),
         source_functions: program
             .function_definitions
             .iter()
@@ -49,10 +51,14 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
             .first_dynamic_array_span()
             .map(|_| program.array_heap_limit),
         string_heap_limit: crate::codegen::support::string_heap_limit(program)
+            .or_else(|| {
+                crate::codegen::support::first_tcp(program).map(|_| program.string_heap_limit)
+            })
             .or_else(|| program.first_file_span().map(|_| program.string_heap_limit))
             .or_else(|| {
                 program
                     .first_process_span()
+                    .or_else(|| program.first_database_span())
                     .map(|_| program.string_heap_limit)
             }),
         target: None,
@@ -215,6 +221,11 @@ impl Lowerer<'_> {
                 });
                 false
             }
+            cerune_ir::StatementKind::ArrayOpenSlot { value } => {
+                let value = self.lower_expr(value).operand;
+                self.push(Instruction::ArrayOpenSlot { value });
+                false
+            }
             cerune_ir::StatementKind::ArrayRetain { value }
             | cerune_ir::StatementKind::ArrayFree { value } => {
                 let value = self.lower_expr(value).operand;
@@ -222,6 +233,12 @@ impl Lowerer<'_> {
                     value,
                     retain: matches!(statement.kind, cerune_ir::StatementKind::ArrayRetain { .. }),
                 });
+                false
+            }
+            cerune_ir::StatementKind::ArrayIndexCheck { length, index } => {
+                let length = self.lower_expr(length).operand;
+                let index = self.lower_expr(index).operand;
+                self.push(Instruction::ArrayIndexCheck { length, index });
                 false
             }
             cerune_ir::StatementKind::ArrayRangeCheck { length, start, end } => {
@@ -675,8 +692,32 @@ impl Lowerer<'_> {
             }
             cerune_ir::ExprKind::ArrayCopy { .. }
             | cerune_ir::ExprKind::ArrayRepeat { .. }
+            | cerune_ir::ExprKind::ArrayTryPush { .. }
             | cerune_ir::ExprKind::ArrayAppend { .. } => {
                 unreachable!("array copies are expanded in common IR")
+            }
+            cerune_ir::ExprKind::ArrayReserve {
+                array,
+                total: length,
+                element_width,
+            } => {
+                let cerune_ir::Type::DynamicArray { element } = &expr.ty else {
+                    unreachable!()
+                };
+                let array = self.lower_expr(array).operand;
+                let length = self.lower_expr(length).operand;
+                let dest = self.next_temp();
+                self.push(Instruction::ArrayReserve {
+                    dest,
+                    array,
+                    length,
+                    element: (**element).clone().into(),
+                    element_width: *element_width,
+                });
+                Value {
+                    ty: expr.ty.clone().into(),
+                    operand: Operand::Temp(dest),
+                }
             }
             cerune_ir::ExprKind::ArrayAllocate {
                 length,
@@ -695,6 +736,20 @@ impl Lowerer<'_> {
                 });
                 Value {
                     ty: expr.ty.clone().into(),
+                    operand: Operand::Temp(dest),
+                }
+            }
+            cerune_ir::ExprKind::ArrayCapacity { value } => {
+                let value = self.lower_expr(value);
+                let dest = self.next_temp();
+                self.push(Instruction::ExtractValue {
+                    dest,
+                    ty: value.ty,
+                    aggregate: value.operand,
+                    field: 1,
+                });
+                Value {
+                    ty: Type::I64,
                     operand: Operand::Temp(dest),
                 }
             }
@@ -717,11 +772,9 @@ impl Lowerer<'_> {
                     Type::Array { length, .. } => Operand::Integer(*length as i64),
                     Type::DynamicArray { .. } => {
                         let dest = self.next_temp();
-                        self.push(Instruction::ExtractValue {
+                        self.push(Instruction::ArrayLength {
                             dest,
-                            ty: value.ty,
-                            aggregate: value.operand,
-                            field: 1,
+                            value: value.operand,
                         });
                         Operand::Temp(dest)
                     }
@@ -751,7 +804,31 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
-            cerune_ir::ExprKind::ProcessRun { request } => {
+            cerune_ir::ExprKind::Tcp {
+                operation,
+                arguments,
+            } => {
+                let arguments = arguments
+                    .iter()
+                    .map(|a| self.lower_expr(a).operand)
+                    .collect();
+                let Type::Named(outcome_type) = expr.ty.clone().into() else {
+                    unreachable!()
+                };
+                let dest = self.next_temp();
+                self.push(Instruction::Tcp {
+                    dest,
+                    operation: *operation,
+                    arguments,
+                    outcome_type,
+                });
+                Value {
+                    ty: Type::Named(outcome_type),
+                    operand: Operand::Temp(dest),
+                }
+            }
+            cerune_ir::ExprKind::DatabaseRun { request }
+            | cerune_ir::ExprKind::ProcessRun { request } => {
                 let request = self.lower_expr(request);
                 let Type::Named(request_type) = request.ty else {
                     unreachable!()
@@ -760,12 +837,23 @@ impl Lowerer<'_> {
                     unreachable!()
                 };
                 let dest = self.next_temp();
-                self.push(Instruction::ProcessRun {
-                    dest,
-                    request: request.operand,
-                    request_type,
-                    outcome_type,
-                });
+                self.push(
+                    if matches!(expr.kind, cerune_ir::ExprKind::DatabaseRun { .. }) {
+                        Instruction::DatabaseRun {
+                            dest,
+                            request: request.operand,
+                            request_type,
+                            outcome_type,
+                        }
+                    } else {
+                        Instruction::ProcessRun {
+                            dest,
+                            request: request.operand,
+                            request_type,
+                            outcome_type,
+                        }
+                    },
+                );
                 Value {
                     ty: Type::Named(outcome_type),
                     operand: Operand::Temp(dest),
@@ -922,6 +1010,18 @@ impl Lowerer<'_> {
                 }
             },
 
+            cerune_ir::ExprKind::BorrowFixed { id, length, .. } => {
+                let dest = self.next_temp();
+                self.push(Instruction::BorrowFixed {
+                    dest,
+                    source: self.slot(*id),
+                    length: *length,
+                });
+                Value {
+                    ty: expr.ty.clone().into(),
+                    operand: Operand::Temp(dest),
+                }
+            }
             cerune_ir::ExprKind::Variable { id, .. } => {
                 let ty: Type = expr.ty.clone().into();
                 let dest = self.next_temp();
@@ -1241,8 +1341,10 @@ fn collect_slots(
     for statement in statements {
         match &statement.kind {
             cerune_ir::StatementKind::ArrayInitialize { .. }
+            | cerune_ir::StatementKind::ArrayOpenSlot { .. }
             | cerune_ir::StatementKind::ArrayRetain { .. }
             | cerune_ir::StatementKind::ArrayFree { .. }
+            | cerune_ir::StatementKind::ArrayIndexCheck { .. }
             | cerune_ir::StatementKind::ArrayRangeCheck { .. } => {}
             cerune_ir::StatementKind::Binding { id, name, ty, .. } => {
                 let count = name_counts.entry(name.clone()).or_default();

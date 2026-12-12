@@ -306,8 +306,8 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     i += 1;
                 }
 
-                // Fractional part
-                if bytes.get(i) == Some(&b'.') {
+                // A double dot after an integer starts a range.
+                if bytes.get(i) == Some(&b'.') && bytes.get(i + 1) != Some(&b'.') {
                     is_float = true;
                     i += 1;
 

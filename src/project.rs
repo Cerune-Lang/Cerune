@@ -45,12 +45,35 @@ pub struct Target {
     pub entry: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalDependency {
+    #[serde(
+        default,
+        skip_serializing_if = "String::is_empty",
+        deserialize_with = "dependency_path"
+    )]
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git: Option<GitSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+fn dependency_path<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    let path = String::deserialize(input)?;
+    if path.is_empty() {
+        return Err(serde::de::Error::custom("empty dependency path"));
+    }
+    Ok(path)
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -65,7 +88,9 @@ pub struct GitSource {
 
 impl GitSource {
     pub fn valid_request(url: &str, revision: &str, subdir: Option<&str>) -> bool {
-        valid_repository_url(url) && valid_revision(revision) && subdir.is_none_or(valid_git_path)
+        valid_repository_url(url)
+            && valid_revision(revision)
+            && subdir.is_none_or(valid_archive_path)
     }
 
     fn validate(&self) -> bool {
@@ -74,6 +99,13 @@ impl GitSource {
             && lowercase_hex(&self.sha256)
     }
 }
+
+#[cfg(any(unix, windows))]
+pub use dependencies::catalog::{CatalogRelease, Pin as CatalogSelection};
+#[cfg(any(unix, windows))]
+pub const PACKAGE_CATALOG_LIMIT: u64 = MAX_BYTES;
+#[cfg(any(unix, windows))]
+pub const SOURCE_PACKAGE_LIMIT: u64 = dependencies::git_archive::LIMIT;
 
 #[cfg(any(unix, windows))]
 pub const GIT_ARCHIVE_LIMIT: u64 = dependencies::git_archive::LIMIT;
@@ -105,7 +137,7 @@ fn lowercase_hex(value: &str) -> bool {
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn valid_git_path(name: &str) -> bool {
+fn valid_archive_path(name: &str) -> bool {
     name.len() <= 4096
         && name.split('/').all(|part| {
             crate::runtime::files::validate_name(part).is_ok() && !part.eq_ignore_ascii_case(".git")
@@ -177,7 +209,37 @@ pub fn identifier(value: &str) -> bool {
 #[cfg(any(unix, windows))]
 mod dependencies;
 #[cfg(any(unix, windows))]
+pub use dependencies::graph::{PackageInfo, ProjectGraph, project_graph};
+#[cfg(any(unix, windows))]
 mod files;
+
+mod checked;
+pub use checked::{CheckedFile, CheckedSources, FileKind, source_sha256};
+
+#[cfg(any(unix, windows))]
+pub fn check_targets(manifest: &Path, grant: &Path) -> Result<TargetList, String> {
+    check_all(manifest, grant, |_, _| {})
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn check_target_sources(
+    _: &Path,
+    _: &Path,
+) -> Result<(TargetList, BTreeMap<String, CheckedSources>), String> {
+    Err("project source checks require a supported host filesystem".into())
+}
+
+#[cfg(any(unix, windows))]
+pub fn check_target_sources(
+    manifest: &Path,
+    grant: &Path,
+) -> Result<(TargetList, BTreeMap<String, CheckedSources>), String> {
+    let mut sources = BTreeMap::new();
+    let list = check_all(manifest, grant, |name, compilation| {
+        sources.insert(name.to_owned(), CheckedSources::from(compilation));
+    })?;
+    Ok((list, sources))
+}
 
 #[cfg(not(any(unix, windows)))]
 pub fn check_targets(_: &Path, _: &Path) -> Result<TargetList, String> {
@@ -185,20 +247,40 @@ pub fn check_targets(_: &Path, _: &Path) -> Result<TargetList, String> {
 }
 
 #[cfg(any(unix, windows))]
-pub fn check_targets(manifest: &Path, grant: &Path) -> Result<TargetList, String> {
+fn check_all(
+    manifest: &Path,
+    grant: &Path,
+    mut record: impl FnMut(&str, &crate::modules::Compilation),
+) -> Result<TargetList, String> {
     let list = read_targets(manifest)?;
     let files = authorized_files(manifest, grant, &list)?;
     let mut checker = crate::modules::ProjectChecker::new(&files);
     for (name, target) in &list.targets {
-        let entry = Path::new(&target.entry);
-        if target.kind == "library" {
-            checker.check_library(entry)
-        } else {
-            checker.check(entry)
-        }
-        .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
+        let source = check_one(&mut checker, name, target, &files, None)?;
+        record(name, &source);
     }
     Ok(list)
+}
+
+#[cfg(any(unix, windows))]
+fn check_one(
+    checker: &mut crate::modules::ProjectChecker<'_>,
+    name: &str,
+    target: &Target,
+    files: &dependencies::ProjectSources,
+    imports: Option<&mut Vec<crate::modules::ResolvedImport>>,
+) -> Result<crate::modules::Compilation, String> {
+    use crate::modules::ProjectRoot;
+    let root = if target.kind == "library" {
+        ProjectRoot::Library
+    } else {
+        ProjectRoot::Executable
+    };
+    let mut source = checker
+        .load_root(Path::new(&target.entry), root, imports)
+        .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
+    source.dependency_lock_sha256 = files.lock_sha256.clone();
+    Ok(source)
 }
 
 #[cfg(any(unix, windows))]
@@ -207,27 +289,45 @@ fn authorized_files(
     grant: &Path,
     list: &TargetList,
 ) -> Result<dependencies::ProjectSources, String> {
-    let mut sources = project_sources(manifest, grant, list)?;
-    if list.project.lock_dependencies {
-        sources.verify_lock()?;
-    }
-    Ok(sources)
+    project_sources(manifest, grant, list, list.project.lock_dependencies)
 }
 
 #[cfg(any(unix, windows))]
 pub fn write_dependency_lock(manifest: &Path, grant: &Path, output: &Path) -> Result<(), String> {
-    use std::io::Write;
-
     let list = read_targets(manifest)?;
-    let sources = project_sources(manifest, grant, &list)?;
-    let bytes = sources.generate_lock()?;
+    let sources = project_sources(manifest, grant, &list, false)?;
+    write_new_project_file(output, &sources.generate_lock()?, "dependency lock")
+}
+
+#[cfg(any(unix, windows))]
+pub fn pack_libraries(manifest: &Path, grant: &Path, output: &Path) -> Result<String, String> {
+    let list = read_targets(manifest)?;
+    let sources = authorized_files(manifest, grant, &list)?;
+    let bytes = sources.pack().map_err(|e| e.to_string())?;
+    write_new_project_file(output, &bytes, "source package")?;
+    Ok(dependencies::digest(&bytes))
+}
+
+#[cfg(any(unix, windows))]
+pub fn write_package_catalog(
+    directory: &Path,
+    files: &[String],
+    output: &Path,
+) -> Result<(), String> {
+    let bytes = dependencies::catalog::publish(directory, files).map_err(|e| e.to_string())?;
+    write_new_project_file(output, &bytes, "package catalog")
+}
+
+#[cfg(any(unix, windows))]
+fn write_new_project_file(output: &Path, bytes: &[u8], kind: &str) -> Result<(), String> {
+    use std::io::Write;
     let mut file =
         tempfile::NamedTempFile::new_in(manifest_directory(output)).map_err(|e| e.to_string())?;
-    file.write_all(&bytes)
+    file.write_all(bytes)
         .and_then(|()| file.flush())
         .map_err(|e| e.to_string())?;
     file.persist_noclobber(output)
-        .map_err(|e| format!("could not save new dependency lock: {e}"))?;
+        .map_err(|e| format!("could not save new {kind}: {e}"))?;
     Ok(())
 }
 
@@ -236,6 +336,7 @@ fn project_sources(
     manifest: &Path,
     grant: &Path,
     list: &TargetList,
+    use_lock: bool,
 ) -> Result<dependencies::ProjectSources, String> {
     let parent = manifest_directory(manifest);
     let directory = grant
@@ -244,7 +345,8 @@ fn project_sources(
     if parent.canonicalize().map_err(|e| e.to_string())? != directory {
         return Err("--allow-read must identify the directory containing the manifest".into());
     }
-    dependencies::ProjectSources::new(&directory, list).map_err(|e| format!("project sources: {e}"))
+    dependencies::ProjectSources::new(&directory, list, use_lock)
+        .map_err(|e| format!("project sources: {e}"))
 }
 
 pub fn manifest_directory(manifest: &Path) -> &Path {
@@ -262,7 +364,17 @@ impl TargetList {
     }
     #[cfg(any(unix, windows))]
     pub fn check_read_grant(&self, manifest: &Path, grant: &Path) -> Result<(), String> {
-        authorized_files(manifest, grant, self).map(|_| ())
+        self.checked_dependency_lock(manifest, grant).map(|_| ())
+    }
+
+    /// Verify the read grant and return the digest of the exact lock bytes accepted by the loader.
+    #[cfg(any(unix, windows))]
+    pub fn checked_dependency_lock(
+        &self,
+        manifest: &Path,
+        grant: &Path,
+    ) -> Result<Option<String>, String> {
+        Ok(authorized_files(manifest, grant, self)?.lock_sha256)
     }
 
     pub fn record_dependencies(&self, plan: &mut serde_json::Value) {
@@ -313,15 +425,7 @@ impl TargetList {
             .ok_or_else(|| format!("unknown project target: {name}"))?;
         let files = authorized_files(manifest, grant, self)?;
         let mut checker = crate::modules::ProjectChecker::new(&files);
-        let entry = Path::new(&target.entry);
-        let mut compilation = if target.kind == "library" {
-            checker.load_library(entry)
-        } else {
-            checker.load_checked(entry)
-        }
-        .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
-        compilation.dependency_lock_sha256 = files.lock_sha256;
-        Ok(compilation)
+        check_one(&mut checker, name, target, &files, None)
     }
 
     #[cfg(not(any(unix, windows)))]
@@ -403,6 +507,51 @@ fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
         return Err("default-target must name a declared target".into());
     }
     for (name, dependency) in &manifest.dependencies {
+        if dependency
+            .package
+            .as_deref()
+            .is_some_and(|p| !identifier(p))
+        {
+            return Err(format!(
+                "dependency {name} requires a valid project name in package"
+            ));
+        }
+        if dependency.version.as_deref().is_some_and(|v| {
+            v.trim().is_empty() || v != v.trim() || v.chars().any(char::is_control)
+        }) {
+            return Err(format!(
+                "dependency {name} requires a nonempty, single-line version label without surrounding whitespace"
+            ));
+        }
+        if dependency.catalog.is_some() || dependency.require.is_some() {
+            if !identifier(name)
+                || !dependency.path.is_empty()
+                || dependency.git.is_some()
+                || dependency.sha256.is_some()
+                || dependency.version.is_some()
+                || dependency.package.is_none()
+                || !dependency
+                    .catalog
+                    .as_deref()
+                    .is_some_and(valid_archive_path)
+                || !dependency
+                    .require
+                    .as_deref()
+                    .is_some_and(|r| semver::VersionReq::parse(r).is_ok())
+            {
+                return Err(format!(
+                    "dependency {name} requires catalog, package and a valid version requirement together"
+                ));
+            }
+            continue;
+        }
+        if let Some(hash) = &dependency.sha256
+            && (dependency.git.is_some() || hash.len() != 64 || !lowercase_hex(hash))
+        {
+            return Err(format!(
+                "dependency {name} requires one source package SHA-256 (64 lowercase hex digits) or a Git pin"
+            ));
+        }
         if dependency.git.as_ref().is_some_and(|git| !git.validate()) {
             return Err(format!(
                 "dependency {name} requires an HTTPS URL, full lowercase Git commit ID and archive SHA-256"

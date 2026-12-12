@@ -1,0 +1,36 @@
+import "std:net::tcp" as tcp;
+import "std:db" as db;
+import "std:db::run" as database;
+
+fn copy_packet(borrow data: [u8]) -> [u8] { return array_copy(data); }
+
+fn store_packet() -> void {
+    packet: = tcp::receive_exact("peer", 4u64);
+    if (packet.status != tcp::Status::Ok {}) { print(packet.status); return; }
+    if packet.transferred != 4u64 { print("short packet"); return; }
+
+    received: [u8] = packet.bytes;
+    mut payload: [u8] = copy_packet(borrow received[0 .. 4]);
+    array_reserve(payload, 8);
+    insert: = db::Statement {
+        sql: "INSERT INTO packets(payload) VALUES (?1)",
+        parameters: array_copy([db::Value::Blob { value: payload }])
+    };
+    saved: = database::run(db::Request {
+        statements: array_copy([insert]), finish: db::Finish::Commit {}
+    });
+    if saved.failure.present { print(saved.failure.reason); return; }
+
+    reply: = tcp::send("peer", payload);
+    if (reply.status != tcp::Status::Ok {}) { print(reply.status); return; }
+    print(reply.transferred);
+}
+
+fn main() -> void {
+    opened: = tcp::connect("peer");
+    if (opened.status == tcp::Status::Ok {}) {
+        store_packet();
+        closed: = tcp::disconnect("peer");
+        print(closed.status);
+    } else { print(opened.status); }
+}

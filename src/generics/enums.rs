@@ -1,0 +1,95 @@
+use super::*;
+
+impl Expander<'_> {
+    pub(super) fn variant(
+        &mut self,
+        path: &mut String,
+        arguments: &mut Vec<TypeRef>,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        let Some((template, variant)) = path.rsplit_once("::") else {
+            return Ok(());
+        };
+        if arguments.is_empty() && !self.enum_templates.contains_key(template) {
+            return Ok(());
+        }
+        let concrete = self.instantiate_enum(template, arguments, span)?;
+        *path = format!("{concrete}::{variant}");
+        arguments.clear();
+        Ok(())
+    }
+
+    pub(super) fn instantiate_enum(
+        &mut self,
+        name: &str,
+        arguments: &mut [TypeRef],
+        span: Span,
+    ) -> Result<String, Diagnostic> {
+        let definition = *self
+            .enum_templates
+            .get(name)
+            .ok_or_else(|| Diagnostic::new(format!("{name} is not a generic enum"), span))?;
+        if arguments.len() != definition.generic_parameters.len() {
+            return Err(Diagnostic::new(
+                format!(
+                    "{name} requires {} type arguments",
+                    definition.generic_parameters.len()
+                ),
+                span,
+            ));
+        }
+        let mut descriptions = Vec::new();
+        for ty in arguments.iter_mut() {
+            self.ty(ty)?;
+            self.array_length_uses
+                .extend(crate::array_lengths::resolve_type(self.source, ty)?);
+            self.validate_type(ty)?;
+            descriptions.push(type_key(ty));
+        }
+        let usage = GenericUse {
+            span,
+            argument_spans: arguments.iter().map(|ty| ty.span).collect(),
+        };
+        let key = (name.to_owned(), descriptions.clone());
+        if let Some(&id) = self.enum_keys.get(&key) {
+            let (concrete, origin) = &mut self.enum_origins[id];
+            origin.calls.push(usage);
+            return Ok(concrete.clone());
+        }
+        if self.origins.len() + self.enum_origins.len() >= 256 || self.active.len() >= 64 {
+            return Err(Diagnostic::new(
+                "generic expansion exceeds 256 instances or depth 64",
+                span,
+            ));
+        }
+        let id = self.enum_origins.len();
+        let concrete = format!("$enum_{id}_{name}");
+        self.enum_keys.insert(key, id);
+        let mut definition = definition.clone();
+        self.enum_origins.push((
+            concrete.clone(),
+            GenericOrigin {
+                template: name.to_owned(),
+                definition: definition.span,
+                arguments: descriptions,
+                calls: vec![usage],
+            },
+        ));
+        let substitutions = definition
+            .generic_parameters
+            .drain(..)
+            .zip(arguments.iter())
+            .map(|(p, ty)| (p.name, Argument::Type(ty.clone())))
+            .collect();
+        self.types.extend(arguments.iter().cloned());
+        definition.name = concrete.clone();
+        let mut trace = self.active.clone();
+        trace.push((name.to_owned(), span));
+        self.enum_pending.push_back(Pending {
+            definition,
+            substitutions,
+            trace,
+        });
+        Ok(concrete)
+    }
+}

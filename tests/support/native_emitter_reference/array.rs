@@ -236,6 +236,16 @@ pub(super) fn emit(
             reporter.emit(Failure::AllocationFailed, out);
             writeln!(out, "{done}:").unwrap();
         }
+        Instruction::ArrayIndexCheck {
+            length_offset,
+            label,
+        } => {
+            let trap = format!(".L{prefix}_slice_index_trap_{label}");
+            let done = format!(".L{prefix}_slice_index_done_{label}");
+            writeln!(out, "  testq %rax, %rax\n  js {trap}\n  cmpq {length_offset}(%rbp), %rax\n  jl {done}\n{trap}:").unwrap();
+            reporter.emit(Failure::ArrayIndexOutOfBounds, out);
+            writeln!(out, "{done}:").unwrap();
+        }
         Instruction::ArrayRangeCheck {
             length_offset,
             start_offset,

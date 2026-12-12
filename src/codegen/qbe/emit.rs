@@ -26,6 +26,15 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
     super::arguments::emit_support(module, &mut output);
     super::files::emit(module, &mut output);
     super::process::support(module, &mut output);
+    super::database::support(module, with_trace, &mut output);
+    if module.has_tcp || super::process::used(module) {
+        output.push_str(include_str!("array/bytes.ssa"));
+    }
+    if module.has_tcp || super::process::used(module) || !module.database_element_widths.is_empty()
+    {
+        super::process::entry::support(module, &mut output);
+    }
+    super::tcp::support(module, with_trace, &mut output);
     let i64_operations = i64_operations(module);
     super::failure::emit(module, with_trace, &mut output);
     if module.uses_strings {
@@ -54,6 +63,16 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
         {
             output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
         }
+    } else if super::array::uses_range_check(module) {
+        output.push_str(super::array::RANGE_CHECK);
+    }
+    if module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i, Instruction::ArrayIndexCheck { .. }))
+    {
+        output.push_str(super::array::INDEX_CHECK);
     }
 
     output.push('\n');
@@ -109,8 +128,13 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
         }
         writeln!(
             output,
-            "  call ${}()",
-            function_name(&module.functions[function_id])
+            "  call ${}({})",
+            function_name(&module.functions[function_id]),
+            match (!module.database_element_widths.is_empty(), module.has_tcp) {
+                (true, true) => "l 0, l 0",
+                (false, false) => "",
+                _ => "l 0",
+            }
         )
         .unwrap();
     }
@@ -317,6 +341,19 @@ fn emit_function(
         }
         has_parameter = true;
     }
+    if !module.database_element_widths.is_empty() {
+        if has_parameter {
+            output.push_str(", ");
+        }
+        output.push_str("l %db_caller");
+        has_parameter = true;
+    }
+    if module.has_tcp {
+        if has_parameter {
+            output.push_str(", ");
+        }
+        output.push_str("l %tcp_caller");
+    }
     output.push_str(") {\n@start\n");
 
     for slot in &function.slots {
@@ -402,6 +439,45 @@ fn emit_instruction(
             writeln!(output, "  call $cerune_flush_{}()", origin.node.0).unwrap();
         }
 
+        Instruction::DatabaseRun {
+            result,
+            request,
+            request_type,
+            outcome_type,
+            origin,
+        } => {
+            let site = super::database::site(*origin);
+            let caller = if current.is_some() { "%db_caller" } else { "0" };
+            writeln!(output,"  call $cerune_db_run_{request_type}_{outcome_type}(l {}, l {}, l {caller}, l ${site})",operand(result,slots),operand(request,slots)).unwrap();
+        }
+        Instruction::Tcp {
+            result,
+            operation,
+            arguments,
+            outcome_type,
+            origin,
+        } => {
+            use crate::runtime::net::Operation;
+            let name = operand(&arguments[0], slots);
+            let caller = if current.is_some() {
+                "%tcp_caller"
+            } else {
+                "0"
+            };
+            let (count, send) = match operation {
+                Operation::Send => {
+                    let send = operand(&arguments[1], slots);
+                    let n = format!("%tcp_count_{instruction_index}");
+                    writeln!(output, "  {n} =l call $cerune_array_length(l {send})").unwrap();
+                    (n, send)
+                }
+                Operation::Receive | Operation::ReceiveExact => {
+                    (operand(&arguments[1], slots), "0".into())
+                }
+                _ => ("0".into(), "0".into()),
+            };
+            writeln!(output,"  # tcp.{}\n  call $cerune_tcp_run_{outcome_type}(l {}, l {}, l {name}, l {count}, l {send}, l {caller}, l ${}, {})",operation.name(),operand(result,slots),operation.code(),super::tcp::site_name(*origin),super::failure::arguments(*origin)).unwrap();
+        }
         Instruction::ProcessRun {
             result,
             request,
@@ -413,6 +489,24 @@ fn emit_instruction(
                 operand(result, slots), operand(request, slots), origin.node.0,
                 origin.span.source_id().index(), origin.span.start(), origin.span.end(),
                 super::process::origin_name(*origin), super::failure::arguments(*origin)).unwrap();
+        }
+        Instruction::ArrayReserve {
+            dest,
+            array,
+            length,
+            width,
+            stride,
+            origin,
+        } => {
+            writeln!(
+                output,
+                "  {} =l call $cerune_array_reserve(l {}, l {}, l {width}, l {stride}, {})",
+                temp(*dest),
+                operand(array, slots),
+                operand(length, slots),
+                super::failure::arguments(*origin)
+            )
+            .unwrap();
         }
         Instruction::ArrayAllocate {
             dest,
@@ -426,6 +520,20 @@ fn emit_instruction(
                 "  {} =l call $cerune_array_allocate(l {}, l {width}, l {stride}, {})",
                 temp(*dest),
                 operand(length, slots),
+                super::failure::arguments(*origin)
+            )
+            .unwrap();
+        }
+        Instruction::ArrayIndexCheck {
+            length,
+            index,
+            origin,
+        } => {
+            writeln!(
+                output,
+                "  call $cerune_array_check_index(l {}, l {}, {})",
+                operand(length, slots),
+                operand(index, slots),
                 super::failure::arguments(*origin)
             )
             .unwrap();
@@ -463,10 +571,12 @@ fn emit_instruction(
             .unwrap();
         }
         Instruction::ArrayInitAddress { dest, value }
+        | Instruction::ArrayCapacity { dest, value }
         | Instruction::ArrayLength { dest, value }
         | Instruction::ArrayReleaseOwner { dest, value } => {
             let (ty, name) = match instruction {
                 Instruction::ArrayInitAddress { .. } => ("l", "init_address"),
+                Instruction::ArrayCapacity { .. } => ("l", "capacity"),
                 Instruction::ArrayLength { .. } => ("l", "length"),
                 _ => ("w", "release_owner_last"),
             };
@@ -478,8 +588,11 @@ fn emit_instruction(
             )
             .unwrap();
         }
-        Instruction::ArrayInitialized { value } | Instruction::ArrayManage { value, .. } => {
+        Instruction::ArrayOpenSlot { value }
+        | Instruction::ArrayInitialized { value }
+        | Instruction::ArrayManage { value, .. } => {
             let name = match instruction {
+                Instruction::ArrayOpenSlot { .. } => "open_slot",
                 Instruction::ArrayInitialized { .. } => "initialized",
                 Instruction::ArrayManage { retain: true, .. } => "retain_owner",
                 _ => "free_elements",
@@ -845,6 +958,32 @@ fn emit_instruction(
                 } else {
                     write!(output, "{} {}", type_name(*ty), operand(argument, slots)).unwrap();
                 }
+            }
+            if !module.database_element_widths.is_empty() {
+                if !arguments.is_empty() {
+                    output.push_str(", ");
+                }
+                let caller = if module.source_functions[*function_id] {
+                    format!("${}", super::database::site(*origin))
+                } else if current.is_some() {
+                    "%db_caller".into()
+                } else {
+                    "0".into()
+                };
+                write!(output, "l {caller}").unwrap();
+            }
+            if module.has_tcp {
+                if !arguments.is_empty() || !module.database_element_widths.is_empty() {
+                    output.push_str(", ");
+                }
+                let caller = if module.source_functions[*function_id] {
+                    format!("${}", super::tcp::site_name(*origin))
+                } else if current.is_some() {
+                    "%tcp_caller".into()
+                } else {
+                    "0".into()
+                };
+                write!(output, "l {caller}").unwrap();
             }
             output.push_str(")\n");
             super::call::leave(module, *function_id, output);

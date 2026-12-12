@@ -263,9 +263,38 @@ pub fn run_connected<
     processes: Option<(&mut process::Processes<P>, usize)>,
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    run_with_resources(
+        program,
+        input,
+        output,
+        crate::runtime::RunResources::new(files, arguments, processes),
+        options,
+    )
+}
+
+pub fn run_with_resources<
+    R: std::io::Read,
+    W: std::io::Write,
+    B: files::Backend,
+    P: process::Backend,
+>(
+    program: &ssa::Program,
+    input: &mut input::Input<R>,
+    output: &mut output::Output<W>,
+    resources: crate::runtime::RunResources<'_, B, P>,
+    options: RunOptions,
+) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+    let crate::runtime::RunResources {
+        files,
+        arguments,
+        processes,
+        network,
+        #[cfg(feature = "sqlite")]
+        database,
+    } = resources;
     let processes =
         processes.map(|(access, available)| process_access::Connection { access, available });
-    let executor = executor_for_resources(
+    let mut executor = executor_for_resources(
         program,
         output,
         Some(input),
@@ -274,8 +303,39 @@ pub fn run_connected<
         processes,
         Some(options.call_depth_limit),
     );
+    #[cfg(feature = "sqlite")]
+    {
+        executor.state.database =
+            database.map(
+                |(db, last_report)| crate::runtime::db::language_values::Connection {
+                    db,
+                    last_report,
+                },
+            );
+    }
+    executor.state.network = network;
     let (result, trace) = executor.run(options.trace_event_limit);
     (result.map(|_| ()), trace)
+}
+
+#[cfg(feature = "sqlite")]
+pub fn run_with_database(
+    program: &ssa::Program,
+    db: &mut crate::runtime::db::sqlite::Database,
+    limit: NonZeroU32,
+) -> (
+    std::result::Result<String, ExecutionError>,
+    Option<crate::runtime::db::Report>,
+) {
+    let mut output = Capture::default();
+    let mut report = None;
+    let mut executor =
+        executor_for_resources(program, &mut output, None, None, None, None, Some(limit));
+    executor.state.database = Some(crate::runtime::db::language_values::Connection {
+        db,
+        last_report: &mut report,
+    });
+    (executor.run(None).0, report)
 }
 
 pub fn run_with_arguments(
@@ -397,7 +457,7 @@ impl<'a, 'o> Executor<'a, 'o> {
                         semantics::call_site(&instruction.kind)
                     {
                         let args = frame.data.arguments(arguments).map_err(fault)?;
-                        let callee = self
+                        let mut callee = self
                             .activation(
                                 Some(id),
                                 args,
@@ -408,6 +468,11 @@ impl<'a, 'o> Executor<'a, 'o> {
                                 }),
                             )
                             .map_err(fault)?;
+                        callee.caller = if callee.data.original.lowering.is_none() {
+                            instruction.origin.source()
+                        } else {
+                            frame.caller
+                        };
                         if let Err(e) = semantics::reserve(&mut active, 1) {
                             self.state.leave(callee.counted);
                             return Err(fault(e));
@@ -417,13 +482,13 @@ impl<'a, 'o> Executor<'a, 'o> {
                         }
                         active.push(callee);
                     } else {
-                        semantics::instruction(
-                            self,
+                        let origin = semantics::execution_origin(
                             &instruction.kind,
                             instruction.origin,
-                            &mut frame.data,
-                        )
-                        .map_err(fault)?;
+                            frame.caller,
+                        );
+                        semantics::instruction(self, &instruction.kind, origin, &mut frame.data)
+                            .map_err(|e| e.at(location, origin))?;
                     }
                     continue;
                 }
@@ -544,6 +609,7 @@ impl<'a, 'o> Executor<'a, 'o> {
                 next: 0,
                 return_to,
                 counted,
+                caller: None,
             })
         })();
         if result.is_err() {
@@ -559,6 +625,7 @@ struct Activation<'a> {
     next: usize,
     return_to: Option<semantics::ReturnTo<Operand>>,
     counted: bool,
+    caller: Option<mir::SourceOrigin>,
 }
 impl<'o> Context<'o> for Executor<'_, 'o> {
     fn state(&mut self) -> &mut State<'o> {

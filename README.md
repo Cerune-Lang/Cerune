@@ -112,14 +112,23 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | コマンド | 用途 |
 | --- | --- |
 | `cerune project list --manifest Cerune.toml` | 登録名と入口を一覧表示する |
-| `cerune project check --manifest Cerune.toml --allow-read .` | 全ターゲットの入口・import・型を検査する |
-| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | 新しいロックファイルに依存の版・ソースの SHA-256 を記録する |
+| `cerune project check --manifest Cerune.toml --allow-read .` | 全ターゲットの入口・import・型を検査する。`--sources` で読み込んだファイルと SHA-256 を表示 |
+| `cerune project graph count --manifest Cerune.toml --allow-read .` | `count` の各 import が参照するファイルと標準モジュールを表示する |
 | `cerune project plan count --manifest Cerune.toml` | `count` の入口・読取り範囲・実行経路を表示する |
 | `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | `count` に `-2` を渡して起動する。出力は `-1` |
 | `cerune project build native count …` | 登録したアプリをビルドする。`--plan` で入口・対象・リンカ・出力先を確認できる。[実行例](docs/design/project-core.ja.md) |
 | `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | テスト名と対象の入口を一覧表示する |
 | `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | 各テストの引数・入力・実行経路・期待値を表示する |
 | `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | テストを実行し、出力・終了結果・停止位置を期待値と照合する |
+
+[温度変換ライブラリ](examples/project_dependencies/packages/temperature/Cerune.toml)のように、ライブラリを配布・利用する場合は次のコマンドも使えます。
+
+| コマンド | 用途 |
+| --- | --- |
+| `cerune project pack --manifest Cerune.toml --allow-read . -o lib.cerupkg` | 公開ライブラリとそこから読むソースを1ファイルに梱包する |
+| `cerune project catalog --allow-read . -o index.json lib.cerupkg` | パッケージ名・版・SHA-256 を一覧にして、利用する版を選べるようにする |
+| `cerune project fetch --allow-registry <一覧のURL> …` | HTTPS 配布元から名前と版の条件で選び、照合したパッケージを保存する |
+| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | 新しいロックファイルに依存の版・ソースの SHA-256 を記録する |
 
 [設定ファイルの書き方とテストの判定例](docs/design/project-core.ja.md)
 
@@ -173,23 +182,23 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 演算 | 算術・剰余・比較・ビット演算、論理否定、短絡評価。複合値の`==`・`!=` |
 | 数値変換 | `convert<T>(x)` / `T(x)`で値を保持。整数化は丸め方と飽和を明示して選択 |
 | 構造体 | 名前付きの型、フィールド参照・既定値、部分変更で新しい値を作る更新式、入れ子、値コピー |
-| 直和型 | `enum`の選択肢と値、網羅的な`match`文・式、`if`ガード |
+| 直和型 | 型引数を持つ `enum`、`std:option` と `std:result`、網羅的な`match`文・式、`if`ガード |
 | 配列 | 固定長配列（長さに定数も指定可）、`array_len`で要素数取得、入れ子、要素の参照・更新、値コピー |
-| 動的配列 | `[T]`、`array_copy`・`array_copy_range`・`array_repeat`・`array_append`、独立コピー、表示・比較・反復 |
-| 関数 | 型付き引数・戻り値、`void`、`return`、型・配列長のパラメーター、直接・相互再帰。複合値も受け渡し可能 |
+| 動的配列 | `[T]`、`array_copy`・`array_copy_range`・`array_repeat`・`array_append`、独立コピー、表示・比較、範囲の借用反復 |
+| 関数 | 型付き引数・戻り値、`void`、`return`、型・配列長のパラメーター、直接・相互再帰。複合値の受け渡し、`borrow a[start .. end]` による配列範囲の読み取り |
 | 実行開始 | トップレベル実行文、または`fn main() -> void`（併用不可） |
 | 制御構文 | `if` / `else`、`while`・`for`・配列の`for … in`、`break` / `continue` |
 | 定数 | 型付き`const`、コンパイル時評価、`pub const`で共有 |
 | モジュール | 明示的なimport、名前空間、`pub`による公開、`pub import`による再エクスポート |
 | 標準操作 | `std:io`の行入力、`std:env`の引数取得、`std:num` の全8整数型と `std:num::float` の `f32`・`f64` の10進読取り、`std:fs`の読取り・新規保存（Windows/Linux、明示した作業ディレクトリ） |
+| 外部接続（v0.7.0 開発版） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPは登録名で接続・待受け・送受信。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
 
 **計算の規則：** 暗黙の数値変換はありません。整数の桁あふれ、不正な整数除算、範囲外参照、正確な変換で値を保てない場合や、丸め後に範囲を超える場合は停止します。飽和を明示すると型の端へ収めます。浮動小数点計算には丸めがあります。
 
 **主な未実装・制限：**
 
-- **言語機能：** 動的配列の容量予約・借用、実行時停止の捕捉、汎用`Option`/`Result`。
-- **入出力・モジュール：** ネットワークI/O、パッケージ管理。
+- **言語機能：** `attempt` は[整数演算・シフト](examples/runtime_arithmetic.ceru)、[除算](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)・[スライス](examples/runtime_slice.ceru)の失敗理由と位置を返します。数値や[真偽値](examples/runtime_boolean.ceru)を返す式で使えます。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 
 ## サンプルと開発

@@ -122,21 +122,36 @@ pub fn run(receipt_path: &Path, build: &Path, output: &Path) -> Result<Value, St
         &exe,
         &extracted,
         &manifest,
-        &candidate.args,
-        &candidate.stdin,
-        &candidate.observed.stdout,
+        super::verify::execute::Invocation {
+            args: &candidate.args,
+            stdin: &candidate.stdin,
+            expected_stdout: &candidate.observed.stdout,
+            sqlite: candidate.sqlite.as_ref(),
+            tcp: candidate.tcp.as_ref(),
+        },
     )?;
     archive.rewind().map_err(|e| e.to_string())?;
     let archive_hash = hash_reader(archive.as_file_mut()).map_err(|e| e.to_string())?;
     archive
         .persist_noclobber(output)
         .map_err(|e| format!("could not save new archive: {e}"))?;
-    Ok(json!({
-        "schema":"cerune-project-release-distribution-v1", "verification_sha256":hash(&receipt_bytes),
+    let version = super::fixture_version(
+        verification["plan"]["required_tests"]
+            .as_array()
+            .expect("validated cases"),
+    );
+    let mut distribution = json!({
+        "schema":format!("cerune-project-release-distribution-v{version}"), "verification_sha256":hash(&receipt_bytes),
         "application":candidate.application,"target":candidate.target,"archive":output,"archive_sha256":archive_hash,
         "extracted":{"entry":entry,"executable_sha256":executable_hash,"build_manifest_sha256":manifest_hash,
         "case":candidate.case,"args":candidate.args,"stdin":candidate.stdin,"observed":observed}
-    }))
+    });
+    for key in ["sqlite", "tcp", "permissions_sha256"] {
+        if let Some(value) = verification["candidate"].get(key) {
+            distribution["extracted"][key] = value.clone();
+        }
+    }
+    Ok(distribution)
 }
 
 fn archive_round_trip(

@@ -198,3 +198,5 @@ fn u64_integer_conversion(expr: &crate::ir::Expr) -> Option<(&crate::ir::Expr, N
     };
     (from != to && conversion.uses_u64()).then_some((value, conversion))
 }
+
+mod database;

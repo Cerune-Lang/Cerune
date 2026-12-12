@@ -29,6 +29,12 @@ struct PlannedJob<'a> {
     entry: &'a str,
     args: &'a [String],
     stdin: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sqlite: Option<&'a super::testing::SqliteFixture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tcp: Option<&'a super::tcp_fixture::TcpFixture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    permissions_sha256: Option<&'a str>,
     expect: &'a super::testing::Expectation,
 }
 
@@ -100,14 +106,12 @@ pub fn command(args: &[String], as_json: bool) -> Result<(), String> {
         }
         return Ok(());
     };
-    let workers = runner::Workers::new(manifest, tests, grant, &digest, &targets)?;
-    let mut inputs = runner::ComparedInputs::default();
+    let mut workers = runner::Workers::new(manifest, tests, grant, &digest, &targets)?;
     let mut passed = true;
     let mut results = Vec::new();
     for job in &matrix.jobs {
         let test = &cases.tests[&job.case];
-        let mut result = workers.run(&job.case, job.route);
-        inputs.check(&test.case.target, &mut result);
+        let result = workers.run(&job.case, job.route, &test.case);
         passed &= result.passed();
         if !as_json {
             runner::print_outcome(&job.case, test, job.route, &result, true)?;
@@ -166,6 +170,9 @@ fn resolve<'a>(
             entry: &test.entry,
             args: &test.case.args,
             stdin: &test.case.stdin,
+            sqlite: test.case.sqlite.as_ref(),
+            tcp: test.case.tcp.as_ref(),
+            permissions_sha256: test.permissions_sha256.as_deref(),
             expect: &test.case.expect,
         });
     }

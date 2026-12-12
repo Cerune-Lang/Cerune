@@ -52,7 +52,7 @@ jobs:
           - suite: core
             timeout: 25
             tests: >-
-              --lib --bins --examples --test modules --test product_updates --test constants --test sums
+              --features sqlite --test sqlite --lib --bins --examples --test modules --test tcp_client --test borrowed_slices --test product_updates --test constants --test sums
               --test array_length --test array_iteration --test constant_array_lengths --test generic_functions
               --test truncating_conversions --test rounding_conversions --test aggregate_values
               --test std_string --test string_concat --test ir_executor --test mir_executor --test ssa_executor --test ssa_cli
@@ -98,6 +98,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
+      - name: Fetch an HTTPS source package and run its locked project offline
+        if: ${{ matrix.suite == 'core' }}
+        run: cargo test --locked --features sqlite --test modules project_fetches_from_https -- --ignored
       - name: Prepare observations and require toolchain
         shell: bash
         run: |
@@ -132,6 +135,30 @@ jobs:
       - name: Enable C sanitizers
         if: ${{ matrix.suite == 'sanitizer' }}
         run: echo "CERUNE_TEST_SANITIZE=1" >> "$GITHUB_ENV"
+      - name: Compare generated SQLite transactions with IR
+        if: ${{ matrix.suite == 'c-llvm' || matrix.suite == 'qbe' }}
+        shell: bash
+        run: |
+          cargo build --locked --bin cerune --features sqlite
+          cargo rustc --locked --lib --features sqlite-c-abi,tcp-c-abi --crate-type staticlib
+          ulimit -c 0
+          qbe_args=()
+          if [[ "${{ matrix.suite }}" == qbe ]]; then qbe_args=(--route qbe --qbe "$CERUNE_TEST_QBE"); fi
+          python3 scripts/check-sqlite-generated.py "${qbe_args[@]}" --target x86_64-unknown-linux-gnu --cc clang --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
+      - name: Store TCP packets through SQLite (${{ matrix.suite }})
+        if: ${{ matrix.suite == 'c-llvm' || matrix.suite == 'qbe' }}
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
+        run: cargo test --locked --features sqlite --test sqlite ${{ matrix.suite == 'qbe' && 'qbe_client_stores_and_replies_after_commit' || 'generated_clients_store_and_reply_after_commit' }} -- --ignored
+      - name: Compare generated SQLite traces with HIR (${{ matrix.suite }})
+        if: ${{ matrix.suite == 'c-llvm' || matrix.suite == 'qbe' }}
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
+        run: cargo test --locked --features sqlite --test sqlite -- --ignored ${{ matrix.suite == 'qbe' && 'trace::qbe_database_trace_matches_hir' || 'trace::c_database_trace_matches_hir trace::llvm_database_trace_matches_hir' }}
       - name: Test ${{ matrix.suite }} routes
         shell: bash
         run: |
@@ -149,6 +176,27 @@ jobs:
           CERUNE_TEST_NODE: node
           CERUNE_TEST_OBJDUMP: objdump
           CERUNE_TEST_OBJCOPY: objcopy
+      - name: Link and run the C, LLVM and Native TCP clients
+        if: ${{ matrix.suite == 'c-llvm' }}
+        shell: bash
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
+        run: |
+          export CERUNE_TEST_TCP_CLANG="$(command -v clang)"
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
+          cargo test --locked --test tcp_client -- --include-ignored --skip generated::qbe_client --skip generated::wat_client
+      - name: Link and run the QBE TCP client
+        if: ${{ matrix.suite == 'qbe' }}
+        shell: bash
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
+        run: |
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
+          cargo test --locked --test tcp_client generated::qbe_client -- --ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
         shell: bash
@@ -179,7 +227,33 @@ jobs:
           cargo clippy --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir target/wat-host --all-targets -- -D warnings
           cargo build --locked --example subprocess_linux_supervisor --example subprocess_linux_backend
           CERUNE_TEST_PROCESS_SUPERVISOR="$PWD/target/debug/examples/subprocess_linux_supervisor" CERUNE_TEST_PROCESS_FAULT_SUPERVISOR="$PWD/target/debug/examples/subprocess_linux_backend" timeout --kill-after=10s 5m cargo test --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir target/wat-host -- --include-ignored 2>&1 | tee target/linux-wat-os-files.log
-          CERUNE_TEST_WAT_HOST="$PWD/target/wat-host/debug/cerune-wat-host" cargo test --locked --test execution_output_cli trace::
+          export CERUNE_TEST_WAT_HOST="$PWD/target/wat-host/debug/cerune-wat-host"
+          cargo test --locked --test tcp_client generated::wat_client -- --ignored
+          cargo test --locked --features sqlite --test sqlite wat_client_stores_and_replies_after_commit -- --ignored
+          cargo test --locked --features sqlite --test sqlite wat_database_trace_matches_hir -- --ignored
+          cargo test --locked --test execution_output_cli trace::
+      - name: Compare generated WAT SQLite transactions with IR
+        if: ${{ matrix.suite == 'wat' }}
+        shell: bash
+        run: |
+          cargo build --locked --features sqlite --bin cerune
+          python3 scripts/check-sqlite-generated.py --route wat --target x86_64-unknown-linux-gnu --cerune target/debug/cerune --wat-host target/wat-host/debug/cerune-wat-host
+      - name: Compare SQLite from Native assembly and object with IR
+        if: ${{ matrix.suite == 'native' }}
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-unknown-linux-gnu
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
+        shell: bash
+        run: |
+          export CERUNE_TEST_TCP_CLANG="$(command -v clang)"
+          cargo build --locked --features sqlite --bin cerune --example sqlite_native_abi
+          cargo rustc --locked --lib --features sqlite-c-abi,process-c-abi,tcp-c-abi --crate-type staticlib
+          cargo test --locked --features sqlite --test sqlite -- --ignored tcp_blob::native_ project::native_catalog_candidate trace::native_database_trace_matches_hir
+          python3 scripts/check-sqlite-generated.py --route native-abi --target x86_64-unknown-linux-gnu --cc clang --native-abi target/debug/examples/sqlite_native_abi --archive target/debug/libcerune_lang.a
+          python3 scripts/check-sqlite-generated.py --route native-asm --target x86_64-unknown-linux-gnu --cc clang --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
+          python3 scripts/check-sqlite-generated.py --route native-obj --target x86_64-unknown-linux-gnu --cc clang --ssa --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
+          python3 scripts/check-sqlite-generated.py --route native-build --target x86_64-unknown-linux-gnu --cc clang --cerune target/debug/cerune --archive target/debug/libcerune_lang.a
       - name: Compare Native arguments, file semantics, and OS connections
         if: ${{ matrix.suite == 'native' }}
         shell: bash
@@ -253,7 +327,7 @@ jobs:
           - suite: core
             timeout: 15
             tests: >-
-              --lib --test modules --test product_updates --test constants --test sums
+              --features sqlite --test sqlite --lib --test modules --test tcp_client --test borrowed_slices --test product_updates --test constants --test sums
               --test array_length --test array_iteration --test constant_array_lengths
               --test generic_functions --test truncating_conversions --test rounding_conversions
               --test aggregate_values --test std_string --test string_concat --test ir_executor --test mir_executor
@@ -296,6 +370,9 @@ jobs:
         with:
           msystem: UCRT64
           install: mingw-w64-ucrt-x86_64-gcc make
+      - name: Fetch an HTTPS source package and run its locked project offline
+        if: ${{ matrix.suite == 'core' }}
+        run: cargo test --locked --features sqlite --test modules project_fetches_from_https -- --ignored
       - name: Prepare test-log directory
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path target | Out-Null
@@ -349,6 +426,31 @@ jobs:
             throw 'WAT smoke test failed'
           }
           "CERUNE_TEST_WAT2WASM_JS=$wabt" >> $env:GITHUB_ENV
+      - name: Compare generated SQLite transactions with IR
+        if: ${{ matrix.suite == 'c-llvm' || matrix.suite == 'qbe' }}
+        shell: pwsh
+        run: |
+          cargo build --locked --bin cerune --features sqlite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo rustc --locked --lib --features sqlite-c-abi,tcp-c-abi --crate-type staticlib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $qbeArgs = @()
+          if ('${{ matrix.suite }}' -eq 'qbe') { $qbeArgs = @('--route', 'qbe', '--qbe', $env:CERUNE_TEST_QBE) }
+          python scripts/check-sqlite-generated.py @qbeArgs --target x86_64-pc-windows-msvc --cc clang --cerune target/debug/cerune.exe --archive target/debug/cerune_lang.lib
+      - name: Store TCP packets through SQLite (${{ matrix.suite }})
+        if: ${{ matrix.suite == 'c-llvm' || matrix.suite == 'qbe' }}
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
+        run: cargo test --locked --features sqlite --test sqlite ${{ matrix.suite == 'qbe' && 'qbe_client_stores_and_replies_after_commit' || 'generated_clients_store_and_reply_after_commit' }} -- --ignored
+      - name: Compare generated SQLite traces with HIR (${{ matrix.suite }})
+        if: ${{ matrix.suite == 'c-llvm' || matrix.suite == 'qbe' }}
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
+        run: cargo test --locked --features sqlite --test sqlite -- --ignored ${{ matrix.suite == 'qbe' && 'trace::qbe_database_trace_matches_hir' || 'trace::c_database_trace_matches_hir trace::llvm_database_trace_matches_hir' }}
       - name: Run ${{ matrix.suite }} tests
         shell: pwsh
         run: |
@@ -367,6 +469,29 @@ jobs:
           CERUNE_TEST_OBJDUMP: llvm-objdump
           CERUNE_TEST_OBJCOPY: llvm-objcopy
           CERUNE_TEST_NODE: node
+      - name: Link and run the C, LLVM and Native TCP clients
+        if: ${{ matrix.suite == 'c-llvm' }}
+        shell: pwsh
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
+        run: |
+          $env:CERUNE_TEST_TCP_CLANG = (Get-Command clang -CommandType Application | Select-Object -First 1).Source
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --test tcp_client -- --include-ignored --skip generated::qbe_client --skip generated::wat_client
+      - name: Link and run the QBE TCP client
+        if: ${{ matrix.suite == 'qbe' }}
+        shell: pwsh
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
+        run: |
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --test tcp_client generated::qbe_client -- --ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
         shell: pwsh
@@ -402,8 +527,45 @@ jobs:
           cargo test --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir target/wat-host 2>&1 | Tee-Object target/windows-wat-os-files.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:CERUNE_TEST_WAT_HOST = (Resolve-Path target/wat-host/debug/cerune-wat-host.exe).Path
+          cargo test --locked --test tcp_client generated::wat_client -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --features sqlite --test sqlite wat_client_stores_and_replies_after_commit -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --features sqlite --test sqlite wat_database_trace_matches_hir -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --test execution_output_cli trace::
           exit $LASTEXITCODE
+      - name: Compare generated WAT SQLite transactions with IR
+        if: ${{ matrix.suite == 'wat' }}
+        shell: pwsh
+        run: |
+          cargo build --locked --features sqlite --bin cerune
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-sqlite-generated.py --route wat --target x86_64-pc-windows-msvc --cerune target/debug/cerune.exe --wat-host target/wat-host/debug/cerune-wat-host.exe
+      - name: Compare SQLite from Native assembly and object with IR
+        if: ${{ matrix.suite == 'native' }}
+        env:
+          CERUNE_TEST_TCP_TARGET: x86_64-pc-windows-msvc
+          CERUNE_TEST_TCP_CLANG: clang
+          CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
+        shell: pwsh
+        run: |
+          $env:CERUNE_TEST_TCP_CLANG = (Get-Command clang -CommandType Application | Select-Object -First 1).Source
+          cargo build --locked --features sqlite --bin cerune --example sqlite_native_abi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo rustc --locked --lib --features sqlite-c-abi,process-c-abi,tcp-c-abi --crate-type staticlib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The TCP peer waits for a SQLite commit. Keep other Native link and
+          # packaging tests off this runner during its five-second exchange.
+          cargo test --locked --features sqlite --test sqlite -- --ignored --test-threads=1 tcp_blob::native_ project::native_catalog_candidate trace::native_database_trace_matches_hir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-sqlite-generated.py --route native-abi --target x86_64-pc-windows-msvc --cc clang --native-abi target/debug/examples/sqlite_native_abi.exe --archive target/debug/cerune_lang.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-sqlite-generated.py --route native-asm --target x86_64-pc-windows-msvc --cc clang --cerune target/debug/cerune.exe --archive target/debug/cerune_lang.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-sqlite-generated.py --route native-obj --target x86_64-pc-windows-msvc --cc clang --ssa --cerune target/debug/cerune.exe --archive target/debug/cerune_lang.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-sqlite-generated.py --route native-build --target x86_64-pc-windows-msvc --cc clang --cerune target/debug/cerune.exe --archive target/debug/cerune_lang.lib
       - name: Compare Native arguments, file semantics, and OS connections
         if: ${{ matrix.suite == 'native' }}
         shell: pwsh
@@ -491,12 +653,12 @@ jobs:
           {
             case "${{ matrix.suite }}" in
               core)
-                cargo test --lib --bins --test aggregate_values --test array_iteration \
+                cargo test --features sqlite --test sqlite --lib --bins --test aggregate_values --test array_iteration \
                 --test array_length --test constant_array_lengths --test constants \
                 --test diagnostics_cli --test examples --test fixed_width_integers --test float_output \
                 --test generic_functions --test integer_bit_operations --test integer_conversions \
                 --test integer_types --test ir_executor --test line_input --test main_entry --test mir \
-                --test mir_executor --test mir_ssa --test modules --test numeric_conversions \
+                --test mir_executor --test mir_ssa --test modules --test tcp_client --test borrowed_slices --test numeric_conversions \
                 --test product_updates --test rounding_conversions --test short_circuit \
                 --test small_integers --test ssa_cli --test ssa_construction --test ssa_executor \
                 --test standard_input --test std_string --test string_concat --test string_lexing --test string_values \

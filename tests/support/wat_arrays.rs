@@ -167,6 +167,7 @@ pub fn runtime_boundaries(program: &ir::Program) {
     local.set $error local.set $p
     (if (local.get $error) (then unreachable))
     (if (i64.ne (call $cerune_array_length (local.get $p)) (i64.const 3)) (then unreachable))
+    (if (i64.ne (call $cerune_array_capacity (local.get $p)) (i64.const 3)) (then unreachable))
     (call $cerune_array_initialized (local.get $p))
     (call $cerune_array_initialized (local.get $p))
     (call $cerune_array_initialized (local.get $p))

@@ -17,6 +17,12 @@ impl Builder<'_> {
                     ));
                 }
                 match &expr.kind {
+                    ast::ExprKind::BorrowSlice(_) => {
+                        return Err(Diagnostic::new(
+                            "a borrowed slice cannot be used in a constant expression",
+                            expr.span,
+                        ));
+                    }
                     ast::ExprKind::Let { value, body, .. } => {
                         pending.push(body);
                         pending.push(value);
@@ -63,6 +69,7 @@ impl Builder<'_> {
                         type_name_span,
                         base,
                         fields,
+                        ..
                     } => {
                         if let Some(base) = base {
                             pending.extend(fields.iter().rev().map(|f| &f.value));
@@ -176,6 +183,7 @@ impl Builder<'_> {
                 .type_definitions
                 .iter()
                 .map(|d| TypeDefinition {
+                    generic_origin: None,
                     variants: d.variants.clone(),
                     id: TypeId(d.id.0),
                     name: d.name.clone(),
@@ -216,7 +224,7 @@ impl Builder<'_> {
                 }],
                 statements: Vec::new(),
             };
-            super::super::aggregates::lower(&mut program);
+            super::super::aggregates::lower(&mut program)?;
             super::super::ownership::lower(&mut program);
             let bytecode = crate::bytecode::lower(&program)?;
             let evaluated = crate::vm::evaluate_constant(&bytecode).map_err(|error| {
@@ -257,7 +265,9 @@ impl Builder<'_> {
     pub(super) fn freeze(&self, value: Value, ty: &Type, span: Span) -> Expr {
         let id = self.allocate_node_id();
         let kind = match value {
-            Value::DynamicArray { .. } => unreachable!("dynamic arrays are not constant values"),
+            Value::BorrowedFixed { .. } | Value::DynamicArray { .. } => {
+                unreachable!("dynamic arrays are not constant values")
+            }
             Value::Bool(v) => ExprKind::Boolean(v),
             Value::String(v) => ExprKind::String(v.text()),
             Value::Integer(v, _) => ExprKind::Integer(v),
@@ -273,7 +283,8 @@ impl Builder<'_> {
                 };
                 ExprKind::Array(
                     values
-                        .into_iter()
+                        .iter()
+                        .cloned()
                         .map(|v| self.freeze(v, element, span))
                         .collect(),
                 )

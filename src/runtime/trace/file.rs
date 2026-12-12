@@ -15,6 +15,8 @@ const MIN_BYTES: usize = END_PREFIX.len() + "allocation-failed".len() + END_SUFF
 pub struct Config {
     path: PathBuf,
     pub events: usize,
+    pub database: bool,
+    pub tcp: bool,
     bytes: usize,
 }
 
@@ -23,8 +25,24 @@ pub struct Options {
     path: Option<PathBuf>,
     events: Option<usize>,
     bytes: Option<usize>,
+    database: bool,
+    tcp: bool,
 }
 impl Options {
+    pub fn include_tcp(&mut self) -> Result<(), String> {
+        if self.tcp {
+            return Err("duplicate --trace-tcp".into());
+        }
+        self.tcp = true;
+        Ok(())
+    }
+    pub fn include_database(&mut self) -> Result<(), String> {
+        if self.database {
+            return Err("duplicate --trace-db".into());
+        }
+        self.database = true;
+        Ok(())
+    }
     pub fn set(&mut self, arg: &str, value: &std::ffi::OsStr) -> Result<(), String> {
         if value.is_empty() || value.to_string_lossy().starts_with("--") {
             return Err(format!("missing value for {arg}"));
@@ -57,9 +75,17 @@ impl Options {
         if self.path.is_none() && (self.events.is_some() || self.bytes.is_some()) {
             return Err("trace limits require --trace <new-file>".into());
         }
+        if self.database && self.path.is_none() {
+            return Err("--trace-db requires --trace <new-file>".into());
+        }
+        if self.tcp && self.path.is_none() {
+            return Err("--trace-tcp requires --trace <new-file>".into());
+        }
         Ok(self.path.map(|path| Config {
             path,
             events: self.events.unwrap_or(DEFAULT_EVENTS),
+            database: self.database,
+            tcp: self.tcp,
             bytes: self.bytes.unwrap_or(DEFAULT_BYTES),
         }))
     }
@@ -81,16 +107,113 @@ pub struct Fields<S> {
     start: usize,
     end: usize,
 }
+impl<S> Fields<S> {
+    /// Only control-flow records can be declared before the program runs.
+    pub fn is_control_flow(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Call { .. } | Kind::Return { .. } | Kind::Branch { .. } | Kind::Stop { .. }
+        )
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "lowercase")]
 enum Kind<S> {
-    Call { function: S },
-    Return { function: S },
-    Branch { taken: bool },
-    Stop { code: S },
+    Call {
+        function: S,
+    },
+    Return {
+        function: S,
+    },
+    Branch {
+        taken: bool,
+    },
+    Stop {
+        code: S,
+    },
+    Tcp {
+        operation: S,
+        endpoint: Option<usize>,
+        requested: u64,
+        transferred: u64,
+        eof: bool,
+        status: S,
+    },
+    #[serde(rename = "db-statement")]
+    DatabaseStatement {
+        index: usize,
+        sql_sha256: Option<S>,
+        #[serde(flatten)]
+        progress: super::StatementProgress,
+    },
+    #[serde(rename = "db-transaction")]
+    DatabaseTransaction {
+        requested_statements: usize,
+        transaction: crate::runtime::db::Transaction,
+        failure: Option<crate::runtime::db::Failure>,
+        rollback_failure: Option<crate::runtime::db::Failure>,
+    },
 }
-fn row(program: &Program, event: Event) -> Fields<&str> {
-    let (kind, site) = match event {
+impl crate::runtime::net::Report {
+    pub fn fields(&self) -> Fields<&'static str> {
+        positioned(
+            Kind::Tcp {
+                operation: self.operation.name(),
+                endpoint: self.endpoint,
+                requested: self.requested,
+                transferred: self.transferred,
+                eof: self.eof,
+                status: crate::runtime::net::language::status(self.failure),
+            },
+            Site {
+                node: Some(self.origin.node_id),
+                span: self.origin.span,
+            },
+        )
+    }
+}
+impl super::DatabaseEvent {
+    pub fn fields(&self) -> Fields<&str> {
+        let (kind, site) = match *self {
+            Self::Statement {
+                site,
+                index,
+                ref sql_sha256,
+                progress,
+            } => (
+                Kind::DatabaseStatement {
+                    index,
+                    sql_sha256: sql_sha256
+                        .as_ref()
+                        .and_then(|hash| std::str::from_utf8(hash).ok()),
+                    progress,
+                },
+                site,
+            ),
+            Self::Transaction {
+                site,
+                requested_statements,
+                transaction,
+                failure,
+                rollback_failure,
+            } => (
+                Kind::DatabaseTransaction {
+                    requested_statements,
+                    transaction,
+                    failure,
+                    rollback_failure,
+                },
+                site,
+            ),
+        };
+        positioned(kind, site)
+    }
+}
+fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
+    let (kind, site) = match *event {
+        Event::Tcp(report) => return report.fields(),
+        Event::Database(ref event) => return event.fields(),
         Event::Call { function, site } => (
             Kind::Call {
                 function: program.function_definitions[function.0].name.as_str(),
@@ -114,6 +237,9 @@ fn row(program: &Program, event: Event) -> Fields<&str> {
             },
         ),
     };
+    positioned(kind, site)
+}
+fn positioned<S>(kind: Kind<S>, site: Site) -> Fields<S> {
     Fields {
         kind,
         node: site.node.map(|n| n.0),
@@ -180,7 +306,7 @@ fn write_trace<T: Serialize>(
 impl Config {
     pub fn save(&self, program: &Program, trace: &Trace) -> Result<(), String> {
         self.save_rows(trace.events().len(), trace.incomplete(), |i| {
-            row(program, trace.events()[i])
+            row(program, &trace.events()[i])
         })
     }
     pub fn save_rows<T: Serialize>(
@@ -223,6 +349,15 @@ mod tests {
         }
     }
     #[test]
+    fn database_results_are_dynamic_trace_rows() {
+        let stmt = r#"{"event":"db-statement","index":0,"sql_sha256":null,"completed":false,"parameters":0,"changed_rows":0,"rows":0,"cells":0,"result_bytes":0,"node":7,"file":1,"start":4,"end":10}"#;
+        let txn = r#"{"event":"db-transaction","requested_statements":1,"transaction":"not-started","failure":null,"rollback_failure":null,"node":7,"file":1,"start":4,"end":10}"#;
+        for row in [stmt, txn] {
+            let fields: Fields<String> = serde_json::from_str(row).unwrap();
+            assert!(!fields.is_control_flow());
+        }
+    }
+    #[test]
     fn trace_writer_reports_partial_writes_and_flush_failures() {
         let program = crate::compile_to_ir("fn main()->void {}").unwrap();
         let (_, trace) = crate::ir_executor::run_with_trace(&program, 2);
@@ -232,7 +367,7 @@ mod tests {
                 trace.events().len(),
                 trace.incomplete(),
                 1024,
-                |i| row(&program, trace.events()[i]),
+                |i| row(&program, &trace.events()[i]),
             )
             .unwrap_err();
             assert_eq!(err.to_string(), expected);

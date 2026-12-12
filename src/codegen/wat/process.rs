@@ -1,5 +1,5 @@
 use super::ir::{Module, Origin};
-use crate::ir::{Type, TypeDefinition};
+use crate::ir::Type;
 use std::fmt::Write;
 mod report;
 pub(super) const IMPORT: &str = r#"
@@ -18,38 +18,8 @@ pub(super) fn support(m: &Module, s: &mut String) {
             .replace("@LIMIT@", &m.array_heap_limit.unwrap().to_string()),
     );
 }
-fn definition(m: &Module, id: usize) -> &TypeDefinition {
-    m.process_types.iter().find(|d| d.id.0 == id).unwrap()
-}
-fn size(m: &Module, ty: &Type) -> usize {
-    match ty {
-        Type::Named(id) => definition(m, id.0)
-            .fields
-            .iter()
-            .map(|f| size(m, &f.ty))
-            .sum(),
-        Type::Array { element, length } => size(m, element) * length,
-        _ => 8,
-    }
-}
-fn path(m: &Module, id: usize, names: &[&str]) -> (usize, Type) {
-    let mut offset = 0;
-    let mut ty = Type::Named(crate::ir::TypeId(id));
-    for name in names {
-        let Type::Named(id) = ty else { unreachable!() };
-        let d = definition(m, id.0);
-        let f = d.fields.iter().find(|f| f.name == *name).unwrap();
-        offset += d
-            .fields
-            .iter()
-            .take_while(|p| p.name != *name)
-            .map(|f| size(m, &f.ty))
-            .sum::<usize>();
-        ty = f.ty.clone();
-    }
-    (offset, ty)
-}
-fn text(value: &str, s: &mut String) {
+use super::host_values::{definition, path, size};
+pub(super) fn text(value: &str, s: &mut String) {
     for b in value.bytes() {
         writeln!(s, "    (call $write_error_byte (i32.const {b}))").unwrap();
     }
@@ -82,7 +52,7 @@ pub(super) fn located(
     )
     .unwrap();
     text("cerune-process-abi-v1 status=", s);
-    s.push_str("    (call $cerune_process_error_number (i64.extend_i32_u (local.get $status)))\n");
+    s.push_str("    (call $cerune_error_number (i64.extend_i32_u (local.get $status)))\n");
     text(
         &format!(
             " node={}{} bytes={}..{}\n",
@@ -145,7 +115,7 @@ pub(super) fn located(
         "      (local.set $index (i64.add (local.get $index) (i64.const 1))) (br $arguments)))\n",
     );
     checked(
-        "(call $cerune_process_send (i32.const 2) (i64.const 0) (call $cerune_array_length (local.get $input)) (i32.add (local.get $input) (i32.const 56)) (i32.const 8))",
+        "(call $cerune_process_send (i32.const 2) (i64.const 0) (call $cerune_array_length (local.get $input)) (call $cerune_array_element_address (local.get $input) (i64.const 0)) (i32.const 8))",
         name,
         0,
         s,

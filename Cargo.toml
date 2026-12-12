@@ -70,10 +70,16 @@ path = "experiments/subprocess/linux_backend.rs"
 name = "subprocess_native_abi"
 path = "experiments/subprocess/native_abi/emit.rs"
 
+[[example]]
+name = "sqlite_native_abi"
+path = "experiments/sqlite/native_abi.rs"
+
 [dependencies]
+rusqlite = { version = "0.43", optional = true, default-features = false, features = ["bundled", "hooks", "limits"] }
 toml = { version = "1.1", default-features = false, features = ["std", "parse", "serde"] }
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
+semver = { version = "1", features = ["serde"] }
 sha2 = "0.11"
 goblin = { version = "0.10.7", default-features = false, features = ["std", "elf32", "elf64", "pe64", "endian_fd"] }
 sashimi-assembler = { git = "https://github.com/Cerune-Lang/SASHIMI.git", rev = "06b9737451d9492e59d498f5b1d290461dc12e43" }
@@ -84,14 +90,22 @@ inherits = "release"
 lto = "thin"
 
 [target.'cfg(any(unix, windows))'.dependencies]
+url = "2.5"
+socket2 = "0.6"
 tempfile = "3"
-cap-std = { version = "3.4", default-features = false }
-cap-fs-ext = { version = "3.4", default-features = false, features = ["std"] }
+cap-std = { version = "4.0", default-features = false }
+cap-fs-ext = { version = "4.0", default-features = false, features = ["std"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [features]
+sqlite = ["dep:rusqlite"]
 process-c-abi = []
+sqlite-c-abi = ["sqlite"]
+tcp-c-abi = []

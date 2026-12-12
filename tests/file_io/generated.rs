@@ -486,8 +486,63 @@ fn little_endian_fields(route: Route) {
     fs::remove_dir_all(dir).unwrap();
 }
 
+fn push_into_file_reservation(route: Route) {
+    let p = hir(include_str!("../../examples/files/fill_reserved.ceru"));
+    let emitted = route.emit(&p, Default::default());
+    let Some((dir, exe)) = route.build(&emitted, "-O2", &[]) else {
+        return;
+    };
+    for (input, expected) in [
+        (&[][..], "item\ntrue\nitem\ntrue\n2\n2\n[7, 7]\n[]\n"),
+        (
+            &[0xff][..],
+            "item\ntrue\nitem\nfalse\n2\n2\n[255, 7]\n[255]\n",
+        ),
+        (
+            &[0, 1][..],
+            "item\nfalse\nitem\nfalse\n2\n2\n[0, 1]\n[0, 1]\n",
+        ),
+    ] {
+        fs::write(dir.join("input.bin"), input).unwrap();
+        let out = connected(&dir, &exe, &dir);
+        compare(&p, &out, &dir);
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn short_read_capacity(route: Route) {
+    let mut p = hir(super::GROW_AFTER_SHORT_READ);
+    p.array_heap_limit = 56;
+    let emitted = route.emit(&p, Default::default());
+    let Some((dir, exe)) = route.build(&emitted, "-O2", &[]) else {
+        return;
+    };
+    for (bytes, expected) in [
+        (&[][..], "0\n4\n0\n[]\n[]\n0\n6\ntrue\n[7]\n[]\n"),
+        (
+            &[255][..],
+            "1\n4\n1\n[0]\n[255]\n1\n6\ntrue\n[0, 7]\n[255]\n",
+        ),
+    ] {
+        fs::write(dir.join("input.bin"), bytes).unwrap();
+        let out = connected(&dir, &exe, &dir);
+        compare(&p, &out, &dir);
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 macro_rules! cases {
     ($route:expr) => {
+        #[test]
+        fn push_into_file_reservation() {
+            super::push_into_file_reservation($route);
+        }
+        #[test]
+        fn short_read_capacity() {
+            super::short_read_capacity($route);
+        }
         #[test]
         fn little_endian_fields() {
             super::little_endian_fields($route);

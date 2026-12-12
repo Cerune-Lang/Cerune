@@ -1,4 +1,5 @@
-use crate::project::testing::Case;
+use crate::project::tcp_fixture::TcpFixture;
+use crate::project::testing::{Case, SqliteFixture};
 use cerune_lang::codegen::x86_64::Target;
 use serde_json::{Value, json};
 use std::{
@@ -50,10 +51,22 @@ pub(super) fn candidate(
         &exe,
         scratch.path(),
         manifest,
-        &case.args,
-        &case.stdin,
-        &case.expect.stdout,
+        Invocation {
+            args: &case.args,
+            stdin: &case.stdin,
+            expected_stdout: &case.expect.stdout,
+            sqlite: case.sqlite.as_ref(),
+            tcp: case.tcp.as_ref(),
+        },
     )
+}
+
+pub(in crate::project::release) struct Invocation<'a> {
+    pub args: &'a [String],
+    pub stdin: &'a str,
+    pub expected_stdout: &'a str,
+    pub sqlite: Option<&'a SqliteFixture>,
+    pub tcp: Option<&'a TcpFixture>,
 }
 
 /// Execute at the supplied location, including when testing an extracted release.
@@ -61,10 +74,15 @@ pub(in crate::project::release) fn replay(
     exe: &std::path::Path,
     directory: &std::path::Path,
     manifest: &Value,
-    args: &[String],
-    stdin: &str,
-    expected_stdout: &str,
+    invocation: Invocation<'_>,
 ) -> Result<Value, String> {
+    let Invocation {
+        args,
+        stdin,
+        expected_stdout,
+        sqlite,
+        tcp,
+    } = invocation;
     let mut input = tempfile::tempfile().map_err(|e| e.to_string())?;
     input
         .write_all(stdin.as_bytes())
@@ -72,9 +90,34 @@ pub(in crate::project::release) fn replay(
         .map_err(|e| e.to_string())?;
     let mut cmd = Command::new(exe);
     // With runtime options enabled, a leading marker in user argv must stay a program argument.
-    if args.first().is_some_and(|s| s == "--cerune-runtime-v1")
+    let database = sqlite.map(SqliteFixture::prepare).transpose()?;
+    let tcp_config;
+    let mut peer = None;
+    if sqlite.is_some() || tcp.is_some() {
+        cmd.arg("--cerune-runtime-v1");
+        if let Some(db) = &database {
+            if manifest.get("db_runtime").is_none() {
+                return Err("candidate requires the SQLite runtime for its test fixture".into());
+            }
+            cmd.arg("--db-config").arg(db.config_path());
+        }
+        if let Some(tcp) = tcp {
+            if manifest.get("tcp_runtime").is_none() {
+                return Err("candidate requires the TCP runtime for its test peer".into());
+            }
+            let started = tcp.start()?;
+            tcp_config = tempfile::NamedTempFile::new().map_err(|e| e.to_string())?;
+            serde_json::to_writer(tcp_config.as_file(), &tcp.config(&started))
+                .map_err(|e| e.to_string())?;
+            cmd.arg("--tcp-config").arg(tcp_config.path());
+            peer = Some(started);
+        }
+        cmd.arg("--");
+    } else if args.first().is_some_and(|s| s == "--cerune-runtime-v1")
         && (manifest["file_connection"]["enabled"] == true
-            || manifest.get("process_runtime").is_some())
+            || manifest.get("process_runtime").is_some()
+            || manifest.get("db_runtime").is_some()
+            || manifest.get("tcp_runtime").is_some())
     {
         cmd.args(["--cerune-runtime-v1", "--"]);
     }
@@ -124,5 +167,18 @@ pub(in crate::project::release) fn replay(
         let _ = child.kill();
         let _ = child.wait();
     }
-    outcome
+    let exchange = peer.map(|peer| peer.finish()).transpose();
+    match (outcome, exchange) {
+        (Err(run), Err(peer)) => Err(format!("{run}\n{peer}")),
+        (Ok(_), Err(peer)) => Err(peer),
+        (Ok(mut observed), Ok(_)) => {
+            if let (Some(fixture), Some(db)) = (sqlite, database)
+                && let Some(hash) = fixture.check_rows(&db)?
+            {
+                observed["sqlite_rows_sha256"] = json!(hash);
+            }
+            Ok(observed)
+        }
+        (Err(error), _) => Err(error),
+    }
 }

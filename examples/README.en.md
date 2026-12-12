@@ -9,7 +9,7 @@ Normal examples are the `.ceru` files in this directory.
 | This directory | Standalone programs; included in the batch runner |
 | [Project entries](../docs/design/project-core.en.md) | List a product and its test, then call a shared function from either entry |
 | [Copy a permitted file](project_permissions/Cerune.toml) | Review the read and create names, copy a UTF-8 file, and print its byte count. [Run the example](../docs/design/project-core.en.md#check-which-files-and-child-processes-an-application-can-use) |
-| [Import a local project](project_dependencies/Cerune.toml) | Test `pkg:units::degrees` on four routes and verify `68` again after extracting the native distribution. [Use a pinned Git commit](project_dependencies/Cerune.git.toml). |
+| [Import a local project](project_dependencies/Cerune.toml) | Test `pkg:units::degrees` on four routes and verify `68` again after extracting the native distribution. [Select a version range](project_dependencies/Cerune.catalog.toml) or [use a pinned Git commit](project_dependencies/Cerune.git.toml). |
 | [Temperature library](project_library/Cerune.toml) | Check the `degrees` library and run `weather` to convert 20 °C to 68 °F. |
 | [Test routes and run order](project/Cerune.matrix.toml) | Check counter overflow on SSA and HIR and the argument `-2` on the VM. |
 | [Line byte count and release plan](project_line_size/Cerune.release.toml) | Feed `桜\r\n` to `line-size` and count five bytes including the line ending. [Read the plan](../docs/design/project-core.en.md) |
@@ -25,9 +25,19 @@ Normal examples are the `.ceru` files in this directory.
 | [stdin](stdin/README.en.md) | Actual stdin lines/blank lines/EOF, prompt flush, UTF-8 byte counts; compared across routes |
 | [io_protocol](io_protocol/README.en.md) | Output/evaluation order, explicit flush, and scripted input; distinguish EOF, empty lines, and failure (no stdin) |
 | [ir_stages](ir_stages/README.en.md) | Execute short circuits, loops, and calls; observe HIR→MIR→LIR→Native lowering and target-specific ABI |
+| [network](network/README.en.md) | Read a greeting from a named TCP peer, send four bytes, and check the reply for early EOF |
 | [process_execution](process_execution/README.en.md) | Call an explicitly registered child; receive output, exit status, and failures as values and continue |
 | [process_results](process_results/README.en.md) | Construct subprocess result values; handle nonzero exit, partial output, cleanup, and copies. Does not launch a process |
 | [modules](modules/README.en.md) | Imports, single-file comparison, and expected failures |
+| [runtime_conversion.ceru](runtime_conversion.ceru) | Convert −1, 0, 255 and 256 to `u8` and identify out-of-range inputs |
+| [runtime_float.ceru](runtime_float.ceru) | Compare exact conversion, rounding and saturation, then handle precision loss and NaN |
+| [runtime_index.ceru](runtime_index.ceru) | Catch an out-of-bounds read, then update the array and inspect the original copy |
+| [runtime_boolean.ceru](runtime_boolean.ceru) | See when short-circuit evaluation skips a call and when the call reports division by zero |
+| [runtime_slice.ceru](runtime_slice.ceru) | Identify an invalid slice at the call site and an invalid index inside the function |
+| [runtime_assignment.ceru](runtime_assignment.ceru) | Trace the row, column and value in an assignment and see which step failed |
+| [runtime_conditions.ceru](runtime_conditions.ceru) | Trace short circuits and updates after `continue`, then catch division by zero |
+| [runtime_capture.ceru](runtime_capture.ceru) | Match a quotient or its failure reason and continue |
+| [runtime_arithmetic.ceru](runtime_arithmetic.ceru) | Compute a packet size, handle overflow and check a shift count |
 | [runtime_failures](runtime_failures/README.en.md) | Five expected stops: prior output and failing expressions |
 | [source_files](source_files/README.en.md) | Rust API examples: parse type/function files separately and compare origins; no imports |
 
@@ -128,6 +138,11 @@ Integer overflow stops execution; values never wrap. Convert explicitly with `i6
 | --- | --- | --- |
 | Dynamic array `[T]` | [copy.ceru](dynamic_arrays/copy.ceru), [nested.ceru](dynamic_arrays/nested.ceru), [repeat.ceru](dynamic_arrays/repeat.ceru) | Empty ranges, runtime repetition, independent copies, nesting, functions, enums, iteration |
 | Fixed array `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru), [bubble_sort.ceru](bubble_sort.ceru) | indexing, element updates, and independent copies |
+| SQL values and rows | [sqlite_values.ceru](sqlite_values.ceru) | Build the five parameters for an SQL statement and match null, integer, real, text and blob values |
+| SQLite SELECT | [query.ceru](sqlite/query.ceru) | Bind five values and read the returned row in IR, MIR, SSA, the VM, generated C, LLVM, QBE, WAT, or Native. [Connection settings](../docs/design/sqlite.en.md) |
+| Count tables in a selected DB | [table_count.ceru](sqlite/app/table_count.ceru) | A registered application runs a read-only query with permissions reviewed in `project plan`. [Run by name](../docs/design/sqlite.en.md#run-a-registered-application-by-name) |
+| Save a four-byte TCP packet to SQLite | [tcp_blob.ceru](sqlite/app/tcp_blob.ceru) | Insert the bytes from `peer` into `packets(payload BLOB)` and echo them after commit |
+| Check the packet before storing it | [checked_packet.ceru](sqlite/app/checked_packet.ceru) | Select `packet-store` in `Cerune.locked.toml` to accept only packets ending in CR and LF. [Try it](../docs/design/sqlite.en.md#check-the-last-two-bytes-before-storing-a-packet) |
 | Product `type Point { ... }` | [product-point.ceru](product-point.ceru), [product_arrays.ceru](product_arrays.ceru) | fields, defaults, and arrays of products |
 | Nested arrays and products | [function_values.ceru](function_values.ceru), [u64_values.ceru](u64_values.ceru), [string_lookup.ceru](string_lookup.ceru) | combining numbers or strings and passing values to functions |
 | Fixed capacity and used length | [bounded_sequence.ceru](bounded_sequence.ceru) | Empty/full/invalid lengths; a capacity-four value, not a dynamic array |
@@ -145,6 +160,7 @@ Integer overflow stops execution; values never wrap. Convert explicitly with `i6
 | [sum_lookup.ceru](sum_lookup.ceru) | `enum Lookup`: found string/u64 payload or a missing entry |
 | [sum_divide.ceru](sum_divide.ceru) | `enum Division`: success/zero-divisor/overflow values allow processing to continue |
 | [sum_values.ceru](sum_values.ceru) | Array/product payloads, copies, construction order, reassignment inside an arm |
+| [option_result.ceru](modules/option_result.ceru) | Read the first element as an `Option<T>`, convert to `Result<T, string>`, and print `42` or `empty` |
 | [modules/sum_lookup.ceru](modules/sum_lookup.ceru) | Imported public enum, construction, exhaustive branching |
 | [match_values.ceru](match_values.ceru) | Match results, guards, type arguments, constant array lengths |
 | [match_guards.ceru](match_guards.ceru) | One subject evaluation, ordered/skipped guards, independent copies, continue/break |

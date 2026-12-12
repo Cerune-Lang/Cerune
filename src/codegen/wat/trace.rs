@@ -8,6 +8,7 @@ use std::{
 pub(super) struct WatText {
     text: String,
     rows: Option<RowTable>,
+    db_sites: std::collections::BTreeMap<(usize, usize, usize, usize), (usize, Origin)>,
 }
 impl Deref for WatText {
     type Target = String;
@@ -24,8 +25,28 @@ impl WatText {
     pub fn new(enabled: bool) -> Self {
         Self {
             text: String::new(),
+            db_sites: Default::default(),
             rows: enabled.then(RowTable::default),
         }
+    }
+    pub fn db_site(&mut self, origin: Origin) -> usize {
+        let next = self.db_sites.len() + 1;
+        self.db_sites
+            .entry((
+                origin.node_id.0,
+                origin.span.source_id().index(),
+                origin.span.start(),
+                origin.span.end(),
+            ))
+            .or_insert((next, origin))
+            .0
+    }
+    pub fn take_db_sites(&mut self) -> Vec<(usize, Origin)> {
+        let mut sites = std::mem::take(&mut self.db_sites)
+            .into_values()
+            .collect::<Vec<_>>();
+        sites.sort_by_key(|s| s.0);
+        sites
     }
     pub fn tracing(&self) -> bool {
         self.rows.is_some()

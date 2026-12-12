@@ -1,3 +1,12 @@
+#ifndef CERUNE_HAS_DATABASE_CONFIG
+#define CERUNE_HAS_DATABASE_CONFIG 0
+#endif
+#ifndef CERUNE_HAS_DATABASE_TRACE
+#define CERUNE_HAS_DATABASE_TRACE 0
+#endif
+#ifndef CERUNE_HAS_TCP_TRACE
+#define CERUNE_HAS_TCP_TRACE 0
+#endif
 /* Trace settings belong to the leading runtime marker, never to program arguments. */
 static int cerune_trace_limit(const cerune_trace_char *s, size_t *value) {
     size_t n = 0;
@@ -20,12 +29,28 @@ static int cerune_trace_option(const cerune_trace_char *s) {
 static int cerune_trace_configure(int *argc, cerune_trace_char **argv) {
     if (*argc < 2 || cerune_trace_cmp(argv[1], CERUNE_TRACE_TEXT("--cerune-runtime-v1"))) return 1;
     int i = 2, seen = 0, kept = 2;
-    for (; i < *argc && cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--")); i += 2) {
+    while (i < *argc && cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--"))) {
+        if (CERUNE_HAS_DATABASE_TRACE && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--trace-db"))) {
+            if (seen & 8) return 0;
+            seen |= 8;
+            cerune_trace_database_enabled = 1;
+            ++i;
+            continue;
+        }
+        if (CERUNE_HAS_TCP_TRACE && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--trace-tcp"))) {
+            if (seen & 16) return 0;
+            seen |= 16;
+            cerune_trace_tcp_enabled = 1;
+            ++i;
+            continue;
+        }
         int option = cerune_trace_option(argv[i]);
         if (i + 1 >= *argc || !argv[i+1][0] || (argv[i+1][0] == '-' && argv[i+1][1] == '-')) return 0;
         if (option == 0) {
             if (!(CERUNE_HAS_FILE_ROOT && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--file-root"))) &&
-                !(CERUNE_HAS_PROCESS_CONFIG && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--process-config")))) return 0;
+                !(CERUNE_HAS_DATABASE_CONFIG && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--db-config"))) &&
+                !(CERUNE_HAS_PROCESS_CONFIG && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--process-config"))) &&
+                !(CERUNE_HAS_TCP_CONFIG && !cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--tcp-config")))) return 0;
             argv[kept++] = argv[i];
             argv[kept++] = argv[i+1];
         } else {
@@ -36,9 +61,10 @@ static int cerune_trace_configure(int *argc, cerune_trace_char **argv) {
             if (option == 4 && (!cerune_trace_limit(argv[i+1], &cerune_trace_bytes) ||
                 cerune_trace_bytes < sizeof(CERUNE_TRACE_END("allocation-failed")) - 1)) return 0;
         }
+        i += 2;
     }
     if (i == *argc || (seen && !(seen & 1))) return 0;
-    if (!CERUNE_HAS_FILE_ROOT && !CERUNE_HAS_PROCESS_CONFIG) kept = 1;
+    if (!CERUNE_HAS_FILE_ROOT && !CERUNE_HAS_PROCESS_CONFIG && !CERUNE_HAS_DATABASE_CONFIG && !CERUNE_HAS_TCP_CONFIG) kept = 1;
     else argv[kept++] = argv[i];
     ++i;
     while (i < *argc) argv[kept++] = argv[i++];

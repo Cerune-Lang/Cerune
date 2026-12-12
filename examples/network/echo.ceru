@@ -1,0 +1,27 @@
+import "std:net::tcp" as tcp;
+
+// The peer sends one greeting byte and waits for our reply.
+fn exchange() -> void {
+    greeting: = tcp::receive("echo", 100u64);
+    print(greeting.bytes);
+    if (greeting.status != tcp::Status::Ok {}) { print(greeting.status); return; }
+    if greeting.transferred != 1u64 { print("missing greeting"); return; }
+
+    sent: = tcp::send("echo", array_copy([0u8, 255u8, 13u8, 10u8]));
+    if (sent.status != tcp::Status::Ok {}) { print(sent.status); return; }
+
+    reply: = tcp::receive_exact("echo", 4u64);
+    print(reply.bytes);
+    print(reply.transferred);
+    print(reply.eof);
+    if (reply.status != tcp::Status::Ok {}) { print(reply.status); }
+}
+
+fn main() -> void {
+    opened: = tcp::connect("echo");
+    if (opened.status == tcp::Status::Ok {}) {
+        exchange();
+        closed: = tcp::disconnect("echo");
+        print(closed.status);
+    } else { print(opened.status); }
+}

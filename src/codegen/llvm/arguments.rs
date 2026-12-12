@@ -5,7 +5,9 @@ use super::{
 use std::fmt::Write;
 
 pub(super) fn used(module: &Module) -> bool {
-    super::process::used(module)
+    !module.database_element_widths.is_empty()
+        || module.has_tcp
+        || super::process::used(module)
         || super::files::used(module)
         || module
             .instructions
@@ -398,8 +400,11 @@ pub(super) fn emit_entry(module: &Module, with_trace: bool, out: &mut String) {
     }
     let windows = module.target.expect("arguments target") == Target::X86_64PcWindowsMsvc;
     out.push_str(if windows { WINDOWS } else { LINUX });
-    let entry = if super::process::used(module) {
-        super::process::entry::adapt(ENTRY, super::files::used(module))
+    let entry = if super::process::used(module)
+        || module.has_tcp
+        || !module.database_element_widths.is_empty()
+    {
+        super::process::entry::adapt(ENTRY, module)
     } else if super::files::used(module) {
         super::files::entry::adapt(ENTRY)
     } else {

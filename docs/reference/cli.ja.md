@@ -47,6 +47,9 @@ cerune project build native <name> --manifest <path> [--profile <name>] (--plan 
 cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]
 cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
 cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
+cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>
+cerune project fetch --allow-registry <https-catalog-url> --package <name> --require <range> --curl <curl-path> [--ca-file <pem>] -o <new-package>
+cerune project catalog --allow-read <package-directory> -o <new-catalog> <package-file>...
 cerune project list --manifest <path> [--json]
 cerune project check --manifest <path> --allow-read <project-directory> [--json]
 cerune project matrix plan --manifest <path> --tests <path> --matrix <path> [--json]
@@ -66,10 +69,10 @@ cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-asm <file> [--with-trace] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] --target <triple> [--annotate-origins] -o <output.o>
 cerune emit-bytecode <file> [-o <output.cebc>]
-cerune run <file> [--trace <new-file>] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-ir <file> [--trace <new-file>] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-mir <file> [--ssa] [--trace <new-file>] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
-cerune run-vm <file> [--trace <new-file>] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
+cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
+cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
+cerune run-mir <file> [--ssa] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
+cerune run-vm <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--diagnostic-format runtime-v1]
 cerune --version
 ```
 
@@ -207,6 +210,10 @@ clang -std=c11 -O2 factorial.c -o factorial
 ```
 
 Windowsでは生成した実行ファイルを `.\factorial.exe` で起動します。記録先は実行時の作業ディレクトリから指定します。上の件数・バイト上限と `--file-root`・`--process-config` は、利用する接続に応じて同じ専用マーカー内に書けます。`--` の後ろはプログラムの引数です。記録先の新規作成は実行後に行います。先にプログラムが同名のファイルを作った場合はその内容を保ち、標準エラーに保存失敗を表示します。
+
+`--trace-tcp` を加えると、TCP操作ごとの要求数・転送数・EOF・結果と呼出し位置を保存します。`--trace-db` と併用できます。[受信と返信の記録例](../design/tcp-client.ja.md#通信の順序とソース位置を読む)
+
+SQLiteの文とトランザクションも記録する場合は、生成C・LLVM・QBE・Nativeの起動例で `--trace <新しいファイル>` に `--trace-db --db-config db.json` を加えます。[DBの設定と記録例](../design/sqlite.ja.md#複数回のsql呼出しを実行順に読む)
 
 ### 生成LLVMで同じ実行を記録する
 

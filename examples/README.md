@@ -9,7 +9,7 @@
 | このディレクトリ | 一括実行できるプログラム |
 | [プロジェクトの入口](../docs/design/project-core.ja.md) | 製品とテストの入口を一覧にして、同じ関数を2つのプログラムから呼ぶ |
 | [許可したファイルをコピーする](project_permissions/Cerune.toml) | 読取りと新規作成の名前を確認してから、UTF-8 ファイルをコピーしてバイト数を表示する。[実行手順](../docs/design/project-core.ja.md#アプリが使うファイルと子プロセスを確認する) |
-| [別プロジェクトのライブラリを使う](project_dependencies/Cerune.toml) | `pkg:units::degrees` の温度変換を4経路でテストし、Native 配布物の展開後も `68` を確認する。 [Git の固定コミットを使う例](project_dependencies/Cerune.git.toml)。 |
+| [別プロジェクトのライブラリを使う](project_dependencies/Cerune.toml) | `pkg:units::degrees` の温度変換を4経路でテストし、Native 配布物の展開後も `68` を確認する。 [版の範囲から選ぶ例](project_dependencies/Cerune.catalog.toml)・[Git の固定コミットを使う例](project_dependencies/Cerune.git.toml)。 |
 | [温度変換ライブラリ](project_library/Cerune.toml) | `degrees` を検査し、アプリ `weather` から呼び出して摂氏20度を華氏68度に換算する。 |
 | [テストする経路と順番](project/Cerune.matrix.toml) | カウンタの桁あふれを SSA と HIR で、引数 `-2` を VM で試す。 |
 | [行のバイト数と配布計画](project_line_size/Cerune.release.toml) | `line-size` に `桜\r\n` を渡し、改行を含む5バイトを数える。[計画の読み方](../docs/design/project-core.ja.md) |
@@ -25,9 +25,19 @@
 | [stdin](stdin/README.md) | 実stdinの行・空行・EOF、promptのflush、UTF-8バイト数。全経路で比較 |
 | [io_protocol](io_protocol/README.md) | 出力と評価順、明示flush、入力値での操作分岐。EOF・空行・失敗を区別（標準入力は未使用） |
 | [ir_stages](ir_stages/README.md) | 短絡・loop・関数呼出しを実行し、HIR→MIR→LIR→Nativeの変換とtarget別ABIを観測 |
+| [network](network/README.md) | 名前で登録したTCPサーバーと挨拶を交わし、4バイトの返信と途中のEOFを読む |
 | [process_execution](process_execution/README.md) | 明示登録した子を呼び、出力・終了・失敗を値として受け取って継続 |
 | [process_results](process_results/README.md) | 子プロセスの結果型を構築し、非0終了・部分出力・後始末・コピーを処理。実際の起動はしない |
 | [modules](modules/README.md) | import、単一ファイル版との比較、意図した停止 |
+| [runtime_conversion.ceru](runtime_conversion.ceru) | −1、0、255、256 を `u8` に変換し、範囲外の値を判別する |
+| [runtime_float.ceru](runtime_float.ceru) | 正確な変換・丸め・飽和を比較し、精度の損失や NaN を受け取る |
+| [runtime_index.ceru](runtime_index.ceru) | 範囲外の読み取りを捕捉し、動的配列を更新してコピー元と見比べる |
+| [runtime_boolean.ceru](runtime_boolean.ceru) | 短絡評価で省かれた呼出しと、実行してゼロ除算になった呼出しを出力で確かめる |
+| [runtime_slice.ceru](runtime_slice.ceru) | 関数へ渡す範囲の誤りと、関数内で読む添字の誤りを見分ける |
+| [runtime_assignment.ceru](runtime_assignment.ceru) | 配列に代入するとき、行・列・右辺のどこまで実行したかを表示で確かめる |
+| [runtime_conditions.ceru](runtime_conditions.ceru) | 短絡評価と `continue` 後の更新を追い、ゼロ除算を受け取る |
+| [runtime_capture.ceru](runtime_capture.ceru) | 除算の成功値または停止理由を受け取り、処理を続ける |
+| [runtime_arithmetic.ceru](runtime_arithmetic.ceru) | パケットのサイズを計算し、桁あふれと不正なシフト量を判別する |
 | [runtime_failures](runtime_failures/README.md) | 停止前の出力と失敗する式を追う5例 |
 | [source_files](source_files/README.md) | 型・関数のファイルを別々に解析し、出自を比較するRust API例。importは使わない |
 
@@ -127,6 +137,11 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | 型の形 | サンプル | 確認すること |
 | --- | --- | --- |
 | 動的配列 `[T]` | [copy.ceru](dynamic_arrays/copy.ceru)、[nested.ceru](dynamic_arrays/nested.ceru) | 空範囲、独立コピー、入れ子・関数・enum・反復。[repeat](dynamic_arrays/repeat.ceru)は実行時の個数から作成 |
+| SQL の値と行 | [sqlite_values.ceru](sqlite_values.ceru) | SQL 文の5個のプレースホルダーに渡す NULL・整数・実数・文字列・バイト列を作り、型ごとに取り出す |
+| SQLite で SELECT | [query.ceru](sqlite/query.ceru) | 5種類の値をバインドし、返された行を読む。同じ例を IR・MIR・SSA・VM、生成 C・LLVM・QBE・WAT、Native で実行できる。[接続設定](../docs/design/sqlite.ja.md) |
+| DB のテーブル数 | [table_count.ceru](sqlite/app/table_count.ceru) | 登録アプリの計画で読取りの申告を確認し、起動時に選んだ DB のテーブル数を表示する。[名前で実行する手順](../docs/design/sqlite.ja.md#登録したアプリを名前で実行する) |
+| TCPで受け取った4バイトをSQLiteに保存 | [tcp_blob.ceru](sqlite/app/tcp_blob.ceru) | `peer` から届いたバイト列を `packets(payload BLOB)` に保存し、コミット後に同じ4バイトを返信する |
+| 保存前の形式検査 | [checked_packet.ceru](sqlite/app/checked_packet.ceru) | `Cerune.locked.toml` で `packet-store` を選び、末尾が CR・LF のときだけ保存する。[試し方](../docs/design/sqlite.ja.md#保存前に4バイトの末尾を検査する) |
 | 固定長配列 `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru)、[bubble_sort.ceru](bubble_sort.ceru) | 添字、要素の更新、コピー後の独立性 |
 | 構造体 `type Point { ... }` | [product-point.ceru](product-point.ceru)、[product_arrays.ceru](product_arrays.ceru) | フィールド・既定値と、構造体を要素にする配列 |
 | 入れ子の配列・構造体 | [function_values.ceru](function_values.ceru)、[u64_values.ceru](u64_values.ceru)、[string_lookup.ceru](string_lookup.ceru) | 数値や文字列を組み合わせ、関数へ値として渡す |
@@ -145,6 +160,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [sum_lookup.ceru](sum_lookup.ceru) | `enum Lookup`：文字列とu64を持つ成功、値を持たない未登録 |
 | [sum_divide.ceru](sum_divide.ceru) | `enum Division`：成功値・ゼロ除算・範囲外を値で返して処理を続ける |
 | [sum_values.ceru](sum_values.ceru) | 配列・構造体を持つ選択肢、コピー、構築順と分岐内の再代入 |
+| [option_result.ceru](modules/option_result.ceru) | 配列の先頭を `Option<T>` で返す。`Result<T, string>` に変換し、値があれば `42`、空なら `empty` を表示 |
 | [modules/sum_lookup.ceru](modules/sum_lookup.ceru) | 公開enumのimport・構築・網羅的な分岐 |
 | [match_values.ceru](match_values.ceru) | match式の戻り値、ガード、型引数、定数で配列長を決める |
 | [match_guards.ceru](match_guards.ceru) | 対象を一度評価、ガードの順と省略、コピーの独立性、continue・break |

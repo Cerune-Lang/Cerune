@@ -15,16 +15,7 @@ impl Lowerer {
         }
     }
     fn element_width(&self, ty: &Type) -> u64 {
-        match ty {
-            Type::DynamicArray { .. } | Type::String => 16,
-            Type::Array { element, length } => self.element_width(element) * *length as u64,
-            Type::Named(id) => self.types[id.0]
-                .fields
-                .iter()
-                .map(|f| self.element_width(&f.ty))
-                .sum(),
-            _ => 8,
-        }
+        super::super::element_width(&self.types, ty)
     }
     pub(super) fn length(&mut self, array: Expr) -> Expr {
         let span = array.span;
@@ -112,6 +103,48 @@ impl Lowerer {
             },
             span,
         ));
+    }
+    pub(super) fn try_push(
+        &mut self,
+        source: Expr,
+        item: Expr,
+        span: Span,
+        out: &mut Vec<Statement>,
+    ) -> Expr {
+        // Captures in ownership helpers borrow the original variable's array storage.
+        let array = self.bind_read(source, out);
+        let item = self.read(item, out);
+        let a = self.var(&array);
+        let length = self.length(a);
+        let a = self.var(&array);
+        let capacity = self.expr(
+            Type::Integer(IntegerType::I64),
+            ExprKind::ArrayCapacity { value: Box::new(a) },
+            span,
+        );
+        let fits = self.binary(Type::Bool, BinaryOp::Less, length, capacity, span);
+        let fits = self.bind(fits, false, out);
+        let mut write = Vec::new();
+        let mut input = self.copy(&item.value);
+        input.span = span;
+        let value = self.copy_owned(input, &mut write);
+        let a = self.var(&array);
+        write.push(self.stmt(StatementKind::ArrayOpenSlot { value: a }, span));
+        let a = self.var(&array);
+        write.push(self.stmt(StatementKind::ArrayInitialize { array: a, value }, span));
+        let condition = self.var(&fits);
+        out.push(self.stmt(
+            StatementKind::If {
+                condition,
+                then_body: write,
+                else_body: vec![],
+            },
+            span,
+        ));
+        if item.owned {
+            self.manage(item.value, false, out);
+        }
+        self.var(&fits)
     }
     pub(super) fn repeat(
         &mut self,

@@ -55,6 +55,13 @@ fn render_message(error: &VmError) -> String {
         VmErrorKind::CallDepth(failure) => failure.to_string(),
         VmErrorKind::Arguments(failure) => failure.to_string(),
         VmErrorKind::Files(failure) => failure.to_string(),
+        VmErrorKind::DatabaseUnconfigured => {
+            "db.run requires an explicit database connection".into()
+        }
+        VmErrorKind::InvalidDatabaseOperation => {
+            "invalid database operation or missing source origin".into()
+        }
+        VmErrorKind::InvalidTcpOperation => "invalid TCP operation or missing source origin".into(),
         VmErrorKind::InvalidProcessOperation => {
             "invalid process operation or missing source origin".into()
         }

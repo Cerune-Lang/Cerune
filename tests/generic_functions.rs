@@ -301,3 +301,749 @@ fn defaults_keep_recursive_generic_calls() {
     assert_eq!(run_vm("type Box { value:i64=make::<i64>(), marker:bool } fn make<T>()->i64{return (Box{value:7,marker:true}).value;} print(make::<i64>());").unwrap(), "7\n");
     assert_eq!(run_vm("type Box { value:i64=make::<i64>(), marker:bool } fn make<T>()->i64{v:Box=Box{value:7,marker:true};return (Box{..v,marker:false}).value;} print(make::<i64>());").unwrap(), "7\n");
 }
+
+#[test]
+fn generic_enums_reuse_concrete_types_and_keep_use_sites() {
+    let source = r#"
+        const N: i64 = 2;
+        enum Maybe<T> { None, Some { value: T } }
+        fn wrap<T>(v: T) -> Maybe<T> { return Maybe::<T>::Some { value: v }; }
+        a: Maybe<[i64; N]> = wrap::<[i64; 2]>([3, 5]);
+        b: Maybe<[i64; 2]> = Maybe::<[i64; N]>::None {};
+        nested: Maybe<Maybe<[i64; 2]>>=wrap::<Maybe<[i64; N]>>(a);
+        print(a == b);
+        print(nested == wrap::<Maybe<[i64; 2]>>(a));
+        print(8 >> 1);
+    "#;
+    let ir = compile_to_ir(source).unwrap();
+    assert_eq!(run_vm(source).unwrap(), "false\ntrue\n4\n");
+    assert_eq!(ir.type_definitions.len(), 2);
+    let ast = compile(source).unwrap();
+    let model = cerune_lang::semantic::analyze(&ast).unwrap();
+    for index in 0..3 {
+        let cerune_lang::ast::StmtKind::Binding {
+            type_spec: cerune_lang::ast::TypeSpec::Explicit(ty),
+            name,
+            ..
+        } = &ast.statement(index).kind
+        else {
+            panic!()
+        };
+        assert_eq!(model.resolve_type_ref(ty).unwrap(), model.bindings[name].ty);
+    }
+    for d in &ir.type_definitions {
+        let origin = d.generic_origin.as_ref().unwrap();
+        assert_eq!(origin.template, "Maybe");
+        assert!(
+            source[origin.definition.start()..origin.definition.end()].starts_with("enum Maybe<T>")
+        );
+        assert!(origin.calls.len() >= 3);
+        assert!(origin.calls.iter().all(|u| u.argument_spans.len() == 1));
+    }
+    let fmt = |s| cerune_lang::format::format(s, cerune_lang::format::LetStyle::Preserve).unwrap();
+    let formatted = fmt(source);
+    assert_eq!(fmt(&formatted), formatted);
+    assert_eq!(run_vm(&formatted).unwrap(), "false\ntrue\n4\n");
+}
+
+#[test]
+fn enum_type_arguments_and_patterns_are_checked_before_execution() {
+    let template = "enum Maybe<T> { None, Some { value: T } }";
+    for suffix in [
+        "enum Other<T> { A, A }",
+        "enum Other<T> { A { field:T, field:T } }",
+        "x: Maybe = Maybe::<i64>::None {};",
+        "x: Maybe<bool> = Maybe::<i64>::None {};",
+        "x: Maybe<i64, bool> = Maybe::<i64>::None {};",
+        "x: Maybe<Missing> = Maybe::<Missing>::None {};",
+        "x: Maybe<i64> = Maybe::None {};",
+        "x: Maybe<i64> = Maybe::<i64>::Some { value: true };",
+        "match Maybe::<i64>::None {} { Maybe::<i64>::None {} => {} }",
+        "x: Maybe<i64> = Maybe::<i64>::None {}; match x { Maybe::<bool>::None {} => {}, Maybe::<bool>::Some {value: _} => {} }",
+        "enum Loop<T> { More { value: Loop<[T]> } } fn f(x: Loop<i64>) -> void {}",
+    ] {
+        assert!(
+            compile_to_ir(&format!("{template} {suffix}")).is_err(),
+            "{suffix}"
+        );
+    }
+}
+
+#[test]
+fn formatting_keeps_enum_type_arguments_together_inside_match_arms() {
+    let source = include_str!("../examples/modules/option_result.ceru");
+    let formatted =
+        cerune_lang::format::format(source, cerune_lang::format::LetStyle::Preserve).unwrap();
+    assert!(formatted.contains("result::Result::<T, string>::Ok"));
+    assert!(formatted.contains("result::Result::<i64, string>::Err"));
+    assert_eq!(run_vm(&formatted).unwrap(), "42\nempty\n");
+}
+
+#[test]
+fn capture_returns_the_first_failed_operation_with_its_bytecode_origin() {
+    use cerune_lang::bytecode::{InstructionKind, InstructionOrigin};
+    let source = r#"import "std:runtime" as rt;
+// 雪
+fn checked(n: i8, d: i8) -> rt::result::Result<i8, rt::Stop> {
+    return rt::attempt::<i8>((n / d) % (n % d));
+}
+fn report(n: i8, d: i8) -> void {
+    match checked(n, d) {
+        rt::result::Result::<i8, rt::Stop>::Ok { value: v } => { print(v); },
+        rt::result::Result::<i8, rt::Stop>::Err { error: e } => {
+            print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+        },
+    }
+}
+report(8, 3); report(8, 0); report(-128, -1); report(8, 2); print("done");"#;
+    let program = compile_to_ir(source).unwrap();
+    let bytecode = cerune_lang::bytecode::lower(&program).unwrap();
+    let origin = |text: &str, division: bool| {
+        let pos = source.find(text).unwrap();
+        bytecode
+            .functions
+            .iter()
+            .flat_map(|f| &f.instructions)
+            .find_map(|i| {
+                let InstructionOrigin::Source { node_id, span } = i.origin else {
+                    return None;
+                };
+                if span.start() != pos || span.end() != pos + text.len() {
+                    return None;
+                }
+                if matches!(
+                    (&i.kind, division),
+                    (InstructionKind::Divide(_), true) | (InstructionKind::Remainder(_), false)
+                ) {
+                    Some(format!(
+                        "{}\n{}\n{}\n{}\n",
+                        node_id.0,
+                        span.source_id().index(),
+                        span.start(),
+                        span.end()
+                    ))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| panic!("missing bytecode origin for {text}"))
+    };
+    let division = origin("(n / d)", true);
+    let rem = origin("(n / d) % (n % d)", false);
+    let expected = format!(
+        "0\ndivision-by-zero\n{division}division-overflow\n{division}remainder-by-zero\n{rem}done\n"
+    );
+    let mir = cerune_lang::mir::lower(&program).unwrap();
+    let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+    assert_eq!(cerune_lang::ir_executor::run(&program).unwrap(), expected);
+    assert_eq!(cerune_lang::mir_executor::run(&mir).unwrap(), expected);
+    assert_eq!(cerune_lang::ssa_executor::run(&ssa).unwrap(), expected);
+    assert_eq!(cerune_lang::vm::run(&bytecode).unwrap(), expected);
+}
+
+#[test]
+fn unsupported_capture_is_rejected_and_user_attempt_keeps_normal_evaluation() {
+    let source = r#"import "std:runtime" as rt;
+fn callee() -> i64 { return array_capacity(array_copy([1])); }
+print(rt::attempt::<i64>(callee()));"#;
+    assert!(
+        compile_to_ir(source)
+            .unwrap_err()
+            .message()
+            .contains("attempt currently supports")
+    );
+    assert!(
+        compile(source)
+            .unwrap_err()
+            .message()
+            .contains("attempt currently supports")
+    );
+    assert!(
+        compile(&source.replace("::<i64>(callee())", "::<string>(\"hello\")"))
+            .unwrap_err()
+            .message()
+            .contains("requires an integer")
+    );
+    let local = source.replace(
+        "return array_capacity(array_copy([1]));",
+        "if array_capacity(array_copy([1])) == 0 { return 2; } return 1;",
+    );
+    for error in [
+        compile(&local).unwrap_err(),
+        compile_to_ir(&local).unwrap_err(),
+    ] {
+        assert!(error.message().contains("attempt currently supports"));
+        let span = error.primary_span().unwrap();
+        assert_eq!(
+            &local[span.start()..span.end()],
+            "array_capacity(array_copy([1]))"
+        );
+    }
+    let ordinary = r#"fn attempt<T>(value:T)->T { return value; }
+print(attempt::<i64>(1 / 0));"#;
+    assert!(run_vm(ordinary).is_err());
+}
+
+#[test]
+fn protected_numeric_conversions_agree_with_ordinary_execution() {
+    fn compare(ty: &str, expressions: &[String]) {
+        let mut source = String::from(
+            r#"import "std:runtime" as rt;
+fn show<T>(outcome: rt::result::Result<T, rt::Stop>) -> void {
+    match outcome {
+        rt::result::Result::<T, rt::Stop>::Ok {value:n} => { print(n); },
+        rt::result::Result::<T, rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+"#,
+        );
+        let mut expected = String::new();
+        for expr in expressions {
+            match run_vm(&format!("print({expr});")) {
+                Ok(s) => expected.push_str(&s),
+                Err(cerune_lang::RunError::Execution(e)) => {
+                    expected.push_str(e.runtime_failure().unwrap().code.name());
+                    expected.push('\n');
+                }
+                Err(e) => panic!("{expr}: {e:?}"),
+            }
+            source.push_str(&format!("show::<{ty}>(rt::attempt::<{ty}>({expr}));\n"));
+        }
+        let hir = compile_to_ir(&source).unwrap();
+        assert_eq!(
+            cerune_lang::ir_executor::run(&hir).unwrap(),
+            expected,
+            "{expressions:?}"
+        );
+        assert_eq!(run_vm(&source).unwrap(), expected, "{expressions:?}");
+    }
+
+    for bits in [8, 16, 32, 64] {
+        for signed in [false, true] {
+            let ty = format!("{}{bits}", if signed { "i" } else { "u" });
+            let end = (1u128 << (bits - i32::from(signed))) as f64;
+            let min = if signed { -end } else { 0.0 };
+            for suffix in ["f32", "f64"] {
+                let values = [
+                    min - 1.0,
+                    min - 0.75,
+                    min - 0.5,
+                    min - 0.25,
+                    min,
+                    -0.0,
+                    0.5,
+                    1.0,
+                    end - 1.0,
+                    end - 0.75,
+                    end - 0.5,
+                    end - 0.25,
+                    end,
+                ];
+                for mode in [
+                    "convert",
+                    "trunc",
+                    "floor",
+                    "ceil",
+                    "round",
+                    "round_ties_even",
+                ] {
+                    let exprs = values.map(|n| format!("{mode}<{ty}>({n:?}{suffix})"));
+                    compare(&ty, &exprs);
+                }
+            }
+        }
+    }
+    for ty in ["f32", "f64"] {
+        for n in [24, 53] {
+            let limit = 1i128 << n;
+            let values = [
+                limit - 1,
+                limit,
+                limit + 1,
+                limit + 2,
+                2 * limit + 2,
+                -limit,
+                -limit - 1,
+                -limit - 2,
+                i64::MIN as i128,
+                i64::MAX as i128,
+            ];
+            compare(ty, &values.map(|v| format!("{ty}({v})")));
+        }
+        compare(
+            ty,
+            &[
+                "18446744073709551615u64",
+                "9223372036854775808u64",
+                "0.0 / 0.0",
+                "0.0f32 / 0.0f32",
+                "1.0 / 0.0",
+                "-1.0 / 0.0",
+                "-0.0",
+                "1.0f32 / 0.0f32",
+                "0.0",
+                "0.1",
+            ]
+            .map(|v| format!("{ty}({v})")),
+        );
+    }
+    for n in [f32::from_bits(1), f32::MIN_POSITIVE, 0.5, 1.0, f32::MAX] {
+        let x = f64::from(n);
+        let values = [
+            x.next_down(),
+            x,
+            x.next_up(),
+            -x.next_down(),
+            -x,
+            -x.next_up(),
+        ];
+        compare("f32", &values.map(|v| format!("f32({v:?})")));
+    }
+}
+
+#[test]
+fn protected_arithmetic_agrees_with_wide_integer_results() {
+    use cerune_lang::types::IntegerType;
+    for ty in IntegerType::ALL {
+        let name = ty.name();
+        let (min, max) = (ty.minimum(), ty.maximum());
+        let bits = i128::from(ty.bit_width());
+        let mut source = format!(
+            r#"import "std:runtime" as rt;
+fn show(r:rt::result::Result<{name},rt::Stop>)->void {{
+    match r {{
+        rt::result::Result::<{name},rt::Stop>::Ok {{value:n}} => {{ print(n); }},
+        rt::result::Result::<{name},rt::Stop>::Err {{error:e}} => {{ print(e.code); }},
+    }}
+}}
+fn test(a:{name}, b:{name})->void {{
+    show(rt::attempt::<{name}>(a + b));
+    show(rt::attempt::<{name}>(a - b));
+    show(rt::attempt::<{name}>(a * b));
+    show(rt::attempt::<{name}>(a << b));
+    show(rt::attempt::<{name}>(a >> b));
+    show(rt::attempt::<{name}>((~a & b) | (a ^ b)));
+}}
+"#
+        );
+        let mut expected = String::new();
+        let values = [
+            min,
+            min + 1,
+            min / 2 - 1,
+            min / 2,
+            -3,
+            -2,
+            -1,
+            0,
+            1,
+            2,
+            3,
+            bits - 1,
+            bits,
+            max / 2,
+            max / 2 + 1,
+            max - 1,
+            max,
+        ];
+        for a in values.into_iter().filter(|n| ty.contains(*n)) {
+            for b in values.into_iter().filter(|n| ty.contains(*n)) {
+                source.push_str(&format!("test({a},{b});\n"));
+                let invalid = !(0..bits).contains(&b);
+                for (op, result) in [
+                    Some(a + b),
+                    Some(a - b),
+                    a.checked_mul(b),
+                    (!invalid).then(|| a << b),
+                    (!invalid).then(|| a >> b),
+                    Some((!a & b) | (a ^ b)),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    match result {
+                        Some(n) if ty.contains(n) => expected.push_str(&n.to_string()),
+                        None if matches!(op, 3 | 4) => expected.push_str("invalid-shift-count"),
+                        _ => expected.push_str("integer-overflow"),
+                    }
+                    expected.push('\n');
+                }
+            }
+        }
+        assert_eq!(run_vm(&source).unwrap(), expected, "{name}");
+        assert_eq!(cerune_lang::run_ir(&source).unwrap(), expected, "{name}");
+    }
+}
+
+#[test]
+fn captures_checked_integer_operations_across_widths() {
+    let mut source = String::from(
+        r#"import "std:runtime" as rt;
+fn show<T>(outcome: rt::result::Result<T, rt::Stop>) -> void {
+    match outcome {
+        rt::result::Result::<T, rt::Stop>::Ok { value: n } => { print(n); },
+        rt::result::Result::<T, rt::Stop>::Err { error: e } => { print(e.code); },
+    }
+}
+"#,
+    );
+    let mut expected = String::new();
+    for width in [8, 16, 32, 64] {
+        let signed = format!("i{width}");
+        let unsigned = format!("u{width}");
+        let min = -(1i128 << (width - 1));
+        let max = (1u128 << width) - 1;
+        source.push_str(&format!("low{width}: {signed} = {min};\n"));
+        for (ty, expr, value) in [
+            (
+                &signed,
+                format!("low{width} / -1"),
+                "division-overflow".to_owned(),
+            ),
+            (&signed, format!("low{width} % -1"), "0".to_owned()),
+            (
+                &signed,
+                format!("-low{width}"),
+                "integer-overflow".to_owned(),
+            ),
+            (
+                &unsigned,
+                format!("{unsigned}(low{width})"),
+                "integer-conversion-out-of-range".to_owned(),
+            ),
+            (
+                &signed,
+                format!("convert<{signed}>({max}{unsigned})"),
+                "integer-conversion-out-of-range".to_owned(),
+            ),
+            (
+                &signed,
+                format!("convert<{signed}>({}{unsigned})", max / 2),
+                (max / 2).to_string(),
+            ),
+            (
+                &unsigned,
+                format!("convert<{unsigned}>(0{signed})"),
+                "0".to_owned(),
+            ),
+            (&unsigned, format!("{max}{unsigned} / 1"), max.to_string()),
+            (
+                &unsigned,
+                format!("{max}{unsigned} % 0"),
+                "remainder-by-zero".to_owned(),
+            ),
+        ] {
+            source.push_str(&format!("show::<{ty}>(rt::attempt::<{ty}>({expr}));\n"));
+            expected.push_str(&format!("{value}\n"));
+        }
+    }
+    assert_eq!(run_vm(&source).unwrap(), expected);
+    assert_eq!(cerune_lang::run_ir(&source).unwrap(), expected);
+}
+
+#[test]
+fn captured_calls_forward_the_leaf_origin_before_evaluating_the_next_argument() {
+    let source = r#"import "std:runtime" as rt;
+fn leaf(d:i8)->i8 { print("leaf"); return 8i8 / d; }
+fn right()->i8 { print("right"); return 1i8; }
+fn combine(a:i8,b:i8)->i64 { print("combine"); return 15; }
+fn outer(d:i8)->i64 { print("outer"); return combine(leaf(d),right()); }
+print(outer(2));
+match rt::attempt::<i64>(outer(0)) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(outer(0));"#;
+    let hir = compile_to_ir(source).unwrap();
+    let mir = cerune_lang::mir::lower(&hir).unwrap();
+    let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+    let direct = cerune_lang::ir_executor::run(&hir).unwrap_err();
+    let failure = direct.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "division-by-zero");
+    assert_eq!(&source[failure.span.start()..failure.span.end()], "8i8 / d");
+    let expected = format!(
+        "outer\nleaf\nright\ncombine\n15\nouter\nleaf\ndivision-by-zero\n{}\n{}\n{}\n{}\nouter\nleaf\n",
+        failure.node_id.0,
+        failure.span.source_id().index(),
+        failure.span.start(),
+        failure.span.end()
+    );
+    assert_eq!(direct.output(), expected);
+    let mir_error = cerune_lang::mir_executor::run(&mir).unwrap_err();
+    let ssa_error = cerune_lang::ssa_executor::run(&ssa).unwrap_err();
+    assert_eq!(mir_error.runtime_failure(), Some(failure));
+    assert_eq!(ssa_error.runtime_failure(), Some(failure));
+    assert_eq!(mir_error.output(), expected);
+    assert_eq!(ssa_error.output(), expected);
+    let cerune_lang::RunError::Execution(vm) = run_vm(source).unwrap_err() else {
+        panic!()
+    };
+    assert_eq!(vm.runtime_failure().unwrap(), failure);
+    assert_eq!(vm.vm_error().output(), expected);
+}
+
+#[test]
+fn local_integer_operations_keep_the_first_failed_site_and_prior_output() {
+    for (statement, expression, code) in [
+        ("print(i8(-0.0));", "i8(-0.0)", "conversion-negative-zero"),
+        ("print(f32(0.0 / 0.0));", "f32(0.0 / 0.0)", "conversion-nan"),
+        (
+            "print(f64(18446744073709551615u64));",
+            "f64(18446744073709551615u64)",
+            "conversion-inexact",
+        ),
+        (
+            "print(ceil<u8>(255.25));",
+            "ceil<u8>(255.25)",
+            "conversion-out-of-range",
+        ),
+        (
+            "print(round<i32>(1.0f32 / 0.0f32));",
+            "round<i32>(1.0f32 / 0.0f32)",
+            "conversion-not-finite",
+        ),
+        (
+            "print(saturating_round<i64>(f64(1 / 0)));",
+            "1 / 0",
+            "division-by-zero",
+        ),
+        (
+            "print(u8(-1i64));",
+            "u8(-1i64)",
+            "integer-conversion-out-of-range",
+        ),
+        (
+            "print(convert<i64>(18446744073709551615u64));",
+            "convert<i64>(18446744073709551615u64)",
+            "integer-conversion-out-of-range",
+        ),
+        (
+            "mut a:[i64;2] = [11,22]; a[-1] = 8 / 0;",
+            "[-1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "mut a:[i64] = array_copy([11,22]); a[4294967296] = 8 / 0;",
+            "[4294967296]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "mut a:[[i64;1]] = array_copy([[9]]); a[1][8 / 0] = 2;",
+            "[1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "mut a:[[i64;1]] = array_copy([[9]]); a[0][1] = 2;",
+            "[1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "mut a:[i64;1] = [9]; a[8 / 0] = 2;",
+            "8 / 0",
+            "division-by-zero",
+        ),
+        (
+            "mut a:[i64;1] = [9]; a[0] = 8 / 0;",
+            "8 / 0",
+            "division-by-zero",
+        ),
+        (
+            "mut a:[i64;1] = [9]; for (mut j:i64 = 1; j > 0; j = 0) { a[j] = 3; continue; }",
+            "[j]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "a:[i64;2] = [11,22]; print(a[-1]);",
+            "a[-1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "a:[i64] = array_copy([11,22]); print(a[2]);",
+            "a[2]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "a:[[i64;1];1] = [[9]]; print(a[1][0]);",
+            "a[1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "a:[[i64;1];1] = [[9]]; print(a[0][1]);",
+            "a[0][1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "a:[i64;1] = [9]; print(a[8 / 0]);",
+            "8 / 0",
+            "division-by-zero",
+        ),
+        ("print(u8(8i8 / d));", "8i8 / d", "division-by-zero"),
+        ("let v:i8 = 8i8 / d;", "8i8 / d", "division-by-zero"),
+        ("v = 15i8 % d;", "15i8 % d", "remainder-by-zero"),
+        (
+            "if d == 0 && 8i8 / d > 0 { print(1); }",
+            "8i8 / d",
+            "division-by-zero",
+        ),
+        (
+            "if d != 0 || 8i8 % d == 0 { print(1); }",
+            "8i8 % d",
+            "remainder-by-zero",
+        ),
+        (
+            "while 8i8 / v > 0 { v = d; continue; }",
+            "8i8 / v",
+            "division-by-zero",
+        ),
+        (
+            "for (mut i:i8 = 8i8 / d; i > 0; i = 0i8) { break; }",
+            "8i8 / d",
+            "division-by-zero",
+        ),
+        (
+            "for (mut i:i8 = v; 8i8 / i > 0; i = d) { continue; }",
+            "8i8 / i",
+            "division-by-zero",
+        ),
+        (
+            "for (mut i:i8 = v; i > 0; i = 8i8 / d) { continue; }",
+            "8i8 / d",
+            "division-by-zero",
+        ),
+        ("print(127i8 + 1);", "127i8 + 1", "integer-overflow"),
+        ("print(0u64 - 1);", "0u64 - 1", "integer-overflow"),
+        (
+            "print(-9223372036854775808 * -1);",
+            "-9223372036854775808 * -1",
+            "integer-overflow",
+        ),
+        ("print(64i8 << 1);", "64i8 << 1", "integer-overflow"),
+        ("print(1u64 << 64);", "1u64 << 64", "invalid-shift-count"),
+        ("print(8 >> -1);", "8 >> -1", "invalid-shift-count"),
+        ("print(1 + 8 / 0);", "8 / 0", "division-by-zero"),
+        (
+            "print((127i8 + 1) * (8i8 / d));",
+            "(127i8 + 1)",
+            "integer-overflow",
+        ),
+        ("print(-(-128i8));", "-(-128i8)", "integer-overflow"),
+    ] {
+        let source = format!(
+            r#"import "std:runtime" as rt;
+fn work(d:i8)->i64 {{
+    mut v:i8 = 3i8;
+    while true {{
+        print(v);
+        if d == 0 {{ {statement} }}
+        print("done"); break;
+    }}
+    return 7;
+}}
+print(work(1));
+match rt::attempt::<i64>(work(0)) {{
+    rt::result::Result::<i64,rt::Stop>::Ok {{value:v}} => {{print(v);}},
+    rt::result::Result::<i64,rt::Stop>::Err {{error:e}} => {{
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    }},
+}}
+print(work(0));"#
+        );
+        let hir = compile_to_ir(&source).unwrap();
+        let mir = cerune_lang::mir::lower(&hir).unwrap();
+        let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+        let direct = cerune_lang::ir_executor::run(&hir).unwrap_err();
+        let failure = direct.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), code);
+        assert_eq!(
+            &source[failure.span.start()..failure.span.end()],
+            expression
+        );
+        let output = format!(
+            "3\ndone\n7\n3\n{code}\n{}\n{}\n{}\n{}\n3\n",
+            failure.node_id.0,
+            failure.span.source_id().index(),
+            failure.span.start(),
+            failure.span.end()
+        );
+        assert_eq!(direct.output(), output);
+        let mir_err = cerune_lang::mir_executor::run(&mir).unwrap_err();
+        let ssa_err = cerune_lang::ssa_executor::run(&ssa).unwrap_err();
+        assert_eq!(mir_err.runtime_failure(), Some(failure));
+        assert_eq!(ssa_err.runtime_failure(), Some(failure));
+        assert_eq!(mir_err.output(), output);
+        assert_eq!(ssa_err.output(), output);
+        let cerune_lang::RunError::Execution(vm) = run_vm(&source).unwrap_err() else {
+            panic!()
+        };
+        assert_eq!(vm.runtime_failure(), Some(failure));
+        assert_eq!(vm.vm_error().output(), output);
+    }
+}
+
+#[test]
+fn protected_recursive_calls_keep_logical_depth_and_the_original_call_sites() {
+    let prefix = r#"import "std:runtime" as rt;
+fn descend(n:i64)->i64 {
+    print(n);
+    if n == 1 { return 7; }
+    return descend(n / 2);
+}
+"#;
+    let source = format!("{prefix}print(rt::attempt::<i64>(descend(4)));");
+    let program = compile_to_ir(&source).unwrap();
+    let mir = cerune_lang::mir::lower(&program).unwrap();
+    let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+    let bytecode = cerune_lang::bytecode::lower(&program).unwrap();
+    let limit = |n| std::num::NonZeroU32::new(n).unwrap();
+    let hir = cerune_lang::ir_executor::run_with_call_limit(&program, limit(2)).unwrap_err();
+    let failure = hir.call_failure().unwrap();
+    let leaf = failure.attempted().origin.unwrap().span;
+    assert_eq!(&source[leaf.start()..leaf.end()], "descend(n / 2)");
+    assert_eq!(
+        failure.attempted().function,
+        program
+            .function_definitions
+            .iter()
+            .find(|f| f.name.ends_with("_descend"))
+            .unwrap()
+            .id
+    );
+    assert_eq!(hir.output(), "4\n2\n");
+    assert_eq!(
+        cerune_lang::mir_executor::run_with_call_limit(&mir, limit(2))
+            .unwrap_err()
+            .call_failure(),
+        Some(failure)
+    );
+    assert_eq!(
+        cerune_lang::ssa_executor::run_with_call_limit(&ssa, limit(2))
+            .unwrap_err()
+            .call_failure(),
+        Some(failure)
+    );
+    assert_eq!(
+        cerune_lang::vm::run_with_call_limit(&bytecode, limit(2))
+            .unwrap_err()
+            .call_failure(),
+        Some(failure)
+    );
+    let expected = "4\n2\n1\nOk{value: 7}\n";
+    assert_eq!(
+        cerune_lang::ir_executor::run_with_call_limit(&program, limit(3)).unwrap(),
+        expected
+    );
+    assert_eq!(
+        cerune_lang::mir_executor::run_with_call_limit(&mir, limit(3)).unwrap(),
+        expected
+    );
+    assert_eq!(
+        cerune_lang::ssa_executor::run_with_call_limit(&ssa, limit(3)).unwrap(),
+        expected
+    );
+    assert_eq!(
+        cerune_lang::vm::run_with_call_limit(&bytecode, limit(3)).unwrap(),
+        expected
+    );
+}

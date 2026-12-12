@@ -48,6 +48,7 @@ impl TypeRef {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeRefKind {
     Named(String),
+    Applied(Box<AppliedType>),
     DynamicArray {
         element: Box<TypeRef>,
     },
@@ -59,6 +60,12 @@ pub enum TypeRefKind {
         element: Box<TypeRef>,
         length: usize,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedType {
+    pub name: String,
+    pub arguments: Vec<TypeRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,6 +162,8 @@ pub struct GenericCall {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parameter {
+    /// The `borrow` marker on a read-only slice parameter.
+    pub borrow: Option<Span>,
     pub name: String,
     pub name_span: Span,
     pub type_ref: TypeRef,
@@ -169,6 +178,7 @@ pub enum ReturnTypeRef {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeDefinition {
+    pub generic_parameters: Vec<GenericParameter>,
     /// enumの選択肢です。通常の構造体ではNoneです。
     pub variants: Option<Vec<VariantDefinition>>,
     pub name: String,
@@ -191,6 +201,7 @@ pub struct MatchArm {
     pub result: Option<Box<Expr>>,
     pub variant: String,
     pub variant_span: Span,
+    pub type_arguments: Vec<TypeRef>,
     pub fields: Vec<PatternField>,
     pub body: Vec<Stmt>,
     pub span: Span,
@@ -220,11 +231,19 @@ pub struct Stmt {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IterationMode {
+    Snapshot,
+    Borrow,
+    BorrowRange(Box<[Expr; 2]>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
     ForEach {
         index: Option<IterationBinding>,
         element: IterationBinding,
-        value: Expr,
+        mode: IterationMode,
+        value: Box<Expr>,
         body: Vec<Stmt>,
         header_span: Span,
     },
@@ -334,7 +353,21 @@ impl IntegerLiteral {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BorrowedSlice {
+    pub source: Expr,
+    pub bounds: Option<Box<[Expr; 2]>>,
+}
+
+impl BorrowedSlice {
+    pub(crate) fn operands_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        std::iter::once(&mut self.source)
+            .chain(self.bounds.iter_mut().flat_map(|bounds| bounds.iter_mut()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
+    BorrowSlice(Box<BorrowedSlice>),
     Match {
         value: Box<Expr>,
         arms: Vec<MatchArm>,
@@ -374,6 +407,7 @@ pub enum ExprKind {
     Construct {
         type_name: String,
         type_name_span: Span,
+        type_arguments: Vec<TypeRef>,
         /// 更新式の先頭で一度だけ評価する、同じ型の元の値です。
         base: Option<Box<Expr>>,
         fields: Vec<FieldValue>,

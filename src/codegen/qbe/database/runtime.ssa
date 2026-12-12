@@ -1,0 +1,210 @@
+# x86-64 layouts from cerune_db_v1.h. QBE applies the target's aggregate calling convention.
+type :cerune_db_bytes = { l, l }
+type :cerune_db_origin = { l, l, l, l }
+data $cerune_db_context = align 8 { l 0 }
+
+function $cerune_db_connect(l %path) {
+@start
+  jnz %path, @open, @done
+@open
+  %file =l call $@OPEN@(l %path, l $cerune_process_mode)
+  jnz %file, @allocate, @failed
+@allocate
+  %data =l call $malloc(l 65537)
+  jnz %data, @read, @close
+@close
+  call $fclose(l %file)
+  jmp @failed
+@read
+  %n =l call $fread(l %data, l 1, l 65537, l %file)
+  %error =w call $ferror(l %file)
+  %closed =w call $fclose(l %file)
+  %io_bad =w or %error, %closed
+  %excess =w cugtl %n, 65536
+  %bad =w or %io_bad, %excess
+  jnz %bad, @free_failed, @create
+@create
+  %bytes =l alloc8 16
+  %length =l add %bytes, 8
+  storel %data, %bytes
+  storel %n, %length
+  %status =w call $cerune_db_v1_open(:cerune_db_bytes %bytes, l $cerune_db_context)
+  call $free(l %data)
+  jnz %status, @failed, @done
+@free_failed
+  call $free(l %data)
+  jmp @failed
+@failed
+  call $cerune_process_startup_failed(l $cerune_process_label_configure, l $cerune_db_invalid_config)
+  hlt
+@done
+  ret
+}
+
+function $cerune_db_fail(l %reason, l %site) {
+@start
+  call $fflush(l 0)
+  %text =l alloc8 512
+  %slot =l add %site, 32
+  %origin =l loadl %slot
+  %n =w call $snprintf(l %text, l 512, l $cerune_db_format, ..., l %reason, l %origin)
+  call $cerune_process_stop(l %text, w %n)
+  hlt
+}
+
+# Conversion during a callback returns a code so SQLite can roll back before the program stops.
+function $cerune_db_stop(w %code, l %site) {
+@start
+  %origin_p =l add %site, 32
+  %length_p =l add %site, 40
+  %origin =l loadl %origin_p
+  %length =l loadl %length_p
+  %overflow =w ceqw %code, 1
+  jnz %overflow, @size, @budget
+@size
+  call $cerune_fail_allocation_size_overflow(l %origin, l %length)
+  hlt
+@budget
+  %limited =w ceqw %code, 2
+  jnz %limited, @limit, @allocation
+@limit
+  call $cerune_fail_allocation_limit_exceeded(l %origin, l %length)
+  hlt
+@allocation
+  call $cerune_fail_allocation_failed(l %origin, l %length)
+  hlt
+}
+
+function l $cerune_db_storage(l %n, l %size, l %site) {
+@start
+  jnz %n, @check, @empty
+@empty
+  ret 0
+@check
+  %max =l udiv 9223372036854775807, %n
+  %bad =w cugtl %size, %max
+  jnz %bad, @overflow, @allocate
+@overflow
+  call $cerune_db_stop(w 1, l %site)
+  hlt
+@allocate
+  %p =l call $calloc(l %n, l %size)
+  jnz %p, @ok, @failed
+@failed
+  call $cerune_db_stop(w 3, l %site)
+  hlt
+@ok
+  ret %p
+}
+
+function w $cerune_db_array(l %n, l %width, l %stride, l %out) {
+@start
+  storel 0, %out
+  jnz %n, @size, @ok
+@size
+  %max =l udiv 9223372036854775807, %n
+  %logical_over =w cugtl %width, %max
+  %physical_over =w cugtl %stride, %max
+  %bad =w or %logical_over, %physical_over
+  jnz %bad, @overflow, @budget
+@overflow
+  ret 1
+@budget
+  %bytes =l mul %n, %width
+  %physical =l mul %n, %stride
+  %live =l loadl $cerune_array_live
+  %available =l sub @ARRAY_LIMIT@, %live
+  %over =w cugtl %bytes, %available
+  jnz %over, @limit, @allocate
+@limit
+  ret 2
+@allocate
+  %p =l call $cerune_array_try_storage(l %n, l %stride, l %bytes, l %physical, l %live)
+  jnz %p, @ready, @failed
+@failed
+  ret 3
+@ready
+  storel %p, %out
+@ok
+  ret 0
+}
+
+function w $cerune_db_string(l %data, l %n, l %out) {
+@start
+  storel $cerune_string_empty, %out
+  jnz %n, @size, @ok
+@size
+  %huge =w cugtl %n, 9223372036854775783
+  jnz %huge, @overflow, @budget
+@overflow
+  ret 1
+@budget
+  %live =l loadl $cerune_string_live
+  %available =l sub @STRING_LIMIT@, %live
+  %over =w cugtl %n, %available
+  jnz %over, @limit, @allocate
+@limit
+  ret 2
+@allocate
+  %size =l add %n, 24
+  %owner =l call $malloc(l %size)
+  jnz %owner, @copy, @failed
+@failed
+  ret 3
+@copy
+  %head =l loadl $cerune_string_owners
+  storel %head, %owner
+  %ref =l add %owner, 8
+  storel 1, %ref
+  %string =l add %owner, 16
+  storel %n, %string
+  %dest =l add %owner, 24
+  call $memcpy(l %dest, l %data, l %n)
+  storel %owner, $cerune_string_owners
+  %total =l add %live, %n
+  storel %total, $cerune_string_live
+  storel %string, %out
+@ok
+  ret 0
+}
+
+function $cerune_db_release(l %input, l %count) {
+@start
+  jmp @statement
+@statement
+  %i =l phi @start 0, @advance %next
+  %end =w ceql %i, %count
+  jnz %end, @done, @load
+@load
+  %offset =l mul %i, 32
+  %stmt =l add %input, %offset
+  %cells_p =l add %stmt, 16
+  %cells =l loadl %cells_p
+  %count_p =l add %stmt, 24
+  %n =l loadl %count_p
+  jmp @parameter
+@parameter
+  %j =l phi @load 0, @next_cell %more
+  %all =w ceql %j, %n
+  jnz %all, @advance, @cell
+@cell
+  %cell_offset =l mul %j, 40
+  %value =l add %cells, %cell_offset
+  %tag =w loadw %value
+  %blob =w ceqw %tag, 4
+  jnz %blob, @free_blob, @next_cell
+@free_blob
+  %data_p =l add %value, 24
+  %data =l loadl %data_p
+  call $free(l %data)
+@next_cell
+  %more =l add %j, 1
+  jmp @parameter
+@advance
+  call $free(l %cells)
+  %next =l add %i, 1
+  jmp @statement
+@done
+  call $free(l %input)
+  ret
+}

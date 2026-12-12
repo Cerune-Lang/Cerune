@@ -1,4 +1,5 @@
 mod call_depth_cli;
+mod db_cli;
 mod file_cli;
 mod format_cli;
 mod native_build;
@@ -9,11 +10,33 @@ mod program_arguments;
 #[path = "project/commands.rs"]
 mod project;
 mod project_cli;
+mod tcp_cli;
 mod tool_process;
 mod trace_cli;
 
 use cerune_lang::{diagnostic::Diagnostic, modules::Compilation};
 use std::{env, fs, path::PathBuf, process};
+
+fn config_path(args: Vec<String>, flag: &str) -> Result<(Vec<String>, Option<PathBuf>), String> {
+    let mut config = None;
+    let mut rest = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if arg == flag {
+            if config.is_some() {
+                return Err(format!("duplicate {flag}"));
+            }
+            let value = args
+                .next()
+                .filter(|v| !v.is_empty() && !v.starts_with("--"))
+                .ok_or_else(|| format!("{flag} requires a JSON file"))?;
+            config = Some(PathBuf::from(value));
+        } else {
+            rest.push(arg)
+        }
+    }
+    Ok((rest, config))
+}
 
 fn main() {
     if let Err(error) = run() {
@@ -445,7 +468,17 @@ fn run() -> Result<(), String> {
                 Entry::File(_) if command == "run-vm" => (rest, Route::Vm),
                 Entry::File(_) => (rest, Route::Hir),
             };
-            let (rest, process_config) = process_cli::parse(rest)?;
+            let (rest, db_config) = db_cli::parse(rest)?;
+            #[cfg(not(feature = "sqlite"))]
+            if db_config.is_some() {
+                return Err("--db-config requires Cerune built with the sqlite feature".into());
+            }
+            #[cfg(not(feature = "sqlite"))]
+            if trace_config.as_ref().is_some_and(|c| c.database) {
+                return Err("--trace-db requires Cerune built with the sqlite feature".into());
+            }
+            let (rest, process_config) = config_path(rest, "--process-config")?;
+            let (rest, tcp_config) = config_path(rest, "--tcp-config")?;
             let (rest, file_root) = file_cli::parse(rest)?;
             let runtime_format = match rest.as_slice() {
                 [] => false,
@@ -455,7 +488,7 @@ fn run() -> Result<(), String> {
                 }
                 _ => {
                     return Err(format!(
-                        "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1]"
+                        "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--db-config <json>] [--tcp-config <json>] [--diagnostic-format runtime-v1]"
                     ));
                 }
             };
@@ -465,7 +498,12 @@ fn run() -> Result<(), String> {
                 requests,
                 files,
             } = match entry {
-                Entry::Project(app) => app.connect(file_root, process_config.is_some())?,
+                Entry::Project(app) => app.connect(
+                    file_root,
+                    process_config.is_some(),
+                    db_config.is_some(),
+                    tcp_config.is_some(),
+                )?,
                 Entry::File(file) => project_cli::Loaded {
                     source: read_source(&file)?,
                     requests: None,
@@ -484,6 +522,14 @@ fn run() -> Result<(), String> {
                 process_config,
                 requests.as_ref().map(|r| &r.process_targets),
             )?;
+            #[cfg(feature = "sqlite")]
+            let requested_db = requests.as_ref().and_then(|r| r.database);
+            let mut network = tcp_cli::connect(tcp_config, requests.as_ref())?;
+            if trace_config.as_ref().is_some_and(|c| c.tcp) {
+                network
+                    .get_or_insert_with(Default::default)
+                    .set_trace_enabled(true);
+            }
             if let Some(request) = requests {
                 files = files.restrict_names(request.file_read, request.file_create);
             }
@@ -494,6 +540,24 @@ fn run() -> Result<(), String> {
                 call_depth_limit,
                 trace_event_limit: trace_config.as_ref().map(|c| c.events),
             };
+            #[cfg(feature = "sqlite")]
+            let mut db = db_config
+                .map(|path| db_cli::connect(path, requested_db))
+                .transpose()?;
+            #[cfg(feature = "sqlite")]
+            if let Some(db) = &mut db {
+                db.set_trace_enabled(trace_config.as_ref().is_some_and(|c| c.database));
+            }
+            #[cfg(feature = "sqlite")]
+            let mut report = None;
+            let resources = cerune_lang::runtime::RunResources {
+                files: &mut files,
+                arguments: &program_arguments,
+                processes: processes.as_mut().map(|(p, n)| (p, *n)),
+                #[cfg(feature = "sqlite")]
+                database: db.as_mut().map(|d| (d, &mut report)),
+                network: network.as_mut(),
+            };
             let trace;
             let mut result = if matches!(route, Route::Mir | Route::Ssa) {
                 let mir = render_compilation_result(
@@ -502,13 +566,11 @@ fn run() -> Result<(), String> {
                 )?;
                 if route == Route::Ssa {
                     let ssa = ssa_for(&mir, &source)?;
-                    let (outcome, recorded) = cerune_lang::ssa_executor::run_connected(
+                    let (outcome, recorded) = cerune_lang::ssa_executor::run_with_resources(
                         &ssa,
                         &mut stdin,
                         &mut output,
-                        &mut files,
-                        &program_arguments,
-                        processes.as_mut().map(|(p, n)| (p, *n)),
+                        resources,
                         options,
                     );
                     trace = recorded;
@@ -528,13 +590,11 @@ fn run() -> Result<(), String> {
                         source.render(&error.diagnostic())
                     })
                 } else {
-                    let (outcome, recorded) = cerune_lang::mir_executor::run_connected(
+                    let (outcome, recorded) = cerune_lang::mir_executor::run_with_resources(
                         &mir,
                         &mut stdin,
                         &mut output,
-                        &mut files,
-                        &program_arguments,
-                        processes.as_mut().map(|(p, n)| (p, *n)),
+                        resources,
                         options,
                     );
                     trace = recorded;
@@ -555,13 +615,11 @@ fn run() -> Result<(), String> {
                     })
                 }
             } else if route == Route::Hir {
-                let (outcome, recorded) = cerune_lang::ir_executor::run_connected(
+                let (outcome, recorded) = cerune_lang::ir_executor::run_with_resources(
                     &ir,
                     &mut stdin,
                     &mut output,
-                    &mut files,
-                    &program_arguments,
-                    processes.as_mut().map(|(p, n)| (p, *n)),
+                    resources,
                     options,
                 );
                 trace = recorded;
@@ -583,13 +641,11 @@ fn run() -> Result<(), String> {
             } else {
                 let bytecode =
                     render_compilation_result(cerune_lang::bytecode::lower(&ir), &source)?;
-                let (outcome, recorded) = cerune_lang::run_bytecode_connected(
+                let (outcome, recorded) = cerune_lang::run_bytecode_with_resources(
                     &bytecode,
                     &mut stdin,
                     &mut output,
-                    &mut files,
-                    &program_arguments,
-                    processes.as_mut().map(|(p, n)| (p, *n)),
+                    resources,
                     options,
                 );
                 trace = recorded;
@@ -886,8 +942,9 @@ fn print_help() {
            cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\
            cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\
            cerune project grant <show|revoke> <name>\n\
-           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
+           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
            cerune project init <new-directory>\n\
+           cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]\n\
            cerune project list --manifest <path> [--json]\n\
            cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]\n\
            cerune project matrix <plan|run> --manifest <path> --tests <path> --matrix <path> [--allow-read <project-directory> [--plan-sha256 <digest>]] [--json]\n\
@@ -896,10 +953,13 @@ fn print_help() {
            cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]\n\
            cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]\n\
            cerune project fetch (--allow-git <https-url> | --mirror <repository> --url <https-url>) [--subdir <directory>] --rev <commit> --git <git-path> -o <new-tar>\n\
+           cerune project fetch --allow-registry <https-catalog-url> --package <name> --require <range> --curl <curl-path> [--ca-file <pem>] -o <new-package>\n\
+           cerune project catalog --allow-read <package-directory> -o <new-catalog> <relative-package-file>...\n\
+           cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>\n\
-           cerune project check --manifest <path> --allow-read <project-directory> [--json]\n\
-           cerune project build native <name> --manifest <path> [--profile <name>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
-           cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--ssa] [--include-sources]\n\
+           cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]\n\
+           cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
+           cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\
            cerune emit-sources <file> [-o <sources.json>]\n\
@@ -915,10 +975,10 @@ fn print_help() {
            cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>\n\
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
-           cerune run <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-ir <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-mir <file> [--ssa] [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-vm <file> [--trace <new-file>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune --version\n\n\
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
          run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\

@@ -1,0 +1,29 @@
+import "std:db" as db;
+import "std:db::run" as database;
+
+query: db::Statement = db::Statement {
+    sql: "SELECT ?1, ?2, ?3, ?4, ?5",
+    parameters: array_copy([
+        db::Value::Null {},
+        db::Value::Integer { value: -7 },
+        db::Value::Real { value: 1.5 },
+        db::Value::Text { value: "桜\0\r\n" },
+        db::Value::Blob { value: array_copy([0u8, 255u8]) }
+    ])
+};
+request: db::Request = db::Request {
+    statements: array_copy([query]),
+    finish: db::Finish::Commit {}
+};
+outcome: db::Outcome = database::run(request);
+if !outcome.failure.present {
+    for (cell: infer in outcome.results[0].rows[0].cells) {
+        match cell {
+            db::Value::Null {} => { print("NULL"); },
+            db::Value::Integer { value: n } => { print(n); },
+            db::Value::Real { value: n } => { print(n); },
+            db::Value::Text { value: text } => { print(byte_len(text)); },
+            db::Value::Blob { value: bytes } => { print(bytes); }
+        }
+    }
+} else { print(outcome.failure.reason); }

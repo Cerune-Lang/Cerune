@@ -126,20 +126,33 @@ pub enum InstructionOrigin {
 
 #[derive(Debug, Clone)]
 pub enum InstructionKind {
+    BorrowFixed {
+        slot: usize,
+        element: Type,
+        length: usize,
+    },
+    ArrayCapacity {
+        element: Type,
+    },
     DynamicArrayLength {
         element: Type,
     },
     DynamicIndex {
         element: Type,
     },
+    ArrayReserve {
+        element_width: u64,
+    },
     ArrayAllocate {
         element: Type,
         element_width: u64,
     },
     ArrayInitialize,
+    ArrayOpenSlot,
     ArrayRetain,
     ArrayFree,
     ArrayReleaseOwner,
+    ArrayIndexCheck,
     ArrayRangeCheck,
     ArrayLength {
         element: Type,
@@ -147,6 +160,14 @@ pub enum InstructionKind {
     },
     ArgumentCount,
     ArgumentGet,
+    DatabaseRun {
+        request_type: usize,
+        outcome_type: usize,
+    },
+    Tcp {
+        operation: crate::runtime::net::Operation,
+        outcome_type: usize,
+    },
     ProcessRun {
         request_type: usize,
         outcome_type: usize,
@@ -381,7 +402,11 @@ pub fn format_program(program: &BytecodeProgram) -> String {
         .any(|i| {
             matches!(
                 i.kind,
-                InstructionKind::ArrayAllocate { .. } | InstructionKind::ProcessRun { .. }
+                InstructionKind::ArrayReserve { .. }
+                    | InstructionKind::ArrayAllocate { .. }
+                    | InstructionKind::DatabaseRun { .. }
+                    | InstructionKind::ProcessRun { .. }
+                    | InstructionKind::Tcp { .. }
             )
         })
     {
@@ -527,6 +552,11 @@ impl Compiler {
                 );
                 false
             }
+            StatementKind::ArrayOpenSlot { value } => {
+                self.emit_expr(value);
+                self.emit_source(InstructionKind::ArrayOpenSlot, statement.id, statement.span);
+                false
+            }
             StatementKind::ArrayRetain { value } | StatementKind::ArrayFree { value } => {
                 self.emit_expr(value);
                 let op = if matches!(statement.kind, StatementKind::ArrayRetain { .. }) {
@@ -535,6 +565,16 @@ impl Compiler {
                     InstructionKind::ArrayFree
                 };
                 self.emit_source(op, statement.id, statement.span);
+                false
+            }
+            StatementKind::ArrayIndexCheck { length, index } => {
+                self.emit_expr(length);
+                self.emit_expr(index);
+                self.emit_source(
+                    InstructionKind::ArrayIndexCheck,
+                    statement.id,
+                    statement.span,
+                );
                 false
             }
             StatementKind::ArrayRangeCheck { length, start, end } => {
@@ -859,8 +899,24 @@ impl Compiler {
         match &expr.kind {
             ExprKind::ArrayCopy { .. }
             | ExprKind::ArrayRepeat { .. }
+            | ExprKind::ArrayTryPush { .. }
             | ExprKind::ArrayAppend { .. } => {
                 unreachable!("copies are expanded in common IR")
+            }
+            ExprKind::ArrayReserve {
+                array,
+                total,
+                element_width,
+            } => {
+                self.emit_expr(array);
+                self.emit_expr(total);
+                self.emit_source(
+                    InstructionKind::ArrayReserve {
+                        element_width: *element_width,
+                    },
+                    expr.id,
+                    expr.span,
+                );
             }
             ExprKind::ArrayAllocate {
                 length,
@@ -887,6 +943,19 @@ impl Compiler {
                 unreachable!("match expressions are lowered before code generation")
             }
             ExprKind::Constant { value, .. } => self.emit_expr(value),
+            ExprKind::ArrayCapacity { value } => {
+                let ir::Type::DynamicArray { element } = &value.ty else {
+                    unreachable!()
+                };
+                self.emit_expr(value);
+                self.emit_source(
+                    InstructionKind::ArrayCapacity {
+                        element: element.as_ref().clone().into(),
+                    },
+                    expr.id,
+                    expr.span,
+                );
+            }
             ExprKind::ArrayLength { value } => {
                 self.emit_expr(value);
                 let op = match &value.ty {
@@ -913,7 +982,26 @@ impl Compiler {
                 self.emit_expr(index);
                 self.emit_source(InstructionKind::ArgumentGet, expr.id, expr.span);
             }
-            ExprKind::ProcessRun { request } => {
+            ExprKind::Tcp {
+                operation,
+                arguments,
+            } => {
+                for arg in arguments {
+                    self.emit_expr(arg);
+                }
+                let ir::Type::Named(outcome_type) = expr.ty else {
+                    unreachable!("typed TCP operation")
+                };
+                self.emit_source(
+                    InstructionKind::Tcp {
+                        operation: *operation,
+                        outcome_type: outcome_type.0,
+                    },
+                    expr.id,
+                    expr.span,
+                );
+            }
+            ExprKind::DatabaseRun { request } | ExprKind::ProcessRun { request } => {
                 self.emit_expr(request);
                 let ir::Type::Named(request_type) = request.ty else {
                     unreachable!()
@@ -922,9 +1010,16 @@ impl Compiler {
                     unreachable!()
                 };
                 self.emit_source(
-                    InstructionKind::ProcessRun {
-                        request_type: request_type.0,
-                        outcome_type: outcome_type.0,
+                    if matches!(expr.kind, ExprKind::DatabaseRun { .. }) {
+                        InstructionKind::DatabaseRun {
+                            request_type: request_type.0,
+                            outcome_type: outcome_type.0,
+                        }
+                    } else {
+                        InstructionKind::ProcessRun {
+                            request_type: request_type.0,
+                            outcome_type: outcome_type.0,
+                        }
                     },
                     expr.id,
                     expr.span,
@@ -1038,6 +1133,20 @@ impl Compiler {
                 }
             },
 
+            ExprKind::BorrowFixed { id, length, .. } => {
+                let ir::Type::DynamicArray { element } = &expr.ty else {
+                    unreachable!()
+                };
+                self.emit_source(
+                    InstructionKind::BorrowFixed {
+                        slot: self.slot_map[id],
+                        element: (**element).clone().into(),
+                        length: *length,
+                    },
+                    expr.id,
+                    expr.span,
+                );
+            }
             ExprKind::Variable { id, .. } => {
                 let slot = self
                     .slot_map
@@ -1316,8 +1425,10 @@ fn collect_slots(
                 collect_slots(body, slots, slot_map);
             }
             StatementKind::ArrayInitialize { .. }
+            | StatementKind::ArrayOpenSlot { .. }
             | StatementKind::ArrayRetain { .. }
             | StatementKind::ArrayFree { .. }
+            | StatementKind::ArrayIndexCheck { .. }
             | StatementKind::ArrayRangeCheck { .. }
             | StatementKind::Assignment { .. }
             | StatementKind::StringManage { .. }
@@ -1361,6 +1472,12 @@ fn format_instruction(
     output: &mut String,
 ) {
     match instruction {
+        InstructionKind::BorrowFixed { slot, length, .. } => {
+            writeln!(output, "array.borrow-fixed {slot} {length}").unwrap();
+        }
+        InstructionKind::ArrayCapacity { element } => {
+            writeln!(output, "array.capacity {}", type_name(element, program)).unwrap();
+        }
         InstructionKind::DynamicArrayLength { element } => {
             writeln!(output, "array.len.dynamic {}", type_name(element, program)).unwrap();
         }
@@ -1371,6 +1488,9 @@ fn format_instruction(
                 type_name(element, program)
             )
             .unwrap();
+        }
+        InstructionKind::ArrayReserve { element_width } => {
+            writeln!(output, "array.reserve width={element_width}").unwrap()
         }
         InstructionKind::ArrayAllocate {
             element,
@@ -1386,6 +1506,7 @@ fn format_instruction(
         InstructionKind::ArrayInitialize => {
             writeln!(output, "array.initialize-next").unwrap();
         }
+        InstructionKind::ArrayOpenSlot => writeln!(output, "array.open-slot").unwrap(),
         InstructionKind::ArrayRetain => {
             writeln!(output, "array.retain-owner").unwrap();
         }
@@ -1394,6 +1515,9 @@ fn format_instruction(
         }
         InstructionKind::ArrayReleaseOwner => {
             writeln!(output, "array.release-owner-last").unwrap();
+        }
+        InstructionKind::ArrayIndexCheck => {
+            writeln!(output, "array.check-index").unwrap();
         }
         InstructionKind::ArrayRangeCheck => {
             writeln!(output, "array.check-range").unwrap();
@@ -1426,6 +1550,16 @@ fn format_instruction(
         InstructionKind::ArgumentGet => {
             writeln!(output, "arguments.get").unwrap();
         }
+        InstructionKind::DatabaseRun {
+            request_type,
+            outcome_type,
+        } => {
+            writeln!(output, "db.run type@{request_type} -> type@{outcome_type}").unwrap();
+        }
+        InstructionKind::Tcp {
+            operation,
+            outcome_type,
+        } => writeln!(output, "tcp.{} -> type@{outcome_type}", operation.name()).unwrap(),
         InstructionKind::ProcessRun {
             request_type,
             outcome_type,
@@ -1740,6 +1874,50 @@ fn type_name(ty: &Type, program: &BytecodeProgram) -> String {
             format!("[{}; {length}]", type_name(element, program))
         }
     }
+}
+
+pub(crate) fn runtime_types(types: &[crate::bytecode::TypeDefinition]) -> Vec<ir::TypeDefinition> {
+    fn ty(t: &crate::bytecode::Type) -> ir::Type {
+        use crate::bytecode::Type as B;
+        match t {
+            B::Bool => ir::Type::Bool,
+            B::String => ir::Type::String,
+            B::Integer(t) => ir::Type::Integer(*t),
+            B::F32 => ir::Type::F32,
+            B::F64 => ir::Type::F64,
+            B::Named(id) => ir::Type::Named(ir::TypeId(*id)),
+            B::Array { element, length } => ir::Type::Array {
+                element: Box::new(ty(element)),
+                length: *length,
+            },
+            B::DynamicArray { element } => ir::Type::DynamicArray {
+                element: Box::new(ty(element)),
+            },
+        }
+    }
+    types
+        .iter()
+        .enumerate()
+        .map(|(id, t)| ir::TypeDefinition {
+            generic_origin: None,
+            id: ir::TypeId(id),
+            name: t.name.clone(),
+            variants: t.variants.clone(),
+            span: crate::source::Span::empty(0),
+            fields: t
+                .fields
+                .iter()
+                .enumerate()
+                .map(|(id, f)| ir::FieldDefinition {
+                    id: ir::FieldId(id),
+                    name: f.name.clone(),
+                    ty: ty(&f.ty),
+                    default: None,
+                    span: crate::source::Span::empty(0),
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 #[cfg(test)]

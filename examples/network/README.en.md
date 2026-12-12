@@ -1,0 +1,29 @@
+# TCP client
+
+[日本語](README.md)
+
+[echo.ceru](echo.ceru) connects to the registered peer named `echo`. The peer sends a greeting, waits for the client's four bytes, then echoes them.
+
+```text
+server → 2A          → receive("echo", 100) returns one byte
+server ← 00 FF 0D 0A ← send
+server → 00 FF 0D 0A → receive_exact("echo", 4) returns four bytes
+```
+
+Run `cargo test --test tcp_client` to start a local peer and run the example on HIR, MIR, SSA and VM. The tests also cover a peer that finishes sending after two bytes. To use your own peer, implement the exchange above and register its IP address and port. [Sample configuration](../../docs/design/tcp-client.en.md)
+
+```sh
+cerune run examples/network/echo.ceru --tcp-config tcp.json
+```
+
+Generated C, LLVM, QBE, WAT and Native executables can use the same peer on Windows and Linux. [Emit, link and run the client](../../docs/design/tcp-client.en.md#running-a-generated-client).
+
+### Run as a project test
+
+In the [test case](Cerune.test.toml), `send` lists bytes sent by the peer, and `expect` lists bytes the peer must receive from the app. The peer follows the steps in order and ends its write side after the last step. Each test starts its own local peer. Run all four routes with the following command.
+
+```sh
+cerune project test --manifest examples/network/Cerune.toml --tests examples/network/Cerune.test.toml --allow-read examples/network
+```
+
+[echo_server.ceru](echo_server.ceru) accepts two connections in sequence and echoes the received bytes. [Configuration and command](../../docs/design/tcp-client.en.md#accept-incoming-tcp-connections)

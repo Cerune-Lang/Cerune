@@ -1,0 +1,73 @@
+//! Grow one owner and transfer its initialized elements in descending Native slot order.
+use super::super::machine::*;
+
+pub(super) fn append(p: &mut Program) {
+    use Opcode::*;
+    use Operand::{Immediate as imm, Symbol as sym};
+    let linux = p.target == sashimi_assembler::Target::X86_64UnknownLinuxGnu;
+    let (first, second, third, fourth) = if linux { (7, 6, 2, 1) } else { (1, 2, 8, 9) };
+    let entry = local(p, "cerune_array_reserve");
+    let grow = local(p, ".Lcerune_array_reserve_grow");
+    let allocate = local(p, ".Lcerune_array_reserve_allocate");
+    let move_slots = local(p, ".Lcerune_array_reserve_move");
+    let free_old = local(p, ".Lcerune_array_reserve_free_old");
+    let success = local(p, ".Lcerune_array_reserve_success");
+    let done = local(p, ".Lcerune_array_reserve_done");
+    let allocator = local(p, "cerune_array_allocate_with_credit");
+    let memcpy = external(p, "memcpy");
+    let free = external(p, "free");
+    push(p, EntryKind::Label(entry));
+    instruction(p, Push, [r64(5)]);
+    instruction(p, Mov64, [r64(4), r64(5)]);
+    instruction(p, Sub64, [imm(64), r64(4)]);
+    instruction(p, Mov64, [r64(fourth), memory(5, None, -8)]);
+    instruction(p, Mov64, [r64(third), memory(5, None, -16)]);
+    instruction(p, Test64, [r64(fourth), r64(fourth)]);
+    instruction(p, JumpE, [sym(allocate)]);
+    instruction(p, Cmp64, [memory(fourth, None, 48), r64(first)]);
+    instruction(p, JumpA, [sym(grow)]);
+    instruction(p, Mov64, [r64(fourth), r64(0)]);
+    instruction(p, Xor32, [r32(2), r32(2)]);
+    instruction(p, Jump, [sym(done)]);
+    push(p, EntryKind::Label(grow));
+    instruction(p, Mov64, [memory(fourth, None, 24), r64(fourth)]);
+    push(p, EntryKind::Label(allocate));
+    instruction(p, Call, [sym(allocator)]);
+    instruction(p, Test64, [r64(2), r64(2)]);
+    instruction(p, JumpNe, [sym(done)]);
+    // A zero-slot reservation on a null owner returns null.
+    instruction(p, Test64, [r64(0), r64(0)]);
+    instruction(p, JumpE, [sym(done)]);
+    instruction(p, Mov64, [r64(0), memory(5, None, -24)]);
+    instruction(p, Mov64, [memory(5, None, -8), r64(11)]);
+    instruction(p, Test64, [r64(11), r64(11)]);
+    instruction(p, JumpNe, [sym(move_slots)]);
+    instruction(p, Mov64, [imm(0), memory(0, None, 8)]);
+    instruction(p, Jump, [sym(success)]);
+    push(p, EntryKind::Label(move_slots));
+    instruction(p, Mov64, [memory(11, None, 8), r64(10)]);
+    instruction(p, Mov64, [r64(10), memory(0, None, 8)]);
+    instruction(p, Mov64, [r64(10), memory(0, None, 32)]);
+    instruction(p, SignedMul64, [memory(5, None, -16), r64(10)]);
+    instruction(p, Test64, [r64(10), r64(10)]);
+    instruction(p, JumpE, [sym(free_old)]);
+    // memcpy starts at the lowest initialized byte. The base field points to the highest slot.
+    instruction(p, Mov64, [memory(0, None, 0), r64(first)]);
+    instruction(p, Add64, [imm(8), r64(first)]);
+    instruction(p, Sub64, [r64(10), r64(first)]);
+    instruction(p, Mov64, [memory(11, None, 0), r64(second)]);
+    instruction(p, Add64, [imm(8), r64(second)]);
+    instruction(p, Sub64, [r64(10), r64(second)]);
+    instruction(p, Mov64, [r64(10), r64(third)]);
+    instruction(p, Call, [sym(memcpy)]);
+    push(p, EntryKind::Label(free_old));
+    instruction(p, Mov64, [memory(5, None, -8), r64(first)]);
+    instruction(p, Call, [sym(free)]);
+    push(p, EntryKind::Label(success));
+    instruction(p, Mov64, [memory(5, None, -24), r64(0)]);
+    instruction(p, Xor32, [r32(2), r32(2)]);
+    push(p, EntryKind::Label(done));
+    instruction(p, Add64, [imm(64), r64(4)]);
+    instruction(p, Pop, [r64(5)]);
+    instruction(p, Ret, []);
+}

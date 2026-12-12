@@ -38,14 +38,17 @@ pub(super) fn index(code: Code) -> usize {
 
 fn codes(instruction: &Instruction) -> Vec<Code> {
     match instruction {
+        Instruction::ArrayIndexCheck { .. } => vec![Code::ArrayIndexOutOfBounds],
         Instruction::ArrayRangeCheck { .. } => vec![Code::ArrayRangeOutOfBounds],
-        Instruction::ArrayAllocate { .. } => vec![
+        Instruction::ArrayReserve { .. } | Instruction::ArrayAllocate { .. } => vec![
             Code::ArrayLengthOutOfRange,
             Code::AllocationSizeOverflow,
             Code::AllocationLimitExceeded,
             Code::AllocationFailed,
         ],
-        Instruction::ProcessRun { .. }
+        Instruction::DatabaseRun { .. }
+        | Instruction::Tcp { .. }
+        | Instruction::ProcessRun { .. }
         | Instruction::StringConcat { .. }
         | Instruction::StringFromUtf8Bytes { .. } => vec![
             Code::AllocationSizeOverflow,
@@ -115,7 +118,7 @@ pub(super) fn argument(instruction: &Instruction, origin: Origin) -> String {
     }
 }
 
-fn table_name(origin: Origin) -> String {
+pub(super) fn table_name(origin: Origin) -> String {
     let Origin::Source { node_id, span } = origin else {
         panic!("language failures require a source origin")
     };
@@ -134,7 +137,18 @@ pub(super) fn emit_data(module: &Module, with_trace: bool, output: &mut String) 
         .iter()
         .chain(module.functions.iter().flat_map(|f| &f.instructions))
     {
-        let required = codes(&item.instruction);
+        let required = if !module.database_element_widths.is_empty()
+            && matches!(item.instruction, Instruction::Call { .. })
+            && matches!(item.origin, Origin::Source { .. })
+        {
+            vec![
+                Code::AllocationSizeOverflow,
+                Code::AllocationLimitExceeded,
+                Code::AllocationFailed,
+            ]
+        } else {
+            codes(&item.instruction)
+        };
         if required.is_empty() {
             continue;
         }
@@ -164,6 +178,10 @@ pub(super) fn emit_data(module: &Module, with_trace: bool, output: &mut String) 
         } else {
             12
         };
+        let count = required
+            .iter()
+            .map(|code| index(*code) + 1)
+            .fold(count, usize::max);
         let mut lengths = vec![0; count];
         for code in required {
             let id = index(code);

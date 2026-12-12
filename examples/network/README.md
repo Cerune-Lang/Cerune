@@ -1,0 +1,29 @@
+# TCPクライアント
+
+[English](README.en.md)
+
+[echo.ceru](echo.ceru) は、`echo` という名前で接続し、相手の挨拶を受け取ってから4バイトを送り返す例です。
+
+```text
+試験用サーバー → 2A          → receive("echo", 100) が1バイト返す
+試験用サーバー ← 00 FF 0D 0A ← send
+試験用サーバー → 00 FF 0D 0A → receive_exact("echo", 4) が4バイト返す
+```
+
+`cargo test --test tcp_client` でローカルの試験用サーバーを起動し、HIR・MIR・SSA・VMで例を実行します。サーバーが2バイトで送信を終える場合も試します。自分のサーバーで試すには、同じ手順で応答するサーバーのIPアドレスとポートを設定ファイルに記入します。[設定ファイルの例](../../docs/design/tcp-client.ja.md)
+
+```sh
+cerune run examples/network/echo.ceru --tcp-config tcp.json
+```
+
+WindowsとLinuxでは生成C・LLVM・QBE・WAT・Nativeも同じ試験用サーバーと通信できます。[生成・リンク・起動手順](../../docs/design/tcp-client.ja.md#生成したクライアントを動かす)
+
+### プロジェクトのテストとして実行する
+
+[テスト設定](Cerune.test.toml)の `send` は相手から送るバイト、`expect` はアプリから受け取るバイトです。上から順に実行し、最後に相手が送信を終えます。テストごとに自分のマシン上に相手を用意するので、次のコマンドだけで4経路を比較できます。
+
+```sh
+cerune project test --manifest examples/network/Cerune.toml --tests examples/network/Cerune.test.toml --allow-read examples/network
+```
+
+[echo_server.ceru](echo_server.ceru) は待受け側の例です。2件の接続を順番に受け取り、届いたバイトを送り返します。[設定と実行手順](../../docs/design/tcp-client.ja.md#tcpの接続を受け付ける)

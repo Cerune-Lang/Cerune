@@ -21,10 +21,13 @@ pub(super) fn build_configured(
 ) -> NativeProgram {
     let files = super::files::used(module) && file_connection;
     let process = super::process::used(module);
-    let arguments = super::arguments::used(module) || files || process;
+    let tcp = super::tcp::used(module);
+    let database = super::database::used(module);
+    let arguments = super::arguments::used(module) || files || process || database || tcp;
     let mut reporter = Reporter::new(module.target);
     let mut output = NativeProgram::new(module.target);
     output.trace_rows = trace.then(Default::default);
+    output.host_call_sites = database || tcp;
     if annotate {
         output.comment("cerune-asm-origins v1: UTF-8 byte ranges, end exclusive");
         output.comment("cerune-origin: synthetic");
@@ -50,7 +53,16 @@ pub(super) fn build_configured(
         super::heap::append_with_options(&mut output.program, limit, uses_from_utf8);
     }
     if let Some(limit) = module.array_heap_limit {
-        super::array::append(&mut output.program, limit);
+        let mut arrays = module
+            .instructions
+            .iter()
+            .chain(module.functions.iter().flat_map(|f| &f.instructions));
+        let reserve = arrays
+            .clone()
+            .any(|i| matches!(i, Instruction::ArrayReserve { .. }));
+        let track_capacity = reserve
+            || arrays.any(|i| matches!(i, Instruction::ArrayCapacity | Instruction::ArrayOpenSlot));
+        super::array::append_configured(&mut output.program, limit, track_capacity, reserve);
     }
     if super::input::used(module) || arguments || super::files::used(module) {
         super::utf8::append(&mut output.program);
@@ -68,7 +80,19 @@ pub(super) fn build_configured(
         super::files::append(&mut output, module.uses_binary_files());
     }
     if process {
-        super::process::append(&mut output, module, files);
+        super::process::append(&mut output, module);
+    }
+    if output.host_call_sites {
+        super::host_call::append_sites(&mut output, module);
+    }
+    if database {
+        super::database::append(module, &mut output);
+    }
+    if process || database || tcp {
+        super::process::entry::append(&mut output, files, process, database, tcp);
+    }
+    if tcp {
+        super::tcp::append(&mut output);
     }
     for function in &module.functions {
         emit_function(function, module, annotate, &mut reporter, &mut output);
@@ -154,7 +178,7 @@ pub(super) fn build_configured(
     emit_epilogue(module.frame_size, true, &mut output);
 
     if arguments {
-        super::arguments::append_entry_with_files(&mut output, files, process);
+        super::arguments::append_entry_with_files(&mut output, files, process, database, tcp);
     }
     if !reporter.data.is_empty() {
         output.push(EntryKind::Section(Section::ReadOnlyData));
@@ -167,7 +191,7 @@ pub(super) fn build_configured(
         }
     }
     if trace {
-        super::trace::finish(&mut output, arguments, files, process);
+        super::trace::finish(&mut output, arguments, files, process, database, tcp);
     }
     output
 }
@@ -326,6 +350,20 @@ fn emit_instruction(
         Instruction::ArgumentCount => reporter.argument(false, output),
         Instruction::ArgumentGet => reporter.argument(true, output),
         Instruction::ReadLine => reporter.input(output),
+        Instruction::DatabaseRun { .. } => super::database::emit(
+            output,
+            module,
+            instruction,
+            reporter.origin,
+            label_prefix == "main",
+        ),
+        Instruction::Tcp { .. } => super::tcp::emit(
+            output,
+            module,
+            instruction,
+            reporter,
+            label_prefix == "main",
+        ),
         Instruction::ProcessRun { .. } => {
             super::process::emit(output, module, instruction, reporter)
         }
@@ -369,12 +407,16 @@ fn emit_instruction(
             );
         }
         Instruction::Flush => reporter.flush(output),
-        Instruction::ArrayAllocate { .. }
+        Instruction::ArrayReserve { .. }
+        | Instruction::ArrayAllocate { .. }
+        | Instruction::ArrayIndexCheck { .. }
         | Instruction::ArrayRangeCheck { .. }
         | Instruction::DynamicArrayAddress { .. }
         | Instruction::ArrayInitAddress { .. }
         | Instruction::ArrayInitialized { .. }
+        | Instruction::ArrayCapacity
         | Instruction::ArrayLength
+        | Instruction::ArrayOpenSlot
         | Instruction::ArrayRetain
         | Instruction::ArrayReleaseOwner
         | Instruction::ArrayFree
@@ -745,6 +787,9 @@ fn emit_instruction(
             );
         }
 
+        Instruction::LoadStackAddress(offset) => {
+            output.emit(Opcode::Lea64, [address(5, None, *offset as i128), r64(0)]);
+        }
         Instruction::LoadI64FromStack(offset) | Instruction::LoadI64ScratchToRax(offset) => {
             output.emit(
                 Opcode::Mov64,
@@ -1130,6 +1175,10 @@ fn emit_instruction(
         } => {
             super::call::enter(module, *function_id, reporter.origin, output);
             super::trace::function("call", module, *function_id, reporter.origin, output);
+            let save_site = output.host_call_sites && module.source_functions[*function_id];
+            if save_site {
+                output.emit(Opcode::Sub64, [Operand::Immediate(16), r64(4)]);
+            }
             let mut locations = super::abi::Arguments::new(module.target);
             for argument in arguments {
                 let location = locations.next(matches!(
@@ -1176,7 +1225,17 @@ fn emit_instruction(
                 &function_name(&module.functions[*function_id]).to_string(),
                 Linkage::Local,
             );
+            // Keep the caller site beyond stack arguments and Win64 shadow space.
+            let saved_site = address(4, None, locations.stack_bytes() as i128);
+            if save_site {
+                output.emit(Opcode::Mov64, [r64(15), saved_site.clone()]);
+                super::host_call::set_site(output, reporter.origin, 15);
+            }
             output.emit(Opcode::Call, [Operand::Symbol(symbol)]);
+            if save_site {
+                output.emit(Opcode::Mov64, [saved_site, r64(15)]);
+                output.emit(Opcode::Add64, [Operand::Immediate(16), r64(4)]);
+            }
             super::call::leave(module, *function_id, output);
         }
 

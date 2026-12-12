@@ -1,0 +1,14 @@
+mut values: [i64] = array_copy([10]);
+saved: [i64] = values;
+item: i64 = 20;
+
+added: bool = array_try_push(values, item);
+print(added);
+if !added {
+    array_reserve(values, 3);
+    print(array_try_push(values, item));
+}
+
+print(values);
+print(array_capacity(values));
+print(saved);

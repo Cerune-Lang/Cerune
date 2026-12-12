@@ -6,15 +6,32 @@
 
 ## v0.7.0 の開発順
 
-出発点は、登録アプリをテストし、展開した実行ファイルでも結果を照合できる [v0.6.0 候補](../distribution/v0.6.0-notes.ja.md)です。以下は開発計画です。
+出発点は、登録アプリをテストし、展開した実行ファイルでも結果を照合できる [v0.6.0 候補](../distribution/v0.6.0-notes.ja.md)です。各項目に開発版で使える操作と確認方法を示します。
 
-| 順 | 作業 | 何を実行して確かめるか |
+| 順 | 開発版でできること | 確認する例 |
 | --- | --- | --- |
-| 1 | README の言語機能を実装と突き合わせる。まず文字列のバイト添字・Unicode スカラー値の個数と、i64 以外の数値読取りを扱う。 | 同じ UTF-8 入力を各経路に渡し、結合文字、NUL、数値の上下限、書式不正の結果を比較する。 |
-| 2 | プロジェクトにローカル依存を宣言し、公開名と再エクスポートを解決する。次に Git 依存の取得とコミットの固定、許可の記録、経路別のテスト・配布をつなぐ。 | アプリとライブラリの2プロジェクトを別の場所に展開して再ビルドする。選んだ入口、依存の版、許可した操作、必須テストの結果を記録する。[プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338) |
-| 3 | 動的配列の伸長と借用、汎用 `Option` / `Result`、実行時停止を明示的に捕捉する条件を定めて実装する。 | コピー後の独立性、借用中の操作、評価順、失敗直前までの出力・停止理由・ソース位置を比較する。[エラーと回復 #341](https://github.com/Cerune-Lang/Cerune/issues/341) |
-| 4 | SQLite で値を保存して読み戻す。データベースの接続先、引数のバインド、トランザクションと失敗時の結果を定める。 | 経路ごとに新しい試験用 DB で同じ処理を行い、行の値・型・順序、取り消し後の内容を確認する。 |
-| 5 | ネットワーク I/O の接続先・許可、送受信するバイト、EOF・失敗の扱いを定める。 | ローカルの試験用サーバーで分割受信・切断を再現する。各経路に同じ入力を与え、出力・失敗・消費済みバイトを照合する。 |
+| 1 | 文字列のバイト添字、[Unicodeスカラー値の個数](../../examples/string_scalar_count.ceru)、各幅の符号付き・符号なし整数と f32・f64 への変換 | 同じ UTF-8 入力で結合文字・NUL・数値の上下限・書式不正を比較する |
+| 2 | [プロジェクト管理](project-core.ja.md)ではローカル、固定 Git コミット、ソースパッケージを利用できる。HTTPS の一覧から名前と版の範囲で選び、`Cerune.lock` に固定できる | [温度変換](../../examples/project_dependencies/Cerune.toml)のアプリとライブラリを移動して Native で再ビルドし、入口・依存ロック・ソース・出力を比較する |
+| 3 | [配列の予約と再試行](../../examples/dynamic_arrays/reserve_retry.ceru)、[ループ中の借用](../../examples/dynamic_arrays/borrowed_range.ceru)、[関数に渡す読み取り専用スライス](slice-parameters.ja.md)、汎用 `Option`・`Result`、停止理由の捕捉 | コピー元への変更、借用中の操作、下表の失敗を確かめる |
+| 4 | [SQLite](sqlite.ja.md) の接続先を起動時に指定し、SQL に値をバインドする | 各経路で同じ初期行を持つ新しい DB を使い、値・型・順序・ロールバック後の行、`--trace-db` の呼出し位置と実行順を照合する |
+| 5 | [TCP](tcp-client.ja.md) の登録先への接続・送受信・切断と、[待受け](../../examples/network/echo_server.ceru)での順次受付 | [対話例](../../examples/network/echo.ceru)で分割受信・切断を試し、出力と `--trace-tcp` の位置・転送数・EOF・成否を照合する |
+
+### 登録アプリで確かめること
+
+- `project check --sources` で得た SHA-256 を `project run --source-sha256` に渡すと、読み込んだソースを起動前に照合できます。[プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338)
+- テストに SQLite の初期行・期待行と [TCP の相手](../../examples/network/README.md) を指定できます。[パケット保存例](../../examples/sqlite/app/tcp_blob.ceru)は受信した4バイトを BLOB として保存し、コミット後に返信します。
+- TCP は HIR・MIR・SSA・VM・生成 C・LLVM・QBE・WAT・Native で比較します。Native のビルド・配布記録にはリンクした TCP ランタイムの対象と SHA-256 が残ります。
+
+### 数値や真偽値を求める途中の失敗を捕捉する例
+
+[実行時診断](runtime-diagnostics.ja.md)では、各経路で評価順と失敗直前までの出力・理由・ソース位置を照合します。[エラーと回復 #341](https://github.com/Cerune-Lang/Cerune/issues/341)
+
+| 例 | 呼出し側で確認すること |
+| --- | --- |
+| [真偽値と短絡評価](../../examples/runtime_boolean.ceru) | 判定結果が偽なら `Ok` に `false`、判定中のゼロ除算なら `Err` に理由と位置が入る |
+| [整数演算とシフト](../../examples/runtime_arithmetic.ceru)、[条件式とループの更新](../../examples/runtime_conditions.ceru) | 数値を返す関数の初期化・再代入・整数表示・戻り値の計算で、どの演算が失敗したか |
+| [整数変換](../../examples/runtime_conversion.ceru)、[浮動小数点変換](../../examples/runtime_float.ceru) | 範囲外や精度の損失が起きた位置 |
+| 配列の[読み取り](../../examples/runtime_index.ceru)と[代入](../../examples/runtime_assignment.ceru) | 最初に範囲外となった位置 |
 
 SQLite とネットワークの試験では、実行が外部へ行った操作を記録します。記録の表示や再読込みで SQL を再実行したり、データを再送したりすることを防ぎます。各項目には日本語・英語の仕様、実行できる小さな例、成功と失敗の期待値を添えます。[外部操作の比較 #104](https://github.com/Cerune-Lang/Cerune/issues/104)
 
@@ -86,12 +103,12 @@ Ceruneでは、書いた計算の意味と、それが実行される表現へ�
 | 浮動小数点 | `f32`、`f64` | 演算には各精度の丸めがある。`convert`は値を保持、整数化では丸め方と飽和を明示 | [floating_point](../../examples/floating_point.ceru) |
 | 真偽値 | `bool`、比較、`!`、短絡評価する`&&`・`||` | 数値との暗黙変換なし | [short_circuit](../../examples/short_circuit.ceru) |
 | 文字列 | `string`、表示、`==`・`!=`、`byte_len`、`concat` | `text[i]` は UTF-8 の1バイトを読み、`std:string::scalar_count` は Unicode スカラー値を数える | [string_byte_length](../../examples/string_byte_length.ceru)、[string_lookup](../../examples/string_lookup.ceru) |
-| 固定長配列 | `[T; N]`、`array_len`、`for … in`、入れ子、値渡し、`mut`な要素の更新 | 長さは型の一部。添字は`i64`。動的長には`[T]`を使う。借用スライスなし | [array_iteration](../../examples/array_iteration.ceru)、[heat_diffusion](../../examples/heat_diffusion.ceru) |
+| 固定長配列 | `[T; N]`、`array_len`、`for … in`、入れ子、値渡し、`mut`な要素の更新 | 長さは型の一部。添字は`i64`。動的長には`[T]`を使う。`in borrow a[start..end]` で範囲を走査 | [array_iteration](../../examples/array_iteration.ceru)、[heat_diffusion](../../examples/heat_diffusion.ceru) |
 | 動的配列 | `[T]`、明示コピー・範囲コピー・repeat、独立した入れ子、表示・比較・反復 | IR・MIR・VM・C・LLVM・QBE・WAT・ASM・自前Object対応。`array_repeat`も共通IRへ展開 | [copy](../../examples/dynamic_arrays/copy.ceru)、[nested](../../examples/dynamic_arrays/nested.ceru) |
 | 名前付きproduct type | フィールド、既定値、更新式、入れ子、値渡し | フィールドの直接代入なし。新しい値を構築して全体を再代入 | [product-point](../../examples/product-point.ceru)、[packet_counter](../../examples/packet_counter.ceru) |
 | 関数と制御構文 | 型付き引数・戻り値、型・長さの明示パラメーター、`void`、`if`・`else if`・`else`、`while`・`for`、`break`・`continue`・`return` | 引数数の固定上限なし。CLIの呼出し深さは既定128 | [function_values](../../examples/function_values.ceru)、[loop_control](../../examples/loop_control.ceru)、[else_if](../../examples/else_if.ceru) |
 | 束縛と変換 | 既定で不変、`mut`、明示的な`infer`、`T(value)`と`convert<T>(value)` | `infer`は実行時型ではない。浮動小数点から整数への全5丸め方と明示的な飽和に対応 | [integer_conversions](../../examples/integer_conversions.ceru) |
-| 直和型 | `enum`の値付き選択肢、網羅的な`match`文・式とガード | 汎用Option/Resultは未実装 | [sum_lookup](../../examples/sum_lookup.ceru) |
+| 直和型 | `enum`の値付き選択肢、網羅的な`match`文・式とガード | 型引数を指定して `std:option` と `std:result` の値を作り、選択肢に応じて処理する | [sum_lookup](../../examples/sum_lookup.ceru)・[option_result](../../examples/modules/option_result.ceru) |
 | コンパイル時定数 | 型付き`const`、依存式の評価、配列型の長さ、`pub const` | 関数呼び出し・ブロック内宣言なし | [constants](../../examples/constants.ceru) |
 | モジュール | 明示的なimport・名前空間・関数/型/定数のpub指定 | 循環・非公開参照を診断。再export・モジュール変数・パッケージ配布なし | [modules](../../examples/modules/README.md) |
 
@@ -160,7 +177,7 @@ SSAは構築・直接実行・Nativeへの変換・有限例のLean検証まで�
 | 標準出力 | `print`で値を表示できる。`run`／`run-mir`／`run-vm`は実行中に接続先へ出力し、最後にflush。収集型のRust APIも維持 | `flush();`は実装済み。C・LLVM・QBE・WAT・Nativeの書込み失敗も実装済み。質問を表示してから入力を待つ対話テストも実装済み |
 | 標準エラー | 処理系の診断に使用。プログラム用の一般的な書込みAPIはない | プログラムの出力と処理系の停止診断を区別し、書込み失敗も定義する |
 | 標準入力・引数 | io::read_lineと行／EOFのenumを4実行器・CLI・生成C・LLVM・QBE・Native、WATの版付きhostで利用可能 | Windows console対応が残る。引数は4実行器・CLI・生成C・LLVM・QBE・WAT・Nativeに接続済み。ファイル操作の対象は[ファイル入出力の設計](file-io.ja.md)を参照。FFI・ネットワークは後続 |
-| 標準ライブラリ | `std:io`・`std:env`・`std:num`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run` はコンパイラに同梱する。`emit-sources` で本文と出自を確認できる | 言語の組込み、runtimeの外部接続、Ceruneで書くライブラリを区別する |
+| 標準ライブラリ | `std:option`・`std:result`・`std:db`・`std:db::run`・`std:io`・`std:env`・`std:num`・`std:num::float`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run` はコンパイラに同梱する。`emit-sources` で本文と出自を確認できる | 言語の組込み、runtimeの外部接続、Ceruneで書くライブラリを区別する |
 
 [標準入出力の設計](standard-io.ja.md)に責務と実装順を整理しました。[入力値の分岐例](../../examples/io_protocol/README.md)は実行できますが、標準入力は使いません。[行入力の契約と共通Rust接続](line-input.ja.md)を追加しました。初版は行／EOFを返し、異常時停止とします。既存enumで表現でき、汎用Resultは不要です。仮想std:ioのread_line／ReadLineを4実行器へ接続済みです。CLI/C/LLVM/QBE/Nativeの実stdin接続は[初版の範囲](stdin-connections.ja.md)で実装済み、WATの版付き入力hostは実装済み。Native入力も実装済みです。比較テストには同じ入力と制御できる出力先を使い、実環境での接続確認を分けます。record/replayや汎用effect systemの一括実装は前提にしません。
 

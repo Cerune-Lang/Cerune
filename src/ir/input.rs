@@ -13,7 +13,7 @@ pub(super) fn first_span(program: &Program) -> Option<Span> {
     );
     span
 }
-pub(super) fn visit_program(
+pub(crate) fn visit_program(
     p: &Program,
     expr: &mut impl FnMut(&Expr),
     stmt: &mut impl FnMut(&Statement),
@@ -34,7 +34,7 @@ pub(super) fn visit_program(
     }
     visit_body(&p.statements, expr, stmt);
 }
-pub(super) fn visit_body(
+pub(crate) fn visit_body(
     body: &[Statement],
     f: &mut impl FnMut(&Expr),
     s: &mut impl FnMut(&Statement),
@@ -60,7 +60,12 @@ pub(super) fn visit_body(
                 visit_expr(start, f);
                 visit_expr(end, f);
             }
-            StatementKind::ArrayRetain { value }
+            StatementKind::ArrayIndexCheck { length, index } => {
+                visit_expr(length, f);
+                visit_expr(index, f);
+            }
+            StatementKind::ArrayOpenSlot { value }
+            | StatementKind::ArrayRetain { value }
             | StatementKind::ArrayFree { value }
             | StatementKind::StringManage { value, .. }
             | StatementKind::Binding { value, .. }
@@ -138,7 +143,9 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
         ExprKind::ArrayAllocate { length: value, .. }
         | ExprKind::ArrayReleaseOwner { value }
         | ExprKind::Constant { value, .. }
+        | ExprKind::ArrayCapacity { value }
         | ExprKind::ArrayLength { value }
+        | ExprKind::DatabaseRun { request: value }
         | ExprKind::ProcessRun { request: value }
         | ExprKind::ArgumentGet { index: value }
         | ExprKind::ReadLine { max_bytes: value }
@@ -148,7 +155,11 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
         | ExprKind::ConvertInteger { value, .. }
         | ExprKind::Unary { value, .. }
         | ExprKind::FieldAccess { base: value, .. } => visit_expr(value, f),
-        ExprKind::ArrayAppend {
+        ExprKind::ArrayTryPush {
+            source: left,
+            item: right,
+        }
+        | ExprKind::ArrayAppend {
             source: left,
             item: right,
         }
@@ -167,6 +178,11 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
         | ExprKind::FileReadBytes {
             name: left,
             max_bytes: right,
+        }
+        | ExprKind::ArrayReserve {
+            array: left,
+            total: right,
+            ..
         }
         | ExprKind::StringConcat { left, right }
         | ExprKind::Logical { left, right, .. }
@@ -187,6 +203,9 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
             }
         }
         ExprKind::Array(values)
+        | ExprKind::Tcp {
+            arguments: values, ..
+        }
         | ExprKind::Call {
             arguments: values, ..
         } => {

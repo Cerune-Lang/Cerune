@@ -76,7 +76,12 @@ pub fn lower_with_argument_limits(
             for i in &b.instructions {
                 match &i.kind {
                     Kind::Assign {
-                        value: Op::ArgumentCount | Op::ArgumentGet(_) | Op::ProcessRun { .. },
+                        value:
+                            Op::Tcp { .. }
+                            | Op::ArgumentCount
+                            | Op::ArgumentGet(_)
+                            | Op::ProcessRun { .. }
+                            | Op::DatabaseRun { .. },
                         ..
                     } => {
                         module.string_heap_limit = Some(program.string_heap_limit);
@@ -516,6 +521,10 @@ impl Lowerer<'_> {
                 self.store_pointer(*value, destination_offset);
                 self.push(Instruction::ArrayInitialized { owner_offset });
             }
+            Kind::ArrayOpenSlot { value } => {
+                self.load(*value);
+                self.push(Instruction::ArrayOpenSlot);
+            }
             Kind::ArrayRetain { value } => {
                 self.load(*value);
                 self.push(Instruction::ArrayRetain);
@@ -523,6 +532,14 @@ impl Lowerer<'_> {
             Kind::ArrayFree { value } => {
                 self.load(*value);
                 self.push(Instruction::ArrayFree);
+            }
+            Kind::ArrayIndexCheck { length, index } => {
+                self.load(*index);
+                let label = self.next_label();
+                self.push(Instruction::ArrayIndexCheck {
+                    length_offset: self.offset(*length),
+                    label,
+                });
             }
             Kind::ArrayRangeCheck { length, start, end } => {
                 self.load(*end);
@@ -731,6 +748,34 @@ impl Lowerer<'_> {
                     label,
                 });
             }
+            Op::BorrowFixed(source) => {
+                let hir::Type::Array { element, length } = self.ty(*source) else {
+                    unreachable!()
+                };
+                let length = *length as i64;
+                let stride = (8 * slots_for(self.program, element)) as i64;
+                self.next_slot += 7;
+                let header = slot_offset(self.next_slot - 1);
+                self.push(Instruction::LoadStackAddress(self.offset(*source)));
+                self.push(Instruction::StoreI64ToStack(header));
+                // data, length, references, logical bytes, initialized length, stride, capacity
+                for (offset, value) in [
+                    (8, length),
+                    (16, 1),
+                    (24, 0),
+                    (32, length),
+                    (40, stride),
+                    (48, length),
+                ] {
+                    self.push(Instruction::MovI64ImmediateToRax(value));
+                    self.push(Instruction::StoreI64ToStack(header + offset));
+                }
+                self.push(Instruction::LoadStackAddress(header));
+            }
+            Op::ArrayCapacity(v) => {
+                self.load(*v);
+                self.push(Instruction::ArrayCapacity);
+            }
             Op::ArrayLength(v) => match self.ty(*v) {
                 hir::Type::Array { length, .. } => {
                     self.push(Instruction::MovI64ImmediateToRax(*length as i64))
@@ -740,6 +785,33 @@ impl Lowerer<'_> {
                     self.push(Instruction::ArrayLength);
                 }
             },
+            Op::DatabaseRun {
+                request,
+                request_type,
+                outcome_type,
+            } => {
+                self.push(Instruction::DatabaseRun {
+                    request_offset: self.offset(*request),
+                    outcome_offset: self.offset(d),
+                    request_type: *request_type,
+                    outcome_type: *outcome_type,
+                });
+                return;
+            }
+            Op::Tcp {
+                operation,
+                arguments,
+                outcome_type,
+            } => {
+                self.push(Instruction::Tcp {
+                    operation: *operation,
+                    name_offset: self.offset(arguments[0]),
+                    argument_offset: arguments.get(1).map(|id| self.offset(*id)),
+                    outcome_offset: self.offset(d),
+                    outcome_type: *outcome_type,
+                });
+                return;
+            }
             Op::ProcessRun {
                 request,
                 request_type,
@@ -793,6 +865,23 @@ impl Lowerer<'_> {
                 self.load(*bytes);
                 let label = self.next_label();
                 self.push(Instruction::StringFromUtf8Bytes { label });
+            }
+            Op::ArrayReserve {
+                array,
+                total,
+                element_width,
+            } => {
+                self.load(*total);
+                let hir::Type::DynamicArray { element } = &ty else {
+                    unreachable!()
+                };
+                let label = self.next_label();
+                self.push(Instruction::ArrayReserve {
+                    owner_offset: self.offset(*array),
+                    width: *element_width,
+                    stride: 8 * slots_for(self.program, element),
+                    label,
+                });
             }
             Op::ArrayAllocate {
                 length,

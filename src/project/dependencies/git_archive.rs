@@ -1,27 +1,9 @@
 //! Verify the Git archive chosen by the project before reading any of its modules.
-use super::super::GitSource;
 use cap_std::fs::{Dir, OpenOptions};
-use std::{
-    collections::BTreeSet,
-    fs::File,
-    io::{self, Read},
-    path::Path,
-};
+use std::{collections::BTreeSet, io, path::Path};
 
 pub(in crate::project) const LIMIT: u64 = 64 * 1024 * 1024;
 const MAX_ENTRIES: usize = 4096;
-
-pub(super) fn read_verified(file: File, pin: &GitSource, budget: &mut u64) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    file.take(*budget + 1).read_to_end(&mut bytes)?;
-    *budget = budget
-        .checked_sub(bytes.len() as u64)
-        .ok_or_else(|| io::Error::other("Git archives exceed 64 MiB per project"))?;
-    if super::lock::digest(&bytes) != pin.sha256 {
-        return Err(io::Error::other("Git archive SHA-256 mismatch"));
-    }
-    Ok(bytes)
-}
 
 pub(in crate::project) fn unpack(bytes: &[u8], revision: &str) -> io::Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
@@ -69,7 +51,7 @@ pub(in crate::project) fn unpack(bytes: &[u8], revision: &str) -> io::Result<tem
         } else {
             name
         };
-        if !super::super::valid_git_path(name) || !paths.insert(name.to_lowercase()) {
+        if !super::super::valid_archive_path(name) || !paths.insert(name.to_lowercase()) {
             return Err(io::Error::other("invalid or duplicate Git archive path"));
         }
         // Git emits parent directories before their contents. Create each entry exactly once.

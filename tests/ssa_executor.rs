@@ -48,6 +48,26 @@ fn compare(hir: &ir::Program) {
         (Err(a), Err(b), Err(c), Err(d)) => {
             match (a.kind(), b.kind(), c.kind(), d.vm_error().kind()) {
                 (
+                    ir_executor::ErrorKind::DatabaseUnconfigured,
+                    mir_executor::ErrorKind::DatabaseUnconfigured,
+                    mir_executor::ErrorKind::DatabaseUnconfigured,
+                    VmErrorKind::DatabaseUnconfigured,
+                ) => {
+                    let site = a.origin().unwrap();
+                    assert_eq!(
+                        b.origin().map(|o| (o.node_id, o.span)),
+                        Some((site.node_id, site.span))
+                    );
+                    assert_eq!(b.origin(), c.origin());
+                    assert_eq!(
+                        d.origin(),
+                        Some(cerune_lang::bytecode::InstructionOrigin::Source {
+                            node_id: site.node_id,
+                            span: site.span
+                        })
+                    );
+                }
+                (
                     ir_executor::ErrorKind::Arguments(ai),
                     mir_executor::ErrorKind::Arguments(bi),
                     mir_executor::ErrorKind::Arguments(ci),

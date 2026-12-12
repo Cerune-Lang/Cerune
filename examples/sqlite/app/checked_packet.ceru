@@ -1,0 +1,35 @@
+import "pkg:wire::frame" as frame;
+import "std:result" as result;
+import "std:net::tcp" as tcp;
+import "std:db" as db;
+import "std:db::run" as database;
+
+fn store(payload: [u8]) -> void {
+    saved: = database::run(db::Request {
+        statements: array_copy([db::Statement {
+            sql: "INSERT INTO packets(payload) VALUES (?1)",
+            parameters: array_copy([db::Value::Blob { value: payload }])
+        }]),
+        finish: db::Finish::Commit {}
+    });
+    if saved.failure.present { print(saved.failure.reason); return; }
+    reply: = tcp::send("peer", payload);
+    if (reply.status != tcp::Status::Ok {}) { print(reply.status); return; }
+    print(reply.transferred);
+}
+
+fn main() -> void {
+    opened: = tcp::connect("peer");
+    if (opened.status != tcp::Status::Ok {}) { print(opened.status); return; }
+
+    packet: = tcp::receive_exact("peer", 4u64);
+    if (packet.status == tcp::Status::Ok {}) {
+        bytes: [u8] = packet.bytes;
+        match frame::validate(borrow bytes) {
+            result::Result::<[u8], string>::Ok { value: payload } => { store(payload); },
+            result::Result::<[u8], string>::Err { error: reason } => { print(reason); },
+        }
+    } else { print(packet.status); }
+    closed: = tcp::disconnect("peer");
+    print(closed.status);
+}
