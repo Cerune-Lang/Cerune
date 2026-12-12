@@ -8,7 +8,11 @@ fn gui() -> Command {
     #[cfg(windows)]
     command.creation_flags(0x08000000);
     #[cfg(target_os = "linux")]
-    command.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+    command
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .env_remove("XDG_RUNTIME_DIR");
     command
 }
 
@@ -21,6 +25,18 @@ fn linux_checks_replay_and_font_before_starting_the_program() {
     let script = temp.path().join("input.txt");
     fs::write(&script, b"save test\n").unwrap();
     let out = temp.path().join("frames");
+    let result = gui()
+        .arg("--display")
+        .arg("wayland")
+        .arg("--replay")
+        .arg(&script)
+        .arg("--program")
+        .arg(temp.path().join("absent"))
+        .arg("--")
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("choose --replay"));
     for (with_script, with_font, message) in [
         (false, true, "--replay"),
         (true, false, "--font"),

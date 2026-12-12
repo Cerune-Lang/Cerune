@@ -13,9 +13,11 @@ Run at the repository root. [Release builds and gallery](../gallery/README.en.md
 
 <img src="ink.png" width="42%" alt="Twelve rotated strokes"> <img src="prism.png" width="42%" alt="Cube in perspective">
 
-## Replay on Linux and WSL 2
+## Replay and display on Linux and WSL 2
 
 Use this checkout's development build of `cerune-gui` to replay the [Ink gestures](ink.txt). Start at the repository root with Rust and a trusted TrueType font that covers the text in your application. Choose a new output directory.
+
+On Ubuntu, install `libxkbcommon-dev` for the build and `xkb-data` and `fonts-dejavu-core` for the tests below.
 
 ```sh
 cargo build --locked --bin cerune
@@ -28,7 +30,16 @@ tools/gui/native/target/debug/cerune-gui --font "$CERUNE_GUI_TEST_FONT" \
 cargo test --locked --manifest-path tools/gui/native/Cargo.toml
 ```
 
-The first `save` writes the twelve strokes to `ink.png`. After clearing the checkbox, the next save writes `single.png`. Linux replay draws in memory and runs without a display. An interactive Linux window is planned.
+The first `save` writes the twelve strokes to `ink.png`. After clearing the checkbox, the next save writes `single.png`. Linux replay draws in memory and runs without a display.
+
+With a Wayland compositor, use the same build and environment to open [Counter](counter.ceru).
+
+```sh
+tools/gui/native/target/debug/cerune-gui --display wayland --font "$CERUNE_GUI_TEST_FONT" \
+  --size 400x380 --observe -- run examples/gui/counter.ceru
+```
+
+Click **Add one**, then press Enter. The count reaches 2. Resize the window and look for `event R target 0` in the terminal. Select **Close** to exit. Interactive display on WSL 2 needs a Wayland server such as WSLg.
 
 ## Draw directly on Windows
 

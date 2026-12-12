@@ -1,5 +1,5 @@
 #[cfg(target_os = "linux")]
-use crate::linux::Masks;
+use crate::linux::{Masks, Window};
 #[cfg(windows)]
 use crate::win::{Masks, Window};
 use crate::{Result, files};
@@ -8,8 +8,9 @@ use cerune_gui::{
     frame::{Frame, Node},
     raster::Surface,
 };
+use std::collections::VecDeque;
 #[cfg(windows)]
-use std::{collections::VecDeque, os::windows::process::CommandExt};
+use std::os::windows::process::CommandExt;
 use std::{
     env, fs,
     io::{BufReader, Write},
@@ -28,9 +29,8 @@ struct View {
     w: i32,
     h: i32,
     frame: Frame,
-    #[cfg(windows)]
+    dirty: bool,
     window: Option<Window>,
-    #[cfg(windows)]
     deadline: Option<Instant>,
 }
 impl View {
@@ -43,10 +43,7 @@ impl View {
             &mut surface,
             &mut self.fonts,
         );
-        #[cfg(windows)]
-        if let Some(win) = &mut self.window {
-            win.present(&self.pixels, self.w, self.h, &self.frame.root.text);
-        }
+        self.dirty = true;
     }
     fn input(&mut self, event: Input) -> Option<String> {
         let wire = self.ui.input(event, self.h);
@@ -148,6 +145,8 @@ pub fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
     #[cfg(target_os = "linux")]
     let mut font = None;
+    #[cfg(target_os = "linux")]
+    let mut display = None;
     let mut replay = None;
     let mut out = None;
     let mut settings = None;
@@ -156,13 +155,21 @@ pub fn main() -> Result<()> {
     let mut program = env::var_os("CERUNE").unwrap_or_else(|| "cerune".into());
     let (mut w, mut h) = (1280, 850);
     loop {
-        let option=args.next().ok_or("expected [--replay file] [--out dir] [--style json] [--settings file] [--observe] [--size WxH] [--program exe] -- args")?;
+        #[cfg(target_os = "linux")]
+        let usage = "expected --font file (--display wayland | --replay file) [options] -- args";
+        #[cfg(windows)]
+        let usage = "expected [--replay file] [--out dir] [--style json] [--settings file] [--observe] [--size WxH] [--program exe] -- args";
+        let option = args.next().ok_or(usage)?;
         match option.to_str() {
             Some("--") => break,
             Some("--program") => program = args.next().ok_or("program")?,
             #[cfg(target_os = "linux")]
             Some("--font") if font.is_none() => {
                 font = Some(PathBuf::from(args.next().ok_or("font")?))
+            }
+            #[cfg(target_os = "linux")]
+            Some("--display") if display.is_none() => {
+                display = Some(args.next().ok_or("missing display type")?);
             }
             Some("--replay") => replay = Some(fs::read_to_string(args.next().ok_or("script")?)?),
             Some("--out") => out = Some(PathBuf::from(args.next().ok_or("output")?)),
@@ -187,10 +194,10 @@ pub fn main() -> Result<()> {
     }
     #[cfg(target_os = "linux")]
     let fonts = {
-        if replay.is_none() {
-            return Err("Linux requires --replay FILE and --font FONT.ttf".into());
+        if replay.is_some() == display.is_some() {
+            return Err("choose --replay FILE or --display wayland".into());
         }
-        Masks::load(&font.ok_or("Linux replay requires --font FONT.ttf")?)?
+        Masks::load(&font.ok_or("Linux requires --font FONT.ttf")?)?
     };
     #[cfg(windows)]
     let fonts = Masks::new()?;
@@ -213,13 +220,15 @@ pub fn main() -> Result<()> {
         w,
         h,
         frame: Frame::default(),
+        dirty: false,
+        #[cfg(target_os = "linux")]
+        window: display.map(|kind| Window::new(&kind, w, h)).transpose()?,
         #[cfg(windows)]
         window: if replay.is_none() {
             Some(Window::new(w, h, true)?)
         } else {
             None
         },
-        #[cfg(windows)]
         deadline: None,
     };
     let mut command = Command::new(program);
@@ -243,15 +252,12 @@ pub fn main() -> Result<()> {
         }
     });
     let result = (|| -> Result<()> {
-        #[cfg(windows)]
         let mut queue = VecDeque::new();
-        #[cfg(windows)]
         let mut resize = false;
         let mut ready = false;
         let mut index = 0;
         let mut since = Instant::now();
         loop {
-            #[cfg(windows)]
             if let Some(window) = &mut view.window {
                 let Some((w, h)) = window.poll(|ev| {
                     if matches!(ev, Input::Move(..))
@@ -262,7 +268,8 @@ pub fn main() -> Result<()> {
                     if queue.len() < 255 || matches!(ev, Input::Up(..)) && queue.len() < 256 {
                         queue.push_back(ev)
                     }
-                }) else {
+                })?
+                else {
                     break;
                 };
                 if w > 0 && h > 0 && (w.min(8192), h.min(8192)) != (view.w, view.h) {
@@ -273,6 +280,13 @@ pub fn main() -> Result<()> {
                         view.paint()
                     }
                 }
+            }
+            // A busy presenter retains its buffers. Retry the latest complete image.
+            if view.dirty
+                && let Some(window) = &mut view.window
+            {
+                view.dirty =
+                    !window.present(&view.pixels, view.w, view.h, &view.frame.root.text)?;
             }
             let mut wire = None;
             if !ready {
@@ -288,12 +302,9 @@ pub fn main() -> Result<()> {
                             } else {
                                 view.frame = frame;
                                 view.paint();
-                                #[cfg(windows)]
-                                {
-                                    view.deadline = view.frame.timer.map(|(_, ms)| {
-                                        Instant::now() + Duration::from_millis(ms as u64)
-                                    });
-                                }
+                                view.deadline = view.frame.timer.map(|(_, ms)| {
+                                    Instant::now() + Duration::from_millis(ms as u64)
+                                });
                                 ready = true;
                             }
                         }
@@ -317,24 +328,18 @@ pub fn main() -> Result<()> {
                 if let Some(script) = &mut script {
                     let Some(line) = script.next() else { break };
                     wire = view.step(line, &out)?;
+                } else if let Some(ev) = queue.pop_front() {
+                    wire = view.input(ev)
+                } else if child.try_wait()?.is_some() {
+                    break;
+                } else if resize {
+                    resize = false;
+                    wire = Some(format!("R\n{}\n{}\n", view.w, view.h));
+                } else if view.ui.pressed == 0 && view.deadline.is_some_and(|d| Instant::now() >= d)
+                {
+                    wire = Some(view.tick()?)
                 } else {
-                    #[cfg(windows)]
-                    {
-                        if let Some(ev) = queue.pop_front() {
-                            wire = view.input(ev)
-                        } else if child.try_wait()?.is_some() {
-                            break;
-                        } else if resize {
-                            resize = false;
-                            wire = Some(format!("R\n{}\n{}\n", view.w, view.h));
-                        } else if view.ui.pressed == 0
-                            && view.deadline.is_some_and(|d| Instant::now() >= d)
-                        {
-                            wire = Some(view.tick()?)
-                        } else {
-                            thread::sleep(Duration::from_millis(8))
-                        }
-                    }
+                    thread::sleep(Duration::from_millis(8))
                 }
             }
             if let Some(wire) = wire {

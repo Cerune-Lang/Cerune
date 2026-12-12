@@ -22,7 +22,7 @@ The v0.9.x series gives the GUI time to mature. We plan to ship these improvemen
 | Environment | Available today | Next check |
 | --- | --- | --- |
 | Windows x64 | Released window and replay tools | Test IME input, scaling and focus across windows. |
-| Linux x64 and WSL 2 | [Replay to PNG in the development build](../../examples/gui/README.en.md) ([#471](https://github.com/Cerune-Lang/Cerune/pull/471)) | Open, interact with, resize and close a window on Wayland, then X11. |
+| Linux x64 and WSL 2 | [Compare the replay PNG with a Wayland window](../../examples/gui/README.en.md) | Open, interact with, resize and close an X11 window. Record desktop checks as well. |
 | macOS Intel and Apple Silicon | Build the compiler, extract it and run it on both architectures | Add rendering and replay to CI. Document hardware tested and gaps for windows, IME and Retina displays. |
 | Browser | Interact with [Bloom](https://cerune.hokutaka.dev/en/examples/gallery/) and inspect the commands | Compare selection, timers and repaint order for the same gestures. |
 
