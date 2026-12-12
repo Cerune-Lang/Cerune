@@ -73,11 +73,21 @@ fn check_protected_number(expr: &Expr) -> Result<(), Diagnostic> {
             check_protected_number(index)
         }
         ExprKind::Unary {
-            op: UnaryOp::Negate,
+            op: UnaryOp::Negate | UnaryOp::BitNot,
             value,
         } => check_protected_number(value),
         ExprKind::Binary {
-            op: BinaryOp::Divide | BinaryOp::Remainder,
+            op:
+                BinaryOp::Add
+                | BinaryOp::Subtract
+                | BinaryOp::Multiply
+                | BinaryOp::Divide
+                | BinaryOp::Remainder
+                | BinaryOp::BitAnd
+                | BinaryOp::BitOr
+                | BinaryOp::BitXor
+                | BinaryOp::ShiftLeft
+                | BinaryOp::ShiftRight,
             left,
             right,
         } => {
@@ -85,7 +95,7 @@ fn check_protected_number(expr: &Expr) -> Result<(), Diagnostic> {
             check_protected_number(right)
         }
         _ => Err(Diagnostic::new(
-            "attempt currently supports numbers, calls, array reads, numeric conversions, negation, division and remainder",
+            "attempt currently supports numeric expressions, calls, array reads and numeric conversions",
             expr.span,
         )),
     }

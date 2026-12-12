@@ -5,6 +5,7 @@ use crate::{
     runtime::{FailureCode, RuntimeFailure},
 };
 
+mod arithmetic;
 mod arrays;
 mod calls;
 mod conditions;
@@ -228,57 +229,29 @@ impl Lowerer {
                 };
             }
             ExprKind::Unary {
-                op: UnaryOp::Negate,
+                op: op @ (UnaryOp::Negate | UnaryOp::BitNot),
                 value: child,
             } => {
                 let child = self.protected_number(*child, capture, body)?;
                 let operand = self.capture_operand(child, body);
-                if let Some(ty) = integer {
+                if op == UnaryOp::Negate
+                    && let Some(ty) = integer
+                {
                     let min = self.equals_integer(&operand, ty.minimum(), span);
                     self.return_if_failure(min, FailureCode::IntegerOverflow, site, capture, body)?;
                 }
                 value.kind = ExprKind::Unary {
-                    op: UnaryOp::Negate,
+                    op,
                     value: Box::new(self.var(&operand, span)),
                 };
             }
-            ExprKind::Binary {
-                op: op @ (BinaryOp::Divide | BinaryOp::Remainder),
-                left,
-                right,
-            } => {
+            ExprKind::Binary { op, left, right } => {
                 let left = self.protected_number(*left, capture, body)?;
                 let a = self.capture_operand(left, body);
                 let right = self.protected_number(*right, capture, body)?;
                 let b = self.capture_operand(right, body);
-                if let Some(ty) = integer {
-                    let zero = self.equals_integer(&b, 0, span);
-                    let code = if op == BinaryOp::Divide {
-                        FailureCode::DivisionByZero
-                    } else {
-                        FailureCode::RemainderByZero
-                    };
-                    self.return_if_failure(zero, code, site, capture, body)?;
-                    if op == BinaryOp::Divide && ty.is_signed() {
-                        let min = self.equals_integer(&a, ty.minimum(), span);
-                        let minus_one = self.equals_integer(&b, -1, span);
-                        let overflow = self.expr(
-                            Type::Bool,
-                            ExprKind::Logical {
-                                op: LogicalOp::And,
-                                left: Box::new(min),
-                                right: Box::new(minus_one),
-                            },
-                            span,
-                        );
-                        self.return_if_failure(
-                            overflow,
-                            FailureCode::DivisionOverflow,
-                            site,
-                            capture,
-                            body,
-                        )?;
-                    }
+                if integer.is_some() {
+                    self.guard_integer_binary(op, &a, &b, site, capture, body)?;
                 }
                 value.kind = ExprKind::Binary {
                     op,
@@ -320,7 +293,7 @@ impl Lowerer {
             }
             _ => {
                 return Err(Diagnostic::new(
-                    "attempt currently supports numbers, calls, array reads, numeric conversions, negation, division and remainder",
+                    "attempt currently supports numeric expressions, calls, array reads and numeric conversions",
                     span,
                 ));
             }
@@ -352,6 +325,18 @@ impl Lowerer {
             span,
         ));
         p
+    }
+
+    fn combine_checks(&mut self, op: LogicalOp, a: Expr, b: Expr, span: Span) -> Expr {
+        self.expr(
+            Type::Bool,
+            ExprKind::Logical {
+                op,
+                left: Box::new(a),
+                right: Box::new(b),
+            },
+            span,
+        )
     }
 
     fn compare_integer(&mut self, input: &Parameter, op: BinaryOp, n: i128, span: Span) -> Expr {

@@ -35,6 +35,7 @@
 | [runtime_assignment.ceru](runtime_assignment.ceru) | 配列に代入するとき、行・列・右辺のどこまで実行したかを表示で確かめる |
 | [runtime_conditions.ceru](runtime_conditions.ceru) | 短絡評価と `continue` 後の更新を追い、ゼロ除算を受け取る |
 | [runtime_capture.ceru](runtime_capture.ceru) | 除算の成功値または停止理由を受け取り、処理を続ける |
+| [runtime_arithmetic.ceru](runtime_arithmetic.ceru) | パケットのサイズを計算し、桁あふれと不正なシフト量を判別する |
 | [runtime_failures](runtime_failures/README.md) | 停止前の出力と失敗する式を追う5例 |
 | [source_files](source_files/README.md) | 型・関数のファイルを別々に解析し、出自を比較するRust API例。importは使わない |
 

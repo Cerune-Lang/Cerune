@@ -296,18 +296,6 @@ impl Lowerer {
         let y = self.float_literal(&input.ty, n, span);
         self.binary(Type::Bool, op, x, y, span)
     }
-
-    fn combine_checks(&mut self, op: LogicalOp, a: Expr, b: Expr, span: Span) -> Expr {
-        self.expr(
-            Type::Bool,
-            ExprKind::Logical {
-                op,
-                left: Box::new(a),
-                right: Box::new(b),
-            },
-            span,
-        )
-    }
 }
 
 // Compare before rounding. Both endpoints are powers of two or zero. If a

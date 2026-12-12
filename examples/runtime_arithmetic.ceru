@@ -1,0 +1,21 @@
+import "std:runtime" as rt;
+
+fn packet_size(count: u64, item_bytes: u64) -> u64 {
+    payload: u64 = count * item_bytes;
+    return payload + 8;
+}
+
+fn show(result: rt::result::Result<u64, rt::Stop>) -> void {
+    match result {
+        rt::result::Result::<u64, rt::Stop>::Ok { value: bytes } => { print(bytes); },
+        rt::result::Result::<u64, rt::Stop>::Err { error: stop } => { print(stop.code); },
+    }
+}
+
+max: u64 = 18446744073709551615;
+show(rt::attempt::<u64>(packet_size(3, 4)));
+show(rt::attempt::<u64>(packet_size(max, 2)));
+show(rt::attempt::<u64>(packet_size(max, 1)));
+show(rt::attempt::<u64>(packet_size(max - 8, 1)));
+show(rt::attempt::<u64>(1u64 << 64));
+show(rt::attempt::<u64>(1u64 << 4));

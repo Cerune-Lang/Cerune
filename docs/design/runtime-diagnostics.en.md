@@ -127,13 +127,28 @@ A passing run delivers the four bytes to the peer, leaves both expected rows in 
 
 Import `"std:runtime" as rt` and use `rt::attempt::<i64>(n / d)` to obtain a `Result<i64, rt::Stop>`. For `8 / 2`, the `Ok` payload is 4. For `8 / 0`, the `Err` payload contains `division-by-zero`, the division’s NodeId and SourceId, and its UTF-8 byte range. The caller can match the result and continue. [Runnable example](../../examples/runtime_capture.ceru)
 
-The protected expression can combine numeric literals, variables, constants, negation, division, integer remainder, numeric conversions and calls such as `rt::attempt::<i64>(divide(8, 0))`. If `quotient: i64 = n / d;` fails inside `divide`, the `Err` points to that division. Arguments are evaluated from left to right until the first failure. The SQLite test catches a division in an imported file, prints the reason, then disconnects the TCP peer with the committed rows and delivered reply intact.
+The protected expression can combine numeric literals, variables, constants, negation, arithmetic, integer remainder, bitwise operations, shifts, numeric conversions and calls such as `rt::attempt::<i64>(divide(8, 0))`. If `quotient: i64 = n / d;` fails inside `divide`, the `Err` points to that division. Arguments are evaluated from left to right until the first failure. The SQLite test catches a division in an imported file, prints the reason, then disconnects the TCP peer with the committed rows and delivered reply intact.
 
 Inspect `divide` in `emit-ir` for its function ID, declaration site and the added `$capture_failures` argument. Ordinary calls pass `false` and `attempt` passes `true`. Both enter the same function and count once toward call depth. For the local `quotient`, the division checks and the branch returning `Err` precede the binding. The helper that checks the return expression is labeled `stop-capture`. Exceeding the depth limit stops at the original call site.
 
 A protected callee returns an integer, `f32` or `f64`. It can take numbers of these types, fixed arrays of numbers, or no arguments.
 
 A local initializer, reassignment to a variable, number passed to `print`, or return expression may use the supported operations and call another numeric function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Slice parameters remain future work. The compiler reports the location of an unsupported expression.
+
+### Finding the expression that overflowed
+
+The [packet example](../../examples/runtime_arithmetic.ceru) multiplies the item count by the size of one item and adds eight bytes for the header. Here `max` is the largest `u64` value.
+
+| Call | Result | First failing expression |
+| --- | --- | --- |
+| `packet_size(3, 4)` | 20 | None |
+| `packet_size(max, 2)` | `integer-overflow` | `count * item_bytes` |
+| `packet_size(max, 1)` | `integer-overflow` | `payload + 8` |
+| `packet_size(max - 8, 1)` | `max` | None |
+
+Inspect `emit-ir` for the check `item_bytes > 0 && count > max / item_bytes` before the multiplication. The division runs only when `item_bytes` is positive. The addition checks `payload > max - 8`. Operands are evaluated once from left to right. Each check and its operation use the same values.
+
+A shift count must be at least zero and less than the integer width in bits. The expression `1u8 << 8` reports `invalid-shift-count`. The expression `2u8 << 7` reports `integer-overflow` because 256 exceeds the range of `u8`.
 
 ### Reading an array element
 

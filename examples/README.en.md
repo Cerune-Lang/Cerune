@@ -35,6 +35,7 @@ Normal examples are the `.ceru` files in this directory.
 | [runtime_assignment.ceru](runtime_assignment.ceru) | Trace the row, column and value in an assignment and see which step failed |
 | [runtime_conditions.ceru](runtime_conditions.ceru) | Trace short circuits and updates after `continue`, then catch division by zero |
 | [runtime_capture.ceru](runtime_capture.ceru) | Match a quotient or its failure reason and continue |
+| [runtime_arithmetic.ceru](runtime_arithmetic.ceru) | Compute a packet size, handle overflow and check a shift count |
 | [runtime_failures](runtime_failures/README.en.md) | Five expected stops: prior output and failing expressions |
 | [source_files](source_files/README.en.md) | Rust API examples: parse type/function files separately and compare origins; no imports |
 

@@ -85,4 +85,8 @@ report(0); print(packet(2)); report(2);"#,
         include_str!("../../examples/runtime_float.ceru"),
         "42\nconversion-inexact\nconversion-negative-zero\nconversion-not-finite\nconversion-out-of-range\n255\n0.5\nconversion-nan\nconversion-inexact\ncontinued\n",
     ),
+    (
+        include_str!("../../examples/runtime_arithmetic.ceru"),
+        "20\ninteger-overflow\ninteger-overflow\n18446744073709551615\ninvalid-shift-count\n16\n",
+    ),
 ];

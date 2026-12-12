@@ -192,7 +192,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 **Main limitations / not yet implemented:**
 
-- **Language:** `attempt` can report the reason and location of a failure in [integer negation, division and remainder](examples/runtime_capture.ceru), [integer](examples/runtime_conversion.ceru) and [floating-point conversions](examples/runtime_float.ceru), and array [reads](examples/runtime_index.ceru) and [writes](examples/runtime_assignment.ceru). Catching overflow in addition, subtraction and multiplication remains future work.
+- **Language:** `attempt` takes a numeric expression and reports the reason and location of failures in [integer arithmetic and shifts](examples/runtime_arithmetic.ceru), [division](examples/runtime_capture.ceru), [integer](examples/runtime_conversion.ceru) and [floating-point conversions](examples/runtime_float.ceru), and array [reads](examples/runtime_index.ceru) and [writes](examples/runtime_assignment.ceru).
 - **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
 
 ## Examples and Development

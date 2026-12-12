@@ -192,7 +192,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 **主な未実装・制限：**
 
-- **言語機能：** `attempt` で[整数の負号・除算・剰余](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)の失敗理由と位置を取得できます。加算・減算・乗算での桁あふれの捕捉は今後の対象です。
+- **言語機能：** `attempt` は[整数演算・シフト](examples/runtime_arithmetic.ceru)、[除算](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)の失敗理由と位置を返します。対象は数値を返す式です。
 - **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
 
 ## サンプルと開発

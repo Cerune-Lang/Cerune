@@ -1111,6 +1111,78 @@ fn append_rejects_wrong_types_arity_and_unused_results() {
 }
 
 #[test]
+fn protected_arithmetic_checks_the_operands_once_before_the_next_call() {
+    let source = r#"import "std:runtime" as rt;
+fn trace(n:i64)->i64 { print(n); return n; }
+fn calculate(left:i64, right:i64)->i64 {
+    values:[i64] = array_copy([left, right]);
+    return trace(values[0]) * trace(values[1]) + trace(1);
+}
+min:i64 = -9223372036854775808;
+print(rt::attempt::<i64>(calculate(min,0)));
+print(rt::attempt::<i64>(calculate(3,-1)));
+match rt::attempt::<i64>(calculate(min,-1)) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(calculate(min,-1));"#;
+    let error = compare(source, 16).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "integer-overflow");
+    assert_eq!(
+        &source[stop.span.start()..stop.span.end()],
+        "trace(values[0]) * trace(values[1])"
+    );
+    let min = i64::MIN;
+    assert_eq!(
+        error.output(),
+        format!(
+            "{min}\n0\n1\nOk{{value: 1}}\n3\n-1\n1\nOk{{value: -2}}\n{min}\n-1\ninteger-overflow\n{}\n{}\n{}\n{}\n{min}\n-1\n",
+            stop.node_id.0,
+            stop.span.source_id().index(),
+            stop.span.start(),
+            stop.span.end()
+        )
+    );
+}
+
+#[test]
+fn protected_arithmetic_checks_shift_counts_before_left_shift_overflow() {
+    let source = r#"import "std:runtime" as rt;
+fn show<T>(r:rt::result::Result<T,rt::Stop>)->void {
+    match r {
+        rt::result::Result::<T,rt::Stop>::Ok {value:n} => { print(n); },
+        rt::result::Result::<T,rt::Stop>::Err {error:e} => { print(e.code); },
+    }
+}
+values:[i8] = array_copy([-128i8,127i8,-1i8,0i8,1i8,7i8,8i8]);
+show::<i8>(rt::attempt::<i8>(values[2] << values[5]));
+show::<i8>(rt::attempt::<i8>(values[4] << values[5]));
+show::<i8>(rt::attempt::<i8>(values[0] << values[6]));
+show::<i8>(rt::attempt::<i8>(values[0] >> values[2]));
+show::<i8>(rt::attempt::<i8>(values[0] >> values[5]));
+show::<i8>(rt::attempt::<i8>(values[0] - values[4]));
+show::<i8>(rt::attempt::<i8>(values[1] - values[2]));
+show::<i8>(rt::attempt::<i8>(values[0] + values[2]));
+show::<i8>(rt::attempt::<i8>((~values[0] & values[1]) ^ values[1]));
+show::<u64>(rt::attempt::<u64>(0u64 - 1));
+show::<u64>(rt::attempt::<u64>(1u64 << 63));
+show::<u64>(rt::attempt::<u64>(1u64 << 18446744073709551615u64));
+show::<u64>(rt::attempt::<u64>(18446744073709551615u64 * 2));
+show::<f64>(rt::attempt::<f64>((1.5 + 2.0) * 3.0 - 0.5));"#;
+    assert_eq!(
+        compare(source, 7 * 8).unwrap(),
+        concat!(
+            "-128\ninteger-overflow\ninvalid-shift-count\ninvalid-shift-count\n-1\n",
+            "integer-overflow\ninteger-overflow\ninteger-overflow\n0\ninteger-overflow\n",
+            "9223372036854775808\ninvalid-shift-count\ninteger-overflow\n10\n",
+        )
+    );
+}
+
+#[test]
 fn protected_float_conversions_check_width_rounding_and_nonfinite_inputs() {
     let source = r#"import "std:runtime" as rt;
 fn show<T>(r:rt::result::Result<T,rt::Stop>)->void {

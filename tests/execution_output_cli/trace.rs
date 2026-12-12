@@ -172,6 +172,7 @@ fn executors_match_hir_events_output_and_stops() {
         (Path::new("examples/runtime_index.ceru"), &[][..], true),
         (Path::new("examples/runtime_assignment.ceru"), &[][..], true),
         (Path::new("examples/runtime_float.ceru"), &[][..], true),
+        (Path::new("examples/runtime_arithmetic.ceru"), &[][..], true),
         (Path::new("examples/runtime_conversion.ceru"), &[][..], true),
         (Path::new("examples/runtime_conditions.ceru"), &[][..], true),
         (Path::new("examples/runtime_capture.ceru"), &[][..], true),

@@ -444,7 +444,7 @@ report(8, 3); report(8, 0); report(-128, -1); report(8, 2); print("done");"#;
 #[test]
 fn unsupported_capture_is_rejected_and_user_attempt_keeps_normal_evaluation() {
     let source = r#"import "std:runtime" as rt;
-fn callee() -> i64 { return 1 + 2; }
+fn callee() -> i64 { return array_capacity(array_copy([1])); }
 print(rt::attempt::<i64>(callee()));"#;
     assert!(
         compile_to_ir(source)
@@ -464,14 +464,20 @@ print(rt::attempt::<i64>(callee()));"#;
             .message()
             .contains("requires an integer")
     );
-    let local = source.replace("return 1 + 2;", "if 1 + 2 == 0 { return 2; } return 1;");
+    let local = source.replace(
+        "return array_capacity(array_copy([1]));",
+        "if array_capacity(array_copy([1])) == 0 { return 2; } return 1;",
+    );
     for error in [
         compile(&local).unwrap_err(),
         compile_to_ir(&local).unwrap_err(),
     ] {
         assert!(error.message().contains("attempt currently supports"));
         let span = error.primary_span().unwrap();
-        assert_eq!(&local[span.start()..span.end()], "1 + 2");
+        assert_eq!(
+            &local[span.start()..span.end()],
+            "array_capacity(array_copy([1]))"
+        );
     }
     let ordinary = r#"fn attempt<T>(value:T)->T { return value; }
 print(attempt::<i64>(1 / 0));"#;
@@ -592,6 +598,80 @@ fn show<T>(outcome: rt::result::Result<T, rt::Stop>) -> void {
             -x.next_up(),
         ];
         compare("f32", &values.map(|v| format!("f32({v:?})")));
+    }
+}
+
+#[test]
+fn protected_arithmetic_agrees_with_wide_integer_results() {
+    use cerune_lang::types::IntegerType;
+    for ty in IntegerType::ALL {
+        let name = ty.name();
+        let (min, max) = (ty.minimum(), ty.maximum());
+        let bits = i128::from(ty.bit_width());
+        let mut source = format!(
+            r#"import "std:runtime" as rt;
+fn show(r:rt::result::Result<{name},rt::Stop>)->void {{
+    match r {{
+        rt::result::Result::<{name},rt::Stop>::Ok {{value:n}} => {{ print(n); }},
+        rt::result::Result::<{name},rt::Stop>::Err {{error:e}} => {{ print(e.code); }},
+    }}
+}}
+fn test(a:{name}, b:{name})->void {{
+    show(rt::attempt::<{name}>(a + b));
+    show(rt::attempt::<{name}>(a - b));
+    show(rt::attempt::<{name}>(a * b));
+    show(rt::attempt::<{name}>(a << b));
+    show(rt::attempt::<{name}>(a >> b));
+    show(rt::attempt::<{name}>((~a & b) | (a ^ b)));
+}}
+"#
+        );
+        let mut expected = String::new();
+        let values = [
+            min,
+            min + 1,
+            min / 2 - 1,
+            min / 2,
+            -3,
+            -2,
+            -1,
+            0,
+            1,
+            2,
+            3,
+            bits - 1,
+            bits,
+            max / 2,
+            max / 2 + 1,
+            max - 1,
+            max,
+        ];
+        for a in values.into_iter().filter(|n| ty.contains(*n)) {
+            for b in values.into_iter().filter(|n| ty.contains(*n)) {
+                source.push_str(&format!("test({a},{b});\n"));
+                let invalid = !(0..bits).contains(&b);
+                for (op, result) in [
+                    Some(a + b),
+                    Some(a - b),
+                    a.checked_mul(b),
+                    (!invalid).then(|| a << b),
+                    (!invalid).then(|| a >> b),
+                    Some((!a & b) | (a ^ b)),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    match result {
+                        Some(n) if ty.contains(n) => expected.push_str(&n.to_string()),
+                        None if matches!(op, 3 | 4) => expected.push_str("invalid-shift-count"),
+                        _ => expected.push_str("integer-overflow"),
+                    }
+                    expected.push('\n');
+                }
+            }
+        }
+        assert_eq!(run_vm(&source).unwrap(), expected, "{name}");
+        assert_eq!(cerune_lang::run_ir(&source).unwrap(), expected, "{name}");
     }
 }
 
@@ -831,6 +911,22 @@ fn local_integer_operations_keep_the_first_failed_site_and_prior_output() {
             "for (mut i:i8 = v; i > 0; i = 8i8 / d) { continue; }",
             "8i8 / d",
             "division-by-zero",
+        ),
+        ("print(127i8 + 1);", "127i8 + 1", "integer-overflow"),
+        ("print(0u64 - 1);", "0u64 - 1", "integer-overflow"),
+        (
+            "print(-9223372036854775808 * -1);",
+            "-9223372036854775808 * -1",
+            "integer-overflow",
+        ),
+        ("print(64i8 << 1);", "64i8 << 1", "integer-overflow"),
+        ("print(1u64 << 64);", "1u64 << 64", "invalid-shift-count"),
+        ("print(8 >> -1);", "8 >> -1", "invalid-shift-count"),
+        ("print(1 + 8 / 0);", "8 / 0", "division-by-zero"),
+        (
+            "print((127i8 + 1) * (8i8 / d));",
+            "(127i8 + 1)",
+            "integer-overflow",
         ),
         ("print(-(-128i8));", "-(-128i8)", "integer-overflow"),
     ] {
