@@ -93,7 +93,7 @@ lto = "thin"
 url = "2.5"
 socket2 = "0.6"
 tempfile = "3"
-cap-std = { version = "3.4", default-features = false }
+cap-std = { version = "4.0", default-features = false }
 cap-fs-ext = { version = "3.4", default-features = false, features = ["std"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
