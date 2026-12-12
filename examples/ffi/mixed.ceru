@@ -1,0 +1,8 @@
+extern "C" fn mixed(a: i8, b: u16, c: i32, d: u64, e: f32, f: f64) -> f64;
+extern "C" fn count_calls() -> u64;
+extern "C" fn mark() -> void;
+
+print(count_calls());
+print(mixed(-1i8, 4u16, -2i32, 6u64, 0.25f32, 0.5f64));
+mark();
+print(count_calls());

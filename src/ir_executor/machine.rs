@@ -278,7 +278,30 @@ impl<'a, 't> Machine<'a, 't> {
                 site: function_site(function, destination.origin()),
             });
         }
-        result
+        result?;
+        if let Some(name) = &function.external {
+            let site = destination
+                .origin()
+                .ok_or_else(|| Fault::invalid("external call requires a source location"))?;
+            let frame = self.frame();
+            let args = function
+                .parameters
+                .iter()
+                .map(|p| &frame.bindings[&p.id].value);
+            let result = crate::runtime::ffi::call(
+                executor.ffi.as_deref_mut(),
+                name,
+                &function.return_type,
+                args,
+                call::Origin {
+                    node_id: site.node_id,
+                    span: site.span,
+                },
+            )
+            .map_err(|e| Fault::failure(FailureCode::Foreign(e)).at(site.node_id, site.span))?;
+            return self.finish(executor, result, Some(site));
+        }
+        Ok(())
     }
     fn finish(
         &mut self,
@@ -746,6 +769,7 @@ mod tests {
                 output: &mut output,
                 input: &mut input,
                 files: &mut files::unconfigured(),
+                ffi: None,
                 network: None,
                 processes: None,
                 program_arguments: &arguments,

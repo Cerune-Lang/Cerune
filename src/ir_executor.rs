@@ -157,6 +157,7 @@ struct Executor<'a, 'o> {
     output: &'o mut dyn Sink,
     input: &'o mut dyn Source,
     files: &'o mut dyn files::Access,
+    ffi: Option<&'o mut crate::runtime::ffi::Registry>,
     network: Option<&'o mut crate::runtime::net::Network>,
     processes: Option<process_access::Connection<'o, Value>>,
     program_arguments: &'o Arguments,
@@ -341,6 +342,7 @@ pub fn run_with_resources<
         files,
         arguments,
         processes,
+        ffi,
         network,
         #[cfg(feature = "sqlite")]
         database,
@@ -367,6 +369,7 @@ pub fn run_with_resources<
                 },
             );
     }
+    executor.ffi = ffi;
     executor.network = network;
     let result = executor.run(trace.as_mut()).map(|_| ());
     (result, trace)
@@ -462,6 +465,7 @@ fn executor_for_resources<'a, 'o>(
         input,
         program_arguments,
         files,
+        ffi: None,
         network: None,
         processes,
         heap: StringHeap::new(program.string_heap_limit),
@@ -1199,6 +1203,7 @@ mod tests {
             output: &mut captured,
             input: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
+            ffi: None,
             network: None,
             processes: None,
             program_arguments: &Arguments::unconfigured(),
@@ -1250,6 +1255,7 @@ mod tests {
             output: &mut captured,
             input: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
+            ffi: None,
             network: None,
             processes: None,
             program_arguments: &Arguments::unconfigured(),

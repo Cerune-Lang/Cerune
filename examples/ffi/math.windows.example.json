@@ -1,0 +1,16 @@
+{
+  "schema": "cerune-ffi-v1",
+  "functions": [
+    {
+      "name": "hypot",
+      "library": "C:\\Windows\\System32\\ucrtbase.dll",
+      "symbol": "_hypot",
+      "abi": "C",
+      "parameters": [
+        "f64",
+        "f64"
+      ],
+      "result": "f64"
+    }
+  ]
+}

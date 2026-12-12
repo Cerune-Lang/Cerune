@@ -1,6 +1,7 @@
 use super::*;
 use crate::{ir::NodeId, source::Span};
-use std::process::Command;
+#[path = "../../../tests/support/ffi.rs"]
+mod probe;
 
 const SITE: Origin = Origin {
     node_id: NodeId(82),
@@ -57,35 +58,7 @@ fn rejected_requests_never_load_a_library() {
 #[test]
 fn typed_and_dynamic_calls_use_the_same_c_symbols_once() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir
-        .path()
-        .join(format!("probe.{}", std::env::consts::DLL_EXTENSION));
-    let compiler = std::env::var_os("CERUNE_TEST_CC")
-        .unwrap_or_else(|| if cfg!(windows) { "clang" } else { "cc" }.into());
-    let mut build = Command::new(&compiler);
-    build.current_dir(dir.path());
-    if !cfg!(windows) {
-        build.arg("-fPIC");
-    }
-    let output = build
-        .arg(if cfg!(target_os = "macos") {
-            "-dynamiclib"
-        } else {
-            "-shared"
-        })
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/ffi/probe.c"
-        ))
-        .arg("-o")
-        .arg(&file)
-        .output();
-    let output = output.unwrap_or_else(|e| panic!("C test compiler {compiler:?}: {e}"));
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let file = probe::build(dir.path());
     let mut registry = Registry::default();
     let count = Signature {
         parameters: vec![],

@@ -27,6 +27,7 @@ Normal examples are the `.ceru` files in this directory.
 | [ir_stages](ir_stages/README.en.md) | Execute short circuits, loops, and calls; observe HIR→MIR→LIR→Native lowering and target-specific ABI |
 | [network](network/README.en.md) | Read a greeting from a named TCP peer, send four bytes, and check the reply for early EOF |
 | [process_execution](process_execution/README.en.md) | Call an explicitly registered child; receive output, exit status, and failures as values and continue |
+| [C function](ffi/README.en.md) | Use a registered `hypot` to compute a right triangle’s hypotenuse |
 | [Repolarium](repolarium/README.en.md) | Read the Git branch and change count of each registered repository |
 | [process_results](process_results/README.en.md) | Construct subprocess result values; handle nonzero exit, partial output, cleanup, and copies. Does not launch a process |
 | [modules](modules/README.en.md) | Imports, single-file comparison, and expected failures |

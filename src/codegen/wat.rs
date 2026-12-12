@@ -77,6 +77,7 @@ fn emit_configured(
             span,
         ));
     }
+    crate::codegen::support::reject_ffi(program, "WAT")?;
     let mut module = lower(program);
     module.argument_limits = limits;
     module.call_limit = call_limit;

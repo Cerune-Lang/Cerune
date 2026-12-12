@@ -82,7 +82,7 @@ pub fn emit(p: &Program) -> Result<String, mir::Error> {
                     else_edge,
                     ..
                 } => vec![("then", then_edge), ("else", else_edge)],
-                TerminatorKind::Return(_) => vec![],
+                TerminatorKind::External | TerminatorKind::Return(_) => vec![],
             };
             for (name, e) in edges {
                 writeln!(

@@ -224,6 +224,7 @@ fn emit_configured(
             span,
         ));
     }
+    crate::codegen::support::reject_ffi(program, "LLVM")?;
     let mut module = lower(program);
     if target.is_none()
         && let Some(span) = failure::first_failure_span(&module)

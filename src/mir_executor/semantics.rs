@@ -28,6 +28,7 @@ pub(crate) struct State<'a> {
     pub fail_frame_after: Option<usize>,
     pub output: &'a mut dyn Sink,
     pub input: Option<&'a mut dyn Source>,
+    pub ffi: Option<&'a mut crate::runtime::ffi::Registry>,
     pub network: Option<&'a mut crate::runtime::net::Network>,
     pub processes: Option<crate::runtime::process::access::Connection<'a, Value>>,
     pub files: Option<&'a mut dyn files::Access>,
@@ -47,6 +48,7 @@ impl<'a> State<'a> {
             output,
             input: None,
             files: None,
+            ffi: None,
             network: None,
             processes: None,
             arguments: None,
@@ -810,6 +812,38 @@ pub(crate) fn call_site<R: Copy>(instruction: &I<R>) -> Option<(ir::FunctionId, 
     }
 }
 impl State<'_> {
+    pub fn foreign(
+        &mut self,
+        f: &mir::Function,
+        name: &str,
+        args: &[Value],
+        origin: mir::Origin,
+    ) -> Result<Option<Value>> {
+        let site = origin
+            .source()
+            .ok_or_else(|| Fault::invalid("external call requires a source location"))?;
+        let counted = self.enter(f, Some(site))?;
+        if let Some(trace) = &mut self.trace {
+            trace.mir_call(f, origin);
+        }
+        let result = crate::runtime::ffi::call(
+            self.ffi.as_deref_mut(),
+            name,
+            &f.return_type,
+            args.iter(),
+            call::Origin {
+                node_id: site.node_id,
+                span: site.span,
+            },
+        );
+        self.leave(counted);
+        if result.is_ok()
+            && let Some(trace) = &mut self.trace
+        {
+            trace.mir_return(f, origin);
+        }
+        result.map_err(|e| Fault::failure(FailureCode::Foreign(e)))
+    }
     pub fn enter(&mut self, f: &mir::Function, origin: Option<mir::SourceOrigin>) -> Result<bool> {
         let counted = f.id.is_some() && f.lowering.is_none() && self.calls.is_some();
         if counted {

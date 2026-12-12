@@ -30,6 +30,17 @@ pub fn lower_with_argument_limits(
             "argument count limit must not exceed i64::MAX",
         ));
     }
+    if let Some(span) = program
+        .functions
+        .iter()
+        .find(|f| f.external.is_some())
+        .and_then(|f| f.declaration)
+    {
+        return Err(crate::diagnostic::Diagnostic::new(
+            "Native cannot call registered C functions yet",
+            span,
+        ));
+    }
     mir::validate(program).map_err(|e| e.diagnostic())?;
     let mut module = Module {
         types: program.types.clone(),
@@ -296,6 +307,7 @@ fn lower_body(
                     Instruction::Jump(f.blocks.len())
                 });
             }
+            Term::External => unreachable!("external functions rejected before lowering"),
             Term::Unreachable => l.push(Instruction::Unreachable),
         }
     }

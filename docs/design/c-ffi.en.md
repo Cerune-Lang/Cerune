@@ -2,7 +2,7 @@
 
 [日本語](c-ffi.ja.md) · [Runtime plan](runtime-roadmap.en.md)
 
-The [runtime](../../src/runtime/ffi.rs) currently accepts calls from Rust. The following diagram shows how the planned Cerune entry points will use it.
+The [example](../../examples/ffi/README.en.md) calls an `extern "C"` declaration from HIR, MIR, SSA and VM. The planned `std:ffi` module will use the [same registry](../../src/runtime/ffi.rs).
 
 ```text
 Static   extern "C" fn mixed(...) -> f64; ─ declaration + values ┐
@@ -37,6 +37,7 @@ The host can restrict the registered names further. A duplicate name, invalid ty
 
 ```sh
 cargo test --locked --lib runtime::ffi::
+cargo test --locked --test modules ffi::
 ```
 
 The test builds [a C library](../../tests/fixtures/ffi/probe.c) with `CERUNE_TEST_CC` (default clang on Windows, cc on Unix). Passing `-1, 4, -2, 6, 0.25, 0.5` to `mixed` gives `7.75`. Both call forms increment the same counter once. Reading the report twice preserves the count.

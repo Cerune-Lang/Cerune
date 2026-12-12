@@ -65,6 +65,7 @@ impl<'a> Builder<'a> {
             hir,
             function: Function {
                 id: f.map(|f| f.id),
+                external: f.and_then(|f| f.external.clone()),
                 declaration: f.map(|f| f.span),
                 name: f.map_or("main", |f| f.name.as_str()).into(),
                 lowering: f.and_then(|f| f.lowering),
@@ -215,6 +216,7 @@ impl<'a> Builder<'a> {
             );
         }
         let kind = match self.function.return_type {
+            _ if self.function.external.is_some() => TerminatorKind::External,
             ir::ReturnType::Void => TerminatorKind::Return(None),
             _ => TerminatorKind::Unreachable,
         };

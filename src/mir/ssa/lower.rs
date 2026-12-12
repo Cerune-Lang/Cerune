@@ -141,6 +141,11 @@ fn function(
 ) -> Result<(), mir::Error> {
     let name = original.id.map_or("main".into(), |id| format!("@{}", id.0));
     writeln!(mapping, "fn {name} {{").unwrap();
+    // 外部関数には引数をコピーする本体がない。検証した宣言をそのまま残す。
+    if let Some(symbol) = &original.external {
+        writeln!(mapping, "  external {symbol} ssa-bb0 -> mir-bb0\n}}").unwrap();
+        return Ok(());
+    }
     let base = original.locals.len();
     output.locals.extend(f.values.iter().map(|v| mir::Local {
         ty: v.ty.clone(),
@@ -223,6 +228,7 @@ fn function(
                 then_block: builder.edge(f, index, "then", then_edge, t.origin)?,
                 else_block: builder.edge(f, index, "else", else_edge, t.origin)?,
             },
+            TerminatorKind::External => mir::TerminatorKind::External,
             TerminatorKind::Return(v) => mir::TerminatorKind::Return(v.map(operand)),
         };
         builder.output.blocks[b.original_block.0] = mir::Block {

@@ -335,6 +335,7 @@ fn function(
                     else_block: else_edge.target,
                 }
             }
+            TerminatorKind::External => mir::TerminatorKind::External,
             TerminatorKind::Return(v) => {
                 if let Some(Operand::Value(v)) = v {
                     usage(*v, id, position, t.origin)?;

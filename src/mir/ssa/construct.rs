@@ -326,6 +326,7 @@ fn function(source: &mir::Function) -> Result<Function, mir::Error> {
                     .map(|v| operand(source, &env, v, t.origin))
                     .transpose()?,
             ),
+            T::External => TerminatorKind::External,
             T::Unreachable => {
                 return Err(mir::Error::new(
                     "SSA construction: reachable unreachable terminator",

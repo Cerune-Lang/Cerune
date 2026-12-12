@@ -58,6 +58,12 @@ impl Lowerer {
         let mut calls = HashMap::new();
         while let Some(id) = queue.pop_front() {
             let f = &mut program.function_definitions[id.0];
+            if f.external.is_some() {
+                return Err(Diagnostic::new(
+                    "attempt requires a Cerune function body",
+                    f.span,
+                ));
+            }
             let slice = f.lowering == Some(LoweringKind::SliceView);
             let (ty, shape) = match &f.return_type {
                 ReturnType::Value(ty @ (Type::Bool | Type::Integer(_) | Type::F32 | Type::F64)) => {

@@ -73,6 +73,7 @@ fn render_message(error: &VmError) -> String {
         }
         VmErrorKind::Output(failure) => failure.to_string(),
         VmErrorKind::ArrayRangeOutOfBounds => "array range is out of bounds".into(),
+        VmErrorKind::Foreign(e) => format!("runtime error: {}", e.name()),
         VmErrorKind::ArrayLengthOutOfRange => "array length is out of range".into(),
         VmErrorKind::InvalidArrayOwnership => "invalid dynamic array ownership".into(),
         VmErrorKind::AllocationSizeOverflow => {
