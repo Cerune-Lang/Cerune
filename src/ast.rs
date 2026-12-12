@@ -319,6 +319,17 @@ pub struct Expr {
     pub span: Span,
 }
 
+impl Expr {
+    /// The owner of a field path such as `packet.body.bytes`.
+    pub(crate) fn field_root(&self) -> &Self {
+        let mut root = self;
+        while let ExprKind::FieldAccess { base, .. } = &root.kind {
+            root = base;
+        }
+        root
+    }
+}
+
 /// 型が決まる前の10進整数リテラルを保持します。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntegerLiteral {

@@ -848,17 +848,12 @@ fn check_statements(
                 let mut scope = HashMap::new();
                 let mut setup = expanded.setup.as_slice();
                 if !matches!(mode, ast::IterationMode::Snapshot) {
-                    let ExprKind::Variable(name) = &value.kind else {
-                        return Err(Diagnostic::new(
-                            "borrow requires a named array binding",
-                            value.span,
-                        ));
-                    };
+                    let name = borrow_root(value)?;
                     let mut source = bindings.get(name).cloned().ok_or_else(|| {
                         Diagnostic::new("borrow requires a named array binding", value.span)
                     })?;
                     source.borrowed_at = Some(*header_span);
-                    scope.insert(name.clone(), source.clone());
+                    scope.insert(name.to_owned(), source.clone());
                     // The loop reads through the captured binding for the lifetime of this scope.
                     let Some((
                         Stmt {
@@ -870,6 +865,7 @@ fn check_statements(
                     else {
                         unreachable!("iteration expansion captures its source first");
                     };
+                    source.ty = ty;
                     scope.insert(capture.clone(), source);
                     setup = rest;
                 }
@@ -2252,6 +2248,16 @@ fn check_call(
     Ok(function.return_type.clone())
 }
 
+fn borrow_root(source: &Expr) -> SemanticResult<&str> {
+    match &source.field_root().kind {
+        ExprKind::Variable(name) => Ok(name),
+        _ => Err(Diagnostic::new(
+            "borrow requires a named array binding",
+            source.span,
+        )),
+    }
+}
+
 fn check_slice_argument(
     model: &SemanticModel,
     bindings: &mut std::borrow::Cow<'_, Bindings>,
@@ -2265,12 +2271,16 @@ fn check_slice_argument(
         ));
     };
     let ast::BorrowedSlice { source, bounds } = slice.as_ref();
-    let ExprKind::Variable(name) = &source.kind else {
+    let name = borrow_root(source)?;
+    let array_type = model.read_array_type(source, bindings)?;
+    if matches!(source.kind, ExprKind::FieldAccess { .. })
+        && matches!(array_type, Type::Array { .. })
+    {
         return Err(Diagnostic::new(
-            "borrow requires a named array binding",
+            "bind the fixed array field to a local before borrowing it as a slice",
             source.span,
         ));
-    };
+    }
     let Some(binding) = bindings.to_mut().get_mut(name) else {
         return Err(Diagnostic::new(
             "borrow requires a named array binding",
@@ -2283,7 +2293,7 @@ fn check_slice_argument(
             parameter.span,
         ));
     };
-    let (Type::Array { element, .. } | Type::DynamicArray { element }) = &binding.ty else {
+    let (Type::Array { element, .. } | Type::DynamicArray { element }) = &array_type else {
         return Err(Diagnostic::new("borrow requires an array", source.span));
     };
     if element != expected {

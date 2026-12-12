@@ -1,0 +1,23 @@
+type Payload {
+    bytes: [u8],
+}
+
+type Packet {
+    body: Payload,
+}
+
+fn total(borrow bytes: [u8]) -> i64 {
+    mut sum: i64 = 0;
+    for (value: u8 in borrow bytes) {
+        sum = sum + i64(value);
+    }
+    return sum;
+}
+
+packet: Packet = Packet { body: Payload { bytes: array_copy([0u8, 255u8, 13u8, 10u8]) } };
+print(total(borrow packet.body.bytes));
+print(total(borrow packet.body.bytes[2 .. 4]));
+print(total(borrow packet.body.bytes[4 .. 4]));
+for (byte: u8 in borrow packet.body.bytes[1 .. 3]) {
+    print(byte);
+}

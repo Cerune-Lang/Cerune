@@ -24,6 +24,7 @@ Run the [range example](../../examples/dynamic_arrays/slice_argument.ceru) to se
 | Operation | Rule |
 | --- | --- |
 | `borrow readings` | Pass the whole named array. Its elements stay owned by the caller throughout the call. |
+| `borrow packet.body.bytes[2 .. 4]` | Borrow a dynamic array field of a named variable. Assign to the enclosing variable after the call or loop. For a fixed array field, bind it to a local before passing it to a function. |
 | `borrow readings[first .. end]` | Evaluate `first`, then `end`, once each. Check `0 <= first <= end <= array_len(readings)`. Equal bounds give an empty slice. |
 | `values[i]`, `array_len(values)` | Index zero selects the first element in the range. Reading `values[2]` from a two-element slice stops at the index expression even if the backing array has more elements. |
 | `borrow values[a .. b]` | Forward part of the received range, with both bounds relative to that range. |

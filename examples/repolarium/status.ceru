@@ -87,13 +87,12 @@ fn inspect(name: string) -> void {
         print(result.report.exit);
         return;
     }
-    bytes: [u8] = result.stdout;
-    if !result.report.progress_known || result.report.stdout_read != u64(array_len(bytes)) {
+    if !result.report.progress_known || result.report.stdout_read != u64(array_len(result.stdout)) {
         print(name);
         print("incomplete output");
         return;
     }
-    summarize(name, borrow bytes);
+    summarize(name, borrow result.stdout);
 }
 
 if env::arg_count() == 0 {
