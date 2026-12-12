@@ -36,6 +36,13 @@ cargo test --locked --manifest-path tools/gui/native/Cargo.toml
 
 [立方体の操作](cube.txt)も同様です。[Orbit の操作](orbit.txt)では保存を試すため、最初の `--` の前に `--settings target/orbit.json` を加えます。
 
+生成 C・LLVM・直接 ASM・QBE・WAT も比較するときは Clang と QBE 1.3 を用意し、下の QBE のパスを変更します。[比較スクリプト](../../scripts/check-gui-generated.ps1)は新しいディレクトリに生成物を残し、各画像の SHA-256 を HIR の結果と照合します。
+
+```powershell
+cargo build --locked --manifest-path experiments/wat_host/Cargo.toml --target-dir target/wat-host
+./scripts/check-gui-generated.ps1 -Qbe C:/tools/qbe.exe -WatHost target/wat-host/debug/cerune-wat-host.exe
+```
+
 ## ブラウザでボタンを2回押す
 
 リポジトリのルートで Node.js 22 以降と Google Chrome を使います。ビルドした実行ファイルのパスを環境変数 `CERUNE` に設定するか、`cerune` を PATH に登録してください。最後の行が新しいウィンドウを開きます。

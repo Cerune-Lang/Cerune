@@ -34,7 +34,7 @@ pub struct Masks {
     dc: HDC,
     bitmap: HBITMAP,
     old: HGDIOBJ,
-    pixels: *mut u32,
+    pixels: std::ptr::NonNull<u32>,
     cache: HashMap<(char, i32), Glyph>,
     bytes: usize,
 }
@@ -59,7 +59,12 @@ impl Masks {
                 DeleteDC(dc);
                 return Err("font bitmap".into());
             }
-            p.cast::<u32>().write_bytes(0, SIDE * SIDE);
+            let Some(pixels) = std::ptr::NonNull::new(p.cast::<u32>()) else {
+                DeleteObject(bitmap);
+                DeleteDC(dc);
+                return Err("missing font bitmap pixels".into());
+            };
+            pixels.write_bytes(0, SIDE * SIDE);
             let old = SelectObject(dc, bitmap);
             if old.is_null() {
                 DeleteObject(bitmap);
@@ -72,7 +77,7 @@ impl Masks {
                 dc,
                 bitmap,
                 old,
-                pixels: p.cast(),
+                pixels,
                 cache: HashMap::new(),
                 bytes: 0,
             })
@@ -111,7 +116,7 @@ impl Masks {
             let mut mask = Vec::with_capacity((width * height) as usize);
             for row in 0..height as usize {
                 for col in 0..width as usize {
-                    mask.push(*self.pixels.add(row * SIDE + col) as u8)
+                    mask.push(*self.pixels.as_ptr().add(row * SIDE + col) as u8)
                 }
             }
             SelectObject(self.dc, original);

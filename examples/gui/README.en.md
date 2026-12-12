@@ -36,6 +36,13 @@ Set `$env:CERUNE_GUI_LINKER = (Get-Command clang.exe).Source` before testing to 
 
 Try the [cube script](cube.txt) as well. The [Orbit script](orbit.txt) checks saving, so add `--settings target/orbit.json` before the first `--`.
 
+For generated C, LLVM, direct assembly, QBE and WAT, install Clang and QBE 1.3 and adjust the QBE path below. The [comparison script](../../scripts/check-gui-generated.ps1) keeps the generated files in a fresh directory and checks each PNG against its HIR SHA-256.
+
+```powershell
+cargo build --locked --manifest-path experiments/wat_host/Cargo.toml --target-dir target/wat-host
+./scripts/check-gui-generated.ps1 -Qbe C:/tools/qbe.exe -WatHost target/wat-host/debug/cerune-wat-host.exe
+```
+
 ## Press a button twice in a browser
 
 From the repository root, use Node.js 22 or later and Google Chrome. Set `CERUNE` to the built executable or put this build of `cerune` on PATH. The final command opens a new window.
