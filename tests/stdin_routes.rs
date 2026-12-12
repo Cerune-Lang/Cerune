@@ -150,6 +150,34 @@ fn compare(o: std::process::Output, expected: &(Vec<u8>, Option<Failure>)) {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_cli_reads_files_and_dialogue_pipes() {
+    let dir = directory("macos-cli");
+    let source = include_str!("fixtures/line_input.ceru");
+    let file = dir.join("main.ceru");
+    fs::write(&file, source).unwrap();
+    let mut hir = modules::from_source(source).unwrap().to_ir().unwrap();
+    hir.string_heap_limit = 64;
+    for bytes in [
+        b"".as_slice(),
+        "日\0\r\n\nlast".as_bytes(),
+        b"prior\n\xff\n",
+        b"0123456789abcdef\n",
+    ] {
+        let reference = expected(&hir, bytes);
+        for route in ROUTES {
+            compare(
+                file_run(&mut cli(route, &file, 64), &dir, bytes),
+                &reference,
+            );
+        }
+    }
+    for route in ROUTES {
+        dialogue(&mut cli(route, &file, 64), &dir);
+    }
+}
+
 #[test]
 fn files_preserve_bytes_and_errors_across_cli_and_generated_routes() {
     let dir = directory("files");

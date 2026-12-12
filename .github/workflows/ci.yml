@@ -757,6 +757,7 @@ jobs:
         run: |
           set -euo pipefail
           export CERUNE="$PWD/target/debug/cerune"
+          cargo test --locked --test stdin_routes macos_cli_reads_files_and_dialogue_pipes
           export CERUNE_GUI_TEST_FONT="/System/Library/Fonts/Supplemental/Arial.ttf"
           test -x "$CERUNE"
           test -r "$CERUNE_GUI_TEST_FONT"

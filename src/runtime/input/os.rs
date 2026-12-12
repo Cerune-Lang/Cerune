@@ -38,7 +38,7 @@ impl Read for Stdin {
         self.reader.read(bytes)
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod platform {
     use super::*;
     use std::ffi::c_void;
@@ -137,7 +137,7 @@ mod platform {
         }
     }
 }
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod platform {
     use super::*;
     pub struct Reader;
