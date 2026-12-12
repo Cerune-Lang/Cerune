@@ -2,7 +2,7 @@
 
 [日本語](development-status.ja.md) · [Roadmap](language-roadmap.en.md)
 
-**The following is a historical audit from 2026-10-11, not the current specification or backlog.** Preserve its decisions and evidence at that baseline. LIR observation/validation (PR #124), array_repeat (#125), incremental output (#127), and MIT OR Apache-2.0 licensing (#129) have since merged. See the [roadmap](language-roadmap.en.md) for current capabilities, all open issues, and priorities.
+**The following is a historical audit from 2026-10-11, not the current specification or backlog.** Preserve its decisions and evidence at that baseline. LIR observation/validation (PR #124), array_repeat (#125), incremental output (#127), and MIT OR Apache-2.0 licensing (#129) have since merged. See the [roadmap](language-roadmap.en.md) and [issue inventory](issue-triage.en.md) for current status.
 
 ## Audit baseline and conclusion
 

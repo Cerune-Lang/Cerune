@@ -4,6 +4,12 @@
 
 GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成します。PRでも同じアーカイブを作り、展開した `cerune` で短いプログラムを実行します。
 
+## Linux の glibc
+
+v0.6.0 と v0.7.0 の Linux x64・ARM64 向けコンパイラは `GLIBC_2.34` のシンボルを参照します。インストール先で `getconf GNU_LIBC_VERSION` を実行してください。たとえば glibc 2.31 の環境では、このシンボルが見つからず起動できません。Ubuntu 24.04 x64（glibc 2.39）では両版の実行を確認しました。
+
+配布ファイルごとに、展開した実行ファイルのパスを指定して `readelf --version-info ./cerune` で参照する版を調べられます。起動試験では対象の OS と CPU で実際にプログラムを実行します。
+
 ## 実行する順序
 
 ```mermaid

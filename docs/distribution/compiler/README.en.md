@@ -4,6 +4,12 @@
 
 Compiler archives for GitHub Releases are built with cargo-dist 0.32.0. Pull requests also build these archives and run a short program using the extracted `cerune` executable.
 
+## glibc on Linux
+
+The Linux x64 and ARM64 compiler binaries in v0.6.0 and v0.7.0 reference symbols from `GLIBC_2.34`. Run `getconf GNU_LIBC_VERSION` on the destination system. For example, glibc 2.31 lacks the required symbols and the compiler cannot start. Both releases ran on Ubuntu 24.04 x64 with glibc 2.39.
+
+For each archive, run `readelf --version-info ./cerune` with the path to the extracted executable to inspect version references. Smoke tests run a program on the target OS and CPU.
+
 ## Execution order
 
 ```mermaid

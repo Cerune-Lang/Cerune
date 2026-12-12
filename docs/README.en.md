@@ -16,7 +16,8 @@
 
 - [Project entries, source read permissions and tests](design/project-core.en.md)
 - [Compiler architecture](design/architecture.en.md)
-- [Language features and roadmap](design/language-roadmap.en.md)
+- [Proposed roadmap](design/language-roadmap.en.md) · [Issue triage](design/issue-triage.en.md)
+- [Standard modules and external calls](design/runtime-roadmap.en.md) · [Compiler and verification](design/compiler-roadmap.en.md)
 - [Execution routes and findings as of 2026-10-11](design/development-status.en.md)
 - [Naming and migration](design/naming.en.md)
 - [Responsibilities across projects](design/ecosystem.en.md)
