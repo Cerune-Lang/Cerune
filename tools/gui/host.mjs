@@ -2,14 +2,15 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { chromium } from 'playwright-core';
+import { setting } from './settings.mjs';
+import { qtDisplay } from './qt.mjs';
 import { frames, encode } from './protocol.mjs';
 import { install } from './render.mjs';
 
 const style = readFileSync(new URL('base.css', import.meta.url), 'utf8');
 
-export async function launch({ args, executable = 'cerune', channel = 'chrome',
-  css = '', headless = true, viewport = {width:1280,height:820}, observe = false }) {
+async function browserDisplay({channel, headless, viewport, css}, notify, close) {
+  const {chromium} = await import('playwright-core');
   const browser = await chromium.launch({ channel, headless, args:['--disable-background-networking'] });
   let page;
   try {
@@ -21,10 +22,21 @@ export async function launch({ args, executable = 'cerune', channel = 'chrome',
       <main aria-busy="true"></main>`);
     await page.addStyleTag({ content:style + '\n' + css });
     await page.evaluate(install);
+    page.on('close',close);
+    await page.exposeFunction('notify',notify);
+    return {page, draw: payload => page.evaluate(data => window.draw(data),payload),
+      dispose: () => browser.close()};
   } catch (error) {
     await browser.close();
     throw error;
   }
+}
+
+export async function launch({ args, executable = 'cerune', channel = 'chrome', backend = 'browser',
+  python = process.env.CERUNE_PYTHON || 'python', settings,
+  css = '', headless = true, viewport = {width:1280,height:820}, observe = false }) {
+  if (backend !== 'qt' && backend !== 'browser') throw Error('Unknown backend');
+  if (backend === 'qt' && css) throw Error('--style requires the browser backend');
   let current, index = 0, closing = false, timeout, failure;
   const history = [];
   function record(kind, target = 0) {
@@ -34,6 +46,10 @@ export async function launch({ args, executable = 'cerune', channel = 'chrome',
     if (observe) console.error(JSON.stringify(entry));
   }
   const child = spawn(executable, args, { stdio:['pipe','pipe','inherit'], windowsHide:true });
+  // Begin reading before display startup so a short-lived program cannot lose its frame.
+  const stream = frames(child.stdout);
+  const first = stream.next();
+  first.catch(() => child.kill());
   const exited = new Promise(resolve => {
     child.once('error', error => { failure = error; resolve(null); });
     child.once('close', code => resolve(code));
@@ -48,8 +64,7 @@ export async function launch({ args, executable = 'cerune', channel = 'chrome',
     child.stdin.end('Q\n');
     timeout = setTimeout(() => child.kill(), 5000);
   }
-  page.on('close', close);
-  await page.exposeFunction('notify', event => {
+  function notify(event) {
     if (closing || !current || event.frame !== index) return;
     try {
       const input = encode(event, current);
@@ -60,16 +75,34 @@ export async function launch({ args, executable = 'cerune', channel = 'chrome',
       failure = error;
       close();
     }
-  });
+  }
+  const open = backend === 'qt' ? qtDisplay : browserDisplay;
+  let display;
+  try {
+    display = await open({python,channel,headless,viewport,css},notify,close,
+      error => { failure = error; close(); });
+  } catch (error) {
+    child.kill();
+    await stream.return();
+    await exited;
+    throw error;
+  }
   const done = (async () => {
     try {
-      for await (const frame of frames(child.stdout)) {
+      for (let result = await first; !result.done; result = await stream.next()) {
+        const frame = result.value;
         if (closing) continue;
         if (current) throw new Error('Unexpected frame before input');
-        current = frame;
         index++;
+        if (frame[1][0] === 19) {
+          const request = frame[1];
+          record(request[3] ? 'save' : 'load',request[1]);
+          child.stdin.write(setting(settings,request));
+          continue;
+        }
+        current = frame;
         record('present');
-        await page.evaluate(data => window.draw(data), {frame,index});
+        await display.draw({frame,index});
       }
       const code = await exited;
       if (failure) throw failure;
@@ -78,22 +111,25 @@ export async function launch({ args, executable = 'cerune', channel = 'chrome',
       closing = true;
       clearTimeout(timeout);
       if (child.exitCode === null && !child.signalCode) child.kill();
+      await stream.return();
       await exited;
       record('exit');
-      await browser.close();
+      await display.dispose();
     }
   })();
-  return {page, done, close, snapshot: () => Object.freeze([...history])};
+  return {page:display.page, done, close, snapshot: () => Object.freeze([...history])};
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const argv = process.argv.slice(2);
   const pos = argv.indexOf('--');
-  if (pos < 0 || pos + 1 === argv.length) throw new Error('host.mjs [--style FILE] [--observe] -- run FILE ...');
+  if (pos < 0 || pos + 1 === argv.length) throw new Error('host.mjs [--backend browser|qt] [--settings FILE] [--style FILE] [--observe] -- run FILE ...');
   const options = {args:argv.slice(pos + 1), executable:process.env.CERUNE,
     channel:process.env.CERUNE_BROWSER, headless:false};
   for (let i = 0; i < pos; i++) {
     if (argv[i] === '--observe') options.observe = true;
+    else if (argv[i] === '--backend' && i + 1 < pos) options.backend = argv[++i];
+    else if (argv[i] === '--settings' && i + 1 < pos) options.settings = resolve(argv[++i]);
     else if (argv[i] === '--style' && i + 1 < pos) options.css = readFileSync(argv[++i],'utf8');
     else throw new Error('Invalid host option');
   }

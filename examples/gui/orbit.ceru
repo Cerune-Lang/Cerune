@@ -1,0 +1,79 @@
+import "std:gui" as ui;
+import "std:env" as env;
+
+fn header() -> void {
+    ui::begin("Orbit", ui::rgb(237, 247, 255), ui::rgb(24, 55, 87), ui::rgb(25, 95, 168));
+}
+
+fn dial(phase: i64) -> void {
+    xs: [i64; 12] = [0, 45, 78, 90, 78, 45, 0, -45, -78, -90, -78, -45];
+    ys: [i64; 12] = [-90, -78, -45, 0, 45, 78, 90, 78, 45, 0, -45, -78];
+    blue: i64 = ui::rgb(85, 180, 252);
+    ink: i64 = ui::rgb(198, 246, 255);
+    ui::key_canvas(1, 360, 244, "Orbit, use arrow keys to step");
+    ui::rounded(0, 0, 360, 244, 18, ui::rgb(20, 49, 86));
+    for (mut i: i64 = 0; i < 12; i = i + 1) {
+        j: i64 = (i + 1) % 12;
+        ui::opacity(85 - ((phase - i + 12) % 12) * 6);
+        ui::triangle(180, 122, 180 + xs[i], 122 + ys[i], 180 + xs[j], 122 + ys[j], blue);
+        ui::line(180, 122, 180 + xs[i], 122 + ys[i], 1, ink);
+    }
+    ui::opacity(100);
+    ui::text(16, 26, 13, "ORBIT", ink);
+    ui::circle(180 + xs[phase], 122 + ys[phase], 7, ink);
+    ui::end();
+}
+
+fn main() -> void {
+    mut phase: i64 = 0;
+    mut running: bool = true;
+    mut delay: i64 = 220;
+    preview: bool = env::arg_count() > 0;
+    header();
+    ui::load_setting(9, "orbit.delay", delay);
+    ui::present();
+    initial: ui::Event = ui::next_event();
+    if initial.kind != ui::SETTING { return; }
+    if initial.x >= 16 && initial.x <= 1000 { delay = initial.x; }
+    mut status: string = "Select the dial and press an arrow key.";
+    while true {
+        header();
+        ui::column("orbit");
+        dial(phase);
+        ui::checkbox(2, "Play", running);
+        ui::slider(3, "Interval (ms)", delay - 16, 984);
+        ui::number(delay);
+        ui::row("controls");
+        ui::button(4, "Save interval");
+        ui::button(5, "Close");
+        ui::end();
+        ui::label(status);
+        ui::end();
+        if running { ui::after(6, delay); }
+        ui::present();
+        event: ui::Event = ui::next_event();
+        if event.kind == ui::CLOSE || event.kind == ui::INVALID || event.id == 5 { return; }
+        if event.kind == ui::TICK {
+            phase = (phase + 1) % 12;
+            if preview && phase == 4 { return; }
+        }
+        if event.kind == ui::CHANGE {
+            if event.id == 2 { running = event.x == 1; }
+            if event.id == 3 { delay = 16 + event.x; }
+        }
+        if event.kind == ui::KEY {
+            running = false;
+            if event.x == ui::LEFT || event.x == ui::UP { phase = (phase + 11) % 12; }
+            else { phase = (phase + 1) % 12; }
+        }
+        if event.id == 4 {
+            header();
+            ui::save_setting(9, "orbit.delay", delay);
+            ui::present();
+            saved: ui::Event = ui::next_event();
+            if saved.kind != ui::SETTING { return; }
+            if saved.y == ui::OK { status = "Saved."; }
+            else { status = "Check --settings and the file permissions."; }
+        }
+    }
+}

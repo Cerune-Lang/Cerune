@@ -1,0 +1,34 @@
+import "std:gui" as g;
+import "semantic_ir.ceru" as model;
+
+// Probe a ReLU decision surface using Nerune's own activation.
+mut bias: i64 = 6;
+mut column: i64 = 4;
+mut row: i64 = 2;
+while true {
+    g::begin("Nerune Studio", 922661, 14413823, 7396853);
+    g::column("studio");
+    g::label("Nerune Studio  /  ReLU");
+    g::canvas(1, 384, 288, "Probe a cell");
+    for (mut i: i64 = 0; i < 108; i = i + 1) {
+        x: i64 = i % 12;
+        y: i64 = i / 12;
+        value: f64 = model::relu_f64(f64(x - y + bias - 6));
+        shade: u8 = u8(i64(value) * 11 + 32);
+        g::rounded(x * 32, y * 32, 30, 30, 5, g::rgb(38, shade, shade + 28u8));
+    }
+    g::circle(column * 32 + 15, row * 32 + 15, 6, 16776700);
+    g::end();
+    g::row("probe");
+    g::label("Value");
+    g::number(i64(model::relu_f64(f64(column - row + bias - 6))));
+    g::end();
+    g::slider(2, "Bias + 6", bias, 12);
+    g::button(3, "Close");
+    g::end();
+    g::present();
+    e: g::Event = g::next_event();
+    if e.kind == g::CLOSE || e.kind == g::INVALID || e.id == 3 { break; }
+    if e.kind == g::POINTER { column = e.x / 32; row = e.y / 32; }
+    if e.id == 2 && e.x <= 12 { bias = e.x; }
+}

@@ -33,7 +33,7 @@ Use `--style <file.css>` for a trusted local stylesheet. Select a part with `[da
 
 ## gui-v1 and shutdown
 
-The [host](../../tools/gui/host.mjs) starts an isolated browser and child process. Reserve stdout for frames and stdin for events. Each command consists of an array of nine integers, LF, a UTF-8 body of the byte length in the last field, and LF. The first number identifies the command. The [decoder](../../tools/gui/protocol.mjs) checks frame size (4 MiB), command count (16384), nesting (64 levels), IDs and order before presenting a complete frame.
+The [host](../../tools/gui/host.mjs) starts the selected presenter and a Cerune process. Reserve stdout for frames and stdin for events. Each command consists of an array of nine integers, LF, a UTF-8 body of the byte length in the last field, and LF. The first number identifies the command. The [decoder](../../tools/gui/protocol.mjs) checks frame size (4 MiB), command count (16384), nesting (64 levels), IDs and order before presenting a complete frame.
 
 | Input, each item terminated by LF | next_event result |
 | --- | --- |
@@ -50,4 +50,24 @@ Invalid UTF-8 and oversized lines follow the standard input stop rules. The host
 
 Host option `--observe` writes frame number, kind and target ID to stderr. `snapshot()` returns an immutable copy of the latest 256 entries. Both omit search text and frame bodies. Use `emit-sources` to read the bundled source and `emit-ir` to inspect its input and drawing operations. Saved frames contain user-supplied text.
 
-Replay tests cover HIR, MIR, SSA and VM. The browser runs offline. Operator settings govern Cerune's external connections. Native OS windows, continuous rendering and GPU support remain future work. The coordinate mapping may suit stelle and Cisa. Tarot, Tint and Nerune Studio could reuse selection and event records. LiseOS would require its own rendering and input host.
+
+## Animation and input
+
+The browser uses DOM and SVG. The [Qt presenter](../../tools/gui/qt_host.py) creates widgets and paints on the Qt main thread. A reader thread forwards complete frames. Each presenter returns at most one event per frame. A tick becomes eligible after the specified delay following presentation. Input cancels the pending tick. Request another with `after(id, ms)` outside the layout, once per frame (16–60000 ms). Step the simulation on TICK, never on a redraw alone. This gives reproducible step order, with no fixed frame rate guarantee.
+
+| Request | Input | Event |
+| --- | --- | --- |
+| checkbox / slider (0 to maximum) | V, ID, value | CHANGE, x is 0 or 1 for a checkbox |
+| after | F, ID | TICK |
+| key_canvas with keyboard focus | K, ID, direction | KEY, x is LEFT, UP, RIGHT or DOWN (1–4) |
+| load_setting / save_setting | S, ID, value, status | SETTING, x holds the value, y holds the status |
+
+Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opacity` sets alpha from 0 to 100 for subsequent shapes and resets to 100 on the next canvas. Qt uses scrollbars for large layouts. CSS applies to the offline browser only. Compare events and coordinates across displays, since fonts and native controls vary.
+
+## Remembering a preference
+
+Use a dedicated file per application with `--settings FILE`. The application sends a single request between begin and present. The last visible view stays in place. The reply carries OK (0), MISSING (1), DISABLED (2) or FAILED (3). A failed load returns the caller's fallback. A save must check status before reporting success.
+
+The host accepts a local JSON file with schema `cerune-settings-v1` and a values object. Up to 256 keys may contain 1–64 lower-case ASCII letters, digits, dots or hyphens, starting with a letter. Values are integers from 0 through 999999999. Use a trusted directory and a single writer. A sibling temporary file replaces a valid store after writing. An unrelated file is rejected. Store presentation preferences only. The trace omits names and values.
+
+[Orbit](../../examples/gui/README.en.md) exercises both displays. [Project studies](../../experiments/gui/README.en.md) use local code and artifacts. GPU rendering and a display driver inside LiseOS remain future work.

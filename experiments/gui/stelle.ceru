@@ -1,0 +1,46 @@
+import "std:gui" as g;
+import "world.ceru" as world;
+
+mut player: world::World = world::start();
+while true {
+    g::begin("Stelle", 987426, 15661055, 9239039);
+    g::column("studio");
+    g::label("Stelle  /  Chapter 1");
+    g::key_canvas(1, 392, 336, "Move with arrow keys, Enter to interact");
+    for (mut y: i64 = 0; y < 6; y = y + 1) {
+        for (mut x: i64 = 0; x < 7; x = x + 1) {
+            cell: string = world::tile(player, x, y);
+            mut color: i64 = 2110832;
+            if cell == "#" { color = 1321017; }
+            if cell == "@" { color = 2744719; }
+            g::rounded(x * 56 + 2, y * 56 + 2, 52, 52, 10, color);
+            if cell == "@" { g::circle(x * 56 + 28, y * 56 + 28, 12, 16771508); }
+            else if cell != "#" && cell != "." {
+                g::text(x * 56 + 21, y * 56 + 35, 22, cell, 12251903);
+            }
+        }
+    }
+    g::end();
+    if player.lantern { g::label("Lantern acquired"); }
+    else { g::label("Meet Lyuna beside the starting point."); }
+    g::row("position");
+    g::number(player.x);
+    g::number(player.y);
+    g::button(2, "Interact");
+    g::button(3, "Close");
+    g::end();
+    g::end();
+    g::present();
+    e: g::Event = g::next_event();
+    if e.kind == g::CLOSE || e.kind == g::INVALID || e.id == 3 { break; }
+    if e.kind == g::KEY {
+        mut move: world::Action = world::Action::North {};
+        if e.x == g::DOWN { move = world::Action::South {}; }
+        if e.x == g::LEFT { move = world::Action::West {}; }
+        if e.x == g::RIGHT { move = world::Action::East {}; }
+        player = world::advance(player, move).state;
+    }
+    if e.id == 2 || e.kind == g::POINTER {
+        player = world::advance(player, world::Action::Interact {}).state;
+    }
+}

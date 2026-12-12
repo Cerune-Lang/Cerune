@@ -9,6 +9,19 @@ pub const RESIZE: i64 = 3;
 pub const SUBMIT: i64 = 4;
 pub const INVALID: i64 = 5;
 
+pub const CHANGE: i64 = 6;
+pub const TICK: i64 = 7;
+pub const KEY: i64 = 8;
+pub const SETTING: i64 = 9;
+pub const LEFT: i64 = 1;
+pub const UP: i64 = 2;
+pub const RIGHT: i64 = 3;
+pub const DOWN: i64 = 4;
+pub const OK: i64 = 0;
+pub const MISSING: i64 = 1;
+pub const DISABLED: i64 = 2;
+pub const FAILED: i64 = 3;
+
 pub type Event {
     kind: i64,
     id: i64 = 0,
@@ -74,9 +87,49 @@ pub fn input(id: i64, caption: string) -> void {
     send(15, id, 0, 0, 0, 0, 0, 0, caption);
 }
 
+pub fn checkbox(id: i64, caption: string, checked: bool) -> void {
+    mut value: i64 = 0;
+    if checked { value = 1; }
+    send(16, id, value, 0, 0, 0, 0, 0, caption);
+}
+
+pub fn slider(id: i64, caption: string, value: i64, maximum: i64) -> void {
+    send(17, id, value, maximum, 0, 0, 0, 0, caption);
+}
+
+// One request per frame. Request the next tick only while playing.
+pub fn after(id: i64, milliseconds: i64) -> void {
+    send(18, id, milliseconds, 0, 0, 0, 0, 0, "");
+}
+
+// Each request occupies a frame of its own. The previous view stays visible.
+pub fn load_setting(id: i64, key: string, fallback: i64) -> void {
+    send(19, id, fallback, 0, 0, 0, 0, 0, key);
+}
+
+pub fn save_setting(id: i64, key: string, value: i64) -> void {
+    send(19, id, value, 1, 0, 0, 0, 0, key);
+}
+
 // Zero identifies a decorative canvas. Positive IDs accept pointer events.
 pub fn canvas(id: i64, width: i64, height: i64, description: string) -> void {
     send(20, id, width, height, 0, 0, 0, 0, description);
+}
+
+pub fn key_canvas(id: i64, width: i64, height: i64, description: string) -> void {
+    send(20, id, width, height, 1, 0, 0, 0, description);
+}
+
+pub fn text(x: i64, baseline: i64, size: i64, value: string, rgb: i64) -> void {
+    send(25, x, baseline, size, 0, 0, 0, rgb, value);
+}
+
+pub fn rounded(x: i64, y: i64, width: i64, height: i64, radius: i64, rgb: i64) -> void {
+    send(26, x, y, width, height, radius, 0, rgb, "");
+}
+
+pub fn opacity(percent: i64) -> void {
+    send(27, percent, 0, 0, 0, 0, 0, 0, "");
 }
 
 pub fn rect(x: i64, y: i64, width: i64, height: i64, rgb: i64) -> void {
@@ -118,7 +171,7 @@ fn natural() -> i64 {
 pub fn next_event() -> Event {
     op: string = line_value(8);
     if op == "" || op == "Q\n" { return Event { kind: CLOSE }; }
-    if op != "A\n" && op != "P\n" && op != "R\n" && op != "T\n" { return Event { kind: INVALID }; }
+    if op != "A\n" && op != "P\n" && op != "R\n" && op != "T\n" && op != "V\n" && op != "K\n" && op != "F\n" && op != "S\n" { return Event { kind: INVALID }; }
     mut id: i64 = 0;
     if op != "R\n" {
         id = natural();
@@ -131,9 +184,20 @@ pub fn next_event() -> Event {
         if n == 0 || bytes[n - 1] != 10u8 { return Event { kind: INVALID }; }
         return Event { kind: SUBMIT, id: id, text: utf::from_utf8(array_copy_range(bytes, 0, n - 1)) };
     }
+    if op == "F\n" { return Event { kind: TICK, id: id }; }
     x: i64 = natural();
+    if x < 0 { return Event { kind: INVALID }; }
+    if op == "V\n" { return Event { kind: CHANGE, id: id, x: x }; }
+    if op == "K\n" {
+        if x < LEFT || x > DOWN { return Event { kind: INVALID }; }
+        return Event { kind: KEY, id: id, x: x };
+    }
     y: i64 = natural();
-    if x < 0 || y < 0 { return Event { kind: INVALID }; }
+    if y < 0 { return Event { kind: INVALID }; }
+    if op == "S\n" {
+        if y > FAILED { return Event { kind: INVALID }; }
+        return Event { kind: SETTING, id: id, x: x, y: y };
+    }
     if op == "R\n" { return Event { kind: RESIZE, x: x, y: y }; }
     return Event { kind: POINTER, id: id, x: x, y: y };
 }

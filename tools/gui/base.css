@@ -13,3 +13,6 @@ button:hover,button[aria-pressed=true] { background:color-mix(in srgb,var(--acce
 .number { font-variant-numeric:tabular-nums }
 svg { max-width:100%; height:auto; display:block }
 main[aria-busy=true] { cursor:progress }
+.field { flex-wrap:wrap; overflow-wrap:anywhere; cursor:pointer }
+.field input { accent-color:var(--accent); padding:0; margin:0; cursor:pointer }
+.field input[type=checkbox] { width:1.15em; height:1.15em }
