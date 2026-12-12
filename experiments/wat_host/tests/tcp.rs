@@ -111,7 +111,21 @@ fn only_execute_performs_tcp_io_and_copy_is_repeatable() {
     );
     assert!(s.last_report().is_none());
     assert_eq!(s.execute(0).unwrap(), (0, 0, 0));
-    let (mut peer, _) = listener.accept().unwrap();
+    assert_eq!(s.last_report().unwrap().failure, None);
+    // The client may finish connecting before the server can accept it on WSL.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let mut peer = loop {
+        match listener.accept() {
+            Ok((peer, _)) => break peer,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            Err(e) => panic!("accept after successful TCP connect: {e}"),
+        }
+    };
     s.release().unwrap();
     s.begin(2, -1, 1, site).unwrap();
     s.chunk(120, 1).unwrap();
