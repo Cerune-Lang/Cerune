@@ -209,6 +209,11 @@ jobs:
         run: |
           npm ci --prefix tools/gui --ignore-scripts --no-audit --no-fund
           node --test tools/gui/test.mjs tools/gui/motion.test.mjs
+          export CERUNE="$PWD/target/debug/cerune"
+          export CERUNE_GUI_LINKER="$(command -v clang)"
+          export CERUNE_GUI_TEST_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+          test -x "$CERUNE_GUI_LINKER"
+          test -r "$CERUNE_GUI_TEST_FONT"
           cargo test --locked --manifest-path tools/gui/native/Cargo.toml
       - name: Link and run the C, LLVM and Native TCP clients
         if: ${{ matrix.suite == 'c-llvm' }}

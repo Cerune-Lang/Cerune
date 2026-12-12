@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [ソース](counter.ceru) · [イベントと描画](../../docs/design/gui.ja.md)
 
-v0.9.0 のリポジトリのルートで実行します。[配布版と作品ギャラリー](../gallery/README.md)
+リポジトリのルートで実行します。[配布版と作品ギャラリー](../gallery/README.md)
 
 | サンプル | 操作 |
 | --- | --- |
@@ -12,6 +12,23 @@ v0.9.0 のリポジトリのルートで実行します。[配布版と作品ギ
 | [Counter](counter.ceru) | ボタンを押した回数と図を押した位置を確認する |
 
 <img src="ink.png" width="42%" alt="12方向に描いた線"> <img src="prism.png" width="42%" alt="透視投影した立方体">
+
+## Linux と WSL 2 で操作を再生する
+
+この開発版の `cerune-gui` で、[Ink の操作](ink.txt)を再生します。リポジトリのルートで次のコマンドを実行してください。Rust と、画面で使う文字を収録した信頼できる TrueType フォントを用意します。出力先には新しいディレクトリ名を指定します。
+
+```sh
+cargo build --locked --bin cerune
+cargo build --locked --manifest-path tools/gui/native/Cargo.toml --bin cerune-gui
+export CERUNE="$PWD/target/debug/cerune"
+export CERUNE_GUI_TEST_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+tools/gui/native/target/debug/cerune-gui --font "$CERUNE_GUI_TEST_FONT" \
+  --size 520x590 --observe --replay examples/gui/ink.txt --out target/ink-linux \
+  -- run examples/gui/ink.ceru
+cargo test --locked --manifest-path tools/gui/native/Cargo.toml
+```
+
+最初の `save` で12方向に広がる線を `ink.png` に、チェックを外した後の線を `single.png` に保存します。Linux 版はメモリ上で描画するため、ディスプレイのない環境でも動きます。対話用の Linux ウィンドウは今後の作業です。
 
 ## Windows で直接描く
 
