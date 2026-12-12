@@ -555,7 +555,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo rustc --locked --lib --features sqlite-c-abi,process-c-abi,tcp-c-abi --crate-type staticlib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --features sqlite --test sqlite -- --ignored tcp_blob::native_ project::native_catalog_candidate trace::native_database_trace_matches_hir
+          # The TCP peer waits for a SQLite commit. Keep other Native link and
+          # packaging tests off this runner during its five-second exchange.
+          cargo test --locked --features sqlite --test sqlite -- --ignored --test-threads=1 tcp_blob::native_ project::native_catalog_candidate trace::native_database_trace_matches_hir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check-sqlite-generated.py --route native-abi --target x86_64-pc-windows-msvc --cc clang --native-abi target/debug/examples/sqlite_native_abi.exe --archive target/debug/cerune_lang.lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
