@@ -3,6 +3,7 @@
 
 tests/fixtures/** text eol=lf
 tests/fixtures/sqlite/*.c -linguist-detectable
+tests/fixtures/ffi/*.c text eol=lf -linguist-detectable
 tests/fixtures/dynamic-arrays/c.c -linguist-detectable
 tests/fixtures/dynamic-arrays/*.ll -linguist-detectable
 tests/fixtures/dynamic-arrays/*.ssa -linguist-detectable
