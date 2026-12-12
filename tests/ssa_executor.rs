@@ -155,8 +155,11 @@ fn all_runnable_examples_match_hir_mir_and_vm() {
         if file.parent() == Some(root.join("examples/source_files").as_path()) {
             continue;
         }
-        eprintln!("SSA comparison: {}", file.display());
+        let example = file.strip_prefix(root).unwrap().display();
+        eprintln!("SSA comparison: {example}");
+        let started = std::time::Instant::now();
         compare(&example_compilation::load(&file).to_ir().unwrap());
+        eprintln!("SSA elapsed: {example} {:?}", started.elapsed());
         count += 1;
     }
     eprintln!("compared {count} runnable examples");

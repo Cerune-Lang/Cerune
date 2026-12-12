@@ -48,7 +48,7 @@ assert.ok(windows, 'windows-backends job is missing');
 const entries = [...windows.matchAll(
   /^          - suite: ([\w-]+)\r?\n            timeout: (\d+)\r?\n            tests: >-\r?\n((?:              [^\r\n]+\r?\n)+)/gm
 )];
-const suites = ['core', 'c-llvm', 'native', 'wat', 'cross-io', 'cross-runtime', 'qbe'];
+const suites = ['core', 'ssa-replay', 'c-llvm', 'native', 'wat', 'cross-io', 'cross-runtime', 'qbe'];
 assert.deepEqual(entries.map((entry) => entry[1]).sort(), suites.sort(), 'unexpected Windows suites');
 
 const assigned = [];
@@ -77,7 +77,10 @@ for (const entry of entries) {
     if (suite === 'qbe') qbeTests.push(target);
     else assigned.push(target);
   }
-  assert.deepEqual(features, suite === 'core' ? ['sqlite'] : [], `unexpected Cargo features in ${suite}`);
+  if (suite === 'ssa-replay') {
+    assert.deepEqual(tokens, ['--features', 'sqlite', '--test', 'ssa_executor']);
+  }
+  assert.deepEqual(features, ['core', 'ssa-replay'].includes(suite) ? ['sqlite'] : [], `unexpected Cargo features in ${suite}`);
   if (suite === 'core') assert.ok(tokens.some((token, i) => token === '--test' && tokens[i + 1] === 'sqlite'), 'core must run the SQLite tests');
 }
 assert.equal(libCount, 1, '--lib must be assigned exactly once');

@@ -11,7 +11,7 @@ assert.ok(body, 'linux-backends job is missing');
 const entries = [...body.matchAll(
   /^          - suite: ([\w-]+)\r?\n            timeout: (\d+)\r?\n            tests: >-\r?\n((?:              [^\r\n]+\r?\n)+)/gm
 )];
-const suites = ['core','c-llvm','native','wat','qbe','cross-io','cross-runtime','sanitizer'];
+const suites = ['core', 'ssa-replay','c-llvm','native','wat','qbe','cross-io','cross-runtime','sanitizer'];
 assert.deepEqual(entries.map(e => e[1]).sort(), suites.sort(), 'Linux suites changed');
 const all = fs.readdirSync(path.join(root, 'tests'))
   .filter(name => name.endsWith('.rs')).map(name => name.slice(0,-3));
@@ -49,7 +49,10 @@ for (const [,suite,timeout,body] of entries) {
     if (suite === 'sanitizer') sanitizer.push(name);
     else assigned.push(name);
   }
-  assert.deepEqual(features, suite === 'core' ? ['sqlite'] : [], `unexpected Cargo features in ${suite}`);
+  if (suite === 'ssa-replay') {
+    assert.deepEqual(args, ['--features', 'sqlite', '--test', 'ssa_executor']);
+  }
+  assert.deepEqual(features, ['core', 'ssa-replay'].includes(suite) ? ['sqlite'] : [], `unexpected Cargo features in ${suite}`);
   if (suite === 'core') assert.ok(args.some((arg, i) => arg === '--test' && args[i+1] === 'sqlite'),
     'core must run the SQLite tests');
 }
