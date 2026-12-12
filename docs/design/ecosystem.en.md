@@ -1,47 +1,31 @@
-# Responsibilities across Cerune projects
+# Cerune and related projects
 
-[日本語](ecosystem.ja.md)
+[日本語](ecosystem.ja.md) · [Core roadmap](language-roadmap.en.md) · [Issue triage](issue-triage.en.md)
 
-The [Organization](https://github.com/Cerune-Lang) inventory was checked on 2026-11-24. The table lists project responsibilities. The implementation and documentation audit below records observations from October 2026.
+This inventory covers the [organization's](https://github.com/Cerune-Lang) 15 public repositories on 2026-12-12. The examples suggest checks when updating Cerune.
 
-| Responsibility | Project | Current scope |
-| --- | --- | --- |
-| Language, semantics, execution | [Cerune](https://github.com/Cerune-Lang/Cerune) | Common IR, executors, generated routes, ownership/failure/observation contracts |
-| Instruction encoding / object generation | [SASHIMI](https://github.com/Cerune-Lang/SASHIMI) | Cerune passes typed instructions to a pinned version and obtains assembly and objects with source origins. [Native encoder design](native-encoder.en.md) |
-| Observation UI | [Tint-St](https://github.com/Cerune-Lang/Tint-St) | CLI-backed display/execution and browser Wasm experiment; no duplicated language semantics |
-| Editing | [Cerune-vscode](https://github.com/Cerune-Lang/Cerune-vscode) | Syntax highlighting/snippets, not a completed compiler or LSP |
-| Differential tests | [Parallax](https://github.com/Cerune-Lang/Parallax) | IR/MIR/VM, fixed seeds, bounded expression/control-flow/loop/array generation, expectations and stops |
-| Safety research | [Fracta](https://github.com/Cerune-Lang/Fracta) | Expected overflow/division/index/conversion stops, not assumed vulnerabilities |
-| General numerics | [Quantelia](https://github.com/Cerune-Lang/Quantelia) | Initial f32 Tensor representation; no shape-consistency guarantee yet |
-| Machine learning | [Nerune](https://github.com/Cerune-Lang/Nerune) | Initial Tensor code; learning features are future work |
-| Linker and OS | Symnexa / LiseOS | Object linking and OS execution. Compiler proposals cover [binary files](https://github.com/Cerune-Lang/Cerune/issues/243) and [hardware I/O](https://github.com/Cerune-Lang/Cerune/issues/244) |
-| Web and native application | Tarot | Runs a tarot application on Web/Wasm and Windows Native. [Export and testing requests](https://github.com/Cerune-Lang/Cerune/issues/258) |
-| Real uses | [Cisa](https://github.com/Cerune-Lang/Cisa) / [stelle](https://github.com/Cerune-Lang/stelle) | Virtual CPU / CLI RPG expose concrete missing capabilities |
-| Explanation and entry points | [website](https://github.com/Cerune-Lang/website) / [.github](https://github.com/Cerune-Lang/.github) | Reader-oriented explanations / Organization profile; Cerune docs remain authoritative |
-
-Whitebase is outside this Organization inventory. Treat it as an external measurement/comparison environment, not a required dependency of Cerune or its numerical libraries.
-
-## Verified implementation scope
-
-- [Parallax 356f357](https://github.com/Cerune-Lang/Parallax/tree/356f357cb2bf347ef8ec7462e6bdd77410a6e7d7) compares status, stdout and runtime-v1 codes for success and failure, including prior output and generated tests. General NodeId/Span equivalence, SSA and compiled-route coverage remain incomplete.
-- [Fracta 4124812](https://github.com/Cerune-Lang/Fracta/tree/41248121ca0cdcaf759e61b8d0972bbe4130f7da) classifies four expected safe stops. Follow each SECURITY.md for unpublished security reports.
-- Both build Cerune master in their own CI. This is distinct from integration into Cerune PR CI or compatibility verification against a pinned release. Record the actual Cerune commit for reproduction.
-- Retain Parallax's independent Python oracle. Moving generation into Cerune must not leave only checks sharing the same implementation defects.
-
-Core [#131](https://github.com/Cerune-Lang/Cerune/issues/131) tracks generation/route comparison, [#153](https://github.com/Cerune-Lang/Cerune/issues/153) hardening, and [#173](https://github.com/Cerune-Lang/Cerune/issues/173) concrete missing language capabilities. Keep core regression tests alongside external exploratory tests.
-
-## Documentation discrepancies
-
-| Location | Follow-up |
+| Repository | Purpose and example check |
 | --- | --- |
-| Parallax README | Update initial success-only/no-generation claims |
-| Fracta README | Describe four cases rather than only the first |
-| .github/profile | Add website, Parallax and Fracta |
-| stelle README | Replace the no-stdin claim; distinguish supported line input from unsupported Windows console input |
-| Quantelia / Nerune | Resolve duplicated Tensor code. Intended dependency is Nerune→Quantelia→Cerune; integration is not yet complete |
-| Links / bilingual documents | Check old-owner URLs and mixed-language documents in their respective repositories |
-| website | Track the source Cerune version; successful deployment CI is not proof of documentation accuracy |
+| [Cerune](https://github.com/Cerune-Lang/Cerune) | Language, IR, execution, generated code, standard modules and releases. Record the version tested by each application. |
+| [Sashimi](https://github.com/Cerune-Lang/Sashimi) | Produces ASM, ELF64 and COFF from typed x86-64 instructions. Check instructions and byte ranges by origin. |
+| [Symnexa](https://github.com/Cerune-Lang/Symnexa) | Experimental Rust ELF64 linker. Compare one relocation applied in Cerune against Rust. |
+| [LiseOS](https://github.com/Cerune-Lang/LiseOS) | Uses ld.lld by default. Compare x86-64 kernel boot results in Symnexa tests. |
+| [Cisa](https://github.com/Cerune-Lang/Cisa) | Virtual CPU in Cerune. Use fixed-width 32-bit instructions to exercise memory, stack and I/O. |
+| [Tint-St](https://github.com/Cerune-Lang/Tint-St) | Tint* uses the CLI on desktop and Wasm in browsers. Inspect compiler output and diagnostics. |
+| [Cerune-vscode](https://github.com/Cerune-Lang/Cerune-vscode) | Syntax highlighting and snippets. Check editing examples when grammar or formatting changes. |
+| [Tarot](https://github.com/Cerune-Lang/Tarot) | Web Wasm and Windows application. Compare UI calls, inputs and display. |
+| [stelle](https://github.com/Cerune-Lang/stelle) | CLI RPG and browser preview. Replay an input sequence and check game state. |
+| [Quantelia](https://github.com/Cerune-Lang/Quantelia) | Tensors with f32/f64 storage, shape checks and numeric operations. Record values, errors and failures. |
+| [Nerune](https://github.com/Cerune-Lang/Nerune) | Cerune ML library and research on translation between programs, intermediate representations and networks. |
+| [Parallax](https://github.com/Cerune-Lang/Parallax) | Compares output, exit status and stop reasons on generated programs with fixed seeds. |
+| [Fracta](https://github.com/Cerune-Lang/Fracta) | Retains small cases for checking stops in checked arithmetic and indexing. Recheck positions and reasons. |
+| [website](https://github.com/Cerune-Lang/website) | Guides for users. Check examples and commands against the indicated release. |
+| [.github](https://github.com/Cerune-Lang/.github) | Organization profile. Maintain links to projects. |
 
-## Next core work
+## Nerune research records
 
-The [core roadmap](language-roadmap.en.md) lists candidate compiler work and the first checks for each issue. Record the Cerune tag or commit when reporting results from another project.
+The [Nerune research overview](https://github.com/Cerune-Lang/Nerune/blob/main/docs/research-overview.ja.md) covers the bidirectional Rust compiler and Studio, Python and NumPy audits, PyTorch training experiments and Lean 4 checks. Keep model identities, training conditions, before and after values, and counterexamples in Nerune. Reduce any reproducible Cerune arithmetic difference to a small test with inputs and expected values.
+
+## Comparing routes
+
+[Parallax examples](https://github.com/Cerune-Lang/Parallax/tree/356f357cb2bf347ef8ec7462e6bdd77410a6e7d7) include output before a stop and independent Python expectations. [Four Fracta cases](https://github.com/Cerune-Lang/Fracta/tree/41248121ca0cdcaf759e61b8d0972bbe4130f7da) exercise expected stops. Include the Cerune commit, inputs, route and stop location in reports to the core project. Whitebase is an optional external tool for timing comparisons.

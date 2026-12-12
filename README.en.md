@@ -21,6 +21,7 @@ Cerune is an experimental programming language with static typing, direct IR exe
 | Use case | Supported / recommended environment |
 | --- | --- |
 | Prebuilt release (v0.7.0) | Binaries for Windows x64, Linux x64 / ARM64, and macOS Intel (x64) / Apple Silicon (ARM64) |
+| Linux archives | Both x64 and ARM64 reference `GLIBC_2.34`. [Check before installing](docs/distribution/compiler/README.en.md#glibc-on-linux) |
 | Basic execution (`run` / `run-mir` / `run-vm`) | Cerune prebuilt binary for your platform; Clang, Node.js, and WABT are not required |
 | Building from source / development | Git and Rust / Cargo; this repository pins Rust 1.98.0 in `rust-toolchain.toml` |
 | Compiling / running generated code | Route-dependent tools such as Clang / GCC, QBE 1.3, WABT, or an OS linker / SDK (see [External Tools](#external-tools)) |

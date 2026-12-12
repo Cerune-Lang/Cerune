@@ -2,7 +2,7 @@
 
 [English](development-status.en.md) · [ロードマップ](language-roadmap.ja.md)
 
-**以下は2026-10-11の監査記録で、現行仕様・現在の未完了一覧ではありません。** 当時の判断と根拠は履歴として残します。LIR観測・検証（PR #124）、array_repeat（#125）、逐次出力（#127）、MIT OR Apache-2.0への移行（#129）はその後に統合済みです。現在の機能・全open Issue・優先順は[ロードマップ](language-roadmap.ja.md)を参照してください。
+**以下は2026-10-11の監査記録で、現行仕様・現在の未完了一覧ではありません。** 当時の判断と根拠は履歴として残します。LIR観測・検証（PR #124）、array_repeat（#125）、逐次出力（#127）、MIT OR Apache-2.0への移行（#129）はその後に統合済みです。現在の状況は[ロードマップ](language-roadmap.ja.md)と[Issue 一覧](issue-triage.ja.md)で確認できます。
 
 ## 調査基点と結論
 

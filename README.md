@@ -21,6 +21,7 @@ Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコ�
 | 用途 | 対応・推奨環境 |
 | --- | --- |
 | 配布版（v0.7.0） | Windows x64、Linux x64 / ARM64、macOS Intel（x64）/ Apple Silicon（ARM64）向けのバイナリを提供 |
+| Linux 配布版 | x64・ARM64 は `GLIBC_2.34` を参照します。[インストール前の確認](docs/distribution/compiler/README.md#linux-の-glibc) |
 | 基本的な実行（`run` / `run-mir` / `run-vm`） | 対応する配布版のCerune本体。Clang・Node.js・WABTは不要 |
 | ソースからのビルド・開発 | Git、Rust / Cargo。リポジトリは `rust-toolchain.toml` で Rust 1.98.0 を指定 |
 | コード生成結果のコンパイル・実行 | 経路に応じたClang / GCC、QBE 1.3、WABT、OSのリンカ・SDKなど（[外部ツール](#外部ツール)参照） |

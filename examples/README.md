@@ -27,6 +27,7 @@
 | [ir_stages](ir_stages/README.md) | 短絡・loop・関数呼出しを実行し、HIR→MIR→LIR→Nativeの変換とtarget別ABIを観測 |
 | [network](network/README.md) | 名前で登録したTCPサーバーと挨拶を交わし、4バイトの返信と途中のEOFを読む |
 | [process_execution](process_execution/README.md) | 明示登録した子を呼び、出力・終了・失敗を値として受け取って継続 |
+| [Repolarium](repolarium/README.md) | Git のブランチ名と変更件数を登録先ごとに表示 |
 | [process_results](process_results/README.md) | 子プロセスの結果型を構築し、非0終了・部分出力・後始末・コピーを処理。実際の起動はしない |
 | [modules](modules/README.md) | import、単一ファイル版との比較、意図した停止 |
 | [runtime_conversion.ceru](runtime_conversion.ceru) | −1、0、255、256 を `u8` に変換し、範囲外の値を判別する |

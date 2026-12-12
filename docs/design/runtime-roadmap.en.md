@@ -1,0 +1,35 @@
+# Standard modules and external calls
+
+[日本語](runtime-roadmap.ja.md) · [Roadmap](language-roadmap.en.md) · [Bundled sources](../../src/standard)
+
+## The 16 modules in v0.7.0
+
+Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and each operation's design for route coverage.
+
+| Task | Modules | What to check |
+| --- | --- | --- |
+| Inspect a result | `option`, `result`, `runtime` | Inspect the reason and location of [supported expression failures](runtime-diagnostics.en.md). Prior output and committed updates remain visible. |
+| Read values | `string`, `num`, `num::float` | Count UTF-8 bytes and Unicode scalars, parse integers and floating-point values. |
+| Supply inputs | `io`, `env` | Distinguish [a line from EOF](line-input.en.md) and retrieve arguments. Direct Windows console input is unsupported. |
+| Save or launch | `fs`, `fs::bytes`, `process`, `process::run` | Read and create files in a [selected directory](file-io.en.md). Inspect a [registered child process](subprocesses.en.md) result. |
+| Update rows | `db`, `db::run` | Bind values and test commit and rollback with [SQLite](sqlite.en.md). |
+| Communicate | `net::tcp`, `net::tcp::server` | [Connect or listen](tcp-client.en.md) by registered name. `receive` returns available data. `receive_exact` reads until the requested count, EOF or failure. |
+
+## A first experiment
+
+[WAT and JS/TS bindings](wat-js-bindings.en.md) let a host call Cerune functions with `i32` and `f64`. A general API for calling C libraries from Cerune is still missing. The proposal starts with one registered test function.
+
+```text
+Name allowed by operator → check types and calling convention → C test function
+Source call site         → request four bytes → count or failure → cleanup
+                           └ read-only record ──────────────────────┘
+```
+
+1. **Before the call**, check the registered name, types, length and calling convention. Expect zero calls on a missing name or type mismatch. Start with a trusted test library because in-process C code has the privileges of its host.
+2. **During the call**, pass `00 FF 0D 0A`. Test success and failure after two bytes. Decide argument lifetime, result ownership and cleanup first. Record the operation, NodeId, Span, requested and processed counts and outcome by default. Require explicit permission to retain payloads or secrets.
+3. **After the call**, compare call counts, processed data and releases of acquired resources using an independent peer per route. Check that observation adds no calls. Compare with a subprocess if a host must survive termination by foreign code.
+4. **Before handling events**, decide how to unregister, handle reentry, choose a thread and process late notifications. Script two clicks and a close, then compare with [Tarot](https://github.com/Cerune-Lang/Tarot).
+
+## Evaluating standard library additions
+
+Clocks and randomness need reproducible input sources. HTTP over TLS also needs certificate checks and deadlines. Start with usage and failure examples and exercise existing modules first. Track declarations, route support, permissions and persistent effects in [#342](https://github.com/Cerune-Lang/Cerune/issues/342). Use [#341](https://github.com/Cerune-Lang/Cerune/issues/341) to review recoverable outcomes and reasons to stop.

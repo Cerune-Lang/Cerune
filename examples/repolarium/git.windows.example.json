@@ -1,0 +1,26 @@
+{
+  "schema": "cerune-process-v1",
+  "platform": "windows",
+  "limits": {
+    "arguments": 16,
+    "argument_bytes": 2048,
+    "stdin_bytes": 0,
+    "output_bytes": 69632,
+    "timeout_ms": 10000,
+    "cleanup_timeout_ms": 5000
+  },
+  "transfer_bytes": 81920,
+  "targets": [
+    {
+      "name": "repo",
+      "executable": "C:\\Program Files\\Git\\cmd\\git.exe",
+      "directory": "C:\\work\\repo",
+      "environment": [
+        [
+          "SystemRoot",
+          "C:\\Windows"
+        ]
+      ]
+    }
+  ]
+}

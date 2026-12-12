@@ -16,7 +16,8 @@
 
 - [プロジェクトの入口・読取り許可・テスト](design/project-core.ja.md)
 - [コンパイラ構成](design/architecture.ja.md)
-- [言語機能と今後の順序](design/language-roadmap.ja.md)
+- [本体のロードマップ](design/language-roadmap.ja.md)・[Issue 整理案](design/issue-triage.ja.md)
+- [標準モジュールと外部関数](design/runtime-roadmap.ja.md)・[コンパイラと検証](design/compiler-roadmap.ja.md)
 - [2026-10-11時点の実行経路と調査記録](design/development-status.ja.md)
 - [命名と移行](design/naming.ja.md)
 - [本体と周辺プロジェクトの役割](design/ecosystem.ja.md)

@@ -15,7 +15,7 @@ fn ok(output: Output) -> String {
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).unwrap()
 }
-fn driver() -> PathBuf {
+pub(super) fn driver() -> PathBuf {
     let name = format!("git{}", std::env::consts::EXE_SUFFIX);
     std::env::split_paths(&std::env::var_os("PATH").unwrap())
         .map(|dir| dir.join(&name))
@@ -24,7 +24,7 @@ fn driver() -> PathBuf {
         .canonicalize()
         .unwrap()
 }
-fn git(directory: &Path, arguments: &[&str]) -> String {
+pub(super) fn git(directory: &Path, arguments: &[&str]) -> String {
     ok(Command::new(driver())
         .current_dir(directory)
         .env("GIT_CONFIG_NOSYSTEM", "1")
