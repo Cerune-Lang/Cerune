@@ -8,13 +8,29 @@ This roadmap covers published features, the v0.6.0 tag candidate and planned v0.
 
 The [v0.6.0 candidate](../distribution/v0.6.0-notes.en.md) can test a registered application and verify it again after extracting its executable. The table lists operations available on the development branch and how to verify them.
 
-| Order | Work | How to test it |
+| Order | Available on the development branch | What to check |
 | --- | --- | --- |
-| 1 | Read a byte by index or [count Unicode scalar values](../../examples/string_scalar_count.ceru). The standard modules parse signed and unsigned integers of each width as well as f32 and f64. | Compare the routes with the same UTF-8 inputs, including combining marks and NUL, numeric limits and invalid input. |
-| 2 | Load [dependency libraries](project-core.en.md) from a local directory, pinned Git commit or source package. Download from an HTTPS catalog by name and version range and pin the release in `Cerune.lock`. Registered application tests can specify initial and expected SQLite rows and a [TCP peer](../../examples/network/README.en.md). | The temperature example moves the application and library to a fresh directory, rebuilds Native and compares the entry, dependency lock, loaded sources and execution result. [Project management #338](https://github.com/Cerune-Lang/Cerune/issues/338) |
-| 3 | [Reserving slots and retrying a full array](../../examples/dynamic_arrays/reserve_retry.ceru), [read-only borrowing in a loop](../../examples/dynamic_arrays/borrowed_range.ceru), [passing read-only slices to functions](slice-parameters.en.md), and generic `Option` / `Result` are implemented. [Integer arithmetic and shifts](../../examples/runtime_arithmetic.ceru) can [return a failure](runtime-diagnostics.en.md). Functions returning numbers can propagate failures from local variables, assignments, integer output and return expressions. [Conditions and loop updates](../../examples/runtime_conditions.ceru) also propagate failures. [Integer conversions](../../examples/runtime_conversion.ceru) report out-of-range values. Array [reads](../../examples/runtime_index.ceru) and [writes](../../examples/runtime_assignment.ceru) report the first out-of-bounds access. [Floating-point conversions](../../examples/runtime_float.ceru) report precision loss and range errors. | Compare independent copies, operations during a borrow, evaluation order, output before a stop, its reason and source position. [Errors and recovery #341](https://github.com/Cerune-Lang/Cerune/issues/341) |
-| 4 | [Run SQL with bound parameters](sqlite.en.md) against a database selected at startup. The [TCP packet example](../../examples/sqlite/app/tcp_blob.ceru) commits a BLOB, then sends its four bytes back to the peer. | Start each route with a fresh test database. Compare row values, types and order, saved rows after rollback, and `--trace-db` events at the SQL call on all executing routes. |
-| 5 | The [TCP client](tcp-client.en.md) connects, sends, receives and disconnects from Cerune on HIR, MIR, SSA, VM, generated C, LLVM, QBE, WAT and Native. The [echo server](../../examples/network/echo_server.ceru) accepts successive connections on a registered listener. Native builds and releases record the target and SHA-256 of the TCP runtime used for linking. | Use a local test server to exercise fragmented reads and disconnects. Compare output, failures and bytes consumed for the same input on each route. Use `--trace-tcp` to compare the call sites, byte counts, EOF and status. |
+| 1 | Byte indexing, [Unicode scalar counts](../../examples/string_scalar_count.ceru), parsing each signed and unsigned integer width, f32 and f64 | Compare combining marks, NUL, numeric limits and invalid formats with the same UTF-8 input |
+| 2 | [Projects](project-core.en.md) load local directories, pinned Git commits and source packages. Select by name and version range from an HTTPS catalog and pin in `Cerune.lock`. | Move the [temperature app](../../examples/project_dependencies/Cerune.toml) and library, rebuild Native and compare the entry, dependency lock, loaded sources and output |
+| 3 | [Reserve and retry](../../examples/dynamic_arrays/reserve_retry.ceru), [read-only loop borrows](../../examples/dynamic_arrays/borrowed_range.ceru), [read-only slice parameters](slice-parameters.en.md), generic `Option` and `Result`, and failure capture | Check independent copies, operations during a borrow and the failures below |
+| 4 | Select a [SQLite database](sqlite.en.md) at startup and bind values to SQL parameters | Give each route a fresh database with identical rows. Compare values, types, order, rows after rollback and call locations and order in `--trace-db`. |
+| 5 | Connect, send, receive and disconnect via a registered [TCP endpoint](tcp-client.en.md). A [listener](../../examples/network/echo_server.ceru) accepts successive connections. | Try fragmented reads and a disconnect in the [dialog](../../examples/network/echo.ceru). Compare output and the call site, byte counts, EOF and status in `--trace-tcp`. |
+
+### Check a registered application
+
+- Pass the SHA-256 from `project check --sources` to `project run --source-sha256` to verify the loaded sources before startup. [Project management #338](https://github.com/Cerune-Lang/Cerune/issues/338)
+- Tests can specify initial and expected SQLite rows and a [TCP peer](../../examples/network/README.en.md). The [packet example](../../examples/sqlite/app/tcp_blob.ceru) stores four received bytes as a BLOB, commits and then replies.
+- Compare TCP on HIR, MIR, SSA, VM, generated C, LLVM, QBE, WAT and Native. Native build and release records identify the linked TCP runtime by target and SHA-256.
+
+### Capture failures in numeric expressions
+
+Use [runtime diagnostics](runtime-diagnostics.en.md) to compare evaluation order, output before failure, reason and source location across routes. [Errors and recovery #341](https://github.com/Cerune-Lang/Cerune/issues/341)
+
+| Example | What the caller can inspect |
+| --- | --- |
+| [Integer arithmetic and shifts](../../examples/runtime_arithmetic.ceru), [conditions and loop updates](../../examples/runtime_conditions.ceru) | The operation that failed in an initializer, assignment, integer output or return expression in a function returning a number |
+| [Integer conversions](../../examples/runtime_conversion.ceru), [floating-point conversions](../../examples/runtime_float.ceru) | Where a range error or loss of precision occurred |
+| Array [reads](../../examples/runtime_index.ceru) and [writes](../../examples/runtime_assignment.ceru) | The first out-of-bounds access |
 
 SQLite and network tests record the operations each execution performs. Inspecting or rereading the record must preserve the database and send zero additional bytes. Each item needs a bilingual specification, a runnable example and expected results for success and failure. [Comparing external operations #104](https://github.com/Cerune-Lang/Cerune/issues/104)
 

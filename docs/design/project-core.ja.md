@@ -49,7 +49,25 @@ cerune project check --manifest examples/project/Cerune.toml --allow-read exampl
 
 全ターゲットが通ると名前と入口を表示します。`--json` で `cerune-project-check-v1` の結果を取得できます。失敗時は標準エラーへ理由を表示し、終了コード1を返します。ソースの読込み上限は1ファイル8 MiB、1回の検査全体で64 MiB・1,024ファイル読込みです。共通ファイルを別のターゲットから読み直した場合も数えます。
 
-この検査が対象とするのは登録した各入口と、そこから到達できるソースです。未参照ファイルの棚卸しや、検査後に変更されたソースの照合は今後の課題です。実行例や外部ツールを起動する権限は別の操作で指定します。
+### 検査したソースで起動する
+
+リポジトリのルートから PowerShell で次の例を実行します。`$digest` にはカウンタが読み込む全ソースの SHA-256 が入ります。
+
+```powershell
+Set-Location examples/project
+$report = cerune project check --manifest Cerune.toml --allow-read . --sources --json | ConvertFrom-Json
+$digest = $report.sources.count.source_sha256
+cerune project run count --manifest Cerune.toml --allow-read . --source-sha256 "$digest" -- -2
+```
+
+一致すると `-1` が表示されます。検査後に `src/counter.ceru` の末尾へ空行を加えて最後の行だけを再実行すると、アプリの開始前に終了コード1で停止し、期待値と読み込んだ値を標準エラーへ出します。照合に使ったメモリ上のソースをそのまま HIR・MIR・SSA・VM で使います。
+
+| `cerune-project-sources-v1` の項目 | 確かめられること |
+| --- | --- |
+| `sources.count.files` | 入口から import をたどった順に、ソースID・名前・UTF-8バイト数・本文のSHA-256を記録。標準モジュールは `kind` に名前と版が入る |
+| `sources.count.source_sha256` | 読み込んだ順に各ファイルの名前と本文を並べ、各項目の前にバイト数を符号なし64ビットのリトルエンディアンで付けて計算。`project test` と Native ビルドでも同じ値を記録する |
+
+`--sources` は全ターゲットの検査成功後に一覧を出します。本文はコンパイラ内に留まります。`count` が参照しないテスト専用ファイルの編集は `count` の値に影響しません。実行時の接続許可は `--permissions-sha256` または保存した許可で照合します。
 
 ### ライブラリを登録する
 

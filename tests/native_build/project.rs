@@ -99,6 +99,34 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
     );
     assert!(!built.join("sources.json").exists());
 
+    let check = output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(&root)
+            .args([
+                "project",
+                "check",
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "--sources",
+                "--json",
+            ]),
+        &scratch.0,
+    );
+    success(&check);
+    let inventory: Value = serde_json::from_slice(&check.stdout).unwrap();
+    let checked = &inventory["sources"]["count"];
+    assert_eq!(
+        checked["source_sha256"],
+        manifest["project"]["source_sha256"]
+    );
+    let mut files = checked["files"].clone();
+    for file in files.as_array_mut().unwrap() {
+        assert!(file.as_object_mut().unwrap().remove("sha256").is_some());
+    }
+    assert_eq!(files, index["files"]);
+
     let suite = output(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
             .current_dir(&root)

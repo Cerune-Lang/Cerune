@@ -184,7 +184,25 @@ Pass the manifest directory to `--allow-read` to authorize reading sources under
 
 On success the command prints each target and entry. Append `--json` for a `cerune-project-check-v1` result. Errors go to stderr with exit status 1. Reads have an 8 MiB per-file limit and a shared budget of 64 MiB and 1,024 file reads per invocation. Reading a shared module for another target counts again.
 
-The report covers every declared entry and its reachable sources. Unreferenced-file inventory and identifying edits after the check are future work. Running programs or external tools requires a separate operation.
+### Run an application with the checked sources
+
+Run the following PowerShell commands at the repository root. `$digest` holds the SHA-256 of all sources loaded for the counter.
+
+```powershell
+Set-Location examples/project
+$report = cerune project check --manifest Cerune.toml --allow-read . --sources --json | ConvertFrom-Json
+$digest = $report.sources.count.source_sha256
+cerune project run count --manifest Cerune.toml --allow-read . --source-sha256 "$digest" -- -2
+```
+
+A match prints `-1`. Append a blank line to `src/counter.ceru` after checking and repeat only the last command. The CLI exits with status 1 before starting the application and reports the expected and loaded digests on stderr. HIR, MIR, SSA and VM use the same in-memory compilation that passed the comparison.
+
+| Field in `cerune-project-sources-v1` | What it records |
+| --- | --- |
+| `sources.count.files` | Source ID, name, UTF-8 byte length and content SHA-256 in load order, starting with the entry. For standard modules, `kind` gives the module name and version. |
+| `sources.count.source_sha256` | SHA-256 over each file name followed by its text in load order. Each field starts with its byte length as an unsigned little-endian 64-bit integer. Project tests and Native builds record the same digest. |
+
+`--sources` prints the inventory once all targets pass. Source text stays in the compiler. Editing a test-only file outside the imports of `count` leaves its digest unchanged. Use `--permissions-sha256` or a saved grant to check runtime permissions.
 
 ## Run an application by name
 

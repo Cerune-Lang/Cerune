@@ -112,17 +112,22 @@ Try these commands in the new project. `--allow-read .` lets the compiler read p
 | Command | Purpose |
 | --- | --- |
 | `cerune project list --manifest Cerune.toml` | List registered targets and their entry files |
-| `cerune project check --manifest Cerune.toml --allow-read .` | Check entry files, imports and types for all targets |
-| `cerune project pack --manifest Cerune.toml --allow-read . -o lib.cerupkg` | Pack public libraries and the sources they import into one file |
-| `cerune project catalog --allow-read . -o index.json lib.cerupkg` | List package names, versions and SHA-256 digests for version selection |
-| `cerune project fetch --allow-registry <catalog-url> …` | Download a package by name and version range from an HTTPS catalog and verify its contents |
-| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | Record dependency versions and source SHA-256 hashes in a new lock file |
+| `cerune project check --manifest Cerune.toml --allow-read .` | Check entries, imports and types for all targets. Add `--sources` to list loaded files and SHA-256 digests |
 | `cerune project plan count --manifest Cerune.toml` | Show the entry, source read permissions and execution route for `count` |
 | `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | Run `count` with `-2`. It prints `-1` |
 | `cerune project build native count …` | Build the registered application. Preview its entry, target, linker and output with `--plan`. [Example](docs/design/project-core.en.md) |
 | `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | List test cases and their entry files |
 | `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | Show arguments, stdin, routes and expected results for each test |
 | `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | Run the tests and check output, termination and expected stop locations |
+
+For projects that publish or consume libraries such as the [temperature library](examples/project_dependencies/packages/temperature/Cerune.toml), use these commands.
+
+| Command | Purpose |
+| --- | --- |
+| `cerune project pack --manifest Cerune.toml --allow-read . -o lib.cerupkg` | Pack public libraries and the sources they import into one file |
+| `cerune project catalog --allow-read . -o index.json lib.cerupkg` | List package names, versions and SHA-256 digests for version selection |
+| `cerune project fetch --allow-registry <catalog-url> …` | Download a package by name and version range from an HTTPS catalog and verify its contents |
+| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | Record dependency versions and source SHA-256 hashes in a new lock file |
 
 [Manifest fields and worked test cases](docs/design/project-core.en.md)
 

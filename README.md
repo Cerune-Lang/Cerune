@@ -112,17 +112,22 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | コマンド | 用途 |
 | --- | --- |
 | `cerune project list --manifest Cerune.toml` | 登録名と入口を一覧表示する |
-| `cerune project check --manifest Cerune.toml --allow-read .` | 全ターゲットの入口・import・型を検査する |
-| `cerune project pack --manifest Cerune.toml --allow-read . -o lib.cerupkg` | 公開ライブラリとそこから読むソースを1ファイルに梱包する |
-| `cerune project catalog --allow-read . -o index.json lib.cerupkg` | パッケージ名・版・SHA-256 を一覧にして、利用する版を選べるようにする |
-| `cerune project fetch --allow-registry <一覧のURL> …` | HTTPS 配布元から名前と版の条件で選び、照合したパッケージを保存する |
-| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | 新しいロックファイルに依存の版・ソースの SHA-256 を記録する |
+| `cerune project check --manifest Cerune.toml --allow-read .` | 全ターゲットの入口・import・型を検査する。`--sources` で読み込んだファイルと SHA-256 を表示 |
 | `cerune project plan count --manifest Cerune.toml` | `count` の入口・読取り範囲・実行経路を表示する |
 | `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | `count` に `-2` を渡して起動する。出力は `-1` |
 | `cerune project build native count …` | 登録したアプリをビルドする。`--plan` で入口・対象・リンカ・出力先を確認できる。[実行例](docs/design/project-core.ja.md) |
 | `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | テスト名と対象の入口を一覧表示する |
 | `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | 各テストの引数・入力・実行経路・期待値を表示する |
 | `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | テストを実行し、出力・終了結果・停止位置を期待値と照合する |
+
+[温度変換ライブラリ](examples/project_dependencies/packages/temperature/Cerune.toml)のように、ライブラリを配布・利用する場合は次のコマンドも使えます。
+
+| コマンド | 用途 |
+| --- | --- |
+| `cerune project pack --manifest Cerune.toml --allow-read . -o lib.cerupkg` | 公開ライブラリとそこから読むソースを1ファイルに梱包する |
+| `cerune project catalog --allow-read . -o index.json lib.cerupkg` | パッケージ名・版・SHA-256 を一覧にして、利用する版を選べるようにする |
+| `cerune project fetch --allow-registry <一覧のURL> …` | HTTPS 配布元から名前と版の条件で選び、照合したパッケージを保存する |
+| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | 新しいロックファイルに依存の版・ソースの SHA-256 を記録する |
 
 [設定ファイルの書き方とテストの判定例](docs/design/project-core.ja.md)
 

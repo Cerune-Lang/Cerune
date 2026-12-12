@@ -19,13 +19,34 @@ pub struct Application {
     manifest: PathBuf,
     grant: PathBuf,
     permissions_sha256: Option<String>,
+    source_sha256: Option<String>,
     saved_grant: Option<String>,
     pub route: Route,
 }
 
 impl Application {
-    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
+    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
     pub fn connect(
+        mut self,
+        root: Option<PathBuf>,
+        processes: bool,
+        database: bool,
+        tcp: bool,
+    ) -> Result<Loaded, String> {
+        let expected = self.source_sha256.take();
+        let loaded = self.load_connection(root, processes, database, tcp)?;
+        if let Some(expected) = expected {
+            let actual = project::source_sha256(&loaded.source);
+            if expected != actual {
+                return Err(format!(
+                    "project source SHA-256 mismatch: expected {expected}, loaded {actual}"
+                ));
+            }
+        }
+        Ok(loaded)
+    }
+
+    fn load_connection(
         self,
         root: Option<PathBuf>,
         processes: bool,
@@ -114,12 +135,16 @@ impl Application {
             .filter(|p| !p.is_empty())
             .ok_or(Self::USAGE)?
             .into();
+        let mut source_sha256 = None;
         let mut permissions_sha256 = None;
         let mut saved_grant = None;
         let mut route = None;
-        while let Some(option) =
-            args.next_if(|s| s == "--route" || s == "--permissions-sha256" || s == "--saved-grant")
-        {
+        while let Some(option) = args.next_if(|s| {
+            s == "--route"
+                || s == "--source-sha256"
+                || s == "--permissions-sha256"
+                || s == "--saved-grant"
+        }) {
             let value = args
                 .next()
                 .and_then(|s| s.into_string().ok())
@@ -133,18 +158,22 @@ impl Application {
                     return Err("duplicate --saved-grant".into());
                 }
             } else {
+                let (slot, flag, command) = if option == "--source-sha256" {
+                    (&mut source_sha256, "--source-sha256", "check --sources")
+                } else {
+                    (&mut permissions_sha256, "--permissions-sha256", "plan")
+                };
                 if value.len() != 64
                     || !value
                         .bytes()
                         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
                 {
-                    return Err(
-                        "--permissions-sha256 requires the lowercase SHA-256 from project plan"
-                            .into(),
-                    );
+                    return Err(format!(
+                        "{flag} requires the lowercase SHA-256 from project {command}"
+                    ));
                 }
-                if permissions_sha256.replace(value).is_some() {
-                    return Err("duplicate --permissions-sha256".into());
+                if slot.replace(value).is_some() {
+                    return Err(format!("duplicate {flag}"));
                 }
             }
         }
@@ -156,6 +185,7 @@ impl Application {
             name,
             manifest,
             grant,
+            source_sha256,
             permissions_sha256,
             route: route.unwrap_or_default(),
         })
@@ -375,11 +405,36 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     if args.first().is_some_and(|s| s == "test") {
         return test(&args[1..], json);
     }
-    if let [command, option, file, allow, directory] = args
+    if let [command, option, file, allow, directory, tail @ ..] = args
+        && (tail.is_empty() || tail == ["--sources"])
         && command == "check"
         && option == "--manifest"
         && allow == "--allow-read"
     {
+        if !tail.is_empty() {
+            let (list, sources) =
+                project::check_target_sources(Path::new(file), Path::new(directory))?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "schema":"cerune-project-sources-v1", "project":list.project.name,
+                        "checked":list.targets, "sources":sources
+                    })
+                );
+            } else {
+                for (name, target) in sources {
+                    println!("source-sha256\t{name}\t{}", target.source_sha256);
+                    for file in target.files {
+                        println!(
+                            "  file\t{}\t{}\t{}\t{}",
+                            file.id, file.name, file.utf8_bytes, file.sha256
+                        );
+                    }
+                }
+            }
+            return Ok(());
+        }
         let list = project::check_targets(Path::new(file), Path::new(directory))?;
         if json {
             println!(
@@ -394,7 +449,7 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         return Ok(());
     }
     if args.first().is_some_and(|s| s == "check") {
-        return Err("usage: cerune project check --manifest <path> --allow-read <project-directory> [--json]".into());
+        return Err("usage: cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]".into());
     }
     let [command, option, file] = args else {
         return Err("usage: cerune project list --manifest <path> [--json]".into());

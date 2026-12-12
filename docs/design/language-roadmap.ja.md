@@ -8,13 +8,29 @@
 
 出発点は、登録アプリをテストし、展開した実行ファイルでも結果を照合できる [v0.6.0 候補](../distribution/v0.6.0-notes.ja.md)です。各項目に開発版で使える操作と確認方法を示します。
 
-| 順 | 作業 | 何を実行して確かめるか |
+| 順 | 開発版でできること | 確認する例 |
 | --- | --- | --- |
-| 1 | 文字列はバイト添字で読み、[Unicodeスカラー値の個数](../../examples/string_scalar_count.ceru)も取得できる。標準モジュールは文字列を各幅の符号付き・符号なし整数や f32・f64 に変換する。 | 同じ UTF-8 入力を各経路に渡し、結合文字、NUL、数値の上下限、書式不正の結果を比較する。 |
-| 2 | [依存するライブラリ](project-core.ja.md)をローカルのディレクトリ、固定 Git コミット、ソースパッケージから読み込める。HTTPS の配布一覧から名前と版の範囲で取得し、`Cerune.lock` に固定できる。登録アプリの試験では SQLite の初期行・期待行と [TCP の相手](../../examples/network/README.md) を指定できる。 | 温度変換例ではアプリとライブラリを別の場所に移し、Nativeで再ビルドする。入口、依存ロック、読み込んだソース、実行結果を移動前と照合する。[プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338) |
-| 3 | [満杯時の予約と再試行](../../examples/dynamic_arrays/reserve_retry.ceru)、ループ中の[読み取り専用の借用](../../examples/dynamic_arrays/borrowed_range.ceru)、[関数への読み取り専用スライスの受け渡し](slice-parameters.ja.md)、汎用 `Option` / `Result` は実装済み。[整数演算・シフト](../../examples/runtime_arithmetic.ceru)の[失敗を捕捉](runtime-diagnostics.ja.md)できる。数値を返す関数では、変数の初期化・再代入、表示、戻り値の計算で失敗した位置を呼出し側へ渡せる。[条件式とループの更新](../../examples/runtime_conditions.ceru)にも対応。[整数型間の変換](../../examples/runtime_conversion.ceru)は範囲外の値を捕捉できる。配列の[読み取り](../../examples/runtime_index.ceru)・[代入](../../examples/runtime_assignment.ceru)は最初に範囲外となった位置を返せる。[浮動小数点変換](../../examples/runtime_float.ceru)で精度の損失や範囲外を判別できる。 | コピー後の独立性、借用中の操作、評価順、失敗直前までの出力・停止理由・ソース位置を比較する。[エラーと回復 #341](https://github.com/Cerune-Lang/Cerune/issues/341) |
-| 4 | 起動時に指定した [SQLite データベースでパラメーター付きSQLを実行](sqlite.ja.md)できる。[TCPの受信例](../../examples/sqlite/app/tcp_blob.ceru)では、受信した4バイトをBLOBとして保存し、コミット後に返信する。 | 経路ごとに新しい試験用 DB で同じ処理を行い、返った行の値・型・順序、取り消し後に残った行、`--trace-db` が示すSQLの呼出し位置と実行順を照合する。 |
-| 5 | [TCPクライアント](tcp-client.ja.md)はHIR・MIR・SSA・VM・生成C・LLVM・QBE・WAT・Nativeで登録先へ接続し、送受信・切断できる。[待受けの例](../../examples/network/echo_server.ceru)は同じ名前で順番に接続を受け取る。Nativeのビルド・配布記録から、リンクしたTCPランタイムの対象OSとSHA-256を照合できる。 | ローカルの試験用サーバーで分割受信・切断を再現する。各経路に同じ入力を与え、出力と `--trace-tcp` の呼出し位置・転送数・EOF・成否を照合する。 |
+| 1 | 文字列のバイト添字、[Unicodeスカラー値の個数](../../examples/string_scalar_count.ceru)、各幅の符号付き・符号なし整数と f32・f64 への変換 | 同じ UTF-8 入力で結合文字・NUL・数値の上下限・書式不正を比較する |
+| 2 | [プロジェクト管理](project-core.ja.md)ではローカル、固定 Git コミット、ソースパッケージを利用できる。HTTPS の一覧から名前と版の範囲で選び、`Cerune.lock` に固定できる | [温度変換](../../examples/project_dependencies/Cerune.toml)のアプリとライブラリを移動して Native で再ビルドし、入口・依存ロック・ソース・出力を比較する |
+| 3 | [配列の予約と再試行](../../examples/dynamic_arrays/reserve_retry.ceru)、[ループ中の借用](../../examples/dynamic_arrays/borrowed_range.ceru)、[関数に渡す読み取り専用スライス](slice-parameters.ja.md)、汎用 `Option`・`Result`、停止理由の捕捉 | コピー元への変更、借用中の操作、下表の失敗を確かめる |
+| 4 | [SQLite](sqlite.ja.md) の接続先を起動時に指定し、SQL に値をバインドする | 各経路で同じ初期行を持つ新しい DB を使い、値・型・順序・ロールバック後の行、`--trace-db` の呼出し位置と実行順を照合する |
+| 5 | [TCP](tcp-client.ja.md) の登録先への接続・送受信・切断と、[待受け](../../examples/network/echo_server.ceru)での順次受付 | [対話例](../../examples/network/echo.ceru)で分割受信・切断を試し、出力と `--trace-tcp` の位置・転送数・EOF・成否を照合する |
+
+### 登録アプリで確かめること
+
+- `project check --sources` で得た SHA-256 を `project run --source-sha256` に渡すと、読み込んだソースを起動前に照合できます。[プロジェクト管理 #338](https://github.com/Cerune-Lang/Cerune/issues/338)
+- テストに SQLite の初期行・期待行と [TCP の相手](../../examples/network/README.md) を指定できます。[パケット保存例](../../examples/sqlite/app/tcp_blob.ceru)は受信した4バイトを BLOB として保存し、コミット後に返信します。
+- TCP は HIR・MIR・SSA・VM・生成 C・LLVM・QBE・WAT・Native で比較します。Native のビルド・配布記録にはリンクした TCP ランタイムの対象と SHA-256 が残ります。
+
+### 数値式の失敗を捕捉する例
+
+[実行時診断](runtime-diagnostics.ja.md)では、各経路で評価順と失敗直前までの出力・理由・ソース位置を照合します。[エラーと回復 #341](https://github.com/Cerune-Lang/Cerune/issues/341)
+
+| 例 | 呼出し側で確認すること |
+| --- | --- |
+| [整数演算とシフト](../../examples/runtime_arithmetic.ceru)、[条件式とループの更新](../../examples/runtime_conditions.ceru) | 数値を返す関数の初期化・再代入・整数表示・戻り値の計算で、どの演算が失敗したか |
+| [整数変換](../../examples/runtime_conversion.ceru)、[浮動小数点変換](../../examples/runtime_float.ceru) | 範囲外や精度の損失が起きた位置 |
+| 配列の[読み取り](../../examples/runtime_index.ceru)と[代入](../../examples/runtime_assignment.ceru) | 最初に範囲外となった位置 |
 
 SQLite とネットワークの試験では、実行が外部へ行った操作を記録します。記録の表示や再読込みで SQL を再実行したり、データを再送したりすることを防ぎます。各項目には日本語・英語の仕様、実行できる小さな例、成功と失敗の期待値を添えます。[外部操作の比較 #104](https://github.com/Cerune-Lang/Cerune/issues/104)
 

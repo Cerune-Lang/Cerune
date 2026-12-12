@@ -211,24 +211,57 @@ mod dependencies;
 #[cfg(any(unix, windows))]
 mod files;
 
+mod checked;
+pub use checked::{CheckedFile, CheckedSources, FileKind, source_sha256};
+
+#[cfg(any(unix, windows))]
+pub fn check_targets(manifest: &Path, grant: &Path) -> Result<TargetList, String> {
+    check_all(manifest, grant, |_, _| {})
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn check_target_sources(
+    _: &Path,
+    _: &Path,
+) -> Result<(TargetList, BTreeMap<String, CheckedSources>), String> {
+    Err("project source checks require a supported host filesystem".into())
+}
+
+#[cfg(any(unix, windows))]
+pub fn check_target_sources(
+    manifest: &Path,
+    grant: &Path,
+) -> Result<(TargetList, BTreeMap<String, CheckedSources>), String> {
+    let mut sources = BTreeMap::new();
+    let list = check_all(manifest, grant, |name, compilation| {
+        sources.insert(name.to_owned(), CheckedSources::from(compilation));
+    })?;
+    Ok((list, sources))
+}
+
 #[cfg(not(any(unix, windows)))]
 pub fn check_targets(_: &Path, _: &Path) -> Result<TargetList, String> {
     Err("project source checks require a supported host filesystem".into())
 }
 
 #[cfg(any(unix, windows))]
-pub fn check_targets(manifest: &Path, grant: &Path) -> Result<TargetList, String> {
+fn check_all(
+    manifest: &Path,
+    grant: &Path,
+    mut record: impl FnMut(&str, &crate::modules::Compilation),
+) -> Result<TargetList, String> {
     let list = read_targets(manifest)?;
     let files = authorized_files(manifest, grant, &list)?;
     let mut checker = crate::modules::ProjectChecker::new(&files);
     for (name, target) in &list.targets {
         let entry = Path::new(&target.entry);
-        if target.kind == "library" {
-            checker.check_library(entry)
+        let source = if target.kind == "library" {
+            checker.load_library(entry)
         } else {
-            checker.check(entry)
+            checker.load_checked(entry)
         }
         .map_err(|e| format!("target {name} ({}): {e}", target.entry))?;
+        record(name, &source);
     }
     Ok(list)
 }
