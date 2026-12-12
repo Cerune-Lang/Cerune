@@ -957,7 +957,7 @@ fn print_help() {
            cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]\n\
-           cerune project build native <name> --manifest <path> [--profile <name>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
+           cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\

@@ -276,6 +276,14 @@ cerune project build native count --manifest Cerune.toml --allow-read . --target
 
 最初のコマンドは設定ファイルだけを読み、入口、ソースルート、必要な読取り許可、対象、リンカ、出力先、各上限をJSONで表示します。次のコマンドは設定を読み直し、`project run` と同じ規則で `count` とそのimport先を検査します。実行ファイルを起動するのは最後の行で、`-1` と改行を表示します。Windows x64では `--target x86_64-pc-windows-msvc` と実際の `clang.exe` のパスを指定し、`.\built\program.exe -2` で実行します。リンカと出力先の相対パスはコマンドを実行したディレクトリを基準にします。
 
+検査済みのソースをビルドするには、`project check --sources --json` から `sources.count.source_sha256` を取り出し、`--plan` と `--allow-read` のそれぞれの直前に `--source-sha256 "$digest"` を加えます。たとえば共有ファイル `src/counter.ceru` に空行を追加した場合も、検査時の値と一致するまでビルドは出力先の作成やリンカの起動に進みません。
+
+| 手順 | SHA-256 の確認 |
+| --- | --- |
+| `--plan` | 指定した期待値を `expected_source_sha256` に表示。ソースを読むのはビルド時 |
+| `--allow-read .` | メモリに読み込んだソースから計算して期待値と照合。一致したソースをコンパイルし、実測値を `project.source_sha256` に保存 |
+| `release native` | 計画に期待値がある場合は、ビルド記録の実測値と一致することを確認 |
+
 `built/manifest.json` の `project.plan` で実際に使った計画を、`project.source_sha256` でソース名と本文の組合せを確認できます。同じソースから実行した `project test --json` の `source_sha256` と照合できます。読み込んだファイルの一覧は `source-index.json`、Clangに渡した引数と結果は `link-plan.json` と `link-result.json` に残ります。[生成過程とNativeビルドオプション](native-build.ja.md)
 
 ### ビルドする経路を名前で選ぶ

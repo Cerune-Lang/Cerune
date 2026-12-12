@@ -276,6 +276,14 @@ cerune project build native count --manifest Cerune.toml --allow-read . --target
 
 The preview reads only the manifest. Its JSON shows the entry, source roots, required read directory, target, linker, output directory and limits. The build rereads the manifest and checks the named application and its imports using the rules for `project run`. The last command runs the executable and prints `-1` followed by a newline. On Windows x64, select `--target x86_64-pc-windows-msvc`, supply the path to `clang.exe`, and run `.\built\program.exe -2`. Relative linker and output paths use the working directory of the command.
 
+To build the checked sources, set `digest` to `sources.count.source_sha256` from `project check --sources --json`. Insert `--source-sha256 "$digest"` immediately before `--plan` and before `--allow-read` in the respective commands above. Even adding a blank line to the shared `src/counter.ceru` stops the build before it creates the output directory or starts the linker.
+
+| Step | How the digest is used |
+| --- | --- |
+| `--plan` | Displays the supplied `expected_source_sha256`. The build reads the sources later. |
+| `--allow-read .` | Hashes the loaded sources, checks the expected digest, compiles that same input and records the measured `project.source_sha256`. |
+| `release native` | Checks the expected digest in the plan, when present, against the measured digest in the build record. |
+
 The build manifest records the plan in `project.plan`. Compare its `project.source_sha256` to the `source_sha256` from `project test --json` for the same application sources. Inspect `source-index.json` for the source names and `link-plan.json` and `link-result.json` for the Clang invocation and result. [Generation stages and native build options](native-build.en.md)
 
 ### Select the Native transformations by name

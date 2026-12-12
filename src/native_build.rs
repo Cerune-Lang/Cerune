@@ -162,6 +162,9 @@ pub(super) fn run(
         if let Some(profile) = profile_record {
             plan["profile"] = profile;
         }
+        if let Some(expected) = &build.source_sha256 {
+            plan["expected_source_sha256"] = serde_json::json!(expected);
+        }
         list.record_dependencies(&mut plan);
         let Some(grant) = build.grant else {
             println!(
@@ -172,7 +175,8 @@ pub(super) fn run(
         };
         options.validate_paths()?;
         let source = list.load_application(&build.manifest, &grant, &build.name)?;
-        let mut record = serde_json::json!({"plan": plan, "source_sha256": super::project::source_sha256(&source)});
+        let digest = super::project_cli::checked_digest(&source, build.source_sha256.as_deref())?;
+        let mut record = serde_json::json!({"plan": plan, "source_sha256": digest});
         if let Some(hash) = &source.dependency_lock_sha256 {
             record["dependency_lock_sha256"] = hash.clone().into();
         }

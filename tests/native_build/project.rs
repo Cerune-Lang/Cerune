@@ -40,6 +40,33 @@ fn project_build_plan_reads_only_the_named_manifest() {
     assert_eq!(plan["linker"], "absent-clang");
     assert_eq!(plan["output"], "built");
     assert_eq!(plan["call_depth_limit"], 48);
+    let pin = "b".repeat(64);
+    let pinned = output(
+        &mut project_build(
+            &scratch.0,
+            "count",
+            &["--profile", "inspect", "--source-sha256", &pin, "--plan"],
+            missing,
+        ),
+        &scratch.0,
+    );
+    success(&pinned);
+    let preview: Value = serde_json::from_slice(&pinned.stdout).unwrap();
+    assert_eq!(preview["expected_source_sha256"], pin);
+    assert!(preview.get("source_sha256").is_none());
+    assert!(plan.get("expected_source_sha256").is_none());
+    for options in [
+        &["--source-sha256", "invalid", "--plan"][..],
+        &["--source-sha256", &pin, "--source-sha256", &pin, "--plan"],
+    ] {
+        let err = output(
+            &mut project_build(&scratch.0, "count", options, missing),
+            &scratch.0,
+        );
+        assert!(!err.status.success());
+        assert!(err.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&err.stderr).contains("--source-sha256"));
+    }
     for app in ["count-test", "unregistered"] {
         let err = output(
             &mut project_build(&scratch.0, app, &["--plan"], missing),
@@ -72,33 +99,6 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
     );
     assert!(!denied.status.success());
     assert!(!built.exists());
-    let preview = output(
-        &mut project_build(&root, "count", &["--plan"], &clang),
-        &scratch.0,
-    );
-    success(&preview);
-    let plan: Value = serde_json::from_slice(&preview.stdout).unwrap();
-    let result = output(
-        &mut project_build(&root, "count", &["--allow-read", "."], &clang),
-        &scratch.0,
-    );
-    success(&result);
-    assert!(result.stdout.is_empty());
-    let manifest: Value = serde_json::from_str(&text(&built, "manifest.json")).unwrap();
-    assert_eq!(manifest["project"]["plan"], plan);
-    assert_eq!(manifest["status"], "success");
-    assert_eq!(manifest["executed"], false);
-    let index: Value = serde_json::from_str(&text(&built, "source-index.json")).unwrap();
-    assert!(
-        index["files"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|file| Path::new(file["name"].as_str().unwrap()) == Path::new("src/counter.ceru")),
-        "{index}"
-    );
-    assert!(!built.join("sources.json").exists());
-
     let check = output(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
             .current_dir(&root)
@@ -117,6 +117,60 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
     success(&check);
     let inventory: Value = serde_json::from_slice(&check.stdout).unwrap();
     let checked = &inventory["sources"]["count"];
+    let pin = checked["source_sha256"].as_str().unwrap();
+    let imported = root.join("src/counter.ceru");
+    let original = fs::read(&imported).unwrap();
+    let mut changed = original.clone();
+    changed.push(b'\n');
+    fs::write(&imported, changed).unwrap();
+    let stale = output(
+        &mut project_build(
+            &root,
+            "count",
+            &["--source-sha256", pin, "--allow-read", "."],
+            &clang,
+        ),
+        &scratch.0,
+    );
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("project source SHA-256 mismatch"));
+    assert!(stale.stdout.is_empty());
+    assert!(!built.exists());
+    fs::write(&imported, original).unwrap();
+
+    let preview = output(
+        &mut project_build(&root, "count", &["--source-sha256", pin, "--plan"], &clang),
+        &scratch.0,
+    );
+    success(&preview);
+    let plan: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    let result = output(
+        &mut project_build(
+            &root,
+            "count",
+            &["--source-sha256", pin, "--allow-read", "."],
+            &clang,
+        ),
+        &scratch.0,
+    );
+    success(&result);
+    assert!(result.stdout.is_empty());
+    let manifest: Value = serde_json::from_str(&text(&built, "manifest.json")).unwrap();
+    assert_eq!(manifest["project"]["plan"], plan);
+    assert_eq!(plan["expected_source_sha256"], pin);
+    assert_eq!(manifest["status"], "success");
+    assert_eq!(manifest["executed"], false);
+    let index: Value = serde_json::from_str(&text(&built, "source-index.json")).unwrap();
+    assert!(
+        index["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|file| Path::new(file["name"].as_str().unwrap()) == Path::new("src/counter.ceru")),
+        "{index}"
+    );
+    assert!(!built.join("sources.json").exists());
+
     assert_eq!(
         checked["source_sha256"],
         manifest["project"]["source_sha256"]
@@ -154,6 +208,25 @@ fn project_native_build_executes_the_registered_counter_and_records_its_inputs()
     let execution = output(Command::new(exe(&built)).arg("-2"), &scratch.0);
     success(&execution);
     assert_eq!(execution.stdout, b"-1\n");
+    let manifest_path = built.join("manifest.json");
+    let original_manifest = fs::read(&manifest_path).unwrap();
+    let mut wrong_plan = manifest.clone();
+    wrong_plan["project"]["plan"]["expected_source_sha256"] = "0".repeat(64).into();
+    fs::write(&manifest_path, serde_json::to_vec(&wrong_plan).unwrap()).unwrap();
+    let rejected = output(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .current_dir(&root)
+            .args(["release", "native", "built", "-o", "rejected"]),
+        &scratch.0,
+    );
+    assert!(!rejected.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr)
+            .contains("source SHA-256 differs from the build plan")
+    );
+    assert!(!root.join("rejected").exists());
+    fs::write(&manifest_path, original_manifest).unwrap();
+
     let release = output(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
             .current_dir(&root)

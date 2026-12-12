@@ -14,6 +14,45 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) fn valid_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn set_digest(slot: &mut Option<String>, flag: &str, value: String) -> Result<(), String> {
+    if !valid_digest(&value) {
+        let command = if flag == "--source-sha256" {
+            "check --sources"
+        } else {
+            "plan"
+        };
+        return Err(format!(
+            "{flag} requires the lowercase SHA-256 from project {command}"
+        ));
+    }
+    if slot.replace(value).is_some() {
+        return Err(format!("duplicate {flag}"));
+    }
+    Ok(())
+}
+
+pub(crate) fn checked_digest(
+    source: &Compilation,
+    expected: Option<&str>,
+) -> Result<String, String> {
+    let actual = project::source_sha256(source);
+    if let Some(expected) = expected
+        && expected != actual
+    {
+        return Err(format!(
+            "project source SHA-256 mismatch: expected {expected}, loaded {actual}"
+        ));
+    }
+    Ok(actual)
+}
+
 pub struct Application {
     name: String,
     manifest: PathBuf,
@@ -35,13 +74,8 @@ impl Application {
     ) -> Result<Loaded, String> {
         let expected = self.source_sha256.take();
         let loaded = self.load_connection(root, processes, database, tcp)?;
-        if let Some(expected) = expected {
-            let actual = project::source_sha256(&loaded.source);
-            if expected != actual {
-                return Err(format!(
-                    "project source SHA-256 mismatch: expected {expected}, loaded {actual}"
-                ));
-            }
+        if expected.is_some() {
+            checked_digest(&loaded.source, expected.as_deref())?;
         }
         Ok(loaded)
     }
@@ -157,24 +191,10 @@ impl Application {
                 if saved_grant.replace(value).is_some() {
                     return Err("duplicate --saved-grant".into());
                 }
+            } else if option == "--source-sha256" {
+                set_digest(&mut source_sha256, "--source-sha256", value)?;
             } else {
-                let (slot, flag, command) = if option == "--source-sha256" {
-                    (&mut source_sha256, "--source-sha256", "check --sources")
-                } else {
-                    (&mut permissions_sha256, "--permissions-sha256", "plan")
-                };
-                if value.len() != 64
-                    || !value
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                {
-                    return Err(format!(
-                        "{flag} requires the lowercase SHA-256 from project {command}"
-                    ));
-                }
-                if slot.replace(value).is_some() {
-                    return Err(format!("duplicate {flag}"));
-                }
+                set_digest(&mut permissions_sha256, "--permissions-sha256", value)?;
             }
         }
         if saved_grant.is_some() && permissions_sha256.is_some() {
@@ -225,11 +245,12 @@ pub struct Build {
     pub manifest: PathBuf,
     pub grant: Option<PathBuf>,
     pub profile: Option<String>,
+    pub source_sha256: Option<String>,
 }
 
 impl Build {
     pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<Self, String> {
-        const USAGE: &str = "usage: cerune project build native <name> --manifest <path> [--profile <name>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory>";
+        const USAGE: &str = "usage: cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory>";
         if args.next().as_deref() != Some(std::ffi::OsStr::new("native")) {
             return Err(USAGE.into());
         }
@@ -237,28 +258,33 @@ impl Build {
         manifest
             .to_str()
             .ok_or("project build manifest path must be UTF-8")?;
-        let mut mode = args.next();
-        let profile = if mode.as_deref() == Some(std::ffi::OsStr::new("--profile")) {
-            let name = args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE)?;
-            if !cerune_lang::project::identifier(&name) {
-                return Err(USAGE.into());
+        let mut profile = None;
+        let mut source_sha256 = None;
+        let grant = loop {
+            match args.next().as_deref().and_then(|arg| arg.to_str()) {
+                Some("--profile") if profile.is_none() => {
+                    let value = args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE)?;
+                    if !cerune_lang::project::identifier(&value) {
+                        return Err(USAGE.into());
+                    }
+                    profile = Some(value);
+                }
+                Some("--source-sha256") => {
+                    let value = args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE)?;
+                    set_digest(&mut source_sha256, "--source-sha256", value)?;
+                }
+                Some("--plan") => break None,
+                Some("--allow-read") => {
+                    break Some(args.next().filter(|p| !p.is_empty()).ok_or(USAGE)?.into());
+                }
+                _ => return Err(USAGE.into()),
             }
-            mode = args.next();
-            Some(name)
-        } else {
-            None
-        };
-        let grant = match mode.as_deref().and_then(|arg| arg.to_str()) {
-            Some("--plan") => None,
-            Some("--allow-read") => {
-                Some(args.next().filter(|p| !p.is_empty()).ok_or(USAGE)?.into())
-            }
-            _ => return Err(USAGE.into()),
         };
         Ok(Self {
             name,
             manifest,
             grant,
+            source_sha256,
             profile,
         })
     }
