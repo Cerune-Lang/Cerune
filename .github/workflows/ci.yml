@@ -201,7 +201,9 @@ jobs:
         if: ${{ matrix.suite == 'core' }}
         run: |
           npm ci --prefix tools/gui --ignore-scripts --no-audit --no-fund
-          node --test tools/gui/test.mjs
+          python3 -m venv target/gui-qt
+          target/gui-qt/bin/python -m pip install --only-binary=:all: -r tools/gui/requirements.txt
+          CERUNE_PYTHON="$PWD/target/gui-qt/bin/python" node --test tools/gui/test.mjs tools/gui/motion.test.mjs
       - name: Link and run the C, LLVM and Native TCP clients
         if: ${{ matrix.suite == 'c-llvm' }}
         shell: bash

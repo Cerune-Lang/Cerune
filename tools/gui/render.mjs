@@ -7,9 +7,14 @@ export function install() {
     for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
     return node;
   };
-  let pendingSize, timer, width = innerWidth, height = innerHeight;
+  let animation, pendingSize, timer, width = innerWidth, height = innerHeight;
+  let held = false;
+  root.addEventListener('pointerdown', () => { held = true; });
+  for (const name of ['pointerup','pointercancel','blur'])
+    window.addEventListener(name, () => { held = false; });
   function send(event) {
     if (root.ariaBusy === 'true') return;
+    clearTimeout(animation);
     root.ariaBusy = 'true';
     window.notify({ ...event, frame: Number(root.dataset.frame) });
   }
@@ -26,8 +31,10 @@ export function install() {
     timer = setTimeout(() => { pendingSize = true; resize(); }, 100);
   });
   window.draw = ({ frame, index }) => {
+    clearTimeout(animation);
+    let alpha = 1;
     const focus = document.activeElement?.dataset.id;
-    const fields = new Map([...root.querySelectorAll('input')].map(n => [n.dataset.id, n.value]));
+    const fields = new Map([...root.querySelectorAll('input[type=search]')].map(n => [n.dataset.id, n.value]));
     const scroll = new Map([...root.querySelectorAll('[data-part]')].filter(n => n.scrollTop)
       .map(n => [n.dataset.part, n.scrollTop]));
     const tree = document.createDocumentFragment();
@@ -72,7 +79,33 @@ export function install() {
         node.onsearch = () => {
           if (!node.value) send({ kind:'submit', target:a, text:'' });
         };
+      } else if (op === 16 || op === 17) {
+        node = document.createElement('label');
+        node.className = 'row field';
+        const control = document.createElement('input');
+        control.dataset.id = a;
+        control.setAttribute('aria-label', text);
+        if (op === 16) {
+          control.type = 'checkbox';
+          control.checked = Boolean(b);
+        } else {
+          control.type = 'range';
+          control.min = 0;
+          control.max = c;
+          control.value = b;
+        }
+        control.onchange = () => send({kind:'change', target:a,
+          x:op === 16 ? Number(control.checked) : control.valueAsNumber});
+        node.append(control, document.createTextNode(text));
+      } else if (op === 18) {
+        function tick() {
+          if (held) animation = setTimeout(tick, 32);
+          else send({kind:'tick', target:a});
+        }
+        animation = setTimeout(tick, b);
+        continue;
       } else if (op === 20) {
+        alpha = 1;
         node = svg('svg', {viewBox:'0 0 '+b+' '+c, width:b, height:c,
           role:a ? 'button' : 'img', 'aria-label':text});
         if (a) {
@@ -84,6 +117,11 @@ export function install() {
             if (point.x >= 0 && point.y >= 0 && point.x < b && point.y < c) choose(point.x,point.y);
           };
           node.onkeydown = event => {
+            const key = ['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].indexOf(event.key);
+            if (d && key >= 0) {
+              event.preventDefault();
+              send({kind:'key', target:a, x:key + 1});
+            }
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(b/2,c/2); }
           };
         }
@@ -91,6 +129,13 @@ export function install() {
       else if (op === 22) node = svg('circle', {cx:a,cy:b,r:c,fill:rgb(color)});
       else if (op === 23) node = svg('line', {x1:a,y1:b,x2:c,y2:d,'stroke-width':e,stroke:rgb(color)});
       else if (op === 24) node = svg('polygon', {points:[a,b,c,d,e,f].join(' '),fill:rgb(color)});
+      else if (op === 25) {
+        node = svg('text', {x:a,y:b,'font-size':c,fill:rgb(color)});
+        node.style.whiteSpace = 'pre';
+        node.textContent = text;
+      } else if (op === 26) node = svg('rect',{x:a,y:b,width:c,height:d,rx:e,fill:rgb(color)});
+      else if (op === 27) { alpha = a / 100; continue; }
+      if (op > 20 && alpha !== 1) node.setAttribute('opacity',alpha);
       parent.append(node);
       if ([10,14,20].includes(op)) stack.push(node);
     }
