@@ -172,7 +172,10 @@ fn all_self_contained_examples_preserve_semantic_ir() {
                 spans.insert(e.id.0 as i128, e.span);
             },
             &mut |s| {
-                if matches!(s.kind, StatementKind::ArrayIndexCheck { .. }) {
+                if matches!(
+                    s.kind,
+                    StatementKind::ArrayIndexCheck { .. } | StatementKind::ArrayRangeCheck { .. }
+                ) {
                     check_spans.insert(s.id.0 as i128, s.span);
                 }
                 // Array ownership lowering can bind each Stop field to a temporary.
@@ -223,7 +226,9 @@ fn all_self_contained_examples_preserve_semantic_ir() {
                 let ExprKind::Integer(id) = node.kind else {
                     panic!("expected a Stop node ID")
                 };
-                let span = spans[&id];
+                let span = *spans.get(&id).unwrap_or_else(|| {
+                    panic!("Stop refers to missing operation {id} at {:?}", e.span)
+                });
                 assert_eq!(e.span, span);
                 assert_eq!(
                     source.kind,
