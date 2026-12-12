@@ -1,4 +1,4 @@
-//! Array reads in an attempt use the same index expression and source site as ordinary reads.
+//! Evaluate array subscripts once and report the first invalid access.
 use super::*;
 
 pub(super) fn integer_or_fixed_array(ty: &Type) -> bool {
@@ -60,21 +60,7 @@ impl Lowerer {
         let source = self.bind_operand(base, borrowed, body);
         let index = self.protected_integer(*index, capture, body)?;
         let position = self.capture_operand(index, body);
-        let subscript = self.var(&position, span);
-        let zero = self.int(0, span);
-        let negative = self.binary(Type::Bool, BinaryOp::Less, subscript, zero, span);
-        let subscript = self.var(&position, span);
-        let length = self.length(&source, span);
-        let past_end = self.binary(Type::Bool, BinaryOp::GreaterEqual, subscript, length, span);
-        let outside = self.expr(
-            Type::Bool,
-            ExprKind::Logical {
-                op: LogicalOp::Or,
-                left: Box::new(negative),
-                right: Box::new(past_end),
-            },
-            span,
-        );
+        let outside = self.index_outside(&source, &position, span);
         self.return_if_failure(
             outside,
             FailureCode::ArrayIndexOutOfBounds,
@@ -116,5 +102,101 @@ impl Lowerer {
             return Ok(self.var(&result, span));
         }
         Ok(read)
+    }
+
+    fn index_outside(&mut self, source: &Parameter, position: &Parameter, span: Span) -> Expr {
+        let subscript = self.var(position, span);
+        let zero = self.int(0, span);
+        let negative = self.binary(Type::Bool, BinaryOp::Less, subscript, zero, span);
+        let subscript = self.var(position, span);
+        let length = self.length(source, span);
+        let past_end = self.binary(Type::Bool, BinaryOp::GreaterEqual, subscript, length, span);
+        self.expr(
+            Type::Bool,
+            ExprKind::Logical {
+                op: LogicalOp::Or,
+                left: Box::new(negative),
+                right: Box::new(past_end),
+            },
+            span,
+        )
+    }
+
+    pub(super) fn protected_target(
+        &mut self,
+        target: &mut AssignmentTarget,
+        span: Span,
+        capture: &Capture<'_>,
+        body: &mut Vec<Statement>,
+    ) -> Result<(), Diagnostic> {
+        let mut source = Parameter {
+            id: target.id,
+            name: target.name.clone(),
+            ty: target.root_ty.clone(),
+            borrow: None,
+            span,
+        };
+        let depth = target.projections.len();
+        for (level, projection) in target.projections.iter_mut().enumerate() {
+            let (AssignmentProjection::Index {
+                index,
+                element,
+                span,
+                ..
+            }
+            | AssignmentProjection::DynamicIndex {
+                index,
+                element,
+                span,
+            }) = projection;
+            let span = *span;
+            let evaluated = self.protected_integer(index.clone(), capture, body)?;
+            let position = self.capture_operand(evaluated, body);
+            *index = self.var(&position, index.span);
+
+            // The ordinary call checks this exact bracket before the next subscript
+            // or RHS can run. A captured failure points at that same check.
+            let length = self.length(&source, span);
+            let subscript = self.var(&position, span);
+            let check = self.stmt(
+                StatementKind::ArrayIndexCheck {
+                    length,
+                    index: subscript,
+                },
+                span,
+            );
+            let outside = self.index_outside(&source, &position, span);
+            let mut guarded = Vec::new();
+            self.return_if_failure(
+                outside,
+                FailureCode::ArrayIndexOutOfBounds,
+                (check.id, span),
+                &Capture {
+                    mode: None,
+                    ..*capture
+                },
+                &mut guarded,
+            )?;
+            let condition = self.var(
+                capture.mode.expect("assignment inside protected function"),
+                span,
+            );
+            body.push(self.stmt(
+                StatementKind::If {
+                    condition,
+                    then_body: guarded,
+                    else_body: vec![check],
+                },
+                span,
+            ));
+
+            if level + 1 < depth {
+                let base = Box::new(self.var(&source, span));
+                let index = Box::new(self.var(&position, span));
+                let row = self.expr(element.clone(), ExprKind::Index { base, index }, span);
+                source = self.bind_operand(row, true, body);
+            }
+        }
+        Ok(())
     }
 }

@@ -601,6 +601,41 @@ fn local_integer_operations_keep_the_first_failed_site_and_prior_output() {
             "integer-conversion-out-of-range",
         ),
         (
+            "mut a:[i64;2] = [11,22]; a[-1] = 8 / 0;",
+            "[-1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "mut a:[i64] = array_copy([11,22]); a[4294967296] = 8 / 0;",
+            "[4294967296]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "mut a:[[i64;1]] = array_copy([[9]]); a[1][8 / 0] = 2;",
+            "[1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "mut a:[[i64;1]] = array_copy([[9]]); a[0][1] = 2;",
+            "[1]",
+            "array-index-out-of-bounds",
+        ),
+        (
+            "mut a:[i64;1] = [9]; a[8 / 0] = 2;",
+            "8 / 0",
+            "division-by-zero",
+        ),
+        (
+            "mut a:[i64;1] = [9]; a[0] = 8 / 0;",
+            "8 / 0",
+            "division-by-zero",
+        ),
+        (
+            "mut a:[i64;1] = [9]; for (mut j:i64 = 1; j > 0; j = 0) { a[j] = 3; continue; }",
+            "[j]",
+            "array-index-out-of-bounds",
+        ),
+        (
             "a:[i64;2] = [11,22]; print(a[-1]);",
             "a[-1]",
             "array-index-out-of-bounds",

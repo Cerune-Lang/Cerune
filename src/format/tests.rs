@@ -165,12 +165,16 @@ fn all_self_contained_examples_preserve_semantic_ir() {
         // its own program before comparing the two programs by operation ID.
         let mut spans = HashMap::new();
         let mut literals = HashMap::new();
+        let mut check_spans = HashMap::new();
         crate::ir::visit_program(
             program,
             &mut |e| {
                 spans.insert(e.id.0 as i128, e.span);
             },
             &mut |s| {
+                if matches!(s.kind, StatementKind::ArrayIndexCheck { .. }) {
+                    check_spans.insert(s.id.0 as i128, s.span);
+                }
                 // Array ownership lowering can bind each Stop field to a temporary.
                 if let StatementKind::Binding {
                     id,
@@ -184,6 +188,7 @@ fn all_self_contained_examples_preserve_semantic_ir() {
                 }
             },
         );
+        spans.extend(check_spans);
         let mut offsets = HashSet::new();
         crate::ir::visit_program(
             program,

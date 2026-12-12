@@ -1111,6 +1111,50 @@ fn append_rejects_wrong_types_arity_and_unused_results() {
 }
 
 #[test]
+fn protected_assignment_checks_each_subscript_before_the_value() {
+    let source = include_str!("../examples/runtime_assignment.ceru");
+    assert_eq!(
+        compare(source, 32).unwrap(),
+        "array-index-out-of-bounds\ncolumn\narray-index-out-of-bounds\ncolumn\nvalue\ndivision-by-zero\ncolumn\nvalue\n8\n"
+    );
+    failure(source, 31, "allocation-limit-exceeded", "");
+}
+
+#[test]
+fn protected_assignment_preserves_order_and_prior_output_on_an_ordinary_stop() {
+    let source = r#"import "std:runtime" as rt;
+fn trace(n:i64)->i64 { print(n); return n; }
+fn update(i:i64, j:i64)->i64 {
+    mut a:[[i64;2];2] = [[1,2],[3,4]];
+    a[trace(i)][trace(j)] = trace(7);
+    return a[1][0];
+}
+print(update(1,0));
+print(rt::attempt::<i64>(update(1,0)));
+match rt::attempt::<i64>(update(1,4294967296)) {
+    rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+    rt::result::Result::<i64,rt::Stop>::Err {error:e} => {
+        print(e.code); print(e.node_id); print(e.source_id); print(e.byte_start); print(e.byte_end);
+    },
+}
+print(update(1,4294967296));"#;
+    let error = compare(source, 0).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "array-index-out-of-bounds");
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "[trace(j)]");
+    assert_eq!(
+        error.output(),
+        format!(
+            "1\n0\n7\n7\n1\n0\n7\nOk{{value: 7}}\n1\n4294967296\narray-index-out-of-bounds\n{}\n{}\n{}\n{}\n1\n4294967296\n",
+            stop.node_id.0,
+            stop.span.source_id().index(),
+            stop.span.start(),
+            stop.span.end(),
+        )
+    );
+}
+
+#[test]
 fn protected_index_borrows_existing_storage_and_preserves_the_owner() {
     let source = include_str!("../examples/runtime_index.ceru");
     assert_eq!(

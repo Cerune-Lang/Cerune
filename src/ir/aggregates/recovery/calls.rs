@@ -183,7 +183,10 @@ impl Lowerer {
                 S::Binding { value, .. } | S::Print { value } => {
                     self.lower_statement_value(value, capture, body)?;
                 }
-                S::Assignment { target, value } if target.projections.is_empty() => {
+                S::Assignment { target, value } => {
+                    if !target.projections.is_empty() {
+                        self.protected_target(target, statement.span, capture, body)?;
+                    }
                     self.lower_statement_value(value, capture, body)?;
                 }
                 S::If {

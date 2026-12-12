@@ -56,7 +56,7 @@ Records exclude paths, source text, and runtime values. Interpret them with the 
 | `allocation-failed` | Allocation reports failure after validation |
 | `array-index-out-of-bounds` | Array index is outside its bounds |
 
-For array assignments, the NodeId identifies the assignment and the range identifies the failing `[...]`. Nested indices are checked left to right; failure prevents right-hand-side evaluation. An integer-to-float conversion that rounds beyond a range still reports `conversion-inexact`: it cannot preserve the original integer value.
+For array assignments, the NodeId identifies the assignment or instruction that checked the index. The byte range identifies the failing `[...]`. The program checks indices from left to right and evaluates the right-hand side only after all checks pass. An integer-to-float conversion that rounds beyond a range still reports `conversion-inexact`: it cannot preserve the original integer value.
 
 This format does not classify compilation diagnostics, invalid-bytecode internals, OS resource failures, or output I/O failures as language check failures. The VM uses existing diagnostics for those cases; unexpected generated-code crashes must not receive fabricated common records.
 
@@ -131,7 +131,7 @@ The protected expression can combine integer literals, variables, constants, neg
 
 Inspect `divide` in `emit-ir` for its function ID, declaration site and the added `$capture_failures` argument. Ordinary calls pass `false` and `attempt` passes `true`. Both enter the same function and count once toward call depth. For the local `quotient`, the division checks and the branch returning `Err` precede the binding. The helper that checks the return expression is labeled `stop-capture`. Exceeding the depth limit stops at the original call site.
 
-A protected callee returns an integer. It can take integers, fixed arrays of integers, or no arguments. A local initializer, reassignment to a variable, integer passed to `print`, or return expression may use the supported operations and call another integer function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Indexed writes, slice parameters and floating-point conversions remain future work. The compiler reports the location of an unsupported expression.
+A protected callee returns an integer. It can take integers, fixed arrays of integers, or no arguments. A local initializer, reassignment to a variable, integer passed to `print`, or return expression may use the supported operations and call another integer function. If the calculation fails, the caller receives the original stop before the store or output. Earlier output and explicit flushes have already occurred. This also holds inside a branch or loop body. The same checks apply to `if`, `while` and `for` conditions and to the initializer and update in a `for` loop. Slice parameters and floating-point conversions remain future work. The compiler reports the location of an unsupported expression.
 
 ### Reading an array element
 
@@ -142,6 +142,25 @@ Inspect `rows[i()][j()]` in `emit-ir`. The program calls `i()` once and checks t
 The example stores two eight-byte integers. Reads borrow those 16 bytes, so even with a 16-byte limit the caller can update `values[1]` to 30 after handling the error. With a 15-byte limit the initial copy stops with `allocation-limit-exceeded`.
 
 In `array_copy([8])[0] / array_copy([2])[0]`, the first temporary array is released after the left operand is read. The right operand can reuse those eight bytes, so an eight-byte limit is enough to compute 4.
+
+### Assigning an array element
+
+In the [assignment example](../../examples/runtime_assignment.ceru), `rt::attempt::<i64>(update(row, col, divisor))` calls a function containing this assignment.
+
+```ceru
+rows[row][column(col)] = replacement(divisor);
+```
+
+Valid rows and columns are 0 and 1. Calling `column` prints `column`, and calling `replacement` prints `value`.
+
+| Arguments | Output before the result | Result received by the caller |
+| --- | --- | --- |
+| `2, 0, 0` | None | Out of bounds at `[row]` |
+| `0, -1, 0` | `column` | Out of bounds at `[column(col)]` |
+| `0, 1, 0` | `column` → `value` | Division by zero at `24 / divisor` |
+| `0, 1, 3` | `column` → `value` | Updated value 8 |
+
+Inspect `update` in `emit-ir` for an `array.check-index` instruction per subscript. Each subscript is evaluated once and the check and store use that same value. An ordinary call stops at the failing check. An `attempt` returns its NodeId and source location in `Err`.
 
 ### Converting integers
 
