@@ -4,6 +4,7 @@
 
 | What you need | Start here |
 | --- | --- |
+| Add a test or compare CI runs | [CI jobs and timing](design/ci.en.md) · [Contributing](../translations/CONTRIBUTING.en.md) |
 | Changes and examples in v0.8.0 | [Release notes](distribution/v0.8.0-notes.en.md) · [Register C functions](design/c-ffi.en.md) · [Bytes and cleanup](design/c-ffi-bytes.en.md) |
 | Changes and examples in v0.7.0 | [Release notes](distribution/v0.7.0-notes.en.md) · [Roadmap](design/language-roadmap.en.md) |
 | Changes and verification records for v0.6.0 | [Release notes](distribution/v0.6.0-notes.en.md) · [Release criteria #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
@@ -144,6 +145,6 @@ node scripts/check-docs.cjs
 node --test scripts/check-docs.test.cjs
 ```
 
-For tracked and untracked non-ignored Markdown, check local file/directory targets, obsolete Cerune URLs, and translation pairs. Public guides use `.ja.md`/`.en.md`; READMEs use `README.md`/`README.en.md`. The English GitHub policy `SECURITY.md` is exempt from pairing.
+For tracked and untracked non-ignored Markdown, check local file/directory targets, obsolete Cerune URLs, and translation pairs. Public guides use `.ja.md`/`.en.md`; READMEs use `README.md`/`README.en.md`. The check pairs the root code of conduct, contributing guide, security policy and accessibility statement with their English copies in `translations/`.
 
 Checks cover prose inline links/images and reference definitions, excluding code examples. External URL availability, heading anchors, translation equivalence, and implementation status require human review. This is not a full Markdown parser.

@@ -27,24 +27,28 @@ body:
     id: actual
     attributes:
       label: "実際の結果 / Actual behavior"
-      description: "出力やエラー全文 / Output or error messages"
+      description: "秘密情報を除いた出力・停止理由・ソース位置・終了状態 / Redacted output, stop reason, source location and exit status"
     validations:
       required: true
   - type: dropdown
     id: routes
     attributes:
       label: "関係する実行・生成経路 / Execution or code-generation route"
-      description: "主に関係する経路を選択してください。複数ある場合は下の補足に記載してください。"
+      description: "比較した経路をすべて選べます / Select all routes compared."
+      multiple: true
       options:
         - "不明 / Unknown"
         - "run / run-ir"
-        - "run-mir / SSA"
+        - "run-mir"
+        - "run-mir --ssa"
         - "run-vm"
         - "Native / emit-asm / emit-obj / build native"
         - "C / emit-c"
         - "LLVM / emit-llvm"
         - "QBE / emit-qbe"
         - "Wasm / emit-wat"
+        - "Project / build / release"
+        - "CLI / fmt / CI"
         - "その他 / Other"
     validations:
       required: true
@@ -60,4 +64,4 @@ body:
     id: notes
     attributes:
       label: "補足 / Additional context"
-      description: "他の経路での結果、ログ、関連Issueなど（任意）"
+      description: "経路ごとの差、ツールの版、CI の実行 URL、関連 Issue など / Route differences, tool versions, CI run URL or related issues"

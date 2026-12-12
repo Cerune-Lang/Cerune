@@ -51,8 +51,14 @@ function check(root, files) {
         errors.push(file + ': missing local target: ' + dest);
       }
     }
-    // SECURITY.md is an English GitHub policy; AGENTS are local instructions.
-    // All public guides must have a named translation pair.
+    // GitHub discovers these policies by their root filenames.
+    const policy = /^(translations\/)?(ACCESSIBILITY|CODE_OF_CONDUCT|CONTRIBUTING|SECURITY)(\.en)?\.md$/.exec(file);
+    if (policy) {
+      const pair = [policy[2] + '.md', 'translations/' + policy[2] + '.en.md'];
+      if (!pair.includes(file)) errors.push(file + ': unexpected policy filename');
+      else if (!known.has(pair[0]) || !known.has(pair[1])) errors.push(file + ': missing policy translation');
+      continue;
+    }
     const guide = /^(?:docs|examples|experiments)\//.test(file) || /^README(?:\.en)?\.md$/.test(file);
     if (!guide) continue;
     let partner;

@@ -16,7 +16,7 @@ Please also read the [Code of Conduct](CODE_OF_CONDUCT.en.md) before participati
 
 Cerune prioritizes keeping the meaning of a program and its transformation into executable representations observable. Preserve the following properties where relevant to your change.
 
-- Resolve language semantics and types in the common frontend. Make backend-specific decisions at explicit lowering boundaries.
+- Resolve semantics and types in the frontend. Show where each backend translates the operations it receives.
 - Keep evaluation order, arithmetic rules, value copying and updates, stop conditions, and external operations consistent across supported execution routes. Document differences in supported features.
 - Preserve the correspondence between source code, IR, and generated code. Do not use `Synthetic` to replace lost origin information.
 - Separate observation from control. Observing a program must not change its semantics or execution state.
@@ -77,11 +77,16 @@ Run tests relevant to your changes.
 | --- | --- |
 | Expected results of examples | `cargo test --test examples` |
 | CLI output, including execution traces | `cargo test --test execution_output_cli` |
+| C declarations, dynamic calls and cleanup (requires a C compiler) | `cargo test --locked --test modules ffi::` |
+| SQLite executor tests | `cargo test --locked --features sqlite --test sqlite` |
+| CI gate and timing calculations | `node --test scripts/check-ci-gate.test.cjs scripts/ci-timing.test.cjs` |
 | Formatting, Clippy, and all test targets (Bash/WSL) | `bash scripts/test.sh` |
 
 For changes affecting execution or code generation, compare expected results across the relevant routes, including stop reasons, source locations, and execution traces where appropriate. For bug fixes, add a regression test that detects the original problem where possible. When comparing runs with external side effects, use equivalent inputs and environments and isolate output locations and other affected resources.
 
 [CI](../.github/workflows/ci.yml) covers supported routes on Linux, Windows, and macOS, as well as Lean verification, host calls, subprocesses, runtime distribution checks, and more. The `ci-gate` aggregates the results of the required job groups within CI. [Dependency Review](../.github/workflows/dependency-review.yml) checks for newly introduced known vulnerabilities of high or critical severity.
+
+See [CI jobs and timing](../docs/design/ci.en.md) for test placement and comparison commands. For an expected stop, compare the reason, source location and all prior output. For a test that uses an external tool, record whether the tool was enabled.
 
 Some integration tests require external tools or specific operating systems. You do not need to set up every environment. Describe checks you could not run locally, skipped checks, and the reasons in your PR.
 
