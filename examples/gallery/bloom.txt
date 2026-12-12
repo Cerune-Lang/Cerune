@@ -1,0 +1,3 @@
+save bloom
+click 3 170 36
+save mirror

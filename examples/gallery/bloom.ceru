@@ -1,0 +1,41 @@
+import "std:draw" as d;
+import "std:gui" as ui;
+
+// Each branch repeats a smaller copy at its two tips.
+fn twig(p: d::Point, angle: i64, length: i64, depth: i64, wind: i64) -> void {
+    offset: d::Point = d::apply(d::rotate(angle),d::point(length,0));
+    q: d::Point = d::point(p.x+offset.x,p.y+offset.y);
+    color: i64 = d::mix(d::rgb(18,79,123), d::rgb(95,207,201), (5-depth)*18);
+    d::stroke(p,q,depth+1,color);
+    if depth == 0 {
+        d::circle(q.x,q.y,5,d::rgb(239,156,126));
+        d::circle(q.x,q.y,2,d::rgb(255,246,195));
+        return;
+    }
+    twig(q,angle-6-wind,length*2/3,depth-1,wind);
+    twig(q,angle+6-wind,length*2/3,depth-1,wind);
+}
+
+fn main() -> void {
+    mut wind: i64 = 2;
+    while true {
+        d::begin("Bloom",d::rgb(234,248,250),d::rgb(12,57,84),d::rgb(28,112,149));
+        d::canvas(0,480,480,"Eight recursive branches in a single rosette");
+        d::circle(240,240,231,d::rgb(255,255,248));
+        for (mut i: i64 = 0; i < 8; i = i+1) {
+            twig(d::point(240,240),9*i,86,4,wind);
+        }
+        d::circle(240,240,29,d::rgb(26,104,140));
+        for (mut i: i64 = 0; i < 8; i = i+1) {
+            p: d::Point = d::apply(d::rotate(9*i+wind),d::point(19,0));
+            d::circle(240+p.x,240+p.y,5,d::rgb(133,225,215));
+        }
+        d::circle(240,240,10,d::rgb(255,212,146));
+        d::end();
+        ui::slider(3,"Twist",wind+6,12);
+        d::present();
+        e: ui::Event = ui::next_event();
+        if e.kind == ui::CLOSE || e.kind == ui::INVALID { return; }
+        if e.kind == ui::CHANGE && e.id == 3 { wind = e.x-6; }
+    }
+}

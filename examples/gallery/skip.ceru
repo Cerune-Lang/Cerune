@@ -1,0 +1,67 @@
+import "std:draw" as d;
+import "std:gui" as ui;
+
+// One timer event advances the simulation by one fixed step.
+fn main() -> void {
+    mut x: i64 = 124;
+    mut y: i64 = 62;
+    mut vx: i64 = 6;
+    mut vy: i64 = 0;
+    mut bat: i64 = 268;
+    mut hits: i64 = 0;
+    mut play: bool = false;
+    mut lost: bool = false;
+    while true {
+        d::begin("Skip",d::rgb(28,33,64),d::rgb(251,238,201),d::rgb(89,224,211));
+        d::key_canvas(1,640,400,"Click to aim or use the left and right arrow keys");
+        for (mut j: i64 = 0; j < 40; j = j+1) {
+            d::rect(0,10*j,640,10,d::mix(d::rgb(46,40,97),d::rgb(192,91,128),2*j));
+        }
+        d::circle(480,156,86,d::rgb(255,189,124));
+        for (mut i: i64 = 0; i < 12; i = i+1) {
+            d::rect(390,155+i*8,180,1+i/2,d::rgb(125,66,113));
+        }
+        for (mut i: i64 = 0; i < 10; i = i+1) {
+            d::triangle(80*i-110,345,80*i,160+67*i%130,80*i+95,345,d::rgb(67,55,113));
+        }
+        d::rect(0,328,640,72,d::rgb(39,39,79));
+        d::text(18,30,16,"SKIP    /    KEEP THE LIGHT IN PLAY",d::rgb(255,238,197));
+        d::rounded(bat-70,350,140,12,6,d::rgb(116,255,213));
+        d::opacity(24);
+        d::circle(x,y,22,d::rgb(255,248,185));
+        d::opacity(100);
+        d::circle(x,y,11,d::rgb(255,248,185));
+        if lost { d::text(224,130,24,"Try another arc",d::rgb(255,255,255)); }
+        d::end();
+        ui::row("game");
+        ui::checkbox(2,"Play",play);
+        ui::button(3,"Reset");
+        ui::label("Returns"); ui::number(hits);
+        ui::end();
+        if play { ui::after(4,32); }
+        d::present();
+        e: ui::Event = ui::next_event();
+        if e.kind == ui::CLOSE || e.kind == ui::INVALID { return; }
+        if e.kind == ui::POINTER { bat = e.x; }
+        if e.kind == ui::KEY && e.x == ui::LEFT { bat = bat-32; }
+        if e.kind == ui::KEY && e.x == ui::RIGHT { bat = bat+32; }
+        if bat < 70 { bat = 70; }
+        if bat > 570 { bat = 570; }
+        if e.id == 2 { play = e.x == 1; }
+        if e.id == 3 || lost && play {
+            x = 124; y = 62; vx = 6; vy = 0; bat = 268; hits = 0; lost = false;
+        }
+        if play && e.kind == ui::TICK {
+            x = x+vx;
+            if x < 11 { x = 22-x; vx = -vx; }
+            if x > 629 { x = 1258-x; vx = -vx; }
+            vy = vy+1;
+            y = y+vy;
+            if y >= 339 {
+                if x >= bat-70 && x <= bat+70 {
+                    y = 339; vy = -24; hits = hits+1;
+                } else { lost = true; play = false; }
+            }
+        }
+    }
+}

@@ -69,3 +69,9 @@ pub fn triangle(cam: Camera, a: Vertex, b: Vertex, c: Vertex, color: i64) -> voi
     if n >= 3 { face(cam, dst[0], dst[1], dst[2], color); }
     if n == 4 { face(cam, dst[0], dst[2], dst[3], color); }
 }
+
+// Unit directions scaled by 1000. Back faces receive the ambient color.
+pub fn diffuse(normal: Vertex, light: Vertex, shadow: i64, lit: i64) -> i64 {
+    dot: i64 = normal.x*light.x + normal.y*light.y + normal.z*light.z;
+    return d::mix(shadow, lit, dot / 10000);
+}

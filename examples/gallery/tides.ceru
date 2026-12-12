@@ -1,0 +1,53 @@
+import "std:draw" as d;
+import "std:draw::batch" as b;
+import "std:gui" as ui;
+
+// Follow a family of cubic streamlines. Each row holds 96 moving particles.
+fn flow(phase: i64, bend: i64, rose: bool) -> void {
+    mut warm: i64 = d::rgb(255,185,127);
+    if !rose { warm = d::rgb(137,228,255); }
+    for (mut j: i64 = 0; j < 54; j = j+1) {
+        mut row: [b::Shape] = array_repeat::<b::Shape>(b::opacity(100),96);
+        offset: d::Point = d::apply(d::rotate(phase+j),d::point(40,0));
+        a: d::Point = d::point(12,65+5*j);
+        c: d::Point = d::point(240,bend+offset.y-4*j);
+        e: d::Point = d::point(392,27+6*j-offset.x);
+        f: d::Point = d::point(628,340-4*j);
+        color: i64 = d::mix(d::rgb(23,154,181),warm,100*j/54);
+        for (mut i: i64 = 0; i < 96; i = i+1) {
+            t: i64 = (i*6+phase*8+(j*j)%17)%576;
+            p: d::Point = d::cubic(a,c,e,f,t,576);
+            row[i] = b::disc(p,1+(i+j)%3,color);
+        }
+        if !b::submit(borrow row) { return; }
+    }
+}
+
+fn main() -> void {
+    mut phase: i64 = 0;
+    mut bend: i64 = 520;
+    mut rose: bool = true;
+    mut play: bool = false;
+    while true {
+        d::begin("Tidal ribbons",d::rgb(7,30,48),d::rgb(209,249,246),d::rgb(73,198,205));
+        d::sketch(1,640,400,"Drag vertically to turn the current.");
+        d::text(12,23,16,"TIDAL   /   5,184 PARTICLES",d::rgb(153,228,228));
+        d::opacity(66);
+        flow(phase,bend,rose);
+        d::opacity(100);
+        d::end();
+        ui::row("water");
+        ui::checkbox(2,"Play",play);
+        ui::checkbox(3,"Amber",rose);
+        ui::label("Current"); ui::number(bend);
+        ui::end();
+        if play { ui::after(4,40); }
+        d::present();
+        e: ui::Event = ui::next_event();
+        if e.kind == ui::CLOSE || e.kind == ui::INVALID { return; }
+        if e.id == 2 { play = e.x == 1; }
+        if e.id == 3 { rose = e.x == 1; }
+        if e.kind == ui::TICK { phase = (phase+1)%72; }
+        if e.kind == ui::PRESS || e.kind == ui::DRAG { bend = 40+e.y*3/2; }
+    }
+}

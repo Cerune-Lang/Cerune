@@ -1,0 +1,66 @@
+import "std:string" as text;
+import "std:draw" as d;
+
+// Each item has exactly the same numerical fields as an individual drawing command.
+pub type Shape {
+    op: i64, a: i64, b: i64 = 0, c: i64 = 0, d: i64 = 0,
+    e: i64 = 0, f: i64 = 0, color: i64 = 0,
+}
+
+pub fn disc(p: d::Point, radius: i64, color: i64) -> Shape {
+    return Shape { op: 22, a: p.x, b: p.y, c: radius, color: color };
+}
+
+pub fn segment(p: d::Point, q: d::Point, width: i64, color: i64) -> Shape {
+    return Shape { op: 23, a: p.x, b: p.y, c: q.x, d: q.y, e: width, color: color };
+}
+
+pub fn facet(p: d::Point, q: d::Point, r: d::Point, color: i64) -> Shape {
+    return Shape { op: 24, a: p.x, b: p.y, c: q.x, d: q.y, e: r.x, f: r.y, color: color };
+}
+
+pub fn opacity(percent: i64) -> Shape { return Shape { op: 27, a: percent }; }
+
+// Validate before printing. The longest record fits in 96 bytes.
+pub fn submit(borrow shapes: [Shape]) -> bool {
+    n: i64 = array_len(shapes);
+    if n == 0 { return true; }
+    if n > 256 { return false; }
+    mut buffer: [u8] = array_repeat::<u8>(0u8, n*96);
+    mut k: i64 = 0;
+    for (mut i: i64 = 0; i < n; i = i+1) {
+        s: Shape = shapes[i];
+        if s.op != 22 && s.op != 23 && s.op != 24 && s.op != 27 { return false; }
+        if s.op == 22 && s.c < 0 || s.op == 23 && s.e <= 0 { return false; }
+        if s.op == 27 && (s.a < 0 || s.a > 100) { return false; }
+        if s.color < 0 || s.color > 16777215 { return false; }
+        nums: [i64; 9] = [s.op, s.a, s.b, s.c, s.d, s.e, s.f, s.color, 0];
+        buffer[k] = 91u8;
+        k = k+1;
+        for (mut j: i64 = 0; j < 9; j = j+1) {
+            mut v: i64 = nums[j];
+            if j < 7 && (v < -1000000 || v > 1000000) { return false; }
+            if j > 0 {
+                buffer[k] = 44u8;
+                buffer[k+1] = 32u8;
+                k = k+2;
+            }
+            if v < 0 { buffer[k] = 45u8; k = k+1; v = -v; }
+            mut power: i64 = 1;
+            while power*10 <= v { power = power*10; }
+            while power > 0 {
+                buffer[k] = u8(48 + v/power);
+                v = v%power;
+                power = power/10;
+                k = k+1;
+            }
+        }
+        buffer[k] = 93u8;
+        buffer[k+1] = 10u8;
+        buffer[k+2] = 10u8;
+        k = k+3;
+    }
+    // print supplies the final LF.
+    print(text::from_utf8(array_copy_range(buffer,0,k-1)));
+    return true;
+}

@@ -1,0 +1,153 @@
+import "std:fs::bytes" as fs;
+import "std:env" as env;
+import "std:num" as num;
+
+// Render a horizontal band. Every sample uses its position in the full image.
+fn argument(i: i64) -> i64 {
+    match env::arg(i) {
+        env::Argument::Missing {} => { return -1; },
+        env::Argument::Value { text: t } => {
+            match num::parse_i64(t) {
+                num::ParseI64::Value { value: n } => { return n; },
+                num::ParseI64::InvalidFormat {} => { return -1; },
+                num::ParseI64::OutOfRange {} => { return -1; },
+            }
+        },
+    }
+}
+
+fn clamp(k: i64) -> i64 {
+    if k < 0 { return 0; }
+    if k > 255 { return 255; }
+    return k;
+}
+
+fn rgb(r: i64, g: i64, b: i64) -> i64 {
+    return 65536*clamp(r) + 256*clamp(g) + clamp(b);
+}
+
+fn blend(a: i64, b: i64, k: i64) -> i64 {
+    t: i64 = clamp(k);
+    u: i64 = 255-t;
+    return rgb((a/65536*u + b/65536*t)/255,
+        (a/256%256*u + b/256%256*t)/255, (a%256*u + b%256*t)/255);
+}
+
+fn root(v: i64) -> i64 {
+    if v <= 0 { return 0; }
+    mut r: i64 = 16384;
+    mut next: i64 = (r+v/r)/2;
+    while next < r { r = next; next = (r+v/r)/2; }
+    return r;
+}
+
+fn hash(a: i64,b: i64) -> i64 {
+    v: i64 = (a*7919 + b*104729 + 123457) % 1000003;
+    w: i64 = (v*v+701*v)%1000003;
+    return w*w%1000003;
+}
+
+fn sky(x: i64, y: i64) -> i64 {
+    // One particle per cell. Work in world units so finer samples reveal its core.
+    u: i64 = x+50000;
+    v: i64 = y+50000;
+    h: i64 = hash(u/110,v/110);
+    dx: i64 = u%110-16-h%78;
+    dy: i64 = v%110-16-h/78%78;
+    r: i64 = dx*dx+dy*dy;
+    glow: i64 = 17000000/(90000+(x+2*y+8500)*(x+2*y+8500)/128);
+    star: i64 = (30+h%190)/(1+r/5);
+    return rgb(7+glow/12+star,14+glow/6+star,34+glow/3+star);
+}
+
+// Orthographic rays travel along -z. A sloping plane carries the rings.
+// Test the nearest surface first. A second ray tests the ring's sunlight.
+fn saturn(px: i64, py: i64) -> i64 {
+    x: i64 = (12*px-5*py)/13;
+    y: i64 = (5*px+12*py)/13;
+    rr: i64 = x*x+y*y;
+    z: i64 = root(100000000-rr);
+    ring: i64 = x*x+10*y*y;
+    if ring > 182000000 && ring < 500000000 && (rr > 100000000 || 3*y > z) {
+        if ring < 337000000 || ring > 356000000 {
+            radial: i64 = ring/140000;
+            dust: i64 = hash(radial,0)%85+hash(radial/13,0)%86;
+            light: i64 = -6*x-6*y+3*y*5;
+            if light < 0 && 97*ring-light*light < 9700000000 {
+                return rgb(25+dust/8,29+dust/6,56+dust/4);
+            }
+            return blend(rgb(77,88,142),rgb(255,238,196),dust+54);
+        }
+    }
+    if rr > 100000000 {
+        return blend(sky(px,py),rgb(103,182,245),150000000/(1500000+(rr-100000000)));
+    }
+    // Striated material, diffuse illumination, rim scattering and a specular lobe.
+    latitude: i64 = (3*y-z)/3;
+    band: i64 = latitude + 16000 + 19000000/(60000+(x-3550)*(x-3550)/80);
+    t: i64 = band%1800;
+    grain: i64 = hash(band/24,1)%21;
+    base: i64 = blend(rgb(83,74,162),rgb(254,191,155),grain+t*(1800-t)/5000+band%370/6);
+    light: i64 = clamp((-6*x-6*y+5*z)/380);
+    mut shiny: i64 = clamp((-35*x-35*y+87*z)/3920);
+    for (mut i: i64 = 0; i < 5; i = i+1) { shiny = shiny*shiny/255; }
+    lit: i64 = blend(rgb(24,22,61),base,light);
+    haze: i64 = blend(lit,rgb(255,247,221),shiny*2/3);
+    return blend(haze,rgb(137,210,255),140000/(1000+z));
+}
+
+// Julia set of z -> z*z - 0.8 + 0.156i, fixed point with seven decimal places.
+fn julia(px: i64, py: i64) -> i64 {
+    mut a: i64 = px;
+    mut b: i64 = py;
+    for (mut i: i64 = 0; i < 120; i = i+1) {
+        aa: i64 = a*a;
+        bb: i64 = b*b;
+        if aa+bb > 400000000000000 {
+            fraction: i64 = 102400000000000000/(aa+bb);
+            t: i64 = (i*21+fraction/12)%768;
+            if t < 256 { return blend(rgb(8,21,54),rgb(32,193,195),t); }
+            if t < 512 { return blend(rgb(32,193,195),rgb(255,232,174),t-256); }
+            return blend(rgb(255,232,174),rgb(8,21,54),t-512);
+        }
+        b = 2*a*b/10000000 + 1560000;
+        a = (aa-bb)/10000000 - 8000000;
+    }
+    return rgb(12,21,47);
+}
+
+fn main() -> void {
+    w: i64 = argument(0);
+    h: i64 = argument(1);
+    first: i64 = argument(2);
+    rows: i64 = argument(3);
+    grid: i64 = argument(4);
+    scene: i64 = argument(5);
+    if w < 1 || w > 7680 || h < 1 || h > 4320 || w > 3*h ||
+        first < 0 || first >= h || rows < 1 || rows > 32 || first+rows > h ||
+        grid < 1 || grid > 4 || scene < 0 || scene > 1 { print("Invalid tile"); return; }
+    mut pixels: [u8] = array_repeat::<u8>(0u8, w*rows*3);
+    samples: i64 = grid*grid;
+    for (mut j: i64 = 0; j < rows; j = j+1) {
+        for (mut i: i64 = 0; i < w; i = i+1) {
+            mut red: i64 = 0;
+            mut green: i64 = 0;
+            mut blue: i64 = 0;
+            for (mut sub: i64 = 0; sub < samples; sub = sub+1) {
+                x: i64 = (2*i-w)*grid+2*(sub%grid)+1;
+                y: i64 = (2*(first+j)-h)*grid+2*(sub/grid)+1;
+                mut c: i64 = 0;
+                if scene == 0 { c = saturn(x*13500/(h*grid),y*13500/(h*grid)); }
+                else { c = julia(x*9450000/(h*grid),y*9450000/(h*grid)); }
+                red = red + c/65536;
+                green = green + c/256%256;
+                blue = blue + c%256;
+            }
+            k: i64 = (j*w+i)*3;
+            pixels[k] = u8(red/samples);
+            pixels[k+1] = u8(green/samples);
+            pixels[k+2] = u8(blue/samples);
+        }
+    }
+    fs::write_bytes_new("tile.rgb",pixels,1048576);
+}

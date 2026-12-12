@@ -122,3 +122,23 @@ pub fn sketch(id: i64, width: i64, height: i64, description: string) -> void {
 pub fn key_canvas(id: i64, width: i64, height: i64, description: string) -> void {
     send(20, id, width, height, 1, 0, 0, 0, description);
 }
+
+// Blend in RGB byte space. Values outside 0..100 select the nearest endpoint.
+pub fn mix(a: i64, b: i64, percent: i64) -> i64 {
+    if percent <= 0 { return a; }
+    if percent >= 100 { return b; }
+    k: i64 = 100 - percent;
+    return rgb(u8((a / 65536 * k + b / 65536 * percent) / 100),
+        u8((a / 256 % 256 * k + b / 256 % 256 * percent) / 100),
+        u8((a % 256 * k + b % 256 * percent) / 100));
+}
+
+// Sample a cubic Bezier curve at i / n. Canvas coordinates, 1 <= n <= 4096.
+pub fn cubic(a: Point, b: Point, c: Point, d: Point, i: i64, n: i64) -> Point {
+    if i <= 0 || n < 1 || n > 4096 { return a; }
+    if i >= n { return d; }
+    k: i64 = n - i;
+    return point(
+        (k*k*k*a.x + 3*k*k*i*b.x + 3*k*i*i*c.x + i*i*i*d.x) / (n*n*n),
+        (k*k*k*a.y + 3*k*k*i*b.y + 3*k*i*i*c.y + i*i*i*d.y) / (n*n*n));
+}

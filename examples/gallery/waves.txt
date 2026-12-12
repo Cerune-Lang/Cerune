@@ -1,0 +1,17 @@
+expect 60
+save waves
+click 2
+tick
+tick
+tick
+click 2
+expect 30
+click 3 475 40
+expect 4
+expect 25
+save section
+click 1
+key up
+key right
+expect 40
+save tilted

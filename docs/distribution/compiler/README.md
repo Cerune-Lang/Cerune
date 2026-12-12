@@ -89,3 +89,7 @@ Linux x64では `export CERUNE_SMOKE_CLANG="$(command -v clang)"` でClangの絶
 最後の引数には新しく作成するディレクトリ名を指定します。Linux/macOSでは、表から実行環境に合うtargetを選び、出力先も変更してください。保存先を変更した場合は、`dist build --output-format=json` が出力する `upload_files` でアーカイブの場所を確認し、そのディレクトリを渡します。
 
 Releaseワークフローを変更するときは、cargo-distの設定を編集して `dist generate` を実行します。`dist generate --check` が成功することも確認します。子プロセス用runtimeの配布候補は[専用の説明](../process-runtime/README.md)に従って作成してください。
+
+## v0.9.0 の Windows 用 GUI
+
+[配布試験](../../../scripts/package-gui.ps1)では追加の ZIP を展開し、同じ実行で作ったコンパイラと組み合わせます。Studio を観測あり・なしで再生して2枚ずつ比較し、静止画用プログラムで96×54の PNG を作ります。[操作方法](../../../examples/gallery/README.md)

@@ -18,6 +18,7 @@ pub struct Node {
 }
 #[derive(Default)]
 pub struct Frame {
+    pub commands: usize,
     pub root: Node,
     pub timer: Option<(i32, i32)>,
     pub setting: Option<Node>,
@@ -66,6 +67,7 @@ impl Builder {
             }
             let mut ready = core::mem::take(self);
             return Ok(Some(Frame {
+                commands: ready.count,
                 root: ready.stack.pop().unwrap(),
                 timer: ready.timer,
                 setting: ready.setting,

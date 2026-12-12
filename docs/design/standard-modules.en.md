@@ -6,7 +6,7 @@ The public line-input API uses `import "std:io" as io;` and `io::read_line(4096)
 
 ## Resolution and identity
 
-- Classify `std:` imports as standard modules. The exact identifiers `std:ffi`, `std:draw`, `std:draw::space`, `std:gui`, `std:bytes`, `std:option`, `std:result`, `std:runtime`, `std:io`, `std:db`, `std:db::run`, `std:env`, `std:num`, `std:num::float`, `std:string`, `std:fs`, `std:fs::bytes`, `std:process`, `std:process::run`, `std:net::tcp`, and `std:net::tcp::server` are recognized; unknown identifiers fail without filesystem fallback.
+- Classify `std:` imports as standard modules. The exact identifiers `std:ffi`, `std:draw`, `std:draw::space`, `std:draw::batch`, `std:gui`, `std:bytes`, `std:option`, `std:result`, `std:runtime`, `std:io`, `std:db`, `std:db::run`, `std:env`, `std:num`, `std:num::float`, `std:string`, `std:fs`, `std:fs::bytes`, `std:process`, `std:process::run`, `std:net::tcp`, and `std:net::tcp::server` are recognized; unknown identifiers fail without filesystem fallback.
 - Preserve existing relative `.ceru` resolution. Add no environment variables, search paths, network downloads, or general package manager.
 - Register each standard module once per compilation. Aliases and imports from multiple user files share ordinary struct/enum definitions across all backends.
 - `modules::from_source` resolves in-memory source and bundled modules only, rejecting relative file imports. compile(&str) and compile_to_ir(&str) use this path without implicit file I/O. APIs taking a single SourceFile preserve their existing behavior without resolving imports; use modules::from_source when the full SourceMap including standard sources is needed.
@@ -66,6 +66,10 @@ The bundled virtual source represents requests/results with ordinary structs and
 ## std:draw / std:draw::space
 
 `std:draw` transforms points and sends shapes one frame at a time. `std:draw::space` clips lines and triangles at the near plane and projects them into `std:draw`. [2D and 3D examples](../../examples/gui/README.en.md)
+
+## std:draw::batch
+
+[Waves](../../examples/gallery/waves.ceru) sends 140 commands per row. `submit` checks up to 256 commands in order. [Transfer details](gui.en.md)
 
 ## std:gui
 

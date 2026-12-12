@@ -1,0 +1,16 @@
+click 1
+save studio
+click 2
+click 4
+type Wve試
+key home
+key right
+type a
+key end
+key backspace
+type s
+enter
+expect Caption updated
+click 3
+expect Saved
+save night

@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [ソース](counter.ceru) · [イベントと描画](../../docs/design/gui.ja.md)
 
-ソースからビルドした開発版を使います。リポジトリのルートで実行してください。
+v0.9.0 のリポジトリのルートで実行します。[配布版と作品ギャラリー](../gallery/README.md)
 
 | サンプル | 操作 |
 | --- | --- |
@@ -25,7 +25,7 @@ $gui = "tools/gui/native/target/release/cerune-gui.exe"
 & $gui --size 560x650 -- run examples/gui/cube.ceru
 ```
 
-次のコマンドはウィンドウを開かず、[手描きの操作](ink.txt)を再生します。保存先には新しいディレクトリ名を指定してください。最後のテストは3例を HIR・MIR・SSA・VM で実行し、同じ端末で PNG を照合します。
+次のコマンドはウィンドウを開かず、[手描きの操作](ink.txt)を再生します。保存先には新しいディレクトリ名を指定してください。最後のテストは4例を HIR・MIR・SSA・VM で実行し、同じ端末で PNG を照合します。
 
 ```powershell
 & $gui --observe --size 520x590 --replay examples/gui/ink.txt --out target/ink -- run examples/gui/ink.ceru

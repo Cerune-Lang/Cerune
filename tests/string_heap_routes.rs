@@ -83,6 +83,7 @@ fn budgets_cleanup_and_failure_origins_match_all_available_routes() {
     };
     let cerune = env!("CARGO_BIN_EXE_cerune");
     for (case, (source, limit, expected)) in [
+        (r#"import "std:string" as s; print(s::from_utf8(s::to_bytes("水\0A\r\n"))); print(s::from_utf8(s::to_bytes("")));"#, 64, Some("水\0A\r\n\n\n")),
         (concat_cases::BORROWED_READS.0, 30, Some(concat_cases::BORROWED_READS.1)),
         (concat_cases::BORROWED_READS.0, 29, None),
         (concat_cases::PROJECTED_TEMPORARIES, 6, Some("true\n")),

@@ -30,7 +30,7 @@ These are release targets and task-specific recommendations, not guarantees abou
 
 ## Installation
 
-Install the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) for Windows, Linux or macOS. [Changes in v0.8.0](docs/distribution/v0.8.0-notes.en.md)
+Install the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) for Windows, Linux or macOS. [Changes in v0.9.0](docs/distribution/v0.9.0-notes.en.md)
 
 ### Release binaries
 
@@ -196,7 +196,8 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | External connections (v0.7.0) | Bind values to SQL and run SQLite transactions. Connect to a named TCP endpoint or listen and accept a peer. Select connections and permissions at startup. [SQLite](docs/design/sqlite.en.md) · [TCP](docs/design/tcp-client.en.md) |
 | Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num` and `f32`/`f64` in `std:num::float`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
-| [Graphics and GUI](examples/gui/README.en.md) (development build) | 2D shapes, 3D perspective, input and animation on Windows and in a browser |
+| [Graphics and GUI](examples/gui/README.en.md) (v0.9.0) | 2D shapes, 3D perspective, input and animation on Windows and in a browser |
+| [Gallery and source](examples/gallery/README.en.md) | Particles, waves, a game, themes and an 8K planet rendered on the CPU |
 
 **Arithmetic rules:** No implicit numeric conversions. Integer overflow, invalid integer division, out-of-bounds access, failed exact conversions, and out-of-range rounded results stop execution. Explicit saturation clamps to the type's endpoints. Floating-point arithmetic rounds.
 

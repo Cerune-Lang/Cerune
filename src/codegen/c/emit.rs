@@ -160,7 +160,11 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
             output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
             output.push_str(
                 "static cerune_string cerune_string_from_utf8_bytes(cerune_dynamic_array arr, const char *origin) {\n\
-                 \x20   return cerune_string_from_raw_bytes(arr.owner ? arr.owner->data : NULL, cerune_array_length(arr), origin);\n\
+                 \x20   int64_t length = cerune_array_length(arr);\n\
+                 \x20   cerune_string out = cerune_string_from_raw_bytes(NULL, length, origin);\n\
+                 \x20   const int64_t *slots = arr.owner ? arr.owner->data : NULL;\n\
+                 \x20   for (int64_t i = 0; i < length; ++i) ((unsigned char *)out.data)[i] = (unsigned char)slots[i];\n\
+                 \x20   return out;\n\
                  }\n",
             );
         }

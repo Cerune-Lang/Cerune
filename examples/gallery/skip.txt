@@ -1,0 +1,57 @@
+click 2
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+save skip
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+expect 1
+click 3
+expect 0
+click 1 540 100
+key right
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+tick
+expect Try another arc
+save miss
