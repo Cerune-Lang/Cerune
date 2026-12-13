@@ -490,9 +490,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
                     let key = xkb::Keycode::new(code);
                     let shift =
                         k.mod_name_is_active(xkb::MOD_NAME_SHIFT, xkb::STATE_MODS_EFFECTIVE);
-                    if !k.mod_name_is_active(xkb::MOD_NAME_CTRL, xkb::STATE_MODS_EFFECTIVE)
-                        && !k.mod_name_is_active(xkb::MOD_NAME_ALT, xkb::STATE_MODS_EFFECTIVE)
-                        && let Some(input) = super::key_input(k.key_get_one_sym(key), shift)
+                    let ctrl = k.mod_name_is_active(xkb::MOD_NAME_CTRL, xkb::STATE_MODS_EFFECTIVE);
+                    if !k.mod_name_is_active(xkb::MOD_NAME_ALT, xkb::STATE_MODS_EFFECTIVE)
+                        && let Some(input) = super::key_input(k.key_get_one_sym(key), shift, ctrl)
                     {
                         s.points.push(input);
                     }

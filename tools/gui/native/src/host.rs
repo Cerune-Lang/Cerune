@@ -102,6 +102,14 @@ impl View {
                 }
                 return Ok(None);
             }
+            ("key", ["select-all"]) => Input::SelectAll,
+            ("key", ["shift-left"]) => Input::ExtendLeft,
+            ("key", ["shift-right"]) => Input::ExtendRight,
+            ("key", ["shift-home"]) => Input::ExtendHome,
+            ("key", ["shift-end"]) => Input::ExtendEnd,
+            ("key", ["copy"]) => Input::Copy,
+            ("key", ["cut"]) => Input::Cut,
+            ("key", ["paste"]) => Input::Paste,
             ("key", ["home"]) => Input::Home,
             ("key", ["end"]) => Input::End,
             ("key", ["delete"]) => Input::Delete,

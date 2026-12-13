@@ -34,9 +34,7 @@ impl Keys {
         Ok(Self { first, map })
     }
     fn input(&self, detail: u8, state: KeyButMask) -> Option<Input> {
-        if state.intersects(
-            KeyButMask::CONTROL | KeyButMask::MOD1 | KeyButMask::MOD4 | KeyButMask::MOD5,
-        ) {
+        if state.intersects(KeyButMask::MOD1 | KeyButMask::MOD4 | KeyButMask::MOD5) {
             return None;
         }
         let width = usize::from(self.map.keysyms_per_keycode);
@@ -60,7 +58,7 @@ impl Keys {
                 c.to_ascii_lowercase()
             });
         }
-        super::key_input(key, shift)
+        super::key_input(key, shift, state.contains(KeyButMask::CONTROL))
     }
 }
 
@@ -302,7 +300,11 @@ fn basic_keymap_respects_shift_lock_and_shortcuts() {
         keys.input(39, KeyButMask::SHIFT),
         Some(Input::Char('!'))
     ));
-    assert!(keys.input(38, KeyButMask::CONTROL).is_none());
+    assert!(matches!(
+        keys.input(38, KeyButMask::CONTROL),
+        Some(Input::SelectAll)
+    ));
+    assert!(keys.input(39, KeyButMask::CONTROL).is_none());
     assert!(keys.input(37, KeyButMask::default()).is_none());
     assert!(keys.input(40, KeyButMask::default()).is_none());
 }

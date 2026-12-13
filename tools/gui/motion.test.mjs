@@ -239,3 +239,30 @@ test('Studio reports an unreadable store and failed saves, then remains usable',
     else assert.throws(()=>readFileSync(file),{code:'ENOENT'});
   }
 });
+
+test('paste validates the full UTF-8 edit without reading the system clipboard', {timeout:45000},async t=>{
+  const app = await launch({executable,args:['run','examples/gallery/studio.ceru']});
+  t.after(app.close);
+  const input = app.page.getByRole('searchbox');
+  await input.fill('月🌙光');
+  await input.evaluate(n=>n.setSelectionRange(1,3,'backward'));
+  const accepted = text=>input.evaluate((n,text)=>{
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain',text);
+    return n.dispatchEvent(new ClipboardEvent('paste',{clipboardData,cancelable:true,bubbles:true}));
+  },text);
+  for (const rejected of ['x\ny','x\ry','x\u0000y','x\ty','a'.repeat(4091)]) {
+    assert.equal(await accepted(rejected),false);
+  }
+  assert.deepEqual(await input.evaluate(n=>[n.value,n.selectionStart,n.selectionEnd,n.selectionDirection]),
+    ['月🌙光',1,3,'backward']);
+  assert.equal(await accepted('a'.repeat(4090)),true);
+  assert.equal(await accepted('星'),true);
+  // Synthetic paste has no default action. Insert only into this isolated page.
+  await app.page.keyboard.insertText('星');
+  await input.press('Enter');
+  await app.page.getByText('月星光',{exact:true}).waitFor({timeout:10000});
+  assert.ok(!JSON.stringify(app.snapshot()).includes('星'));
+  await app.page.getByText('Close',{exact:true}).click();
+  await app.done;
+});

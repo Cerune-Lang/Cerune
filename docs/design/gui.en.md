@@ -104,6 +104,12 @@ The browser uses DOM and SVG. On Windows, Cerune paints the pixels and transfers
 
 Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opacity` sets alpha from 0 to 100 for subsequent shapes and resets to 100 on the next canvas.
 
+## Selecting text
+
+In [Studio](../../examples/gallery/studio.ceru), type 月🌙光 in Caption, press Left and then Shift+Left to select 🌙. Shift+Home and Shift+End extend the selection to either end. Use Ctrl+A/C/X/V (Command on macOS) to select all, copy, cut or paste. The native window keeps its own clipboard until it closes. Exchange with the OS clipboard remains future work. The browser accepts a single line through its standard paste event. If the edited text would exceed 4,096 UTF-8 bytes, the field keeps its text and selection. Enter submits the result.
+
+The [replay test](../../tools/gui/native/tests/replay.rs) selects 🌙 with `key shift-left`, then runs `key cut`, `key home` and `key paste` to produce 🌙月光. Use `key select-all` and `key copy` to copy the result. Use test data for shared captures since the PNG includes the field.
+
 ## Remembering a preference
 
 Use a dedicated file per application with `--settings FILE`. The application sends a single request between begin and present. The last visible view stays in place. The reply carries OK (0), MISSING (1), DISABLED (2) or FAILED (3). A failed load returns the caller's fallback. A save must check status before reporting success.

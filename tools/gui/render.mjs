@@ -106,6 +106,17 @@ export function install() {
           node.value = old.value;
           node.setSelectionRange(old.selectionStart, old.selectionEnd, old.selectionDirection);
         }
+        node.onpaste = event => {
+          // Inspect only the text supplied with this paste. Let the browser
+          // apply valid edits so selection and undo keep their usual behavior.
+          const paste = event.clipboardData?.getData('text/plain');
+          if (composing || !paste || /[\u0000-\u001f\u007f-\u009f]/u.test(paste) ||
+              paste.length > 4096 ||
+              new TextEncoder().encode(node.value.slice(0,node.selectionStart) +
+                paste + node.value.slice(node.selectionEnd)).length > 4096) {
+            event.preventDefault();
+          }
+        };
         node.onkeydown = event => {
           if (composing || event.isComposing || event.key !== 'Enter') return;
           if (new TextEncoder().encode(node.value).length <= 4096)

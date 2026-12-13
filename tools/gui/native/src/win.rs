@@ -340,16 +340,26 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 0
             }
             WM_KEYDOWN if !state.composing.get() => {
+                let shift = GetKeyState(VK_SHIFT as i32) < 0;
+                if GetKeyState(VK_CONTROL as i32) < 0
+                    && GetKeyState(VK_MENU as i32) >= 0
+                    && let Some(input) = char::from_u32(wp as u32).and_then(Input::shortcut)
+                {
+                    state.push(input);
+                    return 0;
+                }
                 match wp as u16 {
-                    VK_TAB => state.push(Input::Tab(GetKeyState(VK_SHIFT as i32) < 0)),
+                    VK_TAB => state.push(Input::Tab(shift)),
                     VK_RETURN => state.push(Input::Enter),
-                    VK_HOME => state.push(Input::Home),
-                    VK_END => state.push(Input::End),
+                    VK_HOME => state.push(Input::Home.with_shift(shift)),
+                    VK_END => state.push(Input::End.with_shift(shift)),
                     VK_DELETE => state.push(Input::Delete),
                     VK_PRIOR => state.push(Input::Page(true)),
                     VK_NEXT => state.push(Input::Page(false)),
                     VK_BACK => state.push(Input::Back),
-                    VK_LEFT..=VK_DOWN => state.push(Input::Arrow(wp as i32 - VK_LEFT as i32 + 1)),
+                    VK_LEFT..=VK_DOWN => {
+                        state.push(Input::Arrow(wp as i32 - VK_LEFT as i32 + 1).with_shift(shift))
+                    }
                     _ => {}
                 }
                 DefWindowProcW(hwnd, msg, wp, lp)

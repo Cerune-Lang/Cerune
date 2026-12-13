@@ -108,6 +108,21 @@ macOS の [AppKit 接続](../../tools/gui/native/src/appkit.m)は、Cerune の�
 
 図の `text` は文字のベースラインをピクセルで指定します。`rounded` は角の半径を受け取ります。`opacity` は以降の図形の不透明度を0〜100で設定します。新しい図では100に戻ります。
 
+## 入力欄で文字を選ぶ
+
+[Studio](../../examples/gallery/studio.ceru) の Caption に「月🌙光」を入力し、左矢印を押してから Shift+左矢印を押すと 🌙 を選択できます。Shift+Home と Shift+End は先頭・末尾まで選択します。
+
+| 操作 | Windows・Linux | macOS | 再生ファイル |
+| --- | --- | --- | --- |
+| すべて選択 | Ctrl+A | ⌘A | `key select-all` |
+| コピー | Ctrl+C | ⌘C | `key copy` |
+| 切取り | Ctrl+X | ⌘X | `key cut` |
+| 貼付け | Ctrl+V | ⌘V | `key paste` |
+
+ネイティブ版はウィンドウ内にコピーした文字を保持し、閉じると破棄します。OS のクリップボードとの交換は今後の課題です。ブラウザは標準の貼付け操作で届いた1行の文字を使います。選択箇所を置き換えた結果が UTF-8 で 4,096 バイトを超えると、元の文字と選択範囲を保ちます。Enter でアプリに送信します。
+
+[再生試験](../../tools/gui/native/tests/replay.rs)では、`key shift-left` で選んだ 🌙 を切り取り、先頭に貼り付け、「🌙月光」が届くことを確認します。選択した画面には入力した文字が写るため、共有する例にはテスト用の文字を使います。
+
 ## 設定を覚える
 
 アプリごとに専用のファイルを `--settings FILE` で指定します。begin と present の間に読取りか保存を1件だけ書きます。直前の画面を表示したまま、OK（0）、MISSING（1）、DISABLED（2）、FAILED（3）のいずれかを返します。読み取れなかった場合の値はアプリが指定します。保存後は OK を確かめてから成功を伝えます。

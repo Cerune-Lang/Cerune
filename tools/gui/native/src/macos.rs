@@ -52,7 +52,9 @@ fn input(Event { kind, x, y }: Event) -> Option<Input> {
             124 => Input::Arrow(3),
             125 => Input::Arrow(4),
             _ => return None,
-        },
+        }
+        .with_shift(y != 0),
+        7 => return Input::shortcut(char::from_u32(x as u32)?),
         6 if x == 32 => Input::Space,
         6 => Input::Char(char::from_u32(x as u32).filter(|c| !c.is_control())?),
         _ => return None,
@@ -120,4 +122,6 @@ fn key_and_text_events() {
     assert!(matches!(key(5, 36, 0), Some(Input::Enter)));
     assert!(matches!(key(6, 0x65e5, 0), Some(Input::Char('日'))));
     assert!(key(6, 0xd800, 0).is_none());
+    assert!(matches!(key(5, 123, 1), Some(Input::ExtendLeft)));
+    assert!(matches!(key(7, 'v' as i32, 0), Some(Input::Paste)));
 }

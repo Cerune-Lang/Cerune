@@ -102,6 +102,7 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         ("orbit", "420x550", &["orbit-native"][..]),
     ] {
         let mut reference = None;
+        let mut selection = None;
         let linker = if cfg!(target_os = "macos") {
             None
         } else {
@@ -195,7 +196,11 @@ fn replay_the_same_actions_and_compare_the_pixels() {
                     observe
                 );
                 let trace = String::from_utf8_lossy(&result.stderr);
-                assert!(!trace.contains("studio.night") && !trace.contains("prefs.json"));
+                assert!(
+                    !trace.contains("studio.night")
+                        && !trace.contains("prefs.json")
+                        && !trace.contains("🌙")
+                );
             };
             replay(
                 Path::new(&format!("examples/{folder}/{source}.txt")),
@@ -207,8 +212,19 @@ fn replay_the_same_actions_and_compare_the_pixels() {
                 let doc: serde_json::Value = serde_json::from_slice(&saved).unwrap();
                 assert_eq!(doc["values"], serde_json::json!({"studio.night":1}));
                 let script = dir.join("restart.txt");
-                fs::write(&script, "expect Restored Night\n").unwrap();
+                fs::write(
+                    &script,
+                    concat!(
+                        "expect Restored Night\nclick 4\ntype 月🌙光\nkey left\nsave caret\nkey shift-left\n",
+                        "save selection\nkey cut\nkey home\nkey paste\nenter\nexpect 🌙月光\n",
+                        "key select-all\nkey copy\nkey end\nkey paste\nenter\nexpect 🌙月光🌙月光\n"
+                    ),
+                )
+                .unwrap();
                 replay(&script, &dir.join("restored"), &settings);
+                let marked = fs::read(dir.join("restored/selection.png")).unwrap();
+                assert!(fs::read(dir.join("restored/caret.png")).unwrap() != marked);
+                assert!(*selection.get_or_insert_with(|| marked.clone()) == marked);
                 assert_eq!(fs::read(&settings).unwrap(), saved);
                 fs::write(
                     &script,

@@ -317,11 +317,11 @@ impl<F: Fonts> View<'_, '_, F> {
                         ),
                     );
                     if n.op == 15 {
-                        let (value, caret) = self
+                        let (value, caret, anchor) = self
                             .ui
                             .fields
                             .get(&id)
-                            .map_or(("", 0), |f| (f.text.as_str(), f.caret));
+                            .map_or(("", 0, 0), |f| (f.text.as_str(), f.caret, f.anchor));
                         let mut shown = value;
                         if focus {
                             let mut available = max(1, r.w - 24);
@@ -332,18 +332,25 @@ impl<F: Fonts> View<'_, '_, F> {
                                     break;
                                 }
                             }
+                            let start = value.len() - shown.len();
+                            let caret_x = extent(self.fonts, &value[start..caret], st.font);
+                            if anchor != caret {
+                                let anchor_x =
+                                    extent(self.fonts, &value[start..max(start, anchor)], st.font)
+                                        .min((r.w - 20).max(0));
+                                s.rect(
+                                    Rect::new(
+                                        r.x + 10 + min(anchor_x, caret_x),
+                                        r.y + 8,
+                                        (caret_x - anchor_x).abs(),
+                                        st.font + 5,
+                                    ),
+                                    0,
+                                    mix(paper, accent, 80),
+                                );
+                            }
                             s.rect(
-                                Rect::new(
-                                    r.x + 10
-                                        + extent(
-                                            self.fonts,
-                                            &shown[..caret - (value.len() - shown.len())],
-                                            st.font,
-                                        ),
-                                    r.y + 8,
-                                    2,
-                                    st.font + 5,
-                                ),
+                                Rect::new(r.x + 10 + caret_x, r.y + 8, 2, st.font + 5),
                                 0,
                                 accent,
                             );
