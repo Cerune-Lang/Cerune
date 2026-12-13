@@ -52,6 +52,13 @@ impl View {
         }
         wire
     }
+    fn timer_due(&self) -> bool {
+        #[cfg(windows)]
+        if self.window.as_ref().is_some_and(Window::composing) {
+            return false;
+        }
+        self.ui.pressed == 0 && self.deadline.is_some_and(|d| Instant::now() >= d)
+    }
     fn tick(&self) -> Result<String> {
         Ok(format!(
             "F\n{}\n",
@@ -335,8 +342,7 @@ pub fn main() -> Result<()> {
                 } else if resize {
                     resize = false;
                     wire = Some(format!("R\n{}\n{}\n", view.w, view.h));
-                } else if view.ui.pressed == 0 && view.deadline.is_some_and(|d| Instant::now() >= d)
-                {
+                } else if view.timer_due() {
                     wire = Some(view.tick()?)
                 } else {
                     thread::sleep(Duration::from_millis(8))

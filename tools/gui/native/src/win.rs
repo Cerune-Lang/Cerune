@@ -5,9 +5,11 @@ use cerune_gui::{
     raster::{Fonts, Glyph},
 };
 use std::{
-    collections::HashMap,
+    cell::{Cell, RefCell},
+    collections::{HashMap, VecDeque},
     mem::zeroed,
     ptr::{null, null_mut},
+    sync::OnceLock,
 };
 use windows_sys::{
     Win32::{
@@ -161,14 +163,60 @@ struct Image {
     h: i32,
     pixels: Vec<u32>,
 }
+// DispatchMessage and synchronous sends both arrive here, including committed IME text.
+#[derive(Default)]
+struct State {
+    image: RefCell<Image>,
+    events: RefCell<VecDeque<Input>>,
+    high: Cell<Option<u16>>,
+    captured: Cell<bool>,
+    composing: Cell<bool>,
+    closed: Cell<bool>,
+}
+impl State {
+    fn push(&self, input: Input) {
+        let mut events = self.events.borrow_mut();
+        if matches!(input, Input::Move(..)) && matches!(events.back(), Some(Input::Move(..))) {
+            events.pop_back();
+        }
+        if events.len() < 255 || matches!(input, Input::Up(..)) && events.len() < 256 {
+            events.push_back(input);
+        }
+    }
+    fn text(&self, u: u16) {
+        if (0xd800..=0xdbff).contains(&u) {
+            self.high.set(Some(u));
+        } else {
+            for c in char::decode_utf16(self.high.take().into_iter().chain([u])).flatten() {
+                if c == ' ' {
+                    self.push(Input::Space);
+                } else if !c.is_control() {
+                    self.push(Input::Char(c));
+                }
+            }
+        }
+    }
+    fn cancel_drag(&self) {
+        if self.captured.replace(false) {
+            self.push(Input::Up(-1, -1));
+        }
+    }
+}
+
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const State;
+        let Some(state) = ptr.as_ref() else {
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        };
+        let x = lp as i16 as i32;
+        let y = (lp >> 16) as i16 as i32;
         match msg {
             WM_PAINT => {
                 let mut ps: PAINTSTRUCT = zeroed();
                 let dc = BeginPaint(hwnd, &mut ps);
-                let image = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Image;
-                if !image.is_null() && (*image).w > 0 {
+                let image = state.image.borrow();
+                if image.w > 0 {
                     let Image { w, h, pixels } = &*image;
                     SetDIBitsToDevice(
                         dc,
@@ -188,19 +236,72 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 EndPaint(hwnd, &ps);
                 0
             }
-            WM_DESTROY => {
-                PostQuitMessage(0);
+            WM_NCDESTROY => {
+                state.closed.set(true);
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            WM_KILLFOCUS => {
+                state.high.set(None);
+                state.composing.set(false);
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            WM_IME_STARTCOMPOSITION | WM_IME_ENDCOMPOSITION => {
+                state.composing.set(msg == WM_IME_STARTCOMPOSITION);
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            WM_CHAR => {
+                state.text(wp as u16);
+                0
+            }
+            WM_KEYDOWN if !state.composing.get() => {
+                match wp as u16 {
+                    VK_TAB => state.push(Input::Tab(GetKeyState(VK_SHIFT as i32) < 0)),
+                    VK_RETURN => state.push(Input::Enter),
+                    VK_HOME => state.push(Input::Home),
+                    VK_END => state.push(Input::End),
+                    VK_DELETE => state.push(Input::Delete),
+                    VK_PRIOR => state.push(Input::Page(true)),
+                    VK_NEXT => state.push(Input::Page(false)),
+                    VK_BACK => state.push(Input::Back),
+                    VK_LEFT..=VK_DOWN => state.push(Input::Arrow(wp as i32 - VK_LEFT as i32 + 1)),
+                    _ => {}
+                }
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            WM_LBUTTONDOWN => {
+                SetCapture(hwnd);
+                state.captured.set(true);
+                state.push(Input::Down(x, y));
+                0
+            }
+            WM_LBUTTONUP if state.captured.replace(false) => {
+                if GetCapture() == hwnd {
+                    ReleaseCapture();
+                }
+                state.push(Input::Up(x, y));
+                0
+            }
+            WM_CAPTURECHANGED => {
+                state.cancel_drag();
+                0
+            }
+            WM_MOUSEMOVE if state.captured.get() => {
+                state.push(Input::Move(x, y));
+                0
+            }
+            WM_MOUSEWHEEL => {
+                state.push(Input::Wheel(-((wp >> 16) as i16 as i32) / 2));
                 0
             }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
 }
+
 pub struct Window {
     hwnd: HWND,
-    image: Box<Image>,
-    high: Option<u16>,
-    captured: bool,
+    state: Box<State>,
 }
 impl Window {
     pub fn new(w: i32, h: i32, show: bool) -> Result<Self> {
@@ -212,8 +313,16 @@ impl Window {
                 hCursor: LoadCursorW(null_mut(), IDC_ARROW),
                 ..Default::default()
             };
-            if RegisterClassW(&wc) == 0 {
-                return Err(std::io::Error::last_os_error().into());
+            static CLASS: OnceLock<std::io::Result<u16>> = OnceLock::new();
+            if let Err(e) = CLASS.get_or_init(|| {
+                let atom = RegisterClassW(&wc);
+                if atom == 0 {
+                    Err(std::io::Error::last_os_error())
+                } else {
+                    Ok(atom)
+                }
+            }) {
+                return Err(e.to_string().into());
             }
             let hwnd = CreateWindowExW(
                 0,
@@ -232,24 +341,34 @@ impl Window {
             if hwnd.is_null() {
                 return Err(std::io::Error::last_os_error().into());
             }
-            let mut image = Box::<Image>::default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, (&mut *image) as *mut Image as isize);
+            let state = Box::<State>::default();
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, (&*state) as *const State as isize);
             if show {
                 ShowWindow(hwnd, SW_SHOW);
             }
-            Ok(Self {
-                hwnd,
-                image,
-                high: None,
-                captured: false,
-            })
+            Ok(Self { hwnd, state })
         }
     }
+    pub fn composing(&self) -> bool {
+        self.state.composing.get()
+    }
     pub fn present(&mut self, pixels: &[u32], w: i32, h: i32, title: &str) -> Result<bool> {
-        self.image.w = w;
-        self.image.h = h;
-        self.image.pixels.clear();
-        self.image.pixels.extend_from_slice(pixels);
+        if self.state.closed.get() {
+            return Ok(true);
+        }
+        {
+            if !(1..=8192).contains(&w)
+                || !(1..=8192).contains(&h)
+                || pixels.len() != (w * h) as usize
+            {
+                return Err("invalid Windows image size".into());
+            }
+            let mut image = self.state.image.borrow_mut();
+            image.w = w;
+            image.h = h;
+            image.pixels.clear();
+            image.pixels.extend_from_slice(pixels);
+        }
         let title = title.encode_utf16().chain([0]).collect::<Vec<_>>();
         unsafe {
             SetWindowTextW(self.hwnd, title.as_ptr());
@@ -261,65 +380,23 @@ impl Window {
         unsafe {
             let mut msg = MSG::default();
             for _ in 0..128 {
-                if PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) == 0 {
+                if self.state.closed.get()
+                    || PeekMessageW(&mut msg, self.hwnd, 0, 0, PM_REMOVE) == 0
+                {
                     break;
                 }
                 if msg.message == WM_QUIT {
+                    PostQuitMessage(msg.wParam as i32);
                     return Ok(None);
-                }
-                if msg.hwnd == self.hwnd {
-                    let x = msg.lParam as i16 as i32;
-                    let y = (msg.lParam >> 16) as i16 as i32;
-                    match msg.message {
-                        WM_LBUTTONDOWN => {
-                            SetCapture(self.hwnd);
-                            self.captured = true;
-                            push(Input::Down(x, y));
-                        }
-                        WM_LBUTTONUP => {
-                            self.captured = false;
-                            ReleaseCapture();
-                            push(Input::Up(x, y));
-                        }
-                        WM_MOUSEMOVE if self.captured => push(Input::Move(x, y)),
-                        WM_MOUSEWHEEL => {
-                            push(Input::Wheel(-((msg.wParam >> 16) as i16 as i32) / 2))
-                        }
-                        WM_KEYDOWN => match msg.wParam as u16 {
-                            VK_TAB => push(Input::Tab(GetKeyState(VK_SHIFT as i32) < 0)),
-                            VK_RETURN => push(Input::Enter),
-                            VK_HOME => push(Input::Home),
-                            VK_END => push(Input::End),
-                            VK_DELETE => push(Input::Delete),
-                            VK_PRIOR => push(Input::Page(true)),
-                            VK_NEXT => push(Input::Page(false)),
-                            VK_BACK => push(Input::Back),
-                            VK_LEFT..=VK_DOWN => {
-                                push(Input::Arrow(msg.wParam as i32 - VK_LEFT as i32 + 1))
-                            }
-                            _ => {}
-                        },
-                        WM_CHAR => {
-                            let u = msg.wParam as u16;
-                            if (0xd800..=0xdbff).contains(&u) {
-                                self.high = Some(u)
-                            } else {
-                                for c in char::decode_utf16(self.high.take().into_iter().chain([u]))
-                                    .flatten()
-                                {
-                                    if c == ' ' {
-                                        push(Input::Space)
-                                    } else if !c.is_control() {
-                                        push(Input::Char(c))
-                                    }
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
                 }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
+            }
+            if self.state.closed.get() {
+                return Ok(None);
+            }
+            while let Some(input) = { self.state.events.borrow_mut().pop_front() } {
+                push(input);
             }
             let mut r = RECT::default();
             if GetClientRect(self.hwnd, &mut r) == 0 {
@@ -332,6 +409,9 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         unsafe {
+            if self.state.closed.get() {
+                return;
+            }
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
             DestroyWindow(self.hwnd);
         }
@@ -341,6 +421,7 @@ impl Drop for Window {
 #[test]
 fn private_window_handles_its_own_messages_while_hidden() {
     let mut window = Window::new(400, 300, false).unwrap();
+    assert!(window.present(&[0xff; 15], 4, 4, "Bad length").is_err());
     window.present(&[0xff; 16], 4, 4, "Test").unwrap();
     unsafe {
         assert_eq!(IsWindowVisible(window.hwnd), 0);
@@ -359,5 +440,67 @@ fn private_window_handles_its_own_messages_while_hidden() {
             .is_some()
     );
     assert!(left);
+    assert_eq!(unsafe { IsWindowVisible(window.hwnd) }, 0);
+}
+
+#[test]
+fn two_hidden_windows_keep_their_input_and_close_independently() {
+    let mut a = Window::new(320, 240, false).unwrap();
+    let mut b = Window::new(320, 240, false).unwrap();
+    unsafe {
+        assert_eq!(IsWindowVisible(a.hwnd), 0);
+        assert_eq!(IsWindowVisible(b.hwnd), 0);
+        assert_ne!(PostMessageW(b.hwnd, WM_CHAR, '日' as usize, 0), 0);
+        SendMessageW(a.hwnd, WM_CHAR, '月' as usize, 0);
+        for unit in "🌙".encode_utf16() {
+            SendMessageW(a.hwnd, WM_CHAR, unit as usize, 0);
+        }
+    }
+    let mut first = String::new();
+    a.poll(|input| {
+        if let Input::Char(c) = input {
+            first.push(c)
+        }
+    })
+    .unwrap();
+    assert_eq!(first, "月🌙");
+    unsafe {
+        SendMessageW(a.hwnd, WM_CLOSE, 0, 0);
+    }
+    assert!(a.poll(|_| panic!("closed window input")).unwrap().is_none());
+    let mut second = String::new();
+    let size = b
+        .poll(|input| {
+            if let Input::Char(c) = input {
+                second.push(c)
+            }
+        })
+        .unwrap();
+    assert!(size.is_some());
+    assert_eq!(second, "日");
+    assert_eq!(unsafe { IsWindowVisible(b.hwnd) }, 0);
+}
+
+#[test]
+fn focus_loss_discards_partial_utf16_and_ends_composition() {
+    let mut window = Window::new(320, 240, false).unwrap();
+    // Exercise our own handler, without creating a system input method session.
+    window.state.composing.set(true);
+    unsafe {
+        SendMessageW(window.hwnd, WM_KEYDOWN, VK_RETURN as usize, 0);
+        SendMessageW(window.hwnd, WM_CHAR, 0xd83c, 0);
+        SendMessageW(window.hwnd, WM_KILLFOCUS, 0, 0);
+        SendMessageW(window.hwnd, WM_CHAR, 0xdf19, 0);
+        SendMessageW(window.hwnd, WM_CHAR, '語' as usize, 0);
+    }
+    assert!(!window.composing());
+    let mut count = 0;
+    window
+        .poll(|input| {
+            assert!(matches!(input, Input::Char('語')));
+            count += 1;
+        })
+        .unwrap();
+    assert_eq!(count, 1);
     assert_eq!(unsafe { IsWindowVisible(window.hwnd) }, 0);
 }

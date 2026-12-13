@@ -123,4 +123,5 @@ This keeps the same wire stream for Windows and the browser. A future direct con
 
 - `mix` interpolates RGB channels over 0–100%. `cubic` samples a cubic Bézier curve at i/n for n in 1–4096. `diffuse` blends shadow and light colors using a normal and light direction scaled to length 1000.
 - `choice` marks the selected button. Windows fields support Left, Right, Home, End, Delete and Backspace at Unicode scalar positions. PageUp and PageDown scroll the view. Browser redraws preserve the selection and timers wait during composition.
+- On Windows each window retains its own pending input and image. Composition pauses timers and suppresses Enter activation while committed text arrives through `WM_CHAR`. Losing focus discards an incomplete UTF-16 pair. A [two-window test](../../tools/gui/native/src/win.rs) verifies that closing one hidden window preserves the other window’s input. Candidate display and live IME composition still need hardware checks.
 - [Studio](../../examples/gallery/studio.ceru) previews and saves a theme. With observation off each snapshot entry retains the three fields frame, kind and target.
