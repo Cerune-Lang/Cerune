@@ -15,7 +15,7 @@ Run at the repository root. [Release builds and gallery](../gallery/README.en.md
 
 ## Replay Studio from a release archive
 
-The [v0.10.0 distribution test](../../.github/workflows/compiler-archive-smoke.yml) pairs the compiler and GUI from the same run. Put the compiler on PATH. Save the GUI archive and its `.sha256` together and pick the instructions for your OS. For Linux arm64 replace `x86_64` with `aarch64` in the filename. For Intel Macs replace `aarch64` with `x86_64`. Linux keyboard input uses libxkbcommon and XKB keymaps.
+The [v0.11.0 distribution test](../../.github/workflows/compiler-archive-smoke.yml) pairs the compiler and GUI from the same run. Put the compiler on PATH. Save the GUI archive and its `.sha256` together and pick the instructions for your OS. For Linux arm64 replace `x86_64` with `aarch64` in the filename. For Intel Macs replace `aarch64` with `x86_64`. Linux keyboard input uses libxkbcommon and XKB keymaps.
 
 ```sh
 # Linux x64

@@ -2,7 +2,7 @@
 
 [English](language-roadmap.en.md) · [言語仕様](../reference/language.ja.md) · [Issue 一覧](issue-triage.ja.md) · [周辺プロジェクト](ecosystem.ja.md)
 
-**[v0.10.0 を入手する](https://github.com/Cerune-Lang/Cerune/releases/latest)** · **[実機での確認項目（#472）](https://github.com/Cerune-Lang/Cerune/issues/472)**
+**[v0.11.0 を入手する](https://github.com/Cerune-Lang/Cerune/releases/latest)** · **[実機での確認項目（#472）](https://github.com/Cerune-Lang/Cerune/issues/472)**
 
 ## 公開版と開発計画
 
@@ -12,11 +12,13 @@
 | [v0.9.1 公開済み](../distribution/v0.9.1-notes.ja.md) | GUI・描画・実行器、統合インストーラーと CLI | 同じアプリを Windows・Linux・macOS で操作し、入力、描画命令、画素、所要時間を比べる。 |
 | [v0.9.2](../distribution/v0.9.2-notes.ja.md) 公開済み | CPU 描画の再現性と GUI 操作 | コマを指定したときと順に再生したときの命令と画素を照合する。[操作の取消](gui-interaction.ja.md)と映像入力が途切れたコマの診断を確認する。 |
 | [v0.10.0](../distribution/v0.10.0-notes.ja.md) | GPU 描画・非同期処理・通信 | 同じ命令列を CPU と GPU で描く。通信中も画面を操作し、許可、完了順、取消、時間切れを追う。 |
-| v0.11.0 計画 | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
+| [v0.11.0](../distribution/v0.11.0-notes.ja.md) | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
 | v0.12.0 計画 | 開発ツール・標準ライブラリ・言語機能 | 実際のプロジェクトで編集、診断、テスト、配布を一巡し、複数のアプリで必要な操作を標準化する。 |
 | v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | 対応を約束する範囲と移行手順を公開し、旧版のプロジェクトを継続して試験する。 |
 
-v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。開発版で[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。
+v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。v0.11.0 では[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。
+
+v0.12.0 では実際のプロジェクトを使って編集から配布までを試します。[v1.0.0 に向けた棚卸し（#498）](https://github.com/Cerune-Lang/Cerune/issues/498)では、各機能で確認済みの範囲と互換性を約束する範囲を記録します。
 
 ## [v0.9.2 の配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49126421252)
 

@@ -10,7 +10,7 @@
 
 Koi と Armillary は v0.9.1 で追加しました。Windows・Linux・macOS の[導入手順](../gui/README.md)を確認してください。
 
-Windows x64 では [v0.10.0](https://github.com/Cerune-Lang/Cerune/releases/latest) のコンパイラを PATH に加え、同じ版の `cerune-gui-x86_64-pc-windows-msvc.zip` を展開します。展開先で次の例を試せます。高密度の作例は Native ビルドを推奨します。ビルドには Clang と Windows SDK が必要です。
+Windows x64 では [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/latest) のコンパイラを PATH に加え、同じ版の `cerune-gui-x86_64-pc-windows-msvc.zip` を展開します。展開先で次の例を試せます。高密度の作例は Native ビルドを推奨します。ビルドには Clang と Windows SDK が必要です。
 
 ```powershell
 $env:CERUNE = (Get-Command cerune.exe).Source
@@ -42,7 +42,7 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 [![フレーム36の青い結晶。選ぶと動画を再生](images/halo.png)](images/halo-motion.png)
 
-[Halo](halo.ceru)、[motion.ceru](motion.ceru)、[timeline.ceru](timeline.ceru) を同じ場所に置きます。v0.10.0 の GUI とコンパイラを PATH に加え、リポジトリのルートで次のように起動できます。Linux と macOS では[表示先とフォント](../gui/README.md)も指定します。
+[Halo](halo.ceru)、[motion.ceru](motion.ceru)、[timeline.ceru](timeline.ceru) を同じ場所に置きます。v0.11.0 の GUI とコンパイラを PATH に加え、リポジトリのルートで次のように起動できます。Linux と macOS では[表示先とフォント](../gui/README.md)も指定します。
 
 ```sh
 cerune-gui --smooth --size 680x620 -- run examples/gallery/halo.ceru
@@ -80,7 +80,7 @@ node tools/gui/gallery.mjs --only=koi --animate --measure --measure-browser
 コマ番号 → 角度 → 12 枚の花びら → gui-v1 → RGB 画像 → 動画
 ```
 
-v0.10.0 の cerune と cerune-gui を使います。下の例は cmd.exe または sh 用です。Linux と macOS では 2 行目の `--observe` の後に `--font /path/to/font.ttf` を追加してください。最後の変換には FFmpeg を使います。
+v0.11.0 の cerune と cerune-gui を使います。下の例は cmd.exe または sh 用です。Linux と macOS では 2 行目の `--observe` の後に `--font /path/to/font.ttf` を追加してください。最後の変換には FFmpeg を使います。
 
 ```sh
 cerune run examples/gallery/pulse.ceru > pulse.gui

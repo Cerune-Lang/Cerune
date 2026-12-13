@@ -6,7 +6,7 @@ Replay the moving surface, change its cross section and camera, and save three P
 
 ## Run the comparison
 
-The [v0.10.0 kit](../distribution/compiler/README.en.md) includes the native GUI with GPU support. The following steps use a source build. Build from the repository root and choose a fresh output directory.
+The [v0.11.0 kit](../distribution/compiler/README.en.md) includes the native GUI with GPU support. The following steps use a source build. Build from the repository root and choose a fresh output directory.
 
 ```sh
 cargo build --release --locked

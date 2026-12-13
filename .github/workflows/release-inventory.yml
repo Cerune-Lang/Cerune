@@ -1,0 +1,31 @@
+name: Verify files before announcing the release
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: artifacts-*
+          path: inventory
+          merge-multiple: true
+      - name: Require the final manifest, all target archives, installers and checksums
+        env:
+          EXPECTED_TAG: ${{ fromJSON(inputs.plan).announcement_tag }}
+        run: |
+          test "$GITHUB_REF" = "refs/tags/$EXPECTED_TAG"
+          node scripts/release-inventory.cjs inventory "$EXPECTED_TAG" "$GITHUB_SHA"

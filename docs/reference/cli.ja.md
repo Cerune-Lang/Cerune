@@ -121,6 +121,15 @@ cerune emit-mir <file> [--ssa] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
 
+### 配列の各要素を計算する
+
+`--ssa` の使えるコマンドで `--ssa --pass ssa-const-fold-v1` を指定すると[定数式の置換](../design/ssa-constant-folding.ja.md)を試せます。次の2つは SSA の関数を名前で選びます。[入力の並べ方、使える計算と GPU の照合手順](../design/compute.ja.md)
+
+```text
+cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass ssa-const-fold-v1]
+cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass ssa-const-fold-v1] [--observe <new-directory>]
+```
+
 ## Native release
 
 `release native <build-directory> -o <new-directory>`は成功済みbuildの実行ファイルと全規定記録を保持し、直接のruntime要求・SHA-256・日英の実行案内を追加します。外部ツールやプログラムは起動しません。target・SSA・上限・本文同梱はbuildの選択を継承し、releaseで変更できません。既存先・入力配下への出力は拒否します。
