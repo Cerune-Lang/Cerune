@@ -52,12 +52,15 @@ impl View {
         }
         wire
     }
-    fn timer_due(&self) -> bool {
+    fn composing(&self) -> bool {
         #[cfg(windows)]
-        if self.window.as_ref().is_some_and(Window::composing) {
-            return false;
+        {
+            self.window.as_ref().is_some_and(Window::composing)
         }
-        self.ui.pressed == 0 && self.deadline.is_some_and(|d| Instant::now() >= d)
+        #[cfg(not(windows))]
+        {
+            false
+        }
     }
     fn tick(&self) -> Result<String> {
         Ok(format!(
@@ -339,10 +342,14 @@ pub fn main() -> Result<()> {
                     wire = view.input(ev)
                 } else if child.try_wait()?.is_some() {
                     break;
+                } else if view.composing() {
+                    // Keep the latest size. Resize precedes the next timer on commit.
+                    thread::sleep(Duration::from_millis(8));
                 } else if resize {
                     resize = false;
                     wire = Some(format!("R\n{}\n{}\n", view.w, view.h));
-                } else if view.timer_due() {
+                } else if view.ui.pressed == 0 && view.deadline.is_some_and(|d| Instant::now() >= d)
+                {
                     wire = Some(view.tick()?)
                 } else {
                     thread::sleep(Duration::from_millis(8))

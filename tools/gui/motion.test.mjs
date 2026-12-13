@@ -158,3 +158,59 @@ test('studio keeps selection during resize, saves its theme and omits text from 
   await next.page.getByText('Close',{exact:true}).click();
   await next.done;
 });
+
+test('composition retains the field until resize, then resumes the timer in order', {timeout:60000},async t=>{
+  const source = directory(t)+'.ceru';
+  writeFileSync(source,`import "std:gui" as ui;
+    fn main() -> void {
+        mut running: bool = false;
+        while true {
+            ui::begin("Compose", 16777215, 0, 255);
+            ui::input(1,"Caption");
+            ui::button(2,"Start");
+            if running { ui::after(3, 500); }
+            ui::present();
+            e: ui::Event = ui::next_event();
+            if e.kind == ui::CLOSE || e.kind == ui::INVALID { return; }
+            if e.kind == ui::ACTIVATE { running = true; }
+            if e.kind == ui::TICK { running = false; }
+        }
+    }`);
+  for (const observe of [false,true]) {
+    const app=await launch({executable,observe,args:['run',source]});
+    const p=app.page;
+    p.setDefaultTimeout(8000);
+    try {
+      await p.locator('main[data-frame="1"]').waitFor();
+      await p.clock.install({time:new Date('2026-01-01T00:00:00Z')});
+      await p.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+      await p.getByRole('button',{name:'Start'}).click();
+      await p.locator('main[data-frame="2"]').waitFor();
+      const field=p.getByRole('searchbox');
+      await field.fill('月🌙光');
+      await field.evaluate(n=>{
+        n.setSelectionRange(1,3,'backward');
+        n.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+        n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+      });
+      await p.setViewportSize({width:550,height:420});
+      // Drive the viewport notification before advancing the page's virtual clock.
+      await p.evaluate(()=>window.dispatchEvent(new Event('resize')));
+      await p.clock.runFor(1100);
+      const sequence=()=>app.snapshot().map(e=>e.kind);
+      assert.deepEqual(sequence(),['present','activate','present']);
+      await field.evaluate(n=>n.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true})));
+      await p.clock.runFor(50);
+      await p.locator('main[data-frame="3"]').waitFor();
+      await p.clock.runFor(550);
+      await p.locator('main[data-frame="4"]').waitFor();
+      assert.deepEqual(sequence(),['present','activate','present','resize','present','tick','present']);
+      assert.deepEqual(await field.evaluate(n=>[document.activeElement===n,n.value,n.selectionStart,
+        n.selectionEnd,n.selectionDirection]),[true,'月🌙光',1,3,'backward']);
+      assert.ok(!JSON.stringify(app.snapshot()).includes('月'));
+    } finally {
+      app.close();
+      await app.done;
+    }
+  }
+});
