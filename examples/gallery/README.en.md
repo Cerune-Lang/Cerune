@@ -47,6 +47,35 @@ cerune build native gallery/print.ceru --target x86_64-pc-windows-msvc --linker 
 
 Use a trusted executable and a new output name. The writer launches it with a fresh temporary directory for each band of up to 32 rows. Arguments are width, height, first row, row count, sample grid and scene. Write `tile.rgb` from the top left with one byte per RGB channel. The writer publishes the PNG after checking the length of every band.
 
+### Armillary · intersecting rings (development version)
+
+[![Three engraved rings cross in front of and behind one another around a pearl against a star field](images/armillary.png)](print.ceru)
+
+The teal ring crosses in front of the blue one at the top and behind it on the opposite side. Each sample recovers the radius in the ring’s plane and the height toward the viewer. Shade the highest surface, breaking ties by the lower ring index. Scenes 2 and 3 visit the rings in opposite orders.
+
+Use the development [print.ceru](print.ceru) from the repository root with `cerune-print.exe` on PATH.
+
+```powershell
+cerune build native examples/gallery/print.ceru --target x86_64-pc-windows-msvc --linker (Get-Command clang.exe).Source -o target/rings
+cerune-print.exe .\target\rings\program.exe 1920 1080 2 3 target/reverse.png
+cerune emit-c examples/gallery/print.ceru -o target/rings.c
+clang.exe -O3 target/rings.c -o target/rings.exe
+cerune-print.exe .\target\rings.exe 1920 1080 2 2 target/forward.png
+Get-FileHash target/reverse.png,target/forward.png
+```
+
+Both Full HD PNGs had the same SHA-256. The [regression test](../../tools/gui/native/tests/print.rs) checks colors at two crossings and compares bands of 7 and 9 rows with a single 16-row image on HIR, MIR, SSA and the VM.
+
+Windows x64, Cerune v0.9.0 and Clang 22.1.8. One run per row, recomputing a 2×2 grid per pixel. Times include startup for each 32-row band and PNG output. Peak working sets cover the writer and the largest band process individually. The preview uses 960×540 with a 3×3 grid.
+
+| Pixels | Route | Seconds | PNG writer (bytes) | Renderer (bytes) |
+| --- | --- | ---: | ---: | ---: |
+| 1920×1080 | C | 3.290 | 5,517,312 | 6,832,128 |
+| 1920×1080 | Native | 18.212 | 5,779,456 | 7,311,360 |
+| 2560×1440 | C | 5.137 | 5,591,040 | 7,880,704 |
+| 3840×2160 | C | 10.095 | 5,705,728 | 9,965,568 |
+| 7680×4320 | C | 31.948 | 6,111,232 | 16,232,448 |
+
 ## Browser and replay
 
 Run this at the repository root with Node.js and Chrome. The matching txt files are Windows interaction scripts. See [replay and PNG instructions](../gui/README.en.md).
