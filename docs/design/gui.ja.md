@@ -23,7 +23,7 @@ return     ← next_event ←───────────── ウィン�
                                       ↓
 [手描きの点列] ────────────────→ std:draw の線や三角形
                                       ↓
-[std:gui のボタンやスライダー] → 1画面の命令列 → Windows の画素 / Linux のウィンドウ・PNG / ブラウザの SVG
+[std:gui のボタンやスライダー] → 1画面の命令列 → Windows の画素 / Linux と macOS のウィンドウ・PNG / ブラウザの SVG
 ```
 
 [2D](../../src/standard/draw.ceru) の座標は整数です。`compose(a, b)` は b を先に適用します。行列の係数は1000が等倍、回転は1周72刻みです。`apply` は計算の最後に小数部を切り捨てます。変換を合成するたびに係数も丸めるので、小さな図形では点を何度も動かすより、元の点に毎回新しい回転角を適用すると形を保てます。
@@ -34,7 +34,7 @@ return     ← next_event ←───────────── ウィン�
 
 [描画ライブラリ](../../tools/gui/native/src/lib.rs) は `no_std` と `alloc` を使います。表示先は1画素32ビットの XRGB 行、行の間隔（画素数）、文字の濃淡を渡します。Cerune が行の折返し、部品の位置、当たり判定、色の合成を計算します。[Windows での接続](../../tools/gui/native/src/win.rs) は OS の入力を渡し、文字の濃淡を作り、完成した画面を転送します。LiseOS で使うにはメモリ確保、文字、入力、画面転送と時刻の供給が必要です。
 
-[Linux の再生手順](../../examples/gui/README.md)では、`--replay` で操作の順番を、`--font` で文字の形を指定します。[文字の描画](../../tools/gui/native/src/linux.rs)には Rust の ab_glyph を使い、指定した1ファイルから各文字の濃淡を計算します。日本語を使う場合は日本語の字形を含むフォントを選びます。文字の幅が変わると折返しや部品の位置が変わるため、PNG を照合するときは同じ OS・フォント・画面サイズ・初期設定を揃えます。操作記録の `tick` がアニメーションを1回進めます。
+[Linux と macOS の再生手順](../../examples/gui/README.md)では、`--replay` で操作の順番を、`--font` で文字の形を指定します。[文字の描画](../../tools/gui/native/src/font.rs)には Rust の ab_glyph を使い、指定した1ファイルから各文字の濃淡を計算します。日本語を使う場合は日本語の字形を含むフォントを選びます。文字の幅が変わると折返しや部品の位置が変わるため、PNG を照合するときは同じ OS・フォント・画面サイズ・初期設定を揃えます。操作記録の `tick` がアニメーションを1回進めます。
 
 [`--display wayland`](../../tools/gui/native/src/linux/wayland.rs) では、表示先が指定したサイズを確認してから最初の画面を送ります。画素を書き込む領域は2枚です。両方とも表示先が読んでいる間は、完成した最新の画面を手元に保ちます。`wl_buffer.release` を受け取ると、その領域を次の転送に使えます。
 
@@ -46,6 +46,8 @@ return     ← next_event ←───────────── ウィン�
 [`--display x11`](../../tools/gui/native/src/linux/x11.rs) は 24 ビットの TrueColor を 1 画素 32 ビット、CPU と同じバイト順で扱います。X11 サーバーが一度に受け取れる行数ずつ画素を送り、完成した画面をサーバー側に保存します。隠れていた部分の再表示にはこの画面を使います。[Xvfb の試験](../../tools/gui/native/tests/x11.rs)では、再表示の前後に全画素を照合し、Cerune に届いた操作が同じ順序で各 1 回だったことを確認します。キー入力は標準配列の先頭のグループと Shift、英字の Caps Lock を扱います。
 
 [Wayland のテストサーバー](../../tools/gui/native/tests/wayland.rs)は Counter を 320×350 から 400×380 に変更し、クリックと Enter を送ります。表示値が 2 のときの全画素を再生した PNG と照合し、終了を要求します。キーの解釈には表示先から受け取った XKB の配列を使います。日本語 IME の変換と表示倍率の変更は [#472](https://github.com/Cerune-Lang/Cerune/issues/472) で追跡します。
+
+macOS の [AppKit 接続](../../tools/gui/native/src/appkit.m)は、Cerune の画素をコピーしてウィンドウに表示します。1 ポイントに 1 画素を割り当て、左上を原点にマウス位置を伝えます。Intel と Apple Silicon の CI は 4 作例を HIR・MIR・SSA・VM で再生し、同じ環境で PNG を比較します。[非表示のウィンドウ](../../tools/gui/native/tests/appkit.m)では、画素の保持、サイズ変更、クリック、確定済みの「日」と「🌙」、終了を試します。実機で確かめたい項目は、変換中の文字の扱い、Retina の鮮明さ、ウィンドウ間のフォーカス移動です。
 
 `--style FILE.json` でグループ名ごとに指定できます。例えば `{"menu":{"width":220,"gap":8,"pad":12,"panel":true}}` は幅220のメニューを描きます。`grow` で行の余白を配り、`font` で文字の高さを指定します。`accent` は強調色、`lightInk` と `darkInk` は背景の明暗に合わせて使う RGB 整数です。Tab と Shift+Tab で選択し、ホイールでスクロールします。
 
