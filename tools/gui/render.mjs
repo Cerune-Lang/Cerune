@@ -10,8 +10,13 @@ export function install() {
   let animation, pendingSize, timer, width = innerWidth, height = innerHeight;
   let held = false, composing = false;
   root.addEventListener('compositionstart', () => { composing = true; });
-  root.addEventListener('compositionend', () => { composing = false; });
-  root.addEventListener('focusout', () => { composing = false; });
+  function finishComposition() {
+    if (!composing) return;
+    composing = false;
+    resize();
+  }
+  root.addEventListener('compositionend', finishComposition);
+  root.addEventListener('focusout', finishComposition);
   root.addEventListener('pointerdown', () => { held = true; });
   for (const name of ['pointerup','pointercancel','blur'])
     window.addEventListener(name, () => { held = false; });
@@ -45,7 +50,7 @@ export function install() {
   root.onpointermove = e => sample(e,'drag');
   root.onpointerup = root.onpointercancel = e => sample(e,'release');
   function resize() {
-    if (!pendingSize || root.ariaBusy === 'true') return;
+    if (composing || !pendingSize || root.ariaBusy === 'true') return;
     pendingSize = false;
     send({ kind:'resize', x:innerWidth, y:innerHeight });
   }
@@ -102,12 +107,12 @@ export function install() {
           node.setSelectionRange(old.selectionStart, old.selectionEnd, old.selectionDirection);
         }
         node.onkeydown = event => {
-          if (event.isComposing || event.key !== 'Enter') return;
+          if (composing || event.isComposing || event.key !== 'Enter') return;
           if (new TextEncoder().encode(node.value).length <= 4096)
             send({ kind:'submit', target:a, text:node.value });
         };
         node.onsearch = () => {
-          if (!node.value) send({ kind:'submit', target:a, text:'' });
+          if (!composing && !node.value) send({ kind:'submit', target:a, text:'' });
         };
       } else if (op === 16 || op === 17) {
         node = document.createElement('label');

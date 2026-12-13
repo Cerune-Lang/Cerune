@@ -56,6 +56,16 @@ impl View {
         }
         wire
     }
+    fn composing(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.window.as_ref().is_some_and(Window::composing)
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
     fn tick(&self) -> Result<String> {
         Ok(format!(
             "F\n{}\n",
@@ -341,6 +351,9 @@ pub fn main() -> Result<()> {
                     wire = view.input(ev)
                 } else if child.try_wait()?.is_some() {
                     break;
+                } else if view.composing() {
+                    // Keep the latest size. Resize precedes the next timer on commit.
+                    thread::sleep(Duration::from_millis(8));
                 } else if resize {
                     resize = false;
                     wire = Some(format!("R\n{}\n{}\n", view.w, view.h));
