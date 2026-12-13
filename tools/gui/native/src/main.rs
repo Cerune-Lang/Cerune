@@ -6,6 +6,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod files;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+mod film;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod host;
 #[cfg(target_os = "linux")]
 mod linux;

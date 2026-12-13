@@ -1,0 +1,39 @@
+import "std:draw" as d;
+
+// Angles use thousandths of a five-degree step. A complete turn is 72000.
+pub fn turn(angle: i64) -> d::Map {
+    a: i64 = (angle%72000 + 72000)%72000;
+    u: d::Map = d::rotate(a/1000);
+    v: d::Map = d::rotate(a/1000+1);
+    t: i64 = a%1000;
+    cs: i64 = (u.a*(1000-t)+v.a*t)/1000;
+    sn: i64 = (u.b*(1000-t)+v.b*t)/1000;
+    return d::Map {a:cs, b:sn, c:-sn, d:cs};
+}
+
+pub fn ellipse(x: i64, y: i64, rx: i64, ry: i64, angle: i64) -> d::Point {
+    m: d::Map = turn(angle);
+    return d::point(x+rx*m.a/1000,y+ry*m.b/1000);
+}
+
+pub type Curve { start: d::Point, a: d::Point, b: d::Point, end: d::Point }
+
+pub fn sample(c: Curve, step: i64, count: i64) -> d::Point {
+    return d::cubic(c.start,c.a,c.b,c.end,step,count);
+}
+
+// Sweep a strip between two cubic curves running in the same direction.
+pub fn ribbon(left: Curve, right: Curve, segments: i64, ink: i64) -> bool {
+    if segments < 1 || segments > 4096 || ink < 0 || ink > 16777215 { return false; }
+    mut a: d::Point = left.start;
+    mut b: d::Point = right.start;
+    for (mut i: i64 = 1; i <= segments; i = i+1) {
+        c: d::Point = sample(left,i,segments);
+        p: d::Point = sample(right,i,segments);
+        d::triangle(a.x,a.y,b.x,b.y,c.x,c.y,ink);
+        d::triangle(b.x,b.y,p.x,p.y,c.x,c.y,ink);
+        a = c;
+        b = p;
+    }
+    return true;
+}

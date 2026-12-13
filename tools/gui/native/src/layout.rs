@@ -193,7 +193,8 @@ fn words(s: &mut Surface, f: &mut impl Fonts, r: Rect, value: &str, px: i32, col
     s.clip = old;
 }
 
-fn canvas(s: &mut Surface, f: &mut impl Fonts, n: &Node, r: Rect, smooth: bool) {
+/// Paint one validated canvas into a caller-provided raster.
+pub fn canvas(s: &mut Surface, f: &mut impl Fonts, n: &Node, r: Rect, smooth: bool) {
     let old = s.clip;
     s.clip = s.clip.intersect(r);
     let scale = |a: i32| {

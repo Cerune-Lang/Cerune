@@ -1,0 +1,84 @@
+//! Read complete gui-v1 frames from stdin. Only RGB bytes go to stdout.
+#[cfg(not(windows))]
+use crate::font::Masks;
+#[cfg(windows)]
+use crate::win::Masks;
+use crate::{Result, files};
+use cerune_gui::{canvas, raster::Surface};
+use std::{
+    ffi::OsString,
+    io::{self, Write},
+};
+
+pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
+    let spec = args.next().ok_or("expected --film WIDTHxHEIGHT")?;
+    let (a, b) = spec
+        .to_str()
+        .and_then(|s| s.split_once('x'))
+        .ok_or("invalid film size")?;
+    let (w, h) = (a.parse::<i32>()?, b.parse::<i32>()?);
+    if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) {
+        return Err("film size out of range".into());
+    }
+    let (mut smooth, mut observe) = (false, false);
+    let mut path = None;
+    let mut font_next = false;
+    for opt in args {
+        if font_next {
+            path = Some(std::path::PathBuf::from(opt));
+            font_next = false;
+            continue;
+        }
+        match opt.to_str() {
+            Some("--smooth") if !smooth => smooth = true,
+            Some("--observe") if !observe => observe = true,
+            Some("--font") if cfg!(not(windows)) && path.is_none() => font_next = true,
+            _ => return Err("invalid film option".into()),
+        }
+    }
+    if font_next {
+        return Err("missing font path".into());
+    }
+    #[cfg(not(windows))]
+    let mut fonts = Masks::load(&path.ok_or("expected --font FONT.ttf")?)?;
+    #[cfg(windows)]
+    let mut fonts = Masks::new()?;
+    let mut input = io::stdin().lock();
+    let mut output = io::BufWriter::new(io::stdout().lock());
+    let mut pixels = vec![0u32; (w * h) as usize];
+    let mut row = vec![0u8; w as usize * 3];
+    let mut index = 0u64;
+    while let Some(frame) = files::frame(&mut input)? {
+        let [n] = frame.root.children.as_slice() else {
+            return Err("film expects a single canvas".into());
+        };
+        if frame.timer.is_some()
+            || frame.setting.is_some()
+            || n.op != 20
+            || n.args[0] != 0
+            || n.args[3] != 0
+            || i64::from(n.args[1]) * i64::from(h) != i64::from(n.args[2]) * i64::from(w)
+        {
+            return Err("film expects a passive canvas matching the requested aspect ratio".into());
+        }
+        pixels.fill(frame.root.args[0] as u32);
+        let mut surface = Surface::new(&mut pixels, w, h, w as usize);
+        let rect = surface.clip;
+        canvas(&mut surface, &mut fonts, n, rect, smooth);
+        for line in pixels.chunks_exact(w as usize) {
+            for (rgb, pixel) in row.as_chunks_mut::<3>().0.iter_mut().zip(line) {
+                rgb.copy_from_slice(&pixel.to_be_bytes()[1..]);
+            }
+            output.write_all(&row)?;
+        }
+        output.flush()?;
+        if observe {
+            eprintln!("frame {index} commands {} pixels {}", frame.commands, w * h);
+        }
+        index += 1;
+    }
+    if index == 0 {
+        return Err("empty film".into());
+    }
+    Ok(())
+}
