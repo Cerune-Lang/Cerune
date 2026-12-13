@@ -2,15 +2,15 @@
 
 [English](language-roadmap.en.md) · [言語仕様](../reference/language.ja.md) · [Issue 一覧](issue-triage.ja.md) · [周辺プロジェクト](ecosystem.ja.md)
 
-**[v0.9.0 を入手する](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.9.0)** · **[v0.9.1 の進捗を追う（#472）](https://github.com/Cerune-Lang/Cerune/issues/472)**
+**[v0.9.1 を入手する](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.9.1)** · **[実機での確認項目（#472）](https://github.com/Cerune-Lang/Cerune/issues/472)**
 
 ## 公開版と開発計画
 
 | 版 | テーマ | 何を確かめるか |
 | --- | --- | --- |
 | [v0.9.0](../distribution/v0.9.0-notes.ja.md) 公開済み | GUI・2D・3D・CPU 描画 | [ギャラリー](../../examples/gallery/README.md)で波面を動かし、操作を再生する。CPU で惑星を描いて PNG に保存する。 |
-| [v0.9.1 公開候補](../distribution/v0.9.1-notes.ja.md) | GUI・描画・実行器、統合インストーラーと CLI | 同じアプリを Windows・Linux・macOS で操作し、入力、描画命令、画素、所要時間を比べる。 |
-| v0.9.2 計画 | CPU によるプロシージャルアニメーション、公式 PV、GUI 操作 | [入力処理](gui-interaction.ja.md)を使って時間軸をドラッグし、文字・範囲選択、取消、部品間の移動を検証する。Cerune で時刻から絵を計算し、同じフレームを再生成する。実行経路ごとの描画命令と画像を照合する。 |
+| [v0.9.1 公開済み](../distribution/v0.9.1-notes.ja.md) | GUI・描画・実行器、統合インストーラーと CLI | 同じアプリを Windows・Linux・macOS で操作し、入力、描画命令、画素、所要時間を比べる。 |
+| v0.9.2 開発中 | CPU によるプロシージャルアニメーション、公式 PV、GUI 操作 | [入力処理](gui-interaction.ja.md)を使って時間軸をドラッグし、文字・範囲選択、取消、部品間の移動を検証する。Cerune で時刻から絵を計算し、同じフレームを再生成する。実行経路ごとの描画命令と画像を照合する。 |
 | v0.10.0 計画 | GPU 描画・非同期処理・通信 | 同じ命令列を CPU と GPU で描く。通信中も画面を操作し、許可、完了順、取消、時間切れを追う。 |
 | v0.11.0 計画 | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
 | v0.12.0 計画 | 開発ツール・標準ライブラリ・言語機能 | 実際のプロジェクトで編集、診断、テスト、配布を一巡し、複数のアプリで必要な操作を標準化する。 |
@@ -18,7 +18,13 @@
 
 v0.9.x では GUI の導入と操作を改善し、CPU で映像制作に取り組みます。後の GPU 版と比較できるよう、入力、実行経路、画質と描画時間を記録します。各版の公開時期は実測と利用結果を見て決めます。アプリで見つかった汎用的な問題は随時直します。
 
-## v0.9.1 で進める順序
+## v0.9.2 の進め方
+
+1. [Halo](../../examples/gallery/halo.ceru) で時刻から結晶を描きます。36 コマ進めた絵と、巻き戻して 36 コマ目に移動した絵の描画命令を照合します。
+2. [GUI の入力試験](gui-interaction.ja.md)で文字と時間軸の選択を試し、ドラッグを途中で取り消したときの表示と保存結果を確認します。
+3. 公式 PV の各場面を Cerune で描き、同じ時刻の絵を再生成してからつなぎます。
+
+## v0.9.1 の結果と実機での確認項目
 
 | 環境 | いま試せること | 次の確認 |
 | --- | --- | --- |
@@ -31,7 +37,7 @@ v0.9.x では GUI の導入と操作を改善し、CPU で映像制作に取り�
 2. **描画時間**を [Waves](../../examples/gallery/waves.ceru) で測ります。[v0.9.0](../distribution/v0.9.0-readiness.ja.md) から[短い整数の整形を見直し](waves-measurements.ja.md)、4 実行器の一括送信を 5.4〜8.5% 短縮しました。個別送信のほうが速い原因を [#469](https://github.com/Cerune-Lang/Cerune/issues/469) で追い、直接転送を試す場合も同じ命令列を再生します。
 3. **実用画面と作例**を増やします。[Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/5) で差分を検索し、スクロールして表示設定を保存・復元します。[Koi と Armillary](../../examples/gallery/README.md) で2Dの変形、画像、3Dの奥行きと材質を試せます。[周辺6例](../../experiments/gui/README.md)のうち、[stelle の地図](https://github.com/Cerune-Lang/stelle/pull/19)を第1章に組み込み、19画面分の命令を4経路で照合しました。
 
-[進捗表](https://github.com/Cerune-Lang/Cerune/issues/472)に PR と試験結果を添え、追加の要望と延期理由も残します。CI、CodeQL、配布物の展開・実行を確認し、重大な問題や試験の失敗を解消してから公開します。
+[配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49070626216)を経て v0.9.1 を公開しました。[進捗表](https://github.com/Cerune-Lang/Cerune/issues/472)に実機での確認項目を残しています。
 
 ## 版をまたいで進める研究
 

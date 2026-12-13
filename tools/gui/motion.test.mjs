@@ -497,3 +497,19 @@ test('a slider holds the next tick until release', {timeout:30000},async t=>{
   while (count() === before && Date.now()<limit) await new Promise(resolve=>setTimeout(resolve,20));
   assert.ok(count()>before);
 });
+
+test('Halo recomputes the same scene after rewinding and seeking', {timeout:60000},async ()=>{
+  const input = 'V\n5\n34\nV\n2\n1\nF\n6\nF\n6\nV\n2\n0\nA\n4\nV\n5\n36\nQ\n';
+  let reference;
+  for (const [route,...flags] of [['run'],['run-mir'],['run-mir','--ssa'],['run-vm']]) {
+    const stream = execFileSync(executable,[route,'examples/gallery/halo.ceru',...flags],{input,windowsHide:true});
+    if (reference) assert.ok(stream.equals(reference));
+    else reference = stream;
+  }
+  const views = [];
+  for await (const frame of frames([reference])) views.push(frame);
+  assert.equal(views.length,8);
+  assert.equal(views[5].find(row=>row[0]===17)[2],36);
+  assert.deepEqual(views[6],views[0]);
+  assert.deepEqual(views[7],views[5]);
+});
