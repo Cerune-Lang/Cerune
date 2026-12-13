@@ -7,7 +7,7 @@
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
 | [#498](https://github.com/Cerune-Lang/Cerune/issues/498) | v1.0.0 の親 Issue | 版ごとに対応表を更新し、互換性を約束する操作、未確認の環境、公開前に解消する問題を明記する。 |
-| [#103](https://github.com/Cerune-Lang/Cerune/issues/103) [#133](https://github.com/Cerune-Lang/Cerune/issues/133) [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | 実装と測定 | [型検査の計測](compiler-roadmap.ja.md)で 2,000 件の宣言に差が出た。名前のコピー量、SSA 作成時のメモリ、配列・文字列の費用をそれぞれ測る。check と実行の判定も照合する。 |
+| [#103](https://github.com/Cerune-Lang/Cerune/issues/103) [#133](https://github.com/Cerune-Lang/Cerune/issues/133) [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | 実装と測定 | [型検査の計測](compiler-roadmap.ja.md)で 2,000 件の宣言に差が出た。変数表の全件コピーを解消。次に SSA 作成時のメモリと配列・文字列の費用を測る。check と実行の判定も照合する。 |
 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60) [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | 変換の観測 | [定数畳み込み](ssa-constant-folding.ja.md)と観測形式 v5 は公開済み。コピー除去、定数伝播、分岐の簡約で変更・削除した命令を元の式まで追う。 |
 | [#131](https://github.com/Cerune-Lang/Cerune/issues/131) | 調査。差分試験 | Parallax の独立した期待値を残し、型付き生成と不一致例の縮小を試す。 |
 | [#469](https://github.com/Cerune-Lang/Cerune/issues/469) | 実行器の描画性能 | [作例ごとの CI 計測](https://github.com/Cerune-Lang/Cerune/pull/470)と [Waves の改善](waves-measurements.ja.md)は完了。個別送信より遅い原因を数値整形、配列更新、UTF-8 検査、書込みの順に測る。 |

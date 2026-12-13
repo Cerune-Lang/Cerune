@@ -11,6 +11,50 @@ use crate::{
 };
 
 pub type Bindings = HashMap<String, BindingInfo>;
+// Look up only the names used by this expression. A new declaration can
+// shadow an outer name after its initializer has been checked.
+pub(crate) trait BindingLookup {
+    fn lookup(&self, name: &str) -> Option<&BindingInfo>;
+}
+
+impl BindingLookup for Bindings {
+    fn lookup(&self, name: &str) -> Option<&BindingInfo> {
+        self.get(name)
+    }
+}
+
+impl BindingLookup for Vec<Bindings> {
+    fn lookup(&self, name: &str) -> Option<&BindingInfo> {
+        self.iter().rev().find_map(|scope| scope.get(name))
+    }
+}
+
+// A match expression introduces locals and a slice argument borrows an
+// existing binding for the rest of the call. Neither change escapes.
+pub(crate) struct LocalBindings<'a> {
+    parent: &'a dyn BindingLookup,
+    local: Bindings,
+}
+
+impl<'a> LocalBindings<'a> {
+    pub(crate) fn new(parent: &'a dyn BindingLookup) -> Self {
+        Self {
+            parent,
+            local: Bindings::new(),
+        }
+    }
+
+    pub(crate) fn insert(&mut self, name: String, info: BindingInfo) {
+        self.local.insert(name, info);
+    }
+}
+
+impl BindingLookup for LocalBindings<'_> {
+    fn lookup(&self, name: &str) -> Option<&BindingInfo> {
+        self.local.get(name).or_else(|| self.parent.lookup(name))
+    }
+}
+
 type SemanticResult<T> = Result<T, Diagnostic>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -164,26 +208,32 @@ impl SemanticModel {
             .ok_or_else(|| Diagnostic::new(format!("unknown type `{name}`"), span))
     }
 
-    fn read_array_type(&self, expr: &Expr, bindings: &Bindings) -> SemanticResult<Type> {
+    fn read_array_type(&self, expr: &Expr, bindings: &dyn BindingLookup) -> SemanticResult<Type> {
         if let ExprKind::Variable(name) = &expr.kind
-            && let Some(binding) = bindings.get(name)
+            && let Some(binding) = bindings.lookup(name)
             && binding.slice_parameter
         {
             return Ok(binding.ty.clone());
         }
-        self.type_of_expr(expr, bindings)
+        self.expr_type(expr, bindings)
     }
 
     pub fn type_of_expr(&self, expr: &Expr, bindings: &Bindings) -> SemanticResult<Type> {
-        let ty = type_of_expr_expected(expr, bindings, None, self)?;
-        check_storage(&ty, self, expr.span)?;
-        Ok(ty)
+        self.expr_type(expr, bindings)
+    }
+
+    pub(crate) fn expr_type(
+        &self,
+        expr: &Expr,
+        bindings: &dyn BindingLookup,
+    ) -> SemanticResult<Type> {
+        self.type_of_expr_expected(expr, bindings, None)
     }
 
     pub(crate) fn type_of_expr_expected(
         &self,
         expr: &Expr,
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
         expected: Option<Type>,
     ) -> SemanticResult<Type> {
         let ty = type_of_expr_expected(expr, bindings, expected, self)?;
@@ -831,7 +881,7 @@ fn check_statements(
     model: &SemanticModel,
 ) -> SemanticResult<()> {
     for statement in statements {
-        let bindings = visible_bindings(scopes);
+        let bindings: &dyn BindingLookup = scopes;
 
         match &statement.kind {
             StmtKind::Block(body) => {
@@ -848,9 +898,9 @@ fn check_statements(
                 ..
             } => {
                 let ty = if matches!(mode, ast::IterationMode::Snapshot) {
-                    model.type_of_expr(value, &bindings)?
+                    model.expr_type(value, bindings)?
                 } else {
-                    model.read_array_type(value, &bindings)?
+                    model.read_array_type(value, bindings)?
                 };
                 if !matches!(ty, Type::Array { .. } | Type::DynamicArray { .. }) {
                     return Err(Diagnostic::new(
@@ -874,7 +924,7 @@ fn check_statements(
                 let mut setup = expanded.setup.as_slice();
                 if !matches!(mode, ast::IterationMode::Snapshot) {
                     let name = borrow_root(value)?;
-                    let mut source = bindings.get(name).cloned().ok_or_else(|| {
+                    let mut source = bindings.lookup(name).cloned().ok_or_else(|| {
                         Diagnostic::new("borrow requires a named array binding", value.span)
                     })?;
                     source.borrowed_at = Some(*header_span);
@@ -927,11 +977,8 @@ fn check_statements(
                     TypeSpec::Explicit(expected) => {
                         let expected = model.resolve_type_ref(expected)?;
                         // 左辺の明示型を右辺へ渡す
-                        let actual = model.type_of_expr_expected(
-                            value,
-                            &bindings,
-                            Some(expected.clone()),
-                        )?;
+                        let actual =
+                            model.type_of_expr_expected(value, bindings, Some(expected.clone()))?;
 
                         if actual != expected {
                             return Err(Diagnostic::new(
@@ -954,7 +1001,7 @@ fn check_statements(
 
                     TypeSpec::Infer => {
                         // inferの場合は文脈なしで推論
-                        model.type_of_expr(value, &bindings)?
+                        model.expr_type(value, bindings)?
                     }
                 };
 
@@ -976,7 +1023,7 @@ fn check_statements(
                         target.name_span,
                     ));
                 }
-                let binding = bindings.get(&target.name).cloned().ok_or_else(|| {
+                let binding = bindings.lookup(&target.name).cloned().ok_or_else(|| {
                     Diagnostic::new(
                         format!("unknown binding `{}`", target.name),
                         target.name_span,
@@ -1018,7 +1065,7 @@ fn check_statements(
 
                     let index_ty = model.type_of_expr_expected(
                         index,
-                        &bindings,
+                        bindings,
                         Some(Type::Integer(IntegerType::I64)),
                     )?;
                     if index_ty != Type::Integer(IntegerType::I64) {
@@ -1034,7 +1081,7 @@ fn check_statements(
                 }
 
                 let actual =
-                    model.type_of_expr_expected(value, &bindings, Some(target_ty.clone()))?;
+                    model.type_of_expr_expected(value, bindings, Some(target_ty.clone()))?;
 
                 if actual != target_ty {
                     return Err(Diagnostic::new(
@@ -1050,13 +1097,13 @@ fn check_statements(
             }
 
             StmtKind::Print { value } => {
-                model.type_of_expr(value, &bindings)?;
+                model.expr_type(value, bindings)?;
             }
 
             StmtKind::Call { value } => {
                 if matches!(&value.kind, ExprKind::GenericCall(call) if call.name == "array_repeat")
                 {
-                    let ty = model.type_of_expr(value, &bindings)?;
+                    let ty = model.expr_type(value, bindings)?;
                     return Err(Diagnostic::new(
                         format!(
                             "the {} result of function `array_repeat` must be used",
@@ -1074,7 +1121,7 @@ fn check_statements(
                     unreachable!("parser only creates call statements from calls")
                 };
                 if let ReturnType::Value(ty) =
-                    check_call(name, *name_span, arguments, &bindings, model)?
+                    check_call(name, *name_span, arguments, bindings, model)?
                 {
                     return Err(Diagnostic::new(
                         format!(
@@ -1102,11 +1149,8 @@ fn check_statements(
                         ));
                     }
                     (ReturnType::Value(expected), Some(value)) => {
-                        let actual = model.type_of_expr_expected(
-                            value,
-                            &bindings,
-                            Some(expected.clone()),
-                        )?;
+                        let actual =
+                            model.type_of_expr_expected(value, bindings, Some(expected.clone()))?;
                         if actual != *expected {
                             return Err(Diagnostic::new(
                                 format!(
@@ -1136,7 +1180,7 @@ fn check_statements(
                 else_body,
             } => {
                 let condition_ty =
-                    model.type_of_expr_expected(condition, &bindings, Some(Type::Bool))?;
+                    model.type_of_expr_expected(condition, bindings, Some(Type::Bool))?;
 
                 if condition_ty != Type::Bool {
                     return Err(Diagnostic::new(
@@ -1159,7 +1203,7 @@ fn check_statements(
 
             StmtKind::While { condition, body } => {
                 let condition_ty =
-                    model.type_of_expr_expected(condition, &bindings, Some(Type::Bool))?;
+                    model.type_of_expr_expected(condition, bindings, Some(Type::Bool))?;
 
                 if condition_ty != Type::Bool {
                     return Err(Diagnostic::new(
@@ -1191,9 +1235,9 @@ fn check_statements(
                     model,
                 )?;
 
-                let bindings = visible_bindings(scopes);
+                let bindings: &dyn BindingLookup = scopes;
                 let condition_ty =
-                    model.type_of_expr_expected(condition, &bindings, Some(Type::Bool))?;
+                    model.type_of_expr_expected(condition, bindings, Some(Type::Bool))?;
 
                 if condition_ty != Type::Bool {
                     return Err(Diagnostic::new(
@@ -1243,23 +1287,9 @@ fn check_statements(
     Ok(())
 }
 
-fn visible_bindings(scopes: &[Bindings]) -> Bindings {
-    let mut visible = HashMap::new();
-
-    for scope in scopes {
-        visible.extend(
-            scope
-                .iter()
-                .map(|(name, binding)| (name.clone(), binding.clone())),
-        );
-    }
-
-    visible
-}
-
 fn type_of_expr_expected(
     expr: &Expr,
-    bindings: &Bindings,
+    bindings: &dyn BindingLookup,
     expected: Option<Type>,
     model: &SemanticModel,
 ) -> SemanticResult<Type> {
@@ -1285,7 +1315,7 @@ fn type_of_expr_expected(
                     expr.span,
                 ));
             }
-            let mut locals = bindings.clone();
+            let mut locals = LocalBindings::new(bindings);
             locals.insert(
                 name.clone(),
                 BindingInfo {
@@ -1337,7 +1367,7 @@ fn type_of_expr_expected(
                 ));
             }
             // 変換先の期待型を入力へ伝えると、変換前の計算の意味が変わってしまいます。
-            let input_ty = model.type_of_expr(value, bindings)?;
+            let input_ty = model.expr_type(value, bindings)?;
             if !is_numeric(&input_ty) {
                 return Err(Diagnostic::new(
                     format!(
@@ -1458,11 +1488,14 @@ fn type_of_expr_expected(
             "borrow requires a borrowed slice parameter",
             expr.span,
         )),
-        ExprKind::Variable(name) if bindings.get(name).is_some_and(|b| b.slice_parameter) => Err(
-            Diagnostic::new("use array_copy to keep a borrowed slice", expr.span),
-        ),
+        ExprKind::Variable(name) if bindings.lookup(name).is_some_and(|b| b.slice_parameter) => {
+            Err(Diagnostic::new(
+                "use array_copy to keep a borrowed slice",
+                expr.span,
+            ))
+        }
         ExprKind::Variable(name) => bindings
-            .get(name)
+            .lookup(name)
             .map(|binding| binding.ty.clone())
             .or_else(|| model.constants.get(name).map(|(_, ty)| ty.clone()))
             .ok_or_else(|| Diagnostic::new(format!("unknown binding `{name}`"), expr.span)),
@@ -1483,7 +1516,7 @@ fn type_of_expr_expected(
                 }
                 _ => {
                     let first = values.first().expect("parser rejects empty array literals");
-                    let first_ty = model.type_of_expr(first, bindings)?;
+                    let first_ty = model.expr_type(first, bindings)?;
                     (Box::new(first_ty), values.len())
                 }
             };
@@ -1548,7 +1581,7 @@ fn type_of_expr_expected(
             let definition = model.type_definition(type_id);
             let mut supplied = vec![false; definition.fields.len()];
             if let Some(base) = base {
-                let actual = model.type_of_expr(base, bindings)?;
+                let actual = model.expr_type(base, bindings)?;
                 if actual != Type::Named(type_id) {
                     return Err(Diagnostic::new(
                         format!(
@@ -1616,7 +1649,7 @@ fn type_of_expr_expected(
             field_name,
             field_name_span,
         } => {
-            let base_type = model.type_of_expr(base, bindings)?;
+            let base_type = model.expr_type(base, bindings)?;
             let Type::Named(type_id) = base_type else {
                 return Err(Diagnostic::new(
                     format!(
@@ -1808,7 +1841,11 @@ fn type_of_expr_expected(
     }
 }
 
-fn integer_hint(expr: &Expr, bindings: &Bindings, model: &SemanticModel) -> Option<IntegerType> {
+fn integer_hint(
+    expr: &Expr,
+    bindings: &dyn BindingLookup,
+    model: &SemanticModel,
+) -> Option<IntegerType> {
     match &expr.kind {
         ExprKind::Integer(literal) => literal.explicit_type(),
         ExprKind::Binary { op, left, right } if is_arithmetic(*op) || is_integer_operation(*op) => {
@@ -1820,7 +1857,7 @@ fn integer_hint(expr: &Expr, bindings: &Bindings, model: &SemanticModel) -> Opti
         | ExprKind::GenericCall(_)
         | ExprKind::Index { .. }
         | ExprKind::FieldAccess { .. }
-        | ExprKind::Convert { .. } => match model.type_of_expr(expr, bindings).ok()? {
+        | ExprKind::Convert { .. } => match model.expr_type(expr, bindings).ok()? {
             Type::Integer(ty) => Some(ty),
             _ => None,
         },
@@ -1862,7 +1899,7 @@ fn check_call(
     name: &str,
     name_span: Span,
     arguments: &[Expr],
-    bindings: &Bindings,
+    bindings: &dyn BindingLookup,
     model: &SemanticModel,
 ) -> SemanticResult<ReturnType> {
     if name == "array_repeat" {
@@ -1891,7 +1928,7 @@ fn check_call(
                 array.span,
             ));
         };
-        let binding = bindings.get(target).ok_or_else(|| {
+        let binding = bindings.lookup(target).ok_or_else(|| {
             Diagnostic::new(format!("{name} requires a mutable variable"), array.span)
         })?;
         if let Some(span) = binding.borrowed_at {
@@ -1949,7 +1986,7 @@ fn check_call(
             ));
         }
         let actual = if name == "array_append" {
-            model.type_of_expr(&arguments[0], bindings)?
+            model.expr_type(&arguments[0], bindings)?
         } else {
             model.read_array_type(&arguments[0], bindings)?
         };
@@ -2068,7 +2105,7 @@ fn check_call(
         if arguments.len() != wrapper.parameters.len() {
             return Err(Diagnostic::new("invalid std:ffi call signature", name_span));
         }
-        let mut active = std::borrow::Cow::Borrowed(bindings);
+        let mut active = LocalBindings::new(bindings);
         for (arg, p) in arguments.iter().zip(&wrapper.parameters) {
             if p.borrow.is_some() {
                 check_slice_argument(model, &mut active, arg, p)?;
@@ -2212,7 +2249,7 @@ fn check_call(
             ));
         }
         for argument in arguments {
-            let actual = model.type_of_expr(argument, bindings)?;
+            let actual = model.expr_type(argument, bindings)?;
             if actual != Type::String {
                 return Err(Diagnostic::new(
                     format!("concat expects string, found {}", model.type_name(actual)),
@@ -2229,7 +2266,7 @@ fn check_call(
                 name_span,
             ));
         };
-        let ty = model.type_of_expr(value, bindings)?;
+        let ty = model.expr_type(value, bindings)?;
         if !matches!(ty, Type::DynamicArray { .. }) {
             return Err(Diagnostic::new(
                 format!(
@@ -2267,7 +2304,7 @@ fn check_call(
                 name_span,
             ));
         }
-        let actual = model.type_of_expr(&arguments[0], bindings)?;
+        let actual = model.expr_type(&arguments[0], bindings)?;
         if actual != Type::String {
             return Err(Diagnostic::new(
                 format!("byte_len expects string, found {}", model.type_name(actual)),
@@ -2288,7 +2325,7 @@ fn check_call(
             name_span,
         ));
     }
-    let mut active = std::borrow::Cow::Borrowed(bindings);
+    let mut active = LocalBindings::new(bindings);
     for (argument, parameter) in arguments.iter().zip(&function.parameters) {
         if parameter.borrow.is_some() {
             check_slice_argument(model, &mut active, argument, parameter)?;
@@ -2322,7 +2359,7 @@ fn borrow_root(source: &Expr) -> SemanticResult<&str> {
 
 fn check_slice_argument(
     model: &SemanticModel,
-    bindings: &mut std::borrow::Cow<'_, Bindings>,
+    bindings: &mut LocalBindings<'_>,
     argument: &Expr,
     parameter: &ParameterDefinition,
 ) -> SemanticResult<()> {
@@ -2343,7 +2380,7 @@ fn check_slice_argument(
             source.span,
         ));
     }
-    let Some(binding) = bindings.to_mut().get_mut(name) else {
+    let Some(mut binding) = bindings.lookup(name).cloned() else {
         return Err(Diagnostic::new(
             "borrow requires a named array binding",
             source.span,
@@ -2368,6 +2405,7 @@ fn check_slice_argument(
         ));
     }
     binding.borrowed_at = Some(argument.span);
+    bindings.insert(name.to_owned(), binding);
     if let Some(bounds) = bounds {
         let i64_type = Type::Integer(IntegerType::I64);
         for bound in bounds.iter() {
@@ -2392,7 +2430,7 @@ const fn scalar_type(ty: ast::Type) -> Type {
 pub(crate) fn comparison_operand_types(
     left: &Expr,
     right: &Expr,
-    bindings: &Bindings,
+    bindings: &dyn BindingLookup,
     model: &SemanticModel,
 ) -> SemanticResult<(Type, Type)> {
     let left_type = type_of_expr_expected(left, bindings, None, model)?;

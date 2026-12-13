@@ -46,7 +46,21 @@ We timed `cerune check` on Windows x64 with a Ryzen 9 5950X and a v0.11.0 releas
 
 Write one declaration per line starting with `v0000: i64 = 1;` and increment the suffix by one. Wrap all declarations or each group of 50 in `if true { ... }`. End with one `print(7);` outside the blocks. All eight files printed 7 under `run`.
 
-At 2,000 declarations the ratio was about 7.8. In the [type checker](../../src/semantic.rs), `check_statements` calls `visible_bindings` for each statement, copying visible names and binding information. [HIR construction](../../src/ir/builder.rs) has similar code. The timings cover the entire `check` command and the two cases also differ in block count. Measure copy counts and time directly next.
+At 2,000 declarations the ratio was about 7.8. In the [type checker](../../src/semantic.rs), `check_statements` calls `visible_bindings` for each statement, copying visible names and binding information. [HIR construction](../../src/ir/builder.rs) has similar code. The timings cover the entire `check` command and the two cases also differ in block count. The next table compares both versions under the same conditions.
+
+### Looking up names on demand (#268)
+
+Type checking and HIR construction now search from the innermost block for each referenced name. In `x: i64 = x + 1;` the initializer reads the outer `x`. The new `x` is visible from the next statement. Previously, checking 2,000 declarations copied 0 + 1 + … + 1,999 = 1,999,000 names and binding records into successive tables. We removed these table rebuilds. Match expressions and borrowed arguments keep only the names and borrow information introduced by the expression. [Scope and borrow tests](../../tests/borrowed_slices.rs)
+
+We alternated v0.11.0 and the changed compiler on the same Windows system. Both used `--release --features sqlite,gpu`. Following [Whitebase](https://github.com/Hokutaka/Whitebase) defaults we warmed up three times and measured ten runs. The table shows mean time from process launch to exit. We checked outputs after timing each run.
+
+| Input | `check` before → after (ms) | `emit-ir` before → after (ms) |
+| --- | ---: | ---: |
+| 2,000 declarations in one block | 248.49 → 34.78 | 441.62 → 38.80 |
+| 2,000 declarations in groups of 50 | 38.76 → 34.86 | 47.85 → 41.03 |
+| [Waves](../../examples/gallery/waves.ceru) | 39.29 → 39.23 | 57.95 → 55.41 |
+
+Large blocks benefit most. The `check` time for Waves barely changed. For `emit-ir` on the single block, the median peak working set sampled at 2 ms intervals went from 13,092 to 9,926 KiB. Sampling can miss the end of a short run. We omitted `check` memory figures because some runs ended before the first sample.
 
 ### Why an unused addition matters
 

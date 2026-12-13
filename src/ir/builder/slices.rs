@@ -170,7 +170,7 @@ impl Builder<'_> {
         backing: &Expr,
         bounds: Option<&[ast::Expr; 2]>,
         span: Span,
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
     ) -> Result<Expr, Diagnostic> {
         let parent = match self.window_for(backing) {
             Some(window) => self.read_parameter(window, span),
@@ -212,7 +212,11 @@ impl Builder<'_> {
         }
     }
 
-    fn build_bound(&self, bound: &ast::Expr, bindings: &Bindings) -> Result<Expr, Diagnostic> {
+    fn build_bound(
+        &self,
+        bound: &ast::Expr,
+        bindings: &dyn BindingLookup,
+    ) -> Result<Expr, Diagnostic> {
         self.build_expr(
             bound,
             Some(semantic::Type::Integer(IntegerType::I64)),
@@ -247,7 +251,7 @@ impl Builder<'_> {
         &self,
         arguments: &[ast::Expr],
         span: Span,
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
     ) -> Result<ExprKind, Diagnostic> {
         let source = self.build_expr(&arguments[0], None, bindings)?;
         let bounds = match &arguments[1..] {
