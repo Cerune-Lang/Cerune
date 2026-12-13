@@ -479,7 +479,13 @@ impl Executor<'_, '_> {
         &mut self,
         mut trace: Option<&mut Trace>,
     ) -> std::result::Result<String, ExecutionError> {
-        match machine::execute(self, trace.as_deref_mut()) {
+        let result = machine::execute(self, trace.as_deref_mut());
+        self.tasks.shutdown(
+            &mut self.arrays,
+            self.network.as_deref_mut(),
+            trace.as_deref_mut(),
+        );
+        match result {
             Ok(()) => {
                 #[cfg(test)]
                 {

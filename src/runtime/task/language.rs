@@ -69,7 +69,38 @@ fn registration<V: IoValue>(defs: &[TypeDefinition], ty: TypeId, r: Report) -> R
     ))
 }
 impl Report {
-    fn identify(&mut self, slot: Option<(Origin, Duration)>) {
+    pub(super) fn new(op: Op, origin: Origin) -> Self {
+        Report {
+            operation: op,
+            ticket: 0,
+            origin,
+            state: State::Unconfigured,
+            timeout_ms: 0,
+            sent: 0,
+            received: 0,
+            stderr: 0,
+            timed_out: false,
+            discarded: false,
+        }
+    }
+    fn process_result(&mut self, out: &process::Outcome) {
+        self.sent = out.report.stdin_accepted as u64;
+        self.received = out.report.stdout_read as u64;
+        self.stderr = out.report.stderr_read as u64;
+        self.timed_out = out
+            .report
+            .failure
+            .is_some_and(|f| f.code == process::Code::Timeout);
+    }
+    fn tcp_result(&mut self, out: &net::Outcome) {
+        if out.report.operation == net::Operation::Send {
+            self.sent = out.report.transferred
+        } else {
+            self.received = out.report.transferred
+        }
+        self.timed_out = out.report.failure == Some(net::Failure::TimedOut);
+    }
+    pub(super) fn identify(&mut self, slot: Option<(Origin, Duration)>) {
         if let Some((origin, timeout)) = slot {
             self.origin = origin;
             self.timeout_ms = timeout.as_millis().min(u128::from(u64::MAX)) as u64;
@@ -86,6 +117,47 @@ impl Report {
     }
 }
 impl<V: IoValue> Tasks<V> {
+    /// Signal both workers before joining either. Dropping a window can leave
+    /// a ready result or an unfinished transfer, both with reserved VM storage.
+    pub(crate) fn shutdown(
+        &mut self,
+        heap: &mut ArrayHeap<V>,
+        network: Option<&mut net::Network>,
+        mut trace: Option<&mut Trace>,
+    ) {
+        self.process.request_stop();
+        self.tcp.request_stop();
+        if let Some((mut r, result)) = self.process.drain(Op::ProcessTake) {
+            if let Some(out) = result {
+                r.process_result(&out);
+            }
+            if let Some(trace) = trace.as_deref_mut() {
+                trace.record(Event::Task(r));
+            }
+        }
+        if let Some(outputs) = self.outputs.take() {
+            drop(ReservedByteOutputs::resume(heap, outputs));
+        }
+        if let Some((mut r, result)) = self.tcp.drain(Op::TcpTake)
+            && let Some(network) = network
+        {
+            let tracing = network.task_trace_enabled();
+            if let Some(out) = result {
+                network.finish_task(out.report);
+                r.tcp_result(&out);
+                if tracing && let Some(t) = trace.as_deref_mut() {
+                    t.record(Event::Tcp(out.report));
+                }
+            }
+            if tracing && let Some(t) = trace {
+                t.record(Event::Task(r));
+            }
+        }
+        if let Some((array, _lease)) = self.received.take() {
+            heap.discard_unpublished(&array);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn execute(
         &mut self,
@@ -114,17 +186,7 @@ impl<V: IoValue> Tasks<V> {
             | Op::TcpTake => tcp_trace,
             _ => true,
         });
-        let mut r = Report {
-            operation: op,
-            ticket: 0,
-            origin,
-            state: State::Unconfigured,
-            timeout_ms: 0,
-            sent: 0,
-            received: 0,
-            stderr: 0,
-            timed_out: false,
-        };
+        let mut r = Report::new(op, origin);
         let result = match op {
             Op::ProcessStart => {
                 if self.process.busy() {
@@ -184,13 +246,7 @@ impl<V: IoValue> Tasks<V> {
                 let (state, out) = self.process.take(id).map_err(|_| INVALID)?;
 
                 r.state = state;
-                r.sent = out.report.stdin_accepted as u64;
-                r.received = out.report.stdout_read as u64;
-                r.stderr = out.report.stderr_read as u64;
-                r.timed_out = out
-                    .report
-                    .failure
-                    .is_some_and(|f| f.code == process::Code::Timeout);
+                r.process_result(&out);
                 let outputs =
                     ReservedByteOutputs::resume(heap, self.outputs.take().ok_or(INVALID)?);
                 PreparedOutcome::with_outputs(defs, ty, outputs)?.finish(&out)?
@@ -201,12 +257,7 @@ impl<V: IoValue> Tasks<V> {
                 r.identify(self.tcp.origin(id));
                 let (state, out) = self.tcp.take(id).map_err(|_| INVALID)?;
                 r.state = state;
-                if out.report.operation == net::Operation::Send {
-                    r.sent = out.report.transferred
-                } else {
-                    r.received = out.report.transferred
-                }
-                r.timed_out = out.report.failure == Some(net::Failure::TimedOut);
+                r.tcp_result(&out);
                 net.ok_or(INVALID)?.finish_task(out.report);
                 if let Some(trace) = trace.as_deref_mut() {
                     trace.record(Event::Tcp(out.report));

@@ -58,6 +58,13 @@ impl<'a> State<'a> {
             arrays: ArrayHeap::new(array_limit),
         }
     }
+    pub(crate) fn finish_tasks(&mut self) {
+        self.tasks.shutdown(
+            &mut self.arrays,
+            self.network.as_deref_mut(),
+            self.trace.as_mut(),
+        );
+    }
     pub fn check_released(&self) -> Result<()> {
         if !self.strings.is_empty() || !self.arrays.is_empty() {
             Err(Fault::invalid(

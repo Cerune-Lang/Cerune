@@ -42,4 +42,6 @@ Each route gets an independent local peer. Compare bytes in both directions and 
 
 With `--trace <new-file>`, a `task` row identifies the operation, ticket, original NodeId and byte span, state and timeout. The `take` row includes confirmed byte counts and timeout status. Add `--trace-tcp` to include TCP events. Records omit arguments and payloads.
 
+When a window closes with outstanding work, the executor requests cancellation, joins the workers and releases the reserved arrays. A result left uncollected at exit carries `discarded: true`.
+
 The log follows the order in which the program observes events. OS completion times are outside the log. Tests hold back publication to cancel first, then exercise cancellation after publication. The number of pending polls can vary.

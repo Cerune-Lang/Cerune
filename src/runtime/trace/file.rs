@@ -159,6 +159,7 @@ enum Kind<S> {
         received: u64,
         stderr: u64,
         timed_out: bool,
+        discarded: bool,
     },
     Tcp {
         operation: S,
@@ -285,6 +286,7 @@ fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
                 received: r.received,
                 stderr: r.stderr,
                 timed_out: r.timed_out,
+                discarded: r.discarded,
             },
             Site {
                 node: Some(r.origin.node_id),

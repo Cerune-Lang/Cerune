@@ -576,6 +576,7 @@ impl<'a, 'o> Executor<'a, 'o> {
         while let Some(frame) = active.pop() {
             self.state.leave(frame.counted);
         }
+        self.state.finish_tasks();
         result?;
         self.state.check_released()
     }

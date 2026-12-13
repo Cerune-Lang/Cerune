@@ -102,6 +102,24 @@ impl<T> Default for Slot<T> {
 }
 
 impl<T: Send + 'static> Slot<T> {
+    fn request_stop(&self) {
+        if let Some(job) = &self.job {
+            job.control.cancel();
+        }
+    }
+    // Called only after the executor has left the program. The slot cannot be polled again.
+    fn drain(&mut self, operation: Operation) -> Option<(Report, Option<T>)> {
+        let mut job = self.job.take()?;
+        if let Some(worker) = job.worker.take() {
+            job.result = worker.join().ok().flatten();
+        }
+        let mut report = Report::new(operation, job.origin);
+        report.identify(Some((job.origin, job.timeout)));
+        report.discarded = true;
+        report.ticket = job.id;
+        report.state = job.state();
+        Some((report, job.result.take()))
+    }
     pub fn busy(&self) -> bool {
         self.job.is_some()
     }
@@ -233,6 +251,7 @@ pub struct Report {
     pub received: u64,
     pub stderr: u64,
     pub timed_out: bool,
+    pub discarded: bool,
 }
 impl State {
     pub fn name(self) -> &'static str {

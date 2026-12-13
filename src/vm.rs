@@ -584,7 +584,7 @@ fn execute_program(
 ) -> Result<String, VmError> {
     let mut heap = StringHeap::new(program.string_heap_limit);
     let mut arrays = ArrayHeap::new(program.array_heap_limit);
-    if let Err(mut error) = execute_frame(
+    let result = execute_frame(
         program,
         Frame::Entry,
         Vec::new(),
@@ -592,7 +592,13 @@ fn execute_program(
         &mut heap,
         &mut arrays,
         connection,
-    ) {
+    );
+    connection.tasks.shutdown(
+        &mut arrays,
+        connection.network.as_deref_mut(),
+        connection.trace.as_mut(),
+    );
+    if let Err(mut error) = result {
         error.output = output.captured().into();
         return Err(error);
     }
