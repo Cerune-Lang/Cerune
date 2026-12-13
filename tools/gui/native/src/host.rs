@@ -273,6 +273,8 @@ pub fn main() -> Result<()> {
     let result = (|| -> Result<()> {
         let mut queue = VecDeque::new();
         let mut resize = false;
+        #[cfg(windows)]
+        let mut reported_dpi = 0;
         let mut ready = false;
         let mut index = 0;
         let mut since = Instant::now();
@@ -291,6 +293,11 @@ pub fn main() -> Result<()> {
                 else {
                     break;
                 };
+                #[cfg(windows)]
+                if observe && reported_dpi != window.dpi() {
+                    reported_dpi = window.dpi();
+                    eprintln!("frame {index} display dpi {reported_dpi} layout {w}x{h}");
+                }
                 if w > 0 && h > 0 && (w.min(8192), h.min(8192)) != (view.w, view.h) {
                     view.w = w.min(8192);
                     view.h = h.min(8192);

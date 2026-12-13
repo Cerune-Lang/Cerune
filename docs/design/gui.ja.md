@@ -34,6 +34,8 @@ return     ← next_event ←───────────── ウィン�
 
 [描画ライブラリ](../../tools/gui/native/src/lib.rs) は `no_std` と `alloc` を使います。表示先は1画素32ビットの XRGB 行、行の間隔（画素数）、文字の濃淡を渡します。Cerune が行の折返し、部品の位置、当たり判定、色の合成を計算します。[Windows での接続](../../tools/gui/native/src/win.rs) は OS の入力を渡し、文字の濃淡を作り、完成した画面を転送します。LiseOS で使うにはメモリ確保、文字、入力、画面転送と時刻の供給が必要です。
 
+Windows では `--size 480x360` で描画領域の広さを指定します。100%（96 DPI）では 480×360 画素、150%（144 DPI）では 720×540 画素に表示します。[倍率の変更通知](https://learn.microsoft.com/en-us/windows/win32/hidpi/wm-dpichanged)を受けると、Windows が提案する位置と大きさに合わせ、各画素の中心からボタン上の位置を求めます。`--observe` に DPI と配置に使う幅・高さを記録します。再生 PNG の大きさは指定した 480×360 のままです。
+
 [Linux と macOS の再生手順](../../examples/gui/README.md)では、`--replay` で操作の順番を、`--font` で文字の形を指定します。[文字の描画](../../tools/gui/native/src/font.rs)には Rust の ab_glyph を使い、指定した1ファイルから各文字の濃淡を計算します。日本語を使う場合は日本語の字形を含むフォントを選びます。文字の幅が変わると折返しや部品の位置が変わるため、PNG を照合するときは同じ OS・フォント・画面サイズ・初期設定を揃えます。操作記録の `tick` がアニメーションを1回進めます。
 
 [`--display wayland`](../../tools/gui/native/src/linux/wayland.rs) では、表示先が指定したサイズを確認してから最初の画面を送ります。画素を書き込む領域は2枚です。両方とも表示先が読んでいる間は、完成した最新の画面を手元に保ちます。`wl_buffer.release` を受け取ると、その領域を次の転送に使えます。

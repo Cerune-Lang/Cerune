@@ -34,6 +34,8 @@ Of the [options in issues #254–257](https://github.com/Cerune-Lang/Cerune/issu
 
 The [drawing library](../../tools/gui/native/src/lib.rs) uses `no_std` with `alloc`. Supply 32-bit XRGB rows, stride in pixels and glyph coverage. Cerune computes wrapping, widget placement, hit testing and blending. The [Windows adapter](../../tools/gui/native/src/win.rs) provides input, glyph masks and presentation. A LiseOS port needs allocation, fonts, input, display transfer and timing.
 
+On Windows, `--size 480x360` requests a client area of 480×360 layout units. The window presents it at 480×360 pixels at 100% (96 DPI) and 720×540 at 150% (144 DPI). On a [scale change](https://learn.microsoft.com/en-us/windows/win32/hidpi/wm-dpichanged), the host applies the rectangle suggested by Windows and maps the center of each displayed pixel back to the widget. `--observe` reports DPI and layout dimensions. Replay still produces a 480×360 PNG.
+
 [Linux and macOS replay](../../examples/gui/README.en.md) takes the event sequence from `--replay` and one font from `--font`. The [glyph adapter](../../tools/gui/native/src/font.rs) uses the Rust crate ab_glyph to calculate coverage for each character. Choose a font with Japanese glyphs for Japanese text. Glyph widths affect line breaks and widget positions, so use the same OS, font, dimensions and initial settings when comparing PNGs. Each recorded `tick` advances the animation by one step.
 
 With [`--display wayland`](../../tools/gui/native/src/linux/wayland.rs), the host acknowledges the compositor's size before sending the first frame. While the compositor holds both pixel buffers, the host retains the latest complete image. Each `wl_buffer.release` makes that buffer available for another transfer.
