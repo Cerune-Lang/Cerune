@@ -6,7 +6,7 @@ Compiler archives for GitHub Releases are built with cargo-dist 0.32.0. Pull req
 
 ## Install the offline kit
 
-In an empty working directory, save `cerune-kit-0.10.0-<target>.tar.gz` and its matching `.sha256` file from [Releases](https://github.com/Cerune-Lang/Cerune/releases). For a development build, both files are in `artifacts-kit-<target>` from the same distribution run. Select a trusted source and check for corruption before extracting.
+In an empty working directory, save `cerune-kit-0.11.0-<target>.tar.gz` and its matching `.sha256` file from [Releases](https://github.com/Cerune-Lang/Cerune/releases). For a development build, both files are in `artifacts-kit-<target>` from the same distribution run. Select a trusted source and check for corruption before extracting.
 
 | OS | x64 | ARM64 |
 | --- | --- | --- |
@@ -17,27 +17,27 @@ In an empty working directory, save `cerune-kit-0.10.0-<target>.tar.gz` and its 
 Run these commands in PowerShell on Windows.
 
 ```powershell
-$file = 'cerune-kit-0.10.0-x86_64-pc-windows-msvc.tar.gz'
+$file = 'cerune-kit-0.11.0-x86_64-pc-windows-msvc.tar.gz'
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (Get-Content "$file.sha256" -Raw).Split(' ')[0]) { throw 'SHA-256 mismatch' }
 tar -xzf $file
 if ($LASTEXITCODE) { throw 'Extraction failed' }
-.\cerune-kit\cerune.exe install .\cerune-0.10.0
+.\cerune-kit\cerune.exe install .\cerune-0.11.0
 if ($LASTEXITCODE) { throw 'Installation failed' }
-.\cerune-0.10.0\cerune.exe doctor
+.\cerune-0.11.0\cerune.exe doctor
 ```
 
 On Linux and macOS, set `target` to the value in the table.
 
 ```sh
 target=x86_64-unknown-linux-gnu
-file="cerune-kit-0.10.0-$target.tar.gz"
+file="cerune-kit-0.11.0-$target.tar.gz"
 if [ "$(uname -s)" = Darwin ]; then
   shasum -a 256 -c "$file.sha256"
 else
   sha256sum -c "$file.sha256"
 fi && tar -xzf "$file" &&
-  ./cerune-kit/cerune install ./cerune-0.10.0 &&
-  ./cerune-0.10.0/cerune doctor
+  ./cerune-kit/cerune install ./cerune-0.11.0 &&
+  ./cerune-0.11.0/cerune doctor
 ```
 
 `install` creates a new directory. Use `--without-gui` to omit the GUI and gallery or `--without-process-runtime` to omit the subprocess package. `doctor` recalculates SHA-256 for every file listed in the adjacent `cerune-kit.json`. A standalone compiler reports that no record is available for verification.
@@ -51,8 +51,8 @@ fi && tar -xzf "$file" &&
 Run these commands at the repository root. On Linux install libxkbcommon development files and XKB data as well.
 
 ```sh
-cargo build --locked --release --features sqlite --bin cerune
-cargo build --locked --release --manifest-path tools/gui/native/Cargo.toml --bin cerune-gui
+cargo build --locked --release --features sqlite,gpu --bin cerune
+cargo build --locked --release --manifest-path tools/gui/native/Cargo.toml --features gpu --bin cerune-gui
 ```
 
 Default output directories are `target/release/` and `tools/gui/native/target/release/`.
@@ -147,7 +147,7 @@ To change the Release workflow, edit cargo-dist configuration and run `dist gene
 
 The [archive check](../../../scripts/package-gui.ps1) extracts a companion ZIP and uses the compiler built in the same workflow. It compares two Studio frames with observation on and off, then renders a 96×54 PNG with the offline program. [Instructions](../../../examples/gallery/README.en.md)
 
-## GUI packages for v0.10.0
+## GUI packages for v0.11.0
 
 The GUI starts on the CPU. Follow the [comparison guide](../../design/gpu-rendering.en.md) to select a GPU. The installed compiler runs both [TCP examples](../../../examples/network/README.en.md) on four routes each.
 
@@ -159,3 +159,7 @@ The [archive checks](../../../.github/workflows/compiler-archive-smoke.yml) repl
 | Linux x64 and ARM64, macOS Intel and Apple Silicon | Check the [tar.gz](../../../scripts/package-gui-unix.py) SHA-256 and extracted files, then compare PNGs and saved settings without a display. |
 
 The [Studio walkthrough](../../../examples/gui/README.en.md) gives commands for each OS. [#472](https://github.com/Cerune-Lang/Cerune/issues/472) tracks checks that still require hardware.
+
+## Release inventory
+
+With [cargo-dist](https://axodotdev.github.io/cargo-dist/book/reference/config.html) the host job saves the final manifest. A [read-only job](../../../.github/workflows/release-inventory.yml) downloads the same files as the announcement and checks the 47 expected names, the manifest version, compiler and source digests, installer presence, archive hashes, the runtime catalog and commit. Missing files stop publication. Check the [delayed manifest test](../../../scripts/release-inventory.test.cjs) when changing the file list.

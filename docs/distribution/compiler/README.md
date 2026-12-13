@@ -6,7 +6,7 @@ GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成しま�
 
 ## 統合パッケージを使う
 
-[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.10.0-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。開発中の版を検証するときは、同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
+[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.11.0-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。開発中の版を検証するときは、同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
 
 | OS | x64 | ARM64 |
 | --- | --- | --- |
@@ -17,27 +17,27 @@ GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成しま�
 Windows の PowerShell では次のように実行します。
 
 ```powershell
-$file = 'cerune-kit-0.10.0-x86_64-pc-windows-msvc.tar.gz'
+$file = 'cerune-kit-0.11.0-x86_64-pc-windows-msvc.tar.gz'
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (Get-Content "$file.sha256" -Raw).Split(' ')[0]) { throw 'SHA-256 mismatch' }
 tar -xzf $file
 if ($LASTEXITCODE) { throw 'Extraction failed' }
-.\cerune-kit\cerune.exe install .\cerune-0.10.0
+.\cerune-kit\cerune.exe install .\cerune-0.11.0
 if ($LASTEXITCODE) { throw 'Installation failed' }
-.\cerune-0.10.0\cerune.exe doctor
+.\cerune-0.11.0\cerune.exe doctor
 ```
 
 Linux と macOS では `target` を表から選んで実行します。
 
 ```sh
 target=x86_64-unknown-linux-gnu
-file="cerune-kit-0.10.0-$target.tar.gz"
+file="cerune-kit-0.11.0-$target.tar.gz"
 if [ "$(uname -s)" = Darwin ]; then
   shasum -a 256 -c "$file.sha256"
 else
   sha256sum -c "$file.sha256"
 fi && tar -xzf "$file" &&
-  ./cerune-kit/cerune install ./cerune-0.10.0 &&
-  ./cerune-0.10.0/cerune doctor
+  ./cerune-kit/cerune install ./cerune-0.11.0 &&
+  ./cerune-0.11.0/cerune doctor
 ```
 
 `install` は空いている名前のディレクトリを作ります。`--without-gui` で GUI と作例を、`--without-process-runtime` で子プロセス用の静的ライブラリなどを省けます。`doctor` は隣の `cerune-kit.json` に載る各ファイルの SHA-256 を再計算します。コンパイラ単体には記録がないため、照合できない旨を表示します。
@@ -51,8 +51,8 @@ fi && tar -xzf "$file" &&
 リポジトリのルートで次のコマンドを実行します。Linux では libxkbcommon の開発用ファイルと XKB 配列も用意します。
 
 ```sh
-cargo build --locked --release --features sqlite --bin cerune
-cargo build --locked --release --manifest-path tools/gui/native/Cargo.toml --bin cerune-gui
+cargo build --locked --release --features sqlite,gpu --bin cerune
+cargo build --locked --release --manifest-path tools/gui/native/Cargo.toml --features gpu --bin cerune-gui
 ```
 
 既定の出力先は `target/release/` と `tools/gui/native/target/release/` です。
@@ -147,7 +147,7 @@ Releaseワークフローを変更するときは、cargo-distの設定を編集
 
 [配布試験](../../../scripts/package-gui.ps1)では追加の ZIP を展開し、同じ実行で作ったコンパイラと組み合わせます。Studio を観測あり・なしで再生して2枚ずつ比較し、静止画用プログラムで96×54の PNG を作ります。[操作方法](../../../examples/gallery/README.md)
 
-## v0.10.0 の GUI 配布物
+## v0.11.0 の GUI 配布物
 
 GUI は CPU で起動します。GPU を指定するには[比較手順](../../design/gpu-rendering.ja.md)を参照してください。インストールしたコンパイラで[同期版と非同期版の TCP](../../../examples/network/README.md)を各4経路で実行します。
 
@@ -159,3 +159,7 @@ GUI は CPU で起動します。GPU を指定するには[比較手順](../../d
 | Linux x64・ARM64、macOS Intel・Apple Silicon | [tar.gz](../../../scripts/package-gui-unix.py) の SHA-256 と展開後のファイルを検査。画面表示を使わずに PNG と保存した設定を比較 |
 
 [Studio の再生手順](../../../examples/gui/README.md)に各 OS のコマンドがあります。実機で確認が必要な操作は [#472](https://github.com/Cerune-Lang/Cerune/issues/472) で追跡します。
+
+## 公開するファイルを確認する
+
+[cargo-dist](https://axodotdev.github.io/cargo-dist/book/reference/config.html) の host ジョブが目録を保存すると、[検査ジョブ](../../../.github/workflows/release-inventory.yml)が公開時と同じ指定でファイルを取得します。47件の名前、目録の版、コンパイラとソースのハッシュ、インストーラーの有無、アーカイブの SHA-256、ランタイム一覧とコミットを照合します。不足があれば公開前に停止します。配布物を変更するときは[目録の到着が遅れた場合の試験](../../../scripts/release-inventory.test.cjs)も確認してください。
