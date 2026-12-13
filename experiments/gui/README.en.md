@@ -17,4 +17,6 @@ node experiments/gui/run.mjs .. /path/to/liseos.elf
 | Cisa | cpu.ceru | Record the PC after each step in a temporary copy. Compare the remaining output with the original |
 | LiseOS | ELF64 PT_LOAD entries | Inspect memory sizes, virtual addresses and permissions |
 
-The offline tests leave images and working sources under `target/gui-preview`. Integration into the original applications and kernel boot are outside these checks.
+The offline test page leaves images and working sources in `target/gui-preview`. For LiseOS it inspects segment sizes and permissions in an audited ELF. LiseOS tests kernel boot separately.
+
+[The Chapter 1 map](https://github.com/Cerune-Lang/stelle/pull/19) now ships in stelle itself. The replay tries a blocked path, retrieves the lantern, restores the bridge and finds the diary. It compares all 19 frames of drawing commands across HIR, MIR, SSA and VM.
