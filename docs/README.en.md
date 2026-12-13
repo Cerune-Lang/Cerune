@@ -27,7 +27,7 @@ Select a version to read its release notes.
 
 | Version | Highlights and verification |
 | --- | --- |
-| [v0.9.1](distribution/v0.9.1-notes.en.md) | Release candidate. Linux and macOS GUI, input and rendering improvements · [Progress #472](https://github.com/Cerune-Lang/Cerune/issues/472) |
+| [v0.9.1](distribution/v0.9.1-notes.en.md) | Linux and macOS GUI, input and rendering improvements · [Progress #472](https://github.com/Cerune-Lang/Cerune/issues/472) |
 | [v0.9.0](distribution/v0.9.0-notes.en.md) | Graphics and input · [Checks](distribution/v0.9.0-readiness.en.md) |
 | [v0.8.0](distribution/v0.8.0-notes.en.md) | Bytes and C functions · [Checks](distribution/v0.8.0-readiness.en.md) |
 | [v0.7.0](distribution/v0.7.0-notes.en.md) | Arrays, SQLite and TCP |

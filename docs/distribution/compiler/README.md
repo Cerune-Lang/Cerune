@@ -6,7 +6,7 @@ GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成しま�
 
 ## 統合パッケージを使う
 
-[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.9.1-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。公開前の候補は同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
+[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.9.1-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。開発中の版を検証するときは、同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
 
 | OS | x64 | ARM64 |
 | --- | --- | --- |
@@ -147,7 +147,7 @@ Releaseワークフローを変更するときは、cargo-distの設定を編集
 
 [配布試験](../../../scripts/package-gui.ps1)では追加の ZIP を展開し、同じ実行で作ったコンパイラと組み合わせます。Studio を観測あり・なしで再生して2枚ずつ比較し、静止画用プログラムで96×54の PNG を作ります。[操作方法](../../../examples/gallery/README.md)
 
-## v0.9.1 の GUI 配布候補
+## v0.9.1 の GUI 配布物
 
 [配布試験](../../../.github/workflows/compiler-archive-smoke.yml)では、展開した GUI と同じ回に作ったコンパイラで Studio を再生します。観測の有無を変えて、昼と夜の各画面を照合します。
 

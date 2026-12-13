@@ -6,7 +6,7 @@ Compiler archives for GitHub Releases are built with cargo-dist 0.32.0. Pull req
 
 ## Install the offline kit
 
-In an empty working directory, save `cerune-kit-0.9.1-<target>.tar.gz` and its matching `.sha256` file from [Releases](https://github.com/Cerune-Lang/Cerune/releases). Before publication, both files are in `artifacts-kit-<target>` from the same distribution run. Select a trusted source and check for corruption before extracting.
+In an empty working directory, save `cerune-kit-0.9.1-<target>.tar.gz` and its matching `.sha256` file from [Releases](https://github.com/Cerune-Lang/Cerune/releases). For a development build, both files are in `artifacts-kit-<target>` from the same distribution run. Select a trusted source and check for corruption before extracting.
 
 | OS | x64 | ARM64 |
 | --- | --- | --- |
@@ -147,7 +147,7 @@ To change the Release workflow, edit cargo-dist configuration and run `dist gene
 
 The [archive check](../../../scripts/package-gui.ps1) extracts a companion ZIP and uses the compiler built in the same workflow. It compares two Studio frames with observation on and off, then renders a 96×54 PNG with the offline program. [Instructions](../../../examples/gallery/README.en.md)
 
-## GUI packages for the v0.9.1 candidate
+## GUI packages for v0.9.1
 
 The [archive checks](../../../.github/workflows/compiler-archive-smoke.yml) replay Studio using the extracted GUI and a compiler from the same run. They compare the day and night frames with observation on and off.
 

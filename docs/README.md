@@ -27,7 +27,7 @@
 
 | 版 | 主な内容・検証記録 |
 | --- | --- |
-| [v0.9.1](distribution/v0.9.1-notes.ja.md) | 公開候補。Linux・macOS の GUI、入力と描画の改善・[確認状況 #472](https://github.com/Cerune-Lang/Cerune/issues/472) |
+| [v0.9.1](distribution/v0.9.1-notes.ja.md) | Linux・macOS の GUI、入力と描画の改善・[確認状況 #472](https://github.com/Cerune-Lang/Cerune/issues/472) |
 | [v0.9.0](distribution/v0.9.0-notes.ja.md) | 描画と入力・[検証記録](distribution/v0.9.0-readiness.ja.md) |
 | [v0.8.0](distribution/v0.8.0-notes.ja.md) | バイト列と C 関数・[検証記録](distribution/v0.8.0-readiness.ja.md) |
 | [v0.7.0](distribution/v0.7.0-notes.ja.md) | 配列、SQLite、TCP |
