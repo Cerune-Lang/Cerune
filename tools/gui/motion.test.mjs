@@ -155,6 +155,7 @@ test('studio keeps selection during resize, saves its theme and omits text from 
   await app.done;
   const next = await studio();
   await next.page.getByRole('button',{name:'Night',pressed:true}).waitFor();
+  await next.page.getByText('Restored Night',{exact:true}).waitFor();
   await next.page.getByText('Close',{exact:true}).click();
   await next.done;
 });
@@ -212,5 +213,29 @@ test('composition retains the field until resize, then resumes the timer in orde
       app.close();
       await app.done;
     }
+  }
+});
+
+test('Studio reports an unreadable store and failed saves, then remains usable', {timeout:45000}, async t=>{
+  for (const corrupt of [true,false]) {
+    const file = directory(t);
+    const settings = corrupt ? file : join(file,'missing','prefs.json');
+    if (corrupt) writeFileSync(file,'{}');
+    const app = await launch({executable,settings,observe:true,args:['run','examples/gallery/studio.ceru']});
+    t.after(app.close);
+    const p = app.page;
+    p.setDefaultTimeout(10000);
+    if (corrupt) await p.getByText('Cannot read settings. Using Day.',{exact:true}).waitFor();
+    await p.getByText('Night',{exact:true}).click();
+    await p.getByText('Preview',{exact:true}).waitFor();
+    await p.getByText('Save theme',{exact:true}).click();
+    await p.getByText('Check the settings path.',{exact:true}).waitFor();
+    await p.getByText('Day',{exact:true}).click();
+    await p.getByText('Preview',{exact:true}).waitFor();
+    await p.getByText('Close',{exact:true}).click();
+    await app.done;
+    assert.doesNotMatch(JSON.stringify(app.snapshot()),/studio\.night|prefs\.json/);
+    if (corrupt) assert.equal(readFileSync(file,'utf8'),'{}');
+    else assert.throws(()=>readFileSync(file),{code:'ENOENT'});
   }
 });

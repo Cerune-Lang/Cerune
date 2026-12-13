@@ -106,6 +106,8 @@ Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opaci
 
 Use a dedicated file per application with `--settings FILE`. The application sends a single request between begin and present. The last visible view stays in place. The reply carries OK (0), MISSING (1), DISABLED (2) or FAILED (3). A failed load returns the caller's fallback. A save must check status before reporting success.
 
+In [Studio](../../examples/gallery/studio.ceru), choose Night and press Save theme. Open the same settings file on the next run to see “Restored Night”. If the file is unreadable, Studio opens in Day mode and reports the problem. If a save fails, check the destination directory and file. You can keep using the preview.
+
 The host accepts a local JSON file with schema `cerune-settings-v1` and a values object. Up to 256 keys may contain 1–64 lower-case ASCII letters, digits, dots or hyphens, starting with a letter. Values are integers from 0 through 999999999. Use a trusted directory and a single writer. A sibling temporary file replaces a valid store after writing. An unrelated file is rejected. Store presentation preferences only. The trace omits names and values.
 
 [Orbit](../../examples/gui/README.en.md) exercises both displays. [Project studies](../../experiments/gui/README.en.md) use local code and artifacts. GPU rendering and a display driver inside LiseOS remain future work.
