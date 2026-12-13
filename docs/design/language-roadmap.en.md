@@ -2,15 +2,15 @@
 
 [日本語](language-roadmap.ja.md) · [Language reference](../reference/language.en.md) · [Issue inventory](issue-triage.en.md) · [Related projects](ecosystem.en.md)
 
-**[Get v0.9.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.9.0)** · **[Track v0.9.1 in #472](https://github.com/Cerune-Lang/Cerune/issues/472)**
+**[Get v0.9.1](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.9.1)** · **[Hardware checks in #472](https://github.com/Cerune-Lang/Cerune/issues/472)**
 
 ## Releases and plans
 
 | Version | Focus | How to check it |
 | --- | --- | --- |
 | [v0.9.0](../distribution/v0.9.0-notes.en.md) released | GUI, 2D, 3D and CPU rendering | Animate a wave in the [gallery](../../examples/gallery/README.en.md), replay the controls and render a planet to PNG on the CPU. |
-| [v0.9.1 candidate](../distribution/v0.9.1-notes.en.md) | GUI, rendering, executors, offline installation and CLI | Use the same app on Windows, Linux and macOS. Compare input, commands, pixels and elapsed time. |
-| v0.9.2 planned | Procedural animation on the CPU, an official film and GUI interaction | Test [input](gui-interaction.en.md) with timeline scrubbing, text and range selection, cancellation and drag and drop. Compute frames from time in Cerune. Reproduce a frame and compare drawing commands and images across routes. |
+| [v0.9.1 released](../distribution/v0.9.1-notes.en.md) | GUI, rendering, executors, offline installation and CLI | Use the same app on Windows, Linux and macOS. Compare input, commands, pixels and elapsed time. |
+| v0.9.2 in development | Procedural animation on the CPU, an official film and GUI interaction | Test [input](gui-interaction.en.md) with timeline scrubbing, text and range selection, cancellation and drag and drop. Compute frames from time in Cerune. Reproduce a frame and compare drawing commands and images across routes. |
 | v0.10.0 planned | GPU rendering, asynchronous work and networking | Render the same commands on CPU and GPU. Keep the UI responsive during a request and trace permissions, completion order, cancellation and timeouts. |
 | v0.11.0 planned | GPU code generation, parallel computing and optimization | Follow an expression to the generated GPU instructions. Compare results with CPU and unoptimized runs and report numerical error. |
 | v0.12.0 planned | Developer tools, standard library and language features | Edit, diagnose, test and distribute real projects. Standardize operations needed by several applications. |
@@ -18,7 +18,13 @@
 
 The v0.9.x series improves GUI installation and interaction, then tests CPU rendering through film production. Record inputs, execution routes, image quality and timing for later GPU comparisons. Measurements and practical use guide release decisions. General fixes can land throughout.
 
-## Work planned for v0.9.1
+## Steps for v0.9.2
+
+1. Compute a crystal from time in [Halo](../../examples/gallery/halo.ceru). Compare drawing commands after 36 ticks with a rewind and seek to frame 36.
+2. Use the [GUI tests](gui-interaction.en.md) for text and timeline selection. Check the preview and saved data after cancelling a drag.
+3. Render each scene of the official film in Cerune and reproduce each frame by time before assembly.
+
+## v0.9.1 results and hardware checks
 
 | Environment | Available today | Next check |
 | --- | --- | --- |
@@ -31,7 +37,7 @@ The v0.9.x series improves GUI installation and interaction, then tests CPU rend
 2. **Rendering time.** Measure [Waves](../../examples/gallery/waves.ceru). [Formatting short integers](waves-measurements.en.md) reduced batch time by 5.4–8.5% on four executors compared with [v0.9.0](../distribution/v0.9.0-readiness.en.md). [#469](https://github.com/Cerune-Lang/Cerune/issues/469) tracks why individual commands still win there. Replay the same commands in any direct transfer experiment.
 3. **Applications and examples.** Search and scroll through a diff in [Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/5), save the view and restore it. Explore transforms, images, depth and materials in [Koi and Armillary](../../examples/gallery/README.en.md). One of the [six integration experiments](../../experiments/gui/README.en.md) led to [a playable map in stelle](https://github.com/Cerune-Lang/stelle/pull/19). All 19 frames matched across four routes.
 
-Link PRs and test results in the [tracker](https://github.com/Cerune-Lang/Cerune/issues/472). Keep additions and reasons for deferrals visible. Check CI, CodeQL and the extracted packages. Resolve major issues and failing tests before publication.
+v0.9.1 shipped after [distribution tests](https://github.com/Cerune-Lang/Cerune/actions/runs/49070626216). Follow the remaining hardware checks in [#472](https://github.com/Cerune-Lang/Cerune/issues/472).
 
 ## Research across releases
 

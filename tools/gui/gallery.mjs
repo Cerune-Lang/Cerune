@@ -54,11 +54,11 @@ function animate(images,delay) {
 const assets = join(scratch,'images');
 mkdirSync(assets);
 console.log(assets);
-const gallery = ['studio','waves','skip','bloom','tides','solstice','koi'];
+const gallery = ['studio','waves','skip','bloom','tides','solstice','koi','halo'];
 const only = process.argv.find(arg=>arg.startsWith('--only='))?.slice(7);
 if (only !== undefined) assert.ok(gallery.includes(only),'unknown gallery example');
 for (const name of only ? [only] : gallery) {
-  const paint = name==='koi' ? ['--smooth'] : [];
+  const paint = ['koi','halo'].includes(name) ? ['--smooth'] : [];
   const base = 'examples/gallery/'+name;
   const app = build(base+'.ceru',name);
   const prefs = join(scratch,name+'.json');
@@ -67,13 +67,13 @@ for (const name of only ? [only] : gallery) {
     writeFileSync(join(assets,id+'.png'),readFileSync(join(app+'.frames',id+'.png')));
   }
   console.log('replayed',name);
-  if (process.argv.includes('--animate') && ['waves','skip','koi'].includes(name)) {
-    const count = name==='skip' ? 24 : name==='koi' ? 36 : 18;
+  if (process.argv.includes('--animate') && ['waves','skip','koi','halo'].includes(name)) {
+    const count = name==='skip' ? 24 : ['koi','halo'].includes(name) ? 36 : 18;
     const ids = Array.from({length:count},(_,i)=>String(i));
     const script = app+'.txt';
     writeFileSync(script,'click 2\n'+ids.map(i=>'save f'+i+'\n'+'tick\n'.repeat(name==='skip'?1:2)).join(''));
     replay(app,script,'--out',app+'.animation',...paint);
-    writeFileSync(join(assets,name+'-motion.png'),animate(ids.map(i=>readFileSync(join(app+'.animation','f'+i+'.png'))),name==='koi'?16:10));
+    writeFileSync(join(assets,name+'-motion.png'),animate(ids.map(i=>readFileSync(join(app+'.animation','f'+i+'.png'))),name==='koi'?16:name==='halo'?12:10));
   }
   if (name==='koi' && process.argv.includes('--measure')) {
     const script = app+'.bench';

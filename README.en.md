@@ -30,7 +30,7 @@ These are release targets and task-specific recommendations, not guarantees abou
 
 ## Installation
 
-Install the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) for Windows, Linux or macOS. [Changes in v0.9.0](docs/distribution/v0.9.0-notes.en.md)
+Install the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) for Windows, Linux or macOS. [Changes in v0.9.1](docs/distribution/v0.9.1-notes.en.md)
 
 ### Install with the GUI
 
@@ -200,7 +200,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | External connections (v0.7.0) | Bind values to SQL and run SQLite transactions. Connect to a named TCP endpoint or listen and accept a peer. Select connections and permissions at startup. [SQLite](docs/design/sqlite.en.md) · [TCP](docs/design/tcp-client.en.md) |
 | Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num` and `f32`/`f64` in `std:num::float`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
-| [Graphics and GUI](examples/gui/README.en.md) | 2D and 3D drawing and input on Windows and in a browser. The [v0.9.1 candidate](docs/distribution/v0.9.1-notes.en.md) adds Linux and macOS displays. |
+| [Graphics and GUI](examples/gui/README.en.md) | 2D and 3D drawing and input on Windows and in a browser. The [v0.9.1](docs/distribution/v0.9.1-notes.en.md) adds Linux and macOS displays. |
 
 **Arithmetic rules:** No implicit numeric conversions. Integer overflow, invalid integer division, out-of-bounds access, failed exact conversions, and out-of-range rounded results stop execution. Explicit saturation clamps to the type's endpoints. Floating-point arithmetic rounds.
 
@@ -212,7 +212,7 @@ Use `build native` to create an executable and `release native` to package it. T
 
 The [gallery](examples/gallery/README.en.md) includes source and controls for particles, waves, a game and theme switching. Open any of these images to see the output.
 
-[Koi animation (APNG)](examples/gallery/images/koi-motion.png) · [Intersecting rings (3D)](examples/gallery/images/armillary.png) · [Studio interface](examples/gallery/images/studio.png) · [CPU-rendered planet (8K PNG)](https://github.com/Cerune-Lang/Cerune/releases/download/v0.9.0/cerune-planet-8k.png)
+[Koi animation (APNG)](examples/gallery/images/koi-motion.png) · [Intersecting rings (3D)](examples/gallery/images/armillary.png) · [Studio interface](examples/gallery/images/studio.png) · [CPU-rendered planet (8K PNG)](https://github.com/Cerune-Lang/Cerune/releases/download/v0.9.1/cerune-planet-8k.png)
 
 Run these commands from the repository root.
 

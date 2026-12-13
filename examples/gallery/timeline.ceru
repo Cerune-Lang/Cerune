@@ -1,0 +1,8 @@
+// Use frame numbers so a seek and a sequence of ticks produce the same value.
+// Segment length is limited to 1,000,000 frames. Output is in thousandths.
+pub fn ease(frame: i64, start: i64, end: i64) -> i64 {
+    if frame < start { return 0; }
+    if frame >= end { return 1000; }
+    t: i64 = (frame - start) * 1000 / (end - start);
+    return t * t * (3000 - 2*t) / 1000000;
+}

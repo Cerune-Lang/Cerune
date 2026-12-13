@@ -97,6 +97,7 @@ fn replay_the_same_actions_and_compare_the_pixels() {
     let temp = tempfile::tempdir().unwrap();
     for (source, size, images) in [
         ("koi", "680x620", &["koi"][..]),
+        ("halo", "680x620", &["halo"][..]),
         ("studio", "680x620", &["studio", "night"][..]),
         ("cube", "520x540", &["prism", "wire", "reset"][..]),
         ("ink", "520x590", &["ink", "single"][..]),
@@ -111,7 +112,7 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         } else {
             std::env::var_os("CERUNE_GUI_LINKER")
         };
-        let folder = if matches!(source, "studio" | "koi") {
+        let folder = if matches!(source, "studio" | "koi" | "halo") {
             "gallery"
         } else {
             "gui"

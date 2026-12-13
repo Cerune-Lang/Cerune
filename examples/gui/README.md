@@ -13,7 +13,7 @@
 
 <img src="ink.png" width="42%" alt="12方向に描いた線"> <img src="prism.png" width="42%" alt="透視投影した立方体">
 
-## 配布候補で Studio を再生する
+## 公開版で Studio を再生する
 
 v0.9.1 の[配布試験](../../.github/workflows/compiler-archive-smoke.yml)では、同じ回のコンパイラと GUI を使います。コンパイラを PATH に加え、GUI のアーカイブと隣の `.sha256` を同じ場所に置きます。以下から自分の OS の手順を選びます。Linux arm64 ではファイル名の `x86_64` を `aarch64`、macOS Intel では `aarch64` を `x86_64` に読み替えます。Linux のキーボード処理には libxkbcommon と XKB 配列を使います。
 
