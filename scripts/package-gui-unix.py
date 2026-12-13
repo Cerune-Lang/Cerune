@@ -29,9 +29,9 @@ def package(target, unpacked, output):
             else Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'))
     require(font.is_file(), 'missing test font')
     manifest = 'tools/gui/native/Cargo.toml'
-    run('cargo', 'build', '--locked', '--release', '--manifest-path', manifest,
+    run('cargo', 'build', '--locked', '--features', 'gpu', '--release', '--manifest-path', manifest,
         '--target', target, '--bin', 'cerune-gui')
-    metadata = json.loads(run('cargo', 'metadata', '--locked', '--manifest-path', manifest,
+    metadata = json.loads(run('cargo', 'metadata', '--locked', '--features', 'gpu', '--manifest-path', manifest,
                               '--format-version', '1', '--filter-platform', target))
     program = Path(metadata['target_directory']) / target / 'release' / 'cerune-gui'
     with tempfile.TemporaryDirectory() as scratch:
@@ -41,12 +41,17 @@ def package(target, unpacked, output):
         notices.mkdir(parents=True)
         for file in (program, 'LICENSE-MIT', 'LICENSE-APACHE'):
             shutil.copy(file, stage)
+        extra = Path('tools/gui/native/licenses')
+        index = json.loads((extra / 'index.json').read_text(encoding='utf-8'))
         for dep in metadata['packages']:
             if not dep['source']:
                 continue
             folder = Path(dep['manifest_path']).parent
             files = [p for p in folder.iterdir() if p.is_file() and
                      p.name.upper().startswith(('LICENSE', 'COPYING', 'NOTICE'))]
+            key = f"{dep['name']}-{dep['version']}"
+            if not files and key in index:
+                files = [extra / index[key]]
             require(files, f"missing notice for {dep['name']}")
             for file in files:
                 shutil.copyfile(file, notices / f"{dep['name']}-{dep['version']}-{file.name}")

@@ -40,11 +40,36 @@ pub fn mix(a: u32, b: u32, t: u32) -> u32 {
     let ch = |s: u32| ((((a >> s) & 255) * (255 - t) + ((b >> s) & 255) * t + 127) / 255) << s;
     ch(16) | ch(8) | ch(0)
 }
+/// A device-pixel operation. Glyph coverage is valid for this call only.
+/// A single gui-v1 command can emit several operations in painter's order.
+#[derive(Clone, Copy)]
+pub enum Shape<'a> {
+    Rect(Rect, i32),
+    Circle(i32, i32, i32, bool),
+    Triangle([i32; 6]),
+    Stroke([i32; 4], i32, bool),
+    Glyph(&'a Glyph, i32, i32),
+}
+#[derive(Clone, Copy)]
+pub struct Draw<'a> {
+    pub command: usize,
+    pub clip: Rect,
+    pub alpha: u32,
+    pub color: u32,
+    pub shape: Shape<'a>,
+}
+
+pub trait Raster {
+    fn draw(&mut self, op: Draw<'_>);
+}
+
 pub struct Surface<'a> {
     pub pixels: &'a mut [u32],
     pub stride: usize,
     pub clip: Rect,
     pub alpha: u32,
+    pub(crate) command: usize,
+    target: Option<&'a mut dyn Raster>,
 }
 impl<'a> Surface<'a> {
     pub fn new(pixels: &'a mut [u32], width: i32, height: i32, stride: usize) -> Self {
@@ -59,6 +84,66 @@ impl<'a> Surface<'a> {
             stride,
             clip: Rect::new(0, 0, width, height),
             alpha: 255,
+            command: 0,
+            target: None,
+        }
+    }
+
+    /// Lay out once, sending operations to the selected renderer.
+    pub fn for_target(width: i32, height: i32, target: &'a mut dyn Raster) -> Self {
+        Self {
+            pixels: &mut [],
+            stride: 0,
+            clip: Rect::new(0, 0, width, height),
+            alpha: 255,
+            command: 0,
+            target: Some(target),
+        }
+    }
+    fn emit(&mut self, shape: Shape<'_>, color: u32) {
+        let op = Draw {
+            command: self.command,
+            clip: self.clip,
+            alpha: self.alpha,
+            color,
+            shape,
+        };
+        if let Some(target) = self.target.as_mut() {
+            target.draw(op);
+        } else {
+            self.rasterize(op);
+        }
+    }
+    pub fn rect(&mut self, r: Rect, radius: i32, color: u32) {
+        self.emit(Shape::Rect(r, radius), color)
+    }
+    pub fn circle(&mut self, x: i32, y: i32, r: i32, color: u32) {
+        self.emit(Shape::Circle(x, y, r, false), color)
+    }
+    pub fn smooth_circle(&mut self, x: i32, y: i32, r: i32, color: u32) {
+        self.emit(Shape::Circle(x, y, r, true), color)
+    }
+    pub fn triangle(&mut self, p: [i32; 6], color: u32) {
+        self.emit(Shape::Triangle(p), color)
+    }
+    pub fn stroke(&mut self, p: [i32; 4], width: i32, color: u32, smooth: bool) {
+        self.emit(Shape::Stroke(p, width, smooth), color)
+    }
+    pub fn glyph(&mut self, g: &Glyph, x: i32, y: i32, color: u32) {
+        self.emit(Shape::Glyph(g, x, y), color)
+    }
+
+    pub fn rasterize(&mut self, op: Draw<'_>) {
+        let color = op.color;
+        self.alpha = op.alpha;
+        self.clip = op.clip;
+        match op.shape {
+            Shape::Rect(r, radius) => self.fill_rect(r, radius, color),
+            Shape::Circle(x, y, r, true) => self.fill_smooth_circle(x, y, r, color),
+            Shape::Circle(x, y, r, false) => self.fill_circle(x, y, r, color),
+            Shape::Triangle(points) => self.fill_triangle(points, color),
+            Shape::Stroke(points, width, smooth) => self.fill_stroke(points, width, color, smooth),
+            Shape::Glyph(g, x, y) => self.fill_glyph(g, x, y, color),
         }
     }
     fn shape(&mut self, r: Rect, color: u32, inside: impl Fn(i32, i32) -> bool) {
@@ -76,7 +161,7 @@ impl<'a> Surface<'a> {
             }
         }
     }
-    pub fn rect(&mut self, r: Rect, radius: i32, color: u32) {
+    fn fill_rect(&mut self, r: Rect, radius: i32, color: u32) {
         let d = min(radius, min(r.w, r.h) / 2);
         self.shape(r, color, |x, y| {
             if d == 0 {
@@ -113,7 +198,7 @@ impl<'a> Surface<'a> {
         }
     }
 
-    pub fn smooth_circle(&mut self, x: i32, y: i32, r: i32, color: u32) {
+    fn fill_smooth_circle(&mut self, x: i32, y: i32, r: i32, color: u32) {
         if r <= 0 {
             return;
         }
@@ -124,7 +209,7 @@ impl<'a> Surface<'a> {
             |dx, dy| dx * dx + dy * dy <= (4 * i64::from(r)).pow(2),
         )
     }
-    pub fn circle(&mut self, x: i32, y: i32, r: i32, color: u32) {
+    fn fill_circle(&mut self, x: i32, y: i32, r: i32, color: u32) {
         if r <= 0 {
             return;
         }
@@ -134,7 +219,7 @@ impl<'a> Surface<'a> {
             |a, b| i64::from(a - x).pow(2) + i64::from(b - y).pow(2) <= i64::from(r).pow(2),
         )
     }
-    pub fn triangle(&mut self, [x, y, a, b, c, d]: [i32; 6], color: u32) {
+    fn fill_triangle(&mut self, [x, y, a, b, c, d]: [i32; 6], color: u32) {
         let left = min(x, min(a, c));
         let top = min(y, min(b, d));
         let edge = |x: i32, y: i32, a: i32, b: i32, u: i32, v: i32| {
@@ -164,7 +249,7 @@ impl<'a> Surface<'a> {
     pub fn line(&mut self, points: [i32; 4], width: i32, color: u32) {
         self.stroke(points, width, color, false)
     }
-    pub fn stroke(&mut self, [x, y, a, b]: [i32; 4], width: i32, color: u32, smooth: bool) {
+    fn fill_stroke(&mut self, [x, y, a, b]: [i32; 4], width: i32, color: u32, smooth: bool) {
         let w = (width + 1) / 2;
         let dx = i128::from(a - x);
         let dy = i128::from(b - y);
@@ -195,7 +280,7 @@ impl<'a> Surface<'a> {
                 && 4 * (ux * dy - uy * dx).pow(2) <= i128::from(width).pow(2) * len
         })
     }
-    pub fn glyph(&mut self, g: &Glyph, x: i32, y: i32, color: u32) {
+    fn fill_glyph(&mut self, g: &Glyph, x: i32, y: i32, color: u32) {
         let r = self.clip.intersect(Rect::new(x, y, g.width, g.height));
         for v in r.y..r.y + r.h {
             for u in r.x..r.x + r.w {

@@ -201,6 +201,7 @@ pub fn canvas(s: &mut Surface, f: &mut impl Fonts, n: &Node, r: Rect, smooth: bo
         ((i64::from(a) * i64::from(r.w) / i64::from(n.args[1])).clamp(-2000000, 2000000)) as i32
     };
     for item in &n.children {
+        s.command = item.command;
         let [a, b, c, d, e, g, color] = item.args;
         let (x, y) = (r.x + scale(a), r.y + scale(b));
         let ink = color as u32;
@@ -267,6 +268,7 @@ struct View<'a, 'b, F> {
 }
 impl<F: Fonts> View<'_, '_, F> {
     fn paint(&mut self, n: &Node, inherited: u32) {
+        self.surface.command = n.command;
         let [paper, ink, accent] = self.palette;
         let [id, b, c, d, ..] = n.args;
         let st = n.style;
@@ -458,6 +460,7 @@ impl Ui {
         self.scroll = self.scroll.clamp(0, self.limit);
         let previous = self.target(self.pressed);
         self.targets.clear();
+        s.command = root.command;
         s.rect(r, 0, bg as u32);
         View {
             previous,
@@ -467,6 +470,7 @@ impl Ui {
             palette: [bg as u32, fg as u32, accent as u32],
         }
         .paint(root, fg as u32);
+        s.command = root.command;
         let targets = &self.targets;
         self.fields
             .retain(|id, _| targets.iter().any(|t| t.id == *id && t.op == 15));

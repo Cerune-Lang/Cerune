@@ -8,6 +8,8 @@ pub type Result<T> = core::result::Result<T, &'static str>;
 
 #[derive(Default)]
 pub struct Node {
+    /// Zero-based position in the original gui-v1 frame, before layout.
+    pub command: usize,
     pub op: i32,
     pub args: [i32; 7],
     pub text: String,
@@ -40,6 +42,7 @@ impl Builder {
             return Err("frame size");
         }
         let mut node = Node {
+            command: self.count - 1,
             op: i32::try_from(raw[0]).map_err(|_| "opcode")?,
             text: body,
             ..Node::default()

@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][string]$Compiler, [Parameter(Mandatory)][string]$Ou
 $ErrorActionPreference = 'Stop'
 $manifest = 'tools/gui/native/Cargo.toml'
 $target = 'x86_64-pc-windows-msvc'
-cargo build --locked --release --manifest-path $manifest --target $target
+cargo build --locked --features gpu --release --manifest-path $manifest --target $target
 if ($LASTEXITCODE) { throw 'GUI build failed' }
 $root = Join-Path 'target' ('gui-package-' + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $root 'stage'
@@ -16,16 +16,24 @@ git -c core.autocrlf=false archive --format=zip -o "$root/gallery.zip" HEAD exam
 if ($LASTEXITCODE) { throw 'Cannot read the gallery from HEAD' }
 Expand-Archive -LiteralPath "$root/gallery.zip" -DestinationPath "$root/sources"
 Copy-Item -LiteralPath "$root/sources/examples/gallery" -Destination $stage -Recurse
-$metadata = cargo metadata --locked --manifest-path $manifest --filter-platform $target --format-version 1
+$metadata = cargo metadata --locked --features gpu --manifest-path $manifest --filter-platform $target --format-version 1
 if ($LASTEXITCODE) { throw 'GUI dependencies unavailable' }
+$notices = 'tools/gui/native/licenses'
+$index = Get-Content -LiteralPath "$notices/index.json" -Raw | ConvertFrom-Json
 foreach ($package in ($metadata | ConvertFrom-Json).packages) {
     if (!$package.source) { continue }
     $files = @(Get-ChildItem -File -LiteralPath (Split-Path $package.manifest_path) |
         Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)' })
+    $key = "$($package.name)-$($package.version)"
+    if (!$files.Count -and $index.$key) {
+        $files = @(Get-Item -LiteralPath (Join-Path $notices $index.$key))
+    }
     if (!$files.Count) { throw "No notice for $($package.name)" }
     foreach ($notice in $files) {
         $name = "$($package.name)-$($package.version)-$($notice.Name)"
-        Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $licenses $name)
+        # ZIP timestamps begin in 1980. Some crate notices are dated 1973.
+        $copy = Join-Path $licenses $name
+        [IO.File]::WriteAllBytes($copy, [IO.File]::ReadAllBytes($notice.FullName))
     }
 }
 $name = "cerune-gui-$target.zip"
@@ -38,6 +46,12 @@ $actualHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInv
 if ($expected -cne "$actualHash  $name") { throw 'GUI archive checksum mismatch' }
 $extracted = Join-Path $root 'extracted'
 Expand-Archive -LiteralPath $zip -DestinationPath $extracted
+foreach ($notice in (Get-ChildItem -LiteralPath $licenses -File)) {
+    $copy = Join-Path "$extracted/licenses" $notice.Name
+    if ((Get-FileHash -LiteralPath $notice.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) {
+        throw "Packaged license differs for $($notice.Name)"
+    }
+}
 # Source spans count bytes. Check unfiltered files so CRLF changes cannot pass silently.
 $examples = @(git ls-files -- 'examples/gallery/*.ceru')
 if ($LASTEXITCODE -or !$examples.Count) { throw 'No gallery sources' }

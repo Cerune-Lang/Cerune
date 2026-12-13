@@ -11,6 +11,8 @@ mod film;
 mod host;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+mod renderer;
 #[cfg(windows)]
 mod win;
 

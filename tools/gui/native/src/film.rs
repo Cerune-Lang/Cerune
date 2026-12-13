@@ -1,10 +1,11 @@
 //! Read complete gui-v1 frames from stdin. Only RGB bytes go to stdout.
 #[cfg(not(windows))]
 use crate::font::Masks;
+use crate::renderer::{Frame, Options};
 #[cfg(windows)]
 use crate::win::Masks;
 use crate::{Result, files};
-use cerune_gui::{canvas, raster::Surface};
+use cerune_gui::canvas;
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -14,7 +15,11 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
     let (w, h) = files::dimensions(&args.next().ok_or("expected --film WIDTHxHEIGHT")?)?;
     let (mut smooth, mut observe) = (false, false);
     let mut path = None;
+    let mut options = Options::default();
     while let Some(opt) = args.next() {
+        if options.consume(&opt, &mut args)? {
+            continue;
+        }
         match opt.to_str() {
             Some("--smooth") if !smooth => smooth = true,
             Some("--observe") if !observe => observe = true,
@@ -30,6 +35,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
     let mut fonts = Masks::load(&path.ok_or("expected --font FONT.ttf")?)?;
     #[cfg(windows)]
     let mut fonts = Masks::new()?;
+    let mut renderer = options.open(observe)?;
     let mut input = io::stdin().lock();
     let mut output = io::BufWriter::new(io::stdout().lock());
     let mut pixels = Vec::new();
@@ -56,9 +62,19 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
         // Wait for a valid frame before reserving up to 256 MiB.
         pixels.clear();
         pixels.resize((w * h) as usize, frame.root.args[0] as u32);
-        let mut surface = Surface::new(&mut pixels, w, h, w as usize);
-        let rect = surface.clip;
-        canvas(&mut surface, &mut fonts, n, rect, smooth);
+        renderer.render(
+            Frame {
+                index,
+                w,
+                h,
+                bg: frame.root.args[0] as u32,
+                smooth,
+            },
+            &mut pixels,
+            |s| {
+                canvas(s, &mut fonts, n, s.clip, smooth);
+            },
+        )?;
         for line in pixels.chunks_exact(w as usize) {
             for (rgb, pixel) in row.as_chunks_mut::<3>().0.iter_mut().zip(line) {
                 rgb.copy_from_slice(&pixel.to_be_bytes()[1..]);

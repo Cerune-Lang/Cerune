@@ -9,7 +9,14 @@ license = "MIT OR Apache-2.0"
 [build-dependencies]
 cc = "1"
 
+[features]
+gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck", "dep:sha2"]
+
 [dependencies]
+wgpu = { version = "31.0.1", optional = true, default-features = false, features = ["std", "dx12", "metal", "vulkan", "wgsl"] }
+pollster = { version = "0.4", optional = true }
+bytemuck = { version = "1", optional = true }
+sha2 = {version = "0.10", optional = true }
 tempfile = "3"
 png = "0.18"
 serde_json = "1"

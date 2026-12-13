@@ -1,5 +1,6 @@
 # 生成用文字列に他言語のコードを含むRustも正しく分類します。
 *.rs linguist-language=Rust
+tools/gui/native/src/renderer/**/*.wgsl text eol=lf
 
 tests/fixtures/** text eol=lf
 tests/fixtures/sqlite/*.c -linguist-detectable
