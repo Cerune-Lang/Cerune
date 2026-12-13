@@ -104,6 +104,8 @@ fn replay_the_same_actions_and_compare_the_pixels() {
     ] {
         let mut reference = None;
         let mut selection = None;
+        let mut actions = None;
+        let mut preferences = None;
         let linker = if cfg!(target_os = "macos") {
             None
         } else {
@@ -156,8 +158,9 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         for (index, (route, flags)) in routes.into_iter().enumerate() {
             let dir = temp.path().join(format!("{source}-{index}"));
             let settings = dir.join("prefs.json");
-            let observe = index == 1;
-            let replay = |script: &Path, out: &Path, store: &Path| {
+            let observe = index != 0;
+            let mut events = Vec::new();
+            let mut replay = |script: &Path, out: &Path, store: &Path| {
                 let mut command = gui();
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
                 command.arg("--font").arg(
@@ -200,12 +203,18 @@ fn replay_the_same_actions_and_compare_the_pixels() {
                     String::from_utf8_lossy(&result.stderr).contains("frame 1 commands "),
                     observe
                 );
+                assert!(result.stdout.is_empty());
                 let trace = String::from_utf8_lossy(&result.stderr);
                 assert!(
                     !trace.contains("studio.night")
                         && !trace.contains("prefs.json")
                         && !trace.contains("🌙")
                 );
+                if observe {
+                    events.push(result.stderr);
+                } else {
+                    assert!(result.stderr.is_empty());
+                }
             };
             replay(
                 Path::new(&format!("examples/{folder}/{source}.txt")),
@@ -214,6 +223,7 @@ fn replay_the_same_actions_and_compare_the_pixels() {
             );
             if source == "studio" {
                 let saved = fs::read(&settings).unwrap();
+                assert_eq!(preferences.get_or_insert_with(|| saved.clone()), &saved);
                 let doc: serde_json::Value = serde_json::from_slice(&saved).unwrap();
                 assert_eq!(doc["values"], serde_json::json!({"studio.night":1}));
                 let script = dir.join("restart.txt");
@@ -247,6 +257,12 @@ fn replay_the_same_actions_and_compare_the_pixels() {
                 fs::write(&script, "expect Cannot read settings. Using Day.\nclick 3\nexpect Check the settings path.\n").unwrap();
                 replay(&script, &dir.join("failed-read"), &settings);
                 assert_eq!(fs::read(&settings).unwrap(), b"{}");
+            }
+            if observe {
+                assert!(
+                    *actions.get_or_insert_with(|| events.clone()) == events,
+                    "{source} {route} {flags:?}: frame counts or input order changed"
+                );
             }
             let captures: Vec<_> = images
                 .iter()
