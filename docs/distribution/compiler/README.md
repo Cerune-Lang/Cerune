@@ -6,7 +6,7 @@ GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成しま�
 
 ## 統合パッケージを使う
 
-[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.9.1-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。開発中の版を検証するときは、同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
+[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.9.2-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。開発中の版を検証するときは、同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
 
 | OS | x64 | ARM64 |
 | --- | --- | --- |
@@ -17,27 +17,27 @@ GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成しま�
 Windows の PowerShell では次のように実行します。
 
 ```powershell
-$file = 'cerune-kit-0.9.1-x86_64-pc-windows-msvc.tar.gz'
+$file = 'cerune-kit-0.9.2-x86_64-pc-windows-msvc.tar.gz'
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (Get-Content "$file.sha256" -Raw).Split(' ')[0]) { throw 'SHA-256 mismatch' }
 tar -xzf $file
 if ($LASTEXITCODE) { throw 'Extraction failed' }
-.\cerune-kit\cerune.exe install .\cerune-0.9.1
+.\cerune-kit\cerune.exe install .\cerune-0.9.2
 if ($LASTEXITCODE) { throw 'Installation failed' }
-.\cerune-0.9.1\cerune.exe doctor
+.\cerune-0.9.2\cerune.exe doctor
 ```
 
 Linux と macOS では `target` を表から選んで実行します。
 
 ```sh
 target=x86_64-unknown-linux-gnu
-file="cerune-kit-0.9.1-$target.tar.gz"
+file="cerune-kit-0.9.2-$target.tar.gz"
 if [ "$(uname -s)" = Darwin ]; then
   shasum -a 256 -c "$file.sha256"
 else
   sha256sum -c "$file.sha256"
 fi && tar -xzf "$file" &&
-  ./cerune-kit/cerune install ./cerune-0.9.1 &&
-  ./cerune-0.9.1/cerune doctor
+  ./cerune-kit/cerune install ./cerune-0.9.2 &&
+  ./cerune-0.9.2/cerune doctor
 ```
 
 `install` は空いている名前のディレクトリを作ります。`--without-gui` で GUI と作例を、`--without-process-runtime` で子プロセス用の静的ライブラリなどを省けます。`doctor` は隣の `cerune-kit.json` に載る各ファイルの SHA-256 を再計算します。コンパイラ単体には記録がないため、照合できない旨を表示します。
@@ -147,9 +147,9 @@ Releaseワークフローを変更するときは、cargo-distの設定を編集
 
 [配布試験](../../../scripts/package-gui.ps1)では追加の ZIP を展開し、同じ実行で作ったコンパイラと組み合わせます。Studio を観測あり・なしで再生して2枚ずつ比較し、静止画用プログラムで96×54の PNG を作ります。[操作方法](../../../examples/gallery/README.md)
 
-## v0.9.1 の GUI 配布物
+## v0.9.2 の GUI 配布物
 
-[配布試験](../../../.github/workflows/compiler-archive-smoke.yml)では、展開した GUI と同じ回に作ったコンパイラで Studio を再生します。観測の有無を変えて、昼と夜の各画面を照合します。
+[配布試験](../../../.github/workflows/compiler-archive-smoke.yml)では、展開した GUI と同じ回に作ったコンパイラで Studio を再生します。観測の有無を変えて、昼と夜の各画面を照合します。さらに[インストール後の試験](../../../scripts/package-kit.cjs)で Pulse の全 96 コマを描き、入力が最後のコマで途切れたときの出力と診断を確認します。
 
 | 対象 | ファイルと試験内容 |
 | --- | --- |

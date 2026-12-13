@@ -89,6 +89,34 @@ run(path.join(full, 'gui', 'cerune-gui' + suffix), [
     '--', 'run', path.join(gallery, 'studio.ceru')
 ]);
 assert.notEqual(sha(path.join(frames, 'studio.png')), sha(path.join(frames, 'night.png')));
+
+// Exercise the installed compiler, gallery imports and offscreen renderer together.
+const pulse = path.join(gallery, 'pulse.ceru');
+const binary = {windowsHide:true, timeout:120000, maxBuffer:8 * 1024 * 1024};
+const commands = execFileSync(installed, ['run-ir', pulse], binary);
+assert(commands.equals(execFileSync(installed, ['run-vm', pulse], binary)), 'Pulse commands differ');
+const host = path.join(full, 'gui', 'cerune-gui' + suffix);
+const film = ['--film', '160x90', '--smooth', ...(windows ? [] : ['--font', font])];
+const render = (input, ...flags) => spawnSync(host, [...film, ...flags], {...binary, input});
+const quiet = render(commands);
+assert.equal(quiet.status, 0, quiet.error?.message ?? quiet.stderr.toString());
+assert.equal(quiet.stderr.length, 0);
+const frameBytes = 160 * 90 * 3;
+assert.equal(quiet.stdout.length, 96 * frameBytes);
+assert(!quiet.stdout.subarray(0, frameBytes).equals(quiet.stdout.subarray(23*frameBytes, 24*frameBytes)));
+const observed = render(commands, '--observe');
+assert.equal(observed.status, 0, observed.error?.message ?? observed.stderr.toString());
+assert(quiet.stdout.equals(observed.stdout), 'observation changed Pulse pixels');
+const trace = observed.stderr.toString().trimEnd().split(/\r?\n/);
+assert.equal(trace.length, 96);
+trace.forEach((line, i) => assert.equal(line, `frame ${i} commands 388 pixels 14400`));
+const partial = render(commands.subarray(0, -1));
+assert.notEqual(partial.status, 0);
+assert.match(partial.stderr.toString(), /frame 95: incomplete payload or line feed/);
+assert(partial.stdout.equals(quiet.stdout.subarray(0, 95 * frameBytes)));
+console.log('Pulse: 96 frames, truncated input kept 95. RGB SHA-256',
+    createHash('sha256').update(quiet.stdout).digest('hex'));
+
 fs.appendFileSync(path.join(source, 'gui', 'gallery', 'studio.ceru'), '!');
 reject(setup, ['doctor']);
 const invalid = path.join(work, 'invalid');

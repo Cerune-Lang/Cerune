@@ -10,7 +10,7 @@
 
 Koi と Armillary は v0.9.1 で追加しました。Windows・Linux・macOS の[導入手順](../gui/README.md)を確認してください。
 
-Windows x64 では [v0.9.1](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.9.1) のコンパイラを PATH に加え、同じ版の `cerune-gui-x86_64-pc-windows-msvc.zip` を展開します。展開先で次の例を試せます。高密度の作例は Native ビルドを推奨します。ビルドには Clang と Windows SDK が必要です。
+Windows x64 では [v0.9.2](https://github.com/Cerune-Lang/Cerune/releases/latest) のコンパイラを PATH に加え、同じ版の `cerune-gui-x86_64-pc-windows-msvc.zip` を展開します。展開先で次の例を試せます。高密度の作例は Native ビルドを推奨します。ビルドには Clang と Windows SDK が必要です。
 
 ```powershell
 $env:CERUNE = (Get-Command cerune.exe).Source
@@ -22,8 +22,8 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 | ソース | 操作と見どころ |
 | --- | --- |
-| [Cut](cut.ceru)（v0.9.2 開発中） | 素材の入れ替え、時間軸の区間選択、Esc で取消。[画面と手順](../../docs/design/gui-interaction.ja.md) |
-| [Halo](halo.ceru)（開発版） | Timeline で結晶の開き方を確認。Play で再生し、Rewind で先頭へ。[動画](images/halo-motion.png) |
+| [Cut](cut.ceru) | 素材の入れ替え、時間軸の区間選択、Esc で取消。[画面と手順](../../docs/design/gui-interaction.ja.md) |
+| [Halo](halo.ceru) | Timeline で結晶の開き方を確認。Play で再生し、Rewind で先頭へ。[動画](images/halo-motion.png) |
 | [Koi](koi.ceru) | 水面を押して波紋を移動。Play で泳ぎ、左右キーで1画面ずつ進む・戻る。[動画](images/koi-motion.png) |
 | [Bloom](bloom.ceru) | Twist で枝の角度を変えると、再帰で描く8枚の花弁がほどける |
 | [Tides](tides.ceru) | Play を押して上下にドラッグ。三次ベジェ曲線を5,184粒が流れる |
@@ -42,7 +42,7 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 [![フレーム36の青い結晶。選ぶと動画を再生](images/halo.png)](images/halo-motion.png)
 
-[Halo](halo.ceru)、[motion.ceru](motion.ceru)、[timeline.ceru](timeline.ceru) を同じ場所に置きます。v0.9.1 の GUI とコンパイラを PATH に加え、リポジトリのルートで次のように起動できます。Linux と macOS では[表示先とフォント](../gui/README.md)も指定します。
+[Halo](halo.ceru)、[motion.ceru](motion.ceru)、[timeline.ceru](timeline.ceru) を同じ場所に置きます。v0.9.2 の GUI とコンパイラを PATH に加え、リポジトリのルートで次のように起動できます。Linux と macOS では[表示先とフォント](../gui/README.md)も指定します。
 
 ```sh
 cerune-gui --smooth --size 680x620 -- run examples/gallery/halo.ceru
@@ -72,7 +72,7 @@ node tools/gui/gallery.mjs --only=koi --animate --measure --measure-browser
 - Native で初期画面、Play、36回の更新を待ち時間なしで再生しました。起動と終了を含む5回の中央値は通常 1,018 ms、円と線を滑らかにする `--smooth` で 1,027 ms でした。各1回の予行後に順序を入れ替えて測定し、両方とも約 1.0〜1.1 秒でした。
 - 同じ実行ファイルをヘッドレス Chrome につなぎ、80 ms のタイマーで36回更新しました。画面の要素を置き換えた間隔は最短 120.0 ms、中央値 124.4 ms、最長 141.2 ms です。待ち時間に次の画面の計算・転送・表示準備が加わります。動画では72画面から1枚おきに選び、160 ms ずつ表示します。
 
-## 96 コマで花を回す（v0.9.2 開発中）
+## 96 コマで花を回す
 
 [Pulse](pulse.ceru) は、[2 本の三次曲線](motion.ceru)の間を塗り、12 枚の花びらを描きます。1 秒に 24 コマ再生すると 4 秒で 1 回転します。
 
@@ -80,7 +80,7 @@ node tools/gui/gallery.mjs --only=koi --animate --measure --measure-browser
 コマ番号 → 角度 → 12 枚の花びら → gui-v1 → RGB 画像 → 動画
 ```
 
-開発版の cerune と cerune-gui を使います。下の例は cmd.exe または sh 用です。Linux と macOS では 2 行目の `--observe` の後に `--font /path/to/font.ttf` を追加してください。最後の変換には FFmpeg を使います。
+v0.9.2 の cerune と cerune-gui を使います。下の例は cmd.exe または sh 用です。Linux と macOS では 2 行目の `--observe` の後に `--font /path/to/font.ttf` を追加してください。最後の変換には FFmpeg を使います。
 
 ```sh
 cerune run examples/gallery/pulse.ceru > pulse.gui

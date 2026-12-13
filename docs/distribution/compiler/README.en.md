@@ -6,7 +6,7 @@ Compiler archives for GitHub Releases are built with cargo-dist 0.32.0. Pull req
 
 ## Install the offline kit
 
-In an empty working directory, save `cerune-kit-0.9.1-<target>.tar.gz` and its matching `.sha256` file from [Releases](https://github.com/Cerune-Lang/Cerune/releases). For a development build, both files are in `artifacts-kit-<target>` from the same distribution run. Select a trusted source and check for corruption before extracting.
+In an empty working directory, save `cerune-kit-0.9.2-<target>.tar.gz` and its matching `.sha256` file from [Releases](https://github.com/Cerune-Lang/Cerune/releases). For a development build, both files are in `artifacts-kit-<target>` from the same distribution run. Select a trusted source and check for corruption before extracting.
 
 | OS | x64 | ARM64 |
 | --- | --- | --- |
@@ -17,27 +17,27 @@ In an empty working directory, save `cerune-kit-0.9.1-<target>.tar.gz` and its m
 Run these commands in PowerShell on Windows.
 
 ```powershell
-$file = 'cerune-kit-0.9.1-x86_64-pc-windows-msvc.tar.gz'
+$file = 'cerune-kit-0.9.2-x86_64-pc-windows-msvc.tar.gz'
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (Get-Content "$file.sha256" -Raw).Split(' ')[0]) { throw 'SHA-256 mismatch' }
 tar -xzf $file
 if ($LASTEXITCODE) { throw 'Extraction failed' }
-.\cerune-kit\cerune.exe install .\cerune-0.9.1
+.\cerune-kit\cerune.exe install .\cerune-0.9.2
 if ($LASTEXITCODE) { throw 'Installation failed' }
-.\cerune-0.9.1\cerune.exe doctor
+.\cerune-0.9.2\cerune.exe doctor
 ```
 
 On Linux and macOS, set `target` to the value in the table.
 
 ```sh
 target=x86_64-unknown-linux-gnu
-file="cerune-kit-0.9.1-$target.tar.gz"
+file="cerune-kit-0.9.2-$target.tar.gz"
 if [ "$(uname -s)" = Darwin ]; then
   shasum -a 256 -c "$file.sha256"
 else
   sha256sum -c "$file.sha256"
 fi && tar -xzf "$file" &&
-  ./cerune-kit/cerune install ./cerune-0.9.1 &&
-  ./cerune-0.9.1/cerune doctor
+  ./cerune-kit/cerune install ./cerune-0.9.2 &&
+  ./cerune-0.9.2/cerune doctor
 ```
 
 `install` creates a new directory. Use `--without-gui` to omit the GUI and gallery or `--without-process-runtime` to omit the subprocess package. `doctor` recalculates SHA-256 for every file listed in the adjacent `cerune-kit.json`. A standalone compiler reports that no record is available for verification.
@@ -147,9 +147,9 @@ To change the Release workflow, edit cargo-dist configuration and run `dist gene
 
 The [archive check](../../../scripts/package-gui.ps1) extracts a companion ZIP and uses the compiler built in the same workflow. It compares two Studio frames with observation on and off, then renders a 96×54 PNG with the offline program. [Instructions](../../../examples/gallery/README.en.md)
 
-## GUI packages for v0.9.1
+## GUI packages for v0.9.2
 
-The [archive checks](../../../.github/workflows/compiler-archive-smoke.yml) replay Studio using the extracted GUI and a compiler from the same run. They compare the day and night frames with observation on and off.
+The [archive checks](../../../.github/workflows/compiler-archive-smoke.yml) replay Studio using the extracted GUI and a compiler from the same run. They compare the day and night frames with observation on and off. The [installed kit test](../../../scripts/package-kit.cjs) renders all 96 frames of Pulse, then checks the output and diagnostic when input stops inside the final frame.
 
 | Target | Package and tests |
 | --- | --- |
