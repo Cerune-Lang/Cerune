@@ -117,7 +117,7 @@ Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opaci
 
 Choose Clear in [Ink](../../examples/gui/ink.ceru). The drawing stays visible while the two confirmation buttons accept input. Press Tab once and Enter to keep drawing, or Tab twice and Enter to clear the strokes. Resizing preserves this choice of actions.
 
-While waiting for the program to reply to a resize, the browser holds the first button click. It forwards that click only if the next frame contains a button with the same ID and text.
+Change the interval to 321 ms and save during a resize in [Orbit](../../examples/gui/orbit.ceru). The browser sends the interval change, waits for the next frame and then sends the Save click. It keeps the first button click during a resize. During a run of checkbox and slider edits, it keeps the last value per control. Each new frame must still match the control type, ID, label and allowed range for a pending action to reach the program.
 
 ## Selecting text
 

@@ -339,3 +339,29 @@ test('a queued click expires if resize replaces the button label', {timeout:3000
   assert.deepEqual(await app.page.locator('main').getAttribute('aria-busy'),'false');
   assert.deepEqual(app.snapshot().map(e=>e.kind),['present','resize','present']);
 });
+
+test('Orbit saves the new interval when the slider and Save arrive during resize', {timeout:30000},async t=>{
+  const settings = directory(t);
+  const app = await launch({executable,settings,args:['run',file]});
+  t.after(async()=>{app.close();await app.done;});
+  const p = app.page;
+  await p.getByRole('slider').waitFor();
+  await p.evaluate(()=>{
+    const notify = window.notify;
+    window.notify = event=>{
+      if (event.kind==='resize') {
+        const slider = document.querySelector('input[type=range]');
+        slider.value = '305';
+        slider.dispatchEvent(new Event('change',{bubbles:true}));
+        document.querySelector('button[data-id="4"]').click();
+      }
+      return notify(event);
+    };
+  });
+  await p.setViewportSize({width:550,height:420});
+  await p.getByText('321',{exact:true}).waitFor({timeout:8000});
+  await p.getByText('Saved.',{exact:true}).waitFor({timeout:8000});
+  const kinds = app.snapshot().map(e=>e.kind).filter(k=>['resize','change','activate','save'].includes(k));
+  assert.deepEqual(kinds,['resize','change','activate','save']);
+  assert.equal(JSON.parse(readFileSync(settings)).values['orbit.delay'],321);
+});
