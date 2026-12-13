@@ -1,4 +1,4 @@
-#![cfg(any(windows, target_os = "linux"))]
+#![cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::{fs, path::Path, process::Command};
@@ -102,7 +102,11 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         ("orbit", "420x550", &["orbit-native"][..]),
     ] {
         let mut reference = None;
-        let linker = std::env::var_os("CERUNE_GUI_LINKER");
+        let linker = if cfg!(target_os = "macos") {
+            None
+        } else {
+            std::env::var_os("CERUNE_GUI_LINKER")
+        };
         let folder = if source == "studio" { "gallery" } else { "gui" };
         let source_path = format!("examples/{folder}/{source}.ceru");
         let mut routes = vec![
@@ -146,7 +150,7 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         for (index, (route, flags)) in routes.into_iter().enumerate() {
             let dir = temp.path().join(format!("{source}-{index}"));
             let mut command = gui();
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             command.arg("--font").arg(
                 std::env::var_os("CERUNE_GUI_TEST_FONT")
                     .expect("set CERUNE_GUI_TEST_FONT to a TrueType file"),

@@ -9,6 +9,7 @@ Connect the [shared std:io line-input contract](line-input.en.md) to actual stdi
 | Connection | Behavior |
 | --- | --- |
 | Synchronous Windows/Linux pipes and files | Read raw UTF-8 bytes; preserve NUL, CR/LF, and Ctrl-Z |
+| macOS CLI (HIR, MIR, SSA and VM) | Read one byte at a time with `read`. File and pipe tests include GUI events delivered over stdin. |
 | Linux terminal | Read bytes delivered by the OS; do not change terminal settings, echo, line editing, or encoding |
 | Windows console | Stop before reading with unsupported-connection; UTF-16 conversion and source/converted consumption accounting remain future work |
 | Other OSes | Actual stdin reports unsupported-connection; explicitly supplied Rust readers remain separately available |

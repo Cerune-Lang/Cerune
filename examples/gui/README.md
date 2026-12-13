@@ -41,6 +41,24 @@ tools/gui/native/target/debug/cerune-gui --display wayland --font "$CERUNE_GUI_T
 
 **Add one** をクリックし、続けて Enter を押すと表示が 2 になります。ウィンドウの大きさを変え、端末に `event R target 0` が出ることを確認します。**Close** で終了します。X11 を使う場合は `--display wayland` を `--display x11` に替えます。WSL 2 で対話表示するには WSLg などの接続先が必要です。
 
+## macOS で再生・表示する
+
+Rust と Xcode Command Line Tools を用意します。開発版で Ink の操作を再生し、次に Counter を開きます。フォントは手元の TrueType ファイルに変更できます。出力先に新しいディレクトリ名を指定します。
+
+```sh
+cargo build --locked --bin cerune
+cargo build --locked --manifest-path tools/gui/native/Cargo.toml --bin cerune-gui
+export CERUNE="$PWD/target/debug/cerune"
+export CERUNE_GUI_TEST_FONT="/System/Library/Fonts/Supplemental/Arial.ttf"
+tools/gui/native/target/debug/cerune-gui --font "$CERUNE_GUI_TEST_FONT" \
+  --size 520x590 --replay examples/gui/ink.txt --out target/ink-mac \
+  -- run examples/gui/ink.ceru
+tools/gui/native/target/debug/cerune-gui --font "$CERUNE_GUI_TEST_FONT" \
+  --size 400x380 --observe --display appkit -- run examples/gui/counter.ceru
+```
+
+**Add one** をクリックして Enter を押すと表示が 2 になります。終了するときは **Close** を押します。CI で確認する項目は[入力と表示の設計](../../docs/design/gui.ja.md)に記載しています。
+
 ## Windows で直接描く
 
 Rust で2つの実行ファイルを作ります。実行時に使うのは Cerune と Windows の標準 API です。

@@ -1,5 +1,9 @@
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::font::Masks;
 #[cfg(target_os = "linux")]
-use crate::linux::{Masks, Window};
+use crate::linux::Window;
+#[cfg(target_os = "macos")]
+use crate::macos::Window;
 #[cfg(windows)]
 use crate::win::{Masks, Window};
 use crate::{Result, files};
@@ -153,9 +157,9 @@ impl View {
 
 pub fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut font = None;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut display = None;
     let mut replay = None;
     let mut out = None;
@@ -165,6 +169,8 @@ pub fn main() -> Result<()> {
     let mut program = env::var_os("CERUNE").unwrap_or_else(|| "cerune".into());
     let (mut w, mut h) = (1280, 850);
     loop {
+        #[cfg(target_os = "macos")]
+        let usage = "expected --font file (--display appkit | --replay file) [options] -- args";
         #[cfg(target_os = "linux")]
         let usage = "expected --font file (--display wayland | --display x11 | --replay file) [options] -- args";
         #[cfg(windows)]
@@ -173,11 +179,11 @@ pub fn main() -> Result<()> {
         match option.to_str() {
             Some("--") => break,
             Some("--program") => program = args.next().ok_or("program")?,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Some("--font") if font.is_none() => {
                 font = Some(PathBuf::from(args.next().ok_or("font")?))
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Some("--display") if display.is_none() => {
                 display = Some(args.next().ok_or("missing display type")?);
             }
@@ -202,12 +208,15 @@ pub fn main() -> Result<()> {
             _ => return Err("unknown option".into()),
         }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let fonts = {
         if replay.is_some() == display.is_some() {
+            #[cfg(target_os = "macos")]
+            return Err("choose --replay FILE or --display appkit".into());
+            #[cfg(target_os = "linux")]
             return Err("choose --replay FILE, --display wayland or --display x11".into());
         }
-        Masks::load(&font.ok_or("Linux requires --font FONT.ttf")?)?
+        Masks::load(&font.ok_or("expected --font FONT.ttf")?)?
     };
     #[cfg(windows)]
     let fonts = Masks::new()?;
@@ -231,7 +240,7 @@ pub fn main() -> Result<()> {
         h,
         frame: Frame::default(),
         dirty: false,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         window: display.map(|kind| Window::new(&kind, w, h)).transpose()?,
         #[cfg(windows)]
         window: if replay.is_none() {

@@ -9,6 +9,7 @@ std:ioのread_lineの[共通契約](line-input.ja.md)を、CLIのHIR・MIR・SSA
 | 入力先 | 扱い |
 | --- | --- |
 | Windows/Linuxの同期pipe・file | UTF-8の生バイトを読む。NUL・CR/LF・Ctrl-Zを変換しない |
+| macOS の CLI（HIR・MIR・SSA・VM） | `read` で標準入力から 1 バイトずつ読む。ファイルとパイプを使い、GUI の入力イベントも同じ経路で受け取る |
 | Linux端末 | OSがreadへ渡すバイトを読む。端末設定・echo・行編集・文字コード設定を変更しない |
 | Windows console | 読取り前にunsupported-connectionで停止。UTF-16変換と元入力／変換後の消費数の設計は後続 |
 | その他のOS | 初版の実stdin接続はunsupported-connection。既存の明示Rust readerは別途利用可能 |

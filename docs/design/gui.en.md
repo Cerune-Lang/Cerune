@@ -23,7 +23,7 @@ Of the [options in issues #254–257](https://github.com/Cerune-Lang/Cerune/issu
                                            ↓
 [pen samples] ────────────────→ std:draw lines and triangles
                                            ↓
-[std:gui buttons and sliders] → one command stream → Windows pixels / Linux window or PNG / browser SVG
+[std:gui buttons and sliders] → one command stream → Windows pixels / Linux and macOS windows or PNG / browser SVG
 ```
 
 [2D](../../src/standard/draw.ceru) uses integer coordinates. In `compose(a, b)`, b acts first. Linear coefficients use 1000 for unit scale. A turn has 72 steps. Integer division truncates toward zero in both composition and application. Rotate original points at each step to avoid accumulating rounding errors.
@@ -34,7 +34,7 @@ Of the [options in issues #254–257](https://github.com/Cerune-Lang/Cerune/issu
 
 The [drawing library](../../tools/gui/native/src/lib.rs) uses `no_std` with `alloc`. Supply 32-bit XRGB rows, stride in pixels and glyph coverage. Cerune computes wrapping, widget placement, hit testing and blending. The [Windows adapter](../../tools/gui/native/src/win.rs) provides input, glyph masks and presentation. A LiseOS port needs allocation, fonts, input, display transfer and timing.
 
-[Linux replay](../../examples/gui/README.en.md) takes the event sequence from `--replay` and one font from `--font`. The [glyph adapter](../../tools/gui/native/src/linux.rs) uses the Rust crate ab_glyph to calculate coverage for each character. Choose a font with Japanese glyphs for Japanese text. Glyph widths affect line breaks and widget positions, so use the same OS, font, dimensions and initial settings when comparing PNGs. Each recorded `tick` advances the animation by one step.
+[Linux and macOS replay](../../examples/gui/README.en.md) takes the event sequence from `--replay` and one font from `--font`. The [glyph adapter](../../tools/gui/native/src/font.rs) uses the Rust crate ab_glyph to calculate coverage for each character. Choose a font with Japanese glyphs for Japanese text. Glyph widths affect line breaks and widget positions, so use the same OS, font, dimensions and initial settings when comparing PNGs. Each recorded `tick` advances the animation by one step.
 
 With [`--display wayland`](../../tools/gui/native/src/linux/wayland.rs), the host acknowledges the compositor's size before sending the first frame. While the compositor holds both pixel buffers, the host retains the latest complete image. Each `wl_buffer.release` makes that buffer available for another transfer.
 
@@ -44,6 +44,8 @@ Replay      → select widget → send event to Cerune → drawing commands → 
 ```
 
 [`--display x11`](../../tools/gui/native/src/linux/x11.rs) uses 24-bit TrueColor in 32-bit pixels with native byte order. It sends whole rows within the server's request limit and keeps a complete pixmap on the server to repaint exposed areas. The [Xvfb test](../../tools/gui/native/tests/x11.rs) compares every pixel before and after repaint and checks that Cerune receives each action exactly once and in order. Key handling covers the first group of the core map, Shift and Caps Lock for ASCII letters.
+
+The [macOS AppKit adapter](../../tools/gui/native/src/appkit.m) copies the finished pixels for display. Each point corresponds to one pixel, with mouse coordinates measured from the top left. On Intel and Apple Silicon, CI replays four examples through HIR, MIR, SSA and VM and compares PNGs within each environment. A [hidden window test](../../tools/gui/native/tests/appkit.m) exercises image retention, resize, click, committed characters (日 and 🌙) and close. IME composition, Retina sharpness and focus between windows still need hardware checks.
 
 A [private Wayland test server](../../tools/gui/native/tests/wayland.rs) resizes Counter from 320×350 to 400×380, clicks and presses Enter. It compares every pixel against the replay PNG showing a count of 2, then requests closure. Keys use the XKB map sent by the compositor. [#472](https://github.com/Cerune-Lang/Cerune/issues/472) tracks Japanese IME composition and display scaling.
 
