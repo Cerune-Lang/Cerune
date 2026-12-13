@@ -590,6 +590,11 @@ fn gui_handles_text_and_truncated_events() {
             ("T\n9\n\n", "4\n\n"),
             ("P\n1\n2\n", "5\n\n"),
             ("A\n-1\n", "5\n\n"),
+            ("C\n4\n1\n", "13\n\n"),
+            ("C\n4\n6\n", "13\n\n"),
+            ("C\n4\n0\n", "5\n\n"),
+            ("C\n4\n7\n", "5\n\n"),
+            ("C\n4\n", "5\n\n"),
             ("", "0\n\n"),
         ] {
             let (mut input, mut output, _) = connections(bytes.as_bytes(), None, false, 0, false);

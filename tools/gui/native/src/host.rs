@@ -80,6 +80,7 @@ impl View {
         let args = tokens.collect::<Vec<_>>();
         let event = match (op, args.as_slice()) {
             ("tick", []) if self.ui.pressed == 0 => return self.tick().map(Some),
+            ("key", ["escape"]) => Input::Escape,
             ("cancel", []) => Input::Cancel,
             ("blur", []) => Input::Blur,
             ("leave", []) => Input::Leave,
@@ -184,7 +185,7 @@ impl View {
                 }
                 match op {
                     "click" => {
-                        if t.op == 20 && t.d == 2 {
+                        if t.op == 20 && t.d >= 2 {
                             return Err("use down and up".into());
                         }
                         self.input(Input::Down(x, y));
@@ -389,7 +390,9 @@ pub fn main() -> Result<()> {
                     Err(e) => return Err(e.into()),
                 }
             }
-            if ready {
+            if ready && let Some(cancel) = view.ui.take_cancel() {
+                wire = Some(cancel);
+            } else if ready {
                 // Passive motion updates the highlight without postponing a due tick.
                 if view.ui.pressed == 0
                     && matches!(queue.front(), Some(Input::Move(..) | Input::Leave))
@@ -425,7 +428,14 @@ pub fn main() -> Result<()> {
                     } else {
                         fields.next().unwrap()
                     };
-                    eprintln!("frame {index} event {op} target {id}");
+                    if op == "C" {
+                        eprintln!(
+                            "frame {index} event C target {id} reason {}",
+                            fields.next().unwrap()
+                        );
+                    } else {
+                        eprintln!("frame {index} event {op} target {id}");
+                    }
                 }
                 input.write_all(wire.as_bytes())?;
                 since = Instant::now();

@@ -1,0 +1,128 @@
+import "std:gui" as ui;
+import "std:gui::drag" as drag;
+import "std:draw" as d;
+import "timeline.ceru" as time;
+
+fn caption(reason: i64) -> string {
+    if reason == ui::ESCAPE { return "Cancelled with Escape"; }
+    if reason == ui::LOST_CAPTURE { return "Pointer capture lost"; }
+    if reason == ui::LOST_FOCUS { return "Window lost focus"; }
+    if reason == ui::TARGET_CHANGED { return "Control replaced"; }
+    if reason == ui::OUTSIDE { return "Released outside"; }
+    if reason == ui::FOCUS_MOVED { return "Focus moved"; }
+    return "Choose another slot";
+}
+
+fn tile(x: i64, id: i64, highlight: bool) -> void {
+    mut bg: i64 = d::rgb(217,237,255);
+    if highlight { bg = d::rgb(128,220,235); }
+    d::rounded(x,28,176,108,14,bg);
+    if id == 1 {
+        d::circle(x+88,72,26,d::rgb(51,94,198));
+        d::circle(x+99,64,21,bg);
+        d::text(x+66,122,15,"Moon",d::rgb(32,57,103));
+    }
+    if id == 2 {
+        for (mut i: i64 = 0; i < 6; i = i+1) {
+            a: d::Point = d::apply(d::rotate(i*12),d::point(16,0));
+            d::circle(x+88+a.x,72+a.y,12,d::rgb(53,171,192));
+        }
+        d::circle(x+88,72,10,d::rgb(255,232,156));
+        d::text(x+61,122,15,"Flower",d::rgb(32,57,103));
+    }
+    if id == 3 {
+        d::triangle(x+88,40,x+62,72,x+88,102,d::rgb(39,131,224));
+        d::triangle(x+88,40,x+114,72,x+88,102,d::rgb(129,164,243));
+        d::text(x+62,122,15,"Crystal",d::rgb(32,57,103));
+    }
+}
+
+fn main() -> void {
+    mut clips: [i64;3] = [1,2,3];
+    slots: [drag::Region;3] = [
+        drag::Region {id:1,x:32,y:28,width:176,height:108},
+        drag::Region {id:2,x:232,y:28,width:176,height:108},
+        drag::Region {id:3,x:432,y:28,width:176,height:108}
+    ];
+    mut state: drag::State = drag::State { phase: drag::IDLE };
+    mut span: time::Span = time::interval(0,71);
+    mut preview: time::Span = span;
+    mut anchor: i64 = 0;
+    mut cursor: i64 = 0;
+    mut play: bool = false;
+    mut status: string = "Drag a card onto another card, or select frames below.";
+    while true {
+        paper: i64 = d::rgb(243,248,255);
+        blue: i64 = d::rgb(34,97,201);
+        ink: i64 = d::rgb(32,57,103);
+        d::begin("Cut",paper,ink,blue);
+        d::drag_canvas(1,640,294,"Clip order and frame selection");
+        d::rounded(0,0,640,294,20,d::rgb(255,255,255));
+        for (mut i: i64 = 0; i < 3; i = i+1) {
+            tile(slots[i].x,clips[i],state.phase == drag::HELD && state.destination == i+1);
+            if state.phase == drag::HELD && state.item == i+1 {
+                d::rounded(slots[i].x+18,140,140,4,2,blue);
+            }
+        }
+        d::text(32,185,16,"Loop range",ink);
+        d::rounded(32,200,576,52,8,paper);
+        d::rounded(32+8*preview.first,200,8*(preview.last-preview.first+1),52,4,d::rgb(134,193,250));
+        for (mut i: i64 = 0; i < 72; i = i+1) {
+            mut h: i64 = 5;
+            if i%6 == 0 { h = 13; }
+            d::rect(35+8*i,252-h,1,h,blue);
+        }
+        d::rect(34+8*cursor,192,4,68,ink);
+        d::end();
+        ui::row("transport");
+        ui::checkbox(2,"Play",play);
+        ui::label("First"); ui::number(preview.first);
+        ui::label("Last"); ui::number(preview.last);
+        ui::label("Frame"); ui::number(cursor);
+        ui::end();
+        ui::label(status);
+        if play {ui::after(3,80);}
+        d::present();
+        e: ui::Event = ui::next_event();
+        if e.kind == ui::CLOSE || e.kind == ui::INVALID {return;}
+        if e.id == 2 { play = e.x == 1; }
+        if e.kind == ui::TICK { cursor = time::advance(span,cursor); }
+        if e.kind == ui::KEY {
+            play = false;
+            if e.x == ui::LEFT {
+                if cursor <= span.first {cursor = span.last;} else {cursor = cursor-1;}
+            }
+            if e.x == ui::RIGHT { cursor = time::advance(span,cursor); }
+        }
+        mut item: i64 = drag::hit(borrow slots,e.x,e.y);
+        mut target: i64 = item;
+        if e.x >= 32 && e.x < 608 && e.y >= 200 && e.y < 252 {item = 4;}
+        if state.item == 4 {target = 4;}
+        else {if target == state.item {target = 0;}}
+        state = drag::step(state,1,e,item,target);
+        if state.phase == drag::HELD {
+            play = false;
+            if state.item == 4 {
+                if e.kind == ui::PRESS {anchor = time::frame_at(e.x-32,576,72);}
+                if e.kind == ui::PRESS || e.kind == ui::DRAG {
+                    preview = time::interval(anchor,time::frame_at(e.x-32,576,72));
+                }
+                status = "Selecting frames";
+            } else {status = "Release over a different card to swap";}
+        }
+        if state.phase == drag::DROP {
+            if state.item == 4 {
+                span = time::interval(anchor,time::frame_at(e.x-32,576,72));
+                preview = span;
+                cursor = span.first;
+                status = "Loop updated";
+            } else {
+                old: i64 = clips[state.item-1];
+                clips[state.item-1] = clips[state.destination-1];
+                clips[state.destination-1] = old;
+                status = "Cards swapped";
+            }
+        }
+        if state.phase == drag::ABORT { preview = span; status = caption(state.reason); }
+    }
+}

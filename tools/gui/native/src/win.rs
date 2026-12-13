@@ -348,6 +348,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     return 0;
                 }
                 match wp as u16 {
+                    VK_ESCAPE => {
+                        state.push(Input::Escape);
+                        if state.captured.replace(false) && GetCapture() == hwnd {
+                            ReleaseCapture();
+                        }
+                    }
                     VK_TAB => state.push(Input::Tab(shift)),
                     VK_RETURN => state.push(Input::Enter),
                     VK_HOME => state.push(Input::Home.with_shift(shift)),

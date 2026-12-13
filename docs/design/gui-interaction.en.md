@@ -11,7 +11,7 @@ Drag the lens in [Prism](../../examples/gui/cube.ceru) over Reset and let go. Th
 | v0.9.0 | Buttons, checkboxes, drawing strokes, arrow keys and timers | Start and end a stroke in Ink |
 | v0.9.1 | Live slider updates, motion outside a control, cancellation, keyboard selection and capture across redraws | Lens in Prism and Caption in Studio |
 | v0.9.2 in development | Native hover, mouse selection and replay assertions. Browser defers a resize during text selection | Resize while selecting text in Studio, then replace it |
-| Next v0.9.2 experiments | Timeline selection, moving items between controls and reporting cancellation to the app | Choose a clip interval and move a clip |
+| v0.9.2 in development | Timeline selection, moving items between controls and reporting cancellation to the app | Choose a clip interval and move a clip |
 
 ## Keep the pressed ID and measure the current position
 
@@ -63,9 +63,24 @@ expect 曇
 
 `phase` reads the host state and stops replay on mismatch. The app receives the resize and the text submitted with Enter. Native maps painted glyph advances to UTF-8 offsets and supports backward selection. The browser sends the resize after selection ends. Scripts and images can contain typed text. Use test data for shared recordings.
 
+## Swap clips in Cut
+
+[![Flower and Moon swapped with frames 18 through 20 selected](../../examples/gallery/images/cut.png)](../../examples/gallery/cut.ceru)
+
+Open [Cut](../../examples/gallery/cut.ceru) with the development compiler and host. Drag Moon over Flower to swap them. Press frame 20 and release at 18. Play advances 18 → 19 → 20 → 18. Press Escape during a new selection to keep the last committed range. Try the [replay](../../examples/gallery/cut.txt).
+
+```text
+PRESS → keep item ID → DRAG → highlight an accepted destination
+                        ├ RELEASE → test destination again → commit once on DROP
+                        └ CANCEL  → discard preview on ABORT
+```
+
+- `drag_canvas(id, width, height, description)` in `std:draw` requests input mode 3 on gui-v1 command 20. Older hosts reject the frame. Existing `sketch` uses mode 2 and receives a clamped RELEASE outside the canvas.
+- Cancellation sends `C`, the original ID and a reason on consecutive lines. In `std:gui`, `next_event()` returns `kind = CANCEL`, the old `id` and the reason in `x`. Codes are 1 ESCAPE, 2 LOST_CAPTURE, 3 LOST_FOCUS, 4 TARGET_CHANGED, 5 OUTSIDE and 6 FOCUS_MOVED. Closing the display still ends the session with CLOSE.
+- In [std:gui::drag](../../src/standard/gui_drag.ceru), `hit` searches regions from the end, including left and top and excluding right and bottom. Pass the previous state, canvas ID, event, item ID and accepted destination ID to `step`. Pass zero for an invalid destination. Releasing there yields ABORT with REJECTED (7). Call `cancel(state, ui::TARGET_CHANGED)` when removing an item. The app owns the payload and decides what it accepts.
+- This version supports multiple application-defined controls within one canvas. Other windows and file drops from the desktop remain future work.
+
 ## Next experiments
 
 - **Recording input**. Native keeps the last adjacent motion and reserves room for release and focus loss in a 256-entry queue. The browser combines adjacent slider changes or sketch moves on one control. Save keeps its position. A full queue can drop ordinary input. Record accepted order, merged counts and overflow counts without text, then replay the accepted sequence.
-- **Timeline and drop**. Use the initial and current times to select an interval. Track a dragged item ID and a candidate destination ID together. Commit once on release over a valid destination. Discard the preview on Escape, destination removal or display switch. Start with IDs within one app.
-- **Cancellation**. A gui-v1 sketch receives PRESS, DRAG and RELEASE. Host cancellation can leave an app waiting for RELEASE, so start a fresh stroke at the next PRESS. For edits that need a commit, negotiate support for a cancellation event and reason before sending one.
 - **Text and keys**. Test auto-scrolling at the ends of long fields, selection of combining sequences and keyboard-only range selection and movement.

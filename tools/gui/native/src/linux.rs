@@ -39,6 +39,7 @@ fn key_input(sym: xkbcommon::xkb::Keysym, shift: bool, ctrl: bool) -> Option<cer
     }
     Some(
         match sym.raw() {
+            KEY_Escape => Input::Escape,
             KEY_Tab => Input::Tab(shift),
             KEY_ISO_Left_Tab => Input::Tab(true),
             KEY_Return | KEY_KP_Enter => Input::Enter,

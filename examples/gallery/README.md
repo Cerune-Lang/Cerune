@@ -22,6 +22,7 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 | ソース | 操作と見どころ |
 | --- | --- |
+| [Cut](cut.ceru)（v0.9.2 開発中） | 素材の入れ替え、時間軸の区間選択、Esc で取消。[画面と手順](../../docs/design/gui-interaction.ja.md) |
 | [Halo](halo.ceru)（開発版） | Timeline で結晶の開き方を確認。Play で再生し、Rewind で先頭へ。[動画](images/halo-motion.png) |
 | [Koi](koi.ceru) | 水面を押して波紋を移動。Play で泳ぎ、左右キーで1画面ずつ進む・戻る。[動画](images/koi-motion.png) |
 | [Bloom](bloom.ceru) | Twist で枝の角度を変えると、再帰で描く8枚の花弁がほどける |

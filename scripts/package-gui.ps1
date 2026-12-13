@@ -70,7 +70,7 @@ foreach ($file in 'studio.png','night.png') {
 if ($LASTEXITCODE) { throw 'Offline renderer build failed' }
 & "$extracted/cerune-print.exe" "$root/renderer/program.exe" 96 54 2 0 "$root/planet.png"
 if ($LASTEXITCODE) { throw 'Offscreen rendering failed' }
-foreach ($item in 'waves','bloom','solstice','tides','skip','koi','halo') {
+foreach ($item in 'waves','bloom','solstice','tides','skip','koi','halo','cut') {
     $paint = @()
     if ($item -in 'koi','halo') { $paint = @('--smooth') }
     & $Compiler build native "$extracted/gallery/$item.ceru" --target $target --linker (Get-Command clang.exe).Source -o "$root/$item"

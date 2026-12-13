@@ -320,6 +320,7 @@ fn visit(
                 import.path.as_str(),
                 "std:io"
                     | "std:gui"
+                    | "std:gui::drag"
                     | "std:draw"
                     | "std:draw::space"
                     | "std:draw::batch"
@@ -383,6 +384,7 @@ fn visit(
                         ("std:draw::space", include_str!("standard/draw_space.ceru"))
                     }
                     "std:draw" => ("std:draw", include_str!("standard/draw.ceru")),
+                    "std:gui::drag" => ("std:gui::drag", include_str!("standard/gui_drag.ceru")),
                     "std:gui" => ("std:gui", include_str!("standard/gui.ceru")),
                     "std:io" => ("std:io", include_str!("standard/io.ceru")),
                     "std:ffi" => ("std:ffi", include_str!("standard/ffi.ceru")),

@@ -30,11 +30,11 @@ export function install() {
     window.notify({ ...event, frame: Number(root.dataset.frame) });
   }
   // Keep capture on the persistent root. Resolve coordinates in the current frame.
-  let pen, queue = [];
-  function controlFor({target,type,label,max,view}) {
+  let pen, started, queue = [];
+  function controlFor({target,type,label,max,view,mode}) {
     const el = root.querySelector('[data-id="'+target+'"]');
     if (!el || el.getAttribute('aria-label') !== label) return;
-    if (type === 'pen') return el.dataset.pen && el.getAttribute('viewBox') === view ? el : undefined;
+    if (type === 'pen') return el.dataset.pen === String(mode) && el.getAttribute('viewBox') === view ? el : undefined;
     if (el.type === type && (type !== 'range' || el.max === max)) return el;
   }
   function stillPresent(event) {
@@ -46,14 +46,17 @@ export function install() {
     if (root.ariaBusy === 'true') return;
     queue = queue.filter(stillPresent);
     if (!queue.length) return;
-    const {label, type, max, view, ...event} = queue.shift();
+    const head = queue.shift();
+    const {label, type, max, view, mode, ...event} = head;
+    if (mode === 3 && event.kind === 'press') started = head;
+    if (event.kind === 'release' || event.kind === 'cancel') started = undefined;
     send(event);
   }
   function enqueue(ev) {
     const last = queue.at(-1);
     if ((ev.kind === 'drag' || ev.type === 'range') && last?.kind === ev.kind &&
         last.target === ev.target) queue.pop();
-    if (queue.length < 254 || ev.kind === 'release' && queue.length < 255) queue.push(ev);
+    if (queue.length < 254 || ['release','cancel'].includes(ev.kind) && queue.length < 255) queue.push(ev);
     deliver();
   }
   function finish(pointer) {
@@ -66,6 +69,11 @@ export function install() {
       pen = undefined;
       if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
     }
+  }
+  function cancel(pointer, reason) {
+    const spec = pen?.pointer === pointer ? pen?.spec : undefined;
+    finish(pointer);
+    if (spec?.mode === 3) enqueue({...spec,kind:'cancel',x:reason});
   }
   function begin(e, el, spec) {
     if (pen || held !== undefined || !e.isPrimary || e.button !== 0 || queue.length >= 254) return;
@@ -92,10 +100,12 @@ export function install() {
       return;
     }
     const matrix = el.getScreenCTM();
-    if (!matrix) return finish(e.pointerId);
+    if (!matrix) return cancel(e.pointerId,2);
     const p = new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
     const clamp = (n, limit) => Math.min(limit-1,Math.max(0,Math.floor(n)));
     const {width,height} = el.viewBox.baseVal;
+    if (spec.mode === 3 && kind === 'release' &&
+        (p.x < 0 || p.y < 0 || p.x >= width || p.y >= height)) return cancel(e.pointerId,5);
     enqueue({...spec,kind,x:clamp(p.x,width),y:clamp(p.y,height)});
   }
   root.onpointermove = e => sample(e,'drag');
@@ -104,16 +114,16 @@ export function install() {
     sample(e,'release');
     finish(e.pointerId);
   });
-  window.addEventListener('pointercancel', e => finish(e.pointerId));
+  window.addEventListener('pointercancel', e => cancel(e.pointerId,2));
   root.addEventListener('lostpointercapture', e => {
-    if (e.target === root) finish(e.pointerId);
+    if (e.target === root) cancel(e.pointerId,2);
   });
   window.addEventListener('blur', () => {
-    finish(held);
+    cancel(held,3);
     if (root.contains(document.activeElement)) document.activeElement.blur();
   });
   window.addEventListener('keydown', e => {
-    if (e.key === 'Tab' || e.key === 'Escape') finish(held);
+    if (e.key === 'Tab' || e.key === 'Escape') cancel(held,e.key === 'Tab' ? 6 : 1);
   });
   function resize() {
     if (selecting !== undefined || composing || !pendingSize || root.ariaBusy === 'true') return;
@@ -232,11 +242,11 @@ export function install() {
           node.dataset.id = a;
           node.setAttribute('tabindex', '0');
           const choose = (x,y) => send({kind:'pointer', target:a, x:Math.floor(x), y:Math.floor(y)});
-          if (d === 2) {
-            node.dataset.pen = 'true';
+          if (d >= 2) {
+            node.dataset.pen = String(d);
             node.style.touchAction = 'none';
             node.onpointerdown = e => begin(e,node,{
-              target:a,type:'pen',label:text,view:node.getAttribute('viewBox')
+              target:a,type:'pen',mode:d,label:text,view:node.getAttribute('viewBox')
             });
           } else node.onclick = event => {
             const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(node.getScreenCTM().inverse());
@@ -277,7 +287,13 @@ export function install() {
     for (const n of root.querySelectorAll('input[type=search]'))
       n.scrollLeft = fields.get(n.dataset.id)?.scrollLeft ?? 0;
     if (pen && !controlFor(pen.spec)) finish(pen.pointer);
-    deliver();
+    if (started && !controlFor(started)) {
+      // The old ID may no longer exist. End only a press delivered to the app.
+      queue = queue.filter(stillPresent);
+      const target = started.target;
+      started = undefined;
+      send({kind:'cancel',target,x:4});
+    } else deliver();
     if (pendingSize) requestAnimationFrame(resize);
   };
 }

@@ -17,6 +17,14 @@ pub const SETTING: i64 = 9;
 pub const PRESS: i64 = 10;
 pub const DRAG: i64 = 11;
 pub const RELEASE: i64 = 12;
+// A cancellable canvas reports the original ID and the reason in Event.x.
+pub const CANCEL: i64 = 13;
+pub const ESCAPE: i64 = 1;
+pub const LOST_CAPTURE: i64 = 2;
+pub const LOST_FOCUS: i64 = 3;
+pub const TARGET_CHANGED: i64 = 4;
+pub const OUTSIDE: i64 = 5;
+pub const FOCUS_MOVED: i64 = 6;
 pub const LEFT: i64 = 1;
 pub const UP: i64 = 2;
 pub const RIGHT: i64 = 3;
@@ -178,7 +186,7 @@ fn natural() -> i64 {
 pub fn next_event() -> Event {
     op: string = line_value(8);
     if op == "" || op == "Q\n" { return Event { kind: CLOSE }; }
-    if op != "A\n" && op != "P\n" && op != "R\n" && op != "T\n" && op != "V\n" && op != "K\n" && op != "F\n" && op != "S\n" && op != "D\n" && op != "M\n" && op != "U\n" { return Event { kind: INVALID }; }
+    if op != "A\n" && op != "P\n" && op != "R\n" && op != "T\n" && op != "V\n" && op != "K\n" && op != "F\n" && op != "S\n" && op != "D\n" && op != "M\n" && op != "U\n" && op != "C\n" { return Event { kind: INVALID }; }
     mut id: i64 = 0;
     if op != "R\n" {
         id = natural();
@@ -194,6 +202,10 @@ pub fn next_event() -> Event {
     if op == "F\n" { return Event { kind: TICK, id: id }; }
     x: i64 = natural();
     if x < 0 { return Event { kind: INVALID }; }
+    if op == "C\n" {
+        if x < ESCAPE || x > FOCUS_MOVED { return Event { kind: INVALID }; }
+        return Event { kind: CANCEL, id: id, x: x };
+    }
     if op == "V\n" { return Event { kind: CHANGE, id: id, x: x }; }
     if op == "K\n" {
         if x < LEFT || x > DOWN { return Event { kind: INVALID }; }

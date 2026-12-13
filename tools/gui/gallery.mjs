@@ -54,11 +54,11 @@ function animate(images,delay) {
 const assets = join(scratch,'images');
 mkdirSync(assets);
 console.log(assets);
-const gallery = ['studio','waves','skip','bloom','tides','solstice','koi','halo'];
+const gallery = ['studio','waves','skip','bloom','tides','solstice','koi','halo','cut'];
 const only = process.argv.find(arg=>arg.startsWith('--only='))?.slice(7);
 if (only !== undefined) assert.ok(gallery.includes(only),'unknown gallery example');
 for (const name of only ? [only] : gallery) {
-  const paint = ['koi','halo'].includes(name) ? ['--smooth'] : [];
+  const paint = ['koi','halo','cut'].includes(name) ? ['--smooth'] : [];
   const base = 'examples/gallery/'+name;
   const app = build(base+'.ceru',name);
   const prefs = join(scratch,name+'.json');
