@@ -8,7 +8,7 @@ export function install() {
     return node;
   };
   let animation, pendingSize, timer, width = innerWidth, height = innerHeight;
-  let held = false, composing = false;
+  let held = false, composing = false, resizing = false, pendingButton;
   root.addEventListener('compositionstart', () => { composing = true; });
   function finishComposition() {
     if (!composing) return;
@@ -52,6 +52,7 @@ export function install() {
   function resize() {
     if (composing || !pendingSize || root.ariaBusy === 'true') return;
     pendingSize = false;
+    resizing = true;
     send({ kind:'resize', x:innerWidth, y:innerHeight });
   }
   window.addEventListener('resize', () => {
@@ -94,7 +95,10 @@ export function install() {
         node = document.createElement('button');
         node.dataset.id = a;
         if (b !== 2) node.setAttribute('aria-pressed', String(b === 1));
-        node.onclick = () => send({ kind:'activate', target:a });
+        node.onclick = () => {
+          if (resizing) pendingButton ??= {id:a, label:node.textContent};
+          else send({kind:'activate', target:a});
+        };
       } else if (op === 15) {
         node = document.createElement('input');
         node.type = 'search';
@@ -106,6 +110,17 @@ export function install() {
           node.value = old.value;
           node.setSelectionRange(old.selectionStart, old.selectionEnd, old.selectionDirection);
         }
+        node.onpaste = event => {
+          // Inspect only the text supplied with this paste. Let the browser
+          // apply valid edits so selection and undo keep their usual behavior.
+          const paste = event.clipboardData?.getData('text/plain');
+          if (composing || !paste || /[\u0000-\u001f\u007f-\u009f]/u.test(paste) ||
+              paste.length > 4096 ||
+              new TextEncoder().encode(node.value.slice(0,node.selectionStart) +
+                paste + node.value.slice(node.selectionEnd)).length > 4096) {
+            event.preventDefault();
+          }
+        };
         node.onkeydown = event => {
           if (composing || event.isComposing || event.key !== 'Enter') return;
           if (new TextEncoder().encode(node.value).length <= 4096)
@@ -191,7 +206,13 @@ export function install() {
     if (focus) root.querySelector('[data-id="'+focus+'"]')?.focus({preventScroll:true});
     for (const n of root.querySelectorAll('input[type=search]'))
       n.scrollLeft = fields.get(n.dataset.id)?.scrollLeft ?? 0;
+    resizing = false;
+    const button = pendingButton;
+    pendingButton = undefined;
     deliver();
+    // The new layout may remove or repurpose a button. Never send its previous action then.
+    if (button && root.querySelector('button[data-id="'+button.id+'"]')?.textContent === button.label)
+      send({kind:'activate', target:button.id});
     if (pendingSize) requestAnimationFrame(resize);
   };
 }

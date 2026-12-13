@@ -15,8 +15,21 @@ pub struct Target {
 pub(crate) struct Field {
     pub text: String,
     pub caret: usize,
+    pub anchor: usize,
 }
 impl Field {
+    fn selection(&self) -> core::ops::Range<usize> {
+        self.anchor.min(self.caret)..self.anchor.max(self.caret)
+    }
+    fn replace(&mut self, value: &str) {
+        let range = self.selection();
+        if value.len() > 4096 - (self.text.len() - range.len()) {
+            return;
+        }
+        self.caret = range.start + value.len();
+        self.anchor = self.caret;
+        self.text.replace_range(range, value);
+    }
     fn edit(&mut self, event: Input) {
         let prev = self.text[..self.caret]
             .char_indices()
@@ -26,22 +39,61 @@ impl Field {
             .chars()
             .next()
             .map_or(self.caret, |c| self.caret + c.len_utf8());
-        match event {
-            Input::Home => self.caret = 0,
-            Input::End => self.caret = self.text.len(),
-            Input::Arrow(1) => self.caret = prev,
-            Input::Arrow(3) => self.caret = next,
-            Input::Back => {
-                self.text.replace_range(prev..self.caret, "");
+        let range = self.selection();
+        self.caret = match event {
+            Input::SelectAll => {
+                self.anchor = 0;
+                self.caret = self.text.len();
+                return;
+            }
+            Input::ExtendLeft => {
                 self.caret = prev;
+                return;
             }
-            Input::Delete => self.text.replace_range(self.caret..next, ""),
-            Input::Char(ch) if !ch.is_control() && self.text.len() + ch.len_utf8() <= 4096 => {
-                self.text.insert(self.caret, ch);
-                self.caret += ch.len_utf8();
+            Input::ExtendRight => {
+                self.caret = next;
+                return;
             }
-            _ => {}
-        }
+            Input::ExtendHome => {
+                self.caret = 0;
+                return;
+            }
+            Input::ExtendEnd => {
+                self.caret = self.text.len();
+                return;
+            }
+            Input::Home => 0,
+            Input::End => self.text.len(),
+            Input::Arrow(1) => {
+                if range.is_empty() {
+                    prev
+                } else {
+                    range.start
+                }
+            }
+            Input::Arrow(3) => {
+                if range.is_empty() {
+                    next
+                } else {
+                    range.end
+                }
+            }
+            Input::Back | Input::Delete => {
+                if range.is_empty() {
+                    self.anchor = if matches!(event, Input::Back) {
+                        prev
+                    } else {
+                        next
+                    };
+                }
+                return self.replace("");
+            }
+            Input::Char(ch) if !ch.is_control() => {
+                return self.replace(ch.encode_utf8(&mut [0; 4]));
+            }
+            _ => return,
+        };
+        self.anchor = self.caret;
     }
 }
 #[derive(Default)]
@@ -52,6 +104,7 @@ pub struct Ui {
     pub scroll: i32,
     pub limit: i32,
     pub(crate) fields: BTreeMap<i32, Field>,
+    clipboard: String,
 }
 #[derive(Clone, Copy)]
 pub enum Input {
@@ -66,10 +119,42 @@ pub enum Input {
     Delete,
     Home,
     End,
+    SelectAll,
+    ExtendLeft,
+    ExtendRight,
+    ExtendHome,
+    ExtendEnd,
+    Copy,
+    Cut,
+    Paste,
     Page(bool),
     Char(char),
     Wheel(i32),
 }
+impl Input {
+    pub fn shortcut(ch: char) -> Option<Self> {
+        Some(match ch.to_ascii_lowercase() {
+            'a' => Self::SelectAll,
+            'c' => Self::Copy,
+            'x' => Self::Cut,
+            'v' => Self::Paste,
+            _ => return None,
+        })
+    }
+    pub fn with_shift(self, shift: bool) -> Self {
+        if !shift {
+            return self;
+        }
+        match self {
+            Self::Home => Self::ExtendHome,
+            Self::End => Self::ExtendEnd,
+            Self::Arrow(1) => Self::ExtendLeft,
+            Self::Arrow(3) => Self::ExtendRight,
+            _ => self,
+        }
+    }
+}
+
 impl Ui {
     pub fn target(&self, id: i32) -> Option<Target> {
         self.targets.iter().find(|p| p.id == id).copied()
@@ -80,6 +165,12 @@ impl Ui {
     pub fn input(&mut self, event: Input, height: i32) -> Option<String> {
         let key = self.focus;
         let focused = self.target(key);
+        let event = match (focused.map(|t| t.op), event) {
+            (Some(15), _) => event,
+            (_, Input::ExtendLeft) => Input::Arrow(1),
+            (_, Input::ExtendRight) => Input::Arrow(3),
+            _ => event,
+        };
         match event {
             Input::Page(up) => {
                 let step = (height - 24).max(1);
@@ -177,7 +268,32 @@ impl Ui {
                     return Some(format!("V\n{key}\n{}\n", (t.b + step).clamp(0, t.c)));
                 }
             }
-            Input::Back | Input::Delete | Input::Char(_) | Input::Home | Input::End => {
+            Input::Copy | Input::Cut | Input::Paste => {
+                if focused?.op == 15 {
+                    let field = self.fields.entry(key).or_default();
+                    let range = field.selection();
+                    if matches!(event, Input::Paste) {
+                        if !self.clipboard.is_empty() {
+                            field.replace(&self.clipboard);
+                        }
+                    } else if !range.is_empty() {
+                        self.clipboard = String::from(&field.text[range]);
+                        if matches!(event, Input::Cut) {
+                            field.replace("");
+                        }
+                    }
+                }
+            }
+            Input::SelectAll
+            | Input::ExtendLeft
+            | Input::ExtendRight
+            | Input::ExtendHome
+            | Input::ExtendEnd
+            | Input::Back
+            | Input::Delete
+            | Input::Char(_)
+            | Input::Home
+            | Input::End => {
                 if focused?.op == 15 {
                     self.fields.entry(key).or_default().edit(event);
                 }
@@ -234,6 +350,64 @@ mod tests {
         }
         f.edit(Input::Char('水'));
         assert_eq!(f.caret, 4096);
+    }
+    #[test]
+    fn selected_scalars_stay_in_one_view_and_submit_only_on_enter() {
+        let mut ui = Ui::default();
+        for id in [1, 2] {
+            ui.targets.push(Target {
+                id,
+                op: 15,
+                r: Rect::new(0, 0, 80, 24),
+                b: 0,
+                c: 0,
+                d: 0,
+            });
+        }
+        for key in [
+            Input::Tab(false),
+            Input::Char('月'),
+            Input::Char('🌙'),
+            Input::Char('光'),
+            Input::Arrow(1),
+            Input::ExtendLeft,
+            Input::Cut,
+            Input::Tab(false),
+            Input::Paste,
+            Input::SelectAll,
+            Input::Copy,
+            Input::End,
+            Input::Paste,
+        ] {
+            assert!(ui.input(key, 120).is_none());
+        }
+        assert_eq!(ui.input(Input::Enter, 120).unwrap(), "T\n2\n🌙🌙\n");
+        ui.input(Input::Tab(true), 120);
+        assert_eq!(ui.input(Input::Enter, 120).unwrap(), "T\n1\n月光\n");
+        let mut other = Ui {
+            targets: ui.targets,
+            ..Ui::default()
+        };
+        other.input(Input::Tab(false), 120);
+        other.input(Input::Paste, 120);
+        assert_eq!(other.input(Input::Enter, 120).unwrap(), "T\n1\n\n");
+    }
+
+    #[test]
+    fn overlong_replacement_preserves_both_selection_and_value() {
+        let mut f = Field::default();
+        f.replace(&"a".repeat(4096));
+        f.edit(Input::ExtendLeft);
+        f.replace("🌙");
+        assert_eq!(f.text.len(), 4096);
+        assert_eq!(f.selection(), 4095..4096);
+        f.edit(Input::ExtendHome);
+        f.replace("光");
+        assert_eq!(f.text, "光");
+        f.edit(Input::Home);
+        f.edit(Input::ExtendRight);
+        f.edit(Input::Delete);
+        assert!(f.text.is_empty());
     }
     #[test]
     fn scaled_drag_and_end() {

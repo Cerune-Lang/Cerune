@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 typedef struct { int32_t kind, x, y; } CeInput;
-enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText };
+enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText, CeShortcut };
 
 @interface CeruneView : NSView <NSWindowDelegate> {
     CeInput pending[256];
@@ -50,7 +50,12 @@ enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText };
     [self enqueue:(CeInput){CeScroll, (int32_t)round(fmax(-8192, fmin(8192, dy))), 0}];
 }
 - (void)keyDown:(NSEvent *)event {
-    if (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) return;
+    if (event.modifierFlags & NSEventModifierFlagControl) return;
+    if (event.modifierFlags & NSEventModifierFlagCommand) {
+        NSString *key = event.charactersIgnoringModifiers;
+        if (key.length == 1) [self enqueue:(CeInput){CeShortcut, [key characterAtIndex:0], 0}];
+        return;
+    }
     switch (event.keyCode) {
         case 36: case 48: case 51: case 76: case 115: case 116: case 117:
         case 119: case 121: case 123: case 124: case 125: case 126:

@@ -102,6 +102,7 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         ("orbit", "420x550", &["orbit-native"][..]),
     ] {
         let mut reference = None;
+        let mut selection = None;
         let linker = if cfg!(target_os = "macos") {
             None
         } else {
@@ -149,51 +150,99 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         }
         for (index, (route, flags)) in routes.into_iter().enumerate() {
             let dir = temp.path().join(format!("{source}-{index}"));
-            let mut command = gui();
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            command.arg("--font").arg(
-                std::env::var_os("CERUNE_GUI_TEST_FONT")
-                    .expect("set CERUNE_GUI_TEST_FONT to a TrueType file"),
-            );
+            let settings = dir.join("prefs.json");
             let observe = index == 1;
-            if observe {
-                command.arg("--observe");
-            }
-            command
-                .current_dir(&root)
-                .args([
-                    "--replay",
-                    &format!("examples/{folder}/{source}.txt"),
-                    "--out",
-                ])
-                .arg(&dir)
-                .arg("--settings")
-                .arg(dir.join("prefs.json"))
-                .args(["--size", size, "--program"]);
-            if route == "native" {
+            let replay = |script: &Path, out: &Path, store: &Path| {
+                let mut command = gui();
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                command.arg("--font").arg(
+                    std::env::var_os("CERUNE_GUI_TEST_FONT")
+                        .expect("set CERUNE_GUI_TEST_FONT to a TrueType file"),
+                );
+                if observe {
+                    command.arg("--observe");
+                }
                 command
-                    .arg(build.join(if cfg!(windows) {
-                        "program.exe"
-                    } else {
-                        "program"
-                    }))
-                    .arg("--");
-            } else {
-                command
-                    .arg(&program)
-                    .args(["--", route, &source_path])
-                    .args(flags);
+                    .current_dir(&root)
+                    .arg("--replay")
+                    .arg(script)
+                    .arg("--out")
+                    .arg(out)
+                    .arg("--settings")
+                    .arg(store)
+                    .args(["--size", size, "--program"]);
+                if route == "native" {
+                    command
+                        .arg(build.join(if cfg!(windows) {
+                            "program.exe"
+                        } else {
+                            "program"
+                        }))
+                        .arg("--");
+                } else {
+                    command
+                        .arg(&program)
+                        .args(["--", route, &source_path])
+                        .args(flags);
+                }
+                let result = command.output().unwrap();
+                assert!(
+                    result.status.success(),
+                    "{source} {index}: {}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                assert_eq!(
+                    String::from_utf8_lossy(&result.stderr).contains("frame 1 commands "),
+                    observe
+                );
+                let trace = String::from_utf8_lossy(&result.stderr);
+                assert!(
+                    !trace.contains("studio.night")
+                        && !trace.contains("prefs.json")
+                        && !trace.contains("🌙")
+                );
+            };
+            replay(
+                Path::new(&format!("examples/{folder}/{source}.txt")),
+                &dir,
+                &settings,
+            );
+            if source == "studio" {
+                let saved = fs::read(&settings).unwrap();
+                let doc: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+                assert_eq!(doc["values"], serde_json::json!({"studio.night":1}));
+                let script = dir.join("restart.txt");
+                fs::write(
+                    &script,
+                    concat!(
+                        "expect Restored Night\nclick 4\ntype 月🌙光\nkey left\nsave caret\nkey shift-left\n",
+                        "save selection\nkey cut\nkey home\nkey paste\nenter\nexpect 🌙月光\n",
+                        "key select-all\nkey copy\nkey end\nkey paste\nenter\nexpect 🌙月光🌙月光\n"
+                    ),
+                )
+                .unwrap();
+                replay(&script, &dir.join("restored"), &settings);
+                let marked = fs::read(dir.join("restored/selection.png")).unwrap();
+                assert!(fs::read(dir.join("restored/caret.png")).unwrap() != marked);
+                assert!(*selection.get_or_insert_with(|| marked.clone()) == marked);
+                assert_eq!(fs::read(&settings).unwrap(), saved);
+                fs::write(
+                    &script,
+                    "click 2\nclick 3\nexpect Check the settings path.\nclick 1\nexpect Preview\n",
+                )
+                .unwrap();
+                let missing = dir.join("missing");
+                replay(
+                    &script,
+                    &dir.join("failed-write"),
+                    &missing.join("prefs.json"),
+                );
+                assert!(!missing.exists());
+                fs::write(&settings, b"{}").unwrap();
+                fs::write(&script, "expect Cannot read settings. Using Day.\nclick 3\nexpect Check the settings path.\n").unwrap();
+                replay(&script, &dir.join("failed-read"), &settings);
+                assert_eq!(fs::read(&settings).unwrap(), b"{}");
             }
-            let result = command.output().unwrap();
-            assert!(
-                result.status.success(),
-                "{source} {index}: {}",
-                String::from_utf8_lossy(&result.stderr)
-            );
-            assert_eq!(
-                String::from_utf8_lossy(&result.stderr).contains("frame 1 commands "),
-                observe
-            );
             let captures: Vec<_> = images
                 .iter()
                 .map(|name| fs::read(dir.join(format!("{name}.png"))).unwrap())

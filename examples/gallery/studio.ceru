@@ -36,6 +36,11 @@ fn main() -> void {
     mut night: bool = pref.x == 1;
     mut title: string = "Wave replay";
     mut status: string = "Enter a short caption, then press Enter.";
+    if pref.y == ui::FAILED || pref.x > 1 { status = "Cannot read settings. Using Day."; }
+    else if pref.y == ui::OK {
+        status = "Restored Day";
+        if night { status = "Restored Night"; }
+    }
     while true {
         if night { ui::begin("Studio",d::rgb(9,28,49),d::rgb(221,237,251),d::rgb(110,205,250)); }
         else { ui::begin("Studio",d::rgb(234,244,251),d::rgb(19,53,77),d::rgb(26,94,168)); }

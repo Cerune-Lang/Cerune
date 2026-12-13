@@ -121,7 +121,30 @@ test('sketch keeps the release when drag samples outpace redraw', {timeout:45000
   assert.equal(events[0],'press');
   assert.ok(events.includes('drag'));
   assert.equal(events.at(-1),'release');
-  await page.getByRole('button',{name:'Clear'}).click();
+  const before = await page.locator('circle').count();
+  const clear = page.getByRole('button',{name:'Clear',exact:true});
+  await clear.click();
+  const keep = page.getByRole('button',{name:'Keep drawing'});
+  await keep.waitFor();
+  assert.equal(await page.getByRole('slider').count(),0);
+  assert.equal(await page.getByRole('button').count(),2);
+  // Submit one confirmation button while the host is waiting for a resized frame.
+  await page.evaluate(()=>{
+    const notify=window.notify;
+    window.notify=event=>{
+      if (event.kind==='resize') {
+        window.notify=notify;
+        document.querySelector('button[data-id="5"]').click();
+      }
+      return notify(event);
+    };
+  });
+  await page.setViewportSize({width:375,height:670});
+  await clear.waitFor();
+  assert.deepEqual(app.snapshot().slice(-4).map(e=>e.kind),['resize','present','activate','present']);
+  assert.equal(await page.locator('circle').count(),before);
+  await clear.click();
+  await page.getByRole('button',{name:'Clear all',exact:true}).click();
   await page.locator('.number',{hasText:'0'}).waitFor();
   assert.equal(await page.locator('circle').count(),0);
   assert.throws(()=>encode({kind:'drag',target:1,x:1,y:1},[[20,1,2,2,1]]));
@@ -155,6 +178,7 @@ test('studio keeps selection during resize, saves its theme and omits text from 
   await app.done;
   const next = await studio();
   await next.page.getByRole('button',{name:'Night',pressed:true}).waitFor();
+  await next.page.getByText('Restored Night',{exact:true}).waitFor();
   await next.page.getByText('Close',{exact:true}).click();
   await next.done;
 });
@@ -213,4 +237,84 @@ test('composition retains the field until resize, then resumes the timer in orde
       await app.done;
     }
   }
+});
+
+test('Studio reports an unreadable store and failed saves, then remains usable', {timeout:45000}, async t=>{
+  for (const corrupt of [true,false]) {
+    const file = directory(t);
+    const settings = corrupt ? file : join(file,'missing','prefs.json');
+    if (corrupt) writeFileSync(file,'{}');
+    const app = await launch({executable,settings,observe:true,args:['run','examples/gallery/studio.ceru']});
+    t.after(app.close);
+    const p = app.page;
+    p.setDefaultTimeout(10000);
+    if (corrupt) await p.getByText('Cannot read settings. Using Day.',{exact:true}).waitFor();
+    await p.getByText('Night',{exact:true}).click();
+    await p.getByText('Preview',{exact:true}).waitFor();
+    await p.getByText('Save theme',{exact:true}).click();
+    await p.getByText('Check the settings path.',{exact:true}).waitFor();
+    await p.getByText('Day',{exact:true}).click();
+    await p.getByText('Preview',{exact:true}).waitFor();
+    await p.getByText('Close',{exact:true}).click();
+    await app.done;
+    assert.doesNotMatch(JSON.stringify(app.snapshot()),/studio\.night|prefs\.json/);
+    if (corrupt) assert.equal(readFileSync(file,'utf8'),'{}');
+    else assert.throws(()=>readFileSync(file),{code:'ENOENT'});
+  }
+});
+
+test('paste validates the full UTF-8 edit without reading the system clipboard', {timeout:45000},async t=>{
+  const app = await launch({executable,args:['run','examples/gallery/studio.ceru']});
+  t.after(app.close);
+  const input = app.page.getByRole('searchbox');
+  await input.fill('月🌙光');
+  await input.evaluate(n=>n.setSelectionRange(1,3,'backward'));
+  const accepted = text=>input.evaluate((n,text)=>{
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain',text);
+    return n.dispatchEvent(new ClipboardEvent('paste',{clipboardData,cancelable:true,bubbles:true}));
+  },text);
+  for (const rejected of ['x\ny','x\ry','x\u0000y','x\ty','a'.repeat(4091)]) {
+    assert.equal(await accepted(rejected),false);
+  }
+  assert.deepEqual(await input.evaluate(n=>[n.value,n.selectionStart,n.selectionEnd,n.selectionDirection]),
+    ['月🌙光',1,3,'backward']);
+  assert.equal(await accepted('a'.repeat(4090)),true);
+  assert.equal(await accepted('星'),true);
+  // Synthetic paste has no default action. Insert only into this isolated page.
+  await app.page.keyboard.insertText('星');
+  await input.press('Enter');
+  await app.page.getByText('月星光',{exact:true}).waitFor({timeout:10000});
+  assert.ok(!JSON.stringify(app.snapshot()).includes('星'));
+  await app.page.getByText('Close',{exact:true}).click();
+  await app.done;
+});
+
+test('a queued click expires if resize replaces the button label', {timeout:30000}, async t=>{
+  const source = directory(t)+'.ceru';
+  writeFileSync(source,`import "std:gui" as ui;
+    fn main() -> void {
+        ui::begin("Resize",16777215,0,255);
+        ui::button(1,"Keep");
+        ui::present();
+        first: ui::Event = ui::next_event();
+        ui::begin("Resize",16777215,0,255);
+        ui::button(1,"Remove");
+        ui::present();
+        second: ui::Event = ui::next_event();
+    }`);
+  const app=await launch({executable,args:['run',source]});
+  t.after(async()=>{app.close();await app.done;});
+  await app.page.getByText('Keep').waitFor({timeout:8000});
+  await app.page.evaluate(()=>{
+    const notify=window.notify;
+    window.notify=event=>{
+      if(event.kind==='resize') document.querySelector('button').click();
+      return notify(event);
+    };
+  });
+  await app.page.setViewportSize({width:500,height:400});
+  await app.page.getByText('Remove').waitFor({timeout:8000});
+  assert.deepEqual(await app.page.locator('main').getAttribute('aria-busy'),'false');
+  assert.deepEqual(app.snapshot().map(e=>e.kind),['present','resize','present']);
 });

@@ -34,6 +34,8 @@ Of the [options in issues #254–257](https://github.com/Cerune-Lang/Cerune/issu
 
 The [drawing library](../../tools/gui/native/src/lib.rs) uses `no_std` with `alloc`. Supply 32-bit XRGB rows, stride in pixels and glyph coverage. Cerune computes wrapping, widget placement, hit testing and blending. The [Windows adapter](../../tools/gui/native/src/win.rs) provides input, glyph masks and presentation. A LiseOS port needs allocation, fonts, input, display transfer and timing.
 
+On Windows, `--size 480x360` requests a client area of 480×360 layout units. The window presents it at 480×360 pixels at 100% (96 DPI) and 720×540 at 150% (144 DPI). On a [scale change](https://learn.microsoft.com/en-us/windows/win32/hidpi/wm-dpichanged), the host applies the rectangle suggested by Windows and maps the center of each displayed pixel back to the widget. `--observe` reports DPI and layout dimensions. Replay still produces a 480×360 PNG.
+
 [Linux and macOS replay](../../examples/gui/README.en.md) takes the event sequence from `--replay` and one font from `--font`. The [glyph adapter](../../tools/gui/native/src/font.rs) uses the Rust crate ab_glyph to calculate coverage for each character. Choose a font with Japanese glyphs for Japanese text. Glyph widths affect line breaks and widget positions, so use the same OS, font, dimensions and initial settings when comparing PNGs. Each recorded `tick` advances the animation by one step.
 
 With [`--display wayland`](../../tools/gui/native/src/linux/wayland.rs), the host acknowledges the compositor's size before sending the first frame. While the compositor holds both pixel buffers, the host retains the latest complete image. Each `wl_buffer.release` makes that buffer available for another transfer.
@@ -102,9 +104,23 @@ The browser uses DOM and SVG. On Windows, Cerune paints the pixels and transfers
 
 Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opacity` sets alpha from 0 to 100 for subsequent shapes and resets to 100 on the next canvas.
 
+## Confirming an edit
+
+Choose Clear in [Ink](../../examples/gui/ink.ceru). The drawing stays visible while the two confirmation buttons accept input. Press Tab once and Enter to keep drawing, or Tab twice and Enter to clear the strokes. Resizing preserves this choice of actions.
+
+While waiting for the program to reply to a resize, the browser holds the first button click. It forwards that click only if the next frame contains a button with the same ID and text.
+
+## Selecting text
+
+In [Studio](../../examples/gallery/studio.ceru), type 月🌙光 in Caption, press Left and then Shift+Left to select 🌙. Shift+Home and Shift+End extend the selection to either end. Use Ctrl+A/C/X/V (Command on macOS) to select all, copy, cut or paste. The native window keeps its own clipboard until it closes. Exchange with the OS clipboard remains future work. The browser accepts a single line through its standard paste event. If the edited text would exceed 4,096 UTF-8 bytes, the field keeps its text and selection. Enter submits the result.
+
+The [replay test](../../tools/gui/native/tests/replay.rs) selects 🌙 with `key shift-left`, then runs `key cut`, `key home` and `key paste` to produce 🌙月光. Use `key select-all` and `key copy` to copy the result. Use test data for shared captures since the PNG includes the field.
+
 ## Remembering a preference
 
 Use a dedicated file per application with `--settings FILE`. The application sends a single request between begin and present. The last visible view stays in place. The reply carries OK (0), MISSING (1), DISABLED (2) or FAILED (3). A failed load returns the caller's fallback. A save must check status before reporting success.
+
+In [Studio](../../examples/gallery/studio.ceru), choose Night and press Save theme. Open the same settings file on the next run to see “Restored Night”. If the file is unreadable, Studio opens in Day mode and reports the problem. If a save fails, check the destination directory and file. You can keep using the preview.
 
 The host accepts a local JSON file with schema `cerune-settings-v1` and a values object. Up to 256 keys may contain 1–64 lower-case ASCII letters, digits, dots or hyphens, starting with a letter. Values are integers from 0 through 999999999. Use a trusted directory and a single writer. A sibling temporary file replaces a valid store after writing. An unrelated file is rejected. Store presentation preferences only. The trace omits names and values.
 

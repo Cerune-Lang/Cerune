@@ -31,24 +31,32 @@ impl Window {
 }
 
 #[allow(non_upper_case_globals)] // XKB key names match the protocol spelling.
-fn key_input(sym: xkbcommon::xkb::Keysym, shift: bool) -> Option<cerune_gui::Input> {
+fn key_input(sym: xkbcommon::xkb::Keysym, shift: bool, ctrl: bool) -> Option<cerune_gui::Input> {
     use cerune_gui::Input;
     use xkbcommon::xkb::{self, keysyms::*};
-    Some(match sym.raw() {
-        KEY_Tab => Input::Tab(shift),
-        KEY_ISO_Left_Tab => Input::Tab(true),
-        KEY_Return | KEY_KP_Enter => Input::Enter,
-        KEY_BackSpace => Input::Back,
-        KEY_space => Input::Space,
-        KEY_Delete => Input::Delete,
-        KEY_Home => Input::Home,
-        KEY_End => Input::End,
-        KEY_Page_Up => Input::Page(true),
-        KEY_Page_Down => Input::Page(false),
-        KEY_Left => Input::Arrow(1),
-        KEY_Up => Input::Arrow(2),
-        KEY_Right => Input::Arrow(3),
-        KEY_Down => Input::Arrow(4),
-        _ => Input::Char(char::from_u32(xkb::keysym_to_utf32(sym)).filter(|c| !c.is_control())?),
-    })
+    if ctrl {
+        return Input::shortcut(sym.key_char()?);
+    }
+    Some(
+        match sym.raw() {
+            KEY_Tab => Input::Tab(shift),
+            KEY_ISO_Left_Tab => Input::Tab(true),
+            KEY_Return | KEY_KP_Enter => Input::Enter,
+            KEY_BackSpace => Input::Back,
+            KEY_space => Input::Space,
+            KEY_Delete => Input::Delete,
+            KEY_Home => Input::Home,
+            KEY_End => Input::End,
+            KEY_Page_Up => Input::Page(true),
+            KEY_Page_Down => Input::Page(false),
+            KEY_Left => Input::Arrow(1),
+            KEY_Up => Input::Arrow(2),
+            KEY_Right => Input::Arrow(3),
+            KEY_Down => Input::Arrow(4),
+            _ => {
+                Input::Char(char::from_u32(xkb::keysym_to_utf32(sym)).filter(|c| !c.is_control())?)
+            }
+        }
+        .with_shift(shift),
+    )
 }
