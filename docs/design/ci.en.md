@@ -26,7 +26,9 @@ node scripts/check-ci-macos-coverage.cjs
 node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/ci-timing.test.cjs
 ```
 
-The required checks on `master` are `rust`, `ci-gate` and `Dependency Review`. The PR [distribution workflow](../../.github/workflows/release.yml) checks five compiler targets and two subprocess runtime targets. A release tag also triggers publication.
+The required checks on `master` are `rust`, `ci-gate` and `Dependency Review`. The PR [distribution workflow](../../.github/workflows/release.yml) checks five targets each for the compiler and GUI and two subprocess runtime targets. A release tag also triggers publication.
+
+GUI checks exercise the browser host, Weston and X11 on Linux, pixel buffers on Windows and a hidden AppKit window on macOS. The [archive checks](../distribution/compiler/README.en.md) replay Studio using the extracted GUI.
 
 ## Compare durations
 

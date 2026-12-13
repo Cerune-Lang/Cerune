@@ -2,23 +2,45 @@
 
 [日本語](README.md)
 
-| What you need | Start here |
+Choose a guide for the task at hand.
+
+| Task | Start here |
 | --- | --- |
-| Add a test or compare CI runs | [CI jobs and timing](design/ci.en.md) · [Contributing](../translations/CONTRIBUTING.en.md) |
-| v0.9.1 and later plans | [Candidate notes](distribution/v0.9.1-notes.en.md) · [Roadmap](design/language-roadmap.en.md) · [Progress in #472](https://github.com/Cerune-Lang/Cerune/issues/472) |
-| Graphics and input in v0.9.0 | [Release notes](distribution/v0.9.0-notes.en.md) · [Gallery](../examples/gallery/README.en.md) · [Checks](distribution/v0.9.0-readiness.en.md) |
-| Changes and examples in v0.8.0 | [Release notes](distribution/v0.8.0-notes.en.md) · [Register C functions](design/c-ffi.en.md) · [Bytes and cleanup](design/c-ffi-bytes.en.md) |
-| Changes and examples in v0.7.0 | [Release notes](distribution/v0.7.0-notes.en.md) |
-| Changes and verification records for v0.6.0 | [Release notes](distribution/v0.6.0-notes.en.md) · [Release criteria #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
-| Commands and syntax in the released compiler | [CLI](reference/cli.en.md) · [Language reference](reference/language.en.md) · [Runnable examples](../examples/README.en.md) |
-| How to create, test and distribute a project | [Worked counter example](design/project-core.en.md) · [v0.5.0 changes](distribution/v0.5.0-notes.en.md) |
-| Proposals and experiment results | [Experiment ideas](idea/idea-catalog.en.md) · [Verification experiments and results](../experiments/README.en.md) |
+| Write a program | [Language reference](reference/language.en.md) · [Examples by type and task](../examples/README.en.md) |
+| Choose a command | [CLI](reference/cli.en.md) |
+| Create and test an application | [Counter example, read permissions and tests](design/project-core.en.md) |
+| Draw and handle input | [GUI walkthrough](../examples/gui/README.en.md) · [Gallery](../examples/gallery/README.en.md) |
+| Contribute a change | [CI jobs and timing](design/ci.en.md) · [Contributing](../translations/CONTRIBUTING.en.md) |
+| Explore experiments | [Proposals](idea/idea-catalog.en.md) · [Experiments and results](../experiments/README.en.md) |
+
+## Build and distribution
+
+These guides cover building applications and distributing Cerune itself.
+
+- Applications · [Routes and artifacts](design/owned-routes.en.md) · [Build an executable and inspect the link record](design/native-build.en.md) · [Package requirements and SHA-256](design/native-release.en.md)
+- [Compiler and GUI archives and tests](distribution/compiler/README.en.md)
+- [Linking, distributing and testing the subprocess runtime](distribution/process-runtime/README.en.md)
+
+## Changes by version
+
+Select a version to read its release notes.
+
+| Version | Highlights and verification |
+| --- | --- |
+| [v0.9.1](distribution/v0.9.1-notes.en.md) | Release candidate. Linux and macOS GUI, input and rendering improvements · [Progress #472](https://github.com/Cerune-Lang/Cerune/issues/472) |
+| [v0.9.0](distribution/v0.9.0-notes.en.md) | Graphics and input · [Checks](distribution/v0.9.0-readiness.en.md) |
+| [v0.8.0](distribution/v0.8.0-notes.en.md) | Bytes and C functions · [Checks](distribution/v0.8.0-readiness.en.md) |
+| [v0.7.0](distribution/v0.7.0-notes.en.md) | Arrays, SQLite and TCP |
+| [v0.6.0](distribution/v0.6.0-notes.en.md) | Application distribution tests · [Release criteria #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
+| [v0.5.0](distribution/v0.5.0-notes.en.md) | Project management |
+| [v0.4.0](distribution/v0.4.0-notes.en.md) | Run a registered app by name |
+| [v0.3.0](distribution/v0.3.0-notes.en.md) | Record and compare execution traces |
+| [v0.2.0](distribution/v0.2.0-notes.en.md) | [Distribution tests](distribution/release-readiness.en.md) |
 
 ## Design
 
 ### Overview and development direction
 
-- [Project entries, source read permissions and tests](design/project-core.en.md)
 - [Compiler architecture](design/architecture.en.md)
 - [Roadmap](design/language-roadmap.en.md) · [Issue triage](design/issue-triage.en.md)
 - [Standard modules and external calls](design/runtime-roadmap.en.md) · [Compiler and verification](design/compiler-roadmap.en.md)
@@ -46,6 +68,7 @@
 - [Constants in array lengths](design/constant-array-lengths.en.md)
 - [Array iteration](design/array-iteration.en.md)
 - [Owned arrays](design/owned-arrays.en.md)
+- [Borrow a slice for a function call](design/slice-parameters.en.md)
 - [Dynamic strings and data](design/dynamic-data.en.md)
 - [Named product types](design/product-types.en.md)
 - [Product updates](design/product-updates.en.md)
@@ -86,15 +109,24 @@
 - [Versioned WAT input hosts](design/wat-input-host.en.md)
 - [Evaluating WAT input storage splitting and coalescing](design/wat-input-storage.en.md)
 - [Versioned WAT file hosts](design/wat-file-host.en.md)
+- [WAT database host](design/wat-database-host.en.md)
 - [Typed function calls from JS/TS](design/typed-host-calls.en.md)
 
-### Runtime, I/O, and subprocesses
+### Graphics and input
+
+- [Drawing commands, input events, settings and replay](design/gui.en.md)
+- [Compare individual and batched commands in Waves](design/waves-measurements.en.md)
+
+### Standard modules and external connections
 
 - [Standard I/O: execution, control, and observation (design)](design/standard-io.en.md)
 - [Actual stdin in CLI and generated C/LLVM/QBE](design/stdin-connections.en.md)
 - [Bounded UTF-8 line input](design/line-input.en.md)
 - [Virtual standard modules and origins](design/standard-modules.en.md)
 - [Limited file I/O](design/file-io.en.md)
+- [SQLite connections and transactions](design/sqlite.en.md)
+- [TCP clients and servers](design/tcp-client.en.md)
+- [Register C functions](design/c-ffi.en.md) · [Byte buffers and cleanup](design/c-ffi-bytes.en.md)
 - [Line-input retained capacity and memory limits](design/input-memory.en.md)
 - [Reducing spare capacity in completed input lines](design/input-compaction.en.md)
 - [Subprocess execution (common runtime and four executors)](design/subprocesses.en.md)
@@ -111,32 +143,6 @@
 - [Generated LLVM subprocess integration](design/subprocess-llvm.en.md)
 - [Generated QBE subprocess integration](design/subprocess-qbe.en.md)
 - [Native subprocess execution](design/subprocess-native.en.md)
-
-### Build and distribution
-
-- [Compiler packages and distribution tests](distribution/compiler/README.en.md)
-- [Linking, distributing and testing the subprocess runtime](distribution/process-runtime/README.en.md)
-
-- [v0.5.0 release notes and distribution targets](distribution/v0.5.0-notes.en.md)
-- [v0.4.0 release notes and distribution targets](distribution/v0.4.0-notes.en.md)
-- [v0.3.0 release notes and distribution targets](distribution/v0.3.0-notes.en.md)
-- [v0.2.0 distribution test record](distribution/release-readiness.en.md)
-- [v0.2.0 release notes](distribution/v0.2.0-notes.en.md)
-
-- [Owned routes and build / release](design/owned-routes.en.md)
-- [Native build: executable and generation/link records](design/native-build.en.md)
-- [Native release: distribution, runtime requirements and checksums](design/native-release.en.md)
-
-## Reference
-
-- [Language](reference/language.en.md)
-- [CLI](reference/cli.en.md)
-
-## Ideas
-
-- [Idea catalog](idea/idea-catalog.en.md)
-
-[Verification experiments](../experiments/README.en.md) are separate from ordinary Cerune execution examples.
 
 ## Documentation checks
 

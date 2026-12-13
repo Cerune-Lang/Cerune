@@ -197,16 +197,20 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 外部接続（v0.7.0） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPは登録名で接続・待受け・送受信。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
 | [描画と GUI](examples/gui/README.md) | 2D・3D 描画と入力。Windows・ブラウザに加え、[v0.9.1 候補](docs/distribution/v0.9.1-notes.ja.md)で Linux・macOS の表示を試せます |
-| [作品とソース](examples/gallery/README.md) | 粒子、波面、ゲーム、テーマ切替、CPU で描く 8K の惑星 |
 
 **計算の規則：** 暗黙の数値変換はありません。整数の桁あふれ、不正な整数除算、範囲外参照、正確な変換で値を保てない場合や、丸め後に範囲を超える場合は停止します。飽和を明示すると型の端へ収めます。浮動小数点計算には丸めがあります。
 
-**主な未実装・制限：**
+**失敗を値で受け取る**　`import "std:runtime" as rt;` で使える `rt::attempt` は[整数演算・シフト](examples/runtime_arithmetic.ceru)、[除算](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)・[スライス](examples/runtime_slice.ceru)の失敗理由と位置を返します。数値や[真偽値](examples/runtime_boolean.ceru)を返す式で使えます。
 
-- **言語機能：** `attempt` は[整数演算・シフト](examples/runtime_arithmetic.ceru)、[除算](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)・[スライス](examples/runtime_slice.ceru)の失敗理由と位置を返します。数値や[真偽値](examples/runtime_boolean.ceru)を返す式で使えます。
-- **ビルド・配布：** IR/VMの`build`・`release`（Nativeの実行ファイル構築・配布ディレクトリ作成には対応）。
+実行ファイルの作成には `build native`、配布用の梱包には `release native` を使います。IR・VM 向けの両コマンドは[開発計画](docs/design/owned-routes.ja.md)にあります。
 
 ## サンプルと開発
+
+[作品ギャラリー](examples/gallery/README.md)で粒子や波面、ゲーム、テーマ切替のソースと操作方法を紹介しています。描画結果を直接見るには、次の画像を開いてください。
+
+[錦鯉のアニメーション（APNG）](examples/gallery/images/koi-motion.png) · [交差する環（3D）](examples/gallery/images/armillary.png) · [Studio の画面](examples/gallery/images/studio.png) · [CPU で描いた惑星（8K PNG）](https://github.com/Cerune-Lang/Cerune/releases/download/v0.9.0/cerune-planet-8k.png)
+
+リポジトリのルートで次のコマンドを実行できます。
 
 | 操作 | コマンド |
 | --- | --- |

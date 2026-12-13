@@ -34,4 +34,4 @@ The [source_files example](../../examples/source_files/README.en.md) covers maxi
 
 ## Current module boundary
 
-Explicit imports, function/type visibility, and diagnostics for cycles, name conflicts, and private access are implemented. Loading alone executes no initialization. Package distribution, dynamic loading, and mutable globals remain unsupported. See the [module rules](modules.en.md).
+Explicit imports, function/type visibility, and diagnostics for cycles, name conflicts, and private access are implemented. Loading alone executes no initialization. See [project management](project-core.en.md) for packaging and retrieving libraries. Dynamic loading and mutable globals remain unsupported. See the [module rules](modules.en.md).

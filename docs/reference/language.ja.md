@@ -1040,6 +1040,20 @@ C・LLVM・QBE・WAT・Windows x86-64では整数を64ビットで保持し、�
 
 `convert`はキーワードではありません。`convert(value)`という通常の関数呼び出しや、変数を比較する`convert < limit`は引き続き使えます。`convert<型>(式)`の形は組み込みの変換で、同名のユーザー関数の定義によって意味は変わりません。ユーザー定義の型引数付き関数は`name::<型>(式)`の書式で呼び出します。
 
+## 標準モジュールを使う
+
+`import "std:gui" as gui;` と書くと、同梱の関数を `gui::button(1, "Add one")` のように呼び出せます。[Counter](../../examples/gui/counter.ceru) では、ボタンの番号 `1` を使って入力と処理を対応付けます。
+
+```text
+gui::begin → gui::button → gui::present     画面を送る
+                                  ↓
+        count を更新 ← gui::next_event     操作を受け取る
+```
+
+`gui::next_event()` が返した種別が `gui::ACTIVATE` で番号が `1` なら、カウンタを増やして次の画面を送ります。[実行方法](../../examples/gui/README.md)と[イベントの記録・再生](../design/gui.ja.md)を試せます。
+
+[標準モジュール一覧](../design/standard-modules.ja.md)には、描画、ファイル、子プロセス、SQLite、TCP などの読み込み名と、ソース位置を調べる方法があります。
+
 ## 出力
 
 `flush();`は標準出力の保留中の出力を接続先へ渡す組込み文です。引数・戻り値はなく、`flush`は予約語です。失敗した場合は後続処理を実行せず、操作とソース位置を診断します。画面描画や永続保存は保証しません。HIR・MIR・SSA・VMと全生成経路に対応し、操作は`flush.stdout`として観測できます。[契約と対応範囲](../design/standard-io.ja.md)、[実行例](../../examples/io_protocol/explicit_flush.ceru)を参照してください。

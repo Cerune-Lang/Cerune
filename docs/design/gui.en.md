@@ -28,7 +28,7 @@ Of the [options in issues #254–257](https://github.com/Cerune-Lang/Cerune/issu
 
 [2D](../../src/standard/draw.ceru) uses integer coordinates. In `compose(a, b)`, b acts first. Linear coefficients use 1000 for unit scale. A turn has 72 steps. Integer division truncates toward zero in both composition and application. Rotate original points at each step to avoid accumulating rounding errors.
 
-[3D](../../src/standard/draw_space.ceru) uses increasing z away from the camera. Clip lines and triangles at `near`, then offset the centre by `x * focal / z` to the right and `y * focal / z` down. Nonpositive near or focal values skip the primitive. Keep intermediate calculations within i64 and projected coordinates within ±1000000. Draw opaque faces far to near. Intersecting surfaces would need per-pixel depth testing.
+[3D](../../src/standard/draw_space.ceru) uses increasing z away from the camera. Clip lines and triangles at `near`, then offset the centre by `x * focal / z` to the right and `y * focal / z` down. Nonpositive near or focal values skip the primitive. Keep intermediate calculations within i64 and projected coordinates within ±1000000. Draw opaque faces far to near. Draw order alone cannot resolve intersecting surfaces. In the [Armillary](../../examples/gallery/print.ceru) still, the example computes the height of each surface at each sample and shades the nearest one.
 
 ## Windows and other displays
 

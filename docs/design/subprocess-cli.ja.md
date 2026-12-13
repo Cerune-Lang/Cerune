@@ -70,12 +70,12 @@ cerune run-vm app.ceru --process-config process.json
 - `--`以降は従来どおりプログラム引数です。そこにある`--process-config`を設定指定として解釈しません。既存の標準入出力・`--file-root`・呼出し深さ・領域上限と併用できます。
 - 型・操作・NodeId/Spanは[共通IRの契約](subprocess-execution.ja.md)を維持します。CLI初版はイベント履歴を保存しません。返却ReportとIRの出自は観測でき、Rust APIの読取り専用記録も維持します。
 
-## 検証と残る作業
+## 検証と実行時の設定
 
 [登録先を呼ぶexample](../../examples/process_execution/README.md)を、Windows/Linuxで同じ4実行器（`run-ir`別名も含む）から実行します。[CLIテスト](../../tests/process_cli/mod.rs)は引用符・空引数・日本語、環境・cwd、NUL・不正UTF-8を含む生バイト、非0終了、未登録・不存在、容量・時間超過と継続、既存入出力との併用、設定異常を検査します。任意の利用者プログラムを比較のため自動再実行しません。
 
 Linuxの実OSテストは`CERUNE_TEST_PROCESS_SUPERVISOR`で明示した検証用監督を必要とします。通常のテストではignoreされ、OS専用CIで`--include-ignored`を付けて必ず実行します。これはテスト設定であり、Cerune CLIはこの環境変数を読みません。
 
-Linux監督は現在Cargo exampleとして構築します。[生成C](subprocess-c.ja.md)は明示target・runtimeリンクと生成実行ファイル側の接続設定に対応しました。[NativeのASM・自前Object実行](subprocess-native.ja.md)も接続済みです。Native build/releaseの明示runtime archive指定・依存記録も実装済みです。監督の配布同梱、WATの実行操作は後続です。emit自体には接続JSONを渡しません。
+Linux では[配布パッケージ](../distribution/process-runtime/README.md)の `bin/cerune-process-supervisor` の絶対パスを設定 JSON の `linux_supervisor` に指定します。開発時は Cargo の example からも構築できます。[生成C](subprocess-c.ja.md)は明示target・runtimeリンクと生成実行ファイル側の接続設定に対応しました。[NativeのASM・自前Object実行](subprocess-native.ja.md)も接続済みです。Native build/releaseの明示runtime archive指定・依存記録も実装済みです。WAT は[参照ホスト](wat-process-host.ja.md)で実行できます。emit自体には接続JSONを渡しません。
 
 次の具体的な順序と互換性への影響は[生成経路の契約案](subprocess-generated.ja.md)にまとめています。

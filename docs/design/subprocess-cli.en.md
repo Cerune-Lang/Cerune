@@ -70,12 +70,12 @@ cerune run-vm app.ceru --process-config process.json
 - Tokens after `--` remain program arguments, including literal `--process-config`. Existing stdin/stdout, `--file-root`, call-depth, and storage limits remain usable together.
 - Preserve types, operations, and NodeId/Span from the [common IR contract](subprocess-execution.en.md). This initial CLI does not retain event history. Returned Reports and IR origins remain observable, as do read-only records through the Rust API.
 
-## Validation and remaining work
+## Checks and runtime configuration
 
 The [registered-target example](../../examples/process_execution/README.en.md) runs on Windows/Linux through all four executors, including the `run-ir` alias. [CLI tests](../../tests/process_cli/mod.rs) cover quoting, empty/Japanese arguments, environment/cwd, raw NUL/invalid-UTF-8 bytes, nonzero exit, missing/unregistered targets, capacity/time failures and continuation, combined existing I/O, and invalid configuration. Tests never automatically rerun arbitrary user programs for comparison.
 
 The Linux OS test requires an explicitly supplied verification supervisor through `CERUNE_TEST_PROCESS_SUPERVISOR`. It is ignored in ordinary tests and explicitly executed with `--include-ignored` in OS CI. This is a test setting: the Cerune CLI never reads that environment variable.
 
-The Linux supervisor is currently built as a Cargo example. [Generated C](subprocess-c.en.md) now uses explicit target/runtime linking and startup configuration in the generated executable. [Native ASM/direct Object execution](subprocess-native.en.md) is also connected. Native build/release also support explicit runtime archives and dependency records. Supervisor distribution and WAT operations remain future work. Configuration JSON is not passed to emit itself.
+On Linux, set `linux_supervisor` in the configuration JSON to the absolute path of `bin/cerune-process-supervisor` from the [runtime package](../distribution/process-runtime/README.en.md). Developers can also build it as a Cargo example. [Generated C](subprocess-c.en.md) now uses explicit target/runtime linking and startup configuration in the generated executable. [Native ASM/direct Object execution](subprocess-native.en.md) is also connected. Native build/release also support explicit runtime archives and dependency records. Use the [reference host](wat-process-host.en.md) to run WAT. Configuration JSON is not passed to emit itself.
 
 The [generated-route proposal](subprocess-generated.en.md) details the next steps and compatibility impact.

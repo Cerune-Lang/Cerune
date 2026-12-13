@@ -2,7 +2,7 @@
 
 [日本語](subprocess-values.ja.md)
 
-`import "std:process" as process;` provides request/result types. Execution uses separate `std:process::run` imports, connected to [common IR and four executors](subprocess-execution.en.md). [CLI registration](subprocess-cli.en.md) is also connected; generated execution follows.
+`import "std:process" as process;` provides request/result types. Execution uses separate `std:process::run` imports, connected to [common IR and four executors](subprocess-execution.en.md). [CLI registration](subprocess-cli.en.md) is also connected. [Generated C, LLVM, QBE and Native programs](subprocess-generated.en.md) link the shared runtime. WAT calls [host functions](wat-process-host.en.md).
 
 ## Types and retained information
 
@@ -61,4 +61,4 @@ C output prefixes source fields with `cerune_field_` and enum internals with a s
 cargo test --test modules process_types
 ```
 
-Fixed Report storage, Outcome, and request conversion are connected to [common IR and four executors](subprocess-execution.en.md). [CLI registration, limits, and supervisor paths](subprocess-cli.en.md) are also connected. Generated-route host contracts and distribution follow. Observation must not control execution; unsupported operations never become successful no-ops.
+Fixed Report storage, Outcome, and request conversion are connected to [common IR and four executors](subprocess-execution.en.md). [CLI registration, limits, and supervisor paths](subprocess-cli.en.md) are also connected. Observation must not control execution; unsupported operations never become successful no-ops.

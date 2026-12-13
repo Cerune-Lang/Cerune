@@ -15,10 +15,10 @@ Use `import "std:process" as types;` for types and `import "std:process::run" as
 | Each Rust executor | `run_with_processes(program, &mut Processes<B>, transfer_bytes)` explicitly supplies connection and capacity |
 | Generated C / [LLVM](subprocess-llvm.en.md) / [QBE](subprocess-qbe.en.md) | Windows/Linux execution with [explicit target and runtime linking](subprocess-c.en.md) |
 | [Native](subprocess-native.en.md) | ASM/direct Object execution and explicit-runtime build/release implemented |
-| WAT | Reject IR containing the execution module with a source diagnostic; existing type-only programs still emit |
-| Remaining generated execution, Linux supervisor distribution | Subsequent work |
+| [WAT](wat-process-host.en.md) | Eight host functions carry requests, output and termination results |
+| [Runtime packages](../distribution/process-runtime/README.en.md) | Static libraries for Windows and Linux x64, plus the Linux supervisor |
 
-Unused functions are retained and emitted. Separate imports preserve existing type-only generation without introducing implicit unused-function removal. Even an unused execution-module import requires a target/runtime link in C/LLVM/QBE and introduces an unsupported operation in the other generated routes.
+Import `std:process` for request and result types alone. Importing `std:process::run` includes the function in generated code even when unused. C, LLVM, QBE and Native then require a target and runtime link. WAT requires the host imports.
 
 Both modules are reserved virtual standard sources at contract version 1. The execution module imports the original types through normal resolution without duplication. Aliases and import order resolve to the same definitions. Standard dependencies perform no filesystem search and do not change user relative-import rules.
 
@@ -46,4 +46,4 @@ Observation remains read-only. Identical backend responses with zero/nonzero tra
 - [OS connections](../../experiments/subprocess/execution.rs): four executors send input to a registered fixture on Windows/Linux, comparing nonzero exit, bytes, and continuation. This dedicated comparison fixture runs four times; arbitrary user programs are not automatically replayed.
 - [Runnable example](../../examples/process_execution/README.en.md): receive missing configuration as a value and continue.
 
-[CLI registration, limits, and Linux supervisor paths](subprocess-cli.en.md) are connected. Staged runtime APIs, fixed Report, C ABI, [generated C](subprocess-c.en.md), [LLVM](subprocess-llvm.en.md), and [QBE](subprocess-qbe.en.md) are also implemented. Next follow the [generated-route sequence](subprocess-generated.en.md) for WAT and official runtime/supervisor distribution. Native build/release dependency inputs/records are also implemented.
+[CLI registration, limits, and Linux supervisor paths](subprocess-cli.en.md) are connected. Staged runtime APIs, fixed Report, C ABI, [generated C](subprocess-c.en.md), [LLVM](subprocess-llvm.en.md), and [QBE](subprocess-qbe.en.md) are also implemented. The [comparison table](subprocess-generated.en.md) includes WAT and runtime package checks. Native build/release dependency inputs/records are also implemented.

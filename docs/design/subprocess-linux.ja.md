@@ -2,7 +2,7 @@
 
 [English](subprocess-linux.en.md)
 
-共通runtimeへLinuxの実OS接続を追加しました。Rustの`Processes<Linux>`から利用できます。[標準モジュール・共通IR・4実行器](subprocess-execution.ja.md)と[CLI登録](subprocess-cli.ja.md)も接続しました。[生成Cの操作接続](subprocess-c.ja.md)も実装済みです。残る生成経路とLinux監督の配布同梱は後続です。 登録・OS上限はこの接続で検査します。検証用監督はCargo exampleとして別プロセスに構築します。
+共通runtimeへLinuxの実OS接続を追加しました。Rustの`Processes<Linux>`から利用できます。[標準モジュール・共通IR・4実行器](subprocess-execution.ja.md)と[CLI登録](subprocess-cli.ja.md)も接続しました。[生成Cの操作接続](subprocess-c.ja.md)も実装済みです。[全経路の接続方法](subprocess-generated.ja.md)と[ランタイムの配布内容](../distribution/process-runtime/README.md)を参照してください。登録・OS上限はこの接続で検査します。検証用監督はCargo exampleとして別プロセスに構築します。
 
 ## 責務と起動
 
@@ -65,7 +65,7 @@ events()とhas_unreclaimed_resources()は読取り専用です。reclaim(timeout
 
 監督を強制終了した場合、kernel内で停止した処理、管理groupを離れた子孫、外部のwaitやsignal操作、allocator失敗まで回収を保証しません。監督喪失後に身元を確認できない数値PGIDへ終了要求を送りません。
 
-## 検証と次の作業
+## 検証と監督プログラムの配布
 
 Linuxで次を実行します。出力先は未作成ディレクトリを指定します。
 
@@ -74,6 +74,6 @@ Linuxで次を実行します。出力先は未作成ディレクトリを指定
 
 24ケースで通常実行・引数と環境・NUL/CR/LF・同時転送・非0終了・容量超過・時間切れ・孫の回収・失敗後の継続・観測・取消しと明示回収を確認します。さらに、検証用の不正監督で版違い・起動中切断・READY後喪失・回収期限超過を検査します。不正監督は実対象を起動しません。hostのsubreaper・group・SIGCHLD・無関係な子の回収権・fdと、既定SIGPIPE・既存pending signalの維持も確認します。OSの通知順・操作番号は固定しません。
 
-[公開データ型](subprocess-values.ja.md)は追加済みです。[返却領域の起動前予約](subprocess-storage.ja.md)も追加しました。次は公開結果の固定形状と共通IRへの操作接続です。監督の本番binary、manifest、build/releaseへの同梱は配布作業で扱います。
+[公開データ型](subprocess-values.ja.md)は追加済みです。[返却領域の起動前予約](subprocess-storage.ja.md)も追加しました。[共通 IR と各実行経路](subprocess-execution.ja.md)で、公開型の各フィールドに結果を格納します。監督の実行ファイルと配布記録は[ランタイムの配布手順](../distribution/process-runtime/README.md)にあります。
 
 OS契約は[wait/waitid](https://man7.org/linux/man-pages/man2/waitpid.2.html)、[Unix socketとSCM_RIGHTS](https://man7.org/linux/man-pages/man7/unix.7.html)、[Linux closeの再試行禁止](https://man7.org/linux/man-pages/man2/close.2.html)を参照します。

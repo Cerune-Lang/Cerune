@@ -204,6 +204,8 @@ emit-qbeは実行用の区切り以後の引数を受け取りません。内部
 
 PR #182でNativeもmasterへ統合済みです。起動・OS文字列変換・snapshot・取得文字列の確保失敗をASM／Objectで比較し、停止前出力とarguments-v1を確認します。Object生成の[SASHIMI接続](native-encoder.ja.md)は言語の引数契約を変更しません。
 
-## 次の保存・再読込み
+## ファイルの保存・読取りと子プロセスの実行
 
-[限定ファイルI/Oの設計](file-io.ja.md)で、明示した作業範囲でのUTF-8全文読取りと新規保存を扱います。2026-11-01現在はstd:fs・共通IR・4実行器・Windows/Linux実接続・CLI接続指定を実装済みです。生成C・LLVM・QBEも実装済みです。WATの版付きhost接続も実装済みです。NativeのWindows/Linux実接続も実装済みです。Native成果物への接続契約記録も実装済みです。WATのWindows/Linux実OS参照hostも検証済みです。上書きは後続です。次は[子プロセスの契約案](subprocesses.ja.md)に沿って、終了状態・部分出力・失敗を値として回収し、呼出し元が処理を継続できる操作を設計します。子プロセスは未実装です。
+[ファイル入出力](file-io.ja.md)では、指定したディレクトリの中で UTF-8 テキストまたはバイト列を読み、新規ファイルへ保存できます。既存のファイルは保護されます。4 実行器、C、LLVM、QBE、Native、WAT の参照ホストで Windows・Linux の接続を確認しました。Native の成果物には接続条件も記録します。
+
+[子プロセス](subprocesses.ja.md)からは終了状態、部分出力、失敗を `Outcome` として受け取ります。[実行例](../../examples/process_execution/README.md)で、起動に失敗しても呼出し元が処理を続ける様子を確認できます。

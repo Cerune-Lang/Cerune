@@ -204,6 +204,8 @@ Internal helpers are not a stable embedding ABI. Integer parsing is implemented 
 
 PR #182 merged Native support into master. ASM/Object tests cover allocation failures during startup, OS conversion, snapshot capture and string retrieval, including prior output and arguments-v1. The [SASHIMI object connection](native-encoder.en.md) does not change argument semantics.
 
-## Next: saving and reloading
+## Saving and reading files and running subprocesses
 
-[Limited file I/O design](file-io.en.md) covers whole-file UTF-8 reads and new-file creation in an explicit working directory. As of 2026-11-01, std:fs, common IR, four executors, Windows/Linux connections, and CLI connection options are implemented. Generated C/LLVM/QBE are also implemented. WAT versioned host support is also implemented; Native Windows/Linux OS connections are also implemented. Native artifact connection records are also implemented. The Windows/Linux real-OS WAT reference host is also verified. Replacement remains future work. Next, the [subprocess contract proposal](subprocesses.en.md) covers termination status, partial output, and failure values so callers can continue. Subprocess execution remains unimplemented.
+[File I/O](file-io.en.md) reads UTF-8 text or bytes and creates new files in the specified directory. Existing files are protected. Windows and Linux checks cover the four executors, C, LLVM, QBE, Native and the WAT reference host. Native artifacts also record connection requirements.
+
+[Subprocesses](subprocesses.en.md) return termination status, partial output and failures in `Outcome`. The [examples](../../examples/process_execution/README.en.md) show the caller continuing after a failed launch.

@@ -15,10 +15,10 @@
 | Rustの各実行器 | `run_with_processes(program, &mut Processes<B>, transfer_bytes)`で接続・上限を明示 |
 | 生成C・[LLVM](subprocess-llvm.ja.md)・[QBE](subprocess-qbe.ja.md) | [明示targetとruntimeリンク](subprocess-c.ja.md)でWindows/Linuxの実行操作に対応 |
 | [Native](subprocess-native.ja.md) | ASM・自前Objectで実行可能。runtimeを明示するbuild/releaseも実装済み |
-| WAT | 実行モジュールを含むIRをソース位置付きで拒否。型だけの既存ソースは引き続き生成可能 |
-| 残る生成経路の実行・Linux監督の配布同梱 | 後続作業 |
+| [WAT](wat-process-host.ja.md) | 8 個のホスト関数で要求を渡し、出力と終了結果を取得する |
+| [配布パッケージ](../distribution/process-runtime/README.md) | Windows・Linux x64 用の静的ライブラリと Linux 用の監督プログラム |
 
-現在は未使用関数も保持・生成します。既存の型だけを使うソースを未対応扱いにせず、暗黙の未使用削除も追加しないため、型と実行のimportを分けました。実行モジュールをimportして呼ばない場合も、C・LLVM・QBEはtargetとruntimeリンクを要求し、他の生成経路は未対応操作を検出します。
+要求と結果の型だけを使う場合は `std:process` を読み込みます。`std:process::run` を読み込むと、未使用の関数も生成物に残ります。そのため `run` を呼ばないプログラムでも、C・LLVM・QBE・Native には対象の指定とランタイムのリンクが、WAT にはホスト関数が必要です。
 
 両モジュールは予約済みの仮想標準ソース・契約版1です。実行モジュールから型モジュールへのimportも通常の名前解決を使い、型を複製しません。別名・import順に依存せず同じ型定義へ解決します。標準モジュールの依存解決はファイル探索をせず、利用者の相対import規則も変えません。
 
@@ -46,4 +46,4 @@ MIR/SSAとVMは各経路に保持された型情報からReportの形状を検�
 - [実OS接続](../../experiments/subprocess/execution.rs)：Windows/Linuxで4実行器から明示登録したfixtureへ入力し、非0終了・生バイト・継続を比較。比較用fixtureを4回実行し、任意の利用者プログラムを自動で再実行しません。
 - [実行example](../../examples/process_execution/README.md)：未接続を値として受け取り継続。
 
-[CLI登録・上限・Linux監督パス](subprocess-cli.ja.md)を接続しました。共通runtimeの段階API・固定Report・C ABI・[生成C](subprocess-c.ja.md)・[LLVM](subprocess-llvm.ja.md)・[QBE](subprocess-qbe.ja.md)も実装済みです。次は[生成経路の順序](subprocess-generated.ja.md)に沿ってWATとruntime・監督の公式配布を揃えます。Native build/releaseの明示runtime指定・記録も実装済みです。
+[CLI登録・上限・Linux監督パス](subprocess-cli.ja.md)を接続しました。共通runtimeの段階API・固定Report・C ABI・[生成C](subprocess-c.ja.md)・[LLVM](subprocess-llvm.ja.md)・[QBE](subprocess-qbe.ja.md)も実装済みです。[生成経路の比較表](subprocess-generated.ja.md)に WAT と配布物の検証結果もあります。Native build/releaseの明示runtime指定・記録も実装済みです。

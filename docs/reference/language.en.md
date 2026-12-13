@@ -1038,6 +1038,20 @@ C, LLVM, QBE, WAT, and Windows x86-64 retain integer values in 64-bit storage an
 
 Functions and types cannot be defined with the built-in type names `bool`, `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `f32`, `f64`, or `string`; these are diagnosed at the definition. `convert` is not a keyword: ordinary calls such as `convert(value)` and comparisons such as `convert < limit` remain available. The `convert<type>(expression)` form is a built-in conversion whose meaning does not change when a user function named `convert` exists. User-defined generic functions use the call syntax `name::<type>(expression)`.
 
+## Using standard modules
+
+With `import "std:gui" as gui;`, call a bundled function as `gui::button(1, "Add one")`. [Counter](../../examples/gui/counter.ceru) uses the button ID `1` to identify the action.
+
+```text
+gui::begin → gui::button → gui::present     Send a frame
+                                  ↓
+        Update count ← gui::next_event     Read an event
+```
+
+When `gui::next_event()` returns `gui::ACTIVATE` with ID `1`, increment the counter and send the next frame. Try [running Counter](../../examples/gui/README.en.md) and [recording and replaying events](../design/gui.en.md).
+
+The [standard module guide](../design/standard-modules.en.md) lists import names for drawing, files, subprocesses, SQLite and TCP, and explains how to inspect source locations.
+
 ## Output
 
 `flush();` is a built-in statement that hands pending stdout output to its connection. It has no arguments or result, and `flush` is reserved. Failure stops subsequent execution and diagnoses the operation and source origin. It does not guarantee screen rendering or durable storage. HIR/MIR/SSA/VM and all generated routes support it; the operation is observable as `flush.stdout`. See the [contract and coverage](../design/standard-io.en.md) and [example](../../examples/io_protocol/explicit_flush.ceru).

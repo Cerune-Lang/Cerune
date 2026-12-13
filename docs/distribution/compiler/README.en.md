@@ -93,3 +93,14 @@ To change the Release workflow, edit cargo-dist configuration and run `dist gene
 ## Windows graphics in v0.9.0
 
 The [archive check](../../../scripts/package-gui.ps1) extracts a companion ZIP and uses the compiler built in the same workflow. It compares two Studio frames with observation on and off, then renders a 96×54 PNG with the offline program. [Instructions](../../../examples/gallery/README.en.md)
+
+## GUI packages for the v0.9.1 candidate
+
+The [archive checks](../../../.github/workflows/compiler-archive-smoke.yml) replay Studio using the extracted GUI and a compiler from the same run. They compare the day and night frames with observation on and off.
+
+| Target | Package and tests |
+| --- | --- |
+| Windows x64 | The [ZIP](../../../scripts/package-gui.ps1) includes `cerune-print`. The test also checks offline PNG rendering. |
+| Linux x64 and ARM64, macOS Intel and Apple Silicon | Check the [tar.gz](../../../scripts/package-gui-unix.py) SHA-256 and extracted files, then compare PNGs and saved settings without a display. |
+
+The [Studio walkthrough](../../../examples/gui/README.en.md) gives commands for each OS. [#472](https://github.com/Cerune-Lang/Cerune/issues/472) tracks checks that still require hardware.

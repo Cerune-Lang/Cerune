@@ -14,22 +14,23 @@ Ceruneは静的型付きの実験言語です。型・意味の決定と、実�
 | 実装済み | [SSA](mir-ssa.ja.md)の変換・直接実行・CLI／bundle・SSA→MIR／Native。有限例のLean検証も対応 |
 | 実装済み | x86-64 LIRの変換・表示・保存・構造検証。直接実行は保留（[設計](lir-observation.ja.md)） |
 | 設計済み・実装保留 | [定数畳み込みpass](ssa-constant-folding.ja.md)。最適化は暗黙に行わない |
-| 計画・未実装 | IR・VM・Nativeの[build / release](owned-routes.ja.md)。C等はemit-onlyとして整理 |
+| 実装済み | [`build native`](native-build.ja.md) で自前の Object を Clang でリンクし、[`release native`](native-release.ja.md) で実行ファイルと依存条件を梱包 |
+| 計画 | [IR・VM 向けの build / release](owned-routes.ja.md)。C・LLVM・QBE・WAT は生成物を外部ツールに渡す |
 
 ## 設計原則
 
-Ceruneは、洗練された実装と可観測性の両立を目指します。実装や変換が高度になっても、その境界と結果を観測可能に保ちます。
+たとえば、ソースの加算式がどの型で評価され、どの機械命令になったかを追えるようにします。
 
-具体的には、次の原則に従います。
+各段階で次の原則に従います。
 
 - 型に関する決定を目に見える予測可能なものにします。
 - バックエンドに依存しない意味は、バックエンドへのloweringより前に解決します。
-- バックエンド固有の決定は、明示的なlowering境界の内側で行います。
+- レジスタや関数の呼出し規約は、対象の CPU と OS に合わせてコードを生成するときに決めます。
 - emitterはCeruneの意味を再解釈せず、バックエンドIRを出力形式へ変換します。
 - 最適化を行う場合は、実験対象となる明示的で観測可能なパスとして導入します。
 - 生成する観測結果に、タイムスタンプやランダムな識別子などの偶発的な非決定性を含めません。
 
-Cerune v0.3は、数値変換を暗黙に挿入したり、観測に有用な変換を隠したりしません。
+数値の型を変える操作はソースに明記します。`emit-ir` で変換の種類と変換先の型を確認できます。
 
 ## コンパイラ構成
 
@@ -195,7 +196,7 @@ VMは実行エラーをbytecode命令番号で報告します。`run_vm`はそ�
 
 ### MIR: 明示的な実行手順
 
-`emit-mir <file> [-o <output.txt>]`は、型付き局所値・一時値、block・分岐、所有操作、元の出自を持つ非SSAのMIRを出力します。`Cerune MIR v0.1`は観測テキストであり、安定した配布形式やload可能なImageではありません。`run-mir`は同じ表現を独立実行する操作です。
+`emit-mir <file> [-o <output.txt>]` は、型付き局所値・一時値、block・分岐、所有操作、元の出自を持つ非SSAのMIRを出力します。`Cerune MIR v0.1`は観測テキストであり、安定した配布形式やload可能なImageではありません。`run-mir`は同じ表現を独立実行する操作です。 `emit-mir <file> --ssa` では元の MIR と SSA を順に表示します。
 
 ### 観測2: 出力成果物
 
@@ -203,12 +204,12 @@ VMは実行エラーをbytecode命令番号で報告します。`run_vm`はそ�
 
 | コマンド | 成果物 | 指定 |
 | --- | --- | --- |
-| `emit-c` | `.c` | `-o`で保存 |
+| `emit-c` | `.c` | `-o` で保存。子プロセスの実行には `--target` が必要 |
 | `emit-llvm` | `.ll` | `--target`、`--annotate-origins`、`-o` |
 | `emit-qbe` | `.ssa` | `--target`、`-o` |
 | `emit-wat` | `.wat` | `-o`で保存 |
-| `emit-asm` | `.s` | `--target`、`--annotate-origins`、`-o` |
-| `emit-obj` | `.o` / `.obj` | `--target`・`-o`必須。出自注釈も指定可 |
+| `emit-asm` | `.s` | `--ssa`、`--target`、`--annotate-origins`、`-o` |
+| `emit-obj` | `.o` / `.obj` | `--target`・`-o` 必須。`--ssa` と `--annotate-origins` は任意 |
 | `emit-bytecode` | `.cebc` | `-o`で保存 |
 
 各コマンドは`<file>`を入力に取ります。ターゲットが必須になる機能や省略時の扱いは[CLI](../reference/cli.ja.md)で定めます。個別の観測には`emit-*`を使います。[`observe`](observation-bundle.ja.md)は既存の観測結果を同一コンパイルのbundleへ保存する操作で、新しい意味表現や実行経路ではありません。
@@ -265,9 +266,9 @@ Tint*は、Ceruneのための視覚的な開発・観察環境です。
 
 ### Whitebase
 
-現在のWhitebaseは、組み込みのRust・C++・Assembly演算を実行・計測・比較します。Ceruneのソースや生成物を受け取り、外部コンパイラでビルドして実行する連携は未実装です。
+Whitebase には、Rust・C++・Assembly と Cerune の `f32`・`f64` の計算を比較する例があります。Cerune の VM、C、LLVM、QBE、Assembly、Native に対応する接続コードを Whitebase 側で管理しています。
 
-連携時は、出力された成果物を実験への入力として利用し、経路選択、ビルド、実行、計測、比較と、それらに影響する外部の選択の記録をWhitebase側が担当する方針です。以下は現在の実装図ではなく、連携時の責務を示します。
+次の図は、生成物を使う実験での役割を示します。Whitebase は測定する経路を選び、外部ツールやビルド条件を実験記録に残す方針です。
 
 ```text
 Cerune source
@@ -306,9 +307,9 @@ Ceruneの回帰テストは、型・診断・生成物・実行結果が言語�
 
 - バックエンド固有のRust IRを公開するシリアライズ形式
 - 個別`emit-*`やbundleとは別の、意味表現を重複定義する観測API
-- すべてのバックエンドへのSSAの強制（MIRのSSA化は将来の明示的な選択肢）
+- すべてのバックエンドへの SSA の強制（`run-mir` や Native 生成では `--ssa` で選択）
 - 暗黙の最適化
-- emit-only経路の外部コンパイラやランタイムの統括（Cerune-ownedのbuild計画とは区別）
+- C・LLVM・QBE・WAT の生成後に使う外部ツールの一括管理
 - Cerune内部でのベンチマークまたは性能測定
 
 将来の検討事項には次のものがあります。

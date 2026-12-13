@@ -22,7 +22,7 @@
 
 ## 共通runtimeの部分実装
 
-`runtime::process::Processes<B>`へ[進行中転送の状態管理](subprocess-transfers.ja.md)を接続しました。[試験用接続](../../src/runtime/process/tests.rs)で要求・起動・転送・期限・終了監視・後始末を検証しています。[Windows実OS Backend](subprocess-windows.ja.md)を接続しました。[Linux Backend](subprocess-linux.ja.md)も接続済みです。[std:processの公開データ型](subprocess-values.ja.md)を追加しました。[共通IRと4実行器](subprocess-execution.ja.md)を実装し、Rust APIから明示した接続を利用できます。[CLI登録](subprocess-cli.ja.md)も接続済みです。生成経路は後続です。
+`runtime::process::Processes<B>`へ[進行中転送の状態管理](subprocess-transfers.ja.md)を接続しました。[試験用接続](../../src/runtime/process/tests.rs)で要求・起動・転送・期限・終了監視・後始末を検証しています。[Windows実OS Backend](subprocess-windows.ja.md)を接続しました。[Linux Backend](subprocess-linux.ja.md)も接続済みです。[std:processの公開データ型](subprocess-values.ja.md)を追加しました。[共通IRと4実行器](subprocess-execution.ja.md)を実装し、Rust APIから明示した接続を利用できます。[CLI登録](subprocess-cli.ja.md)も接続済みです。[生成経路](subprocess-generated.ja.md)では C・LLVM・QBE・Native が共通ランタイムをリンクし、WAT が[ホスト関数](wat-process-host.ja.md)を呼びます。
 
 | 部品 | 現在の扱い |
 | --- | --- |
@@ -74,7 +74,7 @@ cargo test --lib runtime::process
 
 接続には引数件数・引数合計バイト数・stdin容量・出力容量・時間の上限も設定し、要求がそれを超えれば起動前に失敗値を返します。数値と検査順は共通runtimeの実装時に固定します。同期操作は1回ずつ扱い、並列起動APIは今回追加しません。
 
-公開型の入力と出力はバイト列です。不正UTF-8も子プログラムの出力として保存できます。文字列への明示変換は別の純粋な処理として検討し、勝手な置換文字への変換や出力の破棄はしません。実際の転送APIと文字列変換の公開範囲は、後続の確認事項です。
+公開型の入力と出力はバイト列です。不正UTF-8も子プログラムの出力として保存できます。文字列への明示変換は別の純粋な処理として検討し、勝手な置換文字への変換や出力の破棄はしません。[転送中の操作](subprocess-transfers.ja.md)は共通ランタイムが管理します。
 
 登録がない場合は未接続の失敗値を返します。PATH探索、呼出し元の現在ディレクトリ、親の環境変数全体を暗黙に使いません。登録時に必要な環境を明示し、環境変数名の大小文字等のOS差も検査します。実行対象の登録は許可・設定であり、実行ファイルの内容不変性や子プロセスのファイルアクセス制限を保証しません。`std:fs`の作業範囲を子プロセスのsandboxと見なさないでください。
 
@@ -149,7 +149,7 @@ Linuxは専用process group、WindowsはJob Objectを候補とします。Linux�
 | 4 | C・LLVM・QBE・WAT・Nativeと成果物契約を揃える | 対応表とhost互換性、非最適化/SSA、実行比較 |
 | 5 | 実行可能なexampleと日英説明を追加 | 出力回収、非0終了の分岐、失敗後に別処理を継続する例 |
 
-段階導入中は未対応経路を明記し、成功する空実装で代用しません。全経路の比較が揃うまで、共通機能として完了とはしません。今は未実装APIの`.ceru`を実行example一覧へ追加しません。
+[実行例](../../examples/process_execution/README.md)を各経路で動かし、子の終了結果と呼出し元が続けた処理を確認します。未対応の操作は診断の対象です。
 
 試験には次のケースを含めます。
 

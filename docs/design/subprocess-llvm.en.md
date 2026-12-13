@@ -49,7 +49,7 @@ Real-OS comparisons use dedicated fixtures and fresh output directories (#104). 
 
 ABI violations stop with an operation origin and status, instead of becoming recoverable subprocess outcomes. report/copy reads do not advance clocks, transfers, or disposal. Keep unoptimized request conversion, reservation, execution, and disposal visible. Do not add implicit archive discovery or linking.
 
-## Verified scope and remaining work
+## Verified scope
 
 Windows/Linux at -O0 and explicit additional -O2 checks cover seven calls, layouts, u64, request ownership, origins, raw bytes, nonzero exit, repeated positional reads, malformed inputs and duplicate operations, reservation failures, unregistered/missing children, output limits, timeout, and reuse after release. If real OS timeout cleanup leaves progress unknown, the probe checks that the connection stays disabled.
 
@@ -82,4 +82,4 @@ Subprocess operations require an explicit target. Programs with file operations 
 
 Request strings and argument tables are borrowed read-only with the same {ptr,i64} layout until prepare copies them. stdin u8 elements are converted from i64 storage to raw bytes and freed after prepare. Result bytes are read in 4096-byte chunks and widened into u8 element storage. These operations remain visible in emitted LLVM.
 
-[Generated QBE](subprocess-qbe.en.md) is also connected. Next are Native, WAT, and runtime distribution.
+Try the same request with [QBE](subprocess-qbe.en.md), [Native](subprocess-native.en.md) or [WAT](wat-process-host.en.md). The [runtime packages](../distribution/process-runtime/README.en.md) provide the static libraries for LLVM, QBE and Native.

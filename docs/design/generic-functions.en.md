@@ -19,7 +19,7 @@ print(first::<string, COUNT>(["日本語", "予備"]));
 | `::<string, COUNT>` | Supply every argument in declaration order; lengths accept unsuffixed positive integer literals, integer constant names, or enclosing length parameters |
 | `pub fn` | Ordinary function visibility; call with `alias::first::<T, N>(values)` |
 
-Type-argument inference/defaults, traits or constraint syntax, generic types and first-class functions are outside this increment. Lengths range from 1 to i64's maximum; using them in arrays also applies existing storage limits. Compute arbitrary length expressions in named constants rather than directly in generic arguments.
+Type-argument inference/defaults, traits or constraint syntax, and first-class functions remain unsupported. Cerune supports [generic enums](sum-types.en.md) and [recursive calls](recursion.en.md). Lengths range from 1 to i64's maximum; using them in arrays also applies existing storage limits. Compute arbitrary length expressions in named constants rather than directly in generic arguments.
 
 ## Type checking and value semantics
 

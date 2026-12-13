@@ -26,7 +26,9 @@ node scripts/check-ci-macos-coverage.cjs
 node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/ci-timing.test.cjs
 ```
 
-`master` の必須チェックは `rust`、`ci-gate`、`Dependency Review` です。PR の[配布試験](../../.github/workflows/release.yml)ではコンパイラ5対象と子プロセス用ランタイム2対象を確認します。正式タグで公開処理まで進みます。
+`master` の必須チェックは `rust`、`ci-gate`、`Dependency Review` です。PR の[配布試験](../../.github/workflows/release.yml)ではコンパイラと GUI 各5対象、子プロセス用ランタイム2対象を確認します。正式タグで公開処理まで進みます。
+
+GUI の変更は Linux のブラウザ用ホスト・Weston・X11、Windows の画素バッファ、macOS の非表示の AppKit ウィンドウで確認します。[アーカイブの試験](../distribution/compiler/README.md)では、展開した GUI で Studio の操作を再生します。
 
 ## 所要時間を比較する
 

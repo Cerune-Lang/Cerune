@@ -81,7 +81,7 @@ Preserve `process-runtime.a` or `process-runtime.lib` unchanged in `build/`, the
 
 `release.json` uses `cerune-native-release-v2` and `runtime-requirements.json` uses `cerune-native-requirements-v2`; both retain the same dependency record and `target-system-runtime+process-runtime-v1` policy. `libraries_bundled: true` describes the saved static archive; `system_libraries_bundled: false` excludes OS libraries. Direct executable dependencies are still inspected without execution.
 
-Distribution READMEs explain `--cerune-runtime-v1 --process-config <json> --`, Unconfigured without settings, combining a file root, and supplying a separate Linux supervisor. JSON, registered programs, environment values and the supervisor are not automatically bundled. Official supervisor distribution follows separately.
+Distribution READMEs explain `--cerune-runtime-v1 --process-config <json> --`, Unconfigured without settings, combining a file root, and supplying a separate Linux supervisor. JSON, registered programs, environment values and the supervisor are not automatically bundled. On Linux, set `linux_supervisor` in the configuration JSON to the absolute path of `bin/cerune-process-supervisor` from the [runtime package](../distribution/process-runtime/README.en.md).
 
 Windows/Linux tests build/release the existing subprocess example through baseline MIR and SSA, relocate the distribution and compare execution with four executors. They also cover deleting the original archive, rejecting changed records/archive bytes, and release/relocated execution without PATH.
 

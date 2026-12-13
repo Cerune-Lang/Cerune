@@ -49,7 +49,7 @@ WindowsではClangが指定したMSVC targetへMSVC環境の版を追記しま�
 
 ABI違反は操作位置と状態番号付きで停止し、回復可能な子プロセスの失敗値へ置換しません。report/copyによる読取りは時計・転送・解放を進めません。生成物には非最適化の要求変換・予約・実行・解放を残し、外部archiveの探索やリンクは暗黙に追加しません。
 
-## 検証済みの範囲と残件
+## 検証した範囲
 
 Windows/Linuxの-O0と明示的な追加検証の-O2で、7関数の呼出し、型配置、u64、要求の所有、出自、生バイト、非0終了、位置指定の反復読取り、不正入力・二重操作、予約失敗、未登録・起動失敗、出力上限、時間切れ、解放後の再利用を検査しました。実OSの時間切れ後に進行不明となった場合は、接続停止の維持を確認します。
 
@@ -83,4 +83,4 @@ target/process.exe --cerune-runtime-v1 --process-config process.json --
 
 要求の文字列・引数表は、同じ{ptr,i64}配置を使う読取り専用の値としてprepareへ渡します。prepareがコピーするまで有効に保ちます。stdinのu8要素はi64の格納領域から生バイトへ変換し、prepare後に一時領域を解放します。結果の生バイトは4096バイトずつ読み取り、u8の格納領域へ広げます。生成したLLVMにこの処理を残します。
 
-[生成QBE](subprocess-qbe.ja.md)も接続済みです。次はNativeへの接続、WAT、runtime配布です。
+同じ要求を [QBE](subprocess-qbe.ja.md)、[Native](subprocess-native.ja.md)、[WAT](wat-process-host.ja.md) でも試せます。[配布パッケージ](../distribution/process-runtime/README.md)には LLVM・QBE・Native でリンクする静的ライブラリが入っています。

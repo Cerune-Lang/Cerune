@@ -2,7 +2,7 @@
 
 [日本語](subprocess-windows.ja.md)
 
-The Windows OS connection implements the [common runtime](subprocesses.en.md) as Rust `Processes<Windows>`. [Standard modules, common IR, four executors](subprocess-execution.en.md), and [CLI registration](subprocess-cli.en.md) are also connected. [Generated C operations](subprocess-c.en.md) are also implemented. Remaining generated routes and Linux supervisor distribution follow later. This connection validates registration and OS limits.
+The Windows OS connection implements the [common runtime](subprocesses.en.md) as Rust `Processes<Windows>`. [Standard modules, common IR, four executors](subprocess-execution.en.md), and [CLI registration](subprocess-cli.en.md) are also connected. [Generated C operations](subprocess-c.en.md) are also implemented. See [generated routes](subprocess-generated.en.md) and [runtime packages](../distribution/process-runtime/README.en.md). This connection validates registration and OS limits.
 
 ## Implementation and responsibilities
 
@@ -60,12 +60,12 @@ Deadline expiry, unknown progress, or incomplete cleanup prevents common-runtime
 
 This exceptional retention avoids use-after-free; it is not automatic recovery or successful reclamation. Repeated retention consumes resources. Prefer common-runtime cleanup and explicit `reclaim` when necessary. Recovery is not guaranteed for Rust allocator failure, OS resource exhaustion, descendants leaving the managed scope, or arbitrary external interference.
 
-## Verification and next work
+## Verification and result handling
 
 Run `cargo run --example subprocess_windows_backend -- target/subprocess-windows-backend` with a new output directory to save JSONL. Nineteen cases verify argv/environment/origins, NUL/CR/LF, concurrent 128 KiB transfers, nonzero exits, exact-limit EOF, overflow, timeout, descendant reclamation, early close, continued execution after unregistered/missing targets, bounded observation, submission deadlines, and explicit reclamation. Separate OS runs can produce different notification order/operation identities; observation comparisons check results, output, and failure reasons.
 
 A unit test injects completion-query failure and verifies pending-buffer/final-owner retention. It intentionally retains about 4 KiB plus an event and related resources until the test process exits.
 
-The [Linux Backend](subprocess-linux.en.md) is integrated too. [Public data types](subprocess-values.en.md) are available. [Prelaunch result reservation](subprocess-storage.en.md) is also implemented. Next prepare the public result's fixed shape and connect the operation through common IR.
+The [Linux Backend](subprocess-linux.en.md) is integrated too. [Public data types](subprocess-values.en.md) are available. [Prelaunch result reservation](subprocess-storage.en.md) is also implemented. The [common IR and execution routes](subprocess-execution.en.md) populate the fields of the public result type.
 
 OS references: [CancelIoEx](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-cancelioex), [GetOverlappedResult](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getoverlappedresult), [ReadFile pipe behavior](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile), and [CompareStringOrdinal](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-comparestringordinal).

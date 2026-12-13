@@ -109,4 +109,4 @@ Direct and mutual recursion use independent call frames and owned values, with s
 
 Aggregate addresses visible in emitted artifacts have the same boundary. A Cerune program cannot extract or retain one as a value. A callee immediately copies an aggregate argument into its own storage, so the address does not become a path for modifying the caller's value.
 
-Future foreign functions or plugins must keep observation APIs separate from execution and mutation authority. Enabling observation alone must never alter call targets or generated artifacts.
+The operator registers [C functions](c-ffi.en.md) and their types with `--ffi-config`. Enabling observation preserves the call targets and generated code. The same rule applies to future plugins.

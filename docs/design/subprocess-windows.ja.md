@@ -2,7 +2,7 @@
 
 [English](subprocess-windows.en.md)
 
-[共通runtime](subprocesses.ja.md)へWindowsの実OS接続を追加しました。Rustの`Processes<Windows>`から利用できます。[標準モジュール・共通IR・4実行器](subprocess-execution.ja.md)と[CLI登録](subprocess-cli.ja.md)も接続しました。[生成Cの操作接続](subprocess-c.ja.md)も実装済みです。残る生成経路とLinux監督の配布同梱は後続です。 登録・OS上限はこの接続で検査します。
+[共通runtime](subprocesses.ja.md)へWindowsの実OS接続を追加しました。Rustの`Processes<Windows>`から利用できます。[標準モジュール・共通IR・4実行器](subprocess-execution.ja.md)と[CLI登録](subprocess-cli.ja.md)も接続しました。[生成Cの操作接続](subprocess-c.ja.md)も実装済みです。[全経路の接続方法](subprocess-generated.ja.md)と[ランタイムの配布内容](../distribution/process-runtime/README.md)を参照してください。登録・OS上限はこの接続で検査します。
 
 ## 実装と責務
 
@@ -60,12 +60,12 @@ pipe名は128bit乱数を含み、first-instance・owner/system向けACL・remot
 
 最後の方式はuse-after-freeを避けるための例外時の保持です。自動回復・成功回収ではなく、繰り返せば資源を消費します。通常は共通runtimeの後始末、必要なら明示`reclaim`を使います。Rust allocatorの失敗、OS資源枯渇、管理範囲を離れる子孫、任意の外部干渉まで回復を保証しません。
 
-## 検証と次の作業
+## 検証と結果の受け渡し
 
 `cargo run --example subprocess_windows_backend -- target/subprocess-windows-backend`で、未作成の出力先へJSONLを保存します。19ケースでargv・環境・出自、NUL/CR/LF、128 KiB同時転送、非0終了、上限ちょうどのEOF、容量超過、時間切れ、孫の回収、早期close、未登録/対象なし後の継続、観測上限、提出期限、明示回収を検査します。別々のOS実行では通知順・操作番号が変わり得るため、観測有無の比較は結果・出力・停止理由を対象にします。
 
 単体試験ではOS問合せ失敗を注入し、未完了bufferと最終所有者の保持も検査します。この試験は意図的に約4 KiBとevent等を試験process終了まで保持します。
 
-[Linux Backend](subprocess-linux.ja.md)も接続済みです。[公開データ型](subprocess-values.ja.md)は追加済みです。[返却領域の起動前予約](subprocess-storage.ja.md)も追加しました。次は公開結果の固定形状と共通IRへの操作接続です。
+[Linux Backend](subprocess-linux.ja.md)も接続済みです。[公開データ型](subprocess-values.ja.md)は追加済みです。[返却領域の起動前予約](subprocess-storage.ja.md)も追加しました。[共通 IR と各実行経路](subprocess-execution.ja.md)で、公開型の各フィールドに結果を格納します。
 
 参照するOS契約は[CancelIoEx](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-cancelioex)、[GetOverlappedResult](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getoverlappedresult)、[ReadFileのpipe規則](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile)、[CompareStringOrdinal](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-comparestringordinal)です。
