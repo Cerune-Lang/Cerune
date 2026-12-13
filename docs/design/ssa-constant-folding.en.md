@@ -1,110 +1,80 @@
-# First optimization pass: SSA constant folding
+# SSA constant folding
 
-[日本語](ssa-constant-folding.ja.md) · [SSA](mir-ssa.en.md) · [Issue #94](https://github.com/Cerune-Lang/Cerune/issues/94)
+[日本語](ssa-constant-folding.ja.md) · [SSA](mir-ssa.en.md) · [Observation files](observation-bundle.en.md) · [Issue #94](https://github.com/Cerune-Lang/Cerune/issues/94)
 
-## Status and choice
+## What changes
 
-**Design only. The optimization pass, pass-selection CLI, and optimized bundle are not implemented.** This change adds executable Cerune fixtures to establish baseline semantics. SSA construction and SSA→MIR remain representation changes without implicit optimization.
-
-Start with `ssa-const-fold-v1`: replace successful operations on known integer/bool values within one block by literals at the same instruction positions. Use typed known values and existing arithmetic rules, without inferring values from algebraic identities.
-
-The candidates differ in the preservation conditions they require.
-
-| Candidate | Required preservation | Order |
-| --- | --- | --- |
-| Constant folding | Typed ranges, operation success/failure, instruction position, failure origin | First; can preserve instruction counts, CFG, and IDs |
-| Copy propagation/removal | Dominance, loop re-execution, parallel transfer, mappings for removed instructions | Later; v1 retains copies |
-| Dead instruction elimination | Classify failures, output, allocation, and cleanup even when results are unused | Later; unused results alone do not justify deletion |
-| Branch/CFG simplification | Short-circuiting, reachability, edge arguments, records of removed blocks/origins | Later; keep branches even with constant conditions |
-
-The existing `const` feature requires frontend evaluation of constant expressions. This pass is optional optimization of already typed runtime IR; it must not turn runtime failures into compilation errors.
-
-## Initial transformation scope
-
-This is a limit on transformations, not on accepted language features. Valid SSA containing other operations remains accepted, preserving those operations.
-
-| Input | v1 behavior |
-| --- | --- |
-| Literals of all eight integer types and bool | Record block-local known values, retaining width and signedness |
-| Scalar Copy of a known value | Retain the instruction and record the destination's known value |
-| Integer addition, subtraction, multiplication | Replace only when both inputs are known and the operation succeeds in the same integer type |
-| Six integer comparisons and bool equality/inequality | Replace with a bool literal when both inputs are known |
-| Function parameters, block arguments, definitions from another block | Unknown; no propagation across joins, loops, or calls |
-| Unary operations, division/remainder, bit operations, conversions, floats | Retain operations; do not record their results as known in v1 |
-| Calls, output, strings, aggregates, residual slots, heap operations | Retain execution; do not evaluate their values or effects during optimization |
-
-Process each function's blocks once in instruction order, starting each block with an empty known-value table. Even a literal defined elsewhere is unknown in v1. Results do not depend on CFG traversal order or fixed-point iteration. Do not execute loops statically; perform only local substitutions valid on every block visit.
-
-Use the existing typed scalar values and `runtime::value::binary` rather than reimplementing IR/MIR/SSA arithmetic. Whitelist operations/types before evaluation and pass only integer/bool values. A language failure leaves the original instruction intact. Invalid types or other internal inconsistencies are pass errors, distinct from an operation that cannot be folded.
-
-## Preserved semantics and representation
-
-Preserve output bytes, return values, failure codes, NodeId/SourceId/Span, prior output, evaluation order, short-circuiting, ownership, and heap budgets. Leave float operations, NaNs, and negative zero untouched.
-
-The first pass has these constraints.
-
-- Replace only proven successful supported operations, in place.
-- Preserve instruction count/order, ValueId, original InstructionId, Origin, and type.
-- Retain constant input instructions and Copy; do not alter branches, edges, block arguments, or retained unreachable records.
-- Do not mutate input SSA or its non-SSA `original` MIR.
-- Leave known failing operations in place, retaining prior output and failing at the original location only if executed.
-
-This schematic is explanatory, not current output or finalized text syntax.
+The compiler knows both operands of `6 * 7` in [constant_candidates.ceru](../../examples/ir_stages/constant_candidates.ceru). Add `--pass ssa-const-fold-v1` to `--ssa` to replace the multiplication with a literal of the same type.
 
 ```text
-before: v0 = u8 6; v1 = u8 7; v2 = mul v0 v1 [mir-i2, origin=P]
-after:  v0 = u8 6; v1 = u8 7; v2 = u8 42    [mir-i2, origin=P]
+Before  mir-i2 v2 = binary.Multiply v0, v1 ; hir=#13 source=0 bytes=281..286
+After   mir-i2 v2 = 42                     ; hir=#13 source=0 bytes=281..286
 ```
 
-Keep `u8 255 + 1` as addition because it fails. Do not replace `x * 0` when x is unknown. Do not delete unused additions that may fail. Never evaluate the call in `false && would_overflow()` while optimizing; preserve the already lowered short-circuit CFG.
+The instruction, value ID and source location stay the same. The byte offsets above assume LF line endings. Choose a new output directory.
 
-The SSA validator currently requires input-MIR instruction count/ID/Origin correspondence. This pass can preserve that contract without weakening validation. Structural validity is not semantic preservation; execution comparisons and proofs remain separate obligations.
+```sh
+cerune run-mir examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1
+cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1 --lir --target x86_64-unknown-linux-gnu -o folded
+```
 
-## Observing the transformation
+The eight lines contain `42 / 18446744073709551615 / true / false / true / 4 / 10 / 7`. The second value is the u64 maximum. A call prints 4 before the sum prints 10. Short-circuiting skips a function that would overflow.
 
-Keep baseline MIR, constructed SSA, optimized SSA, and reconstructed MIR as separate snapshots; do not overwrite a single “current IR” file.
+## Eligible operations
+
+The [pass](../../src/mir/ssa/fold.rs) clones the validated SSA, starts with an empty table in each basic block and visits instructions once in order.
+
+| Instruction | Known value | Emitted instruction |
+| --- | --- | --- |
+| Integer literal of any of the eight widths and signs, or bool | Type and value | Original literal |
+| Copy of a known value | Source ID, type and value | Original copy |
+| Integer addition, subtraction, multiplication, six comparisons, bool equality and inequality | Result if both operands are known and evaluation succeeds | Result literal on success, original operation otherwise |
+| Parameters, definitions from other blocks and other operations | Unknown | Original instruction |
+
+The pass calls the executor's `runtime::value::binary`. In [constant_overflow.ceru](../../examples/runtime_failures/constant_overflow.ceru), `limit + 1` exceeds u8. Keeping the addition lets execution print 7 before it reports `integer-overflow` at the original expression. Validation checks types and references before and after the pass.
+
+The frontend evaluates source-level `const` expressions. This pass works on runtime expressions. Unary operators, division, remainder, bit operations, conversions, floating-point math, calls, strings, arrays, ownership and I/O retain their order.
+
+## Follow the transformation
 
 ```text
-HIR → baseline MIR ──────────────────────────→ baseline Native
-       └ SSA before → ssa-const-fold-v1 → SSA after → reconstructed MIR → Native
+HIR → baseline MIR ────────────────────────────→ baseline ASM
+            └→ SSA ┬→ MIR ─────────────────────→ SSA-derived ASM
+                   └→ ssa-const-fold-v1 → SSA → MIR → optimized ASM
 ```
 
-Use a small Rust API that borrows validated input and returns transformed SSA plus replacement records, without introducing a general pass manager. Store records structurally so text output and bundles share them. Concrete Rust types and public commands will be finalized during implementation.
+Version 5 of `observe` adds the following files to the baseline set. In `manifest.json`, `transformations` gives the order, name, options, input and output of each step. `artifact_inputs` identifies the input for each generated stage.
 
-Records contain the following information.
-
-| Record | Contents |
+| File | Contents |
 | --- | --- |
-| Pass | `ssa-const-fold-v1`, version, options, application order, input/output snapshots |
-| Replacement | Function, SSA block, original MIR block, original InstructionId, ValueId, type, single source origin |
-| Evidence | Original operation/operands, typed known values and the instruction/Copy chains establishing them, replacement literal |
-| Result | Replacement count; zero replacements still records an explicitly requested pass |
+| `program.folded.ssa.txt` | SSA after folding |
+| `program.folded.ssa-map.txt` | Correspondence with original MIR |
+| `program.fold.json` | Types, values, inputs and origins |
+| `program.folded.mir.txt` | MIR reconstructed from folded SSA |
+| `program.folded-map.txt` | SSA values and MIR locals |
+| `program.folded.lir.txt` | LIR with `--lir` |
+| `program.folded.origins.s` | Assembly from the optimized route |
 
-Complete retained instructions remain comparable in before/after snapshots. Unsupported operations, unknown operands, and operations retained due to language failure are not recorded as deleted instructions. Detailed non-application reason lists are a later consideration.
+The example replaces six operations. In `program.fold.json`, follow `inputs` from an entry with `replaced` set to true to its operands, copies and original literals in that block and function. Each entry records the original MIR block and instruction, type, NodeId, SourceId and byte span. Decimal strings preserve all u64 values. A selected pass with zero changes still has a name and count.
 
-The CLI must run only explicitly requested passes. `--ssa` alone must not optimize. Reject unknown pass names and unsupported routes rather than silently ignoring them. Do not add implicit repetitions or extra passes. Initially allow v1 once; define order and duplicate selection when multiple-pass support is introduced.
+The two flags work with `emit-mir`, `run-mir`, `emit-lir`, `emit-asm`, `emit-obj`, `observe` and `build native`. Each flag can occur once. Native builds retain `program.ssa.txt` and evidence, then derive `program.ssa-lowered.mir.txt` and later stages from the selected SSA. `release native` packages the build files and records the selected pass.
 
-An optimized bundle will use a new schema with before/after SSA, pass records, mappings, and MIR/ASM derived from that SSA, declaring each artifact's input in the manifest. Retain existing v1 (non-SSA) and v3 (SSA-only) behavior. Exact flags, filenames, and schema number remain undecided and are not added to today's CLI.
+## Tests and measurements
 
-## Executable fixtures and verification
+The Rust API `mir::ssa::fold::fold` borrows the input and returns the resulting SSA and evidence. `verify` recomputes the pass and checks values and origins. A second application keeps the same SSA and reports zero replacements. [Executor comparisons](../../tests/ssa_executor.rs) cover runnable examples, runtime failures and array and string budgets across HIR, MIR, SSA, reconstructed MIR and VM. [Native tests](../../tests/ssa_native.rs) exercise linked assembly and object files.
 
-The fixtures use current language features and establish a baseline; they do not yet produce optimized output.
+For the [Lean fixture](../../experiments/lean/ssa_fold.ceru), the proofs check completion and outcomes on all 256 inputs across both SSA snapshots, original MIR and reconstructed MIR. Inputs below 128 return the input plus 20. Other inputs overflow at the specified addition. Three mutations change the value, type and failure origin. Lean rejects all three. The proof covers this specific u8 function.
 
-| Fixture | Semantics checked | Baseline result |
-| --- | --- | --- |
-| [constant_candidates.ceru](../../examples/ir_stages/constant_candidates.ceru) | u8 multiplication, u64 maximum, comparisons, short-circuiting, outputting call order, loop updates | Eight lines: `42 / 18446744073709551615 / true / false / true / 4 / 10 / 7` |
-| [constant_overflow.ceru](../../examples/runtime_failures/constant_overflow.ceru) | Execute checked addition even for an unused result, preserving prior output and origin | Print `7`, then `integer-overflow` at `limit + 1`; never print 99 |
+```cerune
+mut total: i64 = 0;
+for (mut i: i64 = 0; i < 200000; i = i + 1) {
+    total = total + (13 * 5 + 7 * 9);
+}
+print(total);
+```
 
-Compare the baseline across HIR, MIR, SSA, reconstructed MIR, and VM, plus Native ASM/Object. Pass implementation adds these requirements.
+On Windows x64 we compared release builds of `run-mir --ssa` with and without the pass. After one warmup each, we alternated the order for seven pairs. Median process duration went from 256.95 ms to 228.63 ms. Median peak working set sampled every 3 ms went from 8,196 KiB to 8,272 KiB. Both printed 25600000. On shorter runs the cost of folding can outweigh the savings.
 
-1. Test boundaries of all eight integer types, large u64 multiplication, intermediate overflow, and bool comparisons.
-2. Check input immutability, determinism, IR idempotence, stable IDs/origins/order/edges, and replacement-record validation. An empty second replacement list is distinct from not running the pass.
-3. Compare examples, failure cases, and heap budgets across baseline MIR, SSA before/after, reconstructed MIR, VM, and Native. Confirm calls, floats, and ownership operations remain.
-4. Use the independent Lean SSA model to check concrete before/after examples and completion, initially including successful u8 addition and overflow; reject wrong types, values, and origins. Multiplication and other operations exceed today's Lean exporter, so extend it with explicit scope.
-5. Test unchanged CLI defaults, explicit pass recording, and distinct artifact inputs. Do not generalize execution comparisons or finite-fixture proofs to proofs of all types or the whole transformer.
+## Further work
 
-## Implementation units when resumed
-
-**Implementation is deferred.** Follow the [roadmap](language-roadmap.en.md) to prioritize language features, I/O, and completed artifacts. Retain this design and its baseline examples; optimization is not a prerequisite for new features.
-
-When resumed, implement the Rust pass API, replacement records, and tests first; then CLI/bundle and Native integration, followed by finite-fixture Lean checks. Treat instruction deletion, CFG simplification, and cross-block propagation as separate passes/versions. Completion requires tracing each substitution while keeping the original operations and branches observable.
+Copy removal needs checks for joins and loop transfers. Dead instruction removal needs checks for traps, allocations, releases and output. Branch simplification needs checks for short-circuiting and reachability. Each is a candidate for its own named pass and record.

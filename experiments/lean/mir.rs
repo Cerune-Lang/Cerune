@@ -134,13 +134,14 @@ pub fn operation<R>(
             right,
         } => format!(".less {} {}", index(left)?, index(right)?),
         Operation::Binary {
-            op: BinaryOp::Add,
+            op: op @ (BinaryOp::Add | BinaryOp::Multiply),
             left,
             right,
         } => {
-            let source = origin.source().ok_or("addition has no source origin")?;
+            let operation = if *op == BinaryOp::Add { "add" } else { "mul" };
+            let source = origin.source().ok_or("arithmetic has no source origin")?;
             format!(
-                ".add ⟨{}, {}, {}, {}⟩ {} {}",
+                ".{operation} ⟨{}, {}, {}, {}⟩ {} {}",
                 source.node_id.0,
                 source.span.source_id().index(),
                 source.span.start(),

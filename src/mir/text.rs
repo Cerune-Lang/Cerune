@@ -3,8 +3,16 @@ use super::*;
 use std::fmt::Write;
 
 pub fn emit(p: &Program) -> String {
-    let mut out = String::from(
-        "; Cerune MIR v0.1\n; non-SSA; no optimization; checked operations stop on failure\n; copy/load stores a value representation, never an implicit ownership copy\n",
+    render(p, "no optimization")
+}
+
+pub fn emit_folded(p: &Program) -> String {
+    render(p, "ssa-const-fold-v1")
+}
+
+fn render(p: &Program, optimization: &str) -> String {
+    let mut out = format!(
+        "; Cerune MIR v0.1\n; non-SSA; {optimization}; checked operations stop on failure\n; copy/load stores a value representation, never an implicit ownership copy\n",
     );
     writeln!(
         out,

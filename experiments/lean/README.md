@@ -190,3 +190,11 @@ cargo test --test lean_ssa -- --include-ignored
 観測資料は`target/lean-verification-test/ssa`に保存します。各ケースの`.ceru`、`.ceir`、元MIR、SSA、変換後MIR、両対応表、`Generated.lean`、`Verified.lean`、`Execute.lean`、拒否例、プロセス出力、toolchain版を比較できます。`Parallel`だけは自動生成SSAのbackedgeを等価な直接交換に変更したAPI例で、その変更をSSAと対応表で確認できます。
 
 対応・完了・追加仕様の定理は`decide`で証明し、kernel検査と`#print axioms`の完全一致（標準`propext`のみ）を要求します。`native_decide`や独自公理は使いません。Rust exporterと共有演算モデルは信頼部分として明記し、有限例の証明を一般の意味保存証明と区別します。詳しくは[SSA設計](../../docs/design/mir-ssa.ja.md#leanによる有限例の検証)を参照してください。
+
+## 定数畳み込みの前後を比較する
+
+[adjust](ssa_fold.ceru) では、u8 の加算と乗算を置換し、桁あふれする加算を残します。[追加の定理](SsaFoldProperties.lean)は全256入力で置換前後の SSA と結果を照合します。値・型・停止位置を変えた3例も検査します。
+
+```sh
+cargo test --test lean_ssa lean_checks_the_actual -- --ignored
+```

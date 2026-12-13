@@ -11,9 +11,11 @@ mod program_arguments;
 #[path = "project/commands.rs"]
 mod project;
 mod project_cli;
+mod ssa_cli;
 mod tcp_cli;
 mod tool_process;
 mod trace_cli;
+use ssa_cli::{SsaMode, parse_ssa_option};
 
 use cerune_lang::{diagnostic::Diagnostic, modules::Compilation};
 use std::{env, fs, path::PathBuf, process};
@@ -175,10 +177,15 @@ fn run() -> Result<(), String> {
                 cerune_lang::mir::lower(&hir).map_err(|e| e.diagnostic()),
                 &source,
             )?;
-            let text = if ssa {
-                let ssa = ssa_for(&mir, &source)?;
+            let text = if ssa.enabled() {
+                let program = ssa.select(ssa_for(&mir, &source)?, &source)?;
                 render_compilation_result(
-                    cerune_lang::mir::ssa::text::emit(&ssa).map_err(|e| e.diagnostic()),
+                    (if ssa == SsaMode::Fold {
+                        cerune_lang::mir::ssa::text::emit_folded(&program)
+                    } else {
+                        cerune_lang::mir::ssa::text::emit(&program)
+                    })
+                    .map_err(|e| e.diagnostic()),
                     &source,
                 )?
             } else {
@@ -463,11 +470,20 @@ fn run() -> Result<(), String> {
                 None => Entry::File(required_path(args.next(), "missing input file")?),
             };
             let rest: Vec<_> = args.collect();
+            let mut mode = SsaMode::Plain;
             let (rest, route) = match &entry {
                 Entry::Project(app) => (rest, app.route),
                 Entry::File(_) if command == "run-mir" => {
                     let (rest, ssa) = parse_ssa_option(rest)?;
-                    (rest, if ssa { Route::Ssa } else { Route::Mir })
+                    mode = ssa;
+                    (
+                        rest,
+                        if ssa.enabled() {
+                            Route::Ssa
+                        } else {
+                            Route::Mir
+                        },
+                    )
                 }
                 Entry::File(_) if command == "run-vm" => (rest, Route::Vm),
                 Entry::File(_) => (rest, Route::Hir),
@@ -586,7 +602,7 @@ fn run() -> Result<(), String> {
                     &source,
                 )?;
                 if route == Route::Ssa {
-                    let ssa = ssa_for(&mir, &source)?;
+                    let ssa = mode.select(ssa_for(&mir, &source)?, &source)?;
                     let (outcome, recorded) = cerune_lang::ssa_executor::run_with_resources(
                         &ssa,
                         &mut stdin,
@@ -750,14 +766,14 @@ fn render_compilation_result<T>(
 fn native_mir_for(
     source: &Compilation,
     hir: &cerune_lang::ir::Program,
-    ssa: bool,
+    ssa: SsaMode,
 ) -> Result<cerune_lang::mir::Program, String> {
     let mir = render_compilation_result(
         cerune_lang::mir::lower(hir).map_err(|e| e.diagnostic()),
         source,
     )?;
-    if ssa {
-        let ssa = ssa_for(&mir, source)?;
+    if ssa.enabled() {
+        let ssa = ssa.select(ssa_for(&mir, source)?, source)?;
         Ok(render_compilation_result(
             cerune_lang::mir::ssa::lower(&ssa).map_err(|e| e.diagnostic()),
             source,
@@ -778,10 +794,6 @@ fn ssa_for(
     )
 }
 
-// --ssaを受け付ける経路だけが使います。ほかのオプションの値は解釈しません。
-fn parse_ssa_option(args: Vec<String>) -> Result<(Vec<String>, bool), String> {
-    parse_flag(args, "--ssa")
-}
 fn parse_flag(args: Vec<String>, flag: &str) -> Result<(Vec<String>, bool), String> {
     let mut rest = Vec::new();
     let mut present = false;
@@ -1011,6 +1023,7 @@ fn print_help() {
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
          run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\
          --ssa: explicit scalar SSA construction for emit-mir / run-mir / emit-lir / emit-asm / emit-obj / observe; no optimization.\n\
+         --pass ssa-const-fold-v1: fold local integer and boolean expressions with --ssa, including build native.\n\
          run commands / emit-llvm / emit-qbe / emit-wat / emit-lir / emit-asm / emit-obj: --argument-count-limit <count> / --argument-byte-limit <bytes>; defaults: 4096 / 1048576.\n\
          First -- separates all program arguments from Cerune options.\n\
          Default: 67108864 bytes per heap; compile-time string budget is independent.\n",

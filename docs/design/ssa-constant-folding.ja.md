@@ -1,110 +1,80 @@
-# 最初の最適化pass：SSAの定数畳み込み
+# SSA の定数畳み込み
 
-[English](ssa-constant-folding.en.md) · [SSA](mir-ssa.ja.md) · [Issue #94](https://github.com/Cerune-Lang/Cerune/issues/94)
+[English](ssa-constant-folding.en.md) · [SSA](mir-ssa.ja.md) · [観測ファイル](observation-bundle.ja.md) · [Issue #94](https://github.com/Cerune-Lang/Cerune/issues/94)
 
-## 状態と選択
+## 何が変わるか
 
-**設計段階です。最適化pass・pass指定CLI・最適化付きbundleは未実装です。** この変更では確認用のCerune例を追加し、既存経路で最適化前の意味を確かめます。SSA化とSSA→MIRは引き続き表現変換であり、最適化を暗黙に行いません。
-
-最初は、同じブロック内で定数と確定した整数・真偽値の演算を、同じ位置のliteralへ置き換える `ssa-const-fold-v1` を実装する方針です。式の形から値を推測せず、型付きの既知値と既存の演算規則を使います。
-
-候補を次の観点で比較しました。
-
-| 候補 | 必要な保存条件 | 順序 |
-| --- | --- | --- |
-| 定数畳み込み | 型ごとの値域、演算の成否、元の命令位置と停止出自 | 最初。命令数・CFG・IDを維持できる |
-| copy伝播・除去 | 支配、loopでの再実行、並列受渡し、除去命令の対応 | 後続。最初のpassではcopy自体を残す |
-| 未使用命令の除去 | 未使用でも停止・出力・確保・解放が起きる操作の分類 | 後続。値の未使用だけを根拠に削除しない |
-| 分岐・CFGの簡約 | 短絡、到達性、辺の引数、除去blockと出自の記録 | 後続。定数条件でも分岐を残す |
-
-既存の `const` はfrontendで要求された定数式を評価する言語機能です。このpassは型・意味が確定した実行時IRへの任意の最適化であり、実行時の失敗をコンパイルエラーへ変更しません。
-
-## 最初に変えるもの
-
-適用範囲は言語の制限ではありません。対象外の操作を含む有効なSSAも受け取り、その操作をそのまま残します。
-
-| 入力 | v1の扱い |
-| --- | --- |
-| 全8整数型・boolのliteral | ブロック内の既知値として登録。幅と符号を保持 |
-| 既知値のscalar Copy | 命令を残し、行き先にも同じ既知値を記録 |
-| 整数の加算・減算・乗算 | 両辺が既知で、同じ整数型として成功するときだけliteralへ置換 |
-| 整数の6比較、boolの等値・非等値 | 両辺が既知なら結果のbool literalへ置換 |
-| 関数引数・block引数・別blockの定義 | 未知として扱う。合流・loop・呼出し間の定数伝播はしない |
-| 単項演算、除算・剰余、bit演算、数値変換、float | 演算を残す。v1では結果を既知値にしない |
-| call・出力・文字列・複合値・残存slot・heap操作 | そのまま実行する。値や効果を最適化中に評価しない |
-
-各関数の各blockについて、空の既知値表から命令順に一度だけ処理します。値がブロックの外で定義されていれば、その値がliteralでもv1では未知です。CFGの巡回順や不動点計算を結果の条件にしません。loopを静的に実行せず、blockを訪れるたびに成り立つ局所的な置換だけを行います。
-
-演算は `runtime::value::binary` の既存の型付きscalar値を通して評価する方針です。IR・MIR・SSAの演算規則を再実装しません。許可する演算・型を先に絞り、整数とbool以外の値を渡しません。演算が言語上の失敗を返したら元命令を保ちます。不正な型など処理系内部の不整合はpassのエラーとして報告し、「畳み込めなかった」と同一視しません。
-
-## 保持する意味と表現
-
-正常終了時の出力バイト・戻り値、失敗コード・NodeId／SourceId／Span・停止前出力、評価順・短絡・所有・heap予算を保持します。floatの演算、NaN、負のゼロには触れません。
-
-最初のpassには次の制約を置きます。
-
-- 成功が確定した対象演算だけを、その場のliteralへ置換する。
-- 命令数・命令順・ValueId・元InstructionId・Origin・型を維持する。
-- 定数の入力命令・Copyも削除しない。分岐・辺・block引数・未到達記録を変更しない。
-- 入力SSAと、その `original` にある非SSA MIRを変更しない。
-- 対象演算でも失敗が分かる場合は元命令を残す。先行出力を消さず、実行された場合だけ元の位置で停止する。
-
-次は説明用の略記です。現在の生成物や確定したテキスト文法ではありません。
+[constant_candidates.ceru](../../examples/ir_stages/constant_candidates.ceru) の `6 * 7` は、実行前に両辺の値が分かります。`--ssa` に `--pass ssa-const-fold-v1` を加えると、コンパイラが乗算を同じ型の定数に置き換えます。
 
 ```text
-before: v0 = u8 6; v1 = u8 7; v2 = mul v0 v1 [mir-i2, origin=P]
-after:  v0 = u8 6; v1 = u8 7; v2 = u8 42    [mir-i2, origin=P]
+前  mir-i2 v2 = binary.Multiply v0, v1 ; hir=#13 source=0 bytes=281..286
+後  mir-i2 v2 = 42                     ; hir=#13 source=0 bytes=281..286
 ```
 
-`u8 255 + 1` は成功しないため加算のままです。`x * 0` のxが未知なら置換しません。結果が未使用の加算も停止し得るため削除しません。`false && would_overflow()` の呼出しを最適化中に実行せず、生成済みの短絡CFGを保ちます。
+命令番号、値番号、元の式の位置が共通です。バイト位置は LF で保存した場合の値です。出力先には新しいディレクトリを指定します。
 
-現在のSSA検証器は、入力MIRとの命令数・ID・Originの対応を要求します。このv1はその制約を保てるため、最適化のために検証器を弱める必要はありません。ただし構造検証の成功は意味保存の証明ではなく、以下の実行比較・証明を別に要求します。
+```sh
+cerune run-mir examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1
+cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1 --lir --target x86_64-unknown-linux-gnu -o folded
+```
 
-## 変換過程の観測
+8行の出力は順に `42 / 18446744073709551615 / true / false / true / 4 / 10 / 7` です。2行目は u64 の最大値です。6行目の 4 は関数呼出しによる出力で、その後に加算の結果 10 が続きます。短絡で飛び越える関数には桁あふれする式があります。
 
-非最適化MIR、SSA変換直後、pass適用後、SSAから戻したMIRを別々に持ちます。同じファイルを「現在のIR」として上書きしません。
+## 計算できる式
+
+[実装](../../src/mir/ssa/fold.rs)は検証済みの SSA を複製し、各関数の基本ブロックに入るたびに空の表を用意します。命令を順に一度読み、次のように処理します。
+
+| 命令 | 表に記録するもの | 生成する命令 |
+| --- | --- | --- |
+| 8種類の整数型と bool の定数 | 型と値 | 元の定数 |
+| 既知の値のコピー | コピー元の番号、型と値 | 元のコピー |
+| 整数の加減乗算と6種類の比較、bool の等値・非等値比較 | 両辺が表にあり計算が成功した場合の結果 | 成功なら定数、それ以外は元の演算 |
+| 引数、他のブロックから来た値、その他の操作 | 未知 | 元の命令 |
+
+算術には実行器と同じ `runtime::value::binary` を使います。[constant_overflow.ceru](../../examples/runtime_failures/constant_overflow.ceru) の `limit + 1` は u8 の範囲を超えるため、加算を残します。実行すると 7 を出力し、その式で `integer-overflow` が発生します。型や参照先が壊れた SSA は変換前後の検査で拒否します。
+
+言語の `const` はフロントエンドで評価します。今回の指定は実行時の式に作用します。単項演算、除算、剰余、ビット演算、型変換、浮動小数点演算、関数呼出し、文字列・配列・所有・入出力の操作は元の順序で残ります。
+
+## 変換を追う
 
 ```text
-HIR → 基準MIR ───────────────────────────→ 基準Native
-       └ SSA前 → ssa-const-fold-v1 → SSA後 → 変換後MIR → Native
+HIR → 元の MIR ───────────────────────────→ 基準の ASM
+         └→ SSA ┬→ MIR ──────────────────→ SSA 経由の ASM
+                └→ ssa-const-fold-v1 → SSA → MIR → 最適化後の ASM
 ```
 
-passのAPIは、検証済み入力を借用し、変換後SSAと置換記録を返す小さな構成を基本とします。最初から汎用のpass managerを導入しません。記録はテキストだけでなく構造化して持ち、表示とbundleが同じ記録を利用します。具体的なRust型・公開コマンドは実装時に確定します。
+`observe` の v5 では、従来のファイルに次の記録を追加します。`manifest.json` の `transformations` に実行順、名前、設定、入力と出力があり、`artifact_inputs` から各段階の入力を引けます。
 
-記録には次を含めます。
-
-| 記録 | 内容 |
+| ファイル | 内容 |
 | --- | --- |
-| pass | 名前 `ssa-const-fold-v1`、版、オプション、適用順、入力／出力snapshot |
-| 置換 | 関数、SSA block、元MIR block、元InstructionId、ValueId、型、単一の停止出自 |
-| 根拠 | 元操作とoperand番号、既知値の型・値・その値を得た命令／Copyの列、置換後literal |
-| 結果 | 置換数。0件でも「指定されたが変更なし」としてpassを記録 |
+| `program.folded.ssa.txt` | 置換後の SSA |
+| `program.folded.ssa-map.txt` | 元の MIR との対応 |
+| `program.fold.json` | 定数の型、値、入力と出自 |
+| `program.folded.mir.txt` | 置換した SSA を戻した MIR |
+| `program.folded-map.txt` | SSA の値と MIR の局所変数の対応 |
+| `program.folded.lir.txt` | `--lir` を指定した場合の LIR |
+| `program.folded.origins.s` | 最適化した経路のアセンブリ |
 
-保持する全命令は前後snapshotから比較できます。v1で省略した演算、未知のoperand、言語上の失敗により置換しなかった操作を、削除された命令として記録しません。詳細な非適用理由一覧は後続で検討します。
+実例では6件を置換します。`program.fold.json` の `replaced` が true の行から `inputs` をたどると、同じ関数・ブロック内の定数とコピー元に戻れます。元の MIR ブロック、命令、型、NodeId、SourceId とバイト範囲も確認できます。整数値は u64 を正確に読めるよう10進文字列です。置換が0件でも指定した処理と件数が残ります。
 
-CLIは明示したpassだけを実行し、`--ssa` 単独では最適化しない方針です。未知のpass名や未対応の経路は診断し、黙って無視しません。暗黙の繰返しや追加passは入れません。最初のCLIではv1を一度だけ選べる形とし、複数passの順序・重複指定の扱いは拡張時に定義します。
+`emit-mir`、`run-mir`、`emit-lir`、`emit-asm`、`emit-obj`、`observe`、`build native` でこの組合せを使えます。指定は各1回です。Native ビルドでは `program.ssa.txt` と置換の記録を残し、`program.ssa-lowered.mir.txt` 以降は指定した SSA から生成します。`release native` はビルドのファイルと指定をそのまま梱包します。
 
-bundleの最適化指定時は新しいschemaで、SSA前後・pass記録・対応表・そのSSAから得たMIR／ASMを追加し、各成果物の入力をmanifestに明示します。従来のv1（非SSA）とv3（SSAのみ）は維持します。具体的なフラグ名・ファイル名・schema番号は未確定で、現行CLIには追加しません。
+## 検証と実測
 
-## 実行例と検証条件
+Rust API の `mir::ssa::fold::fold` は入力を借り、変換後の SSA と根拠を返します。`verify` は入力から再計算し、出自や値を含めて照合します。再適用時は同じ SSA で置換0件です。[実行器の比較](../../tests/ssa_executor.rs)では、実行可能な作例、異常終了、配列・文字列の使用上限について、元の MIR、SSA、変換後の MIR、HIR と VM の出力や停止を比べます。[Native 試験](../../tests/ssa_native.rs)では ASM と Object から作った実行ファイルも調べます。
 
-確認用の例は現在の言語機能だけで実行できます。まだ最適化後の出力を生成する例ではありません。
+[Lean の例](../../experiments/lean/ssa_fold.ceru)では、全256入力について変換前後の SSA、元の MIR、変換後の MIR の完了と結果を確認します。128未満は入力に20を足した値、128以上は指定した加算位置での桁あふれです。値・型・停止位置を変えた3例を拒否することも確認します。証明対象はこの u8 関数です。
 
-| 例 | 確認する意味 | 基準結果 |
-| --- | --- | --- |
-| [constant_candidates.ceru](../../examples/ir_stages/constant_candidates.ceru) | u8の乗算、u64最大値、定数比較、短絡、出力する関数の順番、loopの更新 | `42 / 18446744073709551615 / true / false / true / 4 / 10 / 7`の8行 |
-| [constant_overflow.ceru](../../examples/runtime_failures/constant_overflow.ceru) | 未使用結果でもchecked加算を実行し、先行出力と停止出自を保つ | `7`の後に `limit + 1` で `integer-overflow`。99は出力しない |
+```cerune
+mut total: i64 = 0;
+for (mut i: i64 = 0; i < 200000; i = i + 1) {
+    total = total + (13 * 5 + 7 * 9);
+}
+print(total);
+```
 
-現在の基準はIR・MIR・SSA・SSAから戻したMIR・VMで比較し、NativeのASM／Objectとも照合します。最適化の実装時には次の条件を追加します。
+Windows x64 のリリースビルドで `run-mir --ssa` と定数畳み込みを比較しました。各1回の予備実行後、順番を交互に入れ替えて各7回測りました。起動から終了までの中央値は 256.95 ms → 228.63 ms、3 ms ごとに取得したピークワーキングセットの中央値は 8,196 KiB → 8,272 KiB でした。両方とも出力は 25600000 です。繰返し回数が少ない場合は変換の時間が上回ることがあります。
 
-1. 全8整数型の境界、u64の大きな乗算、中間値のoverflow、bool比較を単体で検査する。
-2. 入力不変、決定性、二度適用しても同じIRであること、ID・Origin・命令順・辺の不変、置換記録の再検査を行う。二度目の置換記録が0件になることと、pass自体の未実行は区別する。
-3. 既存example・失敗例・heap予算を、元MIR／SSA前後／変換後MIR／VM／Nativeで比較する。call・float・所有操作が残ることも確認する。
-4. Leanの独立したSSAモデルで具体例のpass前後と完了を検証する。少なくともu8の成功加算・overflowを含め、型・値・出自の誤った置換を拒否する。現在のLean exporterは乗算等に未対応なので、対象を明記して拡張する。
-5. CLI／bundleでは既定出力の不変、明示passの記録、生成物の入力の区別を検査する。実行比較と有限例の証明を、全型・全変換器の証明に拡大しない。
+## 次に検討する変換
 
-## 再開時の実装単位
-
-**実装は当面保留します。** [ロードマップ](language-roadmap.ja.md)に沿って、言語機能・入出力・完成成果物を優先します。設計と基準exampleは維持し、最適化を機能追加の前提にしません。
-
-再開時は設計を基準に、まずRust APIのpass・置換記録・テストを追加し、次にCLI／bundleとNativeへの接続、有限例のLean検証へ進みます。未使用命令の削除・CFG簡約・block間の定数伝播は別pass／別版として扱います。元の演算や分岐を保存したまま、どの置換を行ったか追えることを完了条件にします。
+コピー除去には合流点とループでの値の受渡し、未使用命令の除去には停止・確保・解放・出力の有無、分岐の簡約には短絡と到達可能性の検査が必要です。これらは個別の名前と記録を持つ変換の候補です。

@@ -87,7 +87,7 @@ The diagnostic API exposes the following information.
 
 Calls use explicit frames referencing original SSA, retaining blocks, next instructions, SSA values, slots, and return destinations. Host recursion is avoided; simultaneous edge-argument transfer is preserved. See [depth and allocation failures](recursion.en.md).
 
-Validate the entire SSA program before producing output. Each run uses fresh frames and heaps, and successful completion checks for unreleased owned storage. Finite-fixture SSA Lean proofs are covered by the experiment below; general proofs and individual optimization passes follow later. Execution comparisons are not a general proof of the transformation.
+Validate the entire SSA program before producing output. Each run uses fresh frames and heaps, and successful completion checks for unreleased owned storage. Finite-fixture SSA Lean proofs are covered by the experiment below; general proofs remain open. Execution comparisons are not a general proof of the transformation.
 
 ### Unreachable blocks
 
@@ -190,7 +190,7 @@ Mappings record input/output snapshots, pass name/version/options/order, and ori
 
 `emit-mir --ssa` displays original MIR and SSA; `run-mir --ssa` executes SSA directly. Heap budgets, default diagnostics, and `runtime-v1` diagnostics match the non-SSA route. Preserve defaults and reject the flag on unsupported execution/emit routes, duplicate flags, and values such as `--ssa false`. Do not enable SSA or optimization implicitly.
 
-`emit-asm --ssa` / `emit-obj --ssa` explicitly pass through SSA→MIR. `observe --ssa` separately saves original MIR, SSA, reconstructed MIR, both mappings, and baseline/SSA-derived assembly. Manifest v3 records `scalar-ssa-v1`→`ssa-lower-v1` with inputs, outputs, and mappings; the optimization list stays empty. Default v1 output is unchanged. See [observation bundles](observation-bundle.en.md) for the format. General pass selection follows later.
+`emit-asm --ssa` / `emit-obj --ssa` explicitly pass through SSA→MIR. `observe --ssa` separately saves original MIR, SSA, reconstructed MIR, both mappings, and baseline/SSA-derived assembly. Manifest v3 records `scalar-ssa-v1`→`ssa-lower-v1` with inputs, outputs, and mappings; the optimization list stays empty. Default v1 output is unchanged. See [observation bundles](observation-bundle.en.md) for the format. Constant folding selects v5.
 
 Implement in these units.
 
@@ -201,7 +201,7 @@ Implement in these units.
 | 3 (implemented) | Direct SSA evaluation, CLI, and bundle integration | Compare HIR/MIR/SSA/VM using baseline examples and existing MIR/runtime tests, including heap budgets, prior output, and failure origins |
 | 4 (implemented) | SSA→MIR and Native | Observe parallel copies/helper edge blocks; compare ASM/Object execution on Windows/Linux |
 | 5 (finite fixtures implemented) | Lean correspondence | Check concrete MIR→SSA→MIR fixtures with independent SSA control semantics; see below |
-| 6 (designed, implementation deferred) | [First constant-folding pass](ssa-constant-folding.en.md) | Replace successful block-local integer/bool operations; retain original MIR, before/after SSA, and replacement evidence. Resume with the Rust API and records; see the [roadmap](language-roadmap.en.md) for current priorities |
+| 6 (implemented) | [SSA constant folding](ssa-constant-folding.en.md) | Fold successful block-local integer and bool operations. Retain original MIR, both SSA snapshots and evidence |
 
 While intermediate implementations lack operations, diagnose them explicitly rather than silently falling back to input MIR execution. Public SSA execution should target current language features, including comparisons involving residual slots.
 

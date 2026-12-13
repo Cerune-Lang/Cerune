@@ -89,7 +89,7 @@
 - [LIRの観測・構造検証と直接実行の採否](design/lir-observation.ja.md)
 - [VMの埋め込み実行](design/vm-embedding.ja.md)
 - [AST直接実行の調査](design/ast-executor-study.ja.md)
-- [定数畳み込みの設計（実装保留）](design/ssa-constant-folding.ja.md)
+- [SSA の定数畳み込みと検証](design/ssa-constant-folding.ja.md)
 - [可観測性の契約](design/observability.ja.md)
 - [観測結果の一括保存](design/observation-bundle.ja.md)
 - [実行時停止の共通記録](design/runtime-diagnostics.ja.md)
