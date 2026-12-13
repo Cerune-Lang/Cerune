@@ -212,7 +212,7 @@ Use `build native` to create an executable and `release native` to package it. T
 
 | [▶ One Star · Concept film (28 s)](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) | [▶ Flight past a ringed planet (15 s)](https://cerune.hokutaka.dev/en/examples/gallery/#rings) |
 | --- | --- |
-| [![A white-haired girl and a cat beside a blue star](https://cerune.hokutaka.dev/films/one-star.jpg)](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) | [![A striped planet with its rings lit from the side](https://cerune.hokutaka.dev/films/rings.jpg)](https://cerune.hokutaka.dev/en/examples/gallery/#rings) |
+| [![A girl asleep on her arms beside a white cat and a tiny blue star](docs/images/assets/one-star-sleep.jpg)](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) | [![A striped planet with its rings lit from the side](https://cerune.hokutaka.dev/films/rings.jpg)](https://cerune.hokutaka.dev/en/examples/gallery/#rings) |
 
 The [gallery](examples/gallery/README.en.md) includes source and controls for particles, waves, a game and theme switching.
 

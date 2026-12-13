@@ -212,7 +212,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 | [▶ コンセプトPV「星の一行」（28秒）](https://cerune.hokutaka.dev/examples/gallery/#one-star) | [▶ 環のある惑星を飛ぶ（15秒）](https://cerune.hokutaka.dev/examples/gallery/#rings) |
 | --- | --- |
-| [![白猫のそばで青い星を見つめる少女](https://cerune.hokutaka.dev/films/one-star.jpg)](https://cerune.hokutaka.dev/examples/gallery/#one-star) | [![環に光が差し込む縞模様の惑星](https://cerune.hokutaka.dev/films/rings.jpg)](https://cerune.hokutaka.dev/examples/gallery/#rings) |
+| [![白猫のそばで腕に頬をのせて眠る少女と小さな青い星](docs/images/assets/one-star-sleep.jpg)](https://cerune.hokutaka.dev/examples/gallery/#one-star) | [![環に光が差し込む縞模様の惑星](https://cerune.hokutaka.dev/films/rings.jpg)](https://cerune.hokutaka.dev/examples/gallery/#rings) |
 
 [作品ギャラリー](examples/gallery/README.md)で粒子や波面、ゲーム、テーマ切替のソースと操作方法を紹介しています。
 
