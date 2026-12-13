@@ -9,22 +9,23 @@ This document defines the syntax and semantics of Cerune.
 `let` is optional on ordinary bindings, for initializers and each array-iteration binding. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. The colon remains required; constants, parameters, fields and for updates do not accept the prefix. It is contextual: only an identifier or `mut` following it in a binding position makes it a prefix. Existing identifiers such as `let: i64 = 1;` remain valid. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
 
 ```text
-program     := item* EOF
+program     := import_declaration* item* EOF
+import_declaration := "pub"? "import" STRING "as" IDENT ";"
 
-item        := enum_definition
-             | type_definition
-             | function_definition
-             | external_declaration
-             | constant_definition
+item        := "pub"? (enum_definition | type_definition | function_definition
+                       | external_declaration | constant_definition)
              | statement
+
+path        := IDENT ("::" IDENT)*
 
 type_definition :=
     "type" IDENT "{" field_definition ("," field_definition)* ","? "}"
 
-enum_definition := "enum" IDENT "{" variant ("," variant)* ","? "}"
+enum_parameters := "<" IDENT ("," IDENT)* ","? ">"
+enum_definition := "enum" IDENT enum_parameters? "{" variant ("," variant)* ","? "}"
 variant     := IDENT ("{" payload_fields? "}")?
 payload_fields := (IDENT ":" type_ref) ("," IDENT ":" type_ref)* ","?
-variant_path := IDENT "::" IDENT | IDENT "::" IDENT "::" IDENT
+variant_path := path ("::" type_arguments)? "::" IDENT
 match_statement := "match" expression "{" match_arm ("," match_arm)* ","? "}"
 match_arm   := variant_path "{" pattern_fields? "}" ("if" expression)? "=>" block
 match_expression := "match" expression "{" match_value_arm ("," match_value_arm)* ","? "}"
@@ -45,12 +46,12 @@ generic_parameters := "<" generic_parameter ("," generic_parameter)* ","? ">"
 generic_parameter := IDENT | "const" IDENT ":" "i64"
 generic_arguments := "::<" generic_argument ("," generic_argument)* ","? ">"
 generic_argument := type_ref | INTEGER
-function_path := IDENT ("::" IDENT)?
+function_path := path
 function_call := function_path generic_arguments? "(" arguments? ")"
 
-parameters  := parameter ("," parameter)*
+parameters  := parameter ("," parameter)* ","?
 
-parameter   := IDENT ":" type_ref
+parameter   := IDENT ":" type_ref | "borrow" IDENT ":" dynamic_array_type
 
 return_type := type_ref | "void"
 
@@ -78,7 +79,7 @@ for_statement :=
 
 for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec ",")?
-    "let"? "mut"? IDENT ":" type_spec "in" expression ")" block
+    "let"? "mut"? IDENT ":" type_spec "in" (expression | borrowed_slice) ")" block
 
 block       := "{" statement* "}"
 
@@ -92,26 +93,15 @@ assignment_target := IDENT ("[" expression "]")*
 
 binding_assignment_clause := IDENT "=" expression
 
-type_spec   := "i8"
-             | "u8"
-             | "i16"
-             | "u16"
-             | "i32"
-             | "u32"
-             | "i64"
-             | "u64"
-             | "f32"
-             | "f64"
-             | "bool"
-             | "string"
-             | fixed_array_type
-             | IDENT
-             | "infer"
-
-type_ref    := "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64" | "f32" | "f64" | "bool" | "string" | fixed_array_type | IDENT
+type_spec   := type_ref | "infer"
+type_ref    := "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64"
+             | "f32" | "f64" | "bool" | "string"
+             | fixed_array_type | dynamic_array_type | path type_arguments?
+type_arguments := "<" type_ref ("," type_ref)* ","? ">"
 
 fixed_array_type := "[" type_ref ";" array_length "]"
-array_length := INTEGER | IDENT ("::" IDENT)?
+dynamic_array_type := "[" type_ref "]"
+array_length := INTEGER | path
 
 expression  := logical_or
 
@@ -149,27 +139,30 @@ primary     := match_expression
              | FLOAT
              | STRING
              | "[" expression ("," expression)* ","? "]"
-             | IDENT
+             | path
              | function_call
              | variant_path "{" (field_value ("," field_value)* ","?)? "}"
-             | IDENT "{" field_value ("," field_value)* ","? "}"
-             | IDENT "{" ".." expression ("," field_value)* ","? "}"
+             | path "{" field_value ("," field_value)* ","? "}"
+             | path "{" ".." expression ("," field_value)* ","? "}"
              | "(" expression ")"
 
-arguments   := expression ("," expression)*
+arguments   := argument ("," argument)* ","?
+argument    := expression | borrowed_slice
+borrowed_slice := "borrow" IDENT ("." IDENT)* ("[" expression ".." expression "]")?
 
 field_value := IDENT ":" expression
 ```
 
 Bindings are immutable by default. Only a binding declared with `mut` can be reassigned. Expressions may only refer to bindings declared earlier in the file.
 
-A type specifier is always required.
+In an ordinary declaration with an initializer, write the type after `:` or request inference with `infer` or `: =`.
 
 ```cerune
 count: i64 = 42;
 single: f32 = 0.1 + 0.2;
 double: f64 = 0.1 + 0.2;
 value: infer = count * 2;
+doubled: = count * 2;
 ```
 
 `infer` explicitly requests type inference. It is not itself a runtime type.
@@ -709,7 +702,7 @@ Cerune IR assigns deterministic IDs to bindings so references remain unambiguous
 
 ## Types
 
-Cerune v0.3 has one boolean type, ten numeric types, a string type, fixed arrays, and user-defined named product types:
+The list below covers booleans, ten numeric types, strings, arrays and user-defined types.
 
 ```text
 bool
@@ -724,8 +717,10 @@ u64
 f32
 f64
 string
-fixed arrays
-named product types
+fixed arrays [T; N]
+dynamic arrays [T]
+named product types (type)
+enums with optional type parameters
 ```
 
 Backends map supported types to their own representations during lowering. Strings are supported by every output route.
@@ -897,7 +892,7 @@ With `d` equal to zero, `rt::attempt::<bool>(d != 0 && 8 / d > 1)` stops evaluat
 
 The Cerune VM diagnoses the failing operation kind, type, bytecode instruction index, and source location. Generated C, LLVM IR, QBE IR, WebAssembly Text, and Windows x86-64 assembly retain corresponding checks or traps, making the enforcement point observable.
 
-Cerune v0.3 performs no implicit numeric conversion.
+When mixing numeric types, specify the conversion explicitly.
 
 For example, the following expression is a type error because its operands are `i64` and `f64`:
 

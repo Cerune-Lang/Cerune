@@ -192,9 +192,9 @@ The order follows dependencies of interaction. General record/replay, an effect 
 
 Stage 1 output connections, explicit flush, and ordinary C/LLVM/QBE/WAT/Native writes are implemented. The [bounded UTF-8 line-input contract](line-input.en.md) and shared Rust connection are implemented. std:io, string ownership, and input operations are connected to four executors. CLI/C/LLVM/QBE/Native actual stdin is connected; versioned WAT input hosts are implemented; Native input is implemented. Shared generated-route records including successful operations remain separate follow-up work.
 
-## Details to resolve before implementation
+## Implementation status and open questions
 
-The following design and integration work remains. Distinguish the settled line-input contract from routes that are not implemented.
+All routes support ordinary writes and line input. Open questions concern recording successful operations, recovering from input errors and converting Windows console input.
 
 - Remaining stage 1 work: shared generated-route I/O records including successful operations. Ordinary-write termination contracts cover all routes. Embedding partial-write/retry/record-limit behavior is implemented as specified above.
 - Stage 2: [std:io](standard-modules.en.md), its public API, ordinary enum, and virtual source resolution are implemented. CLI/C/LLVM/QBE/Native OS bindings are also implemented; versioned WAT input hosts are implemented. Native Assembly and self-encoded Object through ordinary/SSA MIR are also connected.

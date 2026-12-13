@@ -2,7 +2,7 @@
 
 [日本語](cli.ja.md)
 
-This document defines the command-line interface of Cerune v0.3.
+This guide describes the CLI in this source tree. Run `cerune --version` to identify your installed version.
 
 [Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are implemented. IR/VM [build / release](../design/owned-routes.en.md), and [Lean output](../design/lean-verification.en.md), remain at the design/experiment stage.
 
