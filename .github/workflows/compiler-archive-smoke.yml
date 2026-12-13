@@ -69,7 +69,7 @@ jobs:
         with:
           name: artifacts-process-runtime-${{ matrix.host }}
           path: ${{ runner.temp }}/runtime-input
-      - name: Install the offline kit, replay Studio and render Pulse
+      - name: Install the kit, compare TCP transfers, replay Studio and render Pulse
         run: node scripts/package-kit.cjs ${{ matrix.host }} "${{ runner.temp }}"
       - name: Compare installed CPU and software Vulkan pixels
         if: matrix.host == 'x86_64-unknown-linux-gnu'
