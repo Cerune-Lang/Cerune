@@ -45,6 +45,13 @@ impl<'d, 'h, V: Value> PreparedOutcome<'d, 'h, V> {
         type_id: ir::TypeId,
         heap: &'h mut ArrayHeap<V>,
     ) -> Result<Self, Error> {
+        Self::with_outputs(definitions, type_id, heap.reserve_byte_outputs(0, 0)?)
+    }
+    pub(crate) fn with_outputs(
+        definitions: &'d [ir::TypeDefinition],
+        type_id: ir::TypeId,
+        outputs: ReservedByteOutputs<'h, V>,
+    ) -> Result<Self, Error> {
         let def = definition(definitions, type_id, &["report", "stdout", "stderr"])?;
         let ir::Type::Named(report_id) = def.fields[0].ty else {
             return Err(Error::InvalidLayout);
@@ -58,7 +65,7 @@ impl<'d, 'h, V: Value> PreparedOutcome<'d, 'h, V> {
         let report = PreparedReport::new(definitions, report_id)?;
         let mut fields = Vec::new();
         fields.try_reserve_exact(3).map_err(|_| Error::Allocation)?;
-        let outputs = heap.reserve_byte_outputs(0, 0)?;
+
         Ok(Self {
             type_id,
             report,
@@ -97,7 +104,7 @@ impl<'d, 'h, V: Value> PreparedOutcome<'d, 'h, V> {
         });
         self.finish(&outcome)
     }
-    fn finish(mut self, outcome: &Outcome) -> Result<V, Error> {
+    pub(crate) fn finish(mut self, outcome: &Outcome) -> Result<V, Error> {
         if outcome.report.stdout_retained != outcome.stdout.len()
             || outcome.report.stderr_retained != outcome.stderr.len()
         {

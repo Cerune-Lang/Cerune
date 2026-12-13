@@ -712,6 +712,10 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
             arguments: elements,
             ..
         }
+        | E::Task {
+            arguments: elements,
+            ..
+        }
         | E::Tcp {
             arguments: elements,
             ..
@@ -775,6 +779,7 @@ mod tests {
                 input: &mut input,
                 files: &mut files::unconfigured(),
                 ffi: None,
+                tasks: Default::default(),
                 network: None,
                 processes: None,
                 program_arguments: &arguments,

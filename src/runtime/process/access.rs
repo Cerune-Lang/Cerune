@@ -14,9 +14,21 @@ pub(crate) struct Call<'a, V: Value> {
     pub origin: Origin,
 }
 pub(crate) trait Access<V: Value> {
+    fn registration(&self) -> Option<std::sync::Arc<configuration::Config>>;
+    fn accepts(&self, request: &Request<'_>) -> bool;
     fn run_value(&mut self, call: Call<'_, V>) -> Result<V, language_values::Error>;
 }
 impl<V: Value, B: Backend> Access<V> for Processes<B> {
+    fn accepts(&self, request: &Request<'_>) -> bool {
+        self.validate(request).is_ok()
+    }
+    fn registration(&self) -> Option<std::sync::Arc<configuration::Config>> {
+        if self.is_disabled() {
+            None
+        } else {
+            self.registration.clone()
+        }
+    }
     fn run_value(&mut self, c: Call<'_, V>) -> Result<V, language_values::Error> {
         let request = PreparedRequest::new(c.definitions, c.request_type, c.request)?;
         PreparedOutcome::new(c.definitions, c.outcome_type, c.heap)?.run_prepared(

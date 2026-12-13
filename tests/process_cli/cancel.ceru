@@ -1,0 +1,26 @@
+import "std:process" as types;
+import "std:process::task" as jobs;
+import "std:task" as task;
+
+fn main() -> void {
+    request: = types::Request { target: "tool", arguments: array_copy(["sleep"]), stdin: array_repeat::<u8>(0u8, 0), stdout_limit: 32, stderr_limit: 32, timeout_ms: 10000 };
+    print("before");
+    ticket: = jobs::start(request);
+    print(jobs::start(request).state);
+    print(jobs::cancel(ticket.id) == task::State::Unknown {});
+    while true {
+        match jobs::poll(ticket.id) {
+            task::Poll::<types::Outcome>::Pending {} => {},
+            task::Poll::<types::Outcome>::Cancelling {} => {},
+            task::Poll::<types::Outcome>::Cancelled { value: partial } => {
+                print("cancelled");
+                print(jobs::cancel(ticket.id));
+                break;
+            },
+            task::Poll::<types::Outcome>::Ready { value: result } => { print(result.report.exit); return; },
+            task::Poll::<types::Outcome>::Unknown {} => { return; },
+            task::Poll::<types::Outcome>::Unavailable {} => { return; },
+        }
+    }
+    print("continued");
+}

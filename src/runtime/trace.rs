@@ -23,6 +23,7 @@ pub enum Event {
     Ffi(super::ffi::Report),
     FfiBytes(super::ffi::ByteReport),
     Tcp(super::net::Report),
+    Task(super::task::Report),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

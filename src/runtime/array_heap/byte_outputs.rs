@@ -48,7 +48,17 @@ impl<T: Clone> ArrayHeap<T> {
     }
 }
 
-impl<T: Clone> ReservedByteOutputs<'_, T> {
+impl<'a, T: Clone> ReservedByteOutputs<'a, T> {
+    // Hold the two unpublished arrays while the application uses the rest of the heap.
+    pub(crate) fn suspend(mut self) -> [ArrayValue<T>; 2] {
+        self.arrays.take().unwrap()
+    }
+    pub(crate) fn resume(heap: &'a mut ArrayHeap<T>, arrays: [ArrayValue<T>; 2]) -> Self {
+        Self {
+            heap,
+            arrays: Some(arrays),
+        }
+    }
     /// 失敗返却用の空配列を保持したまま、検査後に上限分へ置き換えます。
     /// 2個目の失敗でも元の予約を残し、追加分だけを取り消します。
     pub(crate) fn reserve_limits(&mut self, stdout: u64, stderr: u64) -> Result<()> {

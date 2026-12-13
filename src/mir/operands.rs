@@ -86,6 +86,15 @@ impl<R: Copy> O<R> {
                 arguments: arguments.iter().map(|v| f(*v)).collect(),
                 outcome_type: *outcome_type,
             },
+            O::Task {
+                operation,
+                arguments,
+                outcome_type,
+            } => O::Task {
+                operation: *operation,
+                arguments: arguments.iter().map(|v| f(*v)).collect(),
+                outcome_type: *outcome_type,
+            },
             O::Tcp {
                 operation,
                 arguments,

@@ -11,6 +11,7 @@ pub(crate) mod numeric;
 pub mod output;
 pub mod process;
 pub(crate) mod string_heap;
+pub mod task;
 pub mod trace;
 pub(crate) mod value;
 

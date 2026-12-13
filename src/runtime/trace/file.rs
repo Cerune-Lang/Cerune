@@ -150,6 +150,16 @@ enum Kind<S> {
         argument_count: usize,
         status: S,
     },
+    Task {
+        operation: S,
+        ticket: u64,
+        state: S,
+        timeout_ms: u64,
+        sent: u64,
+        received: u64,
+        stderr: u64,
+        timed_out: bool,
+    },
     Tcp {
         operation: S,
         endpoint: Option<usize>,
@@ -263,6 +273,22 @@ fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
             Site {
                 node: Some(report.origin.node_id),
                 span: report.origin.span,
+            },
+        ),
+        Event::Task(r) => (
+            Kind::Task {
+                operation: r.operation.name(),
+                ticket: r.ticket,
+                state: r.state.name(),
+                timeout_ms: r.timeout_ms,
+                sent: r.sent,
+                received: r.received,
+                stderr: r.stderr,
+                timed_out: r.timed_out,
+            },
+            Site {
+                node: Some(r.origin.node_id),
+                span: r.origin.span,
             },
         ),
         Event::Tcp(report) => return report.fields(),

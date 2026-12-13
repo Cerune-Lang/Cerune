@@ -825,6 +825,17 @@ impl<'a> Builder<'a> {
             }
             ast::ExprKind::Call {
                 name, arguments, ..
+            } if let Some(operation) = crate::runtime::task::Operation::from_intrinsic(name) => {
+                ExprKind::Task {
+                    operation,
+                    arguments: arguments
+                        .iter()
+                        .map(|arg| self.build_expr(arg, None, bindings))
+                        .collect::<Result<_, _>>()?,
+                }
+            }
+            ast::ExprKind::Call {
+                name, arguments, ..
             } if let Some(operation) = crate::runtime::net::Operation::from_intrinsic(name) => {
                 ExprKind::Tcp {
                     operation,

@@ -47,6 +47,18 @@ fn examples_have_deterministic_lir_and_machine_generation() {
         for p in [&original, &lowered.program] {
             for target in TARGETS {
                 let result = x86_64::lower_mir(p, target);
+                if file.ends_with("network/async_echo.ceru")
+                    || file.ends_with("process_execution/async_registered.ceru")
+                {
+                    let error = result.unwrap_err();
+                    assert_eq!(
+                        error.message(),
+                        "Native cannot execute asynchronous tasks yet"
+                    );
+                    let span = error.primary_span().expect("task source location");
+                    assert_eq!(*unsupported.get_or_insert(span), span);
+                    continue;
+                }
                 if file.parent() == Some(root.join("examples/ffi").as_path()) {
                     let error = result.unwrap_err();
                     assert_eq!(

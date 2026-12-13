@@ -535,40 +535,42 @@ impl Resolver<'_> {
                 name_span,
                 arguments,
             } => {
-                if !matches!(
-                    name.as_str(),
-                    "$read_line"
-                        | "$db_run"
-                        | "$tcp_listen"
-                        | "$tcp_accept"
-                        | "$tcp_close_listener"
-                        | "$ffi_call_bytes"
-                        | "$ffi_call"
-                        | "$tcp_connect"
-                        | "$tcp_send"
-                        | "$tcp_receive"
-                        | "$tcp_receive_exact"
-                        | "$tcp_disconnect"
-                        | "$process_run"
-                        | "$file_read_text"
-                        | "$file_read_bytes"
-                        | "$file_write_bytes_new"
-                        | "$file_write_new"
-                        | "$arg_count"
-                        | "$arg_get"
-                        | "$string_byte_at"
-                        | "$string_from_utf8_bytes"
-                        | "byte_len"
-                        | "array_capacity"
-                        | "array_len"
-                        | "concat"
-                        | "array_copy"
-                        | "array_copy_range"
-                        | "array_append"
-                        | "array_try_push"
-                        | "array_reserve"
-                        | "array_repeat"
-                ) {
+                if crate::runtime::task::Operation::from_intrinsic(name).is_none()
+                    && !matches!(
+                        name.as_str(),
+                        "$read_line"
+                            | "$db_run"
+                            | "$tcp_listen"
+                            | "$tcp_accept"
+                            | "$tcp_close_listener"
+                            | "$ffi_call_bytes"
+                            | "$ffi_call"
+                            | "$tcp_connect"
+                            | "$tcp_send"
+                            | "$tcp_receive"
+                            | "$tcp_receive_exact"
+                            | "$tcp_disconnect"
+                            | "$process_run"
+                            | "$file_read_text"
+                            | "$file_read_bytes"
+                            | "$file_write_bytes_new"
+                            | "$file_write_new"
+                            | "$arg_count"
+                            | "$arg_get"
+                            | "$string_byte_at"
+                            | "$string_from_utf8_bytes"
+                            | "byte_len"
+                            | "array_capacity"
+                            | "array_len"
+                            | "concat"
+                            | "array_copy"
+                            | "array_copy_range"
+                            | "array_append"
+                            | "array_try_push"
+                            | "array_reserve"
+                            | "array_repeat"
+                    )
+                {
                     *name = self.name(name, *name_span, Kind::Function, false)?;
                 }
                 for argument in arguments {

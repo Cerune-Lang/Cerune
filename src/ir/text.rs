@@ -596,6 +596,14 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             emit_arguments(arguments, program, output);
             write!(output, "):{}", type_name(&expr.ty, program)).unwrap();
         }
+        ExprKind::Task {
+            operation,
+            arguments,
+        } => {
+            write!(output, "task.{}(", operation.name()).unwrap();
+            emit_arguments(arguments, program, output);
+            write!(output, "):{}", type_name(&expr.ty, program)).unwrap();
+        }
         ExprKind::Tcp {
             operation,
             arguments,

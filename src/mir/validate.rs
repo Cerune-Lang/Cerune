@@ -355,6 +355,44 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             )?;
             same(dst, &T::Named(*outcome_type))
         }
+        Operation::Task {
+            operation,
+            arguments,
+            outcome_type,
+        } => {
+            use crate::runtime::task::Operation as A;
+            match (operation, arguments.as_slice()) {
+                (A::ProcessStart, [request]) => require(
+                    matches!(ty(*request)?, T::Named(_)),
+                    "invalid task request",
+                    o,
+                )?,
+                (A::TcpSend, [name, bytes]) => {
+                    same(ty(*name)?, &T::String)?;
+                    same(
+                        ty(*bytes)?,
+                        &T::DynamicArray {
+                            element: Box::new(T::Integer(IntegerType::U8)),
+                        },
+                    )?;
+                }
+                (A::TcpReceive | A::TcpExact, [name, n]) => {
+                    same(ty(*name)?, &T::String)?;
+                    same(ty(*n)?, &T::Integer(IntegerType::U64))?;
+                }
+                (
+                    A::ProcessStatus
+                    | A::ProcessTake
+                    | A::ProcessCancel
+                    | A::TcpStatus
+                    | A::TcpTake
+                    | A::TcpCancel,
+                    [id],
+                ) => same(ty(*id)?, &T::Integer(IntegerType::U64))?,
+                _ => return Err(Error::new("invalid task operands", o)),
+            }
+            same(dst, &T::Named(*outcome_type))
+        }
         Operation::Tcp {
             operation,
             arguments,
@@ -601,6 +639,9 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
         }
         Operation::Array(values)
         | Operation::FfiCall {
+            arguments: values, ..
+        }
+        | Operation::Task {
             arguments: values, ..
         }
         | Operation::Tcp {

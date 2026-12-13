@@ -1,0 +1,50 @@
+import "std:task" as task;
+import "std:net::tcp" as tcp;
+import "std:net::tcp::task" as jobs;
+
+// A GUI would call poll once per timer event.
+enum Step { Greeting, Send, Reply }
+
+fn finish(ticket: task::Ticket, step: Step) -> bool {
+    if ticket.id == 0u64 { print(ticket.state); return false; }
+    while true {
+        match jobs::poll(ticket.id) {
+            task::Poll::<tcp::Outcome>::Pending {} => {},
+            task::Poll::<tcp::Outcome>::Cancelling {} => {},
+            task::Poll::<tcp::Outcome>::Cancelled { value: partial } => {
+                print("cancelled");
+                print(partial.transferred);
+                return false;
+            },
+            task::Poll::<tcp::Outcome>::Ready { value: result } => {
+                if (step != Step::Send {}) { print(result.bytes); }
+                if (step == Step::Reply {}) {
+                    print(result.transferred);
+                    print(result.eof);
+                }
+                if (result.status != tcp::Status::Ok {}) { print(result.status); return false; }
+                if (step == Step::Greeting {}) && result.transferred != 1u64 { print("missing greeting"); return false; }
+                return true;
+            },
+            task::Poll::<tcp::Outcome>::Unknown {} => { print("unknown"); return false; },
+            task::Poll::<tcp::Outcome>::Unavailable {} => { print("unavailable"); return false; },
+        }
+    }
+    return false;
+}
+
+fn exchange() -> void {
+    if (!finish(jobs::receive("echo", 100u64), Step::Greeting {})) { return; }
+    bytes: [u8] = array_copy([0u8, 255u8, 13u8, 10u8]);
+    if (!finish(jobs::send("echo", bytes), Step::Send {})) { return; }
+    if (!finish(jobs::receive_exact("echo", 4u64), Step::Reply {})) { return; }
+}
+
+fn main() -> void {
+    opened: = tcp::connect("echo");
+    if (opened.status == tcp::Status::Ok {}) {
+        exchange();
+        closed: = tcp::disconnect("echo");
+        print(closed.status);
+    } else { print(opened.status); }
+}

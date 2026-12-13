@@ -159,6 +159,19 @@ pub(crate) fn execute<V: Value>(
     {
         trace.record(crate::runtime::trace::Event::Tcp(r));
     }
+    finish(heap, array, result, tag, outcome_type, fields, tag_fields)
+}
+
+pub(crate) fn finish<V: Value>(
+    heap: &mut ArrayHeap<V>,
+    array: crate::runtime::array_heap::ArrayValue<V>,
+    result: super::Outcome,
+    tag: &TypeDefinition,
+    outcome_type: TypeId,
+    mut fields: Vec<V>,
+    mut tag_fields: Vec<V>,
+) -> Result<V, Error> {
+    let r = result.report;
     heap.finish_byte_array(&array, &result.bytes, V::byte);
     let number = tag
         .variants

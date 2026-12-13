@@ -263,6 +263,7 @@ fn os_connections_preserve_results_and_other_execution_resources() {
         );
         assert!(out.stderr.is_empty(), "{out:?}");
     }
+    check_tasks(&w, &config_path);
     // Run the same child through a named application, then leave only another name approved.
     w.put(
         "Cerune.toml",
@@ -418,5 +419,29 @@ flush();
         ));
         assert_eq!(out.stdout, expected);
         assert!(out.stderr.is_empty(), "{out:?}");
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn check_tasks(w: &Workspace, config: &std::path::Path) {
+    let source = include_str!("../../examples/process_execution/async_registered.ceru");
+    let example = w.put("task.ceru", source);
+    let cancel = w.put("cancel.ceru", include_str!("cancel.ceru"));
+    for (route, args) in ROUTES {
+        let invoke = |file: &std::path::Path| {
+            let mut options = args.to_vec();
+            options.extend(["--process-config", config.to_str().unwrap()]);
+            let out = w.cli(route, file, &options);
+            assert!(out.status.success(), "{route} {args:?} {out:?}");
+            out.stdout
+        };
+        assert_eq!(
+            invoke(&example),
+            include_bytes!("../../examples/process_execution/registered.stdout")
+        );
+        assert_eq!(
+            invoke(&cancel),
+            b"before\nBusy{}\nfalse\ncancelled\nUnknown{}\ncontinued\n"
+        );
     }
 }

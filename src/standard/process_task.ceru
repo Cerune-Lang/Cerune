@@ -1,0 +1,31 @@
+import "std:task" as task;
+import "std:process" as process;
+
+pub fn start(request: process::Request) -> task::Ticket {
+    return __cerune_process_task_start(request);
+}
+
+pub fn cancel(id: u64) -> task::State {
+    return __cerune_process_task_cancel(id);
+}
+
+fn status(id: u64) -> task::State {
+    return __cerune_process_task_status(id);
+}
+
+fn take(id: u64) -> process::Outcome {
+    return __cerune_process_task_take(id);
+}
+
+pub fn poll(id: u64) -> task::Poll<process::Outcome> {
+    match status(id) {
+        task::State::Pending {} => { return task::Poll::<process::Outcome>::Pending {}; },
+        task::State::Cancelling {} => { return task::Poll::<process::Outcome>::Cancelling {}; },
+        task::State::Ready {} => { return task::Poll::<process::Outcome>::Ready { value: take(id) }; },
+        task::State::Cancelled {} => { return task::Poll::<process::Outcome>::Cancelled { value: take(id) }; },
+        task::State::Unknown {} => { return task::Poll::<process::Outcome>::Unknown {}; },
+        task::State::Busy {} => { return task::Poll::<process::Outcome>::Unavailable {}; },
+        task::State::Unconfigured {} => { return task::Poll::<process::Outcome>::Unavailable {}; },
+        task::State::Unavailable {} => { return task::Poll::<process::Outcome>::Unavailable {}; },
+    }
+}

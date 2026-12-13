@@ -11,9 +11,11 @@ use std::{path::PathBuf, time::Duration};
 mod unsupported;
 #[cfg(not(any(windows, target_os = "linux")))]
 pub use unsupported::OsBackend;
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
-struct Config {
+pub(crate) struct Config {
+    #[serde(skip)]
+    disabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
     schema: String,
     platform: String,
     linux_supervisor: Option<PathBuf>,
@@ -21,7 +23,7 @@ struct Config {
     transfer_bytes: usize,
     targets: Vec<Registration>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct ConfigLimits {
     arguments: usize,
@@ -31,7 +33,7 @@ struct ConfigLimits {
     timeout_ms: u64,
     cleanup_timeout_ms: u64,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 struct Registration {
@@ -125,5 +127,33 @@ pub fn decode_requested(
         config.targets.retain(|target| names.contains(&target.name));
     }
     let transfer_bytes = config.transfer_bytes;
-    Ok((Processes::new(config.backend()?, limits), transfer_bytes))
+    let mut processes = Processes::new(config.clone().backend()?, limits);
+    processes.registration = Some(std::sync::Arc::new(config));
+    Ok((processes, transfer_bytes))
+}
+
+impl Config {
+    pub(crate) fn disabled(&self) -> bool {
+        self.disabled.load(std::sync::atomic::Ordering::Acquire)
+    }
+    // Build OS objects on the worker thread. Only the filtered registrations
+    // and copied request cross threads, never pending OS handles or VM values.
+    pub(crate) fn run_task(
+        &self,
+        control: crate::runtime::task::Control,
+        request: super::language_values::PreparedRequest,
+        available: usize,
+        origin: super::Origin,
+    ) -> Option<super::Outcome> {
+        let mut worker = Processes::new(self.clone().backend().ok()?, self.limits().ok()?);
+        worker.task = Some(control);
+        let outcome = request
+            .with_request(|req| worker.run(req, available, origin))
+            .ok();
+        if worker.is_disabled() {
+            self.disabled
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        outcome
+    }
 }

@@ -243,6 +243,11 @@ pub enum Operation<R = LocalId> {
         arguments: Vec<R>,
         outcome_type: ir::TypeId,
     },
+    Task {
+        operation: crate::runtime::task::Operation,
+        arguments: Vec<R>,
+        outcome_type: ir::TypeId,
+    },
     Tcp {
         operation: crate::runtime::net::Operation,
         arguments: Vec<R>,

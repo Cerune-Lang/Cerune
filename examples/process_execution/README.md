@@ -74,3 +74,7 @@ cerune emit-lir examples/process_execution/registered.ceru --ssa --target x86_64
 ~~~
 
 LIRの表示自体は子を起動しません。[NativeのASM・自前Object](../../docs/design/subprocess-native.ja.md)は、共通runtimeを明示してリンクするとこの例を実行できます。`build native --process-runtime <archive>`とreleaseの依存記録検証にも対応しました。[同じexampleのコマンド](../../docs/design/subprocess-native.ja.md#buildreleaseで実行ファイルを作る)を載せています。接続JSONとLinux監督は実行時に別途指定します。
+
+## 応答を待つ間に別の処理を進める
+
+[async_registered.ceru](async_registered.ceru) では同じ要求に受付番号を付け、結果を取り出すまで何度も確認します。GUI ではタイマーが届くたびに一度確認します。[受付番号、取消、記録の読み方](../../docs/design/async-io.ja.md)

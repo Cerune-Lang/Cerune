@@ -2078,6 +2078,23 @@ fn check_call(
         }
         return Ok(wrapper.return_type.clone());
     }
+    if let Some(op) = crate::runtime::task::Operation::from_intrinsic(name) {
+        let suffix = format!("_{}", op.name().split_once('.').unwrap().1);
+        let wrapper = model
+            .function_definitions
+            .iter()
+            .find(|d| d.span.source_id() == name_span.source_id() && d.name.ends_with(&suffix))
+            .ok_or_else(|| Diagnostic::new("missing task declaration", name_span))?;
+        if arguments.len() != op.arity() || arguments.len() != wrapper.parameters.len() {
+            return Err(Diagnostic::new("incorrect task argument count", name_span));
+        }
+        for (arg, p) in arguments.iter().zip(&wrapper.parameters) {
+            if model.type_of_expr_expected(arg, bindings, Some(p.ty.clone()))? != p.ty {
+                return Err(Diagnostic::new("incorrect task argument type", arg.span));
+            }
+        }
+        return Ok(wrapper.return_type.clone());
+    }
     if let Some(op) = crate::runtime::net::Operation::from_intrinsic(name) {
         let suffix = format!("_{}", op.name());
         let wrapper = model

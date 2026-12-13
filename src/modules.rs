@@ -292,6 +292,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         "std:net::tcp::server",
         include_str!("standard/net_tcp_server.ceru"),
     ),
+    (
+        "std:net::tcp::task",
+        include_str!("standard/net_tcp_task.ceru"),
+    ),
     ("std:num", include_str!("standard/num.ceru")),
     ("std:num::float", include_str!("standard/num_float.ceru")),
     ("std:option", include_str!("standard/option.ceru")),
@@ -300,9 +304,14 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         "std:process::run",
         include_str!("standard/process_run.ceru"),
     ),
+    (
+        "std:process::task",
+        include_str!("standard/process_task.ceru"),
+    ),
     ("std:result", include_str!("standard/result.ceru")),
     ("std:runtime", include_str!("standard/runtime.ceru")),
     ("std:string", include_str!("standard/string.ceru")),
+    ("std:task", include_str!("standard/task.ceru")),
 ];
 
 fn visit(
@@ -378,6 +387,36 @@ fn visit(
                     if let lexer::TokenKind::Identifier(name) = &mut token.kind {
                         let internal = match (identifier, name.as_str()) {
                             ("std:db::run", "__cerune_db_run") => Some("$db_run"),
+                            ("std:process::task", "__cerune_process_task_start") => {
+                                Some("$process_task_start")
+                            }
+                            ("std:process::task", "__cerune_process_task_status") => {
+                                Some("$process_task_status")
+                            }
+                            ("std:process::task", "__cerune_process_task_cancel") => {
+                                Some("$process_task_cancel")
+                            }
+                            ("std:process::task", "__cerune_process_task_take") => {
+                                Some("$process_task_take")
+                            }
+                            ("std:net::tcp::task", "__cerune_tcp_task_send") => {
+                                Some("$tcp_task_send")
+                            }
+                            ("std:net::tcp::task", "__cerune_tcp_task_receive") => {
+                                Some("$tcp_task_receive")
+                            }
+                            ("std:net::tcp::task", "__cerune_tcp_task_receive_exact") => {
+                                Some("$tcp_task_receive_exact")
+                            }
+                            ("std:net::tcp::task", "__cerune_tcp_task_status") => {
+                                Some("$tcp_task_status")
+                            }
+                            ("std:net::tcp::task", "__cerune_tcp_task_cancel") => {
+                                Some("$tcp_task_cancel")
+                            }
+                            ("std:net::tcp::task", "__cerune_tcp_task_take") => {
+                                Some("$tcp_task_take")
+                            }
                             ("std:process::run", "__cerune_process_run") => Some("$process_run"),
                             ("std:net::tcp::server", "__cerune_tcp_listen") => Some("$tcp_listen"),
                             ("std:net::tcp::server", "__cerune_tcp_accept") => Some("$tcp_accept"),

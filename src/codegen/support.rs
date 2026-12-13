@@ -93,10 +93,16 @@ pub(super) fn reject_process(
     Ok(())
 }
 
-pub(super) fn reject_ffi(
+pub(super) fn reject_executor_calls(
     program: &crate::ir::Program,
     backend: &str,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
+    if let Some(span) = program.first_task_span() {
+        return Err(crate::diagnostic::Diagnostic::new(
+            format!("{backend} cannot execute asynchronous tasks yet"),
+            span,
+        ));
+    }
     if let Some(span) = program.first_ffi_span() {
         return Err(crate::diagnostic::Diagnostic::new(
             format!("{backend} cannot call registered C functions yet"),

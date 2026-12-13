@@ -14,3 +14,7 @@ entry = "echo.ceru"
 [targets.echo-server]
 kind = "application"
 entry = "echo_server.ceru"
+
+[targets.async-echo]
+kind = "application"
+entry = "async_echo.ceru"

@@ -35,6 +35,7 @@ pub(crate) struct State<'a> {
     pub arguments: Option<&'a Arguments>,
     pub strings: StringHeap,
     pub arrays: ArrayHeap<Value>,
+    tasks: crate::runtime::task::language::Tasks<Value>,
 }
 impl<'a> State<'a> {
     pub fn new(string_limit: u64, array_limit: u64, output: &'a mut dyn Sink) -> Self {
@@ -53,6 +54,7 @@ impl<'a> State<'a> {
             processes: None,
             arguments: None,
             strings: StringHeap::new(string_limit),
+            tasks: Default::default(),
             arrays: ArrayHeap::new(array_limit),
         }
     }
@@ -417,6 +419,46 @@ fn operation<'a, R: Copy>(
                 }
                 crate::runtime::ffi::dynamic::Error::Array(e) => Fault::from(e),
             })?
+        }
+        O::Task {
+            operation,
+            arguments,
+            outcome_type,
+        } => {
+            let args = arguments
+                .iter()
+                .map(|r| frame.get(*r))
+                .collect::<Result<Vec<_>>>()?;
+            let o = origin
+                .source()
+                .ok_or_else(|| Fault::invalid("task operation lacks source origin"))?;
+            let definitions = mir::runtime_types(executor.types());
+            let state = executor.state();
+            let site = state
+                .calls
+                .as_ref()
+                .and_then(call::Stack::current_call)
+                .unwrap_or(output::Origin {
+                    node_id: o.node_id,
+                    span: o.span,
+                });
+            state
+                .tasks
+                .execute(
+                    state.processes.as_ref(),
+                    state.network.as_deref_mut(),
+                    state.trace.as_mut(),
+                    &definitions,
+                    *outcome_type,
+                    *operation,
+                    &args,
+                    &mut state.arrays,
+                    site,
+                )
+                .map_err(|err| {
+                    crate::runtime::process::access::resource_error(err)
+                        .map_or_else(|| Fault::invalid("invalid task operation"), Fault::failure)
+                })?
         }
         O::Tcp {
             operation,

@@ -5,3 +5,6 @@ tcp-targets = ["echo"]
 
 [run.echo-server]
 tcp-listeners = ["inbox"]
+
+[run.async-echo]
+tcp-targets = ["echo"]

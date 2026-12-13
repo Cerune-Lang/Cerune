@@ -74,3 +74,7 @@ cerune emit-lir examples/process_execution/registered.ceru --ssa --target x86_64
 ~~~
 
 LIR observation does not start a child. [Native ASM/direct Objects](../../docs/design/subprocess-native.en.md) execute these examples after explicitly linking the common runtime. `build native --process-runtime <archive>` and release dependency validation are also supported; [commands](../../docs/design/subprocess-native.en.md#building-and-packaging-an-executable) use this same example. Connection JSON and the Linux supervisor are supplied separately at execution.
+
+## Work while waiting for a reply
+
+[async_registered.ceru](async_registered.ceru) uses a ticket to check for the same result. In a GUI, poll once per timer event. [Tickets, cancellation and tracing](../../docs/design/async-io.en.md)
