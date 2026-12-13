@@ -4,6 +4,59 @@
 
 Compiler archives for GitHub Releases are built with cargo-dist 0.32.0. Pull requests also build these archives and run a short program using the extracted `cerune` executable.
 
+## Install the offline kit
+
+In an empty working directory, save `cerune-kit-0.9.1-<target>.tar.gz` and its matching `.sha256` file from [Releases](https://github.com/Cerune-Lang/Cerune/releases). Before publication, both files are in `artifacts-kit-<target>` from the same distribution run. Select a trusted source and check for corruption before extracting.
+
+| OS | x64 | ARM64 |
+| --- | --- | --- |
+| Windows | `x86_64-pc-windows-msvc` | Unsupported |
+| Linux | `x86_64-unknown-linux-gnu` | `aarch64-unknown-linux-gnu` |
+| macOS | `x86_64-apple-darwin` | `aarch64-apple-darwin` |
+
+Run these commands in PowerShell on Windows.
+
+```powershell
+$file = 'cerune-kit-0.9.1-x86_64-pc-windows-msvc.tar.gz'
+if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (Get-Content "$file.sha256" -Raw).Split(' ')[0]) { throw 'SHA-256 mismatch' }
+tar -xzf $file
+if ($LASTEXITCODE) { throw 'Extraction failed' }
+.\cerune-kit\cerune.exe install .\cerune-0.9.1
+if ($LASTEXITCODE) { throw 'Installation failed' }
+.\cerune-0.9.1\cerune.exe doctor
+```
+
+On Linux and macOS, set `target` to the value in the table.
+
+```sh
+target=x86_64-unknown-linux-gnu
+file="cerune-kit-0.9.1-$target.tar.gz"
+if [ "$(uname -s)" = Darwin ]; then
+  shasum -a 256 -c "$file.sha256"
+else
+  sha256sum -c "$file.sha256"
+fi && tar -xzf "$file" &&
+  ./cerune-kit/cerune install ./cerune-0.9.1 &&
+  ./cerune-0.9.1/cerune doctor
+```
+
+`install` creates a new directory. Use `--without-gui` to omit the GUI and gallery or `--without-process-runtime` to omit the subprocess package. `doctor` recalculates SHA-256 for every file listed in the adjacent `cerune-kit.json`. A standalone compiler reports that no record is available for verification.
+
+- `gui/` contains `cerune-gui` and `gallery/`, plus `cerune-print.exe` on Windows. For the [Studio walkthrough](../../../examples/gui/README.en.md), enter `gui/` and point `--program` at the compiler one directory above it.
+- Windows and Linux x64 also get the [subprocess runtime](../process-runtime/README.en.md) under `process-runtime/`. Supply the Linux supervisor path at launch.
+- Install updates side by side and switch executable paths when ready. Configure PATH manually if desired. Keep personal settings and projects outside the installation so you can remove an old version by deleting its directory. Retry interrupted writes in a new directory.
+
+## Build the compiler and GUI from source
+
+Run these commands at the repository root. On Linux install libxkbcommon development files and XKB data as well.
+
+```sh
+cargo build --locked --release --features sqlite --bin cerune
+cargo build --locked --release --manifest-path tools/gui/native/Cargo.toml --bin cerune-gui
+```
+
+Default output directories are `target/release/` and `tools/gui/native/target/release/`.
+
 ## glibc on Linux
 
 The Linux x64 and ARM64 compiler binaries in v0.6.0 and v0.7.0 reference symbols from `GLIBC_2.34`. Run `getconf GNU_LIBC_VERSION` on the destination system. For example, glibc 2.31 lacks the required symbols and the compiler cannot start. Both releases ran on Ubuntu 24.04 x64 with glibc 2.39.

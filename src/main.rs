@@ -2,6 +2,7 @@ mod call_depth_cli;
 mod db_cli;
 mod file_cli;
 mod format_cli;
+mod installation;
 mod native_build;
 mod native_release;
 mod observation_bundle;
@@ -56,6 +57,9 @@ fn run() -> Result<(), String> {
     let command = command
         .into_string()
         .map_err(|_| "invalid Unicode in Cerune command")?;
+    if matches!(command.as_str(), "install" | "doctor") {
+        return installation::run(command == "install", args);
+    }
     let (command, application, project_build) = if command != "project" {
         (command, None, None)
     } else if args.next_if(|s| s == "run").is_some() {
@@ -955,6 +959,10 @@ fn print_help() {
         "Cerune {}\n\n\
          A small experimental language with observable code generation.\n\n\
          USAGE:\n\
+         Installation:\n\
+           cerune doctor\n\
+           cerune install <new-directory> [--without-gui] [--without-process-runtime]\n\
+         Source and projects:\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\
            cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\
@@ -976,9 +984,11 @@ fn print_help() {
            cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]\n\
            cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
+         Build and format:\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\
+         Inspect and generate:\n\
            cerune emit-sources <file> [-o <sources.json>]\n\
            cerune emit-ir <file> [-o <output.ceir>]\n\
            cerune emit-c <file> [--with-trace] [--target <triple>] [-o <output.c>]\n\
@@ -992,6 +1002,7 @@ fn print_help() {
            cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>\n\
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
+         Execute:\n\
            cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\

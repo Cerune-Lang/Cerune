@@ -32,7 +32,11 @@ These are release targets and task-specific recommendations, not guarantees abou
 
 Install the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) for Windows, Linux or macOS. [Changes in v0.9.0](docs/distribution/v0.9.0-notes.en.md)
 
-### Release binaries
+### Install with the GUI
+
+The v0.9.1 `cerune-kit` includes the compiler, GUI and gallery. See [installation by OS, `cerune doctor` and building from source](docs/distribution/compiler/README.en.md).
+
+### Install just the compiler
 
 **Windows (PowerShell)**
 

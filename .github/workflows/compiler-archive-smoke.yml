@@ -63,6 +63,19 @@ jobs:
           name: artifacts-gui-${{ matrix.host }}
           path: ${{ runner.temp }}/gui-archives/
           if-no-files-found: error
+      - name: Get the tested subprocess runtime for this host
+        if: matrix.host == 'x86_64-pc-windows-msvc' || matrix.host == 'x86_64-unknown-linux-gnu'
+        uses: actions/download-artifact@v8
+        with:
+          name: artifacts-process-runtime-${{ matrix.host }}
+          path: ${{ runner.temp }}/runtime-input
+      - name: Install the offline kit and replay Studio
+        run: node scripts/package-kit.cjs ${{ matrix.host }} "${{ runner.temp }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: artifacts-kit-${{ matrix.host }}
+          path: ${{ runner.temp }}/kit-archives/
+          if-no-files-found: error
       - name: Save command results
         if: always()
         uses: actions/upload-artifact@v7

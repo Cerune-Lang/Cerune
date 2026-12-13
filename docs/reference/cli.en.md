@@ -37,6 +37,15 @@ Run commands accept `--process-config <JSON file>` to explicitly register Window
 
 Use `cerune --help` to check the installed version. Replace values in `<…>`. Items in `[…]` are optional.
 
+### Install and verify
+
+Run the compiler from the [offline kit](../distribution/compiler/README.en.md). Choose a new destination. `doctor` reports installed components and verifies the recorded files.
+
+```text
+cerune install <new-directory> [--without-gui] [--without-process-runtime]
+cerune doctor
+```
+
 ### Check and run a file
 
 ```text
