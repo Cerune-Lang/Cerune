@@ -203,7 +203,10 @@ impl View {
 }
 
 pub fn main() -> Result<()> {
-    let mut args = env::args_os().skip(1);
+    let mut args = env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--film") {
+        return crate::film::run(args.skip(1));
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut font = None;
     #[cfg(any(target_os = "linux", target_os = "macos"))]

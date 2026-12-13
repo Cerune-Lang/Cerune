@@ -72,6 +72,24 @@ node tools/gui/gallery.mjs --only=koi --animate --measure --measure-browser
 - Native で初期画面、Play、36回の更新を待ち時間なしで再生しました。起動と終了を含む5回の中央値は通常 1,018 ms、円と線を滑らかにする `--smooth` で 1,027 ms でした。各1回の予行後に順序を入れ替えて測定し、両方とも約 1.0〜1.1 秒でした。
 - 同じ実行ファイルをヘッドレス Chrome につなぎ、80 ms のタイマーで36回更新しました。画面の要素を置き換えた間隔は最短 120.0 ms、中央値 124.4 ms、最長 141.2 ms です。待ち時間に次の画面の計算・転送・表示準備が加わります。動画では72画面から1枚おきに選び、160 ms ずつ表示します。
 
+## 96 コマで花を回す（v0.9.2 開発中）
+
+[Pulse](pulse.ceru) は、[2 本の三次曲線](motion.ceru)の間を塗り、12 枚の花びらを描きます。1 秒に 24 コマ再生すると 4 秒で 1 回転します。
+
+```text
+コマ番号 → 角度 → 12 枚の花びら → gui-v1 → RGB 画像 → 動画
+```
+
+開発版の cerune と cerune-gui を使います。下の例は cmd.exe または sh 用です。Linux と macOS では 2 行目の `--observe` の後に `--font /path/to/font.ttf` を追加してください。最後の変換には FFmpeg を使います。
+
+```sh
+cerune run examples/gallery/pulse.ceru > pulse.gui
+cerune-gui --film 640x360 --smooth --observe < pulse.gui > pulse.rgb
+ffmpeg -f rawvideo -pix_fmt rgb24 -s 640x360 -r 24 -i pulse.rgb -pix_fmt yuv420p pulse.mp4
+```
+
+`--film` は各コマに入力を受け取らないキャンバス（ID 0）を 1 枚だけ置き、同じ縦横比で縦横各 1〜8192 画素に描きます。タイマーや設定を含むコマはエラーになります。標準出力は左上から行順に RGB 各 1 バイトです。`--observe` はコマ番号・命令数・画素数を標準エラーに書きます。途中で失敗したときは終了コードを確認し、出力済みのコマだけで完成と判断するのを避けてください。
+
 ## 静止画を作る
 
 [print.ceru](print.ceru) に幅、高さ、縦横の標本数、絵の番号（0 は惑星、1 はジュリア集合）を渡します。次の例は各画素の中心から上下左右に1/4画素ずらした4点を計算して RGB を平均します。幅と高さは最大7680×4320、幅は高さの3倍まで、標本数は各軸1〜4です。

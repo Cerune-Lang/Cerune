@@ -1,0 +1,24 @@
+import "std:draw" as d;
+import "motion.ceru" as m;
+import "timeline.ceru" as time;
+
+// 96 frames at 24 fps. No clock or input device is needed.
+fn main() -> void {
+    for (mut frame: i64 = 0; frame < 96; frame = frame+1) {
+        d::begin("Pulse",d::rgb(238,247,255),0,0);
+        d::canvas(0,640,360,"Twelve pairs of cubic curves");
+        angle: i64 = time::ease(frame,0,96)*72;
+        for (mut i: i64 = 0; i < 12; i = i+1) {
+            t: i64 = angle+i*6000;
+            start: d::Point = m::ellipse(320,180,28,28,t+12000);
+            tip: d::Point = m::ellipse(320,180,153,153,t);
+            left: m::Curve = m::Curve {start:start, a:m::ellipse(320,180,66,66,t),
+                b:m::ellipse(320,180,130,130,t-4000), end:tip};
+            right: m::Curve = m::Curve {start:start, a:m::ellipse(320,180,60,60,t+5000),
+                b:m::ellipse(320,180,120,120,t+3000), end:tip};
+            if !m::ribbon(left,right,16,d::mix(2879410,5566440,i*9)) {return;}
+        }
+        d::end();
+        d::present();
+    }
+}

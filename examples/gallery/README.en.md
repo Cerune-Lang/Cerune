@@ -72,6 +72,24 @@ node tools/gui/gallery.mjs --only=koi --animate --measure --measure-browser
 - Native replay covered startup, the first frame, Play, 36 updates without timer waits and shutdown. After one warmup per mode, five alternating runs gave medians of 1,018 ms by default and 1,027 ms with `--smooth` for circles and lines. Both took about 1.0–1.1 seconds.
 - With the same program and an 80 ms timer, 36 intervals between DOM replacements in headless Chrome ranged from 120.0 to 141.2 ms with a median of 124.4 ms. Computing, transferring and preparing the next frame add to the wait. The animation shows every other frame of the 72-frame cycle for 160 ms each.
 
+## Rotate a flower in 96 frames (v0.9.2 in development)
+
+[Pulse](pulse.ceru) fills the space between [two cubic curves](motion.ceru) for each of twelve petals. At 24 fps one turn takes four seconds.
+
+```text
+frame index → angle → twelve petals → gui-v1 → RGB frames → movie
+```
+
+Use development builds of cerune and cerune-gui in cmd.exe or sh. On Linux and macOS append `--font /path/to/font.ttf` after `--observe`. The final command uses FFmpeg.
+
+```sh
+cerune run examples/gallery/pulse.ceru > pulse.gui
+cerune-gui --film 640x360 --smooth --observe < pulse.gui > pulse.rgb
+ffmpeg -f rawvideo -pix_fmt rgb24 -s 640x360 -r 24 -i pulse.rgb -pix_fmt yuv420p pulse.mp4
+```
+
+`--film` accepts one passive canvas (ID 0) per frame with the requested aspect ratio and 1–8192 pixels per side. Timers and settings cause an error. Standard output carries packed RGB bytes in rows from the top left. `--observe` writes the frame index, command count and pixel count to standard error. Check the exit status before encoding, since an error may follow valid frames.
+
 ## Make a print
 
 [print.ceru](print.ceru) uses width, height, samples per axis and a scene number (0 for the planet, 1 for Julia). These commands average four RGB samples at quarter-pixel offsets around each center. Choose up to 7680×4320, width at most three times height, and 1–4 samples per axis.

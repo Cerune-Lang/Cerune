@@ -292,3 +292,59 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         }
     }
 }
+
+#[test]
+fn film_outputs_only_complete_rgb_frames() {
+    use std::{io::Write, process::Stdio};
+    let run = |stream: &str, observe: bool| {
+        let mut cmd = gui();
+        cmd.args(["--film", "2x1"]);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        cmd.arg("--font")
+            .arg(std::env::var_os("CERUNE_GUI_TEST_FONT").unwrap());
+        if observe {
+            cmd.arg("--observe");
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stream.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if std::env::var_os("CERUNE_GUI_TEST_FONT").is_none() {
+        return;
+    }
+    let red = "[100,0,0,0,0,0,0,0,0]\n\n[20,0,2,1,0,0,0,0,0]\n\n[21,0,0,1,1,0,0,16711680,0]\n\n[11,0,0,0,0,0,0,0,0]\n\n[101,0,0,0,0,0,0,0,0]\n\n";
+    let stream = format!("{red}{}", red.replace("16711680", "258"));
+    for observe in [false, true] {
+        let out = run(&stream, observe);
+        assert!(
+            out.status.success(),
+            "{:?}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, [255, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 0]);
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr).lines().count(),
+            if observe { 2 } else { 0 }
+        );
+    }
+    for bad in [
+        String::new(),
+        red[..red.len() - 1].to_owned(),
+        red.replace("[20,0,2", "[20,1,2"),
+        red.replace("[20,0,2", "[20,0,3"),
+    ] {
+        let out = run(&bad, false);
+        assert!(!out.status.success() && out.stdout.is_empty());
+    }
+}

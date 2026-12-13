@@ -22,7 +22,8 @@ The v0.9.x series improves GUI installation and interaction, then tests CPU rend
 
 1. Compute a crystal from time in [Halo](../../examples/gallery/halo.ceru). Compare drawing commands after 36 ticks with a rewind and seek to frame 36.
 2. Use the [GUI tests](gui-interaction.en.md) for text and timeline selection. Check the preview and saved data after cancelling a drag.
-3. Render each scene of the official film in Cerune and reproduce each frame by time before assembly.
+3. Compare all 96 frames of [Pulse](../../examples/gallery/README.en.md#rotate-a-flower-in-96-frames-v092-in-development) across execution routes, checking both commands and pixels.
+4. Reproduce scenes of the official film by frame index and review the composited animation.
 
 ## v0.9.1 results and hardware checks
 
