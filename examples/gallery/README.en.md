@@ -10,7 +10,7 @@
 
 Koi and Armillary ship in v0.9.1. [Set up the compiler and GUI](../gui/README.en.md) for Windows, Linux or macOS.
 
-On Windows x64 put the [v0.9.1](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.9.1) compiler on PATH. Unzip the matching `cerune-gui-x86_64-pc-windows-msvc.zip` and start in the extracted directory. For dense scenes build a Native executable with Clang and the Windows SDK.
+On Windows x64 put the [v0.9.2](https://github.com/Cerune-Lang/Cerune/releases/latest) compiler on PATH. Unzip the matching `cerune-gui-x86_64-pc-windows-msvc.zip` and start in the extracted directory. For dense scenes build a Native executable with Clang and the Windows SDK.
 
 ```powershell
 $env:CERUNE = (Get-Command cerune.exe).Source
@@ -22,8 +22,8 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 | Source | What to try |
 | --- | --- |
-| [Cut](cut.ceru) (v0.9.2 in development) | Swap clips, select a loop and cancel with Escape. [Screen and steps](../../docs/design/gui-interaction.en.md) |
-| [Halo](halo.ceru) (development) | Scrub Timeline to unfold the crystal. Play to animate and Rewind to return to the start. [Animation](images/halo-motion.png) |
+| [Cut](cut.ceru) | Swap clips, select a loop and cancel with Escape. [Screen and steps](../../docs/design/gui-interaction.en.md) |
+| [Halo](halo.ceru) | Scrub Timeline to unfold the crystal. Play to animate and Rewind to return to the start. [Animation](images/halo-motion.png) |
 | [Koi](koi.ceru) | Tap to move the ripples. Play animates the pond. Left and Right step through the cycle. [Animation](images/koi-motion.png) |
 | [Bloom](bloom.ceru) | Move Twist to unfurl eight petals made of recursive branches |
 | [Tides](tides.ceru) | Select Play and drag vertically to steer 5,184 particles on cubic Bézier curves |
@@ -42,7 +42,7 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 [![Blue crystal at frame 36. Select to play](images/halo.png)](images/halo-motion.png)
 
-Keep [Halo](halo.ceru), [motion.ceru](motion.ceru) and [timeline.ceru](timeline.ceru) together. Put the v0.9.1 GUI and compiler on PATH and start at the repository root. On Linux and macOS also supply the [display and font](../gui/README.en.md).
+Keep [Halo](halo.ceru), [motion.ceru](motion.ceru) and [timeline.ceru](timeline.ceru) together. Put the v0.9.2 GUI and compiler on PATH and start at the repository root. On Linux and macOS also supply the [display and font](../gui/README.en.md).
 
 ```sh
 cerune-gui --smooth --size 680x620 -- run examples/gallery/halo.ceru
@@ -72,7 +72,7 @@ node tools/gui/gallery.mjs --only=koi --animate --measure --measure-browser
 - Native replay covered startup, the first frame, Play, 36 updates without timer waits and shutdown. After one warmup per mode, five alternating runs gave medians of 1,018 ms by default and 1,027 ms with `--smooth` for circles and lines. Both took about 1.0–1.1 seconds.
 - With the same program and an 80 ms timer, 36 intervals between DOM replacements in headless Chrome ranged from 120.0 to 141.2 ms with a median of 124.4 ms. Computing, transferring and preparing the next frame add to the wait. The animation shows every other frame of the 72-frame cycle for 160 ms each.
 
-## Rotate a flower in 96 frames (v0.9.2 in development)
+## Rotate a flower in 96 frames
 
 [Pulse](pulse.ceru) fills the space between [two cubic curves](motion.ceru) for each of twelve petals. At 24 fps one turn takes four seconds.
 
@@ -80,7 +80,7 @@ node tools/gui/gallery.mjs --only=koi --animate --measure --measure-browser
 frame index → angle → twelve petals → gui-v1 → RGB frames → movie
 ```
 
-Use development builds of cerune and cerune-gui in cmd.exe or sh. On Linux and macOS append `--font /path/to/font.ttf` after `--observe`. The final command uses FFmpeg.
+Use cerune and cerune-gui from v0.9.2 in cmd.exe or sh. On Linux and macOS append `--font /path/to/font.ttf` after `--observe`. The final command uses FFmpeg.
 
 ```sh
 cerune run examples/gallery/pulse.ceru > pulse.gui

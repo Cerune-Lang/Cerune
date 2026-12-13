@@ -30,11 +30,11 @@ Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコ�
 
 ## インストール
 
-Windows・Linux・macOS 向けの[最新の公開版](https://github.com/Cerune-Lang/Cerune/releases/latest)をインストールできます。 [v0.9.1 の変更点](docs/distribution/v0.9.1-notes.ja.md)
+Windows・Linux・macOS 向けの[最新の公開版](https://github.com/Cerune-Lang/Cerune/releases/latest)をインストールできます。 [v0.9.2 の変更点](docs/distribution/v0.9.2-notes.ja.md)
 
 ### GUI と一緒に導入する
 
-v0.9.1 の `cerune-kit` にはコンパイラ、GUI、作品集が入ります。[OS ごとの導入、`cerune doctor` での確認、ソースからのビルド](docs/distribution/compiler/README.md)を参照してください。
+v0.9.2 の `cerune-kit` にはコンパイラ、GUI、作品集が入ります。[OS ごとの導入、`cerune doctor` での確認、ソースからのビルド](docs/distribution/compiler/README.md)を参照してください。
 
 ### コンパイラだけを導入する
 
@@ -200,7 +200,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | バイト列と C 関数（v0.8.0） | 配列のフィールドを借りて `std:bytes` で検索。`extern "C"` と `std:ffi` で登録した関数を呼び、処理数と解放結果を確認。[実行例](docs/distribution/v0.8.0-notes.ja.md) |
 | 外部接続（v0.7.0） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPは登録名で接続・待受け・送受信。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
-| [描画と GUI](examples/gui/README.md) | 2D・3D 描画と入力。Windows・ブラウザに加え、[v0.9.1](docs/distribution/v0.9.1-notes.ja.md)で Linux・macOS の表示を試せます |
+| [描画と GUI](examples/gui/README.md) | Windows・Linux・macOS・ブラウザで 2D・3D 描画と入力。ネイティブ版では [RGB の連続出力](docs/distribution/v0.9.2-notes.ja.md) も可能 |
 
 **計算の規則：** 暗黙の数値変換はありません。整数の桁あふれ、不正な整数除算、範囲外参照、正確な変換で値を保てない場合や、丸め後に範囲を超える場合は停止します。飽和を明示すると型の端へ収めます。浮動小数点計算には丸めがあります。
 

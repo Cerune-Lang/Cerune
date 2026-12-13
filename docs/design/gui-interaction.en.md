@@ -10,8 +10,8 @@ Drag the lens in [Prism](../../examples/gui/cube.ceru) over Reset and let go. Th
 | --- | --- | --- |
 | v0.9.0 | Buttons, checkboxes, drawing strokes, arrow keys and timers | Start and end a stroke in Ink |
 | v0.9.1 | Live slider updates, motion outside a control, cancellation, keyboard selection and capture across redraws | Lens in Prism and Caption in Studio |
-| v0.9.2 in development | Native hover, mouse selection and replay assertions. Browser defers a resize during text selection | Resize while selecting text in Studio, then replace it |
-| v0.9.2 in development | Timeline selection, moving items between controls and reporting cancellation to the app | Choose a clip interval and move a clip |
+| v0.9.2 | Native hover, mouse selection and replay assertions. Browser defers a resize during text selection | Resize while selecting text in Studio, then replace it |
+| v0.9.2 | Timeline selection, moving items between controls and reporting cancellation to the app | Choose a clip interval and move a clip |
 
 ## Keep the pressed ID and measure the current position
 
@@ -67,7 +67,7 @@ expect 曇
 
 [![Flower and Moon swapped with frames 18 through 20 selected](../../examples/gallery/images/cut.png)](../../examples/gallery/cut.ceru)
 
-Open [Cut](../../examples/gallery/cut.ceru) with the development compiler and host. Drag Moon over Flower to swap them. Press frame 20 and release at 18. Play advances 18 → 19 → 20 → 18. Press Escape during a new selection to keep the last committed range. Try the [replay](../../examples/gallery/cut.txt).
+Open [Cut](../../examples/gallery/cut.ceru) with the v0.9.2 compiler and host. Drag Moon over Flower to swap them. Press frame 20 and release at 18. Play advances 18 → 19 → 20 → 18. Press Escape during a new selection to keep the last committed range. Try the [replay](../../examples/gallery/cut.txt).
 
 ```text
 PRESS → keep item ID → DRAG → highlight an accepted destination
