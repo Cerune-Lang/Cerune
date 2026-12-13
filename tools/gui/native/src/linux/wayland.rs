@@ -343,6 +343,8 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
                 old.release();
             }
             s.keys = None;
+            s.dragging = false;
+            s.points.push(Input::Blur);
         }
         if caps.contains(wl_seat::Capability::Pointer) {
             s.pointer.get_or_insert_with(|| seat.get_pointer(q, ()));
@@ -351,7 +353,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
                 old.release();
             }
             if s.dragging {
-                s.points.push(Input::Up(-1, -1));
+                s.points.push(Input::Cancel);
                 s.dragging = false;
             }
         }
@@ -459,6 +461,10 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
         }
         use wl_keyboard::{Event, KeyState, KeymapFormat};
         match ev {
+            Event::Leave { .. } => {
+                s.dragging = false;
+                s.points.push(Input::Blur);
+            }
             Event::Keymap {
                 format: WEnum::Value(KeymapFormat::XkbV1),
                 fd,

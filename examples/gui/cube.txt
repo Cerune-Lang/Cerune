@@ -14,3 +14,21 @@ save wire
 click 4
 expect 35
 save reset
+# Observe Lens while held, across redraw, outside the view and after cancellation.
+down 5
+move 5 10 20
+expect 140
+move-to 900 700
+expect 440
+cancel
+up-at -1 -1
+expect 440
+down 5
+move-to -20 800
+expect 140
+blur
+up-at 900 700
+expect 140
+down 5
+up-at 900 700
+expect 440

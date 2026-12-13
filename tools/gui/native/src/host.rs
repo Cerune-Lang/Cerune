@@ -77,7 +77,11 @@ impl View {
         let op = tokens.next().ok_or("empty command")?;
         let args = tokens.collect::<Vec<_>>();
         let event = match (op, args.as_slice()) {
-            ("tick", []) => return self.tick().map(Some),
+            ("tick", []) if self.ui.pressed == 0 => return self.tick().map(Some),
+            ("cancel", []) => Input::Cancel,
+            ("blur", []) => Input::Blur,
+            ("move-to", [x, y]) => Input::Move(x.parse()?, y.parse()?),
+            ("up-at", [x, y]) => Input::Up(x.parse()?, y.parse()?),
             ("save", [name])
                 if !name.is_empty()
                     && name
@@ -291,17 +295,7 @@ pub fn main() -> Result<()> {
         let mut since = Instant::now();
         loop {
             if let Some(window) = &mut view.window {
-                let Some((w, h)) = window.poll(|ev| {
-                    if matches!(ev, Input::Move(..))
-                        && matches!(queue.back(), Some(Input::Move(..)))
-                    {
-                        queue.pop_back();
-                    }
-                    if queue.len() < 255 || matches!(ev, Input::Up(..)) && queue.len() < 256 {
-                        queue.push_back(ev)
-                    }
-                })?
-                else {
+                let Some((w, h)) = window.poll(|ev| ev.enqueue(&mut queue))? else {
                     break;
                 };
                 #[cfg(windows)]

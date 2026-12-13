@@ -101,7 +101,7 @@ Host option `--observe` writes frame number, kind, target ID and command count o
 
 ## Animation and input
 
-The browser uses DOM and SVG. On Windows, Cerune paints the pixels and transfers them to a window. Each presenter returns at most one event per frame. A tick becomes eligible after the specified delay following presentation. Input cancels the pending tick. Request another with `after(id, ms)` outside the layout, once per frame (16–60000 ms). Step the simulation on TICK, never on a redraw alone. This gives reproducible step order, with no fixed frame rate guarantee.
+The browser uses DOM and SVG. On Windows, Linux and macOS, Cerune paints the pixels and transfers them to a window. Each presenter returns at most one event per frame. A tick becomes eligible after the specified delay following presentation. Input cancels the pending tick. Request another with `after(id, ms)` outside the layout, once per frame (16–60000 ms). Step the simulation on TICK, never on a redraw alone. This gives reproducible step order, with no fixed frame rate guarantee.
 
 | Request | Input | Event |
 | --- | --- | --- |
@@ -113,11 +113,27 @@ The browser uses DOM and SVG. On Windows, Cerune paints the pixels and transfers
 
 Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opacity` sets alpha from 0 to 100 for subsequent shapes and resets to 100 on the next canvas.
 
+## Drag to adjust the lens
+
+Drag **Focal length** from left to right in [Prism](../../examples/gui/cube.ceru). Lens changes from 140 to 440 while the button is down. Use the `x` of each `CHANGE` to draw the next preview. For a file or network operation, let the user commit the preview with a Save button.
+
+```text
+Press → retain ID → move → map to current width → CHANGE → redraw
+                     ↑                                        │
+                     └──────────── still held ────────────────┘
+Release → apply final position → clear capture
+Cancel  → keep delivered value → clear capture
+```
+
+- Coordinates received outside the control clamp to 0 or the maximum. Repeated positions producing the same integer send one change. Right and Up add one. Left and Down subtract one.
+- A held pointer defers timer delivery. Recalculate positions after scrolling or redrawing. Losing capture or focus, removing the target or changing its type, label or maximum cancels the gesture. Previously accepted moves keep their order.
+- In the [replay](../../examples/gui/cube.txt), `move 5 10 20` uses control coordinates. `move-to 900 700` and `up-at 900 700` use the top left of the view. `cancel` ends capture and `blur` also clears keyboard focus.
+
 ## Confirming an edit
 
 Choose Clear in [Ink](../../examples/gui/ink.ceru). The drawing stays visible while the two confirmation buttons accept input. Press Tab once and Enter to keep drawing, or Tab twice and Enter to clear the strokes. Resizing preserves this choice of actions.
 
-Change the interval to 321 ms and save during a resize in [Orbit](../../examples/gui/orbit.ceru). The browser sends the interval change, waits for the next frame and then sends the Save click. It keeps the first button click during a resize. During a run of checkbox and slider edits, it keeps the last value per control. Each new frame must still match the control type, ID, label and allowed range for a pending action to reach the program.
+Change the interval to 321 ms and save during a resize in [Orbit](../../examples/gui/orbit.ceru). The browser sends the interval change, waits for the next frame and then sends the Save click. Only adjacent changes to the same slider collapse to the last queued value. Each new frame must still match the control type, ID, label and allowed range for a pending action to reach the program.
 
 ## Selecting text
 

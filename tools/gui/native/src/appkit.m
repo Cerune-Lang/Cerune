@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 typedef struct { int32_t kind, x, y; } CeInput;
-enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText, CeShortcut };
+enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText, CeShortcut, CeBlur };
 
 @interface CeruneView : NSView <NSWindowDelegate> {
     CeInput pending[256];
@@ -28,9 +28,13 @@ enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText, CeShortcut };
 - (void)enqueue:(CeInput)input {
     if (input.kind == CeDrag && count && pending[count - 1].kind == CeDrag) {
         pending[count - 1] = input;
-    } else if (count < 255 || (input.kind == CeUp && count == 255)) {
+    } else if (count < 254 || (input.kind == CeUp && count == 254) || (input.kind == CeBlur && count < 256)) {
         pending[count++] = input;
     }
+}
+- (void)windowDidResignKey:(NSNotification *)note {
+    (void)note;
+    [self enqueue:(CeInput){CeBlur,0,0}];
 }
 - (size_t)drain:(CeInput *)target {
     size_t n = count;

@@ -248,17 +248,26 @@ fn canvas(s: &mut Surface, f: &mut impl Fonts, n: &Node, r: Rect, smooth: bool) 
     s.clip = old;
 }
 
+fn button_text(n: &Node, text: &mut String) {
+    if matches!(n.op, 12 | 13) {
+        text.push_str(&n.text);
+    }
+    for child in &n.children {
+        button_text(child, text);
+    }
+}
+
 struct View<'a, 'b, F> {
     surface: &'a mut Surface<'b>,
     fonts: &'a mut F,
     ui: &'a mut Ui,
     palette: [u32; 3],
+    previous: Option<Target>,
 }
 impl<F: Fonts> View<'_, '_, F> {
     fn paint(&mut self, n: &Node, inherited: u32) {
         let [paper, ink, accent] = self.palette;
         let [id, b, c, d, ..] = n.args;
-        let focus = self.ui.focus == id && id > 0;
         let st = n.style;
         let mut r = n.rect;
         r.y -= self.ui.scroll;
@@ -276,15 +285,24 @@ impl<F: Fonts> View<'_, '_, F> {
         });
         let interactive = matches!(n.op, 14..=17 | 20) && id > 0;
         if interactive {
-            self.ui.targets.push(Target {
-                id,
-                op: n.op,
-                r,
-                b,
-                c,
-                d,
-            })
+            let mut title = String::new();
+            if n.op == 14 {
+                button_text(n, &mut title);
+            }
+            self.ui.register(
+                Target {
+                    id,
+                    op: n.op,
+                    r,
+                    b,
+                    c,
+                    d,
+                },
+                if n.op == 14 { &title } else { &n.text },
+                self.previous,
+            )
         }
+        let focus = self.ui.focus == id && id > 0;
         let s = &mut *self.surface;
         let visible = r.y < s.clip.h && r.y + r.h > 0;
         if visible {
@@ -426,9 +444,11 @@ impl Ui {
         let height = place(root, f, 0, 0, r.w);
         self.limit = (height - r.h).max(0);
         self.scroll = self.scroll.clamp(0, self.limit);
+        let previous = self.target(self.pressed);
         self.targets.clear();
         s.rect(r, 0, bg as u32);
         View {
+            previous,
             surface: s,
             fonts: f,
             ui: self,
@@ -441,9 +461,7 @@ impl Ui {
         if self.target(self.focus).is_none() {
             self.focus = 0;
         }
-        if self.target(self.pressed).is_none() {
-            self.pressed = 0;
-        }
+        self.finish_layout();
         if self.limit > 0 {
             let h = (i64::from(r.h) * i64::from(r.h) / i64::from(height)).max(14) as i32;
             let y = (i64::from(r.h - h) * i64::from(self.scroll) / i64::from(self.limit)) as i32;

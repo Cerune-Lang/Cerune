@@ -247,13 +247,7 @@ struct State {
 }
 impl State {
     fn push(&self, input: Input) {
-        let mut events = self.events.borrow_mut();
-        if matches!(input, Input::Move(..)) && matches!(events.back(), Some(Input::Move(..))) {
-            events.pop_back();
-        }
-        if events.len() < 255 || matches!(input, Input::Up(..)) && events.len() < 256 {
-            events.push_back(input);
-        }
+        input.enqueue(&mut self.events.borrow_mut());
     }
     fn text(&self, u: u16) {
         if (0xd800..=0xdbff).contains(&u) {
@@ -270,7 +264,7 @@ impl State {
     }
     fn cancel_drag(&self) {
         if self.captured.replace(false) {
-            self.push(Input::Up(-1, -1));
+            self.push(Input::Cancel);
         }
     }
 }
@@ -327,6 +321,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_KILLFOCUS => {
+                if state.captured.replace(false) && GetCapture() == hwnd {
+                    ReleaseCapture();
+                }
+                state.push(Input::Blur);
                 state.high.set(None);
                 state.composing.set(false);
                 DefWindowProcW(hwnd, msg, wp, lp)
@@ -623,6 +621,9 @@ fn focus_loss_discards_partial_utf16_and_ends_composition() {
     let mut count = 0;
     window
         .poll(|input| {
+            if matches!(input, Input::Blur) {
+                return;
+            }
             assert!(matches!(input, Input::Char('語')));
             count += 1;
         })
