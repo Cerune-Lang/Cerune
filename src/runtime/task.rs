@@ -251,6 +251,7 @@ pub struct Report {
     pub received: u64,
     pub stderr: u64,
     pub timed_out: bool,
+    pub progress_known: Option<bool>,
     pub discarded: bool,
 }
 impl State {

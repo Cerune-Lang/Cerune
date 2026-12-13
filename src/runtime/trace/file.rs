@@ -159,6 +159,8 @@ enum Kind<S> {
         received: u64,
         stderr: u64,
         timed_out: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        progress_known: Option<bool>,
         discarded: bool,
     },
     Tcp {
@@ -286,6 +288,7 @@ fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
                 received: r.received,
                 stderr: r.stderr,
                 timed_out: r.timed_out,
+                progress_known: r.progress_known,
                 discarded: r.discarded,
             },
             Site {
