@@ -263,6 +263,7 @@ fn os_connections_preserve_results_and_other_execution_resources() {
         );
         assert!(out.stderr.is_empty(), "{out:?}");
     }
+    check_tasks(&w, &config_path);
     // Run the same child through a named application, then leave only another name approved.
     w.put(
         "Cerune.toml",
@@ -418,5 +419,61 @@ flush();
         ));
         assert_eq!(out.stdout, expected);
         assert!(out.stderr.is_empty(), "{out:?}");
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn check_tasks(w: &Workspace, config: &std::path::Path) {
+    let source = include_str!("../../examples/process_execution/async_registered.ceru");
+    let example = w.put("task.ceru", source);
+    let cancel = w.put("cancel.ceru", include_str!("cancel.ceru"));
+    let close = w.put("close.ceru", r#"
+import "std:process" as p;
+import "std:process::task" as jobs;
+request: = p::Request { target: "tool", arguments: array_copy(["sleep"]), stdin: array_repeat::<u8>(0u8, 0), stdout_limit: 32, stderr_limit: 32, timeout_ms: 10000 };
+print(jobs::start(request).state);
+"#);
+    for (route, args) in ROUTES {
+        let trace = w.0.join("close.jsonl");
+        let mut flags = args.to_vec();
+        flags.extend([
+            "--process-config",
+            config.to_str().unwrap(),
+            "--trace",
+            trace.to_str().unwrap(),
+        ]);
+        let early = w.cli(route, &close, &flags);
+        assert!(early.status.success(), "{route} {args:?} {early:?}");
+        assert_eq!(early.stdout, b"Pending{}\n");
+        let log = fs::read_to_string(&trace).unwrap();
+        fs::remove_file(&trace).unwrap();
+        let records: Vec<_> = log
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|r| r["event"] == "task")
+            .collect();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0]["state"], "Pending");
+        assert_eq!(records[1]["state"], "Cancelled");
+        assert_eq!(records[1]["discarded"], true);
+        for key in ["node", "start", "end", "ticket", "timeout_ms"] {
+            assert_eq!(records[0][key], records[1][key]);
+        }
+        let invoke = |file: &std::path::Path| {
+            let mut options = args.to_vec();
+            options.extend(["--process-config", config.to_str().unwrap()]);
+            let out = w.cli(route, file, &options);
+            assert!(out.status.success(), "{route} {args:?} {out:?}");
+            out.stdout
+        };
+        assert_eq!(
+            invoke(&example),
+            include_bytes!("../../examples/process_execution/registered.stdout")
+        );
+        assert_eq!(
+            invoke(&cancel),
+            b"before\nBusy{}\nCode{value: 0}\nfalse\nYes{}\ncancelled\nUnknown{}\nCode{value: 7}\ncontinued\n"
+        );
+        fs::remove_file(w.0.join("running-child")).unwrap();
     }
 }

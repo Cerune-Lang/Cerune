@@ -649,6 +649,19 @@ impl<'a> Builder<'a> {
                     outcome_type,
                 }
             }
+            E::Task {
+                operation,
+                arguments,
+            } => {
+                let ir::Type::Named(outcome_type) = e.ty else {
+                    return Err(Error::new("invalid task result type", o));
+                };
+                Operation::Task {
+                    operation: *operation,
+                    arguments: self.arguments(arguments)?,
+                    outcome_type,
+                }
+            }
             E::Tcp {
                 operation,
                 arguments,

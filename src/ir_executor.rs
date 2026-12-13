@@ -163,6 +163,7 @@ struct Executor<'a, 'o> {
     program_arguments: &'o Arguments,
     heap: StringHeap,
     arrays: ArrayHeap<Value>,
+    tasks: crate::runtime::task::language::Tasks<Value>,
 }
 
 /// 共通フロントエンドが構築したIRを、新しい実行状態で直接実行します。
@@ -469,6 +470,7 @@ fn executor_for_resources<'a, 'o>(
         network: None,
         processes,
         heap: StringHeap::new(program.string_heap_limit),
+        tasks: Default::default(),
         arrays: ArrayHeap::new(program.array_heap_limit),
     }
 }
@@ -477,7 +479,13 @@ impl Executor<'_, '_> {
         &mut self,
         mut trace: Option<&mut Trace>,
     ) -> std::result::Result<String, ExecutionError> {
-        match machine::execute(self, trace.as_deref_mut()) {
+        let result = machine::execute(self, trace.as_deref_mut());
+        self.tasks.shutdown(
+            &mut self.arrays,
+            self.network.as_deref_mut(),
+            trace.as_deref_mut(),
+        );
+        match result {
             Ok(()) => {
                 #[cfg(test)]
                 {
@@ -844,6 +852,44 @@ impl Executor<'_, '_> {
                     }
                     crate::runtime::ffi::dynamic::Error::Array(e) => array_error(e),
                 })?
+            }
+            E::Task {
+                operation,
+                arguments,
+            } => {
+                let ir::Type::Named(outcome_type) = e.ty else {
+                    return Err(Fault::invalid("task outcome type"));
+                };
+                let args = arguments
+                    .iter()
+                    .map(|_| operand(values))
+                    .collect::<Result<Vec<_>>>()?;
+                let origin = self
+                    .calls
+                    .as_ref()
+                    .and_then(call::Stack::current_call)
+                    .unwrap_or(output::Origin {
+                        node_id: e.id,
+                        span: e.span,
+                    });
+                self.tasks
+                    .execute(
+                        self.processes.as_ref(),
+                        self.network.as_deref_mut(),
+                        trace,
+                        &self.program.type_definitions,
+                        outcome_type,
+                        *operation,
+                        &args,
+                        &mut self.arrays,
+                        origin,
+                    )
+                    .map_err(|err| {
+                        crate::runtime::process::access::resource_error(err).map_or_else(
+                            || Fault::invalid("invalid task operation"),
+                            Fault::failure,
+                        )
+                    })?
             }
             E::Tcp {
                 operation,
@@ -1244,6 +1290,7 @@ mod tests {
             processes: None,
             program_arguments: &Arguments::unconfigured(),
             heap: StringHeap::new(program.string_heap_limit),
+            tasks: Default::default(),
             arrays: ArrayHeap::new(program.array_heap_limit),
         };
         executor.heap.fail_next_allocation();
@@ -1296,6 +1343,7 @@ mod tests {
             processes: None,
             program_arguments: &Arguments::unconfigured(),
             heap: StringHeap::new(p.string_heap_limit),
+            tasks: Default::default(),
             arrays: ArrayHeap::new(p.array_heap_limit),
         };
         executor.arrays.fail_next_allocation();

@@ -27,3 +27,7 @@ cerune project test --manifest examples/network/Cerune.toml --tests examples/net
 ```
 
 [echo_server.ceru](echo_server.ceru) は待受け側の例です。2件の接続を順番に受け取り、届いたバイトを送り返します。[設定と実行手順](../../docs/design/tcp-client.ja.md#tcpの接続を受け付ける)
+
+## 応答を待つ間に別の処理を進める
+
+[async_echo.ceru](async_echo.ceru) では同じ要求に受付番号を付け、結果を取り出すまで何度も確認します。GUI ではタイマーが届くたびに一度確認します。[受付番号、取消、記録の読み方](../../docs/design/async-io.ja.md)

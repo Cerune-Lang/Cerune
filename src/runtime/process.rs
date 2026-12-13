@@ -32,6 +32,8 @@ const CHUNK: usize = 4096;
 
 pub struct Processes<B> {
     backend: Option<B>,
+    registration: Option<std::sync::Arc<configuration::Config>>,
+    task: Option<super::task::Control>,
     limits: Limits,
     disabled: bool,
     events: Vec<Event>,
@@ -57,6 +59,8 @@ impl<B: Backend> Processes<B> {
     pub fn unconfigured(limits: Limits) -> Self {
         Self {
             backend: None,
+            registration: None,
+            task: None,
             limits,
             disabled: false,
             events: Vec::new(),
@@ -77,6 +81,10 @@ impl<B: Backend> Processes<B> {
     }
     pub fn is_disabled(&self) -> bool {
         self.disabled
+            || self
+                .registration
+                .as_ref()
+                .is_some_and(|config| config.disabled())
     }
     /// 未回収資源があれば接続が所有し続けます。暗黙の待機・再起動は行いません。
     pub fn into_inner(self) -> Option<B> {
@@ -196,8 +204,20 @@ impl<B: Backend> Processes<B> {
         out: &mut Outcome,
     ) -> Result<(), Failure> {
         let mut previous = self.backend.as_mut().unwrap().now();
+        let remaining = if let Some(task) = &self.task {
+            if task.cancelled() {
+                return Ok(());
+            }
+            let left = task.remaining(request.timeout);
+            if left.is_zero() {
+                return Err(failure(Code::Timeout, Phase::Start));
+            }
+            left
+        } else {
+            request.timeout
+        };
         let deadline = previous
-            .checked_add(request.timeout)
+            .checked_add(remaining)
             .ok_or(failure(Code::InvalidRequest, Phase::Start))?;
         self.update(&transfers, out);
         self.record(Phase::Start, out);
@@ -231,11 +251,27 @@ impl<B: Backend> Processes<B> {
             {
                 break;
             }
+            if self
+                .task
+                .as_ref()
+                .is_some_and(super::task::Control::cancelled)
+            {
+                transfers.cancel_task();
+                break;
+            }
             self.submit_ready(request, deadline, &mut previous, &mut transfers, out);
             if transfers.snapshot().failure.is_some() {
                 break;
             }
-            let batch = self.backend.as_mut().unwrap().poll(deadline);
+            let until = if self.task.is_some() {
+                deadline.min(previous.saturating_add(super::task::SLICE))
+            } else {
+                deadline
+            };
+            let mut batch = self.backend.as_mut().unwrap().poll(until);
+            if until < deadline && batch.wake == Wake::Deadline {
+                batch.wake = Wake::Interrupted;
+            }
             let now = self.clock(deadline, &mut previous, &mut transfers, Phase::Wait);
             self.receive(batch, now, deadline, false, &mut transfers, out);
         }
@@ -250,7 +286,7 @@ impl<B: Backend> Processes<B> {
     }
     fn validate(&self, request: &Request<'_>) -> Result<(), Failure> {
         let fail = |code| failure(code, Phase::Validate);
-        if self.disabled {
+        if self.is_disabled() {
             return Err(fail(Code::ConnectionDisabled));
         }
         if request.target.is_empty()
@@ -440,7 +476,7 @@ impl<B: Backend> Processes<B> {
                 }
             }
         }
-        let terminate = transfers.snapshot().failure.is_some();
+        let terminate = transfers.cancelled() || transfers.snapshot().failure.is_some();
         self.backend
             .as_mut()
             .unwrap()

@@ -1,0 +1,39 @@
+import "std:task" as task;
+import "std:net::tcp" as tcp;
+
+pub fn send(name: string, bytes: [u8]) -> task::Ticket {
+    return __cerune_tcp_task_send(name, bytes);
+}
+
+pub fn receive(name: string, max: u64) -> task::Ticket {
+    return __cerune_tcp_task_receive(name, max);
+}
+
+pub fn receive_exact(name: string, count: u64) -> task::Ticket {
+    return __cerune_tcp_task_receive_exact(name, count);
+}
+
+pub fn cancel(id: u64) -> task::State {
+    return __cerune_tcp_task_cancel(id);
+}
+
+fn status(id: u64) -> task::State {
+    return __cerune_tcp_task_status(id);
+}
+
+fn take(id: u64) -> tcp::Outcome {
+    return __cerune_tcp_task_take(id);
+}
+
+pub fn poll(id: u64) -> task::Poll<tcp::Outcome> {
+    match status(id) {
+        task::State::Pending {} => { return task::Poll::<tcp::Outcome>::Pending {}; },
+        task::State::Cancelling {} => { return task::Poll::<tcp::Outcome>::Cancelling {}; },
+        task::State::Ready {} => { return task::Poll::<tcp::Outcome>::Ready { value: take(id) }; },
+        task::State::Cancelled {} => { return task::Poll::<tcp::Outcome>::Cancelled { value: take(id) }; },
+        task::State::Unknown {} => { return task::Poll::<tcp::Outcome>::Unknown {}; },
+        task::State::Busy {} => { return task::Poll::<tcp::Outcome>::Unavailable {}; },
+        task::State::Unconfigured {} => { return task::Poll::<tcp::Outcome>::Unavailable {}; },
+        task::State::Unavailable {} => { return task::Poll::<tcp::Outcome>::Unavailable {}; },
+    }
+}

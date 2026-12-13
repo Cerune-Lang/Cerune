@@ -138,6 +138,7 @@ pub struct Settlement {
 /// 1呼出しにつき1部品を作ります。callは接続内で再利用しない識別子です。
 /// 各streamは一度に1操作、3stream間は独立して進められます。
 pub struct Transfers {
+    cancelled: bool,
     snapshot: Snapshot,
     buffers: [Option<Vec<u8>>; 3],
     output: [Vec<u8>; 2],
@@ -170,6 +171,7 @@ impl Transfers {
             Ok(bytes)
         }
         Ok(Self {
+            cancelled: false,
             snapshot: Snapshot {
                 call,
                 origin,
@@ -202,6 +204,12 @@ impl Transfers {
             }
         }
         snapshot
+    }
+    pub(super) fn cancel_task(&mut self) {
+        self.cancelled = true;
+    }
+    pub(super) fn cancelled(&self) -> bool {
+        self.cancelled
     }
     pub fn stop(&mut self, failure: Failure) {
         self.snapshot.failure.get_or_insert(failure);
@@ -313,7 +321,7 @@ impl Transfers {
             return Err(self.invalid(Phase::Cleanup));
         };
         let op = self.snapshot.operations[i].as_mut().unwrap();
-        if self.snapshot.failure.is_none() || op.state != State::Submitted {
+        if (!self.cancelled && self.snapshot.failure.is_none()) || op.state != State::Submitted {
             return Err(self.invalid(Phase::Cleanup));
         }
         let first = !op.cancel_requested;
@@ -393,6 +401,7 @@ impl Transfers {
             Completion::Done if confirmed == 0 => self.fail(Code::ZeroProgress, phase),
             Completion::Done => {}
             Completion::Eof => self.snapshot.progress[i].ended = true,
+            Completion::Cancelled if self.cancelled => {}
             Completion::Failed | Completion::Cancelled | Completion::NotSubmitted => {
                 self.fail(
                     if kind == Kind::CloseStdin {
@@ -423,7 +432,10 @@ impl Transfers {
         let cleaned = matches!(cleanup, Cleanup::Complete { .. });
         if !settled || !known || !cleaned {
             self.fail(Code::CleanupFailed, Phase::Cleanup);
-        } else if self.snapshot.failure.is_none() && !snapshot.progress.iter().all(|p| p.ended) {
+        } else if !self.cancelled
+            && self.snapshot.failure.is_none()
+            && !snapshot.progress.iter().all(|p| p.ended)
+        {
             self.invalid(Phase::Cleanup);
         }
         let reusable = settled && known && cleaned && !self.snapshot.protocol_failed;

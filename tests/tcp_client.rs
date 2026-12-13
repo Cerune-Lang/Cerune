@@ -7,7 +7,33 @@ use std::{
     time::Duration,
 };
 
+#[path = "tcp_client/tasks.rs"]
+mod tasks;
+
 const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/network/echo.ceru");
+
+#[test]
+fn tasks_match_sync_including_incomplete_reads() {
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/examples/network/async_echo.ceru"
+    );
+    for (route, args) in [
+        ("run", &[][..]),
+        ("run-mir", &[]),
+        ("run-mir", &["--ssa"]),
+        ("run-vm", &[]),
+    ] {
+        for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+            echo_exchange(
+                Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .args([route, source])
+                    .args(args),
+                reply,
+            );
+        }
+    }
+}
 
 #[test]
 fn example_uses_first_read_then_exact_and_keeps_a_short_eof_prefix() {
@@ -398,6 +424,7 @@ fn registered_tcp_dialog_checks_the_reply_even_when_stdout_matches() {
         "Cerune.permissions.toml",
         "echo.ceru",
         "echo_server.ceru",
+        "async_echo.ceru",
     ] {
         fs::copy(example.join(name), root.join(name)).unwrap();
     }

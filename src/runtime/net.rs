@@ -38,6 +38,8 @@ struct Target {
     id: usize,
     role: Role,
     stream: Option<TcpStream>,
+    task: Option<super::task::Control>,
+    leased: std::sync::Weak<()>,
     eof: bool,
 }
 
@@ -231,6 +233,8 @@ impl Network {
                         id,
                         role,
                         stream: None,
+                        task: None,
+                        leased: std::sync::Weak::new(),
                         eof: false,
                     },
                 )
@@ -259,7 +263,7 @@ impl Network {
         self
     }
 
-    fn result_capacity(&self, name: &str, operation: Operation, count: u64) -> usize {
+    pub(crate) fn result_capacity(&self, name: &str, operation: Operation, count: u64) -> usize {
         match operation {
             Operation::Receive | Operation::ReceiveExact => self
                 .targets
@@ -345,6 +349,9 @@ impl Target {
         })
     }
     fn execute(&mut self, request: Request<'_>, out: &mut Outcome) -> Result<(), Failure> {
+        if self.leased.upgrade().is_some() {
+            return Err(Failure::PermissionDenied);
+        }
         let timeout = Duration::from_millis(self.endpoint.timeout_ms.get().into());
         match request {
             Request::Listen => {
@@ -414,10 +421,15 @@ impl Target {
             Request::Send(bytes) => {
                 self.check_send(out.report.requested)?;
                 let stream = self.stream.as_mut().ok_or(Failure::NotConnected)?;
-                transfer(&mut out.report, timeout, |offset, remaining_time| {
-                    stream.set_write_timeout(Some(remaining_time))?;
-                    stream.write(&bytes[offset..])
-                })?;
+                transfer_controlled(
+                    &mut out.report,
+                    timeout,
+                    self.task.as_ref(),
+                    |offset, remaining_time| {
+                        stream.set_write_timeout(Some(remaining_time))?;
+                        stream.write(&bytes[offset..])
+                    },
+                )?;
             }
             Request::Receive(count) | Request::ReceiveExact(count) => {
                 let capacity = self.receive_capacity(out.report.operation, count)?;
@@ -431,13 +443,18 @@ impl Target {
                 out.bytes
                     .try_reserve_exact(capacity)
                     .map_err(|_| Failure::AllocationFailed)?;
-                transfer(&mut out.report, timeout, |offset, remaining_time| {
-                    stream.set_read_timeout(Some(remaining_time))?;
-                    let wanted = buf.len().min(count - offset);
-                    let n = stream.read(&mut buf[..wanted])?;
-                    out.bytes.extend_from_slice(&buf[..n]);
-                    Ok(n)
-                })?;
+                transfer_controlled(
+                    &mut out.report,
+                    timeout,
+                    self.task.as_ref(),
+                    |offset, remaining_time| {
+                        stream.set_read_timeout(Some(remaining_time))?;
+                        let wanted = buf.len().min(count - offset);
+                        let n = stream.read(&mut buf[..wanted])?;
+                        out.bytes.extend_from_slice(&buf[..n]);
+                        Ok(n)
+                    },
+                )?;
                 self.eof = out.report.eof;
             }
         }
@@ -460,14 +477,28 @@ fn classify(err: io::Error) -> Failure {
     }
 }
 
+#[cfg(test)]
 fn transfer(
     report: &mut Report,
     timeout: Duration,
+    step: impl FnMut(usize, Duration) -> io::Result<usize>,
+) -> Result<(), Failure> {
+    transfer_controlled(report, timeout, None, step)
+}
+
+fn transfer_controlled(
+    report: &mut Report,
+    timeout: Duration,
+    control: Option<&super::task::Control>,
     mut step: impl FnMut(usize, Duration) -> io::Result<usize>,
 ) -> Result<(), Failure> {
     let start = Instant::now();
     while report.transferred < report.requested {
-        let remaining = timeout.saturating_sub(start.elapsed());
+        let remaining = match control {
+            Some(c) if c.cancelled() => break,
+            Some(c) => c.remaining(timeout).min(super::task::SLICE),
+            None => timeout.saturating_sub(start.elapsed()),
+        };
         if remaining.is_zero() {
             return Err(Failure::TimedOut);
         }
@@ -489,11 +520,21 @@ fn transfer(
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e)
+                if control.is_some()
+                    && matches!(
+                        e.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) =>
+            {
+                continue;
+            }
             Err(e) => return Err(classify(e)),
         }
     }
     Ok(())
 }
 
+pub(crate) mod task;
 #[cfg(test)]
 mod tests;

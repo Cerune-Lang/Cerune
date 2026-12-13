@@ -1,0 +1,15 @@
+pub enum State { Pending, Cancelling, Ready, Cancelled, Unknown, Busy, Unconfigured, Unavailable }
+
+pub type Ticket {
+    id: u64,
+    state: State,
+}
+
+pub enum Poll<T> {
+    Pending,
+    Cancelling,
+    Ready { value: T },
+    Cancelled { value: T },
+    Unknown,
+    Unavailable,
+}

@@ -285,6 +285,9 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::FfiCall {
             arguments: values, ..
         }
+        | ExprKind::Task {
+            arguments: values, ..
+        }
         | ExprKind::Tcp {
             arguments: values, ..
         }

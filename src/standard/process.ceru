@@ -1,4 +1,4 @@
-// std:process contract version 1: data types only; run is not provided yet.
+// Shared by std:process::run and std:process::task.
 pub type Request {
     target: string,
     arguments: [string],

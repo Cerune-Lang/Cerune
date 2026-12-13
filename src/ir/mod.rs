@@ -368,6 +368,10 @@ pub enum ExprKind {
         operation: crate::runtime::ffi::Operation,
         arguments: Vec<Expr>,
     },
+    Task {
+        operation: crate::runtime::task::Operation,
+        arguments: Vec<Expr>,
+    },
     Tcp {
         operation: crate::runtime::net::Operation,
         arguments: Vec<Expr>,
@@ -662,6 +666,19 @@ impl Program {
             },
             &mut |_| {},
         );
+    }
+    pub fn first_task_span(&self) -> Option<Span> {
+        let mut first = None;
+        crate::ir::visit_program(
+            self,
+            &mut |e| {
+                if matches!(e.kind, ExprKind::Task { .. }) {
+                    first.get_or_insert(e.span);
+                }
+            },
+            &mut |_| {},
+        );
+        first
     }
     pub fn first_ffi_span(&self) -> Option<Span> {
         if let Some(function) = self

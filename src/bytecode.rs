@@ -169,6 +169,10 @@ pub enum InstructionKind {
         operation: crate::runtime::ffi::Operation,
         outcome_type: usize,
     },
+    Task {
+        operation: crate::runtime::task::Operation,
+        outcome_type: usize,
+    },
     Tcp {
         operation: crate::runtime::net::Operation,
         outcome_type: usize,
@@ -413,6 +417,7 @@ pub fn format_program(program: &BytecodeProgram) -> String {
                     | InstructionKind::DatabaseRun { .. }
                     | InstructionKind::ProcessRun { .. }
                     | InstructionKind::FfiCall { .. }
+                    | InstructionKind::Task { .. }
                     | InstructionKind::Tcp { .. }
             )
         })
@@ -1011,6 +1016,25 @@ impl Compiler {
                     expr.span,
                 );
             }
+            ExprKind::Task {
+                operation,
+                arguments,
+            } => {
+                for arg in arguments {
+                    self.emit_expr(arg);
+                }
+                let ir::Type::Named(outcome_type) = expr.ty else {
+                    unreachable!("typed task operation")
+                };
+                self.emit_source(
+                    InstructionKind::Task {
+                        operation: *operation,
+                        outcome_type: outcome_type.0,
+                    },
+                    expr.id,
+                    expr.span,
+                );
+            }
             ExprKind::Tcp {
                 operation,
                 arguments,
@@ -1589,6 +1613,10 @@ fn format_instruction(
             operation,
             outcome_type,
         } => writeln!(output, "ffi.{} -> type@{outcome_type}", operation.name()).unwrap(),
+        InstructionKind::Task {
+            operation,
+            outcome_type,
+        } => writeln!(output, "task.{} -> type@{outcome_type}", operation.name()).unwrap(),
         InstructionKind::Tcp {
             operation,
             outcome_type,

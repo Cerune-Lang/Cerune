@@ -205,6 +205,9 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         | ExprKind::FfiCall {
             arguments: values, ..
         }
+        | ExprKind::Task {
+            arguments: values, ..
+        }
         | ExprKind::Tcp {
             arguments: values, ..
         }

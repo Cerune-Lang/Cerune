@@ -11,9 +11,11 @@ use std::{path::PathBuf, time::Duration};
 mod unsupported;
 #[cfg(not(any(windows, target_os = "linux")))]
 pub use unsupported::OsBackend;
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
-struct Config {
+pub(crate) struct Config {
+    #[serde(skip)]
+    disabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
     schema: String,
     platform: String,
     linux_supervisor: Option<PathBuf>,
@@ -21,7 +23,7 @@ struct Config {
     transfer_bytes: usize,
     targets: Vec<Registration>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct ConfigLimits {
     arguments: usize,
@@ -31,7 +33,7 @@ struct ConfigLimits {
     timeout_ms: u64,
     cleanup_timeout_ms: u64,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 struct Registration {
@@ -125,5 +127,73 @@ pub fn decode_requested(
         config.targets.retain(|target| names.contains(&target.name));
     }
     let transfer_bytes = config.transfer_bytes;
-    Ok((Processes::new(config.backend()?, limits), transfer_bytes))
+    let mut processes = Processes::new(config.clone().backend()?, limits);
+    processes.registration = Some(std::sync::Arc::new(config));
+    Ok((processes, transfer_bytes))
+}
+
+impl Config {
+    pub(crate) fn disabled(&self) -> bool {
+        self.disabled.load(std::sync::atomic::Ordering::Acquire)
+    }
+    // Build OS objects on the worker thread. Only the filtered registrations
+    // and copied request cross threads, never pending OS handles or VM values.
+    pub(crate) fn run_task(
+        &self,
+        control: crate::runtime::task::Control,
+        request: super::language_values::PreparedRequest,
+        available: usize,
+        origin: super::Origin,
+    ) -> Option<super::Outcome> {
+        let mut worker = Processes::new(self.clone().backend().ok()?, self.limits().ok()?);
+        worker.task = Some(control);
+        let outcome = request
+            .with_request(|req| worker.run(req, available, origin))
+            .ok();
+        // A cancelled pipe can have an unknown final byte count even after
+        // the OS has reclaimed every handle. The worker is never reused.
+        let retired = worker.task.as_ref().is_some_and(|t| t.cancelled())
+            && outcome.as_ref().is_some_and(cancelled_and_reaped);
+        if worker.is_disabled() && !retired {
+            self.disabled
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        outcome
+    }
+}
+
+fn cancelled_and_reaped(outcome: &super::Outcome) -> bool {
+    use super::{
+        Cleanup, Code,
+        transfers::{CancelReply, Completion, State},
+    };
+    let Some(snapshot) = outcome.transfers else {
+        return false;
+    };
+    if !matches!(outcome.report.cleanup, Some(Cleanup::Complete { .. }))
+        || outcome
+            .report
+            .failure
+            .is_none_or(|failure| failure.code != Code::ProgressUnknown)
+        || snapshot.protocol_failed
+    {
+        return false;
+    }
+    snapshot
+        .operations
+        .iter()
+        .zip(snapshot.progress)
+        .all(|(operation, progress)| {
+            let Some(op) = operation else {
+                return progress.known;
+            };
+            op.state == State::Terminal
+                && (progress.known
+                    || (op.cancel_requested
+                        && matches!(
+                            op.cancel_reply,
+                            Some(CancelReply::Requested | CancelReply::TooLate)
+                        )
+                        && op.completion == Some(Completion::ProgressUnknown)))
+        })
 }

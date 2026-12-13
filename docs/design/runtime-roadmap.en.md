@@ -37,11 +37,9 @@ Source call site         → request four bytes → count or failure → cleanup
 3. **After the call**, compare call counts, processed data and releases of acquired resources using an independent peer per route. Check that observation adds no calls. Compare with a subprocess if a host must survive termination by foreign code.
 4. **For notifications**, specify unregistration, reentry, thread choice and handling of late events during shutdown. Start by [replaying two presses and a close](gui.en.md).
 
-## Asynchronous work and networking in v0.10.0
+## Handle input while waiting for a child or TCP
 
-In Repolarium, select another entry while it checks several working trees. Today a user can stop before the next check starts. Next, request cancellation during a check and replay both possible orders of completion and cancellation.
-
-Compare with synchronous calls using the same input and permissions. Tie start, deadline, cancellation and completion to the source call. Verify that a late result cannot overwrite the new selection. Use independent simulated peers or sanitized recordings for network tests. Track external operation counts in [#104](https://github.com/Cerune-Lang/Cerune/issues/104).
+Use [v0.10.0 tickets and cancellation](async-io.en.md) in Repolarium to change selection during a Git query. Route results to their original item so late replies preserve the new selection. TCP tests give each route its own local peer. Track external operation counts in [#104](https://github.com/Cerune-Lang/Cerune/issues/104).
 
 ## Evaluating standard library additions
 

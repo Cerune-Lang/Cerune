@@ -140,6 +140,7 @@ fn named_server_needs_listener_permission_even_for_an_approved_client_name() {
         "Cerune.permissions.toml",
         "echo.ceru",
         "echo_server.ceru",
+        "async_echo.ceru",
     ] {
         fs::copy(
             std::path::Path::new(EXAMPLE).with_file_name(name),

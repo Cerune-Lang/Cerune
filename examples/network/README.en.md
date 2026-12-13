@@ -27,3 +27,7 @@ cerune project test --manifest examples/network/Cerune.toml --tests examples/net
 ```
 
 [echo_server.ceru](echo_server.ceru) accepts two connections in sequence and echoes the received bytes. [Configuration and command](../../docs/design/tcp-client.en.md#accept-incoming-tcp-connections)
+
+## Work while waiting for a reply
+
+[async_echo.ceru](async_echo.ceru) uses a ticket to check for the same result. In a GUI, poll once per timer event. [Tickets, cancellation and tracing](../../docs/design/async-io.en.md)

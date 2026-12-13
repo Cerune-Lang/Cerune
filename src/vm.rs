@@ -41,6 +41,7 @@ pub enum VmErrorKind {
     Files(Box<files::Failure>),
     Input(Box<input::Failure>),
     InvalidFfiOperation,
+    InvalidTaskOperation,
     InvalidTcpOperation,
     InvalidProcessOperation,
     InvalidDatabaseOperation,
@@ -468,6 +469,7 @@ pub fn run_with_io_and_arguments<R: std::io::Read, W: std::io::Write>(
     run_connections(program, output, input, arguments).map(|_| ())
 }
 struct ExecutionInput<'a> {
+    tasks: crate::runtime::task::language::Tasks<Value>,
     #[cfg(feature = "sqlite")]
     database: Option<crate::runtime::db::language_values::Connection<'a>>,
     trace: Option<Trace>,
@@ -499,6 +501,7 @@ impl<'a> ExecutionInput<'a> {
             stdin,
             files,
             ffi: None,
+            tasks: Default::default(),
             network: None,
             processes,
             arguments,
@@ -581,7 +584,7 @@ fn execute_program(
 ) -> Result<String, VmError> {
     let mut heap = StringHeap::new(program.string_heap_limit);
     let mut arrays = ArrayHeap::new(program.array_heap_limit);
-    if let Err(mut error) = execute_frame(
+    let result = execute_frame(
         program,
         Frame::Entry,
         Vec::new(),
@@ -589,7 +592,13 @@ fn execute_program(
         &mut heap,
         &mut arrays,
         connection,
-    ) {
+    );
+    connection.tasks.shutdown(
+        &mut arrays,
+        connection.network.as_deref_mut(),
+        connection.trace.as_mut(),
+    );
+    if let Err(mut error) = result {
         error.output = output.captured().into();
         return Err(error);
     }
@@ -632,6 +641,7 @@ pub(crate) fn execute_function(
             stdin: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
             ffi: None,
+            tasks: Default::default(),
             network: None,
             processes: None,
             arguments: &crate::runtime::arguments::Arguments::unconfigured(),
@@ -939,6 +949,21 @@ fn function_site(origin: InstructionOrigin, function: &crate::bytecode::Bytecode
         },
     }
 }
+fn io_error(
+    e: crate::runtime::process::language_values::Error,
+    invalid: VmErrorKind,
+) -> VmErrorKind {
+    match process_access::resource_error(e) {
+        Some(crate::runtime::FailureCode::AllocationFailed) => VmErrorKind::AllocationFailed,
+        Some(crate::runtime::FailureCode::AllocationSizeOverflow) => {
+            VmErrorKind::AllocationSizeOverflow
+        }
+        Some(crate::runtime::FailureCode::AllocationLimitExceeded) => {
+            VmErrorKind::AllocationLimitExceeded
+        }
+        _ => invalid,
+    }
+}
 fn execute_until_event(
     program: &BytecodeProgram,
     activation: &mut Activation<'_>,
@@ -1204,6 +1229,46 @@ fn execute_until_event(
                 stack.truncate(base);
                 stack.push(at_instruction(value, pc)?);
             }
+            InstructionKind::Task {
+                operation,
+                outcome_type,
+            } => {
+                let n = operation.arity();
+                let base = at_instruction(
+                    stack
+                        .len()
+                        .checked_sub(n)
+                        .ok_or(VmErrorKind::StackUnderflow),
+                    pc,
+                )?;
+                let crate::bytecode::InstructionOrigin::Source { node_id, span } =
+                    instruction.origin
+                else {
+                    return Err(VmError::new(VmErrorKind::InvalidTaskOperation, pc));
+                };
+                let site = input
+                    .calls
+                    .as_ref()
+                    .and_then(call::Stack::current_call)
+                    .unwrap_or(output::Origin { node_id, span });
+                let definitions = crate::bytecode::runtime_types(&program.type_definitions);
+                let value = input
+                    .tasks
+                    .execute(
+                        input.processes.as_ref(),
+                        input.network.as_deref_mut(),
+                        input.trace.as_mut(),
+                        &definitions,
+                        crate::ir::TypeId(*outcome_type),
+                        *operation,
+                        &stack[base..],
+                        arrays,
+                        site,
+                    )
+                    .map_err(|err| io_error(err, VmErrorKind::InvalidTaskOperation));
+                stack.truncate(base);
+                stack.push(at_instruction(value, pc)?);
+            }
             InstructionKind::Tcp {
                 operation,
                 outcome_type,
@@ -1275,18 +1340,7 @@ fn execute_until_event(
                         origin: process::Origin { node_id, span },
                     },
                 )
-                .map_err(|e| match process_access::resource_error(e) {
-                    Some(crate::runtime::FailureCode::AllocationFailed) => {
-                        VmErrorKind::AllocationFailed
-                    }
-                    Some(crate::runtime::FailureCode::AllocationSizeOverflow) => {
-                        VmErrorKind::AllocationSizeOverflow
-                    }
-                    Some(crate::runtime::FailureCode::AllocationLimitExceeded) => {
-                        VmErrorKind::AllocationLimitExceeded
-                    }
-                    _ => VmErrorKind::InvalidProcessOperation,
-                });
+                .map_err(|e| io_error(e, VmErrorKind::InvalidProcessOperation));
                 stack.push(at_instruction(value, pc)?);
             }
             InstructionKind::FileReadBytes | InstructionKind::FileWriteBytesNew => {
@@ -2984,6 +3038,7 @@ mod tests {
                 stdin: &mut stdin,
                 files: &mut crate::runtime::files::unconfigured(),
                 ffi: None,
+                tasks: Default::default(),
                 network: None,
                 processes: None,
                 arguments: &arguments,
@@ -3053,6 +3108,7 @@ mod tests {
                 stdin: &mut crate::runtime::input::unconfigured(),
                 files: &mut crate::runtime::files::unconfigured(),
                 ffi: None,
+                tasks: Default::default(),
                 network: None,
                 processes: None,
                 arguments: &crate::runtime::arguments::Arguments::unconfigured(),

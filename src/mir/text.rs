@@ -220,6 +220,16 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
             values(arguments),
             outcome_type.0
         ),
+        Operation::Task {
+            operation,
+            arguments,
+            outcome_type,
+        } => format!(
+            "task.{} {} -> type@{}",
+            operation.name(),
+            values(arguments),
+            outcome_type.0
+        ),
         Operation::Tcp {
             operation,
             arguments,
