@@ -437,9 +437,19 @@ impl<'a, 'o> Executor<'a, 'o> {
         }
     }
     fn entry(&mut self) -> Result<()> {
+        self.invoke(None, vec![], |_, _| Ok(())).map(|_| ())
+    }
+
+    fn invoke(
+        &mut self,
+        id: Option<ir::FunctionId>,
+        args: Vec<Value>,
+        check: impl Fn(&Frame<'_>, &ssa::Instruction) -> Result<()>,
+    ) -> Result<Option<Value>> {
+        let mut returned = None;
         let mut active = Vec::new();
         semantics::reserve(&mut active, 1)?;
-        active.push(self.activation(None, vec![], None)?);
+        active.push(self.activation(id, args, None)?);
         let result = (|| {
             while let Some(frame) = active.last_mut() {
                 let block = frame
@@ -506,6 +516,7 @@ impl<'a, 'o> Executor<'a, 'o> {
                         );
                         semantics::instruction(self, &instruction.kind, origin, &mut frame.data)
                             .map_err(|e| e.at(location, origin))?;
+                        check(&frame.data, instruction).map_err(fault)?;
                     }
                     continue;
                 }
@@ -561,6 +572,8 @@ impl<'a, 'o> Executor<'a, 'o> {
                         self.state.leave(finished.counted);
                         if let Some(return_to) = finished.return_to {
                             return_to.resume(&mut active.last_mut().unwrap().data, result)?;
+                        } else {
+                            returned = result;
                         }
                         if let Some(trace) = &mut self.state.trace {
                             trace.mir_return(finished.data.original, terminator.origin);
@@ -578,7 +591,8 @@ impl<'a, 'o> Executor<'a, 'o> {
         }
         self.state.finish_tasks();
         result?;
-        self.state.check_released()
+        self.state.check_released()?;
+        Ok(returned)
     }
     fn activation(
         &mut self,
@@ -639,6 +653,39 @@ impl<'a, 'o> Executor<'a, 'o> {
         result
     }
 }
+/// Only for a validated, side-effect-free compute function. Each lane gets its own frame.
+pub(crate) fn compute_lane(
+    program: &ssa::Program,
+    id: ir::FunctionId,
+    args: Vec<Value>,
+) -> std::result::Result<Value, ExecutionError> {
+    let mut out = Capture::default();
+    let mut executor = Executor::new(program, &mut out);
+    let result = executor
+        .invoke(Some(id), args, |frame, i| {
+            if let mir::InstructionKind::Assign {
+                destination: Operand::Value(v),
+                ..
+            } = i.kind
+                && let Some(Value::Number(crate::runtime::numeric::Number::F32(x))) =
+                    &frame.values[v.0]
+                && (!x.is_finite() || x.is_subnormal())
+            {
+                return Err(Fault::invalid(
+                    "compute f32 intermediate outside normal or zero range",
+                ));
+            }
+            Ok(())
+        })
+        .and_then(|v| v.ok_or_else(|| Fault::invalid("missing compute result")));
+    result.map_err(|e| {
+        error(
+            program,
+            mir_executor::finish(Err(e), executor.state).unwrap_err(),
+        )
+    })
+}
+
 struct Activation<'a> {
     function: &'a ssa::Function,
     data: Frame<'a>,

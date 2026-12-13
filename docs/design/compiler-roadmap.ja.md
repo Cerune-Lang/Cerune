@@ -33,7 +33,7 @@ v0.10.0  Cerune の描画命令 → CPU と GPU で同じ場面を描く → 画
 v0.11.0  Cerune の数値計算 → GPU 向け命令を生成して並列実行 → CPU の計算結果と照合
 ```
 
-[Waves](../../examples/gallery/waves.ceru) の同じ時刻と視点で、[CPU・Vulkan・Direct3D 12 の全画素と所要時間](gpu-rendering.ja.md)を照合しました。次に配列の各要素を計算する例で、元の式、生成命令、実行順、転送量と誤差をたどります。最適化を試すときも元の MIR と通常の実行結果を残します。
+[Waves](../../examples/gallery/waves.ceru) の同じ時刻と視点で、[CPU・Vulkan・Direct3D 12 の全画素と所要時間](gpu-rendering.ja.md)を照合しました。[配列の各要素を計算する例](compute.ja.md)で、元の式、生成命令、実行順、転送量と誤差をたどります。最適化を試すときも元の MIR と通常の実行結果を残します。
 
 ## 並行できる研究
 

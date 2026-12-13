@@ -7,6 +7,7 @@
 | 場所 | 内容 |
 | --- | --- |
 | このディレクトリ | 一括実行できるプログラム |
+| [並列計算](compute/cells.ceru) | 色、分岐、熱拡散を[CPU と GPU で照合する](../docs/design/compute.ja.md) |
 | [プロジェクトの入口](../docs/design/project-core.ja.md) | 製品とテストの入口を一覧にして、同じ関数を2つのプログラムから呼ぶ |
 | [許可したファイルをコピーする](project_permissions/Cerune.toml) | 読取りと新規作成の名前を確認してから、UTF-8 ファイルをコピーしてバイト数を表示する。[実行手順](../docs/design/project-core.ja.md#アプリが使うファイルと子プロセスを確認する) |
 | [別プロジェクトのライブラリを使う](project_dependencies/Cerune.toml) | `pkg:units::degrees` の温度変換を4経路でテストし、Native 配布物の展開後も `68` を確認する。 [版の範囲から選ぶ例](project_dependencies/Cerune.catalog.toml)・[Git の固定コミットを使う例](project_dependencies/Cerune.git.toml)。 |

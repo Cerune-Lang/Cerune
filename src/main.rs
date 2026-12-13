@@ -1,4 +1,5 @@
 mod call_depth_cli;
+mod compute_cli;
 mod db_cli;
 mod file_cli;
 mod format_cli;
@@ -92,6 +93,9 @@ fn run() -> Result<(), String> {
     let (rest, call_depth_limit) = call_depth_cli::parse(rest, &command)?;
     let mut args = rest.into_iter();
     match command.as_str() {
+        "compute" | "emit-wgsl" => {
+            compute_cli::run(&command, args, string_heap_limit, array_heap_limit)
+        }
         "fmt" => format_cli::run(args),
         "release" => native_release::run(args),
         "build" => native_build::run(
@@ -974,6 +978,9 @@ fn print_help() {
          Installation:\n\
            cerune doctor\n\
            cerune install <new-directory> [--without-gui] [--without-process-runtime]\n\
+         Parallel computation:\n\
+           cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass ssa-const-fold-v1]\n\
+           cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass ssa-const-fold-v1] [--observe <new-directory>]\n\
          Source and projects:\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\

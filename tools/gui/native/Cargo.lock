@@ -136,21 +136,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "cerune-gpu"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "pollster",
+ "serde_json",
+ "sha2",
+ "wgpu",
+]
+
+[[package]]
 name = "cerune-gui"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "bytemuck",
  "cc",
+ "cerune-gpu",
  "png",
- "pollster",
  "serde_json",
  "sha2",
  "tempfile",
  "wayland-client",
  "wayland-protocols",
  "wayland-server",
- "wgpu",
  "windows-sys",
  "x11rb",
  "xkbcommon",

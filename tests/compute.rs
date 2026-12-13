@@ -1,0 +1,205 @@
+use cerune_lang::{
+    codegen::compute::{Backend, Device, Kernel, Options},
+    compile_to_ir,
+    mir::{self, ssa},
+};
+use serde_json::{Value, json};
+use std::{fs, process::Command};
+fn program(s: &str) -> ssa::Program {
+    ssa::construct(&mir::lower(&compile_to_ir(s).unwrap()).unwrap()).unwrap()
+}
+fn cli(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_cerune"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn kernel_uses_scalar_columns_and_preserves_provenance() {
+    let src = include_str!("../examples/compute/cells.ceru");
+    let p = program(src);
+    for (name, input, expected) in [
+        (
+            "channel",
+            include_str!("../examples/compute/channel.json"),
+            json!([160, 120, 140, 255]),
+        ),
+        (
+            "exposure",
+            include_str!("../examples/compute/exposure.json"),
+            json!([19, -59, 2147483647]),
+        ),
+        (
+            "heat",
+            include_str!("../examples/compute/heat.json"),
+            json!([4., 8., 4.]),
+        ),
+    ] {
+        let k = Kernel::compile(&p, name, true).unwrap();
+        assert!(k.wgsl().contains("lane >= n"));
+        assert!(k.wgsl().contains("@workgroup_size(64)"));
+        let cols: Vec<Vec<Value>> = serde_json::from_str(input).unwrap();
+        let result = k.run(
+            &cols,
+            &Options {
+                workers: 3,
+                ..Options::default()
+            },
+        );
+        assert_eq!(json!(result.output.unwrap()), expected);
+        assert_eq!(result.report["fold_check"]["exact"], cols[0].len());
+        for m in result.report["instructions"].as_array().unwrap() {
+            let line = m["wgsl_line"].as_u64().unwrap() as usize;
+            assert!(k.wgsl().lines().nth(line - 2).unwrap().contains("// MIR"));
+        }
+    }
+}
+#[test]
+fn smallest_failure_position_survives_partitions_and_repeated_calls() {
+    let src = "fn f(x:i32,y:i32)->u8{return u8(x/y);} print(9);";
+    let p = program(src);
+    let k = Kernel::compile(&p, "f", false).unwrap();
+    let mut cols = vec![vec![json!(22); 130], vec![json!(2); 130]];
+    cols[0][63] = json!(-10);
+    cols[1][64] = json!(0);
+    cols[1][129] = json!(0);
+    for workers in [1, 2, 3, 8] {
+        let stop = k.run(
+            &cols,
+            &Options {
+                workers,
+                ..Options::default()
+            },
+        );
+        assert!(
+            stop.output
+                .unwrap_err()
+                .starts_with("lane 63: integer-conversion-out-of-range")
+        );
+        assert_eq!(stop.report["failures_total"], 3);
+        let origin = &stop.report["stop"]["fault"]["origin"];
+        assert_eq!(origin["start"], src.find("u8(x/y)").unwrap());
+        assert_eq!(origin["end"], src.find("u8(x/y)").unwrap() + 7);
+        assert_eq!(
+            k.run(&[vec![], vec![]], &Options::default())
+                .output
+                .unwrap(),
+            vec![] as Vec<Value>
+        );
+    }
+}
+#[test]
+fn unsupported_shapes_operations_and_types_fail_before_dispatch() {
+    for s in [
+        "fn f(x:i64)->i64{return x;}",
+        "fn f(x:f64)->f64{return x;}",
+        "fn f(x:i32)->i32{print(x);return x;}",
+        "fn f(x:i32)->i32{mut y:i32=x;while(y>0){y=y-1;}return y;}",
+        "fn g(x:u32)->u32{return x;} fn f(x:u32)->u32{return g(x);}",
+        "fn f(a:[u8;2])->u8{return a[0];}",
+    ] {
+        assert!(Kernel::compile(&program(s), "f", false).is_err(), "{s}");
+    }
+    let p = program("fn f(a:i8,b:u8)->i8{return a+i8(b);}");
+    let k = Kernel::compile(&p, "f", false).unwrap();
+    let opts = Options::default();
+    for input in [
+        json!([]),
+        json!([[1], [2, 3]]),
+        json!([[128], [1]]),
+        json!([[1], [-1]]),
+        json!([[true], [0]]),
+        json!([[0.25], [0]]),
+    ] {
+        let columns: Vec<Vec<Value>> = serde_json::from_value(input).unwrap();
+        assert!(k.run(&columns, &opts).output.is_err());
+    }
+    let ok = [vec![json!(1)], vec![json!(1)]];
+    for workers in [0, 65] {
+        assert!(k.run(&ok, &Options { workers, ..opts }).output.is_err());
+    }
+    assert!(
+        k.run(
+            &ok,
+            &Options {
+                rtol: f64::NAN,
+                ..opts
+            }
+        )
+        .output
+        .is_err()
+    );
+    let gpu = Options {
+        backend: Backend::Gpu(Device {
+            api: "unknown",
+            software: false,
+        }),
+        ..opts
+    };
+    assert!(k.run(&ok, &gpu).output.unwrap_err().contains("GPU"));
+}
+
+#[test]
+fn f32_validates_intermediate_results_even_if_discarded() {
+    let p = program("fn f(x:f32)->f32{y:f32=x*x;return x;}");
+    let k = Kernel::compile(&p, "f", false).unwrap();
+    for x in [1e30, 1e-20, 1e-40] {
+        let r = k.run(&[vec![json!(x)]], &Options::default());
+        assert!(r.output.is_err(), "{x}");
+    }
+}
+
+#[test]
+fn cli_records_reproducible_code_without_input_values_or_running_main() {
+    let tmp = std::env::temp_dir().join(format!("cerune-compute-test-{}", std::process::id()));
+    fs::create_dir(&tmp).unwrap();
+    let obs = tmp.join("run");
+    let path = obs.to_str().unwrap();
+    let src = "examples/compute/cells.ceru";
+    let args = [
+        "compute",
+        src,
+        "--function",
+        "exposure",
+        "--input",
+        "examples/compute/exposure.json",
+        "--ssa",
+        "--pass",
+        ssa::fold::PASS,
+    ];
+    let plain = cli(&args);
+    assert!(plain.status.success());
+    assert_eq!(
+        String::from_utf8(plain.stdout.clone()).unwrap().trim(),
+        "[19,-59,2147483647]"
+    );
+    let mut with = args.to_vec();
+    with.extend(["--observe", path]);
+    let logged = cli(&with);
+    assert_eq!(plain.stdout, logged.stdout);
+    assert!(logged.status.success());
+    let record = fs::read_to_string(obs.join("compute.json")).unwrap();
+    assert!(!record.contains("2147483647"));
+    let mut emit = vec!["emit-wgsl", src, "--function", "exposure"];
+    emit.extend_from_slice(&args[6..]);
+    assert_eq!(
+        cli(&emit).stdout,
+        fs::read(obs.join("kernel.wgsl")).unwrap()
+    );
+    assert!(obs.join("program.fold.json").is_file());
+    assert!(obs.join("program.ssa.txt").is_file());
+    assert!(!cli(&with).status.success());
+    for extra in [
+        vec!["--workers", "0"],
+        vec!["--function", "heat"],
+        vec!["--gpu-device", "hardware"],
+        vec!["--backend", "compare"],
+        vec!["--atol", "0.1"],
+    ] {
+        let mut options = args.to_vec();
+        options.extend(extra);
+        assert!(!cli(&options).status.success());
+    }
+    fs::remove_dir_all(tmp).unwrap();
+}

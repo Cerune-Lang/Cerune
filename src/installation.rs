@@ -160,6 +160,7 @@ fn execute(install: bool, mut args: impl Iterator<Item = OsString>) -> io::Resul
             std::env::consts::ARCH
         );
         println!("sqlite: {}", cfg!(feature = "sqlite"));
+        println!("compute-gpu: {}", cfg!(feature = "gpu"));
         if !root.join(MANIFEST).try_exists()? {
             println!("kit: no adjacent {MANIFEST}; standalone compiler, files not verified");
             return Ok(());

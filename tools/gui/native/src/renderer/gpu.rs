@@ -1,4 +1,4 @@
-mod device;
+use cerune_gpu::Engine;
 mod scene;
 use super::{Frame, Result, Surface};
 use scene::Scene;
@@ -6,7 +6,7 @@ use serde_json::json;
 use std::{io::Write, time::Instant};
 
 pub struct Gpu {
-    engine: device::Engine,
+    engine: Engine,
     tolerance: Option<u8>,
     observe: bool,
     pass: u64,
@@ -45,7 +45,7 @@ fn compare(cpu: &[u32], gpu: &[u32], limit: u8) -> Difference {
 }
 impl Gpu {
     pub fn open(api: &str, software: bool, tolerance: Option<u8>, observe: bool) -> Result<Self> {
-        let engine = device::Engine::open(api, software)?;
+        let engine = Engine::open(api, software, include_str!("gpu/raster.wgsl"), "paint")?;
         if observe {
             let _ = writeln!(
                 std::io::stderr().lock(),
@@ -83,9 +83,15 @@ impl Gpu {
         let mut scene = Scene::new(w, h, bg, reference);
         draw(&mut Surface::for_target(w, h, &mut scene));
         let bins = scene.finish()?;
-        let times = self
-            .engine
-            .paint(&scene.words, &bins, &scene.masks, pixels)?;
+        let times = self.engine.dispatch(
+            &[
+                ("shapes", bytemuck::cast_slice(&scene.words)),
+                ("tile index", bytemuck::cast_slice(&bins)),
+                ("glyphs", &scene.masks),
+            ],
+            pixels,
+            [scene.words[0].div_ceil(8), scene.words[1].div_ceil(8), 1],
+        )?;
         let elapsed = started.elapsed();
         let mut failure = None;
         let reference = scene.reference();

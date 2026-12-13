@@ -1,0 +1,22 @@
+// One output per column position. Run the file to see three individual calls.
+fn channel(left: u8, right: u8) -> u8 {
+    sum: u16 = u16(left) + u16(right);
+    return u8(sum / 2);
+}
+
+fn exposure(sample: i32, enabled: bool) -> i32 {
+    if (enabled) {
+        scale: i32 = 2 * 3;
+        return sample * scale + 1;
+    }
+    return sample;
+}
+
+// Explicit f32 step for the three interior cells of a five-cell rod.
+fn heat(left: f32, center: f32, right: f32) -> f32 {
+    return center + 0.25 * (left - 2.0 * center + right);
+}
+
+print(channel(240, 80));
+print(exposure(3, true));
+print(heat(0.0, 16.0, 0.0));

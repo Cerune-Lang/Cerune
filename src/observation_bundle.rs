@@ -211,7 +211,7 @@ fn with_fold(base: &str, lir: bool) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-fn write_new_directory(output: &Path, files: &[(&str, String)]) -> Result<(), String> {
+pub(crate) fn write_new_directory(output: &Path, files: &[(&str, String)]) -> Result<(), String> {
     // create_dirは既存ディレクトリやsymlinkも拒否し、親を暗黙に作りません。
     fs::create_dir(output).map_err(|e| {
         format!(

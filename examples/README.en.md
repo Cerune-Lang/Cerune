@@ -7,6 +7,7 @@ Normal examples are the `.ceru` files in this directory.
 | Location | Purpose |
 | --- | --- |
 | This directory | Standalone programs; included in the batch runner |
+| [Parallel computation](compute/cells.ceru) | [Compare CPU and GPU results](../docs/design/compute.en.md) for color, branching and heat transfer. |
 | [Project entries](../docs/design/project-core.en.md) | List a product and its test, then call a shared function from either entry |
 | [Copy a permitted file](project_permissions/Cerune.toml) | Review the read and create names, copy a UTF-8 file, and print its byte count. [Run the example](../docs/design/project-core.en.md#check-which-files-and-child-processes-an-application-can-use) |
 | [Import a local project](project_dependencies/Cerune.toml) | Test `pkg:units::degrees` on four routes and verify `68` again after extracting the native distribution. [Select a version range](project_dependencies/Cerune.catalog.toml) or [use a pinned Git commit](project_dependencies/Cerune.git.toml). |

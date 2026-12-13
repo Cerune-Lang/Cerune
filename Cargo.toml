@@ -75,6 +75,7 @@ name = "sqlite_native_abi"
 path = "experiments/sqlite/native_abi.rs"
 
 [dependencies]
+cerune-gpu = { path = "tools/gpu", optional = true }
 rusqlite = { version = "0.43", optional = true, default-features = false, features = ["bundled", "hooks", "limits"] }
 toml = { version = "1.1", default-features = false, features = ["std", "parse", "serde"] }
 serde_json = "1.0"
@@ -107,6 +108,7 @@ windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
 libc = "0.2"
 
 [features]
+gpu = ["dep:cerune-gpu"]
 sqlite = ["dep:rusqlite"]
 process-c-abi = []
 sqlite-c-abi = ["sqlite"]

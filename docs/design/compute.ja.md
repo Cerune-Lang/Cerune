@@ -1,0 +1,84 @@
+# 配列の同じ位置にある値を関数へ渡す
+
+[English](compute.en.md) · [ソース](../../examples/compute/cells.ceru) · [定数畳み込み](ssa-constant-folding.ja.md)
+
+色を混ぜる関数 `channel(left: u8, right: u8)` に、赤、緑、青、不透明度を順に渡してみます。足し算の前に両方を `u16` に広げると、255 同士を足しても桁あふれを防げます。
+
+```text
+引数 left      240    40   100   255
+引数 right      80   200   180   255
+                ↓     ↓     ↓     ↓
+             channel を各位置で1回ずつ実行
+                ↓     ↓     ↓     ↓
+出力           160   120   140   255
+```
+
+## 手元で試す
+
+リポジトリの直下で実行します。ソースから GPU 版を作る場合は `cargo build --release --locked --features gpu,sqlite` を実行し、`target/release/cerune` を使います。`cerune doctor` の `compute-gpu` はビルド時の設定です。実際に使った機器は実行記録で確認します。
+
+```sh
+cerune run examples/compute/cells.ceru
+cerune compute examples/compute/cells.ceru --function channel --input examples/compute/channel.json --workers 2
+cerune emit-wgsl examples/compute/cells.ceru --function exposure -o exposure.wgsl
+cerune compute examples/compute/cells.ceru --function exposure --input examples/compute/exposure.json --backend compare --gpu-api vulkan --gpu-device hardware --ssa --pass ssa-const-fold-v1 --observe exposure-run
+```
+
+| 操作 | 見る場所 |
+| --- | --- |
+| `run` | トップレベルの3つの呼出しが 160、19、8 を順に表示 |
+| `compute` | 指定した関数だけを実行。[引数の列](../../examples/compute/channel.json)から `[160,120,140,255]` を得る |
+| `emit-wgsl` | 機器がない環境でも WGSL を読める。コメントに元の MIR 命令番号とソースの位置がある |
+| `compare` | `exposure` の定数式 `2 * 3` を畳み込み、元の CPU、変換後の CPU、GPU の順で `[19,-59,2147483647]` を照合。3 番目は分岐で乗算を避ける |
+
+`--backend` は `cpu` が既定です。`gpu` は GPU のみ、`compare` は CPU と GPU を実行し、照合後に GPU の値を返します。GPU を使うときは `--gpu-api vulkan|dx12|metal` と `--gpu-device hardware|software` を指定します。機器や機能が足りない場合はエラーで止まります。CPU は `--workers 1` が既定で、最大64です。
+
+## 何を計算できるか
+
+- 1〜16 引数と1個の戻り値を持つ関数を名前で選びます。型は `bool`、符号付き・符号なしの 8、16、32 ビット整数、`f32` です。整数の型変換、四則演算、整数の余り、ビット演算、比較、短絡、分岐を扱います。
+- 呼出し、入出力、配列への添字、ループ、シフトは対象外です。検査対象は SSA の到達可能な命令で、上限は 64 ブロック、256 命令、512 個の値です。
+- JSON の各配列が1引数です。全列を同じ長さにそろえ、型と値の範囲を検査してから計算します。ファイルは16 MiB、各列は 1,048,576 要素、全体は 4,194,304 要素までです。空の列では GPU の準備まで行い、計算の発行を省きます。
+
+```text
+ソース → HIR → MIR → SSA ┬→ CPU で元の結果を計算
+                         └→ 指定した場合だけ定数畳み込み
+                              ├→ CPU でもう一度計算
+                              └→ WGSL → GPU → 要素番号順の結果を回収
+```
+
+GPU の1グループは64要素です。入力は引数の順に各列を連続して並べ、1値を32ビットで表します。符号付きは符号を拡張し、真偽値は 0 と 1 で表します。出力の要素ごとに状態と値を32ビットずつ確保します。余った実行単位は読み書きの前に戻ります。各要素は自分の出力欄にだけ書きます。
+
+状態 0 は未書込み、1 は成功、2 以上は `compute.json` の `failures` を引く番号です。複数箇所で失敗したら最小の要素番号を採用し、理由、命令、NodeId、ソース番号、UTF-8 バイト位置を報告します。全要素を照合してから失敗を報告し、途中までの配列を成功結果として出力することを防ぎます。
+
+## 熱の伝わり方を比べる
+
+```sh
+cerune compute examples/compute/cells.ceru --function heat --input examples/compute/heat.json --backend compare --gpu-api vulkan --gpu-device hardware --observe heat-run
+```
+
+両端を 0 度に固定した棒の温度を `[0,0,16,0,0]` とします。[左・中央・右の列](../../examples/compute/heat.json)から内側3点の次の温度 `[4,8,4]` を求めます。元の [f64 の作例](../../examples/heat_diffusion.ceru) はそのまま試せます。
+
+`f32` は CPU または比較で使います。CPU は入力と各計算結果を通常の有限値とゼロに限定します。[WGSL の浮動小数点規則](https://www.w3.org/TR/WGSL/#floating-point-evaluation)により積和の丸め等に差が生じ得ます。既定はゼロの符号を含むビット一致です。比較で `--atol` または `--rtol` に正の有限値を与えた場合だけ、浮動小数点の出力に次の式を使います。
+
+```text
+| GPU − CPU | ≤ atol + rtol × | CPU |
+```
+
+`comparison` にビット一致数、最大絶対誤差、CPU がゼロ以外の最大相対誤差、CPU がゼロで GPU が非ゼロの数、最初の不一致位置を記録します。整数と失敗位置は常に完全一致で検査します。
+
+## 元の式へ戻る
+
+`--observe` に新しいディレクトリを指定します。`compute.json` の `instructions` で `kernel.wgsl` の1始まりの行番号を引き、`program.ssa-map.txt` と `program.mir.txt` で変換をたどります。`sources.json` はソース本文を含むので、外部へ渡す前に確認してください。入力配列は記録に含めません。定数畳み込みでは元の SSA と変換後の SSA、根拠も保存します。
+
+## 計測例
+
+Windows、Ryzen 9 5950X、GeForce RTX 3070、ドライバー 617.42、wgpu 31.0.1、release ビルドで上記の `exposure` を比較しました。0 始まりの位置 i に `i - 64` と「i が偶数か」を渡します。毎回プロセスを起動し、初回を除く5回の中央値をミリ秒で示します。全要素が期待値と一致しました。
+
+| 要素 | CPU スレッド | API | 元の CPU | 変換後の CPU | 機器とシェーダーの準備 | 転送 | 計算 | 回収 |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 129 | 1 | Vulkan | 0.18 | 0.15 | 275 | 18.39 | 0.40 | 0.16 |
+| 65,537 | 1 | Vulkan | 60.46 | 58.17 | 288 | 5.25 | 0.46 | 0.26 |
+| 65,537 | 4 | Vulkan | 16.60 | 15.90 | 277 | 7.91 | 0.39 | 0.22 |
+| 65,537 | 4 | DX12 | 16.30 | 17.20 | 362 | 2.75 | 0.47 | 0.27 |
+
+計算時間はホストが命令を送って完了を待つ時間を含みます。各列の測定値は検証用の一例で、同じ機器でも時刻や負荷で変わります。短い計算を一度だけ試すときは準備の短い CPU が便利です。

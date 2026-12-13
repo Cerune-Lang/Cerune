@@ -71,6 +71,9 @@ jobs:
           path: ${{ runner.temp }}/runtime-input
       - name: Install the kit, compare TCP transfers, replay Studio and render Pulse
         run: node scripts/package-kit.cjs ${{ matrix.host }} "${{ runner.temp }}"
+      - name: Compare generated compute kernels with the installed SSA executor
+        if: matrix.host == 'x86_64-unknown-linux-gnu'
+        run: node scripts/check-compute.cjs "${{ runner.temp }}/kit-smoke/full install/cerune" vulkan software
       - name: Compare installed CPU and software Vulkan pixels
         if: matrix.host == 'x86_64-unknown-linux-gnu'
         run: node scripts/check-gui-gpu.cjs "${{ runner.temp }}/kit-smoke/full install/gui/cerune-gui" vulkan software /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf

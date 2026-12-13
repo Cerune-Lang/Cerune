@@ -16,7 +16,7 @@
 | v0.12.0 planned | Developer tools, standard library and language features | Edit, diagnose, test and distribute real projects. Standardize operations needed by several applications. |
 | v1.0.0 target | Language specification, public APIs, compatibility and reliability | Publish the scope of long-term support and migration steps. Keep testing projects from earlier releases. |
 
-In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [cancellation during Git queries and TCP transfers](async-io.en.md). Next, [generate GPU instructions for array computations](compiler-roadmap.en.md). The [two films](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) remain in the gallery.
+In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [cancellation during Git queries and TCP transfers](async-io.en.md). Development builds [generate WGSL for array computations](compute.en.md) and compare results with CPU execution. The [two films](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) remain in the gallery.
 
 ## [v0.9.2 distribution checks](https://github.com/Cerune-Lang/Cerune/actions/runs/49126421252)
 
