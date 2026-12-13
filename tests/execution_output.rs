@@ -249,6 +249,79 @@ fn records_and_bytes_match_across_routes_without_observation_controlling_executi
 }
 
 #[test]
+fn drawing_batch_keeps_short_decimal_fields_and_partial_write_origin() {
+    let compilation = cerune_lang::modules::from_source(
+        r#"
+        import "std:draw::batch" as b;
+        row: [b::Shape] = array_copy([
+            b::Shape { op: 24, a: -9, b: 10, c: -99, d: 100, e: -999, f: 1000, color: 16777215 },
+            b::Shape { op: 24, a: 0, b: -10, c: 101, d: -100, e: 999, f: -1000000, color: 1 }
+        ]);
+        print(b::submit(borrow row));
+        print("after");
+    "#,
+    )
+    .unwrap();
+    let hir = compilation.to_ir().unwrap();
+    let batch = concat!(
+        "[24, -9, 10, -99, 100, -999, 1000, 16777215, 0]\n\n",
+        "[24, 0, -10, 101, -100, 999, -1000000, 1, 0]\n\n"
+    );
+    let mut reference = None;
+    for route in 0..4 {
+        for limit in [0, 100] {
+            for fail_at in [usize::MAX, 17] {
+                let mut output = Output::with_trace_limit(
+                    Writer {
+                        chunk: 3,
+                        fail_at,
+                        interrupted: true,
+                        ..Writer::default()
+                    },
+                    limit,
+                );
+                let result = execute(route, &hir, &mut output);
+                if fail_at == usize::MAX {
+                    result.unwrap();
+                    assert_eq!(
+                        output.into_inner().bytes,
+                        format!("{batch}true\nafter\n").as_bytes()
+                    );
+                    continue;
+                }
+                let error = result.unwrap_err();
+                let failure = error.io.unwrap();
+                assert_eq!(failure.kind, io::ErrorKind::BrokenPipe);
+                assert_eq!(
+                    (failure.requested, failure.accepted),
+                    (batch.len(), fail_at)
+                );
+                assert_eq!(failure.origin, error.origin);
+                let span = failure.origin.unwrap().span;
+                let file = compilation.sources.get(span.source_id()).unwrap();
+                assert_eq!(file.name(), "std:draw::batch");
+                assert_eq!(
+                    &file.text()[span.start()..span.end()],
+                    "print(text::from_utf8(array_copy_range(buffer,0,k-1)));"
+                );
+                assert_eq!(reference.get_or_insert(failure), &failure);
+                if limit > 0 {
+                    let event = output.events().last().unwrap();
+                    assert_eq!(event.failure, Some(failure.kind));
+                    assert_eq!(
+                        (event.requested, event.accepted, event.origin),
+                        (batch.len(), fail_at, error.origin)
+                    );
+                } else {
+                    assert!(output.events().is_empty());
+                }
+                assert_eq!(output.into_inner().bytes, &batch.as_bytes()[..fail_at]);
+            }
+        }
+    }
+}
+
+#[test]
 fn partial_utf8_write_failure_keeps_exact_prefix_origin_and_stops_later_operations() {
     let source = r#"fn show()->void { print("日本"); print(1 / 0); } print("before"); show();"#;
     let hir = compile_to_ir(source).unwrap();

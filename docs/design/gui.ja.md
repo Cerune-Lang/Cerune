@@ -125,7 +125,7 @@ macOS の [AppKit 接続](../../tools/gui/native/src/appkit.m)は、Cerune の�
 
 [std:draw::batch](../../src/standard/draw_batch.ceru) は円・線・三角形・不透明度を最大256件、渡した順に検査します。空なら成功します。件数、種類、座標（±100万）、半径、線幅、色、不透明度の検査に失敗すると、その行を送る前に false を返します。送信中の失敗は print の位置と要求・受理バイト数を io-v1 で報告して停止します。既に受理された分は残ります。送信には動的配列と文字列の空きが必要です。
 
-同じ命令列を Windows とブラウザに渡せるため、今回の高速化はこの方法を選びました。直接接続を試す際も、順序と停止位置を記録した再生試験を先に用意します。[静止画](../../examples/gallery/print.ceru)は32行ずつ RGB を渡し、[PNG 出力](../../tools/gui/native/src/bin/cerune-print.rs)が長さを確認します。
+[Waves の計測結果](waves-measurements.ja.md)では、4つの実行器で最初の画面を送る時間と最大常駐メモリを比較しています。直接接続を試す際も、順序と停止位置を記録した再生試験を先に用意します。[静止画](../../examples/gallery/print.ceru)は32行ずつ RGB を渡し、[PNG 出力](../../tools/gui/native/src/bin/cerune-print.rs)が長さを確認します。
 
 ## 色と入力
 
