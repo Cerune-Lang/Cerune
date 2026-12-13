@@ -14,11 +14,12 @@
 | [v0.10.0](../distribution/v0.10.0-notes.en.md) | GPU rendering, asynchronous work and networking | Render the same commands on CPU and GPU. Keep the UI responsive during a request and trace permissions, completion order, cancellation and timeouts. |
 | [v0.11.0](../distribution/v0.11.0-notes.en.md) | GPU code generation, parallel computing and optimization | Follow an expression to the generated GPU instructions. Compare results with CPU and unoptimized runs and report numerical error. |
 | v0.12.0 planned | Developer tools, standard library and language features | Edit, diagnose, test and distribute real projects. Standardize operations needed by several applications. |
+| Subsequent candidates | Types, standard APIs, runtime and distribution | Update the [priorities and route table](v1-readiness.en.md) and plan each release from application results. |
 | v1.0.0 target | Language specification, public APIs, compatibility and reliability | Publish the scope of long-term support and migration steps. Keep testing projects from earlier releases. |
 
 In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [cancellation during Git queries and TCP transfers](async-io.en.md). In v0.11.0 [generate WGSL for array computations](compute.en.md) and compare results with CPU execution. The [two films](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) remain in the gallery.
 
-In v0.12.0 we plan to test the path from editing to distribution with real projects. The [v1.0.0 inventory (#498)](https://github.com/Cerune-Lang/Cerune/issues/498) will document what each feature has demonstrated and which behaviors carry a compatibility promise.
+[Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) tracks evidence for v1.0.0. The proposed first tasks for v0.12.0 are generic records and [investigating the cost of checking many bindings](compiler-roadmap.en.md). Keep checking performance, failure locations and transformation records across releases.
 
 ## [v0.9.2 distribution checks](https://github.com/Cerune-Lang/Cerune/actions/runs/49126421252)
 

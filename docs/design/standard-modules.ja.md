@@ -16,7 +16,8 @@
 | データベース | `std:db`・`std:db::run` |
 | TCP | `std:net::tcp`・`std:net::tcp::server` |
 | C 関数 | `std:ffi` |
-| 描画と GUI | `std:draw`・`std:draw::space`・`std:draw::batch`・`std:gui` |
+| 描画と GUI | `std:draw`・`std:draw::space`・`std:draw::batch`・`std:gui`・`std:gui::drag` |
+| 非同期操作 | `std:task`・`std:process::task`・`std:net::tcp::task` |
 
 ## 解決と同一性
 
@@ -94,3 +95,9 @@ arg_count／arg／Argumentの宣言を同梱し、同じSourceMap・名前解決
 ## std:gui
 
 [カウンタ](../../examples/gui/README.md)は `std:io` でイベントを受け取り、画面を1枚ずつ出力します。[描画とイベントの順序](gui.ja.md)に終了までのやり取りをまとめています。
+
+`std:gui::drag` は[ドラッグ中の項目と移動先](gui-interaction.ja.md)を追い、確定または取消の結果を返します。
+
+## 応答を待ちながら入力を受け取る
+
+`std:process::task` と `std:net::tcp::task` は `std:task` の受付番号を使います。[子プロセスと TCP の例](async-io.ja.md)で、進捗と取消後の結果を確認できます。

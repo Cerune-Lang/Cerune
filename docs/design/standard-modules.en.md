@@ -16,7 +16,8 @@ The compiler recognizes these exact import names.
 | Databases | `std:db`, `std:db::run` |
 | TCP | `std:net::tcp`, `std:net::tcp::server` |
 | C functions | `std:ffi` |
-| Drawing and GUI | `std:draw`, `std:draw::space`, `std:draw::batch`, `std:gui` |
+| Drawing and GUI | `std:draw`, `std:draw::space`, `std:draw::batch`, `std:gui`, `std:gui::drag` |
+| Asynchronous operations | `std:task`, `std:process::task`, `std:net::tcp::task` |
 
 ## Resolution and identity
 
@@ -94,3 +95,9 @@ Use `std:net::tcp` to connect, send, receive and disconnect. Use `std:net::tcp::
 ## std:gui
 
 The [GUI example](../../examples/gui/README.en.md) reads events with `std:io` and writes complete frames. The [host protocol](gui.en.md) describes the order and lifetime of these operations.
+
+`std:gui::drag` tracks the [dragged item and destination](gui-interaction.en.md) and reports a drop or cancellation.
+
+## Handle input while waiting
+
+`std:process::task` and `std:net::tcp::task` use tickets from `std:task`. The [child process and TCP examples](async-io.en.md) show progress and results after cancellation.

@@ -10,17 +10,61 @@ Source → HIR ┬→ run / run-ir
              ├→ C / LLVM / QBE / WAT → external tools
              └→ MIR ┬→ run-mir
                     ├→ SSA → run-mir --ssa
+                    ├→ SSA → compute (CPU) / WGSL → GPU
                     ├→ SSA → MIR with copies ┐
                     └→ baseline MIR ─────────┴→ LIR → Sashimi → Object → Clang → executable
 ```
 
 [Observation bundles](observation-bundle.en.md) preserve the original MIR and the path through SSA. [LIR](lir-observation.en.md) supports display, validation and code generation. Direct execution is deferred. A [native build](native-build.en.md) takes an explicit target and linker and retains the object and link record.
 
+## Proposed order for optimization
+
+The [CLI](../../src/ssa_cli.rs) offers one named SSA pass, `ssa-const-fold-v1`. It replaces `2 * 3` with `6` in a single block of [exposure](../../examples/compute/cells.ceru). The original `2` and `3` and copy instructions remain. HIR, VM and C, LLVM, QBE and WAT emission bypass this pass.
+
+| Order | Work | Checks before adoption |
+| --- | --- | --- |
+| 1. Compilation (#268) | Measure entries copied, time and peak memory in name lookup, HIR construction, SSA construction and validation. | Compare `check` and generation results, shadowed names and diagnostic locations on the inputs below and real apps. |
+| 2. Executors (#133 and #469) | Time formatting, array updates, UTF-8 validation and writes individually in [Waves](waves-measurements.en.md). | Compare the same 140 commands in HIR, MIR, SSA and the VM. Check command bytes, requested and accepted counts, stops and releases. |
+| 3. SSA (#60 and #94) | Eliminate redundant integer and boolean copies. Propagate constants where all incoming values agree, then simplify branches with known conditions. | Retain original instructions, reasons and resulting references per pass. Test joins, first and subsequent loop iterations, short circuits and unreachable failures. |
+| 4. Unused computations (#131) | Remove unused instructions only when they cannot stop, perform I/O, allocate, free, consume a budget or have other effects. | Compare the counterexample below and generated cases before and after each pass against independent expectations. Trace deleted instructions back to source. |
+| 5. Loops and Native | Measure repeated expressions, index checks, loop invariants, temporary storage and register use in LIR. | Compare zero iterations, extrema, early stops, call depth, array aliases and rounding. Assess inlining and SIMD individually. |
+
+In the [constant folding measurements](ssa-constant-folding.en.md), a loop evaluating the same integer expression 200,000 times took 228.63 ms after folding compared with 256.95 ms before. Peak memory rose from 8,196 to 8,272 KiB. Include transformation time when measuring real applications.
+
+Keep each pass explicit and retain the original MIR and SSA. Compare the same inputs, hardware and build settings. Record startup, transformation, execution, transfer and peak memory. The [parallel example](compute.en.md) measured 0.39 ms of Vulkan compute and 277 ms of setup for 65,537 elements. Measure both first and subsequent runs when evaluating device reuse.
+
+### How the number of visible names affects checking
+
+We timed `cerune check` on Windows x64 with a Ryzen 9 5950X and a v0.11.0 release build. Each file had one warm-up. The medians cover seven runs from process launch to exit, reversing the order of all eight cases each round.
+
+| Total declarations | One block (ms) | Groups of 50 (ms) |
+| ---: | ---: | ---: |
+| 250 | 18.14 | 15.48 |
+| 500 | 26.18 | 17.34 |
+| 1,000 | 59.21 | 20.30 |
+| 2,000 | 189.00 | 24.23 |
+
+Write one declaration per line starting with `v0000: i64 = 1;` and increment the suffix by one. Wrap all declarations or each group of 50 in `if true { ... }`. End with one `print(7);` outside the blocks. All eight files printed 7 under `run`.
+
+At 2,000 declarations the ratio was about 7.8. In the [type checker](../../src/semantic.rs), `check_statements` calls `visible_bindings` for each statement, copying visible names and binding information. [HIR construction](../../src/ir/builder.rs) has similar code. The timings cover the entire `check` command and the two cases also differ in block count. Measure copy counts and time directly next.
+
+### Why an unused addition matters
+
+```cerune
+fn sample(x: u8) -> u8 {
+    unused: u8 = x + 1;
+    return x;
+}
+print(7);
+print(sample(255));
+```
+
+With `--diagnostic-format runtime-v1` on v0.11.0, HIR, MIR, SSA, folded SSA and the VM all printed 7, reported `integer-overflow` at `x + 1` on line 2 and exited with code 1. The record was `node=1 bytes=42..47` with LF line endings. Removing the addition would print 255 and lose the failure and its location.
+
 ## Experiments and evidence
 
 | Work | Today | Next comparison |
 | --- | --- | --- |
-| Optimization | [SSA constant folding](ssa-constant-folding.en.md) retains the original MIR, both SSA snapshots and origins. | Keep checking short circuits, overflow and prior output. Compare GPU time and memory on the same inputs, hardware and tool versions. |
 | Developer tools | [Projects](project-core.en.md), diagnostics, formatting and observation records work. | Consider LSP once locations survive edits and DAP once stops are reproducible. A REPL needs rules for definition lifetime and repeating external operations. |
 | Saved programs | [IR round trips](owned-routes.en.md) cover functions and branches. Public IR and VM packages are pending. | Check loops, ownership and multiple sources in IR, jump targets and stack types in the VM. Test rejection of malformed artifacts before committing to compatibility rules. |
 | Self-hosting | Research proposal with Rust as a reference. | Port one small task and compare inputs and diagnostics. Compare IR, output and stops from a compiler built by Rust and its successor. Select representative routes for PRs and expand coverage in scheduled tests. |

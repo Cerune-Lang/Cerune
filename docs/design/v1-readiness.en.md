@@ -1,0 +1,76 @@
+# What to verify before v1.0.0
+
+[日本語](v1-readiness.ja.md) · [Tracking issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) · [Work list](issue-triage.en.md) · [Roadmap](language-roadmap.en.md)
+
+Proposal as of 2026-12-14. [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) and master pointed to [c990908c](https://github.com/Cerune-Lang/Cerune/commit/c990908ca41e5ac36dc3c7b22b0d602f7f4548e0) with no open PRs. [Changes since v0.10.0](https://github.com/Cerune-Lang/Cerune/compare/v0.10.0...v0.11.0) include [SSA constant folding #497](https://github.com/Cerune-Lang/Cerune/pull/497) and [parallel computation #499](https://github.com/Cerune-Lang/Cerune/pull/499).
+
+**The v1.0.0 decision is pending.** An app that queries Git asynchronously can run with `run`, but `build native` currently stops at an asynchronous operation. Identify working distribution options, the APIs they support and projects that survive upgrades before committing to compatibility.
+
+## Order of work
+
+```text
+Types and failures → Standard APIs → Test and ship real apps → Migrate older projects
+        ↑                  ↑                      ↑
+Measure a baseline → Improve compilation and execution → Recheck outputs, stops and costs
+```
+
+| Stage | First task | Evidence to proceed |
+| --- | --- | --- |
+| 1. Proposed for v0.12.0 | Try `type` declarations with explicit type arguments. Start [measurements for #268 and SSA checks](compiler-roadmap.en.md) in parallel. | Pass the same `Pair<T>` between modules. Trace updates after copying, locations of type errors and instructions for each concrete type. |
+| 2. Standard APIs | Decide how to report failures in #341 and #342. Look for repeated search, slicing and formatting code in Repolarium Git records and Symnexa ELF files. | Try empty inputs, NUL, truncated data and capacity limits. Explain consumption, surviving values and when a retry is possible. |
+| 3. Runtime and distribution | Register real apps and lock dependencies in #338–#340. Select permissions and a distribution method for apps using async operations or FFI. | Reproduce edits, diagnostics, tests, builds, unpacking and execution in a fresh location. Flag missing permissions and unsupported operations before launch. |
+| 4. Stabilization | Keep testing older sources, settings, observation records and packages. | Record versions and results against the criteria below. Resolve every confirmed requirement. |
+
+Reconsider the number of releases at each stage. Evaluate inference once explicit arguments provide a reference for the resolved types. Keep measuring and testing existing applications throughout.
+
+## Implementation and proposed priority
+
+Required covers behavior proposed for a compatibility promise. Targets need evidence from applications before adoption. Research proceeds independently. The final column identifies the next check.
+
+| Area | Available in v0.11.0 and gaps | Priority | Next check and related work |
+| --- | --- | --- | --- |
+| Types and ownership | [Generic functions](generic-functions.en.md), [enums](sum-types.en.md), [read-only arguments](slice-parameters.en.md) and [recursion](recursion.en.md) work. | Required | Compare evaluation order, copies, values after a borrow, call depth and resource exhaustion. |
+| Generic types | `type Pair<T>` and function type inference are missing. `identity::<i64>(1)` works. `identity(1)` requires explicit arguments. | First target | Test type identity, instantiation counts and rejection of recursive values. Then gather ambiguous inference cases. |
+| Abstraction and syntax | Traits, constraints, function values, nested patterns and recursive values are missing. `match` supports guards and exhaustiveness checks. | Target | Study collection comparators, callback lifetimes, storage and release of recursive values. See #105, #198 and #306 for syntax. |
+| Arithmetic and failures | Checked integers, `Option`, `Result` and [attempt on supported expressions](runtime-diagnostics.en.md) work. | Required | Illustrate stops, recoverable failures and partial updates in #341. Explicit wrapping (#88) and shorter propagation syntax are additional targets. |
+| Standard library | [26 bundled modules](runtime-roadmap.en.md) include strings, bytes, numeric parsing and file I/O. | Required | Record types, limits, failures, routes and migrations for each public function in #342. |
+| Library additions | The bundle lacks general maps, sets, math, clocks, randomness, path manipulation and a testing API. | Target | Gather examples including numeric formatting and encodings. Replay fixed time and random inputs. Compare JSON with an external package option. |
+| External effects | Synchronous operations appear below. [Async](async-io.en.md) allows one child and one TCP task. [FFI](c-ffi.en.md) takes a source file. | Required | Test permissions, timeouts, partial sends and cleanup on cancellation for each supported operation. See #89, #104 and #153. |
+| More integrations | HTTPS/TLS, incoming notifications, reentry and async support for generated programs are proposals. | Target | Use concrete apps to determine certificate checks, late notifications after unregistration, shutdown order and runtime needs. |
+| Optimization and observation | One explicit [SSA pass](ssa-constant-folding.en.md) with [before and after records](observation-bundle.en.md). | Required | Keep inputs, reasons, origins and counterexamples in #60, #94 and #131. Include [time and memory](compiler-roadmap.en.md) when evaluating a new pass. |
+| GUI and graphics | [Input and replay](gui-interaction.en.md) and [CPU/GPU comparison](gpu-rendering.en.md) work. Hardware checks are partial. | Target | Test IME, mixed display scales, Retina and WSLg in #472. Add regressions for supported operations. |
+| Tools and distribution | [CPS](project-core.en.md) locks dependencies and runs tests. [Native builds](native-build.en.md) and distribution work. | Required | Open old projects and detect changed dependencies, missing permissions and damaged packages in #338–#340 and #81. |
+| Saved programs and tools | [IR reload](owned-routes.en.md) is experimental. Public IR and VM images are pending. | Target | Validate instruction references and types. Check locations after edits with Tint* and VS Code. Assess LSP, DAP and REPL individually. |
+| Parallel computation | [CPU parallelism and WGSL](compute.en.md) cover selected functions. Metal hardware remains unverified. | Target | Measure numerical error, first failure and time including setup and transfers with Nerune and Quantelia. |
+| Long-term work | [Experiments and proposals](compiler-roadmap.en.md) | Research | Ouroboros, RISC-V, FPGA, JIT, direct GPU APIs, learned optimization, Lean, K and neural network compilation. Bring counterexamples back into the test suite. |
+
+## Support by operation
+
+✓ indicates implementation for this operation. D indicates a generation diagnostic with a location. A dash means the route skips that transform. C, LLVM and QBE require external tools. WAT needs a host.
+
+| Operation | HIR | MIR | SSA | VM | C | LLVM | QBE | WAT | Native | Conditions and evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Line input](standard-modules.en.md) and [files](file-io.en.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Line limit, permitted directory and [input tests](../../tests/standard_input.rs). |
+| [Synchronous child processes](subprocess-execution.en.md), [TCP](tcp-client.en.md) and [SQLite](sqlite.en.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Explicit registration. Generated programs need the corresponding runtime or host. |
+| [Async child processes and TCP transfers](async-io.en.md) | ✓ | ✓ | ✓ | ✓ | D | D | D | D | D | [Cancellation and cleanup tests](../../tests/tcp_client/tasks.rs). Connect and disconnect are synchronous. |
+| [Registered C functions](c-ffi.en.md) | ✓ | ✓ | ✓ | ✓ | D | D | D | D | D | [Types and registration](../../tests/modules/ffi.rs), [generation checks](../../src/codegen/support.rs) and [Native checks](../../src/codegen/x86_64/lower.rs). |
+| [SSA constant folding](../../tests/ssa_cli/fold.rs) | — | — | ✓ | — | — | — | — | — | ✓ | Select `--ssa --pass ssa-const-fold-v1`. [Native tests](../../tests/ssa_native.rs). |
+
+- **Packages and OS**. [Distribution tests](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107) cover compilers for Windows x64, Linux x64 and arm64, and macOS Intel and Apple Silicon. Native and the process runtime target Windows x64 MSVC and Linux x86-64 GNU. See [QBE limits on Windows](qbe-windows.en.md).
+- **Drawing and computation**. GUI hosts handle drawing commands and events. `compute` evaluates the selected function's SSA per element. Calls, loops and I/O are excluded. Use `f32` on CPU or in comparison mode. See [compute tests](../../tests/compute.rs) and device records.
+
+### Choosing a distribution target
+
+On v0.11.0 the [TCP](../../examples/network/async_echo.ceru), [subprocess](../../examples/process_execution/async_registered.ceru), [static C](../../examples/ffi/hypot.ceru) and [dynamic call](../../examples/ffi/dynamic.ceru) examples all passed `check`. Running `emit-c`, `emit-llvm`, `emit-qbe`, `emit-wat` and `emit-asm` on each reported the unsupported operation and location in all 20 cases. All except WAT targeted `x86_64-pc-windows-msvc`.
+
+For example, the TCP diagnostic points to `std:net::tcp::task:5:12`. Showing the caller in user code and the selected route during distribution planning would help developers choose how to run the program earlier.
+
+## Evidence for a release decision
+
+1. **Specification and compatibility**. Publish contract versions, supported systems, deprecation notices and migration examples in both languages for stable language features, standard APIs, CLI and artifact formats.
+2. **Implementation and tests**. Link each operation to commits, examples, independent expected values and results. Compare success, inputs around limits, failure reasons, locations and prior output with observation on and off.
+3. **Permissions and safety**. Isolate data per route or replay recorded events. Perform each live write once. Verify cleanup, handling of secrets in records and input limits.
+4. **Applications**. Test multiple apps from editing to running an unpacked build. Reproduce stelle event order, Repolarium cancellation and malformed Symnexa inputs. Save small regressions in Cerune.
+5. **Candidate and packages**. Check [CI](https://github.com/Cerune-Lang/Cerune/actions/runs/49166522372), [CodeQL](https://github.com/Cerune-Lang/Cerune/actions/runs/49166522068) and package tests for each commit under consideration. Compare the published inventory and SHA-256 values with the tested candidate. Include remaining issues in the decision.
+
+This is the initial inventory. For each candidate, link the commit and changes to the tables from [#498](https://github.com/Cerune-Lang/Cerune/issues/498) and review unverified operations and requirements.

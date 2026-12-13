@@ -45,7 +45,7 @@ Select a version to read its release notes.
 ### Overview and development direction
 
 - [Compiler architecture](design/architecture.en.md)
-- [Roadmap](design/language-roadmap.en.md) · [Issue triage](design/issue-triage.en.md)
+- [Roadmap](design/language-roadmap.en.md) · [Priorities and coverage for v1.0.0](design/v1-readiness.en.md) · [Issue inventory](design/issue-triage.en.md)
 - [Standard modules and external calls](design/runtime-roadmap.en.md) · [Compiler and verification](design/compiler-roadmap.en.md)
 - [Execution routes and findings as of 2026-10-11](design/development-status.en.md)
 - [Naming and migration](design/naming.en.md)
