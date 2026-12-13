@@ -10,7 +10,7 @@
 
 Koi and Armillary ship in v0.9.1. [Set up the compiler and GUI](../gui/README.en.md) for Windows, Linux or macOS.
 
-On Windows x64 put the [v0.10.0](https://github.com/Cerune-Lang/Cerune/releases/latest) compiler on PATH. Unzip the matching `cerune-gui-x86_64-pc-windows-msvc.zip` and start in the extracted directory. For dense scenes build a Native executable with Clang and the Windows SDK.
+On Windows x64 put the [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/latest) compiler on PATH. Unzip the matching `cerune-gui-x86_64-pc-windows-msvc.zip` and start in the extracted directory. For dense scenes build a Native executable with Clang and the Windows SDK.
 
 ```powershell
 $env:CERUNE = (Get-Command cerune.exe).Source
@@ -42,7 +42,7 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 [![Blue crystal at frame 36. Select to play](images/halo.png)](images/halo-motion.png)
 
-Keep [Halo](halo.ceru), [motion.ceru](motion.ceru) and [timeline.ceru](timeline.ceru) together. Put the v0.10.0 GUI and compiler on PATH and start at the repository root. On Linux and macOS also supply the [display and font](../gui/README.en.md).
+Keep [Halo](halo.ceru), [motion.ceru](motion.ceru) and [timeline.ceru](timeline.ceru) together. Put the v0.11.0 GUI and compiler on PATH and start at the repository root. On Linux and macOS also supply the [display and font](../gui/README.en.md).
 
 ```sh
 cerune-gui --smooth --size 680x620 -- run examples/gallery/halo.ceru
@@ -80,7 +80,7 @@ node tools/gui/gallery.mjs --only=koi --animate --measure --measure-browser
 frame index → angle → twelve petals → gui-v1 → RGB frames → movie
 ```
 
-Use cerune and cerune-gui from v0.10.0 in cmd.exe or sh. On Linux and macOS append `--font /path/to/font.ttf` after `--observe`. The final command uses FFmpeg.
+Use cerune and cerune-gui from v0.11.0 in cmd.exe or sh. On Linux and macOS append `--font /path/to/font.ttf` after `--observe`. The final command uses FFmpeg.
 
 ```sh
 cerune run examples/gallery/pulse.ceru > pulse.gui

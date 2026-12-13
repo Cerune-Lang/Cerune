@@ -27,7 +27,7 @@ The [v0.9.1 tracker](https://github.com/Cerune-Lang/Cerune/issues/472) links OS 
 
 ## Follow-up work
 
-1. Build on the [FFI checks](runtime-roadmap.en.md) for v0.10.0. Test registration, reentry, late results after cancellation and shutdown order. Send a live request once and replay the response for other routes.
+1. Build on the [FFI checks](runtime-roadmap.en.md). Test registration, reentry, late results after cancellation and shutdown order. Send a live request once and replay the response for other routes.
 2. **Record glibc requirements for Linux archives**. Inspect version references in both x64 and ARM64 binaries and run on agreed supported systems.
 
 ## Related project references

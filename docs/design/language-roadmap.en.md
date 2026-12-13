@@ -2,7 +2,7 @@
 
 [日本語](language-roadmap.ja.md) · [Language reference](../reference/language.en.md) · [Issue inventory](issue-triage.en.md) · [Related projects](ecosystem.en.md)
 
-**[Get v0.10.0](https://github.com/Cerune-Lang/Cerune/releases/latest)** · **[Hardware checks in #472](https://github.com/Cerune-Lang/Cerune/issues/472)**
+**[Get v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/latest)** · **[Hardware checks in #472](https://github.com/Cerune-Lang/Cerune/issues/472)**
 
 ## Releases and plans
 
@@ -12,11 +12,13 @@
 | [v0.9.1 released](../distribution/v0.9.1-notes.en.md) | GUI, rendering, executors, offline installation and CLI | Use the same app on Windows, Linux and macOS. Compare input, commands, pixels and elapsed time. |
 | [v0.9.2](../distribution/v0.9.2-notes.en.md) released | Reproducible CPU drawing and GUI input | Compare commands and pixels when seeking or replaying. Check [cancellation](gui-interaction.en.md) and identify which frame failed in a truncated stream. |
 | [v0.10.0](../distribution/v0.10.0-notes.en.md) | GPU rendering, asynchronous work and networking | Render the same commands on CPU and GPU. Keep the UI responsive during a request and trace permissions, completion order, cancellation and timeouts. |
-| v0.11.0 planned | GPU code generation, parallel computing and optimization | Follow an expression to the generated GPU instructions. Compare results with CPU and unoptimized runs and report numerical error. |
+| [v0.11.0](../distribution/v0.11.0-notes.en.md) | GPU code generation, parallel computing and optimization | Follow an expression to the generated GPU instructions. Compare results with CPU and unoptimized runs and report numerical error. |
 | v0.12.0 planned | Developer tools, standard library and language features | Edit, diagnose, test and distribute real projects. Standardize operations needed by several applications. |
 | v1.0.0 target | Language specification, public APIs, compatibility and reliability | Publish the scope of long-term support and migration steps. Keep testing projects from earlier releases. |
 
-In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [cancellation during Git queries and TCP transfers](async-io.en.md). Development builds [generate WGSL for array computations](compute.en.md) and compare results with CPU execution. The [two films](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) remain in the gallery.
+In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [cancellation during Git queries and TCP transfers](async-io.en.md). In v0.11.0 [generate WGSL for array computations](compute.en.md) and compare results with CPU execution. The [two films](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) remain in the gallery.
+
+In v0.12.0 we plan to test the path from editing to distribution with real projects. The [v1.0.0 inventory (#498)](https://github.com/Cerune-Lang/Cerune/issues/498) will document what each feature has demonstrated and which behaviors carry a compatibility promise.
 
 ## [v0.9.2 distribution checks](https://github.com/Cerune-Lang/Cerune/actions/runs/49126421252)
 

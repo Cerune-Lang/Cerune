@@ -121,6 +121,15 @@ cerune emit-mir <file> [--ssa] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
 
+### Parallel computation
+
+Commands that accept `--ssa` also accept `--ssa --pass ssa-const-fold-v1` to [fold constants](../design/ssa-constant-folding.en.md). The following commands select a function from SSA. [Column inputs, supported operations and GPU comparisons](../design/compute.en.md)
+
+```text
+cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass ssa-const-fold-v1]
+cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass ssa-const-fold-v1] [--observe <new-directory>]
+```
+
 ## Native release
 
 `release native <build-directory> -o <new-directory>` preserves the executable and all prescribed build records, adding direct runtime requirements, SHA-256 and bilingual usage guides. It starts no external tools or programs. Target, SSA, limits and source inclusion come from the saved build and cannot be changed by release. Reject existing destinations and output inside the input.

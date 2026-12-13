@@ -30,11 +30,11 @@ Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコ�
 
 ## インストール
 
-Windows・Linux・macOS 向けの[最新の公開版](https://github.com/Cerune-Lang/Cerune/releases/latest)をインストールできます。 [v0.10.0 の変更点](docs/distribution/v0.10.0-notes.ja.md)
+Windows・Linux・macOS 向けの[最新の公開版](https://github.com/Cerune-Lang/Cerune/releases/latest)をインストールできます。 [v0.11.0 の変更点](docs/distribution/v0.11.0-notes.ja.md)
 
 ### GUI と一緒に導入する
 
-v0.10.0 の `cerune-kit` にはコンパイラ、GUI、作品集が入ります。[OS ごとの導入、`cerune doctor` での確認、ソースからのビルド](docs/distribution/compiler/README.md)を参照してください。
+v0.11.0 の `cerune-kit` にはコンパイラ、GUI、作品集が入ります。[OS ごとの導入、`cerune doctor` での確認、ソースからのビルド](docs/distribution/compiler/README.md)を参照してください。
 
 ### コンパイラだけを導入する
 
@@ -63,7 +63,7 @@ cargo run --quiet -- run examples/floating_point.ceru
 ソースからインストールする場合：
 
 ```sh
-cargo install --locked --path . --features sqlite
+cargo install --locked --path . --features sqlite,gpu
 ```
 
 ## クイックスタート
