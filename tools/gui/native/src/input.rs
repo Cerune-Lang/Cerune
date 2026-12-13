@@ -16,8 +16,26 @@ pub(crate) struct Field {
     pub text: String,
     pub caret: usize,
     pub anchor: usize,
+    // (position in the current view, UTF-8 offset). Rebuilt with the painted glyphs.
+    pub stops: Vec<(i32, usize)>,
 }
 impl Field {
+    fn select_at(&mut self, x: i32, extend: bool) {
+        let Some(&(_, offset)) = self
+            .stops
+            .iter()
+            .min_by_key(|(position, _)| x.abs_diff(*position))
+        else {
+            return;
+        };
+        if !self.text.is_char_boundary(offset) {
+            return;
+        }
+        self.caret = offset;
+        if !extend {
+            self.anchor = offset;
+        }
+    }
     fn selection(&self) -> core::ops::Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
@@ -29,6 +47,7 @@ impl Field {
         self.caret = range.start + value.len();
         self.anchor = self.caret;
         self.text.replace_range(range, value);
+        self.stops.clear();
     }
     fn edit(&mut self, event: Input) {
         let prev = self.text[..self.caret]
@@ -96,8 +115,20 @@ impl Field {
         self.anchor = self.caret;
     }
 }
+/// The last transition is visible to replay even after capture ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PointerPhase {
+    #[default]
+    Idle,
+    Hover(i32),
+    Pressed(i32),
+    Dragging(i32),
+    Released(i32),
+    Cancelled(i32),
+}
 #[derive(Default)]
 pub struct Ui {
+    phase: PointerPhase,
     pub smooth: bool,
     pub targets: Vec<Target>,
     pub focus: i32,
@@ -116,6 +147,7 @@ pub enum Input {
     Up(i32, i32),
     Cancel,
     Blur,
+    Leave,
     Tab(bool),
     Arrow(i32),
     Enter,
@@ -198,11 +230,22 @@ impl Ui {
     }
     pub(crate) fn finish_layout(&mut self) {
         self.labels.retain(|_, (_, seen)| core::mem::take(seen));
+        if let PointerPhase::Hover(id) = self.phase
+            && self.target(id).is_none()
+        {
+            self.phase = PointerPhase::Idle;
+        }
         if self.target(self.pressed).is_none() {
             self.cancel();
         }
     }
+    pub fn pointer_phase(&self) -> PointerPhase {
+        self.phase
+    }
     fn cancel(&mut self) {
+        if self.pressed != 0 {
+            self.phase = PointerPhase::Cancelled(self.pressed);
+        }
         self.pressed = 0;
         self.last_slide = None;
     }
@@ -241,7 +284,15 @@ impl Ui {
             Input::Wheel(delta) => {
                 self.scroll = self.scroll.saturating_add(delta).clamp(0, self.limit);
             }
+            Input::Leave => {
+                if self.pressed == 0 {
+                    self.phase = PointerPhase::Idle;
+                }
+            }
             Input::Blur => {
+                if self.pressed == 0 {
+                    self.phase = PointerPhase::Idle;
+                }
                 self.cancel();
                 self.focus = 0;
             }
@@ -250,15 +301,27 @@ impl Ui {
                 self.cancel();
                 self.focus = self.hit(x, y).map_or(0, |t| t.id);
                 self.pressed = self.focus;
-                if let Some(t) = self.target(self.pressed)
-                    && t.op == 20
-                    && t.d == 2
-                {
+                self.phase = PointerPhase::Idle;
+                let t = self.target(self.pressed)?;
+                self.phase = PointerPhase::Pressed(t.id);
+                if t.op == 15 {
+                    self.fields.entry(t.id).or_default().select_at(x, false);
+                }
+                if t.op == 20 && t.d == 2 {
                     return Some(pointer("D", t, x, y));
                 }
             }
             Input::Move(x, y) => {
-                let t = self.target(self.pressed)?;
+                let Some(t) = self.target(self.pressed) else {
+                    self.phase = self
+                        .hit(x, y)
+                        .map_or(PointerPhase::Idle, |t| PointerPhase::Hover(t.id));
+                    return None;
+                };
+                self.phase = PointerPhase::Dragging(t.id);
+                if t.op == 15 {
+                    self.fields.entry(t.id).or_default().select_at(x, true);
+                }
                 if t.op == 17 {
                     return self.slide(t, x);
                 }
@@ -269,6 +332,10 @@ impl Ui {
             Input::Up(x, y) => {
                 let previous = core::mem::take(&mut self.pressed);
                 let t = self.target(previous)?;
+                self.phase = PointerPhase::Released(t.id);
+                if t.op == 15 {
+                    self.fields.entry(t.id).or_default().select_at(x, true);
+                }
                 if t.op == 20 && t.d == 2 {
                     return Some(pointer("U", t, x, y));
                 }
@@ -512,6 +579,18 @@ mod tests {
             assert!(ui.input(Input::Up(80, 20), 100).is_none());
         }
     }
+    #[test]
+    fn reverse_selection_uses_painted_stops_and_byte_offsets() {
+        let mut field = Field::default();
+        field.replace("A🌙光");
+        field.stops.extend([(10, 0), (19, 1), (35, 5), (51, 8)]);
+        field.select_at(36, false);
+        field.select_at(17, true);
+        assert_eq!(&field.text[field.selection()], "🌙");
+        field.replace("月");
+        assert_eq!(field.text, "A月光");
+    }
+
     #[test]
     fn motion_bursts_preserve_order_and_terminals() {
         let mut q = alloc::collections::VecDeque::new();

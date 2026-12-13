@@ -242,6 +242,7 @@ struct State {
     events: RefCell<VecDeque<Input>>,
     high: Cell<Option<u16>>,
     captured: Cell<bool>,
+    tracking: Cell<bool>,
     composing: Cell<bool>,
     closed: Cell<bool>,
 }
@@ -381,7 +382,22 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 state.cancel_drag();
                 0
             }
-            WM_MOUSEMOVE if state.captured.get() => {
+            0x02a3 => {
+                // WM_MOUSELEAVE
+                state.tracking.set(false);
+                state.push(Input::Leave);
+                0
+            }
+            WM_MOUSEMOVE => {
+                if !state.captured.get() && !state.tracking.get() {
+                    let mut track = TRACKMOUSEEVENT {
+                        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    state.tracking.set(TrackMouseEvent(&mut track) != 0);
+                }
                 let (x, y) = pointer();
                 state.push(Input::Move(x, y));
                 0

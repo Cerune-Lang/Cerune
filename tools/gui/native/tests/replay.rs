@@ -232,7 +232,12 @@ fn replay_the_same_actions_and_compare_the_pixels() {
                     concat!(
                         "expect Restored Night\nclick 4\ntype 月🌙光\nkey left\nsave caret\nkey shift-left\n",
                         "save selection\nkey cut\nkey home\nkey paste\nenter\nexpect 🌙月光\n",
-                        "key select-all\nkey copy\nkey end\nkey paste\nenter\nexpect 🌙月光🌙月光\n"
+                        "key select-all\nkey copy\nkey end\nkey paste\nenter\nexpect 🌙月光🌙月光\n",
+                        "move 4\nphase hover 4\nleave\nphase idle 0\n",
+                        "down 4 1 12\nphase pressed 4\nmove-to 820 400\nphase dragging 4\n",
+                        "resize 720 660\nphase dragging 4\nup-at 820 400\nphase released 4\n",
+                        "type 曇\nenter\nexpect 曇\ndown 4\nblur\nphase cancelled 4\n",
+                        "up-at -10 -10\nphase cancelled 4\n"
                     ),
                 )
                 .unwrap();

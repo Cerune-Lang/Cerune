@@ -50,8 +50,10 @@ impl View {
         self.dirty = true;
     }
     fn input(&mut self, event: Input) -> Option<String> {
+        let was = self.ui.pointer_phase();
+        let hovering = matches!(event, Input::Move(..) | Input::Leave) && self.ui.pressed == 0;
         let wire = self.ui.input(event, self.h);
-        if wire.is_none() {
+        if wire.is_none() && (!hovering || was != self.ui.pointer_phase()) {
             self.paint()
         }
         wire
@@ -80,6 +82,38 @@ impl View {
             ("tick", []) if self.ui.pressed == 0 => return self.tick().map(Some),
             ("cancel", []) => Input::Cancel,
             ("blur", []) => Input::Blur,
+            ("leave", []) => Input::Leave,
+            ("resize", [width, height]) => {
+                let (w, h) = (width.parse()?, height.parse()?);
+                if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) {
+                    return Err("size out of range".into());
+                }
+                self.w = w;
+                self.h = h;
+                self.paint();
+                return Ok(Some(format!("R\n{w}\n{h}\n")));
+            }
+            ("phase", [phase, id]) => {
+                use cerune_gui::PointerPhase::*;
+                let id = id.parse::<i32>()?;
+                let expected = match *phase {
+                    "idle" if id == 0 => Idle,
+                    "hover" => Hover(id),
+                    "pressed" => Pressed(id),
+                    "dragging" => Dragging(id),
+                    "released" => Released(id),
+                    "cancelled" => Cancelled(id),
+                    _ => return Err("invalid pointer phase".into()),
+                };
+                if self.ui.pointer_phase() != expected {
+                    return Err(format!(
+                        "expected {expected:?}, got {:?}",
+                        self.ui.pointer_phase()
+                    )
+                    .into());
+                }
+                return Ok(None);
+            }
             ("move-to", [x, y]) => Input::Move(x.parse()?, y.parse()?),
             ("up-at", [x, y]) => Input::Up(x.parse()?, y.parse()?),
             ("save", [name])
@@ -356,6 +390,12 @@ pub fn main() -> Result<()> {
                 }
             }
             if ready {
+                // Passive motion updates the highlight without postponing a due tick.
+                if view.ui.pressed == 0
+                    && matches!(queue.front(), Some(Input::Move(..) | Input::Leave))
+                {
+                    view.input(queue.pop_front().unwrap());
+                }
                 if let Some(script) = &mut script {
                     let Some(line) = script.next() else { break };
                     wire = view.step(line, &out)?;

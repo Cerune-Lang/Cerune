@@ -112,7 +112,8 @@ impl Window {
             | EventMask::KEY_PRESS
             | EventMask::BUTTON_PRESS
             | EventMask::BUTTON_RELEASE
-            | EventMask::BUTTON1_MOTION;
+            | EventMask::LEAVE_WINDOW
+            | EventMask::POINTER_MOTION;
         conn.create_window(
             24,
             id,
@@ -269,7 +270,8 @@ impl Window {
                     5 => push(Input::Wheel(40)),
                     _ => {}
                 },
-                Event::MotionNotify(e) if e.event == self.id && self.dragging => {
+                Event::LeaveNotify(e) if e.event == self.id => push(Input::Leave),
+                Event::MotionNotify(e) if e.event == self.id => {
                     push(Input::Move(e.event_x.into(), e.event_y.into()))
                 }
                 Event::ButtonRelease(e) if e.event == self.id && e.detail == 1 && self.dragging => {
