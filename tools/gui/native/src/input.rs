@@ -106,12 +106,16 @@ pub struct Ui {
     pub limit: i32,
     pub(crate) fields: BTreeMap<i32, Field>,
     clipboard: String,
+    labels: BTreeMap<i32, (String, bool)>,
+    last_slide: Option<i32>,
 }
 #[derive(Clone, Copy)]
 pub enum Input {
     Down(i32, i32),
     Move(i32, i32),
     Up(i32, i32),
+    Cancel,
+    Blur,
     Tab(bool),
     Arrow(i32),
     Enter,
@@ -133,6 +137,19 @@ pub enum Input {
     Wheel(i32),
 }
 impl Input {
+    /// Keep the last adjacent motion. Reserve room to finish a gesture even under load.
+    pub fn enqueue(self, queue: &mut alloc::collections::VecDeque<Self>) {
+        if matches!(self, Self::Move(..)) && matches!(queue.back(), Some(Self::Move(..))) {
+            queue.pop_back();
+        }
+        if queue.len() < 254
+            || queue.len() == 254 && matches!(self, Self::Up(..) | Self::Cancel)
+            || queue.len() < 256 && matches!(self, Self::Blur)
+        {
+            queue.push_back(self);
+        }
+    }
+
     pub fn shortcut(ch: char) -> Option<Self> {
         Some(match ch.to_ascii_lowercase() {
             'a' => Self::SelectAll,
@@ -157,6 +174,47 @@ impl Input {
 }
 
 impl Ui {
+    pub(crate) fn register(&mut self, t: Target, label: &str, previous: Option<Target>) {
+        let id = t.id;
+        let (old, seen) = self.labels.entry(id).or_default();
+        *seen = true;
+        let changed = old != label;
+        if changed {
+            old.clear();
+            old.push_str(label);
+            self.fields.remove(&id);
+        }
+        if let Some(p) = previous
+            && p.id == id
+            && (changed
+                || p.op != t.op
+                || t.op == 17 && p.c != t.c
+                || t.op == 20 && (p.b, p.c, p.d) != (t.b, t.c, t.d))
+        {
+            self.cancel();
+            self.focus = 0;
+        }
+        self.targets.push(t);
+    }
+    pub(crate) fn finish_layout(&mut self) {
+        self.labels.retain(|_, (_, seen)| core::mem::take(seen));
+        if self.target(self.pressed).is_none() {
+            self.cancel();
+        }
+    }
+    fn cancel(&mut self) {
+        self.pressed = 0;
+        self.last_slide = None;
+    }
+    fn slide(&mut self, t: Target, x: i32) -> Option<String> {
+        let width = i64::from((t.r.w - 20).max(1));
+        let offset = (i64::from(x) - i64::from(t.r.x) - 10).clamp(0, width);
+        let value = ((offset * i64::from(t.c) + width / 2) / width) as i32;
+        if self.last_slide.replace(value) == Some(value) {
+            return None;
+        }
+        Some(format!("V\n{}\n{value}\n", t.id))
+    }
     pub fn target(&self, id: i32) -> Option<Target> {
         self.targets.iter().find(|p| p.id == id).copied()
     }
@@ -183,7 +241,13 @@ impl Ui {
             Input::Wheel(delta) => {
                 self.scroll = self.scroll.saturating_add(delta).clamp(0, self.limit);
             }
+            Input::Blur => {
+                self.cancel();
+                self.focus = 0;
+            }
+            Input::Cancel => self.cancel(),
             Input::Down(x, y) => {
+                self.cancel();
                 self.focus = self.hit(x, y).map_or(0, |t| t.id);
                 self.pressed = self.focus;
                 if let Some(t) = self.target(self.pressed)
@@ -194,10 +258,11 @@ impl Ui {
                 }
             }
             Input::Move(x, y) => {
-                if let Some(t) = self.target(self.pressed)
-                    && t.op == 20
-                    && t.d == 2
-                {
+                let t = self.target(self.pressed)?;
+                if t.op == 17 {
+                    return self.slide(t, x);
+                }
+                if t.op == 20 && t.d == 2 {
                     return Some(pointer("M", t, x, y));
                 }
             }
@@ -207,23 +272,22 @@ impl Ui {
                 if t.op == 20 && t.d == 2 {
                     return Some(pointer("U", t, x, y));
                 }
+                if t.op == 17 {
+                    return self.slide(t, x);
+                }
                 if !t.r.contains(x, y) {
                     return None;
                 }
                 if t.op == 20 {
                     return Some(pointer("P", t, x, y));
                 }
-                if t.op == 17 {
-                    let width = (t.r.w - 20).max(1) as i64;
-                    let value = ((i64::from(x - t.r.x - 10) * i64::from(t.c) + width / 2) / width)
-                        .clamp(0, i64::from(t.c));
-                    return Some(format!("V\n{}\n{value}\n", t.id));
-                }
+
                 if t.op == 14 || t.op == 16 {
                     return activate(t);
                 }
             }
             Input::Tab(back) => {
+                self.cancel();
                 let len = self.targets.len();
                 if len == 0 {
                     return None;
@@ -319,8 +383,8 @@ fn pointer(kind: &str, t: Target, x: i32, y: i32) -> String {
     format!(
         "{kind}\n{}\n{}\n{}\n",
         t.id,
-        pos(x - t.r.x, t.r.w, t.b),
-        pos(y - t.r.y, t.r.h, t.c)
+        pos(x.saturating_sub(t.r.x), t.r.w, t.b),
+        pos(y.saturating_sub(t.r.y), t.r.h, t.c)
     )
 }
 #[cfg(test)]
@@ -409,6 +473,65 @@ mod tests {
         f.edit(Input::ExtendRight);
         f.edit(Input::Delete);
         assert!(f.text.is_empty());
+    }
+    #[test]
+    fn slider_tracks_layout_not_a_replacement_with_the_same_id() {
+        let mut ui = Ui::default();
+        let mut t = Target {
+            id: 1,
+            op: 17,
+            r: Rect::new(0, 0, 120, 40),
+            b: 0,
+            c: 100,
+            d: 0,
+        };
+        ui.register(t, "Lens", None);
+        ui.input(Input::Down(10, 20), 100);
+        assert_eq!(ui.input(Input::Move(50, 20), 100).unwrap(), "V\n1\n40\n");
+        let previous = ui.targets.pop();
+        t.b = 40;
+        t.r = Rect::new(20, 0, 220, 40);
+        ui.register(t, "Lens", previous);
+        assert_eq!(ui.input(Input::Move(130, -20), 100).unwrap(), "V\n1\n50\n");
+        assert!(ui.input(Input::Up(130, -20), 100).is_none());
+        for replacement in [
+            None,
+            Some((17, 100, "Zoom")),
+            Some((17, 200, "Lens")),
+            Some((14, 100, "Lens")),
+        ] {
+            ui.targets.clear();
+            ui.register(t, "Lens", None);
+            ui.input(Input::Down(40, 20), 100);
+            let previous = ui.targets.pop();
+            if let Some((op, c, label)) = replacement {
+                ui.register(Target { op, c, ..t }, label, previous);
+            }
+            ui.finish_layout();
+            assert_eq!(ui.pressed, 0);
+            assert!(ui.input(Input::Up(80, 20), 100).is_none());
+        }
+    }
+    #[test]
+    fn motion_bursts_preserve_order_and_terminals() {
+        let mut q = alloc::collections::VecDeque::new();
+        for x in 0..1000 {
+            Input::Move(x, 1).enqueue(&mut q);
+        }
+        Input::Wheel(2).enqueue(&mut q);
+        Input::Move(3, 4).enqueue(&mut q);
+        assert!(matches!(
+            q.make_contiguous(),
+            [Input::Move(999, 1), Input::Wheel(2), Input::Move(3, 4)]
+        ));
+        for _ in 0..1000 {
+            Input::Enter.enqueue(&mut q);
+        }
+        Input::Up(4, 5).enqueue(&mut q);
+        Input::Blur.enqueue(&mut q);
+        assert_eq!(q.len(), 256);
+        assert!(matches!(q.pop_back(), Some(Input::Blur)));
+        assert!(matches!(q.pop_back(), Some(Input::Up(4, 5))));
     }
     #[test]
     fn scaled_drag_and_end() {

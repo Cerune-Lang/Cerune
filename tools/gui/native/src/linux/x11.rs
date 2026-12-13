@@ -108,6 +108,7 @@ impl Window {
         let keys = Keys::load(&conn)?;
         let mask = EventMask::EXPOSURE
             | EventMask::STRUCTURE_NOTIFY
+            | EventMask::FOCUS_CHANGE
             | EventMask::KEY_PRESS
             | EventMask::BUTTON_PRESS
             | EventMask::BUTTON_RELEASE
@@ -250,6 +251,10 @@ impl Window {
                 }
                 Event::Expose(e) if e.window == self.id && e.count == 0 => self.show()?,
                 Event::MappingNotify(_) => self.keys = Keys::load(&self.conn)?,
+                Event::FocusOut(e) if e.event == self.id && e.mode == NotifyMode::NORMAL => {
+                    self.dragging = false;
+                    push(Input::Blur);
+                }
                 Event::KeyPress(e) if e.event == self.id => {
                     if let Some(input) = self.keys.input(e.detail, e.state) {
                         push(input)

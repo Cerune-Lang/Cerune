@@ -365,3 +365,89 @@ test('Orbit saves the new interval when the slider and Save arrive during resize
   assert.deepEqual(kinds,['resize','change','activate','save']);
   assert.equal(JSON.parse(readFileSync(settings)).values['orbit.delay'],321);
 });
+
+test('Lens changes before release, survives resize, and stops on cancel or blur', {timeout:45000},async t=>{
+  const app = await launch({executable,args:['run','examples/gui/cube.ceru']});
+  t.after(async()=>{ app.close(); await app.done; });
+  const p = app.page;
+  p.setDefaultTimeout(8000);
+  const slider = p.getByRole('slider');
+  const lens = n => p.getByText(String(n),{exact:true}).waitFor();
+  await lens(360);
+  const box = await slider.boundingBox();
+  const y = box.y + box.height/2;
+  await p.mouse.move(box.x+20,y);
+  await p.mouse.down();
+  await p.mouse.move(box.x,y);
+  await lens(140);
+  await p.setViewportSize({width:940,height:770});
+  await p.waitForFunction(()=>document.querySelector('main').dataset.frame >= 3);
+  await p.mouse.move(930,5);
+  await lens(440);
+  await p.mouse.up();
+  await slider.press('ArrowLeft');
+  await lens(439);
+  for (const mode of ['pointercancel','blur']) {
+    const b = await slider.boundingBox();
+    await p.mouse.move(b.x+20,b.y+6);
+    await p.mouse.down();
+    await p.mouse.move(b.x,b.y+6);
+    await lens(140);
+    await p.evaluate(mode=>{
+      if (mode==='blur') window.dispatchEvent(new Event(mode));
+      else document.querySelector('main').dispatchEvent(new PointerEvent(mode,{pointerId:1,bubbles:true}));
+    },mode);
+    await p.mouse.move(930,5);
+    await p.mouse.up();
+    await slider.press('ArrowRight');
+    await lens(141);
+  }
+  assert.deepEqual(app.snapshot().filter(e=>e.kind==='change').map(e=>e.target), Array(7).fill(5));
+});
+
+test('a primary touch updates Lens and cancellation keeps the last value', {timeout:30000},async t=>{
+  const app = await launch({executable,args:['run','examples/gui/cube.ceru']});
+  t.after(async()=>{ app.close(); await app.done; });
+  const p = app.page;
+  p.setDefaultTimeout(8000);
+  const session = await p.context().newCDPSession(p);
+  await session.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+  const box = await p.getByRole('slider').boundingBox();
+  const touch = (type,x) => session.send('Input.dispatchTouchEvent',{
+    type, touchPoints:x===undefined ? [] : [{x,y:box.y+box.height/2}]
+  });
+  await touch('touchStart',box.x+32);
+  await touch('touchMove',box.x+box.width);
+  await p.getByText('440',{exact:true}).waitFor();
+  await touch('touchCancel');
+  await p.getByRole('slider').press('ArrowLeft');
+  await p.getByText('439',{exact:true}).waitFor();
+});
+
+test('a new slider with the same ID cannot inherit a held pointer', {timeout:30000},async t=>{
+  const source = directory(t)+'.ceru';
+  writeFileSync(source,`import "std:gui" as ui;
+    fn main() -> void {
+        ui::begin("Replace",16777215,0,255);
+        ui::slider(1,"Lens",20,100);
+        ui::present();
+        first: ui::Event = ui::next_event();
+        ui::begin("Replace",16777215,0,255);
+        ui::slider(1,"Exposure",10,100);
+        ui::present();
+        second: ui::Event = ui::next_event();
+    }`);
+  const app = await launch({executable,args:['run',source]});
+  t.after(async()=>{app.close();await app.done;});
+  const p = app.page;
+  p.setDefaultTimeout(8000);
+  const b = await p.getByRole('slider',{name:'Lens'}).boundingBox();
+  await p.mouse.move(b.x+20,b.y+8);
+  await p.mouse.down();
+  await p.mouse.move(b.x,b.y+8);
+  await p.getByRole('slider',{name:'Exposure'}).waitFor();
+  await p.mouse.move(b.x+b.width,b.y+8);
+  await p.mouse.up();
+  assert.equal(await p.locator('main').getAttribute('aria-busy'),'false');
+  assert.deepEqual(app.snapshot().map(e=>e.kind),['present','change','present']);
+});

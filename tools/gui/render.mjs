@@ -8,7 +8,7 @@ export function install() {
     return node;
   };
   let animation, pendingSize, timer, width = innerWidth, height = innerHeight;
-  let held = false, composing = false, resizing = false;
+  let held, composing = false;
   root.addEventListener('compositionstart', () => { composing = true; });
   function finishComposition() {
     if (!composing) return;
@@ -17,53 +17,100 @@ export function install() {
   }
   root.addEventListener('compositionend', finishComposition);
   root.addEventListener('focusout', finishComposition);
-  root.addEventListener('pointerdown', () => { held = true; });
-  for (const name of ['pointerup','pointercancel','blur'])
-    window.addEventListener(name, () => { held = false; });
+  root.addEventListener('pointerdown', e => {
+    if (e.isPrimary && e.button === 0 && held === undefined) held = e.pointerId;
+  });
   function send(event) {
     if (root.ariaBusy === 'true') return;
     clearTimeout(animation);
     root.ariaBusy = 'true';
     window.notify({ ...event, frame: Number(root.dataset.frame) });
   }
-  // The root survives draw(). Capture here so a refreshed SVG cannot lose pointerup.
-  let pen;
-  let queue = [];
-  // Check against each new frame. A reused ID can now mean something else.
-  function stillPresent({kind,target,label,type,x}) {
-    if (kind === 'activate')
-      return root.querySelector('button[data-id="'+target+'"]')?.textContent === label;
-    if (kind === 'change') {
-      const control = root.querySelector('input[data-id="'+target+'"]');
-      return control?.type === type && control.getAttribute('aria-label') === label &&
-        (type === 'checkbox' || x <= Number(control.max));
-    }
-    return !!root.querySelector('svg[data-pen][data-id="'+target+'"]');
+  // Keep capture on the persistent root. Resolve coordinates in the current frame.
+  let pen, queue = [];
+  function controlFor({target,type,label,max,view}) {
+    const el = root.querySelector('[data-id="'+target+'"]');
+    if (!el || el.getAttribute('aria-label') !== label) return;
+    if (type === 'pen') return el.dataset.pen && el.getAttribute('viewBox') === view ? el : undefined;
+    if (el.type === type && (type !== 'range' || el.max === max)) return el;
+  }
+  function stillPresent(event) {
+    if (event.kind === 'activate')
+      return root.querySelector('button[data-id="'+event.target+'"]')?.textContent === event.label;
+    return !!controlFor(event);
   }
   function deliver() {
     if (root.ariaBusy === 'true') return;
     queue = queue.filter(stillPresent);
     if (!queue.length) return;
-    const {label, type, ...event} = queue.shift();
+    const {label, type, max, view, ...event} = queue.shift();
     send(event);
+  }
+  function enqueue(ev) {
+    const last = queue.at(-1);
+    if ((ev.kind === 'drag' || ev.type === 'range') && last?.kind === ev.kind &&
+        last.target === ev.target) queue.pop();
+    if (queue.length < 254 || ev.kind === 'release' && queue.length < 255) queue.push(ev);
+    deliver();
+  }
+  function finish(pointer) {
+    if (held === pointer) held = undefined;
+    if (pen && pen.pointer === pointer) {
+      pen = undefined;
+      if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
+    }
+  }
+  function begin(e, el, spec) {
+    if (pen || held !== undefined || !e.isPrimary || e.button !== 0 || queue.length >= 254) return;
+    e.preventDefault();
+    root.setPointerCapture(e.pointerId);
+    el.focus({preventScroll:true});
+    pen = {pointer:e.pointerId, spec};
+    if (spec.type === 'pen') sample(e,'press');
   }
   function sample(e, kind) {
     if (!pen || e.pointerId !== pen.pointer) return;
-    const { target, width, height, matrix } = pen;
-    const p = new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix);
+    const spec = pen.spec;
+    const el = controlFor(spec);
+    if (!el) return finish(e.pointerId);
+    if (spec.type === 'range') {
+      const box = el.getBoundingClientRect();
+      const fraction = (e.clientX-box.left-8)/Math.max(1,box.width-16);
+      const x = Math.round(Number(el.max)*Math.max(0,Math.min(1,fraction)));
+      el.value = x;
+      if (x !== pen.last) {
+        pen.last = x;
+        enqueue({...spec,kind:'change',x});
+      }
+      return;
+    }
+    const matrix = el.getScreenCTM();
+    if (!matrix) return finish(e.pointerId);
+    const p = new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
     const clamp = (n, limit) => Math.min(limit-1,Math.max(0,Math.floor(n)));
-    const ev = {kind,target,x:clamp(p.x,width),y:clamp(p.y,height)};
-    if (kind === 'drag' && queue.at(-1)?.kind === 'drag') queue.pop();
-    queue.push(ev);
-    if (kind === 'release') pen = undefined;
-    deliver();
+    const {width,height} = el.viewBox.baseVal;
+    enqueue({...spec,kind,x:clamp(p.x,width),y:clamp(p.y,height)});
   }
   root.onpointermove = e => sample(e,'drag');
-  root.onpointerup = root.onpointercancel = e => sample(e,'release');
+  window.addEventListener('pointerup', e => {
+    if (e.button !== 0) return;
+    sample(e,'release');
+    finish(e.pointerId);
+  });
+  window.addEventListener('pointercancel', e => finish(e.pointerId));
+  root.addEventListener('lostpointercapture', e => {
+    if (e.target === root) finish(e.pointerId);
+  });
+  window.addEventListener('blur', () => {
+    finish(held);
+    if (root.contains(document.activeElement)) document.activeElement.blur();
+  });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Tab' || e.key === 'Escape') finish(held);
+  });
   function resize() {
     if (composing || !pendingSize || root.ariaBusy === 'true') return;
     pendingSize = false;
-    resizing = true;
     send({ kind:'resize', x:innerWidth, y:innerHeight });
   }
   window.addEventListener('resize', () => {
@@ -76,7 +123,8 @@ export function install() {
   window.draw = ({ frame, index }) => {
     clearTimeout(animation);
     let alpha = 1;
-    const focus = document.activeElement?.dataset.id;
+    const active = document.activeElement;
+    const focus = active?.dataset.id;
     const fields = new Map([...root.querySelectorAll('input[type=search]')].map(n => [n.dataset.id, n]));
     const scroll = new Map([...root.querySelectorAll('[data-part]')].filter(n => n.scrollTop)
       .map(n => [n.dataset.part, n.scrollTop]));
@@ -106,11 +154,7 @@ export function install() {
         node = document.createElement('button');
         node.dataset.id = a;
         if (b !== 2) node.setAttribute('aria-pressed', String(b === 1));
-        node.onclick = () => {
-          if (!resizing) return send({kind:'activate', target:a});
-          if (!queue.some(e=>e.kind==='activate'))
-            queue.push({kind:'activate', target:a, label:node.textContent});
-        };
+        node.onclick = () => enqueue({kind:'activate', target:a, label:node.textContent});
       } else if (op === 15) {
         node = document.createElement('input');
         node.type = 'search';
@@ -118,7 +162,7 @@ export function install() {
         node.setAttribute('aria-label', text);
         node.placeholder = text;
         const old = fields.get(String(a));
-        if (old) {
+        if (old?.getAttribute('aria-label') === text) {
           node.value = old.value;
           node.setSelectionRange(old.selectionStart, old.selectionEnd, old.selectionDirection);
         }
@@ -156,19 +200,19 @@ export function install() {
           control.max = c;
           control.value = b;
         }
+        const spec = {target:a,label:text,type:control.type,max:control.max};
+        if (op === 17) {
+          control.style.touchAction = 'none';
+          control.onpointerdown = e => begin(e,control,spec);
+        }
         control.onchange = () => {
-          // Keep the last change to this control, but never move it across a Save.
-          for (let i=queue.length-1; i>=0 && queue[i].kind==='change'; i--) {
-            if (queue[i].target === a) { queue.splice(i,1); break; }
-          }
-          queue.push({kind:'change', target:a, label:text, type:control.type,
-            x:op === 16 ? Number(control.checked) : control.valueAsNumber});
-          deliver();
+          if (pen?.spec.target === a) return;
+          enqueue({...spec,kind:'change',x:op === 16 ? Number(control.checked) : control.valueAsNumber});
         };
         node.append(control, document.createTextNode(text));
       } else if (op === 18) {
         function tick() {
-          if (held || composing) animation = setTimeout(tick, 32);
+          if (held !== undefined || composing) animation = setTimeout(tick, 32);
           else send({kind:'tick', target:a});
         }
         animation = setTimeout(tick, b);
@@ -184,13 +228,9 @@ export function install() {
           if (d === 2) {
             node.dataset.pen = 'true';
             node.style.touchAction = 'none';
-            node.onpointerdown = event => {
-              if (pen || queue.length || !event.isPrimary || event.button !== 0) return;
-              root.setPointerCapture(event.pointerId);
-              node.focus({preventScroll:true});
-              pen = {pointer:event.pointerId,target:a,width:b,height:c,matrix:node.getScreenCTM().inverse()};
-              sample(event,'press');
-            };
+            node.onpointerdown = e => begin(e,node,{
+              target:a,type:'pen',label:text,view:node.getAttribute('viewBox')
+            });
           } else node.onclick = event => {
             const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(node.getScreenCTM().inverse());
             if (point.x >= 0 && point.y >= 0 && point.x < b && point.y < c) choose(point.x,point.y);
@@ -222,11 +262,14 @@ export function install() {
     root.dataset.frame = index;
     root.ariaBusy = 'false';
     for (const n of root.querySelectorAll('[data-part]')) n.scrollTop = scroll.get(n.dataset.part) ?? 0;
-    if (focus) root.querySelector('[data-id="'+focus+'"]')?.focus({preventScroll:true});
+    const next = focus && root.querySelector('[data-id="'+focus+'"]');
+    if (next && next.tagName === active.tagName && next.type === active.type &&
+        next.getAttribute('aria-label') === active.getAttribute('aria-label') &&
+        (next.tagName !== 'BUTTON' || next.textContent === active.textContent))
+      next.focus({preventScroll:true});
     for (const n of root.querySelectorAll('input[type=search]'))
       n.scrollLeft = fields.get(n.dataset.id)?.scrollLeft ?? 0;
-    resizing = false;
-    if (pen && !stillPresent(pen)) pen = undefined;
+    if (pen && !controlFor(pen.spec)) finish(pen.pointer);
     deliver();
     if (pendingSize) requestAnimationFrame(resize);
   };
