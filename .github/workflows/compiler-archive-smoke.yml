@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.plan).ci.github.artifacts_matrix }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.host == 'x86_64-pc-windows-msvc' && 18 || 10 }}
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v7
         with:
@@ -50,10 +50,17 @@ jobs:
           $binary = @(Get-ChildItem "$env:RUNNER_TEMP/compiler-archive-smoke/unpacked" -File -Recurse -Filter cerune.exe)
           if ($binary.Count -ne 1) { throw 'Expected one Windows compiler' }
           ./scripts/package-gui.ps1 -Compiler $binary[0].FullName -OutputDir "$env:RUNNER_TEMP/gui-archives"
+      - name: Install the Linux keyboard library and test font
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev xkb-data fonts-dejavu-core
+      - name: Package and replay Linux and macOS graphics with the extracted compiler
+        if: runner.os != 'Windows'
+        run: python3 scripts/package-gui-unix.py ${{ matrix.host }} "$RUNNER_TEMP/compiler-archive-smoke/unpacked" "$RUNNER_TEMP/gui-archives"
       - uses: actions/upload-artifact@v7
-        if: matrix.host == 'x86_64-pc-windows-msvc'
         with:
-          name: artifacts-gui-x86_64-pc-windows-msvc
+          name: artifacts-gui-${{ matrix.host }}
           path: ${{ runner.temp }}/gui-archives/
           if-no-files-found: error
       - name: Save command results

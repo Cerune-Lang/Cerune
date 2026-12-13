@@ -13,6 +13,34 @@ Run at the repository root. [Release builds and gallery](../gallery/README.en.md
 
 <img src="ink.png" width="42%" alt="Twelve rotated strokes"> <img src="prism.png" width="42%" alt="Cube in perspective">
 
+## Replay Studio from a candidate archive
+
+The [v0.9.1 distribution test](../../.github/workflows/compiler-archive-smoke.yml) pairs the compiler and GUI from the same run. Put the compiler on PATH. Save the GUI archive and its `.sha256` together and pick the instructions for your OS. For Linux arm64 replace `x86_64` with `aarch64` in the filename. For Intel Macs replace `aarch64` with `x86_64`. Linux keyboard input uses libxkbcommon and XKB keymaps.
+
+```sh
+# Linux x64
+archive=cerune-gui-x86_64-unknown-linux-gnu.tar.gz
+font=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+sha256sum -c "$archive.sha256"
+```
+
+```sh
+# macOS Apple Silicon
+archive=cerune-gui-aarch64-apple-darwin.tar.gz
+font="/System/Library/Fonts/Supplemental/Arial.ttf"
+shasum -a 256 -c "$archive.sha256"
+```
+
+After a successful check, extract into a new directory and replay the actions.
+
+```sh
+mkdir studio-test && tar -xzf "$archive" -C studio-test && cd studio-test
+./cerune-gui --font "$font" --size 680x620 --settings studio.json \
+  --replay gallery/studio.txt --out frames -- run gallery/studio.ceru
+```
+
+Look for the day and night views in `frames/studio.png` and `frames/night.png` and a value of 1 for `studio.night` in `studio.json`. CI repeats the actions with a fresh store and `--observe` and compares both PNGs and the settings. Windows x64 runs the same check from a ZIP. Linux and macOS packages contain the GUI and gallery. Choose a local font at launch.
+
 ## Replay and display on Linux and WSL 2
 
 Use this checkout's development build of `cerune-gui` to replay the [Ink gestures](ink.txt). Start at the repository root with Rust and a trusted TrueType font that covers the text in your application. Choose a new output directory.

@@ -13,6 +13,34 @@
 
 <img src="ink.png" width="42%" alt="12方向に描いた線"> <img src="prism.png" width="42%" alt="透視投影した立方体">
 
+## 配布候補で Studio を再生する
+
+v0.9.1 の[配布試験](../../.github/workflows/compiler-archive-smoke.yml)では、同じ回のコンパイラと GUI を使います。コンパイラを PATH に加え、GUI のアーカイブと隣の `.sha256` を同じ場所に置きます。以下から自分の OS の手順を選びます。Linux arm64 ではファイル名の `x86_64` を `aarch64`、macOS Intel では `aarch64` を `x86_64` に読み替えます。Linux のキーボード処理には libxkbcommon と XKB 配列を使います。
+
+```sh
+# Linux x64
+archive=cerune-gui-x86_64-unknown-linux-gnu.tar.gz
+font=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+sha256sum -c "$archive.sha256"
+```
+
+```sh
+# macOS Apple Silicon
+archive=cerune-gui-aarch64-apple-darwin.tar.gz
+font="/System/Library/Fonts/Supplemental/Arial.ttf"
+shasum -a 256 -c "$archive.sha256"
+```
+
+照合に成功したら、新しいフォルダに展開して操作を再生します。
+
+```sh
+mkdir studio-test && tar -xzf "$archive" -C studio-test && cd studio-test
+./cerune-gui --font "$font" --size 680x620 --settings studio.json \
+  --replay gallery/studio.txt --out frames -- run gallery/studio.ceru
+```
+
+`frames/studio.png` と `frames/night.png` に昼と夜の画面が残り、`studio.json` の `studio.night` が 1 になります。CI は同じ操作を新しい保存先で `--observe` 付きでも再生し、PNG と設定を照合します。Windows x64 は ZIP 版で同じ操作を試します。Linux と macOS のアーカイブには GUI と作例を収録し、フォントは実行時に選びます。
+
 ## Linux と WSL 2 で再生・表示する
 
 この開発版の `cerune-gui` で、[Ink の操作](ink.txt)を再生します。リポジトリのルートで次のコマンドを実行してください。Rust と、画面で使う文字を収録した信頼できる TrueType フォントを用意します。出力先には新しいディレクトリ名を指定します。

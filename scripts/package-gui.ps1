@@ -11,7 +11,11 @@ $licenses = Join-Path $stage 'licenses'
 New-Item -ItemType Directory -Path $licenses | Out-Null
 New-Item -ItemType Directory -Path $OutputDir | Out-Null
 Copy-Item -LiteralPath "tools/gui/native/target/$target/release/cerune-gui.exe","tools/gui/native/target/$target/release/cerune-print.exe",'LICENSE-MIT','LICENSE-APACHE' -Destination $stage
-Copy-Item -LiteralPath 'examples/gallery' -Destination $stage -Recurse
+# Copy only the gallery in this commit. A developer's local previews may be private.
+git -c core.autocrlf=false archive --format=zip -o "$root/gallery.zip" HEAD examples/gallery
+if ($LASTEXITCODE) { throw 'Cannot read the gallery from HEAD' }
+Expand-Archive -LiteralPath "$root/gallery.zip" -DestinationPath "$root/sources"
+Copy-Item -LiteralPath "$root/sources/examples/gallery" -Destination $stage -Recurse
 $metadata = cargo metadata --locked --manifest-path $manifest --filter-platform $target --format-version 1
 if ($LASTEXITCODE) { throw 'GUI dependencies unavailable' }
 foreach ($package in ($metadata | ConvertFrom-Json).packages) {
@@ -29,6 +33,9 @@ $zip = Join-Path $OutputDir $name
 Compress-Archive -Path "$stage/*" -DestinationPath $zip
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $name" -Encoding ascii
+$expected = (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim()
+$actualHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($expected -cne "$actualHash  $name") { throw 'GUI archive checksum mismatch' }
 $extracted = Join-Path $root 'extracted'
 Expand-Archive -LiteralPath $zip -DestinationPath $extracted
 # Source spans count bytes. Check unfiltered files so CRLF changes cannot pass silently.
@@ -48,6 +55,11 @@ foreach ($mode in 'quiet','trace') {
     if ($mode -eq 'trace') { $options += '--observe' }
     & $hostExe @options --program $Compiler '--' run $source
     if ($LASTEXITCODE) { throw "Studio replay failed in $mode" }
+}
+$prefs = Get-Content -LiteralPath "$root/quiet.json" -Raw | ConvertFrom-Json
+if ($prefs.values.'studio.night' -ne 1 -or
+    (Get-FileHash "$root/quiet.json").Hash -ne (Get-FileHash "$root/trace.json").Hash) {
+    throw 'Studio did not save the same night setting'
 }
 foreach ($file in 'studio.png','night.png') {
     $a = Get-FileHash -LiteralPath "$root/quiet/$file"
