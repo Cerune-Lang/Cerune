@@ -37,6 +37,15 @@
 
 `cerune --help` でインストール済みの版の書式を確認できます。以下の `<…>` は置き換える値、`[…]` は省略できる指定です。
 
+### 導入と確認
+
+[統合パッケージ](../distribution/compiler/README.md)内の `cerune` を実行します。導入先には既存のディレクトリを指定できません。`doctor` は部品とファイルの整合性を表示します。
+
+```text
+cerune install <new-directory> [--without-gui] [--without-process-runtime]
+cerune doctor
+```
+
 ### ファイルを調べて実行する
 
 ```text

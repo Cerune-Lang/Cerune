@@ -4,6 +4,59 @@
 
 GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成します。PRでも同じアーカイブを作り、展開した `cerune` で短いプログラムを実行します。
 
+## 統合パッケージを使う
+
+[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.9.1-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。公開前の候補は同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
+
+| OS | x64 | ARM64 |
+| --- | --- | --- |
+| Windows | `x86_64-pc-windows-msvc` | 対象外 |
+| Linux | `x86_64-unknown-linux-gnu` | `aarch64-unknown-linux-gnu` |
+| macOS | `x86_64-apple-darwin` | `aarch64-apple-darwin` |
+
+Windows の PowerShell では次のように実行します。
+
+```powershell
+$file = 'cerune-kit-0.9.1-x86_64-pc-windows-msvc.tar.gz'
+if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (Get-Content "$file.sha256" -Raw).Split(' ')[0]) { throw 'SHA-256 mismatch' }
+tar -xzf $file
+if ($LASTEXITCODE) { throw 'Extraction failed' }
+.\cerune-kit\cerune.exe install .\cerune-0.9.1
+if ($LASTEXITCODE) { throw 'Installation failed' }
+.\cerune-0.9.1\cerune.exe doctor
+```
+
+Linux と macOS では `target` を表から選んで実行します。
+
+```sh
+target=x86_64-unknown-linux-gnu
+file="cerune-kit-0.9.1-$target.tar.gz"
+if [ "$(uname -s)" = Darwin ]; then
+  shasum -a 256 -c "$file.sha256"
+else
+  sha256sum -c "$file.sha256"
+fi && tar -xzf "$file" &&
+  ./cerune-kit/cerune install ./cerune-0.9.1 &&
+  ./cerune-0.9.1/cerune doctor
+```
+
+`install` は空いている名前のディレクトリを作ります。`--without-gui` で GUI と作例を、`--without-process-runtime` で子プロセス用の静的ライブラリなどを省けます。`doctor` は隣の `cerune-kit.json` に載る各ファイルの SHA-256 を再計算します。コンパイラ単体には記録がないため、照合できない旨を表示します。
+
+- `gui/` に `cerune-gui` と `gallery/` が入ります。Windows には `cerune-print.exe` も入ります。[Studio の手順](../../../examples/gui/README.md)を使うときは `gui/` に移動し、`--program` に一つ上のディレクトリの `cerune` を指定します。
+- Windows と Linux の x64 では `process-runtime/` に[子プロセス用ランタイム](../process-runtime/README.md)も入ります。Linux の監督プログラムの場所は起動時に指定します。
+- 更新時は新しい場所に導入してから、利用する実行ファイルのパスを切り替えます。PATH は手元で設定できます。自分のソースや設定は導入先の外に保存しておくと、不要になった版のディレクトリだけを削除できます。途中で書込みに失敗した場合は新しい場所でやり直してください。
+
+## ソースからコンパイラと GUI を作る
+
+リポジトリのルートで次のコマンドを実行します。Linux では libxkbcommon の開発用ファイルと XKB 配列も用意します。
+
+```sh
+cargo build --locked --release --features sqlite --bin cerune
+cargo build --locked --release --manifest-path tools/gui/native/Cargo.toml --bin cerune-gui
+```
+
+既定の出力先は `target/release/` と `tools/gui/native/target/release/` です。
+
 ## Linux の glibc
 
 v0.6.0 と v0.7.0 の Linux x64・ARM64 向けコンパイラは `GLIBC_2.34` のシンボルを参照します。インストール先で `getconf GNU_LIBC_VERSION` を実行してください。たとえば glibc 2.31 の環境では、このシンボルが見つからず起動できません。Ubuntu 24.04 x64（glibc 2.39）では両版の実行を確認しました。

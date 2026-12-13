@@ -9,13 +9,14 @@
 | Version | Focus | How to check it |
 | --- | --- | --- |
 | [v0.9.0](../distribution/v0.9.0-notes.en.md) released | GUI, 2D, 3D and CPU rendering | Animate a wave in the [gallery](../../examples/gallery/README.en.md), replay the controls and render a planet to PNG on the CPU. |
-| [v0.9.1 candidate](../distribution/v0.9.1-notes.en.md) | GUI, graphics and executor performance | Use the same app on Windows, Linux and macOS. Compare input, commands, pixels and elapsed time. |
+| [v0.9.1 candidate](../distribution/v0.9.1-notes.en.md) | GUI, rendering, executors, offline installation and CLI | Use the same app on Windows, Linux and macOS. Compare input, commands, pixels and elapsed time. |
+| v0.9.2 planned | Procedural animation on the CPU and an official film | Compute frames from time in Cerune. Reproduce a frame and compare drawing commands and images across routes. |
 | v0.10.0 planned | GPU rendering, asynchronous work and networking | Render the same commands on CPU and GPU. Keep the UI responsive during a request and trace permissions, completion order, cancellation and timeouts. |
 | v0.11.0 planned | GPU code generation, parallel computing and optimization | Follow an expression to the generated GPU instructions. Compare results with CPU and unoptimized runs and report numerical error. |
 | v0.12.0 planned | Developer tools, standard library and language features | Edit, diagnose, test and distribute real projects. Standardize operations needed by several applications. |
 | v1.0.0 target | Language specification, public APIs, compatibility and reliability | Publish the scope of long-term support and migration steps. Keep testing projects from earlier releases. |
 
-The v0.9.x series gives the GUI time to mature. We plan to ship these improvements together in v0.9.1, with fixes in v0.9.2 and later as needed. Subsequent releases follow the goals and measurements for each theme. General language improvements from application development can land throughout.
+The v0.9.x series improves GUI installation and interaction, then tests CPU rendering through film production. Record inputs, execution routes, image quality and timing for later GPU comparisons. Measurements and practical use guide release decisions. General fixes can land throughout.
 
 ## Work planned for v0.9.1
 
