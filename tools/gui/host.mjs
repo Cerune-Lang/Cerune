@@ -33,10 +33,10 @@ async function browserDisplay({channel, headless, viewport, css}, notify, close)
 
 export async function launch({ args, executable = 'cerune', channel = 'chrome', settings,
   css = '', headless = true, viewport = {width:1280,height:820}, observe = false }) {
-  let current, index = 0, closing = false, timeout, failure;
+  let capture, current, index = 0, closing = false, timeout, failure;
   const history = [];
-  function record(kind, target = 0) {
-    const entry = Object.freeze({ frame:index, kind, target, ...(observe && current ? {commands: current.length} : {}) });
+  function record(kind, target = 0, reason) {
+    const entry = Object.freeze({ frame:index, kind, target, ...(kind === "cancel" ? {reason} : {}), ...(observe && current ? {commands: current.length} : {}) });
     if (history.length === 256) history.shift();
     history.push(entry);
     if (observe) console.error(JSON.stringify(entry));
@@ -63,9 +63,12 @@ export async function launch({ args, executable = 'cerune', channel = 'chrome', 
   function notify(event) {
     if (closing || !current || event.frame !== index) return;
     try {
-      const input = encode(event, current);
+      const input = encode(event, current, capture);
+      if (event.kind === 'press' && current.some(row=>row[0]===20 && row[1]===event.target && row[4]===3))
+        capture = event.target;
+      if (event.kind === 'cancel' || event.kind === 'release') capture = undefined;
       current = undefined;
-      record(event.kind, event.target);
+      record(event.kind, event.target, event.x);
       child.stdin.write(input);
     } catch (error) {
       failure = error;

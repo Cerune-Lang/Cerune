@@ -72,7 +72,7 @@ enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText, CeShortcut, CeBlur, CeLe
         return;
     }
     switch (event.keyCode) {
-        case 36: case 48: case 51: case 76: case 115: case 116: case 117:
+        case 36: case 53: case 48: case 51: case 76: case 115: case 116: case 117:
         case 119: case 121: case 123: case 124: case 125: case 126:
             [self enqueue:(CeInput){CeKey, event.keyCode, !!(event.modifierFlags & NSEventModifierFlagShift)}];
             return;

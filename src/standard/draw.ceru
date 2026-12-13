@@ -119,6 +119,11 @@ pub fn sketch(id: i64, width: i64, height: i64, description: string) -> void {
     send(20, id, width, height, 2, 0, 0, 0, description);
 }
 
+// Mode 3 requests an explicit end to each press, including cancellation.
+pub fn drag_canvas(id: i64, width: i64, height: i64, description: string) -> void {
+    send(20, id, width, height, 3, 0, 0, 0, description);
+}
+
 pub fn key_canvas(id: i64, width: i64, height: i64, description: string) -> void {
     send(20, id, width, height, 1, 0, 0, 0, description);
 }

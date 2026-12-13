@@ -90,7 +90,7 @@ function validate(frame) {
     }
     if (op === 19) safe(frame.length === 3 && b >= 0 && b <= 999999999 &&
       (c === 0 || c === 1) && /^[a-z][a-z0-9.-]{0,63}$/.test(text));
-    if (op === 20) safe((d === 0 || ((d === 1 || d === 2) && id(a))) && b > 0 && c > 0 && b <= 1000000 && c <= 1000000);
+    if (op === 20) safe((d === 0 || ((d === 1 || d === 2 || d === 3) && id(a))) && b > 0 && c > 0 && b <= 1000000 && c <= 1000000);
     if ((op >= 14 && op <= 19) || (op === 20 && a !== 0)) {
       safe(!stack.includes(14) && id(a) && !ids.has(a));
       ids.add(a);
@@ -99,11 +99,19 @@ function validate(frame) {
   }
 }
 
-export function encode(event, frame) {
+export function encode(event, frame, capture) {
   const { kind, target, x, y, text } = event;
   if (kind === 'resize' && id(x) && id(y)) return 'R\n' + x + '\n' + y + '\n';
   const control = frame.find(([op,n]) => [14,15,16,17,18,20].includes(op) && n === target);
+  if (kind === 'cancel') {
+    safe(id(target) && target === capture && Number.isInteger(x) && x >= 1 && x <= 6);
+    return 'C\n' + target + '\n' + x + '\n';
+  }
   safe(id(target) && control);
+  if (control[0] === 20 && control[4] === 3) {
+    if (kind === 'press') safe(capture === undefined);
+    if (kind === 'drag' || kind === 'release') safe(target === capture);
+  }
   if (control[0] === 14 && kind === 'activate') return 'A\n' + target + '\n';
   if (control[0] === 15 && kind === 'submit') {
     safe(typeof text === 'string' && !/[\r\n\0]/.test(text) && Buffer.byteLength(text) <= 4096);
@@ -118,7 +126,7 @@ export function encode(event, frame) {
     safe(Number.isInteger(x) && x >= 1 && x <= 4);
     return 'K\n' + target + '\n' + x + '\n';
   }
-  const op = kind === 'pointer' ? 'P' : control[4] === 2 &&
+  const op = kind === 'pointer' ? 'P' : control[4] >= 2 &&
     new Map([['press','D'], ['drag','M'], ['release','U']]).get(kind);
   safe(control[0] === 20 && op && Number.isInteger(x) && Number.isInteger(y));
   safe(x >= 0 && y >= 0 && x < control[2] && y < control[3]);

@@ -513,3 +513,49 @@ test('Halo recomputes the same scene after rewinding and seeking', {timeout:6000
   assert.deepEqual(views[6],views[0]);
   assert.deepEqual(views[7],views[5]);
 });
+
+test('cancellation names a delivered press even if its ID was replaced', {timeout:45000}, async t=>{
+  assert.throws(()=>encode({kind:'cancel',target:1,x:2},[]));
+  assert.throws(()=>encode({kind:'cancel',target:1,x:7},[],1));
+  const source = directory(t)+'.ceru';
+  writeFileSync(source,`import "std:gui" as ui;
+    import "std:draw" as d;
+    fn main() -> void {
+        mut name: string = "Preview";
+        mut code: i64 = 0;
+        while true {
+            d::begin("Cancel",16777215,0,255);
+            d::drag_canvas(7,300,120,name);
+            d::end();
+            ui::number(code);
+            d::present();
+            e: ui::Event = ui::next_event();
+            if e.kind == ui::CLOSE || e.kind == ui::INVALID { return; }
+            if e.kind == ui::PRESS && e.x > 150 { name = "Replacement"; }
+            if e.kind == ui::CANCEL { code = e.x; }
+            if e.kind == ui::RELEASE { code = 99; }
+        }
+    }`);
+  const app=await launch({executable,args:['run',source]});
+  t.after(async()=>{app.close(); await app.done;});
+  const p=app.page;
+  p.setDefaultTimeout(8000);
+  const b=await p.locator('svg').boundingBox();
+  for (const reason of [1,2,3,5,6,4]) {
+    await p.mouse.move(b.x+(reason===4?200:50),b.y+32);
+    await p.mouse.down();
+    if (reason===1) await p.keyboard.press('Escape');
+    if (reason===2) await p.mouse.move(b.x+80,b.y+44);
+    if (reason===2) await p.evaluate(()=>document.querySelector('main').releasePointerCapture(1));
+    if (reason===2 || reason===5) await p.mouse.move(b.x+340,b.y+60);
+    if (reason===3) await p.evaluate(()=>window.dispatchEvent(new Event('blur')));
+    if (reason===6) await p.keyboard.press('Tab');
+    if (reason===5) await p.mouse.up();
+    await p.getByText(String(reason),{exact:true}).waitFor();
+    if (reason!==5) await p.mouse.up();
+  }
+  const events=app.snapshot();
+  assert.deepEqual(events.filter(e=>e.kind==='cancel').map(e=>[e.target,e.reason]),
+    [1,2,3,5,6,4].map(reason=>[7,reason]));
+  assert.ok(!events.some(e=>e.kind==='release'));
+});

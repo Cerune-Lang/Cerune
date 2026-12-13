@@ -129,6 +129,8 @@ pub enum PointerPhase {
 #[derive(Default)]
 pub struct Ui {
     phase: PointerPhase,
+    cancellable: bool,
+    pending_cancel: Option<String>,
     pub smooth: bool,
     pub targets: Vec<Target>,
     pub focus: i32,
@@ -146,6 +148,7 @@ pub enum Input {
     Move(i32, i32),
     Up(i32, i32),
     Cancel,
+    Escape,
     Blur,
     Leave,
     Tab(bool),
@@ -175,7 +178,7 @@ impl Input {
             queue.pop_back();
         }
         if queue.len() < 254
-            || queue.len() == 254 && matches!(self, Self::Up(..) | Self::Cancel)
+            || queue.len() == 254 && matches!(self, Self::Up(..) | Self::Cancel | Self::Escape)
             || queue.len() < 256 && matches!(self, Self::Blur)
         {
             queue.push_back(self);
@@ -205,6 +208,15 @@ impl Input {
     }
 }
 
+// These discriminants are part of the gui-v1 mode 3 wire format.
+enum CancelReason {
+    Escape = 1,
+    LostCapture = 2,
+    LostFocus = 3,
+    TargetChanged = 4,
+    Outside = 5,
+    FocusMoved = 6,
+}
 impl Ui {
     pub(crate) fn register(&mut self, t: Target, label: &str, previous: Option<Target>) {
         let id = t.id;
@@ -223,7 +235,7 @@ impl Ui {
                 || t.op == 17 && p.c != t.c
                 || t.op == 20 && (p.b, p.c, p.d) != (t.b, t.c, t.d))
         {
-            self.cancel();
+            self.cancel(CancelReason::TargetChanged);
             self.focus = 0;
         }
         self.targets.push(t);
@@ -236,13 +248,19 @@ impl Ui {
             self.phase = PointerPhase::Idle;
         }
         if self.target(self.pressed).is_none() {
-            self.cancel();
+            self.cancel(CancelReason::TargetChanged);
         }
     }
     pub fn pointer_phase(&self) -> PointerPhase {
         self.phase
     }
-    fn cancel(&mut self) {
+    pub fn take_cancel(&mut self) -> Option<String> {
+        self.pending_cancel.take()
+    }
+    fn cancel(&mut self, reason: CancelReason) {
+        if core::mem::take(&mut self.cancellable) {
+            self.pending_cancel = Some(format!("C\n{}\n{}\n", self.pressed, reason as i32));
+        }
         if self.pressed != 0 {
             self.phase = PointerPhase::Cancelled(self.pressed);
         }
@@ -265,6 +283,10 @@ impl Ui {
         self.targets.iter().find(|p| p.r.contains(x, y)).copied()
     }
     pub fn input(&mut self, event: Input, height: i32) -> Option<String> {
+        let result = self.dispatch(event, height);
+        self.take_cancel().or(result)
+    }
+    fn dispatch(&mut self, event: Input, height: i32) -> Option<String> {
         let key = self.focus;
         let focused = self.target(key);
         let event = match (focused.map(|t| t.op), event) {
@@ -293,21 +315,26 @@ impl Ui {
                 if self.pressed == 0 {
                     self.phase = PointerPhase::Idle;
                 }
-                self.cancel();
+                self.cancel(CancelReason::LostFocus);
                 self.focus = 0;
             }
-            Input::Cancel => self.cancel(),
+            Input::Cancel => self.cancel(CancelReason::LostCapture),
+            Input::Escape => self.cancel(CancelReason::Escape),
             Input::Down(x, y) => {
-                self.cancel();
+                if self.pressed != 0 {
+                    return None;
+                }
+                self.last_slide = None;
                 self.focus = self.hit(x, y).map_or(0, |t| t.id);
                 self.pressed = self.focus;
                 self.phase = PointerPhase::Idle;
                 let t = self.target(self.pressed)?;
                 self.phase = PointerPhase::Pressed(t.id);
+                self.cancellable = t.op == 20 && t.d == 3;
                 if t.op == 15 {
                     self.fields.entry(t.id).or_default().select_at(x, false);
                 }
-                if t.op == 20 && t.d == 2 {
+                if t.op == 20 && t.d >= 2 {
                     return Some(pointer("D", t, x, y));
                 }
             }
@@ -325,18 +352,23 @@ impl Ui {
                 if t.op == 17 {
                     return self.slide(t, x);
                 }
-                if t.op == 20 && t.d == 2 {
+                if t.op == 20 && t.d >= 2 {
                     return Some(pointer("M", t, x, y));
                 }
             }
             Input::Up(x, y) => {
+                if self.cancellable && !self.target(self.pressed)?.r.contains(x, y) {
+                    self.cancel(CancelReason::Outside);
+                    return self.take_cancel();
+                }
+                self.cancellable = false;
                 let previous = core::mem::take(&mut self.pressed);
                 let t = self.target(previous)?;
                 self.phase = PointerPhase::Released(t.id);
                 if t.op == 15 {
                     self.fields.entry(t.id).or_default().select_at(x, true);
                 }
-                if t.op == 20 && t.d == 2 {
+                if t.op == 20 && t.d >= 2 {
                     return Some(pointer("U", t, x, y));
                 }
                 if t.op == 17 {
@@ -354,7 +386,7 @@ impl Ui {
                 }
             }
             Input::Tab(back) => {
-                self.cancel();
+                self.cancel(CancelReason::FocusMoved);
                 let len = self.targets.len();
                 if len == 0 {
                     return None;
@@ -612,6 +644,51 @@ mod tests {
         assert!(matches!(q.pop_back(), Some(Input::Blur)));
         assert!(matches!(q.pop_back(), Some(Input::Up(4, 5))));
     }
+    #[test]
+    fn cancellable_canvas_ends_once_and_legacy_sketch_keeps_its_wire_format() {
+        let t = Target {
+            id: 4,
+            op: 20,
+            r: Rect::new(20, 30, 100, 100),
+            b: 200,
+            c: 200,
+            d: 3,
+        };
+        for (event, reason) in [
+            (Input::Escape, 1),
+            (Input::Cancel, 2),
+            (Input::Blur, 3),
+            (Input::Up(120, 45), 5),
+            (Input::Tab(false), 6),
+        ] {
+            let mut ui = Ui::default();
+            ui.register(t, "Preview", None);
+            assert_eq!(
+                ui.input(Input::Down(30, 45), 300).unwrap(),
+                "D\n4\n20\n30\n"
+            );
+            assert_eq!(ui.input(event, 300).unwrap(), format!("C\n4\n{reason}\n"));
+            assert!(ui.input(Input::Up(40, 45), 300).is_none());
+            assert!(ui.input(event, 300).is_none());
+        }
+        for removed in [false, true] {
+            let mut ui = Ui::default();
+            ui.register(t, "Preview", None);
+            ui.input(Input::Down(30, 45), 300);
+            ui.targets.clear();
+            if !removed {
+                ui.register(t, "Different", Some(t));
+            }
+            ui.finish_layout();
+            assert_eq!(ui.take_cancel().unwrap(), "C\n4\n4\n");
+            assert!(ui.take_cancel().is_none());
+        }
+        let mut ui = Ui::default();
+        ui.register(Target { d: 2, ..t }, "Sketch", None);
+        ui.input(Input::Down(30, 45), 300);
+        assert!(ui.input(Input::Cancel, 300).is_none());
+    }
+
     #[test]
     fn scaled_drag_and_end() {
         let mut ui = Ui::default();
