@@ -22,7 +22,7 @@ The existing linker and test helpers collect output into temporary files and enf
 
 ## Partial common-runtime implementation
 
-`runtime::process::Processes<B>` now integrates [in-flight transfer state](subprocess-transfers.en.md). A [scripted connection](../../src/runtime/process/tests.rs) verifies requests, launch, transfers, deadlines, exit monitoring, and cleanup. The [Windows OS Backend](subprocess-windows.en.md) is now integrated. The [Linux Backend](subprocess-linux.en.md) is also integrated. [Public std:process data types](subprocess-values.en.md) are now available. [common IR and four executors](subprocess-execution.en.md) now accept explicit Rust API connections; [CLI registration](subprocess-cli.en.md) is also connected; generated routes follow.
+`runtime::process::Processes<B>` now integrates [in-flight transfer state](subprocess-transfers.en.md). A [scripted connection](../../src/runtime/process/tests.rs) verifies requests, launch, transfers, deadlines, exit monitoring, and cleanup. The [Windows OS Backend](subprocess-windows.en.md) is now integrated. The [Linux Backend](subprocess-linux.en.md) is also integrated. [Public std:process data types](subprocess-values.en.md) are now available. [common IR and four executors](subprocess-execution.en.md) now accept explicit Rust API connections; [CLI registration](subprocess-cli.en.md) is also connected. [Generated C, LLVM, QBE and Native programs](subprocess-generated.en.md) link the shared runtime. WAT calls [host functions](wat-process-host.en.md).
 
 | Component | Current behavior |
 | --- | --- |
@@ -74,7 +74,7 @@ The [Request type](subprocess-values.en.md) represents the following information
 
 Connections also set maximum argument count, aggregate argument bytes, stdin size, output size, and time; requests exceeding these return a failure value before launch. Fix numeric values and validation order when implementing the common runtime. Operations are synchronous and sequential; a parallel-launch API is outside this change.
 
-Public input/output types use raw bytes. Invalid UTF-8 can therefore be retained as child output. Consider explicit string conversion as a separate pure operation; do not silently insert replacement characters or discard output. The public scope of transfer APIs and string conversion remains a subsequent decision.
+Public input/output types use raw bytes. Invalid UTF-8 can therefore be retained as child output. Consider explicit string conversion as a separate pure operation; do not silently insert replacement characters or discard output. The common runtime manages [in-flight transfers](subprocess-transfers.en.md).
 
 Missing registration returns an unconnected failure value. Do not implicitly search PATH, use the caller's current directory, or inherit the entire parent environment. Register required environment entries explicitly and validate OS differences such as environment-name case rules. Registration provides permission/configuration, not executable-content immutability or restrictions on the child's file access. The `std:fs` working area is not a subprocess sandbox.
 
@@ -149,7 +149,7 @@ Preserve the program-argument rules of `--cerune-runtime-v1`. Finalize registrat
 | 4 | Align C/LLVM/QBE/WAT/Native and artifact contracts | Support matrix, host compatibility, unoptimized/SSA paths, execution comparisons |
 | 5 | Add runnable examples and paired documentation | Collect output, branch on nonzero exit, and continue with another action after failure |
 
-During staged implementation, document unsupported routes instead of substituting successful no-op implementations. Do not claim a completed common feature until cross-route comparisons pass. Do not add unimplemented `.ceru` APIs to the runnable-example list now.
+Run the [examples](../../examples/process_execution/README.en.md) on each route and check the child outcome and subsequent caller actions. Unsupported operations require diagnostics.
 
 Tests must cover the following cases.
 

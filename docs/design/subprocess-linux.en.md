@@ -2,7 +2,7 @@
 
 [日本語](subprocess-linux.ja.md)
 
-The Linux OS connection implements the common runtime as Rust `Processes<Linux>`. [Standard modules, common IR, four executors](subprocess-execution.en.md), and [CLI registration](subprocess-cli.en.md) are also connected. [Generated C operations](subprocess-c.en.md) are also implemented. Remaining generated routes and Linux supervisor distribution follow later. This connection validates registration and OS limits. A separate Cargo example builds the verification supervisor.
+The Linux OS connection implements the common runtime as Rust `Processes<Linux>`. [Standard modules, common IR, four executors](subprocess-execution.en.md), and [CLI registration](subprocess-cli.en.md) are also connected. [Generated C operations](subprocess-c.en.md) are also implemented. See [generated routes](subprocess-generated.en.md) and [runtime packages](../distribution/process-runtime/README.en.md). This connection validates registration and OS limits. A separate Cargo example builds the verification supervisor.
 
 ## Responsibilities and launch
 
@@ -65,7 +65,7 @@ Final Drop closes control to trigger finite supervisor cleanup and checks superv
 
 Reclamation is not guaranteed after forced supervisor termination, kernel-blocked work, descendants leaving the managed group, external wait/signal interference, or allocator failure. After supervisor loss, the host never signals a numeric PGID whose identity it cannot verify.
 
-## Verification and next work
+## Verification and supervisor distribution
 
 Run on Linux with a new output directory:
 
@@ -74,6 +74,6 @@ Run on Linux with a new output directory:
 
 The 24 cases cover normal execution, arguments/environment, NUL/CR/LF, simultaneous transfers, nonzero exit, output limits, timeout, descendant cleanup, continuation after failure, observation, cancellation, and explicit reclaim. Fault supervisors exercise version mismatch, launch disconnect, loss after READY, and cleanup deadline expiry without launching a real target. Checks also preserve the host's subreaper, group, SIGCHLD, unrelated-child wait ownership, descriptors, default SIGPIPE behavior, and existing pending signals. OS notification order and operation identities are not fixed.
 
-[Public data types](subprocess-values.en.md) are available. [Prelaunch result reservation](subprocess-storage.en.md) is also implemented. Next prepare the public result's fixed shape and connect the operation through common IR. The production supervisor binary, manifest, and build/release packaging belong to distribution work.
+[Public data types](subprocess-values.en.md) are available. [Prelaunch result reservation](subprocess-storage.en.md) is also implemented. The [common IR and execution routes](subprocess-execution.en.md) populate the fields of the public result type. See [runtime distribution](../distribution/process-runtime/README.en.md) for the supervisor executable and package records.
 
 OS contracts: [wait/waitid](https://man7.org/linux/man-pages/man2/waitpid.2.html), [Unix sockets and SCM_RIGHTS](https://man7.org/linux/man-pages/man7/unix.7.html), and [why Linux close must not be retried](https://man7.org/linux/man-pages/man2/close.2.html).

@@ -197,16 +197,20 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num` and `f32`/`f64` in `std:num::float`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
 | [Graphics and GUI](examples/gui/README.en.md) | 2D and 3D drawing and input on Windows and in a browser. The [v0.9.1 candidate](docs/distribution/v0.9.1-notes.en.md) adds Linux and macOS displays. |
-| [Gallery and source](examples/gallery/README.en.md) | Particles, waves, a game, themes and an 8K planet rendered on the CPU |
 
 **Arithmetic rules:** No implicit numeric conversions. Integer overflow, invalid integer division, out-of-bounds access, failed exact conversions, and out-of-range rounded results stop execution. Explicit saturation clamps to the type's endpoints. Floating-point arithmetic rounds.
 
-**Main limitations / not yet implemented:**
+**Handling failures** Import `std:runtime` as `rt`. The `rt::attempt` operation takes a numeric or [boolean expression](examples/runtime_boolean.ceru) and reports the reason and location of failures in [integer arithmetic and shifts](examples/runtime_arithmetic.ceru), [division](examples/runtime_capture.ceru), [integer](examples/runtime_conversion.ceru) and [floating-point conversions](examples/runtime_float.ceru), and array [reads](examples/runtime_index.ceru), [writes](examples/runtime_assignment.ceru) and [slices](examples/runtime_slice.ceru).
 
-- **Language:** `attempt` takes a numeric or [boolean expression](examples/runtime_boolean.ceru) and reports the reason and location of failures in [integer arithmetic and shifts](examples/runtime_arithmetic.ceru), [division](examples/runtime_capture.ceru), [integer](examples/runtime_conversion.ceru) and [floating-point conversions](examples/runtime_float.ceru), and array [reads](examples/runtime_index.ceru), [writes](examples/runtime_assignment.ceru) and [slices](examples/runtime_slice.ceru).
-- **Build and distribution:** IR/VM `build` and `release` (Native executable construction and distribution directories are supported).
+Use `build native` to create an executable and `release native` to package it. The [roadmap for build and release](docs/design/owned-routes.en.md) also covers plans for IR and VM.
 
 ## Examples and Development
+
+The [gallery](examples/gallery/README.en.md) includes source and controls for particles, waves, a game and theme switching. Open any of these images to see the output.
+
+[Koi animation (APNG)](examples/gallery/images/koi-motion.png) · [Intersecting rings (3D)](examples/gallery/images/armillary.png) · [Studio interface](examples/gallery/images/studio.png) · [CPU-rendered planet (8K PNG)](https://github.com/Cerune-Lang/Cerune/releases/download/v0.9.0/cerune-planet-8k.png)
+
+Run these commands from the repository root.
 
 | Task | Command |
 | --- | --- |

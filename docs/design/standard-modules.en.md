@@ -2,11 +2,25 @@
 
 [日本語](standard-modules.ja.md)
 
-The public line-input API uses `import "std:io" as io;` and `io::read_line(4096)`. Standard modules are virtual sources bundled into the compiler, never searched on disk. print and flush are unchanged.
+The compiler bundles the standard module sources. For example, `import "std:io" as io;` makes `io::read_line(4096)` available to read a line of up to 4096 bytes. `print` and `flush` are built-in statements.
+
+The compiler recognizes these exact import names.
+
+| Task | Module |
+| --- | --- |
+| Lines and arguments | `std:io`, `std:env` |
+| Numbers, strings and bytes | `std:num`, `std:num::float`, `std:string`, `std:bytes` |
+| Values and failures | `std:option`, `std:result`, `std:runtime` |
+| Files | `std:fs`, `std:fs::bytes` |
+| Subprocesses | `std:process`, `std:process::run` |
+| Databases | `std:db`, `std:db::run` |
+| TCP | `std:net::tcp`, `std:net::tcp::server` |
+| C functions | `std:ffi` |
+| Drawing and GUI | `std:draw`, `std:draw::space`, `std:draw::batch`, `std:gui` |
 
 ## Resolution and identity
 
-- Classify `std:` imports as standard modules. The exact identifiers `std:ffi`, `std:draw`, `std:draw::space`, `std:draw::batch`, `std:gui`, `std:bytes`, `std:option`, `std:result`, `std:runtime`, `std:io`, `std:db`, `std:db::run`, `std:env`, `std:num`, `std:num::float`, `std:string`, `std:fs`, `std:fs::bytes`, `std:process`, `std:process::run`, `std:net::tcp`, and `std:net::tcp::server` are recognized; unknown identifiers fail without filesystem fallback.
+- Imports starting with `std:` must match a name in the table exactly. An unknown name produces an error at the import.
 - Preserve existing relative `.ceru` resolution. Add no environment variables, search paths, network downloads, or general package manager.
 - Register each standard module once per compilation. Aliases and imports from multiple user files share ordinary struct/enum definitions across all backends.
 - `modules::from_source` resolves in-memory source and bundled modules only, rejecting relative file imports. compile(&str) and compile_to_ir(&str) use this path without implicit file I/O. APIs taking a single SourceFile preserve their existing behavior without resolving imports; use modules::from_source when the full SourceMap including standard sources is needed.
@@ -53,15 +67,21 @@ Bundled arg_count/arg/Argument declarations reuse the same SourceMap, name resol
 
 The bundled virtual source declares `read_text` and `write_new`. Common IR connects them to explicit file connections in HIR/MIR/SSA/VM. Windows/Linux CLI uses `--file-root` for OS connections. Generated C/LLVM/QBE select connections with a dedicated startup marker. WAT supports versioned hosts, including a Windows/Linux [real-OS reference host](../../experiments/wat_host/README.en.md). Native Windows/Linux OS connections are also implemented. See the [contract and Rust APIs](file-io.en.md) and [save/readback example](../../examples/files/README.en.md).
 
+Use `read_bytes` and `write_bytes_new` from `std:fs::bytes` for binary data. Both take a limit in bytes.
+
 ## Calling C functions with std:ffi
 
 [Check a name selected at runtime and the argument types](c-ffi.en.md) to obtain a status and result.
 
 ## Subprocess data types in std:process
 
-The bundled virtual source represents requests/results with ordinary structs and enums. Execution in `std:process::run` is connected to [common IR and four executors](subprocess-execution.en.md). See [types and remaining integration](subprocess-values.en.md) and the [value-handling example](../../examples/process_results/README.en.md).
+Import [request and result types](subprocess-values.en.md) from `std:process` and the execution function from `std:process::run`. See the [value examples](../../examples/process_results/README.en.md) and [connections by route](subprocess-execution.en.md).
 
-`std:db` provides SQL values, rows, statements and transaction finish modes. [SQLite execution contract](sqlite.en.md)
+## SQLite and TCP
+
+`std:db` provides SQL values, rows, statements and transaction finish modes. Pass a request to `run` from `std:db::run`. See the [SQLite examples](sqlite.en.md).
+
+Use `std:net::tcp` to connect, send, receive and disconnect. Use `std:net::tcp::server` to listen and accept connections. See the [TCP examples](tcp-client.en.md).
 
 ## std:draw / std:draw::space
 

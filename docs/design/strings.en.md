@@ -46,7 +46,7 @@ Assignment copies the pointer and byte count. Sharing the data preserves immutab
 
 Runtime concatenation, budgets, retain, and release are implemented as described in the [dynamic-data design](dynamic-data.en.md). Common IR determines lifetime; each target manages storage.
 
-External input remains unimplemented. The generated C struct is not a stable external-integration ABI.
+Read UTF-8 strings from [standard input](line-input.en.md) with `std:io` or from [a whole file](file-io.en.md) with `std:fs`. Generated C uses an internal string representation. See the [C byte API](c-ffi-bytes.en.md) for exchanging data with external functions.
 
 ## Bytes and evaluation order
 

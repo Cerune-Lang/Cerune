@@ -2,7 +2,7 @@
 
 [日本語](subprocess-os.ja.md)
 
-Windows/Linux implement the [common runtime](subprocesses.en.md) and [transfer contract](subprocess-transfers.en.md). [Standard modules, common IR, four executors](subprocess-execution.en.md), and [CLI registration](subprocess-cli.en.md) are also connected. [Generated C operations](subprocess-c.en.md) are also implemented. Remaining generated routes and Linux supervisor distribution follow later. This connection validates registration and OS limits.
+Windows/Linux implement the [common runtime](subprocesses.en.md) and [transfer contract](subprocess-transfers.en.md). [Standard modules, common IR, four executors](subprocess-execution.en.md), and [CLI registration](subprocess-cli.en.md) are also connected. [Generated C operations](subprocess-c.en.md) are also implemented. See [generated routes](subprocess-generated.en.md) and [runtime packages](../distribution/process-runtime/README.en.md). This connection validates registration and OS limits.
 
 ## Status and selected architecture
 
@@ -33,7 +33,7 @@ Before launch, provide a registration table mapping target names to absolute exe
 
 Before launch, validate NUL in arguments/environment, empty/invalid environment names, duplicate names, lengths after OS encoding, and arithmetic overflow. Connections handle Windows environment-name comparison and UTF-16 conversion, or Linux bytes and descriptors. Bound registry, OS metadata, and IPC storage separately from common-runtime transfer buffers.
 
-Explicitly configure the Linux supervisor path and protocol version. A missing or incompatible supervisor must not launch user code. Match artifact/connection targets and capabilities rather than silently choosing a generation target from the executing OS. Language-facing configuration, CLI syntax, and numeric bounds remain undecided. The initial Windows Rust interface specifies [registration and capacity](subprocess-windows.en.md).
+Explicitly configure the Linux supervisor path and protocol version. A missing or incompatible supervisor must not launch user code. Match artifact/connection targets and capabilities rather than silently choosing a generation target from the executing OS. See [CLI settings](subprocess-cli.en.md) for syntax and limits. The initial Windows Rust interface specifies [registration and capacity](subprocess-windows.en.md).
 
 ## Linux: a dedicated supervisor
 
@@ -51,7 +51,7 @@ The intended sequence is:
 
 Use `WNOWAIT` to separate status observation from reaping and avoid signaling a reused numeric PID. [waitpid/waitid](https://man7.org/linux/man-pages/man2/waitpid.2.html)
 
-A control socketpair with SCM_RIGHTS descriptor transfer is the candidate transport. It keeps data out of the supervisor control channel and lets OS byte counts reach the common runtime directly. [Unix domain sockets](https://man7.org/linux/man-pages/man7/unix.7.html) The [transport probe](../../experiments/subprocess/transport/README.en.md) checks transfer across processes using a fixed 24-byte frame and bounded ancillary storage. The initial Rust request/registration protocol is defined in the [Linux Backend](subprocess-linux.en.md); distribution packaging follows.
+A control socketpair with SCM_RIGHTS descriptor transfer carries the descriptors. It keeps data out of the supervisor control channel and lets OS byte counts reach the common runtime directly. [Unix domain sockets](https://man7.org/linux/man-pages/man7/unix.7.html) The [transport probe](../../experiments/subprocess/transport/README.en.md) checks transfer across processes using a fixed 24-byte frame and bounded ancillary storage. The initial Rust request/registration protocol is defined in the [Linux Backend](subprocess-linux.en.md).
 
 | Transport/descriptor requirement | Verification |
 | --- | --- |
@@ -90,11 +90,11 @@ Connection Drop must not free OS-referenced buffers. Windows now retains Backend
 
 ## Distribution and observation
 
-Distribute the Linux supervisor as a Cerune-owned auxiliary artifact. Record target, protocol version, and required capabilities in manifests; use explicitly configured placement. Do not silently relaunch the ordinary `cerune` CLI or fall back to a namesake on PATH. Adding the actual binary and build/release packaging remains later work.
+On Linux, set `linux_supervisor` in the configuration JSON to the absolute path of `bin/cerune-process-supervisor` from the [runtime package](../distribution/process-runtime/README.en.md).Check the target and protocol version before use. Install the supervisor on the destination machine even when packaging the application with `release native`.
 
 Observation retains call/operation identity, NodeId/Span/SourceId, OS phase, offered/accepted/retained bytes, exit status, and cleanup evidence. Do not automatically publish arguments, environment, contents, or local absolute paths in diagnostics. Keep control IPC separate from observation; compile/check/emit/observation must not launch children.
 
-## Measurements and next milestone
+## Measurements and results
 
 On 2026-11-02, the [Linux isolation probe](../../experiments/subprocess/isolation.rs) ran the existing nine cases in a dedicated worker, then verified a tenth `supervisor-isolation` case:
 
@@ -109,4 +109,4 @@ The separate [transport/cancellation probe](../../experiments/subprocess/transpo
 
 Combined launch/scope/transfer checks now verify Linux descriptor exclusion and grandchild/supervisor reclamation after explicit termination, disconnection, and invalid versions. Windows checks cover synchronous child stdio, pending reads/writes and descendants at Job termination, and direct-child/I/O termination after dropping the final Job owner.
 
-Windows now integrates common deadlines, operation identities, cancellation/termination, and cleanup reports, with explicit Rust registration/capacity bounds and unreclaimed-resource ownership. The [Linux Backend](subprocess-linux.en.md) is now integrated, including version mismatch, launch disconnect, supervisor loss, and cleanup deadline checks. Next add language types, standard modules, and common IR. Do not substitute normal-reclamation measurements for disconnection during launch, forced supervisor termination, or unreclaimable resources; compare using common-runtime observations.
+Windows now integrates common deadlines, operation identities, cancellation/termination, and cleanup reports, with explicit Rust registration/capacity bounds and unreclaimed-resource ownership. The [Linux Backend](subprocess-linux.en.md) is now integrated, including version mismatch, launch disconnect, supervisor loss, and cleanup deadline checks. Do not substitute normal-reclamation measurements for disconnection during launch, forced supervisor termination, or unreclaimable resources; compare using common-runtime observations.

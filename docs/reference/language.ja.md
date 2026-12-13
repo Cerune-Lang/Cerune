@@ -9,22 +9,23 @@
 `let`は通常の束縛・for初期化・配列反復の各束縛で省略できます。`let mut total: infer = 0;`と`mut total: infer = 0;`は同じ意味です。`:`は必須で、定数・引数・フィールド・for更新節にはletを付けません。予約語ではなく、束縛位置で次が識別子または`mut`の場合だけ接頭辞として扱います。既存の`let: i64 = 1;`等の識別子は維持します。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
 
 ```text
-program     := item* EOF
+program     := import_declaration* item* EOF
+import_declaration := "pub"? "import" STRING "as" IDENT ";"
 
-item        := enum_definition
-             | type_definition
-             | function_definition
-             | external_declaration
-             | constant_definition
+item        := "pub"? (enum_definition | type_definition | function_definition
+                       | external_declaration | constant_definition)
              | statement
+
+path        := IDENT ("::" IDENT)*
 
 type_definition :=
     "type" IDENT "{" field_definition ("," field_definition)* ","? "}"
 
-enum_definition := "enum" IDENT "{" variant ("," variant)* ","? "}"
+enum_parameters := "<" IDENT ("," IDENT)* ","? ">"
+enum_definition := "enum" IDENT enum_parameters? "{" variant ("," variant)* ","? "}"
 variant     := IDENT ("{" payload_fields? "}")?
 payload_fields := (IDENT ":" type_ref) ("," IDENT ":" type_ref)* ","?
-variant_path := IDENT "::" IDENT | IDENT "::" IDENT "::" IDENT
+variant_path := path ("::" type_arguments)? "::" IDENT
 match_statement := "match" expression "{" match_arm ("," match_arm)* ","? "}"
 match_arm   := variant_path "{" pattern_fields? "}" ("if" expression)? "=>" block
 match_expression := "match" expression "{" match_value_arm ("," match_value_arm)* ","? "}"
@@ -45,12 +46,12 @@ generic_parameters := "<" generic_parameter ("," generic_parameter)* ","? ">"
 generic_parameter := IDENT | "const" IDENT ":" "i64"
 generic_arguments := "::<" generic_argument ("," generic_argument)* ","? ">"
 generic_argument := type_ref | INTEGER
-function_path := IDENT ("::" IDENT)?
+function_path := path
 function_call := function_path generic_arguments? "(" arguments? ")"
 
-parameters  := parameter ("," parameter)*
+parameters  := parameter ("," parameter)* ","?
 
-parameter   := IDENT ":" type_ref
+parameter   := IDENT ":" type_ref | "borrow" IDENT ":" dynamic_array_type
 
 return_type := type_ref | "void"
 
@@ -78,7 +79,7 @@ for_statement :=
 
 for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec ",")?
-    "let"? "mut"? IDENT ":" type_spec "in" expression ")" block
+    "let"? "mut"? IDENT ":" type_spec "in" (expression | borrowed_slice) ")" block
 
 block       := "{" statement* "}"
 
@@ -92,26 +93,15 @@ assignment_target := IDENT ("[" expression "]")*
 
 binding_assignment_clause := IDENT "=" expression
 
-type_spec   := "i8"
-             | "u8"
-             | "i16"
-             | "u16"
-             | "i32"
-             | "u32"
-             | "i64"
-             | "u64"
-             | "f32"
-             | "f64"
-             | "bool"
-             | "string"
-             | fixed_array_type
-             | IDENT
-             | "infer"
-
-type_ref    := "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64" | "f32" | "f64" | "bool" | "string" | fixed_array_type | IDENT
+type_spec   := type_ref | "infer"
+type_ref    := "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64"
+             | "f32" | "f64" | "bool" | "string"
+             | fixed_array_type | dynamic_array_type | path type_arguments?
+type_arguments := "<" type_ref ("," type_ref)* ","? ">"
 
 fixed_array_type := "[" type_ref ";" array_length "]"
-array_length := INTEGER | IDENT ("::" IDENT)?
+dynamic_array_type := "[" type_ref "]"
+array_length := INTEGER | path
 
 expression  := logical_or
 
@@ -149,27 +139,30 @@ primary     := match_expression
              | FLOAT
              | STRING
              | "[" expression ("," expression)* ","? "]"
-             | IDENT
+             | path
              | function_call
              | variant_path "{" (field_value ("," field_value)* ","?)? "}"
-             | IDENT "{" field_value ("," field_value)* ","? "}"
-             | IDENT "{" ".." expression ("," field_value)* ","? "}"
+             | path "{" field_value ("," field_value)* ","? "}"
+             | path "{" ".." expression ("," field_value)* ","? "}"
              | "(" expression ")"
 
-arguments   := expression ("," expression)*
+arguments   := argument ("," argument)* ","?
+argument    := expression | borrowed_slice
+borrowed_slice := "borrow" IDENT ("." IDENT)* ("[" expression ".." expression "]")?
 
 field_value := IDENT ":" expression
 ```
 
 変数束縛は標準では不変です。`mut`を付けた束縛だけが再代入できます。式から参照できるのは、その式より前に宣言された変数束縛だけです。
 
-型の指定は常に必要です。
+初期値を持つ通常の変数宣言では、`:` の後に型名を書くか、`infer` または `: =` で型を推論させます。
 
 ```cerune
 count: i64 = 42;
 single: f32 = 0.1 + 0.2;
 double: f64 = 0.1 + 0.2;
 value: infer = count * 2;
+doubled: = count * 2;
 ```
 
 `infer`は型推論を明示的に要求します。`infer`自体が実行時の型になることはありません。
@@ -709,7 +702,7 @@ Cerune IRは各束縛へ決定的なIDを付け、同じ名前でもどの宣言
 
 ## 型
 
-Cerune v0.3には、一つの真偽値型、十の数値型、文字列型、固定長配列、ユーザーが定義する名前付きproduct typeがあります。
+次の一覧には真偽値、10 種類の数値、文字列、配列、利用者が定義する型を示します。
 
 組み込み型名`bool`、`i8`、`u8`、`i16`、`u16`、`i32`、`u32`、`i64`、`u64`、`f32`、`f64`、`string`と同名の関数や型は定義できません。定義位置でエラーになります。
 
@@ -726,8 +719,10 @@ u64
 f32
 f64
 string
-固定長配列
-名前付きproduct type
+固定長配列 [T; N]
+動的配列 [T]
+名前付きの型 type
+enum（型引数も指定可）
 ```
 
 バックエンドへのlowering時に、各バックエンドが対応する型を自身の表現へ対応付けます。文字列は全出力経路で対応しています。
@@ -899,7 +894,7 @@ v0.7.0では `import "std:runtime" as rt;` を書くと、`rt::attempt::<u8>(255
 
 Cerune VMでは、失敗した演算の種類、型、bytecode命令番号、ソース位置を診断します。生成されるC、LLVM IR、QBE IR、WebAssembly Text、Windows x86-64 assemblyにも対応する検査またはtrapが残るため、どこで範囲を守っているか観測できます。
 
-Cerune v0.3は暗黙の数値変換を行いません。
+異なる数値型を組み合わせるときは、変換先の型を明示します。
 
 たとえば、次の式は左右のオペランドが`i64`と`f64`であるため型エラーになります。
 
@@ -1039,6 +1034,20 @@ Cerune IRでは変換前後の型、入力、元の書式とソース位置を�
 C・LLVM・QBE・WAT・Windows x86-64では整数を64ビットで保持し、小さい整数型への変換には範囲検査を生成します。浮動小数点を含む変換はバックエンドIRにも型付きの操作として残し、表現を変えてよいか検査する処理を生成します。同じ型への変換は生成コードに命令を追加せず、Cerune IRとbytecodeには明示変換を残します。整数から`i64`への変換にも追加の実行処理は不要ですが、浮動小数点から`i64`への変換には検査が必要です。
 
 `convert`はキーワードではありません。`convert(value)`という通常の関数呼び出しや、変数を比較する`convert < limit`は引き続き使えます。`convert<型>(式)`の形は組み込みの変換で、同名のユーザー関数の定義によって意味は変わりません。ユーザー定義の型引数付き関数は`name::<型>(式)`の書式で呼び出します。
+
+## 標準モジュールを使う
+
+`import "std:gui" as gui;` と書くと、同梱の関数を `gui::button(1, "Add one")` のように呼び出せます。[Counter](../../examples/gui/counter.ceru) では、ボタンの番号 `1` を使って入力と処理を対応付けます。
+
+```text
+gui::begin → gui::button → gui::present     画面を送る
+                                  ↓
+        count を更新 ← gui::next_event     操作を受け取る
+```
+
+`gui::next_event()` が返した種別が `gui::ACTIVATE` で番号が `1` なら、カウンタを増やして次の画面を送ります。[実行方法](../../examples/gui/README.md)と[イベントの記録・再生](../design/gui.ja.md)を試せます。
+
+[標準モジュール一覧](../design/standard-modules.ja.md)には、描画、ファイル、子プロセス、SQLite、TCP などの読み込み名と、ソース位置を調べる方法があります。
 
 ## 出力
 

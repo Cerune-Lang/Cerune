@@ -11,8 +11,8 @@
 | [`Transfers`](../../src/runtime/process/transfers.rs) | 実装済みのRust状態管理部品。転送の識別、buffer所有、取消し、確認済み受理数、部分出力、再利用条件を検査 |
 | [状態遷移テスト](../../src/runtime/process/transfers/tests.rs) | OSを起動せず、応答順序・競合・不正応答を注入して検証 |
 | `Processes::run` / `Backend` | 接続済み。所有権付き転送、期限、終了監視、取消し、有限の後始末を共通runtimeで制御 |
-| 実OS接続 | [Windows](subprocess-windows.ja.md)・[Linux](subprocess-linux.ja.md)とも共通runtimeへ接続済み。言語API・生成経路は後続 |
-| 言語API・IR・各経路 | 未実装。新しい実行経路や独自の言語意味論は追加しない |
+| 実OS接続 | [Windows](subprocess-windows.ja.md)・[Linux](subprocess-linux.ja.md)とも共通runtimeへ接続済み |
+| `std:process::run` | [共通 IR と 4 実行器](subprocess-execution.ja.md)・[生成経路](subprocess-generated.ja.md)で要求、転送数、終了結果を照合 |
 
 `Transfers`単体は起動・時計・OS資源回収を実行せず、接続済みの`Processes`が`Backend`へそれらを要求します。Rust APIはWindows/Linux実OS接続で利用しますが、言語の公開APIではありません。
 
@@ -104,11 +104,11 @@ bufferの複製・拡張APIはありません。所有権の移動で内部ア�
 
 `Report.cleanup_reported`は接続の生の報告、`Report.cleanup`は期限・時計を検査した判定です。遅れた完了報告では回収済みフラグを残しつつ期限超過とし、再利用しません。転送が終端していても取消し応答が欠けていれば契約違反として再利用しません。
 
-旧同期モデルは`cfg(test)`内だけに残し、共通ケースの結果を比較します。今回の移行でRustの`Backend`契約は変更しましたが、言語CLI・生成経路の利用契約はまだ導入していません。Windows実OS接続では起動に`CallContext`を渡し、転送前の失敗も呼出し番号・出自へ結び付けます。
+旧同期モデルは`cfg(test)`内だけに残し、共通ケースの結果を比較します。Rust の `Backend` は進行中の転送を追跡します。Windows実OS接続では起動に`CallContext`を渡し、転送前の失敗も呼出し番号・出自へ結び付けます。
 
-## 次の接続作業
+## 実行時の接続
 
 1. [Windows](subprocess-windows.ja.md)・[Linux](subprocess-linux.ja.md)の実OS接続は実装済みです。[公開データ型](subprocess-values.ja.md)も追加済みです。
-2. [結果領域の起動前予約](subprocess-storage.ja.md)を追加しました。次は公開結果の固定形状を準備し、登録・容量・回収と観測を維持して共通IRと各経路へ操作を接続します。
+2. [結果領域の起動前予約](subprocess-storage.ja.md)を追加しました。[共通 IR と各実行経路](subprocess-execution.ja.md)で、公開型の各フィールドに結果を格納します。
 
-全経路への機能追加は未完了です。未実装APIの`.ceru`は実行example一覧に置きません。
+[実行例](../../examples/process_execution/README.md)で、登録の有無や出力の上限を変えたときの結果を確認できます。

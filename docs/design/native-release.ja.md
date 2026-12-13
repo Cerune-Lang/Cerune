@@ -81,7 +81,7 @@ v2 buildでは、manifest/runtime/link-planの `process_runtime` が一致する
 
 `release.json` は `cerune-native-release-v2`、`runtime-requirements.json` は `cerune-native-requirements-v2` となり、同じ依存記録と `target-system-runtime+process-runtime-v1` 方針を保持します。`libraries_bundled: true` は静的archiveの保存を表し、`system_libraries_bundled: false` はOSライブラリを含まないことを表します。実行ファイルの直接依存は従来どおり非実行で解析します。
 
-配布物の日英READMEには `--cerune-runtime-v1 --process-config <json> --`、未設定時のUnconfigured、ファイルrootとの併用、Linux監督を別途指定する手順を載せます。JSON・登録先プログラム・環境値・Linux監督は自動同梱しません。監督の公式配布は後続です。
+配布物の日英READMEには `--cerune-runtime-v1 --process-config <json> --`、未設定時のUnconfigured、ファイルrootとの併用、Linux監督を別途指定する手順を載せます。JSON・登録先プログラム・環境値・Linux監督は自動同梱しません。Linux では[配布パッケージ](../distribution/process-runtime/README.md)の `bin/cerune-process-supervisor` の絶対パスを設定 JSON の `linux_supervisor` に指定します。
 
 Windows/Linuxの基準MIR・SSAで既存の子プロセスexampleをbuild/releaseし、移動した配布物を4実行器と比較します。元archiveの削除、記録・archiveの改変拒否、PATHなしのreleaseと移動後実行も検証します。
 

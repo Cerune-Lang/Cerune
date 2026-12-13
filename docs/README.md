@@ -2,23 +2,45 @@
 
 [English](README.en.md)
 
-| 知りたいこと | 最初に読む文書 |
+作業に合わせて、次の文書から読み始めてください。
+
+| 目的 | 最初に読む文書 |
 | --- | --- |
-| テストを追加し、CI の時間を調べる | [CI の担当と所要時間](design/ci.ja.md)・[開発への参加](../CONTRIBUTING.md) |
-| v0.9.1 の開発状況と今後の計画 | [候補の変更点](distribution/v0.9.1-notes.ja.md)・ [ロードマップ](design/language-roadmap.ja.md)・[進捗表 #472](https://github.com/Cerune-Lang/Cerune/issues/472) |
-| v0.9.0 の描画と入力 | [リリースノート](distribution/v0.9.0-notes.ja.md)・[作品](../examples/gallery/README.md)・[検証](distribution/v0.9.0-readiness.ja.md) |
-| v0.8.0の変更点と実行例 | [リリースノート](distribution/v0.8.0-notes.ja.md)・[C 関数の登録](design/c-ffi.ja.md)・[バイト列と解放](design/c-ffi-bytes.ja.md) |
-| v0.7.0の変更点と実行例 | [リリースノート](distribution/v0.7.0-notes.ja.md) |
-| v0.6.0の変更点と検証記録 | [リリースノート](distribution/v0.6.0-notes.ja.md)・[公開判定 #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
-| 配布版で使えるコマンド・構文 | [CLI](reference/cli.ja.md)・[言語仕様](reference/language.ja.md)・[動かせる例](../examples/README.md) |
-| プロジェクトを作り、テストして配布する手順 | [カウンタの実行例](design/project-core.ja.md)・[v0.5.0の変更点](distribution/v0.5.0-notes.ja.md) |
-| 提案や実験で何を試したか | [実験テーマ集](idea/idea-catalog.ja.md)・[検証実験と結果](../experiments/README.md) |
+| プログラムを書く | [言語仕様](reference/language.ja.md)・[型・用途別サンプル](../examples/README.md) |
+| コマンドを選ぶ | [CLI](reference/cli.ja.md) |
+| アプリを作ってテストする | [カウンタの作成、読取り許可、テスト](design/project-core.ja.md) |
+| 絵を描く、ボタンを動かす | [GUI の実行手順](../examples/gui/README.md)・[作品ギャラリー](../examples/gallery/README.md) |
+| 開発に参加する | [CI の担当と所要時間](design/ci.ja.md)・[開発への参加](../CONTRIBUTING.md) |
+| 実験の目的と結果を読む | [実験テーマ集](idea/idea-catalog.ja.md)・[検証実験と結果](../experiments/README.md) |
+
+## ビルド・配布
+
+アプリの実行ファイルを作る手順と、Cerune 自体を配布する手順を案内します。
+
+- アプリ　[実行経路と成果物](design/owned-routes.ja.md)・[実行ファイルの作成とリンク記録](design/native-build.ja.md)・[配布先の要件と SHA-256](design/native-release.ja.md)
+- [コンパイラと GUI の配布ファイル・試験方法](distribution/compiler/README.md)
+- [子プロセス用ランタイムのリンク・配布・試験方法](distribution/process-runtime/README.md)
+
+## バージョン別の変更点
+
+各版のリンクからリリースノートを読めます。
+
+| 版 | 主な内容・検証記録 |
+| --- | --- |
+| [v0.9.1](distribution/v0.9.1-notes.ja.md) | 公開候補。Linux・macOS の GUI、入力と描画の改善・[確認状況 #472](https://github.com/Cerune-Lang/Cerune/issues/472) |
+| [v0.9.0](distribution/v0.9.0-notes.ja.md) | 描画と入力・[検証記録](distribution/v0.9.0-readiness.ja.md) |
+| [v0.8.0](distribution/v0.8.0-notes.ja.md) | バイト列と C 関数・[検証記録](distribution/v0.8.0-readiness.ja.md) |
+| [v0.7.0](distribution/v0.7.0-notes.ja.md) | 配列、SQLite、TCP |
+| [v0.6.0](distribution/v0.6.0-notes.ja.md) | アプリの配布試験・[公開判定 #371](https://github.com/Cerune-Lang/Cerune/issues/371) |
+| [v0.5.0](distribution/v0.5.0-notes.ja.md) | プロジェクト管理 |
+| [v0.4.0](distribution/v0.4.0-notes.ja.md) | 登録したアプリを名前で起動 |
+| [v0.3.0](distribution/v0.3.0-notes.ja.md) | 実行トレースの記録と比較 |
+| [v0.2.0](distribution/v0.2.0-notes.ja.md) | [配布試験記録](distribution/release-readiness.ja.md) |
 
 ## 設計
 
 ### 全体像・開発方針
 
-- [プロジェクトの入口・読取り許可・テスト](design/project-core.ja.md)
 - [コンパイラ構成](design/architecture.ja.md)
 - [本体のロードマップ](design/language-roadmap.ja.md)・[Issue 整理案](design/issue-triage.ja.md)
 - [標準モジュールと外部関数](design/runtime-roadmap.ja.md)・[コンパイラと検証](design/compiler-roadmap.ja.md)
@@ -46,6 +68,7 @@
 - [配列型の定数長](design/constant-array-lengths.ja.md)
 - [配列の反復](design/array-iteration.ja.md)
 - [所有する動的配列](design/owned-arrays.ja.md)
+- [配列の一部を借りて関数に渡す](design/slice-parameters.ja.md)
 - [動的文字列とデータ](design/dynamic-data.ja.md)
 - [名前付きproduct type](design/product-types.ja.md)
 - [構造体の更新式](design/product-updates.ja.md)
@@ -86,15 +109,24 @@
 - [WATの版付き入力host](design/wat-input-host.ja.md)
 - [WAT入力領域の分割・再結合の評価](design/wat-input-storage.ja.md)
 - [WATの版付きファイルhost](design/wat-file-host.ja.md)
+- [WAT のデータベース操作](design/wat-database-host.ja.md)
 - [JS/TSからの型付き関数呼出し](design/typed-host-calls.ja.md)
 
-### 実行時機能・入出力・子プロセス
+### 描画と入力
+
+- [描画命令、入力イベント、設定保存と再生](design/gui.ja.md)
+- [Waves の個別送信と一括送信を比較する](design/waves-measurements.ja.md)
+
+### 標準モジュール・外部接続
 
 - [標準入出力：実行・制御・観測（設計）](design/standard-io.ja.md)
 - [CLI・生成C・LLVM・QBEの実stdin接続](design/stdin-connections.ja.md)
 - [上限付きUTF-8行入力](design/line-input.ja.md)
 - [仮想標準モジュールと出自](design/standard-modules.ja.md)
 - [限定的なファイル入出力](design/file-io.ja.md)
+- [SQLite の接続とトランザクション](design/sqlite.ja.md)
+- [TCP の接続・待受け・送受信](design/tcp-client.ja.md)
+- [C 関数の登録](design/c-ffi.ja.md)・[バイト列の受け渡しと解放](design/c-ffi-bytes.ja.md)
 - [行入力の保持容量とメモリ上限](design/input-memory.ja.md)
 - [完成した入力行の余剰容量を減らす](design/input-compaction.ja.md)
 - [子プロセス実行（共通runtime・4実行器）](design/subprocesses.ja.md)
@@ -111,32 +143,6 @@
 - [生成LLVMの子プロセス接続](design/subprocess-llvm.ja.md)
 - [生成QBEの子プロセス接続](design/subprocess-qbe.ja.md)
 - [Nativeの子プロセス実行](design/subprocess-native.ja.md)
-
-### ビルド・配布
-
-- [コンパイラの配布ファイルと試験方法](distribution/compiler/README.md)
-- [子プロセスruntimeのリンク・配布・試験方法](distribution/process-runtime/README.md)
-
-- [v0.5.0リリースノートと配布対象](distribution/v0.5.0-notes.ja.md)
-- [v0.4.0リリースノートと配布対象](distribution/v0.4.0-notes.ja.md)
-- [v0.3.0リリースノートと配布対象](distribution/v0.3.0-notes.ja.md)
-- [v0.2.0の配布試験記録](distribution/release-readiness.ja.md)
-- [v0.2.0リリースノート](distribution/v0.2.0-notes.ja.md)
-
-- [実行・配布の責務](design/owned-routes.ja.md)
-- [Native build](design/native-build.ja.md)
-- [Native release：配布構成・runtime要求・内容確認](design/native-release.ja.md)
-
-## リファレンス
-
-- [言語仕様](reference/language.ja.md)
-- [CLI](reference/cli.ja.md)
-
-## アイデア
-
-- [アイデアカタログ](idea/idea-catalog.ja.md)
-
-[検証実験](../experiments/README.md)は通常のCerune実行exampleと分けて管理します。
 
 ## 文書の確認
 

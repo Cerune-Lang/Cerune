@@ -11,8 +11,8 @@ This specifies the transfer portion of the [subprocess contract](subprocesses.en
 | [`Transfers`](../../src/runtime/process/transfers.rs) | Implemented Rust state component: transfer identity, buffer ownership, cancellation, confirmed counts, partial output, and reuse conditions |
 | [Transition tests](../../src/runtime/process/transfers/tests.rs) | Inject ordering, races, and invalid responses without launching OS processes |
 | `Processes::run` / `Backend` | Integrated: the common runtime controls owned transfers, deadlines, exit monitoring, cancellation, and bounded cleanup |
-| Production OS connections | Both [Windows](subprocess-windows.en.md) and [Linux](subprocess-linux.en.md) integrate the common runtime; language APIs and generated routes follow |
-| Language API, IR, and execution routes | Not implemented. This adds neither an execution route nor separate language semantics |
+| Production OS connections | Both [Windows](subprocess-windows.en.md) and [Linux](subprocess-linux.en.md) integrate the common runtime |
+| `std:process::run` | Compare requests, transfer counts and outcomes across the [four executors](subprocess-execution.en.md) and [generated routes](subprocess-generated.en.md) |
 
 `Transfers` alone does not launch processes, read clocks, or reclaim OS resources; the integrated `Processes` requests these operations through `Backend`. The Rust API is used by the Windows/Linux OS connections but is not the public language API.
 
@@ -104,11 +104,11 @@ After failure, submit no new transfers. Request cancellation once per remaining 
 
 `Report.cleanup_reported` retains the connection's raw report; `Report.cleanup` records the clock/deadline-aware verdict. Late complete reports retain reclaimed-resource flags but fail the deadline and prevent reuse. Missing cancellation replies also violate the contract and prevent reuse even if all transfers terminated.
 
-Keep the old synchronous model only under `cfg(test)` to compare shared cases. This migration changes the Rust `Backend` contract; language CLI and generated-route contracts have not yet been introduced. Windows OS launch now receives `CallContext`, retaining call identity/origin even for failures before transfers.
+Keep the old synchronous model only under `cfg(test)` to compare shared cases. The Rust `Backend` tracks transfers in progress. Windows OS launch now receives `CallContext`, retaining call identity/origin even for failures before transfers.
 
-## Next integration steps
+## Runtime integration
 
 1. Both [Windows](subprocess-windows.en.md) and [Linux](subprocess-linux.en.md) OS connections are implemented. [Public data types](subprocess-values.en.md) are also available.
-2. [Prelaunch result reservation](subprocess-storage.en.md) is added. Next prepare the public result's fixed shape and connect the operation through common IR and execution routes, preserving registration, capacity, cleanup, and observation.
+2. [Prelaunch result reservation](subprocess-storage.en.md) is added. The [common IR and execution routes](subprocess-execution.en.md) populate the fields of the public result type.
 
-Cross-route language support remains incomplete. Do not add unimplemented `.ceru` APIs to the executable example catalog.
+Use the [execution examples](../../examples/process_execution/README.en.md) to check registration and output limits.

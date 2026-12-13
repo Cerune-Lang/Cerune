@@ -2,7 +2,7 @@
 
 [English](subprocess-os.en.md)
 
-[共通runtime](subprocesses.ja.md)と[転送契約](subprocess-transfers.ja.md)を実OSへ接続する設計です。Windows/Linux Backendを接続済みです。[標準モジュール・共通IR・4実行器](subprocess-execution.ja.md)と[CLI登録](subprocess-cli.ja.md)も接続しました。[生成Cの操作接続](subprocess-c.ja.md)も実装済みです。残る生成経路とLinux監督の配布同梱は後続です。 登録・OS上限はこの接続で検査します。
+[共通runtime](subprocesses.ja.md)と[転送契約](subprocess-transfers.ja.md)を実OSへ接続する設計です。Windows/Linux Backendを接続済みです。[標準モジュール・共通IR・4実行器](subprocess-execution.ja.md)と[CLI登録](subprocess-cli.ja.md)も接続しました。[生成Cの操作接続](subprocess-c.ja.md)も実装済みです。[全経路の接続方法](subprocess-generated.ja.md)と[ランタイムの配布内容](../distribution/process-runtime/README.md)を参照してください。登録・OS上限はこの接続で検査します。
 
 ## 現在地と採用する構成
 
@@ -33,7 +33,7 @@
 
 引数・環境のNUL、空または不正な環境名、重複名、OS表現へ変換後の長さ、数値の加算overflowを起動前に検査します。Windowsの環境名比較とUTF-16変換、Linuxのバイト列とfd設定は、それぞれの接続が担当します。登録表・OS構造体・IPCの容量は、共通runtimeの転送buffer上限とは別に制限します。
 
-Linux監督の実行パスとプロトコル版も明示します。監督が見つからない・版が違う場合は、利用者のプログラムを起動しません。実行中OSから生成targetを黙って選ぶことはせず、成果物・実接続のtargetと能力を照合します。言語向けの公開設定・CLI構文・数値上限はまだ確定していません。WindowsのRust初版は[登録型と容量](subprocess-windows.ja.md)を明示しています。
+Linux監督の実行パスとプロトコル版も明示します。監督が見つからない・版が違う場合は、利用者のプログラムを起動しません。実行中OSから生成targetを黙って選ぶことはせず、成果物・実接続のtargetと能力を照合します。設定の書き方と数値上限は [CLI の設定](subprocess-cli.ja.md)にあります。WindowsのRust初版は[登録型と容量](subprocess-windows.ja.md)を明示しています。
 
 ## Linux：専用の監督プロセス
 
@@ -51,7 +51,7 @@ subreaperの指定は呼出しプロセス全体へ作用し、孤児化した�
 
 `WNOWAIT`で終了状態の確認とreapを分けます。数値PIDの再利用後に誤って終了要求を送らないためです。[waitpid/waitid](https://man7.org/linux/man-pages/man2/waitpid.2.html)
 
-制御用socketpairとSCM_RIGHTSによるfd受渡しを候補にします。これにより本文の転送を監督の制御通信へ重ねず、OSの受理数を共通runtimeへ直接返せます。[Unix domain sockets](https://man7.org/linux/man-pages/man7/unix.7.html) [通信試作](../../experiments/subprocess/transport/README.md)では24バイト固定フレームと上限付き補助情報で別プロセス間の受渡しを検証しました。Rust初版の要求・登録表を含むプロトコルは[Linux Backend](subprocess-linux.ja.md)で定義しました。配布形式は後続です。
+制御用socketpairとSCM_RIGHTSによるfd受渡しを使います。これにより本文の転送を監督の制御通信へ重ねず、OSの受理数を共通runtimeへ直接返せます。[Unix domain sockets](https://man7.org/linux/man-pages/man7/unix.7.html) [通信試作](../../experiments/subprocess/transport/README.md)では24バイト固定フレームと上限付き補助情報で別プロセス間の受渡しを検証しました。Rust初版の要求・登録表を含むプロトコルは[Linux Backend](subprocess-linux.ja.md)で定義しました。
 
 | 通信・fdの条件 | 検証すること |
 | --- | --- |
@@ -90,11 +90,11 @@ OSが参照中のbufferを接続のDropで解放してはいけません。Windo
 
 ## 配布と可観測性
 
-Linux監督はCeruneが管理する補助成果物として配布する方針です。ビルド対象、プロトコル版、必要な能力をmanifestへ記録し、hostが明示した配置を使用します。通常の`cerune`を暗黙に再起動する方式やPATH上の同名実行ファイルへのfallbackは設けません。実際のbinary追加・build/releaseへの同梱は後続です。
+Linux では[配布パッケージ](../distribution/process-runtime/README.md)の `bin/cerune-process-supervisor` の絶対パスを設定 JSON の `linux_supervisor` に指定します。実行前に対象とプロトコル版を照合します。`release native` でアプリを梱包した場合も、配布先に監督プログラムを配置してください。
 
 観測には呼出し・操作番号、NodeId/Span/SourceId、OS段階、要求/受理/保持数、終了状態、後始末の根拠を残します。引数・環境・本文・ローカル絶対パスを診断へ自動掲載しません。制御用IPCと観測APIを分け、compile/check/emit/観測で子を起動しません。
 
-## 実測と次の区切り
+## 実測と検証結果
 
 2026-11-02の[Linux隔離試作](../../experiments/subprocess/isolation.rs)は、専用workerで従来9ケースを実行し、10番目の`supervisor-isolation`で次を確認しました。
 
@@ -109,4 +109,4 @@ Linux監督はCeruneが管理する補助成果物として配布する方針で
 
 起動・管理範囲と転送を接続し、Linuxでは不要fdの継承防止、明示終了・制御切断・不正版での孫と監督の回収を確認しました。Windowsでは子の同期標準I/O、Job終了時の未完了read/writeと孫の回収、Jobの最終所有者のDrop後の直接の子終了とI/O終端を確認しました。
 
-Windowsは本体Backendへ接続し、共通期限・操作番号・取消しと終端・後始末報告を対応づけました。Rustの登録設定・容量制限、未回収資源の所有も明示しています。[Linux Backend](subprocess-linux.ja.md)も接続し、版違い・起動中切断・監督喪失・回収期限超過を検証しました。次は言語の公開型・標準モジュール・共通IRです。起動途中の切断、監督の強制終了、回収不能を正常回収の実測で代用せず、共通runtimeの観測項目で比較します。
+Windowsは本体Backendへ接続し、共通期限・操作番号・取消しと終端・後始末報告を対応づけました。Rustの登録設定・容量制限、未回収資源の所有も明示しています。[Linux Backend](subprocess-linux.ja.md)も接続し、版違い・起動中切断・監督喪失・回収期限超過を検証しました。起動途中の切断、監督の強制終了、回収不能を正常回収の実測で代用せず、共通runtimeの観測項目で比較します。

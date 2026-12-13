@@ -93,3 +93,14 @@ Releaseワークフローを変更するときは、cargo-distの設定を編集
 ## v0.9.0 の Windows 用 GUI
 
 [配布試験](../../../scripts/package-gui.ps1)では追加の ZIP を展開し、同じ実行で作ったコンパイラと組み合わせます。Studio を観測あり・なしで再生して2枚ずつ比較し、静止画用プログラムで96×54の PNG を作ります。[操作方法](../../../examples/gallery/README.md)
+
+## v0.9.1 の GUI 配布候補
+
+[配布試験](../../../.github/workflows/compiler-archive-smoke.yml)では、展開した GUI と同じ回に作ったコンパイラで Studio を再生します。観測の有無を変えて、昼と夜の各画面を照合します。
+
+| 対象 | ファイルと試験内容 |
+| --- | --- |
+| Windows x64 | [ZIP](../../../scripts/package-gui.ps1) に `cerune-print` も収録。静止画用の PNG 出力も確認 |
+| Linux x64・ARM64、macOS Intel・Apple Silicon | [tar.gz](../../../scripts/package-gui-unix.py) の SHA-256 と展開後のファイルを検査。画面表示を使わずに PNG と保存した設定を比較 |
+
+[Studio の再生手順](../../../examples/gui/README.md)に各 OS のコマンドがあります。実機で確認が必要な操作は [#472](https://github.com/Cerune-Lang/Cerune/issues/472) で追跡します。

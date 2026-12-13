@@ -8,6 +8,8 @@
 
 ## Try the controls
 
+Koi and Armillary are new in the v0.9.1 candidate. On Windows, Linux or macOS, [set up matching compiler and GUI archives](../gui/README.en.md) to try the candidate.
+
 On Windows x64 put the [v0.9.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.9.0) compiler on PATH. Unzip the matching `cerune-gui-x86_64-pc-windows-msvc.zip` and start in the extracted directory. For dense scenes build a Native executable with Clang and the Windows SDK.
 
 ```powershell

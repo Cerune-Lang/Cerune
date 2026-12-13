@@ -2,7 +2,7 @@
 
 [English](cli.en.md)
 
-この文書では、Cerune v0.3のコマンドラインインターフェースを定義します。
+この文書はリポジトリのソースに対応する CLI の使い方を説明します。`cerune --version` で手元の版を確認できます。
 
 [Native build](../design/native-build.ja.md)と[Native release](../design/native-release.ja.md)は実装済みです。IR/VMの[build・release](../design/owned-routes.ja.md)、[Lean出力](../design/lean-verification.ja.md)は設計・検証段階です。
 
@@ -35,48 +35,82 @@
 
 ## コマンド
 
-現在のCLIは次のコマンドを提供します。
+`cerune --help` でインストール済みの版の書式を確認できます。以下の `<…>` は置き換える値、`[…]` は省略できる指定です。
+
+### ファイルを調べて実行する
 
 ```text
-cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]
-cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--ssa] [--include-sources]
-cerune release native <build-directory> -o <new-directory>
 cerune check <file>
-cerune project init <new-directory>
-cerune project build native <name> --manifest <path> [--profile <name>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
-cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]
-cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
-cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
-cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>
-cerune project fetch --allow-registry <https-catalog-url> --package <name> --require <range> --curl <curl-path> [--ca-file <pem>] -o <new-package>
-cerune project catalog --allow-read <package-directory> -o <new-catalog> <package-file>...
-cerune project list --manifest <path> [--json]
-cerune project check --manifest <path> --allow-read <project-directory> [--json]
-cerune project matrix plan --manifest <path> --tests <path> --matrix <path> [--json]
-cerune project matrix run --manifest <path> --tests <path> --matrix <path> --allow-read <project-directory> [--plan-sha256 <digest>] [--json]
-cerune project test <list|plan> --manifest <path> --tests <path> [--json]
-cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]
-cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>
-cerune emit-sources <file> [-o <sources.json>]
-cerune emit-ir <file> [-o <output.ceir>]
-cerune emit-mir <file> [-o <output.txt>]
-cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
-cerune emit-c <file> [--with-trace] [-o <output.c>]
-cerune emit-llvm <file> --target <triple> [--with-trace] [-o <output.ll>]
-cerune emit-trace-runtime [-o <runtime.c>]
-cerune emit-wat <file> [--with-trace] [-o <output.wat>]
-cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
-cerune emit-asm <file> [--with-trace] [--target <triple>] [--annotate-origins] [-o <output.s>]
-cerune emit-obj <file> [--with-trace] --target <triple> [--annotate-origins] -o <output.o>
-cerune emit-bytecode <file> [-o <output.cebc>]
-cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
-cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
-cerune run-mir <file> [--ssa] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
-cerune run-vm <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <N>] [--trace-byte-limit <N>] [--process-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]
+cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]
+cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
+cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
+cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
+cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune --version
 ```
 
+最初の `--` に続く値はプログラムの引数です。ファイル操作には `--file-root`、[SQLite](../design/sqlite.ja.md) には `--db-config`、[TCP](../design/tcp-client.ja.md) には `--tcp-config` を指定します。SQLite の実行には `sqlite` 機能を有効にした Cerune が必要です。
+
 `--ffi-config` は実行者が確認した C ライブラリと関数の型を登録します。`extern "C"` と `std:ffi` の[呼出し例とトレース](../design/c-ffi.ja.md)を参照してください。
+
+### プロジェクトを作って実行する
+
+[カウンタの実行例](../design/project-core.ja.md)で、起動するアプリの名前、ソースの読取り範囲、保存した許可の使い方を確認できます。
+
+```text
+cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]
+cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>
+cerune project grant <show|revoke> <name>
+cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
+cerune project init <new-directory>
+cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]
+cerune project list --manifest <path> [--json]
+cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]
+```
+
+### ライブラリを梱包・取得する
+
+```text
+cerune project fetch (--allow-git <https-url> | --mirror <repository> --url <https-url>) [--subdir <directory>] --rev <commit> --git <git-path> -o <new-tar>
+cerune project fetch --allow-registry <https-catalog-url> --package <name> --require <range> --curl <curl-path> [--ca-file <pem>] -o <new-package>
+cerune project catalog --allow-read <package-directory> -o <new-catalog> <relative-package-file>...
+cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>
+cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>
+```
+
+### テスト、ビルド、配布を行う
+
+`project build native` の `[native build options]` には `build native` と同じライブラリ指定が使えます。子プロセス、SQLite、TCP を使うプログラムには、それぞれの操作を実装する静的ライブラリを指定します。
+
+```text
+cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]
+cerune project matrix <plan|run> --manifest <path> --tests <path> --matrix <path> [--allow-read <project-directory> [--plan-sha256 <digest>]] [--json]
+cerune project test <list|plan> --manifest <path> --tests <path> [--json]
+cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]
+cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
+cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
+cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
+cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
+cerune release native <build-directory> -o <new-directory>
+```
+
+### 変換の途中を調べてコードを生成する
+
+```text
+cerune emit-sources <file> [-o <sources.json>]
+cerune emit-ir <file> [-o <output.ceir>]
+cerune emit-c <file> [--with-trace] [--target <triple>] [-o <output.c>]
+cerune emit-trace-runtime [-o <runtime.c>]
+cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-o <output.ll>]
+cerune emit-wat <file> [--with-trace] [-o <output.wat>]
+cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
+cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
+cerune emit-asm <file> [--with-trace] [--ssa] [--target <triple>] [--annotate-origins] [-o <output.s>]
+cerune emit-obj <file> [--with-trace] [--ssa] --target <triple> [--annotate-origins] -o <output.o>
+cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>
+cerune emit-mir <file> [--ssa] [-o <output.txt>]
+cerune emit-bytecode <file> [-o <output.cebc>]
+```
 
 ## Native release
 

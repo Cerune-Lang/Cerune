@@ -14,22 +14,23 @@ Current implementation and plans are summarized below.
 | Implemented | [SSA](mir-ssa.en.md) construction, direct execution, CLI/bundles, SSA→MIR/Native, and finite-fixture Lean verification |
 | Implemented | x86-64 LIR lowering, display, saving, and structural validation; direct execution deferred ([design](lir-observation.en.md)) |
 | Designed, implementation deferred | [Constant-folding pass](ssa-constant-folding.en.md); no implicit optimization |
-| Planned, unimplemented | IR/VM/Native [build / release](owned-routes.en.md), with C-like routes classified as emit-only |
+| Implemented | [`build native`](native-build.en.md) links the Cerune object with Clang. [`release native`](native-release.en.md) packages the executable and its requirements. |
+| Planned | [Build and release for IR and VM](owned-routes.en.md). External tools consume C, LLVM, QBE and WAT output. |
 
 ## Principles
 
-Cerune aims to combine sophisticated implementation with observability. As transformations become more advanced, their boundaries and results must remain observable.
+A reader should be able to trace an addition from the source expression through its resolved type to the machine instructions.
 
-In particular:
+These principles guide each stage.
 
 - type decisions should be visible and predictable;
 - backend-independent meaning should be resolved before backend lowering;
-- backend-specific decisions should happen behind an explicit lowering boundary;
+- Choose registers and calling conventions when lowering for the target CPU and OS.
 - emitters should format backend IR rather than reinterpret Cerune semantics;
 - optimizations should be introduced as explicit, observable passes that can be examined as part of an experiment;
 - generated observations should avoid incidental nondeterminism such as timestamps or random identifiers.
 
-Cerune v0.3 does not silently insert numeric conversions or hide transformations that are useful to observe.
+Numeric conversions are explicit in the source. Use `emit-ir` to inspect the operation and destination type.
 
 ## Compiler architecture
 
@@ -195,7 +196,7 @@ HIR, MIR, and generated artifacts are observable. These are distinct from runtim
 
 ### MIR: explicit execution steps
 
-`emit-mir <file> [-o <output.txt>]` emits non-SSA MIR with typed locals/temporaries, blocks/branches, ownership operations, and original provenance. `Cerune MIR v0.1` is observation text, not a stable distribution format or loadable Image. `run-mir` independently executes that representation.
+`emit-mir <file> [-o <output.txt>]` emits non-SSA MIR with typed locals/temporaries, blocks/branches, ownership operations, and original provenance. `Cerune MIR v0.1` is observation text, not a stable distribution format or loadable Image. `run-mir` independently executes that representation. Use `emit-mir <file> --ssa` to see the original MIR followed by SSA.
 
 ### Observation 2: output artifact
 
@@ -203,12 +204,12 @@ Artifacts show how the selected route and target represent resolved meaning.
 
 | Command | Artifact | Options |
 | --- | --- | --- |
-| `emit-c` | `.c` | `-o` to save |
+| `emit-c` | `.c` | `-o` to save. Subprocess operations require `--target`. |
 | `emit-llvm` | `.ll` | `--target`, `--annotate-origins`, `-o` |
 | `emit-qbe` | `.ssa` | `--target`, `-o` |
 | `emit-wat` | `.wat` | `-o` to save |
-| `emit-asm` | `.s` | `--target`, `--annotate-origins`, `-o` |
-| `emit-obj` | `.o` / `.obj` | Required `--target`/`-o`; optional origins |
+| `emit-asm` | `.s` | `--ssa`, `--target`, `--annotate-origins`, `-o` |
+| `emit-obj` | `.o` / `.obj` | Requires `--target` and `-o`. Optional `--ssa` and `--annotate-origins`. |
 | `emit-bytecode` | `.cebc` | `-o` to save |
 
 Each command accepts `<file>`. The [CLI reference](../reference/cli.en.md) defines features requiring targets and omission behavior. Individual observations use `emit-*`. [`observe`](observation-bundle.en.md) collects existing observations from one compilation into a bundle; it is not another semantic representation or execution route.
@@ -265,9 +266,9 @@ It should consume Cerune's public CLI observations rather than duplicate compile
 
 ### Whitebase
 
-Whitebase currently runs, measures, and compares built-in Rust, C++, and Assembly operations. It does not yet accept Cerune source or artifacts and build and run them through external compilers.
+Whitebase compares small `f32` and `f64` computations in Rust, C++, Assembly and Cerune. It maintains adapters for Cerune VM, C, LLVM, QBE, Assembly and Native.
 
-The intended integration lets Whitebase consume emitted artifacts as experiment inputs, select build routes, build, run, measure, and compare them while recording the external choices that affect the experiment. The following diagram describes that responsibility boundary, not an existing implementation.
+The diagram shows the intended workflow for experiments with generated artifacts. Whitebase selects routes and records the external tools and build settings used for each measurement.
 
 ```text
 Cerune source
@@ -306,9 +307,9 @@ The current design intentionally does not require:
 
 - a public serialization format for backend-specific Rust IR;
 - another observation API redefining semantics alongside individual emits and bundles;
-- mandatory SSA for every backend (MIR SSA conversion is a future explicit option);
+- mandatory SSA across backends (`run-mir` and Native generation offer `--ssa`)
 - implicit optimization;
-- orchestration of external compilers and runtimes for emit-only routes (distinct from planned Cerune-owned builds);
+- managing external tools that consume C, LLVM, QBE or WAT output
 - benchmarking or performance measurement inside Cerune.
 
 Possible future work includes:

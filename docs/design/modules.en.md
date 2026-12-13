@@ -66,7 +66,7 @@ The [module examples](../../examples/modules/README.en.md) contain modular and s
 
 [Compile-time constants](constants.en.md) are implemented. Public constants cannot expose private types, and unused constants are evaluated before execution. Constants introduce no shared mutable globals.
 
-Package distribution, version resolution, separate compilation, dynamic loading, and mutable module globals are outside this increment. The parameter-count limit has been lifted, and product updates and sum types are available. Next, evaluate reusable processing through examples of array-length queries and iteration.
+[Project commands](project-core.en.md) package libraries with `project pack` and select and retrieve versions with `project fetch`. Separate compilation, dynamic loading and mutable module globals remain unsupported. The parameter-count limit has been lifted. Product updates, sum types, `array_len` and [array iteration](array-iteration.en.md) are available.
 
 Array type lengths accept public integer constants through `alias::COUNT`. A local private constant may also determine a public type length: the public type carries a resolved number without exposing the private name. See [constant array lengths](constant-array-lengths.en.md).
 

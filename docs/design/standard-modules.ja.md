@@ -2,11 +2,25 @@
 
 [English](standard-modules.en.md)
 
-行入力の公開APIは `import "std:io" as io;` と `io::read_line(4096)` とします。標準モジュールはコンパイラに同梱した仮想ソースであり、実ファイルを探しません。print・flushは変更しません。
+標準モジュールのソースはコンパイラに同梱しています。たとえば `import "std:io" as io;` と書くと、`io::read_line(4096)` で最大 4096 バイトの行を読めます。`print` と `flush` は組込み文です。
+
+次の名前を `import` に指定できます。
+
+| 用途 | モジュール |
+| --- | --- |
+| 行入力・起動引数 | `std:io`・`std:env` |
+| 数値・文字列・バイト列 | `std:num`・`std:num::float`・`std:string`・`std:bytes` |
+| 値と失敗の扱い | `std:option`・`std:result`・`std:runtime` |
+| ファイル | `std:fs`・`std:fs::bytes` |
+| 子プロセス | `std:process`・`std:process::run` |
+| データベース | `std:db`・`std:db::run` |
+| TCP | `std:net::tcp`・`std:net::tcp::server` |
+| C 関数 | `std:ffi` |
+| 描画と GUI | `std:draw`・`std:draw::space`・`std:draw::batch`・`std:gui` |
 
 ## 解決と同一性
 
-- `std:`で始まるimportを標準モジュールとして分類し、現在は完全一致の`std:ffi`・`std:draw`・`std:draw::space`・`std:draw::batch`・`std:gui`・`std:bytes`・`std:option`・`std:result`・`std:runtime`・`std:io`・`std:db`・`std:db::run`・`std:env`・`std:num`・`std:num::float`・`std:string`・`std:fs`・`std:fs::bytes`・`std:process`・`std:process::run`・`std:net::tcp`・`std:net::tcp::server`を認識します。未知の識別子は診断し、ファイル読取りへフォールバックしません。
+- `std:` で始まる名前は上の一覧と完全一致で照合します。一覧にない場合は、その import の位置でエラーを報告します。
 - 相対`.ceru`パスの解決規則は維持します。標準モジュールのための環境変数・検索パス・ネットワーク取得・一般的なパッケージ管理は追加しません。
 - 1コンパイルにつき各標準モジュールを一度だけ登録し、別名や別ファイルからのimportでも同じ型定義へ解決します。公開型は通常の構造体・enumであり、backendごとの専用型を作りません。
 - `modules::from_source`はメモリ中のソースと同梱標準モジュールだけを解決します。相対ファイルimportは明示的に拒否します。compile(&str)・compile_to_ir(&str)はこの処理を使い、暗黙のファイルI/Oを導入しません。単独のSourceFileを受けるcompile_source系は従来どおりimportを解決せず、標準ソースを含むSourceMapが必要な場合はmodules::from_sourceを使います。
@@ -53,15 +67,21 @@ arg_count／arg／Argumentの宣言を同梱し、同じSourceMap・名前解決
 
 `read_text`／`write_new`の宣言も同梱仮想ソースです。共通IRを通じ、HIR・MIR・SSA・VMに明示したファイル接続を使います。Windows/LinuxのCLIは`--file-root`で実接続を指定します。生成C・LLVM・QBEは専用マーカー付き起動で接続を指定します。WATは版付きhost経由で対応し、Windows/Linuxの[実OS参照host](../../experiments/wat_host/README.md)も提供します。NativeのWindows/Linux実接続も実装済みです。[契約とRust API](file-io.ja.md)・[保存・読戻しのexample](../../examples/files/README.md)を参照してください。
 
+バイナリデータには `std:fs::bytes` の `read_bytes` と `write_bytes_new` を使います。どちらも上限をバイト数で指定します。
+
 ## C 関数を呼ぶ std:ffi
 
 [実行時に選んだ登録名と引数の型](c-ffi.ja.md)を照合し、成否と戻り値を返します。
 
 ## 子プロセスのデータ型 std:process
 
-要求・結果を通常の構造体・enumで表す同梱仮想ソースです。`std:process::run`の実行は[共通IRと4実行器](subprocess-execution.ja.md)へ接続済みです。[型と残りの接続作業](subprocess-values.ja.md)・[値を扱うexample](../../examples/process_results/README.md)を参照してください。
+`std:process` で[要求と結果の型](subprocess-values.ja.md)を、`std:process::run` で実行関数を読み込みます。[値を扱う例](../../examples/process_results/README.md)と[実行経路ごとの接続方法](subprocess-execution.ja.md)を参照してください。
 
-`std:db` は SQL の値、行、文、コミット・取消しを表す型を提供します。[SQLite の実行契約](sqlite.ja.md)
+## SQLite と TCP
+
+`std:db` に SQL の値、行、文、コミット・取消しを表す型があります。`std:db::run` の `run` に要求を渡します。[SQLite の実行例](sqlite.ja.md)
+
+`std:net::tcp` で接続・送受信・切断を行います。待受けと接続の受付には `std:net::tcp::server` を使います。[TCP の実行例](tcp-client.ja.md)
 
 ## std:draw / std:draw::space
 

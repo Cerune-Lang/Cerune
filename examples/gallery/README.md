@@ -8,6 +8,8 @@
 
 ## 動かしてみる
 
+Koi と Armillary は v0.9.1 の公開候補で追加した作例です。Windows・Linux・macOS で候補版を試す場合は、[同じ版のコンパイラと GUI を用意する手順](../gui/README.md)から始めます。
+
 Windows x64 では [v0.9.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.9.0) のコンパイラを PATH に加え、同じ版の `cerune-gui-x86_64-pc-windows-msvc.zip` を展開します。展開先で次の例を試せます。高密度の作例は Native ビルドを推奨します。ビルドには Clang と Windows SDK が必要です。
 
 ```powershell

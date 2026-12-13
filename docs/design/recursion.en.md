@@ -195,4 +195,4 @@ The [call_frames example](../../examples/call_frames/README.en.md) uses current 
 3. Reuse generic specializations and lift frontend restrictions (implemented).
 4. Compare direct/mutual recursion, ownership/cleanup, argument order, limits, and origins across routes; add recursive examples (implemented).
 
-Steps 1–4 are implemented. Limited file I/O design is next, followed by subprocesses.
+Steps 1–4 are complete. Recursive calls that use [files](file-io.en.md) or [subprocesses](subprocesses.en.md) are subject to both the call depth limit and the limits of each operation.
