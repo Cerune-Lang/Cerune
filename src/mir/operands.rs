@@ -66,6 +66,7 @@ impl<R: Copy> O<R> {
             O::BorrowFixed(v) => O::BorrowFixed(f(*v)),
             O::ArrayCapacity(v) => O::ArrayCapacity(f(*v)),
             O::ArrayLength(v) => O::ArrayLength(f(*v)),
+            O::MonotonicNs => O::MonotonicNs,
             O::ArgumentCount => O::ArgumentCount,
             O::ArgumentGet(v) => O::ArgumentGet(f(*v)),
             O::DatabaseRun {

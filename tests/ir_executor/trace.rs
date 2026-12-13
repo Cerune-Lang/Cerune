@@ -43,6 +43,7 @@ fn recursive_example_records_the_executed_path() {
             | Event::Database(_)
             | Event::FfiBytes(_)
             | Event::Ffi(_)
+            | Event::Clock { .. }
             | Event::Task(_)
             | Event::Tcp(_) => {
                 panic!("unexpected event in factorial: {event:?}")

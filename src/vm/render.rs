@@ -77,6 +77,8 @@ fn render_message(error: &VmError) -> String {
         }
         VmErrorKind::Output(failure) => failure.to_string(),
         VmErrorKind::ArrayRangeOutOfBounds => "array range is out of bounds".into(),
+        VmErrorKind::Clock(e) => format!("runtime error: {}", e.name()),
+        VmErrorKind::ClockOriginMissing => "clock read lacks source origin".into(),
         VmErrorKind::Foreign(e) => format!("runtime error: {}", e.name()),
         VmErrorKind::ArrayLengthOutOfRange => "array length is out of range".into(),
         VmErrorKind::InvalidArrayOwnership => "invalid dynamic array ownership".into(),

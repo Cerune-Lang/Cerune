@@ -357,6 +357,7 @@ pub enum ExprKind {
         value: Box<Expr>,
     },
     /// 空文字列はEOFの内部表現です。公開enumへの変換は標準モジュールで観測できます。
+    MonotonicNs,
     ArgumentCount,
     ArgumentGet {
         index: Box<Expr>,
@@ -666,6 +667,19 @@ impl Program {
             },
             &mut |_| {},
         );
+    }
+    pub(crate) fn first_clock_span(&self) -> Option<Span> {
+        let mut first = None;
+        crate::ir::visit_program(
+            self,
+            &mut |e| {
+                if matches!(e.kind, ExprKind::MonotonicNs) {
+                    first.get_or_insert(e.span);
+                }
+            },
+            &mut |_| {},
+        );
+        first
     }
     pub fn first_task_span(&self) -> Option<Span> {
         let mut first = None;

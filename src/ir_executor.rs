@@ -163,6 +163,7 @@ struct Executor<'a, 'o> {
     program_arguments: &'o Arguments,
     heap: StringHeap,
     arrays: ArrayHeap<Value>,
+    clock: crate::runtime::clock::Clock,
     tasks: crate::runtime::task::language::Tasks<Value>,
 }
 
@@ -340,6 +341,7 @@ pub fn run_with_resources<
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
     let crate::runtime::RunResources {
+        clock,
         files,
         arguments,
         processes,
@@ -370,6 +372,7 @@ pub fn run_with_resources<
                 },
             );
     }
+    executor.clock = clock;
     executor.ffi = ffi;
     executor.network = network;
     let result = executor.run(trace.as_mut()).map(|_| ());
@@ -470,6 +473,7 @@ fn executor_for_resources<'a, 'o>(
         network: None,
         processes,
         heap: StringHeap::new(program.string_heap_limit),
+        clock: Default::default(),
         tasks: Default::default(),
         arrays: ArrayHeap::new(program.array_heap_limit),
     }
@@ -761,6 +765,23 @@ impl Executor<'_, '_> {
                 .value
                 .clone(),
             E::Constant { .. } => operand(values)?,
+            E::MonotonicNs => {
+                let o = caller.unwrap_or(Origin {
+                    node_id: e.id,
+                    span: e.span,
+                });
+                let ns = self
+                    .clock
+                    .read(
+                        Site {
+                            node: Some(o.node_id),
+                            span: o.span,
+                        },
+                        trace,
+                    )
+                    .map_err(|err| Fault::failure(FailureCode::Clock(err)).at(o.node_id, o.span))?;
+                Value::Number(Number::Integer(i128::from(ns), IntegerType::U64))
+            }
             E::ArgumentCount => Value::Number(Number::Integer(
                 self.program_arguments
                     .count_at(output::Origin {
@@ -1290,6 +1311,7 @@ mod tests {
             processes: None,
             program_arguments: &Arguments::unconfigured(),
             heap: StringHeap::new(program.string_heap_limit),
+            clock: Default::default(),
             tasks: Default::default(),
             arrays: ArrayHeap::new(program.array_heap_limit),
         };
@@ -1343,6 +1365,7 @@ mod tests {
             processes: None,
             program_arguments: &Arguments::unconfigured(),
             heap: StringHeap::new(p.string_heap_limit),
+            clock: Default::default(),
             tasks: Default::default(),
             arrays: ArrayHeap::new(p.array_heap_limit),
         };

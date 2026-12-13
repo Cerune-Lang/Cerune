@@ -346,6 +346,7 @@ pub fn run_with_resources<
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
     let crate::runtime::RunResources {
+        clock,
         files,
         arguments,
         processes,
@@ -375,6 +376,7 @@ pub fn run_with_resources<
                 },
             );
     }
+    executor.state.clock = clock;
     executor.state.ffi = ffi;
     executor.state.network = network;
     let (result, trace) = executor.run(options.trace_event_limit);

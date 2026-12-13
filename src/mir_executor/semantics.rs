@@ -35,6 +35,7 @@ pub(crate) struct State<'a> {
     pub arguments: Option<&'a Arguments>,
     pub strings: StringHeap,
     pub arrays: ArrayHeap<Value>,
+    pub clock: crate::runtime::clock::Clock,
     tasks: crate::runtime::task::language::Tasks<Value>,
 }
 impl<'a> State<'a> {
@@ -54,6 +55,7 @@ impl<'a> State<'a> {
             processes: None,
             arguments: None,
             strings: StringHeap::new(string_limit),
+            clock: Default::default(),
             tasks: Default::default(),
             arrays: ArrayHeap::new(array_limit),
         }
@@ -327,6 +329,17 @@ fn operation<'a, R: Copy>(
     origin: mir::Origin,
 ) -> Result<Value> {
     Ok(match op {
+        O::MonotonicNs => {
+            let o = origin
+                .source()
+                .ok_or_else(|| Fault::invalid("clock read lacks source origin"))?;
+            let state = executor.state();
+            let ns = state
+                .clock
+                .read(source_site(o), state.trace.as_mut())
+                .map_err(|e| Fault::failure(FailureCode::Clock(e)))?;
+            Value::Number(Number::Integer(i128::from(ns), IntegerType::U64))
+        }
         O::ArgumentCount | O::ArgumentGet(_) => {
             let index = match op {
                 O::ArgumentGet(value) => Some(frame.get(*value)?.integer(IntegerType::I64)? as i64),
@@ -870,7 +883,7 @@ pub(crate) fn execution_origin<R>(
     if matches!(
         i,
         I::Assign {
-            value: O::DatabaseRun { .. },
+            value: O::DatabaseRun { .. } | O::MonotonicNs,
             ..
         }
     ) {

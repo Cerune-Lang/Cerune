@@ -2066,6 +2066,15 @@ fn check_call(
         }
         return Ok(ReturnType::Value(Type::String));
     }
+    if name == "$monotonic_ns" {
+        if !arguments.is_empty() {
+            return Err(Diagnostic::new(
+                "monotonic_ns expects no parameters",
+                name_span,
+            ));
+        }
+        return Ok(ReturnType::Value(Type::Integer(IntegerType::U64)));
+    }
     if name == "$arg_count" {
         if !arguments.is_empty() {
             return Err(Diagnostic::new(

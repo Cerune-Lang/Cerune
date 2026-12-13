@@ -214,7 +214,8 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         | ExprKind::Call {
             arguments: values, ..
         } => values.iter().find_map(string_expr),
-        ExprKind::ArgumentCount
+        ExprKind::MonotonicNs
+        | ExprKind::ArgumentCount
         | ExprKind::Boolean(_)
         | ExprKind::Integer(_)
         | ExprKind::Float { .. }

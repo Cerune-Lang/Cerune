@@ -64,6 +64,7 @@ mod lifetime_tests {
                     stdin: &mut crate::runtime::input::unconfigured(),
                     files: &mut crate::runtime::files::unconfigured(),
                     ffi: None,
+                    clock: Default::default(),
                     tasks: Default::default(),
                     network: None,
                     processes: None,

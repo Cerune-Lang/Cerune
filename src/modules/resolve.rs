@@ -555,6 +555,7 @@ impl Resolver<'_> {
                             | "$file_read_bytes"
                             | "$file_write_bytes_new"
                             | "$file_write_new"
+                            | "$monotonic_ns"
                             | "$arg_count"
                             | "$arg_get"
                             | "$string_byte_at"

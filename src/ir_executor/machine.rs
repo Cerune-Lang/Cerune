@@ -479,7 +479,7 @@ impl<'a, 't> Machine<'a, 't> {
                 } else if let E::Call { function_id, .. } = &e.kind {
                     self.enter(executor, *function_id, base, Destination::Value(e))?;
                 } else {
-                    let caller = if matches!(e.kind, E::DatabaseRun { .. }) {
+                    let caller = if matches!(e.kind, E::DatabaseRun { .. } | E::MonotonicNs) {
                         self.active
                             .iter()
                             .rev()
@@ -741,6 +741,7 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::Float { .. }
         | E::BorrowFixed { .. }
         | E::Variable { .. }
+        | E::MonotonicNs
         | E::ArgumentCount
         | E::ArrayRepeat { .. }
         | E::ArrayTryPush { .. }
@@ -779,6 +780,7 @@ mod tests {
                 input: &mut input,
                 files: &mut files::unconfigured(),
                 ffi: None,
+                clock: Default::default(),
                 tasks: Default::default(),
                 network: None,
                 processes: None,

@@ -159,6 +159,7 @@ pub enum InstructionKind {
         element: Type,
         length: usize,
     },
+    MonotonicNs,
     ArgumentCount,
     ArgumentGet,
     DatabaseRun {
@@ -990,6 +991,9 @@ impl Compiler {
                 self.emit_expr(right);
                 self.emit_source(InstructionKind::StringConcat, expr.id, expr.span);
             }
+            ExprKind::MonotonicNs => {
+                self.emit_source(InstructionKind::MonotonicNs, expr.id, expr.span)
+            }
             ExprKind::ArgumentCount => {
                 self.emit_source(InstructionKind::ArgumentCount, expr.id, expr.span)
             }
@@ -1597,6 +1601,7 @@ fn format_instruction(
             )
             .unwrap();
         }
+        InstructionKind::MonotonicNs => writeln!(output, "time.monotonic_ns").unwrap(),
         InstructionKind::ArgumentCount => {
             writeln!(output, "arguments.count").unwrap();
         }

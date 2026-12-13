@@ -1,0 +1,42 @@
+import "std:time" as time;
+
+fn add(x: f64, y: f64) -> f64 {
+    return x + y;
+}
+
+fn batch() -> f64 {
+    mut result: f64 = 0.0;
+    for (mut i: i64 = 0; i < 10000; i = i + 1) {
+        result = add(result, 0.25);
+    }
+    return result;
+}
+
+fn main() -> void {
+    for (mut i: i64 = 0; i < 3; i = i + 1) {
+        if batch() != 2500.0 { print("warmup mismatch"); return; }
+    }
+    mut samples: [u64; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (mut i: i64 = 0; i < 10; i = i + 1) {
+        start: = time::monotonic_ns();
+        value: = batch();
+        elapsed: = time::monotonic_ns() - start;
+        if value != 2500.0 { print("result mismatch"); return; }
+        if elapsed == 0u64 { print("too fast to measure"); return; }
+        samples[i] = elapsed;
+    }
+    mut low: u64 = samples[0];
+    mut high: u64 = samples[0];
+    mut total: f64 = 0.0;
+    for (ns: u64 in samples) {
+        if ns < low { low = ns; }
+        if ns > high { high = ns; }
+        total = total + f64(ns);
+    }
+    print("batch ns");
+    print(samples);
+    print("ns per iteration (min, mean, max)");
+    print(f64(low) / 10000.0);
+    print(total / 100000.0);
+    print(f64(high) / 10000.0);
+}

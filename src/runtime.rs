@@ -1,6 +1,7 @@
 pub mod arguments;
 pub(crate) mod array_heap;
 pub mod call;
+pub mod clock;
 pub mod db;
 pub mod ffi;
 pub mod files;
@@ -38,6 +39,7 @@ pub enum FailureCode {
     ArrayIndexOutOfBounds,
     ArrayRangeOutOfBounds,
     ArrayLengthOutOfRange,
+    Clock(clock::Error),
     Foreign(ffi::Error),
 }
 
@@ -60,6 +62,7 @@ impl FailureCode {
             Self::ConversionNegativeZero => "conversion-negative-zero",
             Self::ArrayIndexOutOfBounds => "array-index-out-of-bounds",
             Self::ArrayRangeOutOfBounds => "array-range-out-of-bounds",
+            Self::Clock(e) => e.name(),
             Self::Foreign(e) => e.name(),
             Self::ArrayLengthOutOfRange => "array-length-out-of-range",
         }
@@ -87,6 +90,7 @@ impl FailureCode {
             },
             VmErrorKind::ArrayIndexOutOfBounds { .. } => Self::ArrayIndexOutOfBounds,
             VmErrorKind::ArrayRangeOutOfBounds => Self::ArrayRangeOutOfBounds,
+            VmErrorKind::Clock(e) => Self::Clock(e),
             VmErrorKind::Foreign(e) => Self::Foreign(e),
             VmErrorKind::ArrayLengthOutOfRange => Self::ArrayLengthOutOfRange,
             _ => return None,
@@ -117,6 +121,7 @@ impl RuntimeFailure {
 
 /// Files, command-line arguments and explicitly opened services for one execution.
 pub struct RunResources<'a, B, P> {
+    pub clock: clock::Clock,
     pub files: &'a mut files::Files<B>,
     pub ffi: Option<&'a mut crate::runtime::ffi::Registry>,
     pub network: Option<&'a mut net::Network>,
@@ -132,6 +137,7 @@ impl<'a, B, P> RunResources<'a, B, P> {
         processes: Option<(&'a mut process::Processes<P>, usize)>,
     ) -> Self {
         Self {
+            clock: clock::Clock::default(),
             files,
             arguments,
             processes,

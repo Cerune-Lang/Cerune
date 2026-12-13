@@ -621,6 +621,7 @@ impl<'a> Builder<'a> {
             },
             E::ArrayCapacity { value } => Operation::ArrayCapacity(self.expr(value)?),
             E::ArrayLength { value } => Operation::ArrayLength(self.expr(value)?),
+            E::MonotonicNs => Operation::MonotonicNs,
             E::ArgumentCount => Operation::ArgumentCount,
             E::ArgumentGet { index } => Operation::ArgumentGet(self.expr(index)?),
             E::DatabaseRun { request } => {

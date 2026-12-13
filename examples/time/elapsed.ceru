@@ -1,0 +1,15 @@
+import "std:time" as time;
+
+fn sum(count: i64) -> i64 {
+    mut total: i64 = 0;
+    for (mut i: i64 = 0; i < count; i = i + 1) {
+        total = total + i;
+    }
+    return total;
+}
+
+start: = time::monotonic_ns();
+value: = sum(100);
+finish: = time::monotonic_ns();
+print(value);
+print(finish >= start);

@@ -1,0 +1,33 @@
+# Timing a loop in Cerune
+
+[日本語](README.md) · [Source](measure.ceru) · [Clock contract](../../docs/design/standard-modules.en.md)
+
+Following [Whitebase Runner](https://github.com/Hokutaka/Whitebase/blob/ff5deec/crates/compute/whitebase-runner/src/runner.rs), prepare the program before timing and verify the result after each batch. Each batch adds `0.25` 10,000 times and must return `2500.0`.
+
+```text
+3 warm-ups → [start → batch() → stop → check] × 10 → summarize
+```
+
+```sh
+cerune run experiments/timing/measure.ceru
+cerune run-mir experiments/timing/measure.ceru
+cerune run-mir experiments/timing/measure.ceru --ssa
+cerune run-mir experiments/timing/measure.ceru --ssa --pass ssa-const-fold-v1
+cerune run-vm experiments/timing/measure.ceru
+```
+
+The first array gives elapsed nanoseconds per batch. The last three lines show minimum, mean and maximum nanoseconds per iteration. Equal readings produce `too fast to measure`. Increase the batch size in that case.
+
+## Sample run
+
+Windows x64, Ryzen 9 5950X, development build from `cargo build --release --locked --features sqlite,gpu`. One set per route. Times include function calls, loop control, assignment and clock overhead. A Whitebase host calling each function individually also measures the cost of passing arguments and returning values.
+
+| Route | Min ns | Mean ns | Max ns |
+| --- | ---: | ---: | ---: |
+| HIR | 1971.45 | 1984.50 | 1990.96 |
+| MIR | 919.29 | 925.85 | 936.72 |
+| SSA | 1210.98 | 1239.68 | 1250.50 |
+| SSA + `ssa-const-fold-v1` | 1199.55 | 1228.38 | 1235.64 |
+| VM | 625.42 | 643.51 | 657.43 |
+
+For a reproducible check, run the [short example](../../examples/time/elapsed.ceru) with `--clock-samples-ns 0,19`. Use live readings for performance comparisons.

@@ -18,6 +18,7 @@ The compiler recognizes these exact import names.
 | C functions | `std:ffi` |
 | Drawing and GUI | `std:draw`, `std:draw::space`, `std:draw::batch`, `std:gui`, `std:gui::drag` |
 | Asynchronous operations | `std:task`, `std:process::task`, `std:net::tcp::task` |
+| Elapsed time | `std:time` |
 
 ## Resolution and identity
 
@@ -101,3 +102,11 @@ The [GUI example](../../examples/gui/README.en.md) reads events with `std:io` an
 ## Handle input while waiting
 
 `std:process::task` and `std:net::tcp::task` use tickets from `std:task`. The [child process and TCP examples](async-io.en.md) show progress and results after cancellation.
+
+## Elapsed time with std:time
+
+After `import "std:time" as time;`, `time::monotonic_ns()` returns elapsed nanoseconds as `u64`. The first read in each execution returns zero. Timer resolution can produce equal consecutive readings. A decreasing clock stops with `clock-reversed` and overflow with `clock-out-of-range`.
+
+HIR, MIR, SSA and the VM read in the order they execute `time.monotonic_ns`. Short-circuiting skips a read. C, LLVM, QBE, WAT and Native report an unsupported operation during generation.
+
+The `clock` event in `--trace` records `ns`, the caller's NodeId and source span. Live time includes trace overhead. [Replay the same readings](../reference/cli.en.md) for comparisons with tracing enabled and disabled. Rust hosts get a fresh clock from `RunResources::new` and can set its `clock` field to a clock built with `Clock::replay`.

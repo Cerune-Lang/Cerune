@@ -51,6 +51,8 @@ pub enum VmErrorKind {
     ArgumentOriginMissing,
     Output(Box<output::Failure>),
     ArrayRangeOutOfBounds,
+    Clock(crate::runtime::clock::Error),
+    ClockOriginMissing,
     Foreign(crate::runtime::ffi::Error),
     ArrayLengthOutOfRange,
     InvalidArrayOwnership,
@@ -405,6 +407,7 @@ pub(crate) fn run_connected<
     options: RunOptions,
 ) -> (Result<(), VmError>, Option<Trace>) {
     let crate::runtime::RunResources {
+        clock,
         files,
         arguments,
         processes,
@@ -432,6 +435,7 @@ pub(crate) fn run_connected<
                 },
             );
     }
+    connection.clock = clock;
     connection.ffi = ffi;
     connection.network = network;
     connection.trace = options.trace_event_limit.map(Trace::new);
@@ -469,6 +473,7 @@ pub fn run_with_io_and_arguments<R: std::io::Read, W: std::io::Write>(
     run_connections(program, output, input, arguments).map(|_| ())
 }
 struct ExecutionInput<'a> {
+    clock: crate::runtime::clock::Clock,
     tasks: crate::runtime::task::language::Tasks<Value>,
     #[cfg(feature = "sqlite")]
     database: Option<crate::runtime::db::language_values::Connection<'a>>,
@@ -501,6 +506,7 @@ impl<'a> ExecutionInput<'a> {
             stdin,
             files,
             ffi: None,
+            clock: Default::default(),
             tasks: Default::default(),
             network: None,
             processes,
@@ -641,6 +647,7 @@ pub(crate) fn execute_function(
             stdin: &mut crate::runtime::input::unconfigured(),
             files: &mut crate::runtime::files::unconfigured(),
             ffi: None,
+            clock: Default::default(),
             tasks: Default::default(),
             network: None,
             processes: None,
@@ -1103,6 +1110,22 @@ fn execute_until_event(
                     ));
                 }
                 stack.push(Value::Integer(*length as i128, IntegerType::I64));
+            }
+            InstructionKind::MonotonicNs => {
+                let origin = activation.caller.unwrap_or(instruction.origin);
+                let crate::bytecode::InstructionOrigin::Source { node_id, span } = origin else {
+                    return Err(VmError::new(VmErrorKind::ClockOriginMissing, pc));
+                };
+                let site = crate::runtime::trace::Site {
+                    node: Some(node_id),
+                    span,
+                };
+                let ns = input.clock.read(site, input.trace.as_mut()).map_err(|e| {
+                    let mut error = VmError::new(VmErrorKind::Clock(e), pc);
+                    error.source_override = Some(Box::new(origin));
+                    error
+                })?;
+                stack.push(Value::Integer(i128::from(ns), IntegerType::U64));
             }
             InstructionKind::ArgumentCount | InstructionKind::ArgumentGet => {
                 let crate::bytecode::InstructionOrigin::Source { node_id, span } =
@@ -3038,6 +3061,7 @@ mod tests {
                 stdin: &mut stdin,
                 files: &mut crate::runtime::files::unconfigured(),
                 ffi: None,
+                clock: Default::default(),
                 tasks: Default::default(),
                 network: None,
                 processes: None,
@@ -3108,6 +3132,7 @@ mod tests {
                 stdin: &mut crate::runtime::input::unconfigured(),
                 files: &mut crate::runtime::files::unconfigured(),
                 ffi: None,
+                clock: Default::default(),
                 tasks: Default::default(),
                 network: None,
                 processes: None,
