@@ -9,7 +9,7 @@
 | Version | Focus | How to check it |
 | --- | --- | --- |
 | [v0.9.0](../distribution/v0.9.0-notes.en.md) released | GUI, 2D, 3D and CPU rendering | Animate a wave in the [gallery](../../examples/gallery/README.en.md), replay the controls and render a planet to PNG on the CPU. |
-| **v0.9.1 in development** | GUI, graphics and executor performance | Use the same app on Windows, Linux and macOS. Compare input, commands, pixels and elapsed time. |
+| [v0.9.1 candidate](../distribution/v0.9.1-notes.en.md) | GUI, graphics and executor performance | Use the same app on Windows, Linux and macOS. Compare input, commands, pixels and elapsed time. |
 | v0.10.0 planned | GPU rendering, asynchronous work and networking | Render the same commands on CPU and GPU. Keep the UI responsive during a request and trace permissions, completion order, cancellation and timeouts. |
 | v0.11.0 planned | GPU code generation, parallel computing and optimization | Follow an expression to the generated GPU instructions. Compare results with CPU and unoptimized runs and report numerical error. |
 | v0.12.0 planned | Developer tools, standard library and language features | Edit, diagnose, test and distribute real projects. Standardize operations needed by several applications. |
@@ -23,12 +23,12 @@ The v0.9.x series gives the GUI time to mature. We plan to ship these improvemen
 | --- | --- | --- |
 | Windows x64 | Deliver committed text to two hidden windows. Compare input coordinates and pixels at five scales from 100% to 300%. | Pick IME candidates and move between displays at different scales. |
 | Linux x64 and WSL 2 | [Replay Wayland and X11 interactions](../../examples/gui/README.en.md). All 152,000 Counter pixels matched the PNG on isolated displays. | Check desktop sessions, WSLg, Japanese composition and scaling. |
-| macOS Intel and Apple Silicon | Replay four examples on both CPUs in CI. Test resize and committed text in a hidden AppKit window. | Check IME, Retina output and focus changes on hardware. |
-| Browser | Inspect [Bloom](https://cerune.hokutaka.dev/en/examples/gallery/) commands and test selection, redraw and timer order during composition. | Exercise clipboard, dialogs and keyboard navigation. |
+| macOS Intel and Apple Silicon | [Replay examples](../../tools/gui/native/tests/replay.rs) on both CPUs in CI. Test resize and committed text in a hidden AppKit window. | Check IME, Retina output and focus changes on hardware. |
+| Browser | Inspect [Bloom](https://cerune.hokutaka.dev/en/examples/gallery/) commands and test selection, paste, redraw and save order during composition or resizing. | Check applications that exchange text with the OS clipboard. |
 
 1. **Display and input.** Exercise the [shared renderer](gui.en.md). Save a setting in Studio, restore it on restart and check that the preview remains usable after a failed write.
 2. **Rendering time.** Measure [Waves](../../examples/gallery/waves.ceru). [Formatting short integers](waves-measurements.en.md) reduced batch time by 5.4–8.5% on four executors compared with [v0.9.0](../distribution/v0.9.0-readiness.en.md). [#469](https://github.com/Cerune-Lang/Cerune/issues/469) tracks why individual commands still win there. Replay the same commands in any direct transfer experiment.
-3. **Applications and examples.** Search and scroll through a diff in [Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/5), save the view and restore it. Exercise 2D paths, transforms and images, 3D depth and materials in animation and high-resolution stills. Record how projects adopt features from the [six integration experiments](../../experiments/gui/README.en.md).
+3. **Applications and examples.** Search and scroll through a diff in [Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/5), save the view and restore it. Explore transforms, images, depth and materials in [Koi and Armillary](../../examples/gallery/README.en.md). One of the [six integration experiments](../../experiments/gui/README.en.md) led to [a playable map in stelle](https://github.com/Cerune-Lang/stelle/pull/19). All 19 frames matched across four routes.
 
 Link PRs and test results in the [tracker](https://github.com/Cerune-Lang/Cerune/issues/472). Keep additions and reasons for deferrals visible. Check CI, CodeQL and the extracted packages. Resolve major issues and failing tests before publication.
 

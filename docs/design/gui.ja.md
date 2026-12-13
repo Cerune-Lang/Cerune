@@ -49,7 +49,7 @@ Windows では `--size 480x360` で描画領域の広さを指定します。100
 
 [Wayland のテストサーバー](../../tools/gui/native/tests/wayland.rs)は Counter を 320×350 から 400×380 に変更し、クリックと Enter を送ります。表示値が 2 のときの全画素を再生した PNG と照合し、終了を要求します。キーの解釈には表示先から受け取った XKB の配列を使います。日本語 IME の変換と表示倍率の変更は [#472](https://github.com/Cerune-Lang/Cerune/issues/472) で追跡します。
 
-macOS の [AppKit 接続](../../tools/gui/native/src/appkit.m)は、Cerune の画素をコピーしてウィンドウに表示します。1 ポイントに 1 画素を割り当て、左上を原点にマウス位置を伝えます。Intel と Apple Silicon の CI は 4 作例を HIR・MIR・SSA・VM で再生し、同じ環境で PNG を比較します。[非表示のウィンドウ](../../tools/gui/native/tests/appkit.m)では、画素の保持、サイズ変更、クリック、確定済みの「日」と「🌙」、終了を試します。実機で確かめたい項目は、変換中の文字の扱い、Retina の鮮明さ、ウィンドウ間のフォーカス移動です。
+macOS の [AppKit 接続](../../tools/gui/native/src/appkit.m)は、Cerune の画素をコピーしてウィンドウに表示します。1 ポイントに 1 画素を割り当て、左上を原点にマウス位置を伝えます。Intel と Apple Silicon の CI は[5作例](../../tools/gui/native/tests/replay.rs)を HIR・MIR・SSA・VM で再生し、同じ環境で PNG を比較します。[非表示のウィンドウ](../../tools/gui/native/tests/appkit.m)では、画素の保持、サイズ変更、クリック、確定済みの「日」と「🌙」、終了を試します。実機で確かめたい項目は、変換中の文字の扱い、Retina の鮮明さ、ウィンドウ間のフォーカス移動です。
 
 `--style FILE.json` でグループ名ごとに指定できます。例えば `{"menu":{"width":220,"gap":8,"pad":12,"panel":true}}` は幅220のメニューを描きます。`grow` で行の余白を配り、`font` で文字の高さを指定します。`accent` は強調色、`lightInk` と `darkInk` は背景の明暗に合わせて使う RGB 整数です。Tab と Shift+Tab で選択し、ホイールでスクロールします。
 
@@ -121,7 +121,7 @@ macOS の [AppKit 接続](../../tools/gui/native/src/appkit.m)は、Cerune の�
 
 [Ink](../../examples/gui/ink.ceru) で Clear を選ぶと、線を描いたまま確認画面に進みます。操作できるのは Keep drawing と Clear all の2つです。Tab を1回押して Enter で元に戻り、2回押して Enter で消去します。ウィンドウの幅を変えても選択を待ちます。
 
-ブラウザがサイズ変更の返答を待つ間にボタンを押すと、最初の1件を覚えます。次の画面に同じ ID と表示名のボタンがあるときだけ、押したことをアプリに伝えます。
+[Orbit](../../examples/gui/orbit.ceru) の表示サイズが変わる途中で間隔を 321 ms に変えて保存すると、ブラウザは間隔の変更を届け、次の画面を受け取ってから保存ボタンの操作を届けます。サイズ変更を待つ間のボタン操作は先頭の1件を覚えます。チェックやスライダーの変更が続く間は、各部品の最後の値を残します。画面が届くたびに部品の種類、ID、表示名と値の範囲を確認し、一致する操作を届けます。
 
 ## 入力欄で文字を選ぶ
 

@@ -17,4 +17,6 @@ node experiments/gui/run.mjs .. /path/to/liseos.elf
 | Cisa | cpu.ceru | 一時コピーで各命令実行後の PC を記録。追加した記録を除いた出力を原版と照合 |
 | LiseOS | ELF64 の PT_LOAD | メモリ上のサイズ、仮想アドレス、権限を確認 |
 
-操作はオフラインのテスト用ページで行います。画像と作業用ソースは `target/gui-preview` に残ります。各アプリへの組込みやカーネルの起動はこの試験の対象外です。
+操作はオフラインのテスト用ページで行い、画像と作業用ソースを `target/gui-preview` に残します。LiseOS では監査済みの ELF から各領域の大きさと権限を読み取ります。カーネルの起動は LiseOS 側の試験で扱います。
+
+[stelle 第1章の地図](https://github.com/Cerune-Lang/stelle/pull/19)はゲーム本体に入っています。移動できない方向を選び、ランタンを手に入れ、橋を復元して日記を探す操作を再生し、全19画面の描画命令を HIR・MIR・SSA・VM で照合します。

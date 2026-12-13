@@ -8,7 +8,7 @@ export function install() {
     return node;
   };
   let animation, pendingSize, timer, width = innerWidth, height = innerHeight;
-  let held = false, composing = false, resizing = false, pendingButton;
+  let held = false, composing = false, resizing = false;
   root.addEventListener('compositionstart', () => { composing = true; });
   function finishComposition() {
     if (!composing) return;
@@ -27,23 +27,25 @@ export function install() {
     window.notify({ ...event, frame: Number(root.dataset.frame) });
   }
   // The root survives draw(). Capture here so a refreshed SVG cannot lose pointerup.
-  let pen, pendingChange;
-  const queue = [];
+  let pen;
+  let queue = [];
+  // Check against each new frame. A reused ID can now mean something else.
+  function stillPresent({kind,target,label,type,x}) {
+    if (kind === 'activate')
+      return root.querySelector('button[data-id="'+target+'"]')?.textContent === label;
+    if (kind === 'change') {
+      const control = root.querySelector('input[data-id="'+target+'"]');
+      return control?.type === type && control.getAttribute('aria-label') === label &&
+        (type === 'checkbox' || x <= Number(control.max));
+    }
+    return !!root.querySelector('svg[data-pen][data-id="'+target+'"]');
+  }
   function deliver() {
     if (root.ariaBusy === 'true') return;
-    while (queue.length) {
-      const ev = queue.shift();
-      if (root.querySelector('svg[data-pen][data-id="'+ev.target+'"]')) return send(ev);
-    }
-    if (pendingChange) {
-      const {target, label, type, x} = pendingChange;
-      pendingChange = undefined;
-      const control = root.querySelector('input[data-id="'+target+'"]');
-      if (control?.type === type && control.getAttribute('aria-label') === label &&
-          (type === 'checkbox' || x <= Number(control.max))) {
-        send({kind:'change',target,x});
-      }
-    }
+    queue = queue.filter(stillPresent);
+    if (!queue.length) return;
+    const {label, type, ...event} = queue.shift();
+    send(event);
   }
   function sample(e, kind) {
     if (!pen || e.pointerId !== pen.pointer) return;
@@ -105,8 +107,9 @@ export function install() {
         node.dataset.id = a;
         if (b !== 2) node.setAttribute('aria-pressed', String(b === 1));
         node.onclick = () => {
-          if (resizing) pendingButton ??= {id:a, label:node.textContent};
-          else send({kind:'activate', target:a});
+          if (!resizing) return send({kind:'activate', target:a});
+          if (!queue.some(e=>e.kind==='activate'))
+            queue.push({kind:'activate', target:a, label:node.textContent});
         };
       } else if (op === 15) {
         node = document.createElement('input');
@@ -154,9 +157,12 @@ export function install() {
           control.value = b;
         }
         control.onchange = () => {
-          // Retain a single desired value through a repaint. Recheck the control on delivery.
-          pendingChange = {target:a, label:text, type:control.type,
-            x:op === 16 ? Number(control.checked) : control.valueAsNumber};
+          // Keep the last change to this control, but never move it across a Save.
+          for (let i=queue.length-1; i>=0 && queue[i].kind==='change'; i--) {
+            if (queue[i].target === a) { queue.splice(i,1); break; }
+          }
+          queue.push({kind:'change', target:a, label:text, type:control.type,
+            x:op === 16 ? Number(control.checked) : control.valueAsNumber});
           deliver();
         };
         node.append(control, document.createTextNode(text));
@@ -220,12 +226,8 @@ export function install() {
     for (const n of root.querySelectorAll('input[type=search]'))
       n.scrollLeft = fields.get(n.dataset.id)?.scrollLeft ?? 0;
     resizing = false;
-    const button = pendingButton;
-    pendingButton = undefined;
+    if (pen && !stillPresent(pen)) pen = undefined;
     deliver();
-    // The new layout may remove or repurpose a button. Never send its previous action then.
-    if (button && root.querySelector('button[data-id="'+button.id+'"]')?.textContent === button.label)
-      send({kind:'activate', target:button.id});
     if (pendingSize) requestAnimationFrame(resize);
   };
 }

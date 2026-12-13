@@ -47,7 +47,7 @@ Replay      → select widget → send event to Cerune → drawing commands → 
 
 [`--display x11`](../../tools/gui/native/src/linux/x11.rs) uses 24-bit TrueColor in 32-bit pixels with native byte order. It sends whole rows within the server's request limit and keeps a complete pixmap on the server to repaint exposed areas. The [Xvfb test](../../tools/gui/native/tests/x11.rs) compares every pixel before and after repaint and checks that Cerune receives each action exactly once and in order. Key handling covers the first group of the core map, Shift and Caps Lock for ASCII letters.
 
-The [macOS AppKit adapter](../../tools/gui/native/src/appkit.m) copies the finished pixels for display. Each point corresponds to one pixel, with mouse coordinates measured from the top left. On Intel and Apple Silicon, CI replays four examples through HIR, MIR, SSA and VM and compares PNGs within each environment. A [hidden window test](../../tools/gui/native/tests/appkit.m) exercises image retention, resize, click, committed characters (日 and 🌙) and close. IME composition, Retina sharpness and focus between windows still need hardware checks.
+The [macOS AppKit adapter](../../tools/gui/native/src/appkit.m) copies the finished pixels for display. Each point corresponds to one pixel, with mouse coordinates measured from the top left. On Intel and Apple Silicon, CI replays [five examples](../../tools/gui/native/tests/replay.rs) through HIR, MIR, SSA and VM and compares PNGs within each environment. A [hidden window test](../../tools/gui/native/tests/appkit.m) exercises image retention, resize, click, committed characters (日 and 🌙) and close. IME composition, Retina sharpness and focus between windows still need hardware checks.
 
 A [private Wayland test server](../../tools/gui/native/tests/wayland.rs) resizes Counter from 320×350 to 400×380, clicks and presses Enter. It compares every pixel against the replay PNG showing a count of 2, then requests closure. Keys use the XKB map sent by the compositor. [#472](https://github.com/Cerune-Lang/Cerune/issues/472) tracks Japanese IME composition and display scaling.
 
@@ -117,7 +117,7 @@ Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opaci
 
 Choose Clear in [Ink](../../examples/gui/ink.ceru). The drawing stays visible while the two confirmation buttons accept input. Press Tab once and Enter to keep drawing, or Tab twice and Enter to clear the strokes. Resizing preserves this choice of actions.
 
-While waiting for the program to reply to a resize, the browser holds the first button click. It forwards that click only if the next frame contains a button with the same ID and text.
+Change the interval to 321 ms and save during a resize in [Orbit](../../examples/gui/orbit.ceru). The browser sends the interval change, waits for the next frame and then sends the Save click. It keeps the first button click during a resize. During a run of checkbox and slider edits, it keeps the last value per control. Each new frame must still match the control type, ID, label and allowed range for a pending action to reach the program.
 
 ## Selecting text
 

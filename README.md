@@ -196,7 +196,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | バイト列と C 関数（v0.8.0） | 配列のフィールドを借りて `std:bytes` で検索。`extern "C"` と `std:ffi` で登録した関数を呼び、処理数と解放結果を確認。[実行例](docs/distribution/v0.8.0-notes.ja.md) |
 | 外部接続（v0.7.0） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPは登録名で接続・待受け・送受信。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
-| [描画と GUI](examples/gui/README.md)（v0.9.0） | 2D 図形、3D の透視投影、入力、アニメーション、Windows とブラウザでの表示 |
+| [描画と GUI](examples/gui/README.md) | 2D・3D 描画と入力。Windows・ブラウザに加え、[v0.9.1 候補](docs/distribution/v0.9.1-notes.ja.md)で Linux・macOS の表示を試せます |
 | [作品とソース](examples/gallery/README.md) | 粒子、波面、ゲーム、テーマ切替、CPU で描く 8K の惑星 |
 
 **計算の規則：** 暗黙の数値変換はありません。整数の桁あふれ、不正な整数除算、範囲外参照、正確な変換で値を保てない場合や、丸め後に範囲を超える場合は停止します。飽和を明示すると型の端へ収めます。浮動小数点計算には丸めがあります。
