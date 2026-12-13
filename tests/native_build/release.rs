@@ -395,3 +395,58 @@ fn release_preserves_absent_legacy_limit_and_rejects_invalid_recorded_limit() {
             .is_none()
     );
 }
+
+#[test]
+fn folded_build_retains_evidence_through_packaging() {
+    let Some(clang) = driver() else { return };
+    let scratch = Scratch::new();
+    let input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ir_stages/constant_candidates.ceru");
+    let built = scratch.0.join("built");
+    let packaged = scratch.0.join("packaged");
+    let pass = cerune_lang::mir::ssa::fold::PASS;
+    success(&output(
+        build(&input, &built, &clang, true).args(["--pass", pass]),
+        &scratch.0,
+    ));
+    assert_eq!(
+        record(&built, "manifest.json")["optimization_passes"],
+        json!([pass])
+    );
+    assert_ne!(
+        text(&built, "program.ssa.txt"),
+        text(&built, "program.folded.ssa.txt")
+    );
+    assert!(
+        record(&built, "program.fold.json")["replacements"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    success(&output(&mut release(&built, &packaged), &scratch.0));
+    let m = record(&packaged, "release.json");
+    assert_eq!(m["optimization_passes"], json!([pass]));
+    assert_eq!(
+        text(&packaged, "build/program.fold.json"),
+        text(&built, "program.fold.json")
+    );
+    let ran = output(
+        &mut Command::new(packaged.join(m["entry"].as_str().unwrap())),
+        &scratch.0,
+    );
+    success(&ran);
+    assert_eq!(
+        ran.stdout,
+        b"42\n18446744073709551615\ntrue\nfalse\ntrue\n4\n10\n7\n"
+    );
+    let mut changed = record(&built, "manifest.json");
+    changed["optimization_passes"] = json!([]);
+    save(&built, "manifest.json", &changed);
+    let other = scratch.0.join("unrecorded");
+    assert!(
+        !output(&mut release(&built, &other), &scratch.0)
+            .status
+            .success()
+    );
+    assert!(!other.exists());
+}

@@ -20,7 +20,7 @@ Source → HIR ┬→ run / run-ir
 
 | Work | Today | Next comparison |
 | --- | --- | --- |
-| Optimization | SSA conversion and conversion back to MIR work. [Constant folding](ssa-constant-folding.en.md) is a design. | Keep baseline MIR and record instructions and origins before and after each selected pass. Check skipped expressions, overflow and prior output. Measure time and peak memory on identical inputs, targets and tool versions. |
+| Optimization | [SSA constant folding](ssa-constant-folding.en.md) retains the original MIR, both SSA snapshots and origins. | Keep checking short circuits, overflow and prior output. Compare GPU time and memory on the same inputs, hardware and tool versions. |
 | Developer tools | [Projects](project-core.en.md), diagnostics, formatting and observation records work. | Consider LSP once locations survive edits and DAP once stops are reproducible. A REPL needs rules for definition lifetime and repeating external operations. |
 | Saved programs | [IR round trips](owned-routes.en.md) cover functions and branches. Public IR and VM packages are pending. | Check loops, ownership and multiple sources in IR, jump targets and stack types in the VM. Test rejection of malformed artifacts before committing to compatibility rules. |
 | Self-hosting | Research proposal with Rust as a reference. | Port one small task and compare inputs and diagnostics. Compare IR, output and stops from a compiler built by Rust and its successor. Select representative routes for PRs and expand coverage in scheduled tests. |

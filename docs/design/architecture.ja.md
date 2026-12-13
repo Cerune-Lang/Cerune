@@ -13,7 +13,7 @@ Ceruneは静的型付きの実験言語です。型・意味の決定と、実�
 | 実装済み | [観測bundle](observation-bundle.ja.md)：sources・HIR・MIR・注釈付きASMを同じコンパイルから保存 |
 | 実装済み | [SSA](mir-ssa.ja.md)の変換・直接実行・CLI／bundle・SSA→MIR／Native。有限例のLean検証も対応 |
 | 実装済み | x86-64 LIRの変換・表示・保存・構造検証。直接実行は保留（[設計](lir-observation.ja.md)） |
-| 設計済み・実装保留 | [定数畳み込みpass](ssa-constant-folding.ja.md)。最適化は暗黙に行わない |
+| 明示指定 | [定数畳み込み](ssa-constant-folding.ja.md)で SSA の一部を定数に置換 |
 | 実装済み | [`build native`](native-build.ja.md) で自前の Object を Clang でリンクし、[`release native`](native-release.ja.md) で実行ファイルと依存条件を梱包 |
 | 計画 | [IR・VM 向けの build / release](owned-routes.ja.md)。C・LLVM・QBE・WAT は生成物を外部ツールに渡す |
 
@@ -232,7 +232,7 @@ Ceruneは、最適化そのものではなく、観測できない暗黙のソ�
 - Direct ASMのスタックスロット割り当ておよび定数の実体化
 - Ceruneの演算からbytecode命令へのlowering
 
-将来最適化を導入する場合は、出力処理の内側に隠さず、名前と境界を持つ明示的なパスにします。
+`--ssa --pass ssa-const-fold-v1` で定数畳み込みを選びます。`observe` で置換の前後と根拠を確認できます。
 
 ## ツールの責務
 

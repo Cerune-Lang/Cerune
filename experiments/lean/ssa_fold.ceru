@@ -1,0 +1,11 @@
+fn adjust(value: u8) -> u8 {
+    offset: u8 = 2 + 3;
+    gain: u8 = offset * 4;
+    if value < 128 {
+        return value + gain;
+    }
+    limit: u8 = 255;
+    return limit + 1;
+}
+
+print(adjust(127));

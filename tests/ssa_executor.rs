@@ -27,6 +27,18 @@ fn compare(hir: &ir::Program) {
     let a = cerune_lang::ir_executor::run(hir);
     let b = cerune_lang::mir_executor::run(&mir);
     let c = executor::run(&p);
+    let optimized = ssa::fold::fold(&p).unwrap();
+    if optimized.count() > 0 {
+        assert_eq!(executor::run(&optimized.program), c, "folded SSA");
+        let lowered = ssa::lower(&optimized.program).unwrap();
+        assert_eq!(
+            mir_executor::run(&lowered.program),
+            b,
+            "folded SSA lowered to MIR"
+        );
+    } else {
+        assert_eq!(optimized.program, p);
+    }
 
     let lowered = ssa::lower(&p).unwrap();
     assert_eq!(lowered, ssa::lower(&p).unwrap(), "deterministic lowering");

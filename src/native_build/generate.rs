@@ -16,7 +16,7 @@ pub(super) fn prepare(
     source: &Compilation,
     hir: &ir::Program,
     target: Target,
-    ssa: bool,
+    mode: crate::SsaMode,
     sources: bool,
     limits: Limits,
     call_depth_limit: std::num::NonZeroU32,
@@ -27,7 +27,7 @@ pub(super) fn prepare(
     let baseline = mir::lower(hir).map_err(|e| source.render(&e.diagnostic()))?;
     text("program.mir.txt", mir::text::emit(&baseline));
     let lowered;
-    let selected = if ssa {
+    let selected = if mode.enabled() {
         let ssa = mir::ssa::construct(&baseline).map_err(|e| source.render(&e.diagnostic()))?;
         text(
             "program.ssa.txt",
@@ -37,10 +37,23 @@ pub(super) fn prepare(
             "program.ssa-map.txt",
             mir::ssa::mapping::emit(&ssa).map_err(|e| source.render(&e.diagnostic()))?,
         );
+        let ssa = if mode == crate::SsaMode::Fold {
+            let folded = mir::ssa::fold::fold(&ssa).map_err(|e| source.render(&e.diagnostic()))?;
+            for (name, contents) in crate::ssa_cli::artifacts(&folded, source)? {
+                text(name, contents);
+            }
+            folded.program
+        } else {
+            ssa
+        };
         lowered = mir::ssa::lower(&ssa).map_err(|e| source.render(&e.diagnostic()))?;
         text(
             "program.ssa-lowered.mir.txt",
-            mir::text::emit(&lowered.program),
+            if mode == crate::SsaMode::Fold {
+                mir::text::emit_folded(&lowered.program)
+            } else {
+                mir::text::emit(&lowered.program)
+            },
         );
         text("program.ssa-lowered-map.txt", lowered.mapping.clone());
         &lowered.program

@@ -15,7 +15,7 @@ struct Options {
     process_runtime: Option<PathBuf>,
     db_runtime: Option<PathBuf>,
     tcp_runtime: Option<PathBuf>,
-    ssa: bool,
+    ssa: super::SsaMode,
     sources: bool,
     timeout: Duration,
 }
@@ -26,6 +26,7 @@ impl Options {
         let mut db_runtime = None;
         let mut tcp_runtime = None;
         let (mut ssa, mut sources) = (false, false);
+        let mut pass = None;
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--target" if target.is_none() => {
@@ -60,6 +61,9 @@ impl Options {
                     ));
                 }
                 "--ssa" if !ssa => ssa = true,
+                "--pass" if pass.is_none() => {
+                    pass = Some(args.next().ok_or("missing SSA pass name")?)
+                }
                 "--include-sources" if !sources => sources = true,
                 "--link-timeout-seconds" if timeout.is_none() => {
                     let value = args.next().ok_or("missing link timeout")?;
@@ -88,7 +92,7 @@ impl Options {
             process_runtime,
             db_runtime,
             tcp_runtime,
-            ssa,
+            ssa: super::SsaMode::new(ssa, pass.as_deref())?,
             sources,
             timeout: timeout.unwrap_or(Duration::from_secs(60)),
         })
@@ -131,13 +135,13 @@ pub(super) fn run(
         let mut profile_record = None;
         if let Some(name) = &build.profile {
             let profile = list.native_profile(name)?;
-            if options.ssa {
+            if options.ssa.enabled() {
                 return Err(
                     "--profile selects transformations; remove --ssa or choose an SSA profile"
                         .into(),
                 );
             }
-            options.ssa = profile.uses_ssa();
+            options.ssa = super::SsaMode::new(profile.uses_ssa(), None)?;
             profile_record = Some(profile.record(name));
         }
         let mut plan = serde_json::json!({
@@ -147,12 +151,15 @@ pub(super) fn run(
             "allow_read": super::project::manifest_directory(&build.manifest),
             "route": "native", "target": options.target.triple(),
             "linker": options.linker, "output": options.output,
-            "process_runtime": options.process_runtime, "ssa": options.ssa,
+            "process_runtime": options.process_runtime, "ssa": options.ssa.enabled(),
             "include_sources": options.sources, "link_timeout_seconds": options.timeout.as_secs(),
             "string_heap_limit": string_limit, "array_heap_limit": array_limit,
             "argument_count_limit": limits.max_count, "argument_byte_limit": limits.max_bytes,
             "call_depth_limit": call_depth_limit
         });
+        if options.ssa == super::SsaMode::Fold {
+            plan["optimization_passes"] = serde_json::json!(options.ssa.passes());
+        }
         if let Some(path) = &options.db_runtime {
             plan["db_runtime"] = serde_json::json!(path);
         }
@@ -300,7 +307,7 @@ pub(super) fn run(
             json(env!("CARGO_PKG_VERSION")),
             json(options.target.triple()),
             json(request.executable),
-            options.ssa,
+            options.ssa.enabled(),
             hir.string_heap_limit,
             hir.array_heap_limit,
             limits.max_count,
@@ -316,9 +323,10 @@ pub(super) fn run(
             generated.file_connection,
             error.map(json).unwrap_or("null".into())
         );
-        if project_record.is_some() || runtimes.linked() {
+        if project_record.is_some() || runtimes.linked() || options.ssa == super::SsaMode::Fold {
             let mut record: serde_json::Value =
                 serde_json::from_str(&text).expect("generated manifest JSON");
+            record["optimization_passes"] = serde_json::json!(options.ssa.passes());
             if let Some(project) = &project_record {
                 record["project"] = project.clone();
                 if let Some(hash) = executable_hash {

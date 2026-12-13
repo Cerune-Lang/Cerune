@@ -41,7 +41,7 @@ In `control_flow`, at `i=0`, `accept` is skipped. At `i=1`, continue enters the 
 
 In MIR, `bbN` identifies a block, `%N` a typed local/temporary, and `iN` an instruction within a function. Follow jump/branch and `derived=short-circuit-rhs`, `derived=for-update`, `derived=loop-exit` to inspect control flow. Each operation retains `hir=#N source=N bytes=A..B` to locate its input IR and source span. Emitting MIR does not execute the program.
 
-For array copies and allocation failure, see [lowering_order.ceru](../dynamic_arrays/lowering_order.ceru). `run-mir` uses the [independent MIR executor](../../docs/design/mir-executor.en.md). [Native now consumes MIR](../../docs/design/native-mir.en.md). Use `--ssa` to select SSA construction, execution, and observation. SSA bundles separately retain original MIR, SSA, reconstructed MIR, and baseline/SSA-derived ASM. No optimization occurs. See the [stage design](../../docs/design/ir-stages.en.md) for types and validation limits.
+For array copies and allocation failure, see [lowering_order.ceru](../dynamic_arrays/lowering_order.ceru). `run-mir` uses the [independent MIR executor](../../docs/design/mir-executor.en.md). [Native now consumes MIR](../../docs/design/native-mir.en.md). Use `--ssa` to select SSA construction, execution, and observation. SSA bundles separately retain original MIR, SSA, reconstructed MIR, and baseline/SSA-derived ASM. These commands select SSA construction alone. See the [stage design](../../docs/design/ir-stages.en.md) for types and validation limits.
 
 ## Observe constant arithmetic
 
@@ -50,10 +50,11 @@ For array copies and allocation failure, see [lowering_order.ceru](../dynamic_ar
 ```sh
 cargo run --quiet -- run examples/ir_stages/constant_candidates.ceru
 cargo run --quiet -- run-mir examples/ir_stages/constant_candidates.ceru --ssa
+cargo run --quiet -- run-mir examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1
 cargo run --quiet -- emit-mir examples/ir_stages/constant_candidates.ceru --ssa -o target/constant_candidates.ssa.txt
 ```
 
-No optimization is performed yet. The [constant-folding design](../../docs/design/ssa-constant-folding.en.md) separates preserving original operations/origins from selecting operations to replace with literals. The [unused-result overflow example](../runtime_failures/constant_overflow.ceru) intentionally stops after printing 7.
+[Constant folding](../../docs/design/ssa-constant-folding.en.md) replaces six operations, including the multiplication. The [overflow example](../runtime_failures/constant_overflow.ceru) prints 7 and stops at the original addition.
 
 ## Generate Native through SSA
 

@@ -170,7 +170,7 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
         "target":target.triple(), "entry":format!("build/{executable}"),
         "build_manifest":"build/manifest.json", "runtime_requirements":"runtime-requirements.json",
         "runtime_policy":"target-system-runtime", "libraries_bundled":false,
-        "compiled":false, "linked":false, "executed":false, "optimization_passes":[],
+        "compiled":false, "linked":false, "executed":false, "optimization_passes":manifest["optimization_passes"],
         "sources_included":manifest["sources_included"], "files":entries,
         "call_depth_limit":manifest["call_depth_limit"],
         "file_connection":file_connection
@@ -305,7 +305,6 @@ pub(crate) fn validate_manifest(
         ("route", json!("native")),
         ("executed", json!(false)),
         ("error", Value::Null),
-        ("optimization_passes", json!([])),
         ("runtime_policy", json!(runtimes.policy())),
         ("link_plan", json!("link-plan.json")),
         ("link_result", json!("link-result.json")),
@@ -367,6 +366,17 @@ pub(crate) fn validate_manifest(
         .ok_or("missing source inclusion selection")?;
     let mut artifacts: BTreeSet<String> = BASE.iter().map(|s| s.to_string()).collect();
     artifacts.extend(runtimes.archives(target).into_iter().map(str::to_owned));
+    if m["optimization_passes"] != json!([]) {
+        require(
+            m,
+            "optimization_passes",
+            json!([cerune_lang::mir::ssa::fold::PASS]),
+        )?;
+        if !ssa {
+            return Err("constant folding requires SSA".into());
+        }
+        artifacts.extend(crate::ssa_cli::FOLD_FILES.iter().map(|s| s.to_string()));
+    }
     if ssa {
         artifacts.extend(SSA.iter().map(|s| s.to_string()));
     }

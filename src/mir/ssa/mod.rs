@@ -1,5 +1,6 @@
 //! 非最適化MIRからのscalar SSA変換・構造検証です。直接実行はssa_executor、load形式は未実装です。
 mod construct;
+pub mod fold;
 mod lower;
 pub use construct::construct;
 pub use lower::{Lowered, lower};

@@ -41,7 +41,7 @@ cargo run --quiet -- emit-mir examples/ir_stages/control_flow.ceru -o target/con
 
 MIRでは`bbN`がブロック、`%N`が型付き局所値／一時値、`iN`が関数内の命令番号です。`derived=short-circuit-rhs`、`derived=for-update`、`derived=loop-exit`とjump／branchを読むと制御の行き先が分かります。各操作の`hir=#N source=N bytes=A..B`で元のIRとファイル内の範囲へ戻れます。MIRを生成するだけではプログラムは実行されません。
 
-配列コピーと確保失敗も確認する場合は[lowering_order.ceru](../dynamic_arrays/lowering_order.ceru)を使います。`run-mir`は[独立したMIR実行器](../../docs/design/mir-executor.ja.md)です。[NativeもMIR入力へ移行済み](../../docs/design/native-mir.ja.md)です。`--ssa`でSSA変換・実行・観測を選べます。SSA付きbundleは元MIR・SSA・変換後MIR・基準とSSA経由の両ASMを別々に保持します。最適化は行いません。型・検証範囲は[段階設計](../../docs/design/ir-stages.ja.md)に記載しています。
+配列コピーと確保失敗も確認する場合は[lowering_order.ceru](../dynamic_arrays/lowering_order.ceru)を使います。`run-mir`は[独立したMIR実行器](../../docs/design/mir-executor.ja.md)です。[NativeもMIR入力へ移行済み](../../docs/design/native-mir.ja.md)です。`--ssa`でSSA変換・実行・観測を選べます。SSA付きbundleは元MIR・SSA・変換後MIR・基準とSSA経由の両ASMを別々に保持します。この例では SSA への変換だけを指定しています。型・検証範囲は[段階設計](../../docs/design/ir-stages.ja.md)に記載しています。
 
 ## 定数計算を観測する
 
@@ -50,10 +50,11 @@ MIRでは`bbN`がブロック、`%N`が型付き局所値／一時値、`iN`が�
 ```sh
 cargo run --quiet -- run examples/ir_stages/constant_candidates.ceru
 cargo run --quiet -- run-mir examples/ir_stages/constant_candidates.ceru --ssa
+cargo run --quiet -- run-mir examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1
 cargo run --quiet -- emit-mir examples/ir_stages/constant_candidates.ceru --ssa -o target/constant_candidates.ssa.txt
 ```
 
-現在は最適化しません。[定数畳み込みの設計](../../docs/design/ssa-constant-folding.ja.md)で、元の演算・出自を残すことと、どの演算をliteralへ置換できるかを分けて説明します。[未使用結果でもoverflowする例](../runtime_failures/constant_overflow.ceru)は7を出力した後に停止する異常例です。
+[定数畳み込み](../../docs/design/ssa-constant-folding.ja.md) を指定すると、乗算を含む6件の演算が定数になります。[桁あふれの例](../runtime_failures/constant_overflow.ceru)は7を出力した後に元の加算位置で停止します。
 
 ## SSA経由でNativeを生成する
 

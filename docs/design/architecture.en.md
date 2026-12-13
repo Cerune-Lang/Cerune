@@ -13,7 +13,7 @@ Current implementation and plans are summarized below.
 | Implemented | [Observation bundle](observation-bundle.en.md): sources, HIR, MIR, and annotated ASM from one compilation |
 | Implemented | [SSA](mir-ssa.en.md) construction, direct execution, CLI/bundles, SSA→MIR/Native, and finite-fixture Lean verification |
 | Implemented | x86-64 LIR lowering, display, saving, and structural validation; direct execution deferred ([design](lir-observation.en.md)) |
-| Designed, implementation deferred | [Constant-folding pass](ssa-constant-folding.en.md); no implicit optimization |
+| Explicit option | [Constant folding](ssa-constant-folding.en.md) replaces selected SSA operations with literals |
 | Implemented | [`build native`](native-build.en.md) links the Cerune object with Clang. [`release native`](native-release.en.md) packages the executable and its requirements. |
 | Planned | [Build and release for IR and VM](owned-routes.en.md). External tools consume C, LLVM, QBE and WAT output. |
 
@@ -232,7 +232,7 @@ Examples of legitimate backend lowering include:
 - allocating Direct ASM stack slots and materializing constants;
 - lowering Cerune operations into bytecode instructions.
 
-If optimization is introduced later, it should appear as a named pass with an explicit boundary rather than being hidden inside emission.
+Use `--ssa --pass ssa-const-fold-v1` to select constant folding. Inspect the original instructions and their replacements with `observe`.
 
 ## Tool responsibilities
 

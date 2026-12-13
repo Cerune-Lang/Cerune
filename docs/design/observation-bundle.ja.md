@@ -10,7 +10,7 @@
 
 | ファイル | 内容 |
 | --- | --- |
-| `manifest.json` | `cerune-observation-v1`、Cerune版、target、両heap予算、最適化pass一覧（現状は空）、実行していないこと、成果物の相対パス |
+| `manifest.json` | `cerune-observation-v1`、Cerune版、target、両heap予算、最適化の一覧（v1 では空）、実行していないこと、成果物の相対パス |
 | `sources.json` | ファイル名・正確な本文・SourceId。既存の`emit-sources`と同じ形式 |
 | `program.ceir` | 完成済みHIR |
 | `program.mir.txt` | 同じHIRから一度だけ変換・検証したMIR |
@@ -58,7 +58,7 @@ SSA付きmanifestは`cerune-observation-v3`です。v2のSSA観測にSSA→MIR�
 
 `--lir`を明示するとv4形式で`program.lir.txt`を追加します。`--ssa --lir`では`program.ssa.lir.txt`も追加し、合計12ファイルです（SSAなしは6ファイル）。それぞれのLIRとASMは同じModuleから生成します。manifestの`mir-lir-v1`と`artifact_inputs`にMIR→LIR→ASMを記録します。指定なしのv1と`--ssa`のみのv3は維持します。[形式と検証範囲](lir-observation.ja.md)を参照してください。
 
-Object・逆アセンブル・bytecode・C/LLVM/QBE/WAT・Leanの同梱、実行結果、最適化比較は後続です。未収録を生成失敗や対応済みと混同しません。個別`emit-*`は引き続き使えます。
+`--ssa --pass ssa-const-fold-v1` を指定すると v5 で[定数畳み込みの前後と置換の根拠](ssa-constant-folding.ja.md)を記録します。SSA と復元した MIR、対応表、ASM、置換記録の7件を追加し、`--lir` があれば置換後の LIR も保存します。Object は `emit-obj`、他の生成先は各 `emit-*` で取得できます。実行結果の取得には実行コマンドを使います。
 
 ## 確認
 

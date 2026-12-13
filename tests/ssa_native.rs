@@ -96,7 +96,13 @@ fn native_ssa_examples_and_failures_match_direct_execution() {
         include_str!("../experiments/lean/for_update_failure.ceru"),
         "print(7); a:[i64;1]=[1]; print(a[1]);",
     ] {
-        execute(&program(source));
+        let input = program(source);
+        execute(&input);
+        let out = ssa::fold::fold(&input).unwrap();
+        assert_eq!(ssa_executor::run(&input), ssa_executor::run(&out.program));
+        if out.count() > 0 {
+            execute(&out.program);
+        }
     }
     for path in [
         "examples/modules/main.ceru",

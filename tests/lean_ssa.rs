@@ -125,7 +125,7 @@ fn exports_actual_snapshots_and_rejects_unsupported_operations() {
     }
     for source in [
         "fn f(x:u16)->u16{return x+1;} print(f(0));",
-        "fn f(x:u8)->u8{return x*2;} print(f(0));",
+        "fn f(x:u8)->u8{return x/2;} print(f(0));",
         "fn f(x:u8)->u8{print(x);return x;} print(f(0));",
         "fn f(x:u8)->u8{s:string=\"hello\";return x;} print(f(0));",
     ] {
@@ -499,5 +499,66 @@ fn check_mutations(
         assert!(generated.contains(old));
         let bad = generated.replace(old, new);
         rejected(directory, "SequentialSsa", &format!("{bad}\n{PROOFS}"));
+    }
+}
+
+#[test]
+#[ignore = "requires pinned Lean"]
+fn lean_checks_the_actual_constant_fold_and_rejects_changed_type_value_or_site() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/lean-verification-test/fold");
+    fs::create_dir_all(&dir).unwrap();
+    check_version(&dir);
+    let source = include_str!("../experiments/lean/ssa_fold.ceru");
+    let (_, p, _) = snapshots(source, false);
+    let optimized = ssa::fold::fold(&p).unwrap();
+    assert_eq!(optimized.count(), 2);
+    let lowered = ssa::lower(&optimized.program).unwrap().program;
+    let before = experiment::definition(&p, 0)
+        .unwrap()
+        .replace("ssaReference", "beforeFold");
+    let after = experiment::definition(&optimized.program, 0).unwrap();
+    let generated = experiment::emit(&p.original, &optimized.program, &lowered, 0).unwrap();
+    let stop = p.original.functions[0]
+        .blocks
+        .iter()
+        .flat_map(|b| &b.instructions)
+        .filter_map(|i| i.origin.source())
+        .find(|o| &source[o.span.start()..o.span.end()] == "limit + 1")
+        .unwrap();
+    let origin = format!(
+        "⟨{}, {}, {}, {}⟩",
+        stop.node_id.0,
+        stop.span.source_id().index(),
+        stop.span.start(),
+        stop.span.end()
+    );
+    let theorems = include_str!("../experiments/lean/SsaFoldProperties.lean");
+    let verified = format!(
+        "{generated}\n{before}\n{PROOFS}\nnamespace CeruneProof\ndef foldFailureOrigin : Origin := {origin}\nend CeruneProof\n{theorems}"
+    );
+    let path = dir.join("Fold.Verified.lean");
+    fs::write(&path, &verified).unwrap();
+    let log = accepted(lean(&dir, &path, false));
+    for theorem in [
+        "ssa_completed",
+        "fold_preserves_ssa",
+        "folded_result",
+        "before_fold_completed",
+    ] {
+        assert!(
+            log.contains(&format!(
+                "'CeruneProof.{theorem}' depends on axioms: [propext]"
+            )),
+            "{log}"
+        );
+    }
+    for (name, mutation) in [
+        ("WrongValue", after.replace(".literal 20)", ".literal 21)")),
+        ("WrongType", after.replace(".literal 20)", ".boolean true)")),
+        ("WrongOrigin", after.replace(&origin, "⟨999, 0, 0, 0⟩")),
+    ] {
+        let bad = verified.replace(&after, &mutation);
+        assert_ne!(bad, verified);
+        rejected(&dir, name, &bad);
     }
 }

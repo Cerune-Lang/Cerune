@@ -12,6 +12,7 @@ inductive MirOp where
   -- 添字なしのscalar storeをcopyと区別して記録します。
   | store : Nat → MirOp
   | add : Origin → Nat → Nat → MirOp
+  | mul : Origin → Nat → Nat → MirOp
   | less : Nat → Nat → MirOp
 
 structure MirInstruction where
@@ -45,6 +46,12 @@ def mirReadOp (op : MirOp) (locals : MirLocals) : Option (Except Failure MirValu
     match locals left, locals right with
     | some (.byte a), some (.byte b) =>
       if a + b ≤ 255 then some (.ok (.byte (a + b)))
+      else some (.error (.integerOverflow origin))
+    | _, _ => none
+  | .mul origin left right =>
+    match locals left, locals right with
+    | some (.byte a), some (.byte b) =>
+      if a * b ≤ 255 then some (.ok (.byte (a * b)))
       else some (.error (.integerOverflow origin))
     | _, _ => none
   | .less left right =>

@@ -190,3 +190,11 @@ Normal tests check export scope and sample execution across five routes without 
 Observations live under `target/lean-verification-test/ssa`: each case's `.ceru` source, `.ceir` HIR, baseline MIR, SSA, reconstructed MIR, both mappings, `Generated.lean`, `Verified.lean`, `Execute.lean`, rejected cases, process output, and toolchain version. Only `Parallel` changes the generated SSA backedge to an equivalent direct exchange through the API; the SSA snapshot and mapping expose that change.
 
 Correspondence, completion, and added property theorems use `decide`, kernel checking, and exact `#print axioms` list checks (standard `propext` only). No `native_decide` or custom axioms. Rust exporters and shared operation semantics remain trusted; these finite-fixture proofs are distinct from general semantic preservation. See the [SSA design](../../docs/design/mir-ssa.en.md#finite-fixture-lean-verification).
+
+## Check constant folding
+
+[adjust](ssa_fold.ceru) folds a u8 sum and product and keeps the overflowing addition. [Additional theorems](SsaFoldProperties.lean) compare SSA before and after folding on all 256 inputs and check the expected result. Three mutations change a value, a type and the failure origin.
+
+```sh
+cargo test --test lean_ssa lean_checks_the_actual -- --ignored
+```

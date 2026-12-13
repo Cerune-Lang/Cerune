@@ -1,3 +1,5 @@
+#[path = "ssa_cli/fold.rs"]
+mod fold;
 use std::process::{Command, Output};
 fn cli(command: &str, file: &str, options: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cerune"))

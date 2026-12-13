@@ -19,9 +19,17 @@ fn edge(e: &Edge) -> String {
     format!("bb{}({})", e.target.0, arguments(&e.arguments))
 }
 pub fn emit(p: &Program) -> Result<String, mir::Error> {
+    render(p, "no optimization")
+}
+
+pub fn emit_folded(p: &Program) -> Result<String, mir::Error> {
+    render(p, "ssa-const-fold-v1")
+}
+
+fn render(p: &Program, optimization: &str) -> Result<String, mir::Error> {
     validate(p)?;
-    let mut out = String::from(
-        "; Cerune scalar SSA v0.1\n; residual slots; parallel edge arguments; no optimization\n; observation only: printing does not execute; no loader\n",
+    let mut out = format!(
+        "; Cerune scalar SSA v0.1\n; residual slots; parallel edge arguments; {optimization}\n; observation only: printing does not execute; no loader\n",
     );
     writeln!(
         out,

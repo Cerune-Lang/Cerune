@@ -87,7 +87,7 @@ SSA値番号は静的な定義の識別子です。loopで同じ命令を再訪�
 
 関数呼出しは元SSAを参照する明示frameで管理し、block・次の命令・SSA値・残存slot・戻り先を保持します。ホストの再帰に依存せず、辺の引数を同時に受け渡す規則も維持します。[深さと確保失敗](recursion.ja.md)を参照してください。
 
-実行前にSSA全体を検証し、検証失敗では出力しません。実行ごとに新しいframeとheapを作り、正常終了時は未解放の所有領域も検査します。SSAの有限例のLean証明は後述の実験に対応し、一般の証明・個別の最適化passは後続です。実行比較は変換一般の形式証明ではありません。
+実行前にSSA全体を検証し、検証失敗では出力しません。実行ごとに新しいframeとheapを作り、正常終了時は未解放の所有領域も検査します。SSAの有限例のLean証明は後述の実験に対応し、変換全体の証明は後続です。実行比較は変換一般の形式証明ではありません。
 
 ### 未到達block
 
@@ -190,7 +190,7 @@ SSAの構造検証では、次を必須にします。
 
 `emit-mir --ssa`は元MIRとSSAを表示し、`run-mir --ssa`はSSAを直接実行します。heap予算・既定診断・`runtime-v1`診断は非SSA経路と同じです。指定なしの動作を維持し、対応しない実行・emit経路、重複指定、値付きの`--ssa false`は拒否します。SSAや最適化を暗黙に有効化しません。
 
-`emit-asm --ssa`／`emit-obj --ssa`はSSA→MIRを明示的に通ります。`observe --ssa`は元MIR・SSA・変換後MIR・両段階の対応と、基準／SSA経由のASMを別ファイルに保存します。manifest v3の変換列に`scalar-ssa-v1`→`ssa-lower-v1`と入力・出力・対応を記録します。最適化pass列は空のままです。指定なしのv1は変更しません。形式は[観測bundle](observation-bundle.ja.md)を参照してください。共通pass指定との統合は後続です。
+`emit-asm --ssa`／`emit-obj --ssa`はSSA→MIRを明示的に通ります。`observe --ssa`は元MIR・SSA・変換後MIR・両段階の対応と、基準／SSA経由のASMを別ファイルに保存します。manifest v3の変換列に`scalar-ssa-v1`→`ssa-lower-v1`と入力・出力・対応を記録します。最適化pass列は空のままです。指定なしのv1は変更しません。形式は[観測bundle](observation-bundle.ja.md)を参照してください。定数畳み込みの指定時は v5 を使います。
 
 実装を次の単位に分けます。
 
@@ -201,7 +201,7 @@ SSAの構造検証では、次を必須にします。
 | 3（実装済み） | SSA直接評価・CLI・bundle | 基準例と既存MIR/runtime testsでHIR・MIR・SSA・VMを比較。heap予算・先行出力・停止出自も比較 |
 | 4（実装済み） | SSA→MIR・Native | 並列copy・辺の補助blockを観測し、Windows/LinuxでASM・Objectの結果を照合 |
 | 5（有限例を実装済み） | Lean対応 | 具体例のMIR→SSA→MIR対応を独立したSSA制御モデルで検査。詳細は以下 |
-| 6（設計済み・実装保留） | [最初の定数畳み込みpass](ssa-constant-folding.ja.md) | ブロック内の成功する整数・bool演算だけを置換。元MIR・SSA前後・置換根拠を保存し、再開時はRust APIと記録から実装。現在の優先順は[ロードマップ](language-roadmap.ja.md)を参照 |
+| 6（実装済み） | [SSA の定数畳み込み](ssa-constant-folding.ja.md) | 同じブロックで成功する整数・bool の演算を置換。元の MIR、両方の SSA、置換の根拠を保存 |
 
 途中の実装で未対応操作が残る間は明示診断し、元MIRの実行へ黙ってfallbackしません。一般公開するSSA実行では現在の言語機能を扱えることを目標にし、残存slotも比較対象にします。
 

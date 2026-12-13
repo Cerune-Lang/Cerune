@@ -89,7 +89,7 @@ Select a version to read its release notes.
 - [LIR observation, validation, and executor decision](design/lir-observation.en.md)
 - [VM embedding](design/vm-embedding.en.md)
 - [AST execution study](design/ast-executor-study.en.md)
-- [Constant-folding design (implementation deferred)](design/ssa-constant-folding.en.md)
+- [SSA constant folding and verification](design/ssa-constant-folding.en.md)
 - [Observability contract](design/observability.en.md)
 - [Observation bundle](design/observation-bundle.en.md)
 - [Runtime diagnostics](design/runtime-diagnostics.en.md)

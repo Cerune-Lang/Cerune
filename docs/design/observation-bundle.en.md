@@ -10,7 +10,7 @@ Use `cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>`
 
 | File | Contents |
 | --- | --- |
-| `manifest.json` | `cerune-observation-v1`, Cerune version, target, both heap budgets, optimization passes (currently empty), no-execution status, relative artifact paths |
+| `manifest.json` | `cerune-observation-v1`, Cerune version, target, both heap budgets, optimization passes (empty in v1), no-execution status, relative artifact paths |
 | `sources.json` | File names, exact text, and SourceIds in the existing `emit-sources` format |
 | `program.ceir` | Completed HIR |
 | `program.mir.txt` | MIR lowered and validated once from the same HIR |
@@ -58,7 +58,7 @@ Do not run the program, launch external tools, or link. No repeated external eff
 
 Explicit `--lir` selects v4 and adds `program.lir.txt`. `--ssa --lir` also adds `program.ssa.lir.txt`, producing 12 files (6 without SSA). Each LIR and its ASM come from the same Module. The manifest records MIR→LIR→ASM with `mir-lir-v1` and `artifact_inputs`. Default v1 and SSA-only v3 remain unchanged. See [format and validation scope](lir-observation.en.md).
 
-Objects, disassembly, bytecode, C/LLVM/QBE/WAT, Lean, execution results, and optimization comparisons remain future extensions. Omission is neither generation failure nor implemented coverage. Individual `emit-*` commands remain available.
+Use `--ssa --pass ssa-const-fold-v1` to select v5 and [compare the SSA snapshots and evidence](ssa-constant-folding.en.md). This adds seven files covering SSA, reconstructed MIR, both mappings, assembly and the replacement record. Add `--lir` for the optimized LIR. Use `emit-obj` for objects, individual emitters for other targets and run commands for execution results.
 
 ## Validation
 
