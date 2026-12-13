@@ -210,7 +210,11 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 ## サンプルと開発
 
-[作品ギャラリー](examples/gallery/README.md)で粒子や波面、ゲーム、テーマ切替のソースと操作方法を紹介しています。描画結果を直接見るには、次の画像を開いてください。
+| [▶ コンセプトPV「星の一行」（28秒）](https://cerune.hokutaka.dev/examples/gallery/#one-star) | [▶ 環のある惑星を飛ぶ（15秒）](https://cerune.hokutaka.dev/examples/gallery/#rings) |
+| --- | --- |
+| [![白猫のそばで青い星を見つめる少女](https://cerune.hokutaka.dev/films/one-star.jpg)](https://cerune.hokutaka.dev/examples/gallery/#one-star) | [![環に光が差し込む縞模様の惑星](https://cerune.hokutaka.dev/films/rings.jpg)](https://cerune.hokutaka.dev/examples/gallery/#rings) |
+
+[作品ギャラリー](examples/gallery/README.md)で粒子や波面、ゲーム、テーマ切替のソースと操作方法を紹介しています。
 
 [錦鯉のアニメーション（APNG）](examples/gallery/images/koi-motion.png) · [交差する環（3D）](examples/gallery/images/armillary.png) · [Studio の画面](examples/gallery/images/studio.png) · [CPU で描いた惑星（8K PNG）](https://github.com/Cerune-Lang/Cerune/releases/download/v0.9.1/cerune-planet-8k.png)
 

@@ -42,7 +42,7 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 [![Blue crystal at frame 36. Select to play](images/halo.png)](images/halo-motion.png)
 
-Keep [Halo](halo.ceru) and [timeline.ceru](timeline.ceru) together. Put the v0.9.1 GUI and compiler on PATH and start at the repository root. On Linux and macOS also supply the [display and font](../gui/README.en.md).
+Keep [Halo](halo.ceru), [motion.ceru](motion.ceru) and [timeline.ceru](timeline.ceru) together. Put the v0.9.1 GUI and compiler on PATH and start at the repository root. On Linux and macOS also supply the [display and font](../gui/README.en.md).
 
 ```sh
 cerune-gui --smooth --size 680x620 -- run examples/gallery/halo.ceru
@@ -88,7 +88,7 @@ cerune-gui --film 640x360 --smooth --observe < pulse.gui > pulse.rgb
 ffmpeg -f rawvideo -pix_fmt rgb24 -s 640x360 -r 24 -i pulse.rgb -pix_fmt yuv420p pulse.mp4
 ```
 
-`--film` accepts one passive canvas (ID 0) per frame with the requested aspect ratio and 1–8192 pixels per side. Timers and settings cause an error. Standard output carries packed RGB bytes in rows from the top left. `--observe` writes the frame index, command count and pixel count to standard error. Check the exit status before encoding, since an error may follow valid frames.
+`--film` accepts one passive canvas (ID 0) per frame with the requested aspect ratio and 1–8192 pixels per side. Timers and settings cause an error. Standard output carries packed RGB bytes in rows from the top left. `--observe` writes the frame index, command count and pixel count to standard error. Count frames from zero. If input stops in the second frame, the first frame stays in the output and the error names `frame 1`. Check the exit status before encoding.
 
 ## Make a print
 

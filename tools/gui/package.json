@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test test.mjs"
+    "test": "cd ../.. && node --test tools/gui/test.mjs tools/gui/motion.test.mjs"
   },
   "dependencies": {
     "playwright-core": "1.66.0"

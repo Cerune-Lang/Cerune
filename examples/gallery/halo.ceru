@@ -1,15 +1,11 @@
 import "std:draw" as d;
 import "std:gui" as ui;
 import "timeline.ceru" as time;
+import "motion.ceru" as m;
 
 fn polar(angle: i64, r: i64) -> d::Point {
-    // Interpolate adjacent five-degree directions. One step is 1000 units.
-    a: i64 = (angle%72000 + 72000)%72000;
-    u: d::Map = d::rotate(a/1000);
-    v: d::Map = d::rotate(a/1000+1);
-    t: i64 = a%1000;
-    return d::point(320+(u.a*(1000-t)+v.a*t)*r/1000000,
-                    201+(u.b*(1000-t)+v.b*t)*r/1000000);
+    v: d::Point = m::direction(angle);
+    return d::point(320+v.x*r/1000000,201+v.y*r/1000000);
 }
 
 fn face(a: d::Point, b: d::Point, c: d::Point, color: i64) -> void {

@@ -605,6 +605,40 @@ fn gui_handles_text_and_truncated_events() {
 }
 
 #[test]
+fn gui_drag_keeps_the_pressed_item_and_commits_only_once() {
+    let source = r#"import "std:gui" as ui;
+        import "std:gui::drag" as drag;
+        fn main() -> void {
+            slots: [drag::Region; 2] = [
+                drag::Region {id: 1, x: 0, y: 0, width: 20, height: 10},
+                drag::Region {id: 2, x: 5, y: 0, width: 5, height: 5}
+            ];
+            mut s: drag::State = drag::State {phase: drag::IDLE};
+            while true {
+                e: ui::Event = ui::next_event();
+                if e.kind == ui::CLOSE { return; }
+                hit: i64 = drag::hit(borrow slots, e.x, e.y);
+                s = drag::step(s, 4, e, hit, hit);
+                print([s.phase, s.item, s.destination, s.reason]);
+            }
+        }"#;
+    let hir = modules::from_source(source).unwrap().to_ir().unwrap();
+    let script = concat!(
+        "D\n4\n5\n0\nM\n9\n1\n1\nM\n4\n10\n0\nU\n4\n0\n5\nU\n4\n0\n5\n",
+        "D\n4\n0\n0\nU\n4\n20\n0\nD\n4\n0\n0\nC\n4\n3\nU\n4\n1\n1\nQ\n"
+    );
+    let expected = concat!(
+        "[1, 2, 0, 0]\n[1, 2, 0, 0]\n[1, 2, 1, 0]\n[2, 2, 1, 0]\n[0, 0, 0, 0]\n",
+        "[1, 1, 0, 0]\n[3, 1, 0, 7]\n[1, 1, 0, 0]\n[3, 1, 0, 3]\n[0, 0, 0, 0]\n"
+    );
+    for route in 0..4 {
+        let (mut input, mut output, _) = connections(script.as_bytes(), None, false, 0, false);
+        execute(route, &hir, &mut input, &mut output).unwrap();
+        assert_eq!(output.into_inner().bytes, expected.as_bytes());
+    }
+}
+
+#[test]
 fn gui_projects_clipped_geometry_before_emitting_a_frame() {
     let source = r#"import "std:draw" as d;
         import "std:draw::space" as s;

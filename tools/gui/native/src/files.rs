@@ -10,6 +10,18 @@ use std::{
     path::Path,
 };
 
+pub fn dimensions(spec: &std::ffi::OsStr) -> Result<(i32, i32)> {
+    let (w, h) = spec
+        .to_str()
+        .and_then(|value| value.split_once('x'))
+        .ok_or("expected WxH")?;
+    let (w, h) = (w.parse()?, h.parse()?);
+    if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) {
+        return Err("size out of range".into());
+    }
+    Ok((w, h))
+}
+
 pub fn frame(r: &mut impl BufRead) -> Result<Option<Frame>> {
     let mut builder = Builder::default();
     let mut total = 0usize;
@@ -34,7 +46,12 @@ pub fn frame(r: &mut impl BufRead) -> Result<Option<Frame>> {
             return Err("frame limit".into());
         }
         let mut buf = vec![0; size + 1];
-        r.read_exact(&mut buf)?;
+        if let Err(err) = r.read_exact(&mut buf) {
+            if err.kind() == io::ErrorKind::UnexpectedEof {
+                return Err("incomplete payload or line feed".into());
+            }
+            return Err(err.into());
+        }
         if buf.pop() != Some(b'\n') {
             return Err("missing line feed".into());
         }

@@ -11,33 +11,20 @@ use std::{
 };
 
 pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
-    let spec = args.next().ok_or("expected --film WIDTHxHEIGHT")?;
-    let (a, b) = spec
-        .to_str()
-        .and_then(|s| s.split_once('x'))
-        .ok_or("invalid film size")?;
-    let (w, h) = (a.parse::<i32>()?, b.parse::<i32>()?);
-    if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) {
-        return Err("film size out of range".into());
-    }
+    let (w, h) = files::dimensions(&args.next().ok_or("expected --film WIDTHxHEIGHT")?)?;
     let (mut smooth, mut observe) = (false, false);
     let mut path = None;
-    let mut font_next = false;
-    for opt in args {
-        if font_next {
-            path = Some(std::path::PathBuf::from(opt));
-            font_next = false;
-            continue;
-        }
+    while let Some(opt) = args.next() {
         match opt.to_str() {
             Some("--smooth") if !smooth => smooth = true,
             Some("--observe") if !observe => observe = true,
-            Some("--font") if cfg!(not(windows)) && path.is_none() => font_next = true,
+            Some("--font") if cfg!(not(windows)) && path.is_none() => {
+                path = Some(std::path::PathBuf::from(
+                    args.next().ok_or("missing font path")?,
+                ));
+            }
             _ => return Err("invalid film option".into()),
         }
-    }
-    if font_next {
-        return Err("missing font path".into());
     }
     #[cfg(not(windows))]
     let mut fonts = Masks::load(&path.ok_or("expected --font FONT.ttf")?)?;
@@ -45,12 +32,14 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
     let mut fonts = Masks::new()?;
     let mut input = io::stdin().lock();
     let mut output = io::BufWriter::new(io::stdout().lock());
-    let mut pixels = vec![0u32; (w * h) as usize];
+    let mut pixels = Vec::new();
     let mut row = vec![0u8; w as usize * 3];
     let mut index = 0u64;
-    while let Some(frame) = files::frame(&mut input)? {
+    while let Some(frame) =
+        files::frame(&mut input).map_err(|err| format!("frame {index}: {err}"))?
+    {
         let [n] = frame.root.children.as_slice() else {
-            return Err("film expects a single canvas".into());
+            return Err(format!("frame {index}: expected a single canvas").into());
         };
         if frame.timer.is_some()
             || frame.setting.is_some()
@@ -59,9 +48,14 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
             || n.args[3] != 0
             || i64::from(n.args[1]) * i64::from(h) != i64::from(n.args[2]) * i64::from(w)
         {
-            return Err("film expects a passive canvas matching the requested aspect ratio".into());
+            return Err(format!(
+                "frame {index}: expected a passive canvas matching the requested aspect ratio"
+            )
+            .into());
         }
-        pixels.fill(frame.root.args[0] as u32);
+        // Wait for a valid frame before reserving up to 256 MiB.
+        pixels.clear();
+        pixels.resize((w * h) as usize, frame.root.args[0] as u32);
         let mut surface = Surface::new(&mut pixels, w, h, w as usize);
         let rect = surface.clip;
         canvas(&mut surface, &mut fonts, n, rect, smooth);
@@ -69,11 +63,21 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
             for (rgb, pixel) in row.as_chunks_mut::<3>().0.iter_mut().zip(line) {
                 rgb.copy_from_slice(&pixel.to_be_bytes()[1..]);
             }
-            output.write_all(&row)?;
+            output
+                .write_all(&row)
+                .map_err(|err| format!("frame {index}: {err}"))?;
         }
-        output.flush()?;
+        output
+            .flush()
+            .map_err(|err| format!("frame {index}: {err}"))?;
         if observe {
-            eprintln!("frame {index} commands {} pixels {}", frame.commands, w * h);
+            // Losing the optional trace must not interrupt the RGB stream.
+            let _ = writeln!(
+                io::stderr().lock(),
+                "frame {index} commands {} pixels {}",
+                frame.commands,
+                w * h
+            );
         }
         index += 1;
     }

@@ -1,13 +1,19 @@
 import "std:draw" as d;
 
 // Angles use thousandths of a five-degree step. A complete turn is 72000.
-pub fn turn(angle: i64) -> d::Map {
+// Keep millionths until the caller chooses a radius or a fixed-point map.
+pub fn direction(angle: i64) -> d::Point {
     a: i64 = (angle%72000 + 72000)%72000;
     u: d::Map = d::rotate(a/1000);
     v: d::Map = d::rotate(a/1000+1);
     t: i64 = a%1000;
-    cs: i64 = (u.a*(1000-t)+v.a*t)/1000;
-    sn: i64 = (u.b*(1000-t)+v.b*t)/1000;
+    return d::point(u.a*(1000-t)+v.a*t,u.b*(1000-t)+v.b*t);
+}
+
+pub fn turn(angle: i64) -> d::Map {
+    v: d::Point = direction(angle);
+    cs: i64 = v.x/1000;
+    sn: i64 = v.y/1000;
     return d::Map {a:cs, b:sn, c:-sn, d:cs};
 }
 
