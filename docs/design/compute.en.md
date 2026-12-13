@@ -1,0 +1,84 @@
+# Apply a function to matching positions in arrays
+
+[日本語](compute.ja.md) · [Source](../../examples/compute/cells.ceru) · [Constant folding](ssa-constant-folding.en.md)
+
+Try mixing two colors with `channel(left: u8, right: u8)`. Widening both inputs to `u16` before addition lets the function average even two 255s safely.
+
+```text
+left           240    40   100   255
+right           80   200   180   255
+                ↓     ↓     ↓     ↓
+             channel once at each position
+                ↓     ↓     ↓     ↓
+output         160   120   140   255
+```
+
+## Try it
+
+Run these commands from the repository root. To build the GPU version locally, run `cargo build --release --locked --features gpu,sqlite` and use `target/release/cerune`. The `compute-gpu` line in `cerune doctor` shows build support. Check the run report for the actual device.
+
+```sh
+cerune run examples/compute/cells.ceru
+cerune compute examples/compute/cells.ceru --function channel --input examples/compute/channel.json --workers 2
+cerune emit-wgsl examples/compute/cells.ceru --function exposure -o exposure.wgsl
+cerune compute examples/compute/cells.ceru --function exposure --input examples/compute/exposure.json --backend compare --gpu-api vulkan --gpu-device hardware --ssa --pass ssa-const-fold-v1 --observe exposure-run
+```
+
+| Operation | What to look for |
+| --- | --- |
+| `run` | The three top-level calls print 160, 19 and 8 in order. |
+| `compute` | Only the selected function runs. The [argument columns](../../examples/compute/channel.json) give `[160,120,140,255]`. |
+| `emit-wgsl` | Read the WGSL even without a device. Comments identify original MIR instructions and source positions. |
+| `compare` | Fold `2 * 3` in `exposure` and check `[19,-59,2147483647]` on the original CPU path, the folded CPU path and the GPU. The third lane branches around the multiplication. |
+
+`--backend` defaults to `cpu`. Choose `gpu` for GPU only or `compare` to check against CPU and return the GPU results. Both require `--gpu-api vulkan|dx12|metal` and `--gpu-device hardware|software`. Missing devices or capabilities stop the run. CPU execution defaults to `--workers 1` and accepts up to 64.
+
+## Supported computations
+
+- Select a named function with 1–16 arguments and one result. Use `bool`, 8-, 16- or 32-bit signed and unsigned integers, or `f32`. Operations include integer conversions, arithmetic, integer remainder, bitwise operations, comparisons, short circuits and branches.
+- Calls, I/O, array indexing, loops and shifts are outside the supported set. The compiler checks the reachable SSA instructions and allows up to 64 blocks, 256 instructions and 512 values.
+- Supply one JSON array per argument. Lengths must agree. The host checks types and ranges before dispatch. Limits are 16 MiB per file, 1,048,576 elements per column and 4,194,304 elements overall. With empty columns a requested device is initialized and dispatch is skipped.
+
+```text
+Source → HIR → MIR → SSA ┬→ CPU reference
+                         └→ optional constant folding
+                              ├→ second CPU run if folded
+                              └→ WGSL → GPU → collect results by index
+```
+
+Each workgroup processes 64 elements. The input holds contiguous columns in parameter order with one 32-bit word per value. Signed inputs are sign-extended and booleans use 0 and 1. Each output has a 32-bit status and a 32-bit value. Extra invocations exit before reading or writing elements. Each lane owns one output pair.
+
+Status 0 means unwritten, 1 means success, and higher numbers refer to `failures` in `compute.json`. If several lanes fail, the lowest index wins. The report identifies the reason, instruction, NodeId, source ID and UTF-8 byte range. Comparison checks all lanes before reporting a failure and withholding the result array.
+
+## Heat transfer
+
+```sh
+cerune compute examples/compute/cells.ceru --function heat --input examples/compute/heat.json --backend compare --gpu-api vulkan --gpu-device hardware --observe heat-run
+```
+
+Start a rod at `[0,0,16,0,0]` with both ends fixed at zero. The [left, center and right columns](../../examples/compute/heat.json) give the next three interior temperatures `[4,8,4]`. The original [f64 example](../../examples/heat_diffusion.ceru) still runs as written.
+
+Use CPU or comparison mode for `f32`. The CPU accepts normal finite values and zeros for inputs and intermediate results. [WGSL floating-point rules](https://www.w3.org/TR/WGSL/#floating-point-evaluation) can affect rounding, including multiply-add operations. By default bits must agree, including the sign of zero. Setting a positive finite `--atol` or `--rtol` in comparison mode applies the following test to floating-point results.
+
+```text
+| GPU − CPU | ≤ atol + rtol × | CPU |
+```
+
+`comparison` reports bitwise matches, maximum absolute error, maximum relative error for nonzero CPU results, the count of nonzero GPU results where CPU returned zero and the first mismatch. Integers and failures always require exact agreement.
+
+## Trace an expression
+
+Give `--observe` a new directory. Look up a one-based line in `kernel.wgsl` using `instructions` in `compute.json`. Trace it through `program.ssa-map.txt` and `program.mir.txt`. Review `sources.json` before sharing, since it includes the source text. The record omits input columns. With constant folding, it includes both SSA versions and the reasons for each replacement.
+
+## Measurements
+
+These runs used Windows, Ryzen 9 5950X, GeForce RTX 3070, driver 617.42, wgpu 31.0.1 and a release build. In the `exposure` comparison, pass `i - 64` and whether i is even for each zero-based index i. Each invocation started a new process. Figures are median milliseconds over five runs after one warm-up. All elements matched their expected values.
+
+| Elements | CPU workers | API | Original CPU | Folded CPU | Device and shader setup | Upload | Compute | Readback |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 129 | 1 | Vulkan | 0.18 | 0.15 | 275 | 18.39 | 0.40 | 0.16 |
+| 65,537 | 1 | Vulkan | 60.46 | 58.17 | 288 | 5.25 | 0.46 | 0.26 |
+| 65,537 | 4 | Vulkan | 16.60 | 15.90 | 277 | 7.91 | 0.39 | 0.22 |
+| 65,537 | 4 | DX12 | 16.30 | 17.20 | 362 | 2.75 | 0.47 | 0.27 |
+
+Compute time includes command submission and the host wait for completion. Timings vary with system load. The low setup cost makes the CPU a practical choice for short one-off runs.

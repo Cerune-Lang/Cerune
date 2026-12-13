@@ -200,6 +200,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | バイト列と C 関数（v0.8.0） | 配列のフィールドを借りて `std:bytes` で検索。`extern "C"` と `std:ffi` で登録した関数を呼び、処理数と解放結果を確認。[実行例](docs/distribution/v0.8.0-notes.ja.md) |
 | 外部接続（v0.7.0） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPは登録名で接続・待受け・送受信。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
+| [並列計算](docs/design/compute.ja.md) | [色の合成・熱拡散](examples/compute/cells.ceru)を CPU と GPU で計算。元の式から WGSL をたどり、数値と失敗位置を照合 |
 | [描画と GUI](examples/gui/README.md) | 2D・3D 描画と入力。ネイティブ版で [CPU と GPU の画素を照合](docs/design/gpu-rendering.ja.md)し、[RGB を連続出力](docs/distribution/v0.9.2-notes.ja.md) |
 | [非同期処理](docs/design/async-io.ja.md) | 子プロセスと TCP 送受信の開始・取消・結果取得。HIR・MIR・SSA・VM で実行 |
 

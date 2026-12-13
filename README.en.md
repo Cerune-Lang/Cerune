@@ -200,6 +200,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | External connections (v0.7.0) | Bind values to SQL and run SQLite transactions. Connect to a named TCP endpoint or listen and accept a peer. Select connections and permissions at startup. [SQLite](docs/design/sqlite.en.md) · [TCP](docs/design/tcp-client.en.md) |
 | Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num` and `f32`/`f64` in `std:num::float`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
+| [Parallel computation](docs/design/compute.en.md) | Compute [color averages and heat transfer](examples/compute/cells.ceru) on CPU and GPU. Trace expressions to WGSL and compare results and failure positions. |
 | [Graphics and GUI](examples/gui/README.en.md) | 2D and 3D graphics and input. The native GUI [compares CPU and GPU pixels](docs/design/gpu-rendering.en.md) and [renders RGB frames offline](docs/distribution/v0.9.2-notes.en.md). |
 | [Asynchronous work](docs/design/async-io.en.md) | Start, cancel and collect child processes and TCP transfers on HIR, MIR, SSA and VM. |
 

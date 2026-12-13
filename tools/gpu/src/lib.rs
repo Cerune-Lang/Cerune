@@ -1,5 +1,5 @@
 //! wgpu only owns the adapter, resources, dispatch and readback.
-use crate::Result;
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -7,14 +7,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) struct Engine {
+pub struct Engine {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::ComputePipeline,
     lost: Arc<Mutex<Option<String>>>,
     pub info: Value,
 }
-pub(super) struct Transfer {
+pub struct Transfer {
     pub upload: Duration,
     pub compute: Duration,
     pub read: Duration,
@@ -36,7 +36,7 @@ fn checked<T>(device: &wgpu::Device, f: impl FnOnce() -> Result<T>) -> Result<T>
 }
 
 impl Engine {
-    pub fn open(api: &str, software: bool) -> Result<Self> {
+    pub fn open(api: &str, software: bool, shader: &str, entry: &str) -> Result<Self> {
         let backends = match api {
             "vulkan" => wgpu::Backends::VULKAN,
             "dx12" => wgpu::Backends::DX12,
@@ -64,7 +64,7 @@ impl Engine {
         let i = adapter.get_info();
         let info = json!({"adapter":i.name,"kind":format!("{:?}",i.device_type),"vendor":i.vendor,"device":i.device,
           "driver":i.driver,"driver_info":i.driver_info,"api":format!("{:?}",i.backend),
-          "shader_sha256":format!("{:x}",Sha256::digest(include_bytes!("raster.wgsl")))});
+          "shader_sha256":format!("{:x}",Sha256::digest(shader.as_bytes()))});
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
         let lost = Arc::new(Mutex::new(None));
@@ -73,13 +73,16 @@ impl Engine {
             *report.lock().unwrap() = Some(format!("{why:?}: {msg}"))
         });
         let pipeline = checked(&device, || {
-            let module = device.create_shader_module(wgpu::include_wgsl!("raster.wgsl"));
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(entry),
+                source: wgpu::ShaderSource::Wgsl(shader.into()),
+            });
             Ok(
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some("Cerune raster"),
+                    label: Some(entry),
                     layout: None,
                     module: &module,
-                    entry_point: Some("paint"),
+                    entry_point: Some(entry),
                     compilation_options: Default::default(),
                     cache: None,
                 }),
@@ -104,22 +107,36 @@ impl Engine {
         }
         Ok(())
     }
-    pub fn paint(
+    /// Storage bindings are consecutive, read-only inputs followed by one output.
+    pub fn dispatch(
         &self,
-        scene: &[u32],
-        bins: &[u32],
-        masks: &[u8],
-        pixels: &mut [u32],
+        inputs: &[(&'static str, &[u8])],
+        output: &mut [u32],
+        groups: [u32; 3],
     ) -> Result<Transfer> {
-        let (w, h) = (scene[0], scene[1]);
-        let size = u64::from(w) * u64::from(h) * 4;
+        let size = std::mem::size_of_val(output) as u64;
         let device = &self.device;
-        if size > device.limits().max_storage_buffer_binding_size {
-            return Err(format!(
-                "color buffer needs {size} bytes, device permits {}",
-                device.limits().max_storage_buffer_binding_size
-            )
-            .into());
+        let limits = device.limits();
+        if groups
+            .iter()
+            .any(|&n| n == 0 || n > limits.max_compute_workgroups_per_dimension)
+        {
+            return Err(format!("invalid dispatch dimensions {groups:?}").into());
+        }
+        let limit = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        for (name, bytes) in inputs
+            .iter()
+            .map(|(label, data)| (*label, data.len() as u64))
+            .chain([("output", size)])
+        {
+            if bytes == 0 || bytes > limit || bytes % 4 != 0 {
+                return Err(format!(
+                    "{name} needs {bytes} bytes, expected a nonempty multiple of four up to {limit}"
+                )
+                .into());
+            }
         }
         use wgpu::BufferUsages as U;
         checked(device, || {
@@ -136,36 +153,42 @@ impl Engine {
                 self.queue.write_buffer(&b, 0, contents);
                 b
             };
-            let color = buffer("color", size, U::STORAGE | U::COPY_SRC);
+            let result = buffer("output", size, U::STORAGE | U::COPY_SRC);
             let read = buffer("readback", size, U::MAP_READ | U::COPY_DST);
             let now = Instant::now();
-            let shapes = input("shapes", bytemuck::cast_slice(scene));
-            let index = input("tile index", bytemuck::cast_slice(bins));
-            let glyphs = input("glyphs", masks);
+            let buffers: Vec<_> = inputs
+                .iter()
+                .map(|&(label, data)| input(label, data))
+                .collect();
             self.wait(None)?;
             let upload = now.elapsed();
             let now = Instant::now();
-            let entries = [&shapes, &index, &glyphs, &color];
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Cerune raster"),
-                layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &std::array::from_fn::<_, 4, _>(|i| wgpu::BindGroupEntry {
+            let entries: Vec<_> = buffers
+                .iter()
+                .chain([&result])
+                .enumerate()
+                .map(|(i, b)| wgpu::BindGroupEntry {
                     binding: i as u32,
-                    resource: entries[i].as_entire_binding(),
-                }),
+                    resource: b.as_entire_binding(),
+                })
+                .collect();
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Cerune buffers"),
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &entries,
             });
             let mut encoder = device.create_command_encoder(&Default::default());
             {
                 let mut pass = encoder.begin_compute_pass(&Default::default());
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &group, &[]);
-                pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+                pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
             }
             self.wait(Some(encoder.finish()))?;
             let compute = now.elapsed();
             let now = Instant::now();
             let mut encoder = device.create_command_encoder(&Default::default());
-            encoder.copy_buffer_to_buffer(&color, 0, &read, 0, size);
+            encoder.copy_buffer_to_buffer(&result, 0, &read, 0, size);
             self.wait(Some(encoder.finish()))?;
             let (tx, rx) = std::sync::mpsc::channel();
             read.map_async(wgpu::MapMode::Read, .., move |r| {
@@ -176,7 +199,7 @@ impl Engine {
                 timeout: Some(Duration::from_secs(30)),
             })?;
             rx.recv_timeout(Duration::from_secs(1))??;
-            pixels.copy_from_slice(bytemuck::cast_slice(&read.slice(..).get_mapped_range()?));
+            output.copy_from_slice(bytemuck::cast_slice(&read.slice(..).get_mapped_range()?));
             read.unmap();
             Ok(Transfer {
                 upload,

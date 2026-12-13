@@ -2,6 +2,7 @@
 use crate as language;
 pub mod c;
 mod call;
+pub mod compute;
 mod display;
 pub mod llvm;
 mod output;

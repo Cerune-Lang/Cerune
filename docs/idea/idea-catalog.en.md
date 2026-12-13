@@ -458,13 +458,13 @@ Line input via `std:io`, limited file reading and creation via `std:fs`, and arg
 - **File-I/O failure gallery** — Test invalid names, exceeded limits, and exclusive creation of an existing file; compare stop reasons, provenance, and preceding output. Use only test directories.
 - **Line-input and flush interaction** — Flush a prompt before the host sends a fixed response; compare output order, EOF, and limit failures. Explicitly select supported stdin/host connections; this is not general interactive-terminal support.
 
-## Future: GPU
+## Parallel array computation
 
 - **Matrix-kernel CPU/GPU comparison** — Compare matrix products with the same inputs and element types.
 - **Heat-diffusion CPU/GPU comparison** — Observe numerical error, synchronization, and bounds checks.
 - **Element-wise checked arithmetic** — An unusual experiment in collecting trap information from GPU execution.
 
-GPU execution is worth including as a future target. Observing how sequential CPU computations become parallel element computations fits Cerune's purpose. GPU generation and execution are currently unimplemented. This proposal concerns computation, not a graphics API.
+The [parallel examples](../design/compute.en.md) read matching positions from the input columns and compare conversions, integer addition, branches and f32 heat transfer on CPU and GPU. The following notes describe the options and checks considered for the first experiment.
 
 ### Decide types and execution contracts first
 
@@ -496,7 +496,7 @@ Do not equate global GPU execution order with CPU `print` order. Initially prohi
 2. Generate for explicit types, hardware, and tools, and compare against known CPU answers. Reject unsupported types or computations whose safety is not established.
 3. Before supporting general computation, implement failure reporting. Define an execution-order-independent rule for multiple failures, such as selecting the smallest logical element index.
 4. Separately verify element counts not divisible by the workgroup size, bounds failures, overflow, missing capabilities, and transfer failures.
-5. Then expand to matrix operations and heat diffusion. [matrix_vector_product](../../examples/matrix_vector_product.ceru) and [heat_diffusion](../../examples/heat_diffusion.ceru) are existing CPU comparison examples, not implemented GPU examples. Replacing the latter's `f64` with `f32` for a limited route would be a separately typed experiment.
+5. Then expand to matrix operations and heat diffusion. [matrix_vector_product](../../examples/matrix_vector_product.ceru) and [heat_diffusion](../../examples/heat_diffusion.ceru) are existing CPU comparison examples, not implemented GPU examples. The [f32 heat example](../../examples/compute/cells.ceru) also runs one step on the GPU for three interior cells.
 
 The initial experiment excludes conflicting shared writes, atomics, parallel reductions, graphics, and an internal GPU machine-code encoder.
 

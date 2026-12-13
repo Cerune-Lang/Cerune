@@ -46,7 +46,7 @@ GPU を使う場合は `--gpu-api` が必須です。`--gpu-device hardware`（�
 
 [共通の描画命令](../../tools/gui/native/src/raster.rs)はコマ内の位置を 0 から数えます。文字列や部品が複数の図形になっても元の番号を持ちます。現在の gui-v1 から分かる出自はフレームと命令番号までです。比較中のイベント処理、設定保存、アプリ実行は各 1 回です。
 
-[命令表](../../tools/gui/native/src/renderer/gpu/scene.rs)には各区画と重なる図形を受信順に登録します。[シェーダー](../../tools/gui/native/src/renderer/gpu/raster.wgsl)は 1 画素ずつ矩形、角丸、円、線、三角形、文字を判定し、各色を整数で合成します。`--smooth` は円と線を 1 画素の中心から縦横に ±¼ 画素ずらした 4 点で調べます。3D の投影結果も同じ図形で渡します。[wgpu 接続](../../tools/gui/native/src/renderer/gpu/device.rs)が担当するのは機器の選択、バッファ、転送、実行と読戻しです。将来、各 OS の API へ直接接続するときも、この命令表と比較処理を使えます。
+[命令表](../../tools/gui/native/src/renderer/gpu/scene.rs)には各区画と重なる図形を受信順に登録します。[シェーダー](../../tools/gui/native/src/renderer/gpu/raster.wgsl)は 1 画素ずつ矩形、角丸、円、線、三角形、文字を判定し、各色を整数で合成します。`--smooth` は円と線を 1 画素の中心から縦横に ±¼ 画素ずらした 4 点で調べます。3D の投影結果も同じ図形で渡します。[wgpu 接続](../../tools/gpu/src/lib.rs)が担当するのは機器の選択、バッファ、転送、実行と読戻しです。将来、各 OS の API へ直接接続するときも、この命令表と比較処理を使えます。
 
 `--observe` で標準エラーに次の記録が加わります。
 

@@ -16,7 +16,7 @@
 | v0.12.0 計画 | 開発ツール・標準ライブラリ・言語機能 | 実際のプロジェクトで編集、診断、テスト、配布を一巡し、複数のアプリで必要な操作を標準化する。 |
 | v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | 対応を約束する範囲と移行手順を公開し、旧版のプロジェクトを継続して試験する。 |
 
-v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。次は[配列の計算から GPU 向け命令を生成する実験](compiler-roadmap.ja.md)に進みます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。
+v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。開発版で[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。
 
 ## [v0.9.2 の配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49126421252)
 
