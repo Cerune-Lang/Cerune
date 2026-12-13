@@ -6,7 +6,7 @@ Run at the repository root. [Release builds and gallery](../gallery/README.en.md
 
 | Sample | Try it |
 | --- | --- |
-| [Ink](ink.ceru) | Drag to draw. Radial repeats the stroke every 30 degrees. Clear resets the 128 sample buffer. |
+| [Ink](ink.ceru) | Drag to draw. Radial repeats the stroke every 30 degrees. Clear opens a confirmation. Keep drawing returns to the sketch. Clear all resets the 128 sample buffer. |
 | [Prism](cube.ceru) | Select the cube and turn with arrow keys. Toggle Glass and adjust focal length. |
 | [Orbit](orbit.ceru) | Pause, step through the animation and save the interval. |
 | [Counter](counter.ceru) | Press a button and place a point. |

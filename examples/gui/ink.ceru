@@ -9,9 +9,11 @@ fn main() -> void {
     array_reserve(path, 128);
     mut repeat: bool = true;
     mut brush: i64 = 2;
+    mut confirming: bool = false;
     while true {
         d::begin("Ink", d::rgb(237,247,255), d::rgb(25,51,88), d::rgb(27,95,164));
-        d::sketch(1, 480, 400, "Draw a stroke");
+        if confirming { d::canvas(0, 480, 400, "Strokes to clear"); }
+        else { d::sketch(1, 480, 400, "Draw a stroke"); }
         d::rounded(0, 0, 480, 400, 18, d::rgb(17,41,77));
         mut copies: i64 = 1;
         if repeat { copies = 12; }
@@ -30,6 +32,24 @@ fn main() -> void {
             }
         }
         d::end();
+        // Only the two choices accept input until the user decides.
+        if confirming {
+            ui::label("Clear all strokes?");
+            ui::row("decision");
+            ui::button(5, "Keep drawing");
+            ui::button(6, "Clear all");
+            ui::end();
+            d::present();
+            answer: ui::Event = ui::next_event();
+            if answer.kind == ui::CLOSE || answer.kind == ui::INVALID { return; }
+            if answer.kind == ui::ACTIVATE && answer.id == 5 { confirming = false; }
+            if answer.kind == ui::ACTIVATE && answer.id == 6 {
+                path = array_copy_range([seed], 0, 0);
+                array_reserve(path, 128);
+                confirming = false;
+            }
+            continue;
+        }
         ui::row("tools");
         ui::checkbox(2, "Radial", repeat);
         ui::button(3, "Clear");
@@ -43,10 +63,7 @@ fn main() -> void {
         e: ui::Event = ui::next_event();
         if e.kind == ui::CLOSE || e.kind == ui::INVALID { return; }
         if e.id == 2 { repeat = e.x == 1; }
-        if e.id == 3 {
-            path = array_copy_range([seed], 0, 0);
-            array_reserve(path, 128);
-        }
+        if e.id == 3 && array_len(path) > 0 { confirming = true; }
         if e.id == 4 { brush = e.x; }
         if e.kind == ui::PRESS || e.kind == ui::DRAG || e.kind == ui::RELEASE || e.kind == ui::POINTER {
             sample: Sample = Sample { p: d::point(e.x-240,e.y-200), start: e.kind == ui::PRESS || e.kind == ui::POINTER };

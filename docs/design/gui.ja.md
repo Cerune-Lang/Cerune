@@ -108,6 +108,12 @@ macOS の [AppKit 接続](../../tools/gui/native/src/appkit.m)は、Cerune の�
 
 図の `text` は文字のベースラインをピクセルで指定します。`rounded` は角の半径を受け取ります。`opacity` は以降の図形の不透明度を0〜100で設定します。新しい図では100に戻ります。
 
+## 消去を確認する
+
+[Ink](../../examples/gui/ink.ceru) で Clear を選ぶと、線を描いたまま確認画面に進みます。操作できるのは Keep drawing と Clear all の2つです。Tab を1回押して Enter で元に戻り、2回押して Enter で消去します。ウィンドウの幅を変えても選択を待ちます。
+
+ブラウザがサイズ変更の返答を待つ間にボタンを押すと、最初の1件を覚えます。次の画面に同じ ID と表示名のボタンがあるときだけ、押したことをアプリに伝えます。
+
 ## 入力欄で文字を選ぶ
 
 [Studio](../../examples/gallery/studio.ceru) の Caption に「月🌙光」を入力し、左矢印を押してから Shift+左矢印を押すと 🌙 を選択できます。Shift+Home と Shift+End は先頭・末尾まで選択します。

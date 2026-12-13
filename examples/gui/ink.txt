@@ -12,4 +12,12 @@ save ink
 click 2
 save single
 click 3
+expect Clear all strokes?
+tab
+enter
+expect 9
+click 3
+tab
+tab
+enter
 expect 0

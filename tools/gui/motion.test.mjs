@@ -121,7 +121,30 @@ test('sketch keeps the release when drag samples outpace redraw', {timeout:45000
   assert.equal(events[0],'press');
   assert.ok(events.includes('drag'));
   assert.equal(events.at(-1),'release');
-  await page.getByRole('button',{name:'Clear'}).click();
+  const before = await page.locator('circle').count();
+  const clear = page.getByRole('button',{name:'Clear',exact:true});
+  await clear.click();
+  const keep = page.getByRole('button',{name:'Keep drawing'});
+  await keep.waitFor();
+  assert.equal(await page.getByRole('slider').count(),0);
+  assert.equal(await page.getByRole('button').count(),2);
+  // Submit one confirmation button while the host is waiting for a resized frame.
+  await page.evaluate(()=>{
+    const notify=window.notify;
+    window.notify=event=>{
+      if (event.kind==='resize') {
+        window.notify=notify;
+        document.querySelector('button[data-id="5"]').click();
+      }
+      return notify(event);
+    };
+  });
+  await page.setViewportSize({width:375,height:670});
+  await clear.waitFor();
+  assert.deepEqual(app.snapshot().slice(-4).map(e=>e.kind),['resize','present','activate','present']);
+  assert.equal(await page.locator('circle').count(),before);
+  await clear.click();
+  await page.getByRole('button',{name:'Clear all',exact:true}).click();
   await page.locator('.number',{hasText:'0'}).waitFor();
   assert.equal(await page.locator('circle').count(),0);
   assert.throws(()=>encode({kind:'drag',target:1,x:1,y:1},[[20,1,2,2,1]]));
@@ -265,4 +288,33 @@ test('paste validates the full UTF-8 edit without reading the system clipboard',
   assert.ok(!JSON.stringify(app.snapshot()).includes('星'));
   await app.page.getByText('Close',{exact:true}).click();
   await app.done;
+});
+
+test('a queued click expires if resize replaces the button label', {timeout:30000}, async t=>{
+  const source = directory(t)+'.ceru';
+  writeFileSync(source,`import "std:gui" as ui;
+    fn main() -> void {
+        ui::begin("Resize",16777215,0,255);
+        ui::button(1,"Keep");
+        ui::present();
+        first: ui::Event = ui::next_event();
+        ui::begin("Resize",16777215,0,255);
+        ui::button(1,"Remove");
+        ui::present();
+        second: ui::Event = ui::next_event();
+    }`);
+  const app=await launch({executable,args:['run',source]});
+  t.after(async()=>{app.close();await app.done;});
+  await app.page.getByText('Keep').waitFor({timeout:8000});
+  await app.page.evaluate(()=>{
+    const notify=window.notify;
+    window.notify=event=>{
+      if(event.kind==='resize') document.querySelector('button').click();
+      return notify(event);
+    };
+  });
+  await app.page.setViewportSize({width:500,height:400});
+  await app.page.getByText('Remove').waitFor({timeout:8000});
+  assert.deepEqual(await app.page.locator('main').getAttribute('aria-busy'),'false');
+  assert.deepEqual(app.snapshot().map(e=>e.kind),['present','resize','present']);
 });

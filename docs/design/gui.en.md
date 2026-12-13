@@ -104,6 +104,12 @@ The browser uses DOM and SVG. On Windows, Cerune paints the pixels and transfers
 
 Canvas `text` uses a baseline in pixels. `rounded` takes a corner radius. `opacity` sets alpha from 0 to 100 for subsequent shapes and resets to 100 on the next canvas.
 
+## Confirming an edit
+
+Choose Clear in [Ink](../../examples/gui/ink.ceru). The drawing stays visible while the two confirmation buttons accept input. Press Tab once and Enter to keep drawing, or Tab twice and Enter to clear the strokes. Resizing preserves this choice of actions.
+
+While waiting for the program to reply to a resize, the browser holds the first button click. It forwards that click only if the next frame contains a button with the same ID and text.
+
 ## Selecting text
 
 In [Studio](../../examples/gallery/studio.ceru), type 月🌙光 in Caption, press Left and then Shift+Left to select 🌙. Shift+Home and Shift+End extend the selection to either end. Use Ctrl+A/C/X/V (Command on macOS) to select all, copy, cut or paste. The native window keeps its own clipboard until it closes. Exchange with the OS clipboard remains future work. The browser accepts a single line through its standard paste event. If the edited text would exceed 4,096 UTF-8 bytes, the field keeps its text and selection. Enter submits the result.
