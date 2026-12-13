@@ -32,13 +32,13 @@ function chunk(type,data) {
   return Buffer.concat([word(data.length),payload,word(crc32(payload))]);
 }
 // Preserve the PNG encoder's compressed scanlines. Play twice, then stop.
-function animate(images) {
+function animate(images,delay) {
   const first = images[0];
   const out = [first.subarray(0,33),chunk('acTL',Buffer.concat([word(images.length),word(2)]))];
   let seq = 0;
   for (const image of images) {
     assert.ok(image.subarray(0,33).equals(first.subarray(0,33)));
-    out.push(chunk('fcTL',Buffer.concat([word(seq++),image.subarray(16,24),word(0),word(0),Buffer.from([0,1,0,10,0,0])])));
+    out.push(chunk('fcTL',Buffer.concat([word(seq++),image.subarray(16,24),word(0),word(0),Buffer.from([0,delay,0,100,0,0])])));
     for (let i=33; i<image.length;) {
       const size = image.readUInt32BE(i);
       if (image.toString('ascii',i+4,i+8)==='IDAT') {
@@ -54,22 +54,70 @@ function animate(images) {
 const assets = join(scratch,'images');
 mkdirSync(assets);
 console.log(assets);
-for (const name of ['studio','waves','skip','bloom','tides','solstice']) {
+const gallery = ['studio','waves','skip','bloom','tides','solstice','koi'];
+const only = process.argv.find(arg=>arg.startsWith('--only='))?.slice(7);
+if (only !== undefined) assert.ok(gallery.includes(only),'unknown gallery example');
+for (const name of only ? [only] : gallery) {
+  const paint = name==='koi' ? ['--smooth'] : [];
   const base = 'examples/gallery/'+name;
   const app = build(base+'.ceru',name);
   const prefs = join(scratch,name+'.json');
-  replay(app,base+'.txt','--out',app+'.frames','--settings',prefs);
+  replay(app,base+'.txt','--out',app+'.frames','--settings',prefs,...paint);
   for (const id of name==='studio' ? ['studio','night'] : [name]) {
     writeFileSync(join(assets,id+'.png'),readFileSync(join(app+'.frames',id+'.png')));
   }
   console.log('replayed',name);
-  if (process.argv.includes('--animate') && ['waves','skip'].includes(name)) {
-    const count = name==='skip' ? 24 : 18;
+  if (process.argv.includes('--animate') && ['waves','skip','koi'].includes(name)) {
+    const count = name==='skip' ? 24 : name==='koi' ? 36 : 18;
     const ids = Array.from({length:count},(_,i)=>String(i));
     const script = app+'.txt';
     writeFileSync(script,'click 2\n'+ids.map(i=>'save f'+i+'\n'+'tick\n'.repeat(name==='skip'?1:2)).join(''));
-    replay(app,script,'--out',app+'.animation');
-    writeFileSync(join(assets,name+'-motion.png'),animate(ids.map(i=>readFileSync(join(app+'.animation','f'+i+'.png')))));
+    replay(app,script,'--out',app+'.animation',...paint);
+    writeFileSync(join(assets,name+'-motion.png'),animate(ids.map(i=>readFileSync(join(app+'.animation','f'+i+'.png'))),name==='koi'?16:10));
+  }
+  if (name==='koi' && process.argv.includes('--measure')) {
+    const script = app+'.bench';
+    writeFileSync(script,'click 2\n'+'tick\n'.repeat(36)+'expect 36\n');
+    const times = [[],[]];
+    for (let i=0;i<6;i++) {
+      for (const mode of i%2 ? [1,0] : [0,1]) {
+        const start = performance.now();
+        replay(app,script,...(mode ? paint : []));
+        if (i) times[mode].push(Math.round(performance.now()-start));
+      }
+    }
+    for (const [mode,values] of times.entries()) {
+      console.log(mode?'smooth':'default',values,'median ms',values.toSorted((a,b)=>a-b)[2]);
+    }
+  }
+  if (name==='koi' && process.argv.includes('--measure-browser')) {
+    const {launch} = await import('./host.mjs');
+    const browser = await launch({executable:app,args:[]});
+    try {
+      // Record DOM replacements only. The display refresh rate is outside the page.
+      const times = await browser.page.evaluate(() => new Promise((resolve,reject)=>{
+        const timeout = setTimeout(()=>reject(new Error('timer stalled')),30000);
+        const main = document.querySelector('main');
+        const samples = [];
+        const watcher = new MutationObserver(()=>{
+          samples.push(performance.now());
+          if (samples.length === 37) {
+            clearTimeout(timeout);
+            watcher.disconnect();
+            resolve(samples);
+          }
+        });
+        watcher.observe(main,{childList:true});
+        main.querySelector('input[type=checkbox]').click();
+      }));
+      const intervals = times.slice(1).map((t,i)=>t-times[i]).sort((a,b)=>a-b);
+      assert.ok(browser.snapshot().filter(e=>e.kind==='tick').length >= 36);
+      console.log('36 browser intervals ms (min, median, max)',
+        [intervals[0],(intervals[17]+intervals[18])/2,intervals.at(-1)].map(n=>n.toFixed(1)));
+    } finally {
+      browser.close();
+      await browser.done;
+    }
   }
   if (name==='waves' && process.argv.includes('--measure')) {
     // Keep the projection and the row identical. Change only the send operation.

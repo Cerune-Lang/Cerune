@@ -173,16 +173,18 @@ pub fn main() -> Result<()> {
     let mut out = None;
     let mut settings = None;
     let mut observe = false;
+    let mut ui = Ui::default();
     let mut theme = Theme::new();
     let mut program = env::var_os("CERUNE").unwrap_or_else(|| "cerune".into());
     let (mut w, mut h) = (1280, 850);
     loop {
         #[cfg(target_os = "macos")]
-        let usage = "expected --font file (--display appkit | --replay file) [options] -- args";
+        let usage =
+            "expected --font file (--display appkit | --replay file) [--smooth] [options] -- args";
         #[cfg(target_os = "linux")]
-        let usage = "expected --font file (--display wayland | --display x11 | --replay file) [options] -- args";
+        let usage = "expected --font file (--display wayland | --display x11 | --replay file) [--smooth] [options] -- args";
         #[cfg(windows)]
-        let usage = "expected [--replay file] [--out dir] [--style json] [--settings file] [--observe] [--size WxH] [--program exe] -- args";
+        let usage = "expected [--replay file] [--out dir] [--style json] [--settings file] [--observe] [--smooth] [--size WxH] [--program exe] -- args";
         let option = args.next().ok_or(usage)?;
         match option.to_str() {
             Some("--") => break,
@@ -200,6 +202,7 @@ pub fn main() -> Result<()> {
             Some("--settings") => settings = Some(PathBuf::from(args.next().ok_or("settings")?)),
             Some("--style") => theme = files::theme(&PathBuf::from(args.next().ok_or("style")?))?,
             Some("--observe") => observe = true,
+            Some("--smooth") => ui.smooth = true,
             Some("--size") => {
                 let dim = args.next().ok_or("size")?;
                 let (a, b) = dim
@@ -240,7 +243,7 @@ pub fn main() -> Result<()> {
             .filter(|line| !line.is_empty() && !line.starts_with('#'))
     });
     let mut view = View {
-        ui: Ui::default(),
+        ui,
         fonts,
         theme,
         pixels: vec![],

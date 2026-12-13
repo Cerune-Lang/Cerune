@@ -98,6 +98,7 @@ impl Field {
 }
 #[derive(Default)]
 pub struct Ui {
+    pub smooth: bool,
     pub targets: Vec<Target>,
     pub focus: i32,
     pub pressed: i32,

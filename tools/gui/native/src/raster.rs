@@ -87,6 +87,43 @@ impl<'a> Surface<'a> {
             dx * dx + dy * dy < i64::from(d) * i64::from(d)
         })
     }
+    // Four subpixel tests per pixel with no second frame buffer.
+    // The predicate receives displacements from the shape origin in quarter pixels.
+    fn coverage(
+        &mut self,
+        bounds: Rect,
+        color: u32,
+        origin: (i32, i32),
+        inside: impl Fn(i64, i64) -> bool,
+    ) {
+        let clip = bounds.intersect(self.clip);
+        for y in clip.y..clip.y + clip.h {
+            for x in clip.x..clip.x + clip.w {
+                let dx = 4 * (i64::from(x) - i64::from(origin.0));
+                let dy = 4 * (i64::from(y) - i64::from(origin.1));
+                let count = u32::from(inside(dx - 1, dy - 1))
+                    + u32::from(inside(dx + 1, dy - 1))
+                    + u32::from(inside(dx - 1, dy + 1))
+                    + u32::from(inside(dx + 1, dy + 1));
+                if count > 0 {
+                    let p = &mut self.pixels[y as usize * self.stride + x as usize];
+                    *p = mix(*p, color, (count * self.alpha + 2) / 4);
+                }
+            }
+        }
+    }
+
+    pub fn smooth_circle(&mut self, x: i32, y: i32, r: i32, color: u32) {
+        if r <= 0 {
+            return;
+        }
+        self.coverage(
+            Rect::new(x - r, y - r, 2 * r + 1, 2 * r + 1),
+            color,
+            (x, y),
+            |dx, dy| dx * dx + dy * dy <= (4 * i64::from(r)).pow(2),
+        )
+    }
     pub fn circle(&mut self, x: i32, y: i32, r: i32, color: u32) {
         if r <= 0 {
             return;
@@ -124,7 +161,10 @@ impl<'a> Surface<'a> {
             },
         )
     }
-    pub fn line(&mut self, [x, y, a, b]: [i32; 4], width: i32, color: u32) {
+    pub fn line(&mut self, points: [i32; 4], width: i32, color: u32) {
+        self.stroke(points, width, color, false)
+    }
+    pub fn stroke(&mut self, [x, y, a, b]: [i32; 4], width: i32, color: u32, smooth: bool) {
         let w = (width + 1) / 2;
         let dx = i128::from(a - x);
         let dy = i128::from(b - y);
@@ -132,23 +172,28 @@ impl<'a> Surface<'a> {
         if len == 0 {
             return;
         }
-        self.shape(
-            Rect::new(
-                min(x, a) - w,
-                min(y, b) - w,
-                (a - x).abs() + 2 * w + 1,
-                (b - y).abs() + 2 * w + 1,
-            ),
-            color,
-            |u, v| {
-                let ux = i128::from(u - x);
-                let uy = i128::from(v - y);
+        let bounds = Rect::new(
+            min(x, a) - w,
+            min(y, b) - w,
+            (a - x).abs() + 2 * w + 1,
+            (b - y).abs() + 2 * w + 1,
+        );
+        if smooth {
+            let threshold = (2 * i128::from(width)).pow(2) * len;
+            return self.coverage(bounds, color, (x, y), |u, v| {
+                let (ux, uy) = (i128::from(u), i128::from(v));
                 let along = ux * dx + uy * dy;
-                along >= 0
-                    && along <= len
-                    && 4 * (ux * dy - uy * dx).pow(2) <= i128::from(width).pow(2) * len
-            },
-        )
+                along >= 0 && along <= 4 * len && (ux * dy - uy * dx).pow(2) <= threshold
+            });
+        }
+        self.shape(bounds, color, |u, v| {
+            let ux = i128::from(u - x);
+            let uy = i128::from(v - y);
+            let along = ux * dx + uy * dy;
+            along >= 0
+                && along <= len
+                && 4 * (ux * dy - uy * dx).pow(2) <= i128::from(width).pow(2) * len
+        })
     }
     pub fn glyph(&mut self, g: &Glyph, x: i32, y: i32, color: u32) {
         let r = self.clip.intersect(Rect::new(x, y, g.width, g.height));
@@ -166,6 +211,21 @@ impl<'a> Surface<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quarter_samples_respect_opacity_and_clip() {
+        let mut pixels = [0; 35];
+        let mut s = Surface::new(&mut pixels, 6, 5, 7);
+        s.clip = Rect::new(1, 0, 4, 5);
+        s.alpha = 128;
+        s.stroke([-10, 2, 10, 2], 2, 0xffffff, true);
+        assert_eq!(s.pixels[2 * 7 + 3], 0x808080);
+        assert_eq!(s.pixels[7 + 3], 0x404040);
+        s.smooth_circle(1, 2, 1, 0xff);
+        assert_eq!(s.pixels[2 * 7 + 2], 0x6060a0);
+        for row in pixels.chunks(7) {
+            assert_eq!(row[0] | row[5] | row[6], 0);
+        }
+    }
     #[test]
     fn clipped_shapes_do_not_touch_padding() {
         let mut buf = [0x123456; 72];

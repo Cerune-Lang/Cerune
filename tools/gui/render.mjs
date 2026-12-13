@@ -27,13 +27,22 @@ export function install() {
     window.notify({ ...event, frame: Number(root.dataset.frame) });
   }
   // The root survives draw(). Capture here so a refreshed SVG cannot lose pointerup.
-  let pen;
+  let pen, pendingChange;
   const queue = [];
   function deliver() {
     if (root.ariaBusy === 'true') return;
     while (queue.length) {
       const ev = queue.shift();
       if (root.querySelector('svg[data-pen][data-id="'+ev.target+'"]')) return send(ev);
+    }
+    if (pendingChange) {
+      const {target, label, type, x} = pendingChange;
+      pendingChange = undefined;
+      const control = root.querySelector('input[data-id="'+target+'"]');
+      if (control?.type === type && control.getAttribute('aria-label') === label &&
+          (type === 'checkbox' || x <= Number(control.max))) {
+        send({kind:'change',target,x});
+      }
     }
   }
   function sample(e, kind) {
@@ -144,8 +153,12 @@ export function install() {
           control.max = c;
           control.value = b;
         }
-        control.onchange = () => send({kind:'change', target:a,
-          x:op === 16 ? Number(control.checked) : control.valueAsNumber});
+        control.onchange = () => {
+          // Retain a single desired value through a repaint. Recheck the control on delivery.
+          pendingChange = {target:a, label:text, type:control.type,
+            x:op === 16 ? Number(control.checked) : control.valueAsNumber};
+          deliver();
+        };
         node.append(control, document.createTextNode(text));
       } else if (op === 18) {
         function tick() {
