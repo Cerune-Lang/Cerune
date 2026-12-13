@@ -10,7 +10,6 @@ use crate::{Result, files};
 use cerune_gui::{
     Input, Theme, Ui,
     frame::{Frame, Node},
-    raster::Surface,
 };
 use std::collections::VecDeque;
 #[cfg(windows)]
@@ -25,7 +24,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Losing a diagnostic consumer must not interrupt event delivery.
+macro_rules! trace {
+    ($($arg:tt)*) => {{
+        let _ = writeln!(std::io::stderr().lock(), $($arg)*);
+    }};
+}
+
 struct View {
+    renderer: crate::renderer::Renderer,
+    index: u64,
     ui: Ui,
     fonts: Masks,
     theme: Theme,
@@ -38,25 +46,33 @@ struct View {
     deadline: Option<Instant>,
 }
 impl View {
-    fn paint(&mut self) {
+    fn paint(&mut self) -> Result<()> {
         self.pixels.resize((self.w * self.h) as usize, 0);
-        let mut surface = Surface::new(&mut self.pixels, self.w, self.h, self.w as usize);
-        self.ui.draw(
-            &mut self.frame.root,
-            &self.theme,
-            &mut surface,
-            &mut self.fonts,
-        );
+        self.renderer.render(
+            crate::renderer::Frame {
+                index: self.index,
+                w: self.w,
+                h: self.h,
+                bg: self.frame.root.args[0] as u32,
+                smooth: self.ui.smooth,
+            },
+            &mut self.pixels,
+            |surface| {
+                self.ui
+                    .draw(&mut self.frame.root, &self.theme, surface, &mut self.fonts);
+            },
+        )?;
         self.dirty = true;
+        Ok(())
     }
-    fn input(&mut self, event: Input) -> Option<String> {
+    fn input(&mut self, event: Input) -> Result<Option<String>> {
         let was = self.ui.pointer_phase();
         let hovering = matches!(event, Input::Move(..) | Input::Leave) && self.ui.pressed == 0;
         let wire = self.ui.input(event, self.h);
         if wire.is_none() && (!hovering || was != self.ui.pointer_phase()) {
-            self.paint()
+            self.paint()?
         }
-        wire
+        Ok(wire)
     }
     fn composing(&self) -> bool {
         #[cfg(windows)]
@@ -91,7 +107,7 @@ impl View {
                 }
                 self.w = w;
                 self.h = h;
-                self.paint();
+                self.paint()?;
                 return Ok(Some(format!("R\n{w}\n{h}\n")));
             }
             ("phase", [phase, id]) => {
@@ -166,7 +182,7 @@ impl View {
                 for ch in args.join(" ").chars() {
                     self.ui.input(Input::Char(ch), self.h);
                 }
-                self.paint();
+                self.paint()?;
                 return Ok(None);
             }
             ("click" | "down" | "move" | "up", [id, coords @ ..]) => {
@@ -188,7 +204,7 @@ impl View {
                         if t.op == 20 && t.d >= 2 {
                             return Err("use down and up".into());
                         }
-                        self.input(Input::Down(x, y));
+                        self.input(Input::Down(x, y))?;
                         Input::Up(x, y)
                     }
                     "down" => Input::Down(x, y),
@@ -198,7 +214,7 @@ impl View {
             }
             _ => return Err("invalid replay command".into()),
         };
-        Ok(self.input(event))
+        self.input(event)
     }
 }
 
@@ -215,19 +231,22 @@ pub fn main() -> Result<()> {
     let mut out = None;
     let mut settings = None;
     let mut observe = false;
+    let mut options = crate::renderer::Options::default();
     let mut ui = Ui::default();
     let mut theme = Theme::new();
     let mut program = env::var_os("CERUNE").unwrap_or_else(|| "cerune".into());
     let (mut w, mut h) = (1280, 850);
     loop {
         #[cfg(target_os = "macos")]
-        let usage =
-            "expected --font file (--display appkit | --replay file) [--smooth] [options] -- args";
+        let usage = "expected --font file (--display appkit | --replay file) [--smooth] [--renderer cpu|gpu|compare] [options] -- args";
         #[cfg(target_os = "linux")]
-        let usage = "expected --font file (--display wayland | --display x11 | --replay file) [--smooth] [options] -- args";
+        let usage = "expected --font file (--display wayland | --display x11 | --replay file) [--smooth] [--renderer cpu|gpu|compare] [options] -- args";
         #[cfg(windows)]
-        let usage = "expected [--replay file] [--out dir] [--style json] [--settings file] [--observe] [--smooth] [--size WxH] [--program exe] -- args";
+        let usage = "expected [--replay file] [--out dir] [--style json] [--settings file] [--observe] [--smooth] [--renderer cpu|gpu|compare] [--gpu-api dx12|vulkan] [--size WxH] [--program exe] -- args";
         let option = args.next().ok_or(usage)?;
+        if options.consume(&option, &mut args)? {
+            continue;
+        }
         match option.to_str() {
             Some("--") => break,
             Some("--program") => program = args.next().ok_or("program")?,
@@ -263,6 +282,7 @@ pub fn main() -> Result<()> {
     };
     #[cfg(windows)]
     let fonts = Masks::new()?;
+    let renderer = options.open(observe)?;
     if let Some(dir) = &out {
         if replay.is_none() {
             return Err("--out needs --replay".into());
@@ -275,6 +295,8 @@ pub fn main() -> Result<()> {
             .filter(|line| !line.is_empty() && !line.starts_with('#'))
     });
     let mut view = View {
+        renderer,
+        index: 0,
         ui,
         fonts,
         theme,
@@ -329,14 +351,14 @@ pub fn main() -> Result<()> {
                 #[cfg(windows)]
                 if observe && reported_dpi != window.dpi() {
                     reported_dpi = window.dpi();
-                    eprintln!("frame {index} display dpi {reported_dpi} layout {w}x{h}");
+                    trace!("frame {index} display dpi {reported_dpi} layout {w}x{h}");
                 }
                 if w > 0 && h > 0 && (w.min(8192), h.min(8192)) != (view.w, view.h) {
                     view.w = w.min(8192);
                     view.h = h.min(8192);
                     resize = true;
                     if view.frame.root.op == 100 {
-                        view.paint()
+                        view.paint()?
                     }
                 }
             }
@@ -354,13 +376,14 @@ pub fn main() -> Result<()> {
                         Some(frame) => {
                             index += 1;
                             if observe {
-                                eprintln!("frame {index} commands {}", frame.commands)
+                                trace!("frame {index} commands {}", frame.commands)
                             }
                             if let Some(n) = frame.setting {
                                 wire = Some(files::setting(settings.as_deref(), &n));
                             } else {
+                                view.index = index;
                                 view.frame = frame;
-                                view.paint();
+                                view.paint()?;
                                 view.deadline = view.frame.timer.map(|(_, ms)| {
                                     Instant::now() + Duration::from_millis(ms as u64)
                                 });
@@ -390,13 +413,13 @@ pub fn main() -> Result<()> {
                 if view.ui.pressed == 0
                     && matches!(queue.front(), Some(Input::Move(..) | Input::Leave))
                 {
-                    view.input(queue.pop_front().unwrap());
+                    view.input(queue.pop_front().unwrap())?;
                 }
                 if let Some(script) = &mut script {
                     let Some(line) = script.next() else { break };
                     wire = view.step(line, &out)?;
                 } else if let Some(ev) = queue.pop_front() {
-                    wire = view.input(ev)
+                    wire = view.input(ev)?
                 } else if child.try_wait()?.is_some() {
                     break;
                 } else if view.composing() {
@@ -422,12 +445,12 @@ pub fn main() -> Result<()> {
                         fields.next().unwrap()
                     };
                     if op == "C" {
-                        eprintln!(
+                        trace!(
                             "frame {index} event C target {id} reason {}",
                             fields.next().unwrap()
                         );
                     } else {
-                        eprintln!("frame {index} event {op} target {id}");
+                        trace!("frame {index} event {op} target {id}");
                     }
                 }
                 input.write_all(wire.as_bytes())?;

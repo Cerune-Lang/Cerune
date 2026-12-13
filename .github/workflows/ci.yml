@@ -217,6 +217,7 @@ jobs:
           test -x "$CERUNE_GUI_LINKER"
           test -r "$CERUNE_GUI_TEST_FONT"
           cargo test --locked --manifest-path tools/gui/native/Cargo.toml
+          cargo test --locked --manifest-path tools/gui/native/Cargo.toml --features gpu --bin cerune-gui renderer::
           timeout 45 cargo test --locked --manifest-path tools/gui/native/Cargo.toml --bin cerune-gui weston_releases_presented_buffers -- --ignored
           timeout 45 cargo test --locked --manifest-path tools/gui/native/Cargo.toml --test x11 -- --ignored
       - name: Link and run the C, LLVM and Native TCP clients

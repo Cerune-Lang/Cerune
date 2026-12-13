@@ -2,7 +2,7 @@
 
 [English](gui.en.md) · [実行手順](../../examples/gui/README.md) · [標準モジュール](../../src/standard/gui.ceru)
 
-[押したまま移動する操作と文字選択の試験](gui-interaction.ja.md)
+[押したまま移動する操作と文字選択の試験](gui-interaction.ja.md) · [CPU と GPU の画素比較](gpu-rendering.ja.md)
 
 ## ボタンを2回押すとき
 

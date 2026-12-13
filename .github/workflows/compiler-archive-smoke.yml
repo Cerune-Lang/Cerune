@@ -54,7 +54,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev xkb-data fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev xkb-data fonts-dejavu-core libvulkan1 mesa-vulkan-drivers
       - name: Package and replay Linux and macOS graphics with the extracted compiler
         if: runner.os != 'Windows'
         run: python3 scripts/package-gui-unix.py ${{ matrix.host }} "$RUNNER_TEMP/compiler-archive-smoke/unpacked" "$RUNNER_TEMP/gui-archives"
@@ -71,6 +71,9 @@ jobs:
           path: ${{ runner.temp }}/runtime-input
       - name: Install the offline kit, replay Studio and render Pulse
         run: node scripts/package-kit.cjs ${{ matrix.host }} "${{ runner.temp }}"
+      - name: Compare installed CPU and software Vulkan pixels
+        if: matrix.host == 'x86_64-unknown-linux-gnu'
+        run: node scripts/check-gui-gpu.cjs "${{ runner.temp }}/kit-smoke/full install/gui/cerune-gui" vulkan software /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
       - uses: actions/upload-artifact@v7
         with:
           name: artifacts-kit-${{ matrix.host }}

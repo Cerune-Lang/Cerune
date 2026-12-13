@@ -33,7 +33,7 @@ v0.10.0  Drawing commands → render a scene on CPU and GPU → compare images a
 v0.11.0  Numeric program → emit GPU instructions and run in parallel → compare with CPU results
 ```
 
-First replay [Waves](../../examples/gallery/waves.ceru) at a fixed time and viewpoint. Record command order and color differences. Then compute array elements and trace each source expression to generated instructions, execution order, bytes transferred and numerical error. Keep the original MIR and baseline results during optimization.
+[Waves](../../examples/gallery/waves.ceru) now has a [pixel and timing comparison](gpu-rendering.en.md) across CPU, Vulkan and Direct3D 12 at matching times and viewpoints. Then compute array elements and trace each source expression to generated instructions, execution order, bytes transferred and numerical error. Keep the original MIR and baseline results during optimization.
 
 ## Research that can proceed independently
 

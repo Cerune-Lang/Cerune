@@ -1,0 +1,14 @@
+{
+  "profiling-1.0.18": "LICENSE-profiling-MIT",
+  "spirv-0.4.0+sdk-1.4.341.0": "LICENSE-spirv-Apache",
+  "block2-0.6.2": "LICENSE-objc2-MIT",
+  "dispatch2-0.3.1": "LICENSE-objc2-MIT",
+  "objc2-0.6.5": "LICENSE-objc2-MIT",
+  "objc2-encode-4.1.0": "LICENSE-objc2-MIT",
+  "objc2-core-foundation-0.3.2": "LICENSE-objc2-MIT",
+  "objc2-core-graphics-0.3.2": "LICENSE-objc2-MIT",
+  "objc2-foundation-0.3.2": "LICENSE-objc2-MIT",
+  "objc2-io-surface-0.3.2": "LICENSE-objc2-MIT",
+  "objc2-metal-0.3.2": "LICENSE-objc2-MIT",
+  "objc2-quartz-core-0.3.2": "LICENSE-objc2-MIT"
+}

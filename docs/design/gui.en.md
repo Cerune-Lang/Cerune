@@ -2,7 +2,7 @@
 
 [日本語](gui.ja.md) · [Run the counter](../../examples/gui/README.en.md) · [Module source](../../src/standard/gui.ceru)
 
-[Pointer capture, selection and replay tests](gui-interaction.en.md)
+[Pointer capture, selection and replay tests](gui-interaction.en.md) · [CPU and GPU comparison](gpu-rendering.en.md)
 
 ## Two presses
 
