@@ -472,7 +472,8 @@ print(jobs::start(request).state);
         );
         assert_eq!(
             invoke(&cancel),
-            b"before\nBusy{}\nfalse\ncancelled\nUnknown{}\ncontinued\n"
+            b"before\nBusy{}\nCode{value: 0}\nfalse\nYes{}\ncancelled\nUnknown{}\nCode{value: 7}\ncontinued\n"
         );
+        fs::remove_file(w.0.join("running-child")).unwrap();
     }
 }

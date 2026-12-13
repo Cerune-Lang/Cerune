@@ -150,10 +150,50 @@ impl Config {
         let outcome = request
             .with_request(|req| worker.run(req, available, origin))
             .ok();
-        if worker.is_disabled() {
+        // A cancelled pipe can have an unknown final byte count even after
+        // the OS has reclaimed every handle. The worker is never reused.
+        let retired = worker.task.as_ref().is_some_and(|t| t.cancelled())
+            && outcome.as_ref().is_some_and(cancelled_and_reaped);
+        if worker.is_disabled() && !retired {
             self.disabled
                 .store(true, std::sync::atomic::Ordering::Release);
         }
         outcome
     }
+}
+
+fn cancelled_and_reaped(outcome: &super::Outcome) -> bool {
+    use super::{
+        Cleanup, Code,
+        transfers::{CancelReply, Completion, State},
+    };
+    let Some(snapshot) = outcome.transfers else {
+        return false;
+    };
+    if !matches!(outcome.report.cleanup, Some(Cleanup::Complete { .. }))
+        || outcome
+            .report
+            .failure
+            .is_none_or(|failure| failure.code != Code::ProgressUnknown)
+        || snapshot.protocol_failed
+    {
+        return false;
+    }
+    snapshot
+        .operations
+        .iter()
+        .zip(snapshot.progress)
+        .all(|(operation, progress)| {
+            let Some(op) = operation else {
+                return progress.known;
+            };
+            op.state == State::Terminal
+                && (progress.known
+                    || (op.cancel_requested
+                        && matches!(
+                            op.cancel_reply,
+                            Some(CancelReply::Requested | CancelReply::TooLate)
+                        )
+                        && op.completion == Some(Completion::ProgressUnknown)))
+        })
 }

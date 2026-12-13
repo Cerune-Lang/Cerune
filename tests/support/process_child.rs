@@ -2,6 +2,19 @@
 use std::io::{Read, Write};
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args == ["hold"] {
+        std::fs::write("running-child", b"running").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        return;
+    }
+    if args == ["wait-started"] {
+        let started=std::time::Instant::now();
+        while !std::path::Path::new("running-child").is_file(){
+            assert!(started.elapsed()<std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        return;
+    }
     if args.first().map(String::as_str) == Some("sleep") {
         std::thread::sleep(std::time::Duration::from_secs(20));
         return;

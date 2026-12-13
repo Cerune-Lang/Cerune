@@ -80,10 +80,12 @@ impl Report {
             received: 0,
             stderr: 0,
             timed_out: false,
+            progress_known: None,
             discarded: false,
         }
     }
     fn process_result(&mut self, out: &process::Outcome) {
+        self.progress_known = Some(out.report.progress_known);
         self.sent = out.report.stdin_accepted as u64;
         self.received = out.report.stdout_read as u64;
         self.stderr = out.report.stderr_read as u64;
