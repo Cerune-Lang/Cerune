@@ -21,14 +21,14 @@ v0.9.x は GUI 導入後の安定化期間です。機能追加を含む改善�
 
 | 環境 | いま試せること | 次の確認 |
 | --- | --- | --- |
-| Windows x64 | 公開版のウィンドウ表示と操作再生 | 日本語入力、表示倍率、複数ウィンドウでのフォーカス移動 |
-| Linux x64・WSL 2 | [操作記録から PNG を生成し、Wayland の表示と照合](../../examples/gui/README.md) | X11 で表示、入力、サイズ変更、終了を試す。通常のデスクトップでの操作も記録する |
-| macOS Intel・Apple Silicon | 両方でコンパイラをビルドし、配布版を展開して実行 | GUI の描画と再生を CI に加える。ウィンドウ、IME、Retina は確認した機種と未確認の操作を記録する |
-| ブラウザ | [Bloom](https://cerune.hokutaka.dev/examples/gallery/) を操作し、命令列を読める | 同じ操作で選択位置、タイマー、画面更新の順序を比較する |
+| Windows x64 | 非表示の 2 窓へ確定文字を送り、100〜300% の 5 段階で画素と入力位置を照合 | 日本語 IME の候補選択と、倍率の異なる画面をまたぐ操作 |
+| Linux x64・WSL 2 | [Wayland と X11 の操作を再生](../../examples/gui/README.md)。専用の表示先で Counter の 152,000 画素が PNG と一致 | 通常のデスクトップと WSLg での操作、日本語変換、表示倍率 |
+| macOS Intel・Apple Silicon | 両 CPU の CI で 4 作例を再生。非表示の AppKit ウィンドウでリサイズと確定文字を試験 | 実機での IME、Retina の表示、ウィンドウ間の移動 |
+| ブラウザ | [Bloom](https://cerune.hokutaka.dev/examples/gallery/) の操作と命令列を確認。変換中の選択範囲と再描画・タイマーの順序を試験 | クリップボード、ダイアログ、キーボードでの移動 |
 
-1. まず Linux で**ウィンドウを開きます**。[共通の描画処理](gui.ja.md)で部品の配置と当たり判定を計算し、OS から入力を受け取ります。
-2. **描画時間**を [Waves](../../examples/gallery/waves.ceru) で測ります。[v0.9.0 の計測](../distribution/v0.9.0-readiness.ja.md)では一括送信で Native が速くなり、HIR・MIR・SSA・VM では遅くなりました。[#469](https://github.com/Cerune-Lang/Cerune/issues/469) で整形や配列操作の時間を調べ、直接転送を試す場合も同じ命令列を再生します。
-3. **実用画面と作例**を増やします。Repolarium で差分を検索し、スクロールして表示設定を保存・復元します。2D の変形と画像、3D の奥行きと材質は、連続描画と高精細な静止画で試します。[周辺6例](../../experiments/gui/README.md)では各アプリのデータや処理を使っています。アプリ本体に組み込んだ結果も記録します。
+1. **表示と入力**を[共通の描画処理](gui.ja.md)で試します。Studio で設定を保存して次の起動で復元し、書込みに失敗した後も操作できるかを確かめます。
+2. **描画時間**を [Waves](../../examples/gallery/waves.ceru) で測ります。[v0.9.0](../distribution/v0.9.0-readiness.ja.md) から[短い整数の整形を見直し](waves-measurements.ja.md)、4 実行器の一括送信を 5.4〜8.5% 短縮しました。個別送信のほうが速い原因を [#469](https://github.com/Cerune-Lang/Cerune/issues/469) で追い、直接転送を試す場合も同じ命令列を再生します。
+3. **実用画面と作例**を増やします。[Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/5) で差分を検索し、スクロールして表示設定を保存・復元します。2D のパス・画像・変形、3D の奥行きと材質を連続描画と高精細な静止画で試します。[周辺6例](../../experiments/gui/README.md)で使った機能を各アプリに組み込んだ結果も記録します。
 
 [進捗表](https://github.com/Cerune-Lang/Cerune/issues/472)に PR と試験結果を添え、追加の要望と延期理由も残します。CI、CodeQL、配布物の展開・実行を確認し、重大な問題や試験の失敗を解消してから公開します。
 

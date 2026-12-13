@@ -21,14 +21,14 @@ The v0.9.x series gives the GUI time to mature. We plan to ship these improvemen
 
 | Environment | Available today | Next check |
 | --- | --- | --- |
-| Windows x64 | Released window and replay tools | Test IME input, scaling and focus across windows. |
-| Linux x64 and WSL 2 | [Compare the replay PNG with a Wayland window](../../examples/gui/README.en.md) | Open, interact with, resize and close an X11 window. Record desktop checks as well. |
-| macOS Intel and Apple Silicon | Build the compiler, extract it and run it on both architectures | Add rendering and replay to CI. Document hardware tested and gaps for windows, IME and Retina displays. |
-| Browser | Interact with [Bloom](https://cerune.hokutaka.dev/en/examples/gallery/) and inspect the commands | Compare selection, timers and repaint order for the same gestures. |
+| Windows x64 | Deliver committed text to two hidden windows. Compare input coordinates and pixels at five scales from 100% to 300%. | Pick IME candidates and move between displays at different scales. |
+| Linux x64 and WSL 2 | [Replay Wayland and X11 interactions](../../examples/gui/README.en.md). All 152,000 Counter pixels matched the PNG on isolated displays. | Check desktop sessions, WSLg, Japanese composition and scaling. |
+| macOS Intel and Apple Silicon | Replay four examples on both CPUs in CI. Test resize and committed text in a hidden AppKit window. | Check IME, Retina output and focus changes on hardware. |
+| Browser | Inspect [Bloom](https://cerune.hokutaka.dev/en/examples/gallery/) commands and test selection, redraw and timer order during composition. | Exercise clipboard, dialogs and keyboard navigation. |
 
-1. **Display and input.** Start with interactive Linux windows. Keep layout and hit testing in the [shared renderer](gui.en.md) and receive input through each OS.
-2. **Rendering time.** Use [Waves](../../examples/gallery/waves.ceru). [Measurements in v0.9.0](../distribution/v0.9.0-readiness.en.md) show that batching improved Native time but slowed HIR, MIR, SSA and the VM. [#469](https://github.com/Cerune-Lang/Cerune/issues/469) tracks formatting and array costs. A direct transfer experiment should replay the same commands.
-3. **Applications and examples.** Search and scroll through a diff in Repolarium, save the view and restore it. Exercise 2D transforms and images, 3D depth and materials in animation and high-resolution stills. The [six integration experiments](../../experiments/gui/README.en.md) use data or logic from other projects. Record results when the projects themselves adopt the GUI.
+1. **Display and input.** Exercise the [shared renderer](gui.en.md). Save a setting in Studio, restore it on restart and check that the preview remains usable after a failed write.
+2. **Rendering time.** Measure [Waves](../../examples/gallery/waves.ceru). [Formatting short integers](waves-measurements.en.md) reduced batch time by 5.4–8.5% on four executors compared with [v0.9.0](../distribution/v0.9.0-readiness.en.md). [#469](https://github.com/Cerune-Lang/Cerune/issues/469) tracks why individual commands still win there. Replay the same commands in any direct transfer experiment.
+3. **Applications and examples.** Search and scroll through a diff in [Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/5), save the view and restore it. Exercise 2D paths, transforms and images, 3D depth and materials in animation and high-resolution stills. Record how projects adopt features from the [six integration experiments](../../experiments/gui/README.en.md).
 
 Link PRs and test results in the [tracker](https://github.com/Cerune-Lang/Cerune/issues/472). Keep additions and reasons for deferrals visible. Check CI, CodeQL and the extracted packages. Resolve major issues and failing tests before publication.
 
