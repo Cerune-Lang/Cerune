@@ -1,0 +1,59 @@
+// One local item travels between application-defined destinations.
+// Only the application sees the payload. Zero means no item or no destination.
+import "std:gui" as ui;
+
+pub const IDLE: i64 = 0;
+pub const HELD: i64 = 1;
+pub const DROP: i64 = 2;
+pub const ABORT: i64 = 3;
+pub const REJECTED: i64 = 7;
+
+pub type State {
+    phase: i64 = 0,
+    surface: i64 = 0,
+    item: i64 = 0,
+    destination: i64 = 0,
+    reason: i64 = 0,
+}
+
+pub type Region { id: i64, x: i64, y: i64, width: i64, height: i64 }
+
+// Use canvas coordinates. The last region paints on top. Exclude right and bottom.
+pub fn hit(borrow regions: [Region], x: i64, y: i64) -> i64 {
+    if x < 0 || y < 0 { return 0; }
+    for (mut i: i64 = array_len(regions); i > 0; i = i-1) {
+        r: Region = regions[i-1];
+        if r.id > 0 && r.x >= 0 && r.y >= 0 && x >= r.x && y >= r.y &&
+            x-r.x < r.width && y-r.y < r.height { return r.id; }
+    }
+    return 0;
+}
+
+pub fn cancel(s: State, reason: i64) -> State {
+    if s.phase != HELD { return State {phase: IDLE}; }
+    return State { phase: ABORT, surface: s.surface, item: s.item, reason: reason };
+}
+
+// Pass the item under the press and a currently accepted destination on motion/release.
+// DROP and ABORT describe only the event just consumed.
+pub fn step(s: State, surface: i64, e: ui::Event, item: i64, accepted: i64) -> State {
+    if s.phase == HELD {
+        if surface != s.surface { return cancel(s,ui::TARGET_CHANGED); }
+        if e.id != surface { return s; }
+        if e.kind == ui::CANCEL { return cancel(s,e.x); }
+        if e.kind == ui::RELEASE {
+            if accepted <= 0 { return cancel(s,REJECTED); }
+            return State { phase: DROP, surface: surface, item: s.item, destination: accepted };
+        }
+        if e.kind == ui::DRAG {
+            mut to: i64 = 0;
+            if accepted > 0 { to = accepted; }
+            return State { phase: HELD, surface: surface, item: s.item, destination: to };
+        }
+        return s;
+    }
+    if surface > 0 && e.id == surface && e.kind == ui::PRESS && item > 0 {
+        return State { phase: HELD, surface: surface, item: item };
+    }
+    return State {phase: IDLE};
+}

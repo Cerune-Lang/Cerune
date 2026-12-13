@@ -1,0 +1,50 @@
+# Move the first card over the next one. Cancelling keeps the original order.
+save original
+down 1 50 60
+move 1 270 60
+expect Release over a different card to swap
+key escape
+expect Cancelled with Escape
+up 1 270 60
+expect Cancelled with Escape
+down 1 50 60
+move 1 270 60
+up 1 270 60
+expect Cards swapped
+save swapped
+down 1 50 60
+up 1 208 60
+expect Choose another slot
+down 1 50 60
+up-at 940 300
+expect Released outside
+# Select frames 18..20 in reverse order. Loop includes both endpoints.
+down 1 194 220
+move 1 176 220
+expect 18
+expect 20
+up 1 176 220
+expect Loop updated
+save cut
+click 2
+tick
+expect 19
+tick
+expect 20
+tick
+expect 18
+click 2
+down 1 32 201
+move 1 607 201
+expect 71
+blur
+expect Window lost focus
+save cancelled
+expect 18
+expect 20
+down 1 40 220
+cancel
+expect Pointer capture lost
+down 1 40 220
+tab
+expect Focus moved

@@ -559,3 +559,33 @@ test('cancellation names a delivered press even if its ID was replaced', {timeou
     [1,2,3,5,6,4].map(reason=>[7,reason]));
   assert.ok(!events.some(e=>e.kind==='release'));
 });
+
+test('Cut swaps once, selects backwards, and restores the saved span on Escape', {timeout:60000},async t=>{
+  const app=await launch({executable,args:['run','examples/gallery/cut.ceru']});
+  t.after(async()=>{app.close();await app.done;});
+  const p=app.page;
+  p.setDefaultTimeout(10000);
+  const svg=p.locator('svg');
+  const box=await svg.boundingBox();
+  const move=(x,y)=>p.mouse.move(box.x+x*box.width/640,box.y+y*box.height/294);
+  const numbers=()=>p.locator('.number').allTextContents();
+  const slots=()=>svg.locator('text').allTextContents();
+  await move(50,60); await p.mouse.down(); await move(270,60); await p.mouse.up();
+  await p.getByText('Cards swapped').waitFor();
+  assert.deepEqual(await slots(),['Flower','Moon','Crystal','Loop range']);
+  await move(607,225); await p.mouse.down(); await move(32,225); await p.mouse.up();
+  await p.getByText('Loop updated').waitFor();
+  assert.deepEqual(await numbers(),['0','71','0']);
+  await move(194,225); await p.mouse.down(); await move(176,225);
+  await p.getByText('18',{exact:true}).waitFor();
+  assert.deepEqual(await numbers(),['18','20','0']);
+  await p.mouse.up();
+  await p.getByText('Loop updated').waitFor();
+  assert.deepEqual(await numbers(),['18','20','18']);
+  await move(40,225); await p.mouse.down(); await move(600,225);
+  await p.getByText('Selecting frames').waitFor();
+  await p.keyboard.press('Escape'); await p.mouse.up();
+  await p.getByText('Cancelled with Escape').waitFor();
+  assert.deepEqual(await numbers(),['18','20','18']);
+  assert.deepEqual(await slots(),['Flower','Moon','Crystal','Loop range']);
+});

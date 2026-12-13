@@ -22,6 +22,7 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 | Source | What to try |
 | --- | --- |
+| [Cut](cut.ceru) (v0.9.2 in development) | Swap clips, select a loop and cancel with Escape. [Screen and steps](../../docs/design/gui-interaction.en.md) |
 | [Halo](halo.ceru) (development) | Scrub Timeline to unfold the crystal. Play to animate and Rewind to return to the start. [Animation](images/halo-motion.png) |
 | [Koi](koi.ceru) | Tap to move the ripples. Play animates the pond. Left and Right step through the cycle. [Animation](images/koi-motion.png) |
 | [Bloom](bloom.ceru) | Move Twist to unfurl eight petals made of recursive branches |

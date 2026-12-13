@@ -6,3 +6,22 @@ pub fn ease(frame: i64, start: i64, end: i64) -> i64 {
     t: i64 = (frame - start) * 1000 / (end - start);
     return t * t * (3000 - 2*t) / 1000000;
 }
+
+// Frame intervals include both endpoints. Keep the anchor while crossing it.
+pub type Span { first: i64, last: i64 }
+
+pub fn interval(anchor: i64, cursor: i64) -> Span {
+    if cursor < anchor { return Span {first: cursor, last: anchor}; }
+    return Span {first: anchor, last: cursor};
+}
+
+pub fn frame_at(x: i64, width: i64, count: i64) -> i64 {
+    if width < 1 || width > 1000000 || count < 1 || count > 1000000 || x <= 0 { return 0; }
+    if x >= width { return count-1; }
+    return x*count/width;
+}
+
+pub fn advance(span: Span, frame: i64) -> i64 {
+    if frame < span.first || frame >= span.last { return span.first; }
+    return frame+1;
+}
