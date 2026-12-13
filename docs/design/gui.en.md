@@ -108,7 +108,7 @@ The host accepts a local JSON file with schema `cerune-settings-v1` and a values
 
 [std:draw::batch](../../src/standard/draw_batch.ceru) checks up to 256 discs, segments, facets and opacity changes in order. An empty submission succeeds. Invalid count, opcode, coordinates (±1 million), radius, width, color or opacity returns false before sending the row. A write failure stops with io-v1 at the print site and reports requested and accepted bytes. Accepted bytes remain visible. Formatting requires dynamic array and string storage.
 
-This keeps the same wire stream for Windows and the browser. A future direct connection should first reproduce command order and failure locations in replay. The [offline example](../../examples/gallery/print.ceru) supplies RGB bands of up to 32 rows to a [PNG writer](../../tools/gui/native/src/bin/cerune-print.rs) that checks their lengths.
+[Waves measurements](waves-measurements.en.md) compare first-frame time and peak resident memory on four executors. A future direct connection should first reproduce command order and failure locations in replay. The [offline example](../../examples/gallery/print.ceru) supplies RGB bands of up to 32 rows to a [PNG writer](../../tools/gui/native/src/bin/cerune-print.rs) that checks their lengths.
 
 ## Color and editing
 
