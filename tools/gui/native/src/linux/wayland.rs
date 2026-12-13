@@ -391,10 +391,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 ..
             } => {
                 s.xy = (surface_x.floor() as i32, surface_y.floor() as i32);
-                if s.dragging {
-                    s.points.push(Input::Move(s.xy.0, s.xy.1));
-                }
+                s.points.push(Input::Move(s.xy.0, s.xy.1));
             }
+            Event::Leave { .. } => s.points.push(Input::Leave),
             Event::Button {
                 button: 0x110,
                 state: WEnum::Value(button),

@@ -335,17 +335,17 @@ impl<F: Fonts> View<'_, '_, F> {
                                 36
                             } else if self.ui.pressed == id {
                                 60
+                            } else if self.ui.pointer_phase() == crate::PointerPhase::Hover(id) {
+                                28
                             } else {
                                 8
                             },
                         ),
                     );
                     if n.op == 15 {
-                        let (value, caret, anchor) = self
-                            .ui
-                            .fields
-                            .get(&id)
-                            .map_or(("", 0, 0), |f| (f.text.as_str(), f.caret, f.anchor));
+                        let field = self.ui.fields.entry(id).or_default();
+                        let (value, caret, anchor) =
+                            (field.text.as_str(), field.caret, field.anchor);
                         let mut shown = value;
                         if focus {
                             let mut available = max(1, r.w - 24);
@@ -378,6 +378,17 @@ impl<F: Fonts> View<'_, '_, F> {
                                 0,
                                 accent,
                             );
+                        }
+                        let mut x = r.x + 10;
+                        let start = value.len() - shown.len();
+                        field.stops.clear();
+                        field.stops.push((x, start));
+                        for (offset, ch) in shown.char_indices() {
+                            x += self.fonts.glyph(ch, st.font).width;
+                            if x > r.x + r.w - 10 {
+                                break;
+                            }
+                            field.stops.push((x, start + offset + ch.len_utf8()));
                         }
                         let hint = value.is_empty() && !focus;
                         words(

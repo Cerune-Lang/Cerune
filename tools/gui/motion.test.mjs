@@ -451,3 +451,49 @@ test('a new slider with the same ID cannot inherit a held pointer', {timeout:300
   assert.equal(await p.locator('main').getAttribute('aria-busy'),'false');
   assert.deepEqual(app.snapshot().map(e=>e.kind),['present','change','present']);
 });
+
+test('dragging text keeps the active field until release and then delivers resize', {timeout:30000}, async t=>{
+  const app=await launch({executable,args:['run','examples/gallery/studio.ceru']});
+  t.after(async()=>{app.close();await app.done;});
+  const p = app.page;
+  p.setDefaultTimeout(8000);
+  const field = p.getByRole('searchbox');
+  await field.fill('月🌙光');
+  await field.evaluate(n=>{window.initialField = n;});
+  const b = await field.boundingBox();
+  await p.mouse.move(b.x+3,b.y+b.height/2);
+  await p.mouse.down();
+  await p.mouse.move(b.x+105,b.y+b.height/2,{steps:5});
+  await p.setViewportSize({width:960,height:720});
+  await p.evaluate(()=>new Promise(resolve=>setTimeout(resolve,160)));
+  assert.ok(await field.evaluate(n=>n===window.initialField));
+  await p.mouse.up();
+  await p.waitForFunction(()=>window.initialField.isConnected===false);
+  assert.deepEqual(await field.evaluate(n=>[n.selectionStart,n.selectionEnd]),[0,4]);
+  await p.keyboard.insertText('曇');
+  await field.press('Enter');
+  await p.getByText('曇',{exact:true}).waitFor();
+  assert.ok(!JSON.stringify(app.snapshot()).includes('曇'));
+});
+
+test('a slider holds the next tick until release', {timeout:30000},async t=>{
+  const app=await launch({executable,args:['run','examples/gui/cube.ceru']});
+  t.after(async()=>{app.close();await app.done;});
+  const p=app.page;
+  p.setDefaultTimeout(8000);
+  await p.getByText('Rotate',{exact:true}).click();
+  await p.locator('input[type=checkbox]:checked').first().waitFor();
+  const b = await p.getByRole('slider').boundingBox();
+  await p.mouse.move(b.x+60,b.y+b.height/2);
+  await p.mouse.down();
+  await p.mouse.move(b.x,b.y+b.height/2);
+  await p.getByText('140',{exact:true}).waitFor();
+  const count = () => app.snapshot().filter(e=>e.kind==='tick').length;
+  const before = count();
+  await p.evaluate(()=>new Promise(resolve=>setTimeout(resolve,150)));
+  assert.equal(count(),before);
+  await p.mouse.up();
+  const limit = Date.now()+5000;
+  while (count() === before && Date.now()<limit) await new Promise(resolve=>setTimeout(resolve,20));
+  assert.ok(count()>before);
+});

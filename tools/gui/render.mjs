@@ -8,7 +8,7 @@ export function install() {
     return node;
   };
   let animation, pendingSize, timer, width = innerWidth, height = innerHeight;
-  let held, composing = false;
+  let held, selecting, composing = false;
   root.addEventListener('compositionstart', () => { composing = true; });
   function finishComposition() {
     if (!composing) return;
@@ -18,7 +18,10 @@ export function install() {
   root.addEventListener('compositionend', finishComposition);
   root.addEventListener('focusout', finishComposition);
   root.addEventListener('pointerdown', e => {
-    if (e.isPrimary && e.button === 0 && held === undefined) held = e.pointerId;
+    if (e.isPrimary && e.button === 0 && held === undefined) {
+      held = e.pointerId;
+      if (e.target.type === 'search') selecting = held;
+    }
   });
   function send(event) {
     if (root.ariaBusy === 'true') return;
@@ -55,6 +58,10 @@ export function install() {
   }
   function finish(pointer) {
     if (held === pointer) held = undefined;
+    if (selecting !== undefined && selecting === pointer) {
+      selecting = undefined;
+      requestAnimationFrame(resize);
+    }
     if (pen && pen.pointer === pointer) {
       pen = undefined;
       if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
@@ -109,7 +116,7 @@ export function install() {
     if (e.key === 'Tab' || e.key === 'Escape') finish(held);
   });
   function resize() {
-    if (composing || !pendingSize || root.ariaBusy === 'true') return;
+    if (selecting !== undefined || composing || !pendingSize || root.ariaBusy === 'true') return;
     pendingSize = false;
     send({ kind:'resize', x:innerWidth, y:innerHeight });
   }

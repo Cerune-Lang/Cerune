@@ -2,6 +2,8 @@
 
 [日本語](gui.ja.md) · [Run the counter](../../examples/gui/README.en.md) · [Module source](../../src/standard/gui.ceru)
 
+[Pointer capture, selection and replay tests](gui-interaction.en.md)
+
 ## Two presses
 
 ```text

@@ -39,6 +39,7 @@ fn input(Event { kind, x, y }: Event) -> Option<Input> {
         3 => Input::Up(x, y),
         4 => Input::Wheel(x),
         8 => Input::Blur,
+        9 => Input::Leave,
         5 => match x {
             36 | 76 => Input::Enter,
             48 => Input::Tab(y != 0),

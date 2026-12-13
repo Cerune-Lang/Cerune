@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 typedef struct { int32_t kind, x, y; } CeInput;
-enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText, CeShortcut, CeBlur };
+enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText, CeShortcut, CeBlur, CeLeave };
 
 @interface CeruneView : NSView <NSWindowDelegate> {
     CeInput pending[256];
@@ -11,6 +11,7 @@ enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText, CeShortcut, CeBlur };
 }
 @property(nonatomic, strong) NSImage *frameImage;
 @property(nonatomic) BOOL closed;
+@property(nonatomic, strong) NSTrackingArea *tracking;
 - (size_t)drain:(CeInput *)target;
 @end
 
@@ -46,6 +47,16 @@ enum { CeDown=1, CeDrag, CeUp, CeScroll, CeKey, CeText, CeShortcut, CeBlur };
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     [self enqueue:(CeInput){kind, (int32_t)floor(p.x), (int32_t)floor(self.bounds.size.height - p.y)}];
 }
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (self.tracking) [self removeTrackingArea:self.tracking];
+    self.tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect | NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited
+        owner:self userInfo:nil];
+    [self addTrackingArea:self.tracking];
+}
+- (void)mouseMoved:(NSEvent *)event { [self pointer:event kind:CeDrag]; }
+- (void)mouseExited:(NSEvent *)event { (void)event; [self enqueue:(CeInput){CeLeave,0,0}]; }
 - (void)mouseDown:(NSEvent *)event { [self pointer:event kind:CeDown]; }
 - (void)mouseDragged:(NSEvent *)event { [self pointer:event kind:CeDrag]; }
 - (void)mouseUp:(NSEvent *)event { [self pointer:event kind:CeUp]; }
