@@ -64,6 +64,29 @@ fn linux_checks_replay_and_font_before_starting_the_program() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn no_display_fallback_or_program_start_on_a_connection_error() {
+    let Some(font) = std::env::var_os("CERUNE_GUI_TEST_FONT") else {
+        return;
+    };
+    let temp = tempfile::tempdir().unwrap();
+    for display in ["unknown", "wayland", "x11"] {
+        let out = gui()
+            .args(["--display", display, "--font"])
+            .arg(&font)
+            .env("XDG_RUNTIME_DIR", temp.path())
+            .env("WAYLAND_DISPLAY", temp.path().join("missing-socket"))
+            .arg("--program")
+            .arg("/bin/true")
+            .arg("--")
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{display}");
+        assert!(!out.stderr.is_empty());
+    }
+}
+
 #[test]
 fn replay_the_same_actions_and_compare_the_pixels() {
     let Some(program) = std::env::var_os("CERUNE") else {

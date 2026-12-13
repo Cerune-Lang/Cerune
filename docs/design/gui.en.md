@@ -43,7 +43,9 @@ Click / key → select widget → send event to Cerune → drawing commands → 
 Replay      → select widget → send event to Cerune → drawing commands → PNG
 ```
 
-A [private test server](../../tools/gui/native/tests/wayland.rs) resizes Counter from 320×350 to 400×380, clicks and presses Enter. It compares every pixel against the replay PNG showing a count of 2, then requests closure. Keys use the XKB map sent by the compositor. [#472](https://github.com/Cerune-Lang/Cerune/issues/472) tracks Japanese IME composition and display scaling.
+[`--display x11`](../../tools/gui/native/src/linux/x11.rs) uses 24-bit TrueColor in 32-bit pixels with native byte order. It sends whole rows within the server's request limit and keeps a complete pixmap on the server to repaint exposed areas. The [Xvfb test](../../tools/gui/native/tests/x11.rs) compares every pixel before and after repaint and checks that Cerune receives each action exactly once and in order. Key handling covers the first group of the core map, Shift and Caps Lock for ASCII letters.
+
+A [private Wayland test server](../../tools/gui/native/tests/wayland.rs) resizes Counter from 320×350 to 400×380, clicks and presses Enter. It compares every pixel against the replay PNG showing a count of 2, then requests closure. Keys use the XKB map sent by the compositor. [#472](https://github.com/Cerune-Lang/Cerune/issues/472) tracks Japanese IME composition and display scaling.
 
 Pass `--style FILE.json` to style named groups. For instance `{"menu":{"width":220,"gap":8,"pad":12,"panel":true}}` draws a menu 220 pixels wide. Use `grow` to share spare row width, `font` for text height, `accent` for emphasis and `lightInk` and `darkInk` for integer RGB colors on light and dark backgrounds. Tab and Shift+Tab change focus. The wheel scrolls.
 

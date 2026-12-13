@@ -1,15 +1,15 @@
 #![cfg(target_os = "linux")]
 // A private Wayland server receives only the buffers of the child we launch.
 // The test never connects to a desktop or sends system input.
+mod common;
 use std::{
-    fs::{self, File},
-    io::{BufReader, Write},
+    fs::File,
+    io::Write,
     os::{
         fd::AsFd,
         unix::{fs::FileExt, net::UnixListener},
     },
-    path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -225,10 +225,9 @@ requests!(wl_surface::WlSurface, (), |s, surface, r, _d, _i| {
 
 #[test]
 fn counter_window_matches_replay() {
-    let Some(compiler) = std::env::var_os("CERUNE") else {
+    if std::env::var_os("CERUNE").is_none() {
         return;
     };
-    let font = std::env::var_os("CERUNE_GUI_TEST_FONT").unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let socket = dir.join("test-display");
@@ -240,46 +239,13 @@ fn counter_window_matches_replay() {
     handle.create_global::<Server, wl_shm::WlShm, _>(1, ());
     handle.create_global::<Server, wl_seat::WlSeat, _>(5, ());
     handle.create_global::<Server, xdg_wm_base::XdgWmBase, _>(1, ());
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune-gui"));
-    cmd.current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
-        .env_remove("WAYLAND_SOCKET")
-        .env_remove("DISPLAY")
-        .env("WAYLAND_DISPLAY", &socket)
-        .env("XDG_RUNTIME_DIR", dir)
-        .arg("--font")
-        .arg(font)
-        .arg("--program")
-        .arg(compiler);
-    let run = ["--", "run", "examples/gui/counter.ceru"];
-    let script = dir.join("steps");
-    fs::write(&script, "click 1\nenter\nexpect 2\nsave two\n").unwrap();
-    let out = dir.join("out");
-    let result = Command::new(cmd.get_program())
-        .current_dir(cmd.get_current_dir().unwrap())
-        .args(cmd.get_args())
-        .args(["--size", "400x380", "--replay"])
-        .arg(script)
-        .arg("--out")
-        .arg(&out)
-        .args(run)
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    let mut reader = png::Decoder::new(BufReader::new(File::open(out.join("two.png")).unwrap()))
-        .read_info()
-        .unwrap();
+    let (mut cmd, _, expected) = common::counter(dir, "wayland");
     let mut server = Server {
-        expected: vec![0; 400 * 380 * 3],
+        expected,
         ..Server::default()
     };
-    reader.next_frame(&mut server.expected).unwrap();
     let mut child = cmd
-        .args(["--size", "320x350", "--display", "wayland", "--observe"])
-        .args(run)
+        .env("WAYLAND_DISPLAY", &socket)
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
@@ -302,6 +268,5 @@ fn counter_window_matches_replay() {
         result.status.success() && server.pong && server.cursor && server.matched,
         "{trace}"
     );
-    assert_eq!(trace.matches("event A target 1").count(), 2, "{trace}");
-    assert_eq!(trace.matches("event R target 0").count(), 1, "{trace}");
+    common::check_trace(&trace);
 }

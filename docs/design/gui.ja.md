@@ -43,7 +43,9 @@ return     ← next_event ←───────────── ウィン�
 操作記録        → 部品を選ぶ → Cerune にイベントを渡す → 描画命令 → PNG
 ```
 
-[専用のテストサーバー](../../tools/gui/native/tests/wayland.rs)は Counter を 320×350 から 400×380 に変更し、クリックと Enter を送ります。表示値が 2 のときの全画素を再生した PNG と照合し、終了を要求します。キーの解釈には表示先から受け取った XKB の配列を使います。日本語 IME の変換と表示倍率の変更は [#472](https://github.com/Cerune-Lang/Cerune/issues/472) で追跡します。
+[`--display x11`](../../tools/gui/native/src/linux/x11.rs) は 24 ビットの TrueColor を 1 画素 32 ビット、CPU と同じバイト順で扱います。X11 サーバーが一度に受け取れる行数ずつ画素を送り、完成した画面をサーバー側に保存します。隠れていた部分の再表示にはこの画面を使います。[Xvfb の試験](../../tools/gui/native/tests/x11.rs)では、再表示の前後に全画素を照合し、Cerune に届いた操作が同じ順序で各 1 回だったことを確認します。キー入力は標準配列の先頭のグループと Shift、英字の Caps Lock を扱います。
+
+[Wayland のテストサーバー](../../tools/gui/native/tests/wayland.rs)は Counter を 320×350 から 400×380 に変更し、クリックと Enter を送ります。表示値が 2 のときの全画素を再生した PNG と照合し、終了を要求します。キーの解釈には表示先から受け取った XKB の配列を使います。日本語 IME の変換と表示倍率の変更は [#472](https://github.com/Cerune-Lang/Cerune/issues/472) で追跡します。
 
 `--style FILE.json` でグループ名ごとに指定できます。例えば `{"menu":{"width":220,"gap":8,"pad":12,"panel":true}}` は幅220のメニューを描きます。`grow` で行の余白を配り、`font` で文字の高さを指定します。`accent` は強調色、`lightInk` と `darkInk` は背景の明暗に合わせて使う RGB 整数です。Tab と Shift+Tab で選択し、ホイールでスクロールします。
 
