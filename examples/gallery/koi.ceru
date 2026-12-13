@@ -1,0 +1,113 @@
+import "std:draw" as d;
+import "std:gui" as ui;
+
+// Each digit names one color. Mirror the rows for a fish swimming left.
+fn koi(center: d::Point, zoom: i64, reverse: bool, phase: i64) -> void {
+    rows: [string; 11] = [
+        "0000000000000220000000",
+        "0000000000002110000000",
+        "0110000011111211111000",
+        "0211000111224112211100",
+        "0012201122444112221510",
+        "0001211144211114421111",
+        "0012201124411122411510",
+        "0211000112211111411100",
+        "0110000011111211111000",
+        "0000000000002110000000",
+        "0000000000000220000000"
+    ];
+    mut fish: [u8] = array_repeat::<u8>(0u8,22*13);
+    for (mut j: i64 = 0; j < 11; j = j+1) {
+        for (mut i: i64 = 0; i < 22; i = i+1) {
+            mut x: i64 = i;
+            if reverse { x = 21-i; }
+            mut y: i64 = j+1;
+            if i < 6 && phase%8 < 3 { y = j; }
+            if i < 6 && phase%8 >= 4 && phase%8 < 7 { y = j+2; }
+            fish[y*22+x] = rows[j][i]-48u8;
+        }
+    }
+    mut paint: i64 = d::rgb(255,118,76);
+    mut scale: i64 = d::rgb(224,62,58);
+    if reverse { paint = d::rgb(255,209,88); scale = d::rgb(255,152,69); }
+    palette: [i64;6] = [-1,d::rgb(255,248,222),paint,0,scale,d::rgb(24,36,65)];
+    shade: [i64;6] = [-1,665401,665401,0,665401,665401];
+    a: d::Point = d::point(center.x-11*zoom,center.y-6*zoom);
+    d::opacity(28);
+    if !d::indexed_image(d::point(a.x+4,a.y+9),22,13,zoom,borrow fish,borrow shade) { return; }
+    d::opacity(100);
+    if !d::indexed_image(a,22,13,zoom,borrow fish,borrow palette) { return; }
+}
+
+// Sample a transformed circle. Scale y first to put the ripple on the water.
+fn ripple(origin: d::Point, radius: i64, strength: i64) -> void {
+    map: d::Map = d::compose(d::translate(origin.x,origin.y),d::scale(1000,410));
+    mut ring: [d::Point] = array_repeat::<d::Point>(origin,36);
+    for (mut i: i64 = 0; i < 36; i = i+1) {
+        p: d::Point = d::apply(d::rotate(2*i),d::point(radius,0));
+        ring[i] = d::apply(map,p);
+    }
+    d::opacity(strength);
+    if !d::path(borrow ring,true,2,d::rgb(184,250,255)) { return; }
+    d::opacity(100);
+}
+
+fn lotus(x: i64, y: i64, r: i64) -> void {
+    d::circle(x+3,y+7,r,d::rgb(13,63,89));
+    d::circle(x,y,r,d::rgb(40,166,157));
+    d::circle(x-2,y-3,r-4,d::rgb(51,185,163));
+    for (mut i: i64 = 0; i < 8; i = i+1) {
+        petal: d::Point = d::apply(d::rotate(i*9),d::point(r/3,0));
+        d::circle(x+petal.x,y+petal.y,r/4,d::rgb(255,186,194));
+        d::circle(x+petal.x,y+petal.y-2,r/5,d::rgb(255,231,218));
+    }
+    d::circle(x,y,r/5,d::rgb(255,184,78));
+}
+
+fn main() -> void {
+    mut phase: i64 = 0;
+    mut play: bool = false;
+    mut center: d::Point = d::point(340,190);
+    while true {
+        d::begin("Koi",d::rgb(236,248,248),d::rgb(18,57,80),d::rgb(18,121,145));
+        d::key_canvas(1,640,420,"Touch the water to move the ripples. Left and right step through the animation.");
+        for (mut i: i64 = 0; i < 84; i = i+1) {
+            d::rect(0,5*i,640,5,d::mix(d::rgb(19,51,100),d::rgb(28,158,176),i));
+        }
+        for (mut i: i64 = 0; i < 105; i = i+1) {
+            d::opacity(12+(i*13+phase*4)%36);
+            d::rounded(10+(i*i*31+23*i)%586,12+i*59%393,6+i*17%33,2+i%3,2,d::rgb(189,246,255));
+        }
+        d::opacity(100);
+        a: d::Point = d::apply(d::rotate(phase),d::point(135,0));
+        b: d::Point = d::apply(d::rotate(phase*2),d::point(40,0));
+        koi(d::point(277+b.y,128+a.y/3),6,false,phase);
+        koi(d::point(390-b.y,277-a.y/4),5,true,phase+3);
+        koi(d::point(143+a.y/4,245+b.x/2),3,false,phase+5);
+        for (mut i: i64 = 0; i < 3; i = i+1) {
+            radius: i64 = (phase*4+48*i)%144;
+            ripple(center,4+radius,66-radius*65/144);
+        }
+        lotus(64,68,40);
+        lotus(133,42,22);
+        lotus(557,333,52);
+        lotus(600,268,23);
+        lotus(474,388,21);
+        d::end();
+        ui::row("tools");
+        ui::checkbox(2,"Play",play);
+        ui::button(3,"Step");
+        ui::label("Frame");
+        ui::number(phase);
+        ui::end();
+        ui::label("Touch the water to move the ripples.");
+        if play { ui::after(4,80); }
+        d::present();
+        e: ui::Event = ui::next_event();
+        if e.kind == ui::INVALID || e.kind == ui::CLOSE { return; }
+        if e.kind == ui::POINTER { center = d::point(e.x,e.y); }
+        if e.id == 2 { play = e.x == 1; }
+        if e.id == 3 || e.kind == ui::TICK || (e.kind == ui::KEY && e.x == ui::RIGHT) { phase = (phase+1)%72; }
+        if e.kind == ui::KEY && e.x == ui::LEFT { phase = (phase+71)%72; }
+    }
+}

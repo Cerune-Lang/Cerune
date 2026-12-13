@@ -96,6 +96,7 @@ fn replay_the_same_actions_and_compare_the_pixels() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let temp = tempfile::tempdir().unwrap();
     for (source, size, images) in [
+        ("koi", "680x620", &["koi"][..]),
         ("studio", "680x620", &["studio", "night"][..]),
         ("cube", "520x540", &["prism", "wire", "reset"][..]),
         ("ink", "520x590", &["ink", "single"][..]),
@@ -108,7 +109,11 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         } else {
             std::env::var_os("CERUNE_GUI_LINKER")
         };
-        let folder = if source == "studio" { "gallery" } else { "gui" };
+        let folder = if matches!(source, "studio" | "koi") {
+            "gallery"
+        } else {
+            "gui"
+        };
         let source_path = format!("examples/{folder}/{source}.ceru");
         let mut routes = vec![
             ("run", &[][..]),
