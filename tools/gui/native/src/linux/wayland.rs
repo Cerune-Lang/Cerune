@@ -2,7 +2,6 @@
 use crate::Result;
 use cerune_gui::Input;
 use std::{
-    ffi::OsStr,
     fs::File,
     io::ErrorKind,
     os::{fd::AsFd, unix::fs::FileExt},
@@ -124,10 +123,7 @@ fn nonblocking<T>(value: std::result::Result<T, WaylandError>) -> Result<()> {
 }
 
 impl Window {
-    pub fn new(kind: &OsStr, w: i32, h: i32) -> Result<Self> {
-        if kind != "wayland" {
-            return Err("expected --display wayland".into());
-        }
+    pub fn new(w: i32, h: i32) -> Result<Self> {
         Self::connect(Connection::connect_to_env()?, w, h)
     }
 

@@ -39,7 +39,7 @@ tools/gui/native/target/debug/cerune-gui --display wayland --font "$CERUNE_GUI_T
   --size 400x380 --observe -- run examples/gui/counter.ceru
 ```
 
-Click **Add one**, then press Enter. The count reaches 2. Resize the window and look for `event R target 0` in the terminal. Select **Close** to exit. Interactive display on WSL 2 needs a Wayland server such as WSLg.
+Click **Add one**, then press Enter. The count reaches 2. Resize the window and look for `event R target 0` in the terminal. Select **Close** to exit. For X11, change `--display wayland` to `--display x11`. Interactive display on WSL 2 requires a display server such as WSLg.
 
 ## Draw directly on Windows
 
