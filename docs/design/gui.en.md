@@ -55,6 +55,15 @@ Pass `--style FILE.json` to style named groups. For instance `{"menu":{"width":2
 
 ## Drawing
 
+[Koi](../../examples/gallery/koi.ceru) draws ripples and scales with these commands.
+
+| Call in `std:draw` | Order on gui-v1 |
+| --- | --- |
+| `path(borrow points, closed, width, color)` | Lines (23) join 2–4,096 points in order. A closed path adds a line from the last point to the first. |
+| `indexed_image(origin, width, height, zoom, borrow pixels, borrow palette)` | Read up to 4,096 pixels row by row from the top left. Each run of the same color becomes one rectangle (21). A u8 index selects one of 1–256 palette entries. A value of −1 leaves the background visible. |
+
+Both calls validate coordinates, dimensions and colors before sending any commands. Invalid arguments return `false` and success returns `true`. Each frame can contain 16,384 commands including controls. Native `--smooth` samples circles and lines at four offsets (±¼ pixel on each axis) and blends the color in proportion to the number of samples inside. Use the same setting when comparing replays.
+
 Pass a title and background, foreground and accent colors to `begin`. Use `rgb(r, g, b)` to construct colors. Close each group and canvas with `end()`.
 
 | Call | Effect |

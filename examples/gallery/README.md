@@ -20,6 +20,7 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 | ソース | 操作と見どころ |
 | --- | --- |
+| [Koi](koi.ceru)（開発版） | 水面を押して波紋を移動。Play で泳ぎ、左右キーで1画面ずつ進む・戻る。[動画](images/koi-motion.png) |
 | [Bloom](bloom.ceru) | Twist で枝の角度を変えると、再帰で描く8枚の花弁がほどける |
 | [Tides](tides.ceru) | Play を押して上下にドラッグ。三次ベジェ曲線を5,184粒が流れる |
 | [Solstice](solstice.ceru) | 環の傾きを変え、惑星を選択して左右キーで光源を回す |
@@ -32,6 +33,26 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 <img src="images/solstice.png" width="47%" alt="動く光源"> <img src="images/waves.png" width="47%" alt="波面と断面">
 
 <img src="images/skip.png" width="47%" alt="光を打ち返すゲーム"> <img src="images/night.png" width="47%" alt="夜のグラフ">
+
+### Koi · 水面を動かす（開発版）
+
+[![錦鯉と睡蓮。静止画を選ぶと動画を2回再生](images/koi.png)](images/koi-motion.png)
+
+魚の模様は数字で描き、尾の列を上下にずらします。水紋は36個の点を回転・縮小して結んだ楕円です。[描画の手順](../../docs/design/gui.ja.md#描画)と[操作記録](koi.txt)を見比べてみてください。
+
+Windows x64 のリポジトリ直下で開発版をビルドします。Chrome と Node.js 22 以降を使います。結果は表示されたフォルダに残ります。
+
+```powershell
+cargo build --locked --profile dist --bin cerune
+cargo build --locked --manifest-path tools/gui/native/Cargo.toml --release
+$env:CERUNE = (Resolve-Path target/dist/cerune.exe).Path
+$env:CERUNE_GUI_LINKER = (Get-Command clang.exe).Source
+npm ci --prefix tools/gui --ignore-scripts
+node tools/gui/gallery.mjs --only=koi --animate --measure --measure-browser
+```
+
+- Native で初期画面、Play、36回の更新を待ち時間なしで再生しました。起動と終了を含む5回の中央値は通常 1,018 ms、円と線を滑らかにする `--smooth` で 1,027 ms でした。各1回の予行後に順序を入れ替えて測定し、両方とも約 1.0〜1.1 秒でした。
+- 同じ実行ファイルをヘッドレス Chrome につなぎ、80 ms のタイマーで36回更新しました。画面の要素を置き換えた間隔は最短 120.0 ms、中央値 124.4 ms、最長 141.2 ms です。待ち時間に次の画面の計算・転送・表示準備が加わります。動画では72画面から1枚おきに選び、160 ms ずつ表示します。
 
 ## 静止画を作る
 

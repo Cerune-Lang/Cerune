@@ -193,7 +193,7 @@ fn words(s: &mut Surface, f: &mut impl Fonts, r: Rect, value: &str, px: i32, col
     s.clip = old;
 }
 
-fn canvas(s: &mut Surface, f: &mut impl Fonts, n: &Node, r: Rect) {
+fn canvas(s: &mut Surface, f: &mut impl Fonts, n: &Node, r: Rect, smooth: bool) {
     let old = s.clip;
     s.clip = s.clip.intersect(r);
     let scale = |a: i32| {
@@ -205,12 +205,18 @@ fn canvas(s: &mut Surface, f: &mut impl Fonts, n: &Node, r: Rect) {
         let ink = color as u32;
         match item.op {
             21 | 26 => s.rect(
-                Rect::new(x, y, scale(c), scale(d)),
+                Rect::new(x, y, scale(a + c) - scale(a), scale(b + d) - scale(b)),
                 if item.op == 26 { scale(e) } else { 0 },
                 ink,
             ),
+            22 if smooth => s.smooth_circle(x, y, scale(c), ink),
             22 => s.circle(x, y, scale(c), ink),
-            23 => s.line([x, y, r.x + scale(c), r.y + scale(d)], scale(e).max(1), ink),
+            23 => s.stroke(
+                [x, y, r.x + scale(c), r.y + scale(d)],
+                scale(e).max(1),
+                ink,
+                smooth,
+            ),
             24 => s.triangle(
                 [
                     x,
@@ -393,7 +399,7 @@ impl<F: Fonts> View<'_, '_, F> {
                     s.rect(Rect::new(r.x + 10, r.y + r.h - 15, dx, 6), 3, accent);
                     s.circle(r.x + 10 + dx, r.y + r.h - 12, 9, accent);
                 }
-                20 => canvas(s, self.fonts, n, r),
+                20 => canvas(s, self.fonts, n, r, self.ui.smooth),
                 _ => {}
             }
         }
@@ -440,5 +446,48 @@ impl Ui {
                 mix(bg as u32, fg as u32, 110),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neighboring_image_runs_meet_when_scaled_down() {
+        struct NoText;
+        impl Fonts for NoText {
+            fn glyph(&mut self, _: char, _: i32) -> &Glyph {
+                unreachable!()
+            }
+        }
+        let mut layer = Node {
+            args: [1, 6, 6, 0, 0, 0, 0],
+            ..Node::default()
+        };
+        for row in 0..2 {
+            for col in 0..2 {
+                layer.children.push(Node {
+                    op: 21,
+                    args: [3 * col, 3 * row, 3, 3, 0, 0, 1 + col + 2 * row],
+                    ..Node::default()
+                });
+            }
+        }
+        let mut pixels = [0; 25];
+        let mut surface = Surface::new(&mut pixels, 5, 5, 5);
+        canvas(
+            &mut surface,
+            &mut NoText,
+            &layer,
+            Rect::new(0, 0, 5, 5),
+            true,
+        );
+        assert_eq!(
+            pixels,
+            [
+                1, 1, 2, 2, 2, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 3, 3, 4, 4, 4, 3, 3, 4, 4, 4
+            ]
+        );
     }
 }

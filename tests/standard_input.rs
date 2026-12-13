@@ -678,3 +678,34 @@ fn gui_batches_preserve_wire_order_and_reject_invalid_rows_atomically() {
         }
     }
 }
+
+#[test]
+fn paths_and_indexed_images_validate_before_sending_and_preserve_rows() {
+    let source = r#"import "std:draw" as d;
+        p: d::Point = d::point(1,2);
+        q: d::Point = d::point(5,6);
+        points: [d::Point;3] = [p,q,d::point(2,4)];
+        bad: [d::Point;3] = [p,q,d::point(1000001,4)];
+        pixels: [u8;6] = [0u8,1u8,2u8,2u8,1u8,1u8];
+        ink: [i64;3] = [-1,42,42];
+        print(d::path(borrow bad,true,2,3));
+        print(d::indexed_image(p,3,2,2,borrow pixels,borrow ink[0..2]));
+        print(d::indexed_image(p,9223372036854775807,2,2,borrow pixels,borrow ink));
+        print(d::indexed_image(p,3,2,2,borrow pixels,borrow ink));
+        print(d::path(borrow points,true,2,3));"#;
+    let hir = modules::from_source(source).unwrap().to_ir().unwrap();
+    for route in 0..4 {
+        let (mut input, mut output, _) = connections(b"", None, false, 0, false);
+        execute(route, &hir, &mut input, &mut output).unwrap();
+        let bytes = output.into_inner().bytes;
+        assert_eq!(
+            std::str::from_utf8(&bytes).unwrap(),
+            concat!(
+                "false\nfalse\nfalse\n",
+                "[21, 3, 2, 4, 2, 0, 0, 42, 0]\n\n[21, 1, 4, 6, 2, 0, 0, 42, 0]\n\ntrue\n",
+                "[23, 1, 2, 5, 6, 2, 0, 3, 0]\n\n[23, 5, 6, 2, 4, 2, 0, 3, 0]\n\n",
+                "[23, 2, 4, 1, 2, 2, 0, 3, 0]\n\ntrue\n"
+            )
+        );
+    }
+}

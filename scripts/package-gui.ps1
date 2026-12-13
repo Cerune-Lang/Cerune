@@ -58,10 +58,12 @@ foreach ($file in 'studio.png','night.png') {
 if ($LASTEXITCODE) { throw 'Offline renderer build failed' }
 & "$extracted/cerune-print.exe" "$root/renderer/program.exe" 96 54 2 0 "$root/planet.png"
 if ($LASTEXITCODE) { throw 'Offscreen rendering failed' }
-foreach ($item in 'waves','bloom','solstice','tides','skip') {
+foreach ($item in 'waves','bloom','solstice','tides','skip','koi') {
+    $paint = @()
+    if ($item -eq 'koi') { $paint = @('--smooth') }
     & $Compiler build native "$extracted/gallery/$item.ceru" --target $target --linker (Get-Command clang.exe).Source -o "$root/$item"
     if ($LASTEXITCODE) { throw "Gallery build failed for $item" }
-    & $hostExe --replay "$extracted/gallery/$item.txt" --size 680x620 --out "$root/$item/frames" --program "$root/$item/program.exe" '--'
+    & $hostExe @paint --replay "$extracted/gallery/$item.txt" --size 680x620 --out "$root/$item/frames" --program "$root/$item/program.exe" '--'
     if ($LASTEXITCODE) { throw "Gallery replay failed for $item" }
 }
 Write-Output "$name $hash"
@@ -74,6 +76,12 @@ if ($LASTEXITCODE) { throw 'C compilation failed' }
 & "$extracted/cerune-print.exe" "$root/image.exe" 96 54 2 0 "$root/preview.png"
 if ($LASTEXITCODE -or (Get-FileHash "$root/planet.png").Hash -ne (Get-FileHash "$root/preview.png").Hash) {
     throw 'C and Native disagree on the reference image'
+}
+& "$extracted/cerune-print.exe" "$root/renderer/program.exe" 96 54 2 2 "$root/rings.png"
+if ($LASTEXITCODE) { throw 'Native ring rendering failed' }
+& "$extracted/cerune-print.exe" "$root/image.exe" 96 54 2 3 "$root/reversed.png"
+if ($LASTEXITCODE -or (Get-FileHash "$root/rings.png").Hash -ne (Get-FileHash "$root/reversed.png").Hash) {
+    throw 'C and Native disagree at the ring crossings'
 }
 foreach ($scene in 0,1) {
     $w,$h,$image = if ($scene -eq 0) { 7680,4320,'cerune-planet-8k.png' } else { 3840,2160,'cerune-julia-4k.png' }

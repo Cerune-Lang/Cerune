@@ -1,0 +1,13 @@
+click 1 345 198
+key left
+expect 71
+key right
+expect 0
+click 3
+click 2
+tick
+tick
+tick
+click 2
+expect 4
+save koi

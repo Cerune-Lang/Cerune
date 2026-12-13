@@ -142,3 +142,46 @@ pub fn cubic(a: Point, b: Point, c: Point, d: Point, i: i64, n: i64) -> Point {
         (k*k*k*a.x + 3*k*k*i*b.x + 3*k*i*i*c.x + i*i*i*d.x) / (n*n*n),
         (k*k*k*a.y + 3*k*k*i*b.y + 3*k*i*i*c.y + i*i*i*d.y) / (n*n*n));
 }
+
+// The full path is checked before the first line is emitted.
+pub fn path(borrow points: [Point], closed: bool, width: i64, color: i64) -> bool {
+    n: i64 = array_len(points);
+    if n < 2 || n > 4096 || width < 1 || width > 1000000 || color < 0 || color > 16777215 { return false; }
+    for (mut i: i64 = 0; i < n; i = i+1) {
+        p: Point = points[i];
+        if p.x < -1000000 || p.x > 1000000 || p.y < -1000000 || p.y > 1000000 { return false; }
+    }
+    for (mut i: i64 = 1; i < n; i = i+1) { stroke(points[i-1],points[i],width,color); }
+    if closed { stroke(points[n-1],points[0],width,color); }
+    return true;
+}
+
+// Top-left origin, row-major indices. A palette entry of -1 leaves the pixel clear.
+// Consecutive cells of the same color share a rectangle within each row.
+pub fn indexed_image(origin: Point, width: i64, height: i64, zoom: i64,
+    borrow pixels: [u8], borrow palette: [i64]) -> bool {
+    n: i64 = array_len(pixels);
+    colors: i64 = array_len(palette);
+    if n > 4096 || width < 1 || width > n || height < 1 || height > n ||
+        width*height != n || colors < 1 || colors > 256 || zoom < 1 || zoom > 1000000 { return false; }
+    if origin.x < -1000000 || origin.y < -1000000 ||
+        origin.x > 1000000-width*zoom || origin.y > 1000000-height*zoom ||
+        width*zoom > 1000000 { return false; }
+    for (mut i: i64 = 0; i < colors; i = i+1) {
+        if palette[i] < -1 || palette[i] > 16777215 { return false; }
+    }
+    for (mut i: i64 = 0; i < n; i = i+1) {
+        if i64(pixels[i]) >= colors { return false; }
+    }
+    for (mut y: i64 = 0; y < height; y = y+1) {
+        mut x: i64 = 0;
+        while x < width {
+            start: i64 = x;
+            color: i64 = palette[i64(pixels[y*width+x])];
+            x = x+1;
+            while x < width && palette[i64(pixels[y*width+x])] == color { x = x+1; }
+            if color >= 0 { rect(origin.x+start*zoom,origin.y+y*zoom,(x-start)*zoom,zoom,color); }
+        }
+    }
+    return true;
+}

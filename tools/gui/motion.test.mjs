@@ -46,6 +46,27 @@ test('scripted motion, directional keys and widgets agree across executors',asyn
 
 });
 
+test('Koi wraps the frame counter, moves the ripples and runs on a timer', {timeout:60000}, async t=>{
+  const app = await launch({executable,args:['run','examples/gallery/koi.ceru']});
+  t.after(async()=>{ app.close(); await app.done; });
+  const p = app.page;
+  p.setDefaultTimeout(20000);
+  const water = p.locator('svg');
+  await water.press('ArrowLeft');
+  await p.getByText('71',{exact:true}).waitFor();
+  await p.getByText('Step',{exact:true}).click();
+  await p.getByText('0',{exact:true}).waitFor();
+  // Both inputs occur in the same turn so the pond cannot redraw between them.
+  await water.evaluate(svg=>{
+    const box = svg.getBoundingClientRect();
+    svg.dispatchEvent(new MouseEvent('click',{clientX:box.x+87,clientY:box.y+52,bubbles:true}));
+    document.querySelector('input[type=checkbox]').click();
+  });
+  await p.getByText('2',{exact:true}).waitFor();
+  const events = app.snapshot().map(e=>e.kind).filter(k=>['pointer','change','tick'].includes(k));
+  assert.deepEqual(events.slice(0,4),['pointer','change','tick','tick']);
+});
+
 test('animation ends after four ticks in the browser', {timeout:45000}, async t=>{
   const app = await launch({executable,args:['run',file,'--','preview']});
   t.after(app.close);

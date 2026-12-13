@@ -20,6 +20,7 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 | Source | What to try |
 | --- | --- |
+| [Koi](koi.ceru) (development version) | Tap to move the ripples. Play animates the pond. Left and Right step through the cycle. [Animation](images/koi-motion.png) |
 | [Bloom](bloom.ceru) | Move Twist to unfurl eight petals made of recursive branches |
 | [Tides](tides.ceru) | Select Play and drag vertically to steer 5,184 particles on cubic Bézier curves |
 | [Solstice](solstice.ceru) | Tilt the rings, select the planet and turn the light with Left and Right |
@@ -32,6 +33,26 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 <img src="images/solstice.png" width="47%" alt="Moving light"> <img src="images/waves.png" width="47%" alt="Wave and section">
 
 <img src="images/skip.png" width="47%" alt="Paddle game"> <img src="images/night.png" width="47%" alt="Chart at night">
+
+### Koi · animate a pond (development version)
+
+[![Three koi and water lilies. Open the still to play the animation twice](images/koi.png)](images/koi-motion.png)
+
+Digits select the colors on each fish. Shifting just the tail columns makes them swim. Each ripple joins 36 rotated and scaled points. Compare the [drawing steps](../../docs/design/gui.en.md#drawing) with the [recorded actions](koi.txt).
+
+Build from the repository root on Windows x64 with Chrome and Node.js 22 or later. The script prints the output directory.
+
+```powershell
+cargo build --locked --profile dist --bin cerune
+cargo build --locked --manifest-path tools/gui/native/Cargo.toml --release
+$env:CERUNE = (Resolve-Path target/dist/cerune.exe).Path
+$env:CERUNE_GUI_LINKER = (Get-Command clang.exe).Source
+npm ci --prefix tools/gui --ignore-scripts
+node tools/gui/gallery.mjs --only=koi --animate --measure --measure-browser
+```
+
+- Native replay covered startup, the first frame, Play, 36 updates without timer waits and shutdown. After one warmup per mode, five alternating runs gave medians of 1,018 ms by default and 1,027 ms with `--smooth` for circles and lines. Both took about 1.0–1.1 seconds.
+- With the same program and an 80 ms timer, 36 intervals between DOM replacements in headless Chrome ranged from 120.0 to 141.2 ms with a median of 124.4 ms. Computing, transferring and preparing the next frame add to the wait. The animation shows every other frame of the 72-frame cycle for 160 ms each.
 
 ## Make a print
 
