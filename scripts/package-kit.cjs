@@ -79,6 +79,18 @@ reject(setup, ['install', minimal, '--without-gui', '--without-gui']);
 run(setup, ['install', minimal, '--without-gui', '--without-process-runtime']);
 assert(!fs.existsSync(path.join(minimal, 'gui')) && !fs.existsSync(path.join(minimal, 'process-runtime')));
 assert(run(path.join(minimal, compiler), ['doctor']).includes('gui: not installed'));
+// Each route receives its own loopback peer. The fixture verifies both directions.
+const network = path.join(__dirname, '..', 'examples', 'network');
+const dialog = run(installed, ['project', 'test', '--manifest', path.join(network, 'Cerune.toml'),
+    '--tests', path.join(network, 'Cerune.test.toml'), '--allow-read', network]);
+const rows = dialog.split(/\r?\n/);
+for (const [test, entry] of [['dialog','echo.ceru'],['background','async_echo.ceru']]) {
+    for (const route of ['hir', 'mir', 'ssa', 'vm']) {
+        assert(rows.includes(['PASS', test, entry, route].join('\t')), dialog);
+    }
+}
+console.log('TCP: sync and asynchronous replies matched on HIR, MIR, SSA and VM');
+
 const gallery = path.join(full, 'gui', 'gallery');
 const font = process.platform === 'darwin' ? '/System/Library/Fonts/Supplemental/Arial.ttf' :
     '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
