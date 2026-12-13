@@ -46,13 +46,28 @@ pub fn submit(borrow shapes: [Shape]) -> bool {
                 k = k+2;
             }
             if v < 0 { buffer[k] = 45u8; k = k+1; v = -v; }
-            mut power: i64 = 1;
-            while power*10 <= v { power = power*10; }
-            while power > 0 {
-                buffer[k] = u8(48 + v/power);
-                v = v%power;
-                power = power/10;
+            // Most screen coordinates fit in three digits. Write them without a power search.
+            if v < 10 {
+                buffer[k] = u8(48 + v);
                 k = k+1;
+            } else if v < 100 {
+                buffer[k] = u8(48 + v/10);
+                buffer[k+1] = u8(48 + v%10);
+                k = k+2;
+            } else if v < 1000 {
+                buffer[k] = u8(48 + v/100);
+                buffer[k+1] = u8(48 + v/10%10);
+                buffer[k+2] = u8(48 + v%10);
+                k = k+3;
+            } else {
+                mut power: i64 = 1000;
+                while power*10 <= v { power = power*10; }
+                while power > 0 {
+                    buffer[k] = u8(48 + v/power);
+                    v = v%power;
+                    power = power/10;
+                    k = k+1;
+                }
             }
         }
         buffer[k] = 93u8;
