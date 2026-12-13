@@ -210,7 +210,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev xkb-data fonts-dejavu-core weston xvfb xauth
           npm ci --prefix tools/gui --ignore-scripts --no-audit --no-fund
-          node --test tools/gui/test.mjs tools/gui/motion.test.mjs
+          npm test --prefix tools/gui
           export CERUNE="$PWD/target/debug/cerune"
           export CERUNE_GUI_LINKER="$(command -v clang)"
           export CERUNE_GUI_TEST_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf

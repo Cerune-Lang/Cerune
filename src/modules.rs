@@ -273,6 +273,38 @@ fn load_file(
 
 pub(crate) const RUNTIME_ATTEMPT: &str = "$runtime_attempt";
 
+const STANDARD_SOURCES: &[(&str, &str)] = &[
+    ("std:bytes", include_str!("standard/bytes.ceru")),
+    ("std:db", include_str!("standard/db.ceru")),
+    ("std:db::run", include_str!("standard/db_run.ceru")),
+    ("std:draw", include_str!("standard/draw.ceru")),
+    ("std:draw::batch", include_str!("standard/draw_batch.ceru")),
+    ("std:draw::space", include_str!("standard/draw_space.ceru")),
+    ("std:env", include_str!("standard/env.ceru")),
+    ("std:ffi", include_str!("standard/ffi.ceru")),
+    ("std:fs", include_str!("standard/fs.ceru")),
+    ("std:fs::bytes", include_str!("standard/fs_bytes.ceru")),
+    ("std:gui", include_str!("standard/gui.ceru")),
+    ("std:gui::drag", include_str!("standard/gui_drag.ceru")),
+    ("std:io", include_str!("standard/io.ceru")),
+    ("std:net::tcp", include_str!("standard/net_tcp.ceru")),
+    (
+        "std:net::tcp::server",
+        include_str!("standard/net_tcp_server.ceru"),
+    ),
+    ("std:num", include_str!("standard/num.ceru")),
+    ("std:num::float", include_str!("standard/num_float.ceru")),
+    ("std:option", include_str!("standard/option.ceru")),
+    ("std:process", include_str!("standard/process.ceru")),
+    (
+        "std:process::run",
+        include_str!("standard/process_run.ceru"),
+    ),
+    ("std:result", include_str!("standard/result.ceru")),
+    ("std:runtime", include_str!("standard/runtime.ceru")),
+    ("std:string", include_str!("standard/string.ceru")),
+];
+
 fn visit(
     index: usize,
     units: &mut Vec<Unit>,
@@ -316,37 +348,15 @@ fn visit(
             ));
         }
         if import.path.starts_with("std:") {
-            if !matches!(
-                import.path.as_str(),
-                "std:io"
-                    | "std:gui"
-                    | "std:gui::drag"
-                    | "std:draw"
-                    | "std:draw::space"
-                    | "std:draw::batch"
-                    | "std:ffi"
-                    | "std:bytes"
-                    | "std:option"
-                    | "std:result"
-                    | "std:runtime"
-                    | "std:env"
-                    | "std:num"
-                    | "std:num::float"
-                    | "std:db"
-                    | "std:db::run"
-                    | "std:string"
-                    | "std:fs"
-                    | "std:fs::bytes"
-                    | "std:process"
-                    | "std:net::tcp::server"
-                    | "std:net::tcp"
-                    | "std:process::run"
-            ) {
+            let Some(&(identifier, text)) = STANDARD_SOURCES
+                .iter()
+                .find(|(name, _)| *name == import.path)
+            else {
                 return Err(Diagnostic::new(
                     format!("unknown standard module `{}`", import.path),
                     import.span,
                 ));
-            }
+            };
             let mut descend = None;
             let target = if let Some(target) = units.iter().position(|u| {
                 matches!(
@@ -362,42 +372,6 @@ fn visit(
                 }
                 target
             } else {
-                let (identifier, text) = match import.path.as_str() {
-                    "std:db::run" => ("std:db::run", include_str!("standard/db_run.ceru")),
-                    "std:db" => ("std:db", include_str!("standard/db.ceru")),
-                    "std:net::tcp::server" => (
-                        "std:net::tcp::server",
-                        include_str!("standard/net_tcp_server.ceru"),
-                    ),
-                    "std:net::tcp" => ("std:net::tcp", include_str!("standard/net_tcp.ceru")),
-                    "std:process::run" => (
-                        "std:process::run",
-                        include_str!("standard/process_run.ceru"),
-                    ),
-                    "std:process" => ("std:process", include_str!("standard/process.ceru")),
-                    "std:fs::bytes" => ("std:fs::bytes", include_str!("standard/fs_bytes.ceru")),
-                    "std:fs" => ("std:fs", include_str!("standard/fs.ceru")),
-                    "std:draw::batch" => {
-                        ("std:draw::batch", include_str!("standard/draw_batch.ceru"))
-                    }
-                    "std:draw::space" => {
-                        ("std:draw::space", include_str!("standard/draw_space.ceru"))
-                    }
-                    "std:draw" => ("std:draw", include_str!("standard/draw.ceru")),
-                    "std:gui::drag" => ("std:gui::drag", include_str!("standard/gui_drag.ceru")),
-                    "std:gui" => ("std:gui", include_str!("standard/gui.ceru")),
-                    "std:io" => ("std:io", include_str!("standard/io.ceru")),
-                    "std:ffi" => ("std:ffi", include_str!("standard/ffi.ceru")),
-                    "std:bytes" => ("std:bytes", include_str!("standard/bytes.ceru")),
-                    "std:option" => ("std:option", include_str!("standard/option.ceru")),
-                    "std:runtime" => ("std:runtime", include_str!("standard/runtime.ceru")),
-                    "std:result" => ("std:result", include_str!("standard/result.ceru")),
-                    "std:env" => ("std:env", include_str!("standard/env.ceru")),
-                    "std:num" => ("std:num", include_str!("standard/num.ceru")),
-                    "std:num::float" => ("std:num::float", include_str!("standard/num_float.ceru")),
-                    "std:string" => ("std:string", include_str!("standard/string.ceru")),
-                    _ => unreachable!(),
-                };
                 let id = sources.add_standard(identifier, 1, text);
                 let mut tokens = lexer::lex_source(sources.get(id).unwrap())?;
                 for token in &mut tokens {

@@ -42,7 +42,7 @@ cerune build native gallery/waves.ceru --target x86_64-pc-windows-msvc --linker 
 
 [![フレーム36の青い結晶。選ぶと動画を再生](images/halo.png)](images/halo-motion.png)
 
-[Halo](halo.ceru) と [timeline.ceru](timeline.ceru) を同じ場所に置きます。v0.9.1 の GUI とコンパイラを PATH に加え、リポジトリのルートで次のように起動できます。Linux と macOS では[表示先とフォント](../gui/README.md)も指定します。
+[Halo](halo.ceru)、[motion.ceru](motion.ceru)、[timeline.ceru](timeline.ceru) を同じ場所に置きます。v0.9.1 の GUI とコンパイラを PATH に加え、リポジトリのルートで次のように起動できます。Linux と macOS では[表示先とフォント](../gui/README.md)も指定します。
 
 ```sh
 cerune-gui --smooth --size 680x620 -- run examples/gallery/halo.ceru
@@ -88,7 +88,7 @@ cerune-gui --film 640x360 --smooth --observe < pulse.gui > pulse.rgb
 ffmpeg -f rawvideo -pix_fmt rgb24 -s 640x360 -r 24 -i pulse.rgb -pix_fmt yuv420p pulse.mp4
 ```
 
-`--film` は各コマに入力を受け取らないキャンバス（ID 0）を 1 枚だけ置き、同じ縦横比で縦横各 1〜8192 画素に描きます。タイマーや設定を含むコマはエラーになります。標準出力は左上から行順に RGB 各 1 バイトです。`--observe` はコマ番号・命令数・画素数を標準エラーに書きます。途中で失敗したときは終了コードを確認し、出力済みのコマだけで完成と判断するのを避けてください。
+`--film` は各コマに入力を受け取らないキャンバス（ID 0）を 1 枚だけ置き、同じ縦横比で縦横各 1〜8192 画素に描きます。タイマーや設定を含むコマはエラーになります。標準出力は左上から行順に RGB 各 1 バイトです。`--observe` はコマ番号・命令数・画素数を標準エラーに書きます。コマ番号は 0 から始まります。2 コマ目で入力が途切れると、最初の 1 コマが出力に残り、診断に `frame 1` と出ます。動画へ変換する前に終了コードを確認してください。
 
 ## 静止画を作る
 

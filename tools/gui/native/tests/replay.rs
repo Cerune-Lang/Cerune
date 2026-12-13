@@ -294,17 +294,74 @@ fn replay_the_same_actions_and_compare_the_pixels() {
 }
 
 #[test]
-fn film_outputs_only_complete_rgb_frames() {
-    use std::{io::Write, process::Stdio};
-    let run = |stream: &str, observe: bool| {
+fn pulse_renders_96_frames_with_the_same_pixels_when_observed() {
+    let Some(compiler) = std::env::var_os("CERUNE") else {
+        return;
+    };
+    #[cfg(not(windows))]
+    let Some(font) = std::env::var_os("CERUNE_GUI_TEST_FONT") else {
+        return;
+    };
+    // A file lets the host read the full command stream while we drain its RGB output.
+    let temp = tempfile::tempdir().unwrap();
+    let stream = temp.path().join("pulse.gui");
+    let mut vm = Command::new(compiler);
+    #[cfg(windows)]
+    vm.creation_flags(0x08000000);
+    let result = vm
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
+        .args(["run-vm", "examples/gallery/pulse.ceru"])
+        .stdout(fs::File::create(&stream).unwrap())
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let render = |observe| {
         let mut cmd = gui();
-        cmd.args(["--film", "2x1"]);
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        cmd.arg("--font")
-            .arg(std::env::var_os("CERUNE_GUI_TEST_FONT").unwrap());
+        cmd.args(["--film", "64x36", "--smooth"]);
+        #[cfg(not(windows))]
+        cmd.arg("--font").arg(&font);
         if observe {
             cmd.arg("--observe");
         }
+        let out = cmd
+            .stdin(fs::File::open(&stream).unwrap())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    };
+    let plain = render(false);
+    let observed = render(true);
+    let bytes = 64 * 36 * 3;
+    assert_eq!(plain.stdout.len(), 96 * bytes);
+    assert!(plain.stdout[..bytes] != plain.stdout[23 * bytes..24 * bytes]);
+    assert!(plain.stdout == observed.stdout);
+    assert!(plain.stderr.is_empty());
+    let trace = String::from_utf8(observed.stderr).unwrap();
+    assert_eq!(trace.lines().count(), 96);
+    for (i, line) in trace.lines().enumerate() {
+        assert_eq!(line, format!("frame {i} commands 388 pixels 2304"));
+    }
+}
+
+#[test]
+fn film_outputs_only_complete_rgb_frames() {
+    use std::{io::Write, process::Stdio};
+    let run = |stream: &str, options: &[&str]| {
+        let mut cmd = gui();
+        cmd.args(["--film", "2x1"]).args(options);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        cmd.arg("--font")
+            .arg(std::env::var_os("CERUNE_GUI_TEST_FONT").unwrap());
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -324,27 +381,58 @@ fn film_outputs_only_complete_rgb_frames() {
         return;
     }
     let red = "[100,0,0,0,0,0,0,0,0]\n\n[20,0,2,1,0,0,0,0,0]\n\n[21,0,0,1,1,0,0,16711680,0]\n\n[11,0,0,0,0,0,0,0,0]\n\n[101,0,0,0,0,0,0,0,0]\n\n";
-    let stream = format!("{red}{}", red.replace("16711680", "258"));
+    let first = [255, 0, 0, 0, 0, 0];
+    let second = red
+        .replace("16711680", "258")
+        .replace("[100,0,", "[100,66051,");
+    let stream = format!("{red}{second}");
+    let partial = &red[..red.len() - 1];
     for observe in [false, true] {
-        let out = run(&stream, observe);
+        let flags: &[&str] = if observe { &["--observe"] } else { &[] };
+        let out = run(&stream, flags);
         assert!(
             out.status.success(),
-            "{:?}",
+            "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        assert_eq!(out.stdout, [255, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 0]);
-        assert_eq!(
-            String::from_utf8_lossy(&out.stderr).lines().count(),
-            if observe { 2 } else { 0 }
+        assert_eq!(out.stdout, [first, [0, 1, 2, 1, 2, 3]].concat());
+        let trace = String::from_utf8(out.stderr).unwrap();
+        let expected = if observe {
+            "frame 0 commands 5 pixels 2\nframe 1 commands 5 pixels 2\n"
+        } else {
+            ""
+        };
+        assert_eq!(trace, expected);
+
+        let out = run(&format!("{red}{partial}"), flags);
+        assert!(!out.status.success());
+        assert_eq!(out.stdout, first);
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            error.contains("frame 1: incomplete payload or line feed"),
+            "{error}"
         );
+        assert_eq!(error.contains("frame 0 commands"), observe);
+        assert!(!error.contains("frame 1 commands"));
     }
     for bad in [
         String::new(),
-        red[..red.len() - 1].to_owned(),
+        partial.to_owned(),
         red.replace("[20,0,2", "[20,1,2"),
         red.replace("[20,0,2", "[20,0,3"),
+        red.replace("[101,", "[18,1,20,0,0,0,0,0,0]\n\n[101,"),
+        red.replace(
+            "[101,",
+            "[20,0,2,1,0,0,0,0,0]\n\n[11,0,0,0,0,0,0,0,0]\n\n[101,",
+        ),
+        "[100,0,0,0,0,0,0,0,0]\n\n[19,1,0,0,0,0,0,0,1]\na\n[101,0,0,0,0,0,0,0,0]\n\n".into(),
     ] {
-        let out = run(&bad, false);
+        let out = run(&bad, &[]);
         assert!(!out.status.success() && out.stdout.is_empty());
+    }
+    for options in [["--observe", "--observe"], ["--smooth", "--smooth"]] {
+        let out = run("", &options);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("invalid film option"));
     }
 }

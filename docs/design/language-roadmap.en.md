@@ -10,20 +10,20 @@
 | --- | --- | --- |
 | [v0.9.0](../distribution/v0.9.0-notes.en.md) released | GUI, 2D, 3D and CPU rendering | Animate a wave in the [gallery](../../examples/gallery/README.en.md), replay the controls and render a planet to PNG on the CPU. |
 | [v0.9.1 released](../distribution/v0.9.1-notes.en.md) | GUI, rendering, executors, offline installation and CLI | Use the same app on Windows, Linux and macOS. Compare input, commands, pixels and elapsed time. |
-| v0.9.2 in development | Procedural animation on the CPU, an official film and GUI interaction | Test [input](gui-interaction.en.md) with timeline scrubbing, text and range selection, cancellation and drag and drop. Compute frames from time in Cerune. Reproduce a frame and compare drawing commands and images across routes. |
+| v0.9.2 stabilization | Reproducible CPU drawing and GUI input | Compare commands and pixels when seeking or replaying. Check [cancellation](gui-interaction.en.md) and identify which frame failed in a truncated stream. |
 | v0.10.0 planned | GPU rendering, asynchronous work and networking | Render the same commands on CPU and GPU. Keep the UI responsive during a request and trace permissions, completion order, cancellation and timeouts. |
 | v0.11.0 planned | GPU code generation, parallel computing and optimization | Follow an expression to the generated GPU instructions. Compare results with CPU and unoptimized runs and report numerical error. |
 | v0.12.0 planned | Developer tools, standard library and language features | Edit, diagnose, test and distribute real projects. Standardize operations needed by several applications. |
 | v1.0.0 target | Language specification, public APIs, compatibility and reliability | Publish the scope of long-term support and migration steps. Keep testing projects from earlier releases. |
 
-The v0.9.x series improves GUI installation and interaction, then tests CPU rendering through film production. Record inputs, execution routes, image quality and timing for later GPU comparisons. Measurements and practical use guide release decisions. General fixes can land throughout.
+The [two short films](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) conclude the current production work. Further film work can resume after GPU rendering. The next steps are [CPU and GPU comparisons](compiler-roadmap.en.md) and [asynchronous calls and networking](runtime-roadmap.en.md). GPU code generation follows in v0.11.0.
 
 ## Steps for v0.9.2
 
 1. Compute a crystal from time in [Halo](../../examples/gallery/halo.ceru). Compare drawing commands after 36 ticks with a rewind and seek to frame 36.
 2. Use the [GUI tests](gui-interaction.en.md) for text and timeline selection. Check the preview and saved data after cancelling a drag.
 3. Compare all 96 frames of [Pulse](../../examples/gallery/README.en.md#rotate-a-flower-in-96-frames-v092-in-development) across execution routes, checking both commands and pixels.
-4. Reproduce scenes of the official film by frame index and review the composited animation.
+4. Check that observation leaves RGB output unchanged. When input ends inside a frame, keep completed frames and report the failing index. Keep editing tools, intermediate artwork and encoders out of the compiler and GUI packages.
 
 ## v0.9.1 results and hardware checks
 

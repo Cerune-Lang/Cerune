@@ -246,17 +246,7 @@ pub fn main() -> Result<()> {
             Some("--observe") => observe = true,
             Some("--smooth") => ui.smooth = true,
             Some("--size") => {
-                let dim = args.next().ok_or("size")?;
-                let (a, b) = dim
-                    .to_str()
-                    .ok_or("size")?
-                    .split_once('x')
-                    .ok_or("expected WxH")?;
-                w = a.parse()?;
-                h = b.parse()?;
-                if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) {
-                    return Err("size out of range".into());
-                }
+                (w, h) = files::dimensions(&args.next().ok_or("size")?)?;
             }
             _ => return Err("unknown option".into()),
         }
