@@ -3,28 +3,42 @@ use std::sync::Arc;
 use crate::{
     ExecutionError,
     bytecode::{BytecodeProgram, ReturnType, Type},
-    vm,
+    ir, ir_executor,
+    mir::{self, ssa},
+    mir_executor,
+    runtime::{numeric::Number, value::Value},
+    ssa_executor, vm,
 };
 
-/// Cerune VMの埋め込み実行で、ホストとの境界を通過する値です。
-///
-/// VM内部の値表現とは独立した公開型です。
-/// 最初の実装では`f64`だけを扱います。
+/// ホストと Cerune 関数の間で受け渡す値です。現在は `f64` に対応します。
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum HostValue {
     F64(f64),
 }
 
-/// 生成済みbytecode内で解決された関数を表します。
-///
-/// 元の`BytecodeProgram`を共有所有するため、別のprogramと
-/// 解決済み関数を誤って組み合わせることはできません。
-///
-/// VM内部の数値IDは公開せず、永続的な関数識別子としても扱いません。
+/// ホストが呼ぶ関数をどの形式で準備するか指定します。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IrRoute {
+    Hir,
+    Mir,
+    Ssa,
+    SsaConstFoldV1,
+}
+
+#[derive(Debug, Clone)]
+enum Prepared {
+    Bytecode(Arc<BytecodeProgram>),
+    Hir(Arc<ir::Program>),
+    Mir(Arc<mir::Program>),
+    Ssa(Arc<ssa::Program>),
+}
+
+/// プログラムとその中の関数番号を一緒に保持し、繰り返し呼び出せます。
 #[derive(Debug, Clone)]
 pub struct ResolvedFunction {
-    program: Arc<BytecodeProgram>,
+    program: Prepared,
     function_id: usize,
     parameter_count: usize,
 }
@@ -37,6 +51,8 @@ pub enum FunctionResolutionError {
     Ambiguous { name: String, matches: usize },
     UnsupportedParameterType { name: String, index: usize },
     UnsupportedReturnType { name: String },
+    UnsupportedFunction { name: String },
+    Lowering(Box<mir::Error>),
 }
 
 /// 生成済みbytecodeから関数名を解決します。
@@ -104,6 +120,67 @@ pub fn resolve_function(
     let parameter_count = function.parameter_count;
 
     Ok(ResolvedFunction {
+        program: Prepared::Bytecode(program),
+        function_id,
+        parameter_count,
+    })
+}
+
+/// 完成した HIR からホスト用の関数を選び、指定した経路で実行する準備を整えます。
+/// MIR・SSA の生成、検証、指定された最適化はこの時点で行います。
+pub fn resolve_ir_function(
+    program: Arc<ir::Program>,
+    name: &str,
+    route: IrRoute,
+) -> Result<ResolvedFunction, FunctionResolutionError> {
+    use FunctionResolutionError as E;
+    let mut matches = program
+        .function_definitions
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.name == name);
+    let Some((function_id, f)) = matches.next() else {
+        return Err(E::NotFound { name: name.into() });
+    };
+    let additional = matches.count();
+    if additional > 0 {
+        return Err(E::Ambiguous {
+            name: name.into(),
+            matches: 1 + additional,
+        });
+    }
+    if f.id.0 != function_id || f.external.is_some() || f.lowering.is_some() {
+        return Err(E::UnsupportedFunction { name: name.into() });
+    }
+    for (index, p) in f.parameters.iter().enumerate() {
+        if p.ty != ir::Type::F64 || p.borrow.is_some() {
+            return Err(E::UnsupportedParameterType {
+                name: name.into(),
+                index,
+            });
+        }
+    }
+    if !matches!(
+        f.return_type,
+        ir::ReturnType::Void | ir::ReturnType::Value(ir::Type::F64)
+    ) {
+        return Err(E::UnsupportedReturnType { name: name.into() });
+    }
+    let parameter_count = f.parameters.len();
+    let lowering = |e| E::Lowering(Box::new(e));
+    let program = match route {
+        IrRoute::Hir => Prepared::Hir(program),
+        IrRoute::Mir => Prepared::Mir(Arc::new(mir::lower(&program).map_err(lowering)?)),
+        IrRoute::Ssa | IrRoute::SsaConstFoldV1 => {
+            let mir = mir::lower(&program).map_err(lowering)?;
+            let mut code = ssa::construct(&mir).map_err(lowering)?;
+            if route == IrRoute::SsaConstFoldV1 {
+                code = ssa::fold::fold(&code).map_err(lowering)?.program;
+            }
+            Prepared::Ssa(Arc::new(code))
+        }
+    };
+    Ok(ResolvedFunction {
         program,
         function_id,
         parameter_count,
@@ -136,13 +213,38 @@ pub enum FunctionInvocationError {
     InvalidArgumentCount { expected: usize, actual: usize },
     UnsupportedReturnValue,
     Execution(ExecutionError),
+    Hir(Box<ir_executor::ExecutionError>),
+    Mir(Box<mir_executor::ExecutionError>),
+    Ssa(Box<ssa_executor::ExecutionError>),
+}
+
+impl FunctionInvocationError {
+    /// 停止理由と、処理を止めた式の NodeId・ソース範囲を返します。
+    pub fn runtime_failure(&self) -> Option<crate::runtime::RuntimeFailure> {
+        match self {
+            Self::Execution(e) => e.runtime_failure(),
+            Self::Hir(e) => e.runtime_failure(),
+            Self::Mir(e) => e.runtime_failure(),
+            Self::Ssa(e) => e.runtime_failure(),
+            Self::InvalidArgumentCount { .. } | Self::UnsupportedReturnValue => None,
+        }
+    }
+
+    /// 停止までに出力した文字列を返します。呼出し前の引数エラーでは空です。
+    pub fn output(&self) -> &str {
+        match self {
+            Self::Execution(e) => e.vm_error().output(),
+            Self::Hir(e) => e.output(),
+            Self::Mir(e) => e.output(),
+            Self::Ssa(e) => e.output(),
+            Self::InvalidArgumentCount { .. } | Self::UnsupportedReturnValue => "",
+        }
+    }
 }
 
 /// 解決済み関数を、ホスト値の引数で実行します。
 ///
-/// ソースのコンパイルと関数名の解決は行いません。
-/// 呼び出しごとに必要なのはHost ValueからVM Valueへの変換と、
-/// 既存VM関数frameの実行だけです。
+/// 解決時に選んだ実行器で関数本体を呼び、戻り値とその呼出し中の出力を返します。
 pub fn invoke_function(
     function: &ResolvedFunction,
     arguments: &[HostValue],
@@ -154,20 +256,44 @@ pub fn invoke_function(
         });
     }
 
-    let vm_arguments = arguments.iter().map(host_value_to_vm).collect();
-    let program = function.program.as_ref();
-
-    let (return_value, output) = vm::execute_function(program, function.function_id, vm_arguments)
-        .map_err(|vm_error| {
-            FunctionInvocationError::Execution(ExecutionError::from_vm_error(program, vm_error))
-        })?;
-
-    let return_value = match return_value {
-        None => None,
-        Some(vm::Value::F64(value)) => Some(HostValue::F64(value)),
-        Some(_) => return Err(FunctionInvocationError::UnsupportedReturnValue),
+    use FunctionInvocationError as E;
+    let id = ir::FunctionId(function.function_id);
+    let args = || {
+        arguments
+            .iter()
+            .map(|HostValue::F64(x)| Value::Number(Number::F64(*x)))
+            .collect()
     };
-
+    let (value, output) = match &function.program {
+        Prepared::Bytecode(program) => {
+            let vm_args = arguments.iter().map(host_value_to_vm).collect();
+            let (value, output) = vm::execute_function(program, id.0, vm_args)
+                .map_err(|e| E::Execution(ExecutionError::from_vm_error(program, e)))?;
+            let return_value = match value {
+                None => None,
+                Some(vm::Value::F64(x)) => Some(HostValue::F64(x)),
+                Some(_) => return Err(E::UnsupportedReturnValue),
+            };
+            return Ok(FunctionExecution {
+                return_value,
+                output,
+            });
+        }
+        Prepared::Hir(p) => {
+            ir_executor::execute_function(p, id, args()).map_err(|e| E::Hir(Box::new(e)))?
+        }
+        Prepared::Mir(p) => {
+            mir_executor::execute_function(p, id, args()).map_err(|e| E::Mir(Box::new(e)))?
+        }
+        Prepared::Ssa(p) => {
+            ssa_executor::execute_function(p, id, args()).map_err(|e| E::Ssa(Box::new(e)))?
+        }
+    };
+    let return_value = match value {
+        None => None,
+        Some(Value::Number(Number::F64(x))) => Some(HostValue::F64(x)),
+        Some(_) => return Err(E::UnsupportedReturnValue),
+    };
     Ok(FunctionExecution {
         return_value,
         output,
@@ -189,6 +315,68 @@ mod tests {
         resolve_function,
     };
     use crate::{compile_to_bytecode, vm::VmErrorKind};
+
+    #[test]
+    fn repeated_host_calls_use_the_selected_executor_and_skip_the_program_entry() {
+        use super::{IrRoute::*, resolve_ir_function};
+        let source = r#"
+    fn plus(a:f64,b:f64)->f64 {return a+b;}
+    fn entry(a:f64,b:f64)->f64 {
+        print("called");
+        if a < 0.0 { v:[f64;1]=[a]; return v[1]; }
+        return plus(a,b);
+    }
+    fn log()->void {print(1);}
+    fn bad(x:i64)->i64 {return x;}
+    print("skipped");
+    "#;
+        let hir = Arc::new(crate::compile_to_ir(source).unwrap());
+        let vm = resolve_function(Arc::new(compile_to_bytecode(source).unwrap()), "entry").unwrap();
+        let args = |a, b| [HostValue::F64(a), HostValue::F64(b)];
+        let failure = invoke_function(&vm, &args(-1.0, 0.0)).unwrap_err();
+        let expected = failure.runtime_failure().unwrap();
+        assert_eq!(expected.code.name(), "array-index-out-of-bounds");
+        assert_eq!(failure.output(), "called\n");
+        for route in [Hir, Mir, Ssa, SsaConstFoldV1] {
+            let resolve = |name| resolve_ir_function(hir.clone(), name, route);
+            let entry = resolve("entry").unwrap();
+            let bad = invoke_function(&entry, &args(-1.0, 0.0)).unwrap_err();
+            assert_eq!(bad.output(), failure.output());
+            assert_eq!(bad.runtime_failure(), Some(expected));
+            assert!(matches!(
+                (route, bad),
+                (Hir, FunctionInvocationError::Hir(_))
+                    | (Mir, FunctionInvocationError::Mir(_))
+                    | (Ssa | SsaConstFoldV1, FunctionInvocationError::Ssa(_))
+            ));
+            for (a, b) in [(0.1, 0.2), (-0.0, -0.0), (7.0, -2.0)] {
+                let out = invoke_function(&entry, &args(a, b)).unwrap();
+                assert_eq!(out.output(), "called\n");
+                let Some(HostValue::F64(v)) = out.return_value() else {
+                    panic!()
+                };
+                assert_eq!(v.to_bits(), (a + b).to_bits());
+            }
+            let out = invoke_function(&resolve("log").unwrap(), &[]).unwrap();
+            assert_eq!(out.output(), "1\n");
+            assert!(out.return_value().is_none());
+            assert!(matches!(
+                resolve("bad"),
+                Err(FunctionResolutionError::UnsupportedParameterType { index: 0, .. })
+            ));
+            assert!(matches!(
+                resolve("missing"),
+                Err(FunctionResolutionError::NotFound { .. })
+            ));
+            assert!(matches!(
+                invoke_function(&entry, &[]),
+                Err(FunctionInvocationError::InvalidArgumentCount {
+                    expected: 2,
+                    actual: 0
+                })
+            ));
+        }
+    }
 
     #[test]
     fn resolves_function_by_name() {

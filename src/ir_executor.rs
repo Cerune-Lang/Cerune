@@ -478,25 +478,55 @@ fn executor_for_resources<'a, 'o>(
         arrays: ArrayHeap::new(program.array_heap_limit),
     }
 }
+pub(crate) fn execute_function(
+    program: &ir::Program,
+    id: ir::FunctionId,
+    args: Vec<Value>,
+) -> std::result::Result<(Option<Value>, String), ExecutionError> {
+    let mut output = Capture::default();
+    let mut input = input::unconfigured();
+    let arguments = Arguments::unconfigured();
+    let mut files = files::unconfigured();
+    let mut executor = executor_for_resources(
+        program,
+        &mut output,
+        &mut input,
+        &arguments,
+        &mut files,
+        None,
+        None,
+    );
+    let result = machine::invoke(&mut executor, id, args);
+    executor.finish(result, None)
+}
+
 impl Executor<'_, '_> {
     fn run(
         &mut self,
         mut trace: Option<&mut Trace>,
     ) -> std::result::Result<String, ExecutionError> {
         let result = machine::execute(self, trace.as_deref_mut());
+        self.finish(result, trace).map(|(_, output)| output)
+    }
+
+    fn finish<T>(
+        &mut self,
+        result: Result<T>,
+        mut trace: Option<&mut Trace>,
+    ) -> std::result::Result<(T, String), ExecutionError> {
         self.tasks.shutdown(
             &mut self.arrays,
             self.network.as_deref_mut(),
             trace.as_deref_mut(),
         );
         match result {
-            Ok(()) => {
+            Ok(value) => {
                 #[cfg(test)]
                 {
                     self.heap.assert_empty();
                     self.arrays.assert_empty();
                 }
-                Ok(self.output.captured().to_owned())
+                Ok((value, self.output.captured().to_owned()))
             }
             Err(error) => {
                 let error = ExecutionError {

@@ -1,4 +1,4 @@
-//! 同じCerune関数のVM埋め込み・生成WATを比較するための成果物を作ります。
+//! 同じ関数を HIR・MIR・SSA・VM から呼び、生成 WAT と比較するための成果物を作ります。
 use cerune_lang::{
     bytecode,
     embedding::{self, HostValue},
@@ -9,7 +9,7 @@ fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("output directory"));
     fs::create_dir_all(&dir).unwrap();
     let source = include_str!("../../examples/host_calls/math.ceru");
-    let hir = modules::from_source(source).unwrap().to_ir().unwrap();
+    let hir = Arc::new(modules::from_source(source).unwrap().to_ir().unwrap());
     fs::write(dir.join("source.ceir"), cerune_lang::ir::text::emit(&hir)).unwrap();
     let program = Arc::new(bytecode::lower(&hir).unwrap());
     fs::write(dir.join("source.cebc"), bytecode::format_program(&program)).unwrap();
@@ -19,30 +19,39 @@ fn main() {
             .find(|f| f.name.ends_with(&format!("_{name}")))
             .unwrap()
     };
-    let step = embedding::resolve_function(Arc::clone(&program), &find("step").name).unwrap();
-    for (a, b, c, result) in [
+    use embedding::IrRoute::*;
+    let resolve = |name: &str| {
+        let name = &find(name).name;
+        let mut functions = vec![embedding::resolve_function(program.clone(), name).unwrap()];
+        for route in [Hir, Mir, Ssa, SsaConstFoldV1] {
+            functions.push(embedding::resolve_ir_function(hir.clone(), name, route).unwrap());
+        }
+        functions
+    };
+    let step = resolve("step");
+    for (a, b, c, expected) in [
         (10.0, 2.0, 0.5, 11.0),
         (-1.0, 4.0, 0.25, 0.0),
         (1.0, 0.0, 3.0, 1.0),
     ] {
-        let value = embedding::invoke_function(
-            &step,
-            &[HostValue::F64(a), HostValue::F64(b), HostValue::F64(c)],
-        )
-        .unwrap();
-        assert_eq!(value.return_value(), Some(&HostValue::F64(result)));
+        for f in &step {
+            let result = embedding::invoke_function(
+                f,
+                &[HostValue::F64(a), HostValue::F64(b), HostValue::F64(c)],
+            )
+            .unwrap();
+            assert_eq!(result.return_value(), Some(&HostValue::F64(expected)));
+            assert!(result.output().is_empty());
+        }
     }
-    let checked = embedding::resolve_function(Arc::clone(&program), &find("checked").name).unwrap();
-    let embedding::FunctionInvocationError::Execution(error) =
-        embedding::invoke_function(&checked, &[HostValue::F64(1.5)]).unwrap_err()
-    else {
-        panic!()
-    };
-    fs::write(
-        dir.join("failure.txt"),
-        error.runtime_failure().unwrap().record(),
-    )
-    .unwrap();
+    let mut failure = None;
+    for f in resolve("checked") {
+        let error = embedding::invoke_function(&f, &[HostValue::F64(1.5)]).unwrap_err();
+        assert!(error.output().is_empty());
+        let record = error.runtime_failure().unwrap().record();
+        assert_eq!(&record, failure.get_or_insert_with(|| record.clone()));
+    }
+    fs::write(dir.join("failure.txt"), failure.unwrap()).unwrap();
     let mut wat = cerune_lang::codegen::wat::emit_wat(&hir).unwrap();
     fs::write(dir.join("plain.wat"), &wat).unwrap();
     assert_eq!(wat.matches("  (export \"main\" (func $main))").count(), 1);

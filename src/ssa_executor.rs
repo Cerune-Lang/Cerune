@@ -413,6 +413,16 @@ fn executor_for_resources<'a, 'o>(
     executor.state.calls = limit.map(call::Stack::new);
     executor
 }
+pub(crate) fn execute_function(
+    program: &ssa::Program,
+    id: ir::FunctionId,
+    args: Vec<Value>,
+) -> std::result::Result<(Option<Value>, String), ExecutionError> {
+    let mut output = Capture::default();
+    let mut executor = Executor::new(program, &mut output);
+    let result = executor.invoke(Some(id), args, |_, _| Ok(()));
+    mir_executor::finish_value(result, executor.state).map_err(|e| error(program, e))
+}
 impl<'a, 'o> Executor<'a, 'o> {
     fn run(
         mut self,
