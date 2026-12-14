@@ -307,6 +307,14 @@ impl Resolver<'_> {
 
     fn ty(&self, ty: &mut TypeRef, public: bool) -> Result<(), Diagnostic> {
         match &mut ty.kind {
+            TypeRefKind::Function { parameters, result } => {
+                for parameter in parameters {
+                    self.ty(parameter, public)?;
+                }
+                if let ReturnTypeRef::Value(ty) = result.as_mut() {
+                    self.ty(ty, public)?;
+                }
+            }
             TypeRefKind::Applied(applied) => {
                 applied.name = self.name(&applied.name, ty.span, Kind::Type, public)?;
                 for ty in &mut applied.arguments {
@@ -512,6 +520,9 @@ impl Resolver<'_> {
 
     fn expr(&self, expr: &mut Expr) -> Result<(), Diagnostic> {
         match &mut expr.kind {
+            ExprKind::FunctionRef { name, name_span } => {
+                *name = self.name(name, *name_span, Kind::Function, false)?;
+            }
             ExprKind::BorrowSlice(slice) => {
                 for operand in slice.operands_mut() {
                     self.expr(operand)?;
@@ -588,7 +599,8 @@ impl Resolver<'_> {
                 name_span,
                 arguments,
             } => {
-                if crate::runtime::task::Operation::from_intrinsic(name).is_none()
+                if (name != "invoke" || self.names[self.current].functions.contains_key(name))
+                    && crate::runtime::task::Operation::from_intrinsic(name).is_none()
                     && !matches!(
                         name.as_str(),
                         "$read_line"

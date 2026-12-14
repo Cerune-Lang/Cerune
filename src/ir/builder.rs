@@ -228,7 +228,10 @@ impl<'a> Builder<'a> {
             }
             Ok(FunctionDefinition {
                 external: function.external.clone(),
-                lowering: None,
+                lowering: function
+                    .name
+                    .starts_with("$invoke_")
+                    .then_some(super::LoweringKind::FunctionDispatch),
                 generic_origin: None,
                 id: FunctionId(definition.id.0),
                 name: definition.name.clone(),
@@ -1048,7 +1051,9 @@ impl<'a> Builder<'a> {
                     expr.span,
                 ));
             }
-            ast::ExprKind::GenericCall(_) => unreachable!("generic calls are lowered before IR"),
+            ast::ExprKind::FunctionRef { .. } | ast::ExprKind::GenericCall(_) => {
+                unreachable!("generic calls are lowered before IR")
+            }
             ast::ExprKind::Boolean(value) => ExprKind::Boolean(*value),
             ast::ExprKind::String(value) => ExprKind::String(value.clone()),
             ast::ExprKind::Integer(literal) => {

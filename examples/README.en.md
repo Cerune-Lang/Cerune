@@ -244,6 +244,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [fixed_arrays.ceru](fixed_arrays.ceru) | indexing, summation, and linear search in fixed arrays, and independent values after copying |
 | [product_arrays.ceru](product_arrays.ceru) | arrays of structs, nearest-point search, and array value copies |
 | [function_values.ceru](function_values.ceru) | passing and returning structs and nested fixed arrays as values |
+| [count_matching.ceru](count_matching.ceru) | Pass a predicate to count even and positive values in the same array |
 | [packet_counter.ceru](packet_counter.ceru) | Pass a high-bit u64 sequence, u8 flags, and immutable text in a product; run with the Cerune encoder |
 | [native_values.ceru](native_values.ceru) | Pass u64, integers, floats, strings, and structures through four mixed arguments; follow execution and machine code on Windows/Linux |
 
@@ -303,6 +304,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `generic_functions.ceru` | Totals `6 → 9223372036854775809 → 4`, original/replaced strings, product and sum values |
 | `generic_pairs.ceru` | `海 → 空 → 3 → 5 → 9` |
 | `generic_inference.ceru` | `空 → 3 → 3 → 255` |
+| `count_matching.ceru` | 4 even numbers and 2 positive numbers |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |

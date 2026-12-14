@@ -237,7 +237,7 @@ impl Resolver<'_> {
         }
         *budget -= 1;
         match &mut expr.kind {
-            ExprKind::GenericCall(_) => {
+            ExprKind::FunctionRef { .. } | ExprKind::GenericCall(_) => {
                 return Err(Diagnostic::new(
                     "function calls are not allowed in constant expressions",
                     expr.span,

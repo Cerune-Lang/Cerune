@@ -541,18 +541,7 @@ impl Parser {
 
         self.expect_simple(TokenKind::RightParen)?;
         self.expect_simple(TokenKind::Arrow)?;
-        let return_type = if matches!(&self.peek().kind, TokenKind::Void) {
-            ReturnTypeRef::Void(self.advance().span)
-        } else {
-            let type_ref = self.parse_type_ref()?;
-            if type_ref.is_named("infer") {
-                return Err(Diagnostic::new(
-                    "function return types require an explicit type",
-                    type_ref.span,
-                ));
-            }
-            ReturnTypeRef::Value(type_ref)
-        };
+        let return_type = self.parse_result_type()?;
         let (body, end) = if external.is_some() {
             if !generic_parameters.is_empty() || name == "main" {
                 return Err(Diagnostic::new(
@@ -958,7 +947,48 @@ impl Parser {
         self.type_nesting -= 1;
         result
     }
+    fn parse_result_type(&mut self) -> ParseResult<ReturnTypeRef> {
+        Ok(if matches!(&self.peek().kind, TokenKind::Void) {
+            ReturnTypeRef::Void(self.advance().span)
+        } else {
+            let type_ref = self.parse_type_ref()?;
+            if type_ref.is_named("infer") {
+                return Err(Diagnostic::new(
+                    "function return types require an explicit type",
+                    type_ref.span,
+                ));
+            }
+            ReturnTypeRef::Value(type_ref)
+        })
+    }
+
     fn parse_type_inner(&mut self) -> ParseResult<TypeRef> {
+        if matches!(self.peek().kind, TokenKind::Fn) {
+            let start = self.advance().span.start();
+            self.expect_simple(TokenKind::LeftParen)?;
+            let mut parameters = Vec::new();
+            while !matches!(self.peek().kind, TokenKind::RightParen) {
+                parameters.push(self.parse_type_ref()?);
+                if !matches!(self.peek().kind, TokenKind::Comma) {
+                    break;
+                }
+                self.advance();
+            }
+            self.expect_simple(TokenKind::RightParen)?;
+            self.expect_simple(TokenKind::Arrow)?;
+            let result = self.parse_result_type()?;
+            let end = match &result {
+                ReturnTypeRef::Value(ty) => ty.span.end(),
+                ReturnTypeRef::Void(span) => span.end(),
+            };
+            return Ok(TypeRef {
+                kind: TypeRefKind::Function {
+                    parameters,
+                    result: Box::new(result),
+                },
+                span: self.span(start, end),
+            });
+        }
         if matches!(&self.peek().kind, TokenKind::LeftBracket) {
             let start = self.advance().span.start();
             let element = self.parse_type_ref()?;
@@ -1654,6 +1684,13 @@ impl Parser {
         let span = token.span;
 
         match token.kind {
+            TokenKind::Fn => {
+                let (name, name_span) = self.expect_path()?;
+                Ok(Expr {
+                    kind: ExprKind::FunctionRef { name, name_span },
+                    span: self.span(span.start(), name_span.end()),
+                })
+            }
             TokenKind::True => Ok(Expr {
                 kind: ExprKind::Boolean(true),
                 span,

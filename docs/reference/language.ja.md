@@ -99,6 +99,7 @@ type_spec   := type_ref | "infer"
 type_ref    := "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64"
              | "f32" | "f64" | "bool" | "string"
              | fixed_array_type | dynamic_array_type | path type_arguments?
+             | "fn" "(" (type_ref ("," type_ref)* ","?)? ")" "->" return_type
 type_arguments := "<" type_ref ("," type_ref)* ","? ">"
 
 fixed_array_type := "[" type_ref ";" array_length "]"
@@ -133,6 +134,7 @@ unary       := ("-" | "!" | "~") unary
 postfix     := primary (("." IDENT) | ("[" expression "]"))*
 
 primary     := match_expression
+             | "fn" path
              | "true"
              | ("i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64" | "f32" | "f64") "(" expression ","? ")"
              | "convert" "<" type_ref ">" "(" expression ","? ")"
@@ -564,9 +566,45 @@ show(answer);
 
 トップレベルに実行文がある場合、compilerがentry pointを生成します。代わりに`fn main() -> void`を明示できますが、明示的な`main`とトップレベル実行文は同時に書けません。`main`はparameterを受け取れません。
 
-関数のparameterと戻り値には`bool`、`i8`、`u8`、`i16`、`u16`、`i32`、`u32`、`i64`、`u64`、`f32`、`f64`、`string`、名前付きproduct type、固定長配列を使えます。product typeと配列は値として渡されるため、関数が受け取った値と呼び出し側の値は同じ変更可能な場所を共有しません。引数の個数に言語としての固定上限は設けません。直接・相互再帰に対応します。CLIの呼出し深さは既定128・範囲1〜128で、物理stackの安全保証とは区別します。未対応の書き方は黙って別の意味にせず、診断します。
+引数と戻り値には、数値、`bool`、`string`、ユーザー定義型、固定長配列、動的配列、関数値を使えます。値で渡した配列の要素を変更しても、呼出し元の値は保たれます。引数の個数は言語仕様で制限していません。
+
+自分自身を呼ぶ再帰と、複数の関数が互いを呼ぶ再帰を使えます。CLI の呼出し深さは既定で128段、指定範囲は1〜128段です。大きな局所変数があると、指定した深さに達する前にスタックを使い切る場合があります。
 
 Cerune IRとbytecodeでは、関数ID、parameterの束縛ID、呼び出し、戻り値を観測できます。各backendの成果物では、これらが関数シンボル、引数、ローカル領域、ABI上のレジスタやメモリへ変わった結果を観測できます。詳細は[関数の設計](../design/functions.ja.md)を参照してください。
+
+### 関数を値として渡す
+
+`fn even` と書くと、数が偶数かを調べる関数を後で呼べるように保存できます。型は `fn(i64) -> bool` です。
+
+```cerune
+fn even(n: i64) -> bool {
+    return n % 2 == 0;
+}
+
+keep: fn(i64) -> bool = fn even;
+print(invoke(keep, 8));
+```
+
+[同じ配列を二つの条件で数える例](../../examples/count_matching.ceru)では、`choose` が返した関数を `count` に渡します。
+
+```text
+[-4, -2, 0, 1, 2]
+    ├── choose(false) → fn even     → -4, -2, 0, 2 → 4 件
+    └── choose(true)  → fn positive →         1, 2 → 2 件
+```
+
+- `invoke(f, a, b)` は `f`、`a`、`b` を左から一度ずつ評価し、選んだ関数だけを呼びます。同名の関数を宣言したモジュールでは、その宣言が優先されます。
+- 引数と戻り値には数値、`bool`、`string` を使えます。引数は0個でもよく、戻り値のない関数には `void` を指定します。型が一致する関数値は、コピー、配列への格納、`mut` 変数への再代入ができます。
+- 対象は値引数を取る、型が確定した名前付きの Cerune 関数です。型引数、借用引数、外部関数を使うときは、先に通常の関数で呼出し方を決め、その関数を渡します。実行開始時の `main` は指定できません。
+- モジュールの外からは `fn filters::even` のように公開名を使います。変数を取り込む無名関数は今後の課題です。
+
+#### どの関数が呼ばれたかを追う
+
+`cerune emit-ir examples/count_matching.ceru` の `lower function-dispatch` には `invoke(keep, value)` のソース番号とバイト位置が付きます。関数値には同じ型の候補を識別する番号が入ります。コンパイラが呼出し箇所ごとに番号を調べる処理を生成するため、各経路は既存の条件分岐と直接呼出しを使えます。
+
+`count` を1段目とすると、選んだ `even` または `positive` が2段目です。`--call-depth-limit 1` では `invoke` の位置で停止します。呼出し後に関数内で失敗したときは、失敗した式の位置を記録します。
+
+初版では、プログラム中に同じ型の `fn 名前` が1つ以上必要です。同じ型の候補は最大16個です。分岐の深さと生成量を抑えるため、各 `invoke` の「候補数 ×（引数の個数 + 1）」を合計して65,536までとします。
 
 ### 型・長さを引数にする関数
 
