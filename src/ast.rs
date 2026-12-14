@@ -436,6 +436,8 @@ pub enum ExprKind {
     FunctionRef {
         name: String,
         name_span: Span,
+        /// Leading parameters bound by value when constructing the closure.
+        captured: usize,
     },
     BorrowSlice(Box<BorrowedSlice>),
     Match {
