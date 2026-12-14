@@ -71,7 +71,7 @@ The test extracts outside the checkout and links the C ABI probe using only the 
 
 ```text
 Source from the same commit
-  ├─ Compiler, five targets → extraction and execution tests
+  ├─ Compiler, four targets → extraction and execution tests
   └─ Runtime, two targets → extraction and C ABI tests → example build/release
                               ↓
                   check version, commit, build OS and SHA-256

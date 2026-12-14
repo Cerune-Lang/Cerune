@@ -8,7 +8,7 @@
 tests/*.rs を追加
   ├─ Linux     担当を1つ決める。Lean は専用ジョブ
   ├─ Windows   担当を決めるか、対象外とする理由を記す
-  └─ macOS     Intel と Apple Silicon の両方で試せる範囲を選ぶ
+  └─ macOS     Apple Silicon で core・SSA 再生・C・WAT・AppKit を順に試す
                   ↓
       担当表を検査 → 各ジョブを実行 → ci-gate が全グループの成功を確認
 ```
@@ -26,9 +26,15 @@ node scripts/check-ci-macos-coverage.cjs
 node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/ci-timing.test.cjs
 ```
 
-`master` の必須チェックは `rust`、`ci-gate`、`Dependency Review` です。PR の[配布試験](../../.github/workflows/release.yml)ではコンパイラと GUI 各5対象、子プロセス用ランタイム2対象を確認します。正式タグで公開処理まで進みます。
+`master` の必須チェックは `rust`、`ci-gate`、`Dependency Review` です。PR の[配布試験](../../.github/workflows/release.yml)ではコンパイラと GUI 各4対象、子プロセス用ランタイム2対象を確認します。正式タグで公開処理まで進みます。
 
 GUI の変更は Linux のブラウザ用ホスト・Weston・X11、Windows の画素バッファ、macOS の非表示の AppKit ウィンドウで確認します。[アーカイブの試験](../distribution/compiler/README.md)では、展開した GUI で Studio の操作を再生します。
+
+## Mac の待ち時間を確認する
+
+[PR #535](https://github.com/Cerune-Lang/Cerune/actions/runs/49259764206) の Apple Silicon では、SSA 再生の開始まで 3 時間 54 分 42 秒、実行には 5 分 53 秒かかりました。現在は `macos-26` を 1 台確保して 4 組の試験を順に実行します。準備と通常のビルド結果を再利用し、SSA 再生は従来のテスト用最適化レベル 1 を使います。一つの組が失敗しても残りを試し、組ごとのログを保存します。1 台で処理するため、空いている時間帯には並列実行のほうが早い場合があります。
+
+[配布試験](../distribution/compiler/README.md)は作成と展開後の確認にそれぞれ新しい Mac を使います。1 回の PR 更新で必要な Mac は、通常 CI の 8 台と配布試験の 4 台から、合計 3 台になります。
 
 ## 所要時間を比較する
 
@@ -50,7 +56,7 @@ node scripts/ci-timing.cjs BEFORE_ID AFTER_ID
 
 ## 依存物を再利用する
 
-Linux、Windows、macOS の各テストで [rust-cache](https://github.com/Swatinem/rust-cache) を使います。保存元は `master` の各 OS・CPU の `core` ジョブです。ほかのジョブと PR は読み込む側です。Cerune 本体は作業中のソースからビルドします。再利用の有無は `Reuse Cargo dependencies` のログで確認できます。
+Linux、Windows、macOS の各テストで [rust-cache](https://github.com/Swatinem/rust-cache) を使います。保存するのは `master` の Linux・Windows の `core` と macOS のジョブです。ほかのジョブと PR は読み込む側です。Cerune 本体は作業中のソースからビルドします。再利用の有無は `Reuse Cargo dependencies` のログで確認できます。
 
 使い切りのランナーでは Rust の増分ビルドを切り、行番号を残します。デバッグ時のアサーションとオーバーフロー検査は有効です。キャッシュを作り直す場合は `shared-key` の版を上げ、初回と次回を測ります。
 

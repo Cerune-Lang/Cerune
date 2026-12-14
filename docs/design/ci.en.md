@@ -8,7 +8,7 @@
 New tests/*.rs target
   ├─ Linux     Assign one owner. Lean has dedicated jobs.
   ├─ Windows   Assign a suite or document the exclusion.
-  └─ macOS     Select coverage for both Intel and Apple Silicon.
+  └─ macOS     Run core, SSA replay, C, WAT and AppKit on Apple Silicon.
                   ↓
       Check inventory → Run jobs → ci-gate checks every group for success
 ```
@@ -26,9 +26,15 @@ node scripts/check-ci-macos-coverage.cjs
 node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/ci-timing.test.cjs
 ```
 
-The required checks on `master` are `rust`, `ci-gate` and `Dependency Review`. The PR [distribution workflow](../../.github/workflows/release.yml) checks five targets each for the compiler and GUI and two subprocess runtime targets. A release tag also triggers publication.
+The required checks on `master` are `rust`, `ci-gate` and `Dependency Review`. The PR [distribution workflow](../../.github/workflows/release.yml) checks four targets each for the compiler and GUI and two subprocess runtime targets. A release tag also triggers publication.
 
 GUI checks exercise the browser host, Weston and X11 on Linux, pixel buffers on Windows and a hidden AppKit window on macOS. The [archive checks](../distribution/compiler/README.en.md) replay Studio using the extracted GUI.
+
+## Measure Mac queue time
+
+On [PR #535](https://github.com/Cerune-Lang/Cerune/actions/runs/49259764206), SSA replay on Apple Silicon waited 3 h 54 min 42 s and ran for 5 min 53 s. A single `macos-26` runner now runs four suites in sequence. They reuse setup and default builds. SSA replay keeps test optimization level 1. If a suite fails, later suites can still run. Each suite has its own log. Parallel runs can be faster when runners are readily available.
+
+The [distribution workflow](../distribution/compiler/README.en.md) uses fresh Macs for building and for testing the extracted archives. Each PR update now requests three Macs in total, down from eight for ordinary CI plus four for distribution.
 
 ## Compare durations
 
@@ -50,7 +56,7 @@ A new commit to a PR cancels the previous CI run for that PR. Each push to `mast
 
 ## Reuse dependencies
 
-Linux, Windows and macOS backend suites use [rust-cache](https://github.com/Swatinem/rust-cache). The `core` job on `master` saves a cache per OS and CPU. Other suites and PRs can restore it. Cerune itself builds from the checked-out source. Check the `Reuse Cargo dependencies` log for a hit or miss.
+Linux, Windows and macOS backend suites use [rust-cache](https://github.com/Swatinem/rust-cache). On `master`, Linux and Windows save the cache in `core`, and macOS saves it in the shared job. Other suites and PRs can restore it. Cerune itself builds from the checked-out source. Check the `Reuse Cargo dependencies` log for a hit or miss.
 
 Ephemeral runners disable incremental Rust builds and retain line numbers. Debug assertions and overflow checks stay enabled. To start a new cache, bump the version in `shared-key` and measure both the first run and the next.
 

@@ -12,7 +12,9 @@ In an empty working directory, save `cerune-kit-0.11.0-<target>.tar.gz` and its 
 | --- | --- | --- |
 | Windows | `x86_64-pc-windows-msvc` | Unsupported |
 | Linux | `x86_64-unknown-linux-gnu` | `aarch64-unknown-linux-gnu` |
-| macOS | `x86_64-apple-darwin` | `aarch64-apple-darwin` |
+| macOS | — | `aarch64-apple-darwin` |
+
+Starting with the next release, macOS packages target Apple Silicon. Intel Mac users can download the `x86_64-apple-darwin` kit from [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0).
 
 Run these commands in PowerShell on Windows.
 
@@ -67,7 +69,7 @@ For each archive, run `readelf --version-info ./cerune` with the path to the ext
 
 ```mermaid
 flowchart LR
-    P[Plan release targets] --> B[Build five target archives]
+    P[Plan release targets] --> B[Build four target archives]
     B --> S[Extract and execute on matching OS and CPU]
     B --> I[Build installers]
     S --> H[Upload to Release on tag runs only]
@@ -88,10 +90,9 @@ flowchart LR
 | `x86_64-pc-windows-msvc` | `windows-2022` | zip |
 | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` | tar.xz |
 | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` | tar.xz |
-| `x86_64-apple-darwin` | `macos-15-intel` | tar.xz |
-| `aarch64-apple-darwin` | `macos-15` | tar.xz |
+| `aarch64-apple-darwin` | `macos-26` | tar.xz |
 
-The script requires all five targets in the plan and checks their runner mappings. It also checks the executing OS and CPU. macOS Intel archives run directly on Intel runners, and ARM archives on ARM runners. The table describes CI test environments. The Windows candidate archive also passed startup/execution on Windows 11 Home 10.0.26100 ([test record and publication steps](../release-readiness.en.md)). Minimum supported OS versions will be established during publication preparation.
+The script requires all four targets in the plan and checks their runner mappings. It also checks the executing OS and CPU. The macOS archive runs on Apple Silicon. The table describes CI test environments. The Windows candidate archive also passed startup/execution on Windows 11 Home 10.0.26100 ([test record and publication steps](../release-readiness.en.md)). Minimum supported OS versions will be established during publication preparation.
 
 ## Success criteria
 
@@ -133,7 +134,7 @@ The [archive test](../../../scripts/ffi-archive-smoke.cjs) builds the [C test fu
 
 ## SQLite and TCP in v0.7.0
 
-On all five targets the extracted compiler checks five SQLite value types and the table count. It runs the [packet example](../../../examples/sqlite/app/checked_packet.ceru) on HIR, MIR, SSA and VM and compares SHA-256 digests of the dependency lock, sources and stored rows.
+On all four targets the extracted compiler checks five SQLite value types and the table count. It runs the [packet example](../../../examples/sqlite/app/checked_packet.ceru) on HIR, MIR, SSA and VM and compares SHA-256 digests of the dependency lock, sources and stored rows.
 
 ## Distribution tests since v0.6.0
 
@@ -146,7 +147,7 @@ On x64 Windows and Linux, the same packaged compiler prints each release plan, b
 
 Both programs must exit with code zero and empty stderr. The Release workflow saves each application's candidate receipt, distribution receipt and tar.gz in `project-distributions-<target>`. The distribution receipt records SHA-256 for the candidate receipt, archive, extracted executable and build manifest.
 
-For a release candidate, check the five compiler archive runs, the two project distribution artifacts, and the link/run results and catalog for both subprocess runtime targets in the Release workflow for the same commit. [Runtime distribution tests](../process-runtime/README.en.md)
+For a release candidate, check the four compiler archive runs, the two project distribution artifacts, and the link/run results and catalog for both subprocess runtime targets in the Release workflow for the same commit. [Runtime distribution tests](../process-runtime/README.en.md)
 
 ## Local execution
 
@@ -178,10 +179,10 @@ The [archive checks](../../../.github/workflows/compiler-archive-smoke.yml) repl
 | Target | Package and tests |
 | --- | --- |
 | Windows x64 | The [ZIP](../../../scripts/package-gui.ps1) includes `cerune-print`. The test also checks offline PNG rendering. |
-| Linux x64 and ARM64, macOS Intel and Apple Silicon | Check the [tar.gz](../../../scripts/package-gui-unix.py) SHA-256 and extracted files, then compare PNGs and saved settings without a display. |
+| Linux x64 and ARM64, macOS on Apple Silicon | Check the [tar.gz](../../../scripts/package-gui-unix.py) SHA-256 and extracted files, then compare PNGs and saved settings without a display. |
 
 The [Studio walkthrough](../../../examples/gui/README.en.md) gives commands for each OS. [#472](https://github.com/Cerune-Lang/Cerune/issues/472) tracks checks that still require hardware.
 
 ## Release inventory
 
-With [cargo-dist](https://axodotdev.github.io/cargo-dist/book/reference/config.html) the host job saves the final manifest. A [read-only job](../../../.github/workflows/release-inventory.yml) downloads the same files as the announcement and checks the 47 expected names, the manifest version, compiler and source digests, installer presence, archive hashes, the runtime catalog and commit. Missing files stop publication. Check the [delayed manifest test](../../../scripts/release-inventory.test.cjs) when changing the file list.
+With [cargo-dist](https://axodotdev.github.io/cargo-dist/book/reference/config.html) the host job saves the final manifest. A [read-only job](../../../.github/workflows/release-inventory.yml) downloads the same files as the announcement and checks the 41 expected names, the manifest version, compiler and source digests, installer presence, archive hashes, the runtime catalog and commit. Missing files stop publication. Check the [delayed manifest test](../../../scripts/release-inventory.test.cjs) when changing the file list.
