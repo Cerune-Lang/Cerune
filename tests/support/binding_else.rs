@@ -58,7 +58,10 @@ fn one_call_and_one_branch_per_row() {
         format::LetStyle::Hide,
     ] {
         let formatted = format::format(src, style).unwrap();
-        assert!(formatted.contains("let num::ParseI64::Value"));
+        assert_eq!(
+            formatted.contains("let num::ParseI64::Value"),
+            style == format::LetStyle::Show
+        );
         assert_eq!(format::format(&formatted, style).unwrap(), formatted);
         assert_eq!(run_vm(&formatted).unwrap(), expected);
     }
@@ -112,7 +115,7 @@ fn local_enums_use_the_same_pattern_rules_in_a_single_source() {
     for bad in ["", "print(3);", "if true{return 0;}", "while true{break;}"] {
         let source = src.replace("return -1;", bad);
         let err = compile_to_ir(&source).unwrap_err();
-        assert!(err.message().contains("let-else fallback"), "{err:?}");
+        assert!(err.message().contains("binding-else fallback"), "{err:?}");
         assert_eq!(
             err.primary_span().unwrap().start(),
             source.find("else").unwrap()
@@ -171,4 +174,104 @@ fn mixed_forms_share_the_same_scope_and_nesting_limit() {
     );
     let err = compile_to_ir(&bad).unwrap_err();
     assert!(err.message().contains("syntax nesting"));
+}
+
+#[test]
+fn optional_prefix_keeps_the_same_pattern_and_source_origins() {
+    use cerune_lang::{
+        ast::{Item, StmtKind},
+        lexer, parser,
+    };
+    for prefix in ["", "let "] {
+        let source = format!(
+            "enum E{{A{{x:i64}},B}} fn get(e:E)->i64{{{prefix}E::A{{x:n}}=e else{{return 0;}};return n;}} print(get(E::A{{x:7}}));"
+        );
+        let (module, syntax) =
+            parser::parse_module_with_syntax(lexer::lex(&source).unwrap()).unwrap();
+        let Item::FunctionDefinition(f) = &module.program.items[1] else {
+            panic!("missing get")
+        };
+        let statement = &f.body[0];
+        let StmtKind::BindingElse { arm, else_span, .. } = &statement.kind else {
+            panic!("missing binding-else")
+        };
+        assert_eq!(syntax.bindings.len(), 1);
+        let binding = syntax.bindings[0];
+        assert_eq!(binding.let_span.is_some(), !prefix.is_empty());
+        assert_eq!(binding.start.start(), statement.span.start());
+        assert_eq!(
+            &source[arm.variant_span.start()..arm.variant_span.end()],
+            "E::A"
+        );
+        assert_eq!(&source[else_span.start()..else_span.end()], "else");
+        let (out, trace) = ir_executor::run_with_trace(&compile_to_ir(&source).unwrap(), 32);
+        assert_eq!(out.unwrap(), "7\n");
+        assert!(trace.events().iter().any(|e| matches!(e,Event::Branch{site,taken:true} if site.node.is_some() && site.span==arm.variant_span)));
+        let top = format!("{prefix}E::B{{}}=e else{{return;}};");
+        let err = compile_to_ir(&top).unwrap_err();
+        assert_eq!(err.message(), "binding-else requires an enclosing block");
+        assert_eq!(err.primary_span().unwrap().start(), prefix.len());
+    }
+}
+
+#[test]
+fn contextual_let_and_nested_type_arguments_round_trip() {
+    let local = "enum E{A{x:i64},B} fn f(e:E)->i64{E::A{x:n}=e else{return 0;};mut let:i64=1;let=n;return let;}print(f(E::A{x:5}));";
+    let src = r#"
+        import "std:option" as let;
+        fn show<T>(x:T)->void { print(x); }
+        fn read(v:let::Option<let::Option<i64>>)->void {
+            let::Option::<let::Option<i64>>::Some{value:inner}=v else{return;};
+            let let::Option::<i64>::Some{value:n}=inner else{return;};
+            show::<let::Option<i64>>(inner);
+            mut value:i64=0;
+            value=n;
+            print(value);
+        }
+        read(let::Option::<let::Option<i64>>::Some{value:let::Option::<i64>::Some{value:8}});
+    "#;
+    for style in [
+        format::LetStyle::Show,
+        format::LetStyle::Preserve,
+        format::LetStyle::Hide,
+    ] {
+        let text = format::format(src, style).unwrap();
+        assert_eq!(
+            text.matches("let let::Option::").count(),
+            match style {
+                format::LetStyle::Show => 2,
+                format::LetStyle::Preserve => 1,
+                format::LetStyle::Hide => 0,
+            },
+            "{text}"
+        );
+        assert_eq!(format::format(&text, style).unwrap(), text);
+        assert_eq!(run_vm(&text).unwrap(), "Some{value: 8}\n8\n");
+        let names = format::format(local, style).unwrap();
+        assert_eq!(run_vm(&names).unwrap(), "5\n");
+    }
+}
+
+#[test]
+fn the_equal_sign_charges_two_levels_regardless_of_prefix() {
+    for prefix in ["", "let "] {
+        let binding = format!("{prefix}E::A{{}}=e else{{return;}};");
+        let make = |n| {
+            format!(
+                "enum E{{A,B}} fn f(e:E)->void{{{}print(1);}}f(E::A{{}});",
+                binding.repeat(n)
+            )
+        };
+        assert_eq!(run_vm(&make(7)).unwrap(), "1\n");
+        let too_deep = make(8);
+        let err = compile_to_ir(&too_deep).unwrap_err();
+        assert!(
+            err.message().contains("after expanding binding-else"),
+            "{err:?}"
+        );
+        assert_eq!(
+            err.primary_span().unwrap().start(),
+            too_deep.rfind("=e").unwrap()
+        );
+    }
 }

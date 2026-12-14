@@ -256,7 +256,7 @@ impl Lowerer {
             self.statements(&mut otherwise)?;
             if !crate::semantic::statements_exit(&otherwise) {
                 return Err(Diagnostic::new(
-                    "every let-else fallback must return, break or continue",
+                    "every path through the binding-else fallback must return, break or continue",
                     else_span,
                 ));
             }
@@ -333,7 +333,7 @@ impl Lowerer {
             StmtKind::Match { value, arms } => {
                 statement.kind = self.lower_match(value, arms, None, statement.span)?;
             }
-            StmtKind::LetElse {
+            StmtKind::BindingElse {
                 value,
                 arm,
                 otherwise,

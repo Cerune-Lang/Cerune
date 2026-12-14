@@ -50,7 +50,7 @@ Declare alternatives once, for example `enum Maybe<T> { None, Some { value: T } 
 
 The compiler bundles two Cerune modules. Import `std:option` for `Option<T>` (`None`, `Some { value: T }`) or `std:result` for `Result<T, E>` (`Ok { value: T }`, `Err { error: E }`). Functions can return these values and callers can branch with an exhaustive `match`. A failed operation such as division by zero still stops at its source position. [Example with both modules](../../examples/modules/option_result.ceru)
 
-In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations with `?` and selecting one variant with `let … else`](error-handling.en.md)
+In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations with `?` and selecting one variant with `binding-else`](error-handling.en.md)
 
 Before constructing IR, the compiler substitutes the concrete payload types and applies the ordinary enum copy, comparison and match rules. `emit-ir` lists the enum template, its concrete type arguments, its definition span and each use span. A function or enum specialization counts towards the shared 256-instance limit and the expansion depth limit of 64.
 

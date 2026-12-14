@@ -8,7 +8,7 @@ pub(super) fn prepare<'b>(
     if !body.iter().any(|s| {
         matches!(
             s.kind,
-            StmtKind::LetElse { .. } | StmtKind::Propagate { .. }
+            StmtKind::BindingElse { .. } | StmtKind::Propagate { .. }
         )
     }) {
         return Ok(());
@@ -17,9 +17,9 @@ pub(super) fn prepare<'b>(
     // Work backwards. No statement in the suffix is cloned, even when an
     // enum has many variants. The delimiter limit also bounds this nesting.
     for i in (0..body.len()).rev() {
-        if matches!(body[i].kind, StmtKind::LetElse { .. }) {
+        if matches!(body[i].kind, StmtKind::BindingElse { .. }) {
             let rest = body.split_off(i + 1);
-            if let StmtKind::LetElse { arm, .. } = &mut body[i].kind {
+            if let StmtKind::BindingElse { arm, .. } = &mut body[i].kind {
                 arm.body = rest;
             }
         }
@@ -44,7 +44,7 @@ fn check_names<'a, 'b: 'a>(
             StmtKind::Binding { name, .. } | StmtKind::Propagate { name, .. } => {
                 add(name, stmt.span)?
             }
-            StmtKind::LetElse { arm, .. } => {
+            StmtKind::BindingElse { arm, .. } => {
                 for f in &arm.fields {
                     if f.binding != "_" {
                         add(&f.binding, f.binding_span)?;

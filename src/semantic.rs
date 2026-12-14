@@ -894,7 +894,7 @@ fn check_statements(
                 check_statements(body, scopes, loop_depth, return_type, model)?;
                 scopes.pop();
             }
-            StmtKind::Match { .. } | StmtKind::LetElse { .. } => {
+            StmtKind::Match { .. } | StmtKind::BindingElse { .. } => {
                 unreachable!("match is elaborated before semantic analysis")
             }
             StmtKind::ForEach {

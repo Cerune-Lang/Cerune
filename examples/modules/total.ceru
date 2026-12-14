@@ -3,7 +3,7 @@ import "std:num" as num;
 fn total() -> i64 {
     mut sum: i64 = 0;
     for (text: string in ["12", "pending", "9223372036854775808", "-5"]) {
-        let num::ParseI64::Value { value: n } = num::parse_i64(text) else {
+        num::ParseI64::Value { value: n } = num::parse_i64(text) else {
             print("skipped");
             continue;
         };

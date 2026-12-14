@@ -277,8 +277,9 @@ pub enum IterationMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
-    /// The selected arm contains the remaining statements of this block.
-    LetElse {
+    /// A variant pattern binds its fields for the remaining statements in arm.body.
+    /// The optional prefix is recorded in SourceSyntax.
+    BindingElse {
         value: Expr,
         arm: Box<MatchArm>,
         otherwise: Vec<Stmt>,

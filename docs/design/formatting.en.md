@@ -8,7 +8,7 @@
 
 `let` is contextual, not reserved: at a binding position it is a prefix only when followed by an identifier or `mut`. Existing identifiers in `let: i64 = 1;`, `let(...)` and `let = ...` remain valid; `let let: i64 = 1;` is valid too. Update clauses, constants, parameters and fields do not accept the prefix.
 
-The parser builds the existing binding AST. `parse_module_with_syntax` separately returns binding-prefix spelling and original Spans. Semantic analysis, IR and executors do not branch on the presence of let.
+[`binding-else`](error-handling.en.md) follows the same policy. For `E::A { x: n } = v else { return; };`, `--let show` adds a leading `let` and `--let hide` removes only that prefix. Both spellings produce `StmtKind::BindingElse`. The `BindingSyntax` returned by `parse_module_with_syntax` records the original prefix and its location.
 
 ## Initial formatter
 

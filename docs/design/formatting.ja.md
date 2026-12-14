@@ -8,7 +8,7 @@
 
 `let`は予約語にせず、束縛位置で次が識別子または`mut`の場合だけ接頭辞と解釈します。既存の `let: i64 = 1;`、`let(...)`、`let = ...` 等は維持します。`let let: i64 = 1;`も可能です。更新節・定数・関数引数・フィールドへ接頭辞を広げません。
 
-Parserは従来と同じ束縛ASTを構築し、`parse_module_with_syntax`で接頭辞の有無と元ソース上のSpanを別に返します。意味解析・IR・各実行器にlet有無の分岐は追加しません。
+[`binding-else`](error-handling.ja.md) にも同じ設定が効きます。`--let show` は `E::A { x: n } = v else { return; };` の先頭に `let` を付け、`--let hide` は接頭辞だけを取り除きます。どちらも構文木では `StmtKind::BindingElse` です。`parse_module_with_syntax` が返す `BindingSyntax` で、元の接頭辞の有無と位置を確認できます。
 
 ## fmtの初版
 

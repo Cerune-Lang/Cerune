@@ -167,7 +167,7 @@ Integer overflow stops execution; values never wrap. Convert explicitly with `i6
 | [sum_values.ceru](sum_values.ceru) | Array/product payloads, copies, construction order, reassignment inside an arm |
 | [option_result.ceru](modules/option_result.ceru) | Read the first element as an `Option<T>`, convert to `Result<T, string>`, and print `42` or `empty` |
 | [port.ceru](modules/port.ceru) | Validate ports, return a format error to the caller with `?` and continue through the last port `443` |
-| [total.ceru](modules/total.ceru) | Sum numeric rows and skip invalid or out-of-range values with `let … else` and `continue` |
+| [total.ceru](modules/total.ceru) | Sum numeric rows and skip invalid or out-of-range values with `binding-else` and `continue` |
 | [modules/sum_lookup.ceru](modules/sum_lookup.ceru) | Imported public enum, construction, exhaustive branching |
 | [match_values.ceru](match_values.ceru) | Match results, guards, type arguments, constant array lengths |
 | [match_guards.ceru](match_guards.ceru) | One subject evaluation, ordered/skipped guards, independent copies, continue/break |

@@ -517,7 +517,7 @@ impl Resolver<'_> {
                     self.match_arm(arm)?;
                 }
             }
-            StmtKind::LetElse {
+            StmtKind::BindingElse {
                 value,
                 arm,
                 otherwise,
