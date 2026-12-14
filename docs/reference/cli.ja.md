@@ -139,6 +139,7 @@ SSA の変換は `--ssa --pass <名前>` で 1 つ選べます。省略すると
 - `ssa-const-fold-v1`　[同一ブロックの定数畳み込み](../design/ssa-constant-folding.ja.md)
 - `ssa-copy-elim-v1`　[整数と真偽値のコピー除去](../design/ssa-copy-elimination.ja.md)
 - `ssa-sccp-v1`　[合流点を通る定数伝播と分岐の簡約](../design/ssa-sccp.ja.md)
+- `ssa-licm-v1` [ループの前に移せる計算](../design/ssa-licm.ja.md)。ループを扱う `run-mir` や Native で使います。
 
 次の 2 つは SSA の関数を名前で選びます。[入力の並べ方と GPU の照合手順](../design/compute.ja.md)
 

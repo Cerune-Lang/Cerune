@@ -1061,6 +1061,7 @@ fn print_help() {
          run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\
          --ssa: explicit scalar SSA construction for emit-mir / run-mir / emit-lir / emit-asm / emit-obj / observe; no optimization.\n\
          --pass ssa-sccp-v1: propagate constants, resolve branches and drop unused scalar values with --ssa.\n\
+         --pass ssa-licm-v1: move loop-invariant integer and boolean temporaries with --ssa.\n\
          --pass ssa-copy-elim-v1: reuse integer and boolean values with --ssa.\n\
          --pass ssa-const-fold-v1: fold local integer and boolean expressions with --ssa, including build native.\n\
          run commands / emit-llvm / emit-qbe / emit-wat / emit-lir / emit-asm / emit-obj: --argument-count-limit <count> / --argument-byte-limit <bytes>; defaults: 4096 / 1048576.\n\

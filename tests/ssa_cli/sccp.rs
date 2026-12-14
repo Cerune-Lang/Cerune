@@ -102,7 +102,6 @@ fn backedges_widen_constants_and_retain_parallel_swaps() {
 
 #[test]
 fn preserve_errors_short_circuit_calls_and_clock_reads_in_order() {
-    let root = tempfile::tempdir().unwrap();
     let cases = [
         (JOIN, true, "37\n37\n"),
         ("print(3);unused:i64=5/0;print(4);", false, "3\n"),
@@ -129,28 +128,7 @@ fn preserve_errors_short_circuit_calls_and_clock_reads_in_order() {
             "18446744073709551615\n",
         ),
     ];
-    for (i, (source, success, output)) in cases.into_iter().enumerate() {
-        let src = root.path().join(format!("{i}.ceru"));
-        fs::write(&src, source).unwrap();
-        let run = |n, flags: &[&str]| {
-            let log = root.path().join(format!("{i}-{n}"));
-            let mut args = vec![
-                "--ssa",
-                "--trace",
-                log.to_str().unwrap(),
-                "--diagnostic-format",
-                "runtime-v1",
-                "--clock-samples-ns",
-                "0",
-            ];
-            args.extend_from_slice(flags);
-            let out = cli("run-mir", src.to_str().unwrap(), &args);
-            assert_eq!(out.status.success(), success, "{source} {out:?}");
-            assert_eq!(out.stdout, output.as_bytes(), "{source} {out:?}");
-            (out.stderr, fs::read(log).unwrap())
-        };
-        assert_eq!(run(0, &[]), run(1, &["--pass", PASS]), "{source}");
-    }
+    super::check_pass_traces(PASS, &cases);
 }
 
 #[test]

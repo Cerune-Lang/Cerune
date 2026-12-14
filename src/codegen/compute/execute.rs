@@ -306,6 +306,7 @@ impl Kernel<'_> {
                 let (duration, check) = match optimized.pass() {
                     crate::mir::ssa::Pass::ConstFold => ("folded_cpu_ns", "fold_check"),
                     crate::mir::ssa::Pass::Sccp => ("simplified_cpu_ns", "sccp_check"),
+                    crate::mir::ssa::Pass::Licm => ("hoisted_cpu_ns", "licm_check"),
                     crate::mir::ssa::Pass::CopyElim => ("coalesced_cpu_ns", "copy_check"),
                 };
                 let t = Instant::now();

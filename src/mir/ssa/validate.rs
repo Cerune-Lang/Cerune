@@ -42,7 +42,13 @@ pub fn validate(p: &Program) -> Result<(), mir::Error> {
             copy::rewrite(&mut expected, original.id);
             require(f == &expected, "invalid scalar copy elimination", INTERNAL)?;
         }
-        let (projected, args) = function(f, original, eliminated, pruned)?;
+        let hoisted = p.construction == Some(Construction::ScalarLicmV1);
+        if hoisted {
+            let mut expected = construct::function(original)?;
+            licm::replay(&mut expected, original);
+            require(f == &expected, "invalid SSA loop motion", INTERNAL)?;
+        }
+        let (projected, args) = function(f, original, eliminated || hoisted, pruned)?;
         if n < view.functions.len() {
             view.functions[n] = projected;
         } else {
@@ -55,7 +61,7 @@ pub fn validate(p: &Program) -> Result<(), mir::Error> {
 fn function(
     f: &Function,
     source: &mir::Function,
-    eliminated: bool,
+    remapped: bool,
     pruned: bool,
 ) -> Result<(mir::Function, Vec<Vec<LocalId>>), mir::Error> {
     require(f.entry.0 < f.blocks.len(), "unknown entry block", INTERNAL)?;
@@ -173,7 +179,7 @@ fn function(
             define(arg, id, None)?;
         }
         let original = &source.blocks[b.original_block.0];
-        if !eliminated && !pruned {
+        if !remapped && !pruned {
             require(
                 b.instructions.len() == original.instructions.len(),
                 "instruction mapping count",
