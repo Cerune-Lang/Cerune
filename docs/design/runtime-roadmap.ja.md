@@ -6,7 +6,7 @@
 
 [Repolarium](https://github.com/Cerune-Lang/Repolarium) は NUL 区切りの Git レコードを読みます。[Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) は ELF の先頭を確認し、文字列表の中でシンボル名の終端を探します。どちらも借りた範囲の先頭を0とするので、[同じ2関数](../../src/standard/bytes.ceru)を `std:bytes` として同梱しました。[検索例](../../examples/repolarium/search.ceru) は `--array-heap-limit 0` で動きます。
 
-## 開発版の 32 モジュール
+## 開発版で使える標準モジュール
 
 表では `std:` を省略しています。[仮想ソースの解決規則](standard-modules.ja.md)と各操作の設計書で、利用できる実行経路を確認できます。
 
@@ -25,6 +25,7 @@
 | 保存・起動する | `fs`, `fs::bytes`, `process`, `process::run` | [指定したディレクトリ](file-io.ja.md)で読み、新規に保存する。[登録済みの子プロセス](subprocesses.ja.md)の結果を調べる。 |
 | 行を更新する | `db`, `db::run` | [SQLite](sqlite.ja.md) で値をバインドし、コミットとロールバックを試す。 |
 | 通信する | `net::tcp`, `net::tcp::server` | [接続と待受け](tcp-client.ja.md)を登録名で指定する。`receive` は届いた分、`receive_exact` は指定数・EOF・失敗まで読む。 |
+| 暗号化して通信する | `net::https` | 実行者が登録したパスを [`https::get`](secure-clients.ja.md) で読み、HTTP コード・受信量・完了を確認する。TCP の送受信には `tcp::connect_tls` を使う。どちらも `tls` を有効にした実行環境が必要。 |
 | 応答を待つ間に入力を受け取る | `task`, `process::task`, `net::tcp::task` | [非同期操作](async-io.ja.md)の受付番号で進捗を確認し、取消後の処理済みバイト数を調べる。 |
 
 ## [4バイトを渡して処理と解放を追う](c-ffi-bytes.ja.md)
@@ -48,4 +49,4 @@ Cerune の呼出し位置 → 要求 4 バイト       → 処理数または失
 
 ## 標準に加える判断材料
 
-時刻や乱数なら固定した入力源、HTTPS なら TCP に加えて証明書の検証方法と時間制限が必要です。最初に利用例と失敗例を書き、既存モジュールで表現できる部分を確認します。宣言、対応経路、必要な権限、失敗時に残る変更を [#342](https://github.com/Cerune-Lang/Cerune/issues/342) に記録し、呼出し側が扱える失敗と停止理由を [#341](https://github.com/Cerune-Lang/Cerune/issues/341) で検討します。
+時刻や乱数は同じ入力列を再生できます。HTTPS では [試験用サーバー](../../tests/tcp_client/tls.rs) に接続し、証明書の名前が違う場合や途中で応答が切れた場合も調べます。最初に利用例と失敗例を書き、既存モジュールで表現できる部分を確認します。宣言、対応経路、必要な権限、失敗時に残る変更を [#342](https://github.com/Cerune-Lang/Cerune/issues/342) に記録し、呼出し側が扱える失敗と停止理由を [#341](https://github.com/Cerune-Lang/Cerune/issues/341) で検討します。

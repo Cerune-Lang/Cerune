@@ -6,7 +6,7 @@
 
 [Repolarium](https://github.com/Cerune-Lang/Repolarium) reads NUL-delimited Git records. [Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) checks the ELF prefix and finds the end of a symbol inside the string table. Both need offsets relative to a borrowed slice. The compiler now bundles [the same two Cerune functions](../../src/standard/bytes.ceru) as `std:bytes`. [Run the examples](../../examples/repolarium/search.ceru) with `--array-heap-limit 0`.
 
-## The 32 modules in development
+## Standard modules available in development
 
 Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and each operation's design for route coverage.
 
@@ -25,6 +25,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Save or launch | `fs`, `fs::bytes`, `process`, `process::run` | Read and create files in a [selected directory](file-io.en.md). Inspect a [registered child process](subprocesses.en.md) result. |
 | Update rows | `db`, `db::run` | Bind values and test commit and rollback with [SQLite](sqlite.en.md). |
 | Communicate | `net::tcp`, `net::tcp::server` | [Connect or listen](tcp-client.en.md) by registered name. `receive` returns available data. `receive_exact` reads until the requested count, EOF or failure. |
+| Use encrypted connections | `net::https` | Read a registered path with [`https::get`](secure-clients.en.md) and check the HTTP code, byte count and completion. Use `tcp::connect_tls` to send and receive over TCP. Both need a runtime built with `tls`. |
 | Handle input while waiting | `task`, `process::task`, `net::tcp::task` | Check [asynchronous operations](async-io.en.md) by ticket and inspect transferred bytes after cancellation. |
 
 ## [Follow four bytes through a call and cleanup](c-ffi-bytes.en.md)
@@ -48,4 +49,4 @@ Use [v0.10.0 tickets and cancellation](async-io.en.md) in Repolarium to change s
 
 ## Evaluating standard library additions
 
-Clocks and randomness need reproducible input sources. HTTP over TLS also needs certificate checks and deadlines. Start with usage and failure examples and exercise existing modules first. Track declarations, route support, permissions and persistent effects in [#342](https://github.com/Cerune-Lang/Cerune/issues/342). Use [#341](https://github.com/Cerune-Lang/Cerune/issues/341) to review recoverable outcomes and reasons to stop.
+Clocks and pseudorandom generators can replay the same input sequence. The [local HTTPS tests](../../tests/tcp_client/tls.rs) also exercise certificate name mismatches and early disconnects. Start with usage and failure examples and exercise existing modules first. Track declarations, route support, permissions and persistent effects in [#342](https://github.com/Cerune-Lang/Cerune/issues/342). Use [#341](https://github.com/Cerune-Lang/Cerune/issues/341) to review recoverable outcomes and reasons to stop.

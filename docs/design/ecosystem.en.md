@@ -7,7 +7,7 @@ This inventory covers the [organization's](https://github.com/Cerune-Lang) 16 pu
 | Repository | Purpose and example check |
 | --- | --- |
 | [Cerune](https://github.com/Cerune-Lang/Cerune) | Language, IR, execution, generated code, standard modules and releases. Record the version tested by each application. |
-| [Repolarium](https://github.com/Cerune-Lang/Repolarium) | Read Git status across repositories. Compare Git CLI and libgit2, including failures and cleanup. |
+| [Repolarium](https://github.com/Cerune-Lang/Repolarium) | Read Git status across repositories. Compare Git CLI and libgit2, including failures and cleanup. [Compare HEAD at startup with the commit tested by CI](https://github.com/Cerune-Lang/Repolarium/blob/ad7cc4d87604bc5b52e2a267aa4dc48aa1c0878e/docs/ci.en.md). |
 | [Sashimi](https://github.com/Cerune-Lang/Sashimi) | Produces ASM, ELF64 and COFF from typed x86-64 instructions. Check instructions and byte ranges by origin. |
 | [Symnexa](https://github.com/Cerune-Lang/Symnexa) | Experimental Rust ELF64 linker. Compare one relocation applied in Cerune against Rust. |
 | [LiseOS](https://github.com/Cerune-Lang/LiseOS) | Uses ld.lld by default. Compare x86-64 kernel boot results in Symnexa tests. |
@@ -41,4 +41,8 @@ The [Nerune research overview](https://github.com/Cerune-Lang/Nerune/blob/main/d
 
 ## Comparing routes
 
-[Parallax examples](https://github.com/Cerune-Lang/Parallax/tree/356f357cb2bf347ef8ec7462e6bdd77410a6e7d7) include output before a stop and independent Python expectations. [Four Fracta cases](https://github.com/Cerune-Lang/Fracta/tree/41248121ca0cdcaf759e61b8d0972bbe4130f7da) exercise expected stops. Include the Cerune commit, inputs, route and stop location in reports to the core project. See [host calls in Whitebase](architecture.en.md#whitebase) and [loops timed in Cerune](../../experiments/timing/README.en.md).
+| Question | Check |
+| --- | --- |
+| Did an optimization move the stop? | Run [Parallax](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/README.en.md) with `--verify-ssa` and compare prior output, stop reason, expression byte span and events. |
+| Can a small program reproduce it? | Try [four Fracta cases](https://github.com/Cerune-Lang/Fracta/tree/41248121ca0cdcaf759e61b8d0972bbe4130f7da). Include the Cerune commit, inputs, route and stop location. |
+| Where does the time go? | [Whitebase](architecture.en.md#whitebase) times prepared function calls on 36 routes. The [Cerune examples](../../experiments/timing/README.en.md) read the clock before and after a loop. |

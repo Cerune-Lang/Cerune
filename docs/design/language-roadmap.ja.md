@@ -19,7 +19,7 @@
 
 v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。v0.11.0 では[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。
 
-[親 Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) で v1.0.0 の判断材料を集めます。v0.12.0 の着手案は、型引数を持つ `type` 宣言と、[変数が増えると型検査が遅くなる例の調査](compiler-roadmap.ja.md)です。以降の各版でも、性能、停止位置、変換の記録を継続して確かめます。
+[親 Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) で v1.0.0 の判断材料を集めます。開発版では[型引数を持つ `type` 宣言](../../examples/generic_pairs.ceru)と[関数値](../../examples/thresholds.ceru)を試せます。[最適化前後の計測](compiler-roadmap.ja.md)と[旧版からの移行試験](v1-readiness.ja.md)を続け、停止位置や記録の違いを確認します。
 
 ## [v0.9.2 の配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49126421252)
 

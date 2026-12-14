@@ -1,6 +1,6 @@
 # Virtual standard modules
 
-[日本語](standard-modules.ja.md)
+[日本語](standard-modules.ja.md) · [Using and extending the standard library](standard-library.en.md)
 
 The compiler bundles the standard module sources. For example, `import "std:io" as io;` makes `io::read_line(4096)` available to read a line of up to 4096 bytes. `print` and `flush` are built-in statements.
 

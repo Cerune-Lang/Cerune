@@ -130,7 +130,7 @@ Select a version to read its release notes.
 - [Standard I/O: execution, control, and observation (design)](design/standard-io.en.md)
 - [Actual stdin in CLI and generated C/LLVM/QBE](design/stdin-connections.en.md)
 - [Bounded UTF-8 line input](design/line-input.en.md)
-- [Virtual standard modules and origins](design/standard-modules.en.md)
+- [Using and extending the standard library](design/standard-library.en.md) · [Virtual standard modules and origins](design/standard-modules.en.md)
 - [Limited file I/O](design/file-io.en.md)
 - [SQLite connections and transactions](design/sqlite.en.md)
 - [TCP clients and servers](design/tcp-client.en.md)

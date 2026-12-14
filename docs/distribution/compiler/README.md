@@ -119,8 +119,9 @@ cargo test --locked --test modules upgrade_v011::
 | `Cerune.toml` と `Cerune.test.toml` | テスト計画のハッシュが同じで、通常の計算・引数付き実行・桁あふれの計6件が合格 |
 | `tests/overflow.ceru` | `counting` を表示し、`src/counter.ceru` の1行41列で `integer-overflow`。記録の有無で標準出力、診断、終了コードが一致 |
 | `trace-v1` | `main` → `next` → 停止を照合。改行を CRLF にすると、2行目以降の呼出し位置に CR の分が加わる |
+| [コピーアプリの申告書](../../../examples/project_permissions/Cerune.permissions.toml)（Windows・Linux） | 日本語・NUL・CRLF を保存。申告に `ffi-targets` を加えると、以前の SHA-256 ではコピー先を作る前に停止。再確認した値で同じ内容を保存 |
 
-[公開版](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0)のコンパイラも照合する場合は、検証済みの実行ファイルの絶対パスを環境変数 `CERUNE_V011_BIN` に設定し、上のコマンドの末尾に `-- --include-ignored` を加えます。同じ改行の入力ごとに両版の `project test --json` の全項目を比較します。
+[公開版](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0)のコンパイラも照合する場合は、検証済みの実行ファイルの絶対パスを環境変数 `CERUNE_V011_BIN` に設定し、上のコマンドの末尾に `-- --include-ignored` を加えます。同じ改行の入力ごとに両版の `project test --json` の全項目を比較します。Windows・Linux ではファイルだけを申告したアプリの `project plan --json` も比較します。v0.11.0 で新しい申告書を読むと、エラー位置は `ffi-targets` の先頭になります。
 
 ### Linux でコンパイラが起動する前に止まったとき
 

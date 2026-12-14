@@ -36,6 +36,10 @@ On [PR #535](https://github.com/Cerune-Lang/Cerune/actions/runs/49259764206), SS
 
 The [distribution workflow](../distribution/compiler/README.en.md) uses fresh Macs for building and for testing the extracted archives. Each PR update now requests three Macs in total, down from eight for ordinary CI plus four for distribution.
 
+In [ordinary CI on PR #547](https://github.com/Cerune-Lang/Cerune/actions/runs/49387919329/job/152003939429), one Mac waited 2 min 13 s and ran all four suites in 11 min 54 s. The workflow took 1 h 5 min 42 s including other platforms. Job counts and runner availability differed from #535, so the timings also reflect queue conditions.
+
+The [archive check on the same PR](https://github.com/Cerune-Lang/Cerune/actions/runs/49387919163/job/152026922039) was cancelled before a Mac picked it up. Check the commit and annotations in Actions before retrying. An empty runner name and zero steps indicate the test never started. When steps did run, inspect their logs to locate the failure.
+
 ## Compare durations
 
 Use a GitHub CLI account with read access to Cerune Actions. Give the [timing script](../../scripts/ci-timing.cjs) two CI run IDs for the same event. Every job must have succeeded on the first attempt. The JSON output uses seconds.

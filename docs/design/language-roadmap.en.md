@@ -19,7 +19,7 @@
 
 In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [cancellation during Git queries and TCP transfers](async-io.en.md). In v0.11.0 [generate WGSL for array computations](compute.en.md) and compare results with CPU execution. The [two films](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) remain in the gallery.
 
-[Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) tracks evidence for v1.0.0. The proposed first tasks for v0.12.0 are generic records and [investigating the cost of checking many bindings](compiler-roadmap.en.md). Keep checking performance, failure locations and transformation records across releases.
+[Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) tracks evidence for v1.0.0. Try [generic records](../../examples/generic_pairs.ceru) and [function values](../../examples/thresholds.ceru) in the development build. [Performance measurements](compiler-roadmap.en.md) and [upgrade checks](v1-readiness.en.md) track changes to execution time, stop locations and traces.
 
 ## [v0.9.2 distribution checks](https://github.com/Cerune-Lang/Cerune/actions/runs/49126421252)
 
