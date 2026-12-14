@@ -85,6 +85,7 @@ for_each_statement :=
 block       := "{" statement* "}"
 
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
+             | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
 
 binding_clause := "let"? "mut"? IDENT ":" type_spec? "=" expression
 
@@ -441,6 +442,8 @@ print(values[1]); // 7
 通常の反復では、Cerune IRは対象のコピー・長さ・カーソルを`$for_in_*`の内部束縛と既存の`for`で表します。対象と本文のソース位置を保ち、生成した制御式はヘッダーへ結び付けます。[設計](../design/array-iteration.ja.md)と[集計・検索の例](../../examples/array_iteration.ceru)を参照してください。
 
 ## 直和型とmatch
+
+`n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)
 
 `enum Lookup { Found { text: string }, Missing }`は、値を持つ選択肢と値を持たない選択肢を定義します。構築は`Lookup::Found { text: "空" }`、`Lookup::Missing {}`です。型は名前で区別し、変数・引数・戻り値・配列・構造体・定数に使えます。
 

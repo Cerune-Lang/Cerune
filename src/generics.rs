@@ -630,6 +630,9 @@ impl Expander<'_> {
     }
     fn statement(&mut self, statement: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut statement.kind {
+            StmtKind::Propagate { operator, .. } => {
+                return Err(crate::modules::invalid_propagation(*operator));
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding {
                 name,

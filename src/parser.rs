@@ -776,15 +776,33 @@ impl Parser {
         let type_spec = self.parse_type_spec()?;
         self.expect_simple(TokenKind::Equal)?;
         let value = self.parse_expression()?;
-        let semicolon = self.expect_simple(TokenKind::Semicolon)?;
-
-        Ok(Stmt {
-            kind: StmtKind::Binding {
+        let kind = if self.peek().kind == TokenKind::Question {
+            let operator = self.advance().span;
+            let TypeSpec::Explicit(ty) = type_spec else {
+                return Err(Diagnostic::new(
+                    "a binding with ? requires the explicit success type",
+                    operator,
+                ));
+            };
+            StmtKind::Propagate {
+                mutable,
+                name,
+                ty,
+                value,
+                operator,
+            }
+        } else {
+            StmtKind::Binding {
                 mutable,
                 name,
                 type_spec,
                 value,
-            },
+            }
+        };
+        let semicolon = self.expect_simple(TokenKind::Semicolon)?;
+
+        Ok(Stmt {
+            kind,
             span: self.span(start, semicolon.end()),
         })
     }

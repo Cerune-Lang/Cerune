@@ -884,6 +884,9 @@ fn check_statements(
         let bindings: &dyn BindingLookup = scopes;
 
         match &statement.kind {
+            StmtKind::Propagate { operator, .. } => {
+                return Err(crate::modules::invalid_propagation(*operator));
+            }
             StmtKind::Block(body) => {
                 scopes.push(HashMap::new());
                 check_statements(body, scopes, loop_depth, return_type, model)?;

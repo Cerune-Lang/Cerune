@@ -85,6 +85,7 @@ for_each_statement :=
 block       := "{" statement* "}"
 
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
+             | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
 
 binding_clause := "let"? "mut"? IDENT ":" type_spec? "=" expression
 
@@ -441,6 +442,8 @@ Use `in borrow values` or `in borrow values[start..end]` to read the source arra
 For ordinary iteration, Cerune IR exposes the snapshot, length, and cursor as internal `$for_in_*` bindings and an existing `for`. Subject/body source locations are retained; generated control expressions point to the header. See the [design](../design/array-iteration.en.md) and [aggregation/search example](../../examples/array_iteration.ceru).
 
 ## Sum types and match
+
+In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations ending in `?` and an example](../design/error-handling.en.md)
 
 `enum Lookup { Found { text: string }, Missing }` declares a payload variant and an empty variant. Construct them with `Lookup::Found { text: "空" }` and `Lookup::Missing {}`. Types are nominal and can appear in bindings, arguments, returns, arrays, products, and constants.
 
