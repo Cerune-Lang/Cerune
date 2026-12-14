@@ -396,16 +396,32 @@ fn equal_length_bodies_and_cookies_leave_identical_history() {
                     reply(s, response);
                 });
                 assert_eq!(stdout, "Ok{}\n200\ntrue\n6\nreceived\n");
-                let text = fs::read_to_string(file).unwrap();
-                let events = text
+                let text = fs::read_to_string(&file).unwrap();
+                let mut events = text
                     .lines()
-                    .map(|row| serde_json::from_str::<Value>(row).unwrap());
-                assert_eq!(
-                    events.filter(|e| e["event"] == "tcp").count(),
-                    usize::from(include_tcp)
-                );
+                    .map(|row| serde_json::from_str::<Value>(row).unwrap())
+                    .filter(|e| e["event"] == "tcp");
+                let event = events.next();
+                assert_eq!(event.is_some(), include_tcp);
+                assert!(events.next().is_none());
                 assert!(text.contains("\"event\":\"end\""));
-                text
+                // exchange has dropped both the server and its private config.
+                let mut inspect = Command::new(env!("CARGO_BIN_EXE_cerune"));
+                inspect.arg("debug-trace").arg(&file);
+                if let Some(row) = event {
+                    inspect.arg("--event").arg(row["seq"].to_string());
+                }
+                let offline = inspect.output().unwrap();
+                assert!(offline.status.success() && offline.stderr.is_empty());
+                let summary: Value = serde_json::from_slice(&offline.stdout).unwrap();
+                assert_eq!(summary["recording"], "complete");
+                if include_tcp {
+                    assert_eq!(summary["event"]["operation"], "https_get");
+                    assert_eq!(summary["event"]["http_code"], 200);
+                    assert_eq!(summary["event"]["transferred"], 6);
+                }
+                assert!(fs::read(&file).unwrap() == text.as_bytes());
+                (text, offline.stdout)
             };
             assert!(
                 record(OK) == record(other),
