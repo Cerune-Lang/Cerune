@@ -44,16 +44,10 @@ fn examples_have_deterministic_lir_and_machine_generation() {
         let ssa = mir::ssa::construct(&original).unwrap();
         let lowered = mir::ssa::lower(&ssa).unwrap();
         let mut unsupported = None;
+        let mut clock_site = None;
         for p in [&original, &lowered.program] {
             for target in TARGETS {
                 let result = x86_64::lower_mir(p, target);
-                if file.ends_with("time/elapsed.ceru") {
-                    let error = result.unwrap_err();
-                    assert_eq!(error.message(), "Native cannot read a monotonic clock yet");
-                    let span = error.primary_span().expect("clock source location");
-                    assert_eq!(*unsupported.get_or_insert(span), span);
-                    continue;
-                }
                 if file.ends_with("network/async_echo.ceru")
                     || file.ends_with("process_execution/async_registered.ceru")
                 {
@@ -91,6 +85,28 @@ fn examples_have_deterministic_lir_and_machine_generation() {
                     lir::emit(&x86_64::lower_mir(p, target).unwrap()).unwrap()
                 );
                 assert_eq!(m, before);
+                if file.ends_with("time/elapsed.ceru") {
+                    // Both source calls enter the same std:time function.
+                    let reads = m
+                        .functions
+                        .iter()
+                        .flat_map(|f| f.instructions.iter().zip(&f.origins))
+                        .filter_map(|(op, origin)| {
+                            matches!(op, Instruction::MonotonicNs).then_some(*origin)
+                        })
+                        .collect::<Vec<_>>();
+                    assert!(
+                        matches!(reads.as_slice(), [Origin::Source { .. }]),
+                        "{reads:?}"
+                    );
+                    assert_eq!(*clock_site.get_or_insert(reads[0]), reads[0]);
+                    assert!(text.contains("MonotonicNs"));
+                    let asm = x86_64::emit_asm_from_lir(&m, true).unwrap();
+                    assert!(asm.contains("cerune_clock_v1_read"));
+                    let object = x86_64::emit_object_from_lir(&m, true).unwrap();
+                    let symbol = b"cerune_clock_v1_read";
+                    assert!(object.windows(symbol.len()).any(|bytes| bytes == symbol));
+                }
                 if tcp_example {
                     for operation in ["Connect", "Send", "Receive", "ReceiveExact", "Disconnect"] {
                         assert!(
