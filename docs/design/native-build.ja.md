@@ -21,6 +21,7 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 | `--ssa --pass ssa-const-fold-v1` | [定数畳み込み](ssa-constant-folding.ja.md)の前後と根拠を保存し、置換後の SSA から Object を生成 |
 | `--ssa --pass ssa-copy-elim-v1` | [整数と真偽値のコピー除去](ssa-copy-elimination.ja.md)の前後と値番号の対応表を保存し、変換後の SSA から Object を生成 |
 | `--ssa --pass ssa-sccp-v1` | [合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md)。変換前後の SSA と、分岐の結果・値番号・ブロック番号の対応表を保存 |
+| `--ssa --pass ssa-licm-v1` | [ループの前に移せる計算](ssa-licm.ja.md)。変換前後の SSA と、命令ごとの移動元・移動先を保存 |
 | `--include-sources` | 正確なソース本文を`sources.json`へ追加。既定でも出自のファイル名・生成コード中のリテラルは記録される |
 | `--link-timeout-seconds` | version照会とリンクそれぞれの上限。既定60秒、1〜3600 |
 | heap・argument上限 | 既存emit-objと同じ4オプション。生成物とmanifestへ固定 |

@@ -134,6 +134,7 @@ Use `--ssa --pass <name>` to select one transformation. Plain `--ssa` keeps the 
 - `ssa-const-fold-v1` [Local constant folding](../design/ssa-constant-folding.en.md)
 - `ssa-copy-elim-v1` [Integer and boolean copy elimination](../design/ssa-copy-elimination.en.md)
 - `ssa-sccp-v1` [Conditional constant propagation and branch simplification](../design/ssa-sccp.en.md)
+- `ssa-licm-v1` [Loop-invariant code motion](../design/ssa-licm.en.md) for loops in `run-mir` or Native code.
 
 The following commands select a function from SSA. [Column inputs and GPU comparisons](../design/compute.en.md)
 

@@ -19,7 +19,7 @@ Source → HIR ┬→ run / run-ir
 
 ## Proposed order for optimization
 
-The [CLI](../../src/ssa_cli.rs) accepts one of three passes at a time. Choose [local constant folding](ssa-constant-folding.en.md), [copy elimination](ssa-copy-elimination.en.md) or [Conditional constant propagation and branch simplification](ssa-sccp.en.md). Plain SSA remains the default with `--ssa`. HIR, VM and C, LLVM, QBE and WAT emission keep their existing paths.
+The [CLI](../../src/ssa_cli.rs) accepts one of four passes at a time. Choose [local constant folding](ssa-constant-folding.en.md), [copy elimination](ssa-copy-elimination.en.md), [conditional constant propagation and branch simplification](ssa-sccp.en.md) or [Loop-invariant code motion](ssa-licm.en.md). Plain SSA remains the default with `--ssa`. HIR, VM and C, LLVM, QBE and WAT emission keep their existing paths.
 
 | Order | Work | Checks before adoption |
 | --- | --- | --- |

@@ -23,6 +23,8 @@ pub fn emit(p: &Program) -> Result<String, mir::Error> {
         p,
         if p.construction == Some(Construction::ScalarSccpV1) {
             sccp::PASS
+        } else if p.construction == Some(Construction::ScalarLicmV1) {
+            licm::PASS
         } else if p.construction == Some(Construction::ScalarCopyElimV1) {
             copy::PASS
         } else {
@@ -51,7 +53,8 @@ fn render(p: &Program, optimization: &str) -> Result<String, mir::Error> {
             Some(
                 Construction::ScalarSsaV1
                 | Construction::ScalarCopyElimV1
-                | Construction::ScalarSccpV1,
+                | Construction::ScalarSccpV1
+                | Construction::ScalarLicmV1,
             ) => "scalar-ssa-v1",
             None => "manual",
         }

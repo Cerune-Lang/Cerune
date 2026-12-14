@@ -157,6 +157,12 @@ pub(super) fn save(
                 "program.simplified.origins.s",
                 "program.simplified.lir.txt",
             ],
+            mir::ssa::Pass::Licm => [
+                "program.hoisted.mir.txt",
+                "program.hoisted-map.txt",
+                "program.hoisted.origins.s",
+                "program.hoisted.lir.txt",
+            ],
             mir::ssa::Pass::CopyElim => [
                 "program.coalesced.mir.txt",
                 "program.coalesced-map.txt",
@@ -200,6 +206,7 @@ fn with_optimization(
     let (schema, prefix, record_key) = match pass {
         mir::ssa::Pass::ConstFold => ("cerune-observation-v5", "folded", "fold_record"),
         mir::ssa::Pass::Sccp => ("cerune-observation-v7", "simplified", "sccp_record"),
+        mir::ssa::Pass::Licm => ("cerune-observation-v8", "hoisted", "licm_record"),
         mir::ssa::Pass::CopyElim => ("cerune-observation-v6", "coalesced", "copy_record"),
     };
     m["schema"] = json!(schema);

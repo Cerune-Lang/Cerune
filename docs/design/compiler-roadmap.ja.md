@@ -19,7 +19,7 @@
 
 ## 最適化を進める順序（案）
 
-[CLI](../../src/ssa_cli.rs) で [定数畳み込み](ssa-constant-folding.ja.md)、[コピー除去](ssa-copy-elimination.ja.md)、[合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md)から 1 つを指定できます。指定を省くと元の SSA を使います。HIR、VM、C・LLVM・QBE・WAT の出力は従来どおりです。
+[CLI](../../src/ssa_cli.rs) で [定数畳み込み](ssa-constant-folding.ja.md)、[コピー除去](ssa-copy-elimination.ja.md)、[合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md)、[ループの前に移せる計算](ssa-licm.ja.md)から 1 つを指定できます。指定を省くと元の SSA を使います。HIR、VM、C・LLVM・QBE・WAT の出力は従来どおりです。
 
 | 順序 | 調べること | 変更を採用する前の検査 |
 | --- | --- | --- |
