@@ -1,0 +1,305 @@
+//! Stack machine images. On load, the VM consumes these instructions directly.
+use super::{
+    Loaded, MAX_BYTES, MAX_NODES, NonZeroU32, Program, Read, Scalar, SourceFile, check_limits,
+    functions::SourceRange, read_bounded, validate_name,
+};
+use crate::{
+    bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
+    ir::NodeId,
+    types::IntegerType,
+};
+use serde::{Deserialize, Serialize};
+mod verify;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VmImage {
+    vm_format_version: u16,
+    semantics_version: u16,
+    source_id: usize,
+    source_name: String,
+    source_text: String,
+    string_heap_limit: u64,
+    array_heap_limit: u64,
+    call_depth_limit: NonZeroU32,
+    functions: Vec<Procedure>,
+    entry: Body,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Procedure {
+    declaration: SourceRange,
+    name: String,
+    parameter_count: usize,
+    result: Option<Scalar>,
+    body: Body,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Body {
+    slots: Vec<Slot>,
+    instructions: Vec<Step>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Slot {
+    name: String,
+    ty: Scalar,
+    mutable: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Step {
+    origin: Option<(usize, SourceRange)>,
+    if_condition: Option<usize>,
+    op: Op,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Op {
+    I64(i64),
+    Bool(bool),
+    F64Bits(u64),
+    Load(usize),
+    Store(usize),
+    Assign(usize),
+    Add(Scalar),
+    LessI64,
+    Print(Scalar),
+    Call { function: usize, arguments: usize },
+    Return(bool),
+    Jump(usize),
+    JumpIfFalse(usize),
+    Halt,
+}
+
+impl Scalar {
+    fn machine(self) -> bc::Type {
+        self.ir().into()
+    }
+    fn from_machine(ty: &bc::Type) -> Result<Self, &'static str> {
+        match ty {
+            bc::Type::Bool => Ok(Self::Bool),
+            bc::Type::Integer(IntegerType::I64) => Ok(Self::I64),
+            bc::Type::F64 => Ok(Self::F64),
+            _ => Err("unsupported VM type"),
+        }
+    }
+}
+
+impl Step {
+    fn encode(i: &bc::Instruction) -> Result<Self, &'static str> {
+        let op = match &i.kind {
+            I::PushInteger(n, IntegerType::I64) => {
+                Op::I64((*n).try_into().map_err(|_| "integer out of range")?)
+            }
+            I::PushF64(n) => Op::F64Bits(n.to_bits()),
+            I::PushBool(b) => Op::Bool(*b),
+            I::Load(s) => Op::Load(*s),
+            I::Store(s) => Op::Store(*s),
+            I::Assign(s) => Op::Assign(*s),
+            I::Print(ty) => Op::Print(Scalar::from_machine(ty)?),
+            I::Add(ty) => Op::Add(Scalar::from_machine(ty)?),
+            I::Less(bc::Type::Integer(IntegerType::I64)) => Op::LessI64,
+            I::Call {
+                function_id,
+                argument_count,
+            } => Op::Call {
+                function: *function_id,
+                arguments: *argument_count,
+            },
+            I::Return { has_value } => Op::Return(*has_value),
+            I::Jump(j) => Op::Jump(*j),
+            I::JumpIfFalse(j) => Op::JumpIfFalse(*j),
+            I::Halt => Op::Halt,
+            _ => return Err("unsupported VM operation"),
+        };
+        let origin = match i.origin {
+            InstructionOrigin::Synthetic => None,
+            InstructionOrigin::Source { span, node_id } => {
+                Some((node_id.0, SourceRange::encode(span)?))
+            }
+        };
+        Ok(Self {
+            op,
+            origin,
+            if_condition: i.if_condition.map(|id| id.0),
+        })
+    }
+    fn decode(self, source: &SourceFile) -> Result<bc::Instruction, &'static str> {
+        let kind = match self.op {
+            Op::I64(n) => I::PushInteger(n.into(), IntegerType::I64),
+            Op::F64Bits(bits) => I::PushF64(f64::from_bits(bits)),
+            Op::Bool(b) => I::PushBool(b),
+            Op::Load(s) => I::Load(s),
+            Op::Store(s) => I::Store(s),
+            Op::Assign(s) => I::Assign(s),
+            Op::Print(ty) => I::Print(ty.machine()),
+            Op::Add(ty) => I::Add(ty.machine()),
+            Op::LessI64 => I::Less(bc::Type::Integer(IntegerType::I64)),
+            Op::Call {
+                function,
+                arguments,
+            } => I::Call {
+                function_id: function,
+                argument_count: arguments,
+            },
+            Op::Return(has_value) => I::Return { has_value },
+            Op::Jump(j) => I::Jump(j),
+            Op::JumpIfFalse(j) => I::JumpIfFalse(j),
+            Op::Halt => I::Halt,
+        };
+        let origin = match self.origin {
+            None => InstructionOrigin::Synthetic,
+            Some((node, range)) => InstructionOrigin::Source {
+                node_id: NodeId(node),
+                span: range.decode(source)?,
+            },
+        };
+        Ok(bc::Instruction {
+            kind,
+            origin,
+            if_condition: self.if_condition.map(NodeId),
+        })
+    }
+}
+
+impl Body {
+    fn encode(
+        slots: Vec<bc::Slot>,
+        instructions: &[bc::Instruction],
+    ) -> Result<Self, &'static str> {
+        Ok(Self {
+            slots: slots
+                .into_iter()
+                .map(|s| {
+                    Ok(Slot {
+                        name: s.name,
+                        ty: Scalar::from_machine(&s.ty)?,
+                        mutable: s.mutable,
+                    })
+                })
+                .collect::<Result<_, &'static str>>()?,
+            instructions: instructions
+                .iter()
+                .map(Step::encode)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+    fn decode(
+        self,
+        source: &SourceFile,
+    ) -> Result<(Vec<bc::Slot>, Vec<bc::Instruction>), &'static str> {
+        let slots = self
+            .slots
+            .into_iter()
+            .map(|s| bc::Slot {
+                name: s.name,
+                ty: s.ty.machine(),
+                mutable: s.mutable,
+            })
+            .collect();
+        let instructions = self
+            .instructions
+            .into_iter()
+            .map(|i| i.decode(source))
+            .collect::<Result<_, _>>()?;
+        Ok((slots, instructions))
+    }
+}
+
+/// Build VM bytecode from the same checked scalar program as save_ir.
+/// The resulting bytes include the source and the VM instructions.
+pub fn save_vm(
+    program: &Program,
+    source: &SourceFile,
+    limit: NonZeroU32,
+) -> Result<Vec<u8>, &'static str> {
+    super::save_ir(program, source, limit)?;
+    let vm = bc::lower(program).map_err(|_| "could not lower to VM")?;
+    let mut functions = Vec::new();
+    for f in vm.functions {
+        let result = match &f.return_type {
+            bc::ReturnType::Value(ty) => Some(Scalar::from_machine(ty)?),
+            bc::ReturnType::Void => None,
+        };
+        functions.push(Procedure {
+            name: f.name,
+            declaration: SourceRange::encode(f.declaration)?,
+            parameter_count: f.parameter_count,
+            result,
+            body: Body::encode(f.slots, &f.instructions)?,
+        });
+    }
+    let image = VmImage {
+        vm_format_version: 1,
+        semantics_version: 1,
+        source_id: source.id().index(),
+        source_name: source.name().into(),
+        source_text: source.text().into(),
+        array_heap_limit: vm.array_heap_limit,
+        string_heap_limit: vm.string_heap_limit,
+        call_depth_limit: limit,
+        functions,
+        entry: Body::encode(vm.slots, &vm.instructions)?,
+    };
+    let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode VM image")?;
+    if bytes.len() > MAX_BYTES {
+        return Err("image too large");
+    }
+    verify::program(&image)?;
+    Ok(bytes)
+}
+
+/// Validate the stack and all control-flow edges before exposing any instructions.
+pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
+    let image: VmImage =
+        serde_json::from_slice(&read_bounded(reader)?).map_err(|_| "invalid VM image")?;
+    if image.vm_format_version != 1 || image.semantics_version != 1 {
+        return Err("unsupported version");
+    }
+    check_limits(
+        image.string_heap_limit,
+        image.array_heap_limit,
+        image.call_depth_limit,
+    )?;
+    verify::program(&image)?;
+    let sources = super::image_source(image.source_id, image.source_name, image.source_text)?;
+    let id = crate::source::SourceId::from_index(image.source_id);
+    let source = sources.get(id).ok_or("missing image source")?;
+    let mut functions = Vec::new();
+    for f in image.functions {
+        let (slots, instructions) = f.body.decode(source)?;
+        functions.push(bc::BytecodeFunction {
+            slots,
+            instructions,
+            parameter_count: f.parameter_count,
+            name: f.name,
+            return_type: f
+                .result
+                .map_or(bc::ReturnType::Void, |s| bc::ReturnType::Value(s.machine())),
+            external: None,
+            lowering: None,
+            declaration: f.declaration.decode(source)?,
+        });
+    }
+    let (slots, instructions) = image.entry.decode(source)?;
+    let program = BytecodeProgram {
+        slots,
+        instructions,
+        functions,
+        type_definitions: vec![],
+        string_heap_limit: image.string_heap_limit,
+        array_heap_limit: image.array_heap_limit,
+    };
+    Ok(Loaded {
+        program,
+        sources,
+        call_depth_limit: image.call_depth_limit,
+    })
+}

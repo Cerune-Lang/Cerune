@@ -1,4 +1,6 @@
 use super::{identifier, read_manifest, read_targets};
+use crate::ssa_cli::SsaMode;
+use cerune_lang::mir::ssa::Pass;
 use cerune_lang::runtime::arguments::{Arguments, Limits};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
@@ -24,6 +26,8 @@ pub struct Case {
     pub args: Vec<String>,
     #[serde(default)]
     pub stdin: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clock_samples_ns: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sqlite: Option<SqliteFixture>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -63,30 +67,51 @@ impl Case {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(try_from = "String", into = "&'static str")]
 pub enum Route {
     #[default]
     Hir,
-    Mir,
-    Ssa,
+    Mir(SsaMode),
     Vm,
 }
 
 impl Route {
     pub fn parse(name: &str) -> Result<Self, String> {
-        [Self::Hir, Self::Mir, Self::Ssa, Self::Vm]
-            .into_iter()
-            .find(|route| route.name() == name)
-            .ok_or_else(|| "expected a project execution route: hir, mir, ssa, or vm".into())
+        match name {
+            "hir" => Ok(Self::Hir),
+            "mir" => Ok(Self::Mir(SsaMode::Off)),
+            "ssa" => Ok(Self::Mir(SsaMode::Plain)),
+            "vm" => Ok(Self::Vm),
+            _ => SsaMode::new(true, Some(name)).map(Self::Mir).map_err(|_| {
+                format!(
+                    "expected a project execution route: hir, mir, ssa, vm, or {}",
+                    Pass::ALL.map(Pass::name).join(", ")
+                )
+            }),
+        }
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Hir => "hir",
-            Self::Mir => "mir",
-            Self::Ssa => "ssa",
+            Self::Mir(SsaMode::Off) => "mir",
+            Self::Mir(SsaMode::Plain) => "ssa",
+            Self::Mir(SsaMode::Optimize(pass)) => pass.name(),
             Self::Vm => "vm",
         }
+    }
+}
+
+impl TryFrom<String> for Route {
+    type Error = String;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+impl From<Route> for &'static str {
+    fn from(value: Route) -> Self {
+        value.name()
     }
 }
 
@@ -167,6 +192,9 @@ pub struct PlannedCase {
 
 impl PlannedCase {
     pub(super) fn record_fixture(&self, record: &mut serde_json::Value) {
+        if let Some(samples) = &self.case.clock_samples_ns {
+            record["clock_samples_ns"] = samples.as_str().into();
+        }
         if let Some(sqlite) = &self.case.sqlite {
             record["sqlite"] = serde_json::json!(sqlite);
         }
@@ -254,6 +282,10 @@ pub(super) fn plan_for(
         } else {
             None
         };
+        if let Some(samples) = &case.clock_samples_ns {
+            cerune_lang::runtime::clock::Clock::parse_replay(samples)
+                .map_err(|e| format!("test {name}: clock_samples_ns: {e}"))?;
+        }
         case.resolve_routes(expanded)
             .map_err(|e| format!("test {name}: {e}"))?;
         case.expect

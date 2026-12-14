@@ -1110,6 +1110,21 @@ fn check_statements(
             }
 
             StmtKind::Call { value } => {
+                if let ExprKind::Binary {
+                    op: BinaryOp::Wrapping(op),
+                    ..
+                } = &value.kind
+                {
+                    let ty = model.expr_type(value, bindings)?;
+                    return Err(Diagnostic::new(
+                        format!(
+                            "the {} result of function `{}` must be used",
+                            model.type_name(ty),
+                            op.name()
+                        ),
+                        value.span,
+                    ));
+                }
                 if matches!(&value.kind, ExprKind::GenericCall(call) if call.name == "array_repeat")
                 {
                     let ty = model.expr_type(value, bindings)?;
@@ -2487,6 +2502,7 @@ fn operator_name(op: BinaryOp) -> &'static str {
         BinaryOp::BitAnd => "&",
         BinaryOp::BitOr => "|",
         BinaryOp::BitXor => "^",
+        BinaryOp::Wrapping(op) => op.name(),
         BinaryOp::ShiftLeft => "<<",
         BinaryOp::ShiftRight => ">>",
         BinaryOp::Equal => "==",
@@ -2523,6 +2539,7 @@ const fn is_integer_operation(op: BinaryOp) -> bool {
             | BinaryOp::BitAnd
             | BinaryOp::BitOr
             | BinaryOp::BitXor
+            | BinaryOp::Wrapping(_)
             | BinaryOp::ShiftLeft
             | BinaryOp::ShiftRight
     )

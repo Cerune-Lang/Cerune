@@ -91,3 +91,18 @@ fn bound_nested_match_expansion_and_count_distinct_targets_only() {
     let span = error.primary_span().unwrap();
     assert_eq!(&src[span.start()..span.end()], "more");
 }
+
+#[test]
+fn named_calls_and_function_values_prefer_the_same_local_definition() {
+    for import in ["", r#"import "std:math" as m;"#] {
+        let src = format!(
+            r#"{import}
+            fn wrapping_add(a:i64,b:i64)->i64{{return a-b;}}
+            print(wrapping_add(7,2));
+            print(invoke(fn wrapping_add,7,2));
+            print(wrapping_mul(7,2));
+        "#
+        );
+        assert_eq!(run_vm(&src).unwrap(), "5\n5\n14\n");
+    }
+}

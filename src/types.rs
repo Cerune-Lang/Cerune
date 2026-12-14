@@ -188,6 +188,46 @@ impl NumericType {
     }
 }
 
+/// Arithmetic modulo the width of the operand type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WrappingOp {
+    Add,
+    Subtract,
+    Multiply,
+}
+
+impl WrappingOp {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Add => "wrapping_add",
+            Self::Subtract => "wrapping_sub",
+            Self::Multiply => "wrapping_mul",
+        }
+    }
+
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        [Self::Add, Self::Subtract, Self::Multiply]
+            .into_iter()
+            .find(|op| op.name() == name)
+    }
+
+    pub(crate) fn evaluate(self, ty: IntegerType, a: i128, b: i128) -> i128 {
+        // Only the low 64 bits of the product can affect a Cerune integer.
+        let (a, b) = (a as u64, b as u64);
+        let bits = match self {
+            Self::Add => a.wrapping_add(b),
+            Self::Subtract => a.wrapping_sub(b),
+            Self::Multiply => a.wrapping_mul(b),
+        };
+        let shift = 64 - ty.bit_width();
+        if ty.is_signed() {
+            i128::from(((bits << shift) as i64) >> shift)
+        } else {
+            i128::from(bits) & ty.maximum()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::IntegerType;

@@ -7,7 +7,7 @@ pub(super) struct Call {
     pub id: u32,
     pub name: String,
     pub arguments: Vec<Node<Value>>,
-    pub result: Scalar,
+    pub result: Option<Scalar>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -24,7 +24,7 @@ pub(super) struct Signature {
     id: u32,
     name: String,
     parameters: Vec<SavedParameter>,
-    result: Scalar,
+    result: Option<Scalar>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -43,7 +43,7 @@ pub(super) struct SourceRange {
 }
 
 impl SourceRange {
-    fn encode(span: Span) -> Result<Self, &'static str> {
+    pub(super) fn encode(span: Span) -> Result<Self, &'static str> {
         Ok(Self {
             file: span
                 .source_id()
@@ -54,7 +54,7 @@ impl SourceRange {
             end: span.end().try_into().map_err(|_| "span exceeds u32")?,
         })
     }
-    fn decode(&self, source: &SourceFile) -> Result<Span, &'static str> {
+    pub(super) fn decode(&self, source: &SourceFile) -> Result<Span, &'static str> {
         checked_span(source, self.file, self.start, self.end)
     }
 }
@@ -72,13 +72,19 @@ pub(super) fn checked_span(
     Ok(Span::in_source(source.id(), range.start, range.end))
 }
 
+impl Signature {
+    pub(super) fn is_main(&self) -> bool {
+        self.name == "main"
+    }
+}
 impl SavedFunction {
     pub(super) fn encode(f: &FunctionDefinition) -> Result<Self, &'static str> {
         if f.external.is_some() || f.lowering.is_some() || f.generic_origin.is_some() {
             return Err("expected a source function");
         }
-        let ReturnType::Value(ty) = &f.return_type else {
-            return Err("expected a scalar return type");
+        let result = match &f.return_type {
+            ReturnType::Value(ty) => Some(Scalar::from_ir(ty)?),
+            ReturnType::Void => None,
         };
         let mut parameters = Vec::new();
         for p in &f.parameters {
@@ -92,7 +98,7 @@ impl SavedFunction {
                 id: f.id.0.try_into().map_err(|_| "function id exceeds u32")?,
                 name: f.name.clone(),
                 parameters,
-                result: Scalar::from_ir(ty)?,
+                result,
             },
             span: SourceRange::encode(f.span)?,
             body: encode_body(&f.body)?,
@@ -103,6 +109,7 @@ impl SavedFunction {
 pub(super) fn check_signatures(signatures: &[Signature]) -> Result<(), &'static str> {
     let mut names = HashSet::new();
     for (index, f) in signatures.iter().enumerate() {
+        validate_name(&f.name)?;
         if index >= MAX_NODES || f.id as usize != index {
             return Err("invalid function id");
         }
@@ -121,7 +128,10 @@ pub(super) fn check_signatures(signatures: &[Signature]) -> Result<(), &'static 
 }
 
 impl Decoder<'_> {
-    pub(super) fn call(&mut self, call: Call) -> Result<(Type, ExprKind), &'static str> {
+    pub(super) fn call(
+        &mut self,
+        call: Call,
+    ) -> Result<(FunctionId, String, Vec<Expr>), &'static str> {
         if self.format_version < 4 {
             return Err("calls require format 4");
         }
@@ -140,14 +150,7 @@ impl Decoder<'_> {
         for (arg, p) in call.arguments.into_iter().zip(&signature.parameters) {
             arguments.push(self.typed_value(arg, p.binding.ty)?);
         }
-        Ok((
-            call.result.ir(),
-            ExprKind::Call {
-                function_id: id,
-                function_name: call.name,
-                arguments,
-            },
-        ))
+        Ok((id, call.name, arguments))
     }
 
     pub(super) fn function(
@@ -156,6 +159,12 @@ impl Decoder<'_> {
         range: SourceRange,
         body: Vec<Node<Operation>>,
     ) -> Result<FunctionDefinition, &'static str> {
+        if self.format_version < 6 && matches!(signature.result, None | Some(Scalar::F64)) {
+            return Err("function requires format 6");
+        }
+        if signature.is_main() && (!signature.parameters.is_empty() || signature.result.is_some()) {
+            return Err("invalid main signature");
+        }
         let span = range.decode(self.source)?;
         let mut parameters = Vec::new();
         for p in &signature.parameters {
@@ -172,11 +181,16 @@ impl Decoder<'_> {
         {
             return Err("missing final return");
         }
+        self.in_function = true;
         let body = body
             .into_iter()
-            .map(|s| self.statement(s, Some(signature.result)))
+            .map(|s| self.statement(s, signature.result))
             .collect::<Result<Vec<_>, _>>()?;
-        if self.format_version >= 5 && !super::branches::returns(&body) {
+        self.in_function = false;
+        if self.format_version >= 5
+            && signature.result.is_some()
+            && !super::branches::returns(&body)
+        {
             return Err("function may finish without returning");
         }
         self.bindings.clear();
@@ -185,116 +199,13 @@ impl Decoder<'_> {
             id: FunctionId(signature.id as usize),
             name: signature.name.clone(),
             parameters,
-            return_type: ReturnType::Value(signature.result.ir()),
+            return_type: signature
+                .result
+                .map_or(ReturnType::Void, |t| ReturnType::Value(t.ir())),
             body,
             span,
             generic_origin: None,
             lowering: None,
         })
-    }
-}
-
-#[test]
-fn overflow_in_called_function_preserves_prior_output_and_callee_origin() {
-    let (image, original) = compiled(
-        "fn next(value: i64) -> i64 {\n    return value + 1;\n}\nprint(7);\nprint(next(9223372036854775807));\nprint(9);",
-    );
-    let (restored, sources, limit) = reload_file("call-overflow", &image);
-    assert_eq!(restored, original);
-    let failure = ir_executor::run_with_call_limit(&restored, limit).unwrap_err();
-    assert_eq!(
-        failure,
-        ir_executor::run_with_call_limit(&original, limit).unwrap_err()
-    );
-    assert_eq!(failure.output(), "7\n");
-    let stop = failure.runtime_failure().unwrap();
-    assert_eq!(stop.code.name(), "integer-overflow");
-    let (file, pos) = sources.resolve(stop.span).unwrap();
-    assert_eq!((file.name(), pos.line(), pos.column()), ("sum.ceru", 2, 12));
-    assert_eq!(sources.slice(stop.span), Some("value + 1"));
-}
-
-#[test]
-fn loaded_calls_use_the_saved_depth_limit() {
-    let (image, original) =
-        compiled("fn again(x: i64) -> i64 { return again(x); }\nprint(7); print(again(1));");
-    let (restored, _, limit) = reload_file("recursive-call", &image);
-    assert_eq!(limit.get(), 3);
-    let stop = ir_executor::run_with_call_limit(&restored, limit).unwrap_err();
-    assert!(stop.call_failure().is_some());
-    assert_eq!(stop.output(), "7\n");
-    assert_eq!(
-        stop,
-        ir_executor::run_with_call_limit(&original, limit).unwrap_err()
-    );
-}
-
-#[test]
-fn check_call_signatures_and_function_scopes_before_execution() {
-    use serde_json::json;
-    let (image, _) = compiled(NEXT);
-    let original = serde_json::to_value(image).unwrap();
-    let parameter = &original["functions"][0]["signature"]["parameters"][0]["binding"];
-    for (field, invalid, reason) in [
-        ("/format_version", json!(3), "functions require format 4"),
-        ("/functions/0/signature/id", json!(1), "invalid function id"),
-        (
-            "/entry/top_level/0/op/print_i64/op/call/id",
-            json!(1),
-            "unknown function id",
-        ),
-        (
-            "/entry/top_level/0/op/print_i64/op/call/name",
-            json!("other"),
-            "function name mismatch",
-        ),
-        (
-            "/entry/top_level/0/op/print_i64/op/call/arguments",
-            json!([]),
-            "argument count mismatch",
-        ),
-        (
-            "/entry/top_level/0/op/print_i64/op/call/arguments/0/op",
-            json!({"bool": true}),
-            "expression type mismatch",
-        ),
-        (
-            "/entry/top_level/0/op/print_i64/op/call/result",
-            json!("bool"),
-            "call result type mismatch",
-        ),
-        (
-            "/functions/0/body/0/op/return/op",
-            json!({"bool": true}),
-            "expression type mismatch",
-        ),
-        (
-            "/functions/0/body",
-            json!([]),
-            "function may finish without returning",
-        ),
-        (
-            "/entry/top_level/0/op/print_i64/op/call/arguments/0/op",
-            json!({"read":parameter}),
-            "unknown binding id",
-        ),
-        (
-            "/functions/0/signature/parameters/0/span/file",
-            json!(2),
-            "invalid source reference or UTF-8 span",
-        ),
-        (
-            "/entry/top_level/0/op",
-            json!({"return":original["entry"]["top_level"][0]["op"]["print_i64"]}),
-            "return outside function",
-        ),
-    ] {
-        let mut damaged = original.clone();
-        *damaged.pointer_mut(field).unwrap() = invalid;
-        assert_eq!(
-            load(serde_json::to_vec(&damaged).unwrap().as_slice()).unwrap_err(),
-            reason,
-            "{field}"
-        );
     }
 }

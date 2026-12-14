@@ -2043,6 +2043,12 @@ fn execute_until_event(
                     pc,
                 )?;
             }
+            InstructionKind::Wrapping(op, ty) => {
+                at_instruction(
+                    integer_binary(*ty, stack, IntegerBinaryOperation::Wrapping(*op)),
+                    pc,
+                )?;
+            }
             InstructionKind::BitXor(ty) => {
                 at_instruction(
                     integer_binary(*ty, stack, IntegerBinaryOperation::BitXor),
@@ -2176,6 +2182,7 @@ enum IntegerBinaryOperation {
     BitAnd,
     BitOr,
     BitXor,
+    Wrapping(crate::types::WrappingOp),
     ShiftLeft,
     ShiftRight,
 }
@@ -2205,6 +2212,7 @@ fn integer_binary(
         IntegerBinaryOperation::BitAnd => left & right,
         IntegerBinaryOperation::BitOr => left | right,
         IntegerBinaryOperation::BitXor => left ^ right,
+        IntegerBinaryOperation::Wrapping(op) => op.evaluate(ty, left, right),
         IntegerBinaryOperation::ShiftLeft => left << right,
         IntegerBinaryOperation::ShiftRight => left >> right,
     };

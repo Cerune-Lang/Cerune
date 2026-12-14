@@ -4,7 +4,7 @@
 
 This guide describes the CLI in this source tree. Run `cerune --version` to identify your installed version.
 
-[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are implemented. IR/VM [build / release](../design/owned-routes.en.md), and [Lean output](../design/lean-verification.en.md), remain at the design/experiment stage.
+[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. The development build can [save and run IR and VM images](../design/owned-routes.en.md). [Lean output](../design/lean-verification.en.md) remains experimental.
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 
@@ -74,11 +74,13 @@ Arguments after the first `--` go to the program. Use `--file-root` for files, `
 
 The [counter guide](../design/project-core.en.md) covers target names, source read permissions and saved grants.
 
+Use `--route` with `hir` (default), `mir`, `ssa`, `vm` or a pass name such as `ssa-sccp-v1`. [Replay clock readings](../design/project-core.en.md#replay-the-same-readings-before-and-after-optimization) to compare output and stop locations before and after optimization.
+
 ```text
-cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]
+cerune project plan <name> --manifest <path> [--route <route>] [--json]
 cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>
 cerune project grant <show|revoke> <name>
-cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
+cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
 cerune project init <new-directory>
 cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]
 cerune project list --manifest <path> [--json]
@@ -107,6 +109,8 @@ cerune project release plan --manifest <path> --tests <path> --release <path> --
 cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
 cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
+cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>]
+cerune run-image (ir|vm) <file> [--trace <new-file>] [--diagnostic-format runtime-v1]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 ```
@@ -145,6 +149,10 @@ The following commands select a function from SSA. [Column inputs and SIMD and G
 cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]
 cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
 ```
+
+## Run a saved program
+
+Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small, single-file calculations](../design/owned-routes.en.md) using `i64`, `bool` and `f64`.
 
 ## Native release
 

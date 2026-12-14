@@ -3,6 +3,7 @@ mod compute_cli;
 mod db_cli;
 mod file_cli;
 mod format_cli;
+mod image_cli;
 mod installation;
 mod native_build;
 mod native_release;
@@ -104,6 +105,15 @@ fn run() -> Result<(), String> {
         return project_cli::run(args);
     };
     let (compiler_args, user_args) = program_arguments::split(&command, args)?;
+    if command == "run-image" {
+        return image_cli::run(compiler_args);
+    }
+    if command == "build"
+        && project_build.is_none()
+        && matches!(compiler_args.first().map(String::as_str), Some("ir" | "vm"))
+    {
+        return image_cli::build(compiler_args);
+    }
     let (compiler_args, trace_config) =
         if matches!(command.as_str(), "run" | "run-ir" | "run-mir" | "run-vm") {
             trace_cli::parse(compiler_args)?
@@ -506,20 +516,11 @@ fn run() -> Result<(), String> {
                 None => Entry::File(required_path(args.next(), "missing input file")?),
             };
             let rest: Vec<_> = args.collect();
-            let mut mode = SsaMode::Plain;
             let (rest, route) = match &entry {
                 Entry::Project(app) => (rest, app.route),
                 Entry::File(_) if command == "run-mir" => {
                     let (rest, ssa) = parse_ssa_option(rest)?;
-                    mode = ssa;
-                    (
-                        rest,
-                        if ssa.enabled() {
-                            Route::Ssa
-                        } else {
-                            Route::Mir
-                        },
-                    )
+                    (rest, Route::Mir(ssa))
                 }
                 Entry::File(_) if command == "run-vm" => (rest, Route::Vm),
                 Entry::File(_) => (rest, Route::Hir),
@@ -634,12 +635,12 @@ fn run() -> Result<(), String> {
                 network: network.as_mut(),
             };
             let trace;
-            let mut result = if matches!(route, Route::Mir | Route::Ssa) {
+            let mut result = if let Route::Mir(mode) = route {
                 let mir = render_compilation_result(
                     cerune_lang::mir::lower(&ir).map_err(|e| e.diagnostic()),
                     &source,
                 )?;
-                if route == Route::Ssa {
+                if mode.enabled() {
                     let ssa = mode.select(ssa_for(&mir, &source)?, &source)?;
                     let (outcome, recorded) = cerune_lang::ssa_executor::run_with_resources(
                         &ssa,
@@ -1002,6 +1003,9 @@ fn write_or_print(output: Option<PathBuf>, content: String) -> Result<(), String
 }
 
 fn print_help() {
+    let passes = cerune_lang::mir::ssa::Pass::ALL
+        .map(|pass| pass.name())
+        .join(", ");
     println!(
         "Call depth: --call-depth-limit <1..128> (default 128; not a physical stack/memory guarantee)"
     );
@@ -1016,11 +1020,12 @@ fn print_help() {
            cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]\n\
            cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]\n\
          Source and projects:\n\
+           Routes for project plan, run, test and grants: hir (default), mir, ssa, vm, {passes}\n\
            cerune check <file>\n\
-           cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\
+           cerune project plan <name> --manifest <path> [--route <route>] [--json]\n\
            cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\
            cerune project grant <show|revoke> <name>\n\
-           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
+           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
            cerune project init <new-directory>\n\
            cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]\n\
            cerune project list --manifest <path> [--json]\n\
@@ -1038,6 +1043,8 @@ fn print_help() {
            cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]\n\
            cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
          Build and format:\n\
+           cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>]\n\
+           cerune run-image (ir|vm) <file> [--diagnostic-format runtime-v1] [--trace <new-file>]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\

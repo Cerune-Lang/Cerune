@@ -77,7 +77,7 @@ pub struct Application {
 }
 
 impl Application {
-    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
+    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
     pub fn connect(
         mut self,
         root: Option<PathBuf>,
@@ -589,7 +589,7 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
 
 fn plan(args: &[String], json: bool) -> Result<(), String> {
     const USAGE: &str =
-        "usage: cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]";
+        "usage: cerune project plan <name> --manifest <path> [--route <route>] [--json]";
     let [name, flag, manifest, options @ ..] = args else {
         return Err(USAGE.into());
     };

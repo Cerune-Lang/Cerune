@@ -180,8 +180,21 @@ impl SourceMap {
         Self::default()
     }
 
+    /// Keep the existing SourceId 0 of a standalone file when carrying its
+    /// text into a saved program. Later registrations start at 1 as usual.
+    pub fn with_anonymous(name: impl Into<String>, text: impl Into<String>) -> Self {
+        Self {
+            files: vec![SourceFile {
+                kind: SourceKind::User,
+                id: SourceId::ANONYMOUS,
+                name: name.into(),
+                text: text.into(),
+            }],
+        }
+    }
+
     pub fn add(&mut self, name: impl Into<String>, text: impl Into<String>) -> SourceId {
-        let id = SourceId(self.files.len() + 1);
+        let id = SourceId(self.files.last().map_or(1, |f| f.id.index() + 1));
         self.files.push(SourceFile {
             kind: SourceKind::User,
             id,
@@ -198,7 +211,7 @@ impl SourceMap {
         text: &str,
     ) -> SourceId {
         let id = self.add(identifier, text);
-        self.files[id.index() - 1].kind = SourceKind::Standard {
+        self.files.last_mut().expect("just added").kind = SourceKind::Standard {
             identifier,
             version,
         };
@@ -206,7 +219,8 @@ impl SourceMap {
     }
 
     pub fn get(&self, id: SourceId) -> Option<&SourceFile> {
-        self.files.get(id.0.checked_sub(1)?)
+        let first = self.files.first()?.id.index();
+        self.files.get(id.0.checked_sub(first)?)
     }
 
     pub fn files(&self) -> impl Iterator<Item = &SourceFile> {
@@ -230,6 +244,28 @@ impl SourceMap {
 #[cfg(test)]
 mod tests {
     use super::SourceLocation;
+
+    #[test]
+    fn anonymous_origin_and_standard_module_have_distinct_ids() {
+        use super::{SourceId, SourceKind, SourceMap, Span};
+        let mut sources = SourceMap::with_anonymous("demo.ceru", "日本");
+        let named = sources.add_standard("std:test", 1, "module");
+        let extra = sources.add("second.ceru", "second");
+        assert_eq!(named.index(), 1);
+        assert_eq!(extra.index(), 2);
+        assert_eq!(
+            sources.get(SourceId::ANONYMOUS).unwrap().kind(),
+            SourceKind::User
+        );
+        assert_eq!(sources.slice(Span::new(0, 3)), Some("日"));
+        assert!(matches!(
+            sources.get(named).unwrap().kind(),
+            SourceKind::Standard { .. }
+        ));
+        let mut ordinary = SourceMap::new();
+        assert_eq!(ordinary.add("demo", "").index(), 1);
+        assert!(ordinary.get(SourceId::ANONYMOUS).is_none());
+    }
 
     #[test]
     fn locates_start_of_source() {

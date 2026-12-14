@@ -275,7 +275,7 @@ fn named_routes_report_the_same_permissions_and_stop_at_the_same_file_operation(
     w.put("src/copy.ceru", SOURCE);
     let digest = pin(&w);
     let mut expected_error = None;
-    for route in ["hir", "mir", "ssa", "vm"] {
+    for route in super::project_routes() {
         let out = w.cli(
             "project",
             Path::new("plan"),
@@ -453,13 +453,16 @@ mod saved {
     fn approves_one_route_and_reuses_the_same_file_names_until_revoked() {
         let w = sample();
         let home = configuration();
-        for route in ["hir", "mir", "ssa", "vm"] {
+        for route in super::super::project_routes() {
             ok(create(&w, &home, route, route, "7200"));
             let show = ok(cli(&w, &home, &["grant", "show", route]));
             let json: serde_json::Value = serde_json::from_slice(&show.stdout).unwrap();
             let approval = &json["approval"];
             assert_eq!(approval["target"], "copy");
             assert_eq!(approval["route"], route);
+            if route.starts_with("ssa-") {
+                failure(execute(&w, &home, route, "ssa", &[]), "saved grant differs");
+            }
             assert_eq!(approval["file_read"], serde_json::json!(["note.txt"]));
             assert_eq!(approval["file_create"], serde_json::json!(["copy.txt"]));
             assert_eq!(ok(execute(&w, &home, route, route, &[])).stdout, b"5\n");

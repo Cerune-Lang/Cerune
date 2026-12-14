@@ -4,7 +4,7 @@
 
 この文書はリポジトリのソースに対応する CLI の使い方を説明します。`cerune --version` で手元の版を確認できます。
 
-[Native build](../design/native-build.ja.md)と[Native release](../design/native-release.ja.md)は実装済みです。IR/VMの[build・release](../design/owned-routes.ja.md)、[Lean出力](../design/lean-verification.ja.md)は設計・検証段階です。
+[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。開発版は [IR と VM の保存・実行](../design/owned-routes.ja.md) に対応しています。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
 
 `emit-lir`はNative生成のLIRを表示します。targetを明示し、`--ssa`でSSA経由も選べます。[LIRの観測・検証](../design/lir-observation.ja.md)を参照してください。`run-lir`は保留で、独立実行はHIR・MIR・SSA・Bytecodeです。
 
@@ -74,11 +74,13 @@ cerune --version
 
 [カウンタの実行例](../design/project-core.ja.md)で、起動するアプリの名前、ソースの読取り範囲、保存した許可の使い方を確認できます。
 
+`--route` に `hir`（既定）、`mir`、`ssa`、`vm`、または `ssa-sccp-v1` などの変換名を指定します。[同じ時刻列を使うテスト](../design/project-core.ja.md#最適化の前後で同じ時刻を読む) では、最適化の前後で出力と停止位置を照合します。
+
 ```text
-cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]
+cerune project plan <name> --manifest <path> [--route <route>] [--json]
 cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>
 cerune project grant <show|revoke> <name>
-cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
+cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
 cerune project init <new-directory>
 cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]
 cerune project list --manifest <path> [--json]
@@ -107,6 +109,8 @@ cerune project release plan --manifest <path> --tests <path> --release <path> --
 cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
 cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
+cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>]
+cerune run-image (ir|vm) <file> [--trace <new-file>] [--diagnostic-format runtime-v1]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 ```
@@ -145,6 +149,10 @@ SSA の変換は `--ssa --pass <名前>` で 1 つ選べます。省略すると
 cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]
 cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
 ```
+
+## 保存した計算を実行する
+
+[1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は単一ファイルの `i64`・`bool`・`f64` による[小さな計算](../design/owned-routes.ja.md)です。
 
 ## Native release
 

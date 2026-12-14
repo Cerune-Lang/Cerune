@@ -166,3 +166,50 @@ fn matrix_checks_all_jobs_before_the_first_worker_starts() {
         rejected(invoke(&w, "run", &["--allow-read", "missing"]), reason);
     }
 }
+
+#[test]
+fn matrix_pins_the_clock_and_the_selected_ssa_pass_before_launch() {
+    let w = Workspace::new();
+    w.put(
+        "project.toml",
+        include_str!("../../examples/project_timing/Cerune.toml"),
+    );
+    let cases = include_str!("../../examples/project_timing/Cerune.test.toml");
+    let jobs = include_str!("../../examples/project_timing/Cerune.matrix.toml");
+    w.put("jobs.toml", jobs);
+    for invalid in ["", "5", "0,3,1", "0,", "0,18446744073709551616", "0,--"] {
+        w.put("cases.toml", &cases.replace("0,77", invalid));
+        rejected(invoke(&w, "plan", &[]), "clock_samples_ns");
+    }
+    w.put("cases.toml", cases);
+    let preview = report(invoke(&w, "plan", &[]), true);
+    let pin = preview["plan_sha256"].as_str().unwrap();
+    assert_eq!(preview["plan"]["jobs"][0]["clock_samples_ns"], "0,77");
+    assert_eq!(preview["plan"]["jobs"][1]["route"], "ssa-sccp-v1");
+    let flags = ["--allow-read", ".", "--plan-sha256", pin];
+    w.put("cases.toml", &cases.replace("0,77", "0,78"));
+    rejected(invoke(&w, "run", &flags), "differs from --plan-sha256");
+    w.put("cases.toml", cases);
+    w.put(
+        "jobs.toml",
+        &jobs.replace("ssa-sccp-v1", "ssa-const-fold-v1"),
+    );
+    rejected(invoke(&w, "run", &flags), "differs from --plan-sha256");
+    w.put("jobs.toml", &jobs.replace("ssa-sccp-v1", "ssa-unknown-v1"));
+    rejected(invoke(&w, "plan", &[]), "invalid test matrix");
+    w.put("jobs.toml", jobs);
+    w.put(
+        "src/main.ceru",
+        include_str!("../../examples/project_timing/src/main.ceru"),
+    );
+    let actual = report(invoke(&w, "run", &flags), true);
+    assert_eq!(actual["plan"], preview["plan"]);
+    let jobs = actual["jobs"].as_array().unwrap();
+    assert!(jobs.iter().all(|j| j["result"]["status"] == "PASS"));
+    assert_eq!(jobs[2]["result"]["stop"]["code"], "clock-samples-exhausted");
+    assert_eq!(jobs[2]["result"]["stdout_bytes"], 4);
+    assert_eq!(
+        jobs[2]["result"]["stop_origin"],
+        jobs[3]["result"]["stop_origin"]
+    );
+}

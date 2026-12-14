@@ -901,6 +901,7 @@ fn binary_name(op: BinaryOp) -> &'static str {
         BinaryOp::BitAnd => "bit_and",
         BinaryOp::BitOr => "bit_or",
         BinaryOp::BitXor => "bit_xor",
+        BinaryOp::Wrapping(op) => op.name(),
         BinaryOp::ShiftLeft => "shl.checked",
         BinaryOp::ShiftRight => "shr",
         BinaryOp::Equal => "eq",
