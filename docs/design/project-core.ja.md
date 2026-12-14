@@ -161,11 +161,26 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 ```console
 cd examples/project_dependencies
-cerune project lock --manifest Cerune.locked.toml --allow-read . -o candidate.lock
+cerune project lock --manifest Cerune.locked.toml --allow-read . --check
 cerune project run report --manifest Cerune.locked.toml --allow-read .
 ```
 
-最初のコマンドは新規ファイルに候補を書き、次のコマンドは付属の `Cerune.lock` と照合して `68` を表示します。依存を更新するときは候補との差分を読み、採用したファイルを `Cerune.lock` として保存します。
+まず `--check` で固定した版と手元のライブラリを照合し、確認した `Cerune.lock` の SHA-256 を読みます。続く `run` は温度を変換して `68` を表示します。
+
+更新を検討するときは、同じディレクトリで次の順に確認します。
+
+```console
+cerune project lock --manifest Cerune.locked.toml --allow-read . --diff
+cerune project lock --manifest Cerune.locked.toml --allow-read . -o candidate.lock
+```
+
+| 操作 | 読むもの | 確認できること |
+| --- | --- | --- |
+| `--check` | 固定した版と手元のライブラリ | 版・本文・参照先が一致するか。版を固定した後は一覧を取り除いても照合できる |
+| `--diff` | 既存のロックと、現在の設定から選び直した依存 | 追加・削除・変更の一覧。たとえば一覧から選ぶ `units` が 1.10.0 から 1.12.1 に変わると両方の版を表示する |
+| `-o candidate.lock` | 現在の設定から選び直した依存 | 候補を新規ファイルに保存する。内容と SHA-256 を確認して採用したファイルを `Cerune.lock` として保存する |
+
+`--check` と `--diff` は読取り専用です。版の選び直しには手元にある一覧と配布ファイルを使います。`--json` を末尾に付けると、順に `cerune-dependency-lock-check-v1`、`cerune-dependency-lock-diff-v1` の記録を取得できます。`changes` は項目ごとにキー順です。空白や改行だけが変わった場合、`changes` は空でも実際のバイト列を示す `locked_sha256` と `candidate_sha256` は異なります。JSON の同じオブジェクトに同名のキーが複数ある場合は読込み時に診断します。
 
 | 記録 | 照合内容 |
 | --- | --- |

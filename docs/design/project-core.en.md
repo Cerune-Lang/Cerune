@@ -77,11 +77,26 @@ Set `lock-dependencies = true` in the application's `[project]` table and keep `
 
 ```console
 cd examples/project_dependencies
-cerune project lock --manifest Cerune.locked.toml --allow-read . -o candidate.lock
+cerune project lock --manifest Cerune.locked.toml --allow-read . --check
 cerune project run report --manifest Cerune.locked.toml --allow-read .
 ```
 
-The first command writes a new candidate file. The second checks the supplied `Cerune.lock` and prints `68`. To update dependencies, inspect the differences and save the accepted candidate as `Cerune.lock`.
+First, `--check` verifies the pinned libraries and prints the SHA-256 of the accepted `Cerune.lock`. The following `run` converts a temperature and prints `68`.
+
+To review an update, run these commands in the same directory.
+
+```console
+cerune project lock --manifest Cerune.locked.toml --allow-read . --diff
+cerune project lock --manifest Cerune.locked.toml --allow-read . -o candidate.lock
+```
+
+| Operation | Reads | Result |
+| --- | --- | --- |
+| `--check` | Pins and local libraries | Verifies versions, contents and resolved imports. A pinned library can still be checked after removing its catalog |
+| `--diff` | Installed lock and a fresh local selection | Lists added, removed and changed entries. A catalog update of `units` from 1.10.0 to 1.12.1 shows both versions |
+| `-o candidate.lock` | A fresh local selection | Writes a new file. Review its contents and SHA-256 before adopting it as `Cerune.lock` |
+
+Both `--check` and `--diff` are read-only. A fresh selection uses local catalogs and archives. Append `--json` for `cerune-dependency-lock-check-v1` or `cerune-dependency-lock-diff-v1`, respectively. The diff lists `changes` by section and then by key. Whitespace alone can leave `changes` empty while `locked_sha256` and `candidate_sha256` differ because they cover the actual bytes. The reader rejects repeated keys within a JSON object.
 
 | Record | What Cerune checks |
 | --- | --- |

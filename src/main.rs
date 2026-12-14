@@ -1035,6 +1035,7 @@ fn print_help() {
            cerune project catalog --allow-read <package-directory> -o <new-catalog> <relative-package-file>...\n\
            cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>\n\
+           cerune project lock --manifest <path> --allow-read <project-directory> (--check | --diff) [--json]\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]\n\
            cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
          Build and format:\n\

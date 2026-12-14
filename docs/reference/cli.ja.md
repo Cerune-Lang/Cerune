@@ -93,6 +93,7 @@ cerune project fetch --allow-registry <https-catalog-url> --package <name> --req
 cerune project catalog --allow-read <package-directory> -o <new-catalog> <relative-package-file>...
 cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>
 cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>
+cerune project lock --manifest <path> --allow-read <project-directory> (--check | --diff) [--json]
 ```
 
 ### テスト、ビルド、配布を行う
