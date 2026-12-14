@@ -35,7 +35,7 @@ fn data(m: &Module, name: &str, value: &str, out: &mut String) {
     )
     .unwrap();
 }
-pub(super) fn support(m: &Module, out: &mut String) {
+pub(super) fn support(m: &Module, trace: bool, out: &mut String) {
     let Some(limit) = m.call_limit else { return };
     writeln!(
         out,
@@ -69,7 +69,11 @@ pub(super) fn support(m: &Module, out: &mut String) {
     }
     for s in sites {
         let name = s.name();
-        let suffix = s.suffix();
+        let mut suffix = s.suffix();
+        let length = suffix.len();
+        if trace {
+            suffix.push('\0');
+        }
         let allocation = s.allocation();
         data(m, &format!("{name}_text"), &suffix, out);
         data(m, &format!("{name}_alloc"), &allocation, out);
@@ -77,7 +81,7 @@ pub(super) fn support(m: &Module, out: &mut String) {
             out,
             "section \"{}\" data ${name} = {{l ${name}_text,l {},l ${name}_alloc,l {}}}",
             m.target.unwrap().read_only_section(),
-            suffix.len(),
+            length,
             allocation.len()
         )
         .unwrap();
@@ -98,8 +102,14 @@ pub(super) fn support(m: &Module, out: &mut String) {
         "  %stream =l loadl $stdout\n"
     });
     out.push_str("  call $fflush(l %stream)\n  ret\n}\n");
+    let record = if trace {
+        "  %trace_site =l loadl %site\n  call $cerune_trace_v1_depth(l %trace_site)"
+    } else {
+        ""
+    };
     out.push_str(
         &SOURCE
+            .replace("$TRACE_DEPTH", record)
             .replace("$LIMIT", &limit.to_string())
             .replace("$HEADER_LENGTH", &header.len().to_string()),
     );
@@ -145,6 +155,7 @@ function $cerune_call_enter(l %site) {
   jnz %full, @overflow, @capacity
 @overflow
   call $cerune_call_flush()
+$TRACE_DEPTH
   call $cerune_call_write(l $cerune_call_header, l $HEADER_LENGTH)
   call $cerune_call_site_write(l %site, l 0)
   %history =l loadl $cerune_call_frames

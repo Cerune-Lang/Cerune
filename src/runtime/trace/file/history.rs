@@ -47,9 +47,16 @@ impl Record {
             _ => None,
         }
     }
+    /// Host action recorded alongside the stop code, if available.
+    pub fn stop_operation(&self) -> Option<&str> {
+        match &self.fields.kind {
+            Kind::Stop { operation, .. } => operation.as_deref(),
+            _ => None,
+        }
+    }
     pub fn stop_code(&self) -> Option<&str> {
         match &self.fields.kind {
-            Kind::Stop { code } => Some(code),
+            Kind::Stop { code, .. } => Some(code),
             _ => None,
         }
     }

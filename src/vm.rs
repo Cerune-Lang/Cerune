@@ -192,6 +192,10 @@ pub struct VmError {
 }
 
 impl VmError {
+    pub(crate) fn kind_ref(&self) -> &VmErrorKind {
+        &self.kind
+    }
+
     pub fn call_failure(&self) -> Option<&call::Failure> {
         match &self.kind {
             VmErrorKind::CallDepth(f) => Some(f),

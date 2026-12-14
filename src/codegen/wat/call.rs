@@ -88,7 +88,7 @@ fn bytes(value: &str, out: &mut String) {
         writeln!(out, "    i32.const {b}\n    call $write_error_byte").unwrap();
     }
 }
-pub(super) fn support(m: &Module, out: &mut String) {
+pub(super) fn support(m: &Module, out: &mut super::trace::WatText) {
     let Some(limit) = m.call_limit else { return };
     writeln!(
         out,
@@ -96,7 +96,8 @@ pub(super) fn support(m: &Module, out: &mut String) {
     )
     .unwrap();
     out.push_str("  (func $cerune_call_site_write (param $site i32) (param $allocation i32)\n");
-    for (id, s) in sites(m).into_iter().enumerate() {
+    let sites = sites(m);
+    for (id, s) in sites.iter().enumerate() {
         writeln!(out,"    (if (i32.eq (local.get $site) (i32.const {id})) (then\n      (if (local.get $allocation) (then").unwrap();
         bytes(&s.allocation(), out);
         out.push_str("      ) (else\n");
@@ -108,7 +109,29 @@ pub(super) fn support(m: &Module, out: &mut String) {
     out.push_str("  )\n  (func $cerune_call_prefix\n");
     bytes("call-v1 frame=", out);
     out.push_str("  )\n");
-    out.push_str(&SOURCE.replace("$LIMIT", &limit.to_string()));
+    let record = if out.tracing() {
+        out.push_str("  (func $cerune_trace_depth (param $site i32)\n");
+        for (id, s) in sites.into_iter().enumerate() {
+            if let Some((node, span)) = s.origin {
+                writeln!(
+                    out,
+                    "    (if (i32.eq (local.get $site) (i32.const {id})) (then"
+                )
+                .unwrap();
+                out.event(crate::codegen::trace::depth_row(node, span), "      ");
+                out.push_str("      return\n    ))\n");
+            }
+        }
+        out.push_str("  )\n");
+        "        (call $cerune_trace_depth (local.get $site))"
+    } else {
+        ""
+    };
+    out.push_str(
+        &SOURCE
+            .replace("$LIMIT", &limit.to_string())
+            .replace("$TRACE_DEPTH", record),
+    );
 }
 const SOURCE: &str = r#"
   (global $cerune_call_depth (mut i64) (i64.const 0))
@@ -129,6 +152,7 @@ const SOURCE: &str = r#"
   (func $cerune_call_enter (param $site i32) (local $p i32) (local $i i64)
     (if (i64.ge_u (global.get $cerune_call_depth) (i64.const $LIMIT))
       (then
+$TRACE_DEPTH
         (call $cerune_call_header)
         (call $cerune_call_site_write (local.get $site) (i32.const 0))
         (local.set $p (global.get $cerune_call_head))

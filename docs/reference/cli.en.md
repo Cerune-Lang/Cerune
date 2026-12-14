@@ -284,7 +284,7 @@ The program prints `120` and `1`. After execution and the final stdout flush, th
 | `--trace-event-limit N` | 4096 events | Zero or more calls, branches, returns and stops in execution order |
 | `--trace-byte-limit N` | 1048576 bytes | At least 65. Counts each UTF-8 line, its LF, and the end record. The longest end record occupies 65 bytes |
 
-Use these limits with `--trace <new-file>`. Each JSON Lines event carries `schema: "trace-v1"`, a one-based `seq`, an `event`, the HIR `node`, the source ID `file`, and a UTF-8 byte range `[start, end)`. A `call` or `return` gives the function name, a `branch` gives the boolean decision, and a `stop` gives the `runtime-v1` code. An implicit site has a `null` node. [Event positions](../design/observability.en.md)
+Use these limits with `--trace <new-file>`. Each JSON Lines event carries `schema: "trace-v1"`, a one-based `seq`, an `event`, the HIR `node`, the source ID `file`, and a UTF-8 byte range `[start, end)`. A `call` or `return` gives the function name, a `branch` gives the boolean decision, and a `stop` gives the failure `code`. A depth-limit stop sets `operation` to `call`. HIR, MIR, SSA and the VM also record the operation on I/O failure. An implicit site has a `null` node. [Event positions](../design/observability.en.md)
 
 The end record describes the trace. Its `status` is `complete` when all captured events fit, including any recorded runtime stop. An event cap yields `event-limit`, a file size cap yields `byte-limit`, and an allocation failure during event capture yields `allocation-failed`. A capped file retains the prefix of whole events that fits. The program continues normally.
 

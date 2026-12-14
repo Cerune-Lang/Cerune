@@ -10,9 +10,15 @@ pub(super) fn enter(function: usize, origin: Option<Origin>, out: &mut String) {
     }
     out.push(')');
 }
-pub(super) fn support(limit: NonZeroU32) -> String {
+pub(super) fn support(limit: NonZeroU32, trace: bool) -> String {
+    let record = if trace {
+        r#"        cerune_trace_record_stop("depth-limit", origin, 1);"#
+    } else {
+        ""
+    };
+    let body = SUPPORT.replace("$TRACE_DEPTH", record);
     format!(
-        "/* Explicit source-call depth limit: {limit}; not a physical stack guarantee. */\n#define CERUNE_CALL_LIMIT {limit}U\n{SUPPORT}"
+        "/* Explicit source-call depth limit: {limit}; not a physical stack guarantee. */\n#define CERUNE_CALL_LIMIT {limit}U\n{body}"
     )
 }
 const SUPPORT: &str = r#"
@@ -22,6 +28,7 @@ static size_t cerune_call_depth = 0, cerune_call_capacity = 0;
 static void cerune_call_enter(uint64_t function, const char *origin) {
     if (cerune_call_depth >= CERUNE_CALL_LIMIT) {
         fflush(stdout);
+$TRACE_DEPTH
         fprintf(stderr, "call-v1 reason=depth-limit limit=%u function=%llu%s",
             (unsigned)CERUNE_CALL_LIMIT, (unsigned long long)function, origin);
         for (size_t i = 0; i < cerune_call_depth; ++i) {

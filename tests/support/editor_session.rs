@@ -288,3 +288,113 @@ fn replay_inspects_a_prior_failure_without_reopening_the_source() {
     assert_eq!(response("evaluate")["success"], false);
     assert_eq!(before, std::fs::read(&trace).unwrap());
 }
+
+#[test]
+fn host_stops_preserve_the_active_calls_and_the_original_diagnostic() {
+    let tmp = tempfile::tempdir().unwrap();
+    let program = tmp.path().join("probe.ceru");
+    let exe = env!("CARGO_BIN_EXE_cerune");
+    for (i, (source, operation, code, depth)) in [
+        (
+            r#"import "std:fs::bytes" as fs;
+            fn main()->void {print(7); a: = fs::read_bytes("private-marker",2);print(a);}"#,
+            "read-bytes",
+            "not-found",
+            2,
+        ),
+        (
+            r#"import "std:io" as io; fn main()->void{print(7);print(io::read_line(1));}"#,
+            "read-line",
+            "limit-exceeded",
+            2,
+        ),
+        (
+            r#"import "std:env" as env; fn main()->void{print(7);print(env::arg(-1));}"#,
+            "get",
+            "invalid-index",
+            2,
+        ),
+        (
+            "fn again()->void{again();}fn main()->void{print(7);again();}",
+            "call",
+            "depth-limit",
+            3,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        std::fs::write(&program, source).unwrap();
+        let mut reference = None;
+        for (j, (route, flags)) in [
+            ("run", &[][..]),
+            ("run-mir", &[]),
+            ("run-mir", &["--ssa"]),
+            ("run-vm", &[]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let log = tmp.path().join(format!("{i}-{j}.jsonl"));
+            let run = |observe| {
+                let mut cmd = Command::new(exe);
+                cmd.arg(route)
+                    .arg(&program)
+                    .args(flags)
+                    .arg("--file-root")
+                    .arg(tmp.path())
+                    .args([
+                        "--call-depth-limit",
+                        "3",
+                        "--diagnostic-format",
+                        "runtime-v1",
+                    ]);
+                if observe {
+                    cmd.arg("--trace").arg(&log);
+                }
+                run_pipe(
+                    &mut cmd,
+                    if operation == "read-line" {
+                        b"private-marker"
+                    } else {
+                        b""
+                    },
+                )
+            };
+            let plain = run(false);
+            assert!(!plain.status.success());
+            assert_eq!(plain.stdout, b"7\n");
+            assert_eq!(run(true), plain);
+            let report = Command::new(exe)
+                .arg("debug-trace")
+                .arg(&log)
+                .output()
+                .unwrap();
+            assert!(
+                report.status.success(),
+                "{}",
+                String::from_utf8_lossy(&report.stderr)
+            );
+            let text = String::from_utf8(report.stdout).unwrap();
+            assert!(!text.contains("private-marker"));
+            let decoded: Value = serde_json::from_str(&text).unwrap();
+            let event = &decoded["event"];
+            assert_eq!(event["event"], "stop");
+            assert_eq!(event["operation"], operation);
+            assert_eq!(event["code"], code);
+            assert_eq!(decoded["calls"].as_array().unwrap().len(), depth);
+            let message = String::from_utf8(plain.stderr).unwrap();
+            assert!(message.contains(code));
+            let file = if event["file"] == 0 {
+                String::new()
+            } else {
+                format!(" file={}", event["file"])
+            };
+            assert!(message.contains(&format!(
+                "node={}{} bytes={}..{}",
+                event["node"], file, event["start"], event["end"]
+            )));
+            assert_eq!(reference.get_or_insert_with(|| decoded.clone()), &decoded);
+        }
+    }
+}

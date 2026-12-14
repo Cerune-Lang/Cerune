@@ -132,6 +132,8 @@ enum Kind<S> {
         taken: bool,
     },
     Stop {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        operation: Option<S>,
         code: S,
     },
     #[serde(rename = "ffi-bytes")]
@@ -195,7 +197,10 @@ impl Fields<&'static str> {
     pub fn clock(site: Site, sample: Result<u64, crate::runtime::clock::Error>) -> Self {
         let kind = match sample {
             Ok(ns) => Kind::Clock { ns },
-            Err(error) => Kind::Stop { code: error.name() },
+            Err(error) => Kind::Stop {
+                operation: None,
+                code: error.name(),
+            },
         };
         positioned(kind, site)
     }
@@ -326,8 +331,20 @@ fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
             site,
         ),
         Event::Branch { taken, site } => (Kind::Branch { taken }, site),
+        Event::HostStop {
+            operation,
+            code,
+            site,
+        } => (
+            Kind::Stop {
+                operation: Some(operation),
+                code,
+            },
+            site,
+        ),
         Event::Stop(stop) => (
             Kind::Stop {
+                operation: None,
                 code: stop.code.name(),
             },
             Site {

@@ -180,6 +180,10 @@ pub(super) fn support(m: &Module, out: &mut NativeProgram) {
     label(out, ".Lcall_overflow");
     out.emit(Xor32, [r32(a), r32(a)]);
     call(out, "fflush", true);
+    if out.trace_rows.is_some() {
+        out.emit(Mov64, [memory(5, None, -8), r64(a)]);
+        call(out, "cerune_trace_v1_depth", true);
+    }
     let p = global(out, "cerune_call_header");
     out.emit(Lea64, [p, r64(a)]);
     call(out, "cerune_call_write", false);

@@ -284,7 +284,7 @@ cerune run-vm examples/recursion/factorial.ceru --trace factorial-vm.jsonl
 | `--trace-event-limit N` | 4096件 | 0以上。呼出し・分岐・復帰・停止を実行順に数える |
 | `--trace-byte-limit N` | 1048576バイト | 65以上。UTF-8の各行、LF、終端行を含む。65バイトは最長の終端行の長さ |
 
-上限は `--trace <新しいファイル名>` と一緒に指定します。JSON Linesの各イベントに `schema: "trace-v1"`、1からの `seq`、`event`、HIRの `node`、ソースID `file`、UTF-8バイト範囲 `[start, end)` が入ります。`call`・`return` は関数名、`branch` は条件の真偽、`stop` は `runtime-v1` の停止コードを持ちます。暗黙の位置では `node` が `null` になります。[実行中に記録する位置](../design/observability.ja.md)
+上限は `--trace <新しいファイル名>` と一緒に指定します。JSON Linesの各イベントに `schema: "trace-v1"`、1からの `seq`、`event`、HIRの `node`、ソースID `file`、UTF-8バイト範囲 `[start, end)` が入ります。`call`・`return` は関数名、`branch` は条件の真偽、`stop` は停止理由を `code` に持ちます。呼出し深さの上限で止まると `operation` は `call` になります。HIR・MIR・SSA・VM では入出力の失敗時にも操作名を記録します。暗黙の位置では `node` が `null` になります。[実行中に記録する位置](../design/observability.ja.md)
 
 終端行の `status` は記録の状態を示します。`complete` は停止を含めて取得したイベントをすべて保存した状態です。件数上限は `event-limit`、ファイル長の上限は `byte-limit`、イベント収集用のメモリ確保失敗は `allocation-failed` です。上限に達した場合は先頭から収まる行まで保存し、プログラムは通常どおり実行します。
 
