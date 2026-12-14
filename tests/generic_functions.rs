@@ -8,7 +8,7 @@ mod inference;
 
 #[test]
 fn examples_preserve_values_copies_and_evaluation_order() {
-    for &(source, expected) in generic_cases::CASES {
+    for &(source, expected) in generic_cases::all() {
         assert_eq!(run_vm(source).unwrap(), expected);
     }
 }

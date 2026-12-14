@@ -1,8 +1,13 @@
-pub const CASES: &[(&str, &str)] = &[
-    (
-        include_str!("../../examples/generic_constraints.ceru"),
-        "100\n1\n1.5\n0.25\n",
-    ),
+pub fn all() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    STRINGS.iter().chain(NUMBERS)
+}
+
+const NUMBERS: &[(&str, &str)] = &[(
+    include_str!("../../examples/generic_constraints.ceru"),
+    "100\n1\n1.5\n0.25\n",
+)];
+
+pub const STRINGS: &[(&str, &str)] = &[
     (
         include_str!("../../examples/generic_inference.ceru"),
         "空\n3\n3\n255\n",

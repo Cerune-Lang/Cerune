@@ -117,6 +117,7 @@ fn cases() -> Vec<(String, String)> {
 fn value_cases() -> Vec<(String, String)> {
     let mut cases: Vec<_> = string_cases::CASES
         .iter()
+        .chain(string_cases::generic_cases::all())
         .chain(
             [
                 u64_cases::EXAMPLE,

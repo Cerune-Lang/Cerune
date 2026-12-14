@@ -71,8 +71,15 @@ fn run_success(command: &mut Command) -> Vec<u8> {
 }
 
 fn cases() -> Vec<(&'static str, String)> {
+    cases_with(string_cases::generic_cases::all())
+}
+
+fn cases_with(
+    generics: impl Iterator<Item = &'static (&'static str, &'static str)>,
+) -> Vec<(&'static str, String)> {
     let mut cases: Vec<_> = string_cases::CASES
         .iter()
+        .chain(generics)
         .map(|&(s, e)| (s, e.to_owned()))
         .collect();
     cases.push((string_cases::UNUSED_DEFAULT, "1\ntrue\n".into()));
@@ -99,7 +106,8 @@ fn cases() -> Vec<(&'static str, String)> {
 
 #[test]
 fn every_route_generates_deterministic_artifacts() {
-    for (source, expected) in cases() {
+    // These checks require string byte access. Execution tests below also run numeric examples.
+    for (source, expected) in cases_with(string_cases::generic_cases::STRINGS.iter()) {
         assert_eq!(run_vm(source).unwrap(), expected);
         for emit in [compile_to_wat, compile_to_x86_64_win_asm] {
             assert_eq!(emit(source).unwrap(), emit(source).unwrap());
@@ -110,7 +118,7 @@ fn every_route_generates_deterministic_artifacts() {
             compile_to_qbe_with_target(source, Some(Target::X86_64UnknownLinuxGnu)).unwrap()
         );
         assert!(qbe.starts_with("# target: x86_64-unknown-linux-gnu"));
-        assert!(qbe.contains("loadub"));
+        assert!(qbe.contains("loadub"), "{source}");
         let wat = compile_to_wat(source).unwrap();
         assert!(wat.contains("\"write_stdout_v1\"") && wat.contains("i32.load8_u"));
         assert!(
