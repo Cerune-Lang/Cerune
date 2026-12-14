@@ -221,8 +221,8 @@ fn run() -> Result<(), String> {
             let text = if ssa.enabled() {
                 let program = ssa.select(ssa_for(&mir, &source)?, &source)?;
                 render_compilation_result(
-                    (if ssa == SsaMode::Fold {
-                        cerune_lang::mir::ssa::text::emit_folded(&program)
+                    (if let Some(pass) = ssa.pass() {
+                        cerune_lang::mir::ssa::text::emit_optimized(&program, pass)
                     } else {
                         cerune_lang::mir::ssa::text::emit(&program)
                     })
@@ -1018,8 +1018,8 @@ fn print_help() {
            cerune doctor\n\
            cerune install <new-directory> [--without-gui] [--without-process-runtime]\n\
          Parallel computation:\n\
-           cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass ssa-const-fold-v1]\n\
-           cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass ssa-const-fold-v1] [--observe <new-directory>]\n\
+           cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]\n\
+           cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]\n\
          Source and projects:\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\
@@ -1069,6 +1069,7 @@ fn print_help() {
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
          run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\
          --ssa: explicit scalar SSA construction for emit-mir / run-mir / emit-lir / emit-asm / emit-obj / observe; no optimization.\n\
+         --pass ssa-copy-elim-v1: reuse integer and boolean values with --ssa.\n\
          --pass ssa-const-fold-v1: fold local integer and boolean expressions with --ssa, including build native.\n\
          run commands / emit-llvm / emit-qbe / emit-wat / emit-lir / emit-asm / emit-obj: --argument-count-limit <count> / --argument-byte-limit <bytes>; defaults: 4096 / 1048576.\n\
          First -- separates all program arguments from Cerune options.\n\

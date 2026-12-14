@@ -302,11 +302,15 @@ impl Kernel<'_> {
             let t = Instant::now();
             results = cpu(self, self.original, &words, n, o.workers)?;
             r["cpu_ns"] = json!(t.elapsed().as_nanos());
-            if let Some(folded) = &self.folded {
+            if let Some(optimized) = self.optimized() {
+                let (duration, check) = match optimized.pass() {
+                    crate::mir::ssa::Pass::ConstFold => ("folded_cpu_ns", "fold_check"),
+                    crate::mir::ssa::Pass::CopyElim => ("coalesced_cpu_ns", "copy_check"),
+                };
                 let t = Instant::now();
-                let changed = cpu(self, &folded.program, &words, n, o.workers)?;
-                r["folded_cpu_ns"] = json!(t.elapsed().as_nanos());
-                compare(&results, &changed, false, o, &mut r["fold_check"])?;
+                let changed = cpu(self, optimized.program(), &words, n, o.workers)?;
+                r[duration] = json!(t.elapsed().as_nanos());
+                compare(&results, &changed, false, o, &mut r[check])?;
             }
         }
         if let Some(d) = device {

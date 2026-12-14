@@ -77,4 +77,4 @@ On Windows x64 we compared release builds of `run-mir --ssa` with and without th
 
 ## Further work
 
-Copy removal needs checks for joins and loop transfers. Dead instruction removal needs checks for traps, allocations, releases and output. Branch simplification needs checks for short-circuiting and reachability. Each is a candidate for its own named pass and record.
+[Integer and boolean copy elimination](ssa-copy-elimination.en.md) covers joins and loop transfers. Dead instruction removal needs checks for traps, allocations, releases and output. Branch simplification needs checks for short-circuiting and reachability. Each is a candidate for its own named pass and record.

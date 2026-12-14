@@ -171,7 +171,7 @@ fn scalar(
         Operand::Slot(_) => Err(mir::Error::new("SSA construction: expected scalar", origin)),
     }
 }
-fn function(source: &mir::Function) -> Result<Function, mir::Error> {
+pub(super) fn function(source: &mir::Function) -> Result<Function, mir::Error> {
     let analysis = analyze(source);
     let n = source.blocks.len();
     let mut mapping = vec![None; n];

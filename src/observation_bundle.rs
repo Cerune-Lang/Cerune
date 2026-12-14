@@ -134,29 +134,48 @@ pub(super) fn save(
         transformations,
         artifacts,
     );
-    let manifest = if mode == super::SsaMode::Fold {
-        let input = ssa.as_ref().expect("folding requires SSA");
-        let folded = mir::ssa::fold::fold(input).map_err(|e| source.render(&e.diagnostic()))?;
-        files.extend(super::ssa_cli::artifacts(&folded, source)?);
-        let lower = mir::ssa::lower(&folded.program).map_err(|e| source.render(&e.diagnostic()))?;
+    let manifest = if let Some(pass) = mode.pass() {
+        let input = ssa.as_ref().expect("optimization requires SSA");
+        let optimized = pass
+            .apply(input)
+            .map_err(|e| source.render(&e.diagnostic()))?;
+        files.extend(super::ssa_cli::artifacts(&optimized, source)?);
+        let lower =
+            mir::ssa::lower(optimized.program()).map_err(|e| source.render(&e.diagnostic()))?;
         let lir = x86_64::lower_mir_with_call_limit(&lower.program, target, call_depth_limit)
             .map_err(|e| source.render(&e))?;
+        let [mir_file, map_file, asm_file, lir_file] = match pass {
+            mir::ssa::Pass::ConstFold => [
+                "program.folded.mir.txt",
+                "program.folded-map.txt",
+                "program.folded.origins.s",
+                "program.folded.lir.txt",
+            ],
+            mir::ssa::Pass::CopyElim => [
+                "program.coalesced.mir.txt",
+                "program.coalesced-map.txt",
+                "program.coalesced.origins.s",
+                "program.coalesced.lir.txt",
+            ],
+        };
+        files.push((mir_file, mir::text::emit_optimized(&lower.program, pass)));
+        files.push((map_file, lower.mapping));
         files.push((
-            "program.folded.mir.txt",
-            mir::text::emit_folded(&lower.program),
-        ));
-        files.push(("program.folded-map.txt", lower.mapping));
-        files.push((
-            "program.folded.origins.s",
+            asm_file,
             x86_64::emit_asm_from_lir(&lir, true).map_err(|e| source.render(&e))?,
         ));
         if use_lir {
             files.push((
-                "program.folded.lir.txt",
+                lir_file,
                 x86_64::lir::emit(&lir).map_err(|e| source.render(&e))?,
             ));
         }
-        with_fold(&manifest, use_lir)?
+        with_optimization(
+            &manifest,
+            pass,
+            [mir_file, map_file, asm_file],
+            use_lir.then_some(lir_file),
+        )?
     } else {
         manifest
     };
@@ -164,46 +183,58 @@ pub(super) fn save(
     write_new_directory(output, &files)
 }
 
-fn with_fold(base: &str, lir: bool) -> Result<String, String> {
+fn with_optimization(
+    base: &str,
+    pass: mir::ssa::Pass,
+    [mir_file, map_file, asm_file]: [&str; 3],
+    lir_file: Option<&str>,
+) -> Result<String, String> {
     use serde_json::json;
     let mut m: serde_json::Value = serde_json::from_str(base).map_err(|e| e.to_string())?;
-    m["schema"] = json!("cerune-observation-v5");
-    m["optimization_passes"] = json!([mir::ssa::fold::PASS]);
-    let [program, mapping, record] = super::ssa_cli::FOLD_FILES;
-    for (key, file, input) in [
-        ("folded_ssa", program, "ssa"),
-        ("folded_mapping", mapping, "folded_ssa"),
-        ("fold_record", record, "ssa"),
-        ("folded_mir", "program.folded.mir.txt", "folded_ssa"),
-        (
-            "folded_lowering_mapping",
-            "program.folded-map.txt",
-            "folded_ssa",
-        ),
-        (
-            "folded_assembly",
-            "program.folded.origins.s",
-            if lir { "folded_lir" } else { "folded_mir" },
-        ),
-    ] {
+    let (schema, prefix, record_key) = match pass {
+        mir::ssa::Pass::ConstFold => ("cerune-observation-v5", "folded", "fold_record"),
+        mir::ssa::Pass::CopyElim => ("cerune-observation-v6", "coalesced", "copy_record"),
+    };
+    m["schema"] = json!(schema);
+    m["optimization_passes"] = json!([pass.name()]);
+    let [program, mapping, record] = super::ssa_cli::files(pass);
+    let ssa = format!("{prefix}_ssa");
+    let mir = format!("{prefix}_mir");
+    let lir = format!("{prefix}_lir");
+    let ssa_map = format!("{prefix}_mapping");
+    let lower_map = format!("{prefix}_lowering_mapping");
+    let mut add = |key: &str, file: &str, input: &str| {
         m["artifacts"][key] = json!(file);
         m["artifact_inputs"][key] = json!(input);
+    };
+    add(&ssa, program, "ssa");
+    add(&ssa_map, mapping, &ssa);
+    add(record_key, record, "ssa");
+    add(&mir, mir_file, &ssa);
+    add(&lower_map, map_file, &ssa);
+    if let Some(file) = lir_file {
+        add(&lir, file, &mir);
     }
-    if lir {
-        m["artifacts"]["folded_lir"] = json!("program.folded.lir.txt");
-        m["artifact_inputs"]["folded_lir"] = json!("folded_mir");
-    }
+    add(
+        &format!("{prefix}_assembly"),
+        asm_file,
+        if lir_file.is_some() { &lir } else { &mir },
+    );
     let steps = m["transformations"]
         .as_array_mut()
         .ok_or("missing transformations")?;
-    steps.push(json!({"order":steps.len(),"kind":"optimization","pass":mir::ssa::fold::PASS,
-        "options":{},"input":"ssa","output":"folded_ssa","mapping":"folded_mapping","record":"fold_record"}));
-    steps.push(json!({"order":steps.len(),"kind":"representation","pass":"ssa-lower-v1",
-        "options":{},"input":"folded_ssa","output":"folded_mir","mapping":"folded_lowering_mapping"}));
-    if lir {
+    steps.push(
+        json!({"order":steps.len(),"kind":"optimization","pass":pass.name(),
+        "options":{},"input":"ssa","output":ssa,"mapping":ssa_map,"record":record_key}),
+    );
+    steps.push(
+        json!({"order":steps.len(),"kind":"representation","pass":"ssa-lower-v1",
+        "options":{},"input":ssa,"output":mir,"mapping":lower_map}),
+    );
+    if lir_file.is_some() {
         steps.push(
             json!({"order":steps.len(),"kind":"representation","pass":"mir-lir-v1",
-            "options":{},"input":"folded_mir","output":"folded_lir"}),
+            "options":{},"input":mir,"output":lir}),
         );
     }
     serde_json::to_string_pretty(&m)

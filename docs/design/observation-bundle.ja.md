@@ -60,6 +60,8 @@ SSA付きmanifestは`cerune-observation-v3`です。v2のSSA観測にSSA→MIR�
 
 `--ssa --pass ssa-const-fold-v1` を指定すると v5 で[定数畳み込みの前後と置換の根拠](ssa-constant-folding.ja.md)を記録します。SSA と復元した MIR、対応表、ASM、置換記録の7件を追加し、`--lir` があれば置換後の LIR も保存します。Object は `emit-obj`、他の生成先は各 `emit-*` で取得できます。実行結果の取得には実行コマンドを使います。
 
+`--ssa --pass ssa-copy-elim-v1` は v6 で[整数と真偽値のコピー除去](ssa-copy-elimination.ja.md)を記録します。`program.copies.json` の `value_map` で元の値番号を引き、`program.coalesced.ssa.txt` の参照先を確認できます。
+
 ## 確認
 
 [IR段階のexample](../../examples/ir_stages/README.md)を使い、各ファイルを同じオプションの個別emitとバイト単位で比較します。両target、複数ファイル、文字列バイト、heap予算、決定性、入力エラー、出力先の衝突を確認します。実行すると停止するプログラムも、観測だけでは実行しないことを確認します。

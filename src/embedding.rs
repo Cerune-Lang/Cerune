@@ -25,6 +25,7 @@ pub enum IrRoute {
     Mir,
     Ssa,
     SsaConstFoldV1,
+    SsaCopyElimV1,
 }
 
 #[derive(Debug, Clone)]
@@ -171,11 +172,13 @@ pub fn resolve_ir_function(
     let program = match route {
         IrRoute::Hir => Prepared::Hir(program),
         IrRoute::Mir => Prepared::Mir(Arc::new(mir::lower(&program).map_err(lowering)?)),
-        IrRoute::Ssa | IrRoute::SsaConstFoldV1 => {
+        IrRoute::Ssa | IrRoute::SsaConstFoldV1 | IrRoute::SsaCopyElimV1 => {
             let mir = mir::lower(&program).map_err(lowering)?;
             let mut code = ssa::construct(&mir).map_err(lowering)?;
             if route == IrRoute::SsaConstFoldV1 {
                 code = ssa::fold::fold(&code).map_err(lowering)?.program;
+            } else if route == IrRoute::SsaCopyElimV1 {
+                code = ssa::copy::eliminate(&code).map_err(lowering)?.program;
             }
             Prepared::Ssa(Arc::new(code))
         }
@@ -337,7 +340,7 @@ mod tests {
         let expected = failure.runtime_failure().unwrap();
         assert_eq!(expected.code.name(), "array-index-out-of-bounds");
         assert_eq!(failure.output(), "called\n");
-        for route in [Hir, Mir, Ssa, SsaConstFoldV1] {
+        for route in [Hir, Mir, Ssa, SsaConstFoldV1, SsaCopyElimV1] {
             let resolve = |name| resolve_ir_function(hir.clone(), name, route);
             let entry = resolve("entry").unwrap();
             let bad = invoke_function(&entry, &args(-1.0, 0.0)).unwrap_err();
@@ -347,7 +350,10 @@ mod tests {
                 (route, bad),
                 (Hir, FunctionInvocationError::Hir(_))
                     | (Mir, FunctionInvocationError::Mir(_))
-                    | (Ssa | SsaConstFoldV1, FunctionInvocationError::Ssa(_))
+                    | (
+                        Ssa | SsaConstFoldV1 | SsaCopyElimV1,
+                        FunctionInvocationError::Ssa(_)
+                    )
             ));
             for (a, b) in [(0.1, 0.2), (-0.0, -0.0), (7.0, -2.0)] {
                 let out = invoke_function(&entry, &args(a, b)).unwrap();

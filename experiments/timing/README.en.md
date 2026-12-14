@@ -31,3 +31,12 @@ Windows x64, Ryzen 9 5950X, development build from `cargo build --release --lock
 | VM | 625.42 | 643.51 | 657.43 |
 
 For a reproducible check, run the [short example](../../examples/time/elapsed.ceru) with `--clock-samples-ns 0,19`. Use live readings for performance comparisons.
+
+## Swapping two values
+
+[copy_swaps.ceru](copy_swaps.ceru) checks both odd and even swap counts. See [how copy elimination works and the measured results](../../docs/design/ssa-copy-elimination.en.md).
+
+```sh
+cerune run-mir experiments/timing/copy_swaps.ceru --ssa
+cerune run-mir experiments/timing/copy_swaps.ceru --ssa --pass ssa-copy-elim-v1
+```

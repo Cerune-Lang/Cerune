@@ -24,7 +24,15 @@ pub fn validate(p: &Program) -> Result<(), mir::Error> {
     let mut arguments = Vec::new();
     for (n, f) in p.functions.iter().chain([&p.main]).enumerate() {
         let original = p.original.functions.get(n).unwrap_or(&p.original.main);
-        let (projected, args) = function(f, original)?;
+        // A shortened instruction list is valid only if rebuilding from the
+        // retained MIR proves exactly which copies and uses changed.
+        let eliminated = p.construction == Some(Construction::ScalarCopyElimV1);
+        if eliminated {
+            let mut expected = construct::function(original)?;
+            copy::rewrite(&mut expected, original.id);
+            require(f == &expected, "invalid scalar copy elimination", INTERNAL)?;
+        }
+        let (projected, args) = function(f, original, eliminated)?;
         if n < view.functions.len() {
             view.functions[n] = projected;
         } else {
@@ -37,6 +45,7 @@ pub fn validate(p: &Program) -> Result<(), mir::Error> {
 fn function(
     f: &Function,
     source: &mir::Function,
+    eliminated: bool,
 ) -> Result<(mir::Function, Vec<Vec<LocalId>>), mir::Error> {
     require(f.entry.0 < f.blocks.len(), "unknown entry block", INTERNAL)?;
     let base = source.locals.len();
@@ -151,22 +160,21 @@ fn function(
             define(arg, id, None)?;
         }
         let original = &source.blocks[b.original_block.0];
-        require(
-            b.instructions.len() == original.instructions.len(),
-            "instruction mapping count",
-            INTERNAL,
-        )?;
-        for (position, (i, old)) in b
-            .instructions
-            .iter()
-            .zip(&original.instructions)
-            .enumerate()
-        {
+        if !eliminated {
             require(
-                i.original_instruction == old.id && i.origin == old.origin,
-                "instruction origin/order mapping",
-                i.origin,
+                b.instructions.len() == original.instructions.len(),
+                "instruction mapping count",
+                INTERNAL,
             )?;
+            for (i, old) in b.instructions.iter().zip(&original.instructions) {
+                require(
+                    i.original_instruction == old.id && i.origin == old.origin,
+                    "instruction origin/order mapping",
+                    i.origin,
+                )?;
+            }
+        }
+        for (position, i) in b.instructions.iter().enumerate() {
             let mut invalid = None;
             i.kind.map_operands(|op| {
                 if let Err(e) = operand(op) {

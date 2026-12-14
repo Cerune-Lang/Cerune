@@ -1,11 +1,14 @@
 //! 非最適化MIRからのscalar SSA変換・構造検証です。直接実行はssa_executor、load形式は未実装です。
 mod construct;
+pub mod copy;
 mod dominators;
 pub mod fold;
 mod lower;
 pub use construct::construct;
 pub use lower::{Lowered, lower};
 pub mod mapping;
+mod optimize;
+pub use optimize::{Optimized, Pass};
 pub mod text;
 mod validate;
 use super::{self as mir, BlockId, InstructionId, LocalId, Origin};
@@ -38,6 +41,7 @@ pub struct Program {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Construction {
     ScalarSsaV1,
+    ScalarCopyElimV1,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {

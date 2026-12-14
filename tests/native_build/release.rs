@@ -397,6 +397,33 @@ fn release_preserves_absent_legacy_limit_and_rejects_invalid_recorded_limit() {
 }
 
 #[test]
+fn copy_elimination_is_recorded_and_runs_after_packaging() {
+    let Some(clang) = driver() else { return };
+    let scratch = Scratch::new();
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ir_stages/ssa_values.ceru");
+    let built = scratch.0.join("built");
+    let packaged = scratch.0.join("packaged");
+    let pass = cerune_lang::mir::ssa::copy::PASS;
+    success(&output(
+        build(&input, &built, &clang, true).args(["--pass", pass]),
+        &scratch.0,
+    ));
+    success(&output(&mut release(&built, &packaged), &scratch.0));
+    let m = record(&packaged, "release.json");
+    assert_eq!(m["optimization_passes"], json!([pass]));
+    assert_eq!(
+        text(&packaged, "build/program.copies.json"),
+        text(&built, "program.copies.json")
+    );
+    let ran = output(
+        &mut Command::new(packaged.join(m["entry"].as_str().unwrap())),
+        &scratch.0,
+    );
+    success(&ran);
+    assert_eq!(ran.stdout, b"14\n16\n20\n10\n");
+}
+
+#[test]
 fn folded_build_retains_evidence_through_packaging() {
     let Some(clang) = driver() else { return };
     let scratch = Scratch::new();

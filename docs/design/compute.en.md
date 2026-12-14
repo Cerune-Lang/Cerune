@@ -1,6 +1,6 @@
 # Apply a function to matching positions in arrays
 
-[日本語](compute.ja.md) · [Source](../../examples/compute/cells.ceru) · [Constant folding](ssa-constant-folding.en.md)
+[日本語](compute.ja.md) · [Source](../../examples/compute/cells.ceru) · [Constant folding](ssa-constant-folding.en.md) · [Integer and boolean copy elimination](ssa-copy-elimination.en.md)
 
 Try mixing two colors with `channel(left: u8, right: u8)`. Widening both inputs to `u16` before addition lets the function average even two 255s safely.
 
@@ -69,6 +69,8 @@ Use CPU or comparison mode for `f32`. The CPU accepts normal finite values and z
 ## Trace an expression
 
 Give `--observe` a new directory. Look up a one-based line in `kernel.wgsl` using `instructions` in `compute.json`. Trace it through `program.ssa-map.txt` and `program.mir.txt`. Review `sources.json` before sharing, since it includes the source text. The record omits input columns. With constant folding, it includes both SSA versions and the reasons for each replacement.
+
+With `--ssa --pass ssa-copy-elim-v1`, WGSL uses the SSA after copy elimination. Both `cpu` and `compare` compare the two CPU runs. See `copy_check` for matches and the first mismatch, and `coalesced_cpu_ns` for the transformed CPU run.
 
 ## Measurements
 

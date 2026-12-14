@@ -1,0 +1,30 @@
+import "std:time" as time;
+
+// Each swap must read both numbers from the previous round.
+fn batch(rounds: i64) -> i64 {
+    mut left: i64 = 10;
+    mut right: i64 = 20;
+    for (mut i: i64 = 0; i < rounds; i = i + 1) {
+        old_left: i64 = left;
+        left = right;
+        right = old_left;
+    }
+    return left * 100 + right;
+}
+
+fn main() -> void {
+    if batch(3) != 2010 { print("odd swap mismatch"); return; }
+    for (mut i: i64 = 0; i < 3; i = i + 1) {
+        if batch(10000) != 1020 { print("warmup mismatch"); return; }
+    }
+    mut samples: [u64; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (mut i: i64 = 0; i < 10; i = i + 1) {
+        start: = time::monotonic_ns();
+        value: = batch(10000);
+        elapsed: = time::monotonic_ns() - start;
+        if value != 1020 { print("result mismatch"); return; }
+        if elapsed == 0u64 { print("too fast to measure"); return; }
+        samples[i] = elapsed;
+    }
+    print(samples);
+}
