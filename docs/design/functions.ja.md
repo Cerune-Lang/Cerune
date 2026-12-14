@@ -29,7 +29,7 @@ fn add(left: i64, right: i64) -> i64 {
 - 戻り値がなければ`void`を明示する
 - 値を返すときは`return expression;`を明示する
 - parameterは不変のローカル束縛として扱う
-- 名前付きproduct typeと固定長配列もparameterや戻り値に使える
+- 引数や戻り値には、配列やユーザー定義型に加え、[名前付き関数の値](../reference/language.ja.md#関数を値として渡す)も使える。呼出し先を選ぶ処理の出自は `invoke` のソース位置で追える
 - 関数はトップレベルの実行時束縛を参照しない
 - 関数名はファイル全体で先に登録し、forward callを認める
 

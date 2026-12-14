@@ -2,7 +2,7 @@ use cerune_lang::mir::ssa::{self, Optimized, Pass};
 use cerune_lang::modules::Compilation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(crate) enum SsaMode {
+pub enum SsaMode {
     #[default]
     Off,
     Plain,

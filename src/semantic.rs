@@ -163,6 +163,9 @@ impl SemanticModel {
                 element: Box::new(self.resolve_type_ref(element)?),
                 length: *length,
             },
+            ast::TypeRefKind::Function { .. } => {
+                return Err(Diagnostic::new("unresolved function type", type_ref.span));
+            }
             ast::TypeRefKind::Applied(applied) => {
                 let arguments = applied
                     .arguments
@@ -720,6 +723,9 @@ fn resolve_type_ref(
     type_names: &HashMap<String, TypeId>,
 ) -> SemanticResult<Type> {
     let (element, length) = match &type_ref.kind {
+        ast::TypeRefKind::Function { .. } => {
+            return Err(Diagnostic::new("unresolved function type", type_ref.span));
+        }
         ast::TypeRefKind::Applied(applied) => {
             return Err(Diagnostic::new(
                 format!("unresolved generic type {}", applied.name),
@@ -1297,6 +1303,9 @@ fn type_of_expr_expected(
     model: &SemanticModel,
 ) -> SemanticResult<Type> {
     match &expr.kind {
+        ExprKind::FunctionRef { .. } => {
+            Err(Diagnostic::new("unresolved function value", expr.span))
+        }
         ExprKind::Match { .. } => unreachable!("match is lowered before type checking"),
         ExprKind::Let {
             name,
@@ -2347,8 +2356,11 @@ fn check_call(
         if actual != parameter.ty {
             return Err(Diagnostic::new(
                 format!(
-                    "argument `{}` expects {}, found {}",
-                    parameter.name,
+                    "{} expects {}, found {}",
+                    parameter.name.strip_prefix("$arg_").map_or_else(
+                        || format!("argument `{}`", parameter.name),
+                        |i| format!("invoke argument {i}")
+                    ),
                     model.type_name(parameter.ty.clone()),
                     model.type_name(actual)
                 ),

@@ -76,11 +76,13 @@ Arguments after the first `--` go to the program. Use `--file-root` for files, `
 
 The [counter guide](../design/project-core.en.md) covers target names, source read permissions and saved grants.
 
+Use `--route` with `hir` (default), `mir`, `ssa`, `vm` or a pass name such as `ssa-sccp-v1`. [Replay clock readings](../design/project-core.en.md#replay-the-same-readings-before-and-after-optimization) to compare output and stop locations before and after optimization.
+
 ```text
-cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]
+cerune project plan <name> --manifest <path> [--route <route>] [--json]
 cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>
 cerune project grant <show|revoke> <name>
-cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
+cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
 cerune project init <new-directory>
 cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]
 cerune project list --manifest <path> [--json]

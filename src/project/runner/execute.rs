@@ -194,6 +194,12 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         .map(|(tcp, peer)| tcp.network(peer))
         .transpose()?;
     let resources = cerune_lang::runtime::RunResources {
+        clock: case
+            .clock_samples_ns
+            .as_deref()
+            .map(cerune_lang::runtime::clock::Clock::parse_replay)
+            .transpose()?
+            .unwrap_or_default(),
         network: network.as_mut(),
         ..resources
     };
@@ -219,10 +225,10 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
                 source.render(&e.diagnostic())
             )
         }),
-        Route::Mir | Route::Ssa => {
+        Route::Mir(mode) => {
             let mir = cerune_lang::mir::lower(&ir).map_err(|e| source.render(&e.diagnostic()))?;
-            if matches!(route, Route::Ssa) {
-                let ssa = crate::ssa_for(&mir, source)?;
+            if mode.enabled() {
+                let ssa = mode.select(crate::ssa_for(&mir, source)?, source)?;
                 cerune_lang::ssa_executor::run_with_resources(
                     &ssa,
                     &mut input,

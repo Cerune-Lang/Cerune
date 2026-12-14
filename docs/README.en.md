@@ -56,6 +56,7 @@ Select a version to read its release notes.
 
 - [Functions](design/functions.en.md)
 - [Generic functions](design/generic-functions.en.md)
+- [Passing functions as values](reference/language.en.md#passing-functions-as-values)
 - [Recursion design and invocation storage](design/recursion.en.md)
 - [Omitting infer in bindings](design/infer-omission.en.md)
 - [Optional let and source formatting](design/formatting.en.md)

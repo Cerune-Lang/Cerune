@@ -123,7 +123,8 @@ pub(super) fn expression(root: &Expr, blocks: usize) -> Result<(), Diagnostic> {
                     debug_assert!(arm.body.is_empty());
                 }
             }
-            ExprKind::Boolean(_)
+            ExprKind::FunctionRef { .. }
+            | ExprKind::Boolean(_)
             | ExprKind::String(_)
             | ExprKind::Integer(_)
             | ExprKind::Float { .. }
