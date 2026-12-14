@@ -18,6 +18,22 @@ Cerune provides information for examining compilation results, but it does not p
 | `Branch` | After evaluating a HIR `if` condition. Carries the condition's source position and selected boolean |
 | `Return` | After evaluating and transferring the result. Points to the return statement |
 | `Stop` | Carries the existing `runtime-v1` stop code, node and source position |
+| `HostStop` | Records the operation, reason and position when I/O, argument access, a missing DB connection or the call depth limit stops execution |
+
+For example, a missing file in a function calling `fs::read_bytes` produces this sequence.
+
+```text
+call  main
+call  …read_bytes   ← where the application requested the read
+stop  operation=read-bytes  code=not-found   ← read instruction in the standard module
+end   status=complete
+```
+
+`complete` means the entire trace was saved. `cerune debug-trace events.jsonl` selects this stop and its active calls. An older complete trace with outstanding calls and no recorded stop still reports the inconsistent line number.
+
+Rust code that matches every `Event` variant needs an arm for `HostStop`. In JSON Lines, both `Stop` and `HostStop` produce `event: "stop"`. A `HostStop` row adds `operation` and omits filenames, argument values and I/O contents. [Tests across four executors](../../tests/support/editor_session.rs)
+
+C, LLVM, QBE, WAT and Native also record `operation: "call"` and `code: "depth-limit"` at the rejected call. With a limit of one, `divide` stops as it tries to call `announce`. Only `divide` appears on the stack. Rust callers can read the operation and reason with `Record::stop_operation()` and `stop_code()`. Link traced LLVM, QBE and Native programs with the trace runtime C source emitted by the same compiler version. [Comparison tests](../../tests/execution_output_cli/trace.rs)
 
 The index in `trace.events()` gives the event order. Resolve function names using the same HIR's `FunctionId`. Implicit entry into main and fallthrough returns use the function declaration span with an absent NodeId. The trace omits entries, returns and branches inside compiler-generated helper functions.
 

@@ -54,6 +54,8 @@ node scripts/ci-timing.cjs BEFORE_ID AFTER_ID
 
 Regular CI keeps the newest run for each PR number and for `master`. If two PRs merge in quick succession, the second push tests both changes together. Treat cancelled runs as incomplete. The Release workflow independently builds archives and validates release tags. Compare matching job names and record which other workflows ran concurrently.
 
+In [this CI run](https://github.com/Cerune-Lang/Cerune/actions/runs/49382363391), the tests were cancelled but the gate still waited for a runner, holding up the next push. [GitHub re-evaluates job conditions on cancellation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation). Cancelling a `master` run now stops its gate too. Ordinary test failures still run the gate. PRs always request the required check, which rejects a failed, cancelled or skipped prerequisite.
+
 ## Reuse dependencies
 
 Linux, Windows and macOS backend suites use [rust-cache](https://github.com/Swatinem/rust-cache). On `master`, Linux and Windows save the cache in `core`, and macOS saves it in the shared job. Other suites and PRs can restore it. Cerune itself builds from the checked-out source. Check the `Reuse Cargo dependencies` log for a hit or miss.

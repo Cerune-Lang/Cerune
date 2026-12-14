@@ -1,16 +1,20 @@
 mod call_depth_cli;
 mod compute_cli;
 mod db_cli;
+mod debug_trace;
+mod editor_wire;
 mod file_cli;
 mod format_cli;
 mod image_cli;
 mod installation;
+mod lsp;
 mod native_build;
 mod native_registers;
 mod native_release;
 mod observation_bundle;
 mod process_cli;
 mod program_arguments;
+mod program_output;
 #[path = "project/commands.rs"]
 mod project;
 mod project_cli;
@@ -85,6 +89,15 @@ fn run() -> Result<(), String> {
     let command = command
         .into_string()
         .map_err(|_| "invalid Unicode in Cerune command")?;
+    if command == "debug-trace" {
+        return debug_trace::run(args);
+    }
+    if command == "lsp" {
+        if args.next().is_some() {
+            return Err("usage: cerune lsp".into());
+        }
+        return lsp::run();
+    }
     if matches!(command.as_str(), "install" | "doctor") {
         return installation::run(command == "install", args);
     }
@@ -618,8 +631,7 @@ fn run() -> Result<(), String> {
             if let Some(request) = requests {
                 files = files.restrict_names(request.file_read, request.file_create);
             }
-            let stdout = std::io::stdout();
-            let mut output = cerune_lang::runtime::output::Output::new(stdout.lock());
+            let mut output = cerune_lang::runtime::output::Output::new(program_output::stdout());
             let mut stdin = cerune_lang::runtime::input::stdin();
             let options = cerune_lang::runtime::RunOptions {
                 call_depth_limit,
@@ -818,6 +830,10 @@ fn native_mir_for(
     hir: &cerune_lang::ir::Program,
     ssa: SsaMode,
 ) -> Result<cerune_lang::mir::Program, String> {
+    render_compilation_result(
+        cerune_lang::codegen::x86_64::check_executor_calls(hir),
+        source,
+    )?;
     let mir = render_compilation_result(
         cerune_lang::mir::lower(hir).map_err(|e| e.diagnostic()),
         source,
@@ -1032,6 +1048,8 @@ fn print_help() {
            cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]\n\
          Source and projects:\n\
            Routes for project plan, run, test and grants: hir (default), mir, ssa, vm, {passes}\n\
+           cerune debug-trace <trace.jsonl> [--event <number> | --dap]\n\
+           cerune lsp\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--route <route>] [--json]\n\
            cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\

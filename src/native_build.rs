@@ -200,9 +200,7 @@ pub(super) fn run(
         (options, source, Some(record))
     } else {
         if args.next().as_deref() != Some("native") {
-            return Err(
-                "build requires the explicit route native; IR/VM images are not implemented".into(),
-            );
+            return Err("build requires an explicit route (ir, vm or native)".into());
         }
         let input: PathBuf = args
             .next()
@@ -214,6 +212,7 @@ pub(super) fn run(
         (options, source, None)
     };
     let hir = super::ir_for(&source, string_limit, array_limit)?;
+    cerune_lang::codegen::x86_64::check_executor_calls(&hir).map_err(|d| source.render(&d))?;
     let process = match (hir.first_process_span(), options.process_runtime.as_deref()) {
         (Some(span),None)=>return Err(source.render(&cerune_lang::diagnostic::Diagnostic::new(
             "subprocess Native build requires --process-runtime <archive>; no runtime is discovered implicitly",span))),

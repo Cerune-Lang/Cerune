@@ -126,6 +126,7 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
+    crate::codegen::support::reject_tasks_and_ffi(program, "QBE")?;
     if target.is_none()
         && let Some(span) = program.first_clock_span()
     {
@@ -220,7 +221,6 @@ fn emit_configured(
         ));
     }
 
-    crate::codegen::support::reject_tasks_and_ffi(program, "QBE")?;
     let mut module = lower(program);
     if target.is_none()
         && let Some(span) = output::first_span(&module)

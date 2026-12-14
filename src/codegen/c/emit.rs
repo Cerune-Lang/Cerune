@@ -126,7 +126,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         super::failure::emit(module.trace, &mut output);
     }
     if let Some(limit) = module.call_limit {
-        output.push_str(&super::call::support(limit));
+        output.push_str(&super::call::support(limit, module.trace));
     }
     let string_byte_at = support.string_byte_at;
     let string_from_utf8 = support.string_from_utf8;

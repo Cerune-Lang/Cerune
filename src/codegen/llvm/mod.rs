@@ -138,6 +138,7 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
+    crate::codegen::support::reject_tasks_and_ffi(program, "LLVM")?;
     if options.target.is_none()
         && let Some(span) = program.first_clock_span()
     {
@@ -233,7 +234,6 @@ fn emit_configured(
             span,
         ));
     }
-    crate::codegen::support::reject_tasks_and_ffi(program, "LLVM")?;
     let mut module = lower(program);
     if target.is_none()
         && let Some(span) = failure::first_failure_span(&module)
