@@ -87,7 +87,7 @@ pub(super) fn run(args: Vec<String>) -> Result<(), String> {
         trace_event_limit: trace.as_ref().map(|c| c.events),
     };
     let mut input = runtime::input::Input::<std::io::Empty>::unconfigured();
-    let mut output = runtime::output::Output::new(std::io::stdout().lock());
+    let mut output = runtime::output::Output::new(super::program_output::stdout());
     let mut files = runtime::files::Files::<runtime::files::Directory>::unconfigured();
     let arguments = runtime::arguments::Arguments::unconfigured();
     let resources = runtime::RunResources::<_, super::process_cli::OsBackend>::new(

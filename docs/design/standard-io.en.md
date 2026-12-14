@@ -58,7 +58,8 @@ All four executors provide `run_with_output(program, &mut Output<W>)`. The VM en
 | Writes | Send the remainder after short writes; retry only `Interrupted`. Zero progress, invalid accepted counts, and other errors stop execution |
 | Partial failure | Retain operation, `ErrorKind`, requested/accepted byte counts, and NodeId/Span, even within a UTF-8 character. No later operations, retransmission, or additional flush |
 | Flushing | The embedding caller explicitly invokes `Output::flush()`. Failure is returned without retry. This host operation has origin `None`; language `flush();` carries NodeId/Span |
-| CLI | `run`, `run-ir`, `run-mir` (including SSA), and `run-vm` deliver output incrementally. Unless the connection itself failed, flush at both success and language failure. Report both a program failure and a subsequent flush failure |
+| Standard output connected to a read-only file | The first `print(12345);` tries to write six bytes including the newline. Execution stops there. The diagnostic identifies the statement by `node` and reports `requested=6 accepted=0` |
+| CLI | `run`, `run-ir`, `run-mir` (including SSA), `run-vm`, and `run-image` deliver output incrementally. Unless the connection itself failed, flush at both success and language failure. Report both a program failure and a subsequent flush failure |
 | Records | Explicitly enable with `with_trace_limit(writer, n)`. Read completed logical output/flush operations, order, origins, requested/accepted counts, and failures through read-only `events()` |
 | Record limit | 0 disables recording. Reaching the limit or failing to allocate a record sets `trace_truncated()` and execution continues. Records contain neither content nor OS error messages |
 

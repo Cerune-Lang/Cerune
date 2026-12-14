@@ -122,6 +122,77 @@ fn successful_and_failed_cli_runs_do_not_reprint_output() {
 }
 
 #[test]
+fn read_only_stdout_stops_at_the_first_write_for_sources_and_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = "fn main() -> void { print(12345); print(9); }";
+    let source = dir.path().join("main.ceru");
+    fs::write(&source, program).unwrap();
+    let cli = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
+        cmd.current_dir(dir.path());
+        cmd
+    };
+    for route in ["ir", "vm"] {
+        let build = cli()
+            .args([
+                "build",
+                route,
+                "main.ceru",
+                "--include-sources",
+                "-o",
+                route,
+            ])
+            .output()
+            .unwrap();
+        assert!(build.status.success(), "{build:?}");
+    }
+    let mut expected = None;
+    for (i, args) in [
+        &["run", "main.ceru"][..],
+        &["run-mir", "main.ceru"],
+        &["run-mir", "main.ceru", "--ssa"],
+        &["run-vm", "main.ceru"],
+        &["run-image", "ir", "ir"],
+        &["run-image", "vm", "vm"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        for record in [false, true] {
+            let mut cmd = cli();
+            cmd.args(*args).args(["--diagnostic-format", "runtime-v1"]);
+            if record {
+                cmd.arg("--trace").arg(format!("{i}.jsonl"));
+            }
+            let out = cmd
+                .stdout(fs::File::open(&source).unwrap())
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(1), "{args:?} {out:?}");
+            let diagnostic = String::from_utf8(out.stderr).unwrap();
+            assert!(
+                diagnostic
+                    .starts_with("cerune: io-v1 operation=write requested=6 accepted=0 node="),
+                "{diagnostic}"
+            );
+            let start = program.find("print(12345);").unwrap();
+            assert!(
+                diagnostic.trim_end().ends_with(&format!(
+                    " bytes={start}..{}",
+                    start + "print(12345);".len()
+                )),
+                "{diagnostic}"
+            );
+            assert_eq!(
+                expected.get_or_insert_with(|| diagnostic.clone()),
+                &diagnostic
+            );
+        }
+    }
+    assert_eq!(fs::read_to_string(source).unwrap(), program);
+}
+
+#[test]
 fn closed_stdout_stops_cleanly_instead_of_panicking_or_looping() {
     let dir = directory("closed");
     let input = dir.join("closed.ceru");
