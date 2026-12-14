@@ -140,6 +140,24 @@ assert_eq!(output, "0\n55\n");
 
 Use `sources()` to resolve a failure location. Use `SourceMap::with_anonymous` for the standalone CLI's source ID 0, or `add` on an empty `SourceMap` for ID 1. Loading preserves the chosen ID.
 
+### Repeated calls from a host
+
+For an image containing `fn add(x: f64, y: f64) -> f64 { return x + y; }`, resolve the function once and keep the handle for subsequent calls.
+
+```rust
+use cerune_lang::embedding::{HostValue, invoke_function};
+
+let image = cerune_lang::ir::image::load_vm(std::fs::File::open("add.vm.json").unwrap()).unwrap();
+let add = image.resolve_function("add").unwrap();
+assert_eq!(add.call_depth_limit(), Some(image.call_depth_limit()));
+let result = invoke_function(&add, &[HostValue::F64(1.25), HostValue::F64(2.5)]).unwrap();
+assert_eq!(result.return_value(), Some(&HostValue::F64(3.75)));
+```
+
+For an IR file, use `load_ir` and select `image.resolve_function("add", cerune_lang::embedding::IrRoute::Hir)`. MIR, SSA and individual SSA passes are available too. The first function entered by the host counts as depth one.
+
+The [tests](../../src/ir/image/tests/machine.rs) use five nested calls with a saved limit of four. Read the first four functions' output with `error.output()` and the rejected fifth call with its stack through `error.call_failure()`. The first function has no Cerune caller location. Extracting the raw code with `into_program()` leaves the host responsible for the limit and source map.
+
 ### VM format 1 and IR format 6
 
 The [VM verifier](../../src/ir/image/machine/verify.rs) starts at instruction zero and follows both successors of each conditional. At a join it checks the number and types of operands, then keeps only slots initialized on every incoming path. When a loop removes a slot from that set, the verifier revisits its successors. Invalid jumps, type errors and uninitialized reads fail before the first `print`.

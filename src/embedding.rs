@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{num::NonZeroU32, sync::Arc};
 
 use crate::{
     ExecutionError,
@@ -44,6 +44,18 @@ pub struct ResolvedFunction {
     program: Prepared,
     function_id: usize,
     parameter_count: usize,
+    call_limit: Option<NonZeroU32>,
+}
+
+impl ResolvedFunction {
+    pub(crate) fn with_image_limit(mut self, limit: NonZeroU32) -> Self {
+        self.call_limit = Some(limit);
+        self
+    }
+    /// Limit saved in an image. Directly prepared functions use the host policy.
+    pub fn call_depth_limit(&self) -> Option<NonZeroU32> {
+        self.call_limit
+    }
 }
 
 /// 関数名の解決に失敗した理由です。
@@ -126,6 +138,7 @@ pub fn resolve_function(
         program: Prepared::Bytecode(program),
         function_id,
         parameter_count,
+        call_limit: None,
     })
 }
 
@@ -196,6 +209,7 @@ pub fn resolve_ir_function(
         program,
         function_id,
         parameter_count,
+        call_limit: None,
     })
 }
 
@@ -231,6 +245,17 @@ pub enum FunctionInvocationError {
 }
 
 impl FunctionInvocationError {
+    /// Active source calls and the rejected call when a saved limit is reached.
+    pub fn call_failure(&self) -> Option<&crate::runtime::call::Failure> {
+        match self {
+            Self::Execution(e) => e.vm_error().call_failure(),
+            Self::Hir(e) => e.call_failure(),
+            Self::Mir(e) => e.call_failure(),
+            Self::Ssa(e) => e.call_failure(),
+            Self::InvalidArgumentCount { .. } | Self::UnsupportedReturnValue => None,
+        }
+    }
+
     /// 停止理由と、処理を止めた式の NodeId・ソース範囲を返します。
     pub fn runtime_failure(&self) -> Option<crate::runtime::RuntimeFailure> {
         match self {
@@ -279,7 +304,7 @@ pub fn invoke_function(
     let (value, output) = match &function.program {
         Prepared::Bytecode(program) => {
             let vm_args = arguments.iter().map(host_value_to_vm).collect();
-            let (value, output) = vm::execute_function(program, id.0, vm_args)
+            let (value, output) = vm::execute_function(program, id.0, vm_args, function.call_limit)
                 .map_err(|e| E::Execution(ExecutionError::from_vm_error(program, e)))?;
             let return_value = match value {
                 None => None,
@@ -291,15 +316,12 @@ pub fn invoke_function(
                 output,
             });
         }
-        Prepared::Hir(p) => {
-            ir_executor::execute_function(p, id, args()).map_err(|e| E::Hir(Box::new(e)))?
-        }
-        Prepared::Mir(p) => {
-            mir_executor::execute_function(p, id, args()).map_err(|e| E::Mir(Box::new(e)))?
-        }
-        Prepared::Ssa(p) => {
-            ssa_executor::execute_function(p, id, args()).map_err(|e| E::Ssa(Box::new(e)))?
-        }
+        Prepared::Hir(p) => ir_executor::execute_function(p, id, args(), function.call_limit)
+            .map_err(|e| E::Hir(Box::new(e)))?,
+        Prepared::Mir(p) => mir_executor::execute_function(p, id, args(), function.call_limit)
+            .map_err(|e| E::Mir(Box::new(e)))?,
+        Prepared::Ssa(p) => ssa_executor::execute_function(p, id, args(), function.call_limit)
+            .map_err(|e| E::Ssa(Box::new(e)))?,
     };
     let return_value = match value {
         None => None,

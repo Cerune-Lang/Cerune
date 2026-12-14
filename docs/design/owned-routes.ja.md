@@ -140,6 +140,24 @@ assert_eq!(output, "0\n55\n");
 
 `sources()` で停止位置の本文を取得できます。CLI と同じ単一ファイルの番号 0 を使うには `SourceMap::with_anonymous`、番号 1 を使うには空の `SourceMap` に `add` を使います。読込み後もこの番号を維持します。
 
+### ホストから一つの関数を繰り返し呼ぶ
+
+たとえば `fn add(x: f64, y: f64) -> f64 { return x + y; }` を保存したファイルから、実行する関数を一度だけ選びます。
+
+```rust
+use cerune_lang::embedding::{HostValue, invoke_function};
+
+let image = cerune_lang::ir::image::load_vm(std::fs::File::open("add.vm.json").unwrap()).unwrap();
+let add = image.resolve_function("add").unwrap();
+assert_eq!(add.call_depth_limit(), Some(image.call_depth_limit()));
+let result = invoke_function(&add, &[HostValue::F64(1.25), HostValue::F64(2.5)]).unwrap();
+assert_eq!(result.return_value(), Some(&HostValue::F64(3.75)));
+```
+
+IR ファイルの場合は `load_ir` で読み、`image.resolve_function("add", cerune_lang::embedding::IrRoute::Hir)` で選びます。MIR・SSA と各変換も指定できます。ホストが最初に呼んだ関数が深さ1です。
+
+[試験](../../src/ir/image/tests/machine.rs)では上限を4にして、関数を順に5個呼びます。最初の4個が表示した内容は `error.output()`、5個目の呼出し位置と履歴は `error.call_failure()` で読めます。ホストから直接呼び出した最初の関数には、呼出し元のソース位置がありません。`into_program()` で命令だけを取り出すと、上限とソース表の管理はホストが引き受けます。
+
 ### VM 形式 1 と IR 形式 6
 
 [VM の検査](../../src/ir/image/machine/verify.rs)は命令 0 から始まり、分岐の両側を調べます。合流点ではスタック上の値の個数と型が一致し、どの道から来ても初期化済みの変数だけを読めます。反復で初期化済みの変数が減ったときは、その先をもう一度調べます。型違い、飛び先の誤り、未初期化の読取りがあれば、最初の `print` より前にエラーになります。
