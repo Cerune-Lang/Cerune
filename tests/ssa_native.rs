@@ -20,7 +20,25 @@ fn host() -> Target {
         Target::X86_64UnknownLinuxGnu
     }
 }
+#[test]
+fn register_reuse_preserves_values_and_checked_stops() {
+    for src in [
+        "fn both(a:f32,b:f64)->f64 { print(a + 0.5f32); return b * 2.0f64; } print(both(-0.25f32,0.125f64));print(-0.0f64);",
+        "mut n:i64=0;while n<8 { if n==3 {print(n);} n=n+1; }print(n);",
+        "fn next(x:u8)->u8{return x+1u8;} print(next(4u8)); print(next(255u8)); print(99);",
+        "a:[string;2]=[\"星\",\"空\"]; print(a[0]); print(a[2]);",
+    ] {
+        let p = program(src);
+        for reuse in [false, true] {
+            execute_selected(&p, reuse);
+        }
+    }
+}
+
 fn execute(p: &ssa::Program) {
+    execute_selected(p, false);
+}
+fn execute_selected(p: &ssa::Program, reuse: bool) {
     let expected = ssa_executor::run(p);
     let before = p.clone();
     let lowered = ssa::lower(p).unwrap();
@@ -33,18 +51,20 @@ fn execute(p: &ssa::Program) {
         }
         _ => panic!("{expected:?} {evaluated:?}"),
     }
-    for (bytes, ext) in [
+    let (asm, object) = if reuse {
+        let lir = x86_64::lower_mir(&lowered.program, host()).unwrap();
+        let selected = x86_64::build_program_with_register_reuse(&lir, true, false).unwrap();
         (
-            x86_64::emit_asm_from_mir(&lowered.program, host(), true)
-                .unwrap()
-                .into_bytes(),
-            "s",
-        ),
+            selected.render_asm().unwrap(),
+            selected.assemble().unwrap().object,
+        )
+    } else {
         (
+            x86_64::emit_asm_from_mir(&lowered.program, host(), true).unwrap(),
             x86_64::emit_object_from_mir(&lowered.program, host(), true).unwrap(),
-            "o",
-        ),
-    ] {
+        )
+    };
+    for (bytes, ext) in [(asm.into_bytes(), "s"), (object, "o")] {
         if let Some(actual) = native_process::execute(&bytes, ext) {
             let text = String::from_utf8(actual.stdout).unwrap();
             let text = if cfg!(windows) && !p.original.uses_strings {

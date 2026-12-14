@@ -19,13 +19,28 @@ pub(super) fn build_configured(
     file_connection: bool,
     trace: bool,
 ) -> NativeProgram {
+    build_into(
+        module,
+        annotate,
+        file_connection,
+        trace,
+        NativeProgram::new(module.target),
+    )
+}
+
+pub(super) fn build_into(
+    module: &Module,
+    annotate: bool,
+    file_connection: bool,
+    trace: bool,
+    mut output: NativeProgram,
+) -> NativeProgram {
     let files = super::files::used(module) && file_connection;
     let process = super::process::used(module);
     let tcp = super::tcp::used(module);
     let database = super::database::used(module);
     let arguments = super::arguments::used(module) || files || process || database || tcp;
     let mut reporter = Reporter::new(module.target);
-    let mut output = NativeProgram::new(module.target);
     output.trace_rows = trace.then(Default::default);
     output.host_call_sites = database || tcp;
     if annotate {
@@ -156,6 +171,9 @@ pub(super) fn build_configured(
             annotate,
             &mut output,
         );
+        if output.reuse_load(&module.instructions, index) {
+            continue;
+        }
         emit_instruction(
             instruction,
             module.frame_size,
@@ -263,6 +281,9 @@ fn emit_function(
             annotate,
             output,
         );
+        if output.reuse_load(&function.instructions, index) {
+            continue;
+        }
         emit_instruction(
             instruction,
             function.frame_size,
