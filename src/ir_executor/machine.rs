@@ -46,13 +46,14 @@ struct Activation<'a> {
 #[derive(Clone, Copy)]
 enum Destination<'a> {
     Entry,
+    Host,
     Void(Option<Origin>),
     Value(&'a Expr),
 }
 impl Destination<'_> {
     fn origin(self) -> Option<Origin> {
         match self {
-            Self::Entry => None,
+            Self::Entry | Self::Host => None,
             Self::Void(o) => o,
             Self::Value(e) => Some(expr_origin(e)),
         }
@@ -99,27 +100,49 @@ impl Task<'_> {
 struct Machine<'a, 't> {
     trace: Option<&'t mut Trace>,
     active: Vec<Activation<'a>>,
+    returned: Option<Value>,
     #[cfg(test)]
     fail_frame_after: Option<usize>,
 }
 pub(super) fn execute(executor: &mut Executor<'_, '_>, trace: Option<&mut Trace>) -> Result<()> {
     Machine::new(trace).run(executor)
 }
+pub(super) fn invoke(
+    executor: &mut Executor<'_, '_>,
+    function: ir::FunctionId,
+    arguments: Vec<Value>,
+) -> Result<Option<Value>> {
+    let mut machine = Machine::new(None);
+    machine.start(executor, Some(function), arguments)?;
+    Ok(machine.returned)
+}
 impl<'a, 't> Machine<'a, 't> {
     fn new(trace: Option<&'t mut Trace>) -> Self {
         Self {
             trace,
             active: vec![],
+            returned: None,
             #[cfg(test)]
             fail_frame_after: None,
         }
     }
     fn run(&mut self, executor: &mut Executor<'a, '_>) -> Result<()> {
+        self.start(executor, None, vec![])
+    }
+
+    fn start(
+        &mut self,
+        executor: &mut Executor<'a, '_>,
+        function: Option<ir::FunctionId>,
+        arguments: Vec<Value>,
+    ) -> Result<()> {
         let program = executor.program;
         let setup = (|| {
             let mut pending = vec![];
-            push(&mut pending, Task::Main)?;
-            push(&mut pending, Task::Block(&program.statements))?;
+            if function.is_none() {
+                push(&mut pending, Task::Main)?;
+                push(&mut pending, Task::Block(&program.statements))?;
+            }
             push(
                 &mut self.active,
                 Activation {
@@ -127,7 +150,7 @@ impl<'a, 't> Machine<'a, 't> {
                     destination: Destination::Entry,
                     counted: false,
                     bindings: Frame::new(),
-                    values: vec![],
+                    values: arguments,
                     pending,
                 },
             )
@@ -136,6 +159,9 @@ impl<'a, 't> Machine<'a, 't> {
             Some(s) => e.at(s.id, s.span),
             None => e,
         })?;
+        if let Some(id) = function {
+            self.enter(executor, id, 0, Destination::Host)?;
+        }
         let result = self.drive(executor);
         // 失敗後にユーザーの処理を再開せず、実行器内部の計数だけを外します。
         while let Some(frame) = self.active.pop() {
@@ -324,6 +350,10 @@ impl<'a, 't> Machine<'a, 't> {
         }
         let result = match (frame.destination, value) {
             (Destination::Entry | Destination::Void(_), None) => Ok(()),
+            (Destination::Host, value) => {
+                self.returned = value;
+                Ok(())
+            }
             (Destination::Value(e), Some(value)) => {
                 value
                     .check(&e.ty)
@@ -479,7 +509,7 @@ impl<'a, 't> Machine<'a, 't> {
                 } else if let E::Call { function_id, .. } = &e.kind {
                     self.enter(executor, *function_id, base, Destination::Value(e))?;
                 } else {
-                    let caller = if matches!(e.kind, E::DatabaseRun { .. }) {
+                    let caller = if matches!(e.kind, E::DatabaseRun { .. } | E::MonotonicNs) {
                         self.active
                             .iter()
                             .rev()
@@ -741,6 +771,7 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::Float { .. }
         | E::BorrowFixed { .. }
         | E::Variable { .. }
+        | E::MonotonicNs
         | E::ArgumentCount
         | E::ArrayRepeat { .. }
         | E::ArrayTryPush { .. }
@@ -779,6 +810,7 @@ mod tests {
                 input: &mut input,
                 files: &mut files::unconfigured(),
                 ffi: None,
+                clock: Default::default(),
                 tasks: Default::default(),
                 network: None,
                 processes: None,

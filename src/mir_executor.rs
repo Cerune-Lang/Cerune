@@ -346,6 +346,7 @@ pub fn run_with_resources<
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
     let crate::runtime::RunResources {
+        clock,
         files,
         arguments,
         processes,
@@ -375,6 +376,7 @@ pub fn run_with_resources<
                 },
             );
     }
+    executor.state.clock = clock;
     executor.state.ffi = ffi;
     executor.state.network = network;
     let (result, trace) = executor.run(options.trace_event_limit);
@@ -494,12 +496,29 @@ pub(crate) fn finish_recorded(
     }
     (result, trace)
 }
+pub(crate) fn execute_function(
+    program: &mir::Program,
+    id: ir::FunctionId,
+    args: Vec<Value>,
+) -> std::result::Result<(Option<Value>, String), ExecutionError> {
+    let mut output = Capture::default();
+    let mut executor = Executor::new(program, &mut output);
+    let result = executor.invoke(Some(id), args);
+    finish_value(result, executor.state)
+}
+
 pub(crate) fn finish(
     result: Result<()>,
     state: State<'_>,
 ) -> std::result::Result<String, ExecutionError> {
+    finish_value(result, state).map(|(_, output)| output)
+}
+pub(crate) fn finish_value<T>(
+    result: Result<T>,
+    state: State<'_>,
+) -> std::result::Result<(T, String), ExecutionError> {
     match result {
-        Ok(()) => Ok(state.output.captured().to_owned()),
+        Ok(value) => Ok((value, state.output.captured().to_owned())),
         Err(e) => Err(ExecutionError {
             kind: e.kind,
             origin: e.origin,
@@ -527,9 +546,13 @@ impl<'a, 'o> Executor<'a, 'o> {
         }
     }
     fn entry(&mut self) -> Result<()> {
+        self.invoke(None, vec![]).map(|_| ())
+    }
+    fn invoke(&mut self, id: Option<ir::FunctionId>, args: Vec<Value>) -> Result<Option<Value>> {
+        let mut returned = None;
         let mut active = Vec::new();
         semantics::reserve(&mut active, 1)?;
-        active.push(self.activation(None, vec![], None)?);
+        active.push(self.activation(id, args, None)?);
         let result = (|| {
             while let Some(frame) = active.last_mut() {
                 let block = frame
@@ -645,6 +668,8 @@ impl<'a, 'o> Executor<'a, 'o> {
                         self.state.leave(finished.counted);
                         if let Some(return_to) = finished.return_to {
                             return_to.resume(&mut active.last_mut().unwrap().data, result)?;
+                        } else {
+                            returned = result;
                         }
                         if let Some(trace) = &mut self.state.trace {
                             trace.mir_return(finished.function, terminator.origin);
@@ -662,7 +687,8 @@ impl<'a, 'o> Executor<'a, 'o> {
         }
         self.state.finish_tasks();
         result?;
-        self.state.check_released()
+        self.state.check_released()?;
+        Ok(returned)
     }
     fn activation(
         &mut self,

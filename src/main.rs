@@ -42,6 +42,43 @@ fn config_path(args: Vec<String>, flag: &str) -> Result<(Vec<String>, Option<Pat
     Ok((rest, config))
 }
 
+fn parse_clock(
+    args: Vec<String>,
+) -> Result<(Vec<String>, cerune_lang::runtime::clock::Clock), String> {
+    use cerune_lang::runtime::clock::Clock;
+    let mut clock = None;
+    let mut rest = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if arg != "--clock-samples-ns" {
+            rest.push(arg);
+            continue;
+        }
+        if clock.is_some() {
+            return Err("duplicate --clock-samples-ns".into());
+        }
+        let values = args
+            .next()
+            .ok_or("--clock-samples-ns needs comma-separated nanoseconds")?;
+        let mut samples = Vec::new();
+        for value in values.split(',') {
+            if samples.len() >= 10000 {
+                return Err("--clock-samples-ns accepts at most 10000 readings".into());
+            }
+            if !value.bytes().all(|b| b.is_ascii_digit()) || value.is_empty() {
+                return Err("--clock-samples-ns expects unsigned decimal integers".into());
+            }
+            samples.push(
+                value
+                    .parse::<u64>()
+                    .map_err(|_| "--clock-samples-ns value exceeds u64")?,
+            );
+        }
+        clock = Some(Clock::replay(samples)?);
+    }
+    Ok((rest, clock.unwrap_or_default()))
+}
+
 fn main() {
     if let Err(error) = run() {
         eprintln!("cerune: {error}");
@@ -492,6 +529,7 @@ fn run() -> Result<(), String> {
                 Entry::File(_) if command == "run-vm" => (rest, Route::Vm),
                 Entry::File(_) => (rest, Route::Hir),
             };
+            let (rest, clock) = parse_clock(rest)?;
             let (rest, db_config) = db_cli::parse(rest)?;
             #[cfg(not(feature = "sqlite"))]
             if db_config.is_some() {
@@ -519,7 +557,7 @@ fn run() -> Result<(), String> {
                 }
                 _ => {
                     return Err(format!(
-                        "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--diagnostic-format runtime-v1]"
+                        "usage: cerune {command} <file> [--file-root <directory>] [--process-config <json>] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--clock-samples-ns <0,...>] [--diagnostic-format runtime-v1]"
                     ));
                 }
             };
@@ -591,6 +629,7 @@ fn run() -> Result<(), String> {
             #[cfg(feature = "sqlite")]
             let mut report = None;
             let resources = cerune_lang::runtime::RunResources {
+                clock,
                 files: &mut files,
                 arguments: &program_arguments,
                 processes: processes.as_mut().map(|(p, n)| (p, *n)),
@@ -1022,10 +1061,10 @@ fn print_help() {
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
          Execute:\n\
-           cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
-           cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--clock-samples-ns <0,...>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--clock-samples-ns <0,...>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--clock-samples-ns <0,...>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--clock-samples-ns <0,...>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune --version\n\n\
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
          run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\

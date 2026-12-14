@@ -6,7 +6,7 @@
 
 [Repolarium](https://github.com/Cerune-Lang/Repolarium) reads NUL-delimited Git records. [Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) checks the ELF prefix and finds the end of a symbol inside the string table. Both need offsets relative to a borrowed slice. The compiler now bundles [the same two Cerune functions](../../src/standard/bytes.ceru) as `std:bytes`. [Run the examples](../../examples/repolarium/search.ceru) with `--array-heap-limit 0`.
 
-## The 26 modules in v0.11.0
+## The 27 modules in development
 
 Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and each operation's design for route coverage.
 
@@ -15,6 +15,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Inspect a result | `option`, `result`, `runtime` | Inspect the reason and location of [supported expression failures](runtime-diagnostics.en.md). Prior output and committed updates remain visible. |
 | Draw | `draw`, `draw::space`, `draw::batch`, `gui`, `gui::drag` | Replay [frames and input](gui.en.md) and compare pixels on one display. |
 | Search bytes | `bytes` | Check the prefix or find the first match in a borrowed range. |
+| Measure time | `time` | [Time a batch](../../experiments/timing/README.en.md) or replay a sequence of readings. |
 | Call C functions | `ffi` | Select a [registration](c-ffi.en.md) by name and inspect status, progress and cleanup. |
 | Read values | `string`, `num`, `num::float` | Count UTF-8 bytes and Unicode scalars, parse integers and floating-point values. |
 | Supply inputs | `io`, `env` | Distinguish [a line from EOF](line-input.en.md) and retrieve arguments. Direct Windows console input is unsupported. |

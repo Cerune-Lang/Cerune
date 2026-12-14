@@ -231,6 +231,7 @@ pub enum Operation<R = LocalId> {
     BorrowFixed(R),
     ArrayCapacity(R),
     ArrayLength(R),
+    MonotonicNs,
     ArgumentCount,
     ArgumentGet(R),
     DatabaseRun {

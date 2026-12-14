@@ -150,6 +150,9 @@ enum Kind<S> {
         argument_count: usize,
         status: S,
     },
+    Clock {
+        ns: u64,
+    },
     Task {
         operation: S,
         ticket: u64,
@@ -278,6 +281,7 @@ fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
                 span: report.origin.span,
             },
         ),
+        Event::Clock { ns, site } => (Kind::Clock { ns }, site),
         Event::Task(r) => (
             Kind::Task {
                 operation: r.operation.name(),

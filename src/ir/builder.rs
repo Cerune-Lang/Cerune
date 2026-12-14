@@ -812,6 +812,7 @@ impl<'a> Builder<'a> {
             ast::ExprKind::Call {
                 name, arguments, ..
             } if name == "$string_byte_at" => self.build_string_byte_at(arguments, bindings)?,
+            ast::ExprKind::Call { name, .. } if name == "$monotonic_ns" => ExprKind::MonotonicNs,
             ast::ExprKind::Call { name, .. } if name == "$arg_count" => ExprKind::ArgumentCount,
             ast::ExprKind::Call {
                 name, arguments, ..

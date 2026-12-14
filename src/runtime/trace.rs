@@ -23,6 +23,7 @@ pub enum Event {
     Ffi(super::ffi::Report),
     FfiBytes(super::ffi::ByteReport),
     Tcp(super::net::Report),
+    Clock { ns: u64, site: Site },
     Task(super::task::Report),
 }
 

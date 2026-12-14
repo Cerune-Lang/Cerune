@@ -1,0 +1,4 @@
+// Elapsed nanoseconds in this execution, relative to the first read.
+pub fn monotonic_ns() -> u64 {
+    return __cerune_monotonic_ns();
+}

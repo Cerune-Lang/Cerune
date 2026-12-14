@@ -33,6 +33,12 @@
 
 `run`系列は`--process-config <JSONファイル>`でWindows/Linuxの登録先・環境・作業場所・上限を明示します。指定なしは未接続です。設定異常は実行前のCLIエラー、実行中の子の失敗や非0終了は返却値です。`--`以降はプログラム引数として維持します。[契約と設定例](../design/subprocess-cli.ja.md)を参照してください。
 
+## 同じ時刻列で実行する
+
+`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` で、最初の読取りに 0、次に 19 ns を返します。`run-ir`、`run-mir`（SSA を含む）、`run-vm` でも使えます。省略時は実時計です。
+
+0 から始まる昇順（同値可）の `u64` を十進数で 1〜10,000 個指定します。値が尽きた後の読取りは、その呼出し位置で `clock-samples-exhausted` として停止します。[実測例](../../experiments/timing/README.md)
+
 ## コマンド
 
 `cerune --help` でインストール済みの版の書式を確認できます。以下の `<…>` は置き換える値、`[…]` は省略できる指定です。

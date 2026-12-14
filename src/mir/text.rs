@@ -206,6 +206,7 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
         Operation::BorrowFixed(v) => format!("array.borrow_fixed {}", value(*v)),
         Operation::ArrayCapacity(v) => format!("array.capacity {}", value(*v)),
         Operation::ArrayLength(v) => format!("array.length {}", value(*v)),
+        Operation::MonotonicNs => "time.monotonic_ns".into(),
         Operation::ArgumentCount => "arguments.count".into(),
         Operation::ArgumentGet(v) => format!("arguments.get {}", value(*v)),
         Operation::DatabaseRun {

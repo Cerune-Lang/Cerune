@@ -1035,6 +1035,8 @@ Functions and types cannot be defined with the built-in type names `bool`, `i8`,
 
 ## Using standard modules
 
+The [elapsed time example](../../examples/time/elapsed.ceru) calls `monotonic_ns()` from `std:time` before and after a calculation.
+
 With `import "std:gui" as gui;`, call a bundled function as `gui::button(1, "Add one")`. [Counter](../../examples/gui/counter.ceru) uses the button ID `1` to identify the action.
 
 ```text

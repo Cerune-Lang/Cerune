@@ -449,6 +449,7 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
                 },
             )
         }
+        Operation::MonotonicNs => same(dst, &T::Integer(IntegerType::U64)),
         Operation::ArgumentCount => same(dst, &I64),
         Operation::ArgumentGet(value) | Operation::ReadLine(value) => {
             same(ty(*value)?, &I64)?;
@@ -608,7 +609,7 @@ fn instruction(p: &Program, f: &Function, i: &Instruction) -> Result<(), Error> 
 }
 pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
     match op {
-        Operation::ArgumentCount | Operation::Literal(_) => vec![],
+        Operation::MonotonicNs | Operation::ArgumentCount | Operation::Literal(_) => vec![],
         Operation::Copy(v)
         | Operation::BorrowFixed(v)
         | Operation::ArrayCapacity(v)

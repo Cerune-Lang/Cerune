@@ -163,6 +163,7 @@ struct Executor<'a, 'o> {
     program_arguments: &'o Arguments,
     heap: StringHeap,
     arrays: ArrayHeap<Value>,
+    clock: crate::runtime::clock::Clock,
     tasks: crate::runtime::task::language::Tasks<Value>,
 }
 
@@ -340,6 +341,7 @@ pub fn run_with_resources<
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
     let crate::runtime::RunResources {
+        clock,
         files,
         arguments,
         processes,
@@ -370,6 +372,7 @@ pub fn run_with_resources<
                 },
             );
     }
+    executor.clock = clock;
     executor.ffi = ffi;
     executor.network = network;
     let result = executor.run(trace.as_mut()).map(|_| ());
@@ -470,29 +473,60 @@ fn executor_for_resources<'a, 'o>(
         network: None,
         processes,
         heap: StringHeap::new(program.string_heap_limit),
+        clock: Default::default(),
         tasks: Default::default(),
         arrays: ArrayHeap::new(program.array_heap_limit),
     }
 }
+pub(crate) fn execute_function(
+    program: &ir::Program,
+    id: ir::FunctionId,
+    args: Vec<Value>,
+) -> std::result::Result<(Option<Value>, String), ExecutionError> {
+    let mut output = Capture::default();
+    let mut input = input::unconfigured();
+    let arguments = Arguments::unconfigured();
+    let mut files = files::unconfigured();
+    let mut executor = executor_for_resources(
+        program,
+        &mut output,
+        &mut input,
+        &arguments,
+        &mut files,
+        None,
+        None,
+    );
+    let result = machine::invoke(&mut executor, id, args);
+    executor.finish(result, None)
+}
+
 impl Executor<'_, '_> {
     fn run(
         &mut self,
         mut trace: Option<&mut Trace>,
     ) -> std::result::Result<String, ExecutionError> {
         let result = machine::execute(self, trace.as_deref_mut());
+        self.finish(result, trace).map(|(_, output)| output)
+    }
+
+    fn finish<T>(
+        &mut self,
+        result: Result<T>,
+        mut trace: Option<&mut Trace>,
+    ) -> std::result::Result<(T, String), ExecutionError> {
         self.tasks.shutdown(
             &mut self.arrays,
             self.network.as_deref_mut(),
             trace.as_deref_mut(),
         );
         match result {
-            Ok(()) => {
+            Ok(value) => {
                 #[cfg(test)]
                 {
                     self.heap.assert_empty();
                     self.arrays.assert_empty();
                 }
-                Ok(self.output.captured().to_owned())
+                Ok((value, self.output.captured().to_owned()))
             }
             Err(error) => {
                 let error = ExecutionError {
@@ -761,6 +795,23 @@ impl Executor<'_, '_> {
                 .value
                 .clone(),
             E::Constant { .. } => operand(values)?,
+            E::MonotonicNs => {
+                let o = caller.unwrap_or(Origin {
+                    node_id: e.id,
+                    span: e.span,
+                });
+                let ns = self
+                    .clock
+                    .read(
+                        Site {
+                            node: Some(o.node_id),
+                            span: o.span,
+                        },
+                        trace,
+                    )
+                    .map_err(|err| Fault::failure(FailureCode::Clock(err)).at(o.node_id, o.span))?;
+                Value::Number(Number::Integer(i128::from(ns), IntegerType::U64))
+            }
             E::ArgumentCount => Value::Number(Number::Integer(
                 self.program_arguments
                     .count_at(output::Origin {
@@ -1290,6 +1341,7 @@ mod tests {
             processes: None,
             program_arguments: &Arguments::unconfigured(),
             heap: StringHeap::new(program.string_heap_limit),
+            clock: Default::default(),
             tasks: Default::default(),
             arrays: ArrayHeap::new(program.array_heap_limit),
         };
@@ -1343,6 +1395,7 @@ mod tests {
             processes: None,
             program_arguments: &Arguments::unconfigured(),
             heap: StringHeap::new(p.string_heap_limit),
+            clock: Default::default(),
             tasks: Default::default(),
             arrays: ArrayHeap::new(p.array_heap_limit),
         };

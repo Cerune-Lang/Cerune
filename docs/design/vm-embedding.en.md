@@ -1,215 +1,36 @@
-# VM Embedding
+# Calling Cerune functions from Rust
 
-[日本語](vm-embedding.ja.md)
+[日本語](vm-embedding.ja.md) · [Implementation](../../src/embedding.rs) · [WAT calls](typed-host-calls.en.md)
 
-The Rust API for f64 arguments and f64/void results is implemented. [Typed host calls](typed-host-calls.en.md) covers JS/TS exposure and comparisons with generated WAT.
+Choose the function and executor once before calling a calculation repeatedly. Each call starts in the selected function and skips top-level statements and any other `main`.
 
-## Purpose
+```rust
+use cerune_lang::{compile_to_ir, embedding::{HostValue, IrRoute, resolve_ir_function, invoke_function}};
+use std::sync::Arc;
 
-Define the boundary for invoking functions in already generated Cerune bytecode from a host application such as a Rust program.
-
-Cerune already provides a path from source to bytecode and a VM that executes that bytecode.
-
-```text
-Cerune Source
-      ↓
-Cerune IR
-      ↓
-Bytecode
-      ↓
-Cerune VM
+let program = Arc::new(compile_to_ir(
+    "fn add(a:f64,b:f64)->f64 { return a+b; }"
+).unwrap());
+let add = resolve_ir_function(program, "add", IrRoute::Mir).unwrap();
+for x in [1.0, 3.5] {
+    let result = invoke_function(&add, &[HostValue::F64(x), HostValue::F64(2.0)]).unwrap();
+    assert_eq!(result.return_value(), Some(&HostValue::F64(x + 2.0)));
+}
 ```
 
-Normal Cerune execution starts from top-level statements or `main`.
+## Preparation and measurement
 
-Embedding adds a host-facing boundary that allows an application to keep a compiled `BytecodeProgram`, select a function from it, pass arguments, and receive its return value.
+| Host input | Resolver | Executor |
+| --- | --- | --- |
+| `Arc<ir::Program>` | `resolve_ir_function` | Choose `IrRoute::Hir`, `Mir`, `Ssa` or `SsaConstFoldV1` |
+| `Arc<BytecodeProgram>` | `resolve_function` | VM |
 
-This is not a new Cerune language feature. It exposes existing function, bytecode, and VM execution capabilities to a host application.
+Use the exact compiled name. Resolution reports missing and ambiguous names, parameters other than `f64` and returns other than `f64` or `void`. The IR resolver accepts source functions with bodies. The host chooses which functions to expose.
 
-## Responsibilities
+`ResolvedFunction` keeps the function index with its program. Preparation includes MIR and SSA generation, validation and any selected constant folding. For benchmarks such as Whitebase, finish preparation before timing repeated `invoke_function` calls. Each measurement includes argument conversion, execution state setup, the function body, return values and output collection.
 
-Cerune is responsible for:
+## Checking results
 
-```text
-BytecodeProgram
-      +
-function
-      +
-arguments
-      ↓
-Cerune VM
-      ↓
-return value
-runtime output
-runtime error
-```
+Inspect `return_value()` and `output()` on success or `runtime_failure()` and `output()` on failure. A `void` call returns `None`. Supported runtime failures carry a reason, NodeId and source span. An incorrect argument count fails before the function runs. Each invocation starts with fresh state and output.
 
-The host application is responsible for:
-
-* storing Cerune source,
-* deciding when compilation occurs,
-* selecting the function to invoke,
-* converting application-specific data to and from host values,
-* consuming execution results,
-* and applying measurement or caching when needed.
-
-The VM embedding API does not know about a specific application's backend contract or measurement model.
-
-## Boundary with Emitters
-
-VM embedding and execution of emitted artifacts remain separate responsibilities.
-
-Cerune emitters continue to produce backend artifacts.
-
-```text
-Cerune IR
-      ↓
-Backend Lowering
-      ↓
-Emitter
-      ↓
-Backend Artifact
-```
-
-Consumers choose tools to build, link, load, and execute current emitted artifacts. Planned [IR/VM/Native build / release](owned-routes.en.md) operations are separate from the VM embedding API. C, LLVM, QBE, WAT, and similar routes remain emit-only.
-
-Cerune does not add:
-
-* C compiler discovery or invocation,
-* LLVM toolchain management,
-* QBE discovery or invocation,
-* Wasm runtime management,
-* assembler or linker management,
-* dynamic loading,
-* or benchmarking.
-
-Cerune therefore does not require external toolchains merely to build and use the language implementation itself.
-
-## Relationship to the Existing VM
-
-The VM stores function identifiers, PCs, operand stacks, slots, and initializer positions in explicit per-call frames, processing call/return iteratively. Original bytecode instructions and origins are preserved. [Depth limits and allocation failures](recursion.en.md) are shared with the other executors.
-
-The embedding API must reuse this existing execution path rather than implementing a second function evaluator.
-
-```text
-Host Value
-    ↓
-VM Value
-    ↓
-existing function execution
-    ↓
-VM Value
-    ↓
-Host Value
-```
-
-Internal VM representations are not made part of the stable public API.
-
-Types such as the internal `Value`, `Frame`, and slot representation remain implementation details that may evolve independently.
-
-## Separating Compilation from Execution
-
-Embedding must allow compilation and function execution to happen at different times.
-
-```text
-Preparation
-
-Cerune Source
-      ↓
-compile_to_bytecode
-      ↓
-BytecodeProgram
-      ↓
-function resolution
-
-
-Execution
-
-arguments
-      ↓
-VM function invocation
-      ↓
-result
-```
-
-A host can execute the same compiled `BytecodeProgram` repeatedly without recompiling the original source for every call.
-
-This also allows applications to measure compilation and execution separately.
-
-## Function Identification
-
-The VM internally identifies functions numerically.
-
-The public API does not treat those internal identifiers as permanent external identities.
-
-Function resolution and repeated invocation of an already resolved function should be separable operations.
-
-Conceptually:
-
-```text
-BytecodeProgram
-      ↓
-resolve function
-      ↓
-resolved function
-      ↓
-repeated invocation
-```
-
-Concrete public types are decided during implementation.
-
-If generic specialization or another feature introduces multiple functions that cannot be identified safely by a simple source name, the resolution contract will be designed explicitly at that point. A simple name lookup is not automatically established as Cerune's permanent function identity model.
-
-## Host Values
-
-The public API uses a host value representation distinct from the VM's internal `Value`.
-
-The initial API exposes only the value kinds required by actual embedding use cases.
-
-The first Whitebase integration can be established with scalar `f64` alone, so unrelated value kinds do not need to be frozen into the public API in advance.
-
-Arrays, product types, sum types, strings, and other values are added only after their representation, ownership, copy behavior, and error boundary are defined.
-
-Integer host values must also preserve Cerune's range rules. Host conversion must not allow values that ordinary Cerune evaluation could not construct to enter the VM.
-
-## Execution Result
-
-Function invocation must preserve more than only the return value. Runtime output and structured VM failures also belong to the execution boundary.
-
-Conceptually:
-
-```text
-Function Execution
-├── return value
-└── output
-```
-
-Failures should preserve the existing VM error and bytecode instruction origin information.
-
-The same VM failure should not acquire different semantics merely because it was reached through the embedding API instead of `run_bytecode`.
-
-## Non-goals
-
-The VM embedding API does not:
-
-* add new Cerune function syntax,
-* add an `export fn` or external ABI declaration,
-* execute emitted artifacts,
-* manage external compilers or runtimes,
-* unify the VM and all emitters behind a speculative execution trait,
-* add APIs for a specific embedding application,
-* expose the VM's internal value representation as the stable public API,
-* or expose every Cerune value type from the first version.
-
-## Implementation Order
-
-The first implementation proceeds in this order:
-
-1. Make the VM's existing function execution path reusable through a crate-internal boundary.
-2. Define the minimal host value representation.
-3. Resolve a function from an already generated `BytecodeProgram`.
-4. Invoke it with host arguments and return its value and output.
-5. Preserve VM errors and instruction origin information consistently with existing execution.
-6. Test repeated execution of compiled bytecode without recompilation.
-
-This API does not manage external build or execution for emit-only routes. Planned Cerune-owned build / release operations have a separate responsibility.
+Run `cargo run --example host_calls -- target/host-calls` to check [step and checked](../../examples/host_calls/math.ceru) across five variants. The example compares the updated position and the failure record when converting 1.5 to an integer. This API has no parameters for granting file or foreign function access.

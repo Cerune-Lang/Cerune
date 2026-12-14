@@ -577,6 +577,7 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             emit_expr(right, program, output);
             output.push(')');
         }
+        ExprKind::MonotonicNs => output.push_str("time.monotonic_ns()"),
         ExprKind::ArgumentCount => output.push_str("arguments.count()"),
         ExprKind::ArgumentGet { index } => {
             output.push_str("arguments.get(");

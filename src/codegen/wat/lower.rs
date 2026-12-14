@@ -973,6 +973,7 @@ impl LoweringContext<'_> {
                 instructions.push(Instruction::StringFromUtf8Bytes.at(expr));
                 Value::Scalar(Type::String)
             }
+            cerune_ir::ExprKind::MonotonicNs => unreachable!("clock rejected before lowering"),
             cerune_ir::ExprKind::Task { .. } => unreachable!("tasks rejected before lowering"),
             cerune_ir::ExprKind::FfiCall { .. } => unreachable!("FFI rejected before lowering"),
             cerune_ir::ExprKind::Tcp {

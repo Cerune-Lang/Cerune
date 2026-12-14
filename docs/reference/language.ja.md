@@ -1037,6 +1037,8 @@ C・LLVM・QBE・WAT・Windows x86-64では整数を64ビットで保持し、�
 
 ## 標準モジュールを使う
 
+[経過時間の例](../../examples/time/elapsed.ceru) は `std:time` の `monotonic_ns()` を処理の前後で呼びます。
+
 `import "std:gui" as gui;` と書くと、同梱の関数を `gui::button(1, "Add one")` のように呼び出せます。[Counter](../../examples/gui/counter.ceru) では、ボタンの番号 `1` を使って入力と処理を対応付けます。
 
 ```text

@@ -97,6 +97,12 @@ pub(super) fn reject_executor_calls(
     program: &crate::ir::Program,
     backend: &str,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
+    if let Some(span) = program.first_clock_span() {
+        return Err(crate::diagnostic::Diagnostic::new(
+            format!("{backend} cannot read a monotonic clock yet"),
+            span,
+        ));
+    }
     if let Some(span) = program.first_task_span() {
         return Err(crate::diagnostic::Diagnostic::new(
             format!("{backend} cannot execute asynchronous tasks yet"),

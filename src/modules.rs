@@ -312,6 +312,7 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:runtime", include_str!("standard/runtime.ceru")),
     ("std:string", include_str!("standard/string.ceru")),
     ("std:task", include_str!("standard/task.ceru")),
+    ("std:time", include_str!("standard/time.ceru")),
 ];
 
 fn visit(
@@ -441,6 +442,7 @@ fn visit(
                             ("std:fs", "__cerune_file_read_text") => Some("$file_read_text"),
                             ("std:fs", "__cerune_file_write_new") => Some("$file_write_new"),
                             ("std:io", "__cerune_read_line_utf8") => Some("$read_line"),
+                            ("std:time", "__cerune_monotonic_ns") => Some("$monotonic_ns"),
                             ("std:env", "__cerune_arg_count") => Some("$arg_count"),
                             ("std:env", "__cerune_arg_get") => Some("$arg_get"),
                             ("std:num" | "std:num::float", "__cerune_string_byte_at") => {
