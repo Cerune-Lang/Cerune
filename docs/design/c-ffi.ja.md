@@ -39,7 +39,7 @@
 2. [実行手順](../../examples/ffi/README.md)の `project plan` で名前と SHA-256 を確認します。この値が指すのは申告書全体です。ソースの固定には `--source-sha256` が使えます。ライブラリ、シンボル、型、解放関数は実行者が確認して登録します。
 3. 起動ごとに `--permissions-sha256` と `--ffi-config` を渡します。保存済みのファイル許可はファイル操作専用です。読み込んだモジュールの呼出しにも起動したアプリの申告が適用されます。
 
-登録表にだけある名前はライブラリを開く前に拒否します。静的宣言は `ffi-permission-denied` で停止し、`ffi::call` と `ffi::call_bytes` は `PermissionDenied` を返します。登録番号は元の表の位置を保ちます。[権限試験](../../tests/modules/project_permissions.rs)では同じシンボルへの別名と、未登録の名前も試します。
+登録表にだけある名前はライブラリを開く前に拒否します。静的宣言は `ffi-permission-denied` で停止し、`ffi::call` と `ffi::call_bytes` は `PermissionDenied` を返します。登録番号は元の表の位置を保ちます。[権限試験](../../tests/modules/project_ffi.rs)では同じシンボルへの別名と、未登録の名前も試します。
 
 ## 登録例
 

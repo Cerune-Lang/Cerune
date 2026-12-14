@@ -39,7 +39,7 @@ Operator       hypot → _hypot in ucrtbase.dll  ┘
 2. Review the names and SHA-256 with [project plan](../../examples/ffi/README.en.md). This digest covers the entire policy. Use `--source-sha256` to pin the source. The operator verifies and registers libraries, symbols, prototypes and release functions.
 3. Supply `--permissions-sha256` and `--ffi-config` on each run. Saved file grants cover files only. Imported modules use the application's permissions.
 
-A name present only in the registry is denied before opening the library. Static calls stop with `ffi-permission-denied`. Both `ffi::call` and `ffi::call_bytes` return `PermissionDenied`. Binding numbers keep their positions in the original registry. [Tests](../../tests/modules/project_permissions.rs) cover aliases of the same symbol and missing names.
+A name present only in the registry is denied before opening the library. Static calls stop with `ffi-permission-denied`. Both `ffi::call` and `ffi::call_bytes` return `PermissionDenied`. Binding numbers keep their positions in the original registry. [Tests](../../tests/modules/project_ffi.rs) cover aliases of the same symbol and missing names.
 
 ## Example registration
 

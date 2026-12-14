@@ -41,10 +41,16 @@ fn project_filters_c_and_byte_calls_by_approved_name_before_loading() {
     use serde_json::{Value, json};
     let w = project();
     let lib = probe::build(&w.0);
+    w.put(
+        "Cerune.toml",
+        &format!("{MANIFEST}\n[targets.other]\nkind='application'\nentry='src/other.ceru'"),
+    );
+    w.put("src/other.ceru", "fn main() -> void { print(1); }");
+    w.put("src/api.ceru", r#"pub extern "C" fn mark() -> void;"#);
     let source = r#"import "std:ffi" as ffi;
+import "api.ceru" as api;
 extern "C" fn count_calls() -> u64;
 extern "C" fn count_releases() -> u64;
-extern "C" fn mark() -> void;
 
 fn main() -> void {
     args: = [ffi::Value::U64 { value: 3u64 }];
@@ -56,11 +62,20 @@ fn main() -> void {
     print(ffi::call_bytes("owned", borrow bytes, 2u64).bytes);
     print(count_calls());
     print(count_releases());
-    mark();
+    api::mark();
     print(99);
 }"#;
     w.put("src/copy.ceru", source);
-    w.put("Cerune.permissions.toml", "schema=1\n[run.copy]\nffi-targets=['owned','allowed_alias','count_calls','count_releases','absent']");
+    w.put(
+        "Cerune.permissions.toml",
+        r#"
+schema = 1
+[run.copy]
+ffi-targets = ["owned", "allowed_alias", "count_calls", "count_releases", "absent"]
+[run.other]
+ffi-targets = ["mark", "blocked_alias", "buffer"]
+"#,
+    );
     let policy: Value = serde_json::from_slice(&plan(&w).stdout).unwrap();
     assert_eq!(
         policy["run_permissions"]["ffi-targets"],
@@ -148,7 +163,7 @@ fn main() -> void {
         assert_eq!(events[3]["processed"], 0);
         assert!(events[3]["release_code"].is_null());
         assert_eq!(events[4]["release_code"], 0);
-        assert_eq!(events[7]["start"], source.find("mark();").unwrap());
+        assert_eq!(events[7]["start"], source.find("api::mark();").unwrap());
         assert_eq!(
             expected.get_or_insert((plain.stderr.clone(), events.clone())),
             &(plain.stderr, events),
