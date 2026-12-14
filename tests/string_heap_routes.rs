@@ -83,7 +83,17 @@ fn budgets_cleanup_and_failure_origins_match_all_available_routes() {
     };
     let cerune = env!("CARGO_BIN_EXE_cerune");
     for (case, (source, limit, expected)) in [
-        (r#"import "std:string" as s; print(s::from_utf8(s::to_bytes("水\0A\r\n"))); print(s::from_utf8(s::to_bytes("")));"#, 64, Some("水\0A\r\n\n\n")),
+        (r#"import "std:string" as s;
+print(s::from_utf8(s::to_bytes("水\0A\r\n")));
+print(s::from_utf8(s::to_bytes("")));
+print(s::from_utf8(s::to_bytes("01234567A\0BCDEF水🚀")));
+mut block: [u8] = array_repeat::<u8>(127u8, 17);
+for (mut i: i64 = 0; i < 17; i = i + 1) {
+    block[i] = 128u8;
+    print(s::validate_utf8_offset(block));
+    block[i] = 0u8;
+}
+print(s::validate_utf8_offset(block));"#, 64, Some("水\0A\r\n\n\n01234567A\0BCDEF水🚀\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n-1\n")),
         (concat_cases::BORROWED_READS.0, 30, Some(concat_cases::BORROWED_READS.1)),
         (concat_cases::BORROWED_READS.0, 29, None),
         (concat_cases::PROJECTED_TEMPORARIES, 6, Some("true\n")),

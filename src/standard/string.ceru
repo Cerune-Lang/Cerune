@@ -52,6 +52,13 @@ pub fn to_bytes(text: string) -> [u8] {
 pub fn validate_utf8_offset(bytes: [u8]) -> i64 {
     n: i64 = array_len(bytes);
     mut i: i64 = 0;
+    // A group is all ASCII when no byte sets the high bit. Resume at the
+    // start of a mixed group so the scalar checks keep the first error offset.
+    while n - i >= 8 {
+        if (bytes[i] | bytes[i+1] | bytes[i+2] | bytes[i+3] |
+            bytes[i+4] | bytes[i+5] | bytes[i+6] | bytes[i+7]) >= 128u8 { break; }
+        i = i + 8;
+    }
     while i < n {
         b0: i64 = i64(bytes[i]);
         if b0 <= 127 {
