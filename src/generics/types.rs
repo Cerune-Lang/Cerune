@@ -47,6 +47,7 @@ impl Expander<'_> {
             descriptions.push(type_key(ty));
         }
         let usage = GenericUse {
+            inferred: false,
             span,
             argument_spans: arguments.iter().map(|ty| ty.span).collect(),
         };
@@ -86,6 +87,9 @@ impl Expander<'_> {
             .zip(arguments.iter())
             .map(|(p, ty)| (p.name, Argument::Type(ty.clone())))
             .collect();
+        self.evidence
+            .applications
+            .insert(concrete.clone(), (name.to_owned(), arguments.to_vec()));
         self.types.extend(arguments.iter().cloned());
         definition.name = concrete.clone();
         let mut trace = self.active.clone();

@@ -150,6 +150,8 @@ pub struct GenericOrigin {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericUse {
+    /// True when the spans point to value arguments used to infer types and lengths.
+    pub inferred: bool,
     pub span: Span,
     pub argument_spans: Vec<Span>,
 }

@@ -1,7 +1,8 @@
-//! 明示された型・配列長を通常の関数へ具体化します。実行時の引数は並べ替えません。
+//! 明示指定または値引数から決めた型と配列長で、通常の関数を生成します。
 use crate::{ast::*, diagnostic::Diagnostic, source::Span, types::IntegerType};
 use std::collections::{HashMap, HashSet, VecDeque};
 
+mod infer;
 mod types;
 
 pub(crate) struct Lowered {
@@ -216,7 +217,25 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             templates.insert(d.name.clone(), d.clone());
         }
     }
+    let mut evidence = infer::Evidence::default();
+    if !templates.is_empty() {
+        evidence.scopes.push(HashMap::new());
+        for item in &program.items {
+            if let Item::FunctionDefinition(d) = item
+                && d.generic_parameters.is_empty()
+            {
+                evidence.result(&d.name, &d.return_type, &HashMap::new());
+            } else if let Item::ConstantDefinition(c) = item
+                && matches!(c.type_ref.kind, TypeRefKind::Named(_))
+            {
+                evidence
+                    .constants
+                    .insert(c.name.clone(), c.type_ref.clone());
+            }
+        }
+    }
     let mut expander = Expander {
+        evidence,
         source: program,
         type_templates,
         type_keys: HashMap::new(),
@@ -293,6 +312,7 @@ struct Pending<T> {
     trace: Vec<(String, Span)>,
 }
 struct Expander<'a> {
+    evidence: infer::Evidence,
     source: &'a Program,
     type_templates: HashMap<String, &'a TypeDefinition>,
     type_keys: HashMap<(String, Vec<String>), usize>,
@@ -368,7 +388,12 @@ impl Expander<'_> {
         }
         Ok(())
     }
-    fn instantiate(&mut self, call: &GenericCall, span: Span) -> Result<String, Diagnostic> {
+    fn instantiate(
+        &mut self,
+        call: &GenericCall,
+        span: Span,
+        inferred: bool,
+    ) -> Result<String, Diagnostic> {
         let mut definition = self.templates.get(&call.name).cloned().ok_or_else(|| {
             Diagnostic::new(
                 format!("{} is not a generic function", call.name),
@@ -459,6 +484,7 @@ impl Expander<'_> {
         if let Some(&index) = self.keys.get(&key) {
             let (name, origin) = &mut self.origins[index];
             origin.calls.push(GenericUse {
+                inferred,
                 span,
                 argument_spans,
             });
@@ -480,6 +506,7 @@ impl Expander<'_> {
                 definition: definition.span,
                 arguments: descriptions,
                 calls: vec![GenericUse {
+                    inferred,
                     span,
                     argument_spans,
                 }],
@@ -489,6 +516,8 @@ impl Expander<'_> {
         definition.name = name.clone();
         let mut trace = self.active.clone();
         trace.push((call.name.clone(), span));
+        self.evidence
+            .result(&name, &definition.return_type, &substitutions);
         self.pending.push_back(Pending {
             definition,
             substitutions,
@@ -519,14 +548,23 @@ impl Expander<'_> {
         }
     }
     fn function(&mut self, d: &mut FunctionDefinition) -> Result<(), Diagnostic> {
+        let saved = std::mem::take(&mut self.evidence.scopes);
+        if !self.templates.is_empty() {
+            self.evidence.scopes.push(HashMap::new());
+        }
         for p in &mut d.parameters {
             self.binding(&p.name, p.name_span)?;
             self.ty(&mut p.type_ref)?;
+            if !self.templates.is_empty() {
+                self.evidence.bind(&p.name, Some(p.type_ref.clone()));
+            }
         }
         if let ReturnTypeRef::Value(ty) = &mut d.return_type {
             self.ty(ty)?;
         }
-        self.statements(&mut d.body)
+        self.statements(&mut d.body)?;
+        self.evidence.scopes = saved;
+        Ok(())
     }
     fn item(&mut self, item: &mut Item) -> Result<(), Diagnostic> {
         match item {
@@ -558,9 +596,11 @@ impl Expander<'_> {
         Ok(())
     }
     fn statements(&mut self, body: &mut [Stmt]) -> Result<(), Diagnostic> {
+        self.evidence.scopes.push(HashMap::new());
         for s in body {
             self.statement(s)?;
         }
+        self.evidence.scopes.pop();
         Ok(())
     }
     fn statement(&mut self, statement: &mut Stmt) -> Result<(), Diagnostic> {
@@ -575,6 +615,13 @@ impl Expander<'_> {
                 self.binding(name, statement.span)?;
                 self.spec(type_spec)?;
                 self.expr(value)?;
+                if !self.templates.is_empty() {
+                    let known = match type_spec {
+                        TypeSpec::Explicit(ty) => Some(ty.clone()),
+                        TypeSpec::Infer => self.evidence(value),
+                    };
+                    self.evidence.bind(name, known);
+                }
             }
             StmtKind::Assignment { target, value } => {
                 self.binding(&target.name, target.span)?;
@@ -608,10 +655,12 @@ impl Expander<'_> {
                 update,
                 body,
             } => {
+                self.evidence.scopes.push(HashMap::new());
                 self.statement(initializer)?;
                 self.expr(condition)?;
                 self.statement(update)?;
                 self.statements(body)?;
+                self.evidence.scopes.pop();
             }
             StmtKind::ForEach {
                 index,
@@ -621,7 +670,7 @@ impl Expander<'_> {
                 body,
                 ..
             } => {
-                for binding in index.iter_mut().chain(std::iter::once(element)) {
+                for binding in index.iter_mut().chain(std::iter::once(&mut *element)) {
                     self.binding(&binding.name, binding.span)?;
                     self.spec(&mut binding.type_spec)?;
                 }
@@ -631,14 +680,27 @@ impl Expander<'_> {
                         self.expr(bound)?;
                     }
                 }
+                self.evidence.scopes.push(HashMap::new());
+                for b in index.iter().chain(std::iter::once(&*element)) {
+                    self.evidence.bind(
+                        &b.name,
+                        match &b.type_spec {
+                            TypeSpec::Explicit(t) => Some(t.clone()),
+                            TypeSpec::Infer => None,
+                        },
+                    );
+                }
                 self.statements(body)?;
+                self.evidence.scopes.pop();
             }
             StmtKind::Match { value, arms } => {
                 self.expr(value)?;
                 for arm in arms {
                     self.variant(&mut arm.variant, &mut arm.type_arguments, arm.variant_span)?;
+                    self.evidence.scopes.push(HashMap::new());
                     for field in &arm.fields {
                         self.binding(&field.binding, field.binding_span)?;
+                        self.evidence.bind(&field.binding, None);
                     }
                     if let Some(guard) = &mut arm.guard {
                         self.expr(guard)?;
@@ -647,6 +709,7 @@ impl Expander<'_> {
                         self.expr(result)?;
                     }
                     self.statements(&mut arm.body)?;
+                    self.evidence.scopes.pop();
                 }
             }
             StmtKind::Flush | StmtKind::Break | StmtKind::Continue => {}
@@ -696,7 +759,7 @@ impl Expander<'_> {
                     self.types.push(ty.clone());
                     return Ok(());
                 }
-                let name = self.instantiate(call, expr.span)?;
+                let name = self.instantiate(call, expr.span, false)?;
                 expr.kind = ExprKind::Call {
                     name,
                     name_span: call.name_span,
@@ -742,16 +805,23 @@ impl Expander<'_> {
                 }
             }
             ExprKind::Call {
-                name, arguments, ..
+                name,
+                name_span,
+                arguments,
             } => {
-                if self.templates.contains_key(name) {
-                    return Err(Diagnostic::new(
-                        format!("generic function {name} requires explicit ::<...> arguments"),
-                        expr.span,
-                    ));
+                for arg in arguments.iter_mut() {
+                    self.expr(arg)?;
                 }
-                for argument in arguments {
-                    self.expr(argument)?;
+                if self.templates.contains_key(name) {
+                    let generic_arguments = self.infer_call(name, arguments, *name_span)?;
+                    let call = GenericCall {
+                        name: name.clone(),
+                        name_span: *name_span,
+                        generic_arguments,
+                        arguments: std::mem::take(arguments),
+                    };
+                    *name = self.instantiate(&call, expr.span, true)?;
+                    *arguments = call.arguments;
                 }
             }
             ExprKind::Array(arguments) => {

@@ -1,0 +1,236 @@
+//! Find evidence for omitted generic arguments before expanding a call.
+//! Ordinary semantic checking still validates every argument against the
+//! resulting signature, including literals whose type depends on context.
+use super::{Argument, Expander, type_key};
+use crate::{ast::*, diagnostic::Diagnostic, source::Span};
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(super) struct Evidence {
+    // None masks an outer declaration when the inner type is not yet known.
+    pub scopes: Vec<HashMap<String, Option<TypeRef>>>,
+    pub applications: HashMap<String, (String, Vec<TypeRef>)>,
+    pub constants: HashMap<String, TypeRef>,
+    results: HashMap<String, TypeRef>,
+}
+impl Evidence {
+    pub fn bind(&mut self, name: &str, ty: Option<TypeRef>) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.insert(name.to_owned(), ty);
+        }
+    }
+    pub fn result(
+        &mut self,
+        name: &str,
+        ret: &ReturnTypeRef,
+        bindings: &HashMap<String, Argument>,
+    ) {
+        if let ReturnTypeRef::Value(ty) = ret
+            && let TypeRefKind::Named(n) = &ty.kind
+        {
+            let ty = match bindings.get(n) {
+                Some(Argument::Type(t)) => t,
+                Some(Argument::Length(_)) => return,
+                None => ty,
+            };
+            self.results.insert(name.to_owned(), ty.clone());
+        }
+    }
+}
+
+impl Expander<'_> {
+    pub(super) fn evidence(&self, e: &Expr) -> Option<TypeRef> {
+        use ExprKind as E;
+        let kind = match &e.kind {
+            E::Variable(name) => {
+                let local = self.evidence.scopes.iter().rev().find_map(|s| s.get(name));
+                let ty = match local {
+                    Some(local) => local.as_ref()?,
+                    None => self.evidence.constants.get(name)?,
+                };
+                ty.kind.clone()
+            }
+            E::Logical { .. }
+            | E::Boolean(_)
+            | E::Unary {
+                op: UnaryOp::Not, ..
+            }
+            | E::Binary {
+                op:
+                    BinaryOp::Equal
+                    | BinaryOp::NotEqual
+                    | BinaryOp::Less
+                    | BinaryOp::LessEqual
+                    | BinaryOp::Greater
+                    | BinaryOp::GreaterEqual,
+                ..
+            } => TypeRefKind::Named("bool".into()),
+            E::String(_) => TypeRefKind::Named("string".into()),
+            E::Integer(n) => TypeRefKind::Named(n.explicit_type()?.name().into()),
+            E::Float {
+                explicit_type: Some(Type::F32),
+                ..
+            } => TypeRefKind::Named("f32".into()),
+            E::Float {
+                explicit_type: Some(Type::F64),
+                ..
+            } => TypeRefKind::Named("f64".into()),
+            E::Convert { target, .. } => target.kind.clone(),
+            E::Construct { type_name, .. } => TypeRefKind::Named(
+                type_name
+                    .rsplit_once("::")
+                    .map_or(type_name.as_str(), |(ty, _)| ty)
+                    .to_owned(),
+            ),
+            E::Unary { value, .. } => self.evidence(value)?.kind,
+            E::Array(items) => {
+                let ty = items.iter().find_map(|item| self.evidence(item))?;
+                TypeRefKind::Array {
+                    element: Box::new(ty),
+                    length: items.len(),
+                }
+            }
+            E::Call { name, .. } => self.evidence.results.get(name)?.kind.clone(),
+            E::Index { base, .. } => match self.evidence(base)?.kind {
+                TypeRefKind::Array { element, .. }
+                | TypeRefKind::DynamicArray { element }
+                | TypeRefKind::ArrayConstant { element, .. } => element.kind,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        Some(TypeRef { kind, span: e.span })
+    }
+
+    pub(super) fn infer_call(
+        &self,
+        name: &str,
+        args: &[Expr],
+        span: Span,
+    ) -> Result<Vec<GenericArgument>, Diagnostic> {
+        let d = &self.templates[name];
+        if args.len() != d.parameters.len() {
+            return Err(Diagnostic::new(
+                format!("{name} requires {} arguments", d.parameters.len()),
+                span,
+            ));
+        }
+        let mut candidates = Candidates {
+            parameters: &d.generic_parameters,
+            found: HashMap::new(),
+        };
+        for (p, arg) in d.parameters.iter().zip(args) {
+            if let Some(mut known) = self.evidence(arg) {
+                crate::array_lengths::resolve_type(self.source, &mut known)?;
+                candidates.collect(&p.type_ref, &known, arg.span, &self.evidence)?;
+            } else if let ExprKind::Array(items) = &arg.kind
+                && !items.is_empty()
+                && let TypeRefKind::ArrayConstant { constant, .. } = &p.type_ref.kind
+            {
+                // Unsuffixed elements still give a length, e.g. bytes([1, 2]).
+                candidates.record(
+                    &constant.name,
+                    GenericArgument::Length {
+                        value: items.len(),
+                        span: arg.span,
+                    },
+                    arg.span,
+                )?;
+            }
+        }
+        d.generic_parameters
+            .iter()
+            .map(|p| {
+                candidates.found.remove(&p.name).ok_or_else(|| {
+                    let missing = &p.name;
+                    let why = format!("cannot infer {missing}");
+                    Diagnostic::new(
+                        format!(
+                            "generic function {name} requires explicit ::<...> arguments: {why}"
+                        ),
+                        span,
+                    )
+                })
+            })
+            .collect()
+    }
+}
+
+struct Candidates<'a> {
+    parameters: &'a [GenericParameter],
+    found: HashMap<String, GenericArgument>,
+}
+impl Candidates<'_> {
+    fn record(&mut self, name: &str, arg: GenericArgument, span: Span) -> Result<(), Diagnostic> {
+        use GenericArgument as G;
+        if !self
+            .parameters
+            .iter()
+            .any(|p| p.name == name && p.length == matches!(arg, G::Length { .. }))
+        {
+            return Ok(());
+        }
+        if let Some(first) = self.found.get(name) {
+            let describe = |a: &G| match a {
+                G::Type(t) => type_key(t),
+                G::Length { value, .. } => value.to_string(),
+            };
+            let (a, b) = (describe(first), describe(&arg));
+            if a != b {
+                return Err(Diagnostic::new(
+                    format!("conflicting arguments for {name}: {a} and {b}"),
+                    span,
+                ));
+            }
+        } else {
+            self.found.insert(name.to_owned(), arg);
+        }
+        Ok(())
+    }
+
+    fn collect(
+        &mut self,
+        pattern: &TypeRef,
+        actual: &TypeRef,
+        span: Span,
+        env: &Evidence,
+    ) -> Result<(), Diagnostic> {
+        use TypeRefKind as K;
+        match (&pattern.kind, &actual.kind) {
+            (K::Named(n), _) => self.record(
+                n,
+                GenericArgument::Type(TypeRef {
+                    kind: actual.kind.clone(),
+                    span,
+                }),
+                span,
+            )?,
+            (K::ArrayConstant { element, constant }, K::Array { element: t, length }) => {
+                self.record(
+                    &constant.name,
+                    GenericArgument::Length {
+                        value: *length,
+                        span,
+                    },
+                    span,
+                )?;
+                self.collect(element, t, span, env)?;
+            }
+            (K::Array { element, .. }, K::Array { element: t, .. })
+            | (K::DynamicArray { element }, K::DynamicArray { element: t }) => {
+                self.collect(element, t, span, env)?
+            }
+            (K::Applied(expected), K::Named(n)) => {
+                if let Some((template, arguments)) = env.applications.get(n)
+                    && expected.name == *template
+                {
+                    for (p, a) in expected.arguments.iter().zip(arguments) {
+                        self.collect(p, a, span, env)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}

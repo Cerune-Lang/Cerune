@@ -1,5 +1,9 @@
 pub const CASES: &[(&str, &str)] = &[
     (
+        include_str!("../../examples/generic_inference.ceru"),
+        "空\n3\n3\n255\n",
+    ),
+    (
         include_str!("../../examples/generic_functions.ceru"),
         "型と長さ\n6\n9223372036854775809\n4\n日本語\n変更\n\0\r\n\n保存\ntrue\n8\n選択\n",
     ),

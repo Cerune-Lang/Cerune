@@ -180,6 +180,18 @@ pub fn emit(program: &Program) -> String {
                     call.span.end()
                 )
                 .unwrap();
+                if call.inferred {
+                    for (arg, span) in origin.arguments.iter().zip(&call.argument_spans) {
+                        writeln!(
+                            output,
+                            ";     inferred {arg} from [source={} bytes={}..{}]",
+                            span.source_id().index(),
+                            span.start(),
+                            span.end()
+                        )
+                        .unwrap();
+                    }
+                }
             }
         }
         if ownership_lowered {
