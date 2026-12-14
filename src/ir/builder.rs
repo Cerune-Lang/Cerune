@@ -9,7 +9,7 @@ mod slices;
 use crate::{
     ast,
     diagnostic::Diagnostic,
-    semantic::{self, BindingInfo, Bindings, SemanticModel},
+    semantic::{self, BindingInfo, BindingLookup, LocalBindings, SemanticModel},
     types::IntegerType,
 };
 
@@ -125,6 +125,15 @@ fn build_with_model(program: &ast::Program, model: &SemanticModel) -> Result<Pro
 struct ResolvedBinding {
     id: BindingId,
     info: BindingInfo,
+}
+
+impl BindingLookup for Vec<HashMap<String, ResolvedBinding>> {
+    fn lookup(&self, name: &str) -> Option<&BindingInfo> {
+        self.iter()
+            .rev()
+            .find_map(|scope| scope.get(name))
+            .map(|binding| &binding.info)
+    }
 }
 
 struct Builder<'a> {
@@ -315,11 +324,11 @@ impl<'a> Builder<'a> {
         }
         result.extend(self.build_statements(&expanded.setup[1..])?);
         if let Some([length, start, end]) = expanded.range_check {
-            let bindings = self.visible_bindings();
+            let bindings = &self.scopes;
             let kind = StatementKind::ArrayRangeCheck {
-                length: self.build_expr(&length, None, &bindings)?,
-                start: self.build_expr(&start, None, &bindings)?,
-                end: self.build_expr(&end, None, &bindings)?,
+                length: self.build_expr(&length, None, bindings)?,
+                start: self.build_expr(&start, None, bindings)?,
+                end: self.build_expr(&end, None, bindings)?,
             };
             result.push(Statement {
                 id: self.allocate_node_id(),
@@ -333,7 +342,7 @@ impl<'a> Builder<'a> {
 
     fn build_statement(&mut self, statement: &ast::Stmt) -> Result<Statement, Diagnostic> {
         let id = self.allocate_node_id();
-        let bindings = self.visible_bindings();
+        let bindings = &self.scopes;
 
         let kind = match &statement.kind {
             ast::StmtKind::Block(_)
@@ -349,9 +358,9 @@ impl<'a> Builder<'a> {
             } => {
                 let ty = match type_spec {
                     ast::TypeSpec::Explicit(ty) => self.model.resolve_type_ref(ty)?,
-                    ast::TypeSpec::Infer => self.model.type_of_expr(value, &bindings)?,
+                    ast::TypeSpec::Infer => self.model.expr_type(value, bindings)?,
                 };
-                let value = self.build_expr(value, Some(ty.clone()), &bindings)?;
+                let value = self.build_expr(value, Some(ty.clone()), bindings)?;
                 let id = self.allocate_binding_id();
 
                 self.scopes
@@ -398,7 +407,7 @@ impl<'a> Builder<'a> {
                     let index = self.build_expr(
                         index,
                         Some(semantic::Type::Integer(IntegerType::I64)),
-                        &bindings,
+                        bindings,
                     )?;
                     let element = ir_type(element_ty.clone());
                     projections.push(match length {
@@ -425,14 +434,14 @@ impl<'a> Builder<'a> {
                         projections,
                         ty: ir_type(target_ty.clone()),
                     },
-                    value: self.build_expr(value, Some(target_ty), &bindings)?,
+                    value: self.build_expr(value, Some(target_ty), bindings)?,
                 }
             }
             ast::StmtKind::Flush => StatementKind::Flush,
             ast::StmtKind::Print { value } => {
-                let ty = self.model.type_of_expr(value, &bindings)?;
+                let ty = self.model.expr_type(value, bindings)?;
                 StatementKind::Print {
-                    value: self.build_expr(value, Some(ty), &bindings)?,
+                    value: self.build_expr(value, Some(ty), bindings)?,
                 }
             }
             ast::StmtKind::Call { value } => {
@@ -445,7 +454,7 @@ impl<'a> Builder<'a> {
                     unreachable!("parser only creates call statements from calls")
                 };
                 if name == "array_reserve" {
-                    let array = self.build_expr(&arguments[0], None, &bindings)?;
+                    let array = self.build_expr(&arguments[0], None, bindings)?;
                     let ExprKind::Variable { id, name } = &array.kind else {
                         unreachable!()
                     };
@@ -455,7 +464,7 @@ impl<'a> Builder<'a> {
                     let total = self.build_expr(
                         &arguments[1],
                         Some(semantic::Type::Integer(IntegerType::I64)),
-                        &bindings,
+                        bindings,
                     )?;
                     StatementKind::Assignment {
                         target: AssignmentTarget {
@@ -481,12 +490,12 @@ impl<'a> Builder<'a> {
                     }
                 } else if matches!(name.as_str(), "$file_write_new" | "$file_write_bytes_new") {
                     let file_name =
-                        self.build_expr(&arguments[0], Some(semantic::Type::String), &bindings)?;
-                    let payload = self.build_expr(&arguments[1], None, &bindings)?;
+                        self.build_expr(&arguments[0], Some(semantic::Type::String), bindings)?;
+                    let payload = self.build_expr(&arguments[1], None, bindings)?;
                     let max_bytes = self.build_expr(
                         &arguments[2],
                         Some(semantic::Type::Integer(IntegerType::I64)),
-                        &bindings,
+                        bindings,
                     )?;
                     if name == "$file_write_bytes_new" {
                         StatementKind::FileWriteBytesNew {
@@ -503,7 +512,7 @@ impl<'a> Builder<'a> {
                     }
                 } else {
                     let (function_id, arguments) =
-                        self.build_call(name, *name_span, arguments, &bindings)?;
+                        self.build_call(name, *name_span, arguments, bindings)?;
                     StatementKind::Call {
                         function_id,
                         function_name: name.clone(),
@@ -514,7 +523,7 @@ impl<'a> Builder<'a> {
             ast::StmtKind::Return { value } => {
                 let value = match (self.current_return_type.clone(), value) {
                     (Some(semantic::ReturnType::Value(ty)), Some(value)) => {
-                        Some(self.build_expr(value, Some(ty), &bindings)?)
+                        Some(self.build_expr(value, Some(ty), bindings)?)
                     }
                     (_, None) => None,
                     _ => unreachable!("semantic analysis validates return statements"),
@@ -526,8 +535,7 @@ impl<'a> Builder<'a> {
                 then_body,
                 else_body,
             } => {
-                let condition =
-                    self.build_expr(condition, Some(semantic::Type::Bool), &bindings)?;
+                let condition = self.build_expr(condition, Some(semantic::Type::Bool), bindings)?;
                 let then_body = self.with_scope(|builder| builder.build_statements(then_body))?;
                 let else_body = self.with_scope(|builder| builder.build_statements(else_body))?;
 
@@ -538,8 +546,7 @@ impl<'a> Builder<'a> {
                 }
             }
             ast::StmtKind::While { condition, body } => {
-                let condition =
-                    self.build_expr(condition, Some(semantic::Type::Bool), &bindings)?;
+                let condition = self.build_expr(condition, Some(semantic::Type::Bool), bindings)?;
                 let body = self.with_scope(|builder| builder.build_statements(body))?;
 
                 StatementKind::While { condition, body }
@@ -551,9 +558,9 @@ impl<'a> Builder<'a> {
                 body,
             } => self.with_scope(|builder| {
                 let initializer = Box::new(builder.build_statement(initializer)?);
-                let bindings = builder.visible_bindings();
+                let bindings = &builder.scopes;
                 let condition =
-                    builder.build_expr(condition, Some(semantic::Type::Bool), &bindings)?;
+                    builder.build_expr(condition, Some(semantic::Type::Bool), bindings)?;
                 let body = builder.with_scope(|builder| builder.build_statements(body))?;
                 let update = Box::new(builder.build_statement(update)?);
 
@@ -579,7 +586,7 @@ impl<'a> Builder<'a> {
     fn build_string_byte_at(
         &self,
         arguments: &[ast::Expr],
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
     ) -> Result<ExprKind, Diagnostic> {
         Ok(ExprKind::StringByteAt {
             value: Box::new(self.build_expr(
@@ -600,7 +607,7 @@ impl<'a> Builder<'a> {
         &self,
         name: &str,
         arguments: &[ast::Expr],
-        bindings: &semantic::Bindings,
+        bindings: &dyn BindingLookup,
     ) -> Result<ExprKind, Diagnostic> {
         let request = Box::new(self.build_expr(&arguments[0], None, bindings)?);
         Ok(match name {
@@ -615,7 +622,7 @@ impl<'a> Builder<'a> {
         &self,
         binary: bool,
         arguments: &[ast::Expr],
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
     ) -> Result<ExprKind, Diagnostic> {
         let name =
             Box::new(self.build_expr(&arguments[0], Some(semantic::Type::String), bindings)?);
@@ -635,7 +642,7 @@ impl<'a> Builder<'a> {
     fn build_construct(
         &self,
         expr: &ast::Expr,
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
     ) -> Result<ExprKind, Diagnostic> {
         let ast::ExprKind::Construct {
             type_name,
@@ -712,7 +719,7 @@ impl<'a> Builder<'a> {
         &self,
         expr: &ast::Expr,
         expected: Option<semantic::Type>,
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
     ) -> Result<Expr, Diagnostic> {
         if !self.constant_stack.borrow().is_empty()
             && matches!(&expr.kind, ast::ExprKind::Call { name, .. } if !matches!(name.as_str(), "byte_len" | "array_len" | "concat"))
@@ -798,7 +805,7 @@ impl<'a> Builder<'a> {
         &self,
         expr: &ast::Expr,
         ty: semantic::Type,
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
         id: NodeId,
     ) -> Result<Expr, Diagnostic> {
         let kind = match &expr.kind {
@@ -882,7 +889,7 @@ impl<'a> Builder<'a> {
                 name, arguments, ..
             } if name == "array_try_push" => {
                 let semantic::Type::DynamicArray { element } =
-                    self.model.type_of_expr(&arguments[0], bindings)?
+                    self.model.expr_type(&arguments[0], bindings)?
                 else {
                     unreachable!()
                 };
@@ -987,7 +994,7 @@ impl<'a> Builder<'a> {
                     ty: binding_ty,
                     mutable: false,
                 };
-                let mut locals = bindings.clone();
+                let mut locals = LocalBindings::new(bindings);
                 locals.insert(name.clone(), info.clone());
                 self.expression_bindings.borrow_mut().push(HashMap::from([(
                     name.clone(),
@@ -1071,8 +1078,7 @@ impl<'a> Builder<'a> {
             ast::ExprKind::FieldAccess {
                 base, field_name, ..
             } => {
-                let semantic::Type::Named(type_id) = self.model.type_of_expr(base, bindings)?
-                else {
+                let semantic::Type::Named(type_id) = self.model.expr_type(base, bindings)? else {
                     unreachable!("semantic analysis must reject field access on scalar values")
                 };
                 let field = self
@@ -1139,7 +1145,7 @@ impl<'a> Builder<'a> {
         base: &ast::Expr,
         index: &ast::Expr,
         span: crate::source::Span,
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
     ) -> Result<ExprKind, Diagnostic> {
         let base = Box::new(self.build_expr(base, None, bindings)?);
         let index = Box::new(self.build_expr(
@@ -1199,7 +1205,7 @@ impl<'a> Builder<'a> {
     fn build_ffi_arguments(
         &self,
         arguments: &[ast::Expr],
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
     ) -> Result<Vec<Expr>, Diagnostic> {
         let name = self.build_expr(&arguments[0], Some(semantic::Type::String), bindings)?;
         let ast::ExprKind::BorrowSlice(slice) = &arguments[1].kind else {
@@ -1224,7 +1230,7 @@ impl<'a> Builder<'a> {
         name: &str,
         name_span: crate::source::Span,
         arguments: &[ast::Expr],
-        bindings: &Bindings,
+        bindings: &dyn BindingLookup,
     ) -> Result<(FunctionId, Vec<Expr>), Diagnostic> {
         let semantic_id = self.model.resolve_function_name(name, name_span)?;
         let function = self.model.function_definition(semantic_id);
@@ -1249,18 +1255,6 @@ impl<'a> Builder<'a> {
             }
         }
         Ok((FunctionId(semantic_id.0), lowered))
-    }
-
-    fn visible_bindings(&self) -> Bindings {
-        let mut bindings = HashMap::new();
-        for scope in &self.scopes {
-            bindings.extend(
-                scope
-                    .iter()
-                    .map(|(name, binding)| (name.clone(), binding.info.clone())),
-            );
-        }
-        bindings
     }
 
     fn with_scope<T>(

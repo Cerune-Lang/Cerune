@@ -211,3 +211,44 @@ fn field_borrow_validates_the_field_and_keeps_the_owner_live() {
     assert!(formatted.contains("borrow p.data[0 .. 1]"));
     compile(&formatted).unwrap();
 }
+
+#[test]
+fn shadowed_borrow_and_match_bindings_end_at_their_innermost_scope() {
+    let src = r#"
+        enum Count { Found { n: i64 }, Missing }
+        fn use_both(borrow a: [i64], borrow b: [i64], n: i64) -> i64 {
+            return a[0] + b[0] + n;
+        }
+        mut values: [i64] = array_copy([2, 4]);
+        n: bool = true;
+        if n {
+            values: [i64; 2] = [values[1], values[0]];
+            item: Count = Count::Found { n: 5 };
+            print(use_both(borrow values, borrow values[1..2], match item {
+                Count::Found { n: n } => n,
+                Count::Missing {} => 0
+            }));
+            print(n);
+        }
+        array_reserve(values, 3);
+        print(array_try_push(values, 9));
+        print(values[2]);
+    "#;
+    compile(src).unwrap();
+    let expected = "11\ntrue\ntrue\n9\n";
+    assert_eq!(cerune_lang::run_ir(src).unwrap(), expected);
+    assert_eq!(cerune_lang::run_vm(src).unwrap(), expected);
+}
+
+#[test]
+fn multiple_borrows_protect_earlier_arguments_even_inside_a_nested_call() {
+    let src = "fn guard(borrow a:[i64], borrow b:[i64], ok:bool)->void{}
+               fn nested(ok:bool)->bool{return ok;}
+               mut a:[i64]=array_copy([1]);
+               mut b:[i64]=array_copy([2]);
+               guard(borrow a,borrow b,nested(array_try_push(a,3)));";
+    rejects(src, "borrowed array", "a");
+    let error = compile_to_ir(src).unwrap_err();
+    let span = error.primary_span().unwrap();
+    assert_eq!(span.start(), src.rfind("a,3").unwrap());
+}
