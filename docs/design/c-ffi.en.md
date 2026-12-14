@@ -46,6 +46,26 @@ Replace the example path with the absolute path to a trusted library. The operat
 
 The host can restrict the registered names further. A duplicate name, invalid type, relative path or unsupported ABI rejects the whole configuration. The runtime checks permission, arity and types before loading code. A library stays loaded until the registry is dropped. Each call records the registration index if known, argument count, success or error, NodeId and Span. The read-only report omits argument and return values.
 
+## Receive two presses and a close from C
+
+A Rust host can give a trusted C adapter a [callback and token](../../src/runtime/ffi/abi/cerune_ffi_notify_v1.h). Send 1 on each button press and 0 on close. The [on_event function](../../experiments/host_calls/presses.ceru) prints the final count of 2.
+
+```text
+C producer         1        1        0
+                   ↓        ↓        ↓
+Accepted          #1       #2       #3
+                   ↓        ↓        ↓
+Rust receives →   add      add      print
+Cerune result     0 → 1    1 → 2    2
+```
+
+1. Call `cerune_lang::runtime::ffi::notifications::Subscription::open(3)` to reserve three slots. Capacity ranges from 1 to 65,536. Pass the function and token from `endpoint()` together. The token identifies the destination.
+2. C sends one signed 64-bit integer with `notify(token, value)`. The status is 0 for accepted, 1 for unknown or closed, 2 for full, or 3 for sequence exhaustion. A full queue retains the earlier values. Concurrent producers acquire a mutex that determines acceptance order. This function is unsuitable for signal handlers.
+3. Once control returns from C, the host calls `try_recv()` on its chosen thread to take one sequence number and value, or `None` if empty. The host can now run [invoke_function](vm-embedding.en.md). Reading `counts()` reports accepted, pending and rejected-full counts. Recording payloads for replay is the host's choice.
+4. Call `close()` to stop admission and discard the reported `pending` events. Late calls with the old token return 1. Unregister on the C side and wait for every producer to finish before unloading the library. See the lifetime guidance for [asynchronous callbacks in Rust](https://doc.rust-lang.org/nomicon/ffi.html#asynchronous-callbacks).
+
+The [test](../../src/runtime/ffi/notification_tests.rs) collects one sequence from C and replays those three events on HIR, MIR, SSA, four SSA passes and VM. It also compares the location of a failing addition. This API belongs to the embedding host. The CLI's `--ffi-config` still selects functions that Cerune calls in C.
+
 ## Try the runtime
 
 ```sh
