@@ -62,15 +62,25 @@ struct Job<T> {
 }
 impl<T> Job<T> {
     fn state(&mut self) -> State {
-        if let Some(worker) = &self.worker {
-            if !worker.is_finished() {
-                return if self.control.cancelled() {
-                    State::Cancelling
-                } else {
-                    State::Pending
-                };
-            }
-            self.result = self.worker.take().unwrap().join().ok().flatten();
+        if self
+            .worker
+            .as_ref()
+            .is_some_and(|worker| !worker.is_finished())
+        {
+            return if self.control.cancelled() {
+                State::Cancelling
+            } else {
+                State::Pending
+            };
+        }
+        self.finish()
+    }
+
+    // Wait only on the execution thread, never in a trace reader. The ticket
+    // remains live until take consumes its result or teardown discards it.
+    fn finish(&mut self) -> State {
+        if let Some(worker) = self.worker.take() {
+            self.result = worker.join().ok().flatten();
         }
         if self.result.is_none() {
             State::Unavailable
@@ -110,14 +120,11 @@ impl<T: Send + 'static> Slot<T> {
     // Called only after the executor has left the program. The slot cannot be polled again.
     fn drain(&mut self, operation: Operation) -> Option<(Report, Option<T>)> {
         let mut job = self.job.take()?;
-        if let Some(worker) = job.worker.take() {
-            job.result = worker.join().ok().flatten();
-        }
         let mut report = Report::new(operation, job.origin);
         report.identify(Some((job.origin, job.timeout)));
         report.discarded = true;
         report.ticket = job.id;
-        report.state = job.state();
+        report.state = job.finish();
         Some((report, job.result.take()))
     }
     pub fn busy(&self) -> bool {
@@ -169,6 +176,12 @@ impl<T: Send + 'static> Slot<T> {
             .filter(|j| j.id == id)
             .map_or(State::Unknown, Job::state)
     }
+    pub fn wait(&mut self, id: u64) -> State {
+        self.job
+            .as_mut()
+            .filter(|j| j.id == id)
+            .map_or(State::Unknown, Job::finish)
+    }
     pub fn cancel(&mut self, id: u64) -> State {
         let Some(job) = self.job.as_mut().filter(|j| j.id == id) else {
             return State::Unknown;
@@ -193,12 +206,14 @@ impl<T: Send + 'static> Slot<T> {
 pub enum Operation {
     ProcessStart,
     ProcessStatus,
+    ProcessWait,
     ProcessCancel,
     ProcessTake,
     TcpSend,
     TcpReceive,
     TcpExact,
     TcpStatus,
+    TcpWait,
     TcpCancel,
     TcpTake,
 }
@@ -207,12 +222,14 @@ impl Operation {
         Some(match name {
             "$process_task_start" => Self::ProcessStart,
             "$process_task_status" => Self::ProcessStatus,
+            "$process_task_wait" => Self::ProcessWait,
             "$process_task_cancel" => Self::ProcessCancel,
             "$process_task_take" => Self::ProcessTake,
             "$tcp_task_send" => Self::TcpSend,
             "$tcp_task_receive" => Self::TcpReceive,
             "$tcp_task_receive_exact" => Self::TcpExact,
             "$tcp_task_status" => Self::TcpStatus,
+            "$tcp_task_wait" => Self::TcpWait,
             "$tcp_task_cancel" => Self::TcpCancel,
             "$tcp_task_take" => Self::TcpTake,
             _ => return None,
@@ -222,12 +239,14 @@ impl Operation {
         match self {
             Self::ProcessStart => "process.start",
             Self::ProcessStatus => "process.status",
+            Self::ProcessWait => "process.wait",
             Self::ProcessCancel => "process.cancel",
             Self::ProcessTake => "process.take",
             Self::TcpSend => "tcp.send",
             Self::TcpReceive => "tcp.receive",
             Self::TcpExact => "tcp.receive_exact",
             Self::TcpStatus => "tcp.status",
+            Self::TcpWait => "tcp.wait",
             Self::TcpCancel => "tcp.cancel",
             Self::TcpTake => "tcp.take",
         }
@@ -327,6 +346,32 @@ mod tests {
         assert_eq!(slot.cancel(next), State::Ready);
         assert_eq!(slot.take(next), Ok((State::Ready, 12)));
     }
+    #[test]
+    fn waiting_keeps_the_result_until_collection() {
+        let mut slot = Slot::default();
+        let timeout = Duration::from_secs(5);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let id = slot
+            .start(origin(), timeout, move |_| rx.recv_timeout(timeout).ok())
+            .unwrap();
+        assert_eq!(slot.wait(id + 1), State::Unknown);
+        assert_eq!(slot.state(id), State::Pending);
+        tx.send(7).unwrap();
+        assert_eq!(slot.wait(id), State::Ready);
+        assert_eq!(slot.wait(id), State::Ready);
+        assert_eq!(slot.cancel(id), State::Ready);
+        assert_eq!(
+            slot.start(origin(), timeout, |_| Some(99)),
+            Err(State::Busy)
+        );
+        assert_eq!(slot.take(id), Ok((State::Ready, 7)));
+        assert_eq!(slot.wait(id), State::Unknown);
+        let next = slot.start(origin(), timeout, |_| None).unwrap();
+        assert_eq!(slot.wait(next), State::Unavailable);
+        assert_eq!(slot.take(next), Err(State::Unavailable));
+        assert_eq!(slot.wait(next), State::Unknown);
+    }
+
     #[test]
     fn teardown_requests_cancellation_and_reclaims_the_worker() {
         let (tx, rx) = mpsc::channel();

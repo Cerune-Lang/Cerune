@@ -386,9 +386,11 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
                 }
                 (
                     A::ProcessStatus
+                    | A::ProcessWait
                     | A::ProcessTake
                     | A::ProcessCancel
                     | A::TcpStatus
+                    | A::TcpWait
                     | A::TcpTake
                     | A::TcpCancel,
                     [id],

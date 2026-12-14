@@ -459,6 +459,32 @@ print(jobs::start(request).state);
         for key in ["node", "start", "end", "ticket", "timeout_ms"] {
             assert_eq!(records[0][key], records[1][key]);
         }
+        let waited = w.cli(route, &example, &flags);
+        assert!(waited.status.success(), "{route} {args:?} {waited:?}");
+        assert_eq!(
+            waited.stdout,
+            include_bytes!("../../examples/process_execution/registered.stdout")
+        );
+        let events: Vec<Value> = fs::read_to_string(&trace)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|r| r["event"] == "task")
+            .collect();
+        fs::remove_file(&trace).unwrap();
+        assert_eq!(events.len(), 4);
+        for (event, name) in events.iter().zip([
+            "process.start",
+            "process.wait",
+            "process.status",
+            "process.take",
+        ]) {
+            assert_eq!(event["operation"], name);
+            for key in ["node", "start", "end", "ticket", "timeout_ms"] {
+                assert_eq!(event[key], events[0][key]);
+            }
+        }
+        assert_eq!(events[1]["state"], "Ready");
         let invoke = |file: &std::path::Path| {
             let mut options = args.to_vec();
             options.extend(["--process-config", config.to_str().unwrap()]);
