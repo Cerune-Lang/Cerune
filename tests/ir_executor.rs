@@ -59,6 +59,7 @@ fn all_root_examples_execute_without_changing_ir() {
 fn shared_success_fixtures_have_known_outputs() {
     for &(source, expected) in string_cases::CASES
         .iter()
+        .chain(string_cases::generic_cases::all())
         .chain(string_cases::PRODUCT_UPDATES)
         .chain(aggregate_cases::CASES)
         .chain(&[
