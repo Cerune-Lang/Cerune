@@ -103,6 +103,13 @@ pub(super) fn reject_executor_calls(
             span,
         ));
     }
+    reject_tasks_and_ffi(program, backend)
+}
+
+pub(super) fn reject_tasks_and_ffi(
+    program: &crate::ir::Program,
+    backend: &str,
+) -> Result<(), crate::diagnostic::Diagnostic> {
     if let Some(span) = program.first_task_span() {
         return Err(crate::diagnostic::Diagnostic::new(
             format!("{backend} cannot execute asynchronous tasks yet"),

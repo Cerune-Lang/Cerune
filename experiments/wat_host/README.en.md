@@ -19,6 +19,7 @@ Expected output is true and 16. sample.txt retains 16 bytes including Japanese, 
 | Argument | Meaning |
 | --- | --- |
 | First argument | .wat or .wasm module |
+| `--clock-samples-ns 0,19` | Return 0 and then 19 ns for `std:time`. Omit for a live clock. |
 | `--trace <new-file>` | Save calls, branches, returns and stops after running a module built with `emit-wat --with-trace`. [Factorial example](../../docs/reference/cli.en.md) |
 | `--trace-tcp` | Include each TCP operation and its transfer counts in the trace file. [Example](../../docs/design/tcp-client.en.md#read-the-order-and-source-location-of-socket-operations) |
 | `--trace-event-limit <count>` / `--trace-byte-limit <bytes>` | Limit recorded events and file size. Defaults to 4096 events and 1 MiB |
@@ -30,6 +31,17 @@ Expected output is true and 16. sample.txt retains 16 bytes including Japanese, 
 | After -- | Program arguments for std:env; marker-like strings remain ordinary arguments |
 
 Duplicate/unknown settings and missing values/delimiters fail startup. No root is inferred from cwd or environment variables. Explicit relative paths resolve from startup cwd. This host CLI differs from the Native artifact's --cerune-runtime-v1 syntax. Settings, root connection, and module loading are checked before execution; generated WAT checks program argument limits.
+
+## Replay elapsed time
+
+~~~sh
+cargo run --quiet -- emit-wat examples/time/elapsed.ceru --with-trace -o target/elapsed.wat
+cargo run --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir target/wat-host -- target/elapsed.wat --clock-samples-ns 0,19 --trace target/elapsed.jsonl --
+~~~
+
+The program prints `4950` and `true`. Look for two `clock` records with 0 and 19 and their respective call sites. Passing only `0` stops at the second call with `clock-samples-exhausted`. Choose a fresh trace file for each run.
+
+`cerune.clock_monotonic_ns_v1` takes the caller’s node, source, start and end byte offsets as four `i64` values. It returns unsigned nanosecond bits in an `i64` and an `i32` status. Status 0 means success, 1 exhaustion, 2 reversal and 3 overflow. The generated WAT checks for an initial zero and nondecreasing readings. Each execution follows the [CLI replay rules](../../docs/reference/cli.en.md).
 
 ## Subprocesses
 
@@ -50,7 +62,7 @@ Supported hosts are x86-64 Windows MSVC / Linux GNU. Other host builds explicitl
 
 | Component | Responsibility |
 | --- | --- |
-| Wasmi 2.0.0 | Wasm validation and execution |
+| Wasmi 2.0.5 | Wasm validation and execution |
 | src/main.rs | Versioned imports, argument snapshot, standard I/O, and one main invocation |
 | src/process.rs | Versioned subprocess transport and request/result ownership; execution, failures and cleanup use the shared runtime |
 | src/files.rs | Transfers of at most eight bytes and instance-local handles |

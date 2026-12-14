@@ -35,7 +35,7 @@ Run commands accept `--process-config <JSON file>` to explicitly register Window
 
 ## Replay clock readings
 
-`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` returns 0 and then 19 ns. This also works with `run-ir`, `run-mir` (including SSA) and `run-vm`. The default is a live clock.
+`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` returns 0 and then 19 ns. This also works with `run-ir`, `run-mir` (including SSA), `run-vm` and the [WAT host](../../experiments/wat_host/README.en.md). The default is a live clock.
 
 Supply 1 to 10,000 nondecreasing decimal `u64` readings starting at zero. Reading past the last value stops at the call site with `clock-samples-exhausted`. [Live timing example](../../experiments/timing/README.en.md)
 

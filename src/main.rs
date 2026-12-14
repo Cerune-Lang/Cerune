@@ -60,21 +60,7 @@ fn parse_clock(
         let values = args
             .next()
             .ok_or("--clock-samples-ns needs comma-separated nanoseconds")?;
-        let mut samples = Vec::new();
-        for value in values.split(',') {
-            if samples.len() >= 10000 {
-                return Err("--clock-samples-ns accepts at most 10000 readings".into());
-            }
-            if !value.bytes().all(|b| b.is_ascii_digit()) || value.is_empty() {
-                return Err("--clock-samples-ns expects unsigned decimal integers".into());
-            }
-            samples.push(
-                value
-                    .parse::<u64>()
-                    .map_err(|_| "--clock-samples-ns value exceeds u64")?,
-            );
-        }
-        clock = Some(Clock::replay(samples)?);
+        clock = Some(Clock::parse_replay(&values)?);
     }
     Ok((rest, clock.unwrap_or_default()))
 }

@@ -20,32 +20,6 @@ pub(super) const IMPORT: &str = r#"
 "#;
 pub(super) const SUPPORT: &str = include_str!("tcp/support.wat.inc");
 
-const SITE: [&str; 4] = ["node", "source", "start", "end"];
-fn values(o: Origin) -> [usize; 4] {
-    [
-        o.node_id.0,
-        o.span.source_id().index(),
-        o.span.start(),
-        o.span.end(),
-    ]
-}
-
-pub(super) fn caller(site: Option<Origin>, inherit: bool, prefix: &str, out: &mut String) {
-    if let Some(site) = site {
-        for n in values(site) {
-            writeln!(out, "{prefix}i64.const {n}").unwrap();
-        }
-    } else if inherit {
-        for field in SITE {
-            writeln!(out, "{prefix}local.get $tcp.{field}").unwrap();
-        }
-    } else {
-        for n in [-1, 0, 0, 0] {
-            writeln!(out, "{prefix}i64.const {n}").unwrap();
-        }
-    }
-}
-
 fn chunk_status(origin: Origin, out: &mut WatText) {
     super::failure::emit_if(
         "      (i32.eq (local.get $status) (i32.const 1))\n",
@@ -82,9 +56,7 @@ pub(super) fn located(
         "  (func ${name} (param $name i32){params} (param $out i32)"
     )
     .unwrap();
-    for p in SITE {
-        write!(out, " (param ${p} i64)").unwrap();
-    }
+    super::caller::params(out);
     out.push_str("\n    (local $len i64) (local $cap i64) (local $copy i32) (local $array i32) (local $status i32) (local $transferred i64) (local $eof i32) (local $tag i64)\n");
     if !matches!(op, Operation::Receive | Operation::ReceiveExact) {
         out.push_str("    (local $count i64)\n");
@@ -92,11 +64,8 @@ pub(super) fn located(
     if op == Operation::Send {
         out.push_str("    (local.set $count (call $cerune_array_length (local.get $send)))\n");
     }
-    out.push_str("    (if (i64.eq (local.get $node) (i64.const -1)) (then\n");
-    for (p, n) in SITE.into_iter().zip(values(origin)) {
-        writeln!(out, "      (local.set ${p} (i64.const {n}))").unwrap();
-    }
-    writeln!(out,"    ))\n    (local.set $len (i64.load (local.get $name)))\n    ;; Names above the registration limit always select the unregistered result.\n    (if (i64.gt_u (local.get $len) (i64.const {})) (then (local.set $len (i64.const 0))))",crate::runtime::net::MAX_NAME_BYTES).unwrap();
+    super::caller::fallback(origin, out);
+    writeln!(out,"    (local.set $len (i64.load (local.get $name)))\n    ;; Names above the registration limit always select the unregistered result.\n    (if (i64.gt_u (local.get $len) (i64.const {})) (then (local.set $len (i64.const 0))))",crate::runtime::net::MAX_NAME_BYTES).unwrap();
     writeln!(out,"    (call $tcp_begin_v1 (i32.const {}) (local.get $count) (i32.wrap_i64 (local.get $len)) (local.get $node) (local.get $source) (local.get $start) (local.get $end))",op.code()).unwrap();
     out.push_str("    (block $invalid\n      (local.set $status (call $cerune_tcp_chunks (i32.add (local.get $name) (i32.const 8)) (local.get $len) (i32.const 1)))\n");
     chunk_status(origin, out);
@@ -163,13 +132,6 @@ pub(super) fn located(
     }
     out.push_str("      return)\n    (drop (call $flush_stdout_v1))\n");
     text("cerune-tcp-abi-v1 status=1 node=", out);
-    out.push_str("    (call $cerune_error_number (local.get $node))\n    (if (i64.ne (local.get $source) (i64.const 0)) (then\n");
-    text(" file=", out);
-    out.push_str("    (call $cerune_error_number (local.get $source))))\n");
-    text(" bytes=", out);
-    out.push_str("    (call $cerune_error_number (local.get $start))\n");
-    text("..", out);
-    out.push_str("    (call $cerune_error_number (local.get $end))\n");
-    text("\n", out);
+    super::caller::diagnostic(out);
     out.push_str("    unreachable)\n");
 }
