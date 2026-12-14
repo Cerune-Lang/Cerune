@@ -1,5 +1,6 @@
 //! An asynchronous transfer borrows the connected endpoint exclusively.
-//! The worker gets its own descriptor and owned byte buffer.
+//! A worker owns the byte buffer. Plain TCP duplicates the descriptor, while
+//! TLS keeps one record sequence and one buffer of unread application data.
 use super::*;
 use crate::runtime::task::{Control, State};
 use std::sync::Arc;
@@ -34,6 +35,10 @@ impl Network {
             if t.leased.upgrade().is_some() {
                 return Err(State::Busy);
             }
+            #[cfg(feature = "tls")]
+            if matches!(t.role, Role::Https(_)) {
+                return Err(State::Unavailable);
+            }
             let stream = t
                 .stream
                 .as_ref()
@@ -45,7 +50,11 @@ impl Network {
             Some(Target {
                 endpoint: t.endpoint.clone(),
                 id: t.id,
-                role: Role::Client,
+                role: match &t.role {
+                    #[cfg(feature = "tls")]
+                    Role::Tls(client) => Role::Tls(client.clone()),
+                    _ => Role::Client,
+                },
                 stream,
                 task: None,
                 leased: Default::default(),
@@ -61,6 +70,7 @@ impl Network {
             requested,
             transferred: 0,
             eof: false,
+            http_code: None,
             failure: None,
         };
         Ok((

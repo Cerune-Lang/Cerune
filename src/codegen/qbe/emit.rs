@@ -477,7 +477,7 @@ fn emit_instruction(
                     writeln!(output, "  {n} =l call $cerune_array_length(l {send})").unwrap();
                     (n, send)
                 }
-                Operation::Receive | Operation::ReceiveExact => {
+                Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet => {
                     (operand(&arguments[1], slots), "0".into())
                 }
                 _ => ("0".into(), "0".into()),

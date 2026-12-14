@@ -2154,7 +2154,10 @@ fn check_call(
         return Ok(wrapper.return_type.clone());
     }
     if let Some(op) = crate::runtime::net::Operation::from_intrinsic(name) {
-        let suffix = format!("_{}", op.name());
+        let suffix = match op {
+            crate::runtime::net::Operation::HttpsGet => "_get".to_owned(),
+            _ => format!("_{}", op.name()),
+        };
         let wrapper = model
             .function_definitions
             .iter()

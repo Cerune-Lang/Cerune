@@ -11,8 +11,12 @@ use std::{
 
 #[cfg(feature = "tcp-c-abi")]
 mod abi;
+#[cfg(feature = "tls")]
+mod https;
 pub(crate) mod language;
 mod listener;
+#[cfg(feature = "tls")]
+mod tls;
 pub mod wasm;
 pub(crate) const MAX_NAME_BYTES: usize = 256;
 pub(crate) const READ_CHUNK: usize = 8192;
@@ -30,6 +34,10 @@ pub struct Endpoint {
 
 enum Role {
     Client,
+    #[cfg(feature = "tls")]
+    Tls(tls::Client),
+    #[cfg(feature = "tls")]
+    Https(https::Client),
     Server(Option<TcpListener>),
 }
 
@@ -53,6 +61,8 @@ pub enum Operation {
     Listen,
     Accept,
     CloseListener,
+    ConnectTls,
+    HttpsGet,
 }
 
 impl Operation {
@@ -66,6 +76,8 @@ impl Operation {
             Self::Listen => 6,
             Self::Accept => 7,
             Self::CloseListener => 8,
+            Self::ConnectTls => 9,
+            Self::HttpsGet => 10,
         }
     }
     fn from_code(code: u64) -> Option<Self> {
@@ -78,6 +90,8 @@ impl Operation {
             6 => Self::Listen,
             7 => Self::Accept,
             8 => Self::CloseListener,
+            9 => Self::ConnectTls,
+            10 => Self::HttpsGet,
             _ => return None,
         })
     }
@@ -91,12 +105,16 @@ impl Operation {
             Self::Listen => "listen",
             Self::Accept => "accept",
             Self::CloseListener => "close_listener",
+            Self::ConnectTls => "connect_tls",
+            Self::HttpsGet => "https_get",
         }
     }
 
     pub(crate) fn from_intrinsic(name: &str) -> Option<Self> {
         match name {
             "$tcp_connect" => Some(Self::Connect),
+            "$tcp_connect_tls" => Some(Self::ConnectTls),
+            "$https_get" => Some(Self::HttpsGet),
             "$tcp_send" => Some(Self::Send),
             "$tcp_receive" => Some(Self::Receive),
             "$tcp_receive_exact" => Some(Self::ReceiveExact),
@@ -114,6 +132,8 @@ pub enum Request<'a> {
     Accept,
     CloseListener,
     Connect,
+    ConnectTls,
+    HttpsGet(u64),
     Send(&'a [u8]),
     Receive(u64),
     ReceiveExact(u64),
@@ -132,6 +152,11 @@ pub enum Failure {
     TimedOut,
     Transport,
     NoProgress,
+    TlsCertificate,
+    TlsProtocol,
+    TlsTruncated,
+    HttpProtocol,
+    HttpTruncated,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,7 +168,28 @@ pub struct Report {
     pub requested: u64,
     pub transferred: u64,
     pub eof: bool,
+    /// The final HTTP status once the response header is valid.
+    pub http_code: Option<u16>,
     pub failure: Option<Failure>,
+}
+
+impl Report {
+    // Both five-field results share the same scalar ABI. A GET returns the HTTP
+    // code and message completion where a TCP receive returns its count and EOF.
+    fn result_count(self) -> u64 {
+        if self.operation == Operation::HttpsGet {
+            self.http_code.unwrap_or(0).into()
+        } else {
+            self.requested
+        }
+    }
+    fn result_flag(self) -> bool {
+        if self.operation == Operation::HttpsGet {
+            self.failure.is_none()
+        } else {
+            self.eof
+        }
+    }
 }
 
 pub struct Outcome {
@@ -172,6 +218,16 @@ impl Network {
         enum Config {
             #[serde(rename = "cerune-tcp-config-v1")]
             Client { endpoints: Vec<Endpoint> },
+            #[cfg(feature = "tls")]
+            #[serde(rename = "cerune-tcp-config-v3")]
+            Secure {
+                endpoints: Vec<Endpoint>,
+                listeners: Vec<Endpoint>,
+                #[serde(default)]
+                tls: Vec<tls::Registration>,
+                #[serde(default)]
+                https: Vec<https::Registration>,
+            },
             #[serde(rename = "cerune-tcp-config-v2")]
             WithListeners {
                 endpoints: Vec<Endpoint>,
@@ -185,6 +241,24 @@ impl Network {
             serde_json::from_slice(bytes).map_err(|_| "invalid TCP configuration")?;
         match config {
             Config::Client { endpoints } => Self::new(endpoints),
+            #[cfg(feature = "tls")]
+            Config::Secure {
+                endpoints,
+                listeners,
+                tls,
+                https,
+            } => {
+                let mut net = Self::with_listeners(endpoints, listeners)?;
+                for registration in tls {
+                    let (endpoint, role) = registration.prepare()?;
+                    net.register(endpoint, role)?;
+                }
+                for registration in https {
+                    let (endpoint, role) = registration.prepare()?;
+                    net.register(endpoint, role)?;
+                }
+                Ok(net)
+            }
             Config::WithListeners {
                 endpoints,
                 listeners,
@@ -216,34 +290,39 @@ impl Network {
             .into_iter()
             .map(|e| (e, Role::Client))
             .chain(listeners.into_iter().map(|e| (e, Role::Server(None))));
-        for (id, (endpoint, role)) in registrations.enumerate() {
-            if !valid_name(&endpoint.name) {
-                return Err("invalid TCP endpoint name");
-            }
-            if endpoint.address.port() == 0 {
-                return Err("TCP endpoint requires a nonzero port");
-            }
-            let name = endpoint.name.clone();
-            if net
-                .targets
-                .insert(
-                    name,
-                    Target {
-                        endpoint,
-                        id,
-                        role,
-                        stream: None,
-                        task: None,
-                        leased: std::sync::Weak::new(),
-                        eof: false,
-                    },
-                )
-                .is_some()
-            {
-                return Err("duplicate TCP endpoint name");
-            }
+        for (endpoint, role) in registrations {
+            net.register(endpoint, role)?;
         }
         Ok(net)
+    }
+    fn register(&mut self, endpoint: Endpoint, role: Role) -> Result<(), &'static str> {
+        let id = self.targets.len();
+        if !valid_name(&endpoint.name) {
+            return Err("invalid TCP endpoint name");
+        }
+        if endpoint.address.port() == 0 {
+            return Err("TCP endpoint requires a nonzero port");
+        }
+        let name = endpoint.name.clone();
+        if self
+            .targets
+            .insert(
+                name,
+                Target {
+                    endpoint,
+                    id,
+                    role,
+                    stream: None,
+                    task: None,
+                    leased: std::sync::Weak::new(),
+                    eof: false,
+                },
+            )
+            .is_some()
+        {
+            return Err("duplicate TCP endpoint name");
+        }
+        Ok(())
     }
 
     /// Keep the operator registrations requested by this application.
@@ -258,6 +337,8 @@ impl Network {
     ) -> Self {
         self.targets.retain(|name, target| match target.role {
             Role::Client => clients.contains(name),
+            #[cfg(feature = "tls")]
+            Role::Tls(_) | Role::Https(_) => clients.contains(name),
             Role::Server(_) => listeners.contains(name),
         });
         self
@@ -265,6 +346,15 @@ impl Network {
 
     pub(crate) fn result_capacity(&self, name: &str, operation: Operation, count: u64) -> usize {
         match operation {
+            #[cfg(feature = "tls")]
+            Operation::HttpsGet => self
+                .targets
+                .get(name)
+                .filter(|t| {
+                    matches!(t.role, Role::Https(_))
+                        && check_limit(count, t.endpoint.receive_bytes).is_ok()
+                })
+                .map_or(0, |_| count as usize),
             Operation::Receive | Operation::ReceiveExact => self
                 .targets
                 .get(name)
@@ -289,6 +379,8 @@ impl Network {
             Request::Accept => (Operation::Accept, 0),
             Request::CloseListener => (Operation::CloseListener, 0),
             Request::Connect => (Operation::Connect, 0),
+            Request::ConnectTls => (Operation::ConnectTls, 0),
+            Request::HttpsGet(count) => (Operation::HttpsGet, count),
             Request::Disconnect => (Operation::Disconnect, 0),
             Request::Send(bytes) => (Operation::Send, bytes.len() as u64),
             Request::Receive(count) => (Operation::Receive, count),
@@ -316,6 +408,7 @@ impl Network {
                 requested,
                 transferred: 0,
                 eof: false,
+                http_code: None,
                 failure: None,
             },
             bytes: Vec::new(),
@@ -330,14 +423,27 @@ impl Network {
 }
 
 impl Target {
+    fn check_connected(&self) -> Result<(), Failure> {
+        #[cfg(feature = "tls")]
+        if let Role::Tls(client) = &self.role {
+            return client
+                .connected()
+                .then_some(())
+                .ok_or(Failure::NotConnected);
+        }
+        self.stream
+            .as_ref()
+            .map(|_| ())
+            .ok_or(Failure::NotConnected)
+    }
     fn check_send(&self, count: u64) -> Result<(), Failure> {
         check_limit(count, self.endpoint.send_bytes)?;
-        self.stream.as_ref().ok_or(Failure::NotConnected)?;
+        self.check_connected()?;
         Ok(())
     }
     fn receive_capacity(&self, operation: Operation, count: u64) -> Result<usize, Failure> {
         check_limit(count, self.endpoint.receive_bytes)?;
-        self.stream.as_ref().ok_or(Failure::NotConnected)?;
+        self.check_connected()?;
         if self.eof {
             return Ok(0);
         }
@@ -353,7 +459,44 @@ impl Target {
             return Err(Failure::PermissionDenied);
         }
         let timeout = Duration::from_millis(self.endpoint.timeout_ms.get().into());
+        #[cfg(feature = "tls")]
+        if let Role::Https(client) = &self.role {
+            let Request::HttpsGet(count) = request else {
+                return Err(Failure::PermissionDenied);
+            };
+            check_limit(count, self.endpoint.receive_bytes)?;
+            return client.get(
+                self.endpoint.address,
+                tls::Deadline::new(timeout, self.task.as_ref()),
+                out,
+            );
+        }
+        #[cfg(feature = "tls")]
+        if let Role::Tls(client) = &self.role {
+            match request {
+                Request::Send(_) => self.check_send(out.report.requested)?,
+                Request::Receive(n) | Request::ReceiveExact(n) => {
+                    let capacity = self.receive_capacity(out.report.operation, n)?;
+                    if self.eof {
+                        out.report.eof = true;
+                        return Ok(());
+                    }
+                    out.bytes
+                        .try_reserve_exact(capacity)
+                        .map_err(|_| Failure::AllocationFailed)?;
+                }
+                Request::ConnectTls | Request::Disconnect => (),
+                _ => return Err(Failure::PermissionDenied),
+            }
+            let time = tls::Deadline::new(timeout, self.task.as_ref());
+            client.execute(self.endpoint.address, time, request, out)?;
+            if !matches!(out.report.operation, Operation::Send) {
+                self.eof = out.report.eof;
+            }
+            return Ok(());
+        }
         match request {
+            Request::ConnectTls | Request::HttpsGet(_) => return Err(Failure::PermissionDenied),
             Request::Listen => {
                 let Role::Server(listener) = &mut self.role else {
                     return Err(Failure::PermissionDenied);

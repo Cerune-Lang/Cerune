@@ -94,7 +94,7 @@ fn outcome(m: &Module, id: usize, out: &mut String) {
   %bytes_slot =l add %out, {}
   storel %bytes, %bytes_slot",m.type_definitions[id].size,status.offset+field(m,status_id,"$tag").offset,field(m,id,"bytes").offset).unwrap();
     for (i, name) in ["requested", "transferred", "eof"].iter().enumerate() {
-        writeln!(out,"  %{name}_ptr =l add %result, {}\n  %{name} =l loadl %{name}_ptr\n  %{name}_slot =l add %out, {}\n  {} %{name}, %{name}_slot",(i+1)*8,field(m,id,name).offset,if *name=="eof" {"storew"} else {"storel"}).unwrap();
+        writeln!(out,"  %{name}_ptr =l add %result, {}\n  %{name} =l loadl %{name}_ptr\n  %{name}_slot =l add %out, {}\n  {} %{name}, %{name}_slot",(i+1)*8,m.type_definitions[id].fields[i+1].offset,if *name=="eof" {"storew"} else {"storel"}).unwrap();
     }
     out.push_str("  ret\n}\n");
 }

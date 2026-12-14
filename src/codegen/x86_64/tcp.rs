@@ -73,7 +73,10 @@ fn execute(o: &mut NativeProgram, op: Operation) {
                 slot(NAME),
                 slot(NAME + 8),
                 slot(COUNT),
-                if matches!(op, Operation::Receive | Operation::ReceiveExact) {
+                if matches!(
+                    op,
+                    Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet
+                ) {
                     slot(PACKED)
                 } else {
                     imm(0)
@@ -86,7 +89,10 @@ fn execute(o: &mut NativeProgram, op: Operation) {
         ptr(o, SITE, 40);
         ptr(o, RESULT, 64);
         copy(o, slot(CAPACITY), slot(56));
-        if matches!(op, Operation::Receive | Operation::ReceiveExact) {
+        if matches!(
+            op,
+            Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet
+        ) {
             copy(o, slot(PACKED), slot(48));
         } else {
             mov(o, imm(0), slot(48));
@@ -125,7 +131,10 @@ pub(super) fn emit(
     };
     let prefix = format!(".Ltcp_{}", o.program.entries.len());
     let label = |name| format!("{prefix}_{name}");
-    let reading = matches!(operation, Operation::Receive | Operation::ReceiveExact);
+    let reading = matches!(
+        operation,
+        Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet
+    );
     o.emit(Opcode::Sub64, [imm(FRAME), r64(4)]);
     set_site(o, reporter.origin, 10);
     if !top {
@@ -262,7 +271,10 @@ fn pack_bytes(
     prefix: &str,
     reporter: &mut Reporter,
 ) {
-    let reading = matches!(operation, Operation::Receive | Operation::ReceiveExact);
+    let reading = matches!(
+        operation,
+        Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet
+    );
     let label = |name| format!("{prefix}_{name}");
     mov(o, imm(0), slot(SEND));
     mov(o, imm(0), slot(SEND + 8));

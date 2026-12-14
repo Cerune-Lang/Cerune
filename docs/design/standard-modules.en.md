@@ -17,6 +17,7 @@ The compiler recognizes these exact import names.
 | Subprocesses | `std:process`, `std:process::run` |
 | Databases | `std:db`, `std:db::run` |
 | TCP | `std:net::tcp`, `std:net::tcp::server` |
+| HTTPS | `std:net::https` |
 | C functions | `std:ffi` |
 | Drawing and GUI | `std:draw`, `std:draw::space`, `std:draw::batch`, `std:gui`, `std:gui::drag` |
 | Asynchronous operations | `std:task`, `std:process::task`, `std:net::tcp::task` |
@@ -120,6 +121,8 @@ Import [request and result types](subprocess-values.en.md) from `std:process` an
 `std:db` provides SQL values, rows, statements and transaction finish modes. Pass a request to `run` from `std:db::run`. See the [SQLite examples](sqlite.en.md).
 
 Use `std:net::tcp` to connect, send, receive and disconnect. Use `std:net::tcp::server` to listen and accept connections. See the [TCP examples](tcp-client.en.md).
+
+Use `tcp::connect_tls` for encrypted transfers or `https::get` for a registered path. [TLS clients and HTTPS GET](secure-clients.en.md)
 
 ## std:draw / std:draw::space
 

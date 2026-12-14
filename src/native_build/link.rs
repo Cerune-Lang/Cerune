@@ -56,8 +56,10 @@ impl Request {
                 3..3,
                 runtimes.archives(target).into_iter().map(str::to_owned),
             );
-            let libraries = if runtimes.database.is_some() {
-                super::runtimes::db_libraries(target)
+            let libraries = if runtimes.tcp.is_some() && !runtimes.legacy_tcp_link(target) {
+                super::runtimes::tcp_libraries(target)
+            } else if runtimes.database.is_some() {
+                super::runtimes::c_runtime_libraries(target)
             } else {
                 runtime_libraries(target)
             };

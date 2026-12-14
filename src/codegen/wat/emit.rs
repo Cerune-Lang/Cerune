@@ -45,6 +45,19 @@ fn emit_module(
     }
     if module.uses_tcp {
         output.push_str(super::tcp::IMPORT);
+        if helpers.values().any(|(i, _)| {
+            matches!(
+                i,
+                Instruction::Tcp {
+                    operation: crate::runtime::net::Operation::HttpsGet,
+                    ..
+                }
+            )
+        }) {
+            output.push_str(
+                "  (import \"cerune\" \"https_code_v1\" (func $https_code_v1 (result i32)))\n",
+            );
+        }
     }
     if module.uses_process {
         output.push_str(super::process::IMPORT);

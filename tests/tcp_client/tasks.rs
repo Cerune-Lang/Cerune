@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::Value;
 
-const SOURCE: &str = r#"
+pub(super) const SOURCE: &str = r#"
 import "std:task" as task;
 import "std:net::tcp" as tcp;
 import "std:net::tcp::task" as jobs;

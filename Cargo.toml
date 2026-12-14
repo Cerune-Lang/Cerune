@@ -79,6 +79,10 @@ name = "sqlite_native_abi"
 path = "experiments/sqlite/native_abi.rs"
 
 [dependencies]
+# HTTPS and named TLS clients opt in to one provider without rustls logging.
+rustls = { version = "0.23.49", optional = true, default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+httparse = { version = "1.10", optional = true }
+webpki-roots = { version = "1", optional = true }
 cerune-gpu = { path = "tools/gpu", optional = true }
 rusqlite = { version = "0.43", optional = true, default-features = false, features = ["bundled", "hooks", "limits"] }
 toml = { version = "1.1", default-features = false, features = ["std", "parse", "serde"] }
@@ -112,6 +116,7 @@ windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
 libc = "0.2"
 
 [features]
+tls = ["dep:rustls", "dep:webpki-roots", "dep:httparse"]
 gpu = ["dep:cerune-gpu"]
 sqlite = ["dep:rusqlite"]
 process-c-abi = []

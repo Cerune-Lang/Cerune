@@ -50,6 +50,11 @@ fn wat_client_matches_the_interpreted_exchange() {
         cmd.arg(&artifact);
         cmd
     };
+    #[cfg(feature = "tls")]
+    super::tls::generated(|source| {
+        emit(source, &["--with-trace"]);
+        run()
+    });
     emit(Path::new(EXAMPLE), &[]);
     let module = fs::read_to_string(&artifact).unwrap();
     assert_eq!(module.matches("(export ").count(), 1);
@@ -280,6 +285,9 @@ fn check_client(emit: &str, extension: &str) {
         .unwrap();
     let libs = if windows {
         &[
+            "-Wl,/nodefaultlib:libcmt",
+            "-lmsvcrt",
+            "-Wl,/noimplib,/noexp",
             "-llegacy_stdio_definitions",
             "-lkernel32",
             "-lntdll",
@@ -351,6 +359,35 @@ fn check_client(emit: &str, extension: &str) {
                 .arg(exe),
         );
     };
+    #[cfg(feature = "tls")]
+    {
+        fs::write(&probe_file, "").unwrap();
+        let runtime = dir.path().join("secure-trace.c");
+        if extension != "c" {
+            checked(
+                Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .args(["emit-trace-runtime", "-o"])
+                    .arg(&runtime),
+            );
+        }
+        super::tls::generated(|source| {
+            checked(
+                Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .arg(emit)
+                    .arg(source)
+                    .args(["--target", &target, "--with-trace", "-o"])
+                    .arg(&artifact),
+            );
+            link(
+                &artifact,
+                &executable,
+                (extension != "c").then_some(runtime.as_path()),
+            );
+            let mut client = Command::new(&executable);
+            client.arg("--cerune-runtime-v1");
+            client
+        });
+    }
     checked(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
             .args([emit, EXAMPLE, "--target", &target, "-o"])

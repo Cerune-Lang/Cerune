@@ -28,7 +28,7 @@ Normal examples are the `.ceru` files in this directory.
 | [Gallery](gallery/README.en.md) | Grow a recursive flower, guide particles and trace rays to PNG |
 | [io_protocol](io_protocol/README.en.md) | Output/evaluation order, explicit flush, and scripted input; distinguish EOF, empty lines, and failure (no stdin) |
 | [ir_stages](ir_stages/README.en.md) | Execute short circuits, loops, and calls; observe HIR→MIR→LIR→Native lowering and target-specific ABI |
-| [network](network/README.en.md) | Read a greeting from a named TCP peer, send four bytes, and check the reply for early EOF |
+| [network](network/README.en.md) | Check TCP exchanges and EOF, TLS connections, HTTPS status and body size |
 | [process_execution](process_execution/README.en.md) | Call an explicitly registered child; receive output, exit status, and failures as values and continue |
 | [C function](ffi/README.en.md) | Use a registered `hypot` to compute a right triangle’s hypotenuse |
 | [Repolarium](repolarium/README.en.md) | Read the Git branch and change count of each registered repository |

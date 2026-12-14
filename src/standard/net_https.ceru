@@ -1,0 +1,13 @@
+import "std:net::tcp" as tcp;
+
+pub type Response {
+    status: tcp::Status,
+    code: u64,
+    transferred: u64,
+    complete: bool,
+    bytes: [u8],
+}
+
+pub fn get(name: string, max: u64) -> Response {
+    return __cerune_https_get(name, max);
+}

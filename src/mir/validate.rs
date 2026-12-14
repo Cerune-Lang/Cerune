@@ -401,7 +401,12 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             use crate::runtime::net::Operation as Tcp;
             match (operation, arguments.as_slice()) {
                 (
-                    Tcp::Connect | Tcp::Disconnect | Tcp::Listen | Tcp::Accept | Tcp::CloseListener,
+                    Tcp::Connect
+                    | Tcp::ConnectTls
+                    | Tcp::Disconnect
+                    | Tcp::Listen
+                    | Tcp::Accept
+                    | Tcp::CloseListener,
                     [name],
                 ) => same(ty(*name)?, &T::String)?,
                 (Tcp::Send, [name, bytes]) => {
@@ -413,7 +418,7 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
                         },
                     )?;
                 }
-                (Tcp::Receive | Tcp::ReceiveExact, [name, n]) => {
+                (Tcp::Receive | Tcp::ReceiveExact | Tcp::HttpsGet, [name, n]) => {
                     same(ty(*name)?, &T::String)?;
                     same(ty(*n)?, &T::Integer(IntegerType::U64))?;
                 }

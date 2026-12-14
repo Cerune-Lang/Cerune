@@ -10,6 +10,10 @@ use std::{
 #[path = "tcp_client/tasks.rs"]
 mod tasks;
 
+#[cfg(feature = "tls")]
+#[path = "tcp_client/tls.rs"]
+mod tls;
+
 const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/network/echo.ceru");
 
 #[test]

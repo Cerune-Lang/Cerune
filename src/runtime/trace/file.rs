@@ -168,6 +168,8 @@ enum Kind<S> {
     },
     Tcp {
         operation: S,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        http_code: Option<u16>,
         endpoint: Option<usize>,
         requested: u64,
         transferred: u64,
@@ -203,11 +205,19 @@ impl crate::runtime::net::Report {
         positioned(
             Kind::Tcp {
                 operation: self.operation.name(),
+                http_code: self.http_code,
                 endpoint: self.endpoint,
                 requested: self.requested,
                 transferred: self.transferred,
                 eof: self.eof,
-                status: crate::runtime::net::language::status(self.failure),
+                status: match self.failure {
+                    Some(crate::runtime::net::Failure::TlsCertificate) => "TlsCertificate",
+                    Some(crate::runtime::net::Failure::TlsProtocol) => "TlsProtocol",
+                    Some(crate::runtime::net::Failure::TlsTruncated) => "TlsTruncated",
+                    Some(crate::runtime::net::Failure::HttpProtocol) => "HttpProtocol",
+                    Some(crate::runtime::net::Failure::HttpTruncated) => "HttpTruncated",
+                    other => crate::runtime::net::language::status(other),
+                },
             },
             Site {
                 node: Some(self.origin.node_id),

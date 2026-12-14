@@ -322,6 +322,7 @@ fn send_retries_only_unaccepted_bytes_and_preserves_progress_on_error() {
         requested: 5,
         transferred: 0,
         eof: false,
+        http_code: None,
         failure: None,
     };
     let mut calls = vec![];
@@ -396,4 +397,76 @@ fn listener_permissions_and_socket_lifetimes_follow_each_operation() {
     assert_eq!(run(Request::Disconnect), None);
     assert_eq!(run(Request::Accept), Some(Failure::NotConnected));
     assert_eq!(net.last_report().unwrap().origin, origin(9));
+}
+
+#[cfg(feature = "tls")]
+#[test]
+fn secure_registrations_require_explicit_protocol_authority_and_limits() {
+    use serde_json::json;
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let client = endpoint(&listener);
+    let mut cfg = json!({"schema":"cerune-tcp-config-v3","endpoints":[client],"listeners":[],
+        "tls":[{"name":"probe","address":addr,"server_name":"localhost","timeout_ms":100,"receive_bytes":16}],
+        "https":[{"name":"app","address":addr,"server_name":"localhost","path":"/checks","timeout_ms":100,"send_bytes":256,"receive_bytes":16}]});
+    let network = |v: &serde_json::Value| Network::from_config(&serde_json::to_vec(v).unwrap());
+    let mut net = network(&cfg).unwrap();
+    for (name, req) in [
+        ("probe", Request::Connect),
+        ("echo", Request::ConnectTls),
+        ("echo", Request::HttpsGet(1)),
+        ("app", Request::Connect),
+        ("app", Request::ConnectTls),
+        ("probe", Request::HttpsGet(1)),
+        ("probe", Request::Send(b"forbidden")),
+    ] {
+        assert_eq!(
+            net.execute(name, req, origin(7)).report.failure,
+            Some(Failure::PermissionDenied)
+        );
+    }
+    assert_eq!(
+        net.execute("app", Request::HttpsGet(17), origin(8))
+            .report
+            .failure,
+        Some(Failure::ByteLimit)
+    );
+    let mut net = net.restrict_roles(&Default::default(), &["probe".into(), "app".into()].into());
+    assert_eq!(
+        net.execute("probe", Request::ConnectTls, origin(9))
+            .report
+            .failure,
+        Some(Failure::Unregistered)
+    );
+    assert_eq!(
+        net.execute("app", Request::HttpsGet(1), origin(10))
+            .report
+            .failure,
+        Some(Failure::Unregistered)
+    );
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    for (key, value) in [
+        ("path", "//other.invalid"),
+        ("path", "bad"),
+        ("path", "/x#token"),
+        ("path", "/a\r\nCookie: credential"),
+        ("server_name", "credential@localhost"),
+        ("server_name", "localhost\r\n"),
+        ("name", "probe"),
+        ("cookie", "credential"),
+        ("ca_pem", "-----BEGIN PRIVATE KEY-----credential"),
+    ] {
+        let mut bad = cfg.clone();
+        bad["https"][0][key] = json!(value);
+        let Err(message) = network(&bad) else {
+            panic!("invalid {key} accepted");
+        };
+        assert!(!message.contains("credential"));
+    }
+    cfg["https"][0]["send_bytes"] = json!(1);
+    assert!(network(&cfg).is_err());
 }

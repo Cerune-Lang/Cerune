@@ -1299,6 +1299,7 @@ fn execute_until_event(
                 use crate::runtime::net::{Operation, language};
                 let n = match operation {
                     Operation::Connect
+                    | Operation::ConnectTls
                     | Operation::Disconnect
                     | Operation::Listen
                     | Operation::Accept

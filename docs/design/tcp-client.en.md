@@ -1,6 +1,6 @@
 # A TCP client for registered endpoints
 
-[日本語](tcp-client.ja.md)
+[日本語](tcp-client.ja.md) · [TLS clients and HTTPS GET](secure-clients.en.md)
 
 The operator assigns an IP address and port to each name. For example, registering `echo` as `127.0.0.1:7000` lets the program connect to that peer by name. Each registration specifies permission and a per-call byte limit for each direction, plus a timeout. Registering a peer or inspecting a report performs no socket I/O.
 

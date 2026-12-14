@@ -48,9 +48,9 @@ impl From<super::Report> for ResultV1 {
         let status = language::status_code(r.failure);
         Self {
             status: status as u64,
-            requested: r.requested,
+            requested: r.result_count(),
             transferred: r.transferred,
-            eof: r.eof.into(),
+            eof: r.result_flag().into(),
         }
     }
 }
@@ -212,6 +212,8 @@ unsafe extern "C" fn cerune_tcp_v1_execute(
         Operation::Accept if count == 0 => Request::Accept,
         Operation::CloseListener if count == 0 => Request::CloseListener,
         Operation::Connect if count == 0 => Request::Connect,
+        Operation::ConnectTls if count == 0 => Request::ConnectTls,
+        Operation::HttpsGet => Request::HttpsGet(count),
         Operation::Disconnect if count == 0 => Request::Disconnect,
         Operation::Receive => Request::Receive(count),
         Operation::ReceiveExact => Request::ReceiveExact(count),

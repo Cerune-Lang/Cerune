@@ -28,7 +28,7 @@
 | [作品ギャラリー](gallery/README.md) | 再帰で花を描き、粒子の流れを動かし、光線から PNG を作る |
 | [io_protocol](io_protocol/README.md) | 出力と評価順、明示flush、入力値での操作分岐。EOF・空行・失敗を区別（標準入力は未使用） |
 | [ir_stages](ir_stages/README.md) | 短絡・loop・関数呼出しを実行し、HIR→MIR→LIR→Nativeの変換とtarget別ABIを観測 |
-| [network](network/README.md) | 名前で登録したTCPサーバーと挨拶を交わし、4バイトの返信と途中のEOFを読む |
+| [network](network/README.md) | TCP の送受信と EOF、TLS 接続、HTTPS GET の応答コードと本文サイズを確認 |
 | [process_execution](process_execution/README.md) | 明示登録した子を呼び、出力・終了・失敗を値として受け取って継続 |
 | [C 関数](ffi/README.md) | 登録した `hypot` で直角三角形の斜辺を求める |
 | [Repolarium](repolarium/README.md) | Git のブランチ名と変更件数を登録先ごとに表示 |
