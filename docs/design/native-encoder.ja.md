@@ -29,6 +29,20 @@ Rust から `build_program_with_register_reuse` を選ぶと、検査済みの L
 
 `NativeProgram::reused_loads()` は既定時に `None`、規則を選ぶと再利用の記録を返します。記録にはスタック位置、レジスタ、書込みと読込みの出自番号があります。`origins()` で元の命令とソース位置をたどれます。省いた読込みの目印は機械語の長さが0バイトです。
 
+### 元の命令列と並べる
+
+```sh
+cerune observe experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers -o register-steps
+cerune emit-asm experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers --annotate-origins -o reuse.s
+cerune emit-obj experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers -o reuse.o
+```
+
+1. `register-steps/program.origins.s` と `program.reused.origins.s` を開きます。両方とも同じ LIR を使います。
+2. `program.reused.json` の `reused_loads` で、レジスタ名、使用するビット数、スタック位置を確認します。`store` と `load` のそれぞれに、関数内の LIR 命令番号、対応する MIR 命令とソース位置が入ります。生成した命令など、出自が無い箇所の値は `null` です。
+3. `--ssa` と組み合わせた場合は `program.ssa.origins.s` が比較元です。たとえば `--ssa --pass ssa-licm-v1` も指定すると、`program.hoisted.origins.s` が比較元になります。
+
+`emit-asm` と `emit-obj` では `--with-trace` も選べます。`build native` では従来の命令選択を使います。
+
 ### 実測方法
 
 [整数と実数の加算](../../experiments/timing/registers.ceru)を1,000万回繰り返します。[生成用の例](../../experiments/timing/registers.rs)は新しいディレクトリに `source.lir`、両版の `.s` と `.o`、再利用の一覧 `reused.txt` を保存します。[計測用スクリプト](../../experiments/timing/registers.py)には自分で生成したファイルを渡してください。Windows ではターゲットを `x86_64-pc-windows-msvc`、Clang を `clang.exe` に替えます。

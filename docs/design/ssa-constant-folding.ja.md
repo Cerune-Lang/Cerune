@@ -28,7 +28,7 @@ cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-cons
 | --- | --- | --- |
 | 8種類の整数型と bool の定数 | 型と値 | 元の定数 |
 | 既知の値のコピー | コピー元の番号、型と値 | 元のコピー |
-| 整数の加減乗算と6種類の比較、bool の等値・非等値比較 | 両辺が表にあり計算が成功した場合の結果 | 成功なら定数、それ以外は元の演算 |
+| 整数の加減乗算（通常と明示した wrapping）、6種類の比較、bool の等値・非等値比較 | 両辺が表にあり計算が成功した場合の結果 | 成功なら定数、それ以外は元の演算 |
 | 引数、他のブロックから来た値、その他の操作 | 未知 | 元の命令 |
 
 算術には実行器と同じ `runtime::value::binary` を使います。[constant_overflow.ceru](../../examples/runtime_failures/constant_overflow.ceru) の `limit + 1` は u8 の範囲を超えるため、加算を残します。実行すると 7 を出力し、その式で `integer-overflow` が発生します。型や参照先が壊れた SSA は変換前後の検査で拒否します。

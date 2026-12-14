@@ -1,3 +1,4 @@
+mod bindings;
 mod limits;
 pub use limits::{MAX_EXPRESSION_DEPTH, MAX_SYNTAX_NESTING};
 
@@ -50,7 +51,7 @@ pub fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
 /// Source spelling of a binding; not part of its execution semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BindingSyntax {
-    /// Starts at the optional let, mut, or binding name, including for headers.
+    /// Starts at the optional let, mut, binding name or variant path.
     pub start: Span,
     pub let_span: Option<Span>,
 }
@@ -282,6 +283,76 @@ impl Parser {
             span: self.span(start, end),
         })
     }
+    fn parse_variant_path(&mut self) -> ParseResult<(String, Span, Vec<TypeRef>)> {
+        let (mut variant, mut variant_span) = self.expect_path()?;
+        let mut type_arguments = Vec::new();
+        if matches!(self.peek().kind, TokenKind::ColonColon) {
+            self.advance();
+            type_arguments = self.parse_type_arguments()?;
+            (variant, variant_span) = self.variant_suffix(variant, variant_span)?;
+        }
+        Ok((variant, variant_span, type_arguments))
+    }
+
+    fn parse_pattern(&mut self) -> ParseResult<crate::ast::MatchArm> {
+        let (variant, variant_span, type_arguments) = self.parse_variant_path()?;
+        let opening = self.expect_simple(TokenKind::LeftBrace)?;
+        self.syntax.inline_braces.push(opening);
+        let mut fields = Vec::new();
+        while !matches!(self.peek().kind, TokenKind::RightBrace) {
+            let (name, name_span) = self.expect_identifier()?;
+            self.expect_simple(TokenKind::Colon)?;
+            let (binding, binding_span) = self.expect_identifier()?;
+            fields.push(crate::ast::PatternField {
+                name,
+                name_span,
+                binding,
+                binding_span,
+            });
+            if !matches!(self.peek().kind, TokenKind::Comma) {
+                break;
+            }
+            self.advance();
+        }
+        let closing = self.expect_simple(TokenKind::RightBrace)?;
+
+        Ok(crate::ast::MatchArm {
+            variant,
+            variant_span,
+            fields,
+            type_arguments,
+            guard: None,
+            result: None,
+            body: Vec::new(),
+            span: self.span(variant_span.start(), closing.end()),
+        })
+    }
+
+    fn parse_binding_else(&mut self) -> ParseResult<Stmt> {
+        let start = self.binding_start();
+        if self.block_nesting == 0 {
+            return Err(Diagnostic::new(
+                "binding-else requires an enclosing block",
+                self.peek().span,
+            ));
+        }
+        let arm = Box::new(self.parse_pattern()?);
+        self.expect_simple(TokenKind::Equal)?;
+        let value = self.parse_expression()?;
+        let else_span = self.expect_simple(TokenKind::Else)?;
+        let (otherwise, _) = self.parse_block()?;
+        let end = self.expect_simple(TokenKind::Semicolon)?;
+        Ok(Stmt {
+            kind: StmtKind::BindingElse {
+                value,
+                arm,
+                otherwise,
+                else_span,
+            },
+            span: self.span(start, end.end()),
+        })
+    }
+
     fn parse_match_parts(
         &mut self,
         expression: bool,
@@ -291,32 +362,7 @@ impl Parser {
         self.expect_simple(TokenKind::LeftBrace)?;
         let mut arms = Vec::new();
         while !matches!(self.peek().kind, TokenKind::RightBrace) {
-            let (mut variant, mut variant_span) = self.expect_path()?;
-            let mut type_arguments = Vec::new();
-            if matches!(self.peek().kind, TokenKind::ColonColon) {
-                self.advance();
-                type_arguments = self.parse_type_arguments()?;
-                (variant, variant_span) = self.variant_suffix(variant, variant_span)?;
-            }
-            let opening = self.expect_simple(TokenKind::LeftBrace)?;
-            self.syntax.inline_braces.push(opening);
-            let mut fields = Vec::new();
-            while !matches!(self.peek().kind, TokenKind::RightBrace) {
-                let (name, name_span) = self.expect_identifier()?;
-                self.expect_simple(TokenKind::Colon)?;
-                let (binding, binding_span) = self.expect_identifier()?;
-                fields.push(crate::ast::PatternField {
-                    name,
-                    name_span,
-                    binding,
-                    binding_span,
-                });
-                if !matches!(self.peek().kind, TokenKind::Comma) {
-                    break;
-                }
-                self.advance();
-            }
-            self.expect_simple(TokenKind::RightBrace)?;
+            let mut arm = self.parse_pattern()?;
             let guard = if matches!(self.peek().kind, TokenKind::If) {
                 self.advance();
                 Some(self.parse_expression()?)
@@ -329,19 +375,15 @@ impl Parser {
                 let end = value.span.end();
                 (Vec::new(), Some(Box::new(value)), end)
             } else {
-                let (body, end) = self.parse_block()?;
+                let (body, end) =
+                    self.parse_block_with(arm.fields.iter().map(|f| f.binding.as_str()))?;
                 (body, None, end)
             };
-            arms.push(crate::ast::MatchArm {
-                guard,
-                result,
-                variant,
-                variant_span,
-                type_arguments,
-                fields,
-                body,
-                span: self.span(variant_span.start(), end),
-            });
+            arm.guard = guard;
+            arm.result = result;
+            arm.body = body;
+            arm.span = self.span(arm.variant_span.start(), end);
+            arms.push(arm);
             if !matches!(self.peek().kind, TokenKind::Comma) {
                 break;
             }
@@ -514,7 +556,7 @@ impl Parser {
             }
             (vec![], self.expect_simple(TokenKind::Semicolon)?.end())
         } else {
-            self.parse_block()?
+            self.parse_block_with(parameters.iter().map(|p| p.name.as_str()))?
         };
 
         Ok(FunctionDefinition {
@@ -683,6 +725,9 @@ impl Parser {
 
     fn parse_statement(&mut self) -> ParseResult<Stmt> {
         if self.has_let_prefix() {
+            if matches!(self.peek_n(2).kind, TokenKind::ColonColon) {
+                return self.parse_binding_else();
+            }
             return self.parse_binding();
         }
         match &self.peek().kind {
@@ -690,7 +735,16 @@ impl Parser {
             TokenKind::Mut => self.parse_binding(),
             TokenKind::Identifier(_) => match &self.peek_next().kind {
                 TokenKind::Colon => self.parse_binding(),
-                TokenKind::ColonColon => self.parse_call_statement(),
+                TokenKind::ColonColon => {
+                    // A qualified name may introduce a call or a variant pattern.
+                    if self.type_lookahead(|p| {
+                        p.parse_variant_path().is_ok() && p.peek().kind == TokenKind::LeftBrace
+                    }) {
+                        self.parse_binding_else()
+                    } else {
+                        self.parse_call_statement()
+                    }
+                }
                 TokenKind::Equal | TokenKind::LeftBracket => self.parse_assignment(),
                 TokenKind::LeftParen => self.parse_call_statement(),
                 TokenKind::Dot => Err(Diagnostic::new(
@@ -1294,7 +1348,12 @@ impl Parser {
         };
         let close = self.expect_simple(TokenKind::RightParen)?;
         let header_span = self.span(start, close.end());
-        let (body, end) = self.parse_block()?;
+        let (body, end) = self.parse_block_with(
+            index
+                .iter()
+                .chain(std::iter::once(&element))
+                .map(|b| b.name.as_str()),
+        )?;
         Ok(Stmt {
             kind: StmtKind::ForEach {
                 index,
@@ -1319,10 +1378,19 @@ impl Parser {
     }
 
     fn parse_block(&mut self) -> ParseResult<(Vec<Stmt>, usize)> {
+        self.parse_block_with(std::iter::empty())
+    }
+
+    fn parse_block_with<'b>(
+        &mut self,
+        bound: impl Iterator<Item = &'b str>,
+    ) -> ParseResult<(Vec<Stmt>, usize)> {
         self.block_nesting += 1;
         let result = self.parse_block_inner();
         self.block_nesting -= 1;
-        result
+        let (mut body, end) = result?;
+        bindings::prepare(&mut body, bound)?;
+        Ok((body, end))
     }
 
     fn parse_block_inner(&mut self) -> ParseResult<(Vec<Stmt>, usize)> {
@@ -1734,19 +1802,27 @@ impl Parser {
         if !matches!(&self.peek().kind, TokenKind::Less) {
             return false;
         }
+        self.type_lookahead(|p| {
+            p.advance();
+            p.parse_type_ref().is_ok()
+                && p.peek().kind == TokenKind::Greater
+                && p.peek_next().kind == TokenKind::LeftParen
+        })
+    }
+
+    // Reading a nested type may split >> or >= into two tokens. Restore the
+    // input and angle metadata before parsing the chosen form for real.
+    fn type_lookahead(&mut self, check: impl FnOnce(&mut Self) -> bool) -> bool {
         let saved = self.current;
         let angles = self.syntax.type_angles.len();
         self.lookahead_splits = Some(Vec::new());
-        self.advance();
-        let is_conversion = self.parse_type_ref().is_ok()
-            && matches!(self.peek().kind, TokenKind::Greater)
-            && matches!(self.peek_next().kind, TokenKind::LeftParen);
+        let matched = check(self);
         for (index, token) in self.lookahead_splits.take().unwrap() {
             self.tokens[index] = token;
         }
         self.syntax.type_angles.truncate(angles);
         self.current = saved;
-        is_conversion
+        matched
     }
 
     fn parse_conversion(

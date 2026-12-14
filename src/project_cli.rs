@@ -77,7 +77,7 @@ pub struct Application {
 }
 
 impl Application {
-    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
+    pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
     pub fn connect(
         mut self,
         root: Option<PathBuf>,
@@ -365,6 +365,54 @@ fn graph(args: &[String], json: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(any(unix, windows))]
+fn inspect_lock(manifest: &Path, grant: &Path, mode: &str, json: bool) -> Result<(), String> {
+    if mode == "--check" {
+        let list = cerune_lang::project::read_targets(manifest)?;
+        if !list.project.lock_dependencies {
+            return Err("project lock --check requires lock-dependencies = true".into());
+        }
+        let hash = list
+            .checked_dependency_lock(manifest, grant)?
+            .ok_or("missing dependency lock")?;
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "schema": "cerune-dependency-lock-check-v1",
+                    "locked_sha256": hash,
+                })
+            );
+        } else {
+            println!("{hash}  Cerune.lock");
+        }
+        return Ok(());
+    }
+
+    let diff = cerune_lang::project::dependency_lock_diff(manifest, grant)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&diff).map_err(|e| e.to_string())?
+        );
+    } else {
+        println!("{}  Cerune.lock", diff.locked_sha256);
+        println!("{}  candidate", diff.candidate_sha256);
+        for change in diff.changes {
+            print!("{} {} {:?}", change.action, change.section, change.key);
+            if change.old_version != change.new_version {
+                print!(
+                    "  {:?} -> {:?}",
+                    change.old_version.as_deref().unwrap_or("-"),
+                    change.new_version.as_deref().unwrap_or("-")
+                );
+            }
+            println!();
+        }
+    }
+    Ok(())
+}
+
 pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     let args = args
         .map(|arg| {
@@ -398,6 +446,28 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         return git_fetch::run(&args[1..]);
         #[cfg(not(any(unix, windows)))]
         return Err("project fetch requires a supported host filesystem".into());
+    }
+    if let [verb, flag, manifest, allow, grant, mode, rest @ ..] = args.as_slice()
+        && verb == "lock"
+        && matches!(mode.as_str(), "--check" | "--diff")
+    {
+        if flag != "--manifest"
+            || manifest.is_empty()
+            || allow != "--allow-read"
+            || grant.is_empty()
+            || !(rest.is_empty() || matches!(rest, [arg] if arg == "--json"))
+        {
+            return Err("usage: cerune project lock --manifest <path> --allow-read <project-directory> (--check | --diff) [--json]".into());
+        }
+        #[cfg(any(unix, windows))]
+        return inspect_lock(
+            Path::new(manifest),
+            Path::new(grant),
+            mode,
+            !rest.is_empty(),
+        );
+        #[cfg(not(any(unix, windows)))]
+        return Err("project lock requires a supported host filesystem".into());
     }
     if args.first().is_some_and(|s| s == "lock" || s == "pack") {
         const USAGE: &str = "usage: cerune project (lock | pack) --manifest <path> --allow-read <project-directory> -o <new-file>";
@@ -589,7 +659,7 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
 
 fn plan(args: &[String], json: bool) -> Result<(), String> {
     const USAGE: &str =
-        "usage: cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]";
+        "usage: cerune project plan <name> --manifest <path> [--route <route>] [--json]";
     let [name, flag, manifest, options @ ..] = args else {
         return Err(USAGE.into());
     };

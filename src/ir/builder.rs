@@ -350,6 +350,7 @@ impl<'a> Builder<'a> {
         let kind = match &statement.kind {
             ast::StmtKind::Block(_)
             | ast::StmtKind::Propagate { .. }
+            | ast::StmtKind::BindingElse { .. }
             | ast::StmtKind::Match { .. }
             | ast::StmtKind::ForEach { .. } => {
                 unreachable!("blocks and matches are expanded before building a single statement")
@@ -1314,6 +1315,7 @@ impl From<ast::BinaryOp> for BinaryOp {
             ast::BinaryOp::BitAnd => Self::BitAnd,
             ast::BinaryOp::BitOr => Self::BitOr,
             ast::BinaryOp::BitXor => Self::BitXor,
+            ast::BinaryOp::Wrapping(op) => Self::Wrapping(op),
             ast::BinaryOp::ShiftLeft => Self::ShiftLeft,
             ast::BinaryOp::ShiftRight => Self::ShiftRight,
             ast::BinaryOp::Equal => Self::Equal,

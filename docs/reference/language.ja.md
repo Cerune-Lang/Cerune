@@ -6,7 +6,7 @@
 
 ## 文法
 
-`let`は通常の束縛・for初期化・配列反復の各束縛で省略できます。`let mut total: infer = 0;`と`mut total: infer = 0;`は同じ意味です。`:`は必須で、定数・引数・フィールド・for更新節にはletを付けません。予約語ではなく、束縛位置で次が識別子または`mut`の場合だけ接頭辞として扱います。既存の`let: i64 = 1;`等の識別子は維持します。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
+`let`は通常の束縛・for初期化・配列反復の各束縛と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;`と`mut total: infer = 0;`は同じ意味です。変数名の後には `:` を書きます。定数・引数・フィールド・for更新節はそれぞれの文法に従います。束縛位置の `let` は、次が識別子または `mut` のときに接頭辞として働きます。既存の`let: i64 = 1;`等の識別子は維持します。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
 
 ```text
 program     := import_declaration* item* EOF
@@ -82,7 +82,9 @@ for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec ",")?
     "let"? "mut"? IDENT ":" type_spec "in" (expression | borrowed_slice) ")" block
 
-block       := "{" statement* "}"
+block       := "{" (statement | binding_else)* "}"
+
+binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else" block ";"
 
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
@@ -446,6 +448,14 @@ print(values[1]); // 7
 ## 直和型とmatch
 
 `n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)
+
+ブロック内で `binding-else` を使うと、指定した種類の値からフィールドを取り出せます。たとえば `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` は、数値を読めた行に限って後続の文で `n` を使えます。先頭の `let` は任意です。種類が違うときは `else` の全経路で `return`、ループ内では `break` や `continue` で抜けます。[実行例と分岐の記録](../design/error-handling.ja.md)
+
+| 書き方 | 読み方 |
+| --- | --- |
+| `n: = expr;` | 新しい名前に値を束縛し、右辺から型を決める |
+| `E::A { x: n } = expr else { return; };` | パターンに一致したらフィールド `x` を新しい名前 `n` に束縛する。型はフィールドの宣言から決まる |
+| `n = expr;`、`items[i] = expr;` | 既存の変数や配列要素を更新する |
 
 `enum Lookup { Found { text: string }, Missing }`は、値を持つ選択肢と値を持たない選択肢を定義します。構築は`Lookup::Found { text: "空" }`、`Lookup::Missing {}`です。型は名前で区別し、変数・引数・戻り値・配列・構造体・定数に使えます。
 
@@ -957,6 +967,27 @@ x: f32 = 0.1 + 0.2;
 この決定はCerune IRに記録され、各バックエンドで繰り返し計算されることはありません。
 
 比較演算でも左右のオペランドは同じ型である必要があります。比較する値の型と、結果の`bool`はCerune IRで別々に観測できます。
+
+## 指定したビット幅で計算する
+
+レジスタやハッシュの計算では、結果の下位 N ビットを次の計算に使うことがあります。関数の形で書く次の3つの演算を使います。両方の引数と結果は同じ整数型です。
+
+| 式 | 結果 | 計算 |
+| --- | --- | --- |
+| `wrapping_add(255u8, 1u8)` | `0` | 256 の下位8ビット |
+| `wrapping_sub(0u8, 1u8)` | `255` | −1 の下位8ビット |
+| `wrapping_mul(100i8, 2i8)` | `-56` | 200 の下位8ビットを符号付きで読む |
+
+```text
+255u8 + 1u8                → integer-overflow
+wrapping_add(255u8, 1u8)   → 1 00000000 → 00000000 → 0u8
+```
+
+N は型のビット数です。計算結果を 2 の N 乗で割った余りを 0 以上にそろえ、符号付きなら2の補数として読みます。引数を左から1回ずつ評価した後にこの規則を適用します。`wrapping_mul(255u8 + 1u8, 0u8)` は最初の引数の `+` で停止します。
+
+`const LAST: u8 = wrapping_sub(0, 1);` でも同じ結果になります。同じモジュールに同名の関数宣言があれば、その関数を呼びます。元の演算名は `emit-ir` と `emit-bytecode` に残ります。定数畳み込みで値に置き換えた式は[変換記録](../design/ssa-constant-folding.ja.md)から追えます。
+
+[レジスタとハッシュの例](../../examples/wrapping.ceru)では `u32` の加算結果が左の引数より小さくなると繰上がりが起きたと分かります。続いて各バイトを処理するたびに積の下位32ビットを残して、文字列 `hello` のハッシュを求めます。
 
 ## 剰余とビット演算
 

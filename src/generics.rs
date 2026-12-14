@@ -328,6 +328,41 @@ struct Pending<T> {
     substitutions: HashMap<String, Argument>,
     trace: Vec<(String, Span)>,
 }
+/// Resolve only unqualified calls with no local definition. Module resolution
+/// runs before renaming functions, and inline programs enter at expansion.
+pub(crate) fn resolve_wrapping(
+    expr: &mut Expr,
+    declared: impl FnOnce(&str) -> bool,
+) -> Result<(), Diagnostic> {
+    let ExprKind::Call {
+        name, arguments, ..
+    } = &mut expr.kind
+    else {
+        return Ok(());
+    };
+    let Some(op) = crate::types::WrappingOp::from_name(name) else {
+        return Ok(());
+    };
+    if declared(name) {
+        return Ok(());
+    }
+    let [left, right]: [Expr; 2] =
+        std::mem::take(arguments)
+            .try_into()
+            .map_err(|args: Vec<Expr>| {
+                Diagnostic::new(
+                    format!("{name} expects 2 arguments, found {}", args.len()),
+                    expr.span,
+                )
+            })?;
+    expr.kind = ExprKind::Binary {
+        op: BinaryOp::Wrapping(op),
+        left: Box::new(left),
+        right: Box::new(right),
+    };
+    Ok(())
+}
+
 struct Expander<'a> {
     callables: callable::Callables,
     functions: HashMap<&'a str, &'a FunctionDefinition>,
@@ -655,6 +690,24 @@ impl Expander<'_> {
         self.evidence.scopes.pop();
         Ok(())
     }
+    fn match_arm(&mut self, arm: &mut MatchArm) -> Result<(), Diagnostic> {
+        self.variant(&mut arm.variant, &mut arm.type_arguments, arm.variant_span)?;
+        self.evidence.scopes.push(HashMap::new());
+        for field in &arm.fields {
+            self.binding(&field.binding, field.binding_span)?;
+            self.evidence.bind(&field.binding, None);
+        }
+        if let Some(guard) = &mut arm.guard {
+            self.expr(guard)?;
+        }
+        if let Some(result) = &mut arm.result {
+            self.expr(result)?;
+        }
+        self.statements(&mut arm.body)?;
+        self.evidence.scopes.pop();
+        Ok(())
+    }
+
     fn statement(&mut self, statement: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut statement.kind {
             StmtKind::Propagate { operator, .. } => {
@@ -751,27 +804,25 @@ impl Expander<'_> {
             StmtKind::Match { value, arms } => {
                 self.expr(value)?;
                 for arm in arms {
-                    self.variant(&mut arm.variant, &mut arm.type_arguments, arm.variant_span)?;
-                    self.evidence.scopes.push(HashMap::new());
-                    for field in &arm.fields {
-                        self.binding(&field.binding, field.binding_span)?;
-                        self.evidence.bind(&field.binding, None);
-                    }
-                    if let Some(guard) = &mut arm.guard {
-                        self.expr(guard)?;
-                    }
-                    if let Some(result) = &mut arm.result {
-                        self.expr(result)?;
-                    }
-                    self.statements(&mut arm.body)?;
-                    self.evidence.scopes.pop();
+                    self.match_arm(arm)?;
                 }
+            }
+            StmtKind::BindingElse {
+                value,
+                arm,
+                otherwise,
+                ..
+            } => {
+                self.expr(value)?;
+                self.match_arm(arm)?;
+                self.statements(otherwise)?;
             }
             StmtKind::Flush | StmtKind::Break | StmtKind::Continue => {}
         }
         Ok(())
     }
     fn expr(&mut self, expr: &mut Expr) -> Result<(), Diagnostic> {
+        resolve_wrapping(expr, |name| self.functions.contains_key(name))?;
         match &mut expr.kind {
             ExprKind::FunctionRef { name, name_span } => {
                 expr.kind = self.callables.reference(

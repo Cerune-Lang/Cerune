@@ -1,0 +1,26 @@
+import "std:env" as env;
+import "std:time" as time;
+
+fn total(count: i64, flags: i64) -> i64 {
+    mut sum: i64 = 0;
+    for (mut i: i64 = 0; i < count; i = i + 1) {
+        sum = sum + (i + (flags & 7));
+    }
+    return sum;
+}
+
+fn main() -> void {
+    print("sum");
+    start: = time::monotonic_ns();
+    value: = total(100, 14);
+    finish: = time::monotonic_ns();
+    print(value);
+    match env::arg(0) {
+        env::Argument::Value { text: option } => {
+            if option == "elapsed" {
+                print(finish - start);
+            }
+        },
+        env::Argument::Missing {} => {},
+    }
+}

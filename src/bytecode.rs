@@ -253,6 +253,7 @@ pub enum InstructionKind {
     BitAnd(IntegerType),
     BitOr(IntegerType),
     BitXor(IntegerType),
+    Wrapping(crate::types::WrappingOp, IntegerType),
     ShiftLeft(IntegerType),
     ShiftRight(IntegerType),
     BitNot(IntegerType),
@@ -1396,6 +1397,12 @@ impl Compiler {
                         };
                         InstructionKind::BitOr(ty)
                     }
+                    BinaryOp::Wrapping(op) => {
+                        let ir::Type::Integer(ty) = expr.ty else {
+                            unreachable!()
+                        };
+                        InstructionKind::Wrapping(op, ty)
+                    }
                     BinaryOp::BitXor => {
                         let ir::Type::Integer(ty) = expr.ty else {
                             unreachable!()
@@ -1865,6 +1872,9 @@ fn format_instruction(
         }
         InstructionKind::BitOr(ty) => {
             writeln!(output, "bit_or.{}", ty.name()).unwrap();
+        }
+        InstructionKind::Wrapping(op, ty) => {
+            writeln!(output, "{}.{}", op.name(), ty.name()).unwrap();
         }
         InstructionKind::BitXor(ty) => {
             writeln!(output, "bit_xor.{}", ty.name()).unwrap();

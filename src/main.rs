@@ -3,8 +3,10 @@ mod compute_cli;
 mod db_cli;
 mod file_cli;
 mod format_cli;
+mod image_cli;
 mod installation;
 mod native_build;
+mod native_registers;
 mod native_release;
 mod observation_bundle;
 mod process_cli;
@@ -104,6 +106,15 @@ fn run() -> Result<(), String> {
         return project_cli::run(args);
     };
     let (compiler_args, user_args) = program_arguments::split(&command, args)?;
+    if command == "run-image" {
+        return image_cli::run(compiler_args);
+    }
+    if command == "build"
+        && project_build.is_none()
+        && matches!(compiler_args.first().map(String::as_str), Some("ir" | "vm"))
+    {
+        return image_cli::build(compiler_args);
+    }
     let (compiler_args, trace_config) =
         if matches!(command.as_str(), "run" | "run-ir" | "run-mir" | "run-vm") {
             trace_cli::parse(compiler_args)?
@@ -160,6 +171,7 @@ fn run() -> Result<(), String> {
             let input = required_path(args.next(), "missing input file")?;
             let (rest, ssa) = parse_ssa_option(args.collect())?;
             let (rest, lir) = parse_flag(rest, "--lir")?;
+            let (rest, reuse) = parse_flag(rest, "--reuse-registers")?;
             let (output, target, _) = parse_native_options(&rest, "observe", "observation/")?;
             let output = output.ok_or("observe requires -o <new-directory>")?;
             let target = target.ok_or("observe requires an explicit --target")?;
@@ -167,7 +179,18 @@ fn run() -> Result<(), String> {
                 .ok_or("unsupported observation target; expected x86_64-unknown-linux-gnu or x86_64-pc-windows-msvc")?;
             let source = read_source(&input)?;
             let hir = ir_for(&source, string_heap_limit, array_heap_limit)?;
-            observation_bundle::save(&source, &hir, target, &output, ssa, lir, call_depth_limit)
+            observation_bundle::save(
+                &source,
+                &hir,
+                target,
+                &output,
+                observation_bundle::Options {
+                    mode: ssa,
+                    lir,
+                    reuse,
+                    call_depth_limit,
+                },
+            )
         }
 
         // Cerune IR 生成
@@ -405,6 +428,7 @@ fn run() -> Result<(), String> {
 
             let (rest, ssa) = parse_ssa_option(rest)?;
             let (rest, trace) = parse_flag(rest, "--with-trace")?;
+            let (rest, reuse) = parse_flag(rest, "--reuse-registers")?;
             let (output, target, annotate_origins) = parse_native_options(&rest, "emit-asm", "s")?;
             let target = match target.as_deref() {
                 None => cerune_lang::codegen::x86_64::Target::X86_64PcWindowsMsvc,
@@ -423,12 +447,7 @@ fn run() -> Result<(), String> {
                     call_depth_limit,
                 )
                 .and_then(|lir| {
-                    cerune_lang::codegen::x86_64::build_program_for_execution(
-                        &lir,
-                        annotate_origins,
-                        trace,
-                    )?
-                    .render_asm()
+                    native_registers::select(&lir, annotate_origins, trace, reuse)?.render_asm()
                 }),
                 &source,
             )?;
@@ -442,6 +461,7 @@ fn run() -> Result<(), String> {
             let rest: Vec<String> = args.collect();
             let (rest, ssa) = parse_ssa_option(rest)?;
             let (rest, trace) = parse_flag(rest, "--with-trace")?;
+            let (rest, reuse) = parse_flag(rest, "--reuse-registers")?;
             let (output, target, origins) = parse_native_options(&rest, "emit-obj", "o")?;
             let output = output.ok_or("emit-obj requires -o <output.o>")?;
             let target = target.ok_or("emit-obj requires an explicit --target")?;
@@ -458,11 +478,9 @@ fn run() -> Result<(), String> {
                     call_depth_limit,
                 )
                 .and_then(|lir| {
-                    Ok(cerune_lang::codegen::x86_64::build_program_for_execution(
-                        &lir, origins, trace,
-                    )?
-                    .assemble()?
-                    .object)
+                    Ok(native_registers::select(&lir, origins, trace, reuse)?
+                        .assemble()?
+                        .object)
                 }),
                 &source,
             )?;
@@ -506,20 +524,11 @@ fn run() -> Result<(), String> {
                 None => Entry::File(required_path(args.next(), "missing input file")?),
             };
             let rest: Vec<_> = args.collect();
-            let mut mode = SsaMode::Plain;
             let (rest, route) = match &entry {
                 Entry::Project(app) => (rest, app.route),
                 Entry::File(_) if command == "run-mir" => {
                     let (rest, ssa) = parse_ssa_option(rest)?;
-                    mode = ssa;
-                    (
-                        rest,
-                        if ssa.enabled() {
-                            Route::Ssa
-                        } else {
-                            Route::Mir
-                        },
-                    )
+                    (rest, Route::Mir(ssa))
                 }
                 Entry::File(_) if command == "run-vm" => (rest, Route::Vm),
                 Entry::File(_) => (rest, Route::Hir),
@@ -634,12 +643,12 @@ fn run() -> Result<(), String> {
                 network: network.as_mut(),
             };
             let trace;
-            let mut result = if matches!(route, Route::Mir | Route::Ssa) {
+            let mut result = if let Route::Mir(mode) = route {
                 let mir = render_compilation_result(
                     cerune_lang::mir::lower(&ir).map_err(|e| e.diagnostic()),
                     &source,
                 )?;
-                if route == Route::Ssa {
+                if mode.enabled() {
                     let ssa = mode.select(ssa_for(&mir, &source)?, &source)?;
                     let (outcome, recorded) = cerune_lang::ssa_executor::run_with_resources(
                         &ssa,
@@ -976,7 +985,7 @@ fn parse_native_options(
             }
             _ => {
                 return Err(if route == "observe" {
-                    "usage: cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>"
+                    "usage: cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>"
                         .to_owned()
                 } else {
                     format!(
@@ -1002,6 +1011,9 @@ fn write_or_print(output: Option<PathBuf>, content: String) -> Result<(), String
 }
 
 fn print_help() {
+    let passes = cerune_lang::mir::ssa::Pass::ALL
+        .map(|pass| pass.name())
+        .join(", ");
     println!(
         "Call depth: --call-depth-limit <1..128> (default 128; not a physical stack/memory guarantee)"
     );
@@ -1016,11 +1028,12 @@ fn print_help() {
            cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]\n\
            cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]\n\
          Source and projects:\n\
+           Routes for project plan, run, test and grants: hir (default), mir, ssa, vm, {passes}\n\
            cerune check <file>\n\
-           cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\
+           cerune project plan <name> --manifest <path> [--route <route>] [--json]\n\
            cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\
            cerune project grant <show|revoke> <name>\n\
-           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
+           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
            cerune project init <new-directory>\n\
            cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]\n\
            cerune project list --manifest <path> [--json]\n\
@@ -1035,9 +1048,12 @@ fn print_help() {
            cerune project catalog --allow-read <package-directory> -o <new-catalog> <relative-package-file>...\n\
            cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>\n\
+           cerune project lock --manifest <path> --allow-read <project-directory> (--check | --diff) [--json]\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]\n\
            cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
          Build and format:\n\
+           cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>]\n\
+           cerune run-image (ir|vm) <file> [--diagnostic-format runtime-v1] [--trace <new-file>]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\
@@ -1051,9 +1067,9 @@ fn print_help() {
            cerune emit-wat <file> [--with-trace] [-o <output.wat>]\n\
            cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]\n\
            cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]\n\
-           cerune emit-asm <file> [--with-trace] [--ssa] [--target <triple>] [--annotate-origins] [-o <output.s>]\n\
-           cerune emit-obj <file> [--with-trace] [--ssa] --target <triple> [--annotate-origins] -o <output.o>\n\
-           cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>\n\
+           cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]\n\
+           cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>\n\
+           cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>\n\
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
          Execute:\n\

@@ -14,6 +14,7 @@
 | [温度変換ライブラリ](project_library/Cerune.toml) | `degrees` を検査し、アプリ `weather` から呼び出して摂氏20度を華氏68度に換算する。 |
 | [テストする経路と順番](project/Cerune.matrix.toml) | カウンタの桁あふれを SSA と HIR で、引数 `-2` を VM で試す。 |
 | [行のバイト数と配布計画](project_line_size/Cerune.release.toml) | `line-size` に `桜\r\n` を渡し、改行を含む5バイトを数える。[計画の読み方](../docs/design/project-core.ja.md) |
+| [最適化と時計の再生](project_timing/Cerune.test.toml) | [合計を求めるアプリ](project_timing/src/main.ceru)を時刻列 `0,77` と `0` で試し、計算結果と停止位置を比べる。[手順](../docs/design/project-core.ja.md#最適化の前後で同じ時刻を読む) |
 | [recursion](recursion/README.md) | 直接・相互再帰、genericの再利用、所有値と深さ上限 |
 | [call_frames](call_frames/README.md) | 入れ子呼出し、コピーの独立性、早期return、WATの呼出し領域を観測 |
 | [host_calls](host_calls/README.md) | 外部ホスト呼出しの比較にも使う小さな数値関数と、通常のCerune実行例 |
@@ -104,7 +105,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `u32` | 0〜4294967295 | [population_statistics.ceru](population_statistics.ceru) | 30億前後の値を保持し、集計時には`i64`へ広げる |
 | `u64` | 0〜18446744073709551615 | [u64_values.ceru](u64_values.ceru), [packet_counter.ceru](packet_counter.ceru) | 最大値、最上位ビット、符号なし比較・除算、関数・配列・コピー、正確な変換 |
 
-整数の範囲外演算は折り返さず停止します。型を混ぜるときは`i64(value)`や`convert<i64>(value)`で明示変換します（[両表記の例](integer_conversions.ceru)）。型情報のない整数と配列の添字は`i64`です。ビット幅は数値範囲を表し、現在の生成先では小さい整数も64ビット領域に格納します。[u64の表現](../docs/design/u64.ja.md)も参照できます。
+通常の整数演算は範囲を超えると停止します。[wrapping.ceru](wrapping.ceru) では32ビット加算の繰上がりと、下位32ビットを使うハッシュを計算します。型を混ぜるときは`i64(value)`や`convert<i64>(value)`で明示変換します（[両表記の例](integer_conversions.ceru)）。型情報のない整数と配列の添字は`i64`です。ビット幅は数値範囲を表し、現在の生成先では小さい整数も64ビット領域に格納します。[u64の表現](../docs/design/u64.ja.md)も参照できます。
 
 ### 浮動小数点：小数と精度
 
@@ -167,6 +168,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [sum_values.ceru](sum_values.ceru) | 配列・構造体を持つ選択肢、コピー、構築順と分岐内の再代入 |
 | [option_result.ceru](modules/option_result.ceru) | 配列の先頭を `Option<T>` で返す。`Result<T, string>` に変換し、値があれば `42`、空なら `empty` を表示 |
 | [port.ceru](modules/port.ceru) | ポート番号を検査。`?` で書式の誤りを呼出し元へ返し、最後の `443` まで読み進める |
+| [total.ceru](modules/total.ceru) | 数字の行だけを合計。書式が違う行や範囲外の行を `binding-else` と `continue` で飛ばす |
 | [modules/sum_lookup.ceru](modules/sum_lookup.ceru) | 公開enumのimport・構築・網羅的な分岐 |
 | [match_values.ceru](match_values.ceru) | match式の戻り値、ガード、型引数、定数で配列長を決める |
 | [match_guards.ceru](match_guards.ceru) | 対象を一度評価、ガードの順と省略、コピーの独立性、continue・break |

@@ -1902,6 +1902,7 @@ impl From<cerune_ir::BinaryOp> for BinaryOp {
             | cerune_ir::BinaryOp::BitAnd
             | cerune_ir::BinaryOp::BitOr
             | cerune_ir::BinaryOp::BitXor
+            | cerune_ir::BinaryOp::Wrapping(_)
             | cerune_ir::BinaryOp::ShiftLeft
             | cerune_ir::BinaryOp::ShiftRight => {
                 unreachable!("integer operation uses separate lowering")
@@ -1928,6 +1929,7 @@ const fn compare_op(op: cerune_ir::BinaryOp) -> Option<CompareOp> {
         | cerune_ir::BinaryOp::BitAnd
         | cerune_ir::BinaryOp::BitOr
         | cerune_ir::BinaryOp::BitXor
+        | cerune_ir::BinaryOp::Wrapping(_)
         | cerune_ir::BinaryOp::ShiftLeft
         | cerune_ir::BinaryOp::ShiftRight => None,
         cerune_ir::BinaryOp::Equal => Some(CompareOp::Equal),

@@ -8,6 +8,12 @@ use std::{
     time::Duration,
 };
 
+fn project_routes() -> Vec<&'static str> {
+    let mut routes = vec!["hir", "mir", "ssa", "vm"];
+    routes.extend(cerune_lang::mir::ssa::Pass::ALL.map(|p| p.name()));
+    routes
+}
+
 struct Workspace(PathBuf);
 impl Workspace {
     fn new() -> Self {

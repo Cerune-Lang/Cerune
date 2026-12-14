@@ -5,6 +5,11 @@ pub fn start(request: process::Request) -> task::Ticket {
     return __cerune_process_task_start(request);
 }
 
+// Wait for this ticket. A subsequent poll takes the result once.
+pub fn wait(id: u64) -> task::State {
+    return __cerune_process_task_wait(id);
+}
+
 pub fn cancel(id: u64) -> task::State {
     return __cerune_process_task_cancel(id);
 }

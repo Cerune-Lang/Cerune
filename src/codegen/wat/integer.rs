@@ -28,6 +28,15 @@ pub(super) fn emit_support(
         IntegerBinaryOp::BitAnd => "and",
         IntegerBinaryOp::BitOr => "or",
         IntegerBinaryOp::BitXor => "xor",
+        IntegerBinaryOp::Wrapping(wrap) => {
+            let shift = 64 - ty.bit_width();
+            if shift > 0 {
+                let right = if ty.is_signed() { "shr_s" } else { "shr_u" };
+                writeln!(output,"    local.get $left\n    local.get $right\n    i64.{}\n    i64.const {shift}\n    i64.shl\n    i64.const {shift}\n    i64.{right}\n  )\n",wrap.opcode()).unwrap();
+                return;
+            }
+            wrap.opcode()
+        }
         IntegerBinaryOp::Remainder => {
             emit_if(
                 "    local.get $right\n    i64.eqz\n",

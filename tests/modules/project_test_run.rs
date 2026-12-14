@@ -165,8 +165,8 @@ fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
     );
     let math = "pub fn divide(n: i64) -> i64 {\r\n    return 7 / n;\r\n}";
     w.put("src/math.ceru", math);
-    let mut cases =
-        stop_case("all", "hir").replace("route=\"hir\"", r#"routes=["hir","mir","ssa","vm"]"#);
+    let routes = super::project_routes();
+    let mut cases = stop_case("all", "hir").replace("route=\"hir\"", &format!("routes={routes:?}"));
     for (name, from, to) in [
         ("family", "runtime-v1", "file-v1"),
         ("reason", "division-by-zero", "integer-overflow"),
@@ -187,8 +187,9 @@ fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
     let matched = &report["tests"]["all"];
     assert_eq!(matched["passed"], true);
     let runs = matched["runs"].as_array().unwrap();
-    assert_eq!(runs.len(), 4);
-    for run in runs {
+    assert_eq!(runs.len(), routes.len());
+    for (run, route) in runs.iter().zip(routes) {
+        assert_eq!(run["route"], route);
         assert_eq!(run["result"]["status"], "PASS", "{run}");
         let origin = &run["result"]["stop_origin"];
         assert!(origin["node_id"].is_u64() && origin["source_id"].is_u64());

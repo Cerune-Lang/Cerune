@@ -1,8 +1,7 @@
 use super::*;
 use serde_json::Value;
 
-pub(super) const THROUGH_COLLECTION: &str =
-    "Ok{}\nBusy{}\nPermissionDenied{}\nfalse\n0\nUnknown{}\n";
+pub(super) const THROUGH_COLLECTION: &str = "Ok{}\nBusy{}\nPermissionDenied{}\nfalse\nCancelled{}\nCancelled{}\nPermissionDenied{}\n0\nUnknown{}\nUnknown{}\n";
 
 pub(super) const SOURCE: &str = r#"
 import "std:task" as task;
@@ -15,6 +14,9 @@ fn main() -> void {
     print(jobs::receive("echo", 1u64).state);
     print(tcp::disconnect("echo").status);
     print(jobs::cancel(pending.id) == task::State::Unknown {});
+    print(jobs::wait(pending.id));
+    print(jobs::wait(pending.id));
+    print(tcp::disconnect("echo").status);
     while true {
         match jobs::poll(pending.id) {
             task::Poll::<tcp::Outcome>::Pending {} => {},
@@ -25,6 +27,7 @@ fn main() -> void {
             task::Poll::<tcp::Outcome>::Unavailable {} => { return; },
         }
     }
+    print(jobs::wait(pending.id));
     print(jobs::cancel(pending.id));
     print(tcp::disconnect("echo").status);
 }
@@ -116,6 +119,18 @@ fn cancel_owned_transfer_then_close_once_across_executors() {
                 r#"jobs::receive_exact("echo", 2u64)"#
             );
             assert_eq!(start_site.get_or_insert(span.clone()), &span);
+            let waits: Vec<_> = tasks
+                .iter()
+                .filter(|r| r["operation"] == "tcp.wait")
+                .collect();
+            assert_eq!(waits.len(), 3);
+            for wait in &waits[..2] {
+                assert_eq!(wait["state"], "Cancelled");
+                for field in ["node", "start", "end", "ticket", "timeout_ms"] {
+                    assert_eq!(wait[field], start[field]);
+                }
+            }
+            assert_eq!(waits[2]["state"], "Unknown");
             let done = tasks.iter().find(|r| r["operation"] == "tcp.take").unwrap();
             assert_eq!(done["state"], "Cancelled");
             for field in ["node", "start", "end", "ticket", "timeout_ms"] {
@@ -124,5 +139,69 @@ fn cancel_owned_transfer_then_close_once_across_executors() {
             assert_eq!(done["received"], 0);
             assert_eq!(done["timed_out"], false);
         }
+    }
+}
+
+// The peer waits for our request before sending its reply. Waiting for each
+// transfer must neither resubmit it nor emit a timing-dependent poll loop.
+#[test]
+fn waiting_for_a_reply_gives_the_same_trace_on_each_route() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = std::path::Path::new(EXAMPLE).with_file_name("async_echo.ceru");
+    let mut reference = None;
+    for (index, (route, flags)) in [
+        ("run", &[][..]),
+        ("run-vm", &[]),
+        ("run-mir", &[]),
+        ("run-mir", &["--ssa"]),
+        ("run-mir", &["--ssa", "--pass", "ssa-const-fold-v1"]),
+        ("run-mir", &["--ssa", "--pass", "ssa-copy-elim-v1"]),
+        ("run-mir", &["--ssa", "--pass", "ssa-sccp-v1"]),
+        ("run-mir", &["--ssa", "--pass", "ssa-licm-v1"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = dir.path().join(format!("{index}.jsonl"));
+        echo_exchange(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .arg(route)
+                .arg(&source)
+                .args(flags)
+                .arg("--trace")
+                .arg(&path)
+                .arg("--trace-tcp"),
+            Reply::Complete,
+        );
+        let text = fs::read_to_string(path).unwrap();
+        let rows: Vec<_> = text
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|row| row["event"] == "task")
+            .collect();
+        assert_eq!(rows.len(), 12);
+        for (transfer, operation) in
+            rows.as_chunks::<4>()
+                .0
+                .iter()
+                .zip(["tcp.receive", "tcp.send", "tcp.receive_exact"])
+        {
+            assert_eq!(transfer[0]["operation"], operation);
+            for (event, name) in transfer[1..]
+                .iter()
+                .zip(["tcp.wait", "tcp.status", "tcp.take"])
+            {
+                assert_eq!(event["operation"], name);
+                assert_eq!(event["state"], "Ready");
+                assert_eq!(event["ticket"], transfer[0]["ticket"]);
+                assert_eq!(event["node"], transfer[0]["node"]);
+            }
+        }
+        assert_eq!(rows.last().unwrap()["received"], 4);
+        assert_eq!(
+            reference.get_or_insert_with(|| text.clone()),
+            &text,
+            "{route} {flags:?}"
+        );
     }
 }

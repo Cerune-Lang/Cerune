@@ -263,7 +263,7 @@ impl super::DatabaseEvent {
         positioned(kind, site)
     }
 }
-fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
+fn row<'a>(name: impl Fn(usize) -> &'a str, event: &'a Event) -> Fields<&'a str> {
     let (kind, site) = match *event {
         Event::FfiBytes(r) => (
             Kind::FfiBytes {
@@ -323,13 +323,13 @@ fn row<'a>(program: &'a Program, event: &'a Event) -> Fields<&'a str> {
         Event::Database(ref event) => return event.fields(),
         Event::Call { function, site } => (
             Kind::Call {
-                function: program.function_definitions[function.0].name.as_str(),
+                function: name(function.0),
             },
             site,
         ),
         Event::Return { function, site } => (
             Kind::Return {
-                function: program.function_definitions[function.0].name.as_str(),
+                function: name(function.0),
             },
             site,
         ),
@@ -413,7 +413,20 @@ fn write_trace<T: Serialize>(
 impl Config {
     pub fn save(&self, program: &Program, trace: &Trace) -> Result<(), String> {
         self.save_rows(trace.events().len(), trace.incomplete(), |i| {
-            row(program, &trace.events()[i])
+            row(
+                |id| program.function_definitions[id].name.as_str(),
+                &trace.events()[i],
+            )
+        })
+    }
+    /// Save a VM trace using the names in the loaded bytecode.
+    pub fn save_bytecode(
+        &self,
+        program: &crate::bytecode::BytecodeProgram,
+        trace: &Trace,
+    ) -> Result<(), String> {
+        self.save_rows(trace.events().len(), trace.incomplete(), |i| {
+            row(|id| program.functions[id].name.as_str(), &trace.events()[i])
         })
     }
     pub fn save_rows<T: Serialize>(
@@ -474,7 +487,12 @@ mod tests {
                 trace.events().len(),
                 trace.incomplete(),
                 1024,
-                |i| row(&program, &trace.events()[i]),
+                |i| {
+                    row(
+                        |id| program.function_definitions[id].name.as_str(),
+                        &trace.events()[i],
+                    )
+                },
             )
             .unwrap_err();
             assert_eq!(err.to_string(), expected);

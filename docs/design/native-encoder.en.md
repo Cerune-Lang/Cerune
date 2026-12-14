@@ -29,6 +29,20 @@ Select `build_program_with_register_reuse` in Rust to apply this rule to validat
 
 `NativeProgram::reused_loads()` returns `None` by default. When enabled, each record identifies the slot, register and indices of the store and load in `origins()`. Both original instruction numbers and source locations remain available. The omitted load retains a zero-byte marker.
 
+### Compare the two listings
+
+```sh
+cerune observe experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers -o register-steps
+cerune emit-asm experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers --annotate-origins -o reuse.s
+cerune emit-obj experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers -o reuse.o
+```
+
+1. Open `register-steps/program.origins.s` and `program.reused.origins.s`. Both use the same LIR.
+2. In `program.reused.json`, each entry in `reused_loads` identifies the register, bit width and stack offset. Both `store` and `load` give the function-local LIR index and the corresponding MIR instruction and source location. Missing origins, for example on synthetic code, appear as `null`.
+3. With `--ssa`, compare against `program.ssa.origins.s`. If you also select a pass such as `--pass ssa-licm-v1`, compare against the listing for that pass, here `program.hoisted.origins.s`.
+
+`emit-asm` and `emit-obj` can also take `--with-trace`. The `build native` command keeps the default instruction selection.
+
 ### Measuring the change
 
 [This loop](../../experiments/timing/registers.ceru) adds integers and floats ten million times. The [example](../../experiments/timing/registers.rs) writes `source.lir`, both pairs of `.s` and `.o` files and the record `reused.txt` to a new directory. Only pass files you generated yourself to the [timing script](../../experiments/timing/registers.py). On Windows use `x86_64-pc-windows-msvc` and `clang.exe`.

@@ -185,6 +185,7 @@ impl<V: IoValue> Tasks<V> {
             | Op::TcpExact
             | Op::TcpCancel
             | Op::TcpStatus
+            | Op::TcpWait
             | Op::TcpTake => tcp_trace,
             _ => true,
         });
@@ -206,38 +207,38 @@ impl<V: IoValue> Tasks<V> {
                 }
                 registration(defs, ty, r)?
             }
-            Op::ProcessCancel | Op::ProcessStatus | Op::TcpCancel | Op::TcpStatus => {
+            Op::ProcessCancel | Op::ProcessStatus | Op::ProcessWait => {
                 let id = args[0].unsigned(IntegerType::U64).ok_or(INVALID)?;
                 r.ticket = id;
-                if matches!(op, Op::ProcessStatus | Op::ProcessCancel) {
-                    r.identify(self.process.origin(id));
-                    r.state = if op == Op::ProcessCancel {
-                        self.process.cancel(id)
-                    } else {
-                        self.process.state(id)
-                    };
-                } else {
-                    r.identify(self.tcp.origin(id));
-                    r.state = if op == Op::TcpCancel {
-                        self.tcp.cancel(id)
-                    } else {
-                        self.tcp.state(id)
-                    };
-                }
-                // A failed worker has no value to take. Return its byte reservations
-                // and release the socket before the next start.
+                r.identify(self.process.origin(id));
+                r.state = match op {
+                    Op::ProcessCancel => self.process.cancel(id),
+                    Op::ProcessWait => self.process.wait(id),
+                    _ => self.process.state(id),
+                };
+                // A failed worker has no value to take. Reclaim the reservations now.
                 if r.state == State::Unavailable {
-                    if matches!(op, Op::ProcessStatus | Op::ProcessCancel) {
-                        let _ = self.process.take(id);
-                        drop(ReservedByteOutputs::resume(
-                            heap,
-                            self.outputs.take().ok_or(INVALID)?,
-                        ));
-                    } else {
-                        let _ = self.tcp.take(id);
-                        let (array, _lease) = self.received.take().ok_or(INVALID)?;
-                        heap.discard_unpublished(&array);
-                    }
+                    let _ = self.process.take(id);
+                    drop(ReservedByteOutputs::resume(
+                        heap,
+                        self.outputs.take().ok_or(INVALID)?,
+                    ));
+                }
+                state_value(defs, ty, r.state)?
+            }
+            Op::TcpCancel | Op::TcpStatus | Op::TcpWait => {
+                let id = args[0].unsigned(IntegerType::U64).ok_or(INVALID)?;
+                r.ticket = id;
+                r.identify(self.tcp.origin(id));
+                r.state = match op {
+                    Op::TcpCancel => self.tcp.cancel(id),
+                    Op::TcpWait => self.tcp.wait(id),
+                    _ => self.tcp.state(id),
+                };
+                if r.state == State::Unavailable {
+                    let _ = self.tcp.take(id);
+                    let (array, _lease) = self.received.take().ok_or(INVALID)?;
+                    heap.discard_unpublished(&array);
                 }
                 state_value(defs, ty, r.state)?
             }

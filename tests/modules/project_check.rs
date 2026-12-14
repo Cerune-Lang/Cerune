@@ -149,9 +149,9 @@ fn checks_loaded_imports_before_running_any_route() {
     ] {
         assert!(!run("hir", &bad).status.success());
     }
-    let routes = ["hir", "mir", "ssa", "vm"];
+    let routes = super::project_routes();
     w.put("tests/count.ceru", "fn main() -> void { print(100); }");
-    for route in routes {
+    for &route in &routes {
         let out = run(route, &["--source-sha256", pin, "--", "-2"]);
         assert!(
             out.status.success(),
@@ -164,7 +164,7 @@ fn checks_loaded_imports_before_running_any_route() {
         "src/counter.ceru",
         "pub fn next(value: i64) -> i64 { print(100); return value + 2; }",
     );
-    for route in routes {
+    for &route in &routes {
         let out = run(route, &["--source-sha256", pin]);
         assert!(!out.status.success());
         assert!(out.stdout.is_empty());
