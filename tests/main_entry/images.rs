@@ -14,12 +14,19 @@ fn cli(root: &Path, args: &[&str]) -> Output {
 
 #[test]
 fn cli_and_library_share_images_and_replay_without_the_source_file() {
+    const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
     let cases = [
         (
-            include_str!("../../experiments/images/triangular.ceru"),
+            include_str!("../../experiments/images/levels.ceru"),
             true,
-            "0\n55\n",
+            "255\ntrue\n18446744073709551615\n",
         ),
+        (
+            "fn f(n:u8)->u8{return n+1u8;} print(9);print(f(255u8));",
+            false,
+            "9\n",
+        ),
+        (SUM, true, "0\n55\n"),
         (
             "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",
             false,
@@ -109,7 +116,7 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
         }
         fs::remove_file(dir.join("demo.ceru")).unwrap();
         for route in ["ir", "vm"] {
-            if ok {
+            if src == SUM {
                 use cerune_lang::{
                     embedding::{HostValue, IrRoute, invoke_function},
                     ir::image::{load_ir, load_vm},

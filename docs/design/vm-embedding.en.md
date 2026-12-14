@@ -35,7 +35,7 @@ The host selects a function by its exact compiled name. Both resolvers require a
 | Signed and unsigned 8, 16, 32 and 64-bit integers | `HostValue::I8(-1)`, `HostValue::U64(u64::MAX)` |
 | `f32`, `f64` | `HostValue::F32(0.5)`, `HostValue::F64(0.5)` |
 
-[Saved programs](owned-routes.en.md) in IR format 6 and VM format 1 support `bool`, `i64` and `f64` values.
+[Saved programs](owned-routes.en.md) accept all integer widths, `f32`, `f64` and `bool` in the types declared by each function.
 
 `ResolvedFunction` keeps the function index with its program. Preparation includes MIR and SSA generation, validation and the selected [SSA pass](compiler-roadmap.en.md). For benchmarks such as Whitebase, finish preparation before timing repeated `invoke_function` calls. Each measurement includes argument conversion, execution state setup, the function body, return values and output collection.
 

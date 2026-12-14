@@ -122,7 +122,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Item | Development build |
 | --- | --- |
 | Entry | One file with top-level statements or a parameterless `fn main() -> void`. Rust callers can also load a file containing only functions. |
-| Values | `i64`, `bool` and `f64` literals and variables, numeric addition, `i64` comparison with `<` |
+| Values | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32`, `f64` and `bool`. Numbers support addition and `<`. Signed integers and floats support unary `-`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, calls and `return`. Functions return one of the values above or `void`. |
 | Limits | 16 KiB of JSON, NodeId and BindingId from 0 to 63, call depth from 1 to 128. Each image records its file name, source and resource limits. |
 | Future work | Imports, strings, arrays, aggregates and external operations. Add operations as their retain and release rules become verifiable. |
@@ -161,7 +161,23 @@ For an IR file, use `load_ir` and select `image.resolve_function("sum", cerune_l
 
 The [tests](../../src/ir/image/tests/machine.rs) use five nested calls with a saved limit of four. Read the first four functions' output with `error.output()` and the rejected fifth call with its stack through `error.call_failure()`. The first function has no Cerune caller location. Extracting the raw code with `into_program()` leaves the host responsible for the limit and source map.
 
-### VM format 1 and IR format 6
+### How the writer chooses an image format
+
+The [temperature and counter example](../../experiments/images/levels.ceru) advances a `u8` counter to 255, compares two `f32` readings and prints the largest `u64`.
+
+```sh
+cerune build vm experiments/images/levels.ceru --include-sources -o levels.vm.json
+cerune run-image vm levels.vm.json
+```
+
+The three output lines are `255`, `true` and `18446744073709551615`. The file stores the last value as an integer. Converting it to a double when inspecting the JSON loses the low bits.
+
+| Features in the program | IR format | VM format |
+| --- | --- | --- |
+| Previously supported calculations, including an `i64` sum, an `f64` addition and a Boolean branch | 6 | 1 |
+| Any other integer width, unsigned integers, `f32`, numeric negation or `<` on a numeric type other than `i64` | 7 | 2 |
+
+For example, the image stores the type name and value of `255u8`. The loader checks the range 0 through 255. The executor checks addition for overflow at that width. An IR image preserves the numeric text of an `f32` literal. A VM image stores the 32 bits after rounding.
 
 The [VM verifier](../../src/ir/image/machine/verify.rs) starts at instruction zero and follows both successors of each conditional. At a join it checks the number and types of operands, then keeps only slots initialized on every incoming path. When a loop removes a slot from that set, the verifier revisits its successors. Invalid jumps, type errors and uninitialized reads fail before the first `print`.
 
@@ -215,7 +231,7 @@ Emitters depend on shared contracts; the CLI composes available routes. Do not p
 
 1. Record responsibilities and open questions here; begin Lean with a separate verification experiment.
 2. Native build is implemented. Initial Native release is also implemented separately, verifying contents, direct runtime requirements and preserved origins.
-3. Save IR format 6 and VM format 1 and compare output, stops and call records across the CLI and Rust API.
+3. Save IR formats 6 and 7 and VM formats 1 and 2 and compare output, stops and call records across the CLI and Rust API.
 4. Extend validation to multiple sources and ownership operations, then decide on compatibility and runtime packaging.
 5. Separate optional emitters at boundaries justified by actual use.
 

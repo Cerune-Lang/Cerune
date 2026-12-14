@@ -1,7 +1,7 @@
 //! Stack machine images. On load, the VM consumes these instructions directly.
 use super::{
-    Loaded, MAX_BYTES, MAX_NODES, NonZeroU32, Program, Read, Scalar, SourceFile, check_limits,
-    functions::SourceRange, read_bounded, validate_name,
+    Integer, Loaded, MAX_BYTES, MAX_NODES, NonZeroU32, Program, Read, Scalar, SourceFile,
+    check_limits, functions::SourceRange, read_bounded, validate_name,
 };
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
@@ -63,6 +63,10 @@ struct Step {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
     I64(i64),
+    Integer(Integer),
+    F32Bits(u32),
+    Negate(Scalar),
+    Less(Scalar),
     Bool(bool),
     F64Bits(u64),
     Load(usize),
@@ -78,6 +82,15 @@ enum Op {
     Halt,
 }
 
+impl VmImage {
+    fn needs_v2(&self) -> bool {
+        self.functions
+            .iter()
+            .any(|f| f.result.is_some_and(Scalar::extended) || f.body.needs_v2())
+            || self.entry.needs_v2()
+    }
+}
+
 impl Scalar {
     fn machine(self) -> bc::Type {
         self.ir().into()
@@ -85,7 +98,8 @@ impl Scalar {
     fn from_machine(ty: &bc::Type) -> Result<Self, &'static str> {
         match ty {
             bc::Type::Bool => Ok(Self::Bool),
-            bc::Type::Integer(IntegerType::I64) => Ok(Self::I64),
+            bc::Type::Integer(t) => Ok(Self::Integer(*t)),
+            bc::Type::F32 => Ok(Self::F32),
             bc::Type::F64 => Ok(Self::F64),
             _ => Err("unsupported VM type"),
         }
@@ -98,6 +112,12 @@ impl Step {
             I::PushInteger(n, IntegerType::I64) => {
                 Op::I64((*n).try_into().map_err(|_| "integer out of range")?)
             }
+            I::PushInteger(n, t) => Op::Integer(Integer {
+                ty: Scalar::Integer(*t),
+                value: *n,
+            }),
+            I::PushF32(n) => Op::F32Bits(n.to_bits()),
+            I::Negate(ty) => Op::Negate(Scalar::from_machine(ty)?),
             I::PushF64(n) => Op::F64Bits(n.to_bits()),
             I::PushBool(b) => Op::Bool(*b),
             I::Load(s) => Op::Load(*s),
@@ -106,6 +126,7 @@ impl Step {
             I::Print(ty) => Op::Print(Scalar::from_machine(ty)?),
             I::Add(ty) => Op::Add(Scalar::from_machine(ty)?),
             I::Less(bc::Type::Integer(IntegerType::I64)) => Op::LessI64,
+            I::Less(t) => Op::Less(Scalar::from_machine(t)?),
             I::Call {
                 function_id,
                 argument_count,
@@ -134,6 +155,10 @@ impl Step {
     fn decode(self, source: &SourceFile) -> Result<bc::Instruction, &'static str> {
         let kind = match self.op {
             Op::I64(n) => I::PushInteger(n.into(), IntegerType::I64),
+            Op::Integer(n) => I::PushInteger(n.value, n.checked_type()?),
+            Op::F32Bits(bits) => I::PushF32(f32::from_bits(bits)),
+            Op::Negate(ty) => I::Negate(ty.machine()),
+            Op::Less(ty) => I::Less(ty.machine()),
             Op::F64Bits(bits) => I::PushF64(f64::from_bits(bits)),
             Op::Bool(b) => I::PushBool(b),
             Op::Load(s) => I::Load(s),
@@ -170,6 +195,15 @@ impl Step {
 }
 
 impl Body {
+    fn needs_v2(&self) -> bool {
+        self.slots.iter().any(|s| s.ty.extended())
+            || self.instructions.iter().any(|step| match step.op {
+                Op::Integer(_) | Op::F32Bits(_) | Op::Negate(_) | Op::Less(_) => true,
+                Op::Add(t) | Op::Print(t) => t.extended(),
+                _ => false,
+            })
+    }
+
     fn encode(
         slots: Vec<bc::Slot>,
         instructions: &[bc::Instruction],
@@ -236,7 +270,7 @@ pub fn save_vm(
             body: Body::encode(f.slots, &f.instructions)?,
         });
     }
-    let image = VmImage {
+    let mut image = VmImage {
         vm_format_version: 1,
         semantics_version: 1,
         source_id: source.id().index(),
@@ -248,6 +282,9 @@ pub fn save_vm(
         functions,
         entry: Body::encode(vm.slots, &vm.instructions)?,
     };
+    if image.needs_v2() {
+        image.vm_format_version = 2;
+    }
     let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode VM image")?;
     if bytes.len() > MAX_BYTES {
         return Err("image too large");
@@ -260,7 +297,7 @@ pub fn save_vm(
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let image: VmImage =
         serde_json::from_slice(&read_bounded(reader)?).map_err(|_| "invalid VM image")?;
-    if image.vm_format_version != 1 || image.semantics_version != 1 {
+    if !matches!(image.vm_format_version, 1 | 2) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

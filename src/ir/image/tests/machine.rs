@@ -121,7 +121,7 @@ fn reject_invalid_control_flow_origins_types_and_slots() {
     let base = "/entry/instructions";
     // i64, store, true, jump-if-false, i64, assign, load, print, halt.
     for (field, value) in [
-        ("/vm_format_version", json!(2)),
+        ("/vm_format_version", json!(3)),
         ("/semantics_version", json!(2)),
         ("/call_depth_limit", json!(0)),
         ("/entry/slots/0/mutable", json!(false)),
@@ -262,4 +262,144 @@ fn loaded_hosts_check_types_before_entering_and_observe_the_same_stop() {
             assert!(result.output().is_empty());
         }
     }
+}
+
+#[test]
+fn reload_every_integer_width_and_check_each_endpoint_and_overflow() {
+    use crate::embedding::HostType;
+    for ty in IntegerType::ALL {
+        let t = ty.name();
+        let (low, high) = (ty.minimum(), ty.maximum());
+        let program = format!(
+            "fn step(x:{t}) -> {t} {{ print(x < {high}{t}); return x + 1{t}; }}
+             print({low}{t}); print({high}{t}); print(step(0{t}));"
+        );
+        let (a, b, orig) = pair(&program);
+        let ir = load_ir(&a[..]).unwrap();
+        let vm = load_vm(&b[..]).unwrap();
+        assert_eq!(ir.program(), &orig);
+        let expected = format!("{low}\n{high}\ntrue\n1\n");
+        assert_eq!(
+            ir_executor::run_with_call_limit(ir.program(), ir.call_depth_limit()).unwrap(),
+            expected
+        );
+        assert_eq!(
+            crate::vm::run_with_call_limit(vm.program(), vm.call_depth_limit()).unwrap(),
+            expected
+        );
+        let max = match ty {
+            IntegerType::I8 => HostValue::I8(i8::MAX),
+            IntegerType::I16 => HostValue::I16(i16::MAX),
+            IntegerType::I32 => HostValue::I32(i32::MAX),
+            IntegerType::I64 => HostValue::I64(i64::MAX),
+            IntegerType::U8 => HostValue::U8(u8::MAX),
+            IntegerType::U16 => HostValue::U16(u16::MAX),
+            IntegerType::U32 => HostValue::U32(u32::MAX),
+            IntegerType::U64 => HostValue::U64(u64::MAX),
+        };
+        let mut same = None;
+        for f in std::iter::once(vm.resolve_function("step").unwrap())
+            .chain(ROUTES.map(|route| ir.resolve_function("step", route).unwrap()))
+        {
+            assert_eq!(f.parameter_types(), &[HostType::Integer(ty)]);
+            assert_eq!(f.return_type(), Some(HostType::Integer(ty)));
+            let stop = invoke_function(&f, &[max]).unwrap_err();
+            assert_eq!(stop.output(), "false\n");
+            let reason = stop.runtime_failure().unwrap();
+            assert_eq!(reason.code.name(), "integer-overflow");
+            assert_eq!(reason.span.start(), program.find("x + 1").unwrap());
+            assert_eq!(same.get_or_insert(reason), &reason);
+        }
+    }
+}
+
+#[test]
+fn f32_image_rounds_at_f32_and_preserves_negative_zero() {
+    let (a, b, _) = pair("fn add(x:f32,y:f32)->f32{return x+y;}print(-0.5f32 < 0.25f32);");
+    let ir = load_ir(&a[..]).unwrap();
+    let vm = load_vm(&b[..]).unwrap();
+    for f in std::iter::once(vm.resolve_function("add").unwrap())
+        .chain(ROUTES.map(|route| ir.resolve_function("add", route).unwrap()))
+    {
+        for (x, y) in [
+            (16777216.0f32, 1.0f32),
+            (-0.0, -0.0),
+            (f32::from_bits(1), 0.0),
+        ] {
+            let result = invoke_function(&f, &[HostValue::F32(x), HostValue::F32(y)]).unwrap();
+            let Some(HostValue::F32(z)) = result.return_value() else {
+                panic!("missing f32")
+            };
+            assert_eq!(z.to_bits(), (x + y).to_bits());
+        }
+    }
+}
+
+#[test]
+fn old_images_keep_their_versions_and_new_operations_cannot_claim_them() {
+    use serde_json::{Value, json};
+    let (a, b, _) = pair("print(1.0 + 2.0);");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&a).unwrap()["format_version"],
+        6
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&b).unwrap()["vm_format_version"],
+        1
+    );
+
+    let (a, b, _) = pair("print(255u8);print(1.25f32);");
+    let reject = |bytes: &[u8], vm: bool, patches: &[(&str, Value)]| {
+        let original = serde_json::from_slice::<Value>(bytes).unwrap();
+        for (field, patch) in patches {
+            let mut invalid = original.clone();
+            *invalid
+                .pointer_mut(field)
+                .unwrap_or_else(|| panic!("missing field {field}")) = patch.clone();
+            let bytes = serde_json::to_vec(&invalid).unwrap();
+            let bad = if vm {
+                load_vm(bytes.as_slice()).is_err()
+            } else {
+                load_ir(bytes.as_slice()).is_err()
+            };
+            assert!(bad, "accepted change at {field}");
+        }
+    };
+    reject(
+        &a,
+        false,
+        &[
+            ("/format_version", json!(6)),
+            (
+                "/entry/top_level/0/op/print_number/value/op/integer/value",
+                json!(-1),
+            ),
+            (
+                "/entry/top_level/0/op/print_number/value/op/integer/value",
+                json!(256),
+            ),
+            ("/entry/top_level/0/op/print_number/ty", json!("u16")),
+            (
+                "/entry/top_level/1/op/print_number/value/op/f32",
+                json!("1e39"),
+            ),
+        ],
+    );
+    reject(
+        &b,
+        true,
+        &[
+            ("/vm_format_version", json!(1)),
+            ("/entry/instructions/0/op/integer/value", json!(256)),
+            ("/entry/instructions/0/op/integer/ty", json!("f32")),
+            ("/entry/instructions/1/op/print", json!("u16")),
+            (
+                "/entry/instructions/2/op/f32_bits",
+                json!(f32::NAN.to_bits()),
+            ),
+        ],
+    );
+    let (a, b, _) = pair("fn f(x:u32)->bool{return true;}print(false);");
+    reject(&a, false, &[("/format_version", json!(6))]);
+    reject(&b, true, &[("/vm_format_version", json!(1))]);
 }

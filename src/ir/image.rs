@@ -76,6 +76,10 @@ enum Operation {
     Return(Node<Value>),
     ReturnVoid,
     Call(Call),
+    PrintNumber {
+        ty: Scalar,
+        value: Node<Value>,
+    },
     PrintF64(Node<Value>),
     Assign {
         target: Binding,
@@ -90,31 +94,111 @@ enum Operation {
     },
 }
 
+// Use the language's type names in both file formats. The old strings
+// "bool", "i64" and "f64" retain their original encoding.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(try_from = "String", into = "&'static str")]
 enum Scalar {
-    I64,
+    Integer(IntegerType),
     Bool,
+    F32,
     F64,
 }
 
+impl From<Scalar> for &'static str {
+    fn from(ty: Scalar) -> Self {
+        match ty {
+            Scalar::Integer(ty) => ty.name(),
+            Scalar::F32 => "f32",
+            Scalar::F64 => "f64",
+            Scalar::Bool => "bool",
+        }
+    }
+}
+
+impl TryFrom<String> for Scalar {
+    type Error = &'static str;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        match name.as_str() {
+            "f32" => Ok(Self::F32),
+            "f64" => Ok(Self::F64),
+            "bool" => Ok(Self::Bool),
+            _ => IntegerType::from_name(&name)
+                .map(Self::Integer)
+                .ok_or("unsupported scalar type"),
+        }
+    }
+}
+
 impl Scalar {
+    const I64: Self = Self::Integer(IntegerType::I64);
+
     fn from_ir(ty: &Type) -> Result<Self, &'static str> {
         match ty {
-            &I64 => Ok(Self::I64),
+            Type::Integer(t) => Ok(Self::Integer(*t)),
+            Type::F32 => Ok(Self::F32),
             Type::F64 => Ok(Self::F64),
             Type::Bool => Ok(Self::Bool),
             _ => Err("unsupported scalar type"),
         }
     }
-
     fn ir(self) -> Type {
         match self {
-            Self::I64 => I64,
+            Self::Integer(t) => Type::Integer(t),
+            Self::F32 => Type::F32,
             Self::F64 => Type::F64,
             Self::Bool => Type::Bool,
         }
     }
+    fn extended(self) -> bool {
+        !matches!(self, Self::I64 | Self::F64 | Self::Bool)
+    }
+    fn can_negate(self) -> bool {
+        match self {
+            Self::Integer(t) => t.is_signed(),
+            Self::F32 | Self::F64 => true,
+            Self::Bool => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Integer {
+    ty: Scalar,
+    value: i128,
+}
+
+impl Integer {
+    fn checked_type(&self) -> Result<IntegerType, &'static str> {
+        match self.ty {
+            Scalar::Integer(t) if t.contains(self.value) => Ok(t),
+            _ => Err("invalid integer type or literal out of range"),
+        }
+    }
+}
+
+// Keep writing IR 6 / VM 1 for programs those readers already understand.
+fn extended_numbers(program: &Program) -> bool {
+    let extended = |ty: &Type| Scalar::from_ir(ty).is_ok_and(Scalar::extended);
+    if program.function_definitions.iter().any(|f| {
+        f.parameters.iter().any(|p| extended(&p.ty))
+            || matches!(&f.return_type, super::ReturnType::Value(t) if extended(t))
+    }) {
+        return true;
+    }
+    let mut needed = false;
+    super::visit_program(
+        program,
+        &mut |e| {
+            needed |= extended(&e.ty)
+                || matches!(&e.kind, ExprKind::Unary { .. })
+                || matches!(&e.kind, ExprKind::Binary { op: BinaryOp::Less, left, .. } if left.ty != I64);
+        },
+        &mut |_| {},
+    );
+    needed
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -136,8 +220,22 @@ impl Binding {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Value {
+    Integer(Integer),
+    F32(String),
+    Add {
+        ty: Scalar,
+        operands: Box<[Node<Value>; 2]>,
+    },
+    Less {
+        ty: Scalar,
+        operands: Box<[Node<Value>; 2]>,
+    },
+    Negate {
+        ty: Scalar,
+        value: Box<Node<Value>>,
+    },
     Call(Call),
     I64(i64),
     F64(String),
@@ -199,6 +297,34 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
             left,
             right,
         } if expr.ty == I64 => Value::AddI64(Box::new([encode_value(left)?, encode_value(right)?])),
+        ExprKind::Integer(n) => Value::Integer(Integer {
+            ty: Scalar::from_ir(&expr.ty)?,
+            value: *n,
+        }),
+        ExprKind::Float { text } if expr.ty == Type::F32 => Value::F32(text.clone()),
+        ExprKind::Unary {
+            op: super::UnaryOp::Negate,
+            value,
+        } => Value::Negate {
+            ty: Scalar::from_ir(&expr.ty)?,
+            value: Box::new(encode_value(value)?),
+        },
+        ExprKind::Binary {
+            op: BinaryOp::Add,
+            left,
+            right,
+        } => Value::Add {
+            ty: Scalar::from_ir(&expr.ty)?,
+            operands: Box::new([encode_value(left)?, encode_value(right)?]),
+        },
+        ExprKind::Binary {
+            op: BinaryOp::Less,
+            left,
+            right,
+        } => Value::Less {
+            ty: Scalar::from_ir(&left.ty)?,
+            operands: Box::new([encode_value(left)?, encode_value(right)?]),
+        },
         _ => return Err("unsupported expression"),
     };
     node(expr.id, expr.span, op)
@@ -243,6 +369,10 @@ fn encode_body(body: &[Statement]) -> Result<Vec<Node<Operation>>, &'static str>
                 Scalar::F64 => Operation::PrintF64(encode_value(value)?),
                 Scalar::I64 => Operation::PrintI64(encode_value(value)?),
                 Scalar::Bool => Operation::PrintBool(encode_value(value)?),
+                ty => Operation::PrintNumber {
+                    ty,
+                    value: encode_value(value)?,
+                },
             },
             StatementKind::Binding {
                 borrowed: false,
@@ -283,7 +413,7 @@ fn encode(
         return Err("expected a single source with scalar types and no constant definitions");
     }
     Ok(Image {
-        format_version: 6,
+        format_version: if extended_numbers(program) { 7 } else { 6 },
         semantics_version: 1,
         source_id: source.id().index(),
         source_name: source.name().into(),
@@ -322,8 +452,18 @@ impl Decoder<'_> {
         ))
     }
 
+    fn require_numbers(&self) -> Result<(), &'static str> {
+        if self.format_version < 7 {
+            return Err("numeric operation requires format 7");
+        }
+        Ok(())
+    }
+
     fn register(&mut self, binding: Binding, mutable: bool) -> Result<BindingId, &'static str> {
         validate_name(&binding.name)?;
+        if binding.ty.extended() {
+            self.require_numbers()?;
+        }
         if binding.ty == Scalar::F64 && self.format_version < 6 {
             return Err("f64 requires format 6");
         }
@@ -389,6 +529,47 @@ impl Decoder<'_> {
                         arguments,
                     },
                 )
+            }
+            Value::Integer(n) => {
+                self.require_numbers()?;
+                (Type::Integer(n.checked_type()?), ExprKind::Integer(n.value))
+            }
+            Value::F32(text) => {
+                self.require_numbers()?;
+                if !text
+                    .parse::<f32>()
+                    .is_ok_and(|v| v.is_finite() && !v.is_sign_negative())
+                {
+                    return Err("invalid f32 literal");
+                }
+                (Type::F32, ExprKind::Float { text })
+            }
+            Value::Negate { ty, value } => {
+                self.require_numbers()?;
+                if !ty.can_negate() {
+                    return Err("invalid negation type");
+                }
+                (
+                    ty.ir(),
+                    ExprKind::Unary {
+                        op: super::UnaryOp::Negate,
+                        value: Box::new(self.typed_value(*value, ty)?),
+                    },
+                )
+            }
+            Value::Add { ty, operands } => {
+                self.require_numbers()?;
+                if ty == Scalar::Bool {
+                    return Err("invalid addition type");
+                }
+                self.binary(*operands, ty, BinaryOp::Add, ty.ir())?
+            }
+            Value::Less { ty, operands } => {
+                self.require_numbers()?;
+                if ty == Scalar::Bool {
+                    return Err("invalid comparison type");
+                }
+                self.binary(*operands, ty, BinaryOp::Less, Type::Bool)?
             }
             Value::F64(text) => {
                 if self.format_version < 6
@@ -469,6 +650,15 @@ impl Decoder<'_> {
                 StatementKind::Return { value: None }
             }
             Operation::ReturnVoid => return Err("invalid void return"),
+            Operation::PrintNumber { ty, value } => {
+                self.require_numbers()?;
+                if ty == Scalar::Bool {
+                    return Err("invalid numeric print type");
+                }
+                StatementKind::Print {
+                    value: self.typed_value(value, ty)?,
+                }
+            }
             Operation::PrintF64(value) => StatementKind::Print {
                 value: self.typed_value(value, Scalar::F64)?,
             },
@@ -670,7 +860,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=6) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=7) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(
