@@ -18,6 +18,10 @@ Comparison uses the entire contents without Unicode normalization or case conver
 
 For example, [std:string](../../src/standard/string.ceru) detects invalid UTF-8 at the third byte of `[65u8, 0u8, 255u8]`. The zero-based result of `try_from_utf8` is `Invalid { offset: 2 }`. The embedded zero belongs to the text.
 
+Starting at the beginning, the validator takes the bitwise OR of eight bytes. A result below 128 proves that all eight are ASCII. It advances by eight only in that case. At the first mixed group or the final partial group it resumes character-by-character validation from the start of the group.
+
+In `AAAAAAA日`, byte eight is `E6`, the first byte of `日`. The validator reads the following `97 A5` to complete the character. If `A5` is missing, it reports `7`, the zero-based offset of the incomplete character. See the [tests at different offsets](../../tests/std_string.rs) and [Waves timings](waves-measurements.en.md).
+
 ```text
 Cerune [u8] → validate UTF-8 → collect bytes → transfer the same buffer to string
 SQLite TEXT ────────────────────────────────→ transfer the returned string
