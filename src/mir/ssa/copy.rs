@@ -1,7 +1,7 @@
 //! Eliminate integer and boolean SSA copies without changing the source MIR.
 //! Value numbers are local to a function. A block argument stays a definition
 //! even when one incoming edge passes the argument back to itself.
-use super::{Construction, Function, Operand, Program, TerminatorKind, ValueId, dominators};
+use super::{Construction, Function, Operand, Program, ValueId, dominators};
 use crate::{
     ir,
     mir::{self, InstructionKind, Operation, Origin},
@@ -165,38 +165,7 @@ pub(super) fn rewrite(f: &mut Function, function: Option<ir::FunctionId>) -> Rew
         for v in &mut values {
             *v = compact[v.0];
         }
-        let rename = |op| match op {
-            Operand::Value(v) => Operand::Value(values[v.0]),
-            Operand::Slot(_) => op,
-        };
-        let ids = |args: &mut [ValueId]| {
-            for v in args {
-                *v = values[v.0];
-            }
-        };
-        for param in &mut f.parameters {
-            *param = rename(*param);
-        }
-        for b in &mut f.blocks {
-            ids(&mut b.arguments);
-            for i in &mut b.instructions {
-                i.kind = i.kind.map_operands(rename);
-            }
-            match &mut b.terminator.kind {
-                TerminatorKind::Jump(e) => ids(&mut e.arguments),
-                TerminatorKind::Branch {
-                    condition,
-                    then_edge,
-                    else_edge,
-                } => {
-                    *condition = values[condition.0];
-                    ids(&mut then_edge.arguments);
-                    ids(&mut else_edge.arguments);
-                }
-                TerminatorKind::Return(v) => *v = v.map(rename),
-                TerminatorKind::External => {}
-            }
-        }
+        f.rename_values(|v| values[v.0]);
     }
     Rewrites {
         function,

@@ -214,3 +214,19 @@ fn cli_records_reproducible_code_without_input_values_or_running_main() {
     }
     fs::remove_dir_all(tmp).unwrap();
 }
+
+#[test]
+fn computed_constants_reach_wgsl_and_match_the_original_cpu_kernel() {
+    let p = program(
+        "fn sample(x:i32)->i32{mut v:i32=0; if x>0 {v=3*2;} else {v=6;} if v==6 {return x+v;} return 1/0;}",
+    );
+    let k = Kernel::compile_with_pass(&p, "sample", Some(ssa::Pass::Sccp)).unwrap();
+    assert_eq!(k.manifest()["pass"], ssa::sccp::PASS);
+    assert_eq!(
+        k.optimized().unwrap().record()["functions"][0]["decisions"][0]["taken"],
+        true
+    );
+    let r = k.run(&[vec![json!(11), json!(-8)]], &Options::default());
+    assert_eq!(json!(r.output.unwrap()), json!([17, -2]));
+    assert_eq!(r.report["sccp_check"]["exact"], 2);
+}

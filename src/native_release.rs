@@ -368,7 +368,7 @@ pub(crate) fn validate_manifest(
     artifacts.extend(runtimes.archives(target).into_iter().map(str::to_owned));
     if m["optimization_passes"] != json!([]) {
         use cerune_lang::mir::ssa::Pass;
-        let pass = [Pass::ConstFold, Pass::CopyElim]
+        let pass = Pass::ALL
             .into_iter()
             .find(|p| m["optimization_passes"] == json!([p.name()]))
             .ok_or("invalid optimization_passes")?;

@@ -40,3 +40,7 @@ For a reproducible check, run the [short example](../../examples/time/elapsed.ce
 cerune run-mir experiments/timing/copy_swaps.ceru --ssa
 cerune run-mir experiments/timing/copy_swaps.ceru --ssa --pass ssa-copy-elim-v1
 ```
+
+## Timing a loop with a branch
+
+[packet_samples.ceru](packet_samples.ceru) counts samples in 10,000 packets. See [Conditional constant propagation and branch simplification](../../docs/design/ssa-sccp.en.md) for timing and memory use.

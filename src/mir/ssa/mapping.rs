@@ -76,6 +76,9 @@ pub fn emit(p: &Program) -> Result<String, mir::Error> {
             )
             .unwrap();
             let edges: Vec<_> = match &b.terminator.kind {
+                TerminatorKind::Resolved { taken, edge } => {
+                    vec![(if *taken { "then" } else { "else" }, edge)]
+                }
                 TerminatorKind::Jump(e) => vec![("jump", e)],
                 TerminatorKind::Branch {
                     then_edge,

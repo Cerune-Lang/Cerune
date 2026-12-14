@@ -21,7 +21,9 @@ fn edge(e: &Edge) -> String {
 pub fn emit(p: &Program) -> Result<String, mir::Error> {
     render(
         p,
-        if p.construction == Some(Construction::ScalarCopyElimV1) {
+        if p.construction == Some(Construction::ScalarSccpV1) {
+            sccp::PASS
+        } else if p.construction == Some(Construction::ScalarCopyElimV1) {
             copy::PASS
         } else {
             "no optimization"
@@ -46,7 +48,11 @@ fn render(p: &Program, optimization: &str) -> Result<String, mir::Error> {
         out,
         "; construction={} options=none",
         match p.construction {
-            Some(Construction::ScalarSsaV1 | Construction::ScalarCopyElimV1) => "scalar-ssa-v1",
+            Some(
+                Construction::ScalarSsaV1
+                | Construction::ScalarCopyElimV1
+                | Construction::ScalarSccpV1,
+            ) => "scalar-ssa-v1",
             None => "manual",
         }
     )
@@ -112,6 +118,9 @@ fn render(p: &Program, optimization: &str) -> Result<String, mir::Error> {
             }
             let t = &b.terminator;
             let description = match &t.kind {
+                TerminatorKind::Resolved { taken, edge: e } => {
+                    format!("resolved {taken} -> {}", edge(e))
+                }
                 TerminatorKind::Jump(e) => format!("jump {}", edge(e)),
                 TerminatorKind::Branch {
                     condition,

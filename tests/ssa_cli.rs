@@ -2,6 +2,8 @@
 mod copy;
 #[path = "ssa_cli/fold.rs"]
 mod fold;
+#[path = "ssa_cli/sccp.rs"]
+mod sccp;
 use std::process::{Command, Output};
 fn cli(command: &str, file: &str, options: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cerune"))

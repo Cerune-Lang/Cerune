@@ -762,7 +762,7 @@ fn emit_instruction(
         }
 
         Instruction::JumpIfZero(label) => {
-            super::trace::branch(module, output);
+            super::trace::branch(module, output, None);
             output.emit(Opcode::Test64, [r64(0), r64(0)]);
 
             let symbol = output.symbol(
@@ -772,7 +772,10 @@ fn emit_instruction(
             output.emit(Opcode::JumpE, [Operand::Symbol(symbol)]);
         }
 
-        Instruction::Jump(label) => {
+        Instruction::Jump(label) | Instruction::ResolvedJump { label, .. } => {
+            if let Instruction::ResolvedJump { taken, .. } = instruction {
+                super::trace::branch(module, output, Some(*taken));
+            }
             let symbol = output.symbol(
                 &block_label(label_prefix, *label).to_string(),
                 Linkage::Local,

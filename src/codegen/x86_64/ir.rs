@@ -274,6 +274,10 @@ pub enum Instruction {
     },
     JumpIfZero(usize),
     Jump(usize),
+    ResolvedJump {
+        label: usize,
+        taken: bool,
+    },
 
     MovI64ImmediateToRax(i64),
 
