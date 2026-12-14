@@ -995,3 +995,83 @@ fn native_profile_build_verify_and_package_match_the_selected_transformations() 
     );
     assert!(!root.join("wrong.tar.gz").exists());
 }
+
+#[test]
+fn clock_replay_checks_the_candidate_and_the_extracted_application() {
+    let Some(clang) = driver() else { return };
+    let scratch = Scratch::new();
+    let root = &scratch.0;
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/project_timing");
+    fs::create_dir(root.join("src")).unwrap();
+    for file in [
+        "Cerune.toml",
+        "Cerune.test.toml",
+        "Cerune.release.toml",
+        "src/main.ceru",
+    ] {
+        fs::copy(example.join(file), root.join(file)).unwrap();
+    }
+    success(&output(
+        &mut project_build(root, "measure", &["--allow-read", "."], &clang),
+        root,
+    ));
+    let verify = verify_project(root, "receipt.json", &[]);
+    success(&verify);
+    let receipt: Value = serde_json::from_slice(&verify.stdout).unwrap();
+    assert_eq!(receipt["schema"], "cerune-project-release-verification-v5");
+    let candidate = &receipt["candidate"];
+    assert_eq!(candidate["clock_samples_ns"], "0,77");
+    assert_eq!(candidate["observed"]["stdout"], "sum\n5550\n77\n");
+    let cases = receipt["plan"]["required_tests"].as_array().unwrap();
+    let runs = receipt["required_runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 16);
+    for case in cases {
+        let actual: Vec<_> = runs.iter().filter(|r| r["case"] == case["case"]).collect();
+        assert_eq!(actual.len(), case["routes"].as_array().unwrap().len());
+        assert!(
+            actual
+                .iter()
+                .all(|r| r["clock_samples_ns"] == case["clock_samples_ns"]
+                    && r["result"]["status"] == "PASS")
+        );
+    }
+    let packed = package_command(root, "receipt.json", "verified.tar.gz");
+    success(&packed);
+    let package: Value = serde_json::from_slice(&packed.stdout).unwrap();
+    assert_eq!(package["schema"], "cerune-project-release-distribution-v5");
+    let extracted = &package["extracted"];
+    assert_eq!(extracted["clock_samples_ns"], candidate["clock_samples_ns"]);
+    assert_eq!(extracted["executable_sha256"], candidate["sha256"]);
+    assert_eq!(extracted["observed"], candidate["observed"]);
+
+    for field in [
+        "/plan/candidate/clock_samples_ns",
+        "/plan/required_tests/0/clock_samples_ns",
+        "/required_runs/0/clock_samples_ns",
+        "/candidate/clock_samples_ns",
+        "/required_runs/1/route",
+        "missing stop origins",
+    ] {
+        let mut changed = receipt.clone();
+        if field == "missing stop origins" {
+            for run in changed["required_runs"].as_array_mut().unwrap() {
+                run["result"].as_object_mut().unwrap().remove("stop_origin");
+            }
+        } else {
+            *changed.pointer_mut(field).unwrap() = if field.ends_with("/route") {
+                "ssa-unknown-v1"
+            } else {
+                "0,78"
+            }
+            .into();
+        }
+        fs::write(
+            root.join("modified.json"),
+            serde_json::to_vec(&changed).unwrap(),
+        )
+        .unwrap();
+        let failed = package_command(root, "modified.json", "bad.tar.gz");
+        assert!(!failed.status.success(), "{field}");
+        assert!(!root.join("bad.tar.gz").exists());
+    }
+}

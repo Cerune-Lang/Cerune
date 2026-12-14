@@ -14,6 +14,7 @@ pub(super) struct Candidate {
     pub build_manifest_sha256: String,
     pub args: Vec<String>,
     pub stdin: String,
+    pub clock_samples_ns: Option<String>,
     pub sqlite: Option<crate::project::testing::SqliteFixture>,
     pub tcp: Option<crate::project::tcp_fixture::TcpFixture>,
     pub observed: Observation,
@@ -70,6 +71,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
         || invocation["stdin"] != c.stdin
         || c.observed.exit_code != 0
         || !c.observed.stderr.is_empty()
+        || invocation.get("clock_samples_ns") != receipt["candidate"].get("clock_samples_ns")
         || invocation["tcp"] != receipt["candidate"]["tcp"]
         || invocation["sqlite"] != receipt["candidate"]["sqlite"]
         || invocation["permissions_sha256"] != receipt["candidate"]["permissions_sha256"]
@@ -97,6 +99,13 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
             fixture.validate()?;
         }
         let expected_rows = json!(sqlite.as_ref().and_then(|f| f.expected_hash()));
+        if let Some(samples) = case.get("clock_samples_ns") {
+            let values = samples
+                .as_str()
+                .ok_or("clock_samples_ns must be a string")?;
+            cerune_lang::runtime::clock::Clock::parse_replay(values)
+                .map_err(|e| format!("invalid clock_samples_ns for {name}: {e}"))?;
+        }
         if let Some(value) = case.get("tcp") {
             serde_json::from_value::<crate::project::tcp_fixture::TcpFixture>(value.clone())
                 .map_err(|e| format!("invalid TCP fixture for {name}: {e}"))?
@@ -120,6 +129,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
         if name == c.case
             && (case["target"] != c.application
                 || case["entry"] != plan["entry"]
+                || case.get("clock_samples_ns") != invocation.get("clock_samples_ns")
                 || case["tcp"] != invocation["tcp"]
                 || case["sqlite"] != invocation["sqlite"]
                 || case["permissions_sha256"] != invocation["permissions_sha256"]
@@ -139,7 +149,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
         let mut first_origin = None;
         for route in case["routes"].as_array().ok_or("missing required routes")? {
             let route = route.as_str().ok_or("invalid route")?;
-            if !matches!(route, "hir" | "mir" | "ssa" | "vm") || !routes.insert(route) {
+            if crate::project::testing::Route::parse(route).is_err() || !routes.insert(route) {
                 return Err("invalid required route".into());
             }
             let run = runs.next().ok_or("incomplete verification receipt")?;
@@ -159,12 +169,16 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
             let origin: Option<crate::project::runner::StopOrigin> =
                 serde_json::from_value(result["stop_origin"].clone())
                     .map_err(|e| format!("invalid stop origin for {name} on {route}: {e}"))?;
-            if (origin.is_some() && expected["termination"] != "runtime-stop")
+            let stopped = expected["termination"] == "runtime-stop";
+            // Older receipts may predate stop origins. Replay receipts always include them.
+            if (origin.is_some() && !stopped)
+                || (stopped && version >= 5 && origin.is_none())
                 || first_origin.get_or_insert(origin) != &origin
             {
                 return Err(format!("inconsistent stop origin for {name} on {route}"));
             }
             if run["case"] != name
+                || run.get("clock_samples_ns") != case.get("clock_samples_ns")
                 || run["tcp"] != case["tcp"]
                 || run["sqlite"] != case["sqlite"]
                 || run["permissions_sha256"] != case["permissions_sha256"]

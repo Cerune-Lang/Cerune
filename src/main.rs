@@ -506,20 +506,11 @@ fn run() -> Result<(), String> {
                 None => Entry::File(required_path(args.next(), "missing input file")?),
             };
             let rest: Vec<_> = args.collect();
-            let mut mode = SsaMode::Plain;
             let (rest, route) = match &entry {
                 Entry::Project(app) => (rest, app.route),
                 Entry::File(_) if command == "run-mir" => {
                     let (rest, ssa) = parse_ssa_option(rest)?;
-                    mode = ssa;
-                    (
-                        rest,
-                        if ssa.enabled() {
-                            Route::Ssa
-                        } else {
-                            Route::Mir
-                        },
-                    )
+                    (rest, Route::Mir(ssa))
                 }
                 Entry::File(_) if command == "run-vm" => (rest, Route::Vm),
                 Entry::File(_) => (rest, Route::Hir),
@@ -634,12 +625,12 @@ fn run() -> Result<(), String> {
                 network: network.as_mut(),
             };
             let trace;
-            let mut result = if matches!(route, Route::Mir | Route::Ssa) {
+            let mut result = if let Route::Mir(mode) = route {
                 let mir = render_compilation_result(
                     cerune_lang::mir::lower(&ir).map_err(|e| e.diagnostic()),
                     &source,
                 )?;
-                if route == Route::Ssa {
+                if mode.enabled() {
                     let ssa = mode.select(ssa_for(&mir, &source)?, &source)?;
                     let (outcome, recorded) = cerune_lang::ssa_executor::run_with_resources(
                         &ssa,
@@ -1002,6 +993,9 @@ fn write_or_print(output: Option<PathBuf>, content: String) -> Result<(), String
 }
 
 fn print_help() {
+    let passes = cerune_lang::mir::ssa::Pass::ALL
+        .map(|pass| pass.name())
+        .join(", ");
     println!(
         "Call depth: --call-depth-limit <1..128> (default 128; not a physical stack/memory guarantee)"
     );
@@ -1016,11 +1010,12 @@ fn print_help() {
            cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]\n\
            cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]\n\
          Source and projects:\n\
+           Routes for project plan, run, test and grants: hir (default), mir, ssa, vm, {passes}\n\
            cerune check <file>\n\
-           cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\
+           cerune project plan <name> --manifest <path> [--route <route>] [--json]\n\
            cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\
            cerune project grant <show|revoke> <name>\n\
-           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
+           cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
            cerune project init <new-directory>\n\
            cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]\n\
            cerune project list --manifest <path> [--json]\n\
