@@ -170,22 +170,23 @@ For example, one arm prints `1` and returns `n + 1`, and the other prints `2` an
 
 Use `cargo test --lib ir::image::` for migration, round trips and malformed files. Run `cargo test --test main_entry images::` for CLI results and traces.
 
-## Image validation and observability
+## Run saved files after updating the compiler
 
-Before executing an externally loaded Image, validate:
+Use the [IR format 6](../../tests/fixtures/images/next.ir6.json) and [VM format 1](../../tests/fixtures/images/next.vm1.json) files written by [development commit 13ef31b1](https://github.com/Cerune-Lang/Cerune/commit/13ef31b16904cf2863776e8b85264db6f6b0bbab). The first field identifies the format. Both files use semantics version 1.
 
-- Format/semantics versions, size limits, required sections, and reference bounds.
-- Types, bindings, functions, control flow, and bytecode stack consistency.
-- Ownership/borrowing invariants and explicit retain/release operations; successful decoding alone is insufficient.
-- Entry points, resource budgets, required runtime features, and environment compatibility.
-- NodeId, SourceId, Span, and the mappings needed to identify failures and their origins.
+```sh
+cerune run-image ir tests/fixtures/images/next.ir6.json --diagnostic-format runtime-v1
+cerune run-image vm tests/fixtures/images/next.vm1.json --diagnostic-format runtime-v1
+```
 
-Do not publish an arbitrary-Image loader before ownership validation rules are defined.
-Checksums detect corruption; they replace neither semantic validation nor execution authorization.
+| Call | Expected result |
+| --- | --- |
+| `next(6)` | Prints `7` |
+| `next(9223372036854775807)` | Stops at `n + 1` with `integer-overflow` and exit code 1. NodeId 1 spans bytes `55..60` from the start of the source. |
 
-Build must preserve observation boundaries. Release must retain failure codes and origin mappings; bundling source text may be a separate explicit choice.
-Any future optimization requires separately designed pass selection and before/after observations.
-Manifests record input, Cerune and format identities, route, target, explicit options, external tools, and dependencies.
+The [regression test](../../tests/main_entry/images.rs) runs both images with and without tracing in a directory without the original `.ceru` file. Both runs must preserve the earlier output and the diagnostic. With tracing enabled, the call, return and stop events must also match [the original trace](../../tests/fixtures/images/next.jsonl) byte for byte.
+
+The loader checks types, references, source positions and the call limit. Verify the origin of a file before running it. Supporting strings and arrays will require checks on retention and release. Future distribution work includes how to package sources, identify runtime requirements and record instructions and their origins before and after optimization.
 
 ## Dependencies and implementation order
 
