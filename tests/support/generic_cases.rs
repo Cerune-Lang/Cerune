@@ -1,5 +1,9 @@
 pub const CASES: &[(&str, &str)] = &[
     (
+        include_str!("../../examples/generic_constraints.ceru"),
+        "100\n1\n1.5\n0.25\n",
+    ),
+    (
         include_str!("../../examples/generic_inference.ceru"),
         "空\n3\n3\n255\n",
     ),

@@ -5,6 +5,24 @@ use super::{
     Statement, StatementKind, Type, UnaryOp,
 };
 
+fn emit_constraints(output: &mut String, origin: &crate::ast::GenericOrigin) {
+    for (p, actual) in origin.parameters.iter().zip(&origin.arguments) {
+        if let Some((kind, at)) = p.constraint {
+            writeln!(
+                output,
+                ";   constraint {}: {} = {} [source={} bytes={}..{}]",
+                p.name,
+                kind.name(),
+                actual,
+                at.source_id().index(),
+                at.start(),
+                at.end()
+            )
+            .unwrap();
+        }
+    }
+}
+
 pub fn emit(program: &Program) -> String {
     let mut output = String::new();
     writeln!(output, "; Cerune IR v0.2").unwrap();
@@ -104,6 +122,7 @@ pub fn emit(program: &Program) -> String {
                 origin.definition.end()
             )
             .unwrap();
+            emit_constraints(&mut output, origin);
             for usage in &origin.calls {
                 writeln!(
                     output,
@@ -171,6 +190,7 @@ pub fn emit(program: &Program) -> String {
                 origin.definition.end()
             )
             .unwrap();
+            emit_constraints(&mut output, origin);
             for call in &origin.calls {
                 writeln!(
                     output,

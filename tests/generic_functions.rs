@@ -1,4 +1,6 @@
 use cerune_lang::{compile, compile_to_ir, run_vm};
+#[path = "support/generic_constraints.rs"]
+mod constraints;
 #[path = "support/generic_cases.rs"]
 mod generic_cases;
 #[path = "support/generic_inference.rs"]

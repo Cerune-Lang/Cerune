@@ -19,7 +19,7 @@ print(first::<string, COUNT>(["日本語", "予備"]));
 | `::<string, COUNT>` | Supply every argument in declaration order; lengths accept unsuffixed positive integer literals, integer constant names, or enclosing length parameters |
 | `pub fn` | Ordinary function visibility; call with `alias::first::<T, N>(values)` |
 
-Type parameter defaults, traits, constraints and first-class functions remain open. Cerune supports [generic enums](sum-types.en.md) and [recursive calls](recursion.en.md). Lengths range from 1 to i64's maximum; using them in arrays also applies existing storage limits. Compute arbitrary length expressions in named constants rather than directly in generic arguments.
+Type parameter defaults, user-defined traits and first-class functions remain open. Cerune supports [generic enums](sum-types.en.md) and [recursive calls](recursion.en.md). Lengths range from 1 to i64's maximum; using them in arrays also applies existing storage limits. Compute arbitrary length expressions in named constants rather than directly in generic arguments.
 
 ## Infer function arguments from values
 
@@ -41,6 +41,30 @@ packet: [u8; 3] ──→ count(packet) ──→ match [T; N] ──→ T = u8,
 Cerune first collects available types and lengths from the arguments. It can use strings, booleans, numeric suffixes, conversions, typed names, arrays, instantiated types and calls returning a single resolved type name. For example, passing `[7, 8]` to `[u8; N]` determines `N = 2`. Supply all arguments in declaration order with `::<...>` when inference would require the destination type, a field lookup or an arithmetic expression.
 
 Run `cerune emit-ir examples/generic_inference.ceru`. For each inferred type or length, the `inferred` line gives the file and byte range of the first contributing argument. Rust callers constructing `ast::GenericUse` set its new `inferred` field to `true` for inference and `false` for explicit arguments. The corresponding `argument_spans` refer to the value arguments or to the explicitly supplied types and lengths.
+
+## Require a numeric type
+
+The `low_bit` function in [generic_constraints.ceru](../../examples/generic_constraints.ceru) returns the lowest bit of an integer.
+
+```cerune
+fn low_bit<T: Integer>(bits: T) -> T { return bits & 1; }
+print(low_bit(253u8));
+```
+
+```text
+253u8 ─→ T = u8   ─→ satisfies Integer ─→ low_bit::<u8> ─→ 1
+false ─→ T = bool ─→ report the locations of false and Integer
+```
+
+| Declaration | Accepted types | Use |
+| --- | --- | --- |
+| `T: Integer` | Eight integer types from `i8` and `u8` to `i64` and `u64` | Bit operations |
+| `T: Float` | `f32` and `f64` | Division with fractional results |
+| `T: Number` | All ten types above | `type Range<T: Number>` or `enum Reading<T: Number>` |
+
+These names have special meaning after the colon of a type parameter on a function, record or enum. Cerune checks the constraint name when reading the declaration. Once the arguments resolve, it checks each concrete type against its constraint, then checks the operations in the body. For example, `T: Number` accepts `f32`, but a bitwise `&` in that body still triggers a type error for `f32`.
+
+Use `emit-ir` to follow `constraint T: Integer = u8` back to the constraint declaration and `inferred` back to the contributing argument. Rust code constructing AST values supplies the constraint and location in `GenericParameter.constraint` (or `None`) and the parameters in declaration order in `GenericOrigin.parameters`. User-defined traits and operators remain open.
 
 ## Pair two values of the same type
 

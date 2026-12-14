@@ -19,7 +19,7 @@ print(first::<string, COUNT>(["日本語", "予備"]));
 | `::<string, COUNT>` | 宣言順に全引数を明示。長さは接尾辞なしの正の整数リテラル、整数定数名、外側の長さ仮引数 |
 | `pub fn` | 通常の公開関数と同じ。`alias::first::<T, N>(values)`で呼ぶ |
 
-型引数の既定値、trait・制約構文、関数の値化は検討中です。[型引数を持つ enum](sum-types.ja.md) と[再帰呼出し](recursion.ja.md)を使えます。長さは1〜i64の最大値で、配列として使う際には既存の格納量上限も適用します。任意の定数式は引数へ直接書かず、名前付き定数で計算します。
+型引数の既定値、独自の trait、関数の値化は検討中です。[型引数を持つ enum](sum-types.ja.md) と[再帰呼出し](recursion.ja.md)を使えます。長さは1〜i64の最大値で、配列として使う際には既存の格納量上限も適用します。任意の定数式は引数へ直接書かず、名前付き定数で計算します。
 
 ## 値から関数の型と配列長を決める
 
@@ -41,6 +41,30 @@ packet: [u8; 3] ──→ count(packet) ──→ [T; N] と照合 ──→ T =
 まず各引数から分かる型と長さを集めます。文字列、真偽値、数値の接尾辞、明示変換、型の決まった名前、配列、具体化済みの型や単一の型名を返す呼出しが手掛かりです。例えば `[u8; N]` に `[7, 8]` を渡すと、要素数から `N = 2` が決まります。代入先の型しか手掛かりがないときや、フィールドの読出しや算術式から型を決める必要があるときは、宣言順に `::<...>` を指定します。
 
 `cerune emit-ir examples/generic_inference.ceru` の `inferred` 行は、型と長さごとに最初の手掛かりになった引数のファイルとバイト範囲を示します。Rust で `ast::GenericUse` を組み立てる場合は、新しい `inferred` 欄に推論なら `true`、明示指定なら `false` を渡します。`argument_spans` は順に値引数または明示指定した型・長さを指します。
+
+## 引数に使える数値型を指定する
+
+[generic_constraints.ceru](../../examples/generic_constraints.ceru) の `low_bit` は整数の一番下のビットを返します。
+
+```cerune
+fn low_bit<T: Integer>(bits: T) -> T { return bits & 1; }
+print(low_bit(253u8));
+```
+
+```text
+253u8 ─→ T = u8  ─→ Integer に該当 ─→ low_bit::<u8> ─→ 1
+false ─→ T = bool ─→ 引数 false の位置と、宣言の Integer の位置を表示
+```
+
+| 指定 | 渡せる型 | 使い方 |
+| --- | --- | --- |
+| `T: Integer` | `i8`・`u8` から `i64`・`u64` までの整数8種 | ビット演算 |
+| `T: Float` | `f32`、`f64` | 小数を保つ割算 |
+| `T: Number` | 上の10種 | `type Range<T: Number>` や `enum Reading<T: Number>` |
+
+この三つの名前は型仮引数の `:` の直後で意味を持ちます。関数、`type`、`enum` で同じ書き方を使えます。条件に使える名前は宣言を読むときに検査します。具体的な型が決まると、呼出しや型の使用箇所で条件を検査し、次に本文の演算を検査します。たとえば `T: Number` の関数で `&` を使った場合、`T = f32` では本文の `&` が型エラーになります。
+
+`emit-ir` の `constraint T: Integer = u8` 行から条件を書いた場所へ、`inferred` 行から型が決まった引数へ戻れます。Rust で AST を作る場合は `GenericParameter.constraint` に条件とその位置を、`GenericOrigin.parameters` に宣言順の仮引数を渡します。条件を省く場合は `None` です。独自の trait や演算子の定義は今後の検討項目です。
 
 ## 同じ型の二つの値を組にする
 

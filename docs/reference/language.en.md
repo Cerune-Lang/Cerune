@@ -19,10 +19,11 @@ item        := "pub"? (enum_definition | type_definition | function_definition
 path        := IDENT ("::" IDENT)*
 
 type_definition :=
-    "type" IDENT "{" field_definition ("," field_definition)* ","? "}"
+    "type" IDENT type_parameters? "{" field_definition ("," field_definition)* ","? "}"
 
-enum_parameters := "<" IDENT ("," IDENT)* ","? ">"
-enum_definition := "enum" IDENT enum_parameters? "{" variant ("," variant)* ","? "}"
+type_parameters := "<" type_parameter ("," type_parameter)* ","? ">"
+type_parameter := IDENT (":" ("Integer" | "Float" | "Number"))?
+enum_definition := "enum" IDENT type_parameters? "{" variant ("," variant)* ","? "}"
 variant     := IDENT ("{" payload_fields? "}")?
 payload_fields := (IDENT ":" type_ref) ("," IDENT ":" type_ref)* ","?
 variant_path := path ("::" type_arguments)? "::" IDENT
@@ -43,7 +44,7 @@ function_definition :=
     "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type block
 
 generic_parameters := "<" generic_parameter ("," generic_parameter)* ","? ">"
-generic_parameter := IDENT | "const" IDENT ":" "i64"
+generic_parameter := type_parameter | "const" IDENT ":" "i64"
 generic_arguments := "::<" generic_argument ("," generic_argument)* ","? ">"
 generic_argument := type_ref | INTEGER
 function_path := path
@@ -570,6 +571,8 @@ print(first::<string, 2>(["日本語", "予備"]));
 ```
 
 `T` is a type parameter and `const N: i64` is a positive length parameter. In `first(["日本語", "予備"])`, the elements give `T = string` and their count gives `N = 2`. When the values leave a parameter unresolved, supply every argument in declaration order using `::<...>`. Types are existing concrete types; lengths are positive integer literals, integer constant names, or enclosing length parameters. A length parameter is also an i64 body value. Convert to a type parameter with `convert<T>(value)`. `pub fn` and `alias::first::<string, COUNT>(values)` are supported.
+
+A type parameter on a function, record or enum can specify `T: Integer` (eight integer types), `T: Float` (`f32` and `f64`), or `T: Number` (all ten). The same compile-time check applies to explicit and inferred types. See the [numeric constraints example](../../examples/generic_constraints.ceru).
 
 Equal resolved types/lengths share one ordinary function instance. Bodies are checked for each used concrete type; unused templates do not guarantee complete body type checking. Calls skipped by short-circuiting are still checked. Value-argument order, copying, and failure rules remain those of ordinary functions. Recursive calls reuse the same specialization. Enum declarations can also take explicit type arguments. See [generic enums](../design/sum-types.en.md#generic-enums). For `type Pair<T> { first: T, second: T }`, construct a value with `Pair::<string> { first: "空", second: "海" }`. See [pairs of arrays and copies](../../examples/generic_pairs.ceru). Compare [inferred and explicit calls](../../examples/generic_inference.ceru) to the same instance. See the [design](../design/generic-functions.en.md) for limits and observation formats and [generic_functions.ceru](../../examples/generic_functions.ceru) for a runnable example.
 

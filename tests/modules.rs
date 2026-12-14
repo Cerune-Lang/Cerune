@@ -933,6 +933,32 @@ fn invalid_imported_generic_calls_preserve_diagnostics_and_artifacts() {
 }
 
 #[test]
+fn imported_constraints_report_both_the_call_and_declaration() {
+    let w = Workspace::new();
+    w.put("lib.ceru", "pub fn mask<T: Integer>(x:T)->T{return x;}");
+    let entry = w.put(
+        "main.ceru",
+        r#"import "lib.ceru" as lib; print(lib::mask(false));"#,
+    );
+    let compilation = modules::load(&entry).unwrap();
+    let error = compilation.to_ir().unwrap_err();
+    assert_eq!(
+        compilation.sources.slice(error.primary_span().unwrap()),
+        Some("false")
+    );
+    assert!(
+        error.message().contains("T requires Integer, found bool"),
+        "{error:?}"
+    );
+    assert!(
+        error
+            .message()
+            .contains("constraint at source=2 bytes=15..22"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn inferred_imported_calls_keep_the_argument_in_the_callers_file() {
     let w = Workspace::new();
     w.put(

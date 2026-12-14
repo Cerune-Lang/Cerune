@@ -335,6 +335,30 @@ fn type_key(ty: &TypeRef) -> String {
         TypeRefKind::Applied(_) | TypeRefKind::ArrayConstant { .. } => unreachable!(),
     }
 }
+
+fn check_constraint(parameter: &GenericParameter, ty: &TypeRef) -> Result<(), Diagnostic> {
+    let Some((constraint, at)) = parameter.constraint else {
+        return Ok(());
+    };
+    if let TypeRefKind::Named(name) = &ty.kind
+        && let Some(scalar) = Type::from_name(name)
+        && constraint.accepts(scalar)
+    {
+        return Ok(());
+    }
+    Err(Diagnostic::new(
+        format!(
+            "{} requires {}, found {} (constraint at source={} bytes={}..{})",
+            parameter.name,
+            constraint.name(),
+            type_key(ty),
+            at.source_id().index(),
+            at.start(),
+            at.end(),
+        ),
+        ty.span,
+    ))
+}
 impl Expander<'_> {
     fn binding(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
         if self.substitutions.contains_key(name) {
@@ -449,6 +473,7 @@ impl Expander<'_> {
                     self.array_length_uses
                         .extend(crate::array_lengths::resolve_type(self.source, &mut ty)?);
                     self.validate_type(&ty)?;
+                    check_constraint(parameter, &ty)?;
                     self.types.push(ty.clone());
                     Argument::Type(ty)
                 }
@@ -503,6 +528,7 @@ impl Expander<'_> {
             name.clone(),
             GenericOrigin {
                 template: call.name.clone(),
+                parameters: std::mem::take(&mut definition.generic_parameters),
                 definition: definition.span,
                 arguments: descriptions,
                 calls: vec![GenericUse {
@@ -512,7 +538,6 @@ impl Expander<'_> {
                 }],
             },
         ));
-        definition.generic_parameters.clear();
         definition.name = name.clone();
         let mut trace = self.active.clone();
         trace.push((call.name.clone(), span));

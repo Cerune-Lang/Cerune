@@ -1,0 +1,24 @@
+type Range<T: Number> {
+    low: T,
+    high: T,
+}
+
+fn clamp<T: Number>(x: T, limits: Range<T>) -> T {
+    if x < limits.low { return limits.low; }
+    if x > limits.high { return limits.high; }
+    return x;
+}
+
+fn low_bit<T: Integer>(bits: T) -> T {
+    return bits & 1;
+}
+
+fn half<T: Float>(value: T) -> T {
+    return value / 2.0;
+}
+
+levels: = Range::<u8> { low: 0, high: 100 };
+print(clamp(120u8, levels));
+print(low_bit(253u8));
+print(half(3.0f32));
+print(clamp(0.25f64, Range::<f64> { low: 0.0, high: 1.0 }));
