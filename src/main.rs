@@ -827,6 +827,10 @@ fn native_mir_for(
     hir: &cerune_lang::ir::Program,
     ssa: SsaMode,
 ) -> Result<cerune_lang::mir::Program, String> {
+    render_compilation_result(
+        cerune_lang::codegen::x86_64::check_executor_calls(hir),
+        source,
+    )?;
     let mir = render_compilation_result(
         cerune_lang::mir::lower(hir).map_err(|e| e.diagnostic()),
         source,

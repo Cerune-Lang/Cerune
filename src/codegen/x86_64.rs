@@ -75,10 +75,17 @@ fn lower(program: &crate::ir::Program) -> ir::Module {
     )
     .unwrap()
 }
+/// Check for calls requiring an executor before requesting native archives.
+/// Supplying a runtime cannot make asynchronous tasks or FFI available.
+pub fn check_executor_calls(program: &cerune_ir::Program) -> Result<(), Diagnostic> {
+    super::support::reject_tasks_and_ffi(program, "Native")
+}
+
 fn lower_with_target(
     program: &crate::ir::Program,
     target: Target,
 ) -> Result<ir::Module, crate::diagnostic::Diagnostic> {
+    check_executor_calls(program)?;
     lower_mir(
         &crate::mir::lower(program).map_err(|e| e.diagnostic())?,
         target,

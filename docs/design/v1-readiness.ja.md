@@ -66,7 +66,7 @@
 
 v0.11.0 で [TCP](../../examples/network/async_echo.ceru)、[子プロセス](../../examples/process_execution/async_registered.ceru)、[静的な C 関数](../../examples/ffi/hypot.ceru)、[動的な呼出し](../../examples/ffi/dynamic.ceru) の 4 例はすべて `check` を通りました。各例を `emit-c`、`emit-llvm`、`emit-qbe`、`emit-wat`、`emit-asm` に渡すと、20 件すべてで未対応の操作と位置が報告されました。WAT 以外の対象は `x86_64-pc-windows-msvc` です。
 
-例えば TCP の診断位置は `std:net::tcp::task:5:12` です。配布計画の作成時に、利用者が書いた呼出し位置と対象経路も表示できれば、実行方法を早い段階で選べます。
+v0.11.0 では TCP の診断位置が `std:net::tcp::task:5:12` でした。開発版では [同じ例の10行目](async-io.ja.md)にある `jobs::wait` を示します。静的な C 関数と `std:ffi` でも呼出し位置を[生成前に検査](../../tests/modules/executor_sites.rs)します。配布計画の表示では設定ファイルだけを読みます。
 
 ## リリース判定に残す記録
 

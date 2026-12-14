@@ -26,6 +26,7 @@ pub(super) fn save(
         reuse,
         call_depth_limit,
     } = options;
+    x86_64::check_executor_calls(hir).map_err(|d| source.render(&d))?;
     let use_lir = lir || reuse;
     let mut selected = None;
     let mut select = |module: &x86_64::ir::Module| -> Result<(), String> {

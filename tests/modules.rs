@@ -74,6 +74,9 @@ mod time;
 #[path = "modules/values.rs"]
 mod values;
 
+#[path = "modules/executor_sites.rs"]
+mod executor_sites;
+
 #[path = "modules/ffi.rs"]
 mod ffi;
 

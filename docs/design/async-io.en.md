@@ -46,6 +46,20 @@ ticket → wait(id) → Ready     → poll(id) → collect the result once
 - Repeated waits return the same state while the result awaits collection. Another request of the same kind returns `Busy` and a leased TCP connection remains in use.
 - A `process.wait` or `tcp.wait` record refers to the original ticket and starting expression. Look for byte counts in `take`. Use `--trace-tcp` for TCP records.
 
+## Find the call that prevents code generation
+
+Try generating C for the [asynchronous TCP example](../../examples/network/async_echo.ceru). The diagnostic points to `jobs::wait(ticket.id)` on line 10. You can check whether the generator can handle the wait before opening a connection.
+
+```sh
+cerune emit-c examples/network/async_echo.ceru --target x86_64-unknown-linux-gnu
+```
+
+```text
+async_echo.ceru:10:9 → jobs::wait(ticket.id) → std:net::tcp::task → task.tcp.wait
+```
+
+C, LLVM, QBE, WAT and Native trace the operation back to a call in the importing file. Imports retain functions even when you use only a type. When there is no caller, the diagnostic points inside the standard module. `build native` checks these calls before reading runtime archives. Applications using asynchronous tasks can run on HIR, MIR, SSA and VM.
+
 ## Run and inspect
 
 HIR, MIR, SSA and VM use the same runtime. Child process connections support Windows and Linux. C, LLVM, QBE, WAT and Native report unsupported asynchronous operations during generation.
