@@ -10,6 +10,8 @@ Same 140 commands × 16 rows
   └ Batch        Check → format digits → fill byte array → convert to string → print row
 ```
 
+The surface accounts for 140 × 16 = 2,240 commands. [Individual sends](../../tools/gui/measure-waves.py) call `print` for each array and each blank line, or 4,480 times. Batching calls `submit` and `print` once per row and formats 20,160 integers (nine per command). The number of OS writes depends on how many bytes the output accepts at once.
+
 ## Time spent converting bytes to a string
 
 Before the change, validating UTF-8 and making a string took about as long as formatting the numbers and filling the buffer. [Checking the leading ASCII bytes eight at a time](strings.en.md) reduced conversion time by 30.1–44.2%.

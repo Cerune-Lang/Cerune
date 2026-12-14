@@ -2,7 +2,7 @@
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-[v1.0.0 の優先順位と経路別の対応表](v1-readiness.ja.md)を基に、未完了 38 件を下表に 1 回ずつ掲載します。先に着手する項目、実アプリで確かめる項目、研究を順に並べています。
+[v1.0.0 の優先順位と経路別の対応表](v1-readiness.ja.md)を基に、未完了 36 件を下表に 1 回ずつ掲載します。先に着手する項目、実アプリで確かめる項目、研究を順に並べています。
 
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
@@ -10,13 +10,11 @@
 | [#103](https://github.com/Cerune-Lang/Cerune/issues/103) [#133](https://github.com/Cerune-Lang/Cerune/issues/133) [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | 実装と測定 | [2,000 件の宣言と SSA の検査](compiler-roadmap.ja.md)で時間とメモリを計測した。[配列更新と文字列処理](../../experiments/timing/README.md)を実アプリでも計測し、停止位置と出力を比べる。 |
 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60) [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | 変換の観測 | [4種類の SSA 変換](compiler-roadmap.ja.md)を一つずつ指定できる。[観測結果](observation-bundle.ja.md)に残す元の命令と変更理由を新しい変換でも検査する。 |
 | [#131](https://github.com/Cerune-Lang/Cerune/issues/131) | 差分試験 | [Parallax の7例](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/README.md)で最適化前後の出力と停止位置を照合。次は自動生成した入力でも停止位置を保ったまま不一致例を小さくする。 |
-| [#469](https://github.com/Cerune-Lang/Cerune/issues/469) | 実行器の描画性能 | [作例ごとの CI 計測](https://github.com/Cerune-Lang/Cerune/pull/470)と [Waves の改善](waves-measurements.ja.md)は完了。次は数値の整形と配列への書込みを調べる。最初の画面では個別送信が速い。 |
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 一部実装。標準 API と失敗 | [`?` と binding-else の例](error-handling.ja.md)と[標準 API の一覧](standard-library.ja.md)を参照。各操作で続行できる条件と残る更新を照合する。 |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 一部実装。プロジェクト、テスト、CLI | [依存固定・権限・テスト行列・配布計画](project-core.ja.md)を使える。[更新試験](v1-readiness.ja.md)では C 関数を追加した後に古い承認値での起動を拒むことも検査する。 |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#118](https://github.com/Cerune-Lang/Cerune/issues/118) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | 継続。外部操作と記録 | [TLS と HTTPS](secure-clients.ja.md)は手元のテスト応答で照合する。取消後の回収と、受信した本文が記録に混じらないことを継続して検査する。 |
 | [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | 一部実装。成果物 | [IR と VM の保存形式](owned-routes.ja.md)を CLI と Rust から読み戻せる。文字列・配列を保存する前に所有と上限の検査方法を決める。 |
 | [#89](https://github.com/Cerune-Lang/Cerune/issues/89) [#173](https://github.com/Cerune-Lang/Cerune/issues/173) | 更新候補。入出力と実例 | 引数・数値読取り・ファイル・子プロセス・DB・TCP の実装記録へ更新。固定 seed から生成、保存、実行、比較まで試し、不足があれば個別化する。 |
-| [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | バイナリ入出力を実装 | [ELF ヘッダの読取りと新規保存](file-io.ja.md)を 10 経路で照合。シンボルと再配置の読取りは 4 実行器で検証。実行ファイルの生成と起動は Symnexa と LiseOS で追う。 |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 公開済み | [項目 4 の実機確認](language-roadmap.ja.md)が残る。IME の候補選択、複数画面、Retina、WSLg の結果を記録する。 |
 | [#254](https://github.com/Cerune-Lang/Cerune/issues/254) [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) [#257](https://github.com/Cerune-Lang/Cerune/issues/257) | GUI の調査 | #254 はイベント順、#255 は言語機能、#256 は表示方法、#257 は OS ごとの実装を扱う。[実装済みの入力と再生](gui.ja.md)を基に、通知の取消と終了時の扱いを検討する。 |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
@@ -25,6 +23,11 @@
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | 研究。セルフホスト | Rust 版からの再生成と、PR ごとに照合する経路の選び方を試す。 |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | 設計。CPU と OS | RV64 は Sashimi の符号化が先。LiseOS の I/O は対象機器、許可と観測方法から決める。 |
 | [#93](https://github.com/Cerune-Lang/Cerune/issues/93) [#325](https://github.com/Cerune-Lang/Cerune/issues/325) | 研究。回路とリンク前の変換 | 回路には CPU の参照結果、Object の変換には元の命令と出自を用意し、個別に比較する。 |
+
+## 今回完了した調査と実装
+
+- [#243](https://github.com/Cerune-Lang/Cerune/issues/243#issuecomment-7716391755) では、[ELF ヘッダの読取りと整数の書込み](file-io.ja.md)を10経路、再配置の読取りを4実行器で照合しました。実行ファイルの生成と起動は Symnexa と LiseOS で追います。
+- [#469](https://github.com/Cerune-Lang/Cerune/issues/469#issuecomment-7716427112) では、[Waves の計測](waves-measurements.ja.md)と[作例ごとの CI 計測](https://github.com/Cerune-Lang/Cerune/pull/470)を終えました。初回表示は4実行器とも個別送信が速く、Windows の Native で38画面を再生したときは一括送信が速くなりました。
 
 [#337](https://github.com/Cerune-Lang/Cerune/issues/337)・[#371](https://github.com/Cerune-Lang/Cerune/issues/371)・[Repolarium の初期検証 #456](https://github.com/Cerune-Lang/Cerune/issues/456) は完了しました。
 

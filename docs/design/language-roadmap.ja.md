@@ -38,7 +38,7 @@ v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の�
 | ブラウザ | [Bloom](https://cerune.hokutaka.dev/examples/gallery/) の操作と命令列を確認。変換中の選択範囲、貼付け、再描画と保存の順序を試験 | OS のクリップボードと連携するアプリでの操作 |
 
 1. **表示と入力**を[共通の描画処理](gui.ja.md)で試します。Studio で設定を保存して次の起動で復元し、書込みに失敗した後も操作できるかを確かめます。
-2. **描画時間**を [Waves](../../examples/gallery/waves.ceru) で測ります。[v0.9.0](../distribution/v0.9.0-readiness.ja.md) から[短い整数の整形を見直し](waves-measurements.ja.md)、4 実行器の一括送信を 5.4〜8.5% 短縮しました。個別送信のほうが速い原因を [#469](https://github.com/Cerune-Lang/Cerune/issues/469) で追い、直接転送を試す場合も同じ命令列を再生します。
+2. **描画時間**を [Waves](../../examples/gallery/waves.ceru) で測ります。[整形から送信までの計測](waves-measurements.ja.md)では、先頭の ASCII を8バイトずつ検査すると Linux の一括送信が9.8〜13.7%短縮しました。初回は4実行器とも個別送信が速いため、直接転送を試す際も同じ命令列を両方式と比べます。
 3. **実用画面と作例**を増やします。[Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/5) で差分を検索し、スクロールして表示設定を保存・復元します。[Koi と Armillary](../../examples/gallery/README.md) で2Dの変形、画像、3Dの奥行きと材質を試せます。[周辺6例](../../experiments/gui/README.md)のうち、[stelle の地図](https://github.com/Cerune-Lang/stelle/pull/19)を第1章に組み込み、19画面分の命令を4経路で照合しました。
 
 [配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49070626216)を経て v0.9.1 を公開しました。[進捗表](https://github.com/Cerune-Lang/Cerune/issues/472)に実機での確認項目を残しています。

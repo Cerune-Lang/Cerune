@@ -2,7 +2,7 @@
 
 [日本語](issue-triage.ja.md) · [Roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-The table lists all 38 open issues once. See [priorities and route coverage for v1.0.0](v1-readiness.en.md). The first rows cover immediate work, followed by application checks and research.
+The table lists all 36 open issues once. See [priorities and route coverage for v1.0.0](v1-readiness.en.md). The first rows cover immediate work, followed by application checks and research.
 
 | Issue | Status | Suggested update |
 | --- | --- | --- |
@@ -10,13 +10,11 @@ The table lists all 38 open issues once. See [priorities and route coverage for 
 | [#103](https://github.com/Cerune-Lang/Cerune/issues/103) [#133](https://github.com/Cerune-Lang/Cerune/issues/133) [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | Implementation and measurement | [Measurements on 2,000 declarations and SSA checks](compiler-roadmap.en.md) include time and memory. Time [array updates and string operations](../../experiments/timing/README.en.md) in applications and compare failure sites and output. |
 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60) [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | Transformation records | Select one of [four SSA passes](compiler-roadmap.en.md). Check original instructions and reasons in the [observation bundle](observation-bundle.en.md) for each new pass. |
 | [#131](https://github.com/Cerune-Lang/Cerune/issues/131) | Differential tests | [Seven Parallax cases](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/README.en.md) check output and stop positions before and after optimization. Next, reduce generated examples while preserving the stop site. |
-| [#469](https://github.com/Cerune-Lang/Cerune/issues/469) | Rendering performance | [Per-example CI timing](https://github.com/Cerune-Lang/Cerune/pull/470) and [Waves improvements](waves-measurements.en.md) shipped. Profile number formatting and array writes next. Individual sends are faster on the first frame. |
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Partial. Standard APIs and failures | See [examples of `?` and binding-else](error-handling.en.md) and [standard APIs](standard-library.en.md). Check when callers can continue and which updates persist. |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Partial. Projects, tests and CLI | [Locks, permissions, test matrices and distribution plans](project-core.en.md) are available. The [upgrade checks](v1-readiness.en.md) also verify that an old approval expires when the app requests a C function. |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#118](https://github.com/Cerune-Lang/Cerune/issues/118) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | Continue. Effects and records | Compare [TLS and HTTPS](secure-clients.en.md) with local fixtures. Keep checking collection after cancellation and the exclusion of payloads from traces. |
 | [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | Partial. Artifacts | The CLI and Rust load the same [IR and VM images](owned-routes.en.md). Specify ownership and limit checks before adding strings and arrays. |
 | [#89](https://github.com/Cerune-Lang/Cerune/issues/89) [#173](https://github.com/Cerune-Lang/Cerune/issues/173) | Update. I/O and application tests | Link arguments, numeric parsing, files, processes, DB and TCP. Run generation, saving, execution and comparison from a fixed seed. File concrete gaps. |
-| [#243](https://github.com/Cerune-Lang/Cerune/issues/243) | Binary I/O implemented | [Reading and saving ELF headers](file-io.en.md) was checked on ten routes, and reading symbols and relocations on four executors. Track executable generation and boot in Symnexa and LiseOS. |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 released | [Item 4 on physical devices](language-roadmap.en.md) remains open. Record IME candidate selection, multiple displays, Retina and WSLg. |
 | [#254](https://github.com/Cerune-Lang/Cerune/issues/254) [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) [#257](https://github.com/Cerune-Lang/Cerune/issues/257) | GUI studies | #254 covers event order, #255 language support, #256 presentation options and #257 OS integration. Use the [existing input and replay examples](gui.en.md) to study cancellation and shutdown. |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | Partial. Web and Native | Start with WAT i32/f64 exports. Test additional types, CLI support and Tarot reproductions independently. |
@@ -25,6 +23,11 @@ The table lists all 38 open issues once. See [priorities and route coverage for 
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | Research. Self-hosting | Try rebuilding from Rust and selecting a small set of comparisons per PR. |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | Design. CPU and OS | RV64 depends on Sashimi encoding. Start LiseOS I/O with device, permissions and observation requirements. |
 | [#93](https://github.com/Cerune-Lang/Cerune/issues/93) [#325](https://github.com/Cerune-Lang/Cerune/issues/325) | Research. Circuits and pre-link transforms | Compare circuits with CPU results. Check object transformations against original instructions and origins. |
+
+## Completed in this review
+
+- [#243](https://github.com/Cerune-Lang/Cerune/issues/243#issuecomment-7716391755) checked [ELF header reads and integer writes](file-io.en.md) on ten routes and relocation reads on four executors. Symnexa and LiseOS track executable generation and boot.
+- [#469](https://github.com/Cerune-Lang/Cerune/issues/469#issuecomment-7716427112) recorded [Waves timings](waves-measurements.en.md) and [per-example CI timings](https://github.com/Cerune-Lang/Cerune/pull/470). Individual sends were faster for the first frame on all four executors. Batches were faster for a 38-frame Native replay on Windows.
 
 [#337](https://github.com/Cerune-Lang/Cerune/issues/337), [#371](https://github.com/Cerune-Lang/Cerune/issues/371) and the [initial Repolarium study #456](https://github.com/Cerune-Lang/Cerune/issues/456) are complete.
 
