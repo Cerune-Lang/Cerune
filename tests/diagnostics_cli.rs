@@ -1,3 +1,6 @@
+#[path = "support/editor_session.rs"]
+mod editor_session;
+
 use std::{fs, path::PathBuf, process::Command};
 
 #[test]

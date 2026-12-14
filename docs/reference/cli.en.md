@@ -57,6 +57,7 @@ cerune doctor
 ### Check and run a file
 
 ```text
+cerune lsp
 cerune check <file>
 cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -219,6 +220,23 @@ cerune emit-sources examples/modules/main.ceru -o sources.json
 This explicitly outputs names and source contents. JSON schema `cerune-sources-v1` contains a registration-ordered `files` array with `id`, `name`, and `text`. JSON escaping preserves the exact UTF-8 text without normalization. Inputs without import/pub retain anonymous source ID 0; module inputs start with entry ID 1. Resolve runtime `file` and file-local `bytes` against these contents. This does not embed source text in generated programs. Without `-o`, the JSON goes to stdout.
 
 Default `run`, `run-ir`, and `run-vm` diagnostics show the dependency filename, line, and column. `--diagnostic-format runtime-v1` emits numeric file IDs. Compilation failures do not replace output artifacts.
+
+### Check a document while editing
+
+Configure an [LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) client to launch `cerune lsp` over standard input and output for `*.ceru` with language ID `cerune`. Send the version and full text when opening or changing a document.
+
+| Editor action | Server response |
+| --- | --- |
+| Open or change | The first syntax or type error, or an empty list for a corrected revision. |
+| Show document symbols | Names and locations of functions declared in this document, excluding imported functions. |
+| Format document | The same edit as `cerune fmt --let preserve`. The editor applies and saves it. |
+| Close | Release the text and clear the diagnostics. |
+
+For example, in `print("青🌙");print(missing);` the underline covers `missing`, from offset 19 up to but excluding 26 in zero-based UTF-16 units. A late notification carrying an older revision leaves the newer text in place.
+
+The server checks the supplied text and bundled standard modules without running the program. A URI identifies a document. Save files with relative imports and run `cerune check <file>`. Use `cerune project check` for packages.
+
+Limits are 8 MiB per document, 1,024 open documents, and 64 MiB of text and URIs in total. Each message allows 8 KiB of headers and a 16 MiB JSON body. After a partial update or a document limit error, reopen the document with full text within the limits.
 
 ### Syntax and type validation
 

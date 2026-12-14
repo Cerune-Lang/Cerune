@@ -57,6 +57,7 @@ cerune doctor
 ### ファイルを調べて実行する
 
 ```text
+cerune lsp
 cerune check <file>
 cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -219,6 +220,23 @@ cerune emit-sources examples/modules/main.ceru -o sources.json
 ファイル名と本文を明示的に出力します。JSONの`schema`は`cerune-sources-v1`、`files`は登録順の`id`・`name`・`text`です。`text`は正規化前の正確なUTF-8本文をJSONエスケープで保持します。import/pubのない入力のIDは既存の匿名ソース0、モジュール入力は入口1からです。実行時記録の`file`とそのファイル内の`bytes`を、この本文で照合します。生成プログラムへ本文を埋め込む操作ではありません。`-o`がなければstdoutへ出します。
 
 `run`・`run-ir`・`run-vm`の既定診断は依存ファイルの名前・行・列を表示します。`--diagnostic-format runtime-v1`では数値の`file`を含む記録を出します。コンパイル失敗時は出力成果物を書き換えません。
+
+### エディタで編集中のファイルを調べる
+
+[LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) に対応したエディタで、言語名を `cerune`、対象を `*.ceru`、起動コマンドを `cerune lsp` に設定します。エディタは標準入出力を通じて、ファイルを開くたび、編集するたびに版番号と本文全体を送ります。
+
+| 操作 | エディタに届く内容 |
+| --- | --- |
+| 開く・編集する | 構文や型の最初の誤り。修正するとその版の診断一覧が空になります。 |
+| 文書内のシンボルを表示する | この文書で宣言した関数の名前と位置。標準モジュール内の関数は一覧から省きます。 |
+| 文書を整形する | `cerune fmt --let preserve` と同じ書き換え案。適用と保存はエディタで行います。 |
+| 閉じる | 保存していた本文を解放し、診断を消します。 |
+
+たとえば `print("青🌙");print(missing);` の診断は `missing` に付きます。先頭を 0 として UTF-16 で 19 から 26 の手前までです。古い版が遅れて届いた場合は新しい版を維持します。
+
+初版で解析するのは受け取った本文と同梱の標準モジュールです。URI は文書の識別に使います。相対 import を含むファイルは保存して `cerune check <file>`、パッケージを使う場合は `cerune project check` で調べます。文書の検査中にプログラムを実行する操作はありません。
+
+上限は 1 文書 8 MiB、同時に 1,024 文書、URI と本文の合計 64 MiB です。通信にはヘッダー 8 KiB、JSON 本文 16 MiB の上限があります。部分更新を送った場合や文書の上限を超えた場合は、上限内の全文で開き直します。
 
 ### 構文・型の検証
 
