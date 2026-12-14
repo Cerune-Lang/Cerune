@@ -6,10 +6,10 @@ on:
       - master
   pull_request:
 
-# Supersede only an older revision of the same PR. Every push to master runs.
+# Keep the newest CI run for each PR and for master. Release uses its own workflow.
 concurrency:
-  group: cerune-ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: cerune-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

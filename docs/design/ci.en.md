@@ -52,7 +52,7 @@ node scripts/ci-timing.cjs BEFORE_ID AFTER_ID
 | `medianWait` | Median time from job creation to start. The late `ci-gate` job uses its own creation time. |
 | `longest` | Longest running job. Inspect its steps in Actions to locate the cost. |
 
-A new commit to a PR cancels the previous CI run for that PR. Each push to `master` gets its own run. Compare matching job names and record which other workflows ran concurrently.
+Regular CI keeps the newest run for each PR number and for `master`. If two PRs merge in quick succession, the second push tests both changes together. Treat cancelled runs as incomplete. The Release workflow independently builds archives and validates release tags. Compare matching job names and record which other workflows ran concurrently.
 
 ## Reuse dependencies
 
