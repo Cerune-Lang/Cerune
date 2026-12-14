@@ -1,7 +1,7 @@
 //! Record dependency libraries as seen by the ordinary project loader.
 use super::{ProjectInput, ProjectSources, open_metadata};
 use crate::modules::ProjectChecker;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
@@ -11,6 +11,9 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+
+mod review;
+pub use review::{DependencyChange, DependencyLockDiff, dependency_lock_diff};
 
 const LOCK_LIMIT: u64 = 4 * 1024 * 1024;
 type Imports = BTreeMap<String, BTreeMap<String, String>>;
@@ -33,7 +36,8 @@ pub(super) fn key(path: &Path) -> io::Result<String> {
     Ok(name)
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 struct PackageRecord {
     name: String,
     version: Option<String>,
@@ -42,19 +46,31 @@ struct PackageRecord {
     libraries: BTreeMap<String, String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Record {
-    schema: &'static str,
+    schema: String,
     dependencies: BTreeMap<String, String>,
     packages: BTreeMap<String, PackageRecord>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     git: BTreeMap<String, crate::project::GitSource>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     catalog_selections: BTreeMap<String, super::catalog::Pin>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     source_packages: BTreeMap<String, String>,
     sources: BTreeMap<String, String>,
     imports: Imports,
+}
+
+impl Record {
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        let mut bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        bytes.push(b'\n');
+        if bytes.len() as u64 > LOCK_LIMIT {
+            return Err("Cerune.lock exceeds 4 MiB".into());
+        }
+        Ok(bytes)
+    }
 }
 
 pub(super) struct Snapshot {
@@ -131,6 +147,44 @@ pub(super) fn locations(
         .collect()
 }
 
+// JSON objects in v1 contain strings, nulls or other objects. Check each
+// decoded key before inserting it: the default Value parser keeps the last
+// occurrence and can hide a conflicting pin, even when one spelling is escaped.
+struct LockValue(serde_json::Value);
+
+impl<'de> serde::Deserialize<'de> for LockValue {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        struct Reader;
+        impl<'de> serde::de::Visitor<'de> for Reader {
+            type Value = LockValue;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a lock object, string or null")
+            }
+            fn visit_str<E>(self, value: &str) -> Result<LockValue, E> {
+                Ok(LockValue(value.into()))
+            }
+            fn visit_unit<E>(self) -> Result<LockValue, E> {
+                Ok(LockValue(serde_json::Value::Null))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<LockValue, A::Error> {
+                let mut fields = serde_json::Map::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if fields.contains_key(&key) {
+                        return Err(serde::de::Error::custom("duplicate key"));
+                    }
+                    fields.insert(key, map.next_value::<LockValue>()?.0);
+                }
+                Ok(LockValue(serde_json::Value::Object(fields)))
+            }
+        }
+        decoder.deserialize_any(Reader)
+    }
+}
+
 pub(super) fn read(root: &cap_std::fs::Dir) -> io::Result<(serde_json::Value, String)> {
     let mut bytes = Vec::new();
     open_metadata(root, "Cerune.lock", LOCK_LIMIT)
@@ -140,15 +194,16 @@ pub(super) fn read(root: &cap_std::fs::Dir) -> io::Result<(serde_json::Value, St
     if bytes.len() as u64 > LOCK_LIMIT {
         return Err(io::Error::other("Cerune.lock exceeds 4 MiB"));
     }
-    let record = serde_json::from_slice(&bytes)
-        .map_err(|_| io::Error::other("invalid JSON in Cerune.lock"))?;
+    let LockValue(record) = serde_json::from_slice(&bytes).map_err(|_| {
+        io::Error::other("invalid JSON in Cerune.lock (expected unique keys and v1 values)")
+    })?;
     Ok((record, digest(&bytes)))
 }
 
 impl ProjectSources {
     fn snapshot(&self) -> io::Result<Snapshot> {
         let mut record = Record {
-            schema: "cerune-local-dependencies-v1",
+            schema: "cerune-local-dependencies-v1".into(),
             dependencies: locations(&self.packages[Path::new("")].dependencies)?,
             packages: BTreeMap::new(),
             git: self
@@ -214,13 +269,7 @@ impl ProjectSources {
     }
 
     pub(in crate::project) fn generate_lock(&self) -> Result<Vec<u8>, String> {
-        let current = self.snapshot().map_err(|e| e.to_string())?;
-        let mut bytes = serde_json::to_vec_pretty(&current.record).map_err(|e| e.to_string())?;
-        bytes.push(b'\n');
-        if bytes.len() as u64 > LOCK_LIMIT {
-            return Err("Cerune.lock exceeds 4 MiB".into());
-        }
-        Ok(bytes)
+        self.snapshot().map_err(|e| e.to_string())?.record.bytes()
     }
 
     pub(super) fn verify_lock(

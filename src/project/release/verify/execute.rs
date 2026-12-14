@@ -54,6 +54,7 @@ pub(super) fn candidate(
         Invocation {
             args: &case.args,
             stdin: &case.stdin,
+            clock_samples_ns: case.clock_samples_ns.as_deref(),
             expected_stdout: &case.expect.stdout,
             sqlite: case.sqlite.as_ref(),
             tcp: case.tcp.as_ref(),
@@ -64,6 +65,7 @@ pub(super) fn candidate(
 pub(in crate::project::release) struct Invocation<'a> {
     pub args: &'a [String],
     pub stdin: &'a str,
+    pub clock_samples_ns: Option<&'a str>,
     pub expected_stdout: &'a str,
     pub sqlite: Option<&'a SqliteFixture>,
     pub tcp: Option<&'a TcpFixture>,
@@ -79,6 +81,7 @@ pub(in crate::project::release) fn replay(
     let Invocation {
         args,
         stdin,
+        clock_samples_ns,
         expected_stdout,
         sqlite,
         tcp,
@@ -93,8 +96,14 @@ pub(in crate::project::release) fn replay(
     let database = sqlite.map(SqliteFixture::prepare).transpose()?;
     let tcp_config;
     let mut peer = None;
-    if sqlite.is_some() || tcp.is_some() {
+    if sqlite.is_some() || tcp.is_some() || clock_samples_ns.is_some() {
         cmd.arg("--cerune-runtime-v1");
+        if let Some(samples) = clock_samples_ns {
+            if manifest.get("clock_runtime").is_none() {
+                return Err("candidate requires the clock runtime for clock_samples_ns".into());
+            }
+            cmd.args(["--clock-samples-ns", samples]);
+        }
         if let Some(db) = &database {
             if manifest.get("db_runtime").is_none() {
                 return Err("candidate requires the SQLite runtime for its test fixture".into());
@@ -117,7 +126,8 @@ pub(in crate::project::release) fn replay(
         && (manifest["file_connection"]["enabled"] == true
             || manifest.get("process_runtime").is_some()
             || manifest.get("db_runtime").is_some()
-            || manifest.get("tcp_runtime").is_some())
+            || manifest.get("tcp_runtime").is_some()
+            || manifest.get("clock_runtime").is_some())
     {
         cmd.args(["--cerune-runtime-v1", "--"]);
     }

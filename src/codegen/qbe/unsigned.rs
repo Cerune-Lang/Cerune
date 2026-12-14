@@ -34,10 +34,11 @@ pub(super) fn emit_binary(op: Op, output: &mut String) {
                 "shr"
             }
         }
-        Op::BitAnd | Op::BitOr | Op::BitXor => {
+        Op::BitAnd | Op::BitOr | Op::BitXor | Op::Wrapping(_) => {
             let instruction = match op {
                 Op::BitAnd => "and",
                 Op::BitOr => "or",
+                Op::Wrapping(op) => op.opcode(),
                 _ => "xor",
             };
             writeln!(

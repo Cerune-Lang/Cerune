@@ -19,8 +19,8 @@ pub fn validate(module: &Module) -> Result<(), Diagnostic> {
     let mut constants = BTreeSet::new();
     for c in &module.float_constants {
         let key = match c {
-            FloatConstant::F32 { id, .. } => (false, *id),
-            FloatConstant::F64 { id, .. } => (true, *id),
+            FloatConstant::F32 { id, .. } => (32, *id),
+            FloatConstant::F64 { id, .. } => (64, *id),
         };
         if !constants.insert(key) {
             return Err(Diagnostic::without_span("LIR: duplicate float constant"));
@@ -35,6 +35,7 @@ pub fn validate(module: &Module) -> Result<(), Diagnostic> {
         body(
             module,
             &layouts,
+            &constants,
             &format!("function {}", f.id),
             f.frame_size,
             &f.instructions,
@@ -45,6 +46,7 @@ pub fn validate(module: &Module) -> Result<(), Diagnostic> {
     body(
         module,
         &layouts,
+        &constants,
         "main",
         module.frame_size,
         &module.instructions,
@@ -57,6 +59,7 @@ pub fn validate(module: &Module) -> Result<(), Diagnostic> {
 fn body(
     m: &Module,
     layouts: &[super::layout::Layout],
+    constants: &BTreeSet<(u8, usize)>,
     name: &str,
     frame: usize,
     code: &[Instruction],
@@ -212,20 +215,10 @@ fn body(
             LoadStringConstant(id) if *id >= m.strings.len() => {
                 return Err(fail("missing string constant"));
             }
-            LoadF32Constant(id)
-                if !m
-                    .float_constants
-                    .iter()
-                    .any(|c| matches!(c, FloatConstant::F32 { id: n, .. } if n == id)) =>
-            {
+            LoadF32Constant(id) if !constants.contains(&(32, *id)) => {
                 return Err(fail("missing f32 constant"));
             }
-            LoadF64Constant(id)
-                if !m
-                    .float_constants
-                    .iter()
-                    .any(|c| matches!(c, FloatConstant::F64 { id: n, .. } if n == id)) =>
-            {
+            LoadF64Constant(id) if !constants.contains(&(64, *id)) => {
                 return Err(fail("missing f64 constant"));
             }
             Call {

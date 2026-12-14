@@ -207,22 +207,23 @@ cerune run-image vm levels.vm.json
 
 `cargo test --lib ir::image::` で旧形式・現行形式・不正ファイルを検査します。`cargo test --test main_entry images::` は CLI の実行結果と記録を比較します。
 
-## Imageの検証と可観測性
+## 保存したファイルを更新後のコンパイラで試す
 
-外部からloadするImageは、実行前に次を検証します。
+[開発版 13ef31b1](https://github.com/Cerune-Lang/Cerune/commit/13ef31b16904cf2863776e8b85264db6f6b0bbab) で作った [IR 形式 6](../../tests/fixtures/images/next.ir6.json) と [VM 形式 1](../../tests/fixtures/images/next.vm1.json) を使います。版番号はファイルの先頭で確かめられます。実行規則はどちらも版 1 です。
 
-- 形式・意味の版、サイズ上限、必須セクション、参照の範囲。
-- 型・束縛・関数・制御フロー・bytecodeのスタック整合性。
-- 明示されたretain / releaseと所有・借用の不変条件。復号成功だけを妥当性の保証にしない。
-- 実行入口、資源予算、必要なruntime機能と実行環境の互換条件。
-- NodeId・SourceId・Spanなど、停止理由と出自を追うための対応情報。
+```sh
+cerune run-image ir tests/fixtures/images/next.ir6.json --diagnostic-format runtime-v1
+cerune run-image vm tests/fixtures/images/next.vm1.json --diagnostic-format runtime-v1
+```
 
-所有の検証規則を定義できない段階では、任意のImageを受け付けるloaderを公開しません。
-チェックサムは破損検出用であり、この意味検証や実行権限の代用にはなりません。
+| 呼出し | 確かめること |
+| --- | --- |
+| `next(6)` | `7` を表示する |
+| `next(9223372036854775807)` | `n + 1` で `integer-overflow` を報告し、終了コード 1 で止まる。NodeId は 1、ソース先頭からのバイト範囲は `55..60` |
 
-buildでも各emit境界を観測できるようにし、releaseでも停止コード・出自との対応を失わないようにします。
-ソース本文の同梱は別の明示オプションにできます。最適化を導入する場合は、選択したpassと変換前後の観測を独立して設計します。
-manifestには入力・Cerune・形式の識別情報、経路、ターゲット、明示オプション、外部ツールと依存物を記録します。
+[回帰試験](../../tests/main_entry/images.rs)は元の `.ceru` がないディレクトリで、記録の有無を変えて実行します。どちらでも先に表示した `7` と診断が一致し、記録を選んだときは[保存当時の呼出し・復帰・停止の履歴](../../tests/fixtures/images/next.jsonl)と全バイトが一致すれば合格です。
+
+読込み時に型、参照先、ソース位置、呼出しの上限を調べます。配布元は実行者が確認してください。今後、文字列や配列を保存するには、値の保持と解放を検査する手順が必要です。IR・VM の配布方式を決める際には、ソースの同梱方法、必要なランタイム、最適化前後の命令と出自をどう記録するかも決めます。
 
 ## 依存方向と実装順序
 

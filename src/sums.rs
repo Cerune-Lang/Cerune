@@ -156,157 +156,198 @@ impl Lowerer {
         }
         Ok(())
     }
+    fn lower_match(
+        &mut self,
+        value: &mut Expr,
+        arms: &mut [MatchArm],
+        fallback: Option<(Vec<Stmt>, Span)>,
+        span: Span,
+    ) -> Result<StmtKind, Diagnostic> {
+        self.expr(value)?;
+        let first = arms
+            .first()
+            .ok_or_else(|| Diagnostic::new("match requires every enum variant", span))?;
+        let (definition, _) = self.variant(&first.variant, first.variant_span)?;
+        let variants = definition.variants.as_ref().unwrap();
+        let capture = format!("$match{}", self.next_match);
+        self.next_match += 1;
+        let mut seen = HashSet::new();
+        let mut branches = Vec::new();
+        for arm in arms {
+            let (arm_type, index) = self.variant(&arm.variant, arm.variant_span)?;
+            if arm_type.name != definition.name {
+                return Err(Diagnostic::new(
+                    "all match arms must use the same enum",
+                    arm.variant_span,
+                ));
+            }
+            if seen.contains(&index) {
+                return Err(Diagnostic::new(
+                    format!("duplicate match arm {}", arm.variant),
+                    arm.variant_span,
+                ));
+            }
+            if arm.guard.is_none() {
+                seen.insert(index);
+            }
+            let variant = &variants[index];
+            let mut fields = HashSet::new();
+            let mut bindings = HashSet::new();
+            let mut body = Vec::new();
+            for field in &arm.fields {
+                let declared = variant
+                    .fields
+                    .iter()
+                    .find(|f| f.name == field.name)
+                    .ok_or_else(|| {
+                        Diagnostic::new(
+                            format!("unknown payload field {}", field.name),
+                            field.name_span,
+                        )
+                    })?;
+                if !fields.insert(&field.name) {
+                    return Err(Diagnostic::new(
+                        format!("duplicate pattern field {}", field.name),
+                        field.name_span,
+                    ));
+                }
+                if field.binding != "_" {
+                    if !bindings.insert(&field.binding) {
+                        return Err(Diagnostic::new(
+                            format!("duplicate pattern binding {}", field.binding),
+                            field.binding_span,
+                        ));
+                    }
+                    body.push(Stmt {
+                        kind: StmtKind::Binding {
+                            mutable: false,
+                            name: field.binding.clone(),
+                            type_spec: TypeSpec::Explicit(declared.type_ref.clone()),
+                            value: access(
+                                &capture,
+                                &payload(&variant.name, &field.name),
+                                field.binding_span,
+                            ),
+                        },
+                        span: field.binding_span,
+                    });
+                }
+            }
+            if let Some(field) = variant.fields.iter().find(|f| !fields.contains(&f.name)) {
+                return Err(Diagnostic::new(
+                    format!(
+                        "missing pattern field {}; use _ to discard its value",
+                        field.name
+                    ),
+                    arm.variant_span,
+                ));
+            }
+            let guard = if let Some(guard) = &mut arm.guard {
+                self.expr(guard)?;
+                Some(bind_expression(&body, guard.clone()))
+            } else {
+                None
+            };
+            self.statements(&mut arm.body)?;
+            body.append(&mut arm.body);
+            branches.push((index, body, guard, arm.variant_span));
+        }
+        let (last, last_span) = if let Some((mut otherwise, else_span)) = fallback {
+            self.statements(&mut otherwise)?;
+            if !crate::semantic::statements_exit(&otherwise) {
+                return Err(Diagnostic::new(
+                    "every path through the binding-else fallback must return, break or continue",
+                    else_span,
+                ));
+            }
+            // A single fallback handles every other tag, including enum
+            // variants added later. Its payload is never projected.
+            (otherwise, else_span)
+        } else {
+            if seen.len() != variants.len() {
+                let missing = variants
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| !seen.contains(i))
+                    .map(|(_, v)| v.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(Diagnostic::new(
+                    format!("non-exhaustive match; missing variants: {missing}"),
+                    span,
+                ));
+            }
+            let (_, last, _, last_span) = branches.pop().unwrap();
+            (last, last_span)
+        };
+        let mut tail = vec![Stmt {
+            kind: StmtKind::Block(last),
+            span: last_span,
+        }];
+        for (index, body, guard, span) in branches.into_iter().rev() {
+            let condition = Expr {
+                kind: ExprKind::Binary {
+                    op: BinaryOp::Equal,
+                    left: Box::new(access(&capture, "$tag", span)),
+                    right: Box::new(integer(index, span)),
+                },
+                span,
+            };
+            let condition = if let Some(guard) = guard {
+                Expr {
+                    kind: ExprKind::Logical {
+                        op: LogicalOp::And,
+                        left: Box::new(condition),
+                        right: Box::new(guard),
+                    },
+                    span,
+                }
+            } else {
+                condition
+            };
+            tail = vec![Stmt {
+                kind: StmtKind::If {
+                    condition,
+                    then_body: body,
+                    else_body: tail,
+                },
+                span,
+            }];
+        }
+        let mut body = vec![Stmt {
+            kind: StmtKind::Binding {
+                mutable: false,
+                name: capture,
+                type_spec: TypeSpec::Explicit(named(&definition.name, value.span)),
+                value: value.clone(),
+            },
+            span: value.span,
+        }];
+        body.extend(tail);
+
+        Ok(StmtKind::Block(body))
+    }
+
     fn statement(&mut self, statement: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut statement.kind {
             StmtKind::Match { value, arms } => {
-                self.expr(value)?;
-                let first = arms.first().ok_or_else(|| {
-                    Diagnostic::new("match requires every enum variant", statement.span)
-                })?;
-                let (definition, _) = self.variant(&first.variant, first.variant_span)?;
-                let variants = definition.variants.as_ref().unwrap();
-                let capture = format!("$match{}", self.next_match);
-                self.next_match += 1;
-                let mut seen = HashSet::new();
-                let mut branches = Vec::new();
-                for arm in arms {
-                    let (arm_type, index) = self.variant(&arm.variant, arm.variant_span)?;
-                    if arm_type.name != definition.name {
-                        return Err(Diagnostic::new(
-                            "all match arms must use the same enum",
-                            arm.variant_span,
-                        ));
-                    }
-                    if seen.contains(&index) {
-                        return Err(Diagnostic::new(
-                            format!("duplicate match arm {}", arm.variant),
-                            arm.variant_span,
-                        ));
-                    }
-                    if arm.guard.is_none() {
-                        seen.insert(index);
-                    }
-                    let variant = &variants[index];
-                    let mut fields = HashSet::new();
-                    let mut bindings = HashSet::new();
-                    let mut body = Vec::new();
-                    for field in &arm.fields {
-                        let declared = variant
-                            .fields
-                            .iter()
-                            .find(|f| f.name == field.name)
-                            .ok_or_else(|| {
-                                Diagnostic::new(
-                                    format!("unknown payload field {}", field.name),
-                                    field.name_span,
-                                )
-                            })?;
-                        if !fields.insert(&field.name) {
-                            return Err(Diagnostic::new(
-                                format!("duplicate pattern field {}", field.name),
-                                field.name_span,
-                            ));
-                        }
-                        if field.binding != "_" {
-                            if !bindings.insert(&field.binding) {
-                                return Err(Diagnostic::new(
-                                    format!("duplicate pattern binding {}", field.binding),
-                                    field.binding_span,
-                                ));
-                            }
-                            body.push(Stmt {
-                                kind: StmtKind::Binding {
-                                    mutable: false,
-                                    name: field.binding.clone(),
-                                    type_spec: TypeSpec::Explicit(declared.type_ref.clone()),
-                                    value: access(
-                                        &capture,
-                                        &payload(&variant.name, &field.name),
-                                        field.binding_span,
-                                    ),
-                                },
-                                span: field.binding_span,
-                            });
-                        }
-                    }
-                    if let Some(field) = variant.fields.iter().find(|f| !fields.contains(&f.name)) {
-                        return Err(Diagnostic::new(
-                            format!(
-                                "missing pattern field {}; use _ to discard its value",
-                                field.name
-                            ),
-                            arm.variant_span,
-                        ));
-                    }
-                    let guard = if let Some(guard) = &mut arm.guard {
-                        self.expr(guard)?;
-                        Some(bind_expression(&body, guard.clone()))
-                    } else {
-                        None
-                    };
-                    self.statements(&mut arm.body)?;
-                    body.extend(arm.body.clone());
-                    branches.push((index, body, guard, arm.variant_span));
-                }
-                if seen.len() != variants.len() {
-                    let missing = variants
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| !seen.contains(i))
-                        .map(|(_, v)| v.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    return Err(Diagnostic::new(
-                        format!("non-exhaustive match; missing variants: {missing}"),
-                        statement.span,
-                    ));
-                }
-                let (_, last, _, span) = branches.pop().unwrap();
-                let mut tail = vec![Stmt {
-                    kind: StmtKind::Block(last),
-                    span,
-                }];
-                for (index, body, guard, span) in branches.into_iter().rev() {
-                    let condition = Expr {
-                        kind: ExprKind::Binary {
-                            op: BinaryOp::Equal,
-                            left: Box::new(access(&capture, "$tag", span)),
-                            right: Box::new(integer(index, span)),
-                        },
-                        span,
-                    };
-                    let condition = if let Some(guard) = guard {
-                        Expr {
-                            kind: ExprKind::Logical {
-                                op: LogicalOp::And,
-                                left: Box::new(condition),
-                                right: Box::new(guard),
-                            },
-                            span,
-                        }
-                    } else {
-                        condition
-                    };
-                    tail = vec![Stmt {
-                        kind: StmtKind::If {
-                            condition,
-                            then_body: body,
-                            else_body: tail,
-                        },
-                        span,
-                    }];
-                }
-                let mut body = vec![Stmt {
-                    kind: StmtKind::Binding {
-                        mutable: false,
-                        name: capture,
-                        type_spec: TypeSpec::Explicit(named(&definition.name, value.span)),
-                        value: value.clone(),
-                    },
-                    span: value.span,
-                }];
-                body.extend(tail);
-                statement.kind = StmtKind::Block(body);
+                statement.kind = self.lower_match(value, arms, None, statement.span)?;
+            }
+            StmtKind::BindingElse {
+                value,
+                arm,
+                otherwise,
+                else_span,
+            } => {
+                statement.kind = self.lower_match(
+                    value,
+                    std::slice::from_mut(arm.as_mut()),
+                    Some((std::mem::take(otherwise), *else_span)),
+                    statement.span,
+                )?;
+            }
+            StmtKind::Propagate { operator, .. } => {
+                return Err(crate::modules::invalid_propagation(*operator));
             }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding { value, .. }
@@ -532,6 +573,9 @@ impl Lowerer {
         }
         *budget -= 1;
         let kind = match &ty.kind {
+            TypeRefKind::Function { .. } => {
+                return Err(Diagnostic::new("unresolved function type", ty.span));
+            }
             TypeRefKind::Applied(applied) => {
                 return Err(Diagnostic::new(
                     format!("unresolved generic type {}", applied.name),

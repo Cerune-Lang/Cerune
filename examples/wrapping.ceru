@@ -1,0 +1,23 @@
+// The low 32 bits go into the register. A wrap sets the carry flag.
+fn add_word(left: u32, right: u32) -> u32 {
+    value: = wrapping_add(left, right);
+    print(value < left);
+    return value;
+}
+
+// FNV-1a over the bytes of "hello".
+fn fingerprint(borrow bytes: [u8]) -> u32 {
+    mut hash: u32 = 2166136261;
+    for (b: u8 in borrow bytes) {
+        hash = wrapping_mul(hash ^ u32(b), 16777619u32);
+    }
+    return hash;
+}
+
+const LAST: u8 = wrapping_sub(0u8, 1u8);
+print(add_word(4294967295u32, 1u32));
+print(LAST);
+print(wrapping_add(127i8, 1i8));
+message: [u8; 5] = [104, 101, 108, 108, 111];
+print(fingerprint(borrow message));
+print(wrapping_mul(18446744073709551615u64, 18446744073709551615u64));

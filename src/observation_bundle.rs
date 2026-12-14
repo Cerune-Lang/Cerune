@@ -6,21 +6,46 @@ use std::{
     path::Path,
 };
 
+pub(super) struct Options {
+    pub mode: super::SsaMode,
+    pub lir: bool,
+    pub reuse: bool,
+    pub call_depth_limit: std::num::NonZeroU32,
+}
+
 pub(super) fn save(
     source: &Compilation,
     hir: &ir::Program,
     target: x86_64::Target,
     output: &Path,
-    mode: super::SsaMode,
-    use_lir: bool,
-    call_depth_limit: std::num::NonZeroU32,
+    options: Options,
 ) -> Result<(), String> {
+    let Options {
+        mode,
+        lir,
+        reuse,
+        call_depth_limit,
+    } = options;
+    let use_lir = lir || reuse;
+    let mut selected = None;
+    let mut select = |module: &x86_64::ir::Module| -> Result<(), String> {
+        if reuse {
+            selected = Some(
+                x86_64::build_program_with_register_reuse(module, true, false)
+                    .map_err(|e| source.render(&e))?,
+            );
+        }
+        Ok(())
+    };
     // frontendもMIR変換も繰り返さず、観測するsnapshotをNativeへ渡します。
     let mir = mir::lower(hir).map_err(|e| source.render(&e.diagnostic()))?;
     let lir = x86_64::lower_mir_with_call_limit(&mir, target, call_depth_limit)
         .map_err(|e| source.render(&e))?;
     let assembly = x86_64::emit_asm_from_lir(&lir, true).map_err(|e| source.render(&e))?;
     let use_ssa = mode.enabled();
+    if !use_ssa {
+        select(&lir)?;
+    }
     let ssa = use_ssa
         .then(|| mir::ssa::construct(&mir))
         .transpose()
@@ -50,6 +75,9 @@ pub(super) fn save(
         let lir = x86_64::lower_mir_with_call_limit(&lowered.program, target, call_depth_limit)
             .map_err(|e| source.render(&e))?;
         let assembly = x86_64::emit_asm_from_lir(&lir, true).map_err(|e| source.render(&e))?;
+        if mode.pass().is_none() {
+            select(&lir)?;
+        }
         if use_lir {
             files.push((
                 "program.ssa.lir.txt",
@@ -144,6 +172,7 @@ pub(super) fn save(
             mir::ssa::lower(optimized.program()).map_err(|e| source.render(&e.diagnostic()))?;
         let lir = x86_64::lower_mir_with_call_limit(&lower.program, target, call_depth_limit)
             .map_err(|e| source.render(&e))?;
+        select(&lir)?;
         let [mir_file, map_file, asm_file, lir_file] = match pass {
             mir::ssa::Pass::ConstFold => [
                 "program.folded.mir.txt",
@@ -190,6 +219,10 @@ pub(super) fn save(
         )?
     } else {
         manifest
+    };
+    let manifest = match selected {
+        Some(program) => crate::native_registers::observe(&manifest, &program, &mut files)?,
+        None => manifest,
     };
     files.push(("manifest.json", manifest));
     write_new_directory(output, &files)

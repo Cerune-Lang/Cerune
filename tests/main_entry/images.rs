@@ -211,3 +211,49 @@ fn bad_images_and_unsupported_inputs_reject_before_any_output() {
         }
     }
 }
+
+// Files emitted by master at 13ef31b1. A round trip with today's writer and
+// reader would miss a field rename made in both places.
+#[test]
+fn read_existing_ir6_and_vm1_without_rebuilding() {
+    const OLD_TRACE: &[u8] = include_bytes!("../fixtures/images/next.jsonl");
+    for (route, bytes) in [
+        (
+            "ir",
+            include_bytes!("../fixtures/images/next.ir6.json").as_slice(),
+        ),
+        (
+            "vm",
+            include_bytes!("../fixtures/images/next.vm1.json").as_slice(),
+        ),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        fs::write(dir.join("next.json"), bytes).unwrap();
+        for record in [false, true] {
+            let mut args = vec![
+                "run-image",
+                route,
+                "next.json",
+                "--diagnostic-format",
+                "runtime-v1",
+            ];
+            if record {
+                args.extend(["--trace", "events.jsonl"]);
+            }
+            let output = cli(dir, &args);
+            assert_eq!(output.status.code(), Some(1), "{route}: {output:?}");
+            assert_eq!(output.stdout, b"7\n");
+            assert_eq!(
+                output.stderr,
+                b"cerune: runtime-v1 code=integer-overflow node=1 bytes=55..60\n"
+            );
+            let trace = dir.join("events.jsonl");
+            if record {
+                assert_eq!(fs::read(trace).unwrap(), OLD_TRACE);
+            } else {
+                assert!(!trace.exists());
+            }
+        }
+    }
+}

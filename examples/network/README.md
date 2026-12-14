@@ -30,4 +30,4 @@ cerune project test --manifest examples/network/Cerune.toml --tests examples/net
 
 ## 応答を待つ間に別の処理を進める
 
-[async_echo.ceru](async_echo.ceru) では同じ要求に受付番号を付け、結果を取り出すまで何度も確認します。GUI ではタイマーが届くたびに一度確認します。[受付番号、取消、記録の読み方](../../docs/design/async-io.ja.md)
+[async_echo.ceru](async_echo.ceru) では `wait` で処理の終了を待ち、`poll` で結果を受け取ります。GUI ではタイマーが届くたびに `poll` を一度呼びます。[受付番号、取消、記録の読み方](../../docs/design/async-io.ja.md)

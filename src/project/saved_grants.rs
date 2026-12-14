@@ -52,7 +52,7 @@ struct Prepared {
 }
 
 const SCHEMA: &str = "cerune-saved-file-grant-v1";
-const USAGE: &str = "usage: cerune project grant create <name> --manifest <path> --target <app> --route <hir|mir|ssa|vm> --allow-read <project-directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds> | cerune project grant show <name> | cerune project grant revoke <name>";
+const USAGE: &str = "usage: cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <project-directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds> | cerune project grant show <name> | cerune project grant revoke <name>";
 
 fn now() -> Result<u64, String> {
     SystemTime::now()

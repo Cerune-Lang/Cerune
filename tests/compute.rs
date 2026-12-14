@@ -1,3 +1,6 @@
+#[path = "compute/simd.rs"]
+mod simd;
+
 use cerune_lang::{
     codegen::compute::{Backend, Device, Kernel, Options},
     compile_to_ir,
@@ -13,6 +16,32 @@ fn cli(args: &[&str]) -> std::process::Output {
         .args(args)
         .output()
         .unwrap()
+}
+
+#[test]
+fn wrapping_compute_keeps_the_low_bits_at_each_operation() {
+    for (ty, inputs, expected) in [
+        (
+            "u8",
+            json!([[255, 129, 0], [2, 128, 1]]),
+            json!([255, 129, 1]),
+        ),
+        (
+            "i8",
+            json!([[-128, 127, -2], [-1, 1, 65]]),
+            json!([-127, -128, 127]),
+        ),
+        ("u32", json!([[4294967295u32], [4294967295u32]]), json!([2])),
+    ] {
+        let p = program(&format!(
+            "fn sample(a:{ty},b:{ty})->{ty}{{return wrapping_add(wrapping_mul(a,b),1{ty});}}"
+        ));
+        let k = Kernel::compile(&p, "sample", true).unwrap();
+        assert!(k.wgsl().contains("bitcast<u32>"));
+        let columns: Vec<Vec<Value>> = serde_json::from_value(inputs).unwrap();
+        let result = k.run(&columns, &Options::default());
+        assert_eq!(json!(result.output.unwrap()), expected);
+    }
 }
 
 #[test]
@@ -229,4 +258,83 @@ fn computed_constants_reach_wgsl_and_match_the_original_cpu_kernel() {
     let r = k.run(&[vec![json!(11), json!(-8)]], &Options::default());
     assert_eq!(json!(r.output.unwrap()), json!([17, -2]));
     assert_eq!(r.report["sccp_check"]["exact"], 2);
+}
+
+#[test]
+fn only_valid_gpu_requests_can_prepare_a_pipeline() {
+    let p = program("fn f(x:i32)->i32{return x+1;}");
+    let kernel = Kernel::compile(&p, "f", false).unwrap();
+    let error = |backend, workers| {
+        kernel
+            .prepare_gpu(Options {
+                backend,
+                workers,
+                ..Options::default()
+            })
+            .err()
+            .expect("invalid request")
+    };
+    assert!(error(Backend::Cpu, 1).contains("requires gpu"));
+    let gpu = Backend::Gpu(Device {
+        api: "invalid",
+        software: false,
+    });
+    assert!(error(gpu, 2).contains("workers"));
+    if cfg!(feature = "gpu") {
+        assert!(error(gpu, 1).contains("GPU setup:"));
+    } else {
+        assert!(error(gpu, 1).contains("GPU unavailable"));
+    }
+}
+
+#[cfg(feature = "gpu")]
+#[test]
+#[ignore = "set CERUNE_TEST_GPU_API and CERUNE_TEST_GPU_DEVICE for an explicit adapter"]
+fn reuse_gpu_for_changed_columns_after_stops_and_input_errors() {
+    let api = std::env::var("CERUNE_TEST_GPU_API").unwrap();
+    let software = match std::env::var("CERUNE_TEST_GPU_DEVICE").unwrap().as_str() {
+        "hardware" => false,
+        "software" => true,
+        _ => panic!("set CERUNE_TEST_GPU_DEVICE to hardware or software"),
+    };
+    let p = program("fn f(x:i32)->i32{return x+1;}");
+    let kernel = Kernel::compile(&p, "f", false).unwrap();
+    let device = Device {
+        api: &api,
+        software,
+    };
+    for backend in [Backend::Compare(device), Backend::Gpu(device)] {
+        let mut batch = kernel
+            .prepare_gpu(Options {
+                backend,
+                ..Options::default()
+            })
+            .unwrap();
+        let first = batch.run(&[vec![json!(1)]]);
+        assert_eq!(first.output.unwrap(), vec![json!(2)]);
+        let id = &first.report["device"];
+        assert!(id["shader_sha256"].is_string());
+        let mut bad = vec![json!(1); 129];
+        for index in [1, 64, 128] {
+            bad[index] = json!(i32::MAX);
+        }
+        let failed = batch.run(&[bad.clone()]);
+        let cpu = kernel.run(&[bad], &Options::default());
+        assert_eq!(failed.output, cpu.output);
+        assert_eq!(failed.report["stop"], cpu.report["stop"]);
+        assert_eq!(failed.report["failures_total"], 3);
+        assert!(batch.run(&[vec![json!(false)]]).output.is_err());
+        for n in [0, 65, 3, 64] {
+            let next = batch.run(&[vec![json!(-9); n]]);
+            assert_eq!(next.output.unwrap(), vec![json!(-8); n]);
+            assert_eq!(&next.report["device"], id);
+            assert_eq!(next.report["prepared_setup_ns"], json!(batch.setup_ns()));
+            assert_eq!(next.report["setup_ns"], 0);
+            assert!(next.report.get("stop").is_none() && next.report.get("error").is_none());
+            assert_eq!(next.report.get("compute_ns").is_some(), n > 0);
+            if matches!(backend, Backend::Compare(_)) {
+                assert_eq!(next.report["comparison"]["exact"], n);
+            }
+        }
+    }
 }

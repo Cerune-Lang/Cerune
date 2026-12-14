@@ -41,4 +41,4 @@
 
 ## 経路の比較に使うもの
 
-[Parallax の検査例](https://github.com/Cerune-Lang/Parallax/tree/356f357cb2bf347ef8ec7462e6bdd77410a6e7d7)には停止前の出力と独立した Python の期待値計算があります。[Fracta の 4 例](https://github.com/Cerune-Lang/Fracta/tree/41248121ca0cdcaf759e61b8d0972bbe4130f7da)では想定した停止を検証できます。本体へ報告するときは、使用した Cerune のコミット、入力、経路、停止位置を添えます。速度を比較する場合は外部の Whitebase も利用候補です。
+[Parallax の検査例](https://github.com/Cerune-Lang/Parallax/tree/356f357cb2bf347ef8ec7462e6bdd77410a6e7d7)には停止前の出力と独立した Python の期待値計算があります。[Fracta の 4 例](https://github.com/Cerune-Lang/Fracta/tree/41248121ca0cdcaf759e61b8d0972bbe4130f7da)では想定した停止を検証できます。本体へ報告するときは、使用した Cerune のコミット、入力、経路、停止位置を添えます。[Whitebase で関数の呼出し](architecture.ja.md#whitebase)を測り、[Cerune でループ内の処理](../../experiments/timing/README.md)を測る例があります。

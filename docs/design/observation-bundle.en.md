@@ -6,7 +6,7 @@
 
 The first implementation of [#60](https://github.com/Cerune-Lang/Cerune/issues/60) saves HIR, non-SSA MIR, and annotated Native ASM from one frontend invocation. The manifest is an index, not a new IR.
 
-Use `cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>`. An explicit Windows/Linux x86-64 target is required. Existing heap-budget options apply.
+Use `cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>`. An explicit Windows/Linux x86-64 target is required. Existing heap-budget options apply.
 
 | File | Contents |
 | --- | --- |
@@ -65,6 +65,8 @@ Use `--ssa --pass ssa-copy-elim-v1` for [Integer and boolean copy elimination](s
 Use `--ssa --pass ssa-sccp-v1` for [Conditional constant propagation and branch simplification](ssa-sccp.en.md) (v7). Read `decisions` in `program.sccp.json` for the original conditions and their outcomes.
 
 Use `--ssa --pass ssa-licm-v1` for [Loop-invariant code motion](ssa-licm.en.md) (v8). Each entry in `moves` in `program.licm.json` identifies an instruction and its old and new block.
+
+With `--reuse-registers`, v9 retains the selected LIR and original assembly and adds `reused_assembly` and `register_record` for [register reuse](native-encoder.en.md).
 
 ## Validation
 

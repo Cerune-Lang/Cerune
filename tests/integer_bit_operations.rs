@@ -371,3 +371,117 @@ fn function_failures_keep_the_failing_operand_and_operation() {
     let start = source.find("128u8 << 1").unwrap();
     assert_eq!(span, Span::new(start, start + "128u8 << 1".len()));
 }
+
+#[test]
+fn wrapping_uses_the_declared_width_before_and_after_folding() {
+    use cerune_lang::{ir_executor, mir, mir_executor, ssa_executor};
+    use std::fmt::Write;
+    for ty in IntegerType::ALL {
+        let mut source = String::new();
+        let mut expected = String::new();
+        // A complete unsigned 64 x 64 product fits in u128.
+        let modulus = 1u128 << ty.bit_width();
+        let mask = modulus - 1;
+        let mut edges = edge_values(ty);
+        if !ty.is_signed() {
+            let middle = 1i128 << (ty.bit_width() - 1);
+            edges.extend([2, middle - 1, middle, middle + 1]);
+            edges.sort_unstable();
+            edges.dedup();
+        }
+        assert_eq!(edges.len(), 9);
+        for &left in &edges {
+            for &right in &edges {
+                let (a, b) = (left as u128 & mask, right as u128 & mask);
+                for (name, wide) in [("add", a + b), ("sub", a + modulus - b), ("mul", a * b)] {
+                    let low = (wide & mask) as i128;
+                    let signed = if low > ty.maximum() {
+                        low - modulus as i128
+                    } else {
+                        low
+                    };
+                    writeln!(
+                        source,
+                        "print(wrapping_{name}({left}{0},{right}{0}));",
+                        ty.name()
+                    )
+                    .unwrap();
+                    writeln!(expected, "{signed}").unwrap();
+                }
+            }
+        }
+        let hir = compile_to_ir(&source).unwrap();
+        let m = mir::lower(&hir).unwrap();
+        let s = mir::ssa::construct(&m).unwrap();
+        let before = s.clone();
+        let folded = mir::ssa::fold::fold(&s).unwrap();
+        assert!(folded.count() > 0);
+        assert_eq!(s, before);
+        assert_eq!(ir_executor::run(&hir).unwrap(), expected);
+        assert_eq!(mir_executor::run(&m).unwrap(), expected);
+        assert_eq!(ssa_executor::run(&s).unwrap(), expected);
+        assert_eq!(ssa_executor::run(&folded.program).unwrap(), expected);
+        assert_eq!(run_vm(&source).unwrap(), expected);
+    }
+}
+
+#[test]
+fn wrapping_names_respect_local_functions_and_reject_invalid_operands() {
+    for prefix in ["", "import \"std:option\" as opt;"] {
+        let source =
+            format!("{prefix}fn wrapping_add(a:i64)->i64{{return a;}}print(wrapping_add(17));");
+        assert_eq!(run_vm(&source).unwrap(), "17\n");
+        for invalid in [
+            "print(wrapping_add(1));",
+            "print(wrapping_sub(1u8, 1i8));",
+            "print(wrapping_mul(0.5, 1.0));",
+            "wrapping_add(0,1);",
+            "print(wrapping_sub(true,false));",
+            "print(wrapping_mul(256u8,1u8));",
+            "print(wrapping_add(1u8,2u8,3u8));",
+        ] {
+            let bad = format!("{prefix}{invalid}");
+            assert!(compile(&bad).is_err(), "{bad}");
+            assert!(
+                compile_to_ir(&bad).unwrap_err().primary_span().is_some(),
+                "{bad}"
+            );
+        }
+    }
+}
+
+#[test]
+fn wrapping_retains_argument_order_and_inner_checked_stops() {
+    let source = r#"fn mark(n:u8)->u8 {print(n); return n;}
+const K:u8=wrapping_add(255,1);
+print(K); print(wrapping_sub(mark(1),mark(2)));
+print(wrapping_mul(mark(255)+1u8,mark(99)));"#;
+    let Err(RunError::Execution(e)) = run_vm(source) else {
+        panic!("expected overflow")
+    };
+    assert_eq!(e.vm_error().output(), "0\n1\n2\n255\n255\n");
+    assert!(matches!(
+        e.vm_error().kind(),
+        VmErrorKind::IntegerOverflow { .. }
+    ));
+    let stop = e.runtime_failure().unwrap();
+    assert!(stop.record().contains("integer-overflow"));
+    assert!(stop.record().contains(&format!(
+        "bytes={}..{}",
+        source.find("mark(255)").unwrap(),
+        source.find(",mark(99)").unwrap()
+    )));
+    assert!(compile_to_ir("const K:u8=255u8+1u8;print(K);").is_err());
+}
+
+#[test]
+fn wrapping_is_visible_in_ir_and_bytecode() {
+    let src = include_str!("../examples/wrapping.ceru");
+    assert_eq!(run_vm(src).unwrap(), "true\n0\n255\n-128\n1335831723\n1\n");
+    let hir = compile_to_ir_text(src).unwrap();
+    let bytecode = compile_to_bytecode_text(src).unwrap();
+    for name in ["wrapping_add", "wrapping_mul"] {
+        assert!(hir.contains(name), "{hir}");
+        assert!(bytecode.contains(name), "{bytecode}");
+    }
+}

@@ -1,0 +1,5 @@
+{"schema":"trace-v1","seq":1,"event":"call","function":"next","node":5,"file":0,"start":70,"end":77}
+{"schema":"trace-v1","seq":2,"event":"return","function":"next","node":0,"file":0,"start":48,"end":61}
+{"schema":"trace-v1","seq":3,"event":"call","function":"next","node":8,"file":0,"start":86,"end":111}
+{"schema":"trace-v1","seq":4,"event":"stop","code":"integer-overflow","node":1,"file":0,"start":55,"end":60}
+{"schema":"trace-v1","event":"end","status":"complete"}

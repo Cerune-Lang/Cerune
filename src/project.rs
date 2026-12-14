@@ -211,6 +211,8 @@ mod dependencies;
 #[cfg(any(unix, windows))]
 pub use dependencies::graph::{PackageInfo, ProjectGraph, project_graph};
 #[cfg(any(unix, windows))]
+pub use dependencies::lock::{DependencyChange, DependencyLockDiff, dependency_lock_diff};
+#[cfg(any(unix, windows))]
 mod files;
 
 mod checked;

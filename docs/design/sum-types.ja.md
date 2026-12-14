@@ -50,6 +50,8 @@ match lookup("sky") {
 
 同梱の `std:option` には `Option<T>` の `None` と `Some { value: T }`、`std:result` には `Result<T, E>` の `Ok { value: T }` と `Err { error: E }` があります。関数はこれらを値として返し、呼出し元は網羅的な `match` で続きの処理を選べます。ゼロ除算などの実行時停止は、その演算の位置で報告します。[両方を使う例](../../examples/modules/option_result.ceru)
 
+`n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と、必要な項目だけを取り出す `binding-else`](error-handling.ja.md)
+
 コンパイラは IR を作る前に各フィールドへ具体的な型を当てはめ、通常の enum と同じ規則でコピー・等値比較・分岐を展開します。`emit-ir` には元の宣言名、型引数、宣言と各使用箇所のソース位置が残ります。関数と enum を合わせて具体化は256個まで、展開の深さは64までです。
 
 ## 共通の表現と観測

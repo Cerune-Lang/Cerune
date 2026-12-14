@@ -267,6 +267,27 @@ impl Shader {
                 format!("{}({x})", scalar(ty)?)
             }
             O::Binary {
+                op: B::Wrapping(op),
+                left: Value(l),
+                right: Value(r),
+            } => {
+                let Type::Integer(t) = ty else {
+                    return Err("integer type".into());
+                };
+                let expr = format!(
+                    "(bitcast<u32>(v{}) {} bitcast<u32>(v{}))",
+                    l.0,
+                    op.symbol(),
+                    r.0
+                );
+                let bits = 32 - t.bit_width();
+                if t.is_signed() {
+                    format!("(bitcast<i32>({expr} << {bits}u) >> {bits}u)")
+                } else {
+                    format!("({expr} & {}u)", t.maximum())
+                }
+            }
+            O::Binary {
                 op,
                 left: Value(l),
                 right: Value(r),
