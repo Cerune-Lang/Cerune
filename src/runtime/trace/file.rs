@@ -119,6 +119,14 @@ impl<S> Fields<S> {
     }
 }
 
+// Preserve the trace-v1 string spelling and accept only outcomes the host can report.
+#[derive(Serialize, Deserialize)]
+enum TcpStatus {
+    Ok,
+    #[serde(untagged)]
+    Failure(crate::runtime::net::Failure),
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "lowercase")]
 enum Kind<S> {
@@ -171,14 +179,14 @@ enum Kind<S> {
         discarded: bool,
     },
     Tcp {
-        operation: S,
+        operation: crate::runtime::net::Operation,
         #[serde(skip_serializing_if = "Option::is_none")]
         http_code: Option<u16>,
         endpoint: Option<usize>,
         requested: u64,
         transferred: u64,
         eof: bool,
-        status: S,
+        status: TcpStatus,
     },
     #[serde(rename = "db-statement")]
     DatabaseStatement {
@@ -211,20 +219,13 @@ impl crate::runtime::net::Report {
     pub fn fields(&self) -> Fields<&'static str> {
         positioned(
             Kind::Tcp {
-                operation: self.operation.name(),
+                operation: self.operation,
                 http_code: self.http_code,
                 endpoint: self.endpoint,
                 requested: self.requested,
                 transferred: self.transferred,
                 eof: self.eof,
-                status: match self.failure {
-                    Some(crate::runtime::net::Failure::TlsCertificate) => "TlsCertificate",
-                    Some(crate::runtime::net::Failure::TlsProtocol) => "TlsProtocol",
-                    Some(crate::runtime::net::Failure::TlsTruncated) => "TlsTruncated",
-                    Some(crate::runtime::net::Failure::HttpProtocol) => "HttpProtocol",
-                    Some(crate::runtime::net::Failure::HttpTruncated) => "HttpTruncated",
-                    other => crate::runtime::net::language::status(other),
-                },
+                status: self.failure.map_or(TcpStatus::Ok, TcpStatus::Failure),
             },
             Site {
                 node: Some(self.origin.node_id),

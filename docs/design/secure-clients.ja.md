@@ -89,6 +89,8 @@ HTTP/1.1 の Content-Length、チャンク転送、本文のない 204・304 に
 
 `--trace events.jsonl --trace-tcp` で呼出し元の NodeId とソース範囲、操作、登録番号、バイト数、EOF、結果を記録します。GET では判明した HTTP コードも残ります。既存の `Transport` を受け取ったときに、記録上の `TlsCertificate`、`TlsProtocol`、`TlsTruncated`、`HttpProtocol`、`HttpTruncated` から発生箇所を絞れます。
 
+`cerune debug-trace events.jsonl` は保存した履歴だけを読みます。通信の操作名と状態名、要求量と転送量、GET の応答コードを検査します。たとえば要求が 4 バイトで転送量が 5 バイトの行があれば、その行の内容を伏せて行番号を返します。
+
 記録から登録名、アドレス、URL、ヘッダー、本文、証明書を除きます。秘密鍵やセッション鍵を記録する機能もありません。通信量や順番から利用状況を推測できるため、記録も適切に管理してください。ソースに直接書いた値やプログラムが明示的に出力した値は、生成物や標準出力に残り得ます。設定は配布物の外に保管し、経路比較にはテスト用の相手を使います。
 
 [生成したクライアントの手順](tcp-client.ja.md)では TCP ランタイムを `--features tcp-c-abi,tls` でビルドします。Native 配布用には `--release` を付け、128 MiB 以内のアーカイブを指定します。WAT 参照ホストは `--features tls` を付けます。GET がある WAT は `https_code_v1` の提供も要求します。TLS を含まないランタイムは v3 設定を読み込む段階で停止します。
