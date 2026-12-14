@@ -2,20 +2,14 @@ use std::{num::NonZeroU32, sync::Arc};
 
 use crate::{
     ExecutionError,
-    bytecode::{BytecodeProgram, ReturnType, Type},
+    bytecode::{BytecodeProgram, ReturnType},
     ir, ir_executor,
     mir::{self, ssa},
-    mir_executor,
-    runtime::{numeric::Number, value::Value},
-    ssa_executor, vm,
+    mir_executor, ssa_executor, vm,
 };
 
-/// ホストと Cerune 関数の間で受け渡す値です。現在は `f64` に対応します。
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub enum HostValue {
-    F64(f64),
-}
+mod scalar;
+pub use scalar::{HostType, HostValue};
 
 /// ホストが呼ぶ関数をどの形式で準備するか指定します。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,11 +37,21 @@ enum Prepared {
 pub struct ResolvedFunction {
     program: Prepared,
     function_id: usize,
-    parameter_count: usize,
+    parameters: Box<[HostType]>,
+    result: Option<HostType>,
     call_limit: Option<NonZeroU32>,
 }
 
 impl ResolvedFunction {
+    /// 引数の宣言順に型を返します。
+    pub fn parameter_types(&self) -> &[HostType] {
+        &self.parameters
+    }
+    /// 戻り値が void の関数では None を返します。
+    pub fn return_type(&self) -> Option<HostType> {
+        self.result
+    }
+
     pub(crate) fn with_image_limit(mut self, limit: NonZeroU32) -> Self {
         self.call_limit = Some(limit);
         self
@@ -72,8 +76,7 @@ pub enum FunctionResolutionError {
 
 /// 生成済みbytecodeから関数名を解決します。
 ///
-/// 現在のHost Value境界で扱える`f64`引数と、`f64`または`void`の
-/// 戻り値を持つ関数だけを解決します。
+/// 引数には真偽値・整数・浮動小数点数を使えます。戻り値には `void` も指定できます。
 ///
 /// 解決後の`ResolvedFunction`は、同じbytecodeを再コンパイルせずに
 /// 繰り返し実行できます。
@@ -107,37 +110,38 @@ pub fn resolve_function(
 
     let function = &program.functions[function_id];
 
-    for index in 0..function.parameter_count {
-        let Some(slot) = function.slots.get(index) else {
-            return Err(FunctionResolutionError::UnsupportedParameterType {
-                name: name.to_owned(),
-                index,
-            });
-        };
-
-        if slot.ty != Type::F64 {
-            return Err(FunctionResolutionError::UnsupportedParameterType {
-                name: name.to_owned(),
-                index,
-            });
-        }
+    use FunctionResolutionError as E;
+    if function.external.is_some() || function.lowering.is_some() {
+        return Err(E::UnsupportedFunction { name: name.into() });
     }
-
-    match &function.return_type {
-        ReturnType::Void | ReturnType::Value(Type::F64) => {}
-        _ => {
-            return Err(FunctionResolutionError::UnsupportedReturnType {
-                name: name.to_owned(),
-            });
-        }
+    if function.parameter_count > function.slots.len() {
+        return Err(E::UnsupportedParameterType {
+            name: name.into(),
+            index: function.slots.len(),
+        });
     }
-
-    let parameter_count = function.parameter_count;
+    let parameters = function.slots[..function.parameter_count]
+        .iter()
+        .enumerate()
+        .map(|(index, slot)| {
+            HostType::bytecode(&slot.ty).ok_or_else(|| E::UnsupportedParameterType {
+                name: name.into(),
+                index,
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    let result = match &function.return_type {
+        ReturnType::Void => None,
+        ReturnType::Value(ty) => Some(
+            HostType::bytecode(ty).ok_or_else(|| E::UnsupportedReturnType { name: name.into() })?,
+        ),
+    };
 
     Ok(ResolvedFunction {
         program: Prepared::Bytecode(program),
         function_id,
-        parameter_count,
+        parameters,
+        result,
         call_limit: None,
     })
 }
@@ -168,21 +172,25 @@ pub fn resolve_ir_function(
     if f.id.0 != function_id || f.external.is_some() || f.lowering.is_some() {
         return Err(E::UnsupportedFunction { name: name.into() });
     }
-    for (index, p) in f.parameters.iter().enumerate() {
-        if p.ty != ir::Type::F64 || p.borrow.is_some() {
-            return Err(E::UnsupportedParameterType {
-                name: name.into(),
-                index,
-            });
+    let parameters = f
+        .parameters
+        .iter()
+        .enumerate()
+        .map(|(index, p)| {
+            HostType::ir(&p.ty)
+                .filter(|_| p.borrow.is_none())
+                .ok_or_else(|| E::UnsupportedParameterType {
+                    name: name.into(),
+                    index,
+                })
+        })
+        .collect::<Result<_, _>>()?;
+    let result = match &f.return_type {
+        ir::ReturnType::Void => None,
+        ir::ReturnType::Value(ty) => {
+            Some(HostType::ir(ty).ok_or_else(|| E::UnsupportedReturnType { name: name.into() })?)
         }
-    }
-    if !matches!(
-        f.return_type,
-        ir::ReturnType::Void | ir::ReturnType::Value(ir::Type::F64)
-    ) {
-        return Err(E::UnsupportedReturnType { name: name.into() });
-    }
-    let parameter_count = f.parameters.len();
+    };
     let lowering = |e| E::Lowering(Box::new(e));
     let program = match route {
         IrRoute::Hir => Prepared::Hir(program),
@@ -208,7 +216,8 @@ pub fn resolve_ir_function(
     Ok(ResolvedFunction {
         program,
         function_id,
-        parameter_count,
+        parameters,
+        result,
         call_limit: None,
     })
 }
@@ -236,7 +245,15 @@ impl FunctionExecution {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FunctionInvocationError {
-    InvalidArgumentCount { expected: usize, actual: usize },
+    InvalidArgumentCount {
+        expected: usize,
+        actual: usize,
+    },
+    InvalidArgumentType {
+        index: usize,
+        expected: HostType,
+        actual: HostType,
+    },
     UnsupportedReturnValue,
     Execution(ExecutionError),
     Hir(Box<ir_executor::ExecutionError>),
@@ -252,7 +269,9 @@ impl FunctionInvocationError {
             Self::Hir(e) => e.call_failure(),
             Self::Mir(e) => e.call_failure(),
             Self::Ssa(e) => e.call_failure(),
-            Self::InvalidArgumentCount { .. } | Self::UnsupportedReturnValue => None,
+            Self::InvalidArgumentType { .. }
+            | Self::InvalidArgumentCount { .. }
+            | Self::UnsupportedReturnValue => None,
         }
     }
 
@@ -263,7 +282,9 @@ impl FunctionInvocationError {
             Self::Hir(e) => e.runtime_failure(),
             Self::Mir(e) => e.runtime_failure(),
             Self::Ssa(e) => e.runtime_failure(),
-            Self::InvalidArgumentCount { .. } | Self::UnsupportedReturnValue => None,
+            Self::InvalidArgumentType { .. }
+            | Self::InvalidArgumentCount { .. }
+            | Self::UnsupportedReturnValue => None,
         }
     }
 
@@ -274,7 +295,9 @@ impl FunctionInvocationError {
             Self::Hir(e) => e.output(),
             Self::Mir(e) => e.output(),
             Self::Ssa(e) => e.output(),
-            Self::InvalidArgumentCount { .. } | Self::UnsupportedReturnValue => "",
+            Self::InvalidArgumentType { .. }
+            | Self::InvalidArgumentCount { .. }
+            | Self::UnsupportedReturnValue => "",
         }
     }
 }
@@ -286,35 +309,46 @@ pub fn invoke_function(
     function: &ResolvedFunction,
     arguments: &[HostValue],
 ) -> Result<FunctionExecution, FunctionInvocationError> {
-    if arguments.len() != function.parameter_count {
+    if arguments.len() != function.parameters.len() {
         return Err(FunctionInvocationError::InvalidArgumentCount {
-            expected: function.parameter_count,
+            expected: function.parameters.len(),
             actual: arguments.len(),
         });
     }
 
     use FunctionInvocationError as E;
+    for (index, (arg, &expected)) in arguments.iter().zip(&function.parameters).enumerate() {
+        let actual = arg.ty();
+        if actual != expected {
+            return Err(E::InvalidArgumentType {
+                index,
+                expected,
+                actual,
+            });
+        }
+    }
     let id = ir::FunctionId(function.function_id);
-    let args = || {
-        arguments
-            .iter()
-            .map(|HostValue::F64(x)| Value::Number(Number::F64(*x)))
-            .collect()
+    let args = || arguments.iter().copied().map(HostValue::into_ir).collect();
+    let finish = |return_value: Option<HostValue>, output| {
+        if return_value.map(HostValue::ty) != function.result {
+            return Err(E::UnsupportedReturnValue);
+        }
+        Ok(FunctionExecution {
+            return_value,
+            output,
+        })
     };
     let (value, output) = match &function.program {
         Prepared::Bytecode(program) => {
-            let vm_args = arguments.iter().map(host_value_to_vm).collect();
+            let vm_args = arguments.iter().copied().map(HostValue::into_vm).collect();
             let (value, output) = vm::execute_function(program, id.0, vm_args, function.call_limit)
                 .map_err(|e| E::Execution(ExecutionError::from_vm_error(program, e)))?;
-            let return_value = match value {
-                None => None,
-                Some(vm::Value::F64(x)) => Some(HostValue::F64(x)),
-                Some(_) => return Err(E::UnsupportedReturnValue),
-            };
-            return Ok(FunctionExecution {
-                return_value,
+            return finish(
+                value
+                    .map(|v| HostValue::from_vm(v).ok_or(E::UnsupportedReturnValue))
+                    .transpose()?,
                 output,
-            });
+            );
         }
         Prepared::Hir(p) => ir_executor::execute_function(p, id, args(), function.call_limit)
             .map_err(|e| E::Hir(Box::new(e)))?,
@@ -323,21 +357,12 @@ pub fn invoke_function(
         Prepared::Ssa(p) => ssa_executor::execute_function(p, id, args(), function.call_limit)
             .map_err(|e| E::Ssa(Box::new(e)))?,
     };
-    let return_value = match value {
-        None => None,
-        Some(Value::Number(Number::F64(x))) => Some(HostValue::F64(x)),
-        Some(_) => return Err(E::UnsupportedReturnValue),
-    };
-    Ok(FunctionExecution {
-        return_value,
+    finish(
+        value
+            .map(|v| HostValue::from_ir(v).ok_or(E::UnsupportedReturnValue))
+            .transpose()?,
         output,
-    })
-}
-
-fn host_value_to_vm(value: &HostValue) -> vm::Value {
-    match value {
-        HostValue::F64(value) => vm::Value::F64(*value),
-    }
+    )
 }
 
 #[cfg(test)]
@@ -361,7 +386,7 @@ mod tests {
         return plus(a,b);
     }
     fn log()->void {print(1);}
-    fn bad(x:i64)->i64 {return x;}
+    fn bad(x:string)->string {return x;}
     print("skipped");
     "#;
         let hir = Arc::new(crate::compile_to_ir(source).unwrap());
@@ -421,6 +446,102 @@ mod tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    fn every_integer_width_preserves_its_extremes_through_direct_calls() {
+        use super::{HostType, IrRoute::*, resolve_ir_function};
+        use crate::types::IntegerType::*;
+        let cases = [
+            (I8, HostValue::I8(i8::MIN), HostValue::I8(i8::MAX)),
+            (U8, HostValue::U8(0), HostValue::U8(u8::MAX)),
+            (I16, HostValue::I16(i16::MIN), HostValue::I16(i16::MAX)),
+            (U16, HostValue::U16(0), HostValue::U16(u16::MAX)),
+            (I32, HostValue::I32(i32::MIN), HostValue::I32(i32::MAX)),
+            (U32, HostValue::U32(0), HostValue::U32(u32::MAX)),
+            (I64, HostValue::I64(i64::MIN), HostValue::I64(i64::MAX)),
+            (U64, HostValue::U64(0), HostValue::U64(u64::MAX)),
+        ];
+        for (kind, min, max) in cases {
+            let ty = kind.name();
+            let source = format!("fn keep(value:{ty})->{ty}{{return value;}}");
+            let program = Arc::new(crate::compile_to_ir(&source).unwrap());
+            let vm =
+                resolve_function(Arc::new(compile_to_bytecode(&source).unwrap()), "keep").unwrap();
+            let paths = [
+                Hir,
+                Mir,
+                Ssa,
+                SsaConstFoldV1,
+                SsaCopyElimV1,
+                SsaSccpV1,
+                SsaLicmV1,
+            ]
+            .into_iter()
+            .map(|route| resolve_ir_function(program.clone(), "keep", route).unwrap());
+            for f in paths.chain([vm]) {
+                assert_eq!(f.parameter_types(), &[HostType::Integer(kind)]);
+                assert_eq!(f.return_type(), Some(HostType::Integer(kind)));
+                for value in [min, max] {
+                    assert_eq!(
+                        invoke_function(&f, &[value]).unwrap().return_value(),
+                        Some(&value)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn f32_values_keep_their_bits_and_reject_implicit_widening() {
+        use super::{HostType, IrRoute::*, resolve_ir_function};
+        let source = "fn first(sample:f32, keep:bool)->f32 { if keep {return sample;} else { return 0.0f32; } }";
+        let program = Arc::new(crate::compile_to_ir(source).unwrap());
+        let vm = resolve_function(Arc::new(compile_to_bytecode(source).unwrap()), "first").unwrap();
+        let paths = [
+            Hir,
+            Mir,
+            Ssa,
+            SsaConstFoldV1,
+            SsaCopyElimV1,
+            SsaSccpV1,
+            SsaLicmV1,
+        ]
+        .into_iter()
+        .map(|route| resolve_ir_function(program.clone(), "first", route).unwrap());
+        for f in paths.chain([vm]) {
+            let call = |value| invoke_function(&f, &[value, HostValue::Bool(true)]);
+            assert_eq!(
+                call(HostValue::F64(1.0)).unwrap_err(),
+                FunctionInvocationError::InvalidArgumentType {
+                    index: 0,
+                    expected: HostType::F32,
+                    actual: HostType::F64
+                }
+            );
+            for bits in [0, 1, 0x80000000, 0x7fc01234, 0xff800000] {
+                let result = call(HostValue::F32(f32::from_bits(bits))).unwrap();
+                let Some(HostValue::F32(value)) = result.return_value() else {
+                    panic!("expected f32")
+                };
+                assert_eq!(value.to_bits(), bits);
+            }
+        }
+    }
+
+    #[test]
+    fn direct_calls_require_a_cerune_function_body() {
+        let source = r#"extern "C" fn hook(n:f64)->f64; print(hook(1.0));"#;
+        let ir = Arc::new(crate::compile_to_ir(source).unwrap());
+        let vm = Arc::new(compile_to_bytecode(source).unwrap());
+        let error = FunctionResolutionError::UnsupportedFunction {
+            name: "hook".into(),
+        };
+        assert_eq!(resolve_function(vm, "hook").unwrap_err(), error);
+        assert_eq!(
+            super::resolve_ir_function(ir, "hook", super::IrRoute::Hir).unwrap_err(),
+            error
+        );
     }
 
     #[test]
@@ -495,7 +616,7 @@ mod tests {
         let program = Arc::new(
             compile_to_bytecode(
                 r#"
-                fn identity(value: i64) -> i64 {
+                fn identity(value: string) -> string {
                     return value;
                 }
                 "#,
@@ -517,8 +638,8 @@ mod tests {
         let program = Arc::new(
             compile_to_bytecode(
                 r#"
-                fn constant() -> i64 {
-                    return 1;
+                fn constant() -> string {
+                    return "x";
                 }
                 "#,
             )

@@ -142,19 +142,22 @@ Use `sources()` to resolve a failure location. Use `SourceMap::with_anonymous` f
 
 ### Repeated calls from a host
 
-For an image containing `fn add(x: f64, y: f64) -> f64 { return x + y; }`, resolve the function once and keep the handle for subsequent calls.
+Select `sum` once in the `sum.vm.json` built above. Each call supplies a new argument and skips `main`.
 
 ```rust
 use cerune_lang::embedding::{HostValue, invoke_function};
 
-let image = cerune_lang::ir::image::load_vm(std::fs::File::open("add.vm.json").unwrap()).unwrap();
-let add = image.resolve_function("add").unwrap();
-assert_eq!(add.call_depth_limit(), Some(image.call_depth_limit()));
-let result = invoke_function(&add, &[HostValue::F64(1.25), HostValue::F64(2.5)]).unwrap();
-assert_eq!(result.return_value(), Some(&HostValue::F64(3.75)));
+let image = cerune_lang::ir::image::load_vm(std::fs::File::open("sum.vm.json").unwrap()).unwrap();
+let sum = image.resolve_function("sum").unwrap();
+assert_eq!(sum.call_depth_limit(), Some(image.call_depth_limit()));
+for (n, expected) in [(0, 0), (10, 55), (11, 66)] {
+    let result = invoke_function(&sum, &[HostValue::I64(n)]).unwrap();
+    assert_eq!(result.return_value(), Some(&HostValue::I64(expected)));
+    assert!(result.output().is_empty());
+}
 ```
 
-For an IR file, use `load_ir` and select `image.resolve_function("add", cerune_lang::embedding::IrRoute::Hir)`. MIR, SSA and individual SSA passes are available too. The first function entered by the host counts as depth one.
+For an IR file, use `load_ir` and select `image.resolve_function("sum", cerune_lang::embedding::IrRoute::Hir)`. MIR, SSA and individual SSA passes are available too. The first function entered by the host counts as depth one.
 
 The [tests](../../src/ir/image/tests/machine.rs) use five nested calls with a saved limit of four. Read the first four functions' output with `error.output()` and the rejected fifth call with its stack through `error.call_failure()`. The first function has no Cerune caller location. Extracting the raw code with `into_program()` leaves the host responsible for the limit and source map.
 

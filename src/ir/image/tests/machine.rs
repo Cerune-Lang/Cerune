@@ -210,3 +210,56 @@ fn host_entry_counts_as_the_first_frame_after_loading() {
         }
     }
 }
+
+#[test]
+fn loaded_hosts_check_types_before_entering_and_observe_the_same_stop() {
+    use crate::embedding::{FunctionInvocationError, HostType};
+    use crate::types::IntegerType;
+    let src = "fn next(enabled:bool,n:i64)->i64 { print(enabled); if enabled { return n + 1; } else { return n; } }
+               fn below(n:i64)->bool { return n < 2; } print(9);";
+    let (a, b, _) = pair(src);
+    let ir = load_ir(&a[..]).unwrap();
+    let bytecode = load_vm(&b[..]).unwrap();
+    let resolve = |name: &str| {
+        let mut paths = vec![bytecode.resolve_function(name).unwrap()];
+        for mode in ROUTES {
+            paths.push(ir.resolve_function(name, mode).unwrap());
+        }
+        paths
+    };
+    let i64_ty = HostType::Integer(IntegerType::I64);
+    let mut stop = None;
+    for f in resolve("next") {
+        assert_eq!(f.parameter_types(), &[HostType::Bool, i64_ty]);
+        assert_eq!(f.return_type(), Some(i64_ty));
+        let call = |enabled, n| invoke_function(&f, &[HostValue::Bool(enabled), n]);
+        let bad = call(false, HostValue::U64(1)).unwrap_err();
+        assert_eq!(
+            bad,
+            FunctionInvocationError::InvalidArgumentType {
+                index: 1,
+                expected: i64_ty,
+                actual: HostType::Integer(IntegerType::U64)
+            }
+        );
+        assert_eq!(bad.output(), "");
+        assert!(bad.call_failure().is_none() && bad.runtime_failure().is_none());
+        let max = HostValue::I64(i64::MAX);
+        let over = call(true, max).unwrap_err();
+        assert_eq!(over.output(), "true\n");
+        let failure = over.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), "integer-overflow");
+        assert_eq!(failure.span.start(), src.find("n + 1").unwrap());
+        assert_eq!(stop.get_or_insert(failure), &failure);
+        let next = call(false, max).unwrap();
+        assert_eq!(next.return_value(), Some(&max));
+        assert_eq!(next.output(), "false\n");
+    }
+    for f in resolve("below") {
+        for n in [i64::MIN, 1, 2, i64::MAX] {
+            let result = invoke_function(&f, &[HostValue::I64(n)]).unwrap();
+            assert_eq!(result.return_value(), Some(&HostValue::Bool(n < 2)));
+            assert!(result.output().is_empty());
+        }
+    }
+}
