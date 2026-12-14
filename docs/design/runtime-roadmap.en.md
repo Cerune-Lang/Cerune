@@ -39,7 +39,7 @@ Source call site         → request four bytes → count or failure → cleanup
 1. **Before the call**, check the registered name, types, length and calling convention. Expect zero calls on a missing name or type mismatch. Start with a trusted test library because in-process C code has the privileges of its host.
 2. **During the call**, pass `00 FF 0D 0A`. Test success and failure after two bytes. Input lives for the duration of the call. Use the registered release function for output allocated by C. `--trace` records the call site, owner, input length, output limit, progress, output lengths and both return codes. The input payload and registered `context` go only to the C function.
 3. **After the call**, compare call counts, processed data and releases of acquired resources using an independent peer per route. Check that observation adds no calls. Compare with a subprocess if a host must survive termination by foreign code.
-4. **For notifications**, specify unregistration, reentry, thread choice and handling of late events during shutdown. Start by [replaying two presses and a close](gui.en.md).
+4. **Notifications from C** use a [registration token and acceptance order](c-ffi.en.md). A Rust host receives two presses and a close once, then replays them in Cerune. A late call with the old token reports a closed registration.
 
 ## Handle input while waiting for a child or TCP
 
