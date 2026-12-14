@@ -7,6 +7,9 @@ use super::{
 use serde::Deserialize;
 use std::{net::SocketAddr, num::NonZeroU32};
 
+#[cfg(test)]
+mod tests;
+
 const MAX_HEAD: usize = 16 * 1024;
 const MAX_FRAMING: usize = 64 * 1024;
 

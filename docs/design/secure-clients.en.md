@@ -23,6 +23,12 @@ checks → connect to the registered IP and port → verify ci.example
 
 ## Try it locally
 
+Check HTTP response parsing with synthetic bytes in memory. The test splits a fixed-length and a chunked response at every byte position, then tries both a second read and an early end of input.
+
+```sh
+cargo test --locked --features tls --lib runtime::net::https::tests
+```
+
 With Rust and the OpenSSL command installed, run the [HTTPS](../../examples/network/https.ceru) and [TCP over TLS](../../examples/network/tls.ceru) clients against a loopback peer. Each test issues temporary certificates and serves the same synthetic responses locally.
 
 ```sh

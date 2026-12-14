@@ -8,7 +8,7 @@ use std::{
     thread,
 };
 
-fn origin(node: usize) -> Origin {
+pub(super) fn origin(node: usize) -> Origin {
     Origin {
         node_id: NodeId(node),
         span: Span::in_source(SourceId::from_index(2), 7, 15),
@@ -22,6 +22,21 @@ fn endpoint(listener: &TcpListener) -> Endpoint {
         timeout_ms: NonZeroU32::new(5000).unwrap(),
         send_bytes: Some(8),
         receive_bytes: Some(8),
+    }
+}
+
+#[test]
+fn debugging_an_endpoint_omits_the_registration_and_address() {
+    let endpoint = Endpoint {
+        name: "private-service".into(),
+        address: "192.0.2.40:443".parse().unwrap(),
+        timeout_ms: NonZeroU32::new(100).unwrap(),
+        send_bytes: Some(80),
+        receive_bytes: None,
+    };
+    for view in [format!("{endpoint:?}"), format!("{endpoint:#?}")] {
+        assert!(!view.contains("private-service") && !view.contains("192.0.2.40"));
+        assert!(view.contains("timeout_ms"));
     }
 }
 

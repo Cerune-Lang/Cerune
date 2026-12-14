@@ -21,7 +21,7 @@ pub mod wasm;
 pub(crate) const MAX_NAME_BYTES: usize = 256;
 pub(crate) const READ_CHUNK: usize = 8192;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Endpoint {
     pub name: String,
@@ -30,6 +30,18 @@ pub struct Endpoint {
     /// None denies the operation. Some(0) permits only an empty transfer.
     pub send_bytes: Option<u32>,
     pub receive_bytes: Option<u32>,
+}
+
+// Configuration serialization intentionally includes the destination. Debug
+// output can appear in diagnostics and should only describe the limits.
+impl std::fmt::Debug for Endpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Endpoint")
+            .field("timeout_ms", &self.timeout_ms)
+            .field("send_bytes", &self.send_bytes)
+            .field("receive_bytes", &self.receive_bytes)
+            .finish_non_exhaustive()
+    }
 }
 
 enum Role {

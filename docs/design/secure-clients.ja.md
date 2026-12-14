@@ -23,6 +23,12 @@ checks → 登録した IP とポートへ接続 → 証明書で ci.example を
 
 ## 手元で試す
 
+HTTP 応答の読取りは、メモリ上のテスト用バイト列だけで確認できます。長さを指定する応答と、小分けで送る応答を 1 バイトずつ異なる位置で区切り、続きが届く場合と途中で切れる場合を試します。
+
+```sh
+cargo test --locked --features tls --lib runtime::net::https::tests
+```
+
 Rust の開発環境と OpenSSL コマンドがあれば、次の試験で [HTTPS](../../examples/network/https.ceru) と [TLS 上の TCP](../../examples/network/tls.ceru) を動かせます。試験ごとに一時証明書を発行し、同じテスト用の応答を自分のマシンから返します。
 
 ```sh
