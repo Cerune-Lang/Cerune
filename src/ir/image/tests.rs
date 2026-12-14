@@ -105,7 +105,7 @@ fn malformed_images_are_rejected_before_execution() {
     let (image, _) = compiled(OVERFLOW);
     let original = serde_json::to_value(&image).unwrap();
     for (field, invalid) in [
-        ("/format_version", json!(7)),
+        ("/format_version", json!(8)),
         ("/semantics_version", json!(2)),
         ("/entry", json!({"function": 0})),
         ("/call_depth_limit", json!(0)),

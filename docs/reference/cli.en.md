@@ -155,7 +155,7 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 ## Run a saved program
 
-Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small, single-file calculations](../design/owned-routes.en.md) using `i64`, `bool` and `f64`.
+Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small, single-file calculations](../design/owned-routes.en.md) using integers, floating-point numbers and Booleans.
 
 ## Native release
 

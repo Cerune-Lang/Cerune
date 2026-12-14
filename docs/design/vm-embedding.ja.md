@@ -35,7 +35,7 @@ for x in [1.0, 3.5] {
 | 符号付き・符号なしの 8、16、32、64 ビット整数 | `HostValue::I8(-1)`、`HostValue::U64(u64::MAX)` |
 | `f32`、`f64` | `HostValue::F32(0.5)`、`HostValue::F64(0.5)` |
 
-[保存したプログラム](owned-routes.ja.md)の IR 形式 6 と VM 形式 1 で使える値は `bool`、`i64`、`f64` です。
+[保存したプログラム](owned-routes.ja.md)を読み戻した関数にも、全整数型と `f32`、`f64`、`bool` を宣言どおりの型で渡せます。
 
 `ResolvedFunction` はプログラムと関数番号を一緒に保持します。MIR・SSA の生成と検査、指定した [SSA の変換](compiler-roadmap.ja.md)は準備中に完了します。Whitebase などで測るときはここで準備を終え、`invoke_function` を繰り返します。各回の時間に引数の変換、実行用の領域の準備、関数の実行、戻り値や出力の受取りが含まれます。
 

@@ -4,6 +4,9 @@ use super::{Body, MAX_NODES, Op, Procedure, Scalar, VmImage, validate_name};
 use std::collections::{HashSet, VecDeque};
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
+    if image.vm_format_version == 1 && image.needs_v2() {
+        return Err("numeric operation requires VM format 2");
+    }
     let mut names = HashSet::new();
     if image.functions.len() > MAX_NODES {
         return Err("too many functions");
@@ -155,6 +158,29 @@ fn body(
         let op = steps[pc].op;
         match op {
             Op::I64(_) => state.stack.push(Scalar::I64),
+            Op::Integer(n) => state.stack.push(Scalar::Integer(n.checked_type()?)),
+            Op::F32Bits(bits) => {
+                let n = f32::from_bits(bits);
+                if !n.is_finite() || n.is_sign_negative() {
+                    return Err("invalid VM float literal");
+                }
+                state.stack.push(Scalar::F32);
+            }
+            Op::Negate(t) => {
+                if !t.can_negate() {
+                    return Err("invalid VM negation type");
+                }
+                state.pop(t)?;
+                state.stack.push(t);
+            }
+            Op::Less(t) => {
+                if t == Scalar::Bool {
+                    return Err("invalid VM comparison type");
+                }
+                state.pop(t)?;
+                state.pop(t)?;
+                state.stack.push(Scalar::Bool);
+            }
             Op::Bool(_) => state.stack.push(Scalar::Bool),
             Op::F64Bits(bits) => {
                 if !f64::from_bits(bits).is_finite() || f64::from_bits(bits).is_sign_negative() {

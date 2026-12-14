@@ -14,12 +14,19 @@ fn cli(root: &Path, args: &[&str]) -> Output {
 
 #[test]
 fn cli_and_library_share_images_and_replay_without_the_source_file() {
+    const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
     let cases = [
         (
-            include_str!("../../experiments/images/triangular.ceru"),
+            include_str!("../../experiments/images/levels.ceru"),
             true,
-            "0\n55\n",
+            "255\ntrue\n18446744073709551615\n",
         ),
+        (
+            "fn f(n:u8)->u8{return n+1u8;} print(9);print(f(255u8));",
+            false,
+            "9\n",
+        ),
+        (SUM, true, "0\n55\n"),
         (
             "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",
             false,
@@ -109,7 +116,7 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
         }
         fs::remove_file(dir.join("demo.ceru")).unwrap();
         for route in ["ir", "vm"] {
-            if ok {
+            if src == SUM {
                 use cerune_lang::{
                     embedding::{HostValue, IrRoute, invoke_function},
                     ir::image::{load_ir, load_vm},
@@ -201,6 +208,52 @@ fn bad_images_and_unsupported_inputs_reject_before_any_output() {
                 "{args:?}: {out:?}"
             );
             assert!(!root.join("test").exists());
+        }
+    }
+}
+
+// Files emitted by master at 13ef31b1. A round trip with today's writer and
+// reader would miss a field rename made in both places.
+#[test]
+fn read_existing_ir6_and_vm1_without_rebuilding() {
+    const OLD_TRACE: &[u8] = include_bytes!("../fixtures/images/next.jsonl");
+    for (route, bytes) in [
+        (
+            "ir",
+            include_bytes!("../fixtures/images/next.ir6.json").as_slice(),
+        ),
+        (
+            "vm",
+            include_bytes!("../fixtures/images/next.vm1.json").as_slice(),
+        ),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        fs::write(dir.join("next.json"), bytes).unwrap();
+        for record in [false, true] {
+            let mut args = vec![
+                "run-image",
+                route,
+                "next.json",
+                "--diagnostic-format",
+                "runtime-v1",
+            ];
+            if record {
+                args.extend(["--trace", "events.jsonl"]);
+            }
+            let output = cli(dir, &args);
+            assert_eq!(output.status.code(), Some(1), "{route}: {output:?}");
+            assert_eq!(output.stdout, b"7\n");
+            assert_eq!(
+                output.stderr,
+                b"cerune: runtime-v1 code=integer-overflow node=1 bytes=55..60\n"
+            );
+            let trace = dir.join("events.jsonl");
+            if record {
+                assert_eq!(fs::read(trace).unwrap(), OLD_TRACE);
+            } else {
+                assert!(!trace.exists());
+            }
         }
     }
 }
