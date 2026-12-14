@@ -22,7 +22,7 @@ def package(target, unpacked, output):
     host = run('rustc', '-vV').decode().split('host: ')[1].splitlines()[0]
     require(target == host and target in (
         'x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu',
-        'x86_64-apple-darwin', 'aarch64-apple-darwin'), 'unexpected GUI runner')
+        'aarch64-apple-darwin'), 'unexpected GUI runner')
     compilers = [p for p in unpacked.rglob('cerune') if p.is_file()]
     require(len(compilers) == 1, 'expected one unpacked compiler')
     font = (Path('/System/Library/Fonts/Supplemental/Arial.ttf') if sys.platform == 'darwin'

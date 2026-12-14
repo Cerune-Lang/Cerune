@@ -71,7 +71,7 @@ node scripts/process-runtime-smoke.cjs x86_64-unknown-linux-gnu /usr/bin/clang t
 
 ```text
 同じcommitのソース
-  ├─ コンパイラ5対象 → 展開・起動試験
+  ├─ コンパイラ4対象 → 展開・起動試験
   └─ runtime 2対象 → 展開・C ABI試験 → exampleのbuild/release
                        ↓
              版・commit・ビルドOS・SHA-256を照合

@@ -59,7 +59,7 @@ Required covers behavior proposed for a compatibility promise. Targets need evid
 | [Conditional constant propagation and branch simplification](ssa-sccp.en.md) | — | — | ✓ | — | — | — | — | — | ✓ | `--ssa --pass ssa-sccp-v1`. [Tests](../../tests/ssa_cli/sccp.rs). |
 | [Loop-invariant code motion](ssa-licm.en.md) | — | — | ✓ | — | — | — | — | — | ✓ | `--ssa --pass ssa-licm-v1`. [Tests](../../tests/ssa_cli/licm.rs). |
 
-- **Packages and OS**. [Distribution tests](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107) cover compilers for Windows x64, Linux x64 and arm64, and macOS Intel and Apple Silicon. Native and the process runtime target Windows x64 MSVC and Linux x86-64 GNU. See [QBE limits on Windows](qbe-windows.en.md).
+- **Packages and OS**. [Upcoming packages](../distribution/compiler/README.en.md) target Windows x64, Linux x64 and ARM64, and macOS on Apple Silicon. The [v0.11.0 tests](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107) also covered Intel Macs. Native and the process runtime target Windows x64 MSVC and Linux x86-64 GNU. See [QBE limits on Windows](qbe-windows.en.md).
 - **Drawing and computation**. GUI hosts handle drawing commands and events. `compute` evaluates the selected function's SSA per element. Calls, loops and I/O are excluded. Use `f32` on CPU or in comparison mode. See [compute tests](../../tests/compute.rs) and device records.
 
 ### Choosing a distribution target

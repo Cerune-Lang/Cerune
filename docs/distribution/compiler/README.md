@@ -12,7 +12,9 @@ GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成しま�
 | --- | --- | --- |
 | Windows | `x86_64-pc-windows-msvc` | 対象外 |
 | Linux | `x86_64-unknown-linux-gnu` | `aarch64-unknown-linux-gnu` |
-| macOS | `x86_64-apple-darwin` | `aarch64-apple-darwin` |
+| macOS | — | `aarch64-apple-darwin` |
+
+次の版から macOS は Apple Silicon が対象です。Intel Mac では [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) の `x86_64-apple-darwin` 用キットを使えます。
 
 Windows の PowerShell では次のように実行します。
 
@@ -67,7 +69,7 @@ v0.6.0 と v0.7.0 の Linux x64・ARM64 向けコンパイラは `GLIBC_2.34` �
 
 ```mermaid
 flowchart LR
-    P[配布対象を決定] --> B[5対象のアーカイブを作成]
+    P[配布対象を決定] --> B[4対象のアーカイブを作成]
     B --> S[同じOS・CPUで展開して実行]
     B --> I[インストーラを作成]
     S --> H[タグ実行時だけReleaseへアップロード]
@@ -88,10 +90,9 @@ flowchart LR
 | `x86_64-pc-windows-msvc` | `windows-2022` | zip |
 | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` | tar.xz |
 | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` | tar.xz |
-| `x86_64-apple-darwin` | `macos-15-intel` | tar.xz |
-| `aarch64-apple-darwin` | `macos-15` | tar.xz |
+| `aarch64-apple-darwin` | `macos-26` | tar.xz |
 
-試験スクリプトはplanに5対象がそろっていることを確認し、runnerの指定を検査します。実行前にはOS・CPUも確認します。macOSのIntel版はIntel runner、ARM版はARM runnerで直接動かします。この表はCIで試す環境を示しています。Windowsの配布候補はWindows 11 Home 10.0.26100でも起動・実行を確認しました（[試験記録と公開準備](../release-readiness.ja.md)）。最低対応OS版は公開準備で確定します。
+試験スクリプトはplanに4対象がそろっていることを確認し、runnerの指定を検査します。実行前にはOS・CPUも確認します。macOS では Apple Silicon 上で実行します。この表はCIで試す環境を示しています。Windowsの配布候補はWindows 11 Home 10.0.26100でも起動・実行を確認しました（[試験記録と公開準備](../release-readiness.ja.md)）。最低対応OS版は公開準備で確定します。
 
 ## 成功と判断する条件
 
@@ -133,7 +134,7 @@ v0.11.0 の x64 と ARM64 はどちらも `GLIBC_2.34` を参照します。x64 
 
 ## v0.7.0 の SQLite と TCP
 
-5対象とも、展開したコンパイラで SQLite の5種類の値とテーブル数を確認します。さらに [パケット保存例](../../../examples/sqlite/app/checked_packet.ceru) を HIR・MIR・SSA・VM で実行し、各経路で依存ロック、ソース、保存した行の SHA-256 を照合します。
+4対象とも、展開したコンパイラで SQLite の5種類の値とテーブル数を確認します。さらに [パケット保存例](../../../examples/sqlite/app/checked_packet.ceru) を HIR・MIR・SSA・VM で実行し、各経路で依存ロック、ソース、保存した行の SHA-256 を照合します。
 
 ## v0.6.0 以降の配布試験
 
@@ -146,7 +147,7 @@ WindowsとLinuxのx64では、同じ配布コンパイラで各アプリの計�
 
 どちらも終了コード0、標準エラーは空です。Releaseワークフローの `project-distributions-<target>` に各アプリの候補記録・配布記録・tar.gzを保存します。`distribution.json` には、候補記録・アーカイブ・展開した実行ファイル・ビルド記録のSHA-256が入ります。
 
-公開候補を選ぶ際は、同じコミットのReleaseワークフローで、コンパイラ5対象の `Compiler archive`、上の2対象のアプリ配布記録、子プロセスruntime 2対象のリンク・実行結果と配布目録を確認します。[runtimeの配布試験](../process-runtime/README.md)
+公開候補を選ぶ際は、同じコミットのReleaseワークフローで、コンパイラ4対象の `Compiler archive`、上の2対象のアプリ配布記録、子プロセスruntime 2対象のリンク・実行結果と配布目録を確認します。[runtimeの配布試験](../process-runtime/README.md)
 
 ## 手元で試す
 
@@ -178,10 +179,10 @@ GUI は CPU で起動します。GPU を指定するには[比較手順](../../d
 | 対象 | ファイルと試験内容 |
 | --- | --- |
 | Windows x64 | [ZIP](../../../scripts/package-gui.ps1) に `cerune-print` も収録。静止画用の PNG 出力も確認 |
-| Linux x64・ARM64、macOS Intel・Apple Silicon | [tar.gz](../../../scripts/package-gui-unix.py) の SHA-256 と展開後のファイルを検査。画面表示を使わずに PNG と保存した設定を比較 |
+| Linux x64・ARM64、macOS Apple Silicon | [tar.gz](../../../scripts/package-gui-unix.py) の SHA-256 と展開後のファイルを検査。画面表示を使わずに PNG と保存した設定を比較 |
 
 [Studio の再生手順](../../../examples/gui/README.md)に各 OS のコマンドがあります。実機で確認が必要な操作は [#472](https://github.com/Cerune-Lang/Cerune/issues/472) で追跡します。
 
 ## 公開するファイルを確認する
 
-[cargo-dist](https://axodotdev.github.io/cargo-dist/book/reference/config.html) の host ジョブが目録を保存すると、[検査ジョブ](../../../.github/workflows/release-inventory.yml)が公開時と同じ指定でファイルを取得します。47件の名前、目録の版、コンパイラとソースのハッシュ、インストーラーの有無、アーカイブの SHA-256、ランタイム一覧とコミットを照合します。不足があれば公開前に停止します。配布物を変更するときは[目録の到着が遅れた場合の試験](../../../scripts/release-inventory.test.cjs)も確認してください。
+[cargo-dist](https://axodotdev.github.io/cargo-dist/book/reference/config.html) の host ジョブが目録を保存すると、[検査ジョブ](../../../.github/workflows/release-inventory.yml)が公開時と同じ指定でファイルを取得します。41件の名前、目録の版、コンパイラとソースのハッシュ、インストーラーの有無、アーカイブの SHA-256、ランタイム一覧とコミットを照合します。不足があれば公開前に停止します。配布物を変更するときは[目録の到着が遅れた場合の試験](../../../scripts/release-inventory.test.cjs)も確認してください。
