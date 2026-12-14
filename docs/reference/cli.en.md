@@ -74,11 +74,13 @@ Arguments after the first `--` go to the program. Use `--file-root` for files, `
 
 The [counter guide](../design/project-core.en.md) covers target names, source read permissions and saved grants.
 
+Use `--route` with `hir` (default), `mir`, `ssa`, `vm` or a pass name such as `ssa-sccp-v1`. [Replay clock readings](../design/project-core.en.md#replay-the-same-readings-before-and-after-optimization) to compare output and stop locations before and after optimization.
+
 ```text
-cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]
+cerune project plan <name> --manifest <path> [--route <route>] [--json]
 cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>
 cerune project grant <show|revoke> <name>
-cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
+cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
 cerune project init <new-directory>
 cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]
 cerune project list --manifest <path> [--json]
@@ -93,6 +95,7 @@ cerune project fetch --allow-registry <https-catalog-url> --package <name> --req
 cerune project catalog --allow-read <package-directory> -o <new-catalog> <relative-package-file>...
 cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>
 cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>
+cerune project lock --manifest <path> --allow-read <project-directory> (--check | --diff) [--json]
 ```
 
 ### Test, build and distribute
@@ -125,9 +128,9 @@ cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
 cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
 cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
-cerune emit-asm <file> [--with-trace] [--ssa] [--target <triple>] [--annotate-origins] [-o <output.s>]
-cerune emit-obj <file> [--with-trace] [--ssa] --target <triple> [--annotate-origins] -o <output.o>
-cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>
+cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
+cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
+cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>
 cerune emit-mir <file> [--ssa] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
@@ -141,11 +144,13 @@ Use `--ssa --pass <name>` to select one transformation. Plain `--ssa` keeps the 
 - `ssa-sccp-v1` [Conditional constant propagation and branch simplification](../design/ssa-sccp.en.md)
 - `ssa-licm-v1` [Loop-invariant code motion](../design/ssa-licm.en.md) for loops in `run-mir` or Native code.
 
-The following commands select a function from SSA. [Column inputs and GPU comparisons](../design/compute.en.md)
+For `emit-asm`, `emit-obj` and `observe`, select [register reuse](../design/native-encoder.en.md) with `--reuse-registers`.
+
+The following commands select a function from SSA. [Column inputs and SIMD and GPU comparisons](../design/compute.en.md)
 
 ```text
 cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]
-cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
+cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
 ```
 
 ## Run a saved program
@@ -382,8 +387,8 @@ cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
-cerune emit-asm <file> [--with-trace] [--target <triple>] [--annotate-origins] [-o <output.s>]
-cerune emit-obj <file> [--with-trace] --target <triple> [--annotate-origins] -o <output.o>
+cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
+cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
 

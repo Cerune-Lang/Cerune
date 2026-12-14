@@ -56,6 +56,7 @@ Select a version to read its release notes.
 
 - [Functions](design/functions.en.md)
 - [Generic functions](design/generic-functions.en.md)
+- [Passing functions as values](reference/language.en.md#passing-functions-as-values)
 - [Recursion design and invocation storage](design/recursion.en.md)
 - [Omitting infer in bindings](design/infer-omission.en.md)
 - [Optional let and source formatting](design/formatting.en.md)
@@ -76,6 +77,7 @@ Select a version to read its release notes.
 - [Named product types](design/product-types.en.md)
 - [Product updates](design/product-updates.en.md)
 - [Sum types and match](design/sum-types.en.md)
+- [Let the caller handle rejected input](design/error-handling.en.md)
 - [Aggregate values and match expressions](design/aggregate-values.en.md)
 - [Modules, namespaces, and visibility](design/modules.en.md)
 - [Source files and origins](design/source-files.en.md)

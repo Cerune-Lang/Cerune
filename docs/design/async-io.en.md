@@ -30,6 +30,22 @@ Import `std:task` for `Ticket`, `State` and `Poll<T>`. A child uses the existing
 
 Keep the item and ticket from the time of submission. If the user changes selection, apply the reply to its original item. When refreshing the same item, collect the old result and use the newer one for display.
 
+## Wait when there is no other work
+
+The [command-line example](../../examples/network/async_echo.ceru) needs the next reply before it can continue. Repeating `poll` uses CPU time and records many identical `Pending` states. In development builds both modules provide `wait(id: u64) -> task::State`.
+
+```text
+ticket → wait(id) → Ready     → poll(id) → collect the result once
+                  → Cancelled → poll(id) → collect progress up to cancellation
+                  → Unknown               invalid or already collected ticket
+                  → Unavailable           worker lost, reservations released
+```
+
+- `wait` blocks the calling thread. Use `poll` on timer events in a GUI.
+- The original timeout continues to run. Cleanup can take additional time. A timed-out operation can be `Ready`, so check the result returned by `poll`.
+- Repeated waits return the same state while the result awaits collection. Another request of the same kind returns `Busy` and a leased TCP connection remains in use.
+- A `process.wait` or `tcp.wait` record refers to the original ticket and starting expression. Look for byte counts in `take`. Use `--trace-tcp` for TCP records.
+
 ## Run and inspect
 
 HIR, MIR, SSA and VM use the same runtime. Child process connections support Windows and Linux. C, LLVM, QBE, WAT and Native report unsupported asynchronous operations during generation.

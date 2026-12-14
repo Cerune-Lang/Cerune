@@ -29,6 +29,11 @@ struct Native {
 fn fixture_version(cases: &[Value]) -> u8 {
     if cases
         .iter()
+        .any(|case| case.get("clock_samples_ns").is_some())
+    {
+        5
+    } else if cases
+        .iter()
         .any(|case| case["sqlite"]["initial"] == "tables")
     {
         4

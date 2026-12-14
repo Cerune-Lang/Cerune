@@ -1,0 +1,17 @@
+schema = 1
+
+[[jobs]]
+case = "elapsed"
+route = "ssa"
+
+[[jobs]]
+case = "elapsed"
+route = "ssa-sccp-v1"
+
+[[jobs]]
+case = "short"
+route = "ssa-copy-elim-v1"
+
+[[jobs]]
+case = "short"
+route = "vm"

@@ -38,6 +38,7 @@ pub enum TokenKind {
 
     Equal,
     EqualEqual,
+    Question,
     Bang,
     BangEqual,
     AndAnd,
@@ -203,6 +204,10 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 }
             }
 
+            b'?' => {
+                i += 1;
+                TokenKind::Question
+            }
             b'!' => {
                 i += 1;
 

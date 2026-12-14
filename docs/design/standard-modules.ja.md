@@ -21,6 +21,29 @@
 | 描画と GUI | `std:draw`・`std:draw::space`・`std:draw::batch`・`std:gui`・`std:gui::drag` |
 | 非同期操作 | `std:task`・`std:process::task`・`std:net::tcp::task` |
 | 経過時間 | `std:time` |
+| 値の検査 | `std:test` |
+
+## 計算結果を確かめる
+
+[中点を調べる例](../../examples/modules/checks.ceru)を `cerune run examples/modules/checks.ceru` で実行します。0.2 と 0.4 の中点を `f64` で計算すると `0.30000000000000004` になります。期待値 0.3 との差が 0.000001 以内なら、次の検査にも実際の値を渡せます。
+
+```cerune
+import "std:test" as test;
+print(test::near((0.2f64 + 0.4) / 2.0, 0.3f64, 0.000001, 0.0));
+```
+
+[検査関数](../../src/standard/test.ceru)は `Result<T, test::Failure>` を返します。成功時の `Ok` には第 1 引数が入ります。
+
+| 呼出し | 合格条件 | 不一致の理由 |
+| --- | --- | --- |
+| `check(condition)` | 条件が真 | `Condition` |
+| `equal(a, b)` | `a == b` | `ExpectedEqual` |
+| `different(a, b)` | `a != b` | `ExpectedDifferent` |
+| `near(a, b, absolute, relative)` | 絶対誤差か相対誤差が指定値以下 | `OutsideTolerance` |
+
+`near` は 4 引数を同じ型（`f32` または `f64`）で計算します。許容差が負、無限大、NaN なら `InvalidTolerance`、続いて比較する値に無限大や NaN があれば `NonFinite` を返します。まず差の絶対値を調べ、両方がゼロならここで合格です。相対誤差は差の絶対値を 2 値の絶対値の大きい方で割ります。符号が異なるときは大きな値の差が無限大になり得るので、各絶対値を先に割って足します。
+
+[`?`](error-handling.ja.md) で最初の `Err` を呼出し元に返せます。プロジェクトのテストでは、表示した結果を期待出力と照合します。引数の整数除算でゼロ除算が起きると、その式で停止します。[回帰試験](../../tests/modules/values.rs)で停止位置と直前までの出力を確認できます。
 
 ## 配列の一部分を集計・検索する
 

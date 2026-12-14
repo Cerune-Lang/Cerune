@@ -125,6 +125,7 @@ pub fn run(receipt_path: &Path, build: &Path, output: &Path) -> Result<Value, St
         super::verify::execute::Invocation {
             args: &candidate.args,
             stdin: &candidate.stdin,
+            clock_samples_ns: candidate.clock_samples_ns.as_deref(),
             expected_stdout: &candidate.observed.stdout,
             sqlite: candidate.sqlite.as_ref(),
             tcp: candidate.tcp.as_ref(),
@@ -146,7 +147,7 @@ pub fn run(receipt_path: &Path, build: &Path, output: &Path) -> Result<Value, St
         "extracted":{"entry":entry,"executable_sha256":executable_hash,"build_manifest_sha256":manifest_hash,
         "case":candidate.case,"args":candidate.args,"stdin":candidate.stdin,"observed":observed}
     });
-    for key in ["sqlite", "tcp", "permissions_sha256"] {
+    for key in ["sqlite", "tcp", "clock_samples_ns", "permissions_sha256"] {
         if let Some(value) = verification["candidate"].get(key) {
             distribution["extracted"][key] = value.clone();
         }

@@ -2,12 +2,37 @@ pub fn all() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     STRINGS.iter().chain(NUMBERS)
 }
 
-const NUMBERS: &[(&str, &str)] = &[(
-    include_str!("../../examples/generic_constraints.ceru"),
-    "100\n1\n1.5\n0.25\n",
-)];
+const NUMBERS: &[(&str, &str)] = &[
+    (include_str!("../../examples/count_matching.ceru"), "4\n2\n"),
+    (
+        include_str!("../../examples/generic_constraints.ceru"),
+        "100\n1\n1.5\n0.25\n",
+    ),
+];
 
 pub const STRINGS: &[(&str, &str)] = &[
+    (
+        include_str!("../../examples/modules/checks.ceru"),
+        r#"Ok{value: 0.30000000000000004}
+Err{error: Condition{}}
+Err{error: OutsideTolerance{}}
+Ok{value: "青"}
+"#,
+    ),
+    (
+        r#"fn join(a: string, b: string) -> string { print(4); return concat(a, b); }
+fn drop_tail(a: string, b: string) -> string { print(99); return a; }
+fn select(which: bool) -> fn(string, string) -> string {
+    print(1);
+    if which { return fn join; }
+    return fn drop_tail;
+}
+fn step(n: i64, s: string) -> string { print(n); return concat(s, "!"); }
+fn display(s: string) -> void { print(s); }
+out: = invoke(select(true), step(2, "日\0"), step(3, "本"));
+invoke(fn display, out);"#,
+        "1\n2\n3\n4\n日\0!本!\n",
+    ),
     (
         include_str!("../../examples/generic_inference.ceru"),
         "空\n3\n3\n255\n",
@@ -15,6 +40,10 @@ pub const STRINGS: &[(&str, &str)] = &[
     (
         include_str!("../../examples/generic_functions.ceru"),
         "型と長さ\n6\n9223372036854775809\n4\n日本語\n変更\n\0\r\n\n保存\ntrue\n8\n選択\n",
+    ),
+    (
+        include_str!("../../examples/modules/total.ceru"),
+        "skipped\nskipped\n7\n",
     ),
     (
         include_str!("../../examples/generic_evaluation_order.ceru"),
@@ -33,6 +62,36 @@ pub const STRINGS: &[(&str, &str)] = &[
         print(cast::<u8>(42));
     "#,
         "types\n-128\n255\n-32768\n65535\n-2147483648\n4294967295\n-9223372036854775808\n18446744073709551615\n1.5\n2.5\ntrue\n42\n",
+    ),
+    (
+        include_str!("../../examples/modules/port.ceru"),
+        "8080\ninvalid decimal\noutside 1..65535\noutside 1..65535\n443\n",
+    ),
+    (
+        r#"
+        import "std:option" as a;
+        import "std:option" as b;
+        fn get(n:i64)->a::Option<i64>{
+            print(n);
+            if n<0 {return a::Option::<i64>::None {};}
+            return a::Option::<i64>::Some {value:n};
+        }
+        fn add(x:i64,y:i64)->b::Option<i64>{
+            mut left:i64=get(x)?;
+            right:i64=get(y)?;
+            left=left+right;
+            print("added");
+            return b::Option::<i64>::Some {value:left};
+        }
+        fn example(x:i64,y:i64)->void{
+            match add(x,y) {
+                a::Option::<i64>::Some {value:n}=>{print(n);},
+                b::Option::<i64>::None {}=>{print("none");},
+            }
+        }
+        example(-1,9); example(3,-2); example(4,5);
+        "#,
+        "-1\nnone\n3\n-2\nnone\n4\n5\nadded\n9\n",
     ),
     (
         include_str!("../../examples/modules/option_result.ceru"),

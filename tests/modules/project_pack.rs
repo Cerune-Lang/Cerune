@@ -335,10 +335,36 @@ fn catalog_selects_semantic_versions_and_lock_replays_the_reviewed_release() {
 
     pack_temperature(&author, &app, "1.12.1", "new.cerupkg", 100);
     fs::remove_file(app.0.join(index)).unwrap();
+    let inspect = |flag| lock_command(&app, &[flag, "--json"]);
+    let verified: Value = serde_json::from_str(&ok(inspect("--check"))).unwrap();
+    assert_eq!(verified["locked_sha256"], sha256(&first));
+    assert!(!inspect("--diff").status.success());
     assert_eq!(ok(run()), "68\n");
     ok(publish(index, &["new.cerupkg"]));
+    let preview: Value = serde_json::from_str(&ok(inspect("--diff"))).unwrap();
+    let changed = preview["changes"].as_array().unwrap();
+    let updated = changed
+        .iter()
+        .find(|c| c["section"] == "catalog_selections" && c["key"] == "units")
+        .unwrap();
+    assert_eq!(updated["old_version"], "1.10.0");
+    assert_eq!(updated["new_version"], "1.12.1");
+    assert!(
+        changed
+            .iter()
+            .any(|c| c["section"] == "source_packages" && c["action"] == "removed")
+    );
+    assert!(
+        changed
+            .iter()
+            .any(|c| c["section"] == "source_packages" && c["action"] == "added")
+    );
     assert_eq!(ok(run()), "68\n");
     ok(lock("candidate.lock"));
+    assert_eq!(
+        preview["candidate_sha256"],
+        sha256(&fs::read(app.0.join("candidate.lock")).unwrap())
+    );
     assert_eq!(first, fs::read(app.0.join("Cerune.lock")).unwrap());
     app.put("Cerune.toml", &locked.replace("^1.0", "^2"));
     failure(run(), "differs from declaration");
@@ -658,5 +684,148 @@ fn project_fetches_from_https_then_runs_the_locked_application_offline() {
             .join("built")
             .join(format!("program{}", std::env::consts::EXE_SUFFIX));
         assert_eq!(ok(Command::new(exe).output().unwrap()), "68\n");
+    }
+}
+
+fn lock_command(w: &Workspace, options: &[&str]) -> Output {
+    let mut args = vec!["--manifest", "Cerune.toml", "--allow-read", "."];
+    args.extend_from_slice(options);
+    project(w, "lock", &args)
+}
+
+fn weather_project() -> Workspace {
+    let w = Workspace::new();
+    w.put(
+        "Cerune.toml",
+        &APP.replace("[project]", "[project]\nlock-dependencies = true"),
+    );
+    w.put("packages/temperature/Cerune.toml", LIB);
+    w.put(
+        "packages/temperature/src/degrees.ceru",
+        "pub fn f() -> i64 { return 1; }",
+    );
+    w
+}
+
+#[test]
+fn checking_a_pin_and_previewing_its_replacement_are_read_only() {
+    let w = weather_project();
+    let manifest = w.0.join("Cerune.toml");
+    w.put("src/main.ceru", "this application is still being edited");
+    let lib = "packages/temperature/src/degrees.ceru";
+    let inspect = |mode| lock_command(&w, &[mode, "--json"]);
+    let write = |dest| lock_command(&w, &["-o", dest]);
+    for mode in ["--check", "--diff"] {
+        failure(inspect(mode), "Cerune.lock");
+    }
+    ok(write("Cerune.lock"));
+    let lock = w.0.join("Cerune.lock");
+    let original = fs::read(&lock).unwrap();
+    let sha = sha256(&original);
+    let verified: Value = serde_json::from_str(&ok(inspect("--check"))).unwrap();
+    assert_eq!(verified["schema"], "cerune-dependency-lock-check-v1");
+    assert_eq!(verified["locked_sha256"], sha);
+    let diff = || -> Value { serde_json::from_str(&ok(inspect("--diff"))).unwrap() };
+    let no_change = diff();
+    assert_eq!(no_change["schema"], "cerune-dependency-lock-diff-v1");
+    assert_eq!(no_change["changes"], serde_json::json!([]));
+    assert_eq!(no_change["locked_sha256"], sha);
+    assert_eq!(no_change["candidate_sha256"], sha);
+    let formatted = format!("{}\n", std::str::from_utf8(&original).unwrap());
+    w.put("Cerune.lock", &formatted);
+    let text = diff();
+    assert_eq!(text["changes"], serde_json::json!([]));
+    assert_eq!(text["locked_sha256"], sha256(formatted.as_bytes()));
+    assert_eq!(text["candidate_sha256"], sha);
+    fs::write(&lock, &original).unwrap();
+
+    w.put(
+        lib,
+        "import \"base.ceru\" as b; pub fn f() -> i64 { return b::value(); }",
+    );
+    w.put(
+        "packages/temperature/src/base.ceru",
+        "pub fn value() -> i64 { return 2; }",
+    );
+    failure(inspect("--check"), "Cerune.lock mismatch in sources");
+    let candidate = diff();
+    let changes: Vec<_> = candidate["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|change| {
+            (
+                change["section"].as_str().unwrap(),
+                change["key"].as_str().unwrap(),
+                change["action"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            ("sources", "packages/temperature/src/base.ceru", "added"),
+            ("sources", lib, "changed"),
+            ("imports", lib, "added"),
+        ]
+    );
+    assert_eq!(
+        serde_json::to_value(cerune_lang::project::dependency_lock_diff(&manifest, &w.0).unwrap())
+            .unwrap(),
+        candidate
+    );
+    ok(write("review.lock"));
+    assert_eq!(
+        candidate["candidate_sha256"],
+        sha256(&fs::read(w.0.join("review.lock")).unwrap())
+    );
+    assert_eq!(fs::read(&lock).unwrap(), original);
+
+    for mode in ["--check", "--diff"] {
+        failure(
+            project(
+                &w,
+                "lock",
+                &["--manifest", "Cerune.toml", "--allow-read", "src", mode],
+            ),
+            "--allow-read",
+        );
+        failure(lock_command(&w, &[mode, "-o", "unexpected"]), "usage");
+    }
+    assert!(!w.0.join("unexpected").exists());
+    w.put("Cerune.toml", APP);
+    failure(inspect("--check"), "lock-dependencies = true");
+}
+
+#[test]
+fn duplicate_keys_in_a_lock_are_rejected_even_when_the_last_value_matches() {
+    let w = weather_project();
+    w.put("src/main.ceru", "fn main() -> void { print(99); }");
+    ok(lock_command(&w, &["-o", "Cerune.lock"]));
+    let original = fs::read_to_string(w.0.join("Cerune.lock")).unwrap();
+    for (key, escaped) in [
+        ("schema", "schema"),
+        ("units", r"un\u0069ts"),
+        ("libraries", r"librar\u0069es"),
+    ] {
+        let changed = original.replacen(
+            &format!("\"{key}\":"),
+            &format!(r#""{escaped}":"private","{key}":"#),
+            1,
+        );
+        assert_ne!(changed, original);
+        w.put("Cerune.lock", &changed);
+        for out in [
+            project(
+                &w,
+                "run",
+                &["report", "--manifest", "Cerune.toml", "--allow-read", "."],
+            ),
+            lock_command(&w, &["--check"]),
+            lock_command(&w, &["--diff"]),
+        ] {
+            assert!(!String::from_utf8_lossy(&out.stderr).contains("private"));
+            failure(out, "unique keys");
+        }
     }
 }

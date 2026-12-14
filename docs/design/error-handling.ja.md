@@ -1,0 +1,89 @@
+# 入力の誤りを呼出し元で扱う
+
+[English](error-handling.en.md) · [実行例](../../examples/modules/port.ceru) · [直和型](sum-types.ja.md) · [実行時停止の記録](runtime-diagnostics.ja.md)
+
+設定ファイルにポート番号が5行あります。2行目に文字が混ざり、3・4行目は範囲外です。入力を順に調べ、正しい行を使いたいとします。
+
+```sh
+cerune run examples/modules/port.ceru
+```
+
+```text
+入力                      decimal の結果        port の結果     表示
+8080                      Ok(8080)             Ok(8080)       8080
+8x                        Err(Format)    ──→   Err(Format)    invalid decimal
+65536                     Ok(65536)      ──→   Err(Range)     outside 1..65535
+9223372036854775808       Err(Range)     ──→   Err(Range)     outside 1..65535
+443                       Ok(443)              Ok(443)        443
+```
+
+この例は5行分の文字列をソースに記述しています。`std:num` の `parse_i64` が返す `ParseI64` を、`decimal` で `Result<i64, PortError>` に変換します。`port` は 1〜65535 の場合に限り、番号を `u16` に変換します。
+
+## `?` が実行する分岐
+
+```ceru
+fn port(text: string) -> result::Result<u16, PortError> {
+    n: i64 = decimal(text)?;
+    if n < 1 || n > 65535 {
+        return result::Result::<u16, PortError>::Err { error: PortError::Range {} };
+    }
+    return result::Result::<u16, PortError>::Ok { value: u16(n) };
+}
+```
+
+コンパイラは `decimal(text)` を一度だけ評価する `match` へ展開します。成功したときに続ける処理は、宣言の次から同じブロックの末尾までです。
+
+```text
+decimal(text) ─┬─ Err  → 同じ PortError を持つ Err を port から返す
+               └─ Ok   → 値を n に束縛 → 範囲を調べる → 結果を返す
+```
+
+| 関数の戻り値 | 右辺の型 | 宣言する型 | その場で返す値 |
+| --- | --- | --- | --- |
+| `Result<U, E>` | `Result<T, E>` | `T` | 同じ型 E のエラーを持つ `Err` |
+| `Option<U>` | `Option<T>` | `T` | `None` |
+
+関数内の宣言で `n: i64 = 式?;` のように成功時の型を明記します。`let` を書く形と `mut` も使えます。代入、引数、`for` の初期化欄には通常の式を使います。エラーを別の型に変換したいときや、同じ関数で回復したいときは `match` で各分岐を書きます。
+
+型は `std:option` と `std:result` の宣言で識別します。別名で import しても同じ型です。成功側では、パターンで受け取った値を宣言した変数へコピーします。配列の変更、確保量の上限、ブロック末尾での解放は、手で同じ分岐と宣言を書いた場合に従います。`?` ごとに `match` と成功時のブロックが増えるため、以降の文は元のブロック末尾まで[入れ子の上限](frontend-limits.ja.md)に2段を加えて数えます。
+
+## binding-else で数字の行だけを合計する
+
+[total.ceru](../../examples/modules/total.ceru) は、入力の書式が違う行や `i64` の範囲を超えた行を飛ばします。どちらも次の行へ進むので、必要な `Value` だけを指定できます。
+
+```ceru
+num::ParseI64::Value { value: n } = num::parse_i64(text) else {
+    print("skipped");
+    continue;
+};
+sum = sum + n;
+```
+
+```text
+1行ごとに parse_i64 を1回呼ぶ
+    ├─ Value         → n を取り出す → 合計に加える
+    └─ それ以外      → skipped と表示 → 次の行へ
+```
+
+`cerune run examples/modules/total.ceru --trace total.jsonl` を実行します。合計は `12 + (-5) = 7` です。`num::ParseI64::Value` を指す `branch` の `taken` を順に読むと、`true, false, false, true` となります。
+
+- `binding-else` は、パターンが一致したときに名前を束縛し、一致しなければ `else` に進む文です。`let` は通常の束縛と同じく省略できます。末尾には `;` を書きます。
+- 関数の本体やループなどのブロックで使えます。型名とフィールドは [`match`](sum-types.ja.md) と同じ書き方です。たとえば `o::Option::<i64>::Some { value: n }` と書けます。受け取った値はそのブロックの後続の文で読めます。
+- `else` の全経路で `return`、ループ内では `break` や `continue` も使って、後続の文を実行する前に抜けます。値の種類に応じて異なる処理をしたい場合は `match` を使います。
+- [入れ子の上限](frontend-limits.ja.md)にはパターン直後の `=` からブロックの末尾まで2段を加えます。右辺の計算が途中で停止した場合、[停止理由と位置](../../tests/support/binding_else.rs)はその演算を指します。
+
+## 呼出し元が判断できること
+
+| 操作 | 次に起きること |
+| --- | --- |
+| `std:io` の行入力 | 行と EOF を値で判定。読取り異常や上限超過は入力命令で停止 |
+| `std:fs` の新規保存 | 書込み失敗で停止。[診断](file-io.ja.md)で受理済みのバイト数を確認し、再実行前に保存先を調べる |
+| `std:process::run` | `Outcome` から終了状態、失敗した段階、受け取った出力、回収状況を読む |
+| 整数のゼロ除算、不正な添字、資源不足 | 該当する操作で停止。直前までの出力と発生位置を記録 |
+| `std:runtime` の `attempt` | 対応する計算に明示して使うと、停止理由と位置を持つ値が返る |
+
+`?` は既に返された値を調べます。先に表示した文字やファイルへ書いたデータは残ります。再試行は実行者が処理内容を確かめ、プログラムに明記します。
+
+## 生成過程を追う
+
+`cerune emit-ir examples/modules/port.ceru` で分岐と早期の `return` を探します。生成した分岐と失敗時の `return` は `?` の位置を指し、右辺の計算で起きた停止は元の演算を指します。[試験](../../tests/support/propagate.rs)では手で展開した関数と比較し、計算中のゼロ除算では理由・位置・停止前の出力まで照合します。

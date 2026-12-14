@@ -30,11 +30,15 @@ fn options<'a>(args: &'a BTreeMap<String, String>) -> Result<Options<'a>, String
     let get = |s: &str| args.get(s).map(String::as_str);
     let backend = get("--backend").unwrap_or("cpu");
     let backend = match backend {
-        "cpu" => {
+        "cpu" | "simd" | "compare-simd" => {
             if get("--gpu-api").is_some() || get("--gpu-device").is_some() {
                 return Err("GPU options require --backend compare or gpu".into());
             }
-            Backend::Cpu
+            match backend {
+                "simd" => Backend::Simd,
+                "compare-simd" => Backend::CompareSimd,
+                _ => Backend::Cpu,
+            }
         }
         "gpu" | "compare" => {
             let Some(api @ ("vulkan" | "dx12" | "metal")) = get("--gpu-api") else {
@@ -55,7 +59,7 @@ fn options<'a>(args: &'a BTreeMap<String, String>) -> Result<Options<'a>, String
                 Backend::Compare(d)
             }
         }
-        _ => return Err("expected --backend cpu|gpu|compare".into()),
+        _ => return Err("expected --backend cpu|gpu|compare|simd|compare-simd".into()),
     };
     if !matches!(backend, Backend::Compare(_))
         && (get("--atol").is_some() || get("--rtol").is_some())
@@ -170,7 +174,7 @@ pub fn run(
         }
     }
     let result = run.output?;
-    if matches!(opts.backend, Backend::Compare(_)) {
+    if matches!(opts.backend, Backend::Compare(_) | Backend::CompareSimd) {
         eprintln!("compute comparison {}", run.report["comparison"])
     }
     println!(

@@ -47,6 +47,10 @@ impl TypeRef {
 /// ソースに書かれた型の形を、入れ子を失わずに保持します。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeRefKind {
+    Function {
+        parameters: Vec<TypeRef>,
+        result: Box<ReturnTypeRef>,
+    },
     Named(String),
     Applied(Box<AppliedType>),
     DynamicArray {
@@ -273,6 +277,23 @@ pub enum IterationMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
+    /// A variant pattern binds its fields for the remaining statements in arm.body.
+    /// The optional prefix is recorded in SourceSyntax.
+    BindingElse {
+        value: Expr,
+        arm: Box<MatchArm>,
+        otherwise: Vec<Stmt>,
+        else_span: Span,
+    },
+
+    /// A typed declaration whose initializer ends in a question mark.
+    Propagate {
+        mutable: bool,
+        name: String,
+        ty: TypeRef,
+        value: Expr,
+        operator: Span,
+    },
     ForEach {
         index: Option<IterationBinding>,
         element: IterationBinding,
@@ -412,6 +433,10 @@ impl BorrowedSlice {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
+    FunctionRef {
+        name: String,
+        name_span: Span,
+    },
     BorrowSlice(Box<BorrowedSlice>),
     Match {
         value: Box<Expr>,
@@ -510,6 +535,7 @@ pub enum BinaryOp {
     BitAnd,
     BitOr,
     BitXor,
+    Wrapping(crate::types::WrappingOp),
     ShiftLeft,
     ShiftRight,
     Equal,

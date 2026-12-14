@@ -1,0 +1,11 @@
+schema = 1
+
+[project]
+name = "timing"
+
+[sources]
+roots = ["src"]
+
+[targets.measure]
+kind = "application"
+entry = "src/main.ceru"

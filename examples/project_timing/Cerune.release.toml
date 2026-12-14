@@ -1,0 +1,6 @@
+schema = 1
+
+[native]
+application = "measure"
+required-tests = ["elapsed", "short"]
+candidate-test = "elapsed"

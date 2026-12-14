@@ -1,57 +1,53 @@
 //! 所有の処理を通常の束縛・関数・分岐に展開し、生成先ごとの差を防ぎます。
-use super::aggregates::{visit_body, visit_expr, visit_program};
+use super::aggregates::{visit_expr, visit_program};
 use super::*;
 mod arrays;
 
-pub(super) fn lower(program: &mut Program) {
-    let mut needed = program.first_dynamic_array_span().is_some();
-    for f in &mut program.function_definitions {
-        visit_body(
-            &mut f.body,
-            &mut |e| {
-                needed |= matches!(
-                    e.kind,
-                    ExprKind::StringConcat { .. }
-                        | ExprKind::StringFromUtf8Bytes { .. }
-                        | ExprKind::ArgumentGet { .. }
-                        | ExprKind::ReadLine { .. }
-                        | ExprKind::DatabaseRun { .. }
-                        | ExprKind::FfiCall { .. }
-                        | ExprKind::Task { .. }
-                        | ExprKind::Tcp { .. }
-                        | ExprKind::ProcessRun { .. }
-                        | ExprKind::FileReadText { .. }
-                        | ExprKind::FileReadBytes { .. }
-                );
-            },
-            &mut |_| {},
-        );
+// A module such as std:env can allocate even when the user only calls arg_count.
+// Only the operations below and dynamic arrays turn on ownership lowering.
+fn creates_owner(kind: &ExprKind) -> bool {
+    matches!(
+        kind,
+        ExprKind::StringConcat { .. }
+            | ExprKind::StringFromUtf8Bytes { .. }
+            | ExprKind::ArgumentGet { .. }
+            | ExprKind::ReadLine { .. }
+            | ExprKind::DatabaseRun { .. }
+            | ExprKind::FfiCall { .. }
+            | ExprKind::Task { .. }
+            | ExprKind::Tcp { .. }
+            | ExprKind::ProcessRun { .. }
+            | ExprKind::FileReadText { .. }
+            | ExprKind::FileReadBytes { .. }
+    )
+}
+
+// Check every intermediate value. A boolean comparison can consume two strings,
+// and even a parameter that is never read may need to be released at return.
+fn scalar_only(f: &FunctionDefinition) -> bool {
+    let scalar = |ty: &Type| matches!(ty, Type::Integer(_) | Type::Bool | Type::F32 | Type::F64);
+    if !f.parameters.iter().all(|p| scalar(&p.ty))
+        || matches!(&f.return_type, ReturnType::Value(ty) if !scalar(ty))
+    {
+        return false;
     }
-    visit_body(
-        &mut program.statements,
-        &mut |e| {
-            needed |= matches!(
-                e.kind,
-                ExprKind::StringConcat { .. }
-                    | ExprKind::StringFromUtf8Bytes { .. }
-                    | ExprKind::ArgumentGet { .. }
-                    | ExprKind::ReadLine { .. }
-                    | ExprKind::DatabaseRun { .. }
-                    | ExprKind::FfiCall { .. }
-                    | ExprKind::Task { .. }
-                    | ExprKind::Tcp { .. }
-                    | ExprKind::ProcessRun { .. }
-                    | ExprKind::FileReadText { .. }
-                    | ExprKind::FileReadBytes { .. }
-            );
-        },
+    let mut all_scalar = true;
+    super::visit_body(
+        &f.body,
+        &mut |e| all_scalar = all_scalar && scalar(&e.ty) && !creates_owner(&e.kind),
         &mut |_| {},
     );
+    all_scalar
+}
+
+pub(super) fn lower(program: &mut Program) {
+    let mut needed = program.first_dynamic_array_span().is_some();
     let mut node = 0;
     let mut binding = 0;
     visit_program(
         program,
         &mut |e| {
+            needed |= creates_owner(&e.kind);
             node = node.max(e.id.0 + 1);
             if let ExprKind::Variable { id, .. } = e.kind {
                 binding = binding.max(id.0 + 1);
@@ -89,6 +85,9 @@ pub(super) fn lower(program: &mut Program) {
         loops: vec![],
     };
     for f in &mut program.function_definitions {
+        if scalar_only(f) {
+            continue;
+        }
         // 利用者の関数は準備済みの所有を受け取ります。入口で再度保持しません。
         // 比較・表示・matchの生成関数は、呼び出し中だけ引数を借ります。
         let ownership = &l.arguments[f.id.0];
@@ -686,23 +685,11 @@ impl Lowerer {
             ));
             return self.var(&result);
         }
-        let fresh = matches!(
-            value.kind,
-            ExprKind::Call { .. }
-                | ExprKind::StringConcat { .. }
-                | ExprKind::StringFromUtf8Bytes { .. }
-                | ExprKind::ArgumentGet { .. }
-                | ExprKind::ReadLine { .. }
-                | ExprKind::DatabaseRun { .. }
-                | ExprKind::FfiCall { .. }
-                | ExprKind::Task { .. }
-                | ExprKind::Tcp { .. }
-                | ExprKind::ProcessRun { .. }
-                | ExprKind::FileReadText { .. }
-                | ExprKind::FileReadBytes { .. }
-                | ExprKind::Array(_)
-                | ExprKind::Construct { base: None, .. }
-        );
+        let fresh = creates_owner(&value.kind)
+            || matches!(
+                value.kind,
+                ExprKind::Call { .. } | ExprKind::Array(_) | ExprKind::Construct { base: None, .. }
+            );
         #[derive(Clone, Copy)]
         enum OperandUse {
             Read,

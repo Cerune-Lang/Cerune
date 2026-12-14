@@ -237,7 +237,7 @@ impl Resolver<'_> {
         }
         *budget -= 1;
         match &mut expr.kind {
-            ExprKind::GenericCall(_) => {
+            ExprKind::FunctionRef { .. } | ExprKind::GenericCall(_) => {
                 return Err(Diagnostic::new(
                     "function calls are not allowed in constant expressions",
                     expr.span,
@@ -433,8 +433,22 @@ impl Resolver<'_> {
         }
         Ok(())
     }
+    fn match_arm(&mut self, arm: &mut MatchArm) -> Result<(), Diagnostic> {
+        if let Some(guard) = &mut arm.guard {
+            self.expr(guard)?;
+        }
+        if let Some(result) = &mut arm.result {
+            self.expr(result)?;
+        }
+        self.statements(&mut arm.body)?;
+        Ok(())
+    }
+
     fn statement(&mut self, statement: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut statement.kind {
+            StmtKind::Propagate { operator, .. } => {
+                return Err(crate::modules::invalid_propagation(*operator));
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding {
                 type_spec, value, ..
@@ -500,14 +514,18 @@ impl Resolver<'_> {
             StmtKind::Match { value, arms } => {
                 self.expr(value)?;
                 for arm in arms {
-                    if let Some(guard) = &mut arm.guard {
-                        self.expr(guard)?;
-                    }
-                    if let Some(result) = &mut arm.result {
-                        self.expr(result)?;
-                    }
-                    self.statements(&mut arm.body)?;
+                    self.match_arm(arm)?;
                 }
+            }
+            StmtKind::BindingElse {
+                value,
+                arm,
+                otherwise,
+                ..
+            } => {
+                self.expr(value)?;
+                self.match_arm(arm)?;
+                self.statements(otherwise)?;
             }
             StmtKind::Flush | StmtKind::Break | StmtKind::Continue => {}
         }

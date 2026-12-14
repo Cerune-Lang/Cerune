@@ -1,0 +1,283 @@
+//! Represent a named function by an enum tag. Only functions explicitly
+//! referenced in the program enter the dispatch table. No machine addresses
+//! are part of the value passed between Cerune functions.
+use super::*;
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub(super) struct Callables {
+    signatures: BTreeMap<String, Signature>,
+    calls: Vec<(String, Span)>,
+}
+
+struct Signature {
+    span: Span,
+    inputs: Vec<String>,
+    output: Option<String>,
+    targets: BTreeMap<String, Span>,
+}
+
+fn scalar(ty: &TypeRef) -> Result<String, Diagnostic> {
+    if let TypeRefKind::Named(name) = &ty.kind
+        && Type::from_name(name).is_some()
+    {
+        return Ok(name.clone());
+    }
+    Err(Diagnostic::new(
+        "function values require numeric, bool or string arguments and results",
+        ty.span,
+    ))
+}
+
+fn named(name: &str, span: Span) -> TypeRef {
+    TypeRef {
+        kind: TypeRefKind::Named(name.to_owned()),
+        span,
+    }
+}
+
+impl Callables {
+    pub(super) fn has(&self, name: &str) -> bool {
+        self.signatures.contains_key(name)
+    }
+
+    pub(super) fn active(&self) -> bool {
+        !self.signatures.is_empty()
+    }
+
+    pub(super) fn signature<'a>(
+        &mut self,
+        parameters: impl Iterator<Item = &'a TypeRef>,
+        result: &ReturnTypeRef,
+        span: Span,
+    ) -> Result<String, Diagnostic> {
+        let inputs = parameters.map(scalar).collect::<Result<Vec<_>, _>>()?;
+        let output = match result {
+            ReturnTypeRef::Void(_) => None,
+            ReturnTypeRef::Value(ty) => Some(scalar(ty)?),
+        };
+        let name = format!(
+            "$fn_{}_to_{}",
+            inputs.join("_"),
+            output.as_deref().unwrap_or("void")
+        );
+        self.signatures
+            .entry(name.clone())
+            .or_insert_with(|| Signature {
+                span,
+                inputs,
+                output,
+                targets: BTreeMap::new(),
+            });
+        Ok(name)
+    }
+
+    pub(super) fn reference(
+        &mut self,
+        definition: Option<&FunctionDefinition>,
+        name: &str,
+        span: Span,
+    ) -> Result<ExprKind, Diagnostic> {
+        let target = definition
+            .ok_or_else(|| Diagnostic::new(format!("unknown function `{name}`"), span))?;
+        if name == "main"
+            || target.external.is_some()
+            || !target.generic_parameters.is_empty()
+            || target.parameters.iter().any(|p| p.borrow.is_some())
+        {
+            return Err(Diagnostic::new(
+                "expected a concrete Cerune function with value parameters other than main",
+                span,
+            ));
+        }
+        let key = self.signature(
+            target.parameters.iter().map(|p| &p.type_ref),
+            &target.return_type,
+            span,
+        )?;
+        self.signatures
+            .get_mut(&key)
+            .unwrap()
+            .targets
+            .entry(name.to_owned())
+            .or_insert(span);
+        // match expands to nested conditions. Keep generated depth within the parser's limit.
+        let limit = crate::parser::MAX_SYNTAX_NESTING;
+        if self.signatures[&key].targets.len() > limit {
+            return Err(Diagnostic::new(
+                format!("at most {limit} named functions per signature can be taken as values"),
+                span,
+            ));
+        }
+        Ok(ExprKind::Construct {
+            type_name: format!("{key}::{name}"),
+            type_name_span: span,
+            type_arguments: vec![],
+            base: None,
+            fields: vec![],
+        })
+    }
+
+    // Each call gets its own source span. Evaluate the target and arguments
+    // as ordinary call operands before testing the tag.
+    pub(super) fn invoke(
+        &mut self,
+        ty: Option<TypeRef>,
+        count: usize,
+        span: Span,
+        evidence: &mut infer::Evidence,
+    ) -> Result<String, Diagnostic> {
+        let Some(TypeRef {
+            kind: TypeRefKind::Named(key),
+            ..
+        }) = ty
+        else {
+            return Err(Diagnostic::new(
+                "invoke requires a function value with a known signature",
+                span,
+            ));
+        };
+        let Some(sig) = self.signatures.get(&key) else {
+            return Err(Diagnostic::new(
+                "invoke expects a function value as its first argument",
+                span,
+            ));
+        };
+        if count != 1 + sig.inputs.len() {
+            return Err(Diagnostic::new(
+                format!(
+                    "invoke requires {} arguments after the function value",
+                    sig.inputs.len()
+                ),
+                span,
+            ));
+        }
+        let name = dispatch_name(self.calls.len());
+        if let Some(result) = &sig.output {
+            evidence.result(
+                &name,
+                &ReturnTypeRef::Value(named(result, span)),
+                &HashMap::new(),
+            );
+        }
+        self.calls.push((key, span));
+        Ok(name)
+    }
+
+    pub(super) fn finish(self, program: &mut Program) -> Result<(), Diagnostic> {
+        for (name, sig) in &self.signatures {
+            if sig.targets.is_empty() {
+                return Err(Diagnostic::new(
+                    format!(
+                        "no named function value matches fn({}) -> {} in this program",
+                        sig.inputs.join(", "),
+                        sig.output.as_deref().unwrap_or("void")
+                    ),
+                    sig.span,
+                ));
+            }
+            let variants = sig
+                .targets
+                .iter()
+                .map(|(name, &span)| VariantDefinition {
+                    name: name.clone(),
+                    name_span: span,
+                    fields: vec![],
+                    span,
+                })
+                .collect();
+            program.items.push(Item::TypeDefinition(TypeDefinition {
+                generic_parameters: vec![],
+                variants: Some(variants),
+                name: name.clone(),
+                name_span: sig.span,
+                fields: vec![],
+                span: sig.span,
+            }));
+        }
+        let mut remaining = 65_536usize;
+        for (id, (key, span)) in self.calls.iter().enumerate() {
+            let sig = &self.signatures[key];
+            let size = sig.targets.len().saturating_mul(sig.inputs.len() + 1);
+            remaining = remaining.checked_sub(size).ok_or_else(|| {
+                Diagnostic::new(
+                    "function value dispatch expansion exceeds 65536 target and argument entries",
+                    *span,
+                )
+            })?;
+            program
+                .items
+                .push(Item::FunctionDefinition(sig.dispatch(id, key, *span)));
+        }
+        Ok(())
+    }
+}
+
+fn dispatch_name(id: usize) -> String {
+    format!("$invoke_{id}")
+}
+
+impl Signature {
+    fn dispatch(&self, id: usize, key: &str, span: Span) -> FunctionDefinition {
+        let parameters: Vec<_> = std::iter::once(key)
+            .chain(self.inputs.iter().map(String::as_str))
+            .enumerate()
+            .map(|(i, ty)| Parameter {
+                borrow: None,
+                name: format!("$arg_{i}"),
+                name_span: span,
+                type_ref: named(ty, span),
+                span,
+            })
+            .collect();
+        let read = |p: &Parameter| Expr {
+            kind: ExprKind::Variable(p.name.clone()),
+            span,
+        };
+        let arms = self
+            .targets
+            .keys()
+            .map(|name| {
+                let call = Expr {
+                    kind: ExprKind::Call {
+                        name: name.clone(),
+                        name_span: span,
+                        arguments: parameters[1..].iter().map(read).collect(),
+                    },
+                    span,
+                };
+                let kind = if self.output.is_some() {
+                    StmtKind::Return { value: Some(call) }
+                } else {
+                    StmtKind::Call { value: call }
+                };
+                MatchArm {
+                    guard: None,
+                    result: None,
+                    variant: format!("{key}::{name}"),
+                    variant_span: span,
+                    type_arguments: vec![],
+                    fields: vec![],
+                    body: vec![Stmt { kind, span }],
+                    span,
+                }
+            })
+            .collect();
+        let value = read(&parameters[0]);
+        FunctionDefinition {
+            name: dispatch_name(id),
+            name_span: span,
+            external: None,
+            generic_parameters: vec![],
+            parameters,
+            return_type: self.output.as_ref().map_or(ReturnTypeRef::Void(span), |n| {
+                ReturnTypeRef::Value(named(n, span))
+            }),
+            body: vec![Stmt {
+                kind: StmtKind::Match { value, arms },
+                span,
+            }],
+            span,
+        }
+    }
+}

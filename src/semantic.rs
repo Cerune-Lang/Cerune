@@ -163,6 +163,9 @@ impl SemanticModel {
                 element: Box::new(self.resolve_type_ref(element)?),
                 length: *length,
             },
+            ast::TypeRefKind::Function { .. } => {
+                return Err(Diagnostic::new("unresolved function type", type_ref.span));
+            }
             ast::TypeRefKind::Applied(applied) => {
                 let arguments = applied
                     .arguments
@@ -583,9 +586,7 @@ fn check_function(function: &ast::FunctionDefinition, model: &SemanticModel) -> 
         Some(&definition.return_type),
         model,
     )?;
-    if matches!(definition.return_type, ReturnType::Value(_))
-        && !statements_guarantee_return(&function.body)
-    {
+    if matches!(definition.return_type, ReturnType::Value(_)) && !statements_exit(&function.body) {
         return Err(Diagnostic::new(
             format!(
                 "function `{}` may finish without returning a value",
@@ -597,19 +598,17 @@ fn check_function(function: &ast::FunctionDefinition, model: &SemanticModel) -> 
     Ok(())
 }
 
-fn statements_guarantee_return(statements: &[Stmt]) -> bool {
+/// Loops can finish without executing their bodies. Only direct exits from
+/// this sequence count. The type checker verifies their enclosing context.
+pub(crate) fn statements_exit(statements: &[Stmt]) -> bool {
     statements.iter().any(|statement| match &statement.kind {
-        StmtKind::Return { .. } => true,
-        StmtKind::Block(body) => statements_guarantee_return(body),
+        StmtKind::Return { .. } | StmtKind::Break | StmtKind::Continue => true,
+        StmtKind::Block(body) => statements_exit(body),
         StmtKind::If {
             then_body,
             else_body,
             ..
-        } => {
-            !else_body.is_empty()
-                && statements_guarantee_return(then_body)
-                && statements_guarantee_return(else_body)
-        }
+        } => !else_body.is_empty() && statements_exit(then_body) && statements_exit(else_body),
         _ => false,
     })
 }
@@ -720,6 +719,9 @@ fn resolve_type_ref(
     type_names: &HashMap<String, TypeId>,
 ) -> SemanticResult<Type> {
     let (element, length) = match &type_ref.kind {
+        ast::TypeRefKind::Function { .. } => {
+            return Err(Diagnostic::new("unresolved function type", type_ref.span));
+        }
         ast::TypeRefKind::Applied(applied) => {
             return Err(Diagnostic::new(
                 format!("unresolved generic type {}", applied.name),
@@ -884,12 +886,17 @@ fn check_statements(
         let bindings: &dyn BindingLookup = scopes;
 
         match &statement.kind {
+            StmtKind::Propagate { operator, .. } => {
+                return Err(crate::modules::invalid_propagation(*operator));
+            }
             StmtKind::Block(body) => {
                 scopes.push(HashMap::new());
                 check_statements(body, scopes, loop_depth, return_type, model)?;
                 scopes.pop();
             }
-            StmtKind::Match { .. } => unreachable!("match is elaborated before semantic analysis"),
+            StmtKind::Match { .. } | StmtKind::BindingElse { .. } => {
+                unreachable!("match is elaborated before semantic analysis")
+            }
             StmtKind::ForEach {
                 index,
                 value,
@@ -1101,6 +1108,21 @@ fn check_statements(
             }
 
             StmtKind::Call { value } => {
+                if let ExprKind::Binary {
+                    op: BinaryOp::Wrapping(op),
+                    ..
+                } = &value.kind
+                {
+                    let ty = model.expr_type(value, bindings)?;
+                    return Err(Diagnostic::new(
+                        format!(
+                            "the {} result of function `{}` must be used",
+                            model.type_name(ty),
+                            op.name()
+                        ),
+                        value.span,
+                    ));
+                }
                 if matches!(&value.kind, ExprKind::GenericCall(call) if call.name == "array_repeat")
                 {
                     let ty = model.expr_type(value, bindings)?;
@@ -1294,6 +1316,9 @@ fn type_of_expr_expected(
     model: &SemanticModel,
 ) -> SemanticResult<Type> {
     match &expr.kind {
+        ExprKind::FunctionRef { .. } => {
+            Err(Diagnostic::new("unresolved function value", expr.span))
+        }
         ExprKind::Match { .. } => unreachable!("match is lowered before type checking"),
         ExprKind::Let {
             name,
@@ -2344,8 +2369,11 @@ fn check_call(
         if actual != parameter.ty {
             return Err(Diagnostic::new(
                 format!(
-                    "argument `{}` expects {}, found {}",
-                    parameter.name,
+                    "{} expects {}, found {}",
+                    parameter.name.strip_prefix("$arg_").map_or_else(
+                        || format!("argument `{}`", parameter.name),
+                        |i| format!("invoke argument {i}")
+                    ),
                     model.type_name(parameter.ty.clone()),
                     model.type_name(actual)
                 ),
@@ -2472,6 +2500,7 @@ fn operator_name(op: BinaryOp) -> &'static str {
         BinaryOp::BitAnd => "&",
         BinaryOp::BitOr => "|",
         BinaryOp::BitXor => "^",
+        BinaryOp::Wrapping(op) => op.name(),
         BinaryOp::ShiftLeft => "<<",
         BinaryOp::ShiftRight => ">>",
         BinaryOp::Equal => "==",
@@ -2508,6 +2537,7 @@ const fn is_integer_operation(op: BinaryOp) -> bool {
             | BinaryOp::BitAnd
             | BinaryOp::BitOr
             | BinaryOp::BitXor
+            | BinaryOp::Wrapping(_)
             | BinaryOp::ShiftLeft
             | BinaryOp::ShiftRight
     )

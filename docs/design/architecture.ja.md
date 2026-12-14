@@ -13,7 +13,8 @@ Ceruneは静的型付きの実験言語です。型・意味の決定と、実�
 | 実装済み | [観測bundle](observation-bundle.ja.md)：sources・HIR・MIR・注釈付きASMを同じコンパイルから保存 |
 | 実装済み | [SSA](mir-ssa.ja.md)の変換・直接実行・CLI／bundle・SSA→MIR／Native。有限例のLean検証も対応 |
 | 実装済み | x86-64 LIRの変換・表示・保存・構造検証。直接実行は保留（[設計](lir-observation.ja.md)） |
-| 明示指定 | [定数畳み込み](ssa-constant-folding.ja.md)で SSA の一部を定数に置換 |
+| 明示指定 | SSA に対し、[定数畳み込み](ssa-constant-folding.ja.md)、[コピー除去](ssa-copy-elimination.ja.md)、[定数伝播と分岐の簡約](ssa-sccp.ja.md)、[ループ外への移動](ssa-licm.ja.md)などから 1 種類を選ぶ。変換前の命令も保存できる |
+| 実装済み | [配列の並列計算](compute.ja.md)では数値を扱う関数を指定し、CPU と GPU の結果や失敗した位置を比較する |
 | 実装済み | [`build native`](native-build.ja.md) で自前の Object を Clang でリンクし、[`release native`](native-release.ja.md) で実行ファイルと依存条件を梱包 |
 | 計画 | [IR・VM 向けの build / release](owned-routes.ja.md)。C・LLVM・QBE・WAT は生成物を外部ツールに渡す |
 
@@ -236,8 +237,6 @@ Ceruneは、最適化そのものではなく、観測できない暗黙のソ�
 
 ## ツールの責務
 
-Cerune、Tint*、Whitebaseは異なる責務を持ちます。
-
 ### Cerune
 
 Ceruneはコンパイラによる変換と出力を担当します。
@@ -266,30 +265,29 @@ Tint*は、Ceruneのための視覚的な開発・観察環境です。
 
 ### Whitebase
 
-Whitebase には、Rust・C++・Assembly と Cerune の `f32`・`f64` の計算を比較する例があります。Cerune の VM、C、LLVM、QBE、Assembly、Native に対応する接続コードを Whitebase 側で管理しています。
-
-次の図は、生成物を使う実験での役割を示します。Whitebase は測定する経路を選び、外部ツールやビルド条件を実験記録に残す方針です。
+[Whitebase](https://github.com/Hokutaka/Whitebase) は、同じ入力で各経路の結果を確かめてから所要時間を測ります。Cargo で Cerune のコミットを指定し、公開 Rust API を使って計算する関数を用意します。
 
 ```text
-Cerune source
-      ↓
-Cerune
-      ↓
-Observation artifact
-      ↓
-Whitebase
-  - select build route
-  - invoke external tools
-  - run
-  - measure
-  - compare
+add(lhs: f64, rhs: f64)
+  └─ HIR ─┬─ HIR・MIR・SSA・VM       → 実行する関数を選ぶ
+          ├─ C・LLVM・QBE・ASM・Object → 共有ライブラリを作成
+          └─ WAT                      → wasmi に読み込む
+
+Whitebase の Runner
+  4 組の入力で戻り値の全 64 ビットを照合 → 同じ引数で繰り返し呼ぶ
 ```
 
-WhitebaseはCerune内部のRust IRに依存せず、Ceruneを外部ツールの境界として扱います。
+例えば `-0.0 + -0.0` では結果の符号まで調べます。Rust と VM、次に VM と各経路を比べます。[加算の試験](https://github.com/Hokutaka/Whitebase/blob/dev/docs/Layer/Cerune-Integration.md)では経路の欠落、呼出しの失敗、結果の違い、計測不能を報告します。測定中は用意した関数を使い回すので、コンパイルやリンクの時間は含みません。
 
-Ceruneの回帰テストは、型・診断・生成物・実行結果が言語の規則を守るか検証します。外部コンパイラを使った生成コードの検証も、この目的ならCeruneの開発用テストに含められます。一方、利用者がツールチェーンや条件を選び、実験を保存・比較する機能は利用側の責務です。テストの保存形式や比較方法を一種類に固定するものではありません。
+[レジスタの再利用](native-encoder.ja.md)を試す[36 通りの比較](https://github.com/Hokutaka/Whitebase/blob/adce7aee57bebaa9ffaa6b0ea5bc443ab06fe8a1/docs/Layer/Cerune-Integration.md)では、ASM と Object にそれぞれ 6 種類の入力を渡します。入力は MIR、SSA、4 種類の変換を個別に適用した SSA です。入力ごとに通常の出力と再利用を指定した出力を比べます。
 
-「生成できる」「ビルドできる」「実行できる」と実行権限は別々に扱います。[生成物を利用する側との境界](targets.ja.md#生成物を利用する側との境界)を参照してください。この整理のために新しい公開APIを追加したり、文字列などの言語機能を連携の完成まで待たせたりする必要はありません。
+| 知りたいこと | 測る範囲 | 試し方 |
+| --- | --- | --- |
+| ホストから 1 回呼ぶ費用 | 引数を渡し、関数を実行し、値を受け取るまで | Whitebase の `cerune_routes` |
+| プログラム内の反復の費用 | `std:time` の 2 回の読取りで挟んだ計算 | [1 万回の加算](../../experiments/timing/README.md) |
+| コンパイルにかかる時間 | CLI の起動から生成完了まで | [同じソースで 2 版を比較](compiler-roadmap.ja.md) |
+
+Cerune の回帰試験では、診断の理由、ソース上の位置、停止直前までの出力も比較します。時計を読むプログラムには[同じ時刻列](standard-modules.ja.md)を渡すと、各経路で同じ条件を再現できます。速度を調べるときは実時計を選び、コミット、ターゲット、[外部ツール](targets.ja.md)、最適化、記録の有無を結果と一緒に残します。
 
 ## 再現性
 
@@ -310,13 +308,12 @@ Ceruneの回帰テストは、型・診断・生成物・実行結果が言語�
 - すべてのバックエンドへの SSA の強制（`run-mir` や Native 生成では `--ssa` で選択）
 - 暗黙の最適化
 - C・LLVM・QBE・WAT の生成後に使う外部ツールの一括管理
-- Cerune内部でのベンチマークまたは性能測定
 
 将来の検討事項には次のものがあります。
 
-- 追加の観測境界を持つ明示的な最適化パイプライン
+- 複数の最適化を順に適用して、各段階の命令と元のソース位置を記録する方法
 - 具体的な用途が生じた場合の、任意のバックエンドIR観測
-- 観測bundleにObject・他backend・変換前後の比較を追加
+- 観測ファイルに他の生成先の命令やリンク結果を追加
 - IR・VMの完成成果物としての、検証・load可能なImage。形式と検証器は[build / releaseの計画](owned-routes.ja.md)で整理
 
 これらの機能は、次の中心原則を保てる場合にのみ追加します。

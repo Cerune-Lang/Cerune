@@ -44,6 +44,7 @@ pub(super) fn emit_binary(op: Op, output: &mut String) {
         Op::BitAnd => "&",
         Op::BitOr => "|",
         Op::BitXor => "^",
+        Op::Wrapping(op) => op.symbol(),
         Op::ShiftLeft | Op::ShiftRight => {
             guard("right >= 64", "invalid-shift-count", output);
             if op == Op::ShiftLeft {

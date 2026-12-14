@@ -14,6 +14,7 @@ Normal examples are the `.ceru` files in this directory.
 | [Temperature library](project_library/Cerune.toml) | Check the `degrees` library and run `weather` to convert 20 °C to 68 °F. |
 | [Test routes and run order](project/Cerune.matrix.toml) | Check counter overflow on SSA and HIR and the argument `-2` on the VM. |
 | [Line byte count and release plan](project_line_size/Cerune.release.toml) | Feed `桜\r\n` to `line-size` and count five bytes including the line ending. [Read the plan](../docs/design/project-core.en.md) |
+| [Replay across SSA passes](project_timing/Cerune.test.toml) | [Sum values](project_timing/src/main.ceru) with clock samples `0,77` and `0`. Compare the result and failure site. [Run the tests](../docs/design/project-core.en.md#replay-the-same-readings-before-and-after-optimization) |
 | [recursion](recursion/README.en.md) | Direct/mutual recursion, generic reuse, owned values and depth limits |
 | [call_frames](call_frames/README.en.md) | Nested calls, independent copies, early returns, and observable WAT invocation storage |
 | [host_calls](host_calls/README.en.md) | Small numeric functions also used for host-call comparisons, with an ordinary Cerune execution example |
@@ -104,7 +105,7 @@ The tables cover numeric ranges and representative uses. `infer` requests type i
 | `u32` | 0 through 4294967295 | [population_statistics.ceru](population_statistics.ceru) | values around three billion, widened to `i64` for aggregation |
 | `u64` | 0 through 18446744073709551615 | [u64_values.ceru](u64_values.ceru), [packet_counter.ceru](packet_counter.ceru) | maximum, high bit, unsigned comparison/division, functions, arrays, copies, and exact conversions |
 
-Integer overflow stops execution; values never wrap. Convert explicitly with `i64(value)` or `convert<i64>(value)`; [integer_conversions.ceru](integer_conversions.ceru) compares both spellings. Untyped integers and array indices use `i64`. Widths describe numeric ranges; generated targets currently use 64-bit storage even for small integers. See [u64 representations](../docs/design/u64.en.md).
+Ordinary integer overflow stops execution. [wrapping.ceru](wrapping.ceru) detects a carry in a 32-bit sum and computes a hash from the low 32 bits of each product. Convert explicitly with `i64(value)` or `convert<i64>(value)`; [integer_conversions.ceru](integer_conversions.ceru) compares both spellings. Untyped integers and array indices use `i64`. Widths describe numeric ranges; generated targets currently use 64-bit storage even for small integers. See [u64 representations](../docs/design/u64.en.md).
 
 ### Floating point: fractions and precision
 
@@ -166,6 +167,9 @@ Integer overflow stops execution; values never wrap. Convert explicitly with `i6
 | [sum_divide.ceru](sum_divide.ceru) | `enum Division`: success/zero-divisor/overflow values allow processing to continue |
 | [sum_values.ceru](sum_values.ceru) | Array/product payloads, copies, construction order, reassignment inside an arm |
 | [option_result.ceru](modules/option_result.ceru) | Read the first element as an `Option<T>`, convert to `Result<T, string>`, and print `42` or `empty` |
+| [checks.ceru](modules/checks.ceru) | Use `std:test` to keep the actual midpoint or report why a check failed |
+| [port.ceru](modules/port.ceru) | Validate ports, return a format error to the caller with `?` and continue through the last port `443` |
+| [total.ceru](modules/total.ceru) | Sum numeric rows and skip invalid or out-of-range values with `binding-else` and `continue` |
 | [modules/sum_lookup.ceru](modules/sum_lookup.ceru) | Imported public enum, construction, exhaustive branching |
 | [match_values.ceru](match_values.ceru) | Match results, guards, type arguments, constant array lengths |
 | [match_guards.ceru](match_guards.ceru) | One subject evaluation, ordered/skipped guards, independent copies, continue/break |
@@ -242,6 +246,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [fixed_arrays.ceru](fixed_arrays.ceru) | indexing, summation, and linear search in fixed arrays, and independent values after copying |
 | [product_arrays.ceru](product_arrays.ceru) | arrays of structs, nearest-point search, and array value copies |
 | [function_values.ceru](function_values.ceru) | passing and returning structs and nested fixed arrays as values |
+| [count_matching.ceru](count_matching.ceru) | Pass a predicate to count even and positive values in the same array |
 | [packet_counter.ceru](packet_counter.ceru) | Pass a high-bit u64 sequence, u8 flags, and immutable text in a product; run with the Cerune encoder |
 | [native_values.ceru](native_values.ceru) | Pass u64, integers, floats, strings, and structures through four mixed arguments; follow execution and machine code on Windows/Linux |
 
@@ -301,6 +306,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `generic_functions.ceru` | Totals `6 → 9223372036854775809 → 4`, original/replaced strings, product and sum values |
 | `generic_pairs.ceru` | `海 → 空 → 3 → 5 → 9` |
 | `generic_inference.ceru` | `空 → 3 → 3 → 255` |
+| `count_matching.ceru` | 4 even numbers and 2 positive numbers |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |
