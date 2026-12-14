@@ -41,4 +41,4 @@ The [Nerune research overview](https://github.com/Cerune-Lang/Nerune/blob/main/d
 
 ## Comparing routes
 
-[Parallax examples](https://github.com/Cerune-Lang/Parallax/tree/356f357cb2bf347ef8ec7462e6bdd77410a6e7d7) include output before a stop and independent Python expectations. [Four Fracta cases](https://github.com/Cerune-Lang/Fracta/tree/41248121ca0cdcaf759e61b8d0972bbe4130f7da) exercise expected stops. Include the Cerune commit, inputs, route and stop location in reports to the core project. Whitebase is an optional external tool for timing comparisons.
+[Parallax examples](https://github.com/Cerune-Lang/Parallax/tree/356f357cb2bf347ef8ec7462e6bdd77410a6e7d7) include output before a stop and independent Python expectations. [Four Fracta cases](https://github.com/Cerune-Lang/Fracta/tree/41248121ca0cdcaf759e61b8d0972bbe4130f7da) exercise expected stops. Include the Cerune commit, inputs, route and stop location in reports to the core project. See [host calls in Whitebase](architecture.en.md#whitebase) and [loops timed in Cerune](../../experiments/timing/README.en.md).
