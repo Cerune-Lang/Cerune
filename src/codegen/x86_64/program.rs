@@ -5,7 +5,7 @@ use sashimi_assembler::program::{Artifact, OriginId, SymbolId};
 use std::collections::HashMap;
 
 /// One LIR operation's source and MIR identity; IDs are local to this Program.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Origin {
     pub source: ir::Origin,
     pub mir: Option<ir::MirOrigin>,
@@ -20,6 +20,7 @@ pub struct NativeProgram {
     pub(super) program: Program,
     symbol_ids: HashMap<String, SymbolId>,
     origins: Vec<Origin>,
+    pub(super) reuse: Option<Vec<super::ReusedLoad>>,
     comments: std::collections::BTreeMap<usize, String>,
     preamble: String,
     pub(super) host_call_sites: bool,
@@ -32,6 +33,7 @@ impl NativeProgram {
             program: Program::new(super::machine::target(target)),
             symbol_ids: HashMap::new(),
             origins: vec![],
+            reuse: None,
             comments: Default::default(),
             preamble: String::new(),
             trace_rows: None,

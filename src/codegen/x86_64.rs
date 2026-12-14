@@ -23,6 +23,8 @@ mod machine;
 mod object;
 mod process;
 mod program;
+mod registers;
+pub use registers::{ReusedLoad, ScalarRegister};
 mod tcp;
 pub use program::{NativeProgram, Origin as NativeOrigin};
 #[cfg(test)]
@@ -149,6 +151,25 @@ pub fn build_program_for_execution(
         annotate_origins,
         true,
         trace,
+    ))
+}
+
+/// Keep the value of an immediately preceding scalar store in its register.
+/// The input LIR and the default instruction selection remain available for comparison.
+pub fn build_program_with_register_reuse(
+    module: &ir::Module,
+    annotate_origins: bool,
+    trace: bool,
+) -> Result<NativeProgram, Diagnostic> {
+    lir::validate(module)?;
+    let mut output = NativeProgram::new(module.target);
+    output.reuse = Some(Vec::new());
+    Ok(emit::build_into(
+        module,
+        annotate_origins,
+        true,
+        trace,
+        output,
     ))
 }
 

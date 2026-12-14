@@ -1,0 +1,16 @@
+// Triangular number and two exact binary increments.
+fn accumulate(count: i64) -> i64 {
+    mut total: i64 = 0;
+    mut x: f64 = 0.0;
+    mut y: f32 = 0.0;
+    for (mut i: i64 = 1; i <= count; i = i + 1) {
+        total = total + i;
+        x = x + 0.25;
+        y = y + 0.125;
+    }
+    print(x);
+    print(y);
+    return total;
+}
+
+print(accumulate(10000000));
