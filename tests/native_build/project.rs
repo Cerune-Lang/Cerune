@@ -1024,6 +1024,7 @@ fn clock_replay_checks_the_candidate_and_the_extracted_application() {
     assert_eq!(candidate["observed"]["stdout"], "sum\n5550\n77\n");
     let cases = receipt["plan"]["required_tests"].as_array().unwrap();
     let runs = receipt["required_runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 16);
     for case in cases {
         let actual: Vec<_> = runs.iter().filter(|r| r["case"] == case["case"]).collect();
         assert_eq!(actual.len(), case["routes"].as_array().unwrap().len());

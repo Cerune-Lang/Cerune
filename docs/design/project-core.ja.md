@@ -499,7 +499,7 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 最初の実行で表示する時間はマシンの負荷などで変わります。2回目は読取り値を指定したため、毎回 `sum`、`5550`、`77` の順に表示します。速度を比べるときは[反復計測の手順](../../experiments/timing/README.md)を使います。
 
-[テスト設定](../../examples/project_timing/Cerune.test.toml)の `routes` には、`hir`、`mir`、変換前の `ssa`、`vm` に加えて、`cerune --help` に載っている SSA の変換名を指定できます。例の `ssa-sccp-v1` は定数を伝播して分岐を簡略化します。各経路は元のプログラムから開始し、指定した変換を1回適用します。保存済みのファイル操作許可も、申請した経路名にだけ適用されます。
+[テスト設定](../../examples/project_timing/Cerune.test.toml)の `routes` には、`hir`、`mir`、変換前の `ssa`、`vm` に加えて、`cerune --help` に載っている SSA の変換名を指定できます。例の `ssa-sccp-v1` は定数を伝播して分岐を簡略化します。[ループの前へ計算を移す変換](ssa-licm.ja.md)は `ssa-licm-v1` です。どの命令が移ったかは `observe` が出力する `program.licm.json` で確認できます。どちらも変換前の SSA に指定した変換を1回適用します。保存済みのファイル操作許可も、申請した経路名にだけ適用されます。
 
 | ケース | `clock_samples_ns` | 各経路の合格条件 |
 | --- | --- | --- |

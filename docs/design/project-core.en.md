@@ -499,7 +499,7 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 The first run measures elapsed time, which varies with the machine and its workload. The second supplies both readings and always prints `sum`, `5550`, and `77` on separate lines. Use the [repeated timing procedure](../../experiments/timing/README.en.md) to compare performance.
 
-The [test manifest](../../examples/project_timing/Cerune.test.toml) accepts `hir`, `mir`, the original `ssa`, `vm`, and the SSA pass names in `cerune --help` as routes. For example, `ssa-sccp-v1` propagates constants and simplifies branches. Each named pass runs once on the original SSA. A saved file grant applies only to the exact route it names.
+The [test manifest](../../examples/project_timing/Cerune.test.toml) accepts `hir`, `mir`, the original `ssa`, `vm`, and the SSA pass names in `cerune --help` as routes. For example, `ssa-sccp-v1` propagates constants and simplifies branches. Choose `ssa-licm-v1` to [move invariant computations before a loop](ssa-licm.en.md). Inspect the moves in `program.licm.json` from `observe`. Each named pass runs once on the original SSA. A saved file grant applies only to the exact route it names.
 
 | Case | `clock_samples_ns` | Required result on each route |
 | --- | --- | --- |
