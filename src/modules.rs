@@ -324,6 +324,7 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:runtime", include_str!("standard/runtime.ceru")),
     ("std:string", include_str!("standard/string.ceru")),
     ("std:task", include_str!("standard/task.ceru")),
+    ("std:test", include_str!("standard/test.ceru")),
     ("std:time", include_str!("standard/time.ceru")),
 ];
 

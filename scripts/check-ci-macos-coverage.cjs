@@ -15,20 +15,27 @@ const excluded = [
 function check(workflow, integrationTargets) {
   const mac = workflow.split(/^  macos-backends:\s*$/m)[1]?.split(/^  host-call-probe:\s*$/m)[0];
   assert.ok(mac, 'macos-backends job is missing');
-  assert.match(mac, /runner: \[macos-15-intel, macos-15\]/, 'expected both macOS architectures');
-  assert.match(mac, /suite: \[core, ssa-replay, c, wat\]/, 'macOS suites changed');
-  const branches = [...mac.matchAll(/^ {14}(core|ssa-replay|c|wat)\)\r?\n([\s\S]*?)^ {16};;/gm)];
-  assert.deepEqual(branches.map(branch => branch[1]), ['core', 'ssa-replay', 'c', 'wat'],
-    'expected one core/ssa-replay/c/wat shell branch in order');
+  assert.match(mac, /^    runs-on: macos-26\s*$/m, 'Apple Silicon runner required');
+  assert.match(mac, /test "\$\(uname -m\)" = arm64/, 'verify arm64 on the runner');
+  assert.doesNotMatch(mac, /matrix:|continue-on-error:/, 'keep one required job');
+  const branches = [...mac.matchAll(/^      - name: Verify macOS \/ ([\w-]+)\r?\n([\s\S]*?)(?=^      - )/gm)];
+  assert.deepEqual(branches.map(step => step[1]), ['core', 'ssa-replay', 'c', 'wat'],
+    'expected one step for each macOS suite');
+  assert.match(mac, /--test stdin_routes macos_cli_reads_files_and_dialogue_pipes/);
+  assert.match(mac, /^          target\/appkit-test\s*$/m, 'AppKit test missing');
   const assigned = [];
   for (const [, suite, body] of branches) {
+    assert.ok(body.includes("!cancelled() && steps.host.outcome == 'success'"), suite + " must run after a sibling fails");
+    assert.ok(body.includes("tee target/macos-" + suite + ".log"), suite + " log missing");
     const joined = body.replace(/\\\r?\n\s*/g, ' ');
     const commands = [...joined.matchAll(/\bcargo test ([^\n]+)/g)];
     assert.ok(commands.length, 'missing cargo test in macOS ' + suite);
     for (const command of commands) {
       const flags = command[1].trim().split(/\s+/);
       if (suite === 'ssa-replay') {
-        assert.deepEqual(flags, ['--features', 'sqlite', '--test', 'ssa_executor']);
+        assert.match(body, /CARGO_PROFILE_TEST_OPT_LEVEL: "1"/, 'SSA replay needs the optimized test profile');
+        assert.match(body, /RUST_TEST_NOCAPTURE: "1"/, 'SSA replay needs progress logs');
+        assert.deepEqual(flags, ['--locked', '--features', 'sqlite', '--test', 'ssa_executor']);
       }
       const names = [];
       for (let i = 0; i < flags.length; i++) {
@@ -69,6 +76,6 @@ if (require.main === module) {
     .filter(name => name.endsWith('.rs')).map(name => name.slice(0, -3));
   const result = check(workflow, names);
   console.log('macOS CI coverage: ' + result.covered + ' integration targets, ' +
-    result.excluded + ' deliberate exclusions, x64/arm64');
+    result.excluded + ' deliberate exclusions, arm64');
 }
 module.exports = {check};

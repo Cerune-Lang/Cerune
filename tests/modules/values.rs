@@ -8,6 +8,9 @@ const ROUTES: &[(&str, &[&str])] = &[
     ("run-mir", &[]),
     ("run-mir", &["--ssa"]),
     ("run-mir", &["--ssa", "--pass", "ssa-const-fold-v1"]),
+    ("run-mir", &["--ssa", "--pass", "ssa-copy-elim-v1"]),
+    ("run-mir", &["--ssa", "--pass", "ssa-sccp-v1"]),
+    ("run-mir", &["--ssa", "--pass", "ssa-licm-v1"]),
 ];
 
 fn check(source: &str, expected: &str, args: &[&str]) {
@@ -195,4 +198,114 @@ fn sum_overflow_retains_the_library_operation_and_prior_output() {
             assert_eq!(first.get_or_insert_with(|| reason.clone()), &reason);
         }
     }
+}
+
+#[test]
+fn standard_checks_keep_the_success_value_and_return_observable_failures() {
+    use cerune_lang::{compile_to_ir, ir_executor, run_vm, runtime::trace::Event};
+    const SOURCE: &str = include_str!("../../examples/modules/checks.ceru");
+    let expected = "Ok{value: 0.30000000000000004}\nErr{error: Condition{}}\nErr{error: OutsideTolerance{}}\nOk{value: \"青\"}\n";
+    let unit = modules::from_source(SOURCE).unwrap();
+    let manifest = unit.source_manifest();
+    assert!(manifest.contains("std:test"));
+    assert!(manifest.contains("std:result"));
+    let ir = compile_to_ir(SOURCE).unwrap();
+    for limit in [0, 1, 4096] {
+        let (result, trace) = ir_executor::run_with_trace(&ir, limit);
+        assert_eq!(result.unwrap(), expected);
+        if limit == 4096 {
+            // Only the two ordered pairs reach the comparison. The final
+            // check runs just once because the last midpoint misses.
+            for (call, count) in [
+                ("test::check(", 3),
+                ("test::near(", 2),
+                ("test::different(", 1),
+            ] {
+                let start = SOURCE.find(call).unwrap();
+                let sites: Vec<_> = trace
+                    .events()
+                    .iter()
+                    .filter_map(|e| match e {
+                        Event::Call { site, .. } if site.span.start() == start => {
+                            Some(site.node.unwrap())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(sites.len(), count);
+                assert!(sites.iter().all(|site| site == &sites[0]));
+            }
+        }
+    }
+    assert_eq!(run_vm(SOURCE).unwrap(), expected);
+}
+
+#[test]
+fn check_arguments_run_once_in_order_and_keep_the_failure_site() {
+    use cerune_lang::{RunError, compile_to_ir, ir_executor, run_vm};
+    let src = r#"import "std:test" as test;
+        fn step(n:i64)->i64{print(n);return n;}
+        print(test::equal(step(1),step(2)));
+        print(test::different(step(3),4 / step(0)));
+        print(99);"#;
+    let expected = "1\n2\nErr{error: ExpectedEqual{}}\n3\n0\n";
+    let ir = compile_to_ir(src).unwrap();
+    let err = ir_executor::run(&ir).unwrap_err();
+    assert_eq!(err.output(), expected);
+    let stop = err.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "division-by-zero");
+    assert_eq!(stop.span.start(), src.find("4 / step").unwrap());
+    let Err(RunError::Execution(vm)) = run_vm(src) else {
+        panic!("expected an arithmetic stop")
+    };
+    assert_eq!(vm.runtime_failure(), Some(stop));
+    assert_eq!(vm.vm_error().output(), expected);
+}
+
+#[test]
+fn compare_with_exact_and_relative_tolerances_in_the_operand_type() {
+    check(
+        r#"import "std:test" as test;
+import "std:result" as result;
+print(test::equal(0.0f64, -0.0));
+print(test::different(0u8, 0u8));
+print(test::near(2.0f32, 1.75f32, 0.25f32, 0.0f32));
+print(test::near(2.0f64, 1.75, 0.0, 0.125));
+print(test::near(2.0f64, 1.75, 0.0, 0.124));
+print(test::near(0.0f64, -0.0, 0.0, 0.0));
+infinity:f64 = 1.0/0.0;
+nan:f64 = 0.0/0.0;
+print(test::near(0.0f64, 0.0, -0.125, 0.0));
+print(test::near(1.0f64, 1.0, 0.0, infinity));
+print(test::near(0.0f64, 0.0, nan, 0.0));
+print(test::near(nan, 1.0, 0.0, 0.0));
+print(test::near(infinity, infinity, 0.0, 0.0));
+big:f32=300000000000000000000000000000000000000.0f32;
+print(test::near(-big,big,0.0f32,1.75f32));
+match test::near(-big, big, 0.0f32, 2.0f32) {
+    result::Result::<f32, test::Failure>::Ok { value: v } => { print(v == -big); },
+    result::Result::<f32, test::Failure>::Err { error: e } => { print(e); },
+}
+print(test::check(false));
+print(test::equal("青\0", "青"));
+print(test::equal(18446744073709551615u64,18446744073709551615u64));"#,
+        r#"Ok{value: 0}
+Err{error: ExpectedDifferent{}}
+Ok{value: 2}
+Ok{value: 2}
+Err{error: OutsideTolerance{}}
+Ok{value: 0}
+Err{error: InvalidTolerance{}}
+Err{error: InvalidTolerance{}}
+Err{error: InvalidTolerance{}}
+Err{error: NonFinite{}}
+Err{error: NonFinite{}}
+Err{error: OutsideTolerance{}}
+true
+Err{error: Condition{}}
+Err{error: ExpectedEqual{}}
+Ok{value: 18446744073709551615}
+"#,
+        &[],
+    );
 }

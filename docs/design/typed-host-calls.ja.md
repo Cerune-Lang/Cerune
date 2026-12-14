@@ -10,7 +10,7 @@
 
 | 経路 | 実装済み | 今回の目的に足りないもの |
 | --- | --- | --- |
-| [VM埋め込み](vm-embedding.ja.md) | `embedding::resolve_function`でbytecodeと結び付いた関数を保持し、`invoke_function`で反復実行。引数はf64、戻り値はf64/void、出力と停止位置を取得 | JS/TS向け公開、他のホスト値型、利用者向け公開宣言の一覧 |
+| [Rust からの関数呼出し](vm-embedding.ja.md) | `resolve_function` で VM、`resolve_ir_function` で HIR・MIR・SSA を選び、`invoke_function` で繰り返し呼ぶ。真偽値・整数・浮動小数点数を渡し、戻り値（`void` も可）、出力、停止位置を取得 | JS/TS 向け公開、文字列・配列、公開宣言の一覧 |
 | IR Executor | 完成IRの直接実行、入力・出力・診断 | 名前付き関数を型付き引数で呼ぶ公開API |
 | Tint* | ソースの検査・各表現の生成・IR/MIR/VM実行 | 現在の `execute(source, path)` は毎回コンパイルして出力文字列を返す。コンパイル済み関数を繰り返すJS APIはない |
 | WAT | Cerune関数をWasm関数へ変換。`main`をexport、内部memoryは非公開 | 任意の公開関数選択、外部用型変換、検査付きJSとTS宣言 |

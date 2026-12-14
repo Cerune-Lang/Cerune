@@ -11,8 +11,7 @@ const hosts = {
     'x86_64-pc-windows-msvc': ['win32', 'x64', 'windows-2022'],
     'x86_64-unknown-linux-gnu': ['linux', 'x64', 'ubuntu-22.04'],
     'aarch64-unknown-linux-gnu': ['linux', 'arm64', 'ubuntu-22.04-arm'],
-    'x86_64-apple-darwin': ['darwin', 'x64', 'macos-15-intel'],
-    'aarch64-apple-darwin': ['darwin', 'arm64', 'macos-15'],
+    'aarch64-apple-darwin': ['darwin', 'arm64', 'macos-26'],
 };
 function filename(value) {
     assert(typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value), 'expected a plain artifact filename');
@@ -42,7 +41,7 @@ function selectArchive(plan, target) {
 function validatePlan(plan) {
     assert.equal(plan.ci.github.pr_run_mode, 'upload', 'PRs must build actual archives');
     const matrix = plan.ci.github.artifacts_matrix.include;
-    assert.equal(matrix.length, Object.keys(hosts).length, 'all five native hosts must be scheduled');
+    assert.equal(matrix.length, Object.keys(hosts).length, 'all supported native hosts must be scheduled');
     assert.deepEqual(matrix.map(m => m.host).sort(), Object.keys(hosts).sort());
     for (const entry of matrix) {
         assert.deepEqual(entry.targets, [entry.host], 'cross-compiled output needs its own native execution runner');
@@ -108,6 +107,18 @@ function testPackagedSqlite(run, exe, env, out) {
         }
     }
 }
+// Inspect version requirements before attempting to load the executable.
+// A successful launch is still required on the matching architecture.
+function glibcReport(versions, host) {
+    const section = versions.split(/^Version needs section /m)[1]?.split(/\r?\n\r?\n/)[0];
+    assert(section, 'readelf did not report a version needs section');
+    const names = Array.from(section.matchAll(/\bName:\s+(GLIBC_\S+)/g), m => m[1]);
+    const required = [...new Set(names)].sort((a, b) => a.localeCompare(b, 'en', {numeric: true}));
+    const numeric = required.filter(name => /^GLIBC_\d+(?:\.\d+)+$/.test(name));
+    assert(numeric.length, 'no numeric glibc requirements found');
+    assert.match(host.trim(), /^glibc \d+(?:\.\d+)+$/);
+    return {host: host.trim(), required, highest_numeric: numeric.at(-1)};
+}
 function smoke(plan, target, inputDir, outputDir) {
     assert.deepEqual(hosts[target]?.slice(0, 2), [process.platform, process.arch], 'target must match the executing OS and CPU');
     const selected = selectArchive(plan, target);
@@ -146,6 +157,13 @@ function smoke(plan, target, inputDir, outputDir) {
         const binaries = contents.filter(f => path.basename(f) === selected.binary);
         assert.equal(binaries.length, 1, 'exactly one extracted compiler required');
         const exe = binaries[0], env = {...process.env, PATH: ''};
+        if (process.platform === 'linux') {
+            const tools = {...process.env, LC_ALL: 'C'};
+            const versions = run('readelf', ['--version-info', '--wide', exe], tools);
+            const host = run('getconf', ['GNU_LIBC_VERSION'], tools);
+            observation.glibc = glibcReport(versions.stdout, host.stdout);
+            save();
+        }
         const help = run(exe, ['--help'], env);
         assert(help.stdout.includes(`Cerune ${selected.version}`), 'packaged compiler version/help mismatch');
         fs.writeFileSync(path.join(out, 'minimal.ceru'), 'print(7);\n');
@@ -187,8 +205,8 @@ if (require.main === module) {
         const [planFile, target, input, output, ...extra] = process.argv.slice(2);
         assert(planFile && target && !extra.length, 'usage: node compiler-archive-smoke.cjs <plan.json> <validate-plan|target> [artifacts new-output]');
         const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
-        if (target === 'validate-plan') { assert(!input && !output); validatePlan(plan); console.log('Five native compiler archive targets planned'); }
+        if (target === 'validate-plan') { assert(!input && !output); validatePlan(plan); console.log(Object.keys(hosts).length, 'native compiler archive targets planned'); }
         else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project commands, SQLite and FFI examples passed`); }
     } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
-module.exports = {selectArchive, validatePlan, smoke, hosts};
+module.exports = {selectArchive, validatePlan, smoke, hosts, glibcReport};

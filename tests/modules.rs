@@ -66,6 +66,9 @@ impl Drop for Workspace {
     }
 }
 
+#[path = "modules/upgrade_v011.rs"]
+mod upgrade_v011;
+
 #[path = "modules/time.rs"]
 mod time;
 #[path = "modules/values.rs"]

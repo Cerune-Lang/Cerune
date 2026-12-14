@@ -20,6 +20,7 @@ use std::{
     collections::{HashMap, HashSet},
     io::Read,
     num::NonZeroU32,
+    sync::Arc,
 };
 
 /// Maximum byte size for a single serialized scalar image.
@@ -539,7 +540,7 @@ impl Decoder<'_> {
 /// A checked program and the source positions and call limit recorded by the builder.
 #[derive(Debug)]
 pub struct Loaded<T> {
-    program: T,
+    program: Arc<T>,
     sources: SourceMap,
     call_depth_limit: NonZeroU32,
 }
@@ -548,14 +549,42 @@ impl<T> Loaded<T> {
     pub fn program(&self) -> &T {
         &self.program
     }
-    pub fn into_program(self) -> T {
-        self.program
+    /// Extract just the raw program. Keep the image to retain the source map
+    /// and enforce the recorded depth limit on each resolved host call.
+    pub fn into_program(self) -> T
+    where
+        T: Clone,
+    {
+        Arc::unwrap_or_clone(self.program)
     }
     pub fn sources(&self) -> &SourceMap {
         &self.sources
     }
     pub fn call_depth_limit(&self) -> NonZeroU32 {
         self.call_depth_limit
+    }
+}
+
+impl Loaded<Program> {
+    /// Prepare a saved IR function with the limit recorded by the builder.
+    pub fn resolve_function(
+        &self,
+        name: &str,
+        route: crate::embedding::IrRoute,
+    ) -> Result<crate::embedding::ResolvedFunction, crate::embedding::FunctionResolutionError> {
+        crate::embedding::resolve_ir_function(self.program.clone(), name, route)
+            .map(|f| f.with_image_limit(self.call_depth_limit))
+    }
+}
+
+impl Loaded<crate::bytecode::BytecodeProgram> {
+    /// Resolve the saved bytecode directly and keep the recorded depth limit.
+    pub fn resolve_function(
+        &self,
+        name: &str,
+    ) -> Result<crate::embedding::ResolvedFunction, crate::embedding::FunctionResolutionError> {
+        crate::embedding::resolve_function(self.program.clone(), name)
+            .map(|f| f.with_image_limit(self.call_depth_limit))
     }
 }
 
@@ -582,7 +611,7 @@ pub fn save_ir(
 pub fn load_ir(reader: impl Read) -> Result<Loaded<Program>, &'static str> {
     let (program, sources, call_depth_limit) = load(reader)?;
     Ok(Loaded {
-        program,
+        program: program.into(),
         sources,
         call_depth_limit,
     })

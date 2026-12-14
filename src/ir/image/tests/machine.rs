@@ -1,10 +1,18 @@
 use super::*;
 use crate::{
     ExecutionError, bytecode,
-    embedding::{HostValue, IrRoute, invoke_function, resolve_function, resolve_ir_function},
+    embedding::{HostValue, IrRoute, invoke_function},
     vm,
 };
-use std::sync::Arc;
+const ROUTES: [IrRoute; 7] = [
+    IrRoute::Hir,
+    IrRoute::Mir,
+    IrRoute::Ssa,
+    IrRoute::SsaConstFoldV1,
+    IrRoute::SsaCopyElimV1,
+    IrRoute::SsaSccpV1,
+    IrRoute::SsaLicmV1,
+];
 
 fn pair(code: &str) -> (Vec<u8>, Vec<u8>, Program) {
     let mut sources = SourceMap::new();
@@ -23,19 +31,11 @@ fn load_and_call_the_same_f64_function_on_every_host_path() {
     let (a, b, _) = pair("fn add(lhs: f64, rhs: f64) -> f64 { return lhs + rhs; }");
     assert!(load_ir(&b[..]).is_err());
     assert!(load_vm(&a[..]).is_err());
-    let ir = Arc::new(load_ir(&a[..]).unwrap().into_program());
-    let bytecode = Arc::new(load_vm(&b[..]).unwrap().into_program());
-    let mut paths = vec![resolve_function(bytecode, "add").unwrap()];
-    for mode in [
-        IrRoute::Hir,
-        IrRoute::Mir,
-        IrRoute::Ssa,
-        IrRoute::SsaConstFoldV1,
-        IrRoute::SsaCopyElimV1,
-        IrRoute::SsaSccpV1,
-        IrRoute::SsaLicmV1,
-    ] {
-        paths.push(resolve_ir_function(ir.clone(), "add", mode).unwrap());
+    let ir = load_ir(&a[..]).unwrap();
+    let bytecode = load_vm(&b[..]).unwrap();
+    let mut paths = vec![bytecode.resolve_function("add").unwrap()];
+    for mode in ROUTES {
+        paths.push(ir.resolve_function("add", mode).unwrap());
     }
     for path in paths {
         for (x, y) in [
@@ -167,5 +167,99 @@ fn reject_invalid_control_flow_origins_types_and_slots() {
             load_vm(&serde_json::to_vec(&bad).unwrap()[..]).is_err(),
             "{field}"
         );
+    }
+}
+
+#[test]
+fn host_entry_counts_as_the_first_frame_after_loading() {
+    let src = "fn a(x:f64)->f64 { print(1); return b(x); }
+               fn b(x:f64)->f64 { print(2); return c(x); }
+               fn c(x:f64)->f64 { print(3); return d(x); }
+               fn d(x:f64)->f64 { print(4); return end(x); }
+               fn end(x:f64)->f64 { print(5); return x; }";
+    let (wire_ir, wire_vm, _) = pair(src);
+    let ir = load_ir(wire_ir.as_slice()).unwrap();
+    let vm = load_vm(wire_vm.as_slice()).unwrap();
+    let mut functions = vec![(
+        vm.resolve_function("a").unwrap(),
+        vm.resolve_function("b").unwrap(),
+    )];
+    for mode in ROUTES {
+        functions.push((
+            ir.resolve_function("a", mode).unwrap(),
+            ir.resolve_function("b", mode).unwrap(),
+        ));
+    }
+    let mut expected = None;
+    let args = &[HostValue::F64(2.5)];
+    for (a, b) in functions {
+        assert_eq!(a.call_depth_limit(), Some(ir.call_depth_limit()));
+        for _ in 0..2 {
+            let err = invoke_function(&a, args).unwrap_err();
+            assert_eq!(err.output(), "1\n2\n3\n4\n");
+            let failure = err.call_failure().unwrap();
+            assert_eq!(failure.limit().get(), 4);
+            assert_eq!(failure.active().len(), 4);
+            assert!(failure.active()[0].origin.is_none());
+            let span = failure.attempted().origin.unwrap().span;
+            assert_eq!(&src[span.start()..span.end()], "end(x)");
+            assert_eq!(expected.get_or_insert_with(|| failure.clone()), failure);
+            let ok = invoke_function(&b, args).unwrap();
+            assert_eq!(ok.output(), "2\n3\n4\n5\n");
+            assert_eq!(ok.return_value(), Some(&HostValue::F64(2.5)));
+        }
+    }
+}
+
+#[test]
+fn loaded_hosts_check_types_before_entering_and_observe_the_same_stop() {
+    use crate::embedding::{FunctionInvocationError, HostType};
+    use crate::types::IntegerType;
+    let src = "fn next(enabled:bool,n:i64)->i64 { print(enabled); if enabled { return n + 1; } else { return n; } }
+               fn below(n:i64)->bool { return n < 2; } print(9);";
+    let (a, b, _) = pair(src);
+    let ir = load_ir(&a[..]).unwrap();
+    let bytecode = load_vm(&b[..]).unwrap();
+    let resolve = |name: &str| {
+        let mut paths = vec![bytecode.resolve_function(name).unwrap()];
+        for mode in ROUTES {
+            paths.push(ir.resolve_function(name, mode).unwrap());
+        }
+        paths
+    };
+    let i64_ty = HostType::Integer(IntegerType::I64);
+    let mut stop = None;
+    for f in resolve("next") {
+        assert_eq!(f.parameter_types(), &[HostType::Bool, i64_ty]);
+        assert_eq!(f.return_type(), Some(i64_ty));
+        let call = |enabled, n| invoke_function(&f, &[HostValue::Bool(enabled), n]);
+        let bad = call(false, HostValue::U64(1)).unwrap_err();
+        assert_eq!(
+            bad,
+            FunctionInvocationError::InvalidArgumentType {
+                index: 1,
+                expected: i64_ty,
+                actual: HostType::Integer(IntegerType::U64)
+            }
+        );
+        assert_eq!(bad.output(), "");
+        assert!(bad.call_failure().is_none() && bad.runtime_failure().is_none());
+        let max = HostValue::I64(i64::MAX);
+        let over = call(true, max).unwrap_err();
+        assert_eq!(over.output(), "true\n");
+        let failure = over.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), "integer-overflow");
+        assert_eq!(failure.span.start(), src.find("n + 1").unwrap());
+        assert_eq!(stop.get_or_insert(failure), &failure);
+        let next = call(false, max).unwrap();
+        assert_eq!(next.return_value(), Some(&max));
+        assert_eq!(next.output(), "false\n");
+    }
+    for f in resolve("below") {
+        for n in [i64::MIN, 1, 2, i64::MAX] {
+            let result = invoke_function(&f, &[HostValue::I64(n)]).unwrap();
+            assert_eq!(result.return_value(), Some(&HostValue::Bool(n < 2)));
+            assert!(result.output().is_empty());
+        }
     }
 }
