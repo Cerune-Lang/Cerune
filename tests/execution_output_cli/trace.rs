@@ -186,6 +186,11 @@ fn executors_match_hir_events_output_and_stops() {
             true,
         ),
         (Path::new("examples/modules/failure.ceru"), &[][..], false),
+        (
+            Path::new("examples/modules/failure.ceru"),
+            &["--call-depth-limit", "1"][..],
+            false,
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -196,6 +201,17 @@ fn executors_match_hir_events_output_and_stops() {
         assert_eq!(hir.status.success(), success, "{src:?}");
         let expected = fs::read(hir_path).unwrap();
         let depth_flag = extra.starts_with(&["--call-depth-limit"]);
+        if depth_flag {
+            let log =
+                cerune_lang::runtime::trace::file::History::read(expected.as_slice()).unwrap();
+            let stop = log.records().last().unwrap();
+            assert_eq!(stop.stop_operation(), Some("call"));
+            assert_eq!(stop.stop_code(), Some("depth-limit"));
+            assert_eq!(
+                log.calls_at(stop.sequence()).count(),
+                extra[1].parse::<usize>().unwrap()
+            );
+        }
         for route in [
             Route::C,
             Route::Llvm,

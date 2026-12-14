@@ -35,6 +35,23 @@ pub struct ExecutionError {
 }
 
 impl ExecutionError {
+    fn trace_stop(&self) -> Option<runtime::trace::Event> {
+        use crate::runtime::trace::{Event, HostFailure};
+        let InstructionOrigin::Source { node_id, span } = self.origin? else {
+            return None;
+        };
+        let failure = match self.vm_error.kind_ref() {
+            vm::VmErrorKind::Files(f) => HostFailure::File(f.details.operation, f.code),
+            vm::VmErrorKind::Input(f) => HostFailure::Input(f.code),
+            vm::VmErrorKind::Output(f) => HostFailure::Output(f.operation),
+            vm::VmErrorKind::Arguments(f) => HostFailure::Argument(f.code, f.index.is_some()),
+            vm::VmErrorKind::CallDepth(_) => HostFailure::Depth,
+            vm::VmErrorKind::DatabaseUnconfigured => HostFailure::Database,
+            _ => return self.runtime_failure().map(Event::Stop),
+        };
+        Some(failure.at(node_id, span))
+    }
+
     pub(crate) fn from_vm_error(
         bytecode: &bytecode::BytecodeProgram,
         vm_error: vm::VmError,
@@ -364,9 +381,9 @@ fn finish_bytecode_run(
     let result = result.map_err(|err| ExecutionError::from_vm_error(bytecode, err));
     if let Some(trace) = &mut trace
         && let Err(error) = &result
-        && let Some(stop) = error.runtime_failure()
+        && let Some(stop) = error.trace_stop()
     {
-        trace.record(runtime::trace::Event::Stop(stop));
+        trace.record(stop);
     }
     (result, trace)
 }

@@ -259,7 +259,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
 
     super::arguments::emit_entry(module, with_trace, &mut output);
     crate::codegen::output::llvm(module, &mut output);
-    super::call::support(module, &mut output);
+    super::call::support(module, with_trace, &mut output);
     if let Some(rows) = rows {
         writeln!(
             output,

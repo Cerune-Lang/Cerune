@@ -57,6 +57,8 @@ cerune doctor
 ### Check and run a file
 
 ```text
+cerune lsp
+cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
 cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -231,6 +233,23 @@ This explicitly outputs names and source contents. JSON schema `cerune-sources-v
 
 Default `run`, `run-ir`, and `run-vm` diagnostics show the dependency filename, line, and column. `--diagnostic-format runtime-v1` emits numeric file IDs. Compilation failures do not replace output artifacts.
 
+### Check a document while editing
+
+Configure an [LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) client to launch `cerune lsp` over standard input and output for `*.ceru` with language ID `cerune`. Send the version and full text when opening or changing a document.
+
+| Editor action | Server response |
+| --- | --- |
+| Open or change | The first syntax or type error, or an empty list for a corrected revision. |
+| Show document symbols | Names and locations of functions declared in this document, excluding imported functions. |
+| Format document | The same edit as `cerune fmt --let preserve`. The editor applies and saves it. |
+| Close | Release the text and clear the diagnostics. |
+
+For example, in `print("青🌙");print(missing);` the underline covers `missing`, from offset 19 up to but excluding 26 in zero-based UTF-16 units. A late notification carrying an older revision leaves the newer text in place.
+
+The server checks the supplied text and bundled standard modules without running the program. A URI identifies a document. Save files with relative imports and run `cerune check <file>`. Use `cerune project check` for packages.
+
+Limits are 8 MiB per document, 1,024 open documents, and 64 MiB of text and URIs in total. Each message allows 8 KiB of headers and a 16 MiB JSON body. After a partial update or a document limit error, reopen the document with full text within the limits.
+
 ### Syntax and type validation
 
 ```text
@@ -274,11 +293,34 @@ The program prints `120` and `1`. After execution and the final stdout flush, th
 | `--trace-event-limit N` | 4096 events | Zero or more calls, branches, returns and stops in execution order |
 | `--trace-byte-limit N` | 1048576 bytes | At least 65. Counts each UTF-8 line, its LF, and the end record. The longest end record occupies 65 bytes |
 
-Use these limits with `--trace <new-file>`. Each JSON Lines event carries `schema: "trace-v1"`, a one-based `seq`, an `event`, the HIR `node`, the source ID `file`, and a UTF-8 byte range `[start, end)`. A `call` or `return` gives the function name, a `branch` gives the boolean decision, and a `stop` gives the `runtime-v1` code. An implicit site has a `null` node. [Event positions](../design/observability.en.md)
+Use these limits with `--trace <new-file>`. Each JSON Lines event carries `schema: "trace-v1"`, a one-based `seq`, an `event`, the HIR `node`, the source ID `file`, and a UTF-8 byte range `[start, end)`. A `call` or `return` gives the function name, a `branch` gives the boolean decision, and a `stop` gives the failure `code`. A depth-limit stop sets `operation` to `call`. HIR, MIR, SSA and the VM also record the operation on I/O failure. An implicit site has a `null` node. [Event positions](../design/observability.en.md)
 
 The end record describes the trace. Its `status` is `complete` when all captured events fit, including any recorded runtime stop. An event cap yields `event-limit`, a file size cap yields `byte-limit`, and an allocation failure during event capture yields `allocation-failed`. A capped file retains the prefix of whole events that fits. The program continues normally.
 
 Choose an unused filename. An existing destination or a write failure produces a `trace-v1` diagnostic on stderr. The CLI preserves the program's exit status and its execution diagnostic. A write failure can leave a partial line, so readers should check for the end record.
+
+### Work backwards from a stop
+
+```sh
+cerune run examples/recursion/factorial.ceru --trace factorial.jsonl
+cerune debug-trace factorial.jsonl --event 6
+```
+
+Event 6 is the branch in the third call to `factorial`. Its `taken` field is `false`, so the function makes another recursive call.
+
+| Field in `cerune-debug-trace-v1` | Meaning |
+| --- | --- |
+| `event` | The selected one-based event. The default is the first `stop`, the last event if there is no stop, or `null` for an empty recording. |
+| `calls` | Active calls, innermost first. Both the call and return rows include that function. |
+| `count`, `recording` | Number of recorded events and footer status. A trace ending in division by zero can be `complete`. |
+
+In Rust, pass a file or byte slice to `cerune_lang::runtime::trace::file::History::read` and inspect the same event with `at(6)` and `calls_at(6)`. The reader accepts up to 16 MiB and 65,536 events. It checks sequence numbers, ordered byte ranges, matching call and return names, and the end marker.
+
+For [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/overview) clients, launch `cerune debug-trace factorial.jsonl --dap` over standard input and output and select `attach`. The adapter stops at the first event after configuration.
+
+- The virtual document `events.jsonl` shows one event per line. Set a line breakpoint and navigate with `continue` and `reverseContinue`. Each `next`, `stepIn` or `stepBack` moves by one event.
+- Select a caller in the stack and inspect `node`, `file`, `start` and `end` in the `Recorded event` scope. Use the original revision of the source to interpret byte ranges.
+- Only the read position in the recording moves. Live variable access and expression evaluation are unavailable.
 
 ### Recording the same execution in generated C
 

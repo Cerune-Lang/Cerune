@@ -1,0 +1,404 @@
+use serde_json::{Value, json};
+use std::{
+    io::Write,
+    process::{Command, Output, Stdio},
+};
+
+fn pipe(input: &[u8]) -> Output {
+    run_pipe(Command::new(env!("CARGO_BIN_EXE_cerune")).arg("lsp"), input)
+}
+
+fn run_pipe(command: &mut Command, input: &[u8]) -> Output {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn session(messages: Vec<Value>) -> Vec<Value> {
+    let mut input = Vec::new();
+    for mut msg in messages {
+        msg["jsonrpc"] = json!("2.0");
+        let payload = msg.to_string();
+        write!(input,"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\nContent-Length: {}\r\n\r\n{}",payload.len(),payload).unwrap();
+    }
+    let reply = decode(pipe(&input));
+    assert!(reply.iter().all(|msg| msg["jsonrpc"] == "2.0"));
+    reply
+}
+
+fn decode(result: Output) -> Vec<Value> {
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(result.stderr.is_empty());
+    let mut text = std::str::from_utf8(&result.stdout).unwrap();
+    let mut replies = vec![];
+    while !text.is_empty() {
+        let (header, body) = text.split_once("\r\n\r\n").unwrap();
+        let n = header
+            .strip_prefix("Content-Length: ")
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        let (msg, next) = body.split_at(n);
+        let json: Value = serde_json::from_str(msg).unwrap();
+        replies.push(json);
+        text = next;
+    }
+    replies
+}
+
+#[test]
+fn revisions_diagnostics_and_edits_use_the_current_utf16_positions() {
+    let uri = "untitled:日本語";
+    let old = "import \"std:math\" as m;\r\nprint(\"青🌙\");print(missing);";
+    let text =
+        "import \"std:math\" as m;\r\nfn one()->i64{return 1;}\r\nprint(\"青🌙\");print(one());";
+    let out = session(vec![
+        json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"initialized","params":{}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"languageId":"cerune","text":old}}}),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":4},"contentChanges":[{"text":text}]}}),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":old}]}}),
+        json!({"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":uri}}}),
+        json!({"id":"edit","method":"textDocument/formatting","params":{"textDocument":{"uri":uri},"options":{"tabSize":4,"insertSpaces":true}}}),
+        json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":uri}}}),
+        json!({"id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":uri}}}),
+        json!({"id":4,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    assert_eq!(out.len(), 8);
+    assert_eq!(
+        out[0]["result"]["capabilities"]["textDocumentSync"]["change"],
+        1
+    );
+    assert_eq!(out[1]["method"], "textDocument/publishDiagnostics");
+    assert_eq!(out[1]["params"]["uri"], uri);
+    let d = &out[1]["params"]["diagnostics"][0];
+    assert_eq!(
+        d["message"],
+        cerune_lang::compile(old).unwrap_err().message()
+    );
+    assert_eq!(
+        d["range"],
+        json!({"start":{"line":1,"character":19},"end":{"line":1,"character":26}})
+    );
+    assert_eq!(
+        out[2]["params"],
+        json!({"uri":uri,"version":4,"diagnostics":[]})
+    );
+    let names = out[3]["result"].as_array().unwrap();
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0]["name"], "one");
+    assert_eq!(
+        names[0]["location"]["range"]["start"],
+        json!({"line":1,"character":3})
+    );
+    assert_eq!(out[4]["id"], "edit");
+    let edit = &out[4]["result"][0];
+    assert_eq!(
+        edit["newText"],
+        cerune_lang::format::format(text, Default::default()).unwrap()
+    );
+    assert_eq!(edit["range"]["end"], json!({"line":2,"character":26}));
+    assert_eq!(out[5]["params"], json!({"uri":uri,"diagnostics":[]}));
+    assert_eq!(out[6]["error"]["code"], -32602);
+    assert_eq!(out[7], json!({"id":4,"jsonrpc":"2.0","result":null}));
+}
+
+#[test]
+fn an_editor_uri_never_selects_a_file_or_runs_a_program() {
+    let uri = "file:///examples/modules/total.ceru";
+    let out = session(vec![
+        json!({"id":1,"method":"textDocument/documentSymbol"}),
+        json!({"id":2,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":"print(1 / 0);"}}}),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":"import \"missing.ceru\" as x;"}]}}),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":3},"contentChanges":[{"range":{},"text":"print(1);"}]}}),
+        json!({"id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":uri}}}),
+        json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":uri}}}),
+        json!({"id":4,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    assert_eq!(out[0]["error"]["code"], -32002);
+    assert_eq!(out[2]["params"]["diagnostics"], json!([]));
+    assert!(
+        out[3]["params"]["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("relative imports")
+    );
+    assert_eq!(out[4]["params"]["version"], 3);
+    assert_eq!(out[5]["error"]["code"], -32602);
+    assert_eq!(out[6]["params"], json!({"uri":uri,"diagnostics":[]}));
+}
+
+#[test]
+fn bad_or_truncated_frames_stop_before_dispatch() {
+    for input in [
+        "Content-Length: 10\r\n\r\n{}",
+        "Content-Length: 16777217\r\n\r\n",
+        "Content-Length: 2\r\ncontent-length: 2\r\n\r\n{}",
+        "Broken\n",
+    ] {
+        let result = pipe(input.as_bytes());
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[test]
+fn truncated_traces_keep_their_recording_status_and_stack() {
+    use cerune_lang::runtime::trace::file::{History, Status};
+    let call = r#"{"schema":"trace-v1","seq":1,"event":"call","function":"f","node":2,"file":0,"start":4,"end":7}"#;
+    let end = r#"{"schema":"trace-v1","event":"end","status":"event-limit"}"#;
+    let text = format!("{call}\n{end}\n");
+    let log = History::read(text.as_bytes()).unwrap();
+    assert_eq!(log.status(), Status::EventLimit);
+    assert_eq!(log.calls_at(1).next().unwrap().called_function(), Some("f"));
+    assert_eq!(log.calls_at(0).count(), 0);
+    assert!(log.at(2).is_none());
+    let wrong = call
+        .replace("\"seq\":1", "\"seq\":2")
+        .replace("\"call\"", "\"return\"")
+        .replace("\"f\"", "\"g\"");
+    for invalid in [
+        text.replace("event-limit", "complete"),
+        text.replace("trace-v1", "trace-v2"),
+        text.replace("\"start\":4", "\"start\":8"),
+        text.replace("\"seq\":1", "\"seq\":0"),
+        text.replace("\"call\"", "\"return\""),
+        format!("{call}\n{wrong}\n{end}"),
+        format!("{text}{end}"),
+        call.to_owned(),
+    ] {
+        assert!(History::read(invalid.as_bytes()).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn replay_inspects_a_prior_failure_without_reopening_the_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("read.ceru");
+    let trace = tmp.path().join("read.jsonl");
+    let original =
+        "fn dive(x:i64)->i64{if x==0{print(8);return 1/x;}return dive(x-1);}print(dive(3));";
+    std::fs::write(&src, original).unwrap();
+    let actual = Command::new(env!("CARGO_BIN_EXE_cerune"))
+        .arg("run")
+        .arg(&src)
+        .arg("--trace")
+        .arg(&trace)
+        .output()
+        .unwrap();
+    assert!(!actual.status.success());
+    assert_eq!(actual.stdout, b"8\n");
+    std::fs::write(&src, "print(99);").unwrap();
+    let before = std::fs::read(&trace).unwrap();
+    let inspect = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .arg("debug-trace")
+            .arg(&trace)
+            .args(options)
+            .output()
+            .unwrap()
+    };
+    let summary: Value = serde_json::from_slice(&inspect(&[]).stdout).unwrap();
+    assert_eq!(summary["recording"], "complete");
+    assert_eq!(summary["event"]["code"], "division-by-zero");
+    assert_eq!(summary["event"]["start"], original.find("1/x").unwrap());
+    assert_eq!(summary["calls"].as_array().unwrap().len(), 4);
+    let earlier: Value = serde_json::from_slice(&inspect(&["--event", "6"]).stdout).unwrap();
+    assert_eq!(earlier["event"]["taken"], false);
+    assert_eq!(earlier["calls"].as_array().unwrap().len(), 3);
+    assert!(!inspect(&["--event", "10"]).status.success());
+
+    let thread = json!({"threadId":1});
+    let mut input = Vec::new();
+    for (i, (cmd, args)) in [
+        (
+            "initialize",
+            json!({"adapterID":"cerune","linesStartAt1":false}),
+        ),
+        ("attach", json!({})),
+        ("configurationDone", json!({})),
+        (
+            "setBreakpoints",
+            json!({"source":{"sourceReference":1},"breakpoints":[{"line":5}]}),
+        ),
+        ("continue", thread.clone()),
+        ("continue", thread.clone()),
+        ("stackTrace", thread.clone()),
+        ("stepBack", thread.clone()),
+        ("reverseContinue", thread),
+        ("scopes", json!({"frameId":1})),
+        ("variables", json!({"variablesReference":6})),
+        ("evaluate", json!({"expression":"print(0);"})),
+        ("disconnect", json!({})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let msg = json!({"seq":i+1,"type":"request","command":cmd,"arguments":args}).to_string();
+        write!(input, "Content-Length: {}\r\n\r\n{msg}", msg.len()).unwrap();
+    }
+    let out = run_pipe(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .arg("debug-trace")
+            .arg(&trace)
+            .arg("--dap"),
+        &input,
+    );
+    let replies = decode(out);
+    for (i, msg) in replies.iter().enumerate() {
+        assert_eq!(msg["seq"], i + 1);
+    }
+    let stops: Vec<_> = replies
+        .iter()
+        .filter(|r| r["event"] == "stopped")
+        .map(|r| r["body"]["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        stops,
+        ["entry", "breakpoint", "exception", "step", "breakpoint"]
+    );
+    let response = |cmd: &str| replies.iter().find(|r| r["command"] == cmd).unwrap();
+    let frames = &response("stackTrace")["body"]["stackFrames"];
+    assert_eq!(frames[0]["name"], "dive");
+    assert_eq!(frames[0]["line"], 8);
+    assert_eq!(frames[0]["source"]["sourceReference"], 1);
+    assert_eq!(
+        response("scopes")["body"]["scopes"][0]["variablesReference"],
+        6
+    );
+    assert!(
+        response("variables")["body"]["variables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|var| var["name"] == "taken" && var["value"] == "false")
+    );
+    assert_eq!(response("evaluate")["success"], false);
+    assert_eq!(before, std::fs::read(&trace).unwrap());
+}
+
+#[test]
+fn host_stops_preserve_the_active_calls_and_the_original_diagnostic() {
+    let tmp = tempfile::tempdir().unwrap();
+    let program = tmp.path().join("probe.ceru");
+    let exe = env!("CARGO_BIN_EXE_cerune");
+    let read = r#"import "std:fs::bytes" as fs;
+            fn main()->void {print(7); a: = fs::read_bytes("private-marker",2);print(a);}"#;
+    for (i, (source, operation, code, depth)) in [
+        (read, "read-bytes", "unconfigured", 2),
+        // Only these hosts can open a file root. Elsewhere, passing --file-root
+        // would stop the CLI before the program reaches its first print.
+        #[cfg(any(windows, target_os = "linux"))]
+        (read, "read-bytes", "not-found", 2),
+        (
+            r#"import "std:io" as io; fn main()->void{print(7);print(io::read_line(1));}"#,
+            "read-line",
+            "limit-exceeded",
+            2,
+        ),
+        (
+            r#"import "std:env" as env; fn main()->void{print(7);print(env::arg(-1));}"#,
+            "get",
+            "invalid-index",
+            2,
+        ),
+        (
+            "fn again()->void{again();}fn main()->void{print(7);again();}",
+            "call",
+            "depth-limit",
+            3,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        std::fs::write(&program, source).unwrap();
+        let mut reference = None;
+        for (j, (route, flags)) in [
+            ("run", &[][..]),
+            ("run-mir", &[]),
+            ("run-mir", &["--ssa"]),
+            ("run-vm", &[]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let log = tmp.path().join(format!("{i}-{j}.jsonl"));
+            let run = |observe| {
+                let mut cmd = Command::new(exe);
+                cmd.arg(route).arg(&program).args(flags);
+                if code == "not-found" {
+                    cmd.arg("--file-root").arg(tmp.path());
+                }
+                cmd.args([
+                    "--call-depth-limit",
+                    "3",
+                    "--diagnostic-format",
+                    "runtime-v1",
+                ]);
+                if observe {
+                    cmd.arg("--trace").arg(&log);
+                }
+                run_pipe(
+                    &mut cmd,
+                    if operation == "read-line" {
+                        b"private-marker"
+                    } else {
+                        b""
+                    },
+                )
+            };
+            let plain = run(false);
+            assert!(!plain.status.success());
+            assert_eq!(
+                plain.stdout,
+                b"7\n",
+                "{route} {operation} {code}: {}",
+                String::from_utf8_lossy(&plain.stderr)
+            );
+            assert_eq!(run(true), plain);
+            let report = Command::new(exe)
+                .arg("debug-trace")
+                .arg(&log)
+                .output()
+                .unwrap();
+            assert!(
+                report.status.success(),
+                "{}",
+                String::from_utf8_lossy(&report.stderr)
+            );
+            let text = String::from_utf8(report.stdout).unwrap();
+            assert!(!text.contains("private-marker"));
+            let decoded: Value = serde_json::from_str(&text).unwrap();
+            let event = &decoded["event"];
+            assert_eq!(event["event"], "stop");
+            assert_eq!(event["operation"], operation);
+            assert_eq!(event["code"], code);
+            assert_eq!(decoded["calls"].as_array().unwrap().len(), depth);
+            let message = String::from_utf8(plain.stderr).unwrap();
+            assert!(message.contains(code));
+            let file = if event["file"] == 0 {
+                String::new()
+            } else {
+                format!(" file={}", event["file"])
+            };
+            assert!(message.contains(&format!(
+                "node={}{} bytes={}..{}",
+                event["node"], file, event["start"], event["end"]
+            )));
+            assert_eq!(reference.get_or_insert_with(|| decoded.clone()), &decoded);
+        }
+    }
+}

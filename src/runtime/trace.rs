@@ -15,16 +15,66 @@ pub struct Site {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    Call { function: FunctionId, site: Site },
-    Branch { taken: bool, site: Site },
-    Return { function: FunctionId, site: Site },
+    Call {
+        function: FunctionId,
+        site: Site,
+    },
+    Branch {
+        taken: bool,
+        site: Site,
+    },
+    Return {
+        function: FunctionId,
+        site: Site,
+    },
     Stop(RuntimeFailure),
+    /// A source operation rejected by the host or the call-depth check.
+    HostStop {
+        operation: &'static str,
+        code: &'static str,
+        site: Site,
+    },
     Database(DatabaseEvent),
     Ffi(super::ffi::Report),
     FfiBytes(super::ffi::ByteReport),
     Tcp(super::net::Report),
-    Clock { ns: u64, site: Site },
+    Clock {
+        ns: u64,
+        site: Site,
+    },
     Task(super::task::Report),
+}
+
+// A failed host operation can leave source calls active. Keep only the
+// operation, reason and source site. Neither data nor OS messages enter a log.
+pub(crate) enum HostFailure {
+    File(super::files::Operation, super::files::Code),
+    Input(super::input::Code),
+    Output(super::output::Operation),
+    Argument(super::arguments::Code, bool),
+    Depth,
+    Database,
+}
+impl HostFailure {
+    pub(crate) fn at(self, node: NodeId, span: Span) -> Event {
+        let (operation, code) = match self {
+            Self::File(op, code) => (op.name(), code.name()),
+            Self::Input(code) => ("read-line", code.name()),
+            Self::Output(super::output::Operation::Write) => ("write", "write-failed"),
+            Self::Output(super::output::Operation::Flush) => ("flush", "flush-failed"),
+            Self::Argument(code, indexed) => (if indexed { "get" } else { "count" }, code.name()),
+            Self::Depth => ("call", "depth-limit"),
+            Self::Database => ("db.run", "unconfigured"),
+        };
+        Event::HostStop {
+            operation,
+            code,
+            site: Site {
+                node: Some(node),
+                span,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
