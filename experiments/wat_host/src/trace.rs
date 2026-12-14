@@ -17,6 +17,10 @@ enum Events {
 
 enum Entry {
     Site(usize),
+    Clock {
+        site: cerune_lang::runtime::trace::Site,
+        sample: Result<u64, cerune_lang::runtime::clock::Error>,
+    },
     Tcp(cerune_lang::runtime::net::Report),
     Database(DatabaseEvent),
 }
@@ -60,7 +64,10 @@ impl Capture {
         if sites.iter().any(|site| !site.is_control_flow()) {
             return Err("invalid trace site record: expected a control-flow event".into());
         }
-        let events = if config.database || config.tcp {
+        let clock = module
+            .imports()
+            .any(|i| i.module() == "cerune" && i.name() == "clock_monotonic_ns_v1");
+        let events = if config.database || config.tcp || clock {
             Events::WithRuntime(BoundedEvents::new(config.events))
         } else {
             Events::Sites(BoundedEvents::new(config.events))
@@ -81,6 +88,15 @@ impl Capture {
             Events::WithRuntime(events) => events.record(Entry::Site(id)),
         }
         Ok(())
+    }
+    pub fn record_clock(
+        &mut self,
+        site: cerune_lang::runtime::trace::Site,
+        sample: Result<u64, cerune_lang::runtime::clock::Error>,
+    ) {
+        if let Events::WithRuntime(events) = &mut self.events {
+            events.record(Entry::Clock { site, sample });
+        }
     }
     pub fn record_database(
         &mut self,
@@ -112,6 +128,7 @@ impl Capture {
                 events.events().len(),
                 events.incomplete(),
                 |i| match &events.events()[i] {
+                    Entry::Clock { site, sample } => Saved::Runtime(Fields::clock(*site, *sample)),
                     Entry::Site(id) => Saved::Site(&self.sites[*id]),
                     Entry::Database(event) => Saved::Runtime(event.fields()),
                     Entry::Tcp(report) => Saved::Runtime(report.fields()),

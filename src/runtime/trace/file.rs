@@ -189,6 +189,15 @@ enum Kind<S> {
         rollback_failure: Option<crate::runtime::db::Failure>,
     },
 }
+impl Fields<&'static str> {
+    pub fn clock(site: Site, sample: Result<u64, crate::runtime::clock::Error>) -> Self {
+        let kind = match sample {
+            Ok(ns) => Kind::Clock { ns },
+            Err(error) => Kind::Stop { code: error.name() },
+        };
+        positioned(kind, site)
+    }
+}
 impl crate::runtime::net::Report {
     pub fn fields(&self) -> Fields<&'static str> {
         positioned(

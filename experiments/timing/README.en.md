@@ -14,6 +14,8 @@ cerune run-mir experiments/timing/measure.ceru
 cerune run-mir experiments/timing/measure.ceru --ssa
 cerune run-mir experiments/timing/measure.ceru --ssa --pass ssa-const-fold-v1
 cerune run-vm experiments/timing/measure.ceru
+cerune emit-wat experiments/timing/measure.ceru -o target/measure.wat
+cargo run --release --locked --manifest-path experiments/wat_host/Cargo.toml --target-dir target/wat-host -- target/measure.wat --
 ```
 
 The first array gives elapsed nanoseconds per batch. The last three lines show minimum, mean and maximum nanoseconds per iteration. Equal readings produce `too fast to measure`. Increase the batch size in that case.
