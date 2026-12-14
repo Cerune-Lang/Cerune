@@ -56,6 +56,7 @@
 
 - [関数](design/functions.ja.md)
 - [型・長さを引数にする関数](design/generic-functions.ja.md)
+- [関数を値として渡す](reference/language.ja.md#関数を値として渡す)
 - [再帰の設計・呼出し領域](design/recursion.ja.md)
 - [束縛のinfer省略](design/infer-omission.ja.md)
 - [optional letとソース整形](design/formatting.ja.md)

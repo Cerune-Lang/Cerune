@@ -45,7 +45,7 @@ impl Builder<'_> {
                             expr.span,
                         ));
                     }
-                    ast::ExprKind::GenericCall(_) => {
+                    ast::ExprKind::FunctionRef { .. } | ast::ExprKind::GenericCall(_) => {
                         unreachable!("generic calls are lowered before IR")
                     }
                     ast::ExprKind::Variable(name) => {

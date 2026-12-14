@@ -47,6 +47,10 @@ impl TypeRef {
 /// ソースに書かれた型の形を、入れ子を失わずに保持します。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeRefKind {
+    Function {
+        parameters: Vec<TypeRef>,
+        result: Box<ReturnTypeRef>,
+    },
     Named(String),
     Applied(Box<AppliedType>),
     DynamicArray {
@@ -412,6 +416,10 @@ impl BorrowedSlice {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
+    FunctionRef {
+        name: String,
+        name_span: Span,
+    },
     BorrowSlice(Box<BorrowedSlice>),
     Match {
         value: Box<Expr>,

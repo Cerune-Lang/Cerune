@@ -532,6 +532,9 @@ impl Lowerer {
         }
         *budget -= 1;
         let kind = match &ty.kind {
+            TypeRefKind::Function { .. } => {
+                return Err(Diagnostic::new("unresolved function type", ty.span));
+            }
             TypeRefKind::Applied(applied) => {
                 return Err(Diagnostic::new(
                     format!("unresolved generic type {}", applied.name),

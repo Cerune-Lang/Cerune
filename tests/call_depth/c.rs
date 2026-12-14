@@ -125,6 +125,7 @@ fn limits_order_helpers_main_and_origins_match_four_executors() {
         include_str!("../../examples/call_frames/main.ceru"),
         include_str!("../../examples/call_frames/depth.ceru"),
         include_str!("../../examples/call_frames/pending_values.ceru"),
+        include_str!("../../examples/count_matching.ceru"),
         r#"fn leaf()->void {print(7);} fn main()->void {leaf();}"#,
         r#"fn id<T>(x:T)->T {return x;} fn outer()->i64 {return id::<i64>(42);} print(outer());"#,
         r#"fn mark(x:i64)->i64 {print(x);return x;} fn pair(a:i64,b:i64)->i64 {return a+b;} fn outer()->i64 {return pair(mark(1),mark(2));} print(outer());"#,

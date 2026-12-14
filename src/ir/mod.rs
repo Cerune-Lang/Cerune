@@ -127,9 +127,11 @@ impl FunctionDefinition {
                     ArgumentOwnership::Mixed { borrowed_indices }
                 }
             }
-            Some(LoweringKind::OwnershipRelease | LoweringKind::OwnershipReplace) => {
-                ArgumentOwnership::Owned
-            }
+            Some(
+                LoweringKind::FunctionDispatch
+                | LoweringKind::OwnershipRelease
+                | LoweringKind::OwnershipReplace,
+            ) => ArgumentOwnership::Owned,
             Some(
                 LoweringKind::AggregateEquality
                 | LoweringKind::AggregateDisplay
@@ -146,6 +148,7 @@ impl FunctionDefinition {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoweringKind {
+    FunctionDispatch,
     StopCapture,
     SliceView,
     AggregateEquality,

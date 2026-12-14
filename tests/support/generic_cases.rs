@@ -2,12 +2,29 @@ pub fn all() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     STRINGS.iter().chain(NUMBERS)
 }
 
-const NUMBERS: &[(&str, &str)] = &[(
-    include_str!("../../examples/generic_constraints.ceru"),
-    "100\n1\n1.5\n0.25\n",
-)];
+const NUMBERS: &[(&str, &str)] = &[
+    (include_str!("../../examples/count_matching.ceru"), "4\n2\n"),
+    (
+        include_str!("../../examples/generic_constraints.ceru"),
+        "100\n1\n1.5\n0.25\n",
+    ),
+];
 
 pub const STRINGS: &[(&str, &str)] = &[
+    (
+        r#"fn join(a: string, b: string) -> string { print(4); return concat(a, b); }
+fn drop_tail(a: string, b: string) -> string { print(99); return a; }
+fn select(which: bool) -> fn(string, string) -> string {
+    print(1);
+    if which { return fn join; }
+    return fn drop_tail;
+}
+fn step(n: i64, s: string) -> string { print(n); return concat(s, "!"); }
+fn display(s: string) -> void { print(s); }
+out: = invoke(select(true), step(2, "日\0"), step(3, "本"));
+invoke(fn display, out);"#,
+        "1\n2\n3\n4\n日\0!本!\n",
+    ),
     (
         include_str!("../../examples/generic_inference.ceru"),
         "空\n3\n3\n255\n",

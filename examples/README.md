@@ -242,6 +242,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [fixed_arrays.ceru](fixed_arrays.ceru) | 固定長配列の要素を読み、合計と線形探索を行う。コピーした配列が独立した値であることも確認する |
 | [product_arrays.ceru](product_arrays.ceru) | 構造体を配列に並べ、最も近い点を探す。配列のコピーも確認する |
 | [function_values.ceru](function_values.ceru) | 構造体と入れ子の固定長配列を、関数へ値として渡して受け取る |
+| [count_matching.ceru](count_matching.ceru) | 数え方を選ぶ関数を渡し、同じ配列で偶数と正の数を数える |
 | [packet_counter.ceru](packet_counter.ceru) | u64の最上位ビット、u8のフラグ、不変の文字列を構造体で渡し、自前エンコーダで実行する |
 | [native_values.ceru](native_values.ceru) | u64・整数・小数・文字列・構造体を混在する4引数で渡し、Windows/Linuxの実行と機械語までを辿る |
 
@@ -301,6 +302,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `generic_functions.ceru` | 合計`6 → 9223372036854775809 → 4`、元の文字列と更新後のコピー、構造体・直和型の値 |
 | `generic_pairs.ceru` | `海 → 空 → 3 → 5 → 9` |
 | `generic_inference.ceru` | `空 → 3 → 3 → 255` |
+| `count_matching.ceru` | 偶数が4個、正の数が2個 |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |
