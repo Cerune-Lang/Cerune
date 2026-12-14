@@ -1,4 +1,4 @@
-use cerune_lang::mir::ssa::{self, Optimized, Pass, copy, fold};
+use cerune_lang::mir::ssa::{self, Optimized, Pass};
 use cerune_lang::modules::Compilation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -13,14 +13,17 @@ impl SsaMode {
         match (ssa, pass) {
             (true, None) => Ok(Self::Plain),
             (false, None) => Ok(Self::Off),
-            (true, Some(fold::PASS)) => Ok(Self::Optimize(Pass::ConstFold)),
-            (true, Some(copy::PASS)) => Ok(Self::Optimize(Pass::CopyElim)),
             (false, Some(_)) => Err("--pass requires --ssa".into()),
-            (_, Some(name)) => Err(format!(
-                "unknown SSA pass {name}; expected {} or {}",
-                fold::PASS,
-                copy::PASS
-            )),
+            (true, Some(name)) => Pass::ALL
+                .into_iter()
+                .find(|p| p.name() == name)
+                .map(Self::Optimize)
+                .ok_or_else(|| {
+                    format!(
+                        "unknown SSA pass {name}; expected one of {}",
+                        Pass::ALL.map(Pass::name).join(", ")
+                    )
+                }),
         }
     }
     pub fn enabled(self) -> bool {
@@ -88,6 +91,11 @@ pub fn files(pass: Pass) -> [&'static str; 3] {
             "program.folded.ssa.txt",
             "program.folded.ssa-map.txt",
             "program.fold.json",
+        ],
+        Pass::Sccp => [
+            "program.simplified.ssa.txt",
+            "program.simplified.ssa-map.txt",
+            "program.sccp.json",
         ],
         Pass::CopyElim => [
             "program.coalesced.ssa.txt",

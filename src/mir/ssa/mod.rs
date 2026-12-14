@@ -4,6 +4,7 @@ pub mod copy;
 mod dominators;
 pub mod fold;
 mod lower;
+pub mod sccp;
 pub use construct::construct;
 pub use lower::{Lowered, lower};
 pub mod mapping;
@@ -42,6 +43,7 @@ pub struct Program {
 pub enum Construction {
     ScalarSsaV1,
     ScalarCopyElimV1,
+    ScalarSccpV1,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
@@ -82,6 +84,10 @@ pub struct Terminator {
 pub enum TerminatorKind {
     External,
     Jump(Edge),
+    Resolved {
+        taken: bool,
+        edge: Edge,
+    },
     Branch {
         condition: ValueId,
         then_edge: Edge,
@@ -90,9 +96,24 @@ pub enum TerminatorKind {
     Return(Option<Operand>),
 }
 impl TerminatorKind {
+    fn for_edges_mut(&mut self, mut visit: impl FnMut(&mut Edge)) {
+        match self {
+            Self::Jump(e) | Self::Resolved { edge: e, .. } => visit(e),
+            Self::Branch {
+                then_edge,
+                else_edge,
+                ..
+            } => {
+                visit(then_edge);
+                visit(else_edge);
+            }
+            Self::External | Self::Return(_) => {}
+        }
+    }
+
     pub fn edges(&self) -> Vec<&Edge> {
         match self {
-            Self::Jump(e) => vec![e],
+            Self::Jump(e) | Self::Resolved { edge: e, .. } => vec![e],
             Self::Branch {
                 then_edge,
                 else_edge,
@@ -107,4 +128,33 @@ pub fn is_scalar(ty: &ir::Type) -> bool {
         ty,
         ir::Type::Bool | ir::Type::Integer(_) | ir::Type::F32 | ir::Type::F64
     )
+}
+
+impl Function {
+    fn rename_values(&mut self, new_id: impl Fn(ValueId) -> ValueId) {
+        let rename = |op| match op {
+            Operand::Value(v) => Operand::Value(new_id(v)),
+            Operand::Slot(_) => op,
+        };
+        let ids = |args: &mut [ValueId]| {
+            for v in args {
+                *v = new_id(*v);
+            }
+        };
+        for param in &mut self.parameters {
+            *param = rename(*param);
+        }
+        for b in &mut self.blocks {
+            ids(&mut b.arguments);
+            for i in &mut b.instructions {
+                i.kind = i.kind.map_operands(rename);
+            }
+            b.terminator.kind.for_edges_mut(|e| ids(&mut e.arguments));
+            match &mut b.terminator.kind {
+                TerminatorKind::Branch { condition, .. } => *condition = new_id(*condition),
+                TerminatorKind::Return(v) => *v = v.map(rename),
+                _ => {}
+            }
+        }
+    }
 }

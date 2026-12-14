@@ -122,6 +122,9 @@ fn function(out: &mut String, f: &Function) {
         }
         let t = &b.terminator;
         let text = match &t.kind {
+            TerminatorKind::Resolved { taken, target } => {
+                format!("resolved {taken} -> bb{}", target.0)
+            }
             TerminatorKind::Jump(b) => format!("jump bb{}", b.0),
             TerminatorKind::Branch {
                 condition,

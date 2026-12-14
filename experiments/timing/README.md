@@ -42,3 +42,7 @@ Windows x64、Ryzen 9 5950X、開発版を `cargo build --release --locked --fea
 cerune run-mir experiments/timing/copy_swaps.ceru --ssa
 cerune run-mir experiments/timing/copy_swaps.ceru --ssa --pass ssa-copy-elim-v1
 ```
+
+## 分岐を含む例
+
+[packet_samples.ceru](packet_samples.ceru) は 1 万パケットの標本数を数えます。[合流点を通る定数伝播と分岐の簡約](../../docs/design/ssa-sccp.ja.md)で計測手順とメモリ使用量を確認できます。

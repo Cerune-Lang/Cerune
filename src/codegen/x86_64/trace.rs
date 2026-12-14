@@ -68,7 +68,7 @@ pub(super) fn function(
     }
 }
 
-pub(super) fn branch(m: &Module, out: &mut NativeProgram) {
+pub(super) fn branch(m: &Module, out: &mut NativeProgram, known: Option<bool>) {
     if out.trace_rows.is_none() {
         return;
     }
@@ -79,6 +79,15 @@ pub(super) fn branch(m: &Module, out: &mut NativeProgram) {
     else {
         return;
     };
+    if let Some(taken) = known {
+        row(
+            out,
+            trace::branch_row(taken, site.node_id, site.span),
+            integer_argument_register(0, m.target),
+        );
+        call(out, "cerune_trace_v1_record");
+        return;
+    }
     save_values(out);
     out.emit(
         Opcode::Mov64,

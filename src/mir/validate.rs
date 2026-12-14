@@ -607,7 +607,7 @@ fn instruction(p: &Program, f: &Function, i: &Instruction) -> Result<(), Error> 
         }
     }
 }
-pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
+pub(super) fn operation_reads<R: Copy>(op: &Operation<R>) -> Vec<R> {
     match op {
         Operation::MonotonicNs | Operation::ArgumentCount | Operation::Literal(_) => vec![],
         Operation::Copy(v)
@@ -665,7 +665,7 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
         Operation::ArrayAllocate { length, .. } => vec![*length],
     }
 }
-pub(super) fn reads(i: &InstructionKind) -> Vec<LocalId> {
+pub(super) fn reads<R: Copy>(i: &InstructionKind<R>) -> Vec<R> {
     match i {
         InstructionKind::Assign { value, .. } => operation_reads(value),
         InstructionKind::Call { arguments, .. } => arguments.clone(),
@@ -798,7 +798,9 @@ fn function(
         }
         if matches!(
             t.kind,
-            TerminatorKind::Branch { .. } | TerminatorKind::Return(Some(_))
+            TerminatorKind::Branch { .. }
+                | TerminatorKind::Resolved { .. }
+                | TerminatorKind::Return(Some(_))
         ) {
             require(
                 matches!(t.origin, Origin::Source(_)),

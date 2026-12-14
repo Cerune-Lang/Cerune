@@ -25,14 +25,24 @@ pub fn validate(p: &Program) -> Result<(), mir::Error> {
     for (n, f) in p.functions.iter().chain([&p.main]).enumerate() {
         let original = p.original.functions.get(n).unwrap_or(&p.original.main);
         // A shortened instruction list is valid only if rebuilding from the
-        // retained MIR proves exactly which copies and uses changed.
+        // retained MIR proves exactly which instructions and edges changed.
+        let pruned = p.construction == Some(Construction::ScalarSccpV1);
+        if pruned {
+            let mut expected = construct::function(original)?;
+            sccp::replay(&mut expected)?;
+            require(
+                f == &expected,
+                "invalid SSA conditional propagation",
+                INTERNAL,
+            )?;
+        }
         let eliminated = p.construction == Some(Construction::ScalarCopyElimV1);
         if eliminated {
             let mut expected = construct::function(original)?;
             copy::rewrite(&mut expected, original.id);
             require(f == &expected, "invalid scalar copy elimination", INTERNAL)?;
         }
-        let (projected, args) = function(f, original, eliminated)?;
+        let (projected, args) = function(f, original, eliminated, pruned)?;
         if n < view.functions.len() {
             view.functions[n] = projected;
         } else {
@@ -46,6 +56,7 @@ fn function(
     f: &Function,
     source: &mir::Function,
     eliminated: bool,
+    pruned: bool,
 ) -> Result<(mir::Function, Vec<Vec<LocalId>>), mir::Error> {
     require(f.entry.0 < f.blocks.len(), "unknown entry block", INTERNAL)?;
     let base = source.locals.len();
@@ -98,13 +109,15 @@ fn function(
         )?;
     }
     require(
-        recorded == original_reachable,
+        pruned || recorded == original_reachable,
         "missing reachable block mapping",
         INTERNAL,
     )?;
     for &id in &f.retained_unreachable {
         require(
-            id.0 < source.blocks.len() && !original_reachable.contains(&id) && recorded.insert(id),
+            id.0 < source.blocks.len()
+                && (pruned || !original_reachable.contains(&id))
+                && recorded.insert(id),
             "invalid retained block",
             INTERNAL,
         )?;
@@ -160,7 +173,7 @@ fn function(
             define(arg, id, None)?;
         }
         let original = &source.blocks[b.original_block.0];
-        if !eliminated {
+        if !eliminated && !pruned {
             require(
                 b.instructions.len() == original.instructions.len(),
                 "instruction mapping count",
@@ -301,6 +314,10 @@ fn function(
             }
         }
         let kind = match &t.kind {
+            TerminatorKind::Resolved { taken, edge } => mir::TerminatorKind::Resolved {
+                taken: *taken,
+                target: edge.target,
+            },
             TerminatorKind::Jump(e) => mir::TerminatorKind::Jump(e.target),
             TerminatorKind::Branch {
                 condition,

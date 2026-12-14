@@ -275,6 +275,10 @@ pub(super) fn function(source: &mir::Function) -> Result<Function, mir::Error> {
             })
         };
         let kind = match &t.kind {
+            T::Resolved { taken, target } => TerminatorKind::Resolved {
+                taken: *taken,
+                edge: edge(*target)?,
+            },
             T::Jump(target) => TerminatorKind::Jump(edge(*target)?),
             T::Branch {
                 condition,

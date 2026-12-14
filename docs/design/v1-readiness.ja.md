@@ -37,7 +37,7 @@
 | 追加ライブラリ | 汎用の辞書・集合、数学、時刻・乱数、パス操作、テスト用 API は同梱一覧にない。 | 目標 | 数値整形・エンコーディングも含めて複数の利用例を集める。時刻と乱数は入力を固定して再生。JSON は外部パッケージ案と比較。 |
 | 外部操作 | 同期 I/O は下表の範囲で実装。[非同期](async-io.ja.md)は子プロセスと TCP 各 1 件。[FFI](c-ffi.ja.md) はファイル指定。 | 必須 | 対応を公表する操作で許可、時間切れ、部分送信、取消後の回収を検査。#89・#104・#153。 |
 | 接続先の拡張 | HTTPS/TLS、外部からの通知・再入、非同期の生成先拡大は検討段階 | 目標 | 証明書の検査、登録解除後の通知、終了順と必要なランタイムを実例で決める。 |
-| 最適化と観測 | 明示指定の [SSA 変換 1 種](ssa-constant-folding.ja.md)。[変換前後を保存](observation-bundle.ja.md)できる。 | 必須 | #60・#94・#131 で入力、変換理由、出自と反例を保存。新しい変換の採用には[速度とメモリの比較](compiler-roadmap.ja.md)も使う。 |
+| 最適化と観測 | 下表の SSA 変換 3 種から 1 つを指定。[変換前後を保存](observation-bundle.ja.md)できる。 | 必須 | #60・#94・#131 で入力、変換理由、出自と反例を保存。新しい変換の採用には[速度とメモリの比較](compiler-roadmap.ja.md)も使う。 |
 | GUI・描画 | [入力と再生](gui-interaction.ja.md)、[CPU/GPU 比較](gpu-rendering.ja.md)を実装。実機確認は一部。 | 目標 | #472 の IME、倍率の異なる画面、Retina、WSLg を実機で試す。安定対象に選ぶ操作には回帰試験を付ける。 |
 | 開発と配布 | [CPS](project-core.ja.md) の依存固定、テスト、[Native ビルド](native-build.ja.md)と配布は実装済み | 必須 | #338〜#340・#81。旧プロジェクトを読み込み、依存の変更、権限不足、破損した配布物を検出する。 |
 | 保存形式とツール | [保存 IR](owned-routes.ja.md) は読戻し実験。公開 IR・VM Image は未実装。 | 目標 | 命令の参照先と型を検査。Tint*・VS Code で編集後の位置を照合し、LSP、DAP、REPL を個別に判断。 |
@@ -56,6 +56,7 @@
 | [登録した C 関数](c-ffi.ja.md) | ○ | ○ | ○ | ○ | 診 | 診 | 診 | 診 | 診 | [型と登録の試験](../../tests/modules/ffi.rs)。[生成時の検査](../../src/codegen/support.rs)・[Native の検査](../../src/codegen/x86_64/lower.rs)。 |
 | [SSA の定数畳み込み](../../tests/ssa_cli/fold.rs) | ― | ― | ○ | ― | ― | ― | ― | ― | ○ | `--ssa --pass ssa-const-fold-v1` で指定。[Native 試験](../../tests/ssa_native.rs)。 |
 | [整数と真偽値のコピー除去](ssa-copy-elimination.ja.md) | ― | ― | ○ | ― | ― | ― | ― | ― | ○ | `--ssa --pass ssa-copy-elim-v1`。[並列計算](compute.ja.md) でも指定可能。 |
+| [合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md) | ― | ― | ○ | ― | ― | ― | ― | ― | ○ | `--ssa --pass ssa-sccp-v1`。[回帰試験](../../tests/ssa_cli/sccp.rs) |
 
 - **配布と OS**　[配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107)のコンパイラは Windows x64、Linux x64・arm64、macOS Intel・Apple Silicon。Native と子プロセス用ランタイムの検証対象は Windows x64 MSVC・Linux x86-64 GNU。[QBE の Windows 制限](qbe-windows.ja.md)を確認してください。
 - **描画と計算**　GUI ホストは描画命令とイベントを扱います。`compute` は選んだ関数の SSA から各要素を計算します。呼出し、ループ、I/O は対象外で、`f32` は CPU または比較で使用します。[計算試験](../../tests/compute.rs)と機器別の記録を参照してください。

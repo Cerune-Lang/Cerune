@@ -19,14 +19,14 @@ Source → HIR ┬→ run / run-ir
 
 ## Proposed order for optimization
 
-The [CLI](../../src/ssa_cli.rs) offers one named SSA pass, `ssa-const-fold-v1`. It replaces `2 * 3` with `6` in a single block of [exposure](../../examples/compute/cells.ceru). The original `2` and `3` and copy instructions remain. HIR, VM and C, LLVM, QBE and WAT emission bypass this pass.
+The [CLI](../../src/ssa_cli.rs) accepts one of three passes at a time. Choose [local constant folding](ssa-constant-folding.en.md), [copy elimination](ssa-copy-elimination.en.md) or [Conditional constant propagation and branch simplification](ssa-sccp.en.md). Plain SSA remains the default with `--ssa`. HIR, VM and C, LLVM, QBE and WAT emission keep their existing paths.
 
 | Order | Work | Checks before adoption |
 | --- | --- | --- |
 | 1. Compilation (#268) | Measure entries copied, time and peak memory in name lookup, HIR construction, SSA construction and validation. | Compare `check` and generation results, shadowed names and diagnostic locations on the inputs below and real apps. |
 | 2. Executors (#133 and #469) | Time formatting, array updates, UTF-8 validation and writes individually in [Waves](waves-measurements.en.md). | Compare the same 140 commands in HIR, MIR, SSA and the VM. Check command bytes, requested and accepted counts, stops and releases. |
-| 3. SSA (#60 and #94) | [Integer and boolean copy elimination](ssa-copy-elimination.en.md) is available. Propagate constants where all incoming values agree, then simplify branches with known conditions. | Retain original instructions, reasons and resulting references per pass. Test joins, first and subsequent loop iterations, short circuits and unreachable failures. |
-| 4. Unused computations (#131) | Remove unused instructions only when they cannot stop, perform I/O, allocate, free, consume a budget or have other effects. | Compare the counterexample below and generated cases before and after each pass against independent expectations. Trace deleted instructions back to source. |
+| 3. SSA (#60 and #94) | Propagate agreed values at joins and keep the outcome of resolved branches in the trace. | Retain original instructions, reasons and resulting references per pass. Test joins, first and subsequent loop iterations, short circuits and unreachable failures. |
+| 4. Unused computations (#131) | Drop unused integer and boolean constants, scalar copies and join arguments. Check for traps, external effects, allocation, release and budget consumption before extending this list. | Compare the counterexample below and generated cases before and after each pass against independent expectations. Trace deleted instructions back to source. |
 | 5. Loops and Native | Measure repeated expressions, index checks, loop invariants, temporary storage and register use in LIR. | Compare zero iterations, extrema, early stops, call depth, array aliases and rounding. Assess inlining and SIMD individually. |
 
 In the [constant folding measurements](ssa-constant-folding.en.md), a loop evaluating the same integer expression 200,000 times took 228.63 ms after folding compared with 256.95 ms before. Peak memory rose from 8,196 to 8,272 KiB. Include transformation time when measuring real applications.

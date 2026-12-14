@@ -402,7 +402,7 @@ fn emit_instruction(
             output.push_str(&format!("  je {}\n", block_label(label_prefix, *label)));
         }
 
-        Instruction::Jump(label) => {
+        Instruction::Jump(label) | Instruction::ResolvedJump { label, .. } => {
             output.push_str(&format!("  jmp {}\n", block_label(label_prefix, *label)));
         }
 

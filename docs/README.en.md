@@ -93,6 +93,7 @@ Select a version to read its release notes.
 - [Generate WGSL for arrays and compare with CPU results](design/compute.en.md)
 - [SSA constant folding and verification](design/ssa-constant-folding.en.md)
 - [Integer and boolean copy elimination](design/ssa-copy-elimination.en.md)
+- [Conditional constant propagation and branch simplification](design/ssa-sccp.en.md)
 - [Observability contract](design/observability.en.md)
 - [Observation bundle](design/observation-bundle.en.md)
 - [Runtime diagnostics](design/runtime-diagnostics.en.md)

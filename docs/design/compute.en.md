@@ -1,6 +1,6 @@
 # Apply a function to matching positions in arrays
 
-[日本語](compute.ja.md) · [Source](../../examples/compute/cells.ceru) · [Constant folding](ssa-constant-folding.en.md) · [Integer and boolean copy elimination](ssa-copy-elimination.en.md)
+[日本語](compute.ja.md) · [Source](../../examples/compute/cells.ceru) · [Constant folding](ssa-constant-folding.en.md) · [Integer and boolean copy elimination](ssa-copy-elimination.en.md) · [Conditional constant propagation and branch simplification](ssa-sccp.en.md)
 
 Try mixing two colors with `channel(left: u8, right: u8)`. Widening both inputs to `u16` before addition lets the function average even two 255s safely.
 

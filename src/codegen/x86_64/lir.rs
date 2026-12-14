@@ -205,7 +205,7 @@ fn body(
             return Err(fail("duplicate helper label ID"));
         }
         match i {
-            Jump(id) | JumpIfZero(id) if !labels.contains(id) => {
+            Jump(id) | ResolvedJump { label: id, .. } | JumpIfZero(id) if !labels.contains(id) => {
                 return Err(fail("missing branch label"));
             }
             LoadStringConstant(id) if *id >= m.strings.len() => {
@@ -473,6 +473,7 @@ fn body(
             | Label { .. }
             | JumpIfZero(_)
             | Jump(_)
+            | ResolvedJump { .. }
             | MovI64ImmediateToRax(_)
             | Return
             | LoadF32Constant(_)
