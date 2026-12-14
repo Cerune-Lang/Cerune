@@ -296,6 +296,12 @@ Read the final `stop` in `debug-trace` to find the operation and reason. These e
 | The input line exceeded its byte limit | `read-line` | `limit-exceeded` |
 | Writing to standard output failed | `write` | `write-failed` |
 | `flush();` failed | `flush` | `flush-failed` |
+| A byte read had no file root | `read-bytes` | `unconfigured` |
+| A byte read requested a missing file | `read-bytes` | `not-found` |
+| A text file contained invalid UTF-8 | `read-text` | `invalid-utf8` |
+| A file with the requested name already existed | `write-new` or `write-bytes-new` | `already-exists` |
+
+File stops record the operation, reason and source location. The `file-v1` diagnostic reports the byte count, creation and cleanup results. Both omit file names and contents. Use the same Cerune version for generation and for `emit-trace-runtime` (LLVM, QBE and Native) or the WAT reference host. An older WAT host can omit `operation` when saving a trace.
 
 A line-input stop records the source location and omits the input text. On output failure, the `io-v1` diagnostic reports requested and accepted byte counts. For example, `print(12345);` with standard output connected to a read-only file requests six bytes including the newline and stops with zero accepted.
 

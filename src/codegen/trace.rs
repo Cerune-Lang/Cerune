@@ -99,6 +99,9 @@ void cerune_trace_v1_stop(const char *code, const char *origin) {
 void cerune_trace_v1_input(const char *code, const char *origin) {
     cerune_trace_record_stop(code, origin, "read-line");
 }
+void cerune_trace_v1_file(const char *operation, const char *code, const char *origin) {
+    cerune_trace_record_stop(code, origin, operation);
+}
 void cerune_trace_v1_write(const char *origin) {
     cerune_trace_record_stop("write-failed", origin, "write");
 }

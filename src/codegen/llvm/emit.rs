@@ -151,7 +151,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     super::output::emit_support(module, with_trace, &mut output);
     super::arguments::emit_support(module, &mut output);
     super::input::emit_support(module, with_trace, &mut output);
-    super::files::emit_support(module, &mut output);
+    super::files::emit_support(module, with_trace, &mut output);
     super::process::support(module, &mut output);
     super::database::support(module, with_trace, &mut output);
     if module.has_tcp || super::process::used(module) {

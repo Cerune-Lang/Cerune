@@ -156,6 +156,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
             module
                 .string_heap_limit
                 .expect("files use string ownership"),
+            module.trace,
         ));
     }
     if reads {

@@ -1,5 +1,6 @@
 //! 値渡しのhost接続と、出自を保持するファイル操作です。
 use super::ir::{Instruction, Module, Origin};
+use crate::runtime::files::Code;
 use std::fmt::Write;
 mod bytes;
 mod names;
@@ -19,7 +20,33 @@ fn text(value: &str, out: &mut String) {
         writeln!(out, "    (call $write_error_byte (i32.const {b}))").unwrap();
     }
 }
-pub(super) fn located(instruction: &Instruction, origin: Origin, name: &str, out: &mut String) {
+// Index zero means success. The WAT diagnostic and trace share the same table.
+const FILE_CODES: &[&str] = &[
+    "",
+    Code::InvalidLimit.name(),
+    Code::InvalidName.name(),
+    Code::Unconfigured.name(),
+    Code::BudgetExceeded.name(),
+    Code::AllocationFailed.name(),
+    Code::NotFound.name(),
+    Code::AlreadyExists.name(),
+    Code::UnsupportedTarget.name(),
+    Code::OpenFailed.name(),
+    Code::ReadFailed.name(),
+    Code::WriteFailed.name(),
+    Code::CloseFailed.name(),
+    Code::ZeroProgress.name(),
+    Code::InvalidResponse.name(),
+    Code::InvalidUtf8.name(),
+    Code::LimitExceeded.name(),
+];
+
+pub(super) fn located(
+    instruction: &Instruction,
+    origin: Origin,
+    name: &str,
+    out: &mut super::trace::WatText,
+) {
     let (read, helper, operation) = match instruction {
         Instruction::FileReadText => (true, "cerune_file_read", "read-text"),
         Instruction::FileReadBytes => (true, "cerune_file_read_bytes", "read-bytes"),
@@ -46,6 +73,20 @@ pub(super) fn located(instruction: &Instruction, origin: Origin, name: &str, out
     out.push_str(
         "    (if (global.get $cerune_file_code) (then\n      call $flush_stdout_v1\n      drop\n",
     );
+    if out.tracing() {
+        for (index, code) in FILE_CODES.iter().enumerate().skip(1) {
+            writeln!(
+                out,
+                "      (if (i32.eq (global.get $cerune_file_code) (i32.const {index})) (then"
+            )
+            .unwrap();
+            out.event(
+                crate::codegen::trace::host_stop_row(operation, code, origin.node_id, origin.span),
+                "        ",
+            );
+            out.push_str("      ))\n");
+        }
+    }
     text(
         &format!("cerune: file-v1 operation={operation} phase="),
         out,
@@ -86,7 +127,6 @@ pub(super) fn located(instruction: &Instruction, origin: Origin, name: &str, out
     out.push_str("  )\n");
 }
 pub(super) fn support(module: &Module, out: &mut String) {
-    use crate::runtime::files::Code;
     for (name, values) in [
         (
             "phase",
@@ -94,28 +134,7 @@ pub(super) fn support(module: &Module, out: &mut String) {
                 "validate", "reserve", "open", "read", "write", "close", "decode",
             ],
         ),
-        (
-            "code",
-            vec![
-                "",
-                Code::InvalidLimit.name(),
-                Code::InvalidName.name(),
-                Code::Unconfigured.name(),
-                Code::BudgetExceeded.name(),
-                Code::AllocationFailed.name(),
-                Code::NotFound.name(),
-                Code::AlreadyExists.name(),
-                Code::UnsupportedTarget.name(),
-                Code::OpenFailed.name(),
-                Code::ReadFailed.name(),
-                Code::WriteFailed.name(),
-                Code::CloseFailed.name(),
-                Code::ZeroProgress.name(),
-                Code::InvalidResponse.name(),
-                Code::InvalidUtf8.name(),
-                Code::LimitExceeded.name(),
-            ],
-        ),
+        ("code", FILE_CODES.to_vec()),
         ("progress", vec!["unknown", "known"]),
         ("created", vec!["no", "yes", "unknown"]),
         ("cleanup", vec!["not-attempted", "closed", "failed"]),
