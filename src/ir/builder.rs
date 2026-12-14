@@ -38,7 +38,7 @@ pub(crate) fn lower_typed(
     uses: Vec<crate::array_lengths::LengthUse>,
 ) -> Result<Program, Diagnostic> {
     let mut ir = build_with_model(program, model).map_err(|e| lowered.context(e))?;
-    for (name, origin) in lowered.enum_origins {
+    for (name, origin) in lowered.type_origins {
         ir.type_definitions
             .iter_mut()
             .find(|d| d.name == name)

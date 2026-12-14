@@ -534,7 +534,7 @@ impl Lowerer {
         let kind = match &ty.kind {
             TypeRefKind::Applied(applied) => {
                 return Err(Diagnostic::new(
-                    format!("unresolved generic enum {}", applied.name),
+                    format!("unresolved generic type {}", applied.name),
                     ty.span,
                 ));
             }

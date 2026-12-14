@@ -27,6 +27,10 @@ name = "ssa_model"
 path = "experiments/ssa/main.rs"
 
 [[example]]
+name = "register_reloads"
+path = "experiments/timing/registers.rs"
+
+[[example]]
 name = "host_calls"
 path = "experiments/host_calls/main.rs"
 

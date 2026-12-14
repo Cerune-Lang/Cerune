@@ -1,4 +1,4 @@
-# Functions with type and length parameters
+# Generic functions and type declarations
 
 [日本語](generic-functions.ja.md)
 
@@ -20,6 +20,20 @@ print(first::<string, COUNT>(["日本語", "予備"]));
 | `pub fn` | Ordinary function visibility; call with `alias::first::<T, N>(values)` |
 
 Type-argument inference/defaults, traits or constraint syntax, and first-class functions remain unsupported. Cerune supports [generic enums](sum-types.en.md) and [recursive calls](recursion.en.md). Lengths range from 1 to i64's maximum; using them in arrays also applies existing storage limits. Compute arbitrary length expressions in named constants rather than directly in generic arguments.
+
+## Pair two values of the same type
+
+```cerune
+type Pair<T> { first: T, second: T }
+names: Pair<string> = Pair::<string> { first: "空", second: "海" };
+print(names.second);
+```
+
+The binding has type `Pair<string>`. The constructor `Pair::<string> { … }` takes two strings. The example prints `海`.
+
+Run `cerune emit-ir` on [generic_pairs.ceru](../../examples/generic_pairs.ceru). Look for `instantiate type Pair<string>` and the source locations of the declaration and each use. Two modules that use the same declaration and resolved arguments share one concrete type. Array lengths written as constants and literals with equal values also share a type.
+
+A record accepts type parameters. To vary a length, pass an array type such as `Pair<[i64; 2]>`. The compiler also specializes functions used in field defaults and types used inside those functions.
 
 ## Type checking and value semantics
 

@@ -1047,3 +1047,93 @@ fn descend(n:i64)->i64 {
         expected
     );
 }
+
+#[test]
+fn generic_records_share_resolved_types_and_preserve_every_use() {
+    let source = r#"
+        const N:i64=2;
+        type Box<T> { value:T }
+        enum Maybe<T> { None, Some { value:T } }
+        a: Box<[i64; N]> = Box::<[i64; 2]> { value:[3,5] };
+        b: Box<[i64; 2]> = a;
+        c: Box<Maybe<string>> = Box::<Maybe<string>> { value:Maybe::<string>::None {} };
+        print(a == b);
+        print(c.value == Maybe::<string>::None {});
+    "#;
+    let ir = compile_to_ir(source).unwrap();
+    assert_eq!(ir.type_definitions.len(), 3);
+    let origin = ir
+        .type_definitions
+        .iter()
+        .filter_map(|t| t.generic_origin.as_ref())
+        .find(|o| o.template == "Box" && o.arguments == ["[i64; 2]"])
+        .unwrap();
+    assert_eq!(origin.calls.len(), 3);
+    assert!(source[origin.definition.start()..origin.definition.end()].starts_with("type Box<T>"));
+    assert!(origin.calls.iter().all(|c| c.argument_spans.len() == 1));
+    let ast = compile(source).unwrap();
+    let model = cerune_lang::semantic::analyze(&ast).unwrap();
+    for index in 0..3 {
+        let cerune_lang::ast::StmtKind::Binding {
+            type_spec: cerune_lang::ast::TypeSpec::Explicit(ty),
+            name,
+            ..
+        } = &ast.statement(index).kind
+        else {
+            panic!()
+        };
+        assert_eq!(model.resolve_type_ref(ty).unwrap(), model.bindings[name].ty);
+    }
+    let fmt = |s| cerune_lang::format::format(s, cerune_lang::format::LetStyle::Preserve).unwrap();
+    let formatted = fmt(source);
+    assert!(formatted.contains("Box::<Maybe<string>>"));
+    assert_eq!(fmt(&formatted), formatted);
+    assert_eq!(run_vm(&formatted).unwrap(), "true\ntrue\n");
+}
+
+#[test]
+fn defaults_in_generic_records_can_request_more_functions_and_types() {
+    let source = r#"
+        type Box<T> { value:T }
+        fn tag<T>() -> i64 { print("tag"); return (Box::<i64>{value:7}).value; }
+        type Entry<T> { item:T, id:i64=tag::<T>() }
+        entry: = Entry::<string> {item:"海"};
+        next: = Entry::<string> {..entry,item:"空"};
+        print(next.id);
+        print(entry.item);
+    "#;
+    assert_eq!(run_vm(source).unwrap(), "tag\n7\n海\n");
+}
+
+#[test]
+fn invalid_generic_records_are_rejected_before_execution() {
+    for suffix in [
+        "type Other<T>{item:T,item:i64}",
+        "enum Maybe<T>{None,Some{value:T}} x: = Maybe::<i64>{};",
+        "type Loop<T>{item:Loop<T>} fn fail(v:Loop<i64>)->void{}",
+        "type Other<const N:i64>{item:[i64;N]}",
+        "x: Box = Box::<i64>{value:1};",
+        "x: Box<i64> = Box{value:1};",
+        "x: Box<bool> = Box::<i64>{value:1};",
+        "x: = Box::<i64, bool>{value:1};",
+        "x: = Box::<Missing>{value:1};",
+        "x: = Box::<i64>{value:true};",
+        "x: = Box::<i64>{};",
+        "x: = Box::<i64>::Some{value:1};",
+        "type Loop<T> {value:Loop<[T]>} fn f(x:Loop<i64>)->void{}",
+    ] {
+        assert!(
+            compile_to_ir(&format!("type Box<T>{{value:T}} {suffix}")).is_err(),
+            "{suffix}"
+        );
+    }
+}
+
+#[test]
+fn record_errors_point_to_the_bad_field_value() {
+    let source = r#"type Box<T> { value:T }
+answer: = Box::<string> { value: false };"#;
+    let error = compile_to_ir(source).unwrap_err();
+    let span = error.primary_span().unwrap();
+    assert_eq!(&source[span.start()..span.end()], "false", "{error:?}");
+}
