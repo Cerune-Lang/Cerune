@@ -308,6 +308,9 @@ impl Lowerer {
                 body.extend(tail);
                 statement.kind = StmtKind::Block(body);
             }
+            StmtKind::Propagate { operator, .. } => {
+                return Err(crate::modules::invalid_propagation(*operator));
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding { value, .. }
             | StmtKind::Print { value }

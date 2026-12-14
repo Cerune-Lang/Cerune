@@ -273,6 +273,14 @@ pub enum IterationMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
+    /// A typed declaration whose initializer ends in a question mark.
+    Propagate {
+        mutable: bool,
+        name: String,
+        ty: TypeRef,
+        value: Expr,
+        operator: Span,
+    },
     ForEach {
         index: Option<IterationBinding>,
         element: IterationBinding,

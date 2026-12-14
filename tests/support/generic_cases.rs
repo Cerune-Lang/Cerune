@@ -35,6 +35,36 @@ pub const STRINGS: &[(&str, &str)] = &[
         "types\n-128\n255\n-32768\n65535\n-2147483648\n4294967295\n-9223372036854775808\n18446744073709551615\n1.5\n2.5\ntrue\n42\n",
     ),
     (
+        include_str!("../../examples/modules/port.ceru"),
+        "8080\ninvalid decimal\noutside 1..65535\noutside 1..65535\n443\n",
+    ),
+    (
+        r#"
+        import "std:option" as a;
+        import "std:option" as b;
+        fn get(n:i64)->a::Option<i64>{
+            print(n);
+            if n<0 {return a::Option::<i64>::None {};}
+            return a::Option::<i64>::Some {value:n};
+        }
+        fn add(x:i64,y:i64)->b::Option<i64>{
+            mut left:i64=get(x)?;
+            right:i64=get(y)?;
+            left=left+right;
+            print("added");
+            return b::Option::<i64>::Some {value:left};
+        }
+        fn example(x:i64,y:i64)->void{
+            match add(x,y) {
+                a::Option::<i64>::Some {value:n}=>{print(n);},
+                b::Option::<i64>::None {}=>{print("none");},
+            }
+        }
+        example(-1,9); example(3,-2); example(4,5);
+        "#,
+        "-1\nnone\n3\n-2\nnone\n4\n5\nadded\n9\n",
+    ),
+    (
         include_str!("../../examples/modules/option_result.ceru"),
         "42\nempty\n",
     ),

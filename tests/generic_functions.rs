@@ -5,6 +5,8 @@ mod constraints;
 mod generic_cases;
 #[path = "support/generic_inference.rs"]
 mod inference;
+#[path = "support/propagate.rs"]
+mod propagate;
 
 #[test]
 fn examples_preserve_values_copies_and_evaluation_order() {
