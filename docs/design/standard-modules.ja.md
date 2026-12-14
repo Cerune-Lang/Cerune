@@ -107,6 +107,6 @@ arg_count／arg／Argumentの宣言を同梱し、同じSourceMap・名前解決
 
 `import "std:time" as time;` で使える `time::monotonic_ns()` は、その実行で初めて読んだ時点を 0 とする経過時間を `u64` のナノ秒で返します。時計の分解能によっては続けて同じ値を返します。逆行は `clock-reversed`、範囲超過は `clock-out-of-range` で停止します。
 
-HIR・MIR・SSA・VM は `time.monotonic_ns` を実行した順に読みます。短絡で飛ばした呼出しは時刻を消費しません。C・LLVM・QBE・WAT・Native は時計を含むプログラムの生成時に未対応箇所を示します。
+HIR・MIR・SSA・VM・[WAT ホスト](../../experiments/wat_host/README.md) は `time.monotonic_ns` を実行した順に読みます。短絡で飛ばした呼出しは次の読取りに時刻を残します。C・LLVM・QBE・Native・WAT ライブラリは時計を含むプログラムの生成時に未対応箇所を示します。
 
 `--trace` の `clock` イベントで `ns` と呼出し元の NodeId・ソース範囲を確認できます。記録の処理時間も実時計には現れます。観測の有無による結果の比較には [時刻列の再生](../reference/cli.ja.md) を使います。Rust からは `RunResources::new` で実行ごとの時計を用意し、再生時は `clock` に `Clock::replay` の結果を設定します。

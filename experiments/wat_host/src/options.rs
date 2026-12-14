@@ -1,5 +1,6 @@
 use std::{ffi::OsString, path::PathBuf};
 pub(super) struct Options {
+    pub(super) clock: cerune_lang::runtime::clock::Clock,
     pub(super) trace: Option<cerune_lang::runtime::trace::file::Config>,
     pub(super) source: PathBuf,
     pub(super) root: Option<PathBuf>,
@@ -13,10 +14,11 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
     let usage = concat!(
         "usage: cerune-wat-host <module.wat|module.wasm> ",
         "[--file-root <directory>] [--db-config <json>] [--process-target <triple>] ",
-        "[--process-config <json>] [--tcp-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp] [--trace-event-limit <n>] [--trace-byte-limit <n>]] -- <program arguments>"
+        "[--process-config <json>] [--tcp-config <json>] [--clock-samples-ns <list>] [--trace <new-file> [--trace-db] [--trace-tcp] [--trace-event-limit <n>] [--trace-byte-limit <n>]] -- <program arguments>"
     );
     let source = args.next().ok_or(usage)?.into();
     let mut trace = cerune_lang::runtime::trace::file::Options::default();
+    let mut clock = None;
     let mut root = None;
     let mut process_target = None;
     let mut tcp_config = None;
@@ -27,6 +29,18 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
         if option == "--" {
             delimited = true;
             break;
+        }
+        if option == "--clock-samples-ns" {
+            if clock.is_some() {
+                return Err("duplicate --clock-samples-ns".into());
+            }
+            let value = args
+                .next()
+                .ok_or("--clock-samples-ns needs comma-separated nanoseconds")?;
+            clock = Some(cerune_lang::runtime::clock::Clock::parse_replay(
+                value.to_str().ok_or("invalid clock samples")?,
+            )?);
+            continue;
         }
         if option == "--trace-tcp" {
             trace.include_tcp()?;
@@ -98,6 +112,7 @@ pub(super) fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option
     Ok(Options {
         source,
         db_config,
+        clock: clock.unwrap_or_default(),
         trace: trace.finish()?,
         root,
         process_target,

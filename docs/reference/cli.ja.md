@@ -35,7 +35,7 @@
 
 ## 同じ時刻列で実行する
 
-`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` で、最初の読取りに 0、次に 19 ns を返します。`run-ir`、`run-mir`（SSA を含む）、`run-vm` でも使えます。省略時は実時計です。
+`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` で、最初の読取りに 0、次に 19 ns を返します。`run-ir`、`run-mir`（SSA を含む）、`run-vm` と [WAT ホスト](../../experiments/wat_host/README.md) でも使えます。省略時は実時計です。
 
 0 から始まる昇順（同値可）の `u64` を十進数で 1〜10,000 個指定します。値が尽きた後の読取りは、その呼出し位置で `clock-samples-exhausted` として停止します。[実測例](../../experiments/timing/README.md)
 

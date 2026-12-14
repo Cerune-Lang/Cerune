@@ -19,6 +19,7 @@ cargo run --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir 
 | 指定 | 意味 |
 | --- | --- |
 | 最初の引数 | 読み込む.watまたは.wasm |
+| `--clock-samples-ns 0,19` | `std:time` の最初の読取りで 0、次に 19 ns を返す。省略すると実時計 |
 | `--trace <新規ファイル>` | `emit-wat --with-trace` で生成したモジュールの呼出し・分岐・復帰・停止を実行後に保存。[階乗の例](../../docs/reference/cli.ja.md) |
 | `--trace-tcp` | `--trace` のファイルにTCP操作と転送数を実行順に記録。[記録例](../../docs/design/tcp-client.ja.md#通信の順序とソース位置を読む) |
 | `--trace-event-limit <件数>` / `--trace-byte-limit <バイト数>` | 記録件数と保存サイズの上限。既定は4096件・1 MiB |
@@ -30,6 +31,17 @@ cargo run --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir 
 | --以降 | std:envへ渡すプログラム引数。専用マーカーも通常の引数として保持 |
 
 設定の重複・未知の設定・値や区切りの欠落は起動失敗です。cwd・環境変数からrootを補いません。明示した相対パスは起動時のcwdから解決します。Native生成物の--cerune-runtime-v1形式とは別のhost CLIです。設定・root接続・モジュール読込みは実行開始前に検証し、プログラムの引数上限は生成WATが検査します。
+
+## 経過時間を再生する
+
+~~~sh
+cargo run --quiet -- emit-wat examples/time/elapsed.ceru --with-trace -o target/elapsed.wat
+cargo run --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir target/wat-host -- target/elapsed.wat --clock-samples-ns 0,19 --trace target/elapsed.jsonl --
+~~~
+
+出力は `4950` と `true` です。記録の `clock` 行で 0、19 とそれぞれの呼出し位置を確認できます。`0` だけ渡すと、2 回目の呼出し位置で `clock-samples-exhausted` を記録して止まります。再実行時は記録先に新しいファイル名を指定します。
+
+`cerune.clock_monotonic_ns_v1` は呼出し元のノード番号、ソース番号、開始・終了バイトを 4 個の `i64` で受け、経過時間（符号なし 64 ビット）と状態（`i32`）を返します。状態 0 は成功、1 は再生値の不足、2 は逆行、3 は範囲超過です。生成した WAT は先頭が 0 か、前回以上の値かを検査します。時刻は実行ごとに [CLI と同じ規則](../../docs/reference/cli.ja.md) で読み取ります。
 
 ## 子プロセス
 
@@ -50,7 +62,7 @@ cargo run --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir 
 
 | 部分 | 担当 |
 | --- | --- |
-| Wasmi 2.0.0 | Wasmの検証・実行 |
+| Wasmi 2.0.5 | Wasmの検証・実行 |
 | src/main.rs | 版付きimport、引数snapshot、標準入出力、mainを一度だけ呼ぶ起動処理 |
 | src/process.rs | 版付きの子プロセス転送、要求・結果の保持。実行・失敗選択・回収は共通runtimeへ委任 |
 | src/files.rs | 最大8バイトの転送とinstance内handleの管理 |

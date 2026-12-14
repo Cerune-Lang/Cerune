@@ -14,6 +14,8 @@ cerune run-mir experiments/timing/measure.ceru
 cerune run-mir experiments/timing/measure.ceru --ssa
 cerune run-mir experiments/timing/measure.ceru --ssa --pass ssa-const-fold-v1
 cerune run-vm experiments/timing/measure.ceru
+cerune emit-wat experiments/timing/measure.ceru -o target/measure.wat
+cargo run --release --locked --manifest-path experiments/wat_host/Cargo.toml --target-dir target/wat-host -- target/measure.wat --
 ```
 
 出力の最初の配列は各回の所要時間（ns）です。続く 3 行は 1 反復あたりの最小・平均・最大です。同じ時刻を続けて読んだ回があれば、測定単位を増やす目安として `too fast to measure` を表示します。

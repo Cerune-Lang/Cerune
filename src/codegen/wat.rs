@@ -1,6 +1,8 @@
 mod arguments;
 mod array;
 mod call;
+mod caller;
+mod clock;
 mod conversion;
 mod database;
 mod emit;
@@ -77,7 +79,7 @@ fn emit_configured(
             span,
         ));
     }
-    crate::codegen::support::reject_executor_calls(program, "WAT")?;
+    crate::codegen::support::reject_tasks_and_ffi(program, "WAT")?;
     let mut module = lower(program);
     module.argument_limits = limits;
     module.call_limit = call_limit;

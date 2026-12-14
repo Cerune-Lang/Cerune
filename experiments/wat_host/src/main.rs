@@ -21,6 +21,7 @@ use std::{
 use wasmi::{Caller, Engine, Error, Linker, Module, Store, TrapCode};
 
 struct State {
+    clock: cerune_lang::runtime::clock::Clock,
     database: database::Connection,
     tcp: cerune_lang::runtime::net::wasm::Session,
     trace: Option<trace::Capture>,
@@ -60,6 +61,43 @@ fn chunk(text: String, offset: i32) -> Result<(i64, i32), Error> {
     Ok((i64::from_le_bytes(bytes), text.len() as i32))
 }
 fn imports(linker: &mut Linker<State>) -> Result<(), Error> {
+    linker.func_wrap(
+        "cerune",
+        "clock_monotonic_ns_v1",
+        |mut c: Caller<'_, State>,
+         node: i64,
+         source: i64,
+         start: i64,
+         end: i64|
+         -> Result<(i64, i32), Error> {
+            use cerune_lang::{
+                ir::NodeId,
+                runtime::trace::Site,
+                source::{SourceId, Span},
+            };
+            let index = |n| usize::try_from(n).map_err(|_| Error::new("invalid clock site"));
+            if start > end {
+                return Err(Error::new("reversed clock span"));
+            }
+            let site = Site {
+                node: Some(NodeId(index(node)?)),
+                span: Span::in_source(
+                    SourceId::from_index(index(source)?),
+                    index(start)?,
+                    index(end)?,
+                ),
+            };
+            let state = c.data_mut();
+            let sample = state.clock.sample();
+            if let Some(trace) = &mut state.trace {
+                trace.record_clock(site, sample);
+            }
+            Ok(match sample {
+                Ok(ns) => (ns as i64, 0),
+                Err(e) => (0, e.status()),
+            })
+        },
+    )?;
     linker.func_wrap(
         "cerune",
         "trace_event_v1",
@@ -264,6 +302,7 @@ fn run() -> Result<(), String> {
         .map_err(|e| e.record())?;
     let (output, error) = output_files().map_err(|_| "host stdout/stderr connection failed")?;
     let state = State {
+        clock: options.clock,
         trace,
         #[cfg(all(
             target_arch = "x86_64",

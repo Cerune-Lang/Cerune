@@ -18,6 +18,7 @@ pub(super) fn helper_name(instruction: &Instruction, origin: Origin) -> String {
         Instruction::ArrayAddress => "cerune_array_index".into(),
         Instruction::ArrayIndexCheck => "cerune_slice_index".into(),
         Instruction::ArrayRangeCheck => "cerune_array_range".into(),
+        Instruction::MonotonicNs => "cerune_monotonic_ns".into(),
         Instruction::ArgumentCount => "cerune_arguments_count".into(),
         Instruction::ArgumentGet => "cerune_arguments_get".into(),
         Instruction::DatabaseRun { request, outcome } => {
