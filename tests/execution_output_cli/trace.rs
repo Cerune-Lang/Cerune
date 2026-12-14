@@ -284,6 +284,61 @@ fn executors_match_hir_events_output_and_stops() {
 }
 
 #[test]
+fn resolved_native_branches_keep_the_original_trace() {
+    let dir = fresh("sccp-branch");
+    let source = dir.join("branch.ceru");
+    fs::write(
+        &source,
+        r#"
+        fn choose(flag:bool)->i64 {
+            mut v:i64=0;
+            if flag {v=12*3;}else{v=36;}
+            if v!=36 {return 1/0;}
+            if v==36 {print(36);}
+            return v;
+        }
+        print(choose(true));print(choose(false));print(9/0);
+    "#,
+    )
+    .unwrap();
+    let expected = dir.join("hir");
+    let hir = run(
+        "run",
+        &source,
+        Some(&expected),
+        &["--diagnostic-format", "runtime-v1"],
+    );
+    assert!(!hir.status.success());
+    assert_eq!(hir.stdout, b"36\n36\n36\n36\n");
+    let flags = ["--pass", cerune_lang::mir::ssa::sccp::PASS];
+    let Some(exe) = Route::NativeSsa.compile(&dir.join("record"), &source, &flags) else {
+        return;
+    };
+    let plain = Route::NativeSsa
+        .compile_mode(&dir.join("plain"), &source, &flags, false)
+        .unwrap();
+    let path = dir.join("actual");
+    let out = super::generated::run(
+        &exe,
+        &[
+            "--cerune-runtime-v1",
+            "--trace",
+            path.to_str().unwrap(),
+            "--",
+        ],
+    );
+    same_run(&out, &super::generated::run(&plain, &[]));
+    assert!(!out.status.success());
+    assert_eq!(out.stdout, hir.stdout);
+    let diagnostic = |r: &Output| String::from_utf8_lossy(&r.stderr).replace("\r\n", "\n");
+    assert_eq!(
+        diagnostic(&out).trim_start_matches("cerune: "),
+        diagnostic(&hir).trim_start_matches("cerune: ")
+    );
+    assert_eq!(fs::read(&path).unwrap(), fs::read(&expected).unwrap());
+}
+
+#[test]
 fn native_trace_preserves_float_results_and_stack_arguments() {
     let dir = fresh("native-trace-abi");
     let floats = dir.join("returns.ceru");
@@ -707,59 +762,4 @@ fn piped_utf8_input_is_consumed_once_and_stays_out_of_the_trace() {
     same_run(&invoke(true), &normal);
     assert!(!fs::read_to_string(&path).unwrap().contains("private-input"));
     assert_eq!(rows(&path).last().unwrap()["status"], "complete");
-}
-
-#[test]
-fn resolved_native_branches_keep_the_original_trace() {
-    let dir = fresh("sccp-branch");
-    let source = dir.join("branch.ceru");
-    fs::write(
-        &source,
-        r#"
-        fn choose(flag:bool)->i64 {
-            mut v:i64=0;
-            if flag {v=12*3;}else{v=36;}
-            if v!=36 {return 1/0;}
-            if v==36 {print(36);}
-            return v;
-        }
-        print(choose(true));print(choose(false));print(9/0);
-    "#,
-    )
-    .unwrap();
-    let expected = dir.join("hir");
-    let hir = run(
-        "run",
-        &source,
-        Some(&expected),
-        &["--diagnostic-format", "runtime-v1"],
-    );
-    assert!(!hir.status.success());
-    assert_eq!(hir.stdout, b"36\n36\n36\n36\n");
-    let flags = ["--pass", cerune_lang::mir::ssa::sccp::PASS];
-    let Some(exe) = Route::NativeSsa.compile(&dir.join("record"), &source, &flags) else {
-        return;
-    };
-    let plain = Route::NativeSsa
-        .compile_mode(&dir.join("plain"), &source, &flags, false)
-        .unwrap();
-    let path = dir.join("actual");
-    let out = super::generated::run(
-        &exe,
-        &[
-            "--cerune-runtime-v1",
-            "--trace",
-            path.to_str().unwrap(),
-            "--",
-        ],
-    );
-    same_run(&out, &super::generated::run(&plain, &[]));
-    assert!(!out.status.success());
-    assert_eq!(out.stdout, hir.stdout);
-    let diagnostic = |r: &Output| String::from_utf8_lossy(&r.stderr).replace("\r\n", "\n");
-    assert_eq!(
-        diagnostic(&out).trim_start_matches("cerune: "),
-        diagnostic(&hir).trim_start_matches("cerune: ")
-    );
-    assert_eq!(fs::read(&path).unwrap(), fs::read(&expected).unwrap());
 }
