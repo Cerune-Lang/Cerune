@@ -402,6 +402,9 @@ fn visit(
                             ("std:process::task", "__cerune_process_task_start") => {
                                 Some("$process_task_start")
                             }
+                            ("std:process::task", "__cerune_process_task_wait") => {
+                                Some("$process_task_wait")
+                            }
                             ("std:process::task", "__cerune_process_task_status") => {
                                 Some("$process_task_status")
                             }
@@ -419,6 +422,9 @@ fn visit(
                             }
                             ("std:net::tcp::task", "__cerune_tcp_task_receive_exact") => {
                                 Some("$tcp_task_receive_exact")
+                            }
+                            ("std:net::tcp::task", "__cerune_tcp_task_wait") => {
+                                Some("$tcp_task_wait")
                             }
                             ("std:net::tcp::task", "__cerune_tcp_task_status") => {
                                 Some("$tcp_task_status")

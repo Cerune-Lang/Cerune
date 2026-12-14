@@ -30,4 +30,4 @@ cerune project test --manifest examples/network/Cerune.toml --tests examples/net
 
 ## Work while waiting for a reply
 
-[async_echo.ceru](async_echo.ceru) uses a ticket to check for the same result. In a GUI, poll once per timer event. [Tickets, cancellation and tracing](../../docs/design/async-io.en.md)
+[async_echo.ceru](async_echo.ceru) calls `wait` to wait for completion and `poll` to collect the result. In a GUI, use `poll` once per timer event. [Tickets, cancellation and tracing](../../docs/design/async-io.en.md)

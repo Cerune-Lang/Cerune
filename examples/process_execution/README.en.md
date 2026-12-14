@@ -77,4 +77,4 @@ LIR observation does not start a child. [Native ASM/direct Objects](../../docs/d
 
 ## Work while waiting for a reply
 
-[async_registered.ceru](async_registered.ceru) uses a ticket to check for the same result. In a GUI, poll once per timer event. [Tickets, cancellation and tracing](../../docs/design/async-io.en.md)
+[async_registered.ceru](async_registered.ceru) calls `wait` to wait for completion and `poll` to collect the result. In a GUI, use `poll` once per timer event. [Tickets, cancellation and tracing](../../docs/design/async-io.en.md)
