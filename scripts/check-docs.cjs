@@ -28,6 +28,7 @@ function check(root, files) {
   const known = new Set(files);
   const errors = [];
   const docs = files.filter(file => file.endsWith('.md'));
+  if (docs.length === 0) errors.push('No Markdown files found. Check the Git checkout and ignored paths.');
   let links = 0;
   for (const file of docs) {
     let markdown;

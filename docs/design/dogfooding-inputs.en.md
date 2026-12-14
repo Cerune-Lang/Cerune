@@ -26,6 +26,7 @@ The maximum product, 103661183076066, fits i64. Known expectations are compared 
 | Question | How to check |
 | --- | --- |
 | Is the arithmetic correct? | [Parallax seeded tests](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/scripts/seeded.py) calculate expected values in Python and compare them with Cerune. |
+| Can a smaller input reproduce the same location error? | [Arithmetic reduction](https://github.com/Cerune-Lang/Parallax/blob/447815f0/docs/seeded-testing.md) measures byte offsets from both ends of the expression. Add `--with-ssa` to include unmodified SSA and each of four passes. |
 | Does optimization preserve behavior? | [Parallax with `--verify-ssa`](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/README.md) compares seven fixtures in eight configurations, with and without observation. |
 | Did execution stop at the right expression? | [Five Fracta cases](https://github.com/Cerune-Lang/Fracta/blob/753ee76b/cases/expectations.json) locate the expression in the original UTF-8 bytes. They check the stop reason and prior output, including arguments that resemble options or diagnostics. |
 

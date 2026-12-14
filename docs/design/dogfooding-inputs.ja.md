@@ -26,6 +26,7 @@ next = (state * 48271) % 2147483647
 | 確かめたいこと | 手順 |
 | --- | --- |
 | 算術の期待値が正しいか | [Parallax の固定 seed 試験](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/scripts/seeded.py)では Python で期待値を計算し、Cerune の結果と比べます。 |
+| 入力を短くしても同じずれが出るか | [四則演算の縮小試験](https://github.com/Cerune-Lang/Parallax/blob/447815f0/docs/seeded-testing.md)では、式の両端から何バイトずれたかを記録します。`--with-ssa` を指定すると変換前の SSA と4種類の変換も試します。 |
 | 最適化で意味が変わったか | [Parallax の `--verify-ssa`](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/README.md) で7例を8通りの実行と観測の有無で比較します。 |
 | 正しい式で止まったか | [Fracta の5例](https://github.com/Cerune-Lang/Fracta/blob/753ee76b/cases/expectations.json)では、元の UTF-8 バイト列から式の位置を求めます。オプション名や診断に似た引数を含め、先行出力と停止理由も照合します。 |
 
