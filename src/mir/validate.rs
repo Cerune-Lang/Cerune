@@ -607,7 +607,7 @@ fn instruction(p: &Program, f: &Function, i: &Instruction) -> Result<(), Error> 
         }
     }
 }
-pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
+pub(super) fn operation_reads<R: Copy>(op: &Operation<R>) -> Vec<R> {
     match op {
         Operation::MonotonicNs | Operation::ArgumentCount | Operation::Literal(_) => vec![],
         Operation::Copy(v)
@@ -665,7 +665,7 @@ pub(super) fn operation_reads(op: &Operation) -> Vec<LocalId> {
         Operation::ArrayAllocate { length, .. } => vec![*length],
     }
 }
-pub(super) fn reads(i: &InstructionKind) -> Vec<LocalId> {
+pub(super) fn reads<R: Copy>(i: &InstructionKind<R>) -> Vec<R> {
     match i {
         InstructionKind::Assign { value, .. } => operation_reads(value),
         InstructionKind::Call { arguments, .. } => arguments.clone(),
@@ -715,6 +715,9 @@ fn function(
             "block parameter count",
             INTERNAL,
         )?;
+        for &arg in args.iter().flatten() {
+            local(f, arg, INTERNAL)?;
+        }
     }
     require(f.entry.0 < f.blocks.len(), "unknown entry block", INTERNAL)?;
     if f.external.is_some() {
@@ -795,7 +798,9 @@ fn function(
         }
         if matches!(
             t.kind,
-            TerminatorKind::Branch { .. } | TerminatorKind::Return(Some(_))
+            TerminatorKind::Branch { .. }
+                | TerminatorKind::Resolved { .. }
+                | TerminatorKind::Return(Some(_))
         ) {
             require(
                 matches!(t.origin, Origin::Source(_)),
@@ -828,9 +833,33 @@ fn function(
     }
     initialized(f, params, block_parameters)
 }
+// Local IDs are dense and checked before dataflow. Each bit tracks one local.
+#[derive(Clone, PartialEq, Eq)]
+struct Initialized(Vec<u64>);
+
+impl Initialized {
+    fn new(count: usize, all: bool) -> Self {
+        Self(vec![if all { u64::MAX } else { 0 }; count.div_ceil(64)])
+    }
+
+    fn insert(&mut self, id: LocalId) {
+        self.0[id.0 / 64] |= 1 << (id.0 % 64);
+    }
+
+    fn contains(&self, id: LocalId) -> bool {
+        self.0[id.0 / 64] & (1 << (id.0 % 64)) != 0
+    }
+
+    fn intersect(&mut self, other: &Self) {
+        for (mine, &theirs) in self.0.iter_mut().zip(&other.0) {
+            *mine &= theirs;
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct Facts {
-    initialized: HashSet<LocalId>,
+    initialized: Initialized,
     checked: HashSet<Vec<LocalId>>,
 }
 fn check_key(root: LocalId, path: &[LocalId]) -> Vec<LocalId> {
@@ -879,11 +908,15 @@ fn initialized(
         }
     }
     let top = Facts {
-        initialized: (0..f.locals.len()).map(LocalId).collect(),
+        initialized: Initialized::new(f.locals.len(), true),
         checked: all_checks,
     };
+    let mut arguments = Initialized::new(f.locals.len(), false);
+    for param in params {
+        arguments.insert(param);
+    }
     let entry = Facts {
-        initialized: params,
+        initialized: arguments,
         checked: HashSet::new(),
     };
     let mut incoming = vec![top.clone(); f.blocks.len()];
@@ -900,9 +933,7 @@ fn initialized(
                 top.clone()
             };
             for &pred in &predecessors[id] {
-                facts
-                    .initialized
-                    .retain(|v| outgoing[pred].initialized.contains(v));
+                facts.initialized.intersect(&outgoing[pred].initialized);
                 facts.checked.retain(|v| outgoing[pred].checked.contains(v));
             }
             // 引数は入口で新しい値になります。前周の添字検査を流用しません。
@@ -933,7 +964,7 @@ fn initialized(
         for i in &b.instructions {
             for v in reads(&i.kind) {
                 require(
-                    facts.initialized.contains(&v),
+                    facts.initialized.contains(v),
                     "read before definite initialization",
                     i.origin,
                 )?;
@@ -951,7 +982,7 @@ fn initialized(
         }
         for v in terminal_reads(&b.terminator.kind) {
             require(
-                facts.initialized.contains(&v),
+                facts.initialized.contains(v),
                 "terminator reads uninitialized local",
                 b.terminator.origin,
             )?;
@@ -963,4 +994,32 @@ fn initialized(
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initialization_facts_match_sets_across_word_edges() {
+        for count in [0, 1, 63, 64, 65, 127, 128, 129] {
+            let mut common = Initialized::new(count, true);
+            let mut expected: HashSet<_> = (0..count).map(LocalId).collect();
+            for step in [2, 3, 5] {
+                let mut path = Initialized::new(count, false);
+                for i in (0..count).filter(|i| i % step != 0) {
+                    path.insert(LocalId(i));
+                }
+                common.intersect(&path);
+                expected.retain(|id| id.0 % step != 0);
+                for i in 0..count {
+                    assert_eq!(
+                        common.contains(LocalId(i)),
+                        expected.contains(&LocalId(i)),
+                        "count={count} id={i} step={step}"
+                    );
+                }
+            }
+        }
+    }
 }

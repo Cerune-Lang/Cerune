@@ -301,6 +301,11 @@ pub struct Terminator {
 pub enum TerminatorKind {
     External,
     Jump(BlockId),
+    /// A folded branch keeps its source-level outcome for execution traces.
+    Resolved {
+        taken: bool,
+        target: BlockId,
+    },
     Branch {
         condition: LocalId,
         then_block: BlockId,
@@ -313,7 +318,7 @@ pub enum TerminatorKind {
 impl TerminatorKind {
     pub fn successors(&self) -> Vec<BlockId> {
         match self {
-            Self::Jump(b) => vec![*b],
+            Self::Jump(b) | Self::Resolved { target: b, .. } => vec![*b],
             Self::Branch {
                 then_block,
                 else_block,

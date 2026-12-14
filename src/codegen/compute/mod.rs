@@ -20,7 +20,7 @@ type Result<T> = std::result::Result<T, String>;
 
 pub struct Kernel<'a> {
     original: &'a ssa::Program,
-    folded: Option<fold::Folded>,
+    optimized: Option<ssa::Optimized>,
     id: ir::FunctionId,
     inputs: Vec<Type>,
     output: Type,
@@ -50,6 +50,18 @@ fn scalar(t: &Type) -> Result<&'static str> {
 }
 impl<'a> Kernel<'a> {
     pub fn compile(program: &'a ssa::Program, name: &str, fold_constants: bool) -> Result<Self> {
+        Self::compile_with_pass(
+            program,
+            name,
+            fold_constants.then_some(ssa::Pass::ConstFold),
+        )
+    }
+
+    pub fn compile_with_pass(
+        program: &'a ssa::Program,
+        name: &str,
+        pass: Option<ssa::Pass>,
+    ) -> Result<Self> {
         ssa::validate(program).map_err(|e| format!("{e:?}"))?;
         let mut matched = program
             .original
@@ -87,15 +99,15 @@ impl<'a> Kernel<'a> {
                 _ => Err("compute requires scalar parameters".to_string()),
             })
             .collect::<Result<_>>()?;
-        let folded = fold_constants
-            .then(|| fold::fold(program))
+        let optimized = pass
+            .map(|p| p.apply(program))
             .transpose()
             .map_err(|e| format!("{e:?}"))?;
-        let selected = folded.as_ref().map_or(program, |p| &p.program);
+        let selected = optimized.as_ref().map_or(program, ssa::Optimized::program);
         let shader = wgsl::emit(&selected.functions[index], id)?;
         Ok(Self {
             original: program,
-            folded,
+            optimized,
             id,
             inputs,
             output: output.clone(),
@@ -106,7 +118,13 @@ impl<'a> Kernel<'a> {
         &self.shader.source
     }
     pub fn folded(&self) -> Option<&fold::Folded> {
-        self.folded.as_ref()
+        match self.optimized.as_ref() {
+            Some(ssa::Optimized::Folded(f)) => Some(f),
+            _ => None,
+        }
+    }
+    pub fn optimized(&self) -> Option<&ssa::Optimized> {
+        self.optimized.as_ref()
     }
     pub fn manifest(&self) -> Json {
         use mir::text::type_name;
@@ -118,7 +136,7 @@ impl<'a> Kernel<'a> {
             .map(|(i, s)| json!({"tag":i+2,"fault":s.report()}))
             .collect();
         json!({"format":"cerune-compute-v1","function":self.original.original.functions[self.id.0].name,"function_id":self.id.0,
-            "pass":self.folded.as_ref().map(|_|fold::PASS),
+            "pass":self.optimized.as_ref().map(|p|p.pass().name()),
             "inputs":self.inputs.iter().map(type_name).collect::<Vec<_>>(),"output":type_name(&self.output),
             "entry":"compute_main","workgroup_size":WIDTH,"instructions":self.shader.lines,
             "failures":sites})

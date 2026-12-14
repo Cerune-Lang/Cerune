@@ -138,6 +138,10 @@ fn correspondence(p: &ssa::Program) -> Result<(), String> {
                 assert_eq!(i.original_instruction, original.id);
             }
             let expected = match &b.terminator.kind {
+                ssa::TerminatorKind::Resolved { taken, edge } => T::Resolved {
+                    taken: *taken,
+                    target: f.blocks[edge.target.0].original_block,
+                },
                 ssa::TerminatorKind::Jump(e) => T::Jump(f.blocks[e.target.0].original_block),
                 ssa::TerminatorKind::Branch {
                     condition,

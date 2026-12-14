@@ -11,6 +11,15 @@ pub enum Error {
 }
 
 impl Error {
+    /// Version 1 of the clock import reserves zero for success.
+    pub const fn status(self) -> i32 {
+        match self {
+            Self::Exhausted => 1,
+            Self::Reversed => 2,
+            Self::OutOfRange => 3,
+        }
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::Exhausted => "clock-samples-exhausted",
@@ -56,7 +65,27 @@ impl Clock {
         })
     }
 
-    pub(crate) fn read(&mut self, site: Site, trace: Option<&mut Trace>) -> Result<u64, Error> {
+    /// Decimal samples accepted by the CLI and standalone hosts.
+    pub fn parse_replay(values: &str) -> Result<Self, &'static str> {
+        let mut samples = Vec::new();
+        for value in values.split(',') {
+            if samples.len() >= 10000 {
+                return Err("--clock-samples-ns accepts at most 10000 readings");
+            }
+            if !value.bytes().all(|b| b.is_ascii_digit()) || value.is_empty() {
+                return Err("--clock-samples-ns expects unsigned decimal integers");
+            }
+            samples.push(
+                value
+                    .parse::<u64>()
+                    .map_err(|_| "--clock-samples-ns value exceeds u64")?,
+            );
+        }
+        Self::replay(samples)
+    }
+
+    /// Consume exactly one reading. The caller supplies its source site to the trace.
+    pub fn sample(&mut self) -> Result<u64, Error> {
         let ns = match &mut self.source {
             Source::Live(start) => {
                 let now = Instant::now();
@@ -71,6 +100,11 @@ impl Clock {
             return Err(Error::Reversed);
         }
         self.previous = ns;
+        Ok(ns)
+    }
+
+    pub(crate) fn read(&mut self, site: Site, trace: Option<&mut Trace>) -> Result<u64, Error> {
+        let ns = self.sample()?;
         if let Some(t) = trace {
             t.record(Event::Clock { ns, site });
         }

@@ -19,14 +19,14 @@ Source → HIR ┬→ run / run-ir
 
 ## Proposed order for optimization
 
-The [CLI](../../src/ssa_cli.rs) offers one named SSA pass, `ssa-const-fold-v1`. It replaces `2 * 3` with `6` in a single block of [exposure](../../examples/compute/cells.ceru). The original `2` and `3` and copy instructions remain. HIR, VM and C, LLVM, QBE and WAT emission bypass this pass.
+The [CLI](../../src/ssa_cli.rs) accepts one of three passes at a time. Choose [local constant folding](ssa-constant-folding.en.md), [copy elimination](ssa-copy-elimination.en.md) or [Conditional constant propagation and branch simplification](ssa-sccp.en.md). Plain SSA remains the default with `--ssa`. HIR, VM and C, LLVM, QBE and WAT emission keep their existing paths.
 
 | Order | Work | Checks before adoption |
 | --- | --- | --- |
 | 1. Compilation (#268) | Measure entries copied, time and peak memory in name lookup, HIR construction, SSA construction and validation. | Compare `check` and generation results, shadowed names and diagnostic locations on the inputs below and real apps. |
 | 2. Executors (#133 and #469) | [Fixed array updates](../../experiments/timing/README.en.md) measured. Time formatting, dynamic array updates, UTF-8 validation and writes individually in [Waves](waves-measurements.en.md). | Compare the same 140 commands in HIR, MIR, SSA and the VM. Check command bytes, requested and accepted counts, stops and releases. |
-| 3. SSA (#60 and #94) | Eliminate redundant integer and boolean copies. Propagate constants where all incoming values agree, then simplify branches with known conditions. | Retain original instructions, reasons and resulting references per pass. Test joins, first and subsequent loop iterations, short circuits and unreachable failures. |
-| 4. Unused computations (#131) | Remove unused instructions only when they cannot stop, perform I/O, allocate, free, consume a budget or have other effects. | Compare the counterexample below and generated cases before and after each pass against independent expectations. Trace deleted instructions back to source. |
+| 3. SSA (#60 and #94) | Propagate agreed values at joins and keep the outcome of resolved branches in the trace. | Retain original instructions, reasons and resulting references per pass. Test joins, first and subsequent loop iterations, short circuits and unreachable failures. |
+| 4. Unused computations (#131) | Drop unused integer and boolean constants, scalar copies and join arguments. Check for traps, external effects, allocation, release and budget consumption before extending this list. | Compare the counterexample below and generated cases before and after each pass against independent expectations. Trace deleted instructions back to source. |
 | 5. Loops and Native | Measure repeated expressions, index checks, loop invariants, temporary storage and register use in LIR. | Compare zero iterations, extrema, early stops, call depth, array aliases and rounding. Assess inlining and SIMD individually. |
 
 In the [constant folding measurements](ssa-constant-folding.en.md), a loop evaluating the same integer expression 200,000 times took 228.63 ms after folding compared with 256.95 ms before. Peak memory rose from 8,196 to 8,272 KiB. Include transformation time when measuring real applications.
@@ -61,6 +61,30 @@ We alternated v0.11.0 and the changed compiler on the same Windows system. Both 
 | [Waves](../../examples/gallery/waves.ceru) | 39.29 → 39.23 | 57.95 → 55.41 |
 
 Large blocks benefit most. The `check` time for Waves barely changed. For `emit-ir` on the single block, the median peak working set sampled at 2 ms intervals went from 13,092 to 9,926 KiB. Sampling can miss the end of a short run. We omitted `check` memory figures because some runs ended before the first sample.
+
+### Checking programs with many branches (#268)
+
+Before reading `x`, check that every incoming path initializes it.
+
+```text
+         condition
+          ↙    ↘
+   assign x    assign x
+          ↘    ↙
+          read x
+```
+
+MIR tracks one bit per local. AND of the two incoming sets keeps the locals initialized on both paths. SSA uses a dominator tree. Numbering each subtree as a range lets the checker test whether a definition must be reached before a use. For 14,641 four-block graphs including loops, tests also remove each block in turn and check whether the destination remains reachable.
+
+| Source | Before ms | After ms | Before KiB | After KiB |
+| --- | ---: | ---: | ---: | ---: |
+| 100 `if` | 214.47 | 40.38 | 33,070 | 10,496 |
+| 300 `if` | 1,448.87 | 65.95 | 146,530 | 17,948 |
+| Waves | 219.58 | 155.44 | 39,574 | 38,406 |
+
+Start with `mut total:i64=0;`. Repeat `if total < 1 { total=total+1; } else { total=total-1; }`, increasing the comparison literal by one each time. End with `print(total);`. The other input is [Waves](../../examples/gallery/waves.ceru).
+
+Windows x64, Ryzen 9 5950X, `cargo build --release --locked --bin cerune`. Alternate which compiler runs `cerune emit-mir <file> --ssa` first, comparing `868ee4ec` with the updated build. After three warmups each, take the mean launch-to-exit time and the median peak working set over ten runs. Poll the peak every 2 ms. All runs produced identical text.
 
 ### Why an unused addition matters
 

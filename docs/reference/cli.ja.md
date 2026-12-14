@@ -35,7 +35,7 @@
 
 ## 同じ時刻列で実行する
 
-`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` で、最初の読取りに 0、次に 19 ns を返します。`run-ir`、`run-mir`（SSA を含む）、`run-vm` でも使えます。省略時は実時計です。
+`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` で、最初の読取りに 0、次に 19 ns を返します。`run-ir`、`run-mir`（SSA を含む）、`run-vm` と [WAT ホスト](../../experiments/wat_host/README.md) でも使えます。省略時は実時計です。
 
 0 から始まる昇順（同値可）の `u64` を十進数で 1〜10,000 個指定します。値が尽きた後の読取りは、その呼出し位置で `clock-samples-exhausted` として停止します。[実測例](../../experiments/timing/README.md)
 
@@ -129,11 +129,17 @@ cerune emit-bytecode <file> [-o <output.cebc>]
 
 ### 配列の各要素を計算する
 
-`--ssa` の使えるコマンドで `--ssa --pass ssa-const-fold-v1` を指定すると[定数式の置換](../design/ssa-constant-folding.ja.md)を試せます。次の2つは SSA の関数を名前で選びます。[入力の並べ方、使える計算と GPU の照合手順](../design/compute.ja.md)
+SSA の変換は `--ssa --pass <名前>` で 1 つ選べます。省略すると元の SSA を使います。
+
+- `ssa-const-fold-v1`　[同一ブロックの定数畳み込み](../design/ssa-constant-folding.ja.md)
+- `ssa-copy-elim-v1`　[整数と真偽値のコピー除去](../design/ssa-copy-elimination.ja.md)
+- `ssa-sccp-v1`　[合流点を通る定数伝播と分岐の簡約](../design/ssa-sccp.ja.md)
+
+次の 2 つは SSA の関数を名前で選びます。[入力の並べ方と GPU の照合手順](../design/compute.ja.md)
 
 ```text
-cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass ssa-const-fold-v1]
-cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass ssa-const-fold-v1] [--observe <new-directory>]
+cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]
+cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
 ```
 
 ## Native release

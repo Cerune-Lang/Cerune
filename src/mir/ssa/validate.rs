@@ -24,7 +24,25 @@ pub fn validate(p: &Program) -> Result<(), mir::Error> {
     let mut arguments = Vec::new();
     for (n, f) in p.functions.iter().chain([&p.main]).enumerate() {
         let original = p.original.functions.get(n).unwrap_or(&p.original.main);
-        let (projected, args) = function(f, original)?;
+        // A shortened instruction list is valid only if rebuilding from the
+        // retained MIR proves exactly which instructions and edges changed.
+        let pruned = p.construction == Some(Construction::ScalarSccpV1);
+        if pruned {
+            let mut expected = construct::function(original)?;
+            sccp::replay(&mut expected)?;
+            require(
+                f == &expected,
+                "invalid SSA conditional propagation",
+                INTERNAL,
+            )?;
+        }
+        let eliminated = p.construction == Some(Construction::ScalarCopyElimV1);
+        if eliminated {
+            let mut expected = construct::function(original)?;
+            copy::rewrite(&mut expected, original.id);
+            require(f == &expected, "invalid scalar copy elimination", INTERNAL)?;
+        }
+        let (projected, args) = function(f, original, eliminated, pruned)?;
         if n < view.functions.len() {
             view.functions[n] = projected;
         } else {
@@ -37,6 +55,8 @@ pub fn validate(p: &Program) -> Result<(), mir::Error> {
 fn function(
     f: &Function,
     source: &mir::Function,
+    eliminated: bool,
+    pruned: bool,
 ) -> Result<(mir::Function, Vec<Vec<LocalId>>), mir::Error> {
     require(f.entry.0 < f.blocks.len(), "unknown entry block", INTERNAL)?;
     let base = source.locals.len();
@@ -89,13 +109,15 @@ fn function(
         )?;
     }
     require(
-        recorded == original_reachable,
+        pruned || recorded == original_reachable,
         "missing reachable block mapping",
         INTERNAL,
     )?;
     for &id in &f.retained_unreachable {
         require(
-            id.0 < source.blocks.len() && !original_reachable.contains(&id) && recorded.insert(id),
+            id.0 < source.blocks.len()
+                && (pruned || !original_reachable.contains(&id))
+                && recorded.insert(id),
             "invalid retained block",
             INTERNAL,
         )?;
@@ -146,28 +168,26 @@ fn function(
                 INTERNAL,
             )
         };
-    let mut predecessors = vec![vec![]; f.blocks.len()];
     for (id, b) in f.blocks.iter().enumerate() {
         for &arg in &b.arguments {
             define(arg, id, None)?;
         }
         let original = &source.blocks[b.original_block.0];
-        require(
-            b.instructions.len() == original.instructions.len(),
-            "instruction mapping count",
-            INTERNAL,
-        )?;
-        for (position, (i, old)) in b
-            .instructions
-            .iter()
-            .zip(&original.instructions)
-            .enumerate()
-        {
+        if !eliminated && !pruned {
             require(
-                i.original_instruction == old.id && i.origin == old.origin,
-                "instruction origin/order mapping",
-                i.origin,
+                b.instructions.len() == original.instructions.len(),
+                "instruction mapping count",
+                INTERNAL,
             )?;
+            for (i, old) in b.instructions.iter().zip(&original.instructions) {
+                require(
+                    i.original_instruction == old.id && i.origin == old.origin,
+                    "instruction origin/order mapping",
+                    i.origin,
+                )?;
+            }
+        }
+        for (position, i) in b.instructions.iter().enumerate() {
             let mut invalid = None;
             i.kind.map_operands(|op| {
                 if let Err(e) = operand(op) {
@@ -212,7 +232,6 @@ fn function(
                     t.origin,
                 )?;
             }
-            predecessors[e.target.0].push(id);
         }
         match t.kind {
             TerminatorKind::Branch { condition, .. } => require(
@@ -231,54 +250,27 @@ fn function(
         "value without definition",
         INTERNAL,
     )?;
-    let mut reachable = HashSet::new();
-    let mut pending = vec![f.entry.0];
-    while let Some(id) = pending.pop() {
-        if reachable.insert(id) {
-            pending.extend(
-                f.blocks[id]
-                    .terminator
-                    .kind
-                    .edges()
-                    .iter()
-                    .map(|e| e.target.0),
-            );
-        }
-    }
+    let tree = dominators::Dominators::compute(f.entry, f.blocks.len(), |id| {
+        f.blocks[id]
+            .terminator
+            .kind
+            .edges()
+            .iter()
+            .map(|e| e.target)
+            .collect()
+    });
     require(
-        reachable.len() == f.blocks.len(),
+        tree.order.len() == f.blocks.len(),
         "unreachable SSA block; retain original MIR instead",
         INTERNAL,
     )?;
-    // 入口の仮想的な前任を保ち、戻り辺があっても支配の初期条件を変えません。
-    let mut dom = vec![reachable.clone(); f.blocks.len()];
-    dom[f.entry.0] = HashSet::from([f.entry.0]);
-    loop {
-        let mut changed = false;
-        for id in 0..f.blocks.len() {
-            if id == f.entry.0 {
-                continue;
-            }
-            let mut next = reachable.clone();
-            for pred in &predecessors[id] {
-                next.retain(|v| dom[*pred].contains(v));
-            }
-            next.insert(id);
-            if dom[id] != next {
-                dom[id] = next;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+    let dom = tree.intervals();
     let usage =
         |v: ValueId, block: usize, position: usize, origin: Origin| -> Result<(), mir::Error> {
             value_type(v)?;
             let (definition_block, definition_position) = definitions[v.0].unwrap();
             require(
-                dom[block].contains(&definition_block)
+                dom[definition_block].contains(&dom[block].start)
                     && (definition_block != block
                         || definition_position.is_none_or(|p| p < position)),
                 "value definition does not dominate use",
@@ -322,6 +314,10 @@ fn function(
             }
         }
         let kind = match &t.kind {
+            TerminatorKind::Resolved { taken, edge } => mir::TerminatorKind::Resolved {
+                taken: *taken,
+                target: edge.target,
+            },
             TerminatorKind::Jump(e) => mir::TerminatorKind::Jump(e.target),
             TerminatorKind::Branch {
                 condition,

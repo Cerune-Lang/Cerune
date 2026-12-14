@@ -173,13 +173,11 @@ fn inspection_retains_clock_operations_and_unsupported_emitters_diagnose_them() 
         let text = String::from_utf8(out.stdout).unwrap();
         assert!(text.contains("time.monotonic_ns"), "{cmd}: {text}");
     }
-    for cmd in ["emit-c", "emit-llvm", "emit-qbe", "emit-wat", "emit-asm"] {
-        let flags: &[&str] = if cmd == "emit-wat" {
-            &[]
-        } else {
-            &["--target", "x86_64-pc-windows-msvc"]
-        };
-        let out = w.cli(cmd, &entry, flags);
+    let wat = w.cli("emit-wat", &entry, &[]);
+    assert!(wat.status.success(), "{wat:?}");
+    assert!(String::from_utf8_lossy(&wat.stdout).contains("clock_monotonic_ns_v1"));
+    for cmd in ["emit-c", "emit-llvm", "emit-qbe", "emit-asm"] {
+        let out = w.cli(cmd, &entry, &["--target", "x86_64-pc-windows-msvc"]);
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(
             !out.status.success() && err.contains("monotonic clock"),

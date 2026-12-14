@@ -303,6 +303,10 @@ fn lower_body(
             Some(b.terminator.id),
         );
         match &b.terminator.kind {
+            Term::Resolved { taken, target } => l.push(Instruction::ResolvedJump {
+                label: target.0,
+                taken: *taken,
+            }),
             Term::Jump(b) => l.push(Instruction::Jump(b.0)),
             Term::Branch {
                 condition,

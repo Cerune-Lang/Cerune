@@ -21,6 +21,15 @@ pub fn lower(p: &Program) -> Result<Lowered, mir::Error> {
         .zip(program.functions.iter_mut().chain([&mut program.main]))
     {
         function(f, original, out, &mut mapping)?;
+        if p.construction == Some(Construction::ScalarSccpV1) {
+            // Keep MIR block numbers stable without emitting unreachable operations.
+            for id in &f.retained_unreachable {
+                let b = &mut out.blocks[id.0];
+                b.instructions.clear();
+                b.terminator.if_condition = None;
+                b.terminator.kind = mir::TerminatorKind::Unreachable;
+            }
+        }
     }
     mir::validate(&program)?;
     Ok(Lowered { program, mapping })
@@ -216,6 +225,16 @@ fn function(
             .collect();
         let t = &b.terminator;
         let kind = match &t.kind {
+            TerminatorKind::Resolved { taken, edge } => mir::TerminatorKind::Resolved {
+                taken: *taken,
+                target: builder.edge(
+                    f,
+                    index,
+                    if *taken { "then" } else { "else" },
+                    edge,
+                    t.origin,
+                )?,
+            },
             TerminatorKind::Jump(e) => {
                 mir::TerminatorKind::Jump(builder.edge(f, index, "jump", e, t.origin)?)
             }

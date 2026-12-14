@@ -367,15 +367,15 @@ pub(crate) fn validate_manifest(
     let mut artifacts: BTreeSet<String> = BASE.iter().map(|s| s.to_string()).collect();
     artifacts.extend(runtimes.archives(target).into_iter().map(str::to_owned));
     if m["optimization_passes"] != json!([]) {
-        require(
-            m,
-            "optimization_passes",
-            json!([cerune_lang::mir::ssa::fold::PASS]),
-        )?;
+        use cerune_lang::mir::ssa::Pass;
+        let pass = Pass::ALL
+            .into_iter()
+            .find(|p| m["optimization_passes"] == json!([p.name()]))
+            .ok_or("invalid optimization_passes")?;
         if !ssa {
-            return Err("constant folding requires SSA".into());
+            return Err("optimization requires SSA".into());
         }
-        artifacts.extend(crate::ssa_cli::FOLD_FILES.iter().map(|s| s.to_string()));
+        artifacts.extend(crate::ssa_cli::files(pass).iter().map(|s| s.to_string()));
     }
     if ssa {
         artifacts.extend(SSA.iter().map(|s| s.to_string()));

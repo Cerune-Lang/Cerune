@@ -1,4 +1,4 @@
-# 型・長さパラメーターを持つ関数
+# 型引数を持つ関数と型の宣言
 
 [English](generic-functions.en.md)
 
@@ -20,6 +20,20 @@ print(first::<string, COUNT>(["日本語", "予備"]));
 | `pub fn` | 通常の公開関数と同じ。`alias::first::<T, N>(values)`で呼ぶ |
 
 型引数の推論、既定の型引数、trait・制約構文、関数の値化は未対応です。[型引数を持つ enum](sum-types.ja.md) と[再帰呼出し](recursion.ja.md)を使えます。長さは1〜i64の最大値で、配列として使う際には既存の格納量上限も適用します。任意の定数式は引数へ直接書かず、名前付き定数で計算します。
+
+## 同じ型の二つの値を組にする
+
+```cerune
+type Pair<T> { first: T, second: T }
+names: Pair<string> = Pair::<string> { first: "空", second: "海" };
+print(names.second);
+```
+
+左辺の `Pair<string>` は変数の型です。右辺の `Pair::<string> { … }` は二つの文字列を受け取ります。上の例は `海` を表示します。
+
+[generic_pairs.ceru](../../examples/generic_pairs.ceru) を `cerune emit-ir` で開くと、`instantiate type Pair<string>` の下に定義と各使用箇所のソース位置が並びます。同じ宣言から作った同じ型を複数のファイルで使っても、具体化は一度です。配列長を定数名で書いた場合も、値が同じなら同じ型になります。
+
+型の宣言には型引数を指定できます。長さも変えたいときは、例の `Pair<[i64; 2]>` のように配列を型引数にします。フィールドの既定値が呼び出す関数や、その関数が使う型も順に具体化します。
 
 ## 型検査と値の意味
 

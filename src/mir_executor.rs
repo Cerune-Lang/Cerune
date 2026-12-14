@@ -636,6 +636,12 @@ impl<'a, 'o> Executor<'a, 'o> {
                 };
                 let fault = |e: Fault| e.at(location, terminator.origin);
                 match &terminator.kind {
+                    T::Resolved { taken, target } => {
+                        if let Some(trace) = &mut self.state.trace {
+                            trace.mir_branch(frame.function, terminator.if_condition, *taken);
+                        }
+                        frame.block = *target;
+                    }
                     T::Jump(next) => frame.block = *next,
                     T::Branch {
                         condition,

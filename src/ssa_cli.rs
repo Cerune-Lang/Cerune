@@ -1,7 +1,4 @@
-use cerune_lang::mir::ssa::{
-    self,
-    fold::{self, Folded},
-};
+use cerune_lang::mir::ssa::{self, Optimized, Pass};
 use cerune_lang::modules::Compilation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -9,37 +6,47 @@ pub(crate) enum SsaMode {
     #[default]
     Off,
     Plain,
-    Fold,
+    Optimize(Pass),
 }
 impl SsaMode {
     pub fn new(ssa: bool, pass: Option<&str>) -> Result<Self, String> {
         match (ssa, pass) {
             (true, None) => Ok(Self::Plain),
             (false, None) => Ok(Self::Off),
-            (true, Some(fold::PASS)) => Ok(Self::Fold),
             (false, Some(_)) => Err("--pass requires --ssa".into()),
-            (_, Some(name)) => Err(format!("unknown SSA pass {name}; expected {}", fold::PASS)),
+            (true, Some(name)) => Pass::ALL
+                .into_iter()
+                .find(|p| p.name() == name)
+                .map(Self::Optimize)
+                .ok_or_else(|| {
+                    format!(
+                        "unknown SSA pass {name}; expected one of {}",
+                        Pass::ALL.map(Pass::name).join(", ")
+                    )
+                }),
         }
     }
     pub fn enabled(self) -> bool {
         self != Self::Off
     }
-    pub fn passes(self) -> Vec<&'static str> {
-        if self == Self::Fold {
-            vec![fold::PASS]
-        } else {
-            Vec::new()
+    pub fn pass(self) -> Option<Pass> {
+        match self {
+            Self::Optimize(p) => Some(p),
+            _ => None,
         }
+    }
+    pub fn passes(self) -> Vec<&'static str> {
+        self.pass().map(Pass::name).into_iter().collect()
     }
     pub fn select(
         self,
         program: ssa::Program,
         source: &Compilation,
     ) -> Result<ssa::Program, String> {
-        if self == Self::Fold {
-            Ok(fold::fold(&program)
+        if let Some(p) = self.pass() {
+            Ok(p.apply(&program)
                 .map_err(|e| source.render(&e.diagnostic()))?
-                .program)
+                .into_program())
         } else {
             Ok(program)
         }
@@ -78,29 +85,42 @@ pub fn parse_ssa_option(args: Vec<String>) -> Result<(Vec<String>, SsaMode), Str
     Ok((rest, SsaMode::new(ssa, pass.as_deref())?))
 }
 
-pub const FOLD_FILES: [&str; 3] = [
-    "program.folded.ssa.txt",
-    "program.folded.ssa-map.txt",
-    "program.fold.json",
-];
+pub fn files(pass: Pass) -> [&'static str; 3] {
+    match pass {
+        Pass::ConstFold => [
+            "program.folded.ssa.txt",
+            "program.folded.ssa-map.txt",
+            "program.fold.json",
+        ],
+        Pass::Sccp => [
+            "program.simplified.ssa.txt",
+            "program.simplified.ssa-map.txt",
+            "program.sccp.json",
+        ],
+        Pass::CopyElim => [
+            "program.coalesced.ssa.txt",
+            "program.coalesced.ssa-map.txt",
+            "program.copies.json",
+        ],
+    }
+}
 
 pub fn artifacts(
-    folded: &Folded,
+    optimized: &Optimized,
     source: &Compilation,
 ) -> Result<[(&'static str, String); 3], String> {
     let render = |e: cerune_lang::mir::Error| source.render(&e.diagnostic());
+    let [text, map, record] = files(optimized.pass());
+    let program = optimized.program();
     Ok([
         (
-            FOLD_FILES[0],
-            ssa::text::emit_folded(&folded.program).map_err(render)?,
+            text,
+            ssa::text::emit_optimized(program, optimized.pass()).map_err(render)?,
         ),
+        (map, ssa::mapping::emit(program).map_err(render)?),
         (
-            FOLD_FILES[1],
-            ssa::mapping::emit(&folded.program).map_err(render)?,
-        ),
-        (
-            FOLD_FILES[2],
-            serde_json::to_string_pretty(&folded.record()).map_err(|e| e.to_string())? + "\n",
+            record,
+            serde_json::to_string_pretty(&optimized.record()).map_err(|e| e.to_string())? + "\n",
         ),
     ])
 }

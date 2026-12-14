@@ -49,49 +49,13 @@ struct Analysis {
 }
 fn analyze(f: &mir::Function) -> Analysis {
     let n = f.blocks.len();
-    let mut reachable = BTreeSet::new();
-    let mut pending = vec![f.entry.0];
-    let mut predecessors = vec![BTreeSet::new(); n];
-    while let Some(id) = pending.pop() {
-        if reachable.insert(id) {
-            for next in f.blocks[id].terminator.kind.successors() {
-                predecessors[next.0].insert(id);
-                pending.push(next.0);
-            }
-        }
-    }
-    let mut dom = vec![reachable.clone(); n];
-    dom[f.entry.0] = BTreeSet::from([f.entry.0]);
-    loop {
-        let mut changed = false;
-        for &id in &reachable {
-            if id == f.entry.0 {
-                continue;
-            }
-            let mut next = reachable.clone();
-            for &pred in &predecessors[id] {
-                next.retain(|v| dom[pred].contains(v));
-            }
-            next.insert(id);
-            if dom[id] != next {
-                dom[id] = next;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    let mut parent = vec![None; n];
-    for &id in &reachable {
-        if id != f.entry.0 {
-            parent[id] = dom[id]
-                .iter()
-                .copied()
-                .filter(|p| *p != id)
-                .max_by_key(|p| dom[*p].len());
-        }
-    }
+    let dominators::Dominators {
+        order,
+        predecessors,
+        parent,
+    } = dominators::Dominators::compute(f.entry, n, |id| f.blocks[id].terminator.kind.successors());
+    // Preserve original MIR block order for value numbers and provenance.
+    let reachable: BTreeSet<usize> = order.into_iter().collect();
     let mut frontier = vec![BTreeSet::new(); n];
     for &id in &reachable {
         for &pred in &predecessors[id] {
@@ -207,7 +171,7 @@ fn scalar(
         Operand::Slot(_) => Err(mir::Error::new("SSA construction: expected scalar", origin)),
     }
 }
-fn function(source: &mir::Function) -> Result<Function, mir::Error> {
+pub(super) fn function(source: &mir::Function) -> Result<Function, mir::Error> {
     let analysis = analyze(source);
     let n = source.blocks.len();
     let mut mapping = vec![None; n];
@@ -311,6 +275,10 @@ fn function(source: &mir::Function) -> Result<Function, mir::Error> {
             })
         };
         let kind = match &t.kind {
+            T::Resolved { taken, target } => TerminatorKind::Resolved {
+                taken: *taken,
+                edge: edge(*target)?,
+            },
             T::Jump(target) => TerminatorKind::Jump(edge(*target)?),
             T::Branch {
                 condition,

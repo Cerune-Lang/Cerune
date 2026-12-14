@@ -1,6 +1,6 @@
 # 配列の同じ位置にある値を関数へ渡す
 
-[English](compute.en.md) · [ソース](../../examples/compute/cells.ceru) · [定数畳み込み](ssa-constant-folding.ja.md)
+[English](compute.en.md) · [ソース](../../examples/compute/cells.ceru) · [定数畳み込み](ssa-constant-folding.ja.md) · [整数と真偽値のコピー除去](ssa-copy-elimination.ja.md) · [合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md)
 
 色を混ぜる関数 `channel(left: u8, right: u8)` に、赤、緑、青、不透明度を順に渡してみます。足し算の前に両方を `u16` に広げると、255 同士を足しても桁あふれを防げます。
 
@@ -69,6 +69,8 @@ cerune compute examples/compute/cells.ceru --function heat --input examples/comp
 ## 元の式へ戻る
 
 `--observe` に新しいディレクトリを指定します。`compute.json` の `instructions` で `kernel.wgsl` の1始まりの行番号を引き、`program.ssa-map.txt` と `program.mir.txt` で変換をたどります。`sources.json` はソース本文を含むので、外部へ渡す前に確認してください。入力配列は記録に含めません。定数畳み込みでは元の SSA と変換後の SSA、根拠も保存します。
+
+`--ssa --pass ssa-copy-elim-v1` は整数と真偽値のコピーを省いた SSA から WGSL を生成します。`cpu` と `compare` では変換前後の CPU 計算を照合し、`copy_check` に一致数と最初の差を、`coalesced_cpu_ns` に変換後の実行時間を記録します。
 
 ## 計測例
 

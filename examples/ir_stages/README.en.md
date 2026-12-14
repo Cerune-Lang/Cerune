@@ -56,6 +56,8 @@ cargo run --quiet -- emit-mir examples/ir_stages/constant_candidates.ceru --ssa 
 
 [Constant folding](../../docs/design/ssa-constant-folding.en.md) replaces six operations, including the multiplication. The [overflow example](../runtime_failures/constant_overflow.ceru) prints 7 and stops at the original addition.
 
+Try [copy elimination](../../docs/design/ssa-copy-elimination.en.md) with `cerune run-mir examples/ir_stages/ssa_values.ceru --ssa --pass ssa-copy-elim-v1`. Removing 30 copies preserves the final pair of 20 and 10.
+
 ## Generate Native through SSA
 
 This example emits a Linux Object, links it with Clang, and executes it. On Windows, select `x86_64-pc-windows-msvc` and name the executable `target/ssa_values.exe` and omit `-lm` when linking. The output is the same four lines.

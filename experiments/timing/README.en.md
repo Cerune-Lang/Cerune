@@ -14,6 +14,8 @@ cerune run-mir experiments/timing/measure.ceru
 cerune run-mir experiments/timing/measure.ceru --ssa
 cerune run-mir experiments/timing/measure.ceru --ssa --pass ssa-const-fold-v1
 cerune run-vm experiments/timing/measure.ceru
+cerune emit-wat experiments/timing/measure.ceru -o target/measure.wat
+cargo run --release --locked --manifest-path experiments/wat_host/Cargo.toml --target-dir target/wat-host -- target/measure.wat --
 ```
 
 The first array gives elapsed nanoseconds per batch. The last three lines show minimum, mean and maximum nanoseconds per iteration. Equal readings produce `too fast to measure`. Increase the batch size in that case.
@@ -31,6 +33,19 @@ Windows x64, Ryzen 9 5950X, development build from `cargo build --release --lock
 | VM | 625.42 | 643.51 | 657.43 |
 
 For a reproducible check, run the [short example](../../examples/time/elapsed.ceru) with `--clock-samples-ns 0,19`. Use live readings for performance comparisons.
+
+## Swapping two values
+
+[copy_swaps.ceru](copy_swaps.ceru) checks both odd and even swap counts. See [how copy elimination works and the measured results](../../docs/design/ssa-copy-elimination.en.md).
+
+```sh
+cerune run-mir experiments/timing/copy_swaps.ceru --ssa
+cerune run-mir experiments/timing/copy_swaps.ceru --ssa --pass ssa-copy-elim-v1
+```
+
+## Timing a loop with a branch
+
+[packet_samples.ceru](packet_samples.ceru) counts samples in 10,000 packets. See [Conditional constant propagation and branch simplification](../../docs/design/ssa-sccp.en.md) for timing and memory use.
 
 ## Updating a two-dimensional array
 

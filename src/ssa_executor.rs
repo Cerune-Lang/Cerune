@@ -549,6 +549,18 @@ impl<'a, 'o> Executor<'a, 'o> {
                 };
                 let fault = |e: Fault| e.at(location, terminator.origin);
                 match &terminator.kind {
+                    T::Resolved { taken, edge } => {
+                        if let Some(trace) = &mut self.state.trace {
+                            trace.mir_branch(
+                                frame.data.original,
+                                frame.data.original.blocks[block.original_block.0]
+                                    .terminator
+                                    .if_condition,
+                                *taken,
+                            );
+                        }
+                        frame.block = frame.data.transfer(edge).map_err(fault)?;
+                    }
                     T::Jump(edge) => frame.block = frame.data.transfer(edge).map_err(fault)?,
                     T::Branch {
                         condition,

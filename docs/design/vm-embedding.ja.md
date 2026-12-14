@@ -22,7 +22,7 @@ for x in [1.0, 3.5] {
 
 | ホストで準備するもの | 関数を選ぶ API | 呼出し時に使うもの |
 | --- | --- | --- |
-| `Arc<ir::Program>` | `resolve_ir_function` | `IrRoute::Hir`、`Mir`、`Ssa`、`SsaConstFoldV1` から選んだ実行器 |
+| `Arc<ir::Program>` | `resolve_ir_function` | `IrRoute::Hir`、`Mir`、`Ssa`、`SsaConstFoldV1`、`SsaCopyElimV1` から選んだ実行器 |
 | `Arc<BytecodeProgram>` | `resolve_function` | VM |
 
 関数名はコンパイル後の名前を完全一致で指定します。同名候補が複数ある場合、引数が `f64` 以外の場合、戻り値が `f64` または `void` 以外の場合は準備時に理由を返します。IR からはソースに本体のある関数を選べます。公開する関数を選ぶのはホストです。

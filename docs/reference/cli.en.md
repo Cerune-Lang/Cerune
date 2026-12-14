@@ -35,7 +35,7 @@ Run commands accept `--process-config <JSON file>` to explicitly register Window
 
 ## Replay clock readings
 
-`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` returns 0 and then 19 ns. This also works with `run-ir`, `run-mir` (including SSA) and `run-vm`. The default is a live clock.
+`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` returns 0 and then 19 ns. This also works with `run-ir`, `run-mir` (including SSA), `run-vm` and the [WAT host](../../experiments/wat_host/README.en.md). The default is a live clock.
 
 Supply 1 to 10,000 nondecreasing decimal `u64` readings starting at zero. Reading past the last value stops at the call site with `clock-samples-exhausted`. [Live timing example](../../experiments/timing/README.en.md)
 
@@ -129,11 +129,17 @@ cerune emit-bytecode <file> [-o <output.cebc>]
 
 ### Parallel computation
 
-Commands that accept `--ssa` also accept `--ssa --pass ssa-const-fold-v1` to [fold constants](../design/ssa-constant-folding.en.md). The following commands select a function from SSA. [Column inputs, supported operations and GPU comparisons](../design/compute.en.md)
+Use `--ssa --pass <name>` to select one transformation. Plain `--ssa` keeps the original SSA.
+
+- `ssa-const-fold-v1` [Local constant folding](../design/ssa-constant-folding.en.md)
+- `ssa-copy-elim-v1` [Integer and boolean copy elimination](../design/ssa-copy-elimination.en.md)
+- `ssa-sccp-v1` [Conditional constant propagation and branch simplification](../design/ssa-sccp.en.md)
+
+The following commands select a function from SSA. [Column inputs and GPU comparisons](../design/compute.en.md)
 
 ```text
-cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass ssa-const-fold-v1]
-cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass ssa-const-fold-v1] [--observe <new-directory>]
+cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]
+cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
 ```
 
 ## Native release

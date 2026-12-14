@@ -56,6 +56,8 @@ cargo run --quiet -- emit-mir examples/ir_stages/constant_candidates.ceru --ssa 
 
 [定数畳み込み](../../docs/design/ssa-constant-folding.ja.md) を指定すると、乗算を含む6件の演算が定数になります。[桁あふれの例](../runtime_failures/constant_overflow.ceru)は7を出力した後に元の加算位置で停止します。
 
+[コピー除去](../../docs/design/ssa-copy-elimination.ja.md)も試せます。`cerune run-mir examples/ir_stages/ssa_values.ceru --ssa --pass ssa-copy-elim-v1` では、30 件のコピーを省いてもループ後の 2 つの値は `20` と `10` です。
+
 ## SSA経由でNativeを生成する
 
 次はLinux向けObjectを生成し、Clangでリンクして実行する例です。Windowsではtargetを`x86_64-pc-windows-msvc`に変え、実行ファイルを`target/ssa_values.exe`にし、リンク時の`-lm`は外します。出力は同じ4行です。

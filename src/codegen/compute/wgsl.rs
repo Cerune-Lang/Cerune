@@ -113,7 +113,7 @@ fn compute_main(@builtin(global_invocation_id) gid: vec3<u32>) {{
         let term = &block.terminator;
         out.mark(block, term.original_instruction, term.origin);
         match &term.kind {
-            T::Jump(e) => out.edge(f, e),
+            T::Jump(e) | T::Resolved { edge: e, .. } => out.edge(f, e),
             T::Branch {
                 condition,
                 then_edge,

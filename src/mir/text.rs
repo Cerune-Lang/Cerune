@@ -10,6 +10,10 @@ pub fn emit_folded(p: &Program) -> String {
     render(p, "ssa-const-fold-v1")
 }
 
+pub fn emit_optimized(p: &Program, pass: ssa::Pass) -> String {
+    render(p, pass.name())
+}
+
 fn render(p: &Program, optimization: &str) -> String {
     let mut out = format!(
         "; Cerune MIR v0.1\n; non-SSA; {optimization}; checked operations stop on failure\n; copy/load stores a value representation, never an implicit ownership copy\n",
@@ -118,6 +122,9 @@ fn function(out: &mut String, f: &Function) {
         }
         let t = &b.terminator;
         let text = match &t.kind {
+            TerminatorKind::Resolved { taken, target } => {
+                format!("resolved {taken} -> bb{}", target.0)
+            }
             TerminatorKind::Jump(b) => format!("jump bb{}", b.0),
             TerminatorKind::Branch {
                 condition,

@@ -14,6 +14,8 @@ cerune run-mir experiments/timing/measure.ceru
 cerune run-mir experiments/timing/measure.ceru --ssa
 cerune run-mir experiments/timing/measure.ceru --ssa --pass ssa-const-fold-v1
 cerune run-vm experiments/timing/measure.ceru
+cerune emit-wat experiments/timing/measure.ceru -o target/measure.wat
+cargo run --release --locked --manifest-path experiments/wat_host/Cargo.toml --target-dir target/wat-host -- target/measure.wat --
 ```
 
 出力の最初の配列は各回の所要時間（ns）です。続く 3 行は 1 反復あたりの最小・平均・最大です。同じ時刻を続けて読んだ回があれば、測定単位を増やす目安として `too fast to measure` を表示します。
@@ -31,6 +33,19 @@ Windows x64、Ryzen 9 5950X、開発版を `cargo build --release --locked --fea
 | VM | 625.42 | 643.51 | 657.43 |
 
 経路ごとの計算結果を検証するには、[短い例](../../examples/time/elapsed.ceru)に `--clock-samples-ns 0,19` を渡します。再生値は動作確認用です。速さの比較には実時計を使ってください。
+
+## 変数を交換する例
+
+[copy_swaps.ceru](copy_swaps.ceru) は、交換の回数が奇数と偶数のときに値がどう並ぶか確認します。[コピー除去の仕組みと実測](../../docs/design/ssa-copy-elimination.ja.md)も参照してください。
+
+```sh
+cerune run-mir experiments/timing/copy_swaps.ceru --ssa
+cerune run-mir experiments/timing/copy_swaps.ceru --ssa --pass ssa-copy-elim-v1
+```
+
+## 分岐を含む例
+
+[packet_samples.ceru](packet_samples.ceru) は 1 万パケットの標本数を数えます。[合流点を通る定数伝播と分岐の簡約](../../docs/design/ssa-sccp.ja.md)で計測手順とメモリ使用量を確認できます。
 
 ## 二次元配列の書き換え
 
