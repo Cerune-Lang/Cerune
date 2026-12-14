@@ -365,6 +365,9 @@ impl Network {
             Operation::Receive | Operation::ReceiveExact => self
                 .targets
                 .get(name)
+                // A worker owns this connection until collection. Reject before
+                // consulting the TLS buffer or charging the caller for a read.
+                .filter(|t| t.leased.upgrade().is_none())
                 .and_then(|t| t.receive_capacity(operation, count).ok())
                 .unwrap_or(0),
             _ => 0,

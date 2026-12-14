@@ -64,7 +64,7 @@ cargo run --locked --features tls -- run examples/network/tls.ceru --tcp-config 
 | `send`, `receive`, `receive_exact` | Use [the TCP calls](tcp-client.en.md). Limits apply to application bytes per operation. Sent counts cover blocks flushed to the socket. Use a reply to establish how much the peer processed. |
 | The peer closes after six of seven bytes | With TLS close notification, expect `Ok` and `eof=true`. An abrupt end returns `Transport` and `eof=false`. Both preserve the six verified bytes. |
 | `disconnect` | Send a TLS close notification and release the connection. After an I/O failure or timeout, open a new connection explicitly. |
-| [Asynchronous transfers](async-io.en.md) | A worker holds the connection exclusively, including buffered plaintext. Cancelling an in-flight transfer discards the interrupted session. Collect the result using its ticket and decide whether to retry. Connection setup, disconnect and GET are synchronous. |
+| [Asynchronous transfers](async-io.en.md) | The task holds the connection and buffered plaintext from submission through collection. A synchronous read on that connection returns `PermissionDenied` before reserving space for the requested bytes. Cancelling an in-flight transfer discards the interrupted session. Collect the result using its ticket and decide whether to retry. Connection setup, disconnect and GET are synchronous. |
 
 ## Interpret an HTTPS response
 

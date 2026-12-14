@@ -71,6 +71,37 @@ fn config_uses_named_socket_addresses_and_explicit_limits() {
 }
 
 #[test]
+fn a_held_connection_rejects_reads_before_reserving_their_result() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut net = Network::new(vec![endpoint(&listener)]).unwrap();
+    let connected = net.execute("echo", Request::Connect, origin(1));
+    assert_eq!(connected.report.failure, None);
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.write_all(b"ok").unwrap();
+
+    let (work, _, lease) = net
+        .prepare_task("echo", task::Data::ReceiveExact(1), origin(2))
+        .unwrap();
+    // The caller owns the lease before the worker starts and until collection.
+    // Neither a heap limit nor worker scheduling should hide PermissionDenied.
+    for (operation, request) in [
+        (Operation::Receive, Request::Receive(8)),
+        (Operation::ReceiveExact, Request::ReceiveExact(8)),
+    ] {
+        assert_eq!(net.result_capacity("echo", operation, 8), 0);
+        let read = net.execute("echo", request, origin(3));
+        assert_eq!(read.report.failure, Some(Failure::PermissionDenied));
+        assert_eq!(read.report.transferred, 0);
+        assert!(read.bytes.is_empty());
+    }
+    drop(work);
+    drop(lease);
+    assert_eq!(net.result_capacity("echo", Operation::ReceiveExact, 8), 8);
+    let read = net.execute("echo", Request::ReceiveExact(2), origin(4));
+    assert_eq!(read.bytes, b"ok");
+}
+
+#[test]
 fn split_binary_reply_eof_and_reconnect() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let mut net = Network::new(vec![endpoint(&listener)]).unwrap();

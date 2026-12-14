@@ -559,6 +559,60 @@ fn a_task_can_be_cancelled_and_collected_without_reusing_the_session() {
 }
 
 #[test]
+fn concurrent_reads_are_denied_even_when_the_requested_array_would_exceed_the_heap_limit() {
+    let fixture = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("busy.ceru");
+    fs::write(
+        &source,
+        r#"import "std:net::tcp" as tcp;
+import "std:net::tcp::task" as jobs;
+print(tcp::connect_tls("monitor").status);
+ticket: = jobs::receive_exact("monitor", 1u64);
+print(ticket.state);
+print(tcp::receive_exact("monitor", 1048576u64).status);
+print(tcp::receive("monitor", 8192u64).status);
+print(7);"#,
+    )
+    .unwrap();
+    for (route, flags) in [
+        ("run", &[][..]),
+        ("run-mir", &[]),
+        ("run-mir", &["--ssa"]),
+        ("run-vm", &[]),
+    ] {
+        for traced in [false, true] {
+            let (out, rows) = fixture.exchange(
+                cli(route, flags, &source).args(["--array-heap-limit", "1024"]),
+                traced,
+                |c| c["tls"][0]["receive_bytes"] = json!(1_048_576),
+                |mut stream| {
+                    // Teardown cancels the outstanding one-byte receive.
+                    assert!(stream.read(&mut [0; 1]).is_err());
+                },
+            );
+            assert_eq!(
+                out,
+                "Ok{}\nPending{}\nPermissionDenied{}\nPermissionDenied{}\n7\n"
+            );
+            if traced {
+                let denied: Vec<_> = rows
+                    .iter()
+                    .filter(|row| row["status"] == "PermissionDenied")
+                    .map(|row| {
+                        (
+                            row["requested"].as_u64().unwrap(),
+                            row["transferred"].as_u64().unwrap(),
+                        )
+                    })
+                    .collect();
+                assert_eq!(denied, [(1_048_576, 0), (8192, 0)]);
+            }
+        }
+    }
+}
+
+#[test]
 fn deadline_covers_handshake_even_if_the_peer_never_speaks_tls() {
     let fixture = Fixture::new();
     let (out, rows) = fixture.exchange(
