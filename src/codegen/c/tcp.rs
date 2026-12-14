@@ -1,22 +1,9 @@
 use super::{
     Target,
-    ir::{Module, Origin, Type},
+    ir::{Module, Type},
 };
 use std::fmt::Write;
 
-pub(super) fn site(origin: Origin, out: &mut String) {
-    write!(
-        out,
-        "&(const cerune_tcp_site){{{{{}ULL,{}ULL,{}ULL,{}ULL}}, ",
-        origin.node_id.0,
-        origin.span.source_id().index(),
-        origin.span.start(),
-        origin.span.end()
-    )
-    .unwrap();
-    super::failure::literal(origin, out);
-    out.push('}');
-}
 pub(super) fn support(m: &Module, types: &[usize], with_trace: bool) -> String {
     let (target, guard) = match m.process_target.expect("TCP requires a target") {
         Target::X86_64PcWindowsMsvc => (1, "!defined(_WIN32) || !defined(_M_X64)"),
@@ -47,7 +34,7 @@ pub(super) fn support(m: &Module, types: &[usize], with_trace: bool) -> String {
             unreachable!()
         };
         let variants = m.definition(tag).variants.as_ref().unwrap();
-        writeln!(out,"static {result} cerune_tcp_run_{id}(uint64_t op, cerune_string name, uint64_t count, cerune_dynamic_array send, const cerune_tcp_site *site, const char *allocation_site) {{").unwrap();
+        writeln!(out,"static {result} cerune_tcp_run_{id}(uint64_t op, cerune_string name, uint64_t count, cerune_dynamic_array send, const cerune_host_site *site, const char *allocation_site) {{").unwrap();
         writeln!(
             out,
             "    {result} result = {{0}};\n    cerune_tcp_result_v1 r = {{0}};"

@@ -1,19 +1,9 @@
 use super::{
     Target,
-    ir::{FailureOrigin, Instruction, Module},
+    ir::{Instruction, Module},
     process::{data, field},
 };
 use std::{collections::BTreeSet, fmt::Write};
-
-pub(super) fn site_name(o: FailureOrigin) -> String {
-    format!(
-        "cerune_tcp_site_{}_{}_{}_{}",
-        o.span.source_id().index(),
-        o.node.0,
-        o.span.start(),
-        o.span.end()
-    )
-}
 
 pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
     if !m.has_tcp {
@@ -48,55 +38,15 @@ pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
             word,
         );
     }
-    let mut types = BTreeSet::new();
-    let mut sites = BTreeSet::new();
-    for i in m
+    let types: BTreeSet<_> = m
         .instructions
         .iter()
         .chain(m.functions.iter().flat_map(|f| &f.instructions))
-    {
-        let origin = match i {
-            Instruction::Tcp {
-                outcome_type,
-                origin,
-                ..
-            } => {
-                types.insert(*outcome_type);
-                *origin
-            }
-            Instruction::Call {
-                function_id,
-                origin,
-                ..
-            } if m.source_functions[*function_id] => *origin,
-            _ => continue,
-        };
-        let site = site_name(origin);
-        if sites.insert(site.clone()) {
-            let span = origin.span;
-            write!(
-                out,
-                "section \"{}\" data ${site} = align 8 {{ l {}, l {}, l {}, l {}",
-                target.read_only_section(),
-                origin.node.0,
-                span.source_id().index(),
-                span.start(),
-                span.end()
-            )
-            .unwrap();
-            let text = format!(
-                " node={}{} bytes={}..{}\n",
-                origin.node.0,
-                span.source_id().record_field(),
-                span.start(),
-                span.end()
-            );
-            for byte in text.bytes().chain([0]) {
-                write!(out, ", b {byte}").unwrap();
-            }
-            out.push_str(" }\n");
-        }
-    }
+        .filter_map(|i| match i {
+            Instruction::Tcp { outcome_type, .. } => Some(*outcome_type),
+            _ => None,
+        })
+        .collect();
     for id in types {
         outcome(m, id, out);
     }

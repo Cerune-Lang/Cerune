@@ -1,6 +1,7 @@
 mod arguments;
 mod array;
 mod call;
+mod caller;
 mod conversion;
 mod database;
 mod emit;
@@ -137,6 +138,14 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
+    if options.target.is_none()
+        && let Some(span) = program.first_clock_span()
+    {
+        return Err(Diagnostic::new(
+            "LLVM monotonic clock requires an explicit --target and emit-clock-runtime",
+            span,
+        ));
+    }
     let tcp = crate::codegen::support::first_tcp(program);
     if options.target.is_none()
         && let Some((operation, span)) = tcp
@@ -224,7 +233,7 @@ fn emit_configured(
             span,
         ));
     }
-    crate::codegen::support::reject_executor_calls(program, "LLVM")?;
+    crate::codegen::support::reject_tasks_and_ffi(program, "LLVM")?;
     let mut module = lower(program);
     if target.is_none()
         && let Some(span) = failure::first_failure_span(&module)

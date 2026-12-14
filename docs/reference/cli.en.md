@@ -37,6 +37,8 @@ Run commands accept `--process-config <JSON file>` to explicitly register Window
 
 `cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` returns 0 and then 19 ns. This also works with `run-ir`, `run-mir` (including SSA), `run-vm` and the [WAT host](../../experiments/wat_host/README.en.md). The default is a live clock.
 
+Use `program --cerune-runtime-v1 --clock-samples-ns 0,19 --` for a compiled program. Arguments after `--` reach the program. For LLVM, QBE, ASM and Object programs that read the clock, link the C11 file from `cerune emit-clock-runtime`. Pass `--with-trace` to this command too when instrumenting a program. The file then supplies both the clock and tracing. [Build and run](../../experiments/timing/README.en.md)
+
 Supply 1 to 10,000 nondecreasing decimal `u64` readings starting at zero. Reading past the last value stops at the call site with `clock-samples-exhausted`. [Live timing example](../../experiments/timing/README.en.md)
 
 ## Commands
@@ -115,6 +117,7 @@ cerune release native <build-directory> -o <new-directory>
 cerune emit-sources <file> [-o <sources.json>]
 cerune emit-ir <file> [-o <output.ceir>]
 cerune emit-c <file> [--with-trace] [--target <triple>] [-o <output.c>]
+cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-o <output.ll>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
@@ -368,6 +371,7 @@ Lower completed IR into unoptimized, non-SSA MIR, validate it, then emit observa
 ```text
 cerune emit-c <file> [--with-trace] [-o <output.c>]
 cerune emit-llvm <file> --target <triple> [--with-trace] [-o <output.ll>]
+cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]

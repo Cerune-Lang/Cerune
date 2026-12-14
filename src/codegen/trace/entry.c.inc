@@ -44,6 +44,13 @@ static int cerune_trace_configure(int *argc, cerune_trace_char **argv) {
             ++i;
             continue;
         }
+#ifdef CERUNE_CLOCK_TRACE
+        if (!cerune_trace_cmp(argv[i], CERUNE_TRACE_TEXT("--clock-samples-ns"))) {
+            if (i + 1 >= *argc || !cerune_clock_replay(argv[i+1])) return 0;
+            i += 2;
+            continue;
+        }
+#endif
         int option = cerune_trace_option(argv[i]);
         if (i + 1 >= *argc || !argv[i+1][0] || (argv[i+1][0] == '-' && argv[i+1][1] == '-')) return 0;
         if (option == 0) {

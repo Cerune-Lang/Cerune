@@ -8,7 +8,7 @@
 
 | Item | Initial contract |
 | --- | --- |
-| Input | Build directory with schema `cerune-native-build-v1` through `cerune-native-build-v5` and status `success` |
+| Input | Build directory with schema `cerune-native-build-v1` through `cerune-native-build-v6` and status `success` |
 | Output | New directory with an existing parent. Reject existing destinations and output inside the input |
 | Target, limits, SSA | Preserve build choices; release has no options to change them |
 | Runtime | Require the target system runtime; no system libraries, SDKs or compilers bundled; preserve the selected subprocess and SQLite static archives as link inputs |
@@ -18,12 +18,14 @@
 
 The distribution format is a directory. External archive tools may package it, preserving contents and Linux execute permissions after extraction. This command is separate from GitHub releases of the Cerune compiler.
 
+For v6, packaging checks the size and SHA-256 of `clock-runtime.c`, the external symbols and the records in `manifest.json`, `runtime.json` and `link-plan.json`. Replay the [timing example](../../examples/time/elapsed.ceru) with `program --cerune-runtime-v1 --clock-samples-ns 0,19 --`.
+
 ## Contents
 
 | Path | Contents |
 | --- | --- |
 | `build/` | Every prescribed build file, byte-for-byte: executable, baseline HIR/MIR, selected SSA/LIR, typed instructions/Object, origins and link records |
-| `release.json` | Schema `cerune-native-release-v1` (v2 for subprocesses alone, v3 for SQLite, v4 for TCP, v5 for SQLite with TCP), status, target, relative entry path, source inclusion, per-file sizes and SHA-256; written last |
+| `release.json` | Schema `cerune-native-release-v1` (v2 for subprocesses alone, v3 for SQLite, v4 for TCP, v5 for SQLite with TCP, v6 whenever the clock is linked), status, target, relative entry path, source inclusion, per-file sizes and SHA-256; written last |
 | `runtime-requirements.json` | Direct runtime requirements inspected without executing the binary, plus file, subprocess and SQLite connection requirements inherited from build |
 | `SHA256SUMS` | SHA-256 of all payload files and release.json, excluding itself |
 | `README.md`, `README.en.md` | Target, invocation, dependency conditions, observation records and checksum meaning |

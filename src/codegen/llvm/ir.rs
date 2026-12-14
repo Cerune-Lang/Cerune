@@ -15,6 +15,7 @@ pub struct Module {
     pub database_element_widths: std::collections::BTreeMap<usize, u64>,
     pub call_limit: Option<std::num::NonZeroU32>,
     pub has_tcp: bool,
+    pub has_clock: bool,
     pub source_functions: Vec<bool>,
     pub argument_limits: crate::runtime::arguments::Limits,
     pub array_heap_limit: Option<u64>,
@@ -177,6 +178,9 @@ pub enum Instruction {
         dest: Temp,
         value: Operand,
         index: Operand,
+    },
+    MonotonicNs {
+        dest: Temp,
     },
     ArgumentCount {
         dest: Temp,
