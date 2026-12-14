@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {selectArchive, validatePlan, smoke, hosts} = require('./compiler-archive-smoke.cjs');
+const {selectArchive, validatePlan, smoke, hosts, glibcReport} = require('./compiler-archive-smoke.cjs');
 function plan() {
     const p = {releases: [{app_name: 'cerune-lang', app_version: '0.1.0', artifacts: []}], artifacts: {},
         ci: {github: {pr_run_mode: 'upload', artifacts_matrix: {include: []}}}};
@@ -65,4 +65,28 @@ for (const kind of ['missing', 'checksum']) test(`record ${kind} failure without
 test('refuse another CPU or OS before creating output', () => {
     const target = Object.keys(hosts).find(key => hosts[key][0] !== process.platform);
     assert.throws(() => smoke(plan(), target, '.', 'must-not-create'), /OS and CPU/);
+});
+
+test('report required glibc versions separately from the runner', () => {
+    const versions = [
+        "Version definition section '.gnu.version_d' contains 1 entry:",
+        '  Name: GLIBC_9.99',
+        '',
+        "Version needs section '.gnu.version_r' contains 2 entries:",
+        '  000000: Version: 1  File: libm.so.6  Cnt: 2',
+        '  0x0010:   Name: GLIBC_2.9  Flags: none  Version: 2',
+        '  0x0020:   Name: GLIBC_2.34  Flags: none  Version: 3',
+        '  0x0030: Version: 1  File: libc.so.6  Cnt: 3',
+        '  0x0040:   Name: GLIBC_2.34  Flags: none  Version: 4',
+        '  0x0050:   Name: GLIBC_2.3.4  Flags: none  Version: 5',
+        '  0x0060:   Name: GLIBC_ABI_DT_RELR  Flags: none  Version: 6',
+    ].join('\n');
+    assert.deepEqual(glibcReport(versions, 'glibc 2.31\n'), {
+        host: 'glibc 2.31',
+        required: ['GLIBC_2.3.4', 'GLIBC_2.9', 'GLIBC_2.34', 'GLIBC_ABI_DT_RELR'],
+        highest_numeric: 'GLIBC_2.34',
+    });
+    assert.throws(() => glibcReport('', 'glibc 2.39'), /version needs/);
+    assert.throws(() => glibcReport('Version needs section x\nName: GCC_3.0', 'glibc 2.39'), /numeric/);
+    assert.throws(() => glibcReport(versions, 'unknown'));
 });
