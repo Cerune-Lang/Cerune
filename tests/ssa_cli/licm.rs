@@ -25,6 +25,60 @@ print(masked(9,305419896u32,255u32));
 "#;
 
 #[test]
+fn heap_use_elsewhere_leaves_the_numeric_function_and_its_origins_intact() {
+    let plain = compile_to_ir(PIXELS).unwrap();
+    let mixed = compile_to_ir(&format!(r#"{PIXELS}print(concat("a","b"));"#)).unwrap();
+    assert_eq!(mixed.function_definitions[0], plain.function_definitions[0]);
+    let ssa = ssa::construct(&mir::lower(&mixed).unwrap()).unwrap();
+    let out = hoist(&ssa).unwrap();
+    out.verify(&ssa).unwrap();
+    let evidence = out.record();
+    let moves = evidence["functions"][0]["moves"].as_array().unwrap();
+    assert!(moves.iter().any(|m| {
+        let origin = &m["origin"];
+        let start = origin["start"].as_u64().unwrap() as usize;
+        let end = origin["end"].as_u64().unwrap() as usize;
+        PIXELS[start..end].contains("channel & mask")
+    }));
+    assert_eq!(ssa_executor::run(&out.program).unwrap(), "0\n232\nab\n");
+}
+
+#[test]
+fn scalar_calls_keep_short_circuit_order_and_release_owned_intermediates() {
+    check_pass_traces(
+        PASS,
+        &[
+            (
+                r#"import "std:env" as env;
+        fn check(i:i64)->bool { return i == 0 || (12 / i) > 1; }
+        print(check(0)); print(check(4)); print(check(12));"#,
+                true,
+                "true\ntrue\nfalse\n",
+            ),
+            (
+                r#"import "std:env" as env;
+        fn check(i:i64)->bool { return i != 0 || (12 / i) > 1; }
+        print(check(4)); print(check(0));"#,
+                false,
+                "true\n",
+            ),
+        ],
+    );
+    let mut ir = compile_to_ir(
+        r#"
+        fn discard(text:string)->void {}
+        fn matches()->bool {return concat("a","b") == "ab";}
+        discard(concat("c","d"));
+        print(matches());print(matches());
+    "#,
+    )
+    .unwrap();
+    ir.string_heap_limit = 2;
+    let ssa = ssa::construct(&mir::lower(&ir).unwrap()).unwrap();
+    assert_eq!(ssa_executor::run(&ssa).unwrap(), "true\ntrue\n");
+}
+
+#[test]
 fn hoisted_operands_precede_their_users_and_replay_rejects_edits() {
     let p = ssa::construct(&mir::lower(&compile_to_ir(PIXELS).unwrap()).unwrap()).unwrap();
     let before = ssa::text::emit(&p).unwrap();
