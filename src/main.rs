@@ -1014,7 +1014,7 @@ fn print_help() {
            cerune install <new-directory> [--without-gui] [--without-process-runtime]\n\
          Parallel computation:\n\
            cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]\n\
-           cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]\n\
+           cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]\n\
          Source and projects:\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\
