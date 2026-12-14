@@ -403,7 +403,7 @@ mod generic_cases;
 #[test]
 fn generic_functions_preserve_values_across_optimized_c() {
     let Some(native) = NativeC::new() else { return };
-    for &(source, expected) in generic_cases::CASES {
+    for &(source, expected) in generic_cases::all() {
         assert_eq!(run_vm(source).unwrap(), expected);
         native.matches_vm(source);
     }

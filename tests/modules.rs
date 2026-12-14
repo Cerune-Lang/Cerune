@@ -933,6 +933,66 @@ fn invalid_imported_generic_calls_preserve_diagnostics_and_artifacts() {
 }
 
 #[test]
+fn imported_constraints_report_both_the_call_and_declaration() {
+    let w = Workspace::new();
+    w.put("lib.ceru", "pub fn mask<T: Integer>(x:T)->T{return x;}");
+    let entry = w.put(
+        "main.ceru",
+        r#"import "lib.ceru" as lib; print(lib::mask(false));"#,
+    );
+    let compilation = modules::load(&entry).unwrap();
+    let error = compilation.to_ir().unwrap_err();
+    assert_eq!(
+        compilation.sources.slice(error.primary_span().unwrap()),
+        Some("false")
+    );
+    assert!(
+        error.message().contains("T requires Integer, found bool"),
+        "{error:?}"
+    );
+    assert!(
+        error
+            .message()
+            .contains("constraint at source=2 bytes=15..22"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn inferred_imported_calls_keep_the_argument_in_the_callers_file() {
+    let w = Workspace::new();
+    w.put(
+        "lib.ceru",
+        "pub fn first<T,const N:i64>(x:[T;N])->T{return x[0];}",
+    );
+    let entry = w.put(
+        "main.ceru",
+        r#"import "lib.ceru" as lib;
+        data: [u8;2]=[5,8];
+        print(lib::first(data));
+        print(lib::first::<u8,2>(data));"#,
+    );
+    let compilation = modules::load(&entry).unwrap();
+    let ir = compilation.to_ir().unwrap();
+    assert_eq!(
+        run_bytecode(&bytecode::lower(&ir).unwrap()).unwrap(),
+        "5\n5\n"
+    );
+    let origin = ir
+        .function_definitions
+        .iter()
+        .find_map(|f| f.generic_origin.as_ref())
+        .unwrap();
+    assert_eq!(origin.calls.len(), 2);
+    let call = origin.calls.iter().find(|c| c.inferred).unwrap();
+    assert_ne!(origin.definition.source_id(), call.span.source_id());
+    assert_eq!(call.argument_spans.len(), 2);
+    for s in &call.argument_spans {
+        assert_eq!(compilation.sources.slice(*s), Some("data"));
+    }
+}
+
+#[test]
 fn distinct_module_types_do_not_share_generic_instances() {
     let w = Workspace::new();
     w.put("one.ceru", "pub type Item { value:i64 }");

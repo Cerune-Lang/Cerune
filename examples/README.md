@@ -219,6 +219,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [for_sum.ceru](for_sum.ceru) | `for`と開始文の再代入 |
 | [generic_functions.ceru](generic_functions.ceru) | 型・長さを指定して集計・コピーを共用。文字列・u64・構造体・直和型 |
 | [generic_pairs.ceru](generic_pairs.ceru) | 文字列の組の入れ替え、配列の組をコピーした後の更新 |
+| [generic_inference.ceru](generic_inference.ceru) | 型と配列長を引数から求め、明示指定した呼出しと比べる |
+| [generic_constraints.ceru](generic_constraints.ceru) | 整数の下位ビット、小数の半分、値を指定範囲に収める関数 |
 | [generic_evaluation_order.ceru](generic_evaluation_order.ceru) | ジェネリック関数の転送、引数の評価順、短絡 |
 | [functions.ceru](functions.ceru) | 型付き関数、parameter、戻り値、`void`関数 |
 
@@ -296,6 +298,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `string_byte_length.ceru` | `0, 9, 3, 2, 3, 4, 7, 3, 9, left, right, 9, false, false, 6, 10`に各LF。`left`・`right`は一回ずつ、`skipped`は出ない。`byte_len`でUTF-8長・コピー・関数・配列・既定値を確認 |
 | `generic_functions.ceru` | 合計`6 → 9223372036854775809 → 4`、元の文字列と更新後のコピー、構造体・直和型の値 |
 | `generic_pairs.ceru` | `海 → 空 → 3 → 5 → 9` |
+| `generic_inference.ceru` | `空 → 3 → 3 → 255` |
+| `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
 | `generic_evaluation_order.ceru` | `評価順 → 配列 → 添字 → 2 → 末尾 → false → true`。「呼ばれない」は出ない |
 | `constant_array_lengths.ceru` | 寸法`2 → 3`、行の合計`6 → 15`。コピー変更後も元は`6`、コピーは`99`。続いてu64の境界値、文字列のバイト数と内容 |
 | `array_iteration.ceru` | 正数の合計`15`、検索結果の添字`2`と`未登録`。元を変更しても走査は`1 → 2 → 3`、元の二番目は`99` |

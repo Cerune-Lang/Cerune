@@ -6,7 +6,7 @@ use crate::ast::{
     FunctionDefinition, Item, IterationBinding, Parameter, Program, ReturnTypeRef, Stmt, StmtKind,
     Type, TypeDefinition, TypeRef, TypeRefKind, TypeSpec, UnaryOp,
 };
-use crate::ast::{GenericArgument, GenericCall, GenericParameter};
+use crate::ast::{GenericArgument, GenericCall, GenericParameter, TypeConstraint};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 use crate::source::{ConversionSyntax, SourceId, Span};
@@ -589,7 +589,32 @@ impl Parser {
                     ));
                 }
             }
-            parameters.push(GenericParameter { name, span, length });
+            let constraint = if !length && matches!(self.peek().kind, TokenKind::Colon) {
+                self.advance();
+                let (text, at) = self.expect_identifier()?;
+                let kind = match text.as_str() {
+                    "Integer" => TypeConstraint::Integer,
+                    "Float" => TypeConstraint::Float,
+                    "Number" => TypeConstraint::Number,
+                    _ => {
+                        return Err(Diagnostic::new(
+                            format!(
+                                "unknown type constraint {text}, expected Integer, Float or Number"
+                            ),
+                            at,
+                        ));
+                    }
+                };
+                Some((kind, at))
+            } else {
+                None
+            };
+            parameters.push(GenericParameter {
+                name,
+                span,
+                length,
+                constraint,
+            });
             if !matches!(self.peek().kind, TokenKind::Comma) {
                 break;
             }
