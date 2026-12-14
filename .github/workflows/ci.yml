@@ -1042,7 +1042,8 @@ jobs:
           if-no-files-found: error
 
   ci-gate:
-    if: always()
+    # Keep the required PR check even if a prerequisite was cancelled.
+    if: ${{ !cancelled() || github.event_name == 'pull_request' }}
     needs:
       - rust
       - linux-backends

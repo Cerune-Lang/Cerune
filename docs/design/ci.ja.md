@@ -54,6 +54,8 @@ node scripts/ci-timing.cjs BEFORE_ID AFTER_ID
 
 通常 CI は PR 番号ごと、または `master` のブランチ名ごとに最新の実行を優先します。たとえば、PR 2 本を続けて統合した場合、2 本目の統合後に両方の変更をまとめて検査します。途中で取り消された実行は未検証として扱います。配布物の作成と正式タグの検査は専用の Release が担当します。比較にはジョブ名が一致する実行を使い、同時に動いた他のワークフローも記録してください。
 
+[旧版の CI](https://github.com/Cerune-Lang/Cerune/actions/runs/49382363391) では、試験が取り消された後も集計用の実行機を待ち、次の `master` が開始待ちになりました。[GitHub は取消時にもジョブの条件を評価します](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation)。そこで `master` の実行を取り消すときは `ci-gate` も止めます。通常のテスト失敗では集計を続けます。PR は常に集計の対象で、前提の検査に失敗・取消・スキップが一つでもあれば合格になりません。
+
 ## 依存物を再利用する
 
 Linux、Windows、macOS の各テストで [rust-cache](https://github.com/Swatinem/rust-cache) を使います。保存するのは `master` の Linux・Windows の `core` と macOS のジョブです。ほかのジョブと PR は読み込む側です。Cerune 本体は作業中のソースからビルドします。再利用の有無は `Reuse Cargo dependencies` のログで確認できます。

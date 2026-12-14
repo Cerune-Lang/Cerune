@@ -23,7 +23,7 @@ test('ci-gate depends directly on every other CI job', () => {
     const list = gate.match(/^    needs:\r?\n((?:      - [\w-]+\r?\n)+)/m)[1];
     const needs = [...list.matchAll(/- ([\w-]+)/g)].map(match => match[1]);
     assert.deepEqual(needs.sort(), names.filter(name => name !== 'ci-gate').sort());
-    assert.match(gate, /^    if: always\(\)\s*$/m);
+    assert.ok(gate.split(/\r?\n/).includes("    if: ${{ !cancelled() || github.event_name == 'pull_request' }}"));
     assert.match(gate, /CI_JOB_RESULTS: \$\{\{ toJSON\(needs\) \}\}/);
     assert.match(gate, /run: node scripts\/check-ci-gate\.cjs/);
 });
