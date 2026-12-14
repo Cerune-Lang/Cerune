@@ -120,9 +120,9 @@ cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
 cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
 cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
-cerune emit-asm <file> [--with-trace] [--ssa] [--target <triple>] [--annotate-origins] [-o <output.s>]
-cerune emit-obj <file> [--with-trace] [--ssa] --target <triple> [--annotate-origins] -o <output.o>
-cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>
+cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
+cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
+cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>
 cerune emit-mir <file> [--ssa] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
@@ -135,6 +135,8 @@ SSA の変換は `--ssa --pass <名前>` で 1 つ選べます。省略すると
 - `ssa-copy-elim-v1`　[整数と真偽値のコピー除去](../design/ssa-copy-elimination.ja.md)
 - `ssa-sccp-v1`　[合流点を通る定数伝播と分岐の簡約](../design/ssa-sccp.ja.md)
 - `ssa-licm-v1` [ループの前に移せる計算](../design/ssa-licm.ja.md)。ループを扱う `run-mir` や Native で使います。
+
+`emit-asm`・`emit-obj`・`observe` は [レジスタの再利用](../design/native-encoder.ja.md) を `--reuse-registers` で選べます。
 
 次の 2 つは SSA の関数を名前で選びます。[入力の並べ方と GPU の照合手順](../design/compute.ja.md)
 
@@ -372,8 +374,8 @@ cerune emit-llvm <file> --target <triple> [--with-trace] [-o <output.ll>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
-cerune emit-asm <file> [--with-trace] [--target <triple>] [--annotate-origins] [-o <output.s>]
-cerune emit-obj <file> [--with-trace] --target <triple> [--annotate-origins] -o <output.o>
+cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
+cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
 

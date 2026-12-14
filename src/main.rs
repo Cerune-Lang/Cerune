@@ -5,6 +5,7 @@ mod file_cli;
 mod format_cli;
 mod installation;
 mod native_build;
+mod native_registers;
 mod native_release;
 mod observation_bundle;
 mod process_cli;
@@ -174,6 +175,7 @@ fn run() -> Result<(), String> {
             let input = required_path(args.next(), "missing input file")?;
             let (rest, ssa) = parse_ssa_option(args.collect())?;
             let (rest, lir) = parse_flag(rest, "--lir")?;
+            let (rest, reuse) = parse_flag(rest, "--reuse-registers")?;
             let (output, target, _) = parse_native_options(&rest, "observe", "observation/")?;
             let output = output.ok_or("observe requires -o <new-directory>")?;
             let target = target.ok_or("observe requires an explicit --target")?;
@@ -181,7 +183,18 @@ fn run() -> Result<(), String> {
                 .ok_or("unsupported observation target; expected x86_64-unknown-linux-gnu or x86_64-pc-windows-msvc")?;
             let source = read_source(&input)?;
             let hir = ir_for(&source, string_heap_limit, array_heap_limit)?;
-            observation_bundle::save(&source, &hir, target, &output, ssa, lir, call_depth_limit)
+            observation_bundle::save(
+                &source,
+                &hir,
+                target,
+                &output,
+                observation_bundle::Options {
+                    mode: ssa,
+                    lir,
+                    reuse,
+                    call_depth_limit,
+                },
+            )
         }
 
         // Cerune IR 生成
@@ -410,6 +423,7 @@ fn run() -> Result<(), String> {
 
             let (rest, ssa) = parse_ssa_option(rest)?;
             let (rest, trace) = parse_flag(rest, "--with-trace")?;
+            let (rest, reuse) = parse_flag(rest, "--reuse-registers")?;
             let (output, target, annotate_origins) = parse_native_options(&rest, "emit-asm", "s")?;
             let target = match target.as_deref() {
                 None => cerune_lang::codegen::x86_64::Target::X86_64PcWindowsMsvc,
@@ -428,12 +442,7 @@ fn run() -> Result<(), String> {
                     call_depth_limit,
                 )
                 .and_then(|lir| {
-                    cerune_lang::codegen::x86_64::build_program_for_execution(
-                        &lir,
-                        annotate_origins,
-                        trace,
-                    )?
-                    .render_asm()
+                    native_registers::select(&lir, annotate_origins, trace, reuse)?.render_asm()
                 }),
                 &source,
             )?;
@@ -447,6 +456,7 @@ fn run() -> Result<(), String> {
             let rest: Vec<String> = args.collect();
             let (rest, ssa) = parse_ssa_option(rest)?;
             let (rest, trace) = parse_flag(rest, "--with-trace")?;
+            let (rest, reuse) = parse_flag(rest, "--reuse-registers")?;
             let (output, target, origins) = parse_native_options(&rest, "emit-obj", "o")?;
             let output = output.ok_or("emit-obj requires -o <output.o>")?;
             let target = target.ok_or("emit-obj requires an explicit --target")?;
@@ -463,11 +473,9 @@ fn run() -> Result<(), String> {
                     call_depth_limit,
                 )
                 .and_then(|lir| {
-                    Ok(cerune_lang::codegen::x86_64::build_program_for_execution(
-                        &lir, origins, trace,
-                    )?
-                    .assemble()?
-                    .object)
+                    Ok(native_registers::select(&lir, origins, trace, reuse)?
+                        .assemble()?
+                        .object)
                 }),
                 &source,
             )?;
@@ -981,7 +989,7 @@ fn parse_native_options(
             }
             _ => {
                 return Err(if route == "observe" {
-                    "usage: cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>"
+                    "usage: cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>"
                         .to_owned()
                 } else {
                     format!(
@@ -1055,9 +1063,9 @@ fn print_help() {
            cerune emit-wat <file> [--with-trace] [-o <output.wat>]\n\
            cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]\n\
            cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]\n\
-           cerune emit-asm <file> [--with-trace] [--ssa] [--target <triple>] [--annotate-origins] [-o <output.s>]\n\
-           cerune emit-obj <file> [--with-trace] [--ssa] --target <triple> [--annotate-origins] -o <output.o>\n\
-           cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>\n\
+           cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]\n\
+           cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>\n\
+           cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>\n\
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
          Execute:\n\
