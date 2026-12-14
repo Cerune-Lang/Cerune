@@ -89,6 +89,12 @@ borrow samples[1 .. 5]      10   12   12   25       → sum = 59
 
 子プロセスの実行モジュール名は `std:process::run` です。旧表記 `std:process/run` を使うソースは、import文字列を新表記へ置き換えてください。import文字列全体を予約名として照合し、型は `std:process`、実行関数は `std:process::run` から読み込みます。
 
+## v0.11.0 から使っている関数や型を確かめる
+
+たとえば `std:net::tcp` の `receive(name: string, max: u64) -> Outcome` で、`max` を `u32` に変えると、従来の `u64` を渡すコードがコンパイルできなくなります。
+
+`cargo test --locked --lib modules::compatibility` は [v0.11.0](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/src/standard) に含まれる 26 個の名前で現在の標準モジュールを一つずつ読み込み、型を検査します。さらに[公開宣言 207 件と宣言で使う別名 10 件](../../tests/fixtures/standard-v0.11.0.txt)を現在のソースと照合します。関数の追加や本体の変更は自由です。引数の名前や型、`borrow`、列挙型の要素などが変わると、試験はモジュール名と旧版の宣言を表示します。実行結果や停止位置は各実行経路の試験で確かめます。
+
 ## SourceIdと観測
 
 SourceIdはコンパイル内での登録順の識別子です。入口を先に登録し、依存を宣言順に辿ります。std:io専用の固定数値IDは予約せず、別コンパイルの数値一致を前提にしません。

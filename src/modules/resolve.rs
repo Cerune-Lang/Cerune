@@ -523,7 +523,9 @@ impl Resolver<'_> {
             self.names[self.current].functions.contains_key(name)
         })?;
         match &mut expr.kind {
-            ExprKind::FunctionRef { name, name_span } => {
+            ExprKind::FunctionRef {
+                name, name_span, ..
+            } => {
                 *name = self.name(name, *name_span, Kind::Function, false)?;
             }
             ExprKind::BorrowSlice(slice) => {

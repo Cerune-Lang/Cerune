@@ -159,6 +159,9 @@ impl Decoder<'_> {
         range: SourceRange,
         body: Vec<Node<Operation>>,
     ) -> Result<FunctionDefinition, &'static str> {
+        if signature.result.is_some_and(Scalar::extended) {
+            self.require_numbers()?;
+        }
         if self.format_version < 6 && matches!(signature.result, None | Some(Scalar::F64)) {
             return Err("function requires format 6");
         }

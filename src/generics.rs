@@ -824,11 +824,16 @@ impl Expander<'_> {
     fn expr(&mut self, expr: &mut Expr) -> Result<(), Diagnostic> {
         resolve_wrapping(expr, |name| self.functions.contains_key(name))?;
         match &mut expr.kind {
-            ExprKind::FunctionRef { name, name_span } => {
+            ExprKind::FunctionRef {
+                name,
+                name_span,
+                captured,
+            } => {
                 expr.kind = self.callables.reference(
                     self.functions.get(name.as_str()).copied(),
                     name,
                     *name_span,
+                    *captured,
                 )?;
             }
             ExprKind::BorrowSlice(slice) => {

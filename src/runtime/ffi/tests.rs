@@ -1,5 +1,7 @@
 use super::*;
 use crate::{ir::NodeId, source::Span};
+#[path = "notification_tests.rs"]
+mod notification_tests;
 #[path = "../../../tests/support/ffi.rs"]
 mod probe;
 

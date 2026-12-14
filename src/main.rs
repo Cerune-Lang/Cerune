@@ -14,6 +14,7 @@ mod native_release;
 mod observation_bundle;
 mod process_cli;
 mod program_arguments;
+mod program_output;
 #[path = "project/commands.rs"]
 mod project;
 mod project_cli;
@@ -627,8 +628,7 @@ fn run() -> Result<(), String> {
             if let Some(request) = requests {
                 files = files.restrict_names(request.file_read, request.file_create);
             }
-            let stdout = std::io::stdout();
-            let mut output = cerune_lang::runtime::output::Output::new(stdout.lock());
+            let mut output = cerune_lang::runtime::output::Output::new(program_output::stdout());
             let mut stdin = cerune_lang::runtime::input::stdin();
             let options = cerune_lang::runtime::RunOptions {
                 call_depth_limit,

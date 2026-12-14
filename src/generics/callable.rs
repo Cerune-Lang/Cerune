@@ -1,4 +1,4 @@
-//! Represent a named function by an enum tag. Only functions explicitly
+//! Represent a function by an enum tag and its captured values. Only functions explicitly
 //! referenced in the program enter the dispatch table. No machine addresses
 //! are part of the value passed between Cerune functions.
 use super::*;
@@ -14,7 +14,12 @@ struct Signature {
     span: Span,
     inputs: Vec<String>,
     output: Option<String>,
-    targets: BTreeMap<String, Span>,
+    targets: BTreeMap<String, Target>,
+}
+
+struct Target {
+    span: Span,
+    captures: Vec<FieldDefinition>,
 }
 
 fn scalar(ty: &TypeRef) -> Result<String, Diagnostic> {
@@ -77,6 +82,7 @@ impl Callables {
         definition: Option<&FunctionDefinition>,
         name: &str,
         span: Span,
+        captured: usize,
     ) -> Result<ExprKind, Diagnostic> {
         let target = definition
             .ok_or_else(|| Diagnostic::new(format!("unknown function `{name}`"), span))?;
@@ -90,8 +96,35 @@ impl Callables {
                 span,
             ));
         }
+        let (captured, inputs) = target
+            .parameters
+            .split_at_checked(captured)
+            .ok_or_else(|| Diagnostic::new("invalid capture count", span))?;
+        let mut captures = Vec::with_capacity(captured.len());
+        let mut fields = Vec::with_capacity(captured.len());
+        for (i, p) in captured.iter().enumerate() {
+            scalar(&p.type_ref)?;
+            let field = format!("$capture_{i}");
+            captures.push(FieldDefinition {
+                name: field.clone(),
+                name_span: p.name_span,
+                type_ref: p.type_ref.clone(),
+                default: None,
+                span: p.span,
+            });
+            fields.push(FieldValue {
+                name: field,
+                name_span: p.name_span,
+                value: Expr {
+                    kind: ExprKind::Variable(p.name.clone()),
+                    span: p.name_span,
+                },
+                span: p.span,
+                generated: false,
+            });
+        }
         let key = self.signature(
-            target.parameters.iter().map(|p| &p.type_ref),
+            inputs.iter().map(|p| &p.type_ref),
             &target.return_type,
             span,
         )?;
@@ -100,12 +133,12 @@ impl Callables {
             .unwrap()
             .targets
             .entry(name.to_owned())
-            .or_insert(span);
+            .or_insert(Target { span, captures });
         // match expands to nested conditions. Keep generated depth within the parser's limit.
         let limit = crate::parser::MAX_SYNTAX_NESTING;
         if self.signatures[&key].targets.len() > limit {
             return Err(Diagnostic::new(
-                format!("at most {limit} named functions per signature can be taken as values"),
+                format!("at most {limit} function targets per signature can be taken as values"),
                 span,
             ));
         }
@@ -114,7 +147,7 @@ impl Callables {
             type_name_span: span,
             type_arguments: vec![],
             base: None,
-            fields: vec![],
+            fields,
         })
     }
 
@@ -169,7 +202,7 @@ impl Callables {
             if sig.targets.is_empty() {
                 return Err(Diagnostic::new(
                     format!(
-                        "no named function value matches fn({}) -> {} in this program",
+                        "no function value matches fn({}) -> {} in this program",
                         sig.inputs.join(", "),
                         sig.output.as_deref().unwrap_or("void")
                     ),
@@ -179,11 +212,11 @@ impl Callables {
             let variants = sig
                 .targets
                 .iter()
-                .map(|(name, &span)| VariantDefinition {
+                .map(|(name, target)| VariantDefinition {
                     name: name.clone(),
-                    name_span: span,
-                    fields: vec![],
-                    span,
+                    name_span: target.span,
+                    fields: target.captures.clone(),
+                    span: target.span,
                 })
                 .collect();
             program.items.push(Item::TypeDefinition(TypeDefinition {
@@ -198,7 +231,10 @@ impl Callables {
         let mut remaining = 65_536usize;
         for (id, (key, span)) in self.calls.iter().enumerate() {
             let sig = &self.signatures[key];
-            let size = sig.targets.len().saturating_mul(sig.inputs.len() + 1);
+            let size = sig.targets.values().fold(0usize, |size, target| {
+                size.saturating_add(sig.inputs.len() + 1)
+                    .saturating_add(target.captures.len())
+            });
             remaining = remaining.checked_sub(size).ok_or_else(|| {
                 Diagnostic::new(
                     "function value dispatch expansion exceeds 65536 target and argument entries",
@@ -236,13 +272,28 @@ impl Signature {
         };
         let arms = self
             .targets
-            .keys()
-            .map(|name| {
+            .iter()
+            .map(|(name, target)| {
+                let mut fields = Vec::new();
+                let mut arguments = Vec::new();
+                for capture in &target.captures {
+                    fields.push(PatternField {
+                        name: capture.name.clone(),
+                        name_span: capture.name_span,
+                        binding: capture.name.clone(),
+                        binding_span: capture.name_span,
+                    });
+                    arguments.push(Expr {
+                        kind: ExprKind::Variable(capture.name.clone()),
+                        span: capture.name_span,
+                    });
+                }
+                arguments.extend(parameters[1..].iter().map(read));
                 let call = Expr {
                     kind: ExprKind::Call {
                         name: name.clone(),
                         name_span: span,
-                        arguments: parameters[1..].iter().map(read).collect(),
+                        arguments,
                     },
                     span,
                 };
@@ -257,7 +308,7 @@ impl Signature {
                     variant: format!("{key}::{name}"),
                     variant_span: span,
                     type_arguments: vec![],
-                    fields: vec![],
+                    fields,
                     body: vec![Stmt { kind, span }],
                     span,
                 }

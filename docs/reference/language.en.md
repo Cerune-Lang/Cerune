@@ -603,8 +603,32 @@ In [count_matching.ceru](../../examples/count_matching.ceru), `choose` returns t
 
 - `invoke(f, a, b)` evaluates `f`, `a`, then `b` once each and calls only the selected function. An existing function named `invoke` in the module takes precedence.
 - Parameters and results can be numbers, `bool` or `string`. Zero parameters and `void` results are valid. You can copy a function value, store it in an array or assign another function with the same signature to a `mut` variable.
-- Select a named, concrete Cerune function with value parameters. For generic functions, borrowed arguments or external calls, put the call in an ordinary function and pass that function. The entry point `main` is reserved.
-- Use the public path to refer to another module's function, as in `fn filters::even`. Capturing closures remain future work.
+- Use named functions or closures with concrete value parameters. For generic functions, borrowed arguments or external calls, put the call in an ordinary function and pass that function. The entry point `main` is reserved.
+- Use the public path to refer to another module's function, as in `fn filters::even`.
+
+#### Keep a threshold with a predicate
+
+In [thresholds.ceru](../../examples/thresholds.ceru) two predicates check the same readings against different limits.
+
+```cerune
+fn above(limit: i64) -> fn(i64) -> bool {
+    return fn [limit: i64](value: i64) -> bool {
+        return value > limit;
+    };
+}
+```
+
+```text
+Create                     Call                   Test
+above(18) → cool           invoke(cool, 20)       20 > 18 → true
+above(22) → warm           invoke(warm, 20)       20 > 22 → false
+```
+
+A closure is an anonymous function that can save the values listed in `[]` when created. Here it saves `limit` and receives `value` on each call. The limit remains available after `above` returns and retains its original value across reassignment.
+
+- List each capture with its type, as in `[a: i64, b: bool]`. Numbers, `bool` and `string` are supported. Captures are read-only inside the function. Use an empty list for a function with no captures, such as `fn [](n: i64) -> bool { return n > 0; }`.
+- Run `cerune emit-ir examples/thresholds.ceru` and look for `$closure_0` and `$capture_0`. Both predicates share one body. Each function value carries its own threshold, passed as the first argument to the body. Generated names are numbered within each module.
+- Run `cerune run examples/thresholds.ceru --trace calls.jsonl`. The program prints `4` and `2`. Checking five readings twice calls the closure ten times. Each call points to `invoke` and the definition spans the text from `fn` to the closing brace.
 
 #### Following a call
 
@@ -612,7 +636,7 @@ In `cerune emit-ir examples/count_matching.ceru`, look for `lower function-dispa
 
 With `count` at depth 1, the selected `even` or `positive` runs at depth 2. A limit of `--call-depth-limit 1` stops at `invoke`. If the selected function starts and fails, the diagnostic identifies the failing expression inside it.
 
-This version requires at least one `fn name` reference for every signature used in the program. To bound branch depth and generated code size, each signature supports up to 16 targets. The sum of target count × (parameter count + 1) over all `invoke` sites can reach 65,536.
+Each signature needs 1–16 targets, counting named functions and closure bodies together. Creating the same closure with different values counts once. To bound generated code size, add the parameter count, capture count and one per target at each `invoke` site. The total for the program can reach 65,536.
 
 ### Functions with type and length arguments
 

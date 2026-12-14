@@ -1,0 +1,18 @@
+// Advance a byte counter to the requested level, then compare two readings.
+fn advance(start: u8, stop: u8) -> u8 {
+    mut level: u8 = start;
+    while level < stop {
+        level = level + 1u8;
+    }
+    return level;
+}
+
+fn warmer(first: f32, second: f32) -> bool {
+    return first < second;
+}
+
+fn main() -> void {
+    print(advance(253u8, 255u8));
+    print(warmer(-0.5f32, 0.25f32));
+    print(18446744073709551615u64);
+}

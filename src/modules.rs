@@ -18,6 +18,8 @@ pub(crate) fn invalid_propagation(operator: Span) -> Diagnostic {
     )
 }
 
+#[cfg(test)]
+mod compatibility;
 mod declarations;
 pub use declarations::FunctionDeclaration;
 mod limits;
