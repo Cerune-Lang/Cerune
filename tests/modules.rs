@@ -1159,3 +1159,32 @@ fn imported_generic_records_keep_the_defining_module_and_callers() {
             .any(|s| compilation.sources.slice(*s) == Some("string"))
     );
 }
+
+#[test]
+fn callbacks_respect_exports_and_keep_the_selected_failure_site() {
+    let w = Workspace::new();
+    w.put(
+        "lib.ceru",
+        "pub fn divide(n:i64)->i64{print(8);return 4 / n;} fn hidden(n:i64)->i64{return 0;}",
+    );
+    let entry = w.put(
+        "main.ceru",
+        r#"import "lib.ceru" as lib; print(invoke(fn lib::divide,0));"#,
+    );
+    let p = modules::load(&entry).unwrap();
+    let err = run_bytecode(&bytecode::lower(&p.to_ir().unwrap()).unwrap()).unwrap_err();
+    assert_eq!(err.vm_error().output(), "8\n");
+    let failure = err.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "division-by-zero");
+    assert_eq!(p.sources.slice(failure.span), Some("4 / n"));
+    w.put(
+        "main.ceru",
+        r#"import "lib.ceru" as lib; f: = fn lib::hidden;"#,
+    );
+    assert!(
+        modules::load(&entry)
+            .unwrap_err()
+            .render()
+            .contains("private function")
+    );
+}

@@ -29,7 +29,7 @@ fn add(left: i64, right: i64) -> i64 {
 - a function without a result explicitly uses `void`;
 - returning a value requires `return expression;`;
 - parameters are immutable local bindings;
-- named product types and fixed arrays may also be used as parameters and results;
+- parameters and results can carry arrays, user-defined types and [named functions](../reference/language.en.md#passing-functions-as-values). The source range of `invoke` identifies the generated selection code.
 - functions cannot read top-level runtime bindings;
 - function names are registered file-wide, allowing forward calls.
 

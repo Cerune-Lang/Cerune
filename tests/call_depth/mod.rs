@@ -100,6 +100,20 @@ print(outer()); print("after");
     );
 }
 #[test]
+fn named_callbacks_count_the_selected_target_and_report_the_invocation() {
+    let source = include_str!("../../examples/count_matching.ceru");
+    let p = compile_to_ir(source).unwrap();
+    assert_eq!(compare_ir(&p, 2).unwrap(), "4\n2\n");
+    let (failure, output) = compare_ir(&p, 1).unwrap_err();
+    assert_eq!(output, "");
+    let frame = failure.attempted();
+    assert_eq!(p.function_definitions[frame.function.0].name, "even");
+    assert_eq!(failure.active().len(), 1);
+    let span = frame.origin.unwrap().span;
+    assert_eq!(&source[span.start()..span.end()], "invoke(keep, value)");
+}
+
+#[test]
 fn explicit_main_counts_but_implicit_entry_does_not() {
     assert_eq!(
         compare("fn leaf()->void {print(7);} leaf();", 1).unwrap(),

@@ -325,7 +325,7 @@ fn needs_space(
     if *current == K::LeftParen
         && matches!(
             previous,
-            K::Identifier(_) | K::Print | K::Flush | K::RightParen
+            K::Identifier(_) | K::Fn | K::Print | K::Flush | K::RightParen
         )
     {
         return false;
