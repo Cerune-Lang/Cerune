@@ -367,6 +367,53 @@ fn get_uses_one_registered_path_and_observes_only_code_counts_and_call_site() {
         }
     }
 }
+
+// A byte array, hash or encoded cookie would evade a search for literal
+// strings. Change both fields without changing any observable application
+// decision and compare the entire file, including control-flow records.
+#[test]
+fn equal_length_bodies_and_cookies_leave_identical_history() {
+    let fixture = Fixture::new();
+    let other: &[u8] =
+        b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nSet-Cookie: login=other\r\n\r\n\xff\0\r\nab";
+    for (route, flags) in [
+        ("run", &[][..]),
+        ("run-mir", &[]),
+        ("run-mir", &["--ssa"]),
+        ("run-vm", &[]),
+    ] {
+        for include_tcp in [false, true] {
+            let record = |response: &'static [u8]| {
+                let dir = tempfile::tempdir().unwrap();
+                let file = dir.path().join("events.jsonl");
+                let mut command = cli(route, flags, Path::new(GET));
+                command.arg("--trace").arg(&file);
+                if include_tcp {
+                    command.arg("--trace-tcp");
+                }
+                let (stdout, _) = fixture.exchange(&mut command, false, register_get, move |s| {
+                    reply(s, response);
+                });
+                assert_eq!(stdout, "Ok{}\n200\ntrue\n6\nreceived\n");
+                let text = fs::read_to_string(file).unwrap();
+                let events = text
+                    .lines()
+                    .map(|row| serde_json::from_str::<Value>(row).unwrap());
+                assert_eq!(
+                    events.filter(|e| e["event"] == "tcp").count(),
+                    usize::from(include_tcp)
+                );
+                assert!(text.contains("\"event\":\"end\""));
+                text
+            };
+            assert!(
+                record(OK) == record(other),
+                "payload affected the trace for {route} {flags:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn https_counts_body_bytes_and_treats_redirects_as_responses() {
     let fixture = Fixture::new();
