@@ -87,6 +87,10 @@ Trace rows omit registered names, addresses, URLs, headers, bodies and certifica
 
 For [generated clients](tcp-client.en.md), build the TCP archive with `--features tcp-c-abi,tls`. Use `--release` for Native distribution to keep the archive within 128 MiB. Build the WAT reference host with `--features tls`. WAT with GET also imports `https_code_v1`. A runtime built without TLS rejects v3 configuration at startup.
 
+If the CLI reports `requires a runtime built with --features tls`, rebuild the executable with `cargo build --locked --features tls --bin cerune`. The prefix `tcp-config-v1` identifies the diagnostic format. The configuration format is `cerune-tcp-config-v3`. The message omits the destination and configuration values.
+
+[Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/7) compares the local HEAD with a passing commit published by CI. It fetches one operator-selected file over HTTPS and compares it locally, keeping the local ID on the machine. With `--trace`, consider how the program processes the body. A loop that stops at the first mismatch reveals the matching prefix length in branch events. This example checks all bytes of equal-length lines.
+
 ### Check the runtime for a Native build
 
 `build native` follows calls from the program entry point. If either branch can call `connect_tls` or `https::get`, the object requires `cerune_tcp_v1_create_tls`. An application that imports `std:net::tcp` and uses only plain `connect` can keep using its original archive.

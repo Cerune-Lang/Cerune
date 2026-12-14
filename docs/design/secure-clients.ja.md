@@ -87,6 +87,10 @@ HTTP/1.1 の Content-Length、チャンク転送、本文のない 204・304 に
 
 [生成したクライアントの手順](tcp-client.ja.md)では TCP ランタイムを `--features tcp-c-abi,tls` でビルドします。Native 配布用には `--release` を付け、128 MiB 以内のアーカイブを指定します。WAT 参照ホストは `--features tls` を付けます。GET がある WAT は `https_code_v1` の提供も要求します。TLS を含まないランタイムは v3 設定を読み込む段階で停止します。
 
+CLI で `requires a runtime built with --features tls` と表示されたら、実行に使う Cerune を `cargo build --locked --features tls --bin cerune` でビルドし直します。診断の先頭の `tcp-config-v1` は読込みエラーの形式、`cerune-tcp-config-v3` は設定ファイルの形式です。接続先や設定の値は診断に含めません。
+
+[Repolarium の使用例](https://github.com/Cerune-Lang/Repolarium/pull/7)では、起動時に Git が返す HEAD と、CI で試験に通ったコミット ID を照合します。対象の ID を外部に送らず、実行者が選んだファイルを HTTPS で 1 回取得して手元で比較します。`--trace` を使うときは、受信後の処理にも注意してください。たとえば最初に違う桁でループを抜けると、分岐の記録から一致した桁数が分かります。この例では同じ長さの行を末尾まで比較します。
+
 ### Native で必要なランタイムを確かめる
 
 `build native` はアプリの入口から呼び出す関数をたどります。条件分岐のどちらかに `connect_tls` または `https::get` があれば、生成した Object が `cerune_tcp_v1_create_tls` を要求します。`std:net::tcp` を読み込んで平文の `connect` だけを使うアプリでは、従来のアーカイブを使えます。

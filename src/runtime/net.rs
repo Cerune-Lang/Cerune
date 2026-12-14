@@ -218,6 +218,9 @@ impl Network {
         enum Config {
             #[serde(rename = "cerune-tcp-config-v1")]
             Client { endpoints: Vec<Endpoint> },
+            #[cfg(not(feature = "tls"))]
+            #[serde(rename = "cerune-tcp-config-v3")]
+            NeedsTls(serde::de::IgnoredAny),
             #[cfg(feature = "tls")]
             #[serde(rename = "cerune-tcp-config-v3")]
             Secure {
@@ -241,6 +244,10 @@ impl Network {
             serde_json::from_slice(bytes).map_err(|_| "invalid TCP configuration")?;
         match config {
             Config::Client { endpoints } => Self::new(endpoints),
+            #[cfg(not(feature = "tls"))]
+            Config::NeedsTls(_) => {
+                Err("cerune-tcp-config-v3 requires a runtime built with --features tls")
+            }
             #[cfg(feature = "tls")]
             Config::Secure {
                 endpoints,
