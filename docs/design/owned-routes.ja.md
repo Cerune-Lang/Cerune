@@ -9,7 +9,7 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 実行方式や暗黙の最適化を選ぶ操作ではありません。
 
 現行実装には`run`／`run-ir`、`run-mir`、`run-vm`、各`emit-*`と、[観測bundleを保存する`observe`](observation-bundle.ja.md)があります。
-**[Native build](native-build.ja.md)と[Native release](native-release.ja.md)は実装済みです。IR/VMのbuild・release、配布用Imageの読み込み、Lean backendは未実装です。**
+[Native build](native-build.ja.md) と [Native release](native-release.ja.md) を利用できます。開発版では数値と真偽値を扱う小さなプログラムを IR または VM 命令で保存し、読み戻して実行できます。IR・VM の配布と Lean 出力は今後の課題です。
 以下の図の破線は計画を示します。言語機能の対応状況は経路ごとに別途管理します。
 動的配列はIR・MIR・VM・C・LLVM・QBE・WAT・Windows/Linux ASM・自前Objectで対応済みです。[IR段階設計](ir-stages.ja.md)のMIR生成・独立実行は実装済みです。これは新しいbuild／releaseの配布routeを確定するものではありません。
 
@@ -25,7 +25,7 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 | `run --via` | 未実装の案。追加backendと外部ツールで実行。ツール欠落・生成失敗・build失敗・起動失敗・timeout・言語上の停止を区別 |
 | `build native` | 実装済み。明示target・Clangで実行ファイルと生成・リンク記録を構築 |
 | `release native` | 実装済み。成功済みbuildを直接runtime要求・SHA-256とともに配布ディレクトリへ保存 |
-| IR/VMの`build`・`release` | 未実装。Image・配布契約を別途設計 |
+| IR/VM の `build` と `run-image` | 単一ファイルのスカラー計算を対象に実装。配布用の `release` は検討中 |
 
 ownedかどうかは外部ツールの有無ではなく、成立条件・成果物・互換性・失敗・実行をCeruneがどこまで管理するかで判断します。**owned・実装済み・この環境で利用可能・指定targetへbuild可能・ここで実行可能は別の状態です。** routeと成果物種別も分けます。
 
@@ -40,13 +40,13 @@ flowchart LR
     IR --> OIR["emit-ir"]
     subgraph Owned["Ceruneが責任を持つ経路"]
         IR --> R["IR Executor<br/>run / run-ir"]
-        IR -.-> IB["build ir → IR Image"]
-        IB -.-> IL["検証・load → IR Executor"]
+        IR --> IB["build ir → IR Image"]
+        IB --> IL["検証・load → IR Executor"]
         IB -.-> IP["release ir → 配布構成"]
         IR --> BC["Bytecode"]
         BC --> VM["VM<br/>run-vm"]
-        BC -.-> VB["build vm → Bytecode Image"]
-        VB -.-> VL["検証・load → VM"]
+        BC --> VB["build vm → Bytecode Image"]
+        VB --> VL["検証・load → VM"]
         VB -.-> VP["release vm → 配布構成"]
         IR --> MIR["非SSA MIR"]
         MIR --> RMIR["MIR Executor<br/>run-mir"]
@@ -77,14 +77,12 @@ flowchart LR
 | 操作 | 契約 |
 | --- | --- |
 | `emit-*` | 特定段階の表現を明示的に取り出す。観測・後続処理の入力であり、完成品とは限らない |
-| `build ir` / `build vm`（計画） | 形式・意味の版、実行入口、必要な定義、資源契約、出自を持つ、load可能なImageを構築 |
+| `build ir` / `build vm` | 形式と実行規則の版、入口、命令、資源上限、ソース位置と本文を新規 JSON ファイルに保存 |
 | `build native` | 明示target・Clangで実行ファイルを構築し、生成過程とリンク記録を保存。[契約](native-build.ja.md) |
 | `release native` | 成功済みbuild、直接runtime要求、SHA-256、実行案内を保存。システムライブラリは対象環境へ要求 |
 | IR/VMの`release`（計画） | 各Imageとruntime・互換条件を配布可能に構成 |
 
-生成処理の共有は可能です。ただし、テキスト`.ceir`／`.cebc`やObjectに別名を付けただけでbuildとはしません。
-現行のテキスト観測形式を、そのまま安定した入力形式と約束しません。
-Imageの拡張子・コンテナ形式・互換性の版付けは、loader設計時に決定します。
+`emit-ir` と `emit-bytecode` で保存する `.ceir` と `.cebc` は、命令を人が調べるためのテキストです。`run-image` には上記の JSON を指定します。
 
 IR・VM成果物の実行には互換ランタイムが必要です。releaseにランタイムを同梱するか、利用環境へ要求するかは明示的な配布方式にします。
 Native初版の完成成果物は**実行ファイル**です。明示したClang driverでリンクし、対象OSのシステムruntimeを要求します。ライブラリ成果物、別リンカ、自作リンカは今回含みません。
@@ -101,9 +99,52 @@ Nativeは外部リンカを使ってもCerune-ownedです。Ceruneが明示し�
 開発用テストが外部ツールを起動することと、利用者向けCLIの責務は別です。
 既知の期待値、IR・VMとの比較、対象環境でのNative実行を継続します。未実行の経路を成功とは数えません。
 
-## 小さなIRを保存して読み戻す実験（#81）
+## 計算したいプログラムをファイルに保存する（#81）
 
-試験ではコンパイラが作ったIRをJSONファイルに保存し、読み戻した文と式を既存のIR実行器で実行します。入口はトップレベルの文列です。`i64` と `bool` の値、変数の宣言・参照・再代入、`i64` の加算、`print`、`if`、関数を呼んで値を返す処理を保存できます。
+[合計を求める例](../../experiments/images/triangular.ceru) は、0 回の反復で 0、1 から 10 までの和で 55 を表示します。次の手順で 2 つのファイルを作ります。開発版の CLI で、出力先に新しいファイル名を指定してください。
+
+```sh
+cerune build ir experiments/images/triangular.ceru --include-sources -o sum.ir.json
+cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json
+cerune run-image ir sum.ir.json --trace ir.jsonl
+cerune run-image vm sum.vm.json --trace vm.jsonl
+```
+
+```text
+triangular.ceru → 型を確認した HIR ┬→ sum.ir.json → 宣言と式の型を検査 → IR 実行器
+                                └→ VM 命令 → sum.vm.json → 飛び先とスタックを検査 → VM
+```
+
+`build` は命令を保存するところまで進みます。`run-image` は保存された命令を実行します。ソースを移動してからも、実行結果と呼出し記録を照合できます。**両方のファイルにソース全文が入ります。** 診断の行と列を確かめるために使うので、作成時に `--include-sources` を明示します。実行するファイルは、作成者と内容を確認したものを選んでください。型検査に合格しても、反復が終わることや作者の身元までは保証できません。
+
+### 現在保存できる計算
+
+| 項目 | 開発版の対応範囲 |
+| --- | --- |
+| 入口 | 単一ファイルのトップレベル文、または引数のない `fn main() -> void`。関数だけを保存して Rust から呼ぶことも可能 |
+| 値 | `i64`・`bool`・`f64` のリテラルと変数、数値の加算、`i64` の `<` |
+| 文 | 宣言、再代入、`print`、`if`、`while`、関数呼出し、`return`。関数の戻り値は上記の値または `void` |
+| 上限 | JSON は 16 KiB、NodeId と BindingId は 0〜63、呼出し深さは 1〜128。ファイル名・本文・資源の上限も保存 |
+| 次の拡張 | import、文字列、配列、複合値、外部操作。保持と解放を検査できる操作から追加する |
+
+### Rust から同じファイルを使う
+
+`cerune_lang::ir::image` の `save_ir` と `save_vm` は HIR、ソース、呼出し深さから JSON のバイト列を返します。`load_ir` と `load_vm` は `Read` を受け取り、検査済みのプログラムを返します。[CLI と API の相互読込み試験](../../tests/main_entry/images.rs)で同じ入力から同じバイト列になることを確認できます。
+
+```rust
+let file = std::fs::File::open("sum.vm.json").unwrap();
+let image = cerune_lang::ir::image::load_vm(file).unwrap();
+let output = cerune_lang::vm::run_with_call_limit(image.program(), image.call_depth_limit()).unwrap();
+assert_eq!(output, "0\n55\n");
+```
+
+`sources()` で停止位置の本文を取得できます。CLI と同じ単一ファイルの番号 0 を使うには `SourceMap::with_anonymous`、番号 1 を使うには空の `SourceMap` に `add` を使います。読込み後もこの番号を維持します。
+
+### VM 形式 1 と IR 形式 6
+
+[VM の検査](../../src/ir/image/machine/verify.rs)は命令 0 から始まり、分岐の両側を調べます。合流点ではスタック上の値の個数と型が一致し、どの道から来ても初期化済みの変数だけを読めます。反復で初期化済みの変数が減ったときは、その先をもう一度調べます。型違い、飛び先の誤り、未初期化の読取りがあれば、最初の `print` より前にエラーになります。
+
+[IR の読込み](../../src/ir/image.rs)は旧実験形式 1〜5 にも対応します。形式 6 では `f64`、`while`、`void` 関数と単一ファイルの番号 0 を追加しました。両経路とも実行規則の版は 1 です。以下は以前から読める例です。
 
 | ソースで試す計算 | 保存前後で照合する結果 |
 | --- | --- |
@@ -113,7 +154,7 @@ Nativeは外部リンカを使ってもCerune-ownedです。Ceruneが明示し�
 | `fn next(value: i64) -> i64 { return value + 1; }` を `print(next(41));` から呼ぶ | `42` を表示。関数定義、引数、呼出し式、戻り式のソース位置も一致 |
 | `7` を表示し、`9223372036854775807 + 1` を計算 | 表示済みの `7\n`、停止理由 `integer-overflow`、加算のNodeIdとSpanが一致。保存した本文から `sum.ceru` の3行7列を復元 |
 
-読み手は形式と意味の版、入口、型付きの操作、重複するNodeId、SourceId、本文内のUTF-8バイト範囲を確認します。実験用の上限はファイル16 KiB、NodeIdは0〜63です。文字列・配列の予算と呼出し深さも保存し、読込み時に検査します。本文は診断位置の照合に使います。保存した本文だけを `10 + 1` に書き換えても、読み戻したIRの `40 + 2` は `42` を返します。[実装と異常系テスト](../../src/ir/image_tests.rs)
+読み手は形式と意味の版、入口、型付きの操作、重複するNodeId、SourceId、本文内のUTF-8バイト範囲を確認します。実験用の上限はファイル16 KiB、NodeIdは0〜63です。文字列・配列の予算と呼出し深さも保存し、読込み時に検査します。本文は診断位置の照合に使います。保存した本文だけを `10 + 1` に書き換えても、読み戻したIRの `40 + 2` は `42` を返します。[実装と異常系テスト](../../src/ir/image/tests.rs)
 
 変数の宣言を読み込むときは、初期値の型を確認してから、宣言のBindingId（0〜63）・名前・型を登録します。変数を読むときは、記録されたIDで宣言を探し、名前と型を照合します。例えば、`i64` の加算の左辺が `bool` の変数を指すと、読み込み時にエラーになります。テストでは自己参照、後で宣言する変数の参照、IDの重複も検査します。
 
@@ -125,9 +166,9 @@ Nativeは外部リンカを使ってもCerune-ownedです。Ceruneが明示し�
 
 形式5では、`if` の条件式と両側の文を保存します。読み込み時に条件が `bool` であること、各変数が宣言された範囲から参照されること、値を返す関数がどちらに進んでも `return` に達することを確認します。片側だけが `return` する場合は、`if` の後の文も調べます。
 
-例えば、`true` 側で `1` を表示して `n + 1` を返し、`false` 側で `2` を表示して `1 + n` を返す関数に、`i64` の最大値を渡します。保存前後とも、選んだ側の数字まで表示して、その側の加算の位置で停止します。[分岐のテスト](../../src/ir/image_tests/branches.rs)
+例えば、`true` 側で `1` を表示して `n + 1` を返し、`false` 側で `2` を表示して `1 + n` を返す関数に、`i64` の最大値を渡します。保存前後とも、選んだ側の数字まで表示して、その側の加算の位置で停止します。[分岐のテスト](../../src/ir/image/tests/branches.rs)
 
-`cargo test --lib ir::image_tests` で再現できます。配布用の形式とCLIは、繰り返し、`void`・複合値を扱う関数、所有操作、複数ソースの検証を含めて決めます。VMではさらに命令のジャンプ先と各経路のスタック型を照合します。
+`cargo test --lib ir::image::` で旧形式・現行形式・不正ファイルを検査します。`cargo test --test main_entry images::` は CLI の実行結果と記録を比較します。
 
 ## Imageの検証と可観測性
 
@@ -153,8 +194,8 @@ emitterが共通契約を参照し、CLIが利用可能な経路を組み合わ�
 
 1. 本文書で責務と未確定事項を整理する。Leanは別の検証実験から開始する。
 2. Native buildを実装済み。Native release初版も別変更で実装し、配布構成・直接runtime要求・出自保持を検証。
-3. IR・BytecodeのImage形式、検証器、loaderを設計・実装する。
-4. IR・VMのbuildを実装し、保存・再読込後の実行を比較する。releaseの詳細は完成成果物の安定後に、最適化の選択・観測設計との関係も整理して決める。最適化pass実装の完了をbuildの条件にはしない。
+3. IR 形式 6 と VM 形式 1 を保存・検査し、CLI と Rust API で出力・停止・呼出し記録を比較する。
+4. 複数ソースと所有操作の検査を拡張し、配布時の互換性、ランタイムの提供方法を決める。
 5. 必要な境界からoptional emitterを分離する。
 
 全体の優先順は[ロードマップ](language-roadmap.ja.md)で管理します。Nativeのbuildは、最適化・再帰・新しい入出力・標準ライブラリ・IR/VMのImage loaderの完成を待つ必要はありません。既存exampleで開始し、入出力を追加した際はruntime依存とmanifestを更新します。
@@ -164,5 +205,4 @@ emitterが共通契約を参照し、CLIが利用可能な経路を組み合わ�
 
 ## 未確定事項
 
-Native buildは実行ファイル・明示Clang・対象システムruntime要求で確定しました。Native releaseは対象システムruntimeを要求するディレクトリ形式です。広い配布互換性・依存物同梱、IR/VM Image形式・互換方針・CLIは別途検討します。
-`build ir`等は操作を説明する仮の表記で、現行CLIへ追加済みのコマンドではありません。
+Native は Clang で実行ファイルを作り、対象 OS のランタイムを使います。今後は依存ライブラリの同梱、IR・VM 形式をサポートする期間と移行方法を決めます。

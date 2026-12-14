@@ -4,7 +4,7 @@
 
 This guide describes the CLI in this source tree. Run `cerune --version` to identify your installed version.
 
-[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are implemented. IR/VM [build / release](../design/owned-routes.en.md), and [Lean output](../design/lean-verification.en.md), remain at the design/experiment stage.
+[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. The development build can [save and run IR and VM images](../design/owned-routes.en.md). [Lean output](../design/lean-verification.en.md) remains experimental.
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 
@@ -107,6 +107,8 @@ cerune project release plan --manifest <path> --tests <path> --release <path> --
 cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
 cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
+cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>]
+cerune run-image (ir|vm) <file> [--trace <new-file>] [--diagnostic-format runtime-v1]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 ```
@@ -145,6 +147,10 @@ The following commands select a function from SSA. [Column inputs and GPU compar
 cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]
 cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
 ```
+
+## Run a saved program
+
+Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small, single-file calculations](../design/owned-routes.en.md) using `i64`, `bool` and `f64`.
 
 ## Native release
 
