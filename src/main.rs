@@ -1,10 +1,13 @@
 mod call_depth_cli;
 mod compute_cli;
 mod db_cli;
+mod debug_trace;
+mod editor_wire;
 mod file_cli;
 mod format_cli;
 mod image_cli;
 mod installation;
+mod lsp;
 mod native_build;
 mod native_registers;
 mod native_release;
@@ -85,6 +88,15 @@ fn run() -> Result<(), String> {
     let command = command
         .into_string()
         .map_err(|_| "invalid Unicode in Cerune command")?;
+    if command == "debug-trace" {
+        return debug_trace::run(args);
+    }
+    if command == "lsp" {
+        if args.next().is_some() {
+            return Err("usage: cerune lsp".into());
+        }
+        return lsp::run();
+    }
     if matches!(command.as_str(), "install" | "doctor") {
         return installation::run(command == "install", args);
     }
@@ -1029,6 +1041,8 @@ fn print_help() {
            cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]\n\
          Source and projects:\n\
            Routes for project plan, run, test and grants: hir (default), mir, ssa, vm, {passes}\n\
+           cerune debug-trace <trace.jsonl> [--event <number> | --dap]\n\
+           cerune lsp\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--route <route>] [--json]\n\
            cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\

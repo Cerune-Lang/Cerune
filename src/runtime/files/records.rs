@@ -8,6 +8,15 @@ pub enum Operation {
     WriteBytesNew,
 }
 impl Operation {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Operation::ReadText => "read-text",
+            Operation::WriteNew => "write-new",
+            Operation::ReadBytes => "read-bytes",
+            Operation::WriteBytesNew => "write-bytes-new",
+        }
+    }
+
     pub const fn creates_file(self) -> bool {
         match self {
             Self::ReadText | Self::ReadBytes => false,
@@ -122,12 +131,7 @@ pub struct Failure {
 impl Failure {
     pub fn record(self) -> String {
         let d = self.details;
-        let operation = match d.operation {
-            Operation::ReadText => "read-text",
-            Operation::WriteNew => "write-new",
-            Operation::ReadBytes => "read-bytes",
-            Operation::WriteBytesNew => "write-bytes-new",
-        };
+        let operation = d.operation.name();
         let phase = match d.phase {
             Phase::Validate => "validate",
             Phase::Reserve => "reserve",

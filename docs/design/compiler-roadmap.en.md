@@ -103,7 +103,7 @@ With `--diagnostic-format runtime-v1` on v0.11.0, HIR, MIR, SSA, folded SSA and 
 
 | Work | Today | Next comparison |
 | --- | --- | --- |
-| Developer tools | [Projects](project-core.en.md), diagnostics, formatting and observation records work. | Consider LSP once locations survive edits and DAP once stops are reproducible. A REPL needs rules for definition lifetime and repeating external operations. |
+| Developer tools | [Project commands](project-core.en.md) cover saved files. For single files, [`cerune lsp` checks revisions and `debug-trace` reads a recording](../reference/cli.en.md). | Check project imports and editor integrations. A REPL needs rules for definition lifetime and repeating external operations. |
 | Saved programs | [IR round trips](owned-routes.en.md) cover functions and branches. Public IR and VM packages are pending. | Check loops, ownership and multiple sources in IR, jump targets and stack types in the VM. Test rejection of malformed artifacts before committing to compatibility rules. |
 | Self-hosting | Research proposal with Rust as a reference. | Port one small task and compare inputs and diagnostics. Compare IR, output and stops from a compiler built by Rust and its successor. Select representative routes for PRs and expand coverage in scheduled tests. |
 | CPUs and operating systems | x86-64 objects provide a reference. | Start with Sashimi RV64I encoding and ELF tests, then MIR instruction selection, ABI and Linux execution. Check memory layout and hardware I/O with LiseOS. |

@@ -20,7 +20,7 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
         )
         .unwrap();
     }
-    super::call::support(module, &mut output);
+    super::call::support(module, with_trace, &mut output);
     super::output::emit(module, &mut output);
     super::input::emit(module, &mut output);
     super::arguments::emit_support(module, &mut output);

@@ -47,6 +47,23 @@ pub struct ExecutionError {
     output: String,
 }
 impl ExecutionError {
+    fn trace_stop(&self) -> Option<Event> {
+        use crate::runtime::trace::HostFailure;
+        let origin = self.origin?;
+        let (node_id, span) = (origin.node_id, origin.span);
+        let failure = match &self.kind {
+            ErrorKind::Files(f) => HostFailure::File(f.details.operation, f.code),
+            ErrorKind::Input(f) => HostFailure::Input(f.code),
+            ErrorKind::Output(f) => HostFailure::Output(f.operation),
+            ErrorKind::Arguments(f) => HostFailure::Argument(f.code, f.index.is_some()),
+            ErrorKind::CallDepth(_) => HostFailure::Depth,
+            ErrorKind::DatabaseUnconfigured => HostFailure::Database,
+            ErrorKind::Runtime(_) => return self.runtime_failure().map(Event::Stop),
+            _ => return None,
+        };
+        Some(failure.at(node_id, span))
+    }
+
     pub fn call_failure(&self) -> Option<&call::Failure> {
         match &self.kind {
             ErrorKind::CallDepth(f) => Some(f),
@@ -535,9 +552,9 @@ impl Executor<'_, '_> {
                     output: self.output.captured().to_owned(),
                 };
                 if let Some(trace) = trace
-                    && let Some(stop) = error.runtime_failure()
+                    && let Some(stop) = error.trace_stop()
                 {
-                    trace.record(Event::Stop(stop));
+                    trace.record(stop);
                 }
                 Err(error)
             }

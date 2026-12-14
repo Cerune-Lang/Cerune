@@ -18,6 +18,22 @@
 | `Branch` | HIRの `if` 条件を評価した直後。条件式の位置と採用した真偽値を持つ |
 | `Return` | 戻り値の評価と受渡しが済んだ時点。`return` 文を指す |
 | `Stop` | `runtime-v1` の停止理由と、その原因になったノード・ソース位置を保持する |
+| `HostStop` | 入出力、引数の取得、DB 未接続、呼出し深さの上限で実行を続けられないときに、操作・理由・位置を保持する |
+
+たとえば関数内の `fs::read_bytes` がファイルを開けない場合、実行器は次の順で記録します。
+
+```text
+call  main
+call  …read_bytes   ← アプリが読取りを頼んだ位置
+stop  operation=read-bytes  code=not-found   ← 標準モジュール内の読取り命令
+end   status=complete
+```
+
+`complete` は履歴が最後まで書けたことを示します。`cerune debug-trace events.jsonl` はこの `stop` と呼出し履歴を返します。修正前の履歴で呼出しと復帰の数が合わず、停止の行がないときは、読み込めない行番号を報告します。
+
+Rust で `Event` の全種類を照合するコードには `HostStop` の処理を加えます。JSON Lines では `Stop`・`HostStop` のどちらも `event: "stop"` です。`HostStop` の行には `operation` が加わります。ファイル名、引数値、入出力の本文はこの行に含めません。[4 実行器の比較試験](../../tests/support/editor_session.rs)
+
+深さの上限に達したときは、C・LLVM・QBE・WAT・Native でも呼出しを試みた位置に `operation: "call"` と `code: "depth-limit"` を記録します。たとえば上限が 1 なら、`divide` が `announce` を呼ぼうとしたところで止まり、履歴に残る関数は `divide` だけです。Rust からは `Record::stop_operation()` と `stop_code()` で取得できます。LLVM・QBE・Native のトレース付き生成物には同じ版で出力したトレース用の C コードをリンクします。[比較試験](../../tests/execution_output_cli/trace.rs)
 
 記録順は `trace.events()` の添字で読み取ります。関数名は同じHIRの `FunctionId` から引けます。暗黙のmain呼出しと関数末尾での復帰には関数宣言のSpanを使い、NodeIdは空になります。コンパイラ生成補助関数の出入りと内部の分岐は省きます。
 

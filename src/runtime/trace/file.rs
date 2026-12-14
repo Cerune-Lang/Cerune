@@ -1,6 +1,8 @@
 //! JSON Lines shared by the executors and the WAT host.
+mod history;
 use super::{Event, Incomplete, Site, Trace};
 use crate::ir::Program;
+pub use history::{History, Record, Status};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
@@ -130,6 +132,8 @@ enum Kind<S> {
         taken: bool,
     },
     Stop {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        operation: Option<S>,
         code: S,
     },
     #[serde(rename = "ffi-bytes")]
@@ -195,7 +199,10 @@ impl Fields<&'static str> {
     pub fn clock(site: Site, sample: Result<u64, crate::runtime::clock::Error>) -> Self {
         let kind = match sample {
             Ok(ns) => Kind::Clock { ns },
-            Err(error) => Kind::Stop { code: error.name() },
+            Err(error) => Kind::Stop {
+                operation: None,
+                code: error.name(),
+            },
         };
         positioned(kind, site)
     }
@@ -334,8 +341,20 @@ fn row<'a>(name: impl Fn(usize) -> &'a str, event: &'a Event) -> Fields<&'a str>
             site,
         ),
         Event::Branch { taken, site } => (Kind::Branch { taken }, site),
+        Event::HostStop {
+            operation,
+            code,
+            site,
+        } => (
+            Kind::Stop {
+                operation: Some(operation),
+                code,
+            },
+            site,
+        ),
         Event::Stop(stop) => (
             Kind::Stop {
+                operation: None,
                 code: stop.code.name(),
             },
             Site {
@@ -380,11 +399,11 @@ fn write_trace<T: Serialize>(
     fields: impl Fn(usize) -> T,
 ) -> io::Result<()> {
     let end = footer(match incomplete {
-        Some(Incomplete::AllocationFailed) => "allocation-failed",
-        Some(Incomplete::EventLimit) => "event-limit",
-        None => "complete",
+        Some(Incomplete::AllocationFailed) => Status::AllocationFailed.name(),
+        Some(Incomplete::EventLimit) => Status::EventLimit.name(),
+        None => Status::Complete.name(),
     });
-    let byte_limit = footer("byte-limit");
+    let byte_limit = footer(Status::ByteLimit.name());
 
     for index in 0..count {
         let record = Row {
