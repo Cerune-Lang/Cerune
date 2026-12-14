@@ -19,15 +19,35 @@ pub(super) fn build_configured(
     file_connection: bool,
     trace: bool,
 ) -> NativeProgram {
+    build_into(
+        module,
+        annotate,
+        file_connection,
+        trace,
+        NativeProgram::new(module.target),
+    )
+}
+
+pub(super) fn build_into(
+    module: &Module,
+    annotate: bool,
+    file_connection: bool,
+    trace: bool,
+    mut output: NativeProgram,
+) -> NativeProgram {
     let files = super::files::used(module) && file_connection;
     let process = super::process::used(module);
     let tcp = super::tcp::used(module);
+    let clock = module
+        .instructions
+        .iter()
+        .chain(module.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i, Instruction::MonotonicNs));
     let database = super::database::used(module);
     let arguments = super::arguments::used(module) || files || process || database || tcp;
     let mut reporter = Reporter::new(module.target);
-    let mut output = NativeProgram::new(module.target);
     output.trace_rows = trace.then(Default::default);
-    output.host_call_sites = database || tcp;
+    output.host_call_sites = database || tcp || clock;
     if annotate {
         output.comment("cerune-asm-origins v1: UTF-8 byte ranges, end exclusive");
         output.comment("cerune-origin: synthetic");
@@ -156,6 +176,9 @@ pub(super) fn build_configured(
             annotate,
             &mut output,
         );
+        if output.reuse_load(&module.instructions, index) {
+            continue;
+        }
         emit_instruction(
             instruction,
             module.frame_size,
@@ -192,6 +215,19 @@ pub(super) fn build_configured(
     }
     if trace {
         super::trace::finish(&mut output, arguments, files, process, database, tcp);
+    } else if clock {
+        let entry = if arguments && !module.target.is_linux() {
+            "wmain"
+        } else {
+            "main"
+        };
+        output.rename_symbol(entry, "cerune_clock_v1_program", Linkage::Global);
+        output.synthetic();
+        output.push(EntryKind::Section(Section::ReadOnlyData));
+        output.global_label("cerune_clock_v1_settings");
+        output.push(EntryKind::Data(vec![u8::from(
+            files || process || database || tcp,
+        )]));
     }
     output
 }
@@ -263,6 +299,9 @@ fn emit_function(
             annotate,
             output,
         );
+        if output.reuse_load(&function.instructions, index) {
+            continue;
+        }
         emit_instruction(
             instruction,
             function.frame_size,
@@ -347,6 +386,15 @@ fn emit_instruction(
         return;
     }
     match instruction {
+        Instruction::MonotonicNs => {
+            super::host_call::set_site(output, reporter.origin, 10);
+            let caller = if label_prefix == "main" {
+                Operand::Immediate(0)
+            } else {
+                r64(15)
+            };
+            super::host_call::call(output, "cerune_clock_v1_read", &[caller, r64(10)]);
+        }
         Instruction::ArgumentCount => reporter.argument(false, output),
         Instruction::ArgumentGet => reporter.argument(true, output),
         Instruction::ReadLine => reporter.input(output),

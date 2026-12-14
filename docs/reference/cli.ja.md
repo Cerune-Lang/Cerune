@@ -37,6 +37,8 @@
 
 `cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` で、最初の読取りに 0、次に 19 ns を返します。`run-ir`、`run-mir`（SSA を含む）、`run-vm` と [WAT ホスト](../../experiments/wat_host/README.md) でも使えます。省略時は実時計です。
 
+生成した実行ファイルでは `program --cerune-runtime-v1 --clock-samples-ns 0,19 --` と指定します。`--` の後はプログラムの引数です。時計を使う LLVM・QBE・ASM・Object には `cerune emit-clock-runtime` で生成した C11 ファイルをリンクします。記録付きのときはこのコマンドにも `--with-trace` を付けると、記録と時計の処理を一つのファイルで取得できます。[生成から実行まで](../../experiments/timing/README.md)
+
 0 から始まる昇順（同値可）の `u64` を十進数で 1〜10,000 個指定します。値が尽きた後の読取りは、その呼出し位置で `clock-samples-exhausted` として停止します。[実測例](../../experiments/timing/README.md)
 
 ## コマンド
@@ -115,6 +117,7 @@ cerune release native <build-directory> -o <new-directory>
 cerune emit-sources <file> [-o <sources.json>]
 cerune emit-ir <file> [-o <output.ceir>]
 cerune emit-c <file> [--with-trace] [--target <triple>] [-o <output.c>]
+cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-o <output.ll>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
@@ -134,6 +137,7 @@ SSA の変換は `--ssa --pass <名前>` で 1 つ選べます。省略すると
 - `ssa-const-fold-v1`　[同一ブロックの定数畳み込み](../design/ssa-constant-folding.ja.md)
 - `ssa-copy-elim-v1`　[整数と真偽値のコピー除去](../design/ssa-copy-elimination.ja.md)
 - `ssa-sccp-v1`　[合流点を通る定数伝播と分岐の簡約](../design/ssa-sccp.ja.md)
+- `ssa-licm-v1` [ループの前に移せる計算](../design/ssa-licm.ja.md)。ループを扱う `run-mir` や Native で使います。
 
 次の 2 つは SSA の関数を名前で選びます。[入力の並べ方と GPU の照合手順](../design/compute.ja.md)
 
@@ -368,6 +372,7 @@ cerune emit-mir examples/ir_stages/control_flow.ceru -o target/control_flow.mir.
 ```text
 cerune emit-c <file> [--with-trace] [-o <output.c>]
 cerune emit-llvm <file> --target <triple> [--with-trace] [-o <output.ll>]
+cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]

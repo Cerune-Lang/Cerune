@@ -51,7 +51,7 @@ impl Request {
                 args.extend(["-Xlinker", "/map:program.link.map"].map(str::to_owned))
             }
         }
-        if runtimes.linked() {
+        if runtimes.has_archives() {
             args.splice(
                 3..3,
                 runtimes.archives(target).into_iter().map(str::to_owned),
@@ -64,6 +64,12 @@ impl Request {
             args.extend(libraries.into_iter().map(str::to_owned));
         } else if target == Target::X86_64PcWindowsMsvc {
             args.push("-llegacy_stdio_definitions".into());
+        }
+        if runtimes.clock.is_some() {
+            args.splice(
+                3..3,
+                ["-std=c11".to_owned(), super::runtimes::CLOCK.to_owned()],
+            );
         }
         Self {
             runtimes: runtimes.clone(),
@@ -95,6 +101,9 @@ impl Request {
             self.runtimes
                 .write(&mut plan, "cerune-link-plan", "runtime");
             let mut inputs = vec!["program.o"];
+            if self.runtimes.clock.is_some() {
+                inputs.push(super::runtimes::CLOCK);
+            }
             inputs.extend(self.runtimes.archives(self.target));
             plan["inputs"] = serde_json::json!(inputs);
             serde_json::to_string_pretty(&plan).expect("link plan")

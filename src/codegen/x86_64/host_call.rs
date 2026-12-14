@@ -57,6 +57,7 @@ pub(super) fn call(o: &mut NativeProgram, n: &str, args: &[Operand]) {
             || n.starts_with("cerune_db_v1_")
             || n.starts_with("cerune_tcp_v1_")
             || n.starts_with("cerune_trace_v1_")
+            || n == "cerune_clock_v1_read"
             || !n.starts_with("cerune_")
         {
             Linkage::External
@@ -117,7 +118,10 @@ pub(super) fn append_sites(o: &mut NativeProgram, m: &Module) {
     ) {
         if !matches!(
             i,
-            Instruction::Tcp { .. } | Instruction::DatabaseRun { .. } | Instruction::Call { .. }
+            Instruction::MonotonicNs
+                | Instruction::Tcp { .. }
+                | Instruction::DatabaseRun { .. }
+                | Instruction::Call { .. }
         ) {
             continue;
         }

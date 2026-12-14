@@ -189,7 +189,8 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
             return;
         }
         ExprKind::Sequence { .. } => unreachable!("C sequencing runs once after lowering"),
-        ExprKind::ArgumentCount
+        ExprKind::MonotonicNs
+        | ExprKind::ArgumentCount
         | ExprKind::Boolean(_)
         | ExprKind::String(_)
         | ExprKind::Integer(_)
@@ -251,6 +252,7 @@ fn observable(expr: &Expr) -> bool {
         | ExprKind::ArrayReleaseOwner { .. }
         | ExprKind::StringConcat { .. }
         | ExprKind::StringFromUtf8Bytes { .. }
+        | ExprKind::MonotonicNs
         | ExprKind::ArgumentCount
         | ExprKind::ArgumentGet { .. }
         | ExprKind::FileReadBytes { .. }

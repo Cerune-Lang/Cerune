@@ -14,7 +14,7 @@ function parse(args) {
     if (key === '--run' || key === '--expect-trap') {
       if (options[key]) throw new Error('duplicate option: ' + key);
       options[key] = true;
-    } else if (['--source', '--target', '--cerune', '--cc', '--objdump', '--output-dir', '--encoder'].includes(key)) {
+    } else if (['--source', '--target', '--cerune', '--cc', '--objdump', '--output-dir', '--encoder', '--clock-samples-ns'].includes(key)) {
       if (options[key] || !args[index + 1] || args[index + 1].startsWith('--')) throw new Error('missing or duplicate value: ' + key);
       options[key] = args[++index];
     } else {
@@ -26,6 +26,7 @@ function parse(args) {
   }
   if (!['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc'].includes(options['--target'])) throw new Error('unsupported target');
   if (options['--expect-trap'] && !options['--run']) throw new Error('--expect-trap requires --run');
+  if (options['--clock-samples-ns'] && !options['--run']) throw new Error('--clock-samples-ns requires --run');
   options['--encoder'] ||= 'external';
   if (!['external', 'cerune'].includes(options['--encoder'])) throw new Error('unsupported encoder');
   return options;
@@ -80,7 +81,13 @@ function observe(options) {
     }
     write('sources.json', sourceManifest);
     write('program.ceir', run('cerune-ir', cerune, ['emit-ir', source]).stdout);
-    write('program.s', run('assembly', cerune, ['emit-asm', source, '--target', target, '--annotate-origins']).stdout);
+    const asm = run('assembly', cerune, ['emit-asm', source, '--target', target, '--annotate-origins']).stdout;
+    write('program.s', asm);
+    const clock = /^cerune_clock_v1_program:\r?$/m.test(asm.toString('utf8'));
+    const samples = options['--clock-samples-ns'];
+    if (clock && options['--run'] && !samples) throw new Error('clock comparison requires --clock-samples-ns');
+    if (samples && !clock) throw new Error('--clock-samples-ns needs a program that uses std:time');
+    if (clock) write('clock-runtime.c', run('clock-runtime', cerune, ['emit-clock-runtime']).stdout);
     const object = windows ? 'program.obj' : 'program.o';
     const executable = windows ? 'program.exe' : 'program';
     const flags = windows ? ['--target=' + target] : ['-m64'];
@@ -94,15 +101,16 @@ function observe(options) {
     if (!expectedFormat.test(header.toString('utf8'))) throw new Error('assembler produced an object for a different target');
     write('object.txt', Buffer.concat([header, run('object-observation', objdump, ['-h', '-t', '-r', '-d', object]).stdout]));
     write('text.txt', run('instruction-bytes', objdump, ['-s', '-j', '.text', object]).stdout);
-    run('link', cc, [...flags, object, ...(windows ? [] : ['-Wl,--build-id=none']), '-o', executable]);
+    run('link', cc, [...flags, object, ...(clock ? ['-std=c11', 'clock-runtime.c'] : []), ...(windows ? [] : ['-Wl,--build-id=none']), '-o', executable]);
     write('executable.txt', run('executable-observation', objdump, ['-h', '-t', '-d', executable]).stdout);
     for (const name of [object, executable]) {
       const bytes = fs.readFileSync(path.join(directory, name));
       report.artifacts[name] = { sha256: hash(bytes), bytes: bytes.length };
     }
     if (options['--run']) {
-      const vm = run('vm', cerune, ['run-vm', source, '--diagnostic-format', 'runtime-v1'], true);
-      const native = run('native', path.join(directory, executable), [], true);
+      const values = samples ? ['--clock-samples-ns', samples] : [];
+      const vm = run('vm', cerune, ['run-vm', source, '--diagnostic-format', 'runtime-v1', ...values], true);
+      const native = run('native', path.join(directory, executable), samples ? ['--cerune-runtime-v1', ...values, '--'] : [], true);
       write('vm.stdout', vm.stdout);
       write('vm.stderr', vm.stderr);
       write('native.stdout', native.stdout);
@@ -154,7 +162,8 @@ function parseRuntimeFailure(bytes) {
   if (!match || match[0].length !== text.length) return null;
   const codes = ['integer-overflow', 'division-by-zero', 'division-overflow', 'remainder-by-zero',
     'invalid-shift-count', 'integer-conversion-out-of-range', 'conversion-out-of-range',
-    'conversion-inexact', 'conversion-not-finite', 'conversion-nan', 'conversion-negative-zero', 'array-index-out-of-bounds', 'array-range-out-of-bounds', 'array-length-out-of-range', 'allocation-size-overflow', 'allocation-limit-exceeded', 'allocation-failed'];
+    'conversion-inexact', 'conversion-not-finite', 'conversion-nan', 'conversion-negative-zero', 'array-index-out-of-bounds', 'array-range-out-of-bounds', 'array-length-out-of-range', 'allocation-size-overflow', 'allocation-limit-exceeded', 'allocation-failed',
+    'clock-samples-exhausted', 'clock-reversed', 'clock-out-of-range', 'clock-unavailable'];
   const node = Number(match[2]), file = Number(match[3] || 0), start = Number(match[4]), end = Number(match[5]);
   if (!codes.includes(match[1]) || ![node, file, start, end].every(Number.isSafeInteger) || start >= end) return null;
   return { schema: 'runtime-v1', code: match[1], node, ...(file ? { file } : {}), start, end };
@@ -162,7 +171,7 @@ function parseRuntimeFailure(bytes) {
 
 if (require.main === module) {
   if (process.argv.length === 3 && process.argv[2] === '--help') {
-    console.log('Usage: node scripts/observe-native.cjs --source <file> --target <triple> --cerune <tool> --cc <tool> --objdump <tool> --output-dir <new-directory> [--encoder external|cerune] [--run [--expect-trap]]');
+    console.log('Usage: node scripts/observe-native.cjs --source <file> --target <triple> --cerune <tool> --cc <tool> --objdump <tool> --output-dir <new-directory> [--encoder external|cerune] [--run [--clock-samples-ns 0,19] [--expect-trap]]');
     process.exit(0);
   }
   try {

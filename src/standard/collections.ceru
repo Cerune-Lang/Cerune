@@ -1,0 +1,28 @@
+import "std:option" as opt;
+
+pub fn get<T>(borrow items: [T], index: i64) -> opt::Option<T> {
+    if index < 0 || index >= array_len(items) {
+        return opt::Option::<T>::None {};
+    }
+    return opt::Option::<T>::Some { value: items[index] };
+}
+
+pub fn position<T>(borrow items: [T], needle: T) -> opt::Option<i64> {
+    for (index: i64, item: T in borrow items) {
+        if item == needle {
+            return opt::Option::<i64>::Some { value: index };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}
+
+// First insertion point in an ascending sequence, including duplicates.
+pub fn lower_bound<T: Integer>(borrow items: [T], needle: T) -> i64 {
+    mut low: i64 = 0;
+    mut high: i64 = array_len(items);
+    while low < high {
+        mid: i64 = low + (high - low) / 2;
+        if items[mid] < needle { low = mid + 1; } else { high = mid; }
+    }
+    return low;
+}

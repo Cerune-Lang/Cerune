@@ -282,6 +282,7 @@ pub(crate) const RUNTIME_ATTEMPT: &str = "$runtime_attempt";
 
 const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:bytes", include_str!("standard/bytes.ceru")),
+    ("std:collections", include_str!("standard/collections.ceru")),
     ("std:db", include_str!("standard/db.ceru")),
     ("std:db::run", include_str!("standard/db_run.ceru")),
     ("std:draw", include_str!("standard/draw.ceru")),
@@ -294,6 +295,7 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:gui", include_str!("standard/gui.ceru")),
     ("std:gui::drag", include_str!("standard/gui_drag.ceru")),
     ("std:io", include_str!("standard/io.ceru")),
+    ("std:math", include_str!("standard/math.ceru")),
     ("std:net::tcp", include_str!("standard/net_tcp.ceru")),
     (
         "std:net::tcp::server",
@@ -306,6 +308,7 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:num", include_str!("standard/num.ceru")),
     ("std:num::float", include_str!("standard/num_float.ceru")),
     ("std:option", include_str!("standard/option.ceru")),
+    ("std:path", include_str!("standard/path.ceru")),
     ("std:process", include_str!("standard/process.ceru")),
     (
         "std:process::run",
@@ -315,6 +318,7 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         "std:process::task",
         include_str!("standard/process_task.ceru"),
     ),
+    ("std:random", include_str!("standard/random.ceru")),
     ("std:result", include_str!("standard/result.ceru")),
     ("std:runtime", include_str!("standard/runtime.ceru")),
     ("std:string", include_str!("standard/string.ceru")),

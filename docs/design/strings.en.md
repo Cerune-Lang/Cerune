@@ -14,6 +14,17 @@ Comparison uses the entire contents without Unicode normalization or case conver
 
 `emit-ir` shows `byte_at.string` and `convert.checked.i64->u8[string-index]`. The internal byte lookup returns `-1` outside the string. The conversion then stops at the subscript's NodeId and Span. The bundled `std:string::byte_at` uses the same syntax.
 
+### Turning a byte array into a string
+
+For example, [std:string](../../src/standard/string.ceru) detects invalid UTF-8 at the third byte of `[65u8, 0u8, 255u8]`. The zero-based result of `try_from_utf8` is `Invalid { offset: 2 }`. The embedded zero belongs to the text.
+
+```text
+Cerune [u8] → validate UTF-8 → collect bytes → transfer the same buffer to string
+SQLite TEXT ────────────────────────────────→ transfer the returned string
+```
+
+HIR, MIR, SSA and VM reuse the buffer holding the collected bytes. The string heap counts the UTF-8 byte length until the last owner releases the string. An empty string costs zero bytes. Later changes to the original array leave the string intact.
+
 ## Observation and representation
 
 | Stage | Current representation |

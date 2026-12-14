@@ -660,7 +660,7 @@ impl<'a, 't> Machine<'a, 't> {
                     .value;
                 let destination = at_path(root, &path)?;
                 replacement.check(&destination.ty())?;
-                set_path(root, &path, replacement)?;
+                root.store_at(&path, replacement)?;
             }
         }
         Ok(())

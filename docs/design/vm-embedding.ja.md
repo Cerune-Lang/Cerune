@@ -22,12 +22,12 @@ for x in [1.0, 3.5] {
 
 | ホストで準備するもの | 関数を選ぶ API | 呼出し時に使うもの |
 | --- | --- | --- |
-| `Arc<ir::Program>` | `resolve_ir_function` | `IrRoute::Hir`、`Mir`、`Ssa`、`SsaConstFoldV1`、`SsaCopyElimV1` から選んだ実行器 |
+| `Arc<ir::Program>` | `resolve_ir_function` | `IrRoute::Hir`、`Mir`、`Ssa`、`SsaConstFoldV1`、`SsaCopyElimV1`、`SsaSccpV1`、`SsaLicmV1` から選んだ実行器 |
 | `Arc<BytecodeProgram>` | `resolve_function` | VM |
 
 関数名はコンパイル後の名前を完全一致で指定します。同名候補が複数ある場合、引数が `f64` 以外の場合、戻り値が `f64` または `void` 以外の場合は準備時に理由を返します。IR からはソースに本体のある関数を選べます。公開する関数を選ぶのはホストです。
 
-`ResolvedFunction` はプログラムと関数番号を一緒に保持します。MIR・SSA の生成と検査、指定した定数畳み込みは準備中に完了します。Whitebase などで測るときはここで準備を終え、`invoke_function` を繰り返します。各回の時間に引数の変換、実行用の領域の準備、関数の実行、戻り値や出力の受取りが含まれます。
+`ResolvedFunction` はプログラムと関数番号を一緒に保持します。MIR・SSA の生成と検査、指定した [SSA の変換](compiler-roadmap.ja.md)は準備中に完了します。Whitebase などで測るときはここで準備を終え、`invoke_function` を繰り返します。各回の時間に引数の変換、実行用の領域の準備、関数の実行、戻り値や出力の受取りが含まれます。
 
 ## 結果を確かめる
 
