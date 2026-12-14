@@ -68,3 +68,26 @@ API int32_t copy_owned(const char *context, const uint8_t *input, uint64_t lengt
     }
     return copy_buffer(context, input, length, *output, capacity, processed, written);
 }
+
+#include "../../../src/runtime/ffi/abi/cerune_ffi_notify_v1.h"
+
+static cerune_notify_v1 notify;
+static uint64_t subscription;
+
+API void subscribe(cerune_notify_v1 callback, uint64_t token) {
+    notify = callback;
+    subscription = token;
+}
+API int32_t press(int64_t value) {
+    calls++;
+    return notify ? notify(subscription, value) : CERUNE_NOTIFY_CLOSED;
+}
+API int32_t press_twice_and_close(void) {
+    if (press(1) != CERUNE_NOTIFY_ACCEPTED) return -1;
+    if (press(1) != CERUNE_NOTIFY_ACCEPTED) return -2;
+    return press(0);
+}
+API void unsubscribe(void) {
+    notify = NULL;
+    subscription = 0;
+}

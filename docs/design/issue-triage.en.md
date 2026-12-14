@@ -37,7 +37,7 @@ Start optimization under #94 and timing investigations under #268 and #469. Link
 
 ## Follow-up work
 
-1. Build on the [FFI checks](runtime-roadmap.en.md). Test registration, reentry, late results after cancellation and shutdown order. Send a live request once and replay the response for other routes.
+1. The [C notification test](c-ffi.en.md) covers concurrent closure, capacity and shutdown. Compare acceptance order and failure locations in an application next.
 2. Review the glibc references and runner versions from [Linux archive tests](../distribution/compiler/README.en.md) and choose additional systems to test.
 
 ## Related project references
