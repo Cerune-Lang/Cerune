@@ -91,6 +91,12 @@ impl Expander<'_> {
                 }
             }
             E::Call { name, .. } => self.evidence.results.get(name)?.kind.clone(),
+            E::BorrowSlice(slice) => match self.evidence(&slice.source)?.kind {
+                TypeRefKind::Array { element, .. }
+                | TypeRefKind::ArrayConstant { element, .. }
+                | TypeRefKind::DynamicArray { element } => TypeRefKind::DynamicArray { element },
+                _ => return None,
+            },
             E::Index { base, .. } => match self.evidence(base)?.kind {
                 TypeRefKind::Array { element, .. }
                 | TypeRefKind::DynamicArray { element }
