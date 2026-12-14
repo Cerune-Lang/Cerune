@@ -77,6 +77,36 @@ Each workgroup processes 64 elements. The input holds contiguous columns in para
 
 Status 0 means unwritten, 1 means success, and higher numbers refer to `failures` in `compute.json`. If several lanes fail, the lowest index wins. The report identifies the reason, instruction, NodeId, source ID and UTF-8 byte range. Comparison checks all lanes before reporting a failure and withholding the result array.
 
+## Send consecutive frames to one function
+
+In Rust builds with the `gpu` feature, call `prepare_gpu` once after selecting the kernel. Here `kernel` computes `contrast` and each entry in `frames` contains two columns of pixels and their local averages.
+
+```rust
+use cerune_lang::codegen::compute::{Backend, Device, Options};
+
+let target = Device { api: "vulkan", software: false };
+let mut batch = kernel.prepare_gpu(Options {
+    backend: Backend::Compare(target),
+    ..Options::default()
+})?;
+for columns in frames {
+    let run = batch.run(&columns);
+    println!("{}", run.report);
+    let pixels = run.output?;
+    // Use pixels here.
+}
+```
+
+```text
+prepare_gpu     select device → compile WGSL → retain pipeline
+  ├─ run(1)     validate → compute → read back → compare → first result and report
+  └─ run(2)     validate → compute → read back → compare → next result and report
+```
+
+`Backend::Compare` checks each input on the CPU. `Backend::Gpu` runs only the GPU. Prepare again to change the kernel, device or comparison settings. Each call creates fresh input and output buffers and finishes readback before accepting more data. After a failure the caller can examine the report and decide whether to submit a new frame.
+
+`batch.setup_ns()` gives the initial preparation time. Each report repeats this value in `prepared_setup_ns`. Count it once for the entire batch. Per-call `setup_ns` is zero. The original `kernel.run` prepares its own device and records `setup_ns` on every call.
+
 ## Heat transfer
 
 ```sh

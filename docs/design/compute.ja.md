@@ -77,6 +77,36 @@ GPU の1グループは64要素です。入力は引数の順に各列を連続�
 
 状態 0 は未書込み、1 は成功、2 以上は `compute.json` の `failures` を引く番号です。複数箇所で失敗したら最小の要素番号を採用し、理由、命令、NodeId、ソース番号、UTF-8 バイト位置を報告します。全要素を照合してから失敗を報告し、途中までの配列を成功結果として出力することを防ぎます。
 
+## 同じ関数に続けて画素を渡す
+
+Rust から複数のフレームを処理する場合は、`gpu` を有効にしたビルドで、関数を選んでから `prepare_gpu` を1回呼びます。下の `kernel` は `contrast` の計算用、`frames` の各要素には画素と周囲の平均の2列が入ります。
+
+```rust
+use cerune_lang::codegen::compute::{Backend, Device, Options};
+
+let target = Device { api: "vulkan", software: false };
+let mut batch = kernel.prepare_gpu(Options {
+    backend: Backend::Compare(target),
+    ..Options::default()
+})?;
+for columns in frames {
+    let run = batch.run(&columns);
+    println!("{}", run.report);
+    let pixels = run.output?;
+    // ここで pixels を描画に使います。
+}
+```
+
+```text
+prepare_gpu     機器を選択 → WGSL をコンパイル → 計算用の設定を保持
+  ├─ run(1)     入力検査 → 計算 → 出力読取り → 照合 → 1枚目の結果と記録
+  └─ run(2)     入力検査 → 計算 → 出力読取り → 照合 → 2枚目の結果と記録
+```
+
+`Backend::Compare` は各回の入力を CPU でも実行します。`Backend::Gpu` では GPU だけで計算します。関数、機器、照合方法を変えるときは再度準備します。1回ごとに新しい入出力バッファを用い、読取りの完了後に次の入力を受け付けます。呼出し側は失敗した入力の記録を読んでから、次のフレームを渡すか選べます。
+
+`batch.setup_ns()` は最初の準備時間です。各記録の `prepared_setup_ns` にも同じ値が入ります。合計を求めるときは1回だけ加算します。各回の `setup_ns` は 0 です。従来の `kernel.run` はその都度準備し、各回の `setup_ns` に計上します。
+
 ## 熱の伝わり方を比べる
 
 ```sh
