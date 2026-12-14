@@ -118,7 +118,7 @@ impl Lowerer {
                     high
                 }
             }
-            BitAnd | BitOr | BitXor => return Ok(()),
+            BitAnd | BitOr | BitXor | Wrapping(_) => return Ok(()),
             _ => unreachable!("comparison results are boolean"),
         };
         self.return_if_failure(overflow, FailureCode::IntegerOverflow, site, capture, body)

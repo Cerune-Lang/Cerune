@@ -7,6 +7,9 @@ const ROUTES: &[(&str, &[&str])] = &[
     ("run-mir", &[]),
     ("run-mir", &["--ssa"]),
     ("run-mir", &["--ssa", "--pass", "ssa-const-fold-v1"]),
+    ("run-mir", &["--ssa", "--pass", "ssa-copy-elim-v1"]),
+    ("run-mir", &["--ssa", "--pass", "ssa-sccp-v1"]),
+    ("run-mir", &["--ssa", "--pass", "ssa-licm-v1"]),
     ("run-vm", &[]),
 ];
 

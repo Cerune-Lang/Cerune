@@ -275,3 +275,53 @@ fn the_equal_sign_charges_two_levels_regardless_of_prefix() {
         );
     }
 }
+
+#[test]
+fn only_a_variant_pattern_can_introduce_binding_else() {
+    use cerune_lang::{
+        ast::{Item, StmtKind},
+        lexer, parser,
+    };
+    // Look at the syntax alone. Even a comparison on a type without equality
+    // must reach type checking without introducing a new binding.
+    let src = r#"fn read()->void{
+        m::record(1);
+        m::record::<o::Option<i64>>(x);
+        current: = E::A{x:n};
+        current = E::B{};
+        items[0] = current;
+        print(E::A{x:n} == current);
+        match current { E::A{x:i}=>{print(i);}, E::B{}=>{} }
+        E::A{x:k} = current else{return;};
+        print(k);
+    }"#;
+    let (module, syntax) = parser::parse_module_with_syntax(lexer::lex(src).unwrap()).unwrap();
+    let Item::FunctionDefinition(function) = &module.program.items[0] else {
+        panic!("missing function")
+    };
+    let body = &function.body;
+    assert_eq!(syntax.bindings.len(), 2);
+    assert!(matches!(body[0].kind, StmtKind::Call { .. }));
+    assert!(matches!(body[1].kind, StmtKind::Call { .. }));
+    assert!(matches!(body[2].kind, StmtKind::Binding { .. }));
+    assert!(matches!(body[3].kind, StmtKind::Assignment { .. }));
+    assert!(matches!(body[4].kind, StmtKind::Assignment { .. }));
+    assert!(matches!(body[5].kind, StmtKind::Print { .. }));
+    assert!(matches!(body[6].kind, StmtKind::Match { .. }));
+    let StmtKind::BindingElse { arm, .. } = &body[7].kind else {
+        panic!("missing binding-else")
+    };
+    assert_eq!(arm.fields[0].binding, "k");
+    assert_eq!(arm.body.len(), 1);
+    assert!(matches!(arm.body[0].kind, StmtKind::Print { .. }));
+    for bad in [
+        src.replace("= current else", ": = current else"),
+        src.replace("= current else", "== current else"),
+        src.replace("= current else{return;}", "= current"),
+    ] {
+        assert!(
+            parser::parse_module(lexer::lex(&bad).unwrap()).is_err(),
+            "{bad}"
+        );
+    }
+}

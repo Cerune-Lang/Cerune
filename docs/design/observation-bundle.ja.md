@@ -6,7 +6,7 @@
 
 [#60](https://github.com/Cerune-Lang/Cerune/issues/60)の最初の実装として、一回のfrontend処理からHIR、非SSAのMIR、注釈付きNative ASMを保存します。manifestは索引であり、新しいIRではありません。
 
-`cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>`で保存します。Windows/Linuxのx86-64 targetは必須です。既存のheap予算オプションも使えます。
+`cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>`で保存します。Windows/Linuxのx86-64 targetは必須です。既存のheap予算オプションも使えます。
 
 | ファイル | 内容 |
 | --- | --- |
@@ -65,6 +65,8 @@ SSA付きmanifestは`cerune-observation-v3`です。v2のSSA観測にSSA→MIR�
 v7 では [合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md)を記録します。`--ssa --pass ssa-sccp-v1` を付けると、`program.sccp.json` の `decisions` から元の条件式と真偽を確認できます。
 
 v8 は[ループの前に移せる計算](ssa-licm.ja.md)を記録します。`--ssa --pass ssa-licm-v1` で `program.licm.json` を開き、`moves` から各命令の元の位置と移動先を確認できます。
+
+v9 は [レジスタの再利用](native-encoder.ja.md) を記録します。`--reuse-registers` を選ぶと、比較に使う LIR と元の ASM を残し、`reused_assembly` と `register_record` を追加します。
 
 ## 確認
 

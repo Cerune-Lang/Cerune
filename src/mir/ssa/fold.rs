@@ -209,6 +209,14 @@ fn supported(op: BinaryOp) -> bool {
     use BinaryOp::*;
     matches!(
         op,
-        Add | Subtract | Multiply | Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual
+        Add | Subtract
+            | Multiply
+            | Wrapping(_)
+            | Equal
+            | NotEqual
+            | Less
+            | LessEqual
+            | Greater
+            | GreaterEqual
     )
 }

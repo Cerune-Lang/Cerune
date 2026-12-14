@@ -46,6 +46,30 @@ Validation catches malformed internal snapshots early.
 
 This does not prove initialization, pointer validity, ownership lifetimes, full callee type/arity agreement, existence of provenance IDs in the original MIR, or semantic correctness of ASM expansion, encoding, and the real ABI. Original MIR and source contents are not duplicated inside LIR; validating actual provenance references and UTF-8 spans requires other bundle stages. This is not a safe loader for untrusted executable input.
 
+## Looking up floating-point constants
+
+`LoadF32Constant(7)` reads constant 7 of type `f32`. If only an `f64` with that number exists, validation stops with `missing f32 constant`. The [test](../../tests/lir_observation.rs) changes the order of the constants and checks loads in a function and at top level.
+
+```text
+Pool           Check for duplicates        Validate instructions
+ f32 #7    ──→        (32, 7)     ←── LoadF32Constant(7)
+ f64 #7    ──→        (64, 7)     ←── LoadF64Constant(7)
+```
+
+Scanning the pool for each load takes roughly four times as many comparisons when the number of constants and loads both double. Every function now uses the index built during duplicate detection. Each load looks up one pair of width and ID.
+
+### Example measurement
+
+For each N, the input declares `weights: [f64; N] = [0.25, 1.25, …];` using the literal value of `i + 0.25` at positions 0 through N−1 and prints the last element. On Windows x64 (Ryzen 9 5950X, Rust 1.98.0, Release), we timed `cerune emit-lir weights.ceru --target x86_64-pc-windows-msvc` from launch to exit, redirecting stdout to a file. The two builds alternated first place in each pair. Each value is the median of ten measurements after three warm-ups per build.
+
+| Constants | [8bed9a53](https://github.com/Cerune-Lang/Cerune/commit/8bed9a53834e8ee5c5c79f8f0d0813dc5e9d7110) | Reuse index |
+| ---: | ---: | ---: |
+| 32 | 17.70 ms | 18.20 ms |
+| 2,048 | 45.02 ms | 41.24 ms |
+| 8,192 | 179.56 ms | 129.37 ms |
+
+We checked the SHA-256 of every output. With 32 constants the difference fell within run-to-run variation. The larger inputs benefited from reuse.
+
 ## Comparison example
 
 [Seven arguments and an aggregate return](../../examples/ir_stages/lir_layout.ceru) prints `6`, `22`, and `LIR → ASM`. Inspect register/stack arguments, aggregate return storage, and source provenance with these commands.

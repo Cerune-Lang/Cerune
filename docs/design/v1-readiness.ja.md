@@ -32,7 +32,7 @@
 | 型・所有 | [型引数付き関数](generic-functions.ja.md)と [enum](sum-types.ja.md)、[読取り専用の引数](slice-parameters.ja.md)、[再帰呼出し](recursion.ja.md)は実装済み | 必須 | 評価順、コピー、借用終了後の値、呼出し深さ、容量不足を照合する。 |
 | 型引数の拡張 | v0.11.0 公開後に [`type Pair<T>`](../../examples/generic_pairs.ceru) と、[引数から型と長さを求める呼出し](../../examples/generic_inference.ceru)に対応。 | 目標・優先 | [数値の型制約](../../examples/generic_constraints.ceru)を実装。次は関数を値として渡す書き方を検証する。 |
 | 抽象化と記法 | trait・型制約、関数値、入れ子パターン、再帰的な値型は未実装。`match` はガードと網羅性検査に対応。 | 目標 | コレクションの比較関数、コールバックの寿命、再帰値の格納と解放を検討。記法は #105・#198・#306。 |
-| 演算と失敗 | 検査付き整数演算、`Option`・`Result`、[対応する式の attempt](runtime-diagnostics.ja.md) は実装済み | 必須 | #341 で停止、呼出し側に返せる失敗、途中までの更新を例示。明示的な wrapping（#88）とエラー伝播の短縮記法は追加目標。 |
+| 演算と失敗 | 検査付き整数演算、`Option`・`Result`、[対応する式の attempt](runtime-diagnostics.ja.md) は実装済み | 必須 | #341 で停止、呼出し側に返せる失敗、途中までの更新を例示。v0.11.0 以降の変更で [明示的な加減乗算](../../examples/wrapping.ceru) に対応。エラー伝播の短縮記法は追加目標。 |
 | 標準ライブラリ | [v0.11.0 は 26 モジュール、開発版は 31 モジュール](runtime-roadmap.ja.md)。文字列・バイト列、数値読取り、ファイル入出力などを提供。 | 必須 | #342 で公開する関数ごとに型・上限・失敗・対応経路・変更時の移行例を記録する。 |
 | 追加ライブラリ | [集計・数値計算・時刻・疑似乱数・パス操作](standard-modules.ja.md)に対応。汎用の辞書・集合やテスト用 API は検討中。 | 目標 | 数値整形・エンコーディングも含めて複数の利用例を集める。時刻と乱数は入力を固定して再生。JSON は外部パッケージ案と比較。 |
 | 外部操作 | 同期 I/O は下表の範囲で実装。[非同期](async-io.ja.md)は子プロセスと TCP 各 1 件。[FFI](c-ffi.ja.md) はファイル指定。 | 必須 | 対応を公表する操作で許可、時間切れ、部分送信、取消後の回収を検査。#89・#104・#153。 |
@@ -40,7 +40,7 @@
 | 最適化と観測 | 下表の SSA 変換 4 種から 1 つを指定。[変換前後を保存](observation-bundle.ja.md)できる。 | 必須 | #60・#94・#131 で入力、変換理由、出自と反例を保存。新しい変換の採用には[速度とメモリの比較](compiler-roadmap.ja.md)も使う。 |
 | GUI・描画 | [入力と再生](gui-interaction.ja.md)、[CPU/GPU 比較](gpu-rendering.ja.md)を実装。実機確認は一部。 | 目標 | #472 の IME、倍率の異なる画面、Retina、WSLg を実機で試す。安定対象に選ぶ操作には回帰試験を付ける。 |
 | 開発と配布 | [CPS](project-core.ja.md) の依存固定、テスト、[Native ビルド](native-build.ja.md)と配布は実装済み | 必須 | #338〜#340・#81。旧プロジェクトを読み込み、依存の変更、権限不足、破損した配布物を検出する。 |
-| 保存形式とツール | [保存 IR](owned-routes.ja.md) は読戻し実験。公開 IR・VM Image は未実装。 | 目標 | 命令の参照先と型を検査。Tint*・VS Code で編集後の位置を照合し、LSP、DAP、REPL を個別に判断。 |
+| 保存形式とツール | [IR・VM の保存と実行](owned-routes.ja.md)は単一ファイルのスカラー計算を実装。 | 目標 | 命令の参照先と型を検査。Tint*・VS Code で編集後の位置を照合し、LSP、DAP、REPL を個別に判断。 |
 | 並列計算 | [CPU 並列実行と WGSL](compute.ja.md)は対象を限定して実装。Metal 実機は未確認。 | 目標 | Nerune・Quantelia で数値誤差、最初の失敗、準備と転送を含む時間を測る。 |
 | 長期研究 | [個別の実験と提案](compiler-roadmap.ja.md) | 研究 | Ouroboros、RISC-V・FPGA、JIT、独自 GPU 接続、学習型最適化、Lean・K、ニューラルネットワーク向け生成。反例は本体の試験に戻す。 |
 

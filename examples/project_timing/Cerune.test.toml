@@ -1,0 +1,19 @@
+schema = 1
+
+[tests.elapsed]
+target = "measure"
+args = ["elapsed"]
+clock_samples_ns = "0,77"
+routes = ["hir", "mir", "ssa", "ssa-const-fold-v1", "ssa-copy-elim-v1", "ssa-sccp-v1", "ssa-licm-v1", "vm"]
+[tests.elapsed.expect]
+termination = "normal"
+stdout = "sum\n5550\n77\n"
+
+[tests.short]
+target = "measure"
+clock_samples_ns = "0"
+routes = ["hir", "mir", "ssa", "ssa-const-fold-v1", "ssa-copy-elim-v1", "ssa-sccp-v1", "ssa-licm-v1", "vm"]
+[tests.short.expect]
+termination = "runtime-stop"
+stdout = "sum\n"
+stop = { family = "runtime-v1", code = "clock-samples-exhausted", source = "src/main.ceru", line = 16, column = 15 }

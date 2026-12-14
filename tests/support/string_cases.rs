@@ -120,11 +120,28 @@ pub const CASES: &[(&str, &str)] = &[
     concat_cases::CASES[1],
     concat_cases::CASES[2],
     concat_cases::CASES[3],
+    WRAPPING,
     (
         include_str!("../../examples/ir_execution.ceru"),
         "Hello, IR\nHello, 世界\n[\"Cerune\", \"世界\"]\n",
     ),
 ];
+
+pub const WRAPPING: (&str, &str) = (
+    r#"
+    fn left() -> u32 { print("左\0"); return 4294967295u32; }
+    fn right() -> u32 { print("右"); return 2u32; }
+    print(wrapping_add(left(), right()));
+    print(wrapping_sub(0u8, 1u8));
+    print(wrapping_mul(-128i8, -1i8));
+    print(wrapping_mul(32767i16, 2i16));
+    print(wrapping_add(65535u16, 5u16));
+    print(wrapping_sub(-2147483648i32, 1i32));
+    print(wrapping_mul(-9223372036854775808i64, -1i64));
+    print(wrapping_mul(18446744073709551615u64, 18446744073709551615u64));
+    "#,
+    "左\0\n右\n1\n255\n-128\n-2\n4\n2147483647\n-9223372036854775808\n1\n",
+);
 
 pub const PRODUCT_UPDATES: &[(&str, &str)] = &[
     (

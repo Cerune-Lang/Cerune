@@ -1315,6 +1315,7 @@ impl From<ast::BinaryOp> for BinaryOp {
             ast::BinaryOp::BitAnd => Self::BitAnd,
             ast::BinaryOp::BitOr => Self::BitOr,
             ast::BinaryOp::BitXor => Self::BitXor,
+            ast::BinaryOp::Wrapping(op) => Self::Wrapping(op),
             ast::BinaryOp::ShiftLeft => Self::ShiftLeft,
             ast::BinaryOp::ShiftRight => Self::ShiftRight,
             ast::BinaryOp::Equal => Self::Equal,
