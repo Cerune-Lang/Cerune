@@ -25,12 +25,24 @@ for x in [1.0, 3.5] {
 | `Arc<ir::Program>` | `resolve_ir_function` | Choose `IrRoute::Hir`, `Mir`, `Ssa`, `SsaConstFoldV1`, `SsaCopyElimV1`, `SsaSccpV1` or `SsaLicmV1` |
 | `Arc<BytecodeProgram>` | `resolve_function` | VM |
 
-Use the exact compiled name. Resolution reports missing and ambiguous names, parameters other than `f64` and returns other than `f64` or `void`. The IR resolver accepts source functions with bodies. The host chooses which functions to expose.
+The host selects a function by its exact compiled name. Both resolvers require a unique name, a body and supported parameter and result types. Selecting an `extern "C"` declaration or a generated helper returns `UnsupportedFunction`.
+
+`parameter_types()` lists parameters in declaration order. `return_type()` gives the result type, or `None` for `void`.
+
+| Cerune type | Rust argument examples |
+| --- | --- |
+| `bool` | `HostValue::Bool(true)` |
+| Signed and unsigned 8, 16, 32 and 64-bit integers | `HostValue::I8(-1)`, `HostValue::U64(u64::MAX)` |
+| `f32`, `f64` | `HostValue::F32(0.5)`, `HostValue::F64(0.5)` |
+
+[Saved programs](owned-routes.en.md) in IR format 6 and VM format 1 support `bool`, `i64` and `f64` values.
 
 `ResolvedFunction` keeps the function index with its program. Preparation includes MIR and SSA generation, validation and the selected [SSA pass](compiler-roadmap.en.md). For benchmarks such as Whitebase, finish preparation before timing repeated `invoke_function` calls. Each measurement includes argument conversion, execution state setup, the function body, return values and output collection.
 
 ## Checking results
 
-Inspect `return_value()` and `output()` on success or `runtime_failure()` and `output()` on failure. A `void` call returns `None`. Supported runtime failures carry a reason, NodeId and source span. An incorrect argument count fails before the function runs. Each invocation starts with fresh state and output.
+`invoke_function` checks the argument count and types before entry. Passing `HostValue::U64(1)` to an `i64` parameter produces `InvalidArgumentType` with the zero-based argument index, expected type and actual type. Output is still empty at this point.
 
-Run `cargo run --example host_calls -- target/host-calls` to check [step and checked](../../examples/host_calls/math.ceru) across five variants. The example compares the updated position and the failure record when converting 1.5 to an integer. This API has no parameters for granting file or foreign function access.
+Inspect `return_value()` and `output()` on success or `runtime_failure()` and `output()` on failure. A `void` call returns `None`. Supported runtime failures carry a reason, NodeId and source span. Each invocation starts with fresh state and output.
+
+Run `cargo run --example host_calls -- target/host-calls` to check [step and checked](../../examples/host_calls/math.ceru) across eight variants. The example compares the updated position and the failure record when converting 1.5 to an integer. This API has no parameters for granting file or foreign function access.

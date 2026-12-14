@@ -298,7 +298,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         array_heap_limit: image.array_heap_limit,
     };
     Ok(Loaded {
-        program,
+        program: program.into(),
         sources,
         call_depth_limit: image.call_depth_limit,
     })

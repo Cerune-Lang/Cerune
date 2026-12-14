@@ -482,6 +482,7 @@ pub(crate) fn execute_function(
     program: &ir::Program,
     id: ir::FunctionId,
     args: Vec<Value>,
+    limit: Option<NonZeroU32>,
 ) -> std::result::Result<(Option<Value>, String), ExecutionError> {
     let mut output = Capture::default();
     let mut input = input::unconfigured();
@@ -494,7 +495,7 @@ pub(crate) fn execute_function(
         &arguments,
         &mut files,
         None,
-        None,
+        limit,
     );
     let result = machine::invoke(&mut executor, id, args);
     executor.finish(result, None)

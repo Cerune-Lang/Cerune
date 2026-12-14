@@ -109,6 +109,26 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
         }
         fs::remove_file(dir.join("demo.ceru")).unwrap();
         for route in ["ir", "vm"] {
+            if ok {
+                use cerune_lang::{
+                    embedding::{HostValue, IrRoute, invoke_function},
+                    ir::image::{load_ir, load_vm},
+                };
+                let file = fs::File::open(dir.join(route)).unwrap();
+                let sum = match route {
+                    "ir" => load_ir(file)
+                        .unwrap()
+                        .resolve_function("sum", IrRoute::Hir)
+                        .unwrap(),
+                    _ => load_vm(file).unwrap().resolve_function("sum").unwrap(),
+                };
+                assert_eq!(sum.call_depth_limit().unwrap().get(), 3);
+                for (n, expected) in [(0, 0), (10, 55), (11, 66)] {
+                    let result = invoke_function(&sum, &[HostValue::I64(n)]).unwrap();
+                    assert_eq!(result.return_value(), Some(&HostValue::I64(expected)));
+                    assert!(result.output().is_empty());
+                }
+            }
             for record in [true, false] {
                 let trace = format!("{route}.trace");
                 let from_api = format!("{route}.api");
