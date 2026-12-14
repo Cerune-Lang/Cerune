@@ -6,7 +6,7 @@
 
 ## 文法
 
-`let`は通常の束縛・for初期化・配列反復の各束縛と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;`と`mut total: infer = 0;`は同じ意味です。変数名の後には `:` を書きます。定数・引数・フィールド・for更新節はそれぞれの文法に従います。予約語ではなく、束縛位置で次が識別子または`mut`の場合だけ接頭辞として扱います。既存の`let: i64 = 1;`等の識別子は維持します。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
+`let`は通常の束縛・for初期化・配列反復の各束縛と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;`と`mut total: infer = 0;`は同じ意味です。変数名の後には `:` を書きます。定数・引数・フィールド・for更新節はそれぞれの文法に従います。束縛位置の `let` は、次が識別子または `mut` のときに接頭辞として働きます。既存の`let: i64 = 1;`等の識別子は維持します。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
 
 ```text
 program     := import_declaration* item* EOF
@@ -450,6 +450,12 @@ print(values[1]); // 7
 `n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)
 
 ブロック内で `binding-else` を使うと、指定した種類の値からフィールドを取り出せます。たとえば `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` は、数値を読めた行に限って後続の文で `n` を使えます。先頭の `let` は任意です。種類が違うときは `else` の全経路で `return`、ループ内では `break` や `continue` で抜けます。[実行例と分岐の記録](../design/error-handling.ja.md)
+
+| 書き方 | 読み方 |
+| --- | --- |
+| `n: = expr;` | 新しい名前に値を束縛し、右辺から型を決める |
+| `E::A { x: n } = expr else { return; };` | パターンに一致したらフィールド `x` を新しい名前 `n` に束縛する。型はフィールドの宣言から決まる |
+| `n = expr;`、`items[i] = expr;` | 既存の変数や配列要素を更新する |
 
 `enum Lookup { Found { text: string }, Missing }`は、値を持つ選択肢と値を持たない選択肢を定義します。構築は`Lookup::Found { text: "空" }`、`Lookup::Missing {}`です。型は名前で区別し、変数・引数・戻り値・配列・構造体・定数に使えます。
 
