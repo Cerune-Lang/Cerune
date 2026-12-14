@@ -230,6 +230,14 @@ pub(super) struct Client {
     session: Arc<Mutex<Option<Stream>>>,
 }
 impl Client {
+    pub(super) fn discard(&self) {
+        // Collection joins the only worker before releasing its lease.
+        self.session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+    }
+
     pub(super) fn connected(&self) -> bool {
         self.session
             .try_lock()
@@ -280,5 +288,67 @@ impl Client {
         }
         *slot = Some(stream);
         Ok(())
+    }
+}
+
+// Drive both orders explicitly. A zero-byte send takes and restores a TLS
+// stream without handshaking or writing any bytes on the loopback socket.
+#[test]
+fn cancellation_between_transfer_and_publication_retires_the_session() {
+    use super::{Network, Role, task::Data, tests::origin};
+    use crate::runtime::task::{Slot, State};
+    use std::{net::TcpListener, sync::mpsc};
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    for cancel_first in [false, true] {
+        let peer = Peer::new("localhost".into(), None).unwrap();
+        let socket = TcpStream::connect(address).unwrap();
+        let (_server, _) = listener.accept().unwrap();
+        let tls = ClientConnection::new(peer.config.clone(), peer.name.clone()).unwrap();
+        let client = Client {
+            peer,
+            session: Arc::new(Mutex::new(Some(Stream { socket, tls }))),
+        };
+        let endpoint = Endpoint {
+            name: "test".into(),
+            address,
+            timeout_ms: NonZeroU32::new(5000).unwrap(),
+            send_bytes: Some(1),
+            receive_bytes: None,
+        };
+        let mut net = Network::default();
+        net.register(endpoint, Role::Tls(client.clone())).unwrap();
+        let (work, timeout, lease) = net
+            .prepare_task("test", Data::Send(vec![]), origin(1))
+            .unwrap();
+        let (done, completed) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let mut slot = Slot::default();
+        let id = slot
+            .start(origin(1), timeout, move |control| {
+                let out = work.run(control);
+                done.send(()).unwrap();
+                wait.recv_timeout(timeout).ok()?;
+                Some(out)
+            })
+            .unwrap();
+        completed.recv_timeout(timeout).unwrap();
+        assert!(client.connected());
+        let expected = if cancel_first {
+            assert_eq!(slot.cancel(id), State::Cancelling);
+            State::Cancelled
+        } else {
+            State::Ready
+        };
+        release.send(()).unwrap();
+        assert_eq!(slot.wait(id), expected);
+        assert_eq!(slot.cancel(id), expected);
+        let (state, out) = slot.take(id).unwrap();
+        assert_eq!(state, expected);
+        assert_eq!(out.report.failure, None);
+        net.finish_task(out.report, state);
+        drop(lease);
+        assert_eq!(client.connected(), !cancel_first);
     }
 }

@@ -87,14 +87,22 @@ impl Network {
         self.include_in_trace
     }
 
-    pub(crate) fn finish_task(&mut self, report: Report) {
-        if report.eof
+    pub(crate) fn finish_task(&mut self, report: Report, state: State) {
+        if (report.eof || state == State::Cancelled)
             && let Some(t) = self
                 .targets
                 .values_mut()
                 .find(|t| Some(t.id) == report.endpoint)
         {
-            t.eof = true
+            t.eof |= report.eof;
+            // Cancellation can win after the last byte but before publication.
+            // Preserve the byte counts and retire the stream before reuse.
+            #[cfg(feature = "tls")]
+            if state == State::Cancelled
+                && let Role::Tls(client) = &t.role
+            {
+                client.discard();
+            }
         }
         self.last = Some(report);
     }
