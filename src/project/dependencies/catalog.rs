@@ -166,7 +166,7 @@ pub(in crate::project) fn publish(directory: &Path, files: &[String]) -> io::Res
     Ok(json)
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pin {
     pub catalog: String,

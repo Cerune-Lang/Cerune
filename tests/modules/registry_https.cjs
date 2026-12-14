@@ -102,6 +102,8 @@ async function test(root, cerune, curl) {
     await cli('lock', '--manifest', 'Cerune.toml', '--allow-read', '.', '-o', 'Cerune.lock');
     await fs.unlink(inWorkspace('temperature-catalog.json'));
     const graph = JSON.parse((await cli('graph', 'report', '--manifest', 'Cerune.toml', '--allow-read', '.', '--json')).stdout);
+    const pin = await cli('lock', '--manifest', 'Cerune.toml', '--allow-read', '.', '--check', '--json');
+    assert.equal(JSON.parse(pin.stdout).locked_sha256, graph.sources.dependency_lock_sha256);
     const location = graph.packages['.'].dependencies.units;
     assert.equal(graph.catalog_selections.units.release.sha256, graph.packages[location].archive_sha256);
     assert.equal(graph.catalog_selections.units.release.package, 'temperature');
