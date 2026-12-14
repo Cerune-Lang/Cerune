@@ -129,10 +129,7 @@ impl<V: DbValue> Results<'_, V> {
                 4
             }
         };
-        let text = self
-            .heap
-            .allocate_utf8_bytes(text.as_bytes())
-            .map_err(heap_error)?;
+        let text = self.heap.allocate_text(text).map_err(heap_error)?;
         let bytes = self.array(
             &ir::Type::Integer(IntegerType::U8),
             bytes.into_iter(),

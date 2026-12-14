@@ -17,6 +17,11 @@ fn heat(left: f32, center: f32, right: f32) -> f32 {
     return center + 0.25 * (left - 2.0 * center + right);
 }
 
+// Signed contrast between a pixel and its local average.
+fn contrast(pixel: i32, average: i32) -> i32 {
+    return pixel - average;
+}
+
 print(channel(240, 80));
 print(exposure(3, true));
 print(heat(0.0, 16.0, 0.0));

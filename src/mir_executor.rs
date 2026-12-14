@@ -187,6 +187,12 @@ impl semantics::Frame<mir::LocalId> for Frame<'_> {
             .and_then(|v| v.clone())
             .ok_or_else(|| Fault::invalid("uninitialized MIR local"))
     }
+    fn store_root(&mut self, id: mir::LocalId) -> Result<&mut Value> {
+        self.values
+            .get_mut(id.0)
+            .and_then(Option::as_mut)
+            .ok_or_else(|| Fault::invalid("uninitialized MIR local"))
+    }
     fn set(&mut self, id: mir::LocalId, v: Value) -> Result<()> {
         *self
             .values
