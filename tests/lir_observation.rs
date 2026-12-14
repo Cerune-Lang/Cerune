@@ -142,6 +142,31 @@ fn append(m: &mut Module, i: Instruction) {
     m.origins.push(Origin::Synthetic);
     m.mir_origins.push(None);
 }
+
+#[test]
+fn floating_point_loads_match_width_and_id_in_main_and_functions() {
+    for target in TARGETS {
+        let mut m = module("fn f() -> f64 { return 1.25; } print(f());", target);
+        let [FloatConstant::F64 { id, .. }] = m.float_constants[..] else {
+            panic!("expected one f64 constant");
+        };
+        // An f32 label can use the same number as the function's f64 label.
+        // The f64 label must still resolve after it moves down the list.
+        m.float_constants
+            .insert(0, FloatConstant::F32 { id, bits: 0 });
+        append(&mut m, Instruction::LoadF32Constant(id));
+        lir::validate(&m).unwrap();
+        rejects(
+            m.clone(),
+            |m| {
+                m.float_constants.remove(0);
+            },
+            "missing f32 constant",
+        );
+        rejects(m, |m| m.float_constants.truncate(1), "missing f64 constant");
+    }
+}
+
 #[test]
 fn rejects_invalid_references_origins_frames_and_abi_before_emitting() {
     for target in TARGETS {
