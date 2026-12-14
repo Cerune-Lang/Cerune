@@ -22,7 +22,7 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
     }
     super::call::support(module, with_trace, &mut output);
     super::output::emit(module, &mut output);
-    super::input::emit(module, &mut output);
+    super::input::emit(module, with_trace, &mut output);
     super::arguments::emit_support(module, &mut output);
     super::files::emit(module, &mut output);
     super::process::support(module, &mut output);

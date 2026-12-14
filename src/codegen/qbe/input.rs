@@ -23,7 +23,7 @@ fn data(out: &mut String, section: &str, name: &str, text: &str) {
     }
     out.push_str(" }\n");
 }
-pub(super) fn emit(module: &Module, out: &mut String) {
+pub(super) fn emit(module: &Module, trace: bool, out: &mut String) {
     let mut origins = Vec::new();
     for item in module
         .instructions
@@ -81,7 +81,12 @@ pub(super) fn emit(module: &Module, out: &mut String) {
         "cerune_input_format",
         "cerune: io-v1 operation=read-line code=%s limit=%lld consumed=%llu consumption=%s%s",
     );
-    out.push_str(FAILURE);
+    let record = if trace {
+        "  call $cerune_trace_v1_input(l %code, l %origin)\n"
+    } else {
+        ""
+    };
+    out.push_str(&FAILURE.replace("@TRACE_INPUT@\n", record));
     out.push_str(if target == Target::X86_64PcWindowsMsvc {
         "  call $_write(w 2, l %text, w %count)\n"
     } else {
@@ -107,6 +112,7 @@ pub(super) fn emit(module: &Module, out: &mut String) {
 const FAILURE: &str = r#"
 function $cerune_input_failed(l %code, l %limit, l %consumed, w %known, l %origin) {
 @start
+@TRACE_INPUT@
   %text =l alloc8 512
   jnz %known, @known, @unknown
 @known

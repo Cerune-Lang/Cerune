@@ -284,7 +284,18 @@ The program prints `120` and `1`. After execution and the final stdout flush, th
 | `--trace-event-limit N` | 4096 events | Zero or more calls, branches, returns and stops in execution order |
 | `--trace-byte-limit N` | 1048576 bytes | At least 65. Counts each UTF-8 line, its LF, and the end record. The longest end record occupies 65 bytes |
 
-Use these limits with `--trace <new-file>`. Each JSON Lines event carries `schema: "trace-v1"`, a one-based `seq`, an `event`, the HIR `node`, the source ID `file`, and a UTF-8 byte range `[start, end)`. A `call` or `return` gives the function name, a `branch` gives the boolean decision, and a `stop` gives the failure `code`. A depth-limit stop sets `operation` to `call`. HIR, MIR, SSA and the VM also record the operation on I/O failure. An implicit site has a `null` node. [Event positions](../design/observability.en.md)
+Use these limits with `--trace <new-file>`. Each JSON Lines event carries `schema: "trace-v1"`, a one-based `seq`, an `event`, the HIR `node`, the source ID `file`, and a UTF-8 byte range `[start, end)`. A `call` or `return` gives the function name, a `branch` gives the boolean decision, and a `stop` gives the failure `code`. An implicit site has a `null` node. [Event positions](../design/observability.en.md)
+
+Read the final `stop` in `debug-trace` to find the operation and reason. These examples apply to the executors and generated programs built with tracing.
+
+| What happened | `operation` | `code` |
+| --- | --- | --- |
+| The next call would exceed the depth limit | `call` | `depth-limit` |
+| The program requested a zero-byte line limit | `read-line` | `invalid-limit` |
+| The input line contained invalid UTF-8 | `read-line` | `invalid-utf8` |
+| The input line exceeded its byte limit | `read-line` | `limit-exceeded` |
+
+A line-input stop records the source location and omits the input text. HIR, MIR, SSA and the VM also record the operation on file and standard output failures.
 
 The end record describes the trace. Its `status` is `complete` when all captured events fit, including any recorded runtime stop. An event cap yields `event-limit`, a file size cap yields `byte-limit`, and an allocation failure during event capture yields `allocation-failed`. A capped file retains the prefix of whole events that fits. The program continues normally.
 

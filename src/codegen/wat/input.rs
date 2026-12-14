@@ -7,7 +7,7 @@ fn diagnostic(text: &str, out: &mut String) {
         writeln!(out, "    i32.const {b}\n    call $write_error_byte").unwrap();
     }
 }
-pub(super) fn located(origin: Origin, name: &str, out: &mut String) {
+pub(super) fn located(origin: Origin, name: &str, out: &mut super::trace::WatText) {
     writeln!(out, "  (func ${name} (param $limit i64) (result i32)\n    (local $value i32) (local $code i32) (local $consumed i64) (local $known i32)\n    local.get $limit\n    call $cerune_input_read_line\n    local.set $known\n    local.set $consumed\n    local.set $code\n    local.set $value\n    local.get $code\n    if\n      i32.const 1\n      global.set $cerune_input_failed").unwrap();
     diagnostic("cerune: io-v1 operation=read-line code=", out);
     for (i, code) in [
@@ -30,6 +30,17 @@ pub(super) fn located(origin: Origin, name: &str, out: &mut String) {
             i + 1
         )
         .unwrap();
+        if out.tracing() {
+            out.event(
+                crate::codegen::trace::host_stop_row(
+                    "read-line",
+                    code,
+                    origin.node_id,
+                    origin.span,
+                ),
+                "      ",
+            );
+        }
         diagnostic(code, out);
         out.push_str("    end\n");
     }

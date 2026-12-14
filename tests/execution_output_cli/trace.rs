@@ -156,6 +156,12 @@ fn executors_match_hir_events_output_and_stops() {
         "fn pair()->[i64; 2] { return [4,9]; } a:[i64; 2]=pair(); print(a[1]); print(a[2]);",
     )
     .unwrap();
+    let input = dir.join("bad-input.ceru");
+    fs::write(
+        &input,
+        r#"import "std:io" as io; fn main()->void {print(11); print(io::read_line(0));print(12);}"#,
+    )
+    .unwrap();
     let implicit = dir.join("main.ceru");
     fs::write(&implicit, "fn main()->void { if true { print(7); } }").unwrap();
     let factorial = Path::new("examples/recursion/factorial.ceru");
@@ -165,6 +171,7 @@ fn executors_match_hir_events_output_and_stops() {
         (factorial, &["--trace-byte-limit", "128"][..], true),
         (factorial, &["--call-depth-limit", "3"][..], false),
         (implicit.as_path(), &[][..], true),
+        (input.as_path(), &[][..], false),
         (bounds.as_path(), &[][..], false),
         (values.as_path(), &[][..], true),
         (overflow_max.as_path(), &[][..], false),
@@ -201,6 +208,15 @@ fn executors_match_hir_events_output_and_stops() {
         assert_eq!(hir.status.success(), success, "{src:?}");
         let expected = fs::read(hir_path).unwrap();
         let depth_flag = extra.starts_with(&["--call-depth-limit"]);
+        if src == input {
+            assert_eq!(hir.stdout, b"11\n");
+            let log =
+                cerune_lang::runtime::trace::file::History::read(expected.as_slice()).unwrap();
+            let stop = log.records().last().unwrap();
+            assert_eq!(stop.stop_operation(), Some("read-line"));
+            assert_eq!(stop.stop_code(), Some("invalid-limit"));
+            assert_eq!(log.calls_at(stop.sequence()).count(), 2);
+        }
         if depth_flag {
             let log =
                 cerune_lang::runtime::trace::file::History::read(expected.as_slice()).unwrap();

@@ -163,6 +163,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
             module
                 .string_heap_limit
                 .expect("input uses string ownership"),
+            module.trace,
         ));
     }
     if let Some(limit) = module.array_heap_limit {

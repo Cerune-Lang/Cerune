@@ -118,7 +118,10 @@ pub(super) fn support(m: &Module, out: &mut super::trace::WatText) {
                     "    (if (i32.eq (local.get $site) (i32.const {id})) (then"
                 )
                 .unwrap();
-                out.event(crate::codegen::trace::depth_row(node, span), "      ");
+                out.event(
+                    crate::codegen::trace::host_stop_row("call", "depth-limit", node, span),
+                    "      ",
+                );
                 out.push_str("      return\n    ))\n");
             }
         }
