@@ -213,10 +213,7 @@ impl Parser {
     fn parse_enum_definition(&mut self) -> ParseResult<TypeDefinition> {
         let start = self.advance().span.start();
         let (name, name_span) = self.expect_identifier()?;
-        let generic_parameters = self.parse_generic_parameters()?;
-        if let Some(p) = generic_parameters.iter().find(|p| p.length) {
-            return Err(Diagnostic::new("enum parameters must be types", p.span));
-        }
+        let generic_parameters = self.parse_type_parameters("enum")?;
         self.expect_simple(TokenKind::LeftBrace)?;
         let mut variants = Vec::new();
         while !matches!(self.peek().kind, TokenKind::RightBrace) {
@@ -377,9 +374,21 @@ impl Parser {
         })
     }
 
+    fn parse_type_parameters(&mut self, kind: &str) -> ParseResult<Vec<GenericParameter>> {
+        let params = self.parse_generic_parameters()?;
+        if let Some(p) = params.iter().find(|p| p.length) {
+            return Err(Diagnostic::new(
+                format!("{kind} parameters must be types"),
+                p.span,
+            ));
+        }
+        Ok(params)
+    }
+
     fn parse_type_definition(&mut self) -> ParseResult<TypeDefinition> {
         let start = self.advance().span.start();
         let (name, name_span) = self.expect_identifier()?;
+        let generic_parameters = self.parse_type_parameters("product type")?;
         let opening = self.expect_simple(TokenKind::LeftBrace)?;
 
         if matches!(&self.peek().kind, TokenKind::RightBrace) {
@@ -435,7 +444,7 @@ impl Parser {
         let closing = self.expect_simple(TokenKind::RightBrace)?;
 
         Ok(TypeDefinition {
-            generic_parameters: Vec::new(),
+            generic_parameters,
             variants: None,
             name,
             name_span,
@@ -616,16 +625,25 @@ impl Parser {
             }
         }
         self.type_angle(TokenKind::Greater)?;
-        if matches!(self.peek().kind, TokenKind::ColonColon) {
+        let product = self.starts_construct();
+        if product || matches!(self.peek().kind, TokenKind::ColonColon) {
             let type_arguments = generic_arguments
                 .into_iter()
                 .map(|arg| match arg {
                     GenericArgument::Type(ty) => Ok(ty),
-                    GenericArgument::Length { span, .. } => {
-                        Err(Diagnostic::new("enum arguments must be types", span))
-                    }
+                    GenericArgument::Length { span, .. } => Err(Diagnostic::new(
+                        if product {
+                            "product arguments must be types"
+                        } else {
+                            "enum arguments must be types"
+                        },
+                        span,
+                    )),
                 })
                 .collect::<ParseResult<Vec<_>>>()?;
+            if product {
+                return self.parse_construct(name, name_span, type_arguments);
+            }
             let (variant, span) = self.variant_suffix(name, name_span)?;
             return self.parse_construct(variant, span, type_arguments);
         }

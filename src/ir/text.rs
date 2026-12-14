@@ -91,7 +91,12 @@ pub fn emit(program: &Program) -> String {
         if let Some(origin) = &definition.generic_origin {
             writeln!(
                 output,
-                "; instantiate enum {}<{}> [definition source={} bytes={}..{}]",
+                "; instantiate {} {}<{}> [definition source={} bytes={}..{}]",
+                if definition.variants.is_some() {
+                    "enum"
+                } else {
+                    "type"
+                },
                 origin.template,
                 origin.arguments.join(", "),
                 origin.definition.source_id().index(),

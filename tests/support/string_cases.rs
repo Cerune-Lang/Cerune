@@ -122,6 +122,7 @@ pub const CASES: &[(&str, &str)] = &[
     generic_cases::CASES[8],
     generic_cases::CASES[9],
     generic_cases::CASES[10],
+    generic_cases::CASES[11],
     length_constant_cases::CASES[0],
     length_constant_cases::CASES[1],
     concat_cases::OWNED_ARGUMENTS,

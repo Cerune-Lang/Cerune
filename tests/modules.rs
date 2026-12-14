@@ -1050,3 +1050,47 @@ mod process_types;
 
 #[path = "process_cli/mod.rs"]
 mod process_cli;
+
+#[test]
+fn imported_generic_records_keep_the_defining_module_and_callers() {
+    let w = Workspace::new();
+    w.put(
+        "pair.ceru",
+        r#"pub type Pair<T> { first:T, second:T }
+        pub fn pair<T>(a:T, b:T)->Pair<T> { return Pair::<T>{first:a,second:b}; }"#,
+    );
+    w.put(
+        "via.ceru",
+        r#"import "pair.ceru" as p;
+        pub fn example()->p::Pair<string>{return p::pair::<string>("空","海");}"#,
+    );
+    let entry = w.put(
+        "main.ceru",
+        r#"import "pair.ceru" as lib;
+        import "via.ceru" as via;
+        old:lib::Pair<string>=via::example();
+        new: = lib::Pair::<string>{..old,second:"波"};
+        print(old.second);print(new.second);"#,
+    );
+    let compilation = modules::load(&entry).unwrap();
+    let ir = compilation.to_ir().unwrap();
+    assert_eq!(
+        run_bytecode(&bytecode::lower(&ir).unwrap()).unwrap(),
+        "海\n波\n"
+    );
+    assert_eq!(ir.type_definitions.len(), 1);
+    let origin = ir.type_definitions[0].generic_origin.as_ref().unwrap();
+    assert!(
+        origin
+            .calls
+            .iter()
+            .any(|c| c.span.source_id() != origin.definition.source_id())
+    );
+    assert!(
+        origin
+            .calls
+            .iter()
+            .flat_map(|c| &c.argument_spans)
+            .any(|s| compilation.sources.slice(*s) == Some("string"))
+    );
+}

@@ -2,10 +2,10 @@
 use crate::{ast::*, diagnostic::Diagnostic, source::Span, types::IntegerType};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-mod enums;
+mod types;
 
 pub(crate) struct Lowered {
-    pub enum_origins: Vec<(String, GenericOrigin)>,
+    pub type_origins: Vec<(String, GenericOrigin)>,
     pub program: Program,
     pub origins: Vec<(String, GenericOrigin)>,
     pub types: Vec<TypeRef>,
@@ -20,7 +20,7 @@ impl Lowered {
             .origins
             .iter()
             .map(|(_, origin)| ("called", origin))
-            .chain(self.enum_origins.iter().map(|(_, origin)| ("used", origin)))
+            .chain(self.type_origins.iter().map(|(_, origin)| ("used", origin)))
             .filter(|(_, o)| {
                 o.definition.source_id() == span.source_id()
                     && o.definition.start() <= span.start()
@@ -145,7 +145,7 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             _ => None,
         })
         .collect();
-    let mut enum_templates = HashMap::new();
+    let mut type_templates = HashMap::new();
     let mut declared_types = HashSet::new();
     for item in &program.items {
         if let Item::TypeDefinition(d) = item {
@@ -157,8 +157,20 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             }
             if !d.generic_parameters.is_empty() {
                 check_parameters(&d.generic_parameters, &globals)?;
-                crate::sums::validate_variants(d.variants.as_deref().unwrap_or_default(), d.span)?;
-                enum_templates.insert(d.name.clone(), d);
+                if let Some(variants) = &d.variants {
+                    crate::sums::validate_variants(variants, d.span)?;
+                } else {
+                    let mut seen = HashSet::new();
+                    for field in &d.fields {
+                        if !seen.insert(&field.name) {
+                            return Err(Diagnostic::new(
+                                format!("duplicate field `{}` in type `{}`", field.name, d.name),
+                                field.name_span,
+                            ));
+                        }
+                    }
+                }
+                type_templates.insert(d.name.clone(), d);
             }
         }
         if let Item::FunctionDefinition(d) = item {
@@ -206,12 +218,11 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
     }
     let mut expander = Expander {
         source: program,
-        enum_templates,
-        enum_keys: HashMap::new(),
-        enum_pending: VecDeque::new(),
-        enum_origins: Vec::new(),
+        type_templates,
+        type_keys: HashMap::new(),
+        type_pending: VecDeque::new(),
+        type_origins: Vec::new(),
         templates,
-        instances: Vec::new(),
         origins: Vec::new(),
         types: Vec::new(),
         array_length_uses: Vec::new(),
@@ -229,12 +240,22 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
     for item in &mut output.items {
         expander.item(item)?;
     }
-    // 本文の具体化はコンパイラの再帰callへ積まず、登録順に処理します。
-    while let Some(pending) = expander.pending.pop_front() {
-        expander.substitutions = pending.substitutions;
-        expander.active = pending.trace;
-        let mut definition = pending.definition;
-        expander.function(&mut definition).map_err(|mut error| {
+    // A field default can instantiate a function whose body in turn uses another type.
+    loop {
+        let (mut item, substitutions, trace) = if let Some(p) = expander.pending.pop_front() {
+            (
+                Item::FunctionDefinition(p.definition),
+                p.substitutions,
+                p.trace,
+            )
+        } else if let Some(p) = expander.type_pending.pop_front() {
+            (Item::TypeDefinition(p.definition), p.substitutions, p.trace)
+        } else {
+            break;
+        };
+        expander.substitutions = substitutions;
+        expander.active = trace;
+        expander.item(&mut item).map_err(|mut error| {
             for (name, span) in expander.active.iter().rev() {
                 error = Diagnostic::new(
                     format!(
@@ -250,28 +271,10 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             }
             error
         })?;
-        expander.instances.push(definition);
-    }
-    output
-        .items
-        .extend(expander.instances.drain(..).map(Item::FunctionDefinition));
-    while let Some(Pending {
-        mut definition,
-        substitutions,
-        trace,
-    }) = expander.enum_pending.pop_front()
-    {
-        expander.substitutions = substitutions;
-        expander.active = trace;
-        for variant in definition.variants.iter_mut().flatten() {
-            for field in &mut variant.fields {
-                expander.ty(&mut field.type_ref)?;
-            }
-        }
-        output.items.push(Item::TypeDefinition(definition));
+        output.items.push(item);
     }
     Ok(Lowered {
-        enum_origins: expander.enum_origins,
+        type_origins: expander.type_origins,
         program: output,
         origins: expander.origins,
         types: expander.types,
@@ -291,12 +294,11 @@ struct Pending<T> {
 }
 struct Expander<'a> {
     source: &'a Program,
-    enum_templates: HashMap<String, &'a TypeDefinition>,
-    enum_keys: HashMap<(String, Vec<String>), usize>,
-    enum_pending: VecDeque<Pending<TypeDefinition>>,
-    enum_origins: Vec<(String, GenericOrigin)>,
+    type_templates: HashMap<String, &'a TypeDefinition>,
+    type_keys: HashMap<(String, Vec<String>), usize>,
+    type_pending: VecDeque<Pending<TypeDefinition>>,
+    type_origins: Vec<(String, GenericOrigin)>,
     templates: HashMap<String, FunctionDefinition>,
-    instances: Vec<FunctionDefinition>,
     origins: Vec<(String, GenericOrigin)>,
     types: Vec<TypeRef>,
     array_length_uses: Vec<crate::array_lengths::LengthUse>,
@@ -326,12 +328,12 @@ impl Expander<'_> {
     fn ty(&mut self, ty: &mut TypeRef) -> Result<(), Diagnostic> {
         match &mut ty.kind {
             TypeRefKind::Applied(applied) => {
-                let name = self.instantiate_enum(&applied.name, &mut applied.arguments, ty.span)?;
+                let name = self.instantiate_type(&applied.name, &mut applied.arguments, ty.span)?;
                 ty.kind = TypeRefKind::Named(name);
             }
-            TypeRefKind::Named(n) if self.enum_templates.contains_key(n) => {
+            TypeRefKind::Named(n) if self.type_templates.contains_key(n) => {
                 return Err(Diagnostic::new(
-                    format!("generic enum {n} requires explicit type arguments"),
+                    format!("generic type {n} requires explicit type arguments"),
                     ty.span,
                 ));
             }
@@ -462,7 +464,7 @@ impl Expander<'_> {
             });
             return Ok(name.clone());
         }
-        if self.origins.len() + self.enum_origins.len() >= 256 || self.active.len() >= 64 {
+        if self.origins.len() + self.type_origins.len() >= 256 || self.active.len() >= 64 {
             return Err(Diagnostic::new(
                 "generic expansion exceeds 256 instances or depth 64",
                 span,
@@ -498,7 +500,7 @@ impl Expander<'_> {
         match &ty.kind {
             TypeRefKind::Named(n)
                 if Type::from_name(n).is_some()
-                    || self.enum_origins.iter().any(|(name, _)| name == n)
+                    || self.type_origins.iter().any(|(name, _)| name == n)
                     || self
                         .source
                         .items
@@ -724,7 +726,14 @@ impl Expander<'_> {
                 base,
                 fields,
             } => {
-                self.variant(type_name, type_arguments, *type_name_span)?;
+                if type_name.contains("::") {
+                    self.variant(type_name, type_arguments, *type_name_span)?;
+                } else if !type_arguments.is_empty() || self.type_templates.contains_key(type_name)
+                {
+                    *type_name =
+                        self.instantiate_type(type_name, type_arguments, *type_name_span)?;
+                    type_arguments.clear();
+                }
                 if let Some(base) = base {
                     self.expr(base)?;
                 }
