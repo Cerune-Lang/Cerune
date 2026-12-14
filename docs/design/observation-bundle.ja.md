@@ -8,6 +8,16 @@
 
 `cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>`で保存します。Windows/Linuxのx86-64 targetは必須です。既存のheap予算オプションも使えます。
 
+### 観測結果を共有する前に
+
+Cerune のリポジトリで試すときは、Git の対象外になっている `target/` に保存します。親の `target/` を先に用意し、`-o target/observe-demo` のように毎回新しい名前を選びます。 [Native 用スクリプト](../../scripts/observe-native.cjs)でも `--output-dir target/observe-native` を指定できます。
+
+- `sources.json` と Native の `source.ceru` には入力の全文が入ります。共有用には公開できる小さな例を用意し、もう一度実行してください。
+- `manifest.json` とログでは絶対パス、ツールの引数、環境に関する情報、失敗時の標準出力と標準エラーを確認します。
+- [回帰試験用の期待値](../../tests/fixtures/observation/)を更新するときは必要なファイルを選び、`git diff --cached` で公開する内容を確認します。
+
+### 保存されるファイル
+
 | ファイル | 内容 |
 | --- | --- |
 | `manifest.json` | `cerune-observation-v1`、Cerune版、target、両heap予算、最適化の一覧（v1 では空）、実行していないこと、成果物の相対パス |

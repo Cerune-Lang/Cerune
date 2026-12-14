@@ -8,6 +8,16 @@ The first implementation of [#60](https://github.com/Cerune-Lang/Cerune/issues/6
 
 Use `cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>`. An explicit Windows/Linux x86-64 target is required. Existing heap-budget options apply.
 
+### Before sharing a recording
+
+In a Cerune checkout, save local runs under the Git-ignored `target/` directory. Create `target/` first, then choose a fresh name such as `-o target/observe-demo` for each run. The [Native script](../../scripts/observe-native.cjs) accepts `--output-dir target/observe-native`.
+
+- `sources.json` and Native’s `source.ceru` include full source text. Rerun a small public example to prepare a recording for sharing.
+- Review `manifest.json` and logs for absolute paths, tool arguments, environment details and any stdout or stderr captured on failure.
+- When updating [regression fixtures](../../tests/fixtures/observation/), stage the intended files and review `git diff --cached` before publishing.
+
+### Saved files
+
 | File | Contents |
 | --- | --- |
 | `manifest.json` | `cerune-observation-v1`, Cerune version, target, both heap budgets, optimization passes (empty in v1), no-execution status, relative artifact paths |

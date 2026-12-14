@@ -32,12 +32,12 @@ Rust から `build_program_with_register_reuse` を選ぶと、検査済みの L
 ### 元の命令列と並べる
 
 ```sh
-cerune observe experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers -o register-steps
+cerune observe experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers -o target/register-steps
 cerune emit-asm experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers --annotate-origins -o reuse.s
 cerune emit-obj experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers -o reuse.o
 ```
 
-1. `register-steps/program.origins.s` と `program.reused.origins.s` を開きます。両方とも同じ LIR を使います。
+1. `target/register-steps/program.origins.s` と `program.reused.origins.s` を開きます。両方とも同じ LIR を使います。
 2. `program.reused.json` の `reused_loads` で、レジスタ名、使用するビット数、スタック位置を確認します。`store` と `load` のそれぞれに、関数内の LIR 命令番号、対応する MIR 命令とソース位置が入ります。生成した命令など、出自が無い箇所の値は `null` です。
 3. `--ssa` と組み合わせた場合は `program.ssa.origins.s` が比較元です。たとえば `--ssa --pass ssa-licm-v1` も指定すると、`program.hoisted.origins.s` が比較元になります。
 

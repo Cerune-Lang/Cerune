@@ -22,12 +22,12 @@
 ## 同じ命令の移動前後を調べる
 
 ```sh
-cerune observe experiments/timing/pixels.ceru --ssa --pass ssa-licm-v1 --lir --target x86_64-unknown-linux-gnu -o pixel-steps
+cerune observe experiments/timing/pixels.ceru --ssa --pass ssa-licm-v1 --lir --target x86_64-unknown-linux-gnu -o target/pixel-steps
 cerune run-mir experiments/timing/scanline.ceru --ssa
 cerune run-mir experiments/timing/scanline.ceru --ssa --pass ssa-licm-v1
 ```
 
-1. `pixel-steps/program.licm.json` の `functions` で関数を選び、`moves` の各行でループの先頭 `header`、移動元 `from`、移動先 `to` を読みます。番号は関数内の SSA ブロックを指します。入れ子のループでは同じ命令が二度移動することがあります。
+1. `target/pixel-steps/program.licm.json` の `functions` で関数を選び、`moves` の各行でループの先頭 `header`、移動元 `from`、移動先 `to` を読みます。番号は関数内の SSA ブロックを指します。入れ子のループでは同じ命令が二度移動することがあります。
 2. `instruction` の番号を `mir-i` の後に付けて、`program.ssa.txt` と `program.hoisted.ssa.txt` を検索します。`value` は同じ SSA 値、`origin` は元の式のノードとファイル、バイト位置を示します。
 3. 検証器は保存した MIR から SSA と移動先を作り直し、命令の順序と出自も照合します。
 
@@ -55,10 +55,10 @@ total の引数、戻り値、計算途中の値を検査
 たとえば `concat("a", "b") == "ab"` は真偽値を返します。計算途中で作った文字列の解放が必要なので、後者に当たります。入力や外部呼出しで領域を確保し得る操作も後者に含めます。
 
 ```sh
-cerune observe examples/project_timing/src/main.ceru --ssa --pass ssa-licm-v1 --lir --target x86_64-unknown-linux-gnu -o sum-steps
+cerune observe examples/project_timing/src/main.ceru --ssa --pass ssa-licm-v1 --lir --target x86_64-unknown-linux-gnu -o target/sum-steps
 ```
 
-`sum-steps/program.licm.json` の移動記録から `(flags & 7)` の位置を引けます。`total(100, 14)` では、毎回同じ値になる `14 & 7` をループの直前で 1 回だけ計算し、0 から 99 の各項に 6 を足します。合計は 5,550 です。
+`target/sum-steps/program.licm.json` の移動記録から `(flags & 7)` の位置を引けます。`total(100, 14)` では、毎回同じ値になる `14 & 7` をループの直前で 1 回だけ計算し、0 から 99 の各項に 6 を足します。合計は 5,550 です。
 
 ### import の有無による比較
 

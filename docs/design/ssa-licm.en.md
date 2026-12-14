@@ -22,12 +22,12 @@ For a zero-width row, the body runs zero times. Moving `7 / 0` before the loop w
 ## Follow an instruction
 
 ```sh
-cerune observe experiments/timing/pixels.ceru --ssa --pass ssa-licm-v1 --lir --target x86_64-unknown-linux-gnu -o pixel-steps
+cerune observe experiments/timing/pixels.ceru --ssa --pass ssa-licm-v1 --lir --target x86_64-unknown-linux-gnu -o target/pixel-steps
 cerune run-mir experiments/timing/scanline.ceru --ssa
 cerune run-mir experiments/timing/scanline.ceru --ssa --pass ssa-licm-v1
 ```
 
-1. Choose an entry in `functions` in `pixel-steps/program.licm.json`. Each entry in `moves` names a loop `header` and the SSA block numbers `from` and `to` within that function. Nested loops can move a single instruction twice.
+1. Choose an entry in `functions` in `target/pixel-steps/program.licm.json`. Each entry in `moves` names a loop `header` and the SSA block numbers `from` and `to` within that function. Nested loops can move a single instruction twice.
 2. Search for `mir-i` followed by the `instruction` number in `program.ssa.txt` and `program.hoisted.ssa.txt`. The `value` identifies the same SSA value. The `origin` points to the source node, file and byte range.
 3. Validation rebuilds SSA from the retained MIR and repeats the moves, checking instruction order and origins.
 
@@ -55,10 +55,10 @@ Inspect parameters, return type and every intermediate value in total
 For example, `concat("a", "b") == "ab"` returns a boolean. The temporary string needs a release, so the second rule applies. This rule also covers operations such as input and external calls that can allocate storage.
 
 ```sh
-cerune observe examples/project_timing/src/main.ceru --ssa --pass ssa-licm-v1 --lir --target x86_64-unknown-linux-gnu -o sum-steps
+cerune observe examples/project_timing/src/main.ceru --ssa --pass ssa-licm-v1 --lir --target x86_64-unknown-linux-gnu -o target/sum-steps
 ```
 
-Find the source range for `(flags & 7)` in the moves in `sum-steps/program.licm.json`. In `total(100, 14)`, the loop now computes `14 & 7` once before entry. It adds 6 to each term from 0 through 99 for a sum of 5,550.
+Find the source range for `(flags & 7)` in the moves in `target/sum-steps/program.licm.json`. In `total(100, 14)`, the loop now computes `14 & 7` once before entry. It adds 6 to each term from 0 through 99 for a sum of 5,550.
 
 ### Cost with and without the import
 

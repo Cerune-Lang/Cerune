@@ -10,7 +10,9 @@
 
 ## 観測結果の一括保存
 
-`observe`はsources・HIR・MIR・注釈付きASMとmanifestを[同じコンパイルから保存](../design/observation-bundle.ja.md)します。`--target`と`-o`は必須で、両heap予算を指定できます。既存出力先は拒否します。親ディレクトリは事前に作成してください。入力名・ソース本文も保存しますが、プログラム実行・外部ツール起動・リンクは行いません。Objectや他backendの同梱は未対応です。
+`observe` は1回のコンパイルでソース全文・HIR・MIR・注釈付き ASM・manifest を保存します。対象は `--target` で指定し、両方のヒープ上限を設定できます。プログラムの実行や外部ツールの起動、リンクを伴わず、Object や他の生成先の成果物は含みません。
+
+Cerune のリポジトリで試すときは、Git の対象外になっている `target/` に保存します。親の `target/` を先に用意し、`-o target/observe-demo` のように毎回新しい名前を選びます。 [保存内容と共有前の確認](../design/observation-bundle.ja.md)を参照してください。
 
 ## 呼出し深さ
 

@@ -15,7 +15,7 @@ The instruction, value ID and source location stay the same. The byte offsets ab
 
 ```sh
 cerune run-mir examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1
-cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1 --lir --target x86_64-unknown-linux-gnu -o folded
+cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1 --lir --target x86_64-unknown-linux-gnu -o target/folded
 ```
 
 The eight lines contain `42 / 18446744073709551615 / true / false / true / 4 / 10 / 7`. The second value is the u64 maximum. A call prints 4 before the sum prints 10. Short-circuiting skips a function that would overflow.

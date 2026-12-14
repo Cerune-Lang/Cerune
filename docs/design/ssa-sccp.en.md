@@ -29,7 +29,7 @@ With `--ssa --pass ssa-sccp-v1`, the compiler keeps the first branch. It replace
 This command saves both versions of SSA, MIR, LIR and assembly for the [constant expression example](../../examples/ir_stages/constant_candidates.ceru).
 
 ```sh
-cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-sccp-v1 --lir --target x86_64-unknown-linux-gnu -o decisions
+cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-sccp-v1 --lir --target x86_64-unknown-linux-gnu -o target/decisions
 ```
 
 | Question | Where to look |

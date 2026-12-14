@@ -15,7 +15,7 @@
 
 ```sh
 cerune run-mir examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1
-cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1 --lir --target x86_64-unknown-linux-gnu -o folded
+cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-const-fold-v1 --lir --target x86_64-unknown-linux-gnu -o target/folded
 ```
 
 8行の出力は順に `42 / 18446744073709551615 / true / false / true / 4 / 10 / 7` です。2行目は u64 の最大値です。6行目の 4 は関数呼出しによる出力で、その後に加算の結果 10 が続きます。短絡で飛び越える関数には桁あふれする式があります。

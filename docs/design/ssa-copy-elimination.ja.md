@@ -24,12 +24,12 @@ v0 = flag, v1 = seed                  v0 = flag, v1 = seed
 ```sh
 cerune run-mir examples/ir_stages/ssa_values.ceru --ssa
 cerune run-mir examples/ir_stages/ssa_values.ceru --ssa --pass ssa-copy-elim-v1
-cerune observe examples/ir_stages/ssa_values.ceru --ssa --pass ssa-copy-elim-v1 --lir --target x86_64-unknown-linux-gnu -o copies
+cerune observe examples/ir_stages/ssa_values.ceru --ssa --pass ssa-copy-elim-v1 --lir --target x86_64-unknown-linux-gnu -o target/copies
 ```
 
 どちらも `14 / 16 / 20 / 10` を 1 行ずつ出力します。最後の 2 行は `10` と `20` を 3 回交換した結果です。次の周回へ渡す 2 つの値は、両方とも交換前の組から読み取ります。
 
-| `copies/` 内のファイル | 見るところ |
+| `target/copies/` 内のファイル | 見るところ |
 | --- | --- |
 | `program.ssa.txt` | 元の MIR と SSA。例の先頭では `mir-i0` で `v1` を `v2` にコピー |
 | `program.copies.json` | 省いた 30 件について関数、ブロック、命令、ソース位置、コピー元と先、変換後の値番号。関数ごとの `value_map[2]` で元の `v2` を引くと、先頭の関数では `1` |
