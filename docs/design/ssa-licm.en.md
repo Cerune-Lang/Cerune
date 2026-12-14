@@ -41,3 +41,34 @@ On Windows x64 with a Ryzen 9 5950X and rustc 1.98.0, we alternated the order of
 | Peak working set | 8,880 KiB | 9,132 KiB |
 
 Timing includes the function call and pixel sum. Compilation and transformation finish before the timer starts. Check short loops and workloads that change the color on every pixel separately.
+
+## Inspect an integer loop in a program that uses strings
+
+The [timing app](../../examples/project_timing/src/main.ceru) prints elapsed time when passed `elapsed`. Its `std:env` module allocates strings for command-line arguments. Previously this import introduced ownership helpers even in `total`, which adds integers.
+
+```text
+Inspect parameters, return type and every intermediate value in total
+  ├─ numeric and boolean arithmetic only → preserve the HIR expressions
+  └─ strings, arrays or other values     → emit the required retains and releases
+```
+
+For example, `concat("a", "b") == "ab"` returns a boolean. The temporary string needs a release, so the second rule applies. This rule also covers operations such as input and external calls that can allocate storage.
+
+```sh
+cerune observe examples/project_timing/src/main.ceru --ssa --pass ssa-licm-v1 --lir --target x86_64-unknown-linux-gnu -o sum-steps
+```
+
+Find the source range for `(flags & 7)` in the moves in `sum-steps/program.licm.json`. In `total(100, 14)`, the loop now computes `14 & 7` once before entry. It adds 6 to each term from 0 through 99 for a sum of 5,550.
+
+### Cost with and without the import
+
+On the same Windows machine, we compared the change with [the previous build](https://github.com/Cerune-Lang/Cerune/commit/e85e559446df5b183932e3cc5e89abc16ca02f51). We substituted the app's `total(10000, 14)` for the pixel calculation in the [timing loop](../../experiments/timing/scanline.ceru), expecting 50,055,000 as an `i64`. The imports were `std:time` and, where indicated, `std:env`. Each process ran three warmups, timed ten calls and divided the total by 100,000. Each entry is the median across six launches.
+
+| Time per iteration | Before | After |
+| --- | ---: | ---: |
+| SSA with `std:env` | 3,830 ns | 1,110 ns |
+| SSA + `ssa-licm-v1` with import | 3,742 ns | 782 ns |
+| SSA without `std:env` | 1,071 ns | 1,107 ns |
+| SSA + `ssa-licm-v1` without import | 773 ns | 780 ns |
+
+With the import, the program went from 31 to 23 `ownership-expression` helpers. Without it both builds emitted zero helpers and timings stayed similar. These measurements cover the SSA executor.
