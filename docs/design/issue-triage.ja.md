@@ -2,7 +2,7 @@
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-[v1.0.0 の優先順位と経路別の対応表](v1-readiness.ja.md)を基に、未完了 36 件を下表に 1 回ずつ掲載します。先に着手する項目、実アプリで確かめる項目、研究を順に並べています。
+[v1.0.0 の優先順位と経路別の対応表](v1-readiness.ja.md)を基に、今回の更新後も継続する31件を下表に掲載します。先に着手する項目、実アプリで確かめる項目、研究を順に並べています。
 
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
@@ -12,11 +12,10 @@
 | [#131](https://github.com/Cerune-Lang/Cerune/issues/131) | 差分試験 | [Parallax の7例](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/README.md)で最適化前後の出力と停止位置を照合。次は自動生成した入力でも停止位置を保ったまま不一致例を小さくする。 |
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 一部実装。標準 API と失敗 | [`?` と binding-else の例](error-handling.ja.md)と[標準 API の一覧](standard-library.ja.md)を参照。各操作で続行できる条件と残る更新を照合する。 |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 一部実装。プロジェクト、テスト、CLI | [依存固定・権限・テスト行列・配布計画](project-core.ja.md)を使える。[更新試験](v1-readiness.ja.md)では C 関数を追加した後に古い承認値での起動を拒むことも検査する。 |
-| [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#118](https://github.com/Cerune-Lang/Cerune/issues/118) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | 継続。外部操作と記録 | [TLS と HTTPS](secure-clients.ja.md)は手元のテスト応答で照合する。取消後の回収と、受信した本文が記録に混じらないことを継続して検査する。 |
+| [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | 継続。外部操作と記録 | [TLS と HTTPS](secure-clients.ja.md)は手元のテスト応答で照合する。取消後の回収と、受信した本文が記録に混じらないことを継続して検査する。 |
 | [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | 一部実装。成果物 | [IR と VM の保存形式](owned-routes.ja.md)を CLI と Rust から読み戻せる。文字列・配列を保存する前に所有と上限の検査方法を決める。 |
-| [#89](https://github.com/Cerune-Lang/Cerune/issues/89) [#173](https://github.com/Cerune-Lang/Cerune/issues/173) | 更新候補。入出力と実例 | 引数・数値読取り・ファイル・子プロセス・DB・TCP の実装記録へ更新。固定 seed から生成、保存、実行、比較まで試し、不足があれば個別化する。 |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 公開済み | [項目 4 の実機確認](language-roadmap.ja.md)が残る。IME の候補選択、複数画面、Retina、WSLg の結果を記録する。 |
-| [#254](https://github.com/Cerune-Lang/Cerune/issues/254) [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) [#257](https://github.com/Cerune-Lang/Cerune/issues/257) | GUI の調査 | #254 はイベント順、#255 は言語機能、#256 は表示方法、#257 は OS ごとの実装を扱う。[実装済みの入力と再生](gui.ja.md)を基に、通知の取消と終了時の扱いを検討する。 |
+| [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | OS とのコピーと貼付け | [現在の入力処理](gui.ja.md)では、Native は同じウィンドウ内でコピーできる。#255 は貼付けの要求と失敗時の選択範囲、#256 は表示先ごとの権限と取消を調べる。 |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
 | [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#198](https://github.com/Cerune-Lang/Cerune/issues/198) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 提案。演算と構文 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数は検討中。通常の infer 省略と else if は実装済み。配列反復、条件式、コメント、波括弧は独立に構文・fmt・出自を検討する。 |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | 上流確認。QBE | [Windows の引数制約](qbe-windows.ja.md)を最小例で再検証する。上流版と対象コミットを記録して判断する。 |
@@ -26,6 +25,10 @@
 
 ## 今回完了した調査と実装
 
+- [#89](https://github.com/Cerune-Lang/Cerune/issues/89#issuecomment-7717075111) では[対話入力](line-input.ja.md)を確認しました。Linux で QBE、Windows で WAT を含め、入力を送る前に表示を受け取り、パイプを閉じると EOF になることを試しました。
+- [#118](https://github.com/Cerune-Lang/Cerune/issues/118) の手順では、[観測記録を保存する例](observation-bundle.ja.md)を Git の対象外の `target/` にそろえました。
+- [#254](https://github.com/Cerune-Lang/Cerune/issues/254#issuecomment-7716991953) と [#257](https://github.com/Cerune-Lang/Cerune/issues/257#issuecomment-7717008362) では[イベントと表示の担当](gui.ja.md)を決め、Windows の7作例で4実行器と Native の画素を比べました。
+- [#173](https://github.com/Cerune-Lang/Cerune/issues/173#issuecomment-7716836111) は[引数で与えた seed の計算](dogfooding-inputs.ja.md)と、Parallax の独立した期待値、Fracta の停止位置を確認しました。
 - [#243](https://github.com/Cerune-Lang/Cerune/issues/243#issuecomment-7716391755) では、[ELF ヘッダの読取りと整数の書込み](file-io.ja.md)を10経路、再配置の読取りを4実行器で照合しました。実行ファイルの生成と起動は Symnexa と LiseOS で追います。
 - [#469](https://github.com/Cerune-Lang/Cerune/issues/469#issuecomment-7716427112) では、[Waves の計測](waves-measurements.ja.md)と[作例ごとの CI 計測](https://github.com/Cerune-Lang/Cerune/pull/470)を終えました。初回表示は4実行器とも個別送信が速く、Windows の Native で38画面を再生したときは一括送信が速くなりました。
 

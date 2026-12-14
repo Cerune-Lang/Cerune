@@ -2,11 +2,15 @@
 
 [English](dogfooding-inputs.en.md)
 
-2026-10-24。[#173](https://github.com/Cerune-Lang/Cerune/issues/173)と[#89](https://github.com/Cerune-Lang/Cerune/issues/89)の次の設計案です。**引数取得はHIR・MIR・SSA・VM・CLI・生成C・LLVM・QBE・WAT・Nativeに対応済み。整数読取りも[std:num](integer-parsing.ja.md)として実装済み**です。実装済みの標準入力・WAT関数公開を作り直しません。
+## 同じ seed から数列を作る
 
-## 最小の用途
+[seed.ceru](../../examples/arguments/seed.ceru) は `std:env` で2個の引数を読み、[`std:num::parse_i64`](integer-parsing.ja.md) で整数に変換します。seed は 0〜2147483646、件数は 0〜100 を指定できます。
 
-同じseedと件数から、同じ整数列を得ます。まずseedを引数から受け取る例を目標にし、ファイル保存・子プロセス起動は別段階にします。
+```sh
+cerune run examples/arguments/seed.ceru -- 1337 3
+```
+
+出力は 64538327、1478294467、18110394 の順で1行に1個です。[CLI の試験](../../tests/program_arguments/integer_parsing.rs)で HIR・MIR・SSA・VM の出力を比較できます。件数が0のときは何も出力せずに終了します。
 
 [deterministic_seed.ceru](../../examples/deterministic_seed.ceru)は現在動く基準例です。seedはソースに固定し、0・1・1337・2147483646と0回の反復を確認します。次の計算はOSの乱数を使わず、暗号用途ではありません。
 
@@ -17,22 +21,15 @@ next = (state * 48271) % 2147483647
 
 積の最大値103661183076066はi64に収まります。既知の期待値とHIR/MIR/SSA/VMを照合し、読取り専用のIR表示を挟んでも同じ結果を得ます。Parallaxの生成器・出力プロトコルを複製する例ではなく、引数対応の前後で計算を比較するための小さな例です。
 
-## 実装前の基準
+## Parallax と Fracta で何を照合するか
 
-master 200c1ecでは、`cerune run examples/deterministic_seed.ceru -- 1337`はusage診断で終了1になります。`import "std:env" as env;`だけのソースもunknown standard moduleで終了1です。これは実装前の履歴です。現在は下記の公開APIとCLIで引数取得に対応しています。
+| 確かめたいこと | 手順 |
+| --- | --- |
+| 算術の期待値が正しいか | [Parallax の固定 seed 試験](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/scripts/seeded.py)では Python で期待値を計算し、Cerune の結果と比べます。 |
+| 最適化で意味が変わったか | [Parallax の `--verify-ssa`](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/README.md) で7例を8通りの実行と観測の有無で比較します。 |
+| 正しい式で止まったか | [Fracta の5例](https://github.com/Cerune-Lang/Fracta/blob/753ee76b/cases/expectations.json)では、元の UTF-8 バイト列から式の位置を求めます。オプション名や診断に似た引数を含め、先行出力と停止理由も照合します。 |
 
-## Parallaxの担当処理を分ける
-
-確認対象は[Parallax 356f357](https://github.com/Cerune-Lang/Parallax/tree/356f357cb2bf347ef8ec7462e6bdd77410a6e7d7)です。
-
-| 処理 | 現在の担当 | Cerune側で進めること |
-| --- | --- | --- |
-| 固定seedから値・操作を生成 | .ceruでも実装済み | 固定値をプログラム引数へ置き換える |
-| 期待値計算 | 独立したPython参照実装 | 維持する。Cerune側だけで正しさを判定しない |
-| 型付きソース構築・縮小 | Python。Ceruneは生成条件の一部を出力 | 現行の固定長・有限構造で可能な範囲を試し、必要な文字列操作・再帰等を分割 |
-| 引数の数値化・プロトコル検査 | Python | 明示した文字列→整数の規則を設計 |
-| 保存・再読込み | Pythonと一時ディレクトリ | 限定的なファイルI/Oを後続設計 |
-| 実行・回収・比較 | Pythonのsubprocess、timeout、stdout/stderr/終了状態 | 子プロセス操作は最後に別設計。観測から実行しない |
+[ファイル入出力](file-io.ja.md)と[子プロセスの起動](subprocesses.ja.md)を使う場合は、経路ごとに一時フォルダを用意し、同じ入力と期待値を渡します。外部の変更を伴う処理は、保存したテスト用の結果を使って再現します。
 
 既存のPython乱数生成器とCeruneのLCGは異なるアルゴリズムです。同じseedだけで双方の生成列が一致すると約束しません。生成器・版・seed・件数・対象Ceruneコミットを再現条件として記録します。
 
@@ -40,9 +37,9 @@ master 200c1ecでは、`cerune run examples/deterministic_seed.ceru -- 1337`はu
 
 ## 引数取得の共通契約
 
-`std:env`という予約済み仮想モジュールに、引数数と指定位置の引数を読む操作を置く案です。環境変数やファイル探索の追加は含めません。公開名はarg_count／arg／Argumentに確定しました。生成経路への接続も実装済みです。
+標準モジュール `std:env` の `arg_count()` で個数を調べ、`arg(index)` で指定位置の引数を読みます。戻り値は `Argument::Value` または `Argument::Missing` です。
 
-| 項目 | 提案する契約 |
+| 項目 | 動作 |
 | --- | --- |
 | CLI | `cerune run source.ceru [Cerune側オプション] -- [プログラム引数...]`。run-ir/run-mir/--ssa/run-vmも同じ分離 |
 | 分割順 | 最初の区切りを全オプション解析より先に分離。以後の`--ssa`・`--string-heap-limit`等もプログラムの値 |
@@ -58,7 +55,7 @@ CLIは`env::args_os()`を厳密変換し、区切り以後を`parse_heap_limits`
 
 `compile(&str)`やemit/observeは引数を取得せず、同じIRを構築します。標準宣言と本文は通常のSourceMapに登録し、std:ioと同じ名前解決・型同一性・出自の仕組みを使います。別のfrontend意味論は作りません。
 
-## 数値の読取りを別の純粋操作にする
+## 文字列から整数を読む
 
 文字列からi64を読む`std:num::parse_i64`を実装しました。seedだけの特別処理や、既存の数値型間の`convert<T>`への暗黙追加にはしません。
 
