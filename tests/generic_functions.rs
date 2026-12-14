@@ -1,4 +1,6 @@
 use cerune_lang::{compile, compile_to_ir, run_vm};
+#[path = "support/closures.rs"]
+mod closures;
 #[path = "support/generic_constraints.rs"]
 mod constraints;
 #[path = "support/function_refs.rs"]

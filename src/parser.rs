@@ -96,6 +96,7 @@ fn parse_module_inner(tokens: Vec<Token>) -> Result<(Module, SourceSyntax), Diag
         lookahead_splits: None,
         block_nesting: 0,
         allow_construct: true,
+        closures: Vec::new(),
         syntax: SourceSyntax::default(),
     };
     let module = parser.parse_program()?;
@@ -111,6 +112,7 @@ struct Parser {
     lookahead_splits: Option<Vec<(usize, Token)>>,
     block_nesting: usize,
     allow_construct: bool,
+    closures: Vec<FunctionDefinition>,
     syntax: SourceSyntax,
 }
 
@@ -203,6 +205,7 @@ impl Parser {
             }
         }
 
+        items.extend(self.closures.drain(..).map(Item::FunctionDefinition));
         Ok(Module {
             program: Program { items },
             imports,
@@ -453,18 +456,45 @@ impl Parser {
         })
     }
 
-    fn parse_function_definition(
-        &mut self,
-        external: Option<usize>,
-    ) -> ParseResult<FunctionDefinition> {
-        let keyword = self.advance().span;
-        let start = external.unwrap_or(keyword.start());
-        let (name, name_span) = self.expect_identifier()?;
-        let generic_parameters = self.parse_generic_parameters()?;
+    // Lift the body into its own source function. Its only access to
+    // surrounding locals is through the parameters explicitly listed in [].
+    fn parse_closure(&mut self, keyword: Span) -> ParseResult<Expr> {
+        self.expect_simple(TokenKind::LeftBracket)?;
+        let mut parameters = self.parse_parameters(TokenKind::RightBracket)?;
+        let captured = parameters.len();
         self.expect_simple(TokenKind::LeftParen)?;
+        parameters.extend(self.parse_parameters(TokenKind::RightParen)?);
+        self.expect_simple(TokenKind::Arrow)?;
+        let return_type = self.parse_result_type()?;
+        let (body, end) = self.parse_block()?;
+        let span = self.span(keyword.start(), end);
+        // The dollar sign cannot occur in a source identifier. Number within the module
+        // so that whitespace changes preserve the generated names.
+        let name = format!("$closure_{}", self.closures.len());
+        self.closures.push(FunctionDefinition {
+            name: name.clone(),
+            name_span: keyword,
+            external: None,
+            generic_parameters: vec![],
+            parameters,
+            return_type,
+            body,
+            span,
+        });
+        Ok(Expr {
+            kind: ExprKind::FunctionRef {
+                name,
+                name_span: keyword,
+                captured,
+            },
+            span,
+        })
+    }
+
+    fn parse_parameters(&mut self, closing: TokenKind) -> ParseResult<Vec<Parameter>> {
         let mut parameters = Vec::new();
 
-        while !matches!(&self.peek().kind, TokenKind::RightParen) {
+        while self.peek().kind != closing {
             let borrow = self.starts_borrow().then(|| self.advance().span);
             let (parameter_name, parameter_name_span) = self.expect_identifier()?;
             self.expect_simple(TokenKind::Colon)?;
@@ -494,7 +524,7 @@ impl Parser {
 
             if matches!(&self.peek().kind, TokenKind::Comma) {
                 self.advance();
-                if matches!(&self.peek().kind, TokenKind::RightParen) {
+                if self.peek().kind == closing {
                     break;
                 }
             } else {
@@ -502,7 +532,20 @@ impl Parser {
             }
         }
 
-        self.expect_simple(TokenKind::RightParen)?;
+        self.expect_simple(closing)?;
+        Ok(parameters)
+    }
+
+    fn parse_function_definition(
+        &mut self,
+        external: Option<usize>,
+    ) -> ParseResult<FunctionDefinition> {
+        let keyword = self.advance().span;
+        let start = external.unwrap_or(keyword.start());
+        let (name, name_span) = self.expect_identifier()?;
+        let generic_parameters = self.parse_generic_parameters()?;
+        self.expect_simple(TokenKind::LeftParen)?;
+        let parameters = self.parse_parameters(TokenKind::RightParen)?;
         self.expect_simple(TokenKind::Arrow)?;
         let return_type = self.parse_result_type()?;
         let (body, end) = if external.is_some() {
@@ -1612,10 +1655,15 @@ impl Parser {
         let span = token.span;
 
         match token.kind {
+            TokenKind::Fn if self.peek().kind == TokenKind::LeftBracket => self.parse_closure(span),
             TokenKind::Fn => {
                 let (name, name_span) = self.expect_path()?;
                 Ok(Expr {
-                    kind: ExprKind::FunctionRef { name, name_span },
+                    kind: ExprKind::FunctionRef {
+                        name,
+                        name_span,
+                        captured: 0,
+                    },
                     span: self.span(span.start(), name_span.end()),
                 })
             }

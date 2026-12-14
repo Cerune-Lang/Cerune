@@ -87,7 +87,7 @@ fn bound_nested_match_expansion_and_count_distinct_targets_only() {
     assert_eq!(run_vm(&src).unwrap(), "0\n1\n");
     src.push_str("fn more()->i64{return 0;} other: = fn more;");
     let error = compile_to_ir(&src).unwrap_err();
-    assert!(error.message().contains("named functions per signature"));
+    assert!(error.message().contains("function targets per signature"));
     let span = error.primary_span().unwrap();
     assert_eq!(&src[span.start()..span.end()], "more");
 }

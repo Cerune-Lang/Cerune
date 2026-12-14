@@ -1,0 +1,21 @@
+fn above(limit: i64) -> fn(i64) -> bool {
+    return fn [limit: i64](value: i64) -> bool {
+        return value > limit;
+    };
+}
+
+fn count(borrow values: [i64], keep: fn(i64) -> bool) -> i64 {
+    mut total: i64 = 0;
+    for (value: i64 in borrow values) {
+        if invoke(keep, value) {
+            total = total + 1;
+        }
+    }
+    return total;
+}
+
+readings: [i64; 5] = [17, 19, 23, 20, 26];
+cool: = above(18);
+warm: = above(22);
+print(count(borrow readings, cool));
+print(count(borrow readings, warm));
