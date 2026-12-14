@@ -294,14 +294,14 @@ fn host_stops_preserve_the_active_calls_and_the_original_diagnostic() {
     let tmp = tempfile::tempdir().unwrap();
     let program = tmp.path().join("probe.ceru");
     let exe = env!("CARGO_BIN_EXE_cerune");
+    let read = r#"import "std:fs::bytes" as fs;
+            fn main()->void {print(7); a: = fs::read_bytes("private-marker",2);print(a);}"#;
     for (i, (source, operation, code, depth)) in [
-        (
-            r#"import "std:fs::bytes" as fs;
-            fn main()->void {print(7); a: = fs::read_bytes("private-marker",2);print(a);}"#,
-            "read-bytes",
-            "not-found",
-            2,
-        ),
+        (read, "read-bytes", "unconfigured", 2),
+        // Only these hosts can open a file root. Elsewhere, passing --file-root
+        // would stop the CLI before the program reaches its first print.
+        #[cfg(any(windows, target_os = "linux"))]
+        (read, "read-bytes", "not-found", 2),
         (
             r#"import "std:io" as io; fn main()->void{print(7);print(io::read_line(1));}"#,
             "read-line",
@@ -338,17 +338,16 @@ fn host_stops_preserve_the_active_calls_and_the_original_diagnostic() {
             let log = tmp.path().join(format!("{i}-{j}.jsonl"));
             let run = |observe| {
                 let mut cmd = Command::new(exe);
-                cmd.arg(route)
-                    .arg(&program)
-                    .args(flags)
-                    .arg("--file-root")
-                    .arg(tmp.path())
-                    .args([
-                        "--call-depth-limit",
-                        "3",
-                        "--diagnostic-format",
-                        "runtime-v1",
-                    ]);
+                cmd.arg(route).arg(&program).args(flags);
+                if code == "not-found" {
+                    cmd.arg("--file-root").arg(tmp.path());
+                }
+                cmd.args([
+                    "--call-depth-limit",
+                    "3",
+                    "--diagnostic-format",
+                    "runtime-v1",
+                ]);
                 if observe {
                     cmd.arg("--trace").arg(&log);
                 }
@@ -363,7 +362,12 @@ fn host_stops_preserve_the_active_calls_and_the_original_diagnostic() {
             };
             let plain = run(false);
             assert!(!plain.status.success());
-            assert_eq!(plain.stdout, b"7\n");
+            assert_eq!(
+                plain.stdout,
+                b"7\n",
+                "{route} {operation} {code}: {}",
+                String::from_utf8_lossy(&plain.stderr)
+            );
             assert_eq!(run(true), plain);
             let report = Command::new(exe)
                 .arg("debug-trace")
