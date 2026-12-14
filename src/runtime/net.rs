@@ -364,6 +364,14 @@ impl Network {
         self
     }
 
+    // A later error can involve an arbitrary computation on the received bytes.
+    // Use the grants after project filtering, independent of tracing or the last call.
+    pub(crate) fn can_receive(&self) -> bool {
+        self.targets
+            .values()
+            .any(|t| t.endpoint.receive_bytes.is_some_and(|limit| limit > 0))
+    }
+
     pub(crate) fn result_capacity(&self, name: &str, operation: Operation, count: u64) -> usize {
         match operation {
             #[cfg(feature = "tls")]

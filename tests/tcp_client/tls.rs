@@ -115,13 +115,13 @@ impl Fixture {
         }
     }
 
-    fn exchange(
+    fn exchange_output(
         &self,
         command: &mut Command,
         trace: bool,
         configure: impl FnOnce(&mut Value),
         serve: impl FnOnce(Stream) + Send + 'static,
-    ) -> (String, Vec<Value>) {
+    ) -> (std::process::Output, String) {
         let dir = tempfile::tempdir().unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let mut config = json!({
@@ -177,19 +177,34 @@ impl Fixture {
             .unwrap();
         assert!(!keys.exists());
         assert!(
-            output.status.success(),
-            "client exited {:?}: {}",
-            output.status.code(),
+            peer.join().is_ok(),
+            "test peer failed, client stderr: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert!(output.stderr.is_empty());
-        peer.join().unwrap();
         let text = if trace {
             fs::read_to_string(history).unwrap()
         } else {
             assert!(!history.exists());
             String::new()
         };
+        (output, text)
+    }
+
+    fn exchange(
+        &self,
+        command: &mut Command,
+        trace: bool,
+        configure: impl FnOnce(&mut Value),
+        serve: impl FnOnce(Stream) + Send + 'static,
+    ) -> (String, Vec<Value>) {
+        let (output, text) = self.exchange_output(command, trace, configure, serve);
+        assert!(
+            output.status.success(),
+            "client exited {:?}: {}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.stderr.is_empty());
         let stdout = String::from_utf8(output.stdout).unwrap();
         for hidden in [
             "monitor",
@@ -721,4 +736,62 @@ fn insufficient_array_budget_stops_before_connecting() {
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
+}
+
+#[test]
+fn received_bytes_used_in_failing_expressions_stay_out_of_diagnostics() {
+    let fixture = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("response.ceru");
+    let other: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nZ12345";
+    for (expression, reason) in [
+        ("reply.bytes[n]", "array-index-out-of-bounds"),
+        ("1 >> n", "invalid-shift-count"),
+    ] {
+        fs::write(
+            &source,
+            format!(
+                r#"import "std:net::https" as https;
+reply: = https::get("checks", 4096u64);
+n: = i64(reply.bytes[0]);
+print("ready");
+print({expression});
+"#
+            ),
+        )
+        .unwrap();
+        let mut reference = None;
+        for (route, flags) in [
+            ("run-vm", &[][..]),
+            ("run", &[]),
+            ("run-mir", &[]),
+            ("run-mir", &["--ssa"]),
+        ] {
+            let run = |body: &'static [u8], trace, compact| {
+                let mut cmd = cli(route, flags, &source);
+                if compact {
+                    cmd.args(["--diagnostic-format", "runtime-v1"]);
+                }
+                let (output, history) =
+                    fixture.exchange_output(&mut cmd, trace, register_get, move |s| reply(s, body));
+                assert!(!output.status.success());
+                assert_eq!(output.stdout, b"ready\n");
+                let error = String::from_utf8(output.stderr).unwrap();
+                assert!(!error.is_empty());
+                (error, history)
+            };
+            let (message, history) = run(OK, true, false);
+            assert!(!history.is_empty());
+            let (changed, changed_history) = run(other, true, false);
+            assert_eq!(message, changed);
+            assert!(
+                history == changed_history,
+                "history varied with body for {route}"
+            );
+            assert_eq!(message, run(other, false, false).0);
+            let record = run(OK, false, true).0;
+            assert!(record.contains(reason), "{record}");
+            assert_eq!(*reference.get_or_insert(record.clone()), record);
+        }
+    }
 }

@@ -91,6 +91,8 @@ The HTTP/1.1 client accepts Content-Length, chunked transfer and bodyless 204 an
 
 `cerune debug-trace events.jsonl` reads the saved trace offline. It checks network operation names, statuses, byte counts and HTTP codes. If a row reports five bytes transferred for a four-byte request, for example, the diagnostic identifies the line number and omits the row contents.
 
+For example, if a program uses the first response byte as an array index, an out-of-range diagnostic could reveal that byte. When any permitted endpoint allows at least one byte of input, the VM omits indices, array lengths and shift counts from ordinary diagnostics and `VmError` debug formatting. This applies to plain TCP too, even before a read and after disconnecting. The reason and instruction location remain available. Use `--diagnostic-format runtime-v1` to compare origins across executors. Rust hosts reading `VmError::kind()` or `output()` directly may receive sensitive values or output.
+
 Trace rows omit registered names, addresses, URLs, headers, bodies and certificates. The runtime has no key logging hook enabled. Treat traces as sensitive because traffic volume and order can reveal usage. Values written into source or explicitly printed by a program can appear in artifacts or stdout. Keep operator settings outside the package and use synthetic peers for route comparisons.
 
 For [generated clients](tcp-client.en.md), build the TCP archive with `--features tcp-c-abi,tls`. Use `--release` for Native distribution to keep the archive within 128 MiB. Build the WAT reference host with `--features tls`. WAT with GET also imports `https_code_v1`. A runtime built without TLS rejects v3 configuration at startup.
