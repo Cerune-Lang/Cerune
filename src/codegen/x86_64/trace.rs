@@ -106,6 +106,16 @@ pub(super) fn branch(m: &Module, out: &mut NativeProgram, known: Option<bool>) {
     call(out, "cerune_trace_v1_branch");
     restore_values(out);
 }
+pub(super) fn flush_failure(node: NodeId, span: Span, target: Target, out: &mut NativeProgram) {
+    if out.trace_rows.is_some() {
+        row(
+            out,
+            trace::flush_row(node, span),
+            integer_argument_register(0, target),
+        );
+        call(out, "cerune_trace_v1_record");
+    }
+}
 pub(super) fn stop(
     code: FailureCode,
     node: NodeId,

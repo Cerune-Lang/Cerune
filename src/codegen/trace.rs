@@ -53,6 +53,9 @@ pub(super) fn host_stop_row(operation: &str, code: &str, node: NodeId, span: Spa
         span,
     )
 }
+pub(super) fn flush_row(node: NodeId, span: Span) -> String {
+    host_stop_row("flush", "flush-failed", node, span)
+}
 pub(super) fn stop_row(code: crate::runtime::FailureCode, node: NodeId, span: Span) -> String {
     row(
         &format!(r#""event":"stop","code":"{}""#, code.name()),
@@ -95,6 +98,9 @@ void cerune_trace_v1_stop(const char *code, const char *origin) {
 }
 void cerune_trace_v1_input(const char *code, const char *origin) {
     cerune_trace_record_stop(code, origin, "read-line");
+}
+void cerune_trace_v1_write(const char *origin) {
+    cerune_trace_record_stop("write-failed", origin, "write");
 }
 void cerune_trace_v1_depth(const char *site) {
     /* Only a source call can exceed the positive limit. Skip its function ID. */

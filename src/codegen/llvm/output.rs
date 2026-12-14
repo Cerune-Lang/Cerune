@@ -41,7 +41,7 @@ fn data(out: &mut String, name: &str, bytes: &[u8]) {
     }
     out.push_str("\"\n");
 }
-pub(super) fn emit_support(module: &Module, out: &mut String) {
+pub(super) fn emit_support(module: &Module, trace: bool, out: &mut String) {
     if !used(module) {
         return;
     }
@@ -118,7 +118,13 @@ pub(super) fn emit_support(module: &Module, out: &mut String) {
         "  %wide = zext i32 %count to i64\n  call i64 @write(i32 2, ptr %data, i64 %wide)\n"
     });
     out.push_str("  br label %exit\nexit:\n  call void @_Exit(i32 1)\n  unreachable\n}\n");
-    out.push_str(COMMON);
+    let record = if trace {
+        out.push_str("declare void @cerune_trace_v1_write(ptr)\n");
+        "  call void @cerune_trace_v1_write(ptr %origin)\n"
+    } else {
+        ""
+    };
+    out.push_str(&COMMON.replace("@TRACE_WRITE@\n", record));
     out.push_str("define internal void @cerune.output.begin(ptr %op, i64 %length, ptr %origin) {\nentry:\n  %initial = insertvalue %cerune.output zeroinitializer, i64 %length, 0\n  %state = insertvalue %cerune.output %initial, ptr %origin, 2\n  store %cerune.output %state, ptr %op\n");
     if !windows {
         out.push_str("  %prior = call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))\n  %saved = getelementptr %cerune.output, ptr %op, i32 0, i32 3\n  store ptr %prior, ptr %saved\n  %bad = icmp eq ptr %prior, inttoptr (i64 -1 to ptr)\n  br i1 %bad, label %failed, label %done\nfailed:\n  call void @cerune.output.failed(ptr %op)\n  unreachable\ndone:\n");
@@ -205,6 +211,7 @@ entry:
   %requested = extractvalue %cerune.output %state, 0
   %accepted = extractvalue %cerune.output %state, 1
   %origin = extractvalue %cerune.output %state, 2
+@TRACE_WRITE@
   %text = alloca [512 x i8]
   %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %text, i64 512, ptr @cerune.output.record, i64 %requested, i64 %accepted, ptr %origin)
   call void @cerune.output.diagnostic(ptr %text, i32 %n)

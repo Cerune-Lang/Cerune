@@ -294,8 +294,10 @@ Read the final `stop` in `debug-trace` to find the operation and reason. These e
 | The program requested a zero-byte line limit | `read-line` | `invalid-limit` |
 | The input line contained invalid UTF-8 | `read-line` | `invalid-utf8` |
 | The input line exceeded its byte limit | `read-line` | `limit-exceeded` |
+| Writing to standard output failed | `write` | `write-failed` |
+| `flush();` failed | `flush` | `flush-failed` |
 
-A line-input stop records the source location and omits the input text. HIR, MIR, SSA and the VM also record the operation on file and standard output failures.
+A line-input stop records the source location and omits the input text. On output failure, the `io-v1` diagnostic reports requested and accepted byte counts. For example, `print(12345);` with standard output connected to a read-only file requests six bytes including the newline and stops with zero accepted.
 
 The end record describes the trace. Its `status` is `complete` when all captured events fit, including any recorded runtime stop. An event cap yields `event-limit`, a file size cap yields `byte-limit`, and an allocation failure during event capture yields `allocation-failed`. A capped file retains the prefix of whole events that fits. The program continues normally.
 

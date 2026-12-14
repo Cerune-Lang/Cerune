@@ -190,7 +190,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         output.push_str(super::files::BINARY);
     }
     if writes {
-        output.push_str(&super::output::support(strings));
+        output.push_str(&super::output::support(strings, module.trace));
     }
     let mut emitted_array_types = Vec::new();
     for ty in &module.array_types {
@@ -636,9 +636,13 @@ fn emit_statement(
                     span: origin.span,
                 });
             let stop = if module.trace {
-                "cerune_trace_exit()"
+                let row = crate::codegen::trace::flush_row(origin.node_id, origin.span);
+                format!(
+                    "cerune_trace_record({}); cerune_trace_exit()",
+                    super::trace::literal(&row)
+                )
             } else {
-                "_Exit(1)"
+                "_Exit(1)".to_owned()
             };
             writeln!(output, "{prefix}{{\n{prefix}    int cerune_flush_status;\n#ifdef SIGPIPE\n{prefix}    void (*cerune_prior_sigpipe)(int) = signal(SIGPIPE, SIG_IGN);\n{prefix}    cerune_flush_status = cerune_prior_sigpipe == SIG_ERR ? EOF : fflush(stdout);\n{prefix}    if (cerune_flush_status == 0 && signal(SIGPIPE, cerune_prior_sigpipe) == SIG_ERR) cerune_flush_status = EOF;\n#else\n{prefix}    cerune_flush_status = fflush(stdout);\n#endif\n{prefix}    if (cerune_flush_status != 0) {{ fputs(\"cerune: {record}\\n\", stderr); fflush(stderr); {stop}; }}\n{prefix}}}").unwrap();
         }

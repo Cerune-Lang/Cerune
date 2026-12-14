@@ -294,8 +294,10 @@ cerune run-vm examples/recursion/factorial.ceru --trace factorial-vm.jsonl
 | 行のバイト数に 0 を指定した | `read-line` | `invalid-limit` |
 | 行の途中に不正な UTF-8 があった | `read-line` | `invalid-utf8` |
 | 行が指定したバイト数を超えた | `read-line` | `limit-exceeded` |
+| 標準出力へ書き込めなかった | `write` | `write-failed` |
+| `flush();` が失敗した | `flush` | `flush-failed` |
 
-行入力の記録には失敗した位置が残り、入力本文は含まれません。HIR・MIR・SSA・VM ではファイル操作や標準出力の失敗時にも操作名を記録します。
+行入力の記録には失敗した位置が残り、入力本文は含まれません。出力時の診断 `io-v1` には要求・受理バイト数が残ります。たとえば、読取り専用ファイルに接続して `print(12345);` を実行すると、改行込みの6バイトを要求し、受理0バイトで止まります。
 
 終端行の `status` は記録の状態を示します。`complete` は停止を含めて取得したイベントをすべて保存した状態です。件数上限は `event-limit`、ファイル長の上限は `byte-limit`、イベント収集用のメモリ確保失敗は `allocation-failed` です。上限に達した場合は先頭から収まる行まで保存し、プログラムは通常どおり実行します。
 

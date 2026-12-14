@@ -21,7 +21,7 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
         .unwrap();
     }
     super::call::support(module, with_trace, &mut output);
-    super::output::emit(module, &mut output);
+    super::output::emit(module, with_trace, &mut output);
     super::input::emit(module, with_trace, &mut output);
     super::arguments::emit_support(module, &mut output);
     super::files::emit(module, &mut output);
@@ -155,7 +155,7 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
     output.push_str("}\n");
 
     super::arguments::emit_entry(module, with_trace, &mut output);
-    crate::codegen::output::qbe(module, &mut output);
+    crate::codegen::output::qbe(module, rows.as_mut(), &mut output);
     if let Some(rows) = rows {
         return super::trace::finish(module, rows, &output);
     }

@@ -22,8 +22,13 @@ pub(super) fn used(module: &Module) -> bool {
         .any(body)
 }
 
-pub(super) fn support(strings: bool) -> String {
-    let mut out = String::from(COMMON);
+pub(super) fn support(strings: bool, trace: bool) -> String {
+    let record = if trace {
+        "    cerune_trace_record_stop(\"write-failed\", op->origin, \"write\");\n"
+    } else {
+        ""
+    };
+    let mut out = COMMON.replace("@TRACE_WRITE@\n", record);
     for (kind, ty, fmt, cast) in [
         ("i64", "int64_t", "%lld", "long long"),
         ("u64", "uint64_t", "%llu", "unsigned long long"),
@@ -66,6 +71,7 @@ typedef struct cerune_output_operation {
 } cerune_output_operation;
 
 static void cerune_output_failed(cerune_output_operation *op) {
+@TRACE_WRITE@
     fprintf(stderr, "cerune: io-v1 operation=write requested=%llu accepted=%llu%s",
         (unsigned long long)op->requested, (unsigned long long)op->accepted, op->origin);
     fflush(stderr);

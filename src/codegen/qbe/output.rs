@@ -48,7 +48,7 @@ fn data(out: &mut String, section: &str, name: &str, bytes: &[u8]) {
     }
     out.push_str(" }\n");
 }
-pub(super) fn emit(module: &Module, out: &mut String) {
+pub(super) fn emit(module: &Module, trace: bool, out: &mut String) {
     if first_span(module).is_none() {
         return;
     }
@@ -104,7 +104,12 @@ pub(super) fn emit(module: &Module, out: &mut String) {
         "  %wide =l extuw %count\n  call $write(w 2, l %data, l %wide)\n"
     });
     out.push_str("  jmp @exit\n@exit\n  call $_Exit(w 1)\n  hlt\n}\n");
-    out.push_str(COMMON);
+    let record = if trace {
+        "  call $cerune_trace_v1_write(l %origin)\n"
+    } else {
+        ""
+    };
+    out.push_str(&COMMON.replace("@TRACE_WRITE@\n", record));
     out.push_str("function $cerune_output_begin(l %op, l %length, l %origin) {\n@start\n  storel %length, %op\n  %accepted_ptr =l add %op, 8\n  storel 0, %accepted_ptr\n  %origin_ptr =l add %op, 16\n  storel %origin, %origin_ptr\n");
     if !windows {
         out.push_str("  %prior =l call $signal(w 13, l 1)\n  %saved =l add %op, 24\n  storel %prior, %saved\n  %bad =w ceql %prior, -1\n  jnz %bad, @failed, @done\n@failed\n  call $cerune_output_failed(l %op)\n  hlt\n@done\n");
@@ -195,6 +200,7 @@ function $cerune_output_failed(l %op) {
   %accepted =l loadl %accepted_ptr
   %origin_ptr =l add %op, 16
   %origin =l loadl %origin_ptr
+@TRACE_WRITE@
   %text =l alloc8 512
   %n =w call $snprintf(l %text, l 512, l $cerune_output_record, ..., l %requested, l %accepted, l %origin)
   call $cerune_output_diagnostic(l %text, w %n)
