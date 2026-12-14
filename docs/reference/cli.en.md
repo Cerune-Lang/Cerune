@@ -137,12 +137,13 @@ Use `--ssa --pass <name>` to select one transformation. Plain `--ssa` keeps the 
 - `ssa-const-fold-v1` [Local constant folding](../design/ssa-constant-folding.en.md)
 - `ssa-copy-elim-v1` [Integer and boolean copy elimination](../design/ssa-copy-elimination.en.md)
 - `ssa-sccp-v1` [Conditional constant propagation and branch simplification](../design/ssa-sccp.en.md)
+- `ssa-licm-v1` [Loop-invariant code motion](../design/ssa-licm.en.md) for loops in `run-mir` or Native code.
 
-The following commands select a function from SSA. [Column inputs and GPU comparisons](../design/compute.en.md)
+The following commands select a function from SSA. [Column inputs and SIMD and GPU comparisons](../design/compute.en.md)
 
 ```text
 cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]
-cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
+cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
 ```
 
 ## Native release

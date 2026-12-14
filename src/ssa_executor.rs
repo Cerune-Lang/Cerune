@@ -102,6 +102,15 @@ impl semantics::Frame<Operand> for Frame<'_> {
             .and_then(Clone::clone)
             .ok_or_else(|| Fault::invalid("uninitialized SSA value/slot"))
     }
+    fn store_root(&mut self, id: Operand) -> Result<&mut Value> {
+        let Operand::Slot(id) = id else {
+            return Err(Fault::invalid("store into SSA value"));
+        };
+        self.slots
+            .get_mut(id.0)
+            .and_then(Option::as_mut)
+            .ok_or_else(|| Fault::invalid("uninitialized SSA slot"))
+    }
     fn set(&mut self, id: Operand, value: Value) -> Result<()> {
         value.check(self.ty(id)?)?;
         let place = match id {

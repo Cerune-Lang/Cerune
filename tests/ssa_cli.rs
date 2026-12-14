@@ -2,6 +2,8 @@
 mod copy;
 #[path = "ssa_cli/fold.rs"]
 mod fold;
+#[path = "ssa_cli/licm.rs"]
+mod licm;
 #[path = "ssa_cli/sccp.rs"]
 mod sccp;
 use std::process::{Command, Output};
@@ -131,4 +133,31 @@ fn unsupported_routes_duplicates_and_extra_values_are_rejected() {
     assert!(help.contains("emit-mir <file> [--ssa]"));
     assert!(help.contains("observe <file> [--ssa]"));
     assert!(!help.contains("\\n"));
+}
+
+fn check_pass_traces(pass: &str, cases: &[(&str, bool, &str)]) {
+    use std::fs;
+    let root = tempfile::tempdir().unwrap();
+    for (i, (source, success, output)) in cases.iter().copied().enumerate() {
+        let src = root.path().join(format!("{i}.ceru"));
+        fs::write(&src, source).unwrap();
+        let run = |n, flags: &[&str]| {
+            let log = root.path().join(format!("{i}-{n}"));
+            let mut args = vec![
+                "--ssa",
+                "--trace",
+                log.to_str().unwrap(),
+                "--diagnostic-format",
+                "runtime-v1",
+                "--clock-samples-ns",
+                "0",
+            ];
+            args.extend_from_slice(flags);
+            let out = cli("run-mir", src.to_str().unwrap(), &args);
+            assert_eq!(out.status.success(), success, "{source} {out:?}");
+            assert_eq!(out.stdout, output.as_bytes(), "{source} {out:?}");
+            (out.stderr, fs::read(log).unwrap())
+        };
+        assert_eq!(run(0, &[]), run(1, &["--pass", pass]), "{source}");
+    }
 }

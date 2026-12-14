@@ -166,6 +166,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [sum_divide.ceru](sum_divide.ceru) | `enum Division`：成功値・ゼロ除算・範囲外を値で返して処理を続ける |
 | [sum_values.ceru](sum_values.ceru) | 配列・構造体を持つ選択肢、コピー、構築順と分岐内の再代入 |
 | [option_result.ceru](modules/option_result.ceru) | 配列の先頭を `Option<T>` で返す。`Result<T, string>` に変換し、値があれば `42`、空なら `empty` を表示 |
+| [port.ceru](modules/port.ceru) | ポート番号を検査。`?` で書式の誤りを呼出し元へ返し、最後の `443` まで読み進める |
 | [modules/sum_lookup.ceru](modules/sum_lookup.ceru) | 公開enumのimport・構築・網羅的な分岐 |
 | [match_values.ceru](match_values.ceru) | match式の戻り値、ガード、型引数、定数で配列長を決める |
 | [match_guards.ceru](match_guards.ceru) | 対象を一度評価、ガードの順と省略、コピーの独立性、continue・break |
@@ -242,6 +243,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [fixed_arrays.ceru](fixed_arrays.ceru) | 固定長配列の要素を読み、合計と線形探索を行う。コピーした配列が独立した値であることも確認する |
 | [product_arrays.ceru](product_arrays.ceru) | 構造体を配列に並べ、最も近い点を探す。配列のコピーも確認する |
 | [function_values.ceru](function_values.ceru) | 構造体と入れ子の固定長配列を、関数へ値として渡して受け取る |
+| [count_matching.ceru](count_matching.ceru) | 数え方を選ぶ関数を渡し、同じ配列で偶数と正の数を数える |
 | [packet_counter.ceru](packet_counter.ceru) | u64の最上位ビット、u8のフラグ、不変の文字列を構造体で渡し、自前エンコーダで実行する |
 | [native_values.ceru](native_values.ceru) | u64・整数・小数・文字列・構造体を混在する4引数で渡し、Windows/Linuxの実行と機械語までを辿る |
 
@@ -301,6 +303,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `generic_functions.ceru` | 合計`6 → 9223372036854775809 → 4`、元の文字列と更新後のコピー、構造体・直和型の値 |
 | `generic_pairs.ceru` | `海 → 空 → 3 → 5 → 9` |
 | `generic_inference.ceru` | `空 → 3 → 3 → 255` |
+| `count_matching.ceru` | 偶数が4個、正の数が2個 |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |

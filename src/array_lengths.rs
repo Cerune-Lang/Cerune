@@ -237,7 +237,7 @@ impl Resolver<'_> {
         }
         *budget -= 1;
         match &mut expr.kind {
-            ExprKind::GenericCall(_) => {
+            ExprKind::FunctionRef { .. } | ExprKind::GenericCall(_) => {
                 return Err(Diagnostic::new(
                     "function calls are not allowed in constant expressions",
                     expr.span,
@@ -435,6 +435,9 @@ impl Resolver<'_> {
     }
     fn statement(&mut self, statement: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut statement.kind {
+            StmtKind::Propagate { operator, .. } => {
+                return Err(crate::modules::invalid_propagation(*operator));
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding {
                 type_spec, value, ..

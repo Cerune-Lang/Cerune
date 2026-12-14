@@ -2,6 +2,7 @@
 use crate::{ast::*, diagnostic::Diagnostic, source::Span, types::IntegerType};
 use std::collections::{HashMap, HashSet, VecDeque};
 
+mod callable;
 mod infer;
 mod types;
 
@@ -135,7 +136,10 @@ fn check_parameters<'a>(
 }
 pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
     let mut templates = HashMap::new();
-    let mut functions = HashSet::new();
+    let mut functions = HashMap::new();
+    let mut evidence = infer::Evidence::default();
+    evidence.scopes.push(HashMap::new());
+    let mut callables = callable::Callables::default();
     let globals: HashSet<_> = program
         .items
         .iter()
@@ -175,13 +179,25 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             }
         }
         if let Item::FunctionDefinition(d) = item {
-            if !functions.insert(d.name.clone()) {
+            if functions.insert(d.name.as_str(), d).is_some() {
                 return Err(Diagnostic::new(
                     format!("duplicate function {}", d.name),
                     d.name_span,
                 ));
             }
             if d.generic_parameters.is_empty() {
+                if let ReturnTypeRef::Value(TypeRef {
+                    kind: TypeRefKind::Function { parameters, result },
+                    span,
+                }) = &d.return_type
+                {
+                    let key = callables.signature(parameters.iter(), result, *span)?;
+                    let ty = ReturnTypeRef::Value(TypeRef {
+                        kind: TypeRefKind::Named(key),
+                        span: *span,
+                    });
+                    evidence.result(&d.name, &ty, &HashMap::new());
+                }
                 continue;
             }
             if matches!(
@@ -217,9 +233,7 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             templates.insert(d.name.clone(), d.clone());
         }
     }
-    let mut evidence = infer::Evidence::default();
     if !templates.is_empty() {
-        evidence.scopes.push(HashMap::new());
         for item in &program.items {
             if let Item::FunctionDefinition(d) = item
                 && d.generic_parameters.is_empty()
@@ -235,9 +249,10 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
         }
     }
     let mut expander = Expander {
+        callables,
+        functions,
         evidence,
         source: program,
-        functions,
         type_templates,
         type_keys: HashMap::new(),
         type_pending: VecDeque::new(),
@@ -293,6 +308,7 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
         })?;
         output.items.push(item);
     }
+    expander.callables.finish(&mut output)?;
     Ok(Lowered {
         type_origins: expander.type_origins,
         program: output,
@@ -348,9 +364,10 @@ pub(crate) fn resolve_wrapping(
 }
 
 struct Expander<'a> {
+    callables: callable::Callables,
+    functions: HashMap<&'a str, &'a FunctionDefinition>,
     evidence: infer::Evidence,
     source: &'a Program,
-    functions: HashSet<String>,
     type_templates: HashMap<String, &'a TypeDefinition>,
     type_keys: HashMap<(String, Vec<String>), usize>,
     type_pending: VecDeque<Pending<TypeDefinition>>,
@@ -369,7 +386,9 @@ fn type_key(ty: &TypeRef) -> String {
         TypeRefKind::Named(n) => n.clone(),
         TypeRefKind::DynamicArray { element } => format!("[{}]", type_key(element)),
         TypeRefKind::Array { element, length } => format!("[{}; {length}]", type_key(element)),
-        TypeRefKind::Applied(_) | TypeRefKind::ArrayConstant { .. } => unreachable!(),
+        TypeRefKind::Function { .. }
+        | TypeRefKind::Applied(_)
+        | TypeRefKind::ArrayConstant { .. } => unreachable!(),
     }
 }
 
@@ -408,6 +427,13 @@ impl Expander<'_> {
     }
     fn ty(&mut self, ty: &mut TypeRef) -> Result<(), Diagnostic> {
         match &mut ty.kind {
+            TypeRefKind::Function { parameters, result } => {
+                ty.kind = TypeRefKind::Named(self.callables.signature(
+                    parameters.iter(),
+                    result,
+                    ty.span,
+                )?);
+            }
             TypeRefKind::Applied(applied) => {
                 let name = self.instantiate_type(&applied.name, &mut applied.arguments, ty.span)?;
                 ty.kind = TypeRefKind::Named(name);
@@ -591,6 +617,7 @@ impl Expander<'_> {
         match &ty.kind {
             TypeRefKind::Named(n)
                 if Type::from_name(n).is_some()
+                    || self.callables.has(n)
                     || self.type_origins.iter().any(|(name, _)| name == n)
                     || self
                         .source
@@ -611,13 +638,11 @@ impl Expander<'_> {
     }
     fn function(&mut self, d: &mut FunctionDefinition) -> Result<(), Diagnostic> {
         let saved = std::mem::take(&mut self.evidence.scopes);
-        if !self.templates.is_empty() {
-            self.evidence.scopes.push(HashMap::new());
-        }
+        self.evidence.scopes.push(HashMap::new());
         for p in &mut d.parameters {
             self.binding(&p.name, p.name_span)?;
             self.ty(&mut p.type_ref)?;
-            if !self.templates.is_empty() {
+            if !self.templates.is_empty() || self.callables.active() {
                 self.evidence.bind(&p.name, Some(p.type_ref.clone()));
             }
         }
@@ -667,6 +692,9 @@ impl Expander<'_> {
     }
     fn statement(&mut self, statement: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut statement.kind {
+            StmtKind::Propagate { operator, .. } => {
+                return Err(crate::modules::invalid_propagation(*operator));
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding {
                 name,
@@ -677,7 +705,7 @@ impl Expander<'_> {
                 self.binding(name, statement.span)?;
                 self.spec(type_spec)?;
                 self.expr(value)?;
-                if !self.templates.is_empty() {
+                if !self.templates.is_empty() || self.callables.active() {
                     let known = match type_spec {
                         TypeSpec::Explicit(ty) => Some(ty.clone()),
                         TypeSpec::Infer => self.evidence(value),
@@ -779,8 +807,15 @@ impl Expander<'_> {
         Ok(())
     }
     fn expr(&mut self, expr: &mut Expr) -> Result<(), Diagnostic> {
-        resolve_wrapping(expr, |name| self.functions.contains(name))?;
+        resolve_wrapping(expr, |name| self.functions.contains_key(name))?;
         match &mut expr.kind {
+            ExprKind::FunctionRef { name, name_span } => {
+                expr.kind = self.callables.reference(
+                    self.functions.get(name.as_str()).copied(),
+                    name,
+                    *name_span,
+                )?;
+            }
             ExprKind::BorrowSlice(slice) => {
                 for operand in slice.operands_mut() {
                     self.expr(operand)?;
@@ -875,7 +910,15 @@ impl Expander<'_> {
                 for arg in arguments.iter_mut() {
                     self.expr(arg)?;
                 }
-                if self.templates.contains_key(name) {
+                if name == "invoke" && !self.functions.contains_key("invoke") {
+                    let ty = arguments.first().and_then(|arg| self.evidence(arg));
+                    *name = self.callables.invoke(
+                        ty,
+                        arguments.len(),
+                        expr.span,
+                        &mut self.evidence,
+                    )?;
+                } else if self.templates.contains_key(name) {
                     let generic_arguments = self.infer_call(name, arguments, *name_span)?;
                     let call = GenericCall {
                         name: name.clone(),

@@ -10,7 +10,7 @@ use crate::{
     },
     runtime::FailureCode,
 };
-pub use execute::{Backend, Device, Options, Run};
+pub use execute::{Backend, Device, Options, PreparedGpu, Run};
 use serde_json::{Value as Json, json};
 
 const WIDTH: usize = 64;

@@ -1,4 +1,5 @@
 use super::*;
+mod propagate;
 use crate::ast::{GenericArgument, GenericParameter};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,7 @@ pub(super) fn resolve(
     sources: &SourceMap,
 ) -> Result<(Program, Vec<FunctionDeclaration>), Diagnostic> {
     let mut names = Vec::new();
+    let mut families = HashMap::new();
     for (index, unit) in units.iter().enumerate() {
         let mut scope = Names::default();
         for item in &unit.module.program.items {
@@ -97,6 +99,19 @@ pub(super) fn resolve(
                     .iter()
                     .any(|(_, exported)| *exported == span),
             };
+            if kind == Kind::Type
+                && let SourceKind::Standard { identifier, .. } =
+                    sources.get(unit.id).unwrap().kind()
+            {
+                let family = match (identifier, name.as_str()) {
+                    ("std:option", "Option") => Some(propagate::Family::Option),
+                    ("std:result", "Result") => Some(propagate::Family::Result),
+                    _ => None,
+                };
+                if let Some(family) = family {
+                    families.insert(symbol.name.clone(), family);
+                }
+            }
             if table.insert(name.clone(), symbol).is_some() {
                 return Err(Diagnostic::new(
                     format!(
@@ -121,6 +136,7 @@ pub(super) fn resolve(
             names: &names,
             current: index,
             generics: &[],
+            target: None,
         };
         for mut item in unit.module.program.items.clone() {
             match &mut item {
@@ -175,7 +191,14 @@ pub(super) fn resolve(
                     if let ReturnTypeRef::Value(ty) = &mut d.return_type {
                         resolver.ty(ty, public)?;
                     }
-                    resolver.statements(&mut d.body)?;
+                    let resolver = Resolver {
+                        target: propagate::target(&d.return_type, &families),
+                        ..resolver
+                    };
+                    resolver.statements_with(
+                        &mut d.body,
+                        d.parameters.iter().map(|p| p.name.as_str()),
+                    )?;
                 }
                 Item::Statement(statement) => resolver.statement(statement)?,
             }
@@ -186,6 +209,7 @@ pub(super) fn resolve(
 }
 
 struct Resolver<'a> {
+    target: Option<propagate::Target<'a>>,
     units: &'a [Unit],
     names: &'a [Names],
     current: usize,
@@ -286,6 +310,14 @@ impl Resolver<'_> {
 
     fn ty(&self, ty: &mut TypeRef, public: bool) -> Result<(), Diagnostic> {
         match &mut ty.kind {
+            TypeRefKind::Function { parameters, result } => {
+                for parameter in parameters {
+                    self.ty(parameter, public)?;
+                }
+                if let ReturnTypeRef::Value(ty) = result.as_mut() {
+                    self.ty(ty, public)?;
+                }
+            }
             TypeRefKind::Applied(applied) => {
                 applied.name = self.name(&applied.name, ty.span, Kind::Type, public)?;
                 for ty in &mut applied.arguments {
@@ -336,15 +368,46 @@ impl Resolver<'_> {
         Ok(())
     }
 
-    fn statements(&self, body: &mut [Stmt]) -> Result<(), Diagnostic> {
-        for statement in body {
+    fn statements(&self, body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
+        self.statements_with(body, std::iter::empty())
+    }
+
+    fn statements_with<'b>(
+        &self,
+        body: &mut Vec<Stmt>,
+        bound: impl Iterator<Item = &'b str>,
+    ) -> Result<(), Diagnostic> {
+        if body
+            .iter()
+            .any(|s| matches!(s.kind, StmtKind::Propagate { .. }))
+        {
+            propagate::check_scope(body, bound)?;
+        }
+        for statement in body.iter_mut() {
             self.statement(statement)?;
+        }
+        if let Some(target) = self.target {
+            propagate::expand(body, target);
         }
         Ok(())
     }
 
     fn statement(&self, statement: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut statement.kind {
+            StmtKind::Propagate {
+                name,
+                ty,
+                value,
+                operator,
+                ..
+            } => {
+                if self.target.is_none() {
+                    return Err(crate::modules::invalid_propagation(*operator));
+                }
+                self.binding(name, statement.span)?;
+                self.ty(ty, false)?;
+                self.expr(value)?;
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Match { value, arms } => {
                 self.expr(value)?;
@@ -370,7 +433,10 @@ impl Resolver<'_> {
                     if let Some(result) = &mut arm.result {
                         self.expr(result)?;
                     }
-                    self.statements(&mut arm.body)?;
+                    self.statements_with(
+                        &mut arm.body,
+                        arm.fields.iter().map(|p| p.binding.as_str()),
+                    )?;
                 }
             }
             StmtKind::Binding {
@@ -429,13 +495,19 @@ impl Resolver<'_> {
                         self.expr(bound)?;
                     }
                 }
-                for binding in index.iter_mut().chain(std::iter::once(element)) {
+                for binding in index.iter_mut().chain(std::iter::once(&mut *element)) {
                     self.binding(&binding.name, binding.span)?;
                     if let TypeSpec::Explicit(ty) = &mut binding.type_spec {
                         self.ty(ty, false)?;
                     }
                 }
-                self.statements(body)?;
+                self.statements_with(
+                    body,
+                    index
+                        .iter()
+                        .chain(std::iter::once(&*element))
+                        .map(|binding| binding.name.as_str()),
+                )?;
             }
             StmtKind::While { condition, body } => {
                 self.expr(condition)?;
@@ -462,6 +534,9 @@ impl Resolver<'_> {
             self.names[self.current].functions.contains_key(name)
         })?;
         match &mut expr.kind {
+            ExprKind::FunctionRef { name, name_span } => {
+                *name = self.name(name, *name_span, Kind::Function, false)?;
+            }
             ExprKind::BorrowSlice(slice) => {
                 for operand in slice.operands_mut() {
                     self.expr(operand)?;
@@ -538,7 +613,8 @@ impl Resolver<'_> {
                 name_span,
                 arguments,
             } => {
-                if crate::runtime::task::Operation::from_intrinsic(name).is_none()
+                if (name != "invoke" || self.names[self.current].functions.contains_key(name))
+                    && crate::runtime::task::Operation::from_intrinsic(name).is_none()
                     && !matches!(
                         name.as_str(),
                         "$read_line"

@@ -11,6 +11,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) fn invalid_propagation(operator: Span) -> Diagnostic {
+    Diagnostic::new(
+        "? requires a function returning Option from std:option or Result from std:result",
+        operator,
+    )
+}
+
 mod declarations;
 pub use declarations::FunctionDeclaration;
 mod limits;

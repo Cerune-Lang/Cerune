@@ -47,6 +47,29 @@ pub(crate) enum Value {
     },
 }
 impl Value {
+    // Rc::make_mut copies only the rows still shared by another value.
+    pub(crate) fn store_at(&mut self, path: &[usize], replacement: Value) -> Result<()> {
+        let Some((&index, rest)) = path.split_first() else {
+            *self = replacement;
+            return Ok(());
+        };
+        match self {
+            Value::Array { values, .. } => std::rc::Rc::make_mut(values)
+                .get_mut(index)
+                .ok_or_else(|| Error::invalid("invalid checked index"))?
+                .store_at(rest, replacement),
+            Value::DynamicArray { storage, .. } => {
+                if rest.is_empty() {
+                    return storage.set(index, replacement).map_err(array_error);
+                }
+                let mut value = storage.get(index).map_err(array_error)?;
+                value.store_at(rest, replacement)?;
+                storage.set(index, value).map_err(array_error)
+            }
+            _ => Err(Error::invalid("invalid array path")),
+        }
+    }
+
     pub(crate) fn borrow_fixed(self) -> Result<Self> {
         match self {
             Self::Array { element, values } => Ok(Self::BorrowedFixed { element, values }),
@@ -379,6 +402,36 @@ impl IoValue for crate::vm::Value {
 mod fixed_array_tests {
     use super::*;
     use std::rc::Rc;
+    #[test]
+    fn writing_a_shared_row_detaches_once_and_preserves_other_rows() {
+        let row = Value::Array {
+            element: ir::Type::Bool,
+            values: vec![Value::Bool(false)].into(),
+        };
+        let mut grid = Value::Array {
+            element: row.ty(),
+            values: vec![row.clone(), row].into(),
+        };
+        let saved = grid.clone();
+        fn rows(grid: &Value) -> &[Value] {
+            let Value::Array { values, .. } = grid else {
+                panic!()
+            };
+            values
+        }
+        grid.store_at(&[1, 0], Value::Bool(true)).unwrap();
+        assert!(matches!(rows(&rows(&saved)[1])[0], Value::Bool(false)));
+        assert!(matches!(rows(&rows(&grid)[1])[0], Value::Bool(true)));
+        assert_eq!(
+            rows(&rows(&saved)[0]).as_ptr(),
+            rows(&rows(&grid)[0]).as_ptr()
+        );
+        let root = rows(&grid).as_ptr();
+        let changed = rows(&rows(&grid)[1]).as_ptr();
+        grid.store_at(&[1, 0], Value::Bool(false)).unwrap();
+        assert_eq!(root, rows(&grid).as_ptr());
+        assert_eq!(changed, rows(&rows(&grid)[1]).as_ptr());
+    }
 
     #[test]
     fn a_borrow_shares_fixed_element_storage_and_an_owned_write_detaches() {

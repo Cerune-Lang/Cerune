@@ -69,6 +69,39 @@ fn failure(source: &str, limit: u64, code: &str, output: &str) {
     assert_eq!(e.runtime_failure().unwrap().code.name(), code, "{source}");
     assert_eq!(e.output(), output, "{source}");
 }
+
+#[test]
+fn repeated_stores_detach_shared_rows_and_evaluate_indices_before_values() {
+    success(
+        r#"
+        fn index(i:i64) -> i64 {print(i);return i;}
+        fn item(v:i64) -> i64 {print("value");return v;}
+        mut board:[[i64;2];2]=[[1,2],[3,4]];
+        snapshot: = board;
+        row: = board[1];
+        board[index(1)][index(0)] = item(board[0][1]);
+        board[1][1] = board[1][0]+1;
+        board[0] = board[1];
+        board[1][1] = 7;
+        print(board);
+        print(snapshot);
+        print(row);
+        "#,
+        "1\n0\nvalue\n[[2, 3], [2, 7]]\n[[1, 2], [3, 4]]\n[3, 4]\n",
+    );
+    failure(
+        r#"
+        fn index(i:i64) -> i64 {print(i);return i;}
+        fn item() -> i64 {print("unreached");return 1;}
+        mut board:[[i64;2];2]=[[1,2],[3,4]];
+        board[index(1)][index(2)] = item();
+        "#,
+        1024,
+        "array-index-out-of-bounds",
+        "1\n2\n",
+    );
+}
+
 #[test]
 fn copies_nested_arrays_and_fixed_containers_independently() {
     success(

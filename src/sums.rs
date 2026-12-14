@@ -308,6 +308,9 @@ impl Lowerer {
                 body.extend(tail);
                 statement.kind = StmtKind::Block(body);
             }
+            StmtKind::Propagate { operator, .. } => {
+                return Err(crate::modules::invalid_propagation(*operator));
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding { value, .. }
             | StmtKind::Print { value }
@@ -532,6 +535,9 @@ impl Lowerer {
         }
         *budget -= 1;
         let kind = match &ty.kind {
+            TypeRefKind::Function { .. } => {
+                return Err(Diagnostic::new("unresolved function type", ty.span));
+            }
             TypeRefKind::Applied(applied) => {
                 return Err(Diagnostic::new(
                     format!("unresolved generic type {}", applied.name),

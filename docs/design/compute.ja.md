@@ -33,7 +33,33 @@ cerune compute examples/compute/cells.ceru --function exposure --input examples/
 
 `--backend` は `cpu` が既定です。`gpu` は GPU のみ、`compare` は CPU と GPU を実行し、照合後に GPU の値を返します。GPU を使うときは `--gpu-api vulkan|dx12|metal` と `--gpu-device hardware|software` を指定します。機器や機能が足りない場合はエラーで止まります。CPU は `--workers 1` が既定で、最大64です。
 
-## 何を計算できるか
+## 画素の明暗差を4個ずつ計算する
+
+[contrast](../../examples/compute/cells.ceru) は画素から周囲の平均値を引きます。正の値は周囲より明るく、負の値は暗いことを表します。[5画素の例](../../examples/compute/contrast.json)を x86-64 の SSE2 で試してみましょう。
+
+```sh
+cerune compute examples/compute/cells.ceru --function contrast --input examples/compute/contrast.json --backend compare-simd --observe contrast-run
+```
+
+```text
+位置          0     1     2     3    │    4
+画素         64   160    14   255    │    0
+周囲の平均   64   128   128   128    │  255
+差            0    32  -114   127    │ -255
+              ←  1回の引き算   →    │ 次の組の先頭
+```
+
+- `simd` は1スレッドで4個ずつ計算します。最後の組では実際に渡した画素だけを結果と失敗の集計に使います。
+- `compare-simd` は元の SSA を1個ずつ実行し、各位置の結果を SIMD と照合します。変換を指定すると、変換後の SSA も1個ずつ検査してから同じ命令を SIMD で実行します。
+- `contrast-run/compute.json` で `comparison.exact` は5、`simd.groups` は2、`simd.tail` は1になります。時間は元の SSA が `cpu_ns`、SIMD が `simd_ns`、照合が `compare_ns` です。
+
+対象は1ブロックの関数で、値は `i32`、`u32`、`bool` です。定数、コピー、加減算、符号反転、大小・等値比較、ビット演算、論理否定を扱います。ほかの命令や SSE2 が使えないビルドでは、理由を表示して終了します。
+
+桁あふれは各位置で最初に失敗した命令を記録します。位置1が加算で、位置0が次の減算で失敗した場合、報告するのは位置0の減算です。比較では停止理由と元の命令番号、NodeId、ソース番号、バイト位置まで照合します。
+
+Windows x64、Ryzen 9 5950X、Rust 1.98.0 の Release 版で、位置 `i` の画素を `(71*i+11)%256`、平均値を `(43*i+59)%256` として65,539組を試しました。3回の準備後、10回の中央値は元の SSA が 645.50 ns/画素、SIMD が 27.10 ns/画素でした。各コマンドを交互に起動し、記録を省いて起動から JSON 出力の回収まで測ると 83.64 ms と 41.79 ms です。SIMD 版では4個ずつ処理するとともに、一時値の領域を使い回し、画素ごとの関数呼出しの準備を省いています。
+
+## CPU と GPU で計算できること
 
 - 1〜16 引数と1個の戻り値を持つ関数を名前で選びます。型は `bool`、符号付き・符号なしの 8、16、32 ビット整数、`f32` です。整数の型変換、四則演算、整数の余り、ビット演算、比較、短絡、分岐を扱います。
 - 呼出し、入出力、配列への添字、ループ、シフトは対象外です。検査対象は SSA の到達可能な命令で、上限は 64 ブロック、256 命令、512 個の値です。
@@ -41,14 +67,45 @@ cerune compute examples/compute/cells.ceru --function exposure --input examples/
 
 ```text
 ソース → HIR → MIR → SSA ┬→ CPU で元の結果を計算
-                         └→ 指定した場合だけ定数畳み込み
-                              ├→ CPU でもう一度計算
+                         └→ 選択した SSA（任意で変換を適用）
+                              ├→ 変換後の結果を CPU で照合
+                              ├→ SSE2 → 4個ずつ計算
                               └→ WGSL → GPU → 要素番号順の結果を回収
 ```
 
 GPU の1グループは64要素です。入力は引数の順に各列を連続して並べ、1値を32ビットで表します。符号付きは符号を拡張し、真偽値は 0 と 1 で表します。出力の要素ごとに状態と値を32ビットずつ確保します。余った実行単位は読み書きの前に戻ります。各要素は自分の出力欄にだけ書きます。
 
 状態 0 は未書込み、1 は成功、2 以上は `compute.json` の `failures` を引く番号です。複数箇所で失敗したら最小の要素番号を採用し、理由、命令、NodeId、ソース番号、UTF-8 バイト位置を報告します。全要素を照合してから失敗を報告し、途中までの配列を成功結果として出力することを防ぎます。
+
+## 同じ関数に続けて画素を渡す
+
+Rust から複数のフレームを処理する場合は、`gpu` を有効にしたビルドで、関数を選んでから `prepare_gpu` を1回呼びます。下の `kernel` は `contrast` の計算用、`frames` の各要素には画素と周囲の平均の2列が入ります。
+
+```rust
+use cerune_lang::codegen::compute::{Backend, Device, Options};
+
+let target = Device { api: "vulkan", software: false };
+let mut batch = kernel.prepare_gpu(Options {
+    backend: Backend::Compare(target),
+    ..Options::default()
+})?;
+for columns in frames {
+    let run = batch.run(&columns);
+    println!("{}", run.report);
+    let pixels = run.output?;
+    // ここで pixels を描画に使います。
+}
+```
+
+```text
+prepare_gpu     機器を選択 → WGSL をコンパイル → 計算用の設定を保持
+  ├─ run(1)     入力検査 → 計算 → 出力読取り → 照合 → 1枚目の結果と記録
+  └─ run(2)     入力検査 → 計算 → 出力読取り → 照合 → 2枚目の結果と記録
+```
+
+`Backend::Compare` は各回の入力を CPU でも実行します。`Backend::Gpu` では GPU だけで計算します。関数、機器、照合方法を変えるときは再度準備します。1回ごとに新しい入出力バッファを用い、読取りの完了後に次の入力を受け付けます。呼出し側は失敗した入力の記録を読んでから、次のフレームを渡すか選べます。
+
+`batch.setup_ns()` は最初の準備時間です。各記録の `prepared_setup_ns` にも同じ値が入ります。合計を求めるときは1回だけ加算します。各回の `setup_ns` は 0 です。従来の `kernel.run` はその都度準備し、各回の `setup_ns` に計上します。
 
 ## 熱の伝わり方を比べる
 

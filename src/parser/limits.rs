@@ -10,6 +10,9 @@ pub const MAX_EXPRESSION_DEPTH: usize = 32;
 
 pub(super) fn delimiters(tokens: &[Token]) -> Result<(), Diagnostic> {
     let mut stack = Vec::new();
+    // A postfix ? nests the rest of its block inside a match and an arm.
+    // Count those two implicit braces with the explicit delimiters.
+    let mut implied = 0;
     for token in tokens {
         let closing = match token.kind {
             TokenKind::LeftParen => Some(TokenKind::RightParen),
@@ -18,15 +21,25 @@ pub(super) fn delimiters(tokens: &[Token]) -> Result<(), Diagnostic> {
             _ => None,
         };
         if let Some(closing) = closing {
-            if stack.len() == MAX_SYNTAX_NESTING {
+            if stack.len() + implied >= MAX_SYNTAX_NESTING {
                 return Err(Diagnostic::new(
                     format!("syntax nesting exceeds {MAX_SYNTAX_NESTING} delimiters"),
                     token.span,
                 ));
             }
-            stack.push(closing);
-        } else if stack.last() == Some(&token.kind) {
-            stack.pop();
+            stack.push((closing, implied));
+        } else if token.kind == TokenKind::Question {
+            implied += 2;
+            if stack.len() + implied > MAX_SYNTAX_NESTING {
+                return Err(Diagnostic::new(
+                    format!(
+                        "syntax nesting exceeds {MAX_SYNTAX_NESTING} delimiters after expanding ?"
+                    ),
+                    token.span,
+                ));
+            }
+        } else if stack.last().is_some_and(|(k, _)| k == &token.kind) {
+            implied = stack.pop().unwrap().1;
         }
     }
     Ok(())
@@ -110,7 +123,8 @@ pub(super) fn expression(root: &Expr, blocks: usize) -> Result<(), Diagnostic> {
                     debug_assert!(arm.body.is_empty());
                 }
             }
-            ExprKind::Boolean(_)
+            ExprKind::FunctionRef { .. }
+            | ExprKind::Boolean(_)
             | ExprKind::String(_)
             | ExprKind::Integer(_)
             | ExprKind::Float { .. }

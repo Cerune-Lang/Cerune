@@ -85,6 +85,7 @@ for_each_statement :=
 block       := "{" statement* "}"
 
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
+             | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
 
 binding_clause := "let"? "mut"? IDENT ":" type_spec? "=" expression
 
@@ -98,6 +99,7 @@ type_spec   := type_ref | "infer"
 type_ref    := "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64"
              | "f32" | "f64" | "bool" | "string"
              | fixed_array_type | dynamic_array_type | path type_arguments?
+             | "fn" "(" (type_ref ("," type_ref)* ","?)? ")" "->" return_type
 type_arguments := "<" type_ref ("," type_ref)* ","? ">"
 
 fixed_array_type := "[" type_ref ";" array_length "]"
@@ -132,6 +134,7 @@ unary       := ("-" | "!" | "~") unary
 postfix     := primary (("." IDENT) | ("[" expression "]"))*
 
 primary     := match_expression
+             | "fn" path
              | "true"
              | ("i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64" | "f32" | "f64") "(" expression ","? ")"
              | "convert" "<" type_ref ">" "(" expression ","? ")"
@@ -442,6 +445,8 @@ For ordinary iteration, Cerune IR exposes the snapshot, length, and cursor as in
 
 ## Sum types and match
 
+In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations ending in `?` and an example](../design/error-handling.en.md)
+
 `enum Lookup { Found { text: string }, Missing }` declares a payload variant and an empty variant. Construct them with `Lookup::Found { text: "空" }` and `Lookup::Missing {}`. Types are nominal and can appear in bindings, arguments, returns, arrays, products, and constants.
 
 ```cerune
@@ -559,9 +564,45 @@ Function names are resolved across the whole file, so a call may precede its def
 
 Top-level executable statements receive a compiler-generated entrypoint. A program may instead define `fn main() -> void`, but an explicit `main` cannot be combined with top-level executable statements. `main` takes no parameters.
 
-Function parameters and results may use `bool`, `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `f32`, `f64`, `string`, named product types, and fixed arrays. Products and arrays are passed as values, so the received value and the caller's value do not share a mutable location. There is no fixed language-level parameter-count limit. Direct and mutual recursion are supported. CLI call depth defaults to 128, range 1–128, distinct from physical stack safety. Unsupported forms produce diagnostics instead of silently changing meaning.
+Parameters and results accept numbers, `bool`, `string`, user-defined types, fixed and dynamic arrays, and function values. Updating an array passed by value preserves the caller's copy. The language sets no fixed parameter count limit.
+
+Functions can call themselves or recurse through other functions. CLI call depth defaults to 128 and accepts limits from 1 to 128. A function with large local values can exhaust physical stack space before reaching that limit.
 
 Cerune IR and bytecode expose function IDs, parameter binding IDs, calls, and returns. Backend artifacts expose how those entities become function symbols, arguments, local storage, and ABI registers or memory. See [Function design](../design/functions.en.md) for details.
+
+### Passing functions as values
+
+Use `fn even` to save the function that checks for even numbers. Its type is `fn(i64) -> bool`.
+
+```cerune
+fn even(n: i64) -> bool {
+    return n % 2 == 0;
+}
+
+keep: fn(i64) -> bool = fn even;
+print(invoke(keep, 8));
+```
+
+In [count_matching.ceru](../../examples/count_matching.ceru), `choose` returns the predicate that `count` applies to each element of the same array.
+
+```text
+[-4, -2, 0, 1, 2]
+    ├── choose(false) → fn even     → -4, -2, 0, 2 → 4 matches
+    └── choose(true)  → fn positive →         1, 2 → 2 matches
+```
+
+- `invoke(f, a, b)` evaluates `f`, `a`, then `b` once each and calls only the selected function. An existing function named `invoke` in the module takes precedence.
+- Parameters and results can be numbers, `bool` or `string`. Zero parameters and `void` results are valid. You can copy a function value, store it in an array or assign another function with the same signature to a `mut` variable.
+- Select a named, concrete Cerune function with value parameters. For generic functions, borrowed arguments or external calls, put the call in an ordinary function and pass that function. The entry point `main` is reserved.
+- Use the public path to refer to another module's function, as in `fn filters::even`. Capturing closures remain future work.
+
+#### Following a call
+
+In `cerune emit-ir examples/count_matching.ceru`, look for `lower function-dispatch` and the source ID and byte range of `invoke(keep, value)`. Each function value carries a tag identifying a target of its type. The compiler emits a tag check at each call site so every route uses ordinary branches and direct calls.
+
+With `count` at depth 1, the selected `even` or `positive` runs at depth 2. A limit of `--call-depth-limit 1` stops at `invoke`. If the selected function starts and fails, the diagnostic identifies the failing expression inside it.
+
+This version requires at least one `fn name` reference for every signature used in the program. To bound branch depth and generated code size, each signature supports up to 16 targets. The sum of target count × (parameter count + 1) over all `invoke` sites can reach 65,536.
 
 ### Functions with type and length arguments
 
