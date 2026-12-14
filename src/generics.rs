@@ -655,8 +655,29 @@ impl Expander<'_> {
         self.evidence.scopes.pop();
         Ok(())
     }
+    fn match_arm(&mut self, arm: &mut MatchArm) -> Result<(), Diagnostic> {
+        self.variant(&mut arm.variant, &mut arm.type_arguments, arm.variant_span)?;
+        self.evidence.scopes.push(HashMap::new());
+        for field in &arm.fields {
+            self.binding(&field.binding, field.binding_span)?;
+            self.evidence.bind(&field.binding, None);
+        }
+        if let Some(guard) = &mut arm.guard {
+            self.expr(guard)?;
+        }
+        if let Some(result) = &mut arm.result {
+            self.expr(result)?;
+        }
+        self.statements(&mut arm.body)?;
+        self.evidence.scopes.pop();
+        Ok(())
+    }
+
     fn statement(&mut self, statement: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut statement.kind {
+            StmtKind::Propagate { operator, .. } => {
+                return Err(crate::modules::invalid_propagation(*operator));
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding {
                 name,
@@ -748,21 +769,18 @@ impl Expander<'_> {
             StmtKind::Match { value, arms } => {
                 self.expr(value)?;
                 for arm in arms {
-                    self.variant(&mut arm.variant, &mut arm.type_arguments, arm.variant_span)?;
-                    self.evidence.scopes.push(HashMap::new());
-                    for field in &arm.fields {
-                        self.binding(&field.binding, field.binding_span)?;
-                        self.evidence.bind(&field.binding, None);
-                    }
-                    if let Some(guard) = &mut arm.guard {
-                        self.expr(guard)?;
-                    }
-                    if let Some(result) = &mut arm.result {
-                        self.expr(result)?;
-                    }
-                    self.statements(&mut arm.body)?;
-                    self.evidence.scopes.pop();
+                    self.match_arm(arm)?;
                 }
+            }
+            StmtKind::BindingElse {
+                value,
+                arm,
+                otherwise,
+                ..
+            } => {
+                self.expr(value)?;
+                self.match_arm(arm)?;
+                self.statements(otherwise)?;
             }
             StmtKind::Flush | StmtKind::Break | StmtKind::Continue => {}
         }

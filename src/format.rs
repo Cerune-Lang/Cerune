@@ -260,6 +260,7 @@ fn continues_expression(kind: &K) -> bool {
         kind,
         K::Else
             | K::Comma
+            | K::Question
             | K::Semicolon
             | K::RightParen
             | K::RightBracket
@@ -298,6 +299,7 @@ fn needs_space(
     if matches!(
         current,
         K::Comma
+            | K::Question
             | K::Semicolon
             | K::Colon
             | K::ColonColon

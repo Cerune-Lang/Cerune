@@ -1,4 +1,5 @@
 use super::*;
+mod propagate;
 use crate::ast::{GenericArgument, GenericParameter};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,7 @@ pub(super) fn resolve(
     sources: &SourceMap,
 ) -> Result<(Program, Vec<FunctionDeclaration>), Diagnostic> {
     let mut names = Vec::new();
+    let mut families = HashMap::new();
     for (index, unit) in units.iter().enumerate() {
         let mut scope = Names::default();
         for item in &unit.module.program.items {
@@ -97,6 +99,19 @@ pub(super) fn resolve(
                     .iter()
                     .any(|(_, exported)| *exported == span),
             };
+            if kind == Kind::Type
+                && let SourceKind::Standard { identifier, .. } =
+                    sources.get(unit.id).unwrap().kind()
+            {
+                let family = match (identifier, name.as_str()) {
+                    ("std:option", "Option") => Some(propagate::Family::Option),
+                    ("std:result", "Result") => Some(propagate::Family::Result),
+                    _ => None,
+                };
+                if let Some(family) = family {
+                    families.insert(symbol.name.clone(), family);
+                }
+            }
             if table.insert(name.clone(), symbol).is_some() {
                 return Err(Diagnostic::new(
                     format!(
@@ -121,6 +136,7 @@ pub(super) fn resolve(
             names: &names,
             current: index,
             generics: &[],
+            target: None,
         };
         for mut item in unit.module.program.items.clone() {
             match &mut item {
@@ -175,6 +191,10 @@ pub(super) fn resolve(
                     if let ReturnTypeRef::Value(ty) = &mut d.return_type {
                         resolver.ty(ty, public)?;
                     }
+                    let resolver = Resolver {
+                        target: propagate::target(&d.return_type, &families),
+                        ..resolver
+                    };
                     resolver.statements(&mut d.body)?;
                 }
                 Item::Statement(statement) => resolver.statement(statement)?,
@@ -186,6 +206,7 @@ pub(super) fn resolve(
 }
 
 struct Resolver<'a> {
+    target: Option<propagate::Target<'a>>,
     units: &'a [Unit],
     names: &'a [Names],
     current: usize,
@@ -344,42 +365,74 @@ impl Resolver<'_> {
         Ok(())
     }
 
-    fn statements(&self, body: &mut [Stmt]) -> Result<(), Diagnostic> {
-        for statement in body {
+    fn statements(&self, body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
+        for statement in body.iter_mut() {
             self.statement(statement)?;
         }
+        if let Some(target) = self.target {
+            propagate::expand(body, target);
+        }
+        Ok(())
+    }
+
+    fn match_arm(&self, arm: &mut MatchArm) -> Result<(), Diagnostic> {
+        let (name, variant) = arm.variant.rsplit_once("::").ok_or_else(|| {
+            Diagnostic::new("a match arm requires Enum::Variant", arm.variant_span)
+        })?;
+        for ty in &mut arm.type_arguments {
+            self.ty(ty, false)?;
+        }
+        arm.variant = format!(
+            "{}::{variant}",
+            self.name(name, arm.variant_span, Kind::Type, false)?
+        );
+        for field in &arm.fields {
+            if field.binding != "_" {
+                self.binding(&field.binding, field.binding_span)?;
+            }
+        }
+        if let Some(guard) = &mut arm.guard {
+            self.expr(guard)?;
+        }
+        if let Some(result) = &mut arm.result {
+            self.expr(result)?;
+        }
+        self.statements(&mut arm.body)?;
         Ok(())
     }
 
     fn statement(&self, statement: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut statement.kind {
+            StmtKind::Propagate {
+                name,
+                ty,
+                value,
+                operator,
+                ..
+            } => {
+                if self.target.is_none() {
+                    return Err(crate::modules::invalid_propagation(*operator));
+                }
+                self.binding(name, statement.span)?;
+                self.ty(ty, false)?;
+                self.expr(value)?;
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Match { value, arms } => {
                 self.expr(value)?;
                 for arm in arms {
-                    let (name, variant) = arm.variant.rsplit_once("::").ok_or_else(|| {
-                        Diagnostic::new("a match arm requires Enum::Variant", arm.variant_span)
-                    })?;
-                    for ty in &mut arm.type_arguments {
-                        self.ty(ty, false)?;
-                    }
-                    arm.variant = format!(
-                        "{}::{variant}",
-                        self.name(name, arm.variant_span, Kind::Type, false)?
-                    );
-                    for field in &arm.fields {
-                        if field.binding != "_" {
-                            self.binding(&field.binding, field.binding_span)?;
-                        }
-                    }
-                    if let Some(guard) = &mut arm.guard {
-                        self.expr(guard)?;
-                    }
-                    if let Some(result) = &mut arm.result {
-                        self.expr(result)?;
-                    }
-                    self.statements(&mut arm.body)?;
+                    self.match_arm(arm)?;
                 }
+            }
+            StmtKind::BindingElse {
+                value,
+                arm,
+                otherwise,
+                ..
+            } => {
+                self.expr(value)?;
+                self.match_arm(arm)?;
+                self.statements(otherwise)?;
             }
             StmtKind::Binding {
                 name,
@@ -437,7 +490,7 @@ impl Resolver<'_> {
                         self.expr(bound)?;
                     }
                 }
-                for binding in index.iter_mut().chain(std::iter::once(element)) {
+                for binding in index.iter_mut().chain(std::iter::once(&mut *element)) {
                     self.binding(&binding.name, binding.span)?;
                     if let TypeSpec::Explicit(ty) = &mut binding.type_spec {
                         self.ty(ty, false)?;

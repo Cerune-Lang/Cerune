@@ -1,4 +1,6 @@
 use cerune_lang::{compile, compile_to_ir, run_vm};
+#[path = "support/binding_else.rs"]
+mod binding_else;
 #[path = "support/closures.rs"]
 mod closures;
 #[path = "support/generic_constraints.rs"]
@@ -9,6 +11,8 @@ mod function_refs;
 mod generic_cases;
 #[path = "support/generic_inference.rs"]
 mod inference;
+#[path = "support/propagate.rs"]
+mod propagate;
 
 #[test]
 fn examples_preserve_values_copies_and_evaluation_order() {

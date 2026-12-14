@@ -148,3 +148,27 @@ fn the_stop_points_to_the_operation_in_the_body() {
         Some(reason)
     );
 }
+
+#[test]
+fn captures_and_parameters_stay_in_scope_after_binding_else() {
+    let src = r#"
+        enum E { V{x:i64}, End }
+        limit:i64=4;
+        f: = fn [limit:i64](n:i64)->i64{
+            E::V{x:k}=E::V{x:n} else{return 0;};
+            delta:i64=1;
+            return k+limit;
+        };
+        print(invoke(f, 5));
+    "#;
+    assert_eq!(run_vm(src).unwrap(), "9\n");
+    for name in ["limit", "n"] {
+        let bad = src.replace("delta", name);
+        let err = compile_to_ir(&bad).unwrap_err();
+        assert_eq!(err.message(), format!("duplicate binding `{name}`"));
+        assert_eq!(
+            err.primary_span().unwrap().start(),
+            bad.rfind(&format!("{name}:i64=1")).unwrap()
+        );
+    }
+}

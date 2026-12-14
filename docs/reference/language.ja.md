@@ -6,7 +6,7 @@
 
 ## 文法
 
-`let`は通常の束縛・for初期化・配列反復の各束縛で省略できます。`let mut total: infer = 0;`と`mut total: infer = 0;`は同じ意味です。`:`は必須で、定数・引数・フィールド・for更新節にはletを付けません。予約語ではなく、束縛位置で次が識別子または`mut`の場合だけ接頭辞として扱います。既存の`let: i64 = 1;`等の識別子は維持します。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
+`let`は通常の束縛・for初期化・配列反復の各束縛と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;`と`mut total: infer = 0;`は同じ意味です。変数名の後には `:` を書きます。定数・引数・フィールド・for更新節はそれぞれの文法に従います。予約語ではなく、束縛位置で次が識別子または`mut`の場合だけ接頭辞として扱います。既存の`let: i64 = 1;`等の識別子は維持します。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
 
 ```text
 program     := import_declaration* item* EOF
@@ -82,9 +82,12 @@ for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec ",")?
     "let"? "mut"? IDENT ":" type_spec "in" (expression | borrowed_slice) ")" block
 
-block       := "{" statement* "}"
+block       := "{" (statement | binding_else)* "}"
+
+binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else" block ";"
 
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
+             | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
 
 binding_clause := "let"? "mut"? IDENT ":" type_spec? "=" expression
 
@@ -443,6 +446,10 @@ print(values[1]); // 7
 通常の反復では、Cerune IRは対象のコピー・長さ・カーソルを`$for_in_*`の内部束縛と既存の`for`で表します。対象と本文のソース位置を保ち、生成した制御式はヘッダーへ結び付けます。[設計](../design/array-iteration.ja.md)と[集計・検索の例](../../examples/array_iteration.ceru)を参照してください。
 
 ## 直和型とmatch
+
+`n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)
+
+ブロック内で `binding-else` を使うと、指定した種類の値からフィールドを取り出せます。たとえば `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` は、数値を読めた行に限って後続の文で `n` を使えます。先頭の `let` は任意です。種類が違うときは `else` の全経路で `return`、ループ内では `break` や `continue` で抜けます。[実行例と分岐の記録](../design/error-handling.ja.md)
 
 `enum Lookup { Found { text: string }, Missing }`は、値を持つ選択肢と値を持たない選択肢を定義します。構築は`Lookup::Found { text: "空" }`、`Lookup::Missing {}`です。型は名前で区別し、変数・引数・戻り値・配列・構造体・定数に使えます。
 
