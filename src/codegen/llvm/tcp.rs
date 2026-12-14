@@ -1,23 +1,10 @@
 use super::{
     Target,
     emit::type_name,
-    ir::{Instruction, Module, Origin, Type},
+    ir::{Instruction, Module, Type},
     process::{data, definition, field},
 };
 use std::{collections::BTreeSet, fmt::Write};
-
-pub(super) fn site_name(origin: Origin) -> String {
-    let Origin::Source { node_id, span } = origin else {
-        unreachable!()
-    };
-    format!(
-        "@cerune.tcp.site.{}.{}.{}.{}",
-        span.source_id().index(),
-        node_id.0,
-        span.start(),
-        span.end()
-    )
-}
 
 pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
     if !m.has_tcp {
@@ -54,38 +41,15 @@ pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
     ] {
         data(out, &format!("@cerune.tcp.{word}"), word);
     }
-    let mut types = BTreeSet::new();
-    let mut emitted = BTreeSet::new();
-    for i in m
+    let types: BTreeSet<_> = m
         .instructions
         .iter()
         .chain(m.functions.iter().flat_map(|f| &f.instructions))
-    {
-        match &i.instruction {
-            Instruction::Tcp { outcome_type, .. } => {
-                types.insert(*outcome_type);
-            }
-            Instruction::Call { function_id, .. } if m.source_functions[*function_id] => {}
-            _ => continue,
-        }
-        if let Origin::Source { node_id, span } = i.origin {
-            let site = site_name(i.origin);
-            if emitted.insert(site.clone()) {
-                data(
-                    out,
-                    &format!("{site}.text"),
-                    &format!(
-                        " node={}{} bytes={}..{}\n",
-                        node_id.0,
-                        span.source_id().record_field(),
-                        span.start(),
-                        span.end()
-                    ),
-                );
-                writeln!(out,"{site} = private constant %cerune.tcp.site {{ %cerune.tcp.origin {{ i64 {}, i64 {}, i64 {}, i64 {} }}, ptr {site}.text }}",node_id.0,span.source_id().index(),span.start(),span.end()).unwrap();
-            }
-        }
-    }
+        .filter_map(|i| match &i.instruction {
+            Instruction::Tcp { outcome_type, .. } => Some(*outcome_type),
+            _ => None,
+        })
+        .collect();
     for id in types {
         outcome(m, id, out);
     }
@@ -108,7 +72,7 @@ fn outcome(m: &Module, id: usize, out: &mut String) {
     )
     .unwrap();
     writeln!(out,"define internal {ty} @cerune.tcp.run.{id}(i64 %op, %cerune.string %name, i64 %count, %cerune.array %send, ptr %site, ptr %failure) {{\nentry:
-  %text.slot = getelementptr %cerune.tcp.site, ptr %site, i32 0, i32 1
+  %text.slot = getelementptr %cerune.host.site, ptr %site, i32 0, i32 1
   %text = load ptr, ptr %text.slot
   %result = alloca %cerune.tcp.result
   %bytes = call %cerune.array @cerune.tcp.perform(i64 %op, %cerune.string %name, i64 %count, %cerune.array %send, ptr %site, ptr %text, ptr %failure, ptr %result)

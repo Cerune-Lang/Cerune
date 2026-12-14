@@ -30,7 +30,7 @@ The table lists all 38 open issues once. See [priorities and route coverage for 
 
 ## Candidates for new issues
 
-- **Generic records**. Check instantiation reuse, cross-module calls, copies and type errors. Use those results to evaluate inference.
+- **Function parameter constraints**. Apply the same checks to [inferred types and lengths](generic-functions.en.md) and explicit arguments.
 - **Migration tests**. Pin earlier sources, CLI calls, configuration and observation formats. Show which inputs still work and which need conversion.
 
 Start optimization under #94 and timing investigations under #268 and #469. Link each implementation and verification example to the existing issue.

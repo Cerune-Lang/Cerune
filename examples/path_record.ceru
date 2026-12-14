@@ -1,0 +1,29 @@
+import "std:bytes" as bytes;
+import "std:option" as opt;
+import "std:path" as path;
+import "std:string" as text;
+
+fn show(part: opt::Option<string>) -> void {
+    match part {
+        opt::Option::<string>::Some { value: name } => { print(name); },
+        opt::Option::<string>::None {} => { print("none"); },
+    }
+}
+
+record: string = "src/星.ceru\0";
+match text::find(record, "\0") {
+    opt::Option::<i64>::Some { value: end } => {
+        print(end);
+        show(text::slice(record, 0, end));
+    },
+    opt::Option::<i64>::None {} => { print("incomplete"); },
+}
+
+show(text::slice(record, 4, 5));
+show(path::file_name("src/星.ceru", path::Separators::Slash {}));
+show(path::extension("src\\星.ceru", path::Separators::SlashOrBackslash {}));
+print(text::starts_with(record, "src/"));
+print(text::ends_with(record, ".ceru\0"));
+
+payload: [u8; 3] = [255, 13, 10];
+print(bytes::ends_with(borrow payload, borrow payload[1 .. 3]));

@@ -161,6 +161,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     {
         super::process::entry::support(module, &mut output);
     }
+    super::caller::emit(module, with_trace, &mut output);
     super::tcp::support(module, with_trace, &mut output);
     for ty in &array_types {
         emit_array_get(ty, module, &mut output);
@@ -187,6 +188,8 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
         "define internal i32 @cerune.program() {\nentry:\n"
     } else if with_trace {
         "define i32 @cerune_trace_v1_program(i32 %argc, ptr %argv) {\nentry:\n"
+    } else if module.has_clock {
+        "define i32 @cerune_clock_v1_program(i32 %argc, ptr %argv) {\nentry:\n"
     } else {
         "define i32 @main() {\nentry:\n"
     });
@@ -235,7 +238,10 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
             output,
             "  call void @{}({})",
             function_name(function),
-            match (!module.database_element_widths.is_empty(), module.has_tcp) {
+            match (
+                !module.database_element_widths.is_empty(),
+                module.has_tcp || module.has_clock
+            ) {
                 (true, true) => "ptr null, ptr null",
                 (false, false) => "",
                 _ => "ptr null",
@@ -291,15 +297,19 @@ fn emit_function(
     .unwrap();
     if !module.database_element_widths.is_empty() {
         output.push_str("ptr %db.caller");
-        if module.has_tcp {
+        if module.has_tcp || module.has_clock {
             output.push_str(", ");
         }
     }
-    if module.has_tcp {
-        output.push_str("ptr %tcp.caller");
+    if module.has_tcp || module.has_clock {
+        output.push_str("ptr %host.caller");
     }
     for (index, parameter) in function.parameters.iter().enumerate() {
-        if module.has_tcp || !module.database_element_widths.is_empty() || index > 0 {
+        if module.has_tcp
+            || module.has_clock
+            || !module.database_element_widths.is_empty()
+            || index > 0
+        {
             output.push_str(", ");
         }
         write!(output, "{} %arg{index}", type_name(&parameter.ty, module)).unwrap();
@@ -477,6 +487,20 @@ fn emit_instruction(
             )
             .unwrap();
         }
+        Instruction::MonotonicNs { dest } => {
+            let caller = if current.is_some() {
+                "%host.caller"
+            } else {
+                "null"
+            };
+            writeln!(
+                output,
+                "  {} = call i64 @cerune_clock_v1_read(ptr {caller}, ptr {})",
+                temp(*dest),
+                super::caller::site_name(origin)
+            )
+            .unwrap();
+        }
         Instruction::ArgumentCount { dest } => {
             writeln!(
                 output,
@@ -534,9 +558,9 @@ fn emit_instruction(
                 Operation::Receive | Operation::ReceiveExact => count = operand(arguments[1]),
                 _ => {}
             }
-            let local = super::tcp::site_name(origin);
+            let local = super::caller::site_name(origin);
             let caller = if current.is_some() {
-                "%tcp.caller"
+                "%host.caller"
             } else {
                 "null"
             };
@@ -868,24 +892,28 @@ fn emit_instruction(
                     "null".into()
                 };
                 write!(output, "ptr {caller}").unwrap();
-                if module.has_tcp {
+                if module.has_tcp || module.has_clock {
                     output.push_str(", ");
                 }
             }
-            if module.has_tcp {
+            if module.has_tcp || module.has_clock {
                 let caller = if module.source_functions[*function_id]
                     && matches!(origin, Origin::Source { .. })
                 {
-                    super::tcp::site_name(origin)
+                    super::caller::site_name(origin)
                 } else if current.is_some() {
-                    "%tcp.caller".into()
+                    "%host.caller".into()
                 } else {
                     "null".into()
                 };
                 write!(output, "ptr {caller}").unwrap();
             }
             for (index, (ty, argument)) in arguments.iter().enumerate() {
-                if module.has_tcp || !module.database_element_widths.is_empty() || index > 0 {
+                if module.has_tcp
+                    || module.has_clock
+                    || !module.database_element_widths.is_empty()
+                    || index > 0
+                {
                     output.push_str(", ");
                 }
                 write!(output, "{} {}", type_name(ty, module), operand(*argument)).unwrap();

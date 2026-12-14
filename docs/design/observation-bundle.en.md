@@ -62,6 +62,8 @@ Use `--ssa --pass ssa-const-fold-v1` to select v5 and [compare the SSA snapshots
 
 Use `--ssa --pass ssa-copy-elim-v1` for [Integer and boolean copy elimination](ssa-copy-elimination.en.md) (v6). Look up the old value number in the function’s `value_map` in `program.copies.json`, then find that value in `program.coalesced.ssa.txt`.
 
+Use `--ssa --pass ssa-sccp-v1` for [Conditional constant propagation and branch simplification](ssa-sccp.en.md) (v7). Read `decisions` in `program.sccp.json` for the original conditions and their outcomes.
+
 ## Validation
 
 Use the [IR-stage examples](../../examples/ir_stages/README.en.md) to compare each file byte-for-byte with individual emits using identical options. Check both targets, multiple files, string bytes, heap budgets, determinism, input errors, and output collisions. Observing a program that would trap must not execute it.

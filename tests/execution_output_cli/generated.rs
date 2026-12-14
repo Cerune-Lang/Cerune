@@ -33,6 +33,19 @@ impl Route {
         flags: &[&str],
         traced: bool,
     ) -> Option<PathBuf> {
+        self.compile_program(dir, src, flags, traced, false)
+    }
+    pub(super) fn compile_clock(self, dir: &Path, src: &Path, traced: bool) -> Option<PathBuf> {
+        self.compile_program(dir, src, &[], traced, true)
+    }
+    fn compile_program(
+        self,
+        dir: &Path,
+        src: &Path,
+        flags: &[&str],
+        traced: bool,
+        clock: bool,
+    ) -> Option<PathBuf> {
         let (var, command, extension) = match self {
             Self::C => ("CERUNE_TEST_CC", "emit-c", "c"),
             Self::Llvm => ("CERUNE_TEST_LLVM_CLANG", "emit-llvm", "ll"),
@@ -97,11 +110,16 @@ impl Route {
         } else {
             build.arg(&artifact);
         }
-        if traced && !matches!(self, Self::C) {
-            let runtime = dir.join("trace-runtime.c");
+        if (traced || clock) && !matches!(self, Self::C) {
+            let runtime = dir.join("runtime.c");
             let source = execute(
                 Command::new(env!("CARGO_BIN_EXE_cerune"))
-                    .arg("emit-trace-runtime")
+                    .arg(if clock {
+                        "emit-clock-runtime"
+                    } else {
+                        "emit-trace-runtime"
+                    })
+                    .args((clock && traced).then_some("--with-trace"))
                     .arg("-o")
                     .arg(&runtime),
                 dir,

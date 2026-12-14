@@ -494,7 +494,7 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
         cerune_ir::ExprKind::DatabaseRun { request } => ExprKind::DatabaseRun {
             request: Box::new(lower_expr(request)),
         },
-        cerune_ir::ExprKind::MonotonicNs => unreachable!("clock rejected before lowering"),
+        cerune_ir::ExprKind::MonotonicNs => ExprKind::MonotonicNs,
         cerune_ir::ExprKind::Task { .. } => unreachable!("tasks rejected before lowering"),
         cerune_ir::ExprKind::FfiCall { .. } => unreachable!("FFI rejected before lowering"),
         cerune_ir::ExprKind::Tcp {

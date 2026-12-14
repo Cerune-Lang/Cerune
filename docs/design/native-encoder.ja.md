@@ -16,6 +16,37 @@ HIR → MIR（明示SSA経由も可）→ x86-64 LIR → 型付きProgram
 
 現在の言語機能を通すため、整数8型、f32/f64、真偽値、文字列、配列・構造体、関数、制御構文に必要な命令形式を実装しています。汎用x86-64命令全体、AVX、短い分岐への最適化、自前リンカは対象外です。新しい命令形式を生成する変更は、エンコーダが未対応なら診断で停止します。外部アセンブラへの自動フォールバックはありません。
 
+## 直前の書込みに使ったレジスタを再利用する
+
+同じスタック位置へ書いた直後に、同じ幅の値を同じレジスタへ読み直す場合があります。例えば次の2命令では、1行目を実行した時点で `rax` に必要な値が残っています。
+
+```text
+mov [rbp - 8], rax    →    mov [rbp - 8], rax
+mov rax, [rbp - 8]         （元の読込み位置を記録）
+```
+
+Rust から `build_program_with_register_reuse` を選ぶと、検査済みの LIR からこの規則で ASM と Object を生成できます。対象は `rax` の64ビットと、`xmm0` の下位32ビットまたは64ビットです。ラベルや関数呼出しを含め、間に命令が1つでも入ると読込みを残します。既定の命令列は `build_program_for_execution` で取り出せます。
+
+`NativeProgram::reused_loads()` は既定時に `None`、規則を選ぶと再利用の記録を返します。記録にはスタック位置、レジスタ、書込みと読込みの出自番号があります。`origins()` で元の命令とソース位置をたどれます。省いた読込みの目印は機械語の長さが0バイトです。
+
+### 実測方法
+
+[整数と実数の加算](../../experiments/timing/registers.ceru)を1,000万回繰り返します。[生成用の例](../../experiments/timing/registers.rs)は新しいディレクトリに `source.lir`、両版の `.s` と `.o`、再利用の一覧 `reused.txt` を保存します。[計測用スクリプト](../../experiments/timing/registers.py)には自分で生成したファイルを渡してください。Windows ではターゲットを `x86_64-pc-windows-msvc`、Clang を `clang.exe` に替えます。
+
+```sh
+cargo run --locked --example register_reloads -- x86_64-unknown-linux-gnu experiments/timing/registers.ceru target/registers
+python3 experiments/timing/registers.py target/registers --clang clang-18
+```
+
+Ryzen 9 5950X で両版を交互に実行し、各2回の予熱後に12回ずつ測った中央値です。起動から標準出力の回収と終了までを測り、リンクは計測前に済ませます。毎回、出力の3行、標準エラーが空であること、終了コード0を確かめます。この例で省けた読込みは両ターゲットとも命令列の18か所です。
+
+| 環境と入力 | 既定 (ms) | 再利用 (ms) |
+| --- | ---: | ---: |
+| Windows x64, COFF | 114.642 | 90.227 |
+| Windows x64, ASM | 114.977 | 90.933 |
+| Linux x64 (WSL 2), ELF | 99.352 | 74.910 |
+| Linux x64 (WSL 2), ASM | 100.136 | 74.965 |
+
 ## SASHIMIへの接続（2026-10-23）
 
 Object生成は[SASHIMI](https://github.com/Cerune-Lang/SASHIMI/tree/06b9737451d9492e59d498f5b1d290461dc12e43)のRustライブラリへ接続しました。Cargo.tomlの完全なコミットIDとCargo.lockで版を固定します。隣のSASHIMI cloneは調査・開発用で、Ceruneのビルドにローカルpath依存はありません。初回ビルドには依存ソースの取得が必要ですが、生成した実行ファイルにSASHIMIの別プロセスや動的ライブラリは不要です。

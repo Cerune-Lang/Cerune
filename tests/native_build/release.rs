@@ -397,30 +397,35 @@ fn release_preserves_absent_legacy_limit_and_rejects_invalid_recorded_limit() {
 }
 
 #[test]
-fn copy_elimination_is_recorded_and_runs_after_packaging() {
-    let Some(clang) = driver() else { return };
-    let scratch = Scratch::new();
-    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ir_stages/ssa_values.ceru");
-    let built = scratch.0.join("built");
-    let packaged = scratch.0.join("packaged");
-    let pass = cerune_lang::mir::ssa::copy::PASS;
-    success(&output(
-        build(&input, &built, &clang, true).args(["--pass", pass]),
-        &scratch.0,
-    ));
-    success(&output(&mut release(&built, &packaged), &scratch.0));
-    let m = record(&packaged, "release.json");
-    assert_eq!(m["optimization_passes"], json!([pass]));
-    assert_eq!(
-        text(&packaged, "build/program.copies.json"),
-        text(&built, "program.copies.json")
-    );
-    let ran = output(
-        &mut Command::new(packaged.join(m["entry"].as_str().unwrap())),
-        &scratch.0,
-    );
-    success(&ran);
-    assert_eq!(ran.stdout, b"14\n16\n20\n10\n");
+fn integer_ssa_passes_are_recorded_and_run_after_packaging() {
+    for (pass, evidence) in [
+        (cerune_lang::mir::ssa::copy::PASS, "program.copies.json"),
+        (cerune_lang::mir::ssa::sccp::PASS, "program.sccp.json"),
+    ] {
+        let Some(clang) = driver() else { return };
+        let scratch = Scratch::new();
+        let input =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ir_stages/ssa_values.ceru");
+        let built = scratch.0.join("built");
+        let packaged = scratch.0.join("packaged");
+        success(&output(
+            build(&input, &built, &clang, true).args(["--pass", pass]),
+            &scratch.0,
+        ));
+        success(&output(&mut release(&built, &packaged), &scratch.0));
+        let m = record(&packaged, "release.json");
+        assert_eq!(m["optimization_passes"], json!([pass]));
+        assert_eq!(
+            text(&packaged, &format!("build/{evidence}")),
+            text(&built, evidence)
+        );
+        let ran = output(
+            &mut Command::new(packaged.join(m["entry"].as_str().unwrap())),
+            &scratch.0,
+        );
+        success(&ran);
+        assert_eq!(ran.stdout, b"14\n16\n20\n10\n");
+    }
 }
 
 #[test]
@@ -476,4 +481,59 @@ fn folded_build_retains_evidence_through_packaging() {
             .success()
     );
     assert!(!other.exists());
+}
+
+#[test]
+fn release_checks_the_clock_source_and_replays_after_relocation() {
+    let Some(clang) = driver() else {
+        return;
+    };
+    let scratch = Scratch::new();
+    let built = scratch.0.join("clock");
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/time/elapsed.ceru");
+    success(&output(
+        &mut build(&input, &built, &clang, true),
+        &scratch.0,
+    ));
+    let manifest = record(&built, "manifest.json");
+    assert_eq!(manifest["schema"], "cerune-native-build-v6");
+    let clock = &manifest["clock_runtime"];
+    assert_eq!(clock["path"], "clock-runtime.c");
+    assert_hash(
+        clock["sha256"].as_str().unwrap(),
+        &fs::read(built.join("clock-runtime.c")).unwrap(),
+    );
+    let plan = record(&built, "link-plan.json");
+    assert_eq!(plan["inputs"], json!(["program.o", "clock-runtime.c"]));
+    assert_eq!(plan["clock_runtime"], *clock);
+    let package = scratch.0.join("clock release");
+    success(&output(
+        release(&built, &package).env("PATH", ""),
+        &scratch.0,
+    ));
+    let requirements = record(&package, "runtime-requirements.json");
+    assert_eq!(requirements["clock_runtime"], *clock);
+    assert_eq!(requirements["libraries_bundled"], false);
+    let run = |samples: &str| {
+        output(
+            Command::new(exe(&package.join("build")))
+                .env("PATH", "")
+                .args(["--cerune-runtime-v1", "--clock-samples-ns", samples, "--"]),
+            &scratch.0,
+        )
+    };
+    let good = run("0,19");
+    success(&good);
+    assert_eq!(good.stdout, b"4950\ntrue\n");
+    let short = run("0");
+    assert!(!short.status.success());
+    assert!(String::from_utf8_lossy(&short.stderr).contains("clock-samples-exhausted node="));
+    fs::write(built.join("clock-runtime.c"), b"/* changed */").unwrap();
+    let bad = scratch.0.join("invalid release");
+    let stop = output(&mut release(&built, &bad), &scratch.0);
+    assert!(!stop.status.success() && !bad.exists());
+    assert!(
+        String::from_utf8_lossy(&stop.stderr).contains("clock runtime source"),
+        "{stop:?}"
+    );
 }

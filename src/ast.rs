@@ -126,11 +126,39 @@ pub struct FunctionDefinition {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericParameter {
+    /// A numeric constraint and its location in the declaration.
+    pub constraint: Option<(TypeConstraint, Span)>,
     pub name: String,
     pub span: Span,
     /// trueは正のi64配列長、falseは型パラメーターです。
     pub length: bool,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeConstraint {
+    Integer,
+    Float,
+    Number,
+}
+
+impl TypeConstraint {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Integer => "Integer",
+            Self::Float => "Float",
+            Self::Number => "Number",
+        }
+    }
+
+    pub fn accepts(self, ty: Type) -> bool {
+        match ty {
+            Type::Integer(_) => matches!(self, Self::Integer | Self::Number),
+            Type::F32 | Type::F64 => matches!(self, Self::Float | Self::Number),
+            Type::Bool | Type::String => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenericArgument {
     /// 名前の意味は対応する仮引数（型または長さ）で決まります。
@@ -143,6 +171,8 @@ pub enum GenericArgument {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericOrigin {
+    /// Declaration order matches arguments and each call's argument_spans.
+    pub parameters: Vec<GenericParameter>,
     pub template: String,
     pub definition: Span,
     pub arguments: Vec<String>,
@@ -150,6 +180,8 @@ pub struct GenericOrigin {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericUse {
+    /// True when the spans point to value arguments used to infer types and lengths.
+    pub inferred: bool,
     pub span: Span,
     pub argument_spans: Vec<Span>,
 }

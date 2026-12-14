@@ -126,5 +126,67 @@ fn typed_program_keeps_every_lir_origin_and_observation_does_not_change_objects(
     }
 }
 
+#[test]
+fn forwarding_retains_lir_ids_and_zero_byte_origins_on_both_targets() {
+    let src = include_str!("../experiments/timing/registers.ceru");
+    let hir = cerune_lang::compile_to_ir(src).unwrap();
+    let mir = cerune_lang::mir::lower(&hir).unwrap();
+    for target in [Target::X86_64PcWindowsMsvc, Target::X86_64UnknownLinuxGnu] {
+        let lir = native::lower_mir(&mir, target).unwrap();
+        let original = lir.clone();
+        for annotate in [false, true] {
+            for trace in [false, true] {
+                let base = native::build_program_for_execution(&lir, annotate, trace).unwrap();
+                let selected =
+                    native::build_program_with_register_reuse(&lir, annotate, trace).unwrap();
+                assert!(base.reused_loads().is_none());
+                assert_eq!(base.origins(), selected.origins());
+                let reused = selected.reused_loads().unwrap();
+                use native::ScalarRegister::*;
+                for reg in [Rax, Xmm0F32, Xmm0F64] {
+                    assert!(reused.iter().any(|r| r.register == reg));
+                }
+                let count = |p: &native::NativeProgram| {
+                    p.program()
+                        .entries
+                        .iter()
+                        .filter(|e| matches!(e.kind, EntryKind::Instruction(_)))
+                        .count()
+                };
+                assert_eq!(count(&base) - count(&selected), reused.len());
+                let artifact = selected.assemble().unwrap();
+                for load in reused {
+                    assert_eq!(load.store_origin + 1, load.load_origin);
+                    let before = &selected.origins()[load.store_origin];
+                    let after = &selected.origins()[load.load_origin];
+                    assert_eq!(before.function, after.function);
+                    assert_eq!(before.instruction + 1, after.instruction);
+                    let entries = artifact
+                        .entries
+                        .iter()
+                        .filter(|e| {
+                            e.provenance
+                                .origins
+                                .iter()
+                                .any(|o| o.0 == load.load_origin as u64)
+                        })
+                        .collect::<Vec<_>>();
+                    assert!(!entries.is_empty());
+                    assert!(entries.iter().all(|e| {
+                        e.range
+                            .is_some_and(|r| r.section == Section::Text && r.start == r.end)
+                    }));
+                }
+                selected.render_asm().unwrap();
+                assert_eq!(artifact, selected.assemble().unwrap());
+                assert_eq!(original, lir);
+            }
+        }
+        let mut malformed = lir.clone();
+        malformed.functions[0].origins.pop();
+        assert!(native::build_program_with_register_reuse(&malformed, true, false).is_err());
+    }
+}
+
 #[path = "native_build/mod.rs"]
 mod native_build;

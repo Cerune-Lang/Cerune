@@ -248,7 +248,7 @@ pub(super) fn run(
         }
         _ => {}
     }
-    let (runtimes, archives) = runtimes::Runtimes::snapshot(
+    let (mut runtimes, archives) = runtimes::Runtimes::snapshot(
         process,
         options.db_runtime.as_deref(),
         options.tcp_runtime.as_deref(),
@@ -264,6 +264,11 @@ pub(super) fn run(
         limits,
         call_depth_limit,
     )?;
+    if generated.clock {
+        let clock = cerune_lang::codegen::clock::runtime_c(false).into_bytes();
+        runtimes.clock = Some(runtimes::clock_record(&clock));
+        generated.files.push((runtimes::CLOCK, clock));
+    }
     if runtimes.linked() {
         let runtime = generated
             .files

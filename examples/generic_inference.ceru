@@ -1,0 +1,21 @@
+type Pair<T> { first: T, second: T }
+
+fn first<T>(pair: Pair<T>) -> T {
+    return pair.first;
+}
+
+fn count<T, const N: i64>(samples: [T; N]) -> i64 {
+    return N;
+}
+
+fn keep<T>(value: T) -> T {
+    return value;
+}
+
+names: = Pair::<string> { first: "空", second: "海" };
+packet: [u8; 3] = [2, 0, 255];
+
+print(keep(first(names)));
+print(count(packet));
+print(count::<u8, 3>(packet));
+print(keep(packet[2]));

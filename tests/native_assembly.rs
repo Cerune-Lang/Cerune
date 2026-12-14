@@ -117,6 +117,7 @@ fn cases() -> Vec<(String, String)> {
 fn value_cases() -> Vec<(String, String)> {
     let mut cases: Vec<_> = string_cases::CASES
         .iter()
+        .chain(string_cases::generic_cases::all())
         .chain(
             [
                 u64_cases::EXAMPLE,
@@ -378,7 +379,12 @@ fn linux_assembly_executes_all_examples_and_rejects_invalid_operations() {
 
 #[test]
 fn machine_artifacts_execute_examples_and_retain_origin_symbols() {
-    check_machine_artifacts(example_cases(), std::iter::empty());
+    check_machine_artifacts(example_cases(), std::iter::empty(), None);
+}
+
+#[test]
+fn machine_artifacts_replay_the_clock_with_both_encoders() {
+    check_machine_artifacts(vec![(r#"import "std:time" as time; print(time::monotonic_ns()); print(time::monotonic_ns());"#.into(),"0\n19\n".into())],std::iter::empty(),Some("0,19"));
 }
 
 #[test]
@@ -397,7 +403,7 @@ fn machine_artifacts_check_values_and_traps() {
             .iter(),
         )
         .copied();
-    check_machine_artifacts(value_cases(), failures);
+    check_machine_artifacts(value_cases(), failures, None);
 }
 
 // Each test owns its workspace. Compare both encoders for a case before
@@ -405,6 +411,7 @@ fn machine_artifacts_check_values_and_traps() {
 fn check_machine_artifacts(
     cases: Vec<(String, String)>,
     failures: impl IntoIterator<Item = &'static str>,
+    clock: Option<&str>,
 ) {
     let node = std::env::var_os("CERUNE_TEST_NODE").unwrap_or_else(|| "node".into());
     let cc = std::env::var_os(if cfg!(windows) {
@@ -451,6 +458,9 @@ fn check_machine_artifacts(
             .arg(&directory)
             .args(["--encoder", encoder])
             .arg("--run");
+        if let Some(values) = clock {
+            command.args(["--clock-samples-ns", values]);
+        }
         if failure {
             command.arg("--expect-trap");
         }

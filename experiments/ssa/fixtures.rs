@@ -91,6 +91,10 @@ fn fixture(locals: Vec<mir::Local>, mappings: &[usize], bodies: Vec<Body>) -> Pr
             span: Span::new(id.0, id.0 + 1),
         });
         let source_kind = match &kind {
+            TerminatorKind::Resolved { taken, edge } => mir::TerminatorKind::Resolved {
+                taken: *taken,
+                target: edge.target,
+            },
             TerminatorKind::Jump(e) => mir::TerminatorKind::Jump(e.target),
             TerminatorKind::Branch {
                 condition,

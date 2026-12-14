@@ -1,0 +1,38 @@
+import "std:option" as opt;
+import "std:string" as text;
+
+pub enum Separators { Slash, SlashOrBackslash }
+
+fn name_start(path: string, separators: Separators) -> i64 {
+    both: bool = match separators {
+        Separators::Slash {} => false,
+        Separators::SlashOrBackslash {} => true,
+    };
+    mut at: i64 = byte_len(path);
+    while at > 0 {
+        byte: u8 = path[at - 1];
+        if byte == 47 || (both && byte == 92) { break; }
+        at = at - 1;
+    }
+    return at;
+}
+
+pub fn file_name(path: string, separators: Separators) -> opt::Option<string> {
+    start: i64 = name_start(path, separators);
+    if start == byte_len(path) { return opt::Option::<string>::None {}; }
+    return text::slice(path, start, byte_len(path));
+}
+
+pub fn extension(path: string, separators: Separators) -> opt::Option<string> {
+    start: i64 = name_start(path, separators);
+    end: i64 = byte_len(path);
+    mut at: i64 = end;
+    while at > start {
+        at = at - 1;
+        if path[at] == 46 {
+            if at == start || at + 1 == end { return opt::Option::<string>::None {}; }
+            return text::slice(path, at + 1, end);
+        }
+    }
+    return opt::Option::<string>::None {};
+}

@@ -218,6 +218,7 @@ pub enum Instruction {
     StringManage {
         retain: bool,
     },
+    MonotonicNs,
     ArgumentCount,
     ArgumentGet,
     ReadLine,
@@ -274,6 +275,10 @@ pub enum Instruction {
     },
     JumpIfZero(usize),
     Jump(usize),
+    ResolvedJump {
+        label: usize,
+        taken: bool,
+    },
 
     MovI64ImmediateToRax(i64),
 

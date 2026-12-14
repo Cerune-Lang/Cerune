@@ -262,6 +262,15 @@ fn run() -> Result<(), String> {
             write_or_print(output, c)
         }
 
+        "emit-clock-runtime" => {
+            let (rest, with_trace) = parse_flag(args.collect(), "--with-trace")?;
+            let path = parse_output_option(
+                &rest,
+                "cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]",
+            )?;
+            write_or_print(path, cerune_lang::codegen::clock::runtime_c(with_trace))
+        }
+
         "emit-trace-runtime" => {
             let path = parse_output_option(
                 &args.collect::<Vec<_>>(),
@@ -1036,6 +1045,7 @@ fn print_help() {
            cerune emit-sources <file> [-o <sources.json>]\n\
            cerune emit-ir <file> [-o <output.ceir>]\n\
            cerune emit-c <file> [--with-trace] [--target <triple>] [-o <output.c>]\n\
+           cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]\n\
            cerune emit-trace-runtime [-o <runtime.c>]\n\
            cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-o <output.ll>]\n\
            cerune emit-wat <file> [--with-trace] [-o <output.wat>]\n\
@@ -1055,6 +1065,7 @@ fn print_help() {
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
          run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\
          --ssa: explicit scalar SSA construction for emit-mir / run-mir / emit-lir / emit-asm / emit-obj / observe; no optimization.\n\
+         --pass ssa-sccp-v1: propagate constants, resolve branches and drop unused scalar values with --ssa.\n\
          --pass ssa-copy-elim-v1: reuse integer and boolean values with --ssa.\n\
          --pass ssa-const-fold-v1: fold local integer and boolean expressions with --ssa, including build native.\n\
          run commands / emit-llvm / emit-qbe / emit-wat / emit-lir / emit-asm / emit-obj: --argument-count-limit <count> / --argument-byte-limit <bytes>; defaults: 4096 / 1048576.\n\

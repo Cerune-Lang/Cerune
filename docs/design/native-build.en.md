@@ -20,6 +20,7 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 | `--ssa` | Explicit SSA transformation; retain baseline MIR. No implicit optimization passes |
 | `--ssa --pass ssa-const-fold-v1` | Retain SSA before and after [constant folding](ssa-constant-folding.en.md) and its evidence. Generate the object from folded SSA |
 | `--ssa --pass ssa-copy-elim-v1` | [Integer and boolean copy elimination](ssa-copy-elimination.en.md). Save both SSA listings and the value map. Generate the object from the transformed SSA. |
+| `--ssa --pass ssa-sccp-v1` | [Conditional constant propagation and branch simplification](ssa-sccp.en.md). Save both SSA listings, branch outcomes, value IDs and block IDs. |
 | `--include-sources` | Add exact source contents in `sources.json`. File names and literals in generated code are recorded even without this option |
 | `--link-timeout-seconds` | Limit for each of version query and link; default 60 seconds, range 1–3600 |
 | Heap/argument limits | The same four options as emit-obj, fixed in generated code and manifest |
@@ -32,7 +33,8 @@ Create the parent directory beforehand. Reject existing output files, directorie
 
 | Files | Contents |
 | --- | --- |
-| `manifest.json` | `cerune-native-build-v1` (v2 for subprocesses alone, v3 for SQLite, v4 for TCP, v5 for SQLite with TCP), building/success/failed, Cerune version, target, limits, SSA choice and artifact list. Success is written only after final checks |
+| `manifest.json` | `cerune-native-build-v1` (v2 for subprocesses alone, v3 for SQLite, v4 for TCP, v5 for SQLite with TCP, v6 whenever the clock is linked), building/success/failed, Cerune version, target, limits, SSA choice and artifact list. Success is written only after final checks |
+| `clock-runtime.c` | C11 source compiled by Clang and linked with `program.o` when the program reads `std:time`. The `clock_runtime` record contains the filename, size, SHA-256 and startup options. |
 | `program.ceir`, `program.mir.txt` | HIR and baseline non-SSA MIR |
 | `program.ssa*` (when selected) | SSA, its origin map, lowered MIR and map |
 | `program.lir.txt`, `program.machine.txt` | LIR and typed instructions actually used for Object generation |
@@ -92,7 +94,7 @@ Subprocess operations, including those in uncalled functions, require `--process
 | Source archive | Regular file up to 128 MiB. Reject symlinks/reparse points, thin archives, empty archives, incomplete headers and Object members for a different target |
 | Link input | Save the exact bytes read as `process-runtime.a` on Linux or `process-runtime.lib` on Windows and pass this copy to Clang |
 | `process_runtime` | Record ABI name `cerune-process-v1`, version 1 and 32 Report words, target, original absolute path, saved name/size/SHA-256, system link arguments, execution-time configuration and Linux supervisor requirements |
-| Record versions | v1 uses no additional archive, v2 uses subprocess alone, v3 links SQLite, v4 links TCP, and v5 links both SQLite and TCP. The manifest, runtime and link plan record each selected runtime. |
+| Record versions | v1 uses no additional archive, v2 uses subprocess alone, v3 links SQLite, v4 links TCP, v5 links both SQLite and TCP, and v6 includes a clock. The manifest, runtime and link plan record each selected runtime. |
 | Link checks | Clang resolves required ABI symbols; check exit status, executable format and map. Archive header validation does not prove ABI implementation correctness |
 
 System link arguments are the same fixed lists as the [ASM/Object linking instructions](subprocess-native.en.md). Arbitrary additional link arguments are not accepted. Failed links retain the archive, generated files, logs and failed manifest.

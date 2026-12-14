@@ -20,6 +20,7 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 | `--ssa` | 明示的なSSA変換。基準MIRも残す。暗黙の最適化passはない |
 | `--ssa --pass ssa-const-fold-v1` | [定数畳み込み](ssa-constant-folding.ja.md)の前後と根拠を保存し、置換後の SSA から Object を生成 |
 | `--ssa --pass ssa-copy-elim-v1` | [整数と真偽値のコピー除去](ssa-copy-elimination.ja.md)の前後と値番号の対応表を保存し、変換後の SSA から Object を生成 |
+| `--ssa --pass ssa-sccp-v1` | [合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md)。変換前後の SSA と、分岐の結果・値番号・ブロック番号の対応表を保存 |
 | `--include-sources` | 正確なソース本文を`sources.json`へ追加。既定でも出自のファイル名・生成コード中のリテラルは記録される |
 | `--link-timeout-seconds` | version照会とリンクそれぞれの上限。既定60秒、1〜3600 |
 | heap・argument上限 | 既存emit-objと同じ4オプション。生成物とmanifestへ固定 |
@@ -32,7 +33,8 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 
 | 保存物 | 内容 |
 | --- | --- |
-| `manifest.json` | schema `cerune-native-build-v1`（子プロセスのみはv2、SQLiteはv3、TCPはv4、SQLiteとTCPの併用はv5）、building/success/failed、Cerune版、target、予算、SSA選択、成果物一覧。成功は最終確認後だけ記録 |
+| `manifest.json` | schema `cerune-native-build-v1`（子プロセスのみはv2、SQLiteはv3、TCPはv4、SQLiteとTCPの併用はv5、時計を使う場合は併用先を問わずv6）、building/success/failed、Cerune版、target、予算、SSA選択、成果物一覧。成功は最終確認後だけ記録 |
+| `clock-runtime.c` | `std:time` の読取りがある場合に Clang がコンパイルして `program.o` とリンクする C11 ソース。ファイル名、サイズ、SHA-256 と起動引数を `clock_runtime` に記録 |
 | `program.ceir`・`program.mir.txt` | HIRと基準の非SSA MIR |
 | `program.ssa*`（選択時） | SSA、その出自map、SSAから戻したMIRとmap |
 | `program.lir.txt`・`program.machine.txt` | 実際にObjectへ渡すLIR・型付き命令 |
@@ -92,7 +94,7 @@ buildは `--call-depth-limit N`（既定128・範囲1〜128）を生成LIR・検
 | 入力archive | 128 MiB以下の通常ファイル。symlink/reparse point、thin archive、空archive、不完全なヘッダ、異なるtargetのObjectを拒否 |
 | リンク入力 | 読み取った同じバイト列をLinuxでは `process-runtime.a`、Windowsでは `process-runtime.lib` として保存し、Clangへ渡す |
 | `process_runtime` | ABI名 `cerune-process-v1`、版1・Report 32語、target、元の絶対パス、保存名・サイズ・SHA-256、OS別リンク引数、実行時設定・Linux監督の要求を記録 |
-| 記録の版 | 追加アーカイブなしはv1、子プロセスのみはv2、SQLiteを使うとv3、TCPを使うとv4、SQLiteとTCPを併用するとv5。manifest・runtime・link-planに各アーカイブの記録を保存する |
+| 記録の版 | 追加アーカイブなしはv1、子プロセスのみはv2、SQLiteを使うとv3、TCPを使うとv4、SQLiteとTCPを併用するとv5。時計もリンクするとv6。manifest・runtime・link-planに各アーカイブの記録を保存する |
 | リンク確認 | 必要なABI symbolの解決はClangに委ね、終了結果・実行形式・mapを確認。archiveのヘッダ確認だけでABIの実装が正しいとは判断しない |
 
 OS別ライブラリ引数は[ASM・Objectのリンク手順](subprocess-native.ja.md)と同じ固定一覧です。一般の追加リンク引数は受け付けません。リンク失敗時もarchive・生成物・ログ・failed manifestを残します。

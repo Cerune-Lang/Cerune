@@ -21,23 +21,23 @@ Measure a baseline → Improve compilation and execution → Recheck outputs, st
 | 3. Runtime and distribution | Register real apps and lock dependencies in #338–#340. Select permissions and a distribution method for apps using async operations or FFI. | Reproduce edits, diagnostics, tests, builds, unpacking and execution in a fresh location. Flag missing permissions and unsupported operations before launch. |
 | 4. Stabilization | Keep testing older sources, settings, observation records and packages. | Record versions and results against the criteria below. Resolve every confirmed requirement. |
 
-Reconsider the number of releases at each stage. Evaluate inference once explicit arguments provide a reference for the resolved types. Keep measuring and testing existing applications throughout.
+Reconsider the number of releases at each stage. Check that inferred types and lengths reuse the same instance as explicit arguments. Keep measuring and testing existing applications throughout.
 
 ## Implementation and proposed priority
 
 Required covers behavior proposed for a compatibility promise. Targets need evidence from applications before adoption. Research proceeds independently. The final column identifies the next check.
 
-| Area | Available in v0.11.0 and gaps | Priority | Next check and related work |
+| Area | v0.11.0 features and subsequent changes | Priority | Next check and related work |
 | --- | --- | --- | --- |
 | Types and ownership | [Generic functions](generic-functions.en.md), [enums](sum-types.en.md), [read-only arguments](slice-parameters.en.md) and [recursion](recursion.en.md) work. | Required | Compare evaluation order, copies, values after a borrow, call depth and resource exhaustion. |
-| Generic types | [`type Pair<T>`](../../examples/generic_pairs.ceru) works. Calls such as `identity::<i64>(1)` take explicit arguments. | First target | Compare calls with a unique inferred type, ambiguous calls and calls requiring an explicit type. |
+| Generic types | After v0.11.0, [`type Pair<T>`](../../examples/generic_pairs.ceru) and [type and length inference from arguments](../../examples/generic_inference.ceru) work. | First target | Try [numeric constraints](../../examples/generic_constraints.ceru), then check passing functions as values. |
 | Abstraction and syntax | Traits, constraints, function values, nested patterns and recursive values are missing. `match` supports guards and exhaustiveness checks. | Target | Study collection comparators, callback lifetimes, storage and release of recursive values. See #105, #198 and #306 for syntax. |
 | Arithmetic and failures | Checked integers, `Option`, `Result` and [attempt on supported expressions](runtime-diagnostics.en.md) work. | Required | Illustrate stops, recoverable failures and partial updates in #341. [Explicit wrapping arithmetic](../../examples/wrapping.ceru) is available after v0.11.0. Shorter propagation syntax remains a goal. |
-| Standard library | [26 modules in v0.11.0, 27 with the new monotonic clock in development](runtime-roadmap.en.md) include strings, bytes, numeric parsing and file I/O. | Required | Record types, limits, failures, routes and migrations for each public function in #342. |
-| Library additions | The bundle lacks general maps, sets, math, clocks, randomness, path manipulation and a testing API. | Target | Gather examples including numeric formatting and encodings. Replay fixed time and random inputs. Compare JSON with an external package option. |
+| Standard library | [26 modules in v0.11.0, 31 in development](runtime-roadmap.en.md) include strings, bytes, numeric parsing and file I/O. | Required | Record types, limits, failures, routes and migrations for each public function in #342. |
+| Library additions | [Collections, math, time, pseudorandom sequences and paths](standard-modules.en.md) have initial APIs. General maps, sets and a test API remain open. | Target | Gather examples including numeric formatting and encodings. Replay fixed time and random inputs. Compare JSON with an external package option. |
 | External effects | Synchronous operations appear below. [Async](async-io.en.md) allows one child and one TCP task. [FFI](c-ffi.en.md) takes a source file. | Required | Test permissions, timeouts, partial sends and cleanup on cancellation for each supported operation. See #89, #104 and #153. |
 | More integrations | HTTPS/TLS, incoming notifications, reentry and async support for generated programs are proposals. | Target | Use concrete apps to determine certificate checks, late notifications after unregistration, shutdown order and runtime needs. |
-| Optimization and observation | One explicit [SSA pass](ssa-constant-folding.en.md) with [before and after records](observation-bundle.en.md). | Required | Keep inputs, reasons, origins and counterexamples in #60, #94 and #131. Include [time and memory](compiler-roadmap.en.md) when evaluating a new pass. |
+| Optimization and observation | Choose one of three SSA passes with [before and after records](observation-bundle.en.md). | Required | Keep inputs, reasons, origins and counterexamples in #60, #94 and #131. Include [time and memory](compiler-roadmap.en.md) when evaluating a new pass. |
 | GUI and graphics | [Input and replay](gui-interaction.en.md) and [CPU/GPU comparison](gpu-rendering.en.md) work. Hardware checks are partial. | Target | Test IME, mixed display scales, Retina and WSLg in #472. Add regressions for supported operations. |
 | Tools and distribution | [CPS](project-core.en.md) locks dependencies and runs tests. [Native builds](native-build.en.md) and distribution work. | Required | Open old projects and detect changed dependencies, missing permissions and damaged packages in #338–#340 and #81. |
 | Saved programs and tools | [IR reload](owned-routes.en.md) is experimental. Public IR and VM images are pending. | Target | Validate instruction references and types. Check locations after edits with Tint* and VS Code. Assess LSP, DAP and REPL individually. |
@@ -56,6 +56,7 @@ Required covers behavior proposed for a compatibility promise. Targets need evid
 | [Registered C functions](c-ffi.en.md) | ✓ | ✓ | ✓ | ✓ | D | D | D | D | D | [Types and registration](../../tests/modules/ffi.rs), [generation checks](../../src/codegen/support.rs) and [Native checks](../../src/codegen/x86_64/lower.rs). |
 | [SSA constant folding](../../tests/ssa_cli/fold.rs) | — | — | ✓ | — | — | — | — | — | ✓ | Select `--ssa --pass ssa-const-fold-v1`. [Native tests](../../tests/ssa_native.rs). |
 | [Integer and boolean copy elimination](ssa-copy-elimination.en.md) | — | — | ✓ | — | — | — | — | — | ✓ | Select `--ssa --pass ssa-copy-elim-v1` for SSA, Native and [compute](compute.en.md). |
+| [Conditional constant propagation and branch simplification](ssa-sccp.en.md) | — | — | ✓ | — | — | — | — | — | ✓ | `--ssa --pass ssa-sccp-v1`. [Tests](../../tests/ssa_cli/sccp.rs). |
 
 - **Packages and OS**. [Distribution tests](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107) cover compilers for Windows x64, Linux x64 and arm64, and macOS Intel and Apple Silicon. Native and the process runtime target Windows x64 MSVC and Linux x86-64 GNU. See [QBE limits on Windows](qbe-windows.en.md).
 - **Drawing and computation**. GUI hosts handle drawing commands and events. `compute` evaluates the selected function's SSA per element. Calls, loops and I/O are excluded. Use `f32` on CPU or in comparison mode. See [compute tests](../../tests/compute.rs) and device records.

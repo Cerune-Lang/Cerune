@@ -1,6 +1,6 @@
 # 配列の同じ位置にある値を関数へ渡す
 
-[English](compute.en.md) · [ソース](../../examples/compute/cells.ceru) · [定数畳み込み](ssa-constant-folding.ja.md) · [整数と真偽値のコピー除去](ssa-copy-elimination.ja.md)
+[English](compute.en.md) · [ソース](../../examples/compute/cells.ceru) · [定数畳み込み](ssa-constant-folding.ja.md) · [整数と真偽値のコピー除去](ssa-copy-elimination.ja.md) · [合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md)
 
 色を混ぜる関数 `channel(left: u8, right: u8)` に、赤、緑、青、不透明度を順に渡してみます。足し算の前に両方を `u16` に広げると、255 同士を足しても桁あふれを防げます。
 

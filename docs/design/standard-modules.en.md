@@ -10,6 +10,8 @@ The compiler recognizes these exact import names.
 | --- | --- |
 | Lines and arguments | `std:io`, `std:env` |
 | Numbers, strings and bytes | `std:num`, `std:num::float`, `std:string`, `std:bytes` |
+| Collections, math and pseudorandom sequences | `std:collections`, `std:math`, `std:random` |
+| Path strings | `std:path` |
 | Values and failures | `std:option`, `std:result`, `std:runtime` |
 | Files | `std:fs`, `std:fs::bytes` |
 | Subprocesses | `std:process`, `std:process::run` |
@@ -19,6 +21,40 @@ The compiler recognizes these exact import names.
 | Drawing and GUI | `std:draw`, `std:draw::space`, `std:draw::batch`, `std:gui`, `std:gui::drag` |
 | Asynchronous operations | `std:task`, `std:process::task`, `std:net::tcp::task` |
 | Elapsed time | `std:time` |
+
+## Summarize and search part of an array
+
+Run the [sample window](../../examples/sample_window.ceru) with `cerune run examples/sample_window.ceru --array-heap-limit 0`. The functions read a portion of a fixed array.
+
+```text
+original index          0    1    2    3    4    5
+samples                -1   10   12   12   25   90
+borrow samples[1 .. 5]      10   12   12   25       → sum = 59
+index in this window         0    1    2    3       → first 12 at position 1
+```
+
+| Function | Result and rules |
+| --- | --- |
+| [`math::sum`](../../src/standard/math.ceru) | Add in order starting at zero in `T: Number`. Empty inputs give zero. Integer overflow stops at the addition |
+| `math::min(a, b)`, `math::max(a, b)` | Smaller or larger of two numbers of the same type. A tie keeps the left value including its zero sign. The first NaN takes precedence |
+| `math::isqrt(n)` | Integer square root of a `u64`. Binary search for the largest integer whose square fits within `n` |
+| [`collections::get`](../../src/standard/collections.ceru) | Return the item as `Option<T>`. Negative indices and positions past the last element give `None` |
+| `collections::position` | First match by `==`, as `Option<i64>` |
+| `collections::lower_bound` | First position whose integer value is at least the requested value, or the length if all are smaller, including zero for an empty input. Supply a sequence in ascending order |
+
+For a `borrow` argument the compiler uses the original element type. Index evaluation, range checks and the actual call follow the same order as with explicit type arguments. An item returned from `get` follows ordinary copy rules.
+
+### Replay a sequence
+
+[`random::next_u31(state: u32) -> u32`](../../src/standard/random.ceru) computes `(state × 48271) % 2147483647` using `u64`. Pass the last result into the next call. The [argument example](../../examples/arguments/seed.ceru) with `-- 1337 3` yields `64538327 → 1478294467 → 18110394`. Choose a seed from 1 through 2147483646 for a varying sequence. Zero and multiples of the modulus give a stream of zeros. Use this generator for reproducible experiments and test data.
+
+## Inspect text and paths
+
+In the [record example](../../examples/path_record.ceru), NUL follows `src/星.ceru`. The first NUL is at byte offset 12, so `string::find` returns `Some(12)`. UTF-8 offsets start at zero.
+
+- [`string::starts_with`, `string::ends_with`, `string::find`](../../src/standard/string.ceru) and their [`bytes` counterparts](../../src/standard/bytes.ceru) compare exact bytes. An empty needle matches both ends and its first position is zero. A missing match gives `None` in `find`.
+- `string::slice(text, start, end)` returns a half-open range as `Option<string>`. Negative, reversed, out-of-range or mid-scalar offsets give `None`. Equal valid positions give the empty string and the full range returns the original value. Other valid ranges copy just the requested bytes to a temporary array. Array and string allocation limits still apply.
+- [`path::file_name` and `path::extension`](../../src/standard/path.ceru) take a string and `Separators::Slash {}` (`/`) or `Separators::SlashOrBackslash {}` (`/` and `\`). An empty final component gives `None`. A missing dot or a last dot at the start or end of the component gives no extension. These functions operate on text. When opening a file, `std:fs` enforces access permissions and path checks.
 
 ## Resolution and identity
 
@@ -107,6 +143,8 @@ The [GUI example](../../examples/gui/README.en.md) reads events with `std:io` an
 
 After `import "std:time" as time;`, `time::monotonic_ns()` returns elapsed nanoseconds as `u64`. The first read in each execution returns zero. Timer resolution can produce equal consecutive readings. A decreasing clock stops with `clock-reversed` and overflow with `clock-out-of-range`.
 
-HIR, MIR, SSA, the VM and the [WAT host](../../experiments/wat_host/README.en.md) read in the order they execute `time.monotonic_ns`. Short-circuiting skips a read. C, LLVM, QBE, Native and WAT library exports report an unsupported operation during generation.
+HIR, MIR, SSA, the VM, C, LLVM, QBE, Native and the [WAT host](../../experiments/wat_host/README.en.md) read in the order they execute `time.monotonic_ns`. Short-circuiting skips a read. WAT library exports diagnose clock reads at generation time.
+
+Generated C includes the clock code. LLVM, QBE and Native pass the call site to `cerune_clock_v1_read` and link the [same C11 code](../../src/codegen/clock/runtime.c.inc). It reads `QueryPerformanceCounter` on Windows and `clock_gettime(CLOCK_MONOTONIC)` on POSIX. An OS read failure stops with `clock-unavailable`. Live readings depend on the OS and execution conditions.
 
 The `clock` event in `--trace` records `ns`, the caller's NodeId and source span. Live time includes trace overhead. [Replay the same readings](../reference/cli.en.md) for comparisons with tracing enabled and disabled. Rust hosts get a fresh clock from `RunResources::new` and can set its `clock` field to a clock built with `Clock::replay`.

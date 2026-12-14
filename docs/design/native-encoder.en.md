@@ -16,6 +16,37 @@ Language semantics and instruction selection remain shared with existing routes.
 
 The encoder covers the forms needed by all current language features: eight integer kinds, f32/f64, booleans, strings, arrays, products, functions, and control flow. General x86-64 assembly, AVX, short-branch optimization, and an internal linker are outside its scope. Newly generated unsupported instruction forms produce diagnostics; there is no automatic external-assembler fallback.
 
+## Reuse a register immediately after a store
+
+A write to a stack slot sometimes precedes a read of the same width into the same register. In this pair, the first instruction already leaves the desired value in `rax`.
+
+```text
+mov [rbp - 8], rax    →    mov [rbp - 8], rax
+mov rax, [rbp - 8]         (keep the origin of the read)
+```
+
+Select `build_program_with_register_reuse` in Rust to apply this rule to validated LIR for both assembly and object output. It covers the 64 bits of `rax` and the low 32 or 64 bits of `xmm0`. Any intervening instruction, including a label or call, preserves the load. Use `build_program_for_execution` for the default instruction sequence.
+
+`NativeProgram::reused_loads()` returns `None` by default. When enabled, each record identifies the slot, register and indices of the store and load in `origins()`. Both original instruction numbers and source locations remain available. The omitted load retains a zero-byte marker.
+
+### Measuring the change
+
+[This loop](../../experiments/timing/registers.ceru) adds integers and floats ten million times. The [example](../../experiments/timing/registers.rs) writes `source.lir`, both pairs of `.s` and `.o` files and the record `reused.txt` to a new directory. Only pass files you generated yourself to the [timing script](../../experiments/timing/registers.py). On Windows use `x86_64-pc-windows-msvc` and `clang.exe`.
+
+```sh
+cargo run --locked --example register_reloads -- x86_64-unknown-linux-gnu experiments/timing/registers.ceru target/registers
+python3 experiments/timing/registers.py target/registers --clang clang-18
+```
+
+Medians on a Ryzen 9 5950X over 12 runs per version after two warm-ups each. Alternate the order on each round. Link before timing, then measure from launch through output capture and exit. Each run checks all three lines, empty stderr and exit status zero. This example saves 18 static loads on each target.
+
+| System and input | Default (ms) | Reuse (ms) |
+| --- | ---: | ---: |
+| Windows x64, COFF | 114.642 | 90.227 |
+| Windows x64, ASM | 114.977 | 90.933 |
+| Linux x64 (WSL 2), ELF | 99.352 | 74.910 |
+| Linux x64 (WSL 2), ASM | 100.136 | 74.965 |
+
 ## SASHIMI connection (2026-10-23)
 
 Object generation now calls the [SASHIMI](https://github.com/Cerune-Lang/SASHIMI/tree/06b9737451d9492e59d498f5b1d290461dc12e43) Rust library. Cargo.toml pins the full commit, and Cargo.lock records it. A neighboring SASHIMI clone is for development/review; building Cerune has no local path dependency. The initial build needs dependency sources, but generated executables require no separate SASHIMI process or dynamic library.

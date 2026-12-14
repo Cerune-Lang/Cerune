@@ -62,6 +62,8 @@ SSA付きmanifestは`cerune-observation-v3`です。v2のSSA観測にSSA→MIR�
 
 `--ssa --pass ssa-copy-elim-v1` は v6 で[整数と真偽値のコピー除去](ssa-copy-elimination.ja.md)を記録します。`program.copies.json` の `value_map` で元の値番号を引き、`program.coalesced.ssa.txt` の参照先を確認できます。
 
+v7 では [合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md)を記録します。`--ssa --pass ssa-sccp-v1` を付けると、`program.sccp.json` の `decisions` から元の条件式と真偽を確認できます。
+
 ## 確認
 
 [IR段階のexample](../../examples/ir_stages/README.md)を使い、各ファイルを同じオプションの個別emitとバイト単位で比較します。両target、複数ファイル、文字列バイト、heap予算、決定性、入力エラー、出力先の衝突を確認します。実行すると停止するプログラムも、観測だけでは実行しないことを確認します。

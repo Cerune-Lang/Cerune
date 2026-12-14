@@ -53,8 +53,19 @@ fn tcp_record(target: Target, source: &str, name: &str, bytes: &[u8]) -> Value {
 
 type ArchiveInputs = Vec<(&'static str, Vec<u8>)>;
 
+pub(crate) const CLOCK: &str = "clock-runtime.c";
+
+pub(super) fn clock_record(bytes: &[u8]) -> Value {
+    json!({
+        "schema":"cerune-native-clock-v1", "path":CLOCK, "bytes":bytes.len(), "sha256":archive::hash(bytes),
+        "linkage":"compile-c11", "default":"monotonic", "unit":"ns",
+        "replay":{"marker":"--cerune-runtime-v1", "option":"--clock-samples-ns", "delimiter":"--"}
+    })
+}
+
 #[derive(Clone)]
 pub(crate) struct Runtimes {
+    pub clock: Option<Value>,
     pub process: Option<Value>,
     pub database: Option<Value>,
     pub tcp: Option<Value>,
@@ -68,6 +79,7 @@ impl Runtimes {
     ) -> Result<(Self, ArchiveInputs), String> {
         let mut records = Self {
             process: process.as_ref().map(|p| p.record.clone()),
+            clock: None,
             database: None,
             tcp: None,
         };
@@ -105,6 +117,7 @@ impl Runtimes {
     }
     pub(crate) fn read(manifest: &Value) -> Result<Self, String> {
         let result = Self {
+            clock: manifest.get("clock_runtime").cloned(),
             process: manifest.get("process_runtime").cloned(),
             database: manifest.get("db_runtime").cloned(),
             tcp: manifest.get("tcp_runtime").cloned(),
@@ -115,7 +128,9 @@ impl Runtimes {
         Ok(result)
     }
     pub(crate) fn schema(&self, prefix: &str) -> String {
-        let version = if self.tcp.is_some() && self.database.is_some() {
+        let version = if self.clock.is_some() {
+            6
+        } else if self.tcp.is_some() && self.database.is_some() {
             5
         } else if self.tcp.is_some() {
             4
@@ -140,13 +155,25 @@ impl Runtimes {
         if self.tcp.is_some() {
             policy.push_str("+tcp-runtime-v1");
         }
+        if self.clock.is_some() {
+            policy.push_str("+clock-runtime-v1");
+        }
         policy
     }
     pub(crate) fn linked(&self) -> bool {
+        self.clock.is_some() || self.has_archives()
+    }
+    pub(crate) fn has_archives(&self) -> bool {
         self.process.is_some() || self.database.is_some() || self.tcp.is_some()
     }
     pub(super) fn description(&self) -> &'static str {
-        if self.database.is_some() || self.tcp.is_some() {
+        if self.clock.is_some() {
+            if self.has_archives() {
+                "in-object-and-clock-source-and-static-runtime-archives"
+            } else {
+                "in-object-and-clock-source"
+            }
+        } else if self.database.is_some() || self.tcp.is_some() {
             "in-object-and-static-runtime-archives"
         } else {
             "in-object-and-static-process-archive"
@@ -196,6 +223,9 @@ impl Runtimes {
     pub(crate) fn write(&self, record: &mut Value, prefix: &str, policy_key: &str) {
         record["schema"] = self.schema(prefix).into();
         record[policy_key] = self.policy().into();
+        if let Some(clock) = &self.clock {
+            record["clock_runtime"] = clock.clone();
+        }
         if let Some(p) = &self.process {
             record["process_runtime"] = p.clone();
         }
@@ -223,6 +253,7 @@ impl Runtimes {
             ),
             ("db_runtime", self.database.as_ref(), "cerune_db_v1_"),
             ("tcp_runtime", self.tcp.as_ref(), "cerune_tcp_v1_"),
+            ("clock_runtime", self.clock.as_ref(), "cerune_clock_v1_"),
         ] {
             let uses = runtime["external_symbols"].as_array().is_some_and(|v| {
                 v.iter()
@@ -233,6 +264,12 @@ impl Runtimes {
                 || uses != expected.is_some()
             {
                 return Err(format!("inconsistent {key} records or external symbols"));
+            }
+        }
+        if let Some(clock) = &self.clock {
+            let source = files.get(CLOCK).ok_or("missing clock source")?;
+            if *clock != clock_record(source) {
+                return Err("invalid clock runtime source or SHA-256".into());
             }
         }
         if let Some(p) = &self.process {
@@ -264,10 +301,14 @@ impl Runtimes {
         }
         if self.linked() {
             let mut inputs = vec!["program.o"];
+            if self.clock.is_some() {
+                inputs.push(CLOCK);
+            }
             inputs.extend(self.archives(target));
             let args = super::link::runtime_arguments(target, self);
             // Older Win64 v2 builds relied on the linker to resolve the UCRT printf functions.
             let legacy_args = target == Target::X86_64PcWindowsMsvc
+                && self.clock.is_none()
                 && self.database.is_none()
                 && self.tcp.is_none()
                 && args

@@ -1,0 +1,5 @@
+// Reproduce deterministic_seed.ceru. Supply the previous result to advance.
+// States divisible by 2147483647 stay at zero. For simulations, use 1..2147483646.
+pub fn next_u31(state: u32) -> u32 {
+    return u32((u64(state) * 48271u64) % 2147483647u64);
+}

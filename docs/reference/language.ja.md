@@ -19,10 +19,11 @@ item        := "pub"? (enum_definition | type_definition | function_definition
 path        := IDENT ("::" IDENT)*
 
 type_definition :=
-    "type" IDENT "{" field_definition ("," field_definition)* ","? "}"
+    "type" IDENT type_parameters? "{" field_definition ("," field_definition)* ","? "}"
 
-enum_parameters := "<" IDENT ("," IDENT)* ","? ">"
-enum_definition := "enum" IDENT enum_parameters? "{" variant ("," variant)* ","? "}"
+type_parameters := "<" type_parameter ("," type_parameter)* ","? ">"
+type_parameter := IDENT (":" ("Integer" | "Float" | "Number"))?
+enum_definition := "enum" IDENT type_parameters? "{" variant ("," variant)* ","? "}"
 variant     := IDENT ("{" payload_fields? "}")?
 payload_fields := (IDENT ":" type_ref) ("," IDENT ":" type_ref)* ","?
 variant_path := path ("::" type_arguments)? "::" IDENT
@@ -43,7 +44,7 @@ function_definition :=
     "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type block
 
 generic_parameters := "<" generic_parameter ("," generic_parameter)* ","? ">"
-generic_parameter := IDENT | "const" IDENT ":" "i64"
+generic_parameter := type_parameter | "const" IDENT ":" "i64"
 generic_arguments := "::<" generic_argument ("," generic_argument)* ","? ">"
 generic_argument := type_ref | INTEGER
 function_path := path
@@ -569,9 +570,11 @@ fn first<T, const N: i64>(values: [T; N]) -> T { return values[0]; }
 print(first::<string, 2>(["日本語", "予備"]));
 ```
 
-`T`は型、`const N: i64`は正の配列長です。`::<...>`へ宣言順に全引数を書きます。型は既存の具体型、長さは正の整数リテラル・整数定数名・外側の長さ仮引数を使い、長さは本文でi64値としても参照できます。型仮引数への数値変換は`convert<T>(value)`です。`pub fn`や`alias::first::<string, COUNT>(values)`にも対応します。
+`T`は型、`const N: i64`は正の配列長です。`first(["日本語", "予備"])` では要素から `T = string`、個数から `N = 2` が決まります。推論に必要な情報が足りないときは `::<...>` へ宣言順に全引数を書きます。型は既存の具体型、長さは正の整数リテラル・整数定数名・外側の長さ仮引数を使い、長さは本文でi64値としても参照できます。型仮引数への数値変換は`convert<T>(value)`です。`pub fn`や`alias::first::<string, COUNT>(values)`にも対応します。
 
-同じ型・長さは一つの通常関数へ具体化します。本文は使われた具体型ごとに検査し、未使用テンプレートの本文全体の型検査は保証しません。短絡で実行されない呼び出しも型検査します。値引数の評価順・コピー・停止規則は通常の関数と同じです。同じ具体化への再帰は既存の関数を再利用します。`enum` にも型引数を指定できます。[型引数を持つ enum](../design/sum-types.ja.md#型引数を持つ-enum) に書き方を示します。`type Pair<T> { first: T, second: T }` の値は `Pair::<string> { first: "空", second: "海" }` と書きます。[配列の組とコピーの例](../../examples/generic_pairs.ceru) も参照してください。関数の型引数の推論と trait は今後の項目です。詳細な制限と観測形式は[設計](../design/generic-functions.ja.md)、実行例は[generic_functions.ceru](../../examples/generic_functions.ceru)にあります。
+関数・`type`・`enum` の型仮引数には、`T: Integer`（整数8種）、`T: Float`（`f32` と `f64`）、`T: Number`（両方）を指定できます。[数値の型制約の例](../../examples/generic_constraints.ceru)では、コンパイル時に明示指定と推論に同じ条件を適用します。
+
+同じ型・長さは一つの通常関数へ具体化します。本文は使われた具体型ごとに検査し、未使用テンプレートの本文全体の型検査は保証しません。短絡で実行されない呼び出しも型検査します。値引数の評価順・コピー・停止規則は通常の関数と同じです。同じ具体化への再帰は既存の関数を再利用します。`enum` にも型引数を指定できます。[型引数を持つ enum](../design/sum-types.ja.md#型引数を持つ-enum) に書き方を示します。`type Pair<T> { first: T, second: T }` の値は `Pair::<string> { first: "空", second: "海" }` と書きます。[配列の組とコピーの例](../../examples/generic_pairs.ceru) も参照してください。[推論と明示指定の比較](../../examples/generic_inference.ceru)では両方の呼出しが同じ関数を使います。詳細な制限と観測形式は[設計](../design/generic-functions.ja.md)、実行例は[generic_functions.ceru](../../examples/generic_functions.ceru)にあります。
 
 ### C 関数の宣言
 

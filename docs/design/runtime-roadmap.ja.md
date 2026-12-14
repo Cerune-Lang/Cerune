@@ -6,7 +6,7 @@
 
 [Repolarium](https://github.com/Cerune-Lang/Repolarium) は NUL 区切りの Git レコードを読みます。[Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) は ELF の先頭を確認し、文字列表の中でシンボル名の終端を探します。どちらも借りた範囲の先頭を0とするので、[同じ2関数](../../src/standard/bytes.ceru)を `std:bytes` として同梱しました。[検索例](../../examples/repolarium/search.ceru) は `--array-heap-limit 0` で動きます。
 
-## 開発版の 27 モジュール
+## 開発版の 31 モジュール
 
 表では `std:` を省略しています。[仮想ソースの解決規則](standard-modules.ja.md)と各操作の設計書で、利用できる実行経路を確認できます。
 
@@ -14,7 +14,9 @@
 | --- | --- | --- |
 | 結果を調べる | `option`, `result`, `runtime` | [対応する式の失敗](runtime-diagnostics.ja.md)を理由と位置で調べる。停止までの出力や確定済みの更新は残る。 |
 | 描く | `draw`, `draw::space`, `draw::batch`, `gui`, `gui::drag` | [画面と入力](gui.ja.md)を再生し、同じ表示先で画素を照合する。 |
-| バイト列を検索する | `bytes` | 借りた範囲の先頭と一致するか、最初に一致する位置はどこかを調べる。 |
+| バイト列を検索する | `bytes` | 借りた範囲の先頭・末尾と一致するか、最初の位置はどこかを調べる。 |
+| 数値を処理する | `math`, `collections`, `random` | [測定値の一部](../../examples/sample_window.ceru)を集計し、同じ乱数列を再現する。 |
+| 名前を調べる | `path` | [文字列とパスの例](../../examples/path_record.ceru)でファイル名と拡張子を読む。 |
 | 時間を測る | `time` | [反復計測](../../experiments/timing/README.md)で所要時間を読み、同じ時刻列で実行を再現する。 |
 | C 関数を呼ぶ | `ffi` | [登録先](c-ffi.ja.md)を名前で選び、成否、処理数、解放結果を読む。 |
 | 値を読む | `string`, `num`, `num::float` | UTF-8 のバイトと Unicode スカラー値を数え、整数と浮動小数点数を読む。 |

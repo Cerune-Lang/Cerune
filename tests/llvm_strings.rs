@@ -466,7 +466,7 @@ fn truncation_matches_vm_in_optimized_c_and_llvm() {
 #[test]
 fn generic_functions_preserve_values_across_optimized_c_and_llvm() {
     let Some(native) = Native::new() else { return };
-    for &(source, expected) in string_cases::generic_cases::CASES {
+    for &(source, expected) in string_cases::generic_cases::all() {
         native.matches(source, expected);
     }
 }
