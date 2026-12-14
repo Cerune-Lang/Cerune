@@ -77,9 +77,9 @@ impl Dominators {
     }
 
     /// Each subtree occupies one contiguous range of preorder numbers.
-    pub fn intervals(self) -> Vec<Range<usize>> {
+    pub fn intervals(&self) -> Vec<Range<usize>> {
         let mut children = vec![Vec::new(); self.parent.len()];
-        for (child, parent) in self.parent.into_iter().enumerate() {
+        for (child, parent) in self.parent.iter().copied().enumerate() {
             if let Some(p) = parent {
                 children[p].push(child);
             }

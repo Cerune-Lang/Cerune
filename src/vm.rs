@@ -1492,7 +1492,7 @@ fn execute_until_event(
                     )
                 })?;
                 let text = at_instruction(
-                    heap.allocate_utf8_bytes(&raw).map_err(string_heap::error),
+                    heap.allocate_utf8_bytes(raw).map_err(string_heap::error),
                     pc,
                 )?;
                 stack.push(Value::String(text));
@@ -1693,12 +1693,7 @@ fn execute_until_event(
                     ));
                 };
 
-                let mut updated = current.clone();
-                at_instruction(
-                    assign_array_path(&mut updated, path, &indices, replacement),
-                    pc,
-                )?;
-                *current = updated;
+                at_instruction(assign_array_path(current, path, &indices, replacement), pc)?;
             }
 
             InstructionKind::ArrayCheck { slot, path } => {
@@ -2520,7 +2515,7 @@ fn array_index(index: i64, length: usize) -> VmResult<usize> {
         .filter(|i| *i < length)
         .ok_or(VmErrorKind::ArrayIndexOutOfBounds { index, length })
 }
-fn array_child(current: &Value, access: &ArrayAccess, index: i64) -> VmResult<(usize, Value)> {
+fn checked_array_slot(current: &Value, access: &ArrayAccess, index: i64) -> VmResult<usize> {
     let expected = match access.length {
         Some(length) => Type::Array {
             element: Box::new(access.element.clone()),
@@ -2537,15 +2532,9 @@ fn array_child(current: &Value, access: &ArrayAccess, index: i64) -> VmResult<(u
         });
     }
     match current {
-        Value::Array { values, .. } => {
-            let i = array_index(index, values.len())?;
-            Ok((i, values[i].clone()))
-        }
-        Value::DynamicArray { storage, .. } => {
-            let i = array_index(index, storage.len())?;
-            Ok((i, storage.get(i).map_err(array_error)?))
-        }
-        _ => unreachable!(),
+        Value::Array { values, .. } => array_index(index, values.len()),
+        Value::DynamicArray { storage, .. } => array_index(index, storage.len()),
+        _ => Err(VmErrorKind::InvalidArrayOwnership),
     }
 }
 fn assign_array_path(
@@ -2560,37 +2549,53 @@ fn assign_array_path(
     let Some((&index, remaining)) = indices.split_first() else {
         return Err(VmErrorKind::StackUnderflow);
     };
-    let (i, mut child) = array_child(current, access, index)?;
-    if rest.is_empty() {
-        if replacement.ty() != access.element {
-            return Err(VmErrorKind::TypeMismatch {
-                expected: access.element.clone(),
-                actual: replacement.ty(),
-            });
-        }
-        child = replacement;
-    } else {
-        assign_array_path(&mut child, rest, remaining, replacement)?;
+    let i = checked_array_slot(current, access, index)?;
+    if rest.is_empty() && replacement.ty() != access.element {
+        return Err(VmErrorKind::TypeMismatch {
+            expected: access.element.clone(),
+            actual: replacement.ty(),
+        });
     }
     match current {
         Value::Array { values, .. } => {
-            std::rc::Rc::make_mut(values)[i] = child;
-            Ok(())
+            let item = &mut std::rc::Rc::make_mut(values)[i];
+            if rest.is_empty() {
+                *item = replacement;
+                Ok(())
+            } else {
+                assign_array_path(item, rest, remaining, replacement)
+            }
         }
-        Value::DynamicArray { storage, .. } => storage.set(i, child).map_err(array_error),
-        _ => unreachable!(),
+        Value::DynamicArray { storage, .. } => {
+            let item = if rest.is_empty() {
+                replacement
+            } else {
+                let mut child = storage.get(i).map_err(array_error)?;
+                assign_array_path(&mut child, rest, remaining, replacement)?;
+                child
+            };
+            storage.set(i, item).map_err(array_error)
+        }
+        _ => Err(VmErrorKind::InvalidArrayOwnership),
     }
 }
 fn check_array_path(current: &Value, path: &[ArrayAccess], indices: &[Value]) -> VmResult<()> {
     let mut current = current.clone();
-    for (access, index) in path.iter().zip(indices) {
+    for (n, (access, index)) in path.iter().zip(indices).enumerate() {
         let Value::Integer(index, IntegerType::I64) = index else {
             return Err(VmErrorKind::TypeMismatch {
                 expected: Type::Integer(IntegerType::I64),
                 actual: index.ty(),
             });
         };
-        current = array_child(&current, access, *index as i64)?.1;
+        let i = checked_array_slot(&current, access, *index as i64)?;
+        if n + 1 < path.len() {
+            current = match current {
+                Value::Array { values, .. } => values[i].clone(),
+                Value::DynamicArray { storage, .. } => storage.get(i).map_err(array_error)?,
+                _ => return Err(VmErrorKind::InvalidArrayOwnership),
+            };
+        }
     }
     Ok(())
 }

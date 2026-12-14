@@ -97,6 +97,11 @@ pub fn files(pass: Pass) -> [&'static str; 3] {
             "program.simplified.ssa-map.txt",
             "program.sccp.json",
         ],
+        Pass::Licm => [
+            "program.hoisted.ssa.txt",
+            "program.hoisted.ssa-map.txt",
+            "program.licm.json",
+        ],
         Pass::CopyElim => [
             "program.coalesced.ssa.txt",
             "program.coalesced.ssa-map.txt",

@@ -1,0 +1,20 @@
+import "std:time" as time;
+import "./pixels.ceru" as pixels;
+
+fn main() -> void {
+    // 39 full 0..255 ramps followed by 0..15.
+    expected: u64 = 4279383040u64 * 10000u64 + 39u64 * 32640u64 + 120u64;
+    for (mut i: i64 = 0; i < 3; i = i + 1) {
+        if pixels::scanline(10000, 1193046u32) != expected { print("warmup mismatch"); return; }
+    }
+    mut samples: [u64; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (mut i: i64 = 0; i < 10; i = i + 1) {
+        start: = time::monotonic_ns();
+        value: = pixels::scanline(10000, 1193046u32);
+        elapsed: = time::monotonic_ns() - start;
+        if value != expected { print("result mismatch"); return; }
+        if elapsed == 0u64 { print("too fast to measure"); return; }
+        samples[i] = elapsed;
+    }
+    print(samples);
+}

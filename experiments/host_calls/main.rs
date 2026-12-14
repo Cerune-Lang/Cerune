@@ -23,7 +23,15 @@ fn main() {
     let resolve = |name: &str| {
         let name = &find(name).name;
         let mut functions = vec![embedding::resolve_function(program.clone(), name).unwrap()];
-        for route in [Hir, Mir, Ssa, SsaConstFoldV1, SsaCopyElimV1, SsaSccpV1] {
+        for route in [
+            Hir,
+            Mir,
+            Ssa,
+            SsaConstFoldV1,
+            SsaCopyElimV1,
+            SsaSccpV1,
+            SsaLicmV1,
+        ] {
             functions.push(embedding::resolve_ir_function(hir.clone(), name, route).unwrap());
         }
         functions

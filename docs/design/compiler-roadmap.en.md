@@ -19,12 +19,12 @@ Source → HIR ┬→ run / run-ir
 
 ## Proposed order for optimization
 
-The [CLI](../../src/ssa_cli.rs) accepts one of three passes at a time. Choose [local constant folding](ssa-constant-folding.en.md), [copy elimination](ssa-copy-elimination.en.md) or [Conditional constant propagation and branch simplification](ssa-sccp.en.md). Plain SSA remains the default with `--ssa`. HIR, VM and C, LLVM, QBE and WAT emission keep their existing paths.
+The [CLI](../../src/ssa_cli.rs) accepts one of four passes at a time. Choose [local constant folding](ssa-constant-folding.en.md), [copy elimination](ssa-copy-elimination.en.md), [conditional constant propagation and branch simplification](ssa-sccp.en.md) or [Loop-invariant code motion](ssa-licm.en.md). Plain SSA remains the default with `--ssa`. HIR, VM and C, LLVM, QBE and WAT emission keep their existing paths.
 
 | Order | Work | Checks before adoption |
 | --- | --- | --- |
 | 1. Compilation (#268) | Measure entries copied, time and peak memory in name lookup, HIR construction, SSA construction and validation. | Compare `check` and generation results, shadowed names and diagnostic locations on the inputs below and real apps. |
-| 2. Executors (#133 and #469) | Time formatting, array updates, UTF-8 validation and writes individually in [Waves](waves-measurements.en.md). | Compare the same 140 commands in HIR, MIR, SSA and the VM. Check command bytes, requested and accepted counts, stops and releases. |
+| 2. Executors (#133 and #469) | [Fixed array updates](../../experiments/timing/README.en.md) measured. Time formatting, dynamic array updates, UTF-8 validation and writes individually in [Waves](waves-measurements.en.md). | Compare the same 140 commands in HIR, MIR, SSA and the VM. Check command bytes, requested and accepted counts, stops and releases. |
 | 3. SSA (#60 and #94) | Propagate agreed values at joins and keep the outcome of resolved branches in the trace. | Retain original instructions, reasons and resulting references per pass. Test joins, first and subsequent loop iterations, short circuits and unreachable failures. |
 | 4. Unused computations (#131) | Drop unused integer and boolean constants, scalar copies and join arguments. Check for traps, external effects, allocation, release and budget consumption before extending this list. | Compare the counterexample below and generated cases before and after each pass against independent expectations. Trace deleted instructions back to source. |
 | 5. Loops and Native | Measure repeated expressions, index checks, loop invariants, temporary storage and register use in LIR. | Compare zero iterations, extrema, early stops, call depth, array aliases and rounding. Assess inlining and SIMD individually. |

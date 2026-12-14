@@ -1,0 +1,9 @@
+// Keep the red and green channels of a palette entry. Vary blue with each pixel.
+pub fn scanline(width: i64, color: u32) -> u64 {
+    mut checksum: u64 = 0;
+    for (mut x: i64 = 0; x < width; x = x + 1) {
+        pixel: u32 = (color & 16776960u32) | 4278190080u32 | (u32(x) & 255u32);
+        checksum = checksum + u64(pixel);
+    }
+    return checksum;
+}

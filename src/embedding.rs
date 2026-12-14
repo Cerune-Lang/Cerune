@@ -27,6 +27,7 @@ pub enum IrRoute {
     SsaConstFoldV1,
     SsaCopyElimV1,
     SsaSccpV1,
+    SsaLicmV1,
 }
 
 #[derive(Debug, Clone)]
@@ -173,17 +174,22 @@ pub fn resolve_ir_function(
     let program = match route {
         IrRoute::Hir => Prepared::Hir(program),
         IrRoute::Mir => Prepared::Mir(Arc::new(mir::lower(&program).map_err(lowering)?)),
-        IrRoute::Ssa | IrRoute::SsaConstFoldV1 | IrRoute::SsaCopyElimV1 | IrRoute::SsaSccpV1 => {
+        route => {
             let mir = mir::lower(&program).map_err(lowering)?;
-            let mut code = ssa::construct(&mir).map_err(lowering)?;
-            if route == IrRoute::SsaConstFoldV1 {
-                code = ssa::fold::fold(&code).map_err(lowering)?.program;
-            } else if route == IrRoute::SsaCopyElimV1 {
-                code = ssa::copy::eliminate(&code).map_err(lowering)?.program;
-            } else if route == IrRoute::SsaSccpV1 {
-                code = ssa::sccp::simplify(&code).map_err(lowering)?.program;
-            }
-            Prepared::Ssa(Arc::new(code))
+            let code = ssa::construct(&mir).map_err(lowering)?;
+            let pass = match route {
+                IrRoute::Ssa => None,
+                IrRoute::SsaConstFoldV1 => Some(ssa::Pass::ConstFold),
+                IrRoute::SsaCopyElimV1 => Some(ssa::Pass::CopyElim),
+                IrRoute::SsaSccpV1 => Some(ssa::Pass::Sccp),
+                IrRoute::SsaLicmV1 => Some(ssa::Pass::Licm),
+                IrRoute::Hir | IrRoute::Mir => unreachable!("handled above"),
+            };
+            let selected = match pass {
+                Some(p) => p.apply(&code).map_err(lowering)?.into_program(),
+                None => code,
+            };
+            Prepared::Ssa(Arc::new(selected))
         }
     };
     Ok(ResolvedFunction {
@@ -343,7 +349,15 @@ mod tests {
         let expected = failure.runtime_failure().unwrap();
         assert_eq!(expected.code.name(), "array-index-out-of-bounds");
         assert_eq!(failure.output(), "called\n");
-        for route in [Hir, Mir, Ssa, SsaConstFoldV1, SsaCopyElimV1, SsaSccpV1] {
+        for route in [
+            Hir,
+            Mir,
+            Ssa,
+            SsaConstFoldV1,
+            SsaCopyElimV1,
+            SsaSccpV1,
+            SsaLicmV1,
+        ] {
             let resolve = |name| resolve_ir_function(hir.clone(), name, route);
             let entry = resolve("entry").unwrap();
             let bad = invoke_function(&entry, &args(-1.0, 0.0)).unwrap_err();
@@ -354,7 +368,7 @@ mod tests {
                 (Hir, FunctionInvocationError::Hir(_))
                     | (Mir, FunctionInvocationError::Mir(_))
                     | (
-                        Ssa | SsaConstFoldV1 | SsaCopyElimV1 | SsaSccpV1,
+                        Ssa | SsaConstFoldV1 | SsaCopyElimV1 | SsaSccpV1 | SsaLicmV1,
                         FunctionInvocationError::Ssa(_)
                     )
             ));
