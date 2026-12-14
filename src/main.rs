@@ -3,6 +3,7 @@ mod compute_cli;
 mod db_cli;
 mod file_cli;
 mod format_cli;
+mod image_cli;
 mod installation;
 mod native_build;
 mod native_release;
@@ -104,6 +105,15 @@ fn run() -> Result<(), String> {
         return project_cli::run(args);
     };
     let (compiler_args, user_args) = program_arguments::split(&command, args)?;
+    if command == "run-image" {
+        return image_cli::run(compiler_args);
+    }
+    if command == "build"
+        && project_build.is_none()
+        && matches!(compiler_args.first().map(String::as_str), Some("ir" | "vm"))
+    {
+        return image_cli::build(compiler_args);
+    }
     let (compiler_args, trace_config) =
         if matches!(command.as_str(), "run" | "run-ir" | "run-mir" | "run-vm") {
             trace_cli::parse(compiler_args)?
@@ -1033,6 +1043,8 @@ fn print_help() {
            cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]\n\
            cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
          Build and format:\n\
+           cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>]\n\
+           cerune run-image (ir|vm) <file> [--diagnostic-format runtime-v1] [--trace <new-file>]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\

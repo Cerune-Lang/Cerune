@@ -1,3 +1,5 @@
+#[path = "main_entry/images.rs"]
+mod images;
 use cerune_lang::{
     RunError,
     bytecode::{InstructionKind, InstructionOrigin},

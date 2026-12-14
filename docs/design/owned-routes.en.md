@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-**[Native build](native-build.en.md) and [Native release](native-release.en.md) are implemented. IR/VM build/release, loading distributed Images, and the Lean backend remain unimplemented.**
+[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small numeric and boolean programs as IR or VM instructions. IR and VM distribution and Lean output remain future work.
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -25,7 +25,7 @@ The following records responsibilities and the implementation status of each ope
 | `run --via` | Unimplemented proposal: additional backend plus external tools. Distinguish missing tools, generation/build/launch failures, timeout, and language stops |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build` / `release` | Unimplemented; define Image/distribution contracts separately |
+| IR/VM `build` and `run-image` | Available for single-file scalar programs. Distribution with `release` is planned. |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -40,13 +40,13 @@ flowchart LR
     IR --> OIR["emit-ir"]
     subgraph Owned["Cerune-owned routes"]
         IR --> R["IR Executor<br/>run / run-ir"]
-        IR -.-> IB["build ir → IR Image"]
-        IB -.-> IL["verify / load → IR Executor"]
+        IR --> IB["build ir → IR Image"]
+        IB --> IL["verify / load → IR Executor"]
         IB -.-> IP["release ir → distribution"]
         IR --> BC["Bytecode"]
         BC --> VM["VM<br/>run-vm"]
-        BC -.-> VB["build vm → Bytecode Image"]
-        VB -.-> VL["verify / load → VM"]
+        BC --> VB["build vm → Bytecode Image"]
+        VB --> VL["verify / load → VM"]
         VB -.-> VP["release vm → distribution"]
         IR --> MIR["Non-SSA MIR"]
         MIR --> RMIR["MIR Executor<br/>run-mir"]
@@ -77,13 +77,12 @@ Assembly display and Object generation share the typed NativeProgram; neither As
 | Operation | Contract |
 | --- | --- |
 | `emit-*` | Explicitly expose a representation at one stage for observation or downstream processing; it need not be a completed artifact |
-| Planned `build ir` / `build vm` | Construct a loadable Image with format/semantics versions, entry point, required definitions, resource contract, and origins |
+| `build ir` / `build vm` | Save format and semantics versions, entry point, instructions, limits, locations and source in a new JSON file |
 | `build native` | Explicit target/Clang produce an executable with generation/link records. [Contract](native-build.en.md) |
 | `release native` | Save a successful build, direct runtime requirements, SHA-256 and usage guides; require system libraries from the target environment |
 | Planned IR/VM `release` | Package each Image with runtime and compatibility conditions |
 
-Generation code may be shared. Simply renaming textual `.ceir` / `.cebc` output or an object is not build.
-Current observation text is not promised as a stable input format. Image extensions, containers, and compatibility versioning remain loader design decisions.
+Use the `.ceir` and `.cebc` text from `emit-ir` and `emit-bytecode` to inspect the instructions. Pass the JSON file above to `run-image`.
 
 IR and VM artifacts need compatible runtimes. Bundling a runtime versus requiring one from the environment must be an explicit distribution choice.
 The initial Native completed artifact is an **executable**, linked by the explicit Clang driver and requiring the target system runtime. Library artifacts, alternate linkers, and a custom linker are outside this change.
@@ -100,9 +99,52 @@ The running OS must not silently determine the target or output behavior. Missin
 Development tests invoking external tools do not expand the user-facing CLI contract.
 Retain known expectations, IR/VM comparisons, and Native execution tests on supported targets. An unexecuted route is not a successful test.
 
-## Saving and reloading a small IR program (#81)
+## Save a program and run it later (#81)
 
-The test writes compiler-produced IR to a JSON file, loads its statements and expressions, and runs them with the existing IR executor. The entry is a sequence of top-level statements. The experiment encodes i64 and bool values, variable declarations, reads and assignments, i64 addition, print statements, `if` statements, and calls to functions that return a scalar.
+The [sum example](../../experiments/images/triangular.ceru) prints 0 for an empty loop and 55 for the sum from 1 to 10. Use a development build and fresh output paths.
+
+```sh
+cerune build ir experiments/images/triangular.ceru --include-sources -o sum.ir.json
+cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json
+cerune run-image ir sum.ir.json --trace ir.jsonl
+cerune run-image vm sum.vm.json --trace vm.jsonl
+```
+
+```text
+triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressions → IR executor
+                            └→ bytecode → sum.vm.json → check jumps and stack → VM
+```
+
+`build` stops after writing the instructions. `run-image` executes the saved instructions even if the source has moved. Compare the two traces to check call order and locations. **Both files contain the full source text.** Specify `--include-sources` to include it for diagnostics. Run only images whose origin and contents you trust. Type checks cannot establish authorship or guarantee termination.
+
+### Supported programs
+
+| Item | Development build |
+| --- | --- |
+| Entry | One file with top-level statements or a parameterless `fn main() -> void`. Rust callers can also load a file containing only functions. |
+| Values | `i64`, `bool` and `f64` literals and variables, numeric addition, `i64` comparison with `<` |
+| Statements | Declarations, reassignment, `print`, `if`, `while`, calls and `return`. Functions return one of the values above or `void`. |
+| Limits | 16 KiB of JSON, NodeId and BindingId from 0 to 63, call depth from 1 to 128. Each image records its file name, source and resource limits. |
+| Future work | Imports, strings, arrays, aggregates and external operations. Add operations as their retain and release rules become verifiable. |
+
+### Use the same files from Rust
+
+In `cerune_lang::ir::image`, `save_ir` and `save_vm` take the HIR, source and call depth and return JSON bytes. `load_ir` and `load_vm` accept a `Read` implementation and return a checked program. The [CLI and API tests](../../tests/main_entry/images.rs) compare bytes and load each other's output.
+
+```rust
+let file = std::fs::File::open("sum.vm.json").unwrap();
+let image = cerune_lang::ir::image::load_vm(file).unwrap();
+let output = cerune_lang::vm::run_with_call_limit(image.program(), image.call_depth_limit()).unwrap();
+assert_eq!(output, "0\n55\n");
+```
+
+Use `sources()` to resolve a failure location. Use `SourceMap::with_anonymous` for the standalone CLI's source ID 0, or `add` on an empty `SourceMap` for ID 1. Loading preserves the chosen ID.
+
+### VM format 1 and IR format 6
+
+The [VM verifier](../../src/ir/image/machine/verify.rs) starts at instruction zero and follows both successors of each conditional. At a join it checks the number and types of operands, then keeps only slots initialized on every incoming path. When a loop removes a slot from that set, the verifier revisits its successors. Invalid jumps, type errors and uninitialized reads fail before the first `print`.
+
+The [IR reader](../../src/ir/image.rs) also accepts earlier experimental formats 1 through 5. Format 6 adds `f64`, `while`, `void` functions and source ID 0. Both routes use semantics version 1. The following programs illustrate earlier formats.
 
 | Source calculation | Expected before and after loading |
 | --- | --- |
@@ -112,7 +154,7 @@ The test writes compiler-produced IR to a JSON file, loads its statements and ex
 | Call `fn next(value: i64) -> i64 { return value + 1; }` from `print(next(41));` | Print `42`. Keep source locations for the definition, parameter, call and returned expression. |
 | Print `7`, then evaluate `9223372036854775807 + 1` | Keep `7\n` on stdout. Match `integer-overflow` and the addition's NodeId and Span. Resolve the saved source to line 3, column 7 of `sum.ceru`. |
 
-The reader checks format and semantics versions, entry kind, typed operations, unique NodeIds, SourceId, and UTF-8 byte ranges in the embedded source. The experiment accepts at most 16 KiB and NodeIds 0 through 63. It restores and checks the string and array budgets and the call depth limit. It uses the source text to locate diagnostics. Changing only the embedded text to `10 + 1` still gives `42` when the saved IR executes `40 + 2`. [Implementation and rejection tests](../../src/ir/image_tests.rs)
+The reader checks format and semantics versions, entry kind, typed operations, unique NodeIds, SourceId, and UTF-8 byte ranges in the embedded source. The experiment accepts at most 16 KiB and NodeIds 0 through 63. It restores and checks the string and array budgets and the call depth limit. It uses the source text to locate diagnostics. Changing only the embedded text to `10 + 1` still gives `42` when the saved IR executes `40 + 2`. [Implementation and rejection tests](../../src/ir/image/tests.rs)
 
 The reader checks the initializer's type before registering the declaration's BindingId (0 through 63), name and type. At each read, it looks up the ID and checks the recorded name and type. For example, the reader rejects a bool variable used as the left operand of i64 addition. Tests also cover self-references, forward references and duplicate IDs.
 
@@ -124,9 +166,9 @@ When the sample prints `7` and calls `next(9223372036854775807)`, both execution
 
 Format 5 records the condition and both arms of an `if`. The reader checks that the condition has type `bool`, that each referenced variable is in scope, and that every path through a value-returning function reaches a `return`. When only one arm returns, the reader also checks the statements after the `if`.
 
-For example, one arm prints `1` and returns `n + 1`, and the other prints `2` and returns `1 + n`. With the largest `i64` as `n`, both the original and reloaded IR print the selected number and stop at the addition in that arm. [Branch tests](../../src/ir/image_tests/branches.rs)
+For example, one arm prints `1` and returns `n + 1`, and the other prints `2` and returns `1 + n`. With the largest `i64` as `n`, both the original and reloaded IR print the selected number and stop at the addition in that arm. [Branch tests](../../src/ir/image/tests/branches.rs)
 
-Run `cargo test --lib ir::image_tests` to reproduce the comparison. The distribution format and CLI also need rules for loops, void and aggregate functions, ownership operations, and multiple sources. A VM image additionally needs validated jump destinations and matching stack types on incoming paths.
+Use `cargo test --lib ir::image::` for migration, round trips and malformed files. Run `cargo test --test main_entry images::` for CLI results and traces.
 
 ## Image validation and observability
 
@@ -152,8 +194,8 @@ Emitters depend on shared contracts; the CLI composes available routes. Do not p
 
 1. Record responsibilities and open questions here; begin Lean with a separate verification experiment.
 2. Native build is implemented. Initial Native release is also implemented separately, verifying contents, direct runtime requirements and preserved origins.
-3. Design and implement IR/Bytecode Image formats, verifiers, and loaders.
-4. Implement IR/VM build and compare saved/reloaded execution. Specify release after artifacts stabilize, also clarifying its relationship to optimization selection and observation design. Implemented optimization passes do not gate build.
+3. Save IR format 6 and VM format 1 and compare output, stops and call records across the CLI and Rust API.
+4. Extend validation to multiple sources and ownership operations, then decide on compatibility and runtime packaging.
 5. Separate optional emitters at boundaries justified by actual use.
 
 The [roadmap](language-roadmap.en.md) tracks overall priorities. Native build need not wait for optimization, recursion, new I/O, a standard library, or IR/VM Image loaders. Start with current examples, updating runtime dependencies and manifests as I/O is added.
@@ -163,5 +205,4 @@ Dynamic arrays are supported by current compiled routes. Classification changes 
 
 ## Open decisions
 
-Native build now specifies an executable, explicit Clang, and target system runtime requirements. Native release uses a directory requiring target system runtimes. Broader portability, bundled dependencies and IR/VM Image formats, compatibility and CLI remain separate decisions.
-Names such as `build ir` describe planned operations, not existing commands.
+Native uses Clang to link an executable against the target system runtime. Open questions include bundling dependencies, how long to support each IR and VM format, and how to migrate saved programs.
