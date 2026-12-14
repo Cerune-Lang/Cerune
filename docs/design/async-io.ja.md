@@ -46,6 +46,20 @@
 - 結果を受け取るまでは、同じ番号で繰り返し `wait` しても同じ状態が返ります。その間、次の同種の要求は `Busy` です。TCP 接続も使用中のままです。
 - `process.wait` と `tcp.wait` の記録から開始時の番号と式をたどれます。実際の転送量は `take` に記録されます。TCP の記録には `--trace-tcp` を指定します。
 
+## 生成時に呼出し位置を確かめる
+
+[非同期 TCP の例](../../examples/network/async_echo.ceru)を C に変換すると、10 行目の `jobs::wait(ticket.id)` で止まります。応答を待つときに必要な処理を生成できるかどうかは、通信を始める前に確認できます。
+
+```sh
+cerune emit-c examples/network/async_echo.ceru --target x86_64-unknown-linux-gnu
+```
+
+```text
+async_echo.ceru:10:9 → jobs::wait(ticket.id) → std:net::tcp::task → task.tcp.wait
+```
+
+C・LLVM・QBE・WAT・Native の診断は、標準モジュールの中にある処理から呼出し元をたどります。型だけを使う場合も import した関数が生成対象に残るので、呼出し元が見つからないときは標準モジュールの位置を示します。`build native` はこの検査をランタイムの読込みより先に行います。非同期処理を含むアプリは HIR・MIR・SSA・VM で実行できます。
+
 ## 実行と記録
 
 HIR・MIR・SSA・VM が同じ実行処理を呼びます。子プロセスの OS 接続は Windows と Linux で利用できます。生成 C・LLVM・QBE・WAT・Native では非同期操作を含むプログラムを生成時に診断します。

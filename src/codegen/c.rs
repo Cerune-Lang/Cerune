@@ -64,6 +64,7 @@ fn configured(
     limit: Option<std::num::NonZeroU32>,
     trace: bool,
 ) -> Result<String, Diagnostic> {
+    crate::codegen::support::reject_tasks_and_ffi(program, "C")?;
     if target.is_none()
         && let Some((operation, span)) = crate::codegen::support::first_tcp(program)
     {
@@ -88,7 +89,6 @@ fn configured(
             span,
         ));
     }
-    crate::codegen::support::reject_tasks_and_ffi(program, "C")?;
     let mut module = lower::lower_with_call_limit(program, limit);
     module.process_target = target;
     Ok(emit::emit_with_trace(&module, trace))

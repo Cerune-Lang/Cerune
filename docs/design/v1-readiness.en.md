@@ -66,7 +66,7 @@ Required covers behavior proposed for a compatibility promise. Targets need evid
 
 On v0.11.0 the [TCP](../../examples/network/async_echo.ceru), [subprocess](../../examples/process_execution/async_registered.ceru), [static C](../../examples/ffi/hypot.ceru) and [dynamic call](../../examples/ffi/dynamic.ceru) examples all passed `check`. Running `emit-c`, `emit-llvm`, `emit-qbe`, `emit-wat` and `emit-asm` on each reported the unsupported operation and location in all 20 cases. All except WAT targeted `x86_64-pc-windows-msvc`.
 
-For example, the TCP diagnostic points to `std:net::tcp::task:5:12`. Showing the caller in user code and the selected route during distribution planning would help developers choose how to run the program earlier.
+In v0.11.0 the TCP diagnostic pointed to `std:net::tcp::task:5:12`. The development build points to `jobs::wait` on [line 10 of the same example](async-io.en.md). The [generation checks](../../tests/modules/executor_sites.rs) also locate calls to static C functions and `std:ffi`. Showing a distribution plan still reads only the manifests.
 
 ## Evidence for a release decision
 
