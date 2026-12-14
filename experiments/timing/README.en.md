@@ -31,3 +31,27 @@ Windows x64, Ryzen 9 5950X, development build from `cargo build --release --lock
 | VM | 625.42 | 643.51 | 657.43 |
 
 For a reproducible check, run the [short example](../../examples/time/elapsed.ceru) with `--clock-samples-ns 0,19`. Use live readings for performance comparisons.
+
+## Updating a two-dimensional array
+
+In the commands above, replace `measure.ceru` with [array_stores.ceru](array_stores.ceru). Save a copy of an 8 × 16 array, update the original 10,000 times, then check the difference between the last value written (9999) and the saved value (0).
+
+```text
+cells[1][0] = 7
+   ├ row shared with a saved value → detach this row before writing
+   └ row owned by one array        → write in place
+```
+
+MIR, SSA and VM used to hold a temporary reference during each store, forcing a copy. They now access the array through its local slot. HIR already updated its binding directly.
+
+Windows x64, Ryzen 9 5950X, `cargo build --locked --release --bin cerune`. Run five sets per version, alternating which version starts first. The first two columns show median set means before (`868ee4ec`) and after the change. The last two show median wall time from process launch through exit for [Waves](../../examples/gallery/waves.ceru) given `Q` and LF.
+
+| Route | Before ns/iteration | After ns/iteration | Waves before ms | Waves after ms |
+| --- | ---: | ---: | ---: | ---: |
+| HIR | 2686.16 | 2546.04 | 3945.35 | 3783.67 |
+| MIR | 1721.83 | 1160.72 | 2028.90 | 2019.87 |
+| SSA | 2086.00 | 1432.76 | 2618.88 | 2612.22 |
+| SSA + `ssa-const-fold-v1` | 2104.90 | 1446.29 | 2712.29 | 2680.88 |
+| VM | 1990.06 | 1358.76 | 1290.71 | 1285.34 |
+
+MIR, SSA and VM took about 31–33% less time on the array workload. All 50 Waves runs produced the [same 97,405 bytes](../../docs/design/waves-measurements.en.md). The frame also includes dynamic array writes and number formatting. The array result alone cannot predict the improvement for a whole frame.

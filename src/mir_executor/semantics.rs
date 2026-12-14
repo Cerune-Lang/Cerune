@@ -125,6 +125,7 @@ impl Trace {
 }
 pub(crate) trait Frame<R: Copy> {
     fn get(&self, id: R) -> Result<Value>;
+    fn store_root(&mut self, id: R) -> Result<&mut Value>;
     fn set(&mut self, id: R, value: Value) -> Result<()>;
     fn ty(&self, id: R) -> Result<&ir::Type>;
     fn arguments(&self, args: &[R]) -> Result<Vec<Value>> {
@@ -175,9 +176,8 @@ pub(crate) fn instruction<'a, R: Copy>(
                         .map_err(|_| Fault::invalid("invalid checked index"))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            let mut destination = frame.get(*root)?;
-            set_path(&mut destination, &indices, frame.get(*value)?)?;
-            frame.set(*root, destination)?;
+            let replacement = frame.get(*value)?;
+            frame.store_root(*root)?.store_at(&indices, replacement)?;
         }
         I::FileWriteNew {
             name,
@@ -820,28 +820,6 @@ fn array_get(v: Value, index: usize) -> Result<Value> {
             .ok_or_else(|| Fault::invalid("invalid checked index")),
         Value::DynamicArray { storage, .. } => Ok(storage.get(index)?),
         _ => Err(Fault::invalid("expected array")),
-    }
-}
-fn set_path(v: &mut Value, path: &[usize], replacement: Value) -> Result<()> {
-    let Some((&index, rest)) = path.split_first() else {
-        *v = replacement;
-        return Ok(());
-    };
-    match v {
-        Value::Array { values, .. } => set_path(
-            std::rc::Rc::make_mut(values)
-                .get_mut(index)
-                .ok_or_else(|| Fault::invalid("invalid checked index"))?,
-            rest,
-            replacement,
-        ),
-        Value::DynamicArray { storage, .. } => {
-            let mut item = storage.get(index)?;
-            set_path(&mut item, rest, replacement)?;
-            storage.set(index, item)?;
-            Ok(())
-        }
-        _ => Err(Fault::invalid("invalid array path")),
     }
 }
 

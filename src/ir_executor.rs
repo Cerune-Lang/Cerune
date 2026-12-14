@@ -1265,27 +1265,6 @@ fn at_path(current: &Value, path: &[usize]) -> Result<Value> {
     }
     Ok(current)
 }
-fn set_path(current: &mut Value, path: &[usize], replacement: Value) -> Result<()> {
-    let Some((&index, rest)) = path.split_first() else {
-        *current = replacement;
-        return Ok(());
-    };
-    match current {
-        Value::Array { values, .. } => set_path(
-            std::rc::Rc::make_mut(values)
-                .get_mut(index)
-                .ok_or_else(|| Fault::invalid("invalid checked index"))?,
-            rest,
-            replacement,
-        ),
-        Value::DynamicArray { storage, .. } => {
-            let mut value = storage.get(index).map_err(array_error)?;
-            set_path(&mut value, rest, replacement)?;
-            storage.set(index, value).map_err(array_error)
-        }
-        _ => Err(Fault::invalid("invalid array path")),
-    }
-}
 
 /// 起動対象を登録した接続と転送領域上限を明示して実行します。暗黙のOS接続は行いません。
 pub fn run_with_processes<B: process::Backend>(
