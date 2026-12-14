@@ -1,0 +1,13 @@
+import "std:test" as test;
+import "std:result" as result;
+
+fn check_midpoint(left: f64, right: f64) -> result::Result<f64, test::Failure> {
+    valid: bool = test::check(left <= right)?;
+    midpoint: f64 = test::near((left + right) / 2.0, 0.3f64, 0.000001, 0.0)?;
+    return test::different(midpoint, left);
+}
+
+print(check_midpoint(0.2, 0.4));
+print(check_midpoint(0.4, 0.2));
+print(check_midpoint(0.2, 0.6));
+print(test::equal("青", "青"));

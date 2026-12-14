@@ -1,0 +1,59 @@
+import "std:result" as result;
+
+// A successful check returns the observed value for use by the next check.
+pub enum Failure { Condition, ExpectedEqual, ExpectedDifferent, InvalidTolerance, NonFinite, OutsideTolerance }
+
+pub fn check(condition: bool) -> result::Result<bool, Failure> {
+    if condition {
+        return result::Result::<bool, Failure>::Ok { value: condition };
+    }
+    return result::Result::<bool, Failure>::Err { error: Failure::Condition {} };
+}
+
+pub fn equal<T>(actual: T, expected: T) -> result::Result<T, Failure> {
+    if actual == expected {
+        return result::Result::<T, Failure>::Ok { value: actual };
+    }
+    return result::Result::<T, Failure>::Err { error: Failure::ExpectedEqual {} };
+}
+
+pub fn different<T>(actual: T, unexpected: T) -> result::Result<T, Failure> {
+    if actual != unexpected {
+        return result::Result::<T, Failure>::Ok { value: actual };
+    }
+    return result::Result::<T, Failure>::Err { error: Failure::ExpectedDifferent {} };
+}
+
+pub fn near<T: Float>(actual: T, expected: T, absolute: T, relative: T) -> result::Result<T, Failure> {
+    zero: T = convert<T>(0i64);
+    // For NaN and either infinity, subtracting a value from itself gives NaN.
+    if absolute < zero || relative < zero || absolute - absolute != zero || relative - relative != zero {
+        return result::Result::<T, Failure>::Err { error: Failure::InvalidTolerance {} };
+    }
+    if actual - actual != zero || expected - expected != zero {
+        return result::Result::<T, Failure>::Err { error: Failure::NonFinite {} };
+    }
+    mut delta: T = actual - expected;
+    if delta < zero { delta = -delta; }
+    if delta <= absolute {
+        return result::Result::<T, Failure>::Ok { value: actual };
+    }
+    mut a: T = actual;
+    mut b: T = expected;
+    if a < zero { a = -a; }
+    if b < zero { b = -b; }
+    mut scale: T = a;
+    if b > a { scale = b; }
+    // The absolute check already accepted two zeros. For opposite signs
+    // the subtraction can overflow, so divide the magnitudes first.
+    mut ratio: T = zero;
+    if (actual < zero) != (expected < zero) {
+        ratio = a / scale + b / scale;
+    } else {
+        ratio = delta / scale;
+    }
+    if ratio <= relative {
+        return result::Result::<T, Failure>::Ok { value: actual };
+    }
+    return result::Result::<T, Failure>::Err { error: Failure::OutsideTolerance {} };
+}
