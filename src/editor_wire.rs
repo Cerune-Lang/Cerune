@@ -1,4 +1,4 @@
-//! Read one LSP message at a time. Header and body limits apply before allocation.
+//! Read one LSP or DAP message at a time. Header and body limits apply before allocation.
 use serde_json::Value;
 use std::io::{self, BufRead, Read, Write};
 
@@ -14,7 +14,8 @@ pub(super) fn read(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
         if header.read_until(b'\n', &mut line)? == 0 && header.limit() == HEADER as u64 {
             return Ok(None);
         }
-        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid LSP header");
+        let invalid =
+            || io::Error::new(io::ErrorKind::InvalidData, "invalid editor message header");
         let field = line.strip_suffix(b"\r\n").ok_or_else(invalid)?;
         if field.is_empty() {
             break;

@@ -58,6 +58,7 @@ cerune doctor
 
 ```text
 cerune lsp
+cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
 cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -286,6 +287,29 @@ cerune run-vm examples/recursion/factorial.ceru --trace factorial-vm.jsonl
 終端行の `status` は記録の状態を示します。`complete` は停止を含めて取得したイベントをすべて保存した状態です。件数上限は `event-limit`、ファイル長の上限は `byte-limit`、イベント収集用のメモリ確保失敗は `allocation-failed` です。上限に達した場合は先頭から収まる行まで保存し、プログラムは通常どおり実行します。
 
 保存には未使用のファイル名を指定してください。既存ファイルや書込み失敗は標準エラーの `trace-v1` 診断で確認できます。プログラムの終了コードと停止診断は保持します。途中で書込みが失敗したファイルには不完全な行が残ることがあるため、読込み側は終端行まで確認してください。
+
+### 停止した箇所から実行をさかのぼる
+
+```sh
+cerune run examples/recursion/factorial.ceru --trace factorial.jsonl
+cerune debug-trace factorial.jsonl --event 6
+```
+
+6 件目は 3 回目の `factorial` 呼出しで選んだ分岐です。`taken` は `false` で、次の再帰呼出しに進みます。
+
+| `cerune-debug-trace-v1` の項目 | 読み方 |
+| --- | --- |
+| `event` | 指定した 1 始まりの番号の記録。番号を省くと最初の `stop`、停止記録がなければ末尾、0 件なら `null` |
+| `calls` | その時点の呼出しを内側から順に表示。呼出しと復帰の行には、その関数自身も含む |
+| `count`、`recording` | 読めた件数と終端行の状態。たとえばゼロ除算の停止まで記録できれば `complete` |
+
+Rust では `cerune_lang::runtime::trace::file::History::read` にファイルやバイト列を渡し、`at(6)` と `calls_at(6)` で同じ記録を調べられます。読込み上限は 16 MiB、65,536 件です。連番、位置の前後、呼出しと復帰の関数名、終端行を検査します。
+
+[Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/overview) を使う場合は、エディタから `cerune debug-trace factorial.jsonl --dap` を標準入出力で起動し、`attach` を選びます。設定完了後、最初の記録で止まります。
+
+- `events.jsonl` は 1 行に 1 件を表示する仮想文書です。行にブレークポイントを置き、`continue` と `reverseContinue` で行き来できます。`next`、`stepIn`、`stepBack` の単位は 1 件です。
+- スタックで呼出し元を選び、変数欄の `Recorded event` で `node`、`file`、`start`、`end` を調べます。原文と照合するときは実行時と同じ版のソースを使います。
+- 操作で動くのは記録の読取り位置だけです。実行時の変数値や式の評価には対応していません。
 
 ### 生成Cで同じ実行を記録する
 

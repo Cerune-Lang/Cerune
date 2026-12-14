@@ -58,6 +58,7 @@ cerune doctor
 
 ```text
 cerune lsp
+cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
 cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -286,6 +287,29 @@ Use these limits with `--trace <new-file>`. Each JSON Lines event carries `schem
 The end record describes the trace. Its `status` is `complete` when all captured events fit, including any recorded runtime stop. An event cap yields `event-limit`, a file size cap yields `byte-limit`, and an allocation failure during event capture yields `allocation-failed`. A capped file retains the prefix of whole events that fits. The program continues normally.
 
 Choose an unused filename. An existing destination or a write failure produces a `trace-v1` diagnostic on stderr. The CLI preserves the program's exit status and its execution diagnostic. A write failure can leave a partial line, so readers should check for the end record.
+
+### Work backwards from a stop
+
+```sh
+cerune run examples/recursion/factorial.ceru --trace factorial.jsonl
+cerune debug-trace factorial.jsonl --event 6
+```
+
+Event 6 is the branch in the third call to `factorial`. Its `taken` field is `false`, so the function makes another recursive call.
+
+| Field in `cerune-debug-trace-v1` | Meaning |
+| --- | --- |
+| `event` | The selected one-based event. The default is the first `stop`, the last event if there is no stop, or `null` for an empty recording. |
+| `calls` | Active calls, innermost first. Both the call and return rows include that function. |
+| `count`, `recording` | Number of recorded events and footer status. A trace ending in division by zero can be `complete`. |
+
+In Rust, pass a file or byte slice to `cerune_lang::runtime::trace::file::History::read` and inspect the same event with `at(6)` and `calls_at(6)`. The reader accepts up to 16 MiB and 65,536 events. It checks sequence numbers, ordered byte ranges, matching call and return names, and the end marker.
+
+For [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/overview) clients, launch `cerune debug-trace factorial.jsonl --dap` over standard input and output and select `attach`. The adapter stops at the first event after configuration.
+
+- The virtual document `events.jsonl` shows one event per line. Set a line breakpoint and navigate with `continue` and `reverseContinue`. Each `next`, `stepIn` or `stepBack` moves by one event.
+- Select a caller in the stack and inspect `node`, `file`, `start` and `end` in the `Recorded event` scope. Use the original revision of the source to interpret byte ranges.
+- Only the read position in the recording moves. Live variable access and expression evaluation are unavailable.
 
 ### Recording the same execution in generated C
 

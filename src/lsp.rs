@@ -1,6 +1,6 @@
 //! A local language server for the editor's current, possibly unsaved, documents.
 mod document;
-mod wire;
+use crate::editor_wire as wire;
 
 use cerune_lang::modules::LoadLimits;
 use document::Document;

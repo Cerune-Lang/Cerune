@@ -1,6 +1,8 @@
 mod call_depth_cli;
 mod compute_cli;
 mod db_cli;
+mod debug_trace;
+mod editor_wire;
 mod file_cli;
 mod format_cli;
 mod installation;
@@ -84,6 +86,9 @@ fn run() -> Result<(), String> {
     let command = command
         .into_string()
         .map_err(|_| "invalid Unicode in Cerune command")?;
+    if command == "debug-trace" {
+        return debug_trace::run(args);
+    }
     if command == "lsp" {
         if args.next().is_some() {
             return Err("usage: cerune lsp".into());
@@ -1023,6 +1028,7 @@ fn print_help() {
            cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]\n\
            cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]\n\
          Source and projects:\n\
+           cerune debug-trace <trace.jsonl> [--event <number> | --dap]\n\
            cerune lsp\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]\n\

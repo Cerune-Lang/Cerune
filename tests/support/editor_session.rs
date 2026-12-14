@@ -5,8 +5,11 @@ use std::{
 };
 
 fn pipe(input: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_cerune"))
-        .arg("lsp")
+    run_pipe(Command::new(env!("CARGO_BIN_EXE_cerune")).arg("lsp"), input)
+}
+
+fn run_pipe(command: &mut Command, input: &[u8]) -> Output {
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -23,7 +26,12 @@ fn session(messages: Vec<Value>) -> Vec<Value> {
         let payload = msg.to_string();
         write!(input,"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\nContent-Length: {}\r\n\r\n{}",payload.len(),payload).unwrap();
     }
-    let result = pipe(&input);
+    let reply = decode(pipe(&input));
+    assert!(reply.iter().all(|msg| msg["jsonrpc"] == "2.0"));
+    reply
+}
+
+fn decode(result: Output) -> Vec<Value> {
     assert!(
         result.status.success(),
         "{}",
@@ -41,7 +49,6 @@ fn session(messages: Vec<Value>) -> Vec<Value> {
             .unwrap();
         let (msg, next) = body.split_at(n);
         let json: Value = serde_json::from_str(msg).unwrap();
-        assert_eq!(json["jsonrpc"], "2.0");
         replies.push(json);
         text = next;
     }
@@ -145,4 +152,139 @@ fn bad_or_truncated_frames_stop_before_dispatch() {
         assert!(!result.status.success());
         assert!(result.stdout.is_empty());
     }
+}
+
+#[test]
+fn truncated_traces_keep_their_recording_status_and_stack() {
+    use cerune_lang::runtime::trace::file::{History, Status};
+    let call = r#"{"schema":"trace-v1","seq":1,"event":"call","function":"f","node":2,"file":0,"start":4,"end":7}"#;
+    let end = r#"{"schema":"trace-v1","event":"end","status":"event-limit"}"#;
+    let text = format!("{call}\n{end}\n");
+    let log = History::read(text.as_bytes()).unwrap();
+    assert_eq!(log.status(), Status::EventLimit);
+    assert_eq!(log.calls_at(1).next().unwrap().called_function(), Some("f"));
+    assert_eq!(log.calls_at(0).count(), 0);
+    assert!(log.at(2).is_none());
+    let wrong = call
+        .replace("\"seq\":1", "\"seq\":2")
+        .replace("\"call\"", "\"return\"")
+        .replace("\"f\"", "\"g\"");
+    for invalid in [
+        text.replace("event-limit", "complete"),
+        text.replace("trace-v1", "trace-v2"),
+        text.replace("\"start\":4", "\"start\":8"),
+        text.replace("\"seq\":1", "\"seq\":0"),
+        text.replace("\"call\"", "\"return\""),
+        format!("{call}\n{wrong}\n{end}"),
+        format!("{text}{end}"),
+        call.to_owned(),
+    ] {
+        assert!(History::read(invalid.as_bytes()).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn replay_inspects_a_prior_failure_without_reopening_the_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("read.ceru");
+    let trace = tmp.path().join("read.jsonl");
+    let original =
+        "fn dive(x:i64)->i64{if x==0{print(8);return 1/x;}return dive(x-1);}print(dive(3));";
+    std::fs::write(&src, original).unwrap();
+    let actual = Command::new(env!("CARGO_BIN_EXE_cerune"))
+        .arg("run")
+        .arg(&src)
+        .arg("--trace")
+        .arg(&trace)
+        .output()
+        .unwrap();
+    assert!(!actual.status.success());
+    assert_eq!(actual.stdout, b"8\n");
+    std::fs::write(&src, "print(99);").unwrap();
+    let before = std::fs::read(&trace).unwrap();
+    let inspect = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .arg("debug-trace")
+            .arg(&trace)
+            .args(options)
+            .output()
+            .unwrap()
+    };
+    let summary: Value = serde_json::from_slice(&inspect(&[]).stdout).unwrap();
+    assert_eq!(summary["recording"], "complete");
+    assert_eq!(summary["event"]["code"], "division-by-zero");
+    assert_eq!(summary["event"]["start"], original.find("1/x").unwrap());
+    assert_eq!(summary["calls"].as_array().unwrap().len(), 4);
+    let earlier: Value = serde_json::from_slice(&inspect(&["--event", "6"]).stdout).unwrap();
+    assert_eq!(earlier["event"]["taken"], false);
+    assert_eq!(earlier["calls"].as_array().unwrap().len(), 3);
+    assert!(!inspect(&["--event", "10"]).status.success());
+
+    let thread = json!({"threadId":1});
+    let mut input = Vec::new();
+    for (i, (cmd, args)) in [
+        (
+            "initialize",
+            json!({"adapterID":"cerune","linesStartAt1":false}),
+        ),
+        ("attach", json!({})),
+        ("configurationDone", json!({})),
+        (
+            "setBreakpoints",
+            json!({"source":{"sourceReference":1},"breakpoints":[{"line":5}]}),
+        ),
+        ("continue", thread.clone()),
+        ("continue", thread.clone()),
+        ("stackTrace", thread.clone()),
+        ("stepBack", thread.clone()),
+        ("reverseContinue", thread),
+        ("scopes", json!({"frameId":1})),
+        ("variables", json!({"variablesReference":6})),
+        ("evaluate", json!({"expression":"print(0);"})),
+        ("disconnect", json!({})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let msg = json!({"seq":i+1,"type":"request","command":cmd,"arguments":args}).to_string();
+        write!(input, "Content-Length: {}\r\n\r\n{msg}", msg.len()).unwrap();
+    }
+    let out = run_pipe(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .arg("debug-trace")
+            .arg(&trace)
+            .arg("--dap"),
+        &input,
+    );
+    let replies = decode(out);
+    for (i, msg) in replies.iter().enumerate() {
+        assert_eq!(msg["seq"], i + 1);
+    }
+    let stops: Vec<_> = replies
+        .iter()
+        .filter(|r| r["event"] == "stopped")
+        .map(|r| r["body"]["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        stops,
+        ["entry", "breakpoint", "exception", "step", "breakpoint"]
+    );
+    let response = |cmd: &str| replies.iter().find(|r| r["command"] == cmd).unwrap();
+    let frames = &response("stackTrace")["body"]["stackFrames"];
+    assert_eq!(frames[0]["name"], "dive");
+    assert_eq!(frames[0]["line"], 8);
+    assert_eq!(frames[0]["source"]["sourceReference"], 1);
+    assert_eq!(
+        response("scopes")["body"]["scopes"][0]["variablesReference"],
+        6
+    );
+    assert!(
+        response("variables")["body"]["variables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|var| var["name"] == "taken" && var["value"] == "false")
+    );
+    assert_eq!(response("evaluate")["success"], false);
+    assert_eq!(before, std::fs::read(&trace).unwrap());
 }
