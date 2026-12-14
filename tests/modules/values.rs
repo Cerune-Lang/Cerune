@@ -1,0 +1,198 @@
+use super::{Workspace, modules};
+
+const SAMPLE: &str = include_str!("../../examples/sample_window.ceru");
+const PATH: &str = include_str!("../../examples/path_record.ceru");
+const ROUTES: &[(&str, &[&str])] = &[
+    ("run", &[]),
+    ("run-vm", &[]),
+    ("run-mir", &[]),
+    ("run-mir", &["--ssa"]),
+    ("run-mir", &["--ssa", "--pass", "ssa-const-fold-v1"]),
+];
+
+fn check(source: &str, expected: &str, args: &[&str]) {
+    let w = Workspace::new();
+    let entry = w.put("value.ceru", source);
+    for &(command, flags) in ROUTES {
+        let out = w.cli(command, &entry, &[flags, args].concat());
+        assert!(
+            out.status.success(),
+            "{command} {flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, expected.as_bytes(), "{command} {flags:?}");
+    }
+}
+
+#[test]
+fn window_and_record_examples_use_observable_standard_sources() {
+    check(
+        SAMPLE,
+        "59\n80\n0\n4294967295\n2\n12\n1\n64538327\n1478294467\n",
+        &["--array-heap-limit", "0"],
+    );
+    check(
+        PATH,
+        "12\nsrc/星.ceru\nnone\n星.ceru\nceru\ntrue\ntrue\ntrue\n",
+        &[],
+    );
+    for (src, names) in [
+        (SAMPLE, ["math", "collections", "random", "option"]),
+        (PATH, ["string", "path", "bytes", "option"]),
+    ] {
+        let module = modules::from_source(src).unwrap();
+        let manifest = module.source_manifest();
+        for name in names {
+            assert!(manifest.contains(&format!("std:{name}")), "{manifest}");
+        }
+    }
+}
+
+#[test]
+fn zero_length_unsuccessful_search_and_checked_arithmetic() {
+    check(
+        r#"
+    import "std:collections" as items;
+    import "std:option" as opt;
+    import "std:math" as math;
+    fn value(v:opt::Option<i64>)->i64 {
+        return match v {
+            opt::Option::<i64>::Some {value:n} => n,
+            opt::Option::<i64>::None {} => -1,
+        };
+    }
+    data:[i64;4]=[2,7,7,9];
+    print(math::sum(borrow data[1 .. 1]));
+    print(value(items::get(borrow data,-1)));
+    print(value(items::get(borrow data,4)));
+    print(value(items::get(borrow data,3)));
+    print(value(items::position(borrow data,8i64)));
+    print(value(items::position(borrow data,7i64)));
+    print(items::lower_bound(borrow data[0 .. 0],7i64));
+    print(items::lower_bound(borrow data,7i64));
+    print(items::lower_bound(borrow data,10i64));
+    real:[f64;3]=[0.5,1.25,2.0];
+    print(math::sum(borrow real));
+    print(math::min(-0.0f64,0.0f64));
+    print(math::max(0.0f64,-0.0f64));
+    nan:f64=0.0/0.0;
+    print(math::min(nan,1.0f64)!=1.0f64);
+    print(math::max(1.0f64,nan)!=1.0f64);
+    "#,
+        "0\n-1\n-1\n9\n-1\n1\n0\n1\n4\n3.75\n-0\n0\ntrue\ntrue\n",
+        &["--array-heap-limit", "0"],
+    );
+}
+
+#[test]
+fn integer_square_roots_and_seeded_steps_match_independent_values() {
+    use std::fmt::Write;
+    let mut src = String::from("import \"std:math\" as m;import \"std:random\" as r;\n");
+    let mut expected = String::new();
+    for n in [
+        0u64,
+        1,
+        2,
+        3,
+        4,
+        15,
+        16,
+        17,
+        4294967295,
+        4294967296,
+        4294967295u64.pow(2) - 1,
+        4294967295u64.pow(2),
+        u64::MAX,
+    ] {
+        writeln!(src, "print(m::isqrt({n}u64));").unwrap();
+        writeln!(expected, "{}", n.isqrt()).unwrap();
+    }
+    for seed in [0u32, 1, 1337, 2147483646, 2147483647, u32::MAX] {
+        writeln!(src, "print(r::next_u31({seed}u32));").unwrap();
+        writeln!(expected, "{}", u64::from(seed) * 48271 % 2147483647).unwrap();
+    }
+    check(&src, &expected, &[]);
+}
+
+#[test]
+fn utf8_limits_empty_substrings_nul_and_lexical_separators() {
+    check(
+        r#"
+    import "std:string" as t;
+    import "std:option" as opt;
+    import "std:path" as p;
+    import "std:bytes" as b;
+    fn show(v:opt::Option<string>)->void{
+        match v {
+            opt::Option::<string>::Some {value:s} => {print(s);},
+            opt::Option::<string>::None {} => {print("-");},
+        }
+    }
+    fn pos(v:opt::Option<i64>)->i64 {
+        return match v {
+            opt::Option::<i64>::Some {value:n} => n,
+            opt::Option::<i64>::None {} => -1,
+        };
+    }
+    show(t::slice("A水\0\r\n",1,7));
+    show(t::slice("水",1,1));
+    show(t::slice("水",2,3));
+    show(t::slice("水",0,2));
+    show(t::slice("水",-1,3));
+    show(t::slice("水",3,0));
+    show(t::slice("水",3,4));
+    show(t::slice("水",3,3));
+    print(pos(t::find("","")));
+    print(pos(t::find("ああい","あい")));
+    print(pos(t::find("é","é")));
+    print(t::starts_with("",""));
+    print(t::ends_with("","水"));
+    print(t::ends_with("A\0","\0"));
+    bytes:[u8;2]=[0,255];
+    print(b::ends_with(borrow bytes,borrow bytes[0 .. 0]));
+    print(b::ends_with(borrow bytes[0 .. 0],borrow bytes));
+    print(b::ends_with(borrow bytes,borrow bytes[0 .. 1]));
+    slash:p::Separators=p::Separators::Slash{};
+    show(p::extension("root.tmp/.gitignore",slash));
+    show(p::extension("a.",slash));
+    show(p::extension("a.b.tar.gz",slash));
+    show(p::file_name("foo/",slash));
+    show(p::file_name("foo\\bar",slash));
+    show(p::file_name("foo\\bar",p::Separators::SlashOrBackslash{}));
+    "#,
+        "水\0\r\n\n-\n-\n-\n-\n-\n-\n\n0\n3\n-1\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\n-\n-\ngz\n-\nfoo\\bar\nbar\n",
+        &[],
+    );
+}
+
+#[test]
+fn sum_overflow_retains_the_library_operation_and_prior_output() {
+    let w = Workspace::new();
+    let path=w.put("fail.ceru",r#"import "std:math" as m; data:[u8;2]=[255,1];print("before");print(m::sum(borrow data));print("after");"#);
+    let mut first = None;
+    let source = include_str!("../../src/standard/math.ceru");
+    let at = source.find("total + sample").unwrap();
+    for (i, &(route, flags)) in ROUTES.iter().enumerate() {
+        let name = format!("fail-{i}.jsonl");
+        for tracing in [false, true] {
+            let mut args = flags.to_vec();
+            args.extend(["--diagnostic-format", "runtime-v1"]);
+            if tracing {
+                args.extend(["--trace", &name, "--trace-event-limit", "1"]);
+            }
+            let out = w.cli(route, &path, &args);
+            assert_eq!(out.status.code(), Some(1));
+            assert_eq!(out.stdout, b"before\n");
+            let reason = String::from_utf8(out.stderr).unwrap();
+            assert!(
+                reason.contains("code=integer-overflow")
+                    && reason.contains(&format!(
+                        "file=2 bytes={at}..{}",
+                        at + "total + sample".len()
+                    )),
+                "{reason}"
+            );
+            assert_eq!(first.get_or_insert_with(|| reason.clone()), &reason);
+        }
+    }
+}

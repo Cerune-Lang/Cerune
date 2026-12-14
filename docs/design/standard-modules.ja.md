@@ -10,6 +10,8 @@
 | --- | --- |
 | 行入力・起動引数 | `std:io`・`std:env` |
 | 数値・文字列・バイト列 | `std:num`・`std:num::float`・`std:string`・`std:bytes` |
+| 配列・数値計算・疑似乱数 | `std:collections`・`std:math`・`std:random` |
+| パスの文字列操作 | `std:path` |
 | 値と失敗の扱い | `std:option`・`std:result`・`std:runtime` |
 | ファイル | `std:fs`・`std:fs::bytes` |
 | 子プロセス | `std:process`・`std:process::run` |
@@ -19,6 +21,40 @@
 | 描画と GUI | `std:draw`・`std:draw::space`・`std:draw::batch`・`std:gui`・`std:gui::drag` |
 | 非同期操作 | `std:task`・`std:process::task`・`std:net::tcp::task` |
 | 経過時間 | `std:time` |
+
+## 配列の一部分を集計・検索する
+
+[測定値の例](../../examples/sample_window.ceru) は `cerune run examples/sample_window.ceru --array-heap-limit 0` で実行できます。固定長配列の一部を関数が読みます。
+
+```text
+元の添字                 0    1    2    3    4    5
+samples                -1   10   12   12   25   90
+borrow samples[1 .. 5]      10   12   12   25       → sum = 59
+借りた範囲での添字           0    1    2    3       → 最初の 12 は位置 1
+```
+
+| 関数 | 戻り値と規則 |
+| --- | --- |
+| [`math::sum`](../../src/standard/math.ceru) | `T: Number` のゼロから順に加算。空ならゼロ。整数が型の範囲を超えると、その加算の位置で停止 |
+| `math::min(a, b)`・`math::max(a, b)` | 同じ数値型の小さい方・大きい方。同値なら左の値を返し、ゼロの符号を保つ。NaN があれば最初の NaN を返す |
+| `math::isqrt(n)` | `u64` の平方根の整数部分。二乗が `n` を超えない最大の整数を二分探索する |
+| [`collections::get`](../../src/standard/collections.ceru) | 借りた範囲内の値を `Option<T>` で返す。負の位置や末尾以降なら `None` |
+| `collections::position` | `==` で最初に一致した位置を `Option<i64>` で返す |
+| `collections::lower_bound` | 昇順の整数列で、指定値以上の最初の位置を返す。全部小さければ長さ、空なら 0。呼出し前に昇順に揃える |
+
+配列を `borrow` で渡すと、型の推論には元の要素型を使います。添字の計算、範囲の検査、関数呼出しの順は明示指定と同じです。`get` から返った値には通常のコピー規則が適用されます。
+
+### 同じ数列を再生する
+
+[`random::next_u31(state: u32) -> u32`](../../src/standard/random.ceru) は `(state × 48271) % 2147483647` を `u64` で計算します。次の入力は直前の戻り値です。[引数から始める例](../../examples/arguments/seed.ceru)で `-- 1337 3` を指定すると `64538327 → 1478294467 → 18110394` を得ます。変化する数列には 1〜2147483646 の初期値を選びます。0 と法の倍数からは 0 が続きます。用途は実験の再現やテストデータの作成です。
+
+## 文字列とパスを調べる
+
+[レコードの例](../../examples/path_record.ceru)では `src/星.ceru` に NUL が続きます。`string::find` は NUL の位置を `Some(12)` として返します。位置は先頭が 0 の UTF-8 バイト数です。
+
+- [`string::starts_with`・`string::ends_with`・`string::find`](../../src/standard/string.ceru) と [`bytes` の同名関数](../../src/standard/bytes.ceru) はバイト単位で照合します。空の検索語は先頭でも末尾でも一致し、最初の位置は 0 です。一致がなければ `find` は `None` を返します。
+- `string::slice(text, start, end)` は開始位置を含み終了位置を除く文字列を `Option<string>` で返します。負の位置、逆順、長さ超過、文字の途中なら `None` です。有効な同じ位置なら空文字列、全体なら元の値を返します。ほかの範囲は必要なバイトだけを一時配列へコピーします。配列や文字列の容量不足では通常どおり停止します。
+- [`path::file_name`・`path::extension`](../../src/standard/path.ceru) は文字列と `Separators::Slash {}`（`/`）または `Separators::SlashOrBackslash {}`（`/` と `\`）を受け取ります。末尾の名前が空なら `None`、最後の点が名前の先頭か末尾なら拡張子は `None` です。点のない名前も同様です。入力は文字列として扱い、実際のファイルを開くときの許可とパスの確認は `std:fs` が担います。
 
 ## 解決と同一性
 

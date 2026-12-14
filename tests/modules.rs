@@ -62,6 +62,8 @@ impl Drop for Workspace {
 
 #[path = "modules/time.rs"]
 mod time;
+#[path = "modules/values.rs"]
+mod values;
 
 #[path = "modules/ffi.rs"]
 mod ffi;

@@ -1,0 +1,26 @@
+import "std:collections" as items;
+import "std:math" as math;
+import "std:option" as opt;
+import "std:random" as random;
+
+samples: [i32; 6] = [-1, 10, 12, 12, 25, 90];
+
+print(math::sum(borrow samples[1 .. 5]));
+print(math::min(samples[5], 80i32));
+print(math::max(samples[0], 0i32));
+print(math::isqrt(18446744073709551615u64));
+
+index: i64 = items::lower_bound(borrow samples, 12i32);
+print(index);
+match items::get(borrow samples, index) {
+    opt::Option::<i32>::Some { value: n } => { print(n); },
+    opt::Option::<i32>::None {} => { print("missing"); },
+}
+match items::position(borrow samples[1 .. 5], 12i32) {
+    opt::Option::<i64>::Some { value: at } => { print(at); },
+    opt::Option::<i64>::None {} => { print("missing"); },
+}
+
+first: u32 = random::next_u31(1337u32);
+print(first);
+print(random::next_u31(first));

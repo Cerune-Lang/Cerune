@@ -1,3 +1,5 @@
+import "std:option" as opt;
+
 // std:string contract version 1. Byte access and strict RFC 3629 UTF-8 validation are visible Cerune code.
 pub enum ByteAt {
     Byte { value: u8 },
@@ -122,4 +124,61 @@ pub fn from_utf8(bytes: [u8]) -> string {
         _trap: u8 = u8(-1);
     }
     return __cerune_string_from_utf8_bytes(bytes);
+}
+
+// Both operands contain valid UTF-8. Compare their bytes without allocating arrays.
+fn matches_at(text: string, offset: i64, part: string) -> bool {
+    size: i64 = byte_len(part);
+    if offset < 0 || offset > byte_len(text) - size { return false; }
+    for (mut i: i64 = 0; i < size; i = i + 1) {
+        if text[offset + i] != part[i] { return false; }
+    }
+    return true;
+}
+
+pub fn starts_with(text: string, prefix: string) -> bool {
+    return matches_at(text, 0, prefix);
+}
+
+pub fn ends_with(text: string, suffix: string) -> bool {
+    return matches_at(text, byte_len(text) - byte_len(suffix), suffix);
+}
+
+pub fn find(text: string, needle: string) -> opt::Option<i64> {
+    size: i64 = byte_len(needle);
+    if size == 0 { return opt::Option::<i64>::Some { value: 0 }; }
+    last: i64 = byte_len(text) - size;
+    first: u8 = needle[0];
+    for (mut at: i64 = 0; at <= last; at = at + 1) {
+        if text[at] == first && matches_at(text, at, needle) {
+            return opt::Option::<i64>::Some { value: at };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}
+
+fn scalar_start(text: string, offset: i64) -> bool {
+    if offset == byte_len(text) { return true; }
+    byte: u8 = text[offset];
+    return byte < 128 || byte >= 192;
+}
+
+// Copy [start, end) only when both offsets are between Unicode scalars.
+pub fn slice(text: string, start: i64, end: i64) -> opt::Option<string> {
+    if start < 0 || end < start || end > byte_len(text) {
+        return opt::Option::<string>::None {};
+    }
+    if !scalar_start(text, start) || !scalar_start(text, end) {
+        return opt::Option::<string>::None {};
+    }
+    if start == end { return opt::Option::<string>::Some { value: "" }; }
+    if start == 0 && end == byte_len(text) {
+        return opt::Option::<string>::Some { value: text };
+    }
+    size: i64 = end - start;
+    mut data: [u8] = array_repeat::<u8>(0u8, size);
+    for (mut i: i64 = 0; i < size; i = i + 1) {
+        data[i] = text[start + i];
+    }
+    return opt::Option::<string>::Some { value: __cerune_string_from_utf8_bytes(data) };
 }
