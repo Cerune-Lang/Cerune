@@ -195,10 +195,7 @@ pub(super) fn resolve(
                         target: propagate::target(&d.return_type, &families),
                         ..resolver
                     };
-                    resolver.statements_with(
-                        &mut d.body,
-                        d.parameters.iter().map(|p| p.name.as_str()),
-                    )?;
+                    resolver.statements(&mut d.body)?;
                 }
                 Item::Statement(statement) => resolver.statement(statement)?,
             }
@@ -361,26 +358,38 @@ impl Resolver<'_> {
     }
 
     fn statements(&self, body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
-        self.statements_with(body, std::iter::empty())
-    }
-
-    fn statements_with<'b>(
-        &self,
-        body: &mut Vec<Stmt>,
-        bound: impl Iterator<Item = &'b str>,
-    ) -> Result<(), Diagnostic> {
-        if body
-            .iter()
-            .any(|s| matches!(s.kind, StmtKind::Propagate { .. }))
-        {
-            propagate::check_scope(body, bound)?;
-        }
         for statement in body.iter_mut() {
             self.statement(statement)?;
         }
         if let Some(target) = self.target {
             propagate::expand(body, target);
         }
+        Ok(())
+    }
+
+    fn match_arm(&self, arm: &mut MatchArm) -> Result<(), Diagnostic> {
+        let (name, variant) = arm.variant.rsplit_once("::").ok_or_else(|| {
+            Diagnostic::new("a match arm requires Enum::Variant", arm.variant_span)
+        })?;
+        for ty in &mut arm.type_arguments {
+            self.ty(ty, false)?;
+        }
+        arm.variant = format!(
+            "{}::{variant}",
+            self.name(name, arm.variant_span, Kind::Type, false)?
+        );
+        for field in &arm.fields {
+            if field.binding != "_" {
+                self.binding(&field.binding, field.binding_span)?;
+            }
+        }
+        if let Some(guard) = &mut arm.guard {
+            self.expr(guard)?;
+        }
+        if let Some(result) = &mut arm.result {
+            self.expr(result)?;
+        }
+        self.statements(&mut arm.body)?;
         Ok(())
     }
 
@@ -404,32 +413,18 @@ impl Resolver<'_> {
             StmtKind::Match { value, arms } => {
                 self.expr(value)?;
                 for arm in arms {
-                    let (name, variant) = arm.variant.rsplit_once("::").ok_or_else(|| {
-                        Diagnostic::new("a match arm requires Enum::Variant", arm.variant_span)
-                    })?;
-                    for ty in &mut arm.type_arguments {
-                        self.ty(ty, false)?;
-                    }
-                    arm.variant = format!(
-                        "{}::{variant}",
-                        self.name(name, arm.variant_span, Kind::Type, false)?
-                    );
-                    for field in &arm.fields {
-                        if field.binding != "_" {
-                            self.binding(&field.binding, field.binding_span)?;
-                        }
-                    }
-                    if let Some(guard) = &mut arm.guard {
-                        self.expr(guard)?;
-                    }
-                    if let Some(result) = &mut arm.result {
-                        self.expr(result)?;
-                    }
-                    self.statements_with(
-                        &mut arm.body,
-                        arm.fields.iter().map(|p| p.binding.as_str()),
-                    )?;
+                    self.match_arm(arm)?;
                 }
+            }
+            StmtKind::LetElse {
+                value,
+                arm,
+                otherwise,
+                ..
+            } => {
+                self.expr(value)?;
+                self.match_arm(arm)?;
+                self.statements(otherwise)?;
             }
             StmtKind::Binding {
                 name,
@@ -493,13 +488,7 @@ impl Resolver<'_> {
                         self.ty(ty, false)?;
                     }
                 }
-                self.statements_with(
-                    body,
-                    index
-                        .iter()
-                        .chain(std::iter::once(&*element))
-                        .map(|binding| binding.name.as_str()),
-                )?;
+                self.statements(body)?;
             }
             StmtKind::While { condition, body } => {
                 self.expr(condition)?;

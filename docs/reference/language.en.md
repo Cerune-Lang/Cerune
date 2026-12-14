@@ -445,6 +445,8 @@ For ordinary iteration, Cerune IR exposes the snapshot, length, and cursor as in
 
 In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations ending in `?` and an example](../design/error-handling.en.md)
 
+In a loop body, `let num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` makes `n` available to the following statements when parsing succeeds. The pattern requires `let`. Every path through `else` must exit with `return` or, inside a loop, `break` or `continue`. [Example and branch trace](../design/error-handling.en.md)
+
 `enum Lookup { Found { text: string }, Missing }` declares a payload variant and an empty variant. Construct them with `Lookup::Found { text: "空" }` and `Lookup::Missing {}`. Types are nominal and can appear in bindings, arguments, returns, arrays, products, and constants.
 
 ```cerune

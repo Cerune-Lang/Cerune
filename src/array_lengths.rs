@@ -433,6 +433,17 @@ impl Resolver<'_> {
         }
         Ok(())
     }
+    fn match_arm(&mut self, arm: &mut MatchArm) -> Result<(), Diagnostic> {
+        if let Some(guard) = &mut arm.guard {
+            self.expr(guard)?;
+        }
+        if let Some(result) = &mut arm.result {
+            self.expr(result)?;
+        }
+        self.statements(&mut arm.body)?;
+        Ok(())
+    }
+
     fn statement(&mut self, statement: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut statement.kind {
             StmtKind::Propagate { operator, .. } => {
@@ -503,14 +514,18 @@ impl Resolver<'_> {
             StmtKind::Match { value, arms } => {
                 self.expr(value)?;
                 for arm in arms {
-                    if let Some(guard) = &mut arm.guard {
-                        self.expr(guard)?;
-                    }
-                    if let Some(result) = &mut arm.result {
-                        self.expr(result)?;
-                    }
-                    self.statements(&mut arm.body)?;
+                    self.match_arm(arm)?;
                 }
+            }
+            StmtKind::LetElse {
+                value,
+                arm,
+                otherwise,
+                ..
+            } => {
+                self.expr(value)?;
+                self.match_arm(arm)?;
+                self.statements(otherwise)?;
             }
             StmtKind::Flush | StmtKind::Break | StmtKind::Continue => {}
         }

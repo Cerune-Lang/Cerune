@@ -273,6 +273,14 @@ pub enum IterationMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
+    /// The selected arm contains the remaining statements of this block.
+    LetElse {
+        value: Expr,
+        arm: Box<MatchArm>,
+        otherwise: Vec<Stmt>,
+        else_span: Span,
+    },
+
     /// A typed declaration whose initializer ends in a question mark.
     Propagate {
         mutable: bool,

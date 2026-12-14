@@ -34,29 +34,6 @@ pub(super) fn target<'a>(
     (output.arguments.len() == arity).then_some(Target { family, output })
 }
 
-// A generated success arm introduces a scope. Reject duplicates in the
-// original block first so that expansion cannot make shadowing legal.
-pub(super) fn check_scope<'a, 'b: 'a>(
-    body: &'a [Stmt],
-    bound: impl Iterator<Item = &'b str>,
-) -> Result<(), Diagnostic> {
-    let mut names = std::collections::HashSet::<&'a str>::new();
-    for n in bound.filter(|n| *n != "_") {
-        names.insert(n);
-    }
-    for stmt in body {
-        if let StmtKind::Binding { name, .. } | StmtKind::Propagate { name, .. } = &stmt.kind
-            && !names.insert(name.as_str())
-        {
-            return Err(Diagnostic::new(
-                format!("duplicate binding `{name}`"),
-                stmt.span,
-            ));
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn expand(body: &mut Vec<Stmt>, target: Target<'_>) {
     // Move the suffix once for each success branch. A failed branch returns
     // immediately and never evaluates a later initializer or repeats an effect.

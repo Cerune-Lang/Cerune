@@ -5,6 +5,8 @@ mod constraints;
 mod generic_cases;
 #[path = "support/generic_inference.rs"]
 mod inference;
+#[path = "support/let_else.rs"]
+mod let_else;
 #[path = "support/propagate.rs"]
 mod propagate;
 

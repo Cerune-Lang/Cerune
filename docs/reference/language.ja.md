@@ -445,6 +445,8 @@ print(values[1]); // 7
 
 `n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)
 
+ブロック内で `let num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` と書くと、数値を読めたときだけ後続の文で `n` を使えます。パターンの先頭の `let` は必須です。`else` はどの経路でも `return`、ループ内では `break` や `continue` で抜けます。[実行例と分岐の記録](../design/error-handling.ja.md)
+
 `enum Lookup { Found { text: string }, Missing }`は、値を持つ選択肢と値を持たない選択肢を定義します。構築は`Lookup::Found { text: "空" }`、`Lookup::Missing {}`です。型は名前で区別し、変数・引数・戻り値・配列・構造体・定数に使えます。
 
 ```cerune

@@ -17,6 +17,10 @@ pub const STRINGS: &[(&str, &str)] = &[
         "型と長さ\n6\n9223372036854775809\n4\n日本語\n変更\n\0\r\n\n保存\ntrue\n8\n選択\n",
     ),
     (
+        include_str!("../../examples/modules/total.ceru"),
+        "skipped\nskipped\n7\n",
+    ),
+    (
         include_str!("../../examples/generic_evaluation_order.ceru"),
         "評価順\n配列\n添字\n2\n末尾\nfalse\ntrue\n",
     ),
