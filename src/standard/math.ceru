@@ -1,0 +1,32 @@
+// Keep the first operand on a tie and propagate the first NaN.
+pub fn min<T: Number>(a: T, b: T) -> T {
+    if a != a { return a; }
+    if b != b || b < a { return b; }
+    return a;
+}
+
+pub fn max<T: Number>(a: T, b: T) -> T {
+    if a != a { return a; }
+    if b != b || b > a { return b; }
+    return a;
+}
+
+// Accumulate in the element type, in source order.
+pub fn sum<T: Number>(borrow samples: [T]) -> T {
+    mut total: T = convert<T>(0i64);
+    for (sample: T in borrow samples) {
+        total = total + sample;
+    }
+    return total;
+}
+
+// low^2 <= value < high^2. Only square mid, which is strictly below 2^32.
+pub fn isqrt(value: u64) -> u64 {
+    mut low: u64 = 0;
+    mut high: u64 = 4294967296;
+    while high - low > 1 {
+        mid: u64 = (low + high) / 2;
+        if mid * mid <= value { low = mid; } else { high = mid; }
+    }
+    return low;
+}

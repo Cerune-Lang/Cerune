@@ -39,14 +39,20 @@ impl Expander<'_> {
             ));
         }
         let mut descriptions = Vec::new();
-        for ty in arguments.iter_mut() {
+        for (parameter, ty) in definition
+            .generic_parameters
+            .iter()
+            .zip(arguments.iter_mut())
+        {
             self.ty(ty)?;
             self.array_length_uses
                 .extend(crate::array_lengths::resolve_type(self.source, ty)?);
             self.validate_type(ty)?;
+            check_constraint(parameter, ty)?;
             descriptions.push(type_key(ty));
         }
         let usage = GenericUse {
+            inferred: false,
             span,
             argument_spans: arguments.iter().map(|ty| ty.span).collect(),
         };
@@ -75,6 +81,7 @@ impl Expander<'_> {
             concrete.clone(),
             GenericOrigin {
                 template: name.to_owned(),
+                parameters: definition.generic_parameters.clone(),
                 definition: definition.span,
                 arguments: descriptions,
                 calls: vec![usage],
@@ -86,6 +93,9 @@ impl Expander<'_> {
             .zip(arguments.iter())
             .map(|(p, ty)| (p.name, Argument::Type(ty.clone())))
             .collect();
+        self.evidence
+            .applications
+            .insert(concrete.clone(), (name.to_owned(), arguments.to_vec()));
         self.types.extend(arguments.iter().cloned());
         definition.name = concrete.clone();
         let mut trace = self.active.clone();

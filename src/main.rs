@@ -275,6 +275,15 @@ fn run() -> Result<(), String> {
             write_or_print(output, c)
         }
 
+        "emit-clock-runtime" => {
+            let (rest, with_trace) = parse_flag(args.collect(), "--with-trace")?;
+            let path = parse_output_option(
+                &rest,
+                "cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]",
+            )?;
+            write_or_print(path, cerune_lang::codegen::clock::runtime_c(with_trace))
+        }
+
         "emit-trace-runtime" => {
             let path = parse_output_option(
                 &args.collect::<Vec<_>>(),
@@ -1044,6 +1053,7 @@ fn print_help() {
            cerune emit-sources <file> [-o <sources.json>]\n\
            cerune emit-ir <file> [-o <output.ceir>]\n\
            cerune emit-c <file> [--with-trace] [--target <triple>] [-o <output.c>]\n\
+           cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]\n\
            cerune emit-trace-runtime [-o <runtime.c>]\n\
            cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-o <output.ll>]\n\
            cerune emit-wat <file> [--with-trace] [-o <output.wat>]\n\

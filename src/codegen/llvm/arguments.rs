@@ -416,6 +416,8 @@ pub(super) fn emit_entry(module: &Module, with_trace: bool, out: &mut String) {
                 "@ENTRY@",
                 if with_trace {
                     "cerune_trace_v1_program"
+                } else if module.has_clock {
+                    "cerune_clock_v1_program"
                 } else if windows {
                     "wmain"
                 } else {

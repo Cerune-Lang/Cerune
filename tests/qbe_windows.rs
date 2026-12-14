@@ -214,6 +214,7 @@ mod execution {
         );
         for (index, &(source, expected)) in string_cases::CASES
             .iter()
+            .chain(string_cases::generic_cases::all())
             .chain(string_cases::PRODUCT_UPDATES)
             .chain(concat_cases::CASES)
             .chain(&[

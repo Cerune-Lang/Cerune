@@ -1,5 +1,4 @@
 
-typedef struct { cerune_tcp_origin_v1 origin; const char *text; } cerune_tcp_site;
 static cerune_tcp_context_v1 *cerune_tcp_context;
 static void cerune_tcp_check(uint32_t status, const char *origin) {
     if (status == 0) return;
@@ -8,7 +7,7 @@ static void cerune_tcp_check(uint32_t status, const char *origin) {
     exit(1);
 }
 static cerune_dynamic_array cerune_tcp_execute(uint64_t op, cerune_string name, uint64_t count,
-        cerune_dynamic_array send, const cerune_tcp_site *site, const char *allocation_site, cerune_tcp_result_v1 *result) {
+        cerune_dynamic_array send, const cerune_host_site *site, const char *allocation_site, cerune_tcp_result_v1 *result) {
     cerune_tcp_bytes_v1 endpoint = {name.data, name.length};
     int64_t send_length = cerune_array_length(send);
     if (op == CERUNE_TCP_SEND) count = (uint64_t)send_length;
@@ -23,7 +22,7 @@ static cerune_dynamic_array cerune_tcp_execute(uint64_t op, cerune_string name, 
     }
     unsigned char *received = bytes.owner ? bytes.owner->data : NULL;
     uint32_t status = cerune_tcp_v1_execute(cerune_tcp_context, op, endpoint, count,
-        (cerune_tcp_bytes_v1){packed, (uint64_t)send_length}, site->origin, received, capacity, result);
+        (cerune_tcp_bytes_v1){packed, (uint64_t)send_length}, (cerune_tcp_origin_v1){site->coords[0], site->coords[1], site->coords[2], site->coords[3]}, received, capacity, result);
     free(packed);
     cerune_tcp_check(status, site->text);
 @TRACE@    uint64_t n = (op == CERUNE_TCP_RECEIVE || op == CERUNE_TCP_RECEIVE_EXACT) ? result->transferred : 0;

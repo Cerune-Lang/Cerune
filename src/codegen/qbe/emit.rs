@@ -34,6 +34,7 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
     {
         super::process::entry::support(module, &mut output);
     }
+    super::caller::emit(module, with_trace, &mut output);
     super::tcp::support(module, with_trace, &mut output);
     let i64_operations = i64_operations(module);
     super::failure::emit(module, with_trace, &mut output);
@@ -88,6 +89,8 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
         "function w $cerune_program() {\n"
     } else if with_trace {
         "export function w $cerune_trace_v1_program(w %argc, l %argv) {\n"
+    } else if module.has_clock {
+        "export function w $cerune_clock_v1_program(w %argc, l %argv) {\n"
     } else {
         "export function w $main() {\n"
     });
@@ -130,7 +133,10 @@ pub(super) fn emit_configured(module: &Module, with_trace: bool) -> String {
             output,
             "  call ${}({})",
             function_name(&module.functions[function_id]),
-            match (!module.database_element_widths.is_empty(), module.has_tcp) {
+            match (
+                !module.database_element_widths.is_empty(),
+                module.has_tcp || module.has_clock
+            ) {
                 (true, true) => "l 0, l 0",
                 (false, false) => "",
                 _ => "l 0",
@@ -348,11 +354,11 @@ fn emit_function(
         output.push_str("l %db_caller");
         has_parameter = true;
     }
-    if module.has_tcp {
+    if module.has_tcp || module.has_clock {
         if has_parameter {
             output.push_str(", ");
         }
-        output.push_str("l %tcp_caller");
+        output.push_str("l %host_caller");
     }
     output.push_str(") {\n@start\n");
 
@@ -460,7 +466,7 @@ fn emit_instruction(
             use crate::runtime::net::Operation;
             let name = operand(&arguments[0], slots);
             let caller = if current.is_some() {
-                "%tcp_caller"
+                "%host_caller"
             } else {
                 "0"
             };
@@ -476,7 +482,7 @@ fn emit_instruction(
                 }
                 _ => ("0".into(), "0".into()),
             };
-            writeln!(output,"  # tcp.{}\n  call $cerune_tcp_run_{outcome_type}(l {}, l {}, l {name}, l {count}, l {send}, l {caller}, l ${}, {})",operation.name(),operand(result,slots),operation.code(),super::tcp::site_name(*origin),super::failure::arguments(*origin)).unwrap();
+            writeln!(output,"  # tcp.{}\n  call $cerune_tcp_run_{outcome_type}(l {}, l {}, l {name}, l {count}, l {send}, l {caller}, l ${}, {})",operation.name(),operand(result,slots),operation.code(),super::caller::site_name(*origin),super::failure::arguments(*origin)).unwrap();
         }
         Instruction::ProcessRun {
             result,
@@ -611,6 +617,20 @@ fn emit_instruction(
                 temp(*dest),
                 operand(value, slots),
                 operand(index, slots)
+            )
+            .unwrap();
+        }
+        Instruction::MonotonicNs { dest, origin } => {
+            let caller = if current.is_some() {
+                "%host_caller"
+            } else {
+                "0"
+            };
+            writeln!(
+                output,
+                "  {} =l call $cerune_clock_v1_read(l {caller}, l ${})",
+                temp(*dest),
+                super::caller::site_name(*origin)
             )
             .unwrap();
         }
@@ -972,14 +992,14 @@ fn emit_instruction(
                 };
                 write!(output, "l {caller}").unwrap();
             }
-            if module.has_tcp {
+            if module.has_tcp || module.has_clock {
                 if !arguments.is_empty() || !module.database_element_widths.is_empty() {
                     output.push_str(", ");
                 }
                 let caller = if module.source_functions[*function_id] {
-                    format!("${}", super::tcp::site_name(*origin))
+                    format!("${}", super::caller::site_name(*origin))
                 } else if current.is_some() {
-                    "%tcp_caller".into()
+                    "%host_caller".into()
                 } else {
                     "0".into()
                 };

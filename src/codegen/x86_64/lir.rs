@@ -125,6 +125,7 @@ fn body(
             Instruction::ProcessRun { .. }
                 | Instruction::DatabaseRun { .. }
                 | Instruction::Tcp { .. }
+                | Instruction::MonotonicNs
                 | Instruction::ArgumentCount
                 | Instruction::ArgumentGet
                 | Instruction::ReadLine
@@ -458,6 +459,7 @@ fn body(
             | ArrayReleaseOwner
             | ArrayFree
             | StringManage { .. }
+            | MonotonicNs
             | ArgumentCount
             | ArgumentGet
             | ReadLine

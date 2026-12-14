@@ -1,6 +1,7 @@
 mod arguments;
 mod array;
 mod call;
+mod caller;
 mod conversion;
 mod database;
 mod emit;
@@ -125,6 +126,14 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
+    if target.is_none()
+        && let Some(span) = program.first_clock_span()
+    {
+        return Err(Diagnostic::new(
+            "QBE monotonic clock requires an explicit --target and emit-clock-runtime",
+            span,
+        ));
+    }
     let tcp = crate::codegen::support::first_tcp(program);
     if target.is_none()
         && let Some((operation, span)) = tcp
@@ -211,7 +220,7 @@ fn emit_configured(
         ));
     }
 
-    crate::codegen::support::reject_executor_calls(program, "QBE")?;
+    crate::codegen::support::reject_tasks_and_ffi(program, "QBE")?;
     let mut module = lower(program);
     if target.is_none()
         && let Some(span) = output::first_span(&module)

@@ -1,6 +1,4 @@
 ; Reserve the Cerune array before consuming input from the socket.
-%cerune.tcp.origin = type { i64, i64, i64, i64 }
-%cerune.tcp.site = type { %cerune.tcp.origin, ptr }
 %cerune.tcp.result = type { i64, i64, i64, i64 }
 @cerune.tcp.context = internal global ptr null
 declare void @cerune_tcp_v1_destroy(ptr)

@@ -218,6 +218,7 @@ pub enum Instruction {
     StringManage {
         retain: bool,
     },
+    MonotonicNs,
     ArgumentCount,
     ArgumentGet,
     ReadLine,

@@ -1,5 +1,6 @@
 import "std:env" as env;
 import "std:num" as num;
+import "std:random" as random;
 
 fn number(index: i64) -> num::ParseI64 {
     match env::arg(index) {
@@ -28,7 +29,7 @@ fn main() -> void {
     if seed < 0 || seed > 2147483646 { print("seed: outside 0..2147483646"); return; }
     if count < 0 || count > 100 { print("count: outside 0..100"); return; }
     for (mut i: i64 = 0; i < count; i = i + 1) {
-        seed = (seed * 48271) % 2147483647;
+        seed = i64(random::next_u31(u32(seed)));
         print(seed);
     }
 }

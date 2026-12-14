@@ -268,3 +268,56 @@ fn release_rejects_invalid_or_inconsistent_file_contract_before_output() {
         assert!(!out.exists());
     }
 }
+
+#[test]
+fn validate_replay_before_creating_files_and_keep_the_argument_delimiter() {
+    let Some(clang) = driver() else { return };
+    let scratch = Scratch::new();
+    let source = scratch.0.join("elapsed.ceru");
+    fs::write(
+        &source,
+        r#"import "std:fs" as fs;
+import "std:time" as time;
+import "std:env" as env;
+fn main() -> void {
+    fs::write_new("stamp.txt", "saved", 5);
+    print(env::arg_count());
+    print(time::monotonic_ns());
+    print(time::monotonic_ns());
+}
+"#,
+    )
+    .unwrap();
+    let built = scratch.0.join("clock files");
+    success(&output(
+        &mut build(&source, &built, &clang, false),
+        &scratch.0,
+    ));
+    let files = scratch.0.join("files");
+    fs::create_dir(&files).unwrap();
+    let run = |samples: &str| {
+        output(
+            Command::new(exe(&built))
+                .args(["--cerune-runtime-v1", "--file-root"])
+                .arg(&files)
+                .args([
+                    "--clock-samples-ns",
+                    samples,
+                    "--",
+                    "--clock-samples-ns",
+                    "9",
+                ]),
+            &scratch.0,
+        )
+    };
+    let path = files.join("stamp.txt");
+    let bad = run("0,19,17");
+    assert!(
+        !bad.status.success() && bad.stdout.is_empty() && !path.exists(),
+        "{bad:?}"
+    );
+    let replay = run("0,19");
+    success(&replay);
+    assert_eq!(replay.stdout, b"2\n0\n19\n");
+    assert_eq!(fs::read(path).unwrap(), b"saved");
+}
