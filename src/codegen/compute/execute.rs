@@ -5,6 +5,9 @@ use crate::{
 };
 use std::time::Instant;
 
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+mod simd;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Device<'a> {
     pub api: &'a str,
@@ -14,9 +17,23 @@ pub struct Device<'a> {
 pub enum Backend<'a> {
     #[default]
     Cpu,
+    Simd,
+    CompareSimd,
     Gpu(Device<'a>),
     Compare(Device<'a>),
 }
+impl<'a> Backend<'a> {
+    fn device(self) -> Option<Device<'a>> {
+        match self {
+            Self::Gpu(d) | Self::Compare(d) => Some(d),
+            _ => None,
+        }
+    }
+    fn runs_reference(self) -> bool {
+        matches!(self, Self::Cpu | Self::Compare(_) | Self::CompareSimd)
+    }
+}
+
 #[derive(Debug)]
 pub struct Options<'a> {
     pub backend: Backend<'a>,
@@ -159,42 +176,6 @@ fn decode(raw: &[u32], sites: &[Site], ty: &Type) -> Result<Vec<Lane>> {
         })
         .collect()
 }
-#[cfg(feature = "gpu")]
-fn gpu(
-    k: &Kernel<'_>,
-    device: Device<'_>,
-    words: &[u32],
-    n: usize,
-    r: &mut Json,
-) -> Result<Vec<Lane>> {
-    let start = Instant::now();
-    let engine = cerune_gpu::Engine::open(device.api, device.software, k.wgsl(), "compute_main")
-        .map_err(|e| format!("GPU setup: {e}"))?;
-    r["setup_ns"] = json!(start.elapsed().as_nanos());
-    r["device"] = engine.info.clone();
-    if n == 0 {
-        return Ok(vec![]);
-    }
-    let start = Instant::now();
-    let bytes: Vec<_> = words.iter().flat_map(|x| x.to_le_bytes()).collect();
-    let mut raw = vec![0; n * 2];
-    r["pack_ns"] = json!(start.elapsed().as_nanos());
-    let t = engine
-        .dispatch(
-            &[("columns", &bytes)],
-            &mut raw,
-            [n.div_ceil(WIDTH) as u32, 1, 1],
-        )
-        .map_err(|e| format!("GPU dispatch/readback: {e}"))?;
-    r["upload_ns"] = json!(t.upload.as_nanos());
-    r["compute_ns"] = json!(t.compute.as_nanos());
-    r["read_ns"] = json!(t.read.as_nanos());
-    decode(&raw, &k.shader.sites, &k.output)
-}
-#[cfg(not(feature = "gpu"))]
-fn gpu(_k: &Kernel<'_>, _d: Device<'_>, _w: &[u32], _n: usize, _r: &mut Json) -> Result<Vec<Lane>> {
-    Err("GPU unavailable: build cerune with --features gpu".into())
-}
 fn compare(a: &[Lane], b: &[Lane], float: bool, o: &Options<'_>, r: &mut Json) -> Result<()> {
     if a.len() != b.len() {
         return Err("compute length mismatch".into());
@@ -231,33 +212,121 @@ fn compare(a: &[Lane], b: &[Lane], float: bool, o: &Options<'_>, r: &mut Json) -
     }
     Ok(())
 }
-impl Kernel<'_> {
+/// A single kernel, device and shader prepared for repeated column inputs.
+/// Each call validates its own columns and creates a fresh result and report.
+pub struct PreparedGpu<'k, 'a> {
+    kernel: &'k Kernel<'a>,
+    options: Options<'k>,
+    pipeline: Pipeline,
+}
+
+struct Pipeline {
+    #[cfg(feature = "gpu")]
+    engine: cerune_gpu::Engine,
+    setup_ns: u128,
+}
+
+impl Pipeline {
+    #[cfg(feature = "gpu")]
+    fn dispatch(&self, k: &Kernel<'_>, words: &[u32], n: usize, r: &mut Json) -> Result<Vec<Lane>> {
+        if n == 0 {
+            return Ok(vec![]);
+        }
+        let start = Instant::now();
+        let bytes: Vec<_> = words.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let mut raw = vec![0; n * 2];
+        r["pack_ns"] = json!(start.elapsed().as_nanos());
+        let t = self
+            .engine
+            .dispatch(
+                &[("columns", &bytes)],
+                &mut raw,
+                [n.div_ceil(WIDTH) as u32, 1, 1],
+            )
+            .map_err(|e| format!("GPU dispatch/readback: {e}"))?;
+        r["upload_ns"] = json!(t.upload.as_nanos());
+        r["compute_ns"] = json!(t.compute.as_nanos());
+        r["read_ns"] = json!(t.read.as_nanos());
+        decode(&raw, &k.shader.sites, &k.output)
+    }
+    #[cfg(not(feature = "gpu"))]
+    fn dispatch(&self, _: &Kernel<'_>, _: &[u32], _: usize, _: &mut Json) -> Result<Vec<Lane>> {
+        unreachable!("opening a GPU pipeline requires the gpu feature")
+    }
+    #[cfg(feature = "gpu")]
+    fn open(k: &Kernel<'_>, d: Device<'_>) -> Result<Self> {
+        let t = Instant::now();
+        let engine = cerune_gpu::Engine::open(d.api, d.software, k.wgsl(), "compute_main")
+            .map_err(|e| format!("GPU setup: {e}"))?;
+        Ok(Self {
+            engine,
+            setup_ns: t.elapsed().as_nanos(),
+        })
+    }
+
+    #[cfg(not(feature = "gpu"))]
+    fn open(_: &Kernel<'_>, _: Device<'_>) -> Result<Self> {
+        Err("GPU unavailable: build cerune with --features gpu".into())
+    }
+}
+
+impl PreparedGpu<'_, '_> {
+    /// Cost of opening the device and creating the shader pipeline once.
+    pub fn setup_ns(&self) -> u128 {
+        self.pipeline.setup_ns
+    }
+
+    /// Finish readback before accepting a new input on this device.
+    pub fn run(&mut self, columns: &[Vec<Json>]) -> Run {
+        self.kernel
+            .run_with(columns, &self.options, Some(&self.pipeline))
+    }
+}
+
+impl<'a> Kernel<'a> {
+    /// Fix the GPU choice and comparison policy when preparing the device.
+    pub fn prepare_gpu<'k>(&'k self, options: Options<'k>) -> Result<PreparedGpu<'k, 'a>> {
+        self.check_options(&options)?;
+        let device = options
+            .backend
+            .device()
+            .ok_or("prepare_gpu requires gpu or compare")?;
+        Ok(PreparedGpu {
+            kernel: self,
+            options,
+            pipeline: Pipeline::open(self, device)?,
+        })
+    }
+
     pub fn run(&self, columns: &[Vec<Json>], o: &Options<'_>) -> Run {
+        self.run_with(columns, o, None)
+    }
+
+    fn run_with(&self, columns: &[Vec<Json>], o: &Options<'_>, pipeline: Option<&Pipeline>) -> Run {
         let mut report = self.manifest();
-        let output = self.execute(columns, o, &mut report);
+        if let Some(pipeline) = pipeline {
+            report["prepared_setup_ns"] = json!(pipeline.setup_ns);
+            report["setup_ns"] = json!(0);
+            #[cfg(feature = "gpu")]
+            {
+                report["device"] = pipeline.engine.info.clone();
+            }
+        }
+        let output = self.execute(columns, o, &mut report, pipeline);
         if let Err(e) = &output {
             report["error"] = json!(e)
         }
         Run { report, output }
     }
-    fn execute(&self, columns: &[Vec<Json>], o: &Options<'_>, r: &mut Json) -> Result<Vec<Json>> {
-        let (on_cpu, device) = match o.backend {
-            Backend::Cpu => (true, None),
-            Backend::Gpu(d) => (false, Some(d)),
-            Backend::Compare(d) => (true, Some(d)),
-        };
-        r["backend"] = json!(match o.backend {
-            Backend::Cpu => "cpu",
-            Backend::Gpu(_) => "gpu",
-            Backend::Compare(_) => "compare",
-        });
-        if let Some(d) = device {
-            r["requested"] = json!({"api":d.api,"software":d.software})
+
+    fn check_options(&self, o: &Options<'_>) -> Result<()> {
+        if matches!(o.backend, Backend::Simd | Backend::CompareSimd) && o.workers != 1 {
+            return Err("SIMD requires one worker".into());
         }
-        if !(1..=64).contains(&o.workers) || (!on_cpu && o.workers != 1) {
+        if !(1..=64).contains(&o.workers) || (!o.backend.runs_reference() && o.workers != 1) {
             return Err("expected 1..64 CPU workers".into());
         }
-        if !on_cpu
+        if matches!(o.backend, Backend::Gpu(_))
             && self.original.functions[self.id.0]
                 .values
                 .iter()
@@ -271,6 +340,29 @@ impl Kernel<'_> {
         {
             return Err("expected finite nonnegative tolerances with f32 comparison".into());
         }
+        Ok(())
+    }
+
+    fn execute(
+        &self,
+        columns: &[Vec<Json>],
+        o: &Options<'_>,
+        r: &mut Json,
+        pipeline: Option<&Pipeline>,
+    ) -> Result<Vec<Json>> {
+        let device = o.backend.device();
+        let on_cpu = o.backend.runs_reference();
+        r["backend"] = json!(match o.backend {
+            Backend::Cpu => "cpu",
+            Backend::Simd => "simd",
+            Backend::CompareSimd => "compare-simd",
+            Backend::Gpu(_) => "gpu",
+            Backend::Compare(_) => "compare",
+        });
+        if let Some(d) = device {
+            r["requested"] = json!({"api":d.api,"software":d.software})
+        }
+        self.check_options(o)?;
         if columns.len() != self.inputs.len() {
             return Err(format!("expected {} input columns", self.inputs.len()));
         }
@@ -315,11 +407,40 @@ impl Kernel<'_> {
                 compare(&results, &changed, false, o, &mut r[check])?;
             }
         }
-        if let Some(d) = device {
+        let rows = if let Some(d) = device {
             r["groups"] = json!(n.div_ceil(WIDTH));
             r["upload_bytes"] = json!(words.len() * 4);
             r["read_bytes"] = json!(n * 8);
-            let rows = gpu(self, d, &words, n, r)?;
+
+            let single;
+            let active = match pipeline {
+                Some(active) => active,
+                None => {
+                    single = Pipeline::open(self, d)?;
+                    #[cfg(feature = "gpu")]
+                    {
+                        r["device"] = single.engine.info.clone();
+                    }
+                    r["setup_ns"] = json!(single.setup_ns);
+                    &single
+                }
+            };
+            Some(active.dispatch(self, &words, n, r)?)
+        } else if matches!(o.backend, Backend::Simd | Backend::CompareSimd) {
+            #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+            return Err("SIMD requires an x86-64 build with SSE2".into());
+            #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+            {
+                let p = self.optimized().map_or(self.original, |s| s.program());
+                let t = Instant::now();
+                let rows = simd::run(&p.functions[self.id.0], &words, n, r);
+                r["simd_ns"] = json!(t.elapsed().as_nanos());
+                Some(rows?)
+            }
+        } else {
+            None
+        };
+        if let Some(rows) = rows {
             if on_cpu {
                 let t = Instant::now();
                 let comparison = compare(

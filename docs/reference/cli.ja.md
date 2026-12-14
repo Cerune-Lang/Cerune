@@ -139,11 +139,11 @@ SSA の変換は `--ssa --pass <名前>` で 1 つ選べます。省略すると
 - `ssa-sccp-v1`　[合流点を通る定数伝播と分岐の簡約](../design/ssa-sccp.ja.md)
 - `ssa-licm-v1` [ループの前に移せる計算](../design/ssa-licm.ja.md)。ループを扱う `run-mir` や Native で使います。
 
-次の 2 つは SSA の関数を名前で選びます。[入力の並べ方と GPU の照合手順](../design/compute.ja.md)
+次の 2 つは SSA の関数を名前で選びます。[入力の並べ方と SIMD・GPU の照合手順](../design/compute.ja.md)
 
 ```text
 cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]
-cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
+cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
 ```
 
 ## Native release
