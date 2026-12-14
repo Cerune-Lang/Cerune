@@ -105,7 +105,7 @@ The tables cover numeric ranges and representative uses. `infer` requests type i
 | `u32` | 0 through 4294967295 | [population_statistics.ceru](population_statistics.ceru) | values around three billion, widened to `i64` for aggregation |
 | `u64` | 0 through 18446744073709551615 | [u64_values.ceru](u64_values.ceru), [packet_counter.ceru](packet_counter.ceru) | maximum, high bit, unsigned comparison/division, functions, arrays, copies, and exact conversions |
 
-Integer overflow stops execution; values never wrap. Convert explicitly with `i64(value)` or `convert<i64>(value)`; [integer_conversions.ceru](integer_conversions.ceru) compares both spellings. Untyped integers and array indices use `i64`. Widths describe numeric ranges; generated targets currently use 64-bit storage even for small integers. See [u64 representations](../docs/design/u64.en.md).
+Ordinary integer overflow stops execution. [wrapping.ceru](wrapping.ceru) detects a carry in a 32-bit sum and computes a hash from the low 32 bits of each product. Convert explicitly with `i64(value)` or `convert<i64>(value)`; [integer_conversions.ceru](integer_conversions.ceru) compares both spellings. Untyped integers and array indices use `i64`. Widths describe numeric ranges; generated targets currently use 64-bit storage even for small integers. See [u64 representations](../docs/design/u64.en.md).
 
 ### Floating point: fractions and precision
 

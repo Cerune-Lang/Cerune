@@ -530,6 +530,9 @@ impl Resolver<'_> {
     }
 
     fn expr(&self, expr: &mut Expr) -> Result<(), Diagnostic> {
+        crate::generics::resolve_wrapping(expr, |name| {
+            self.names[self.current].functions.contains_key(name)
+        })?;
         match &mut expr.kind {
             ExprKind::FunctionRef { name, name_span } => {
                 *name = self.name(name, *name_span, Kind::Function, false)?;

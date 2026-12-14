@@ -19,6 +19,32 @@ fn cli(args: &[&str]) -> std::process::Output {
 }
 
 #[test]
+fn wrapping_compute_keeps_the_low_bits_at_each_operation() {
+    for (ty, inputs, expected) in [
+        (
+            "u8",
+            json!([[255, 129, 0], [2, 128, 1]]),
+            json!([255, 129, 1]),
+        ),
+        (
+            "i8",
+            json!([[-128, 127, -2], [-1, 1, 65]]),
+            json!([-127, -128, 127]),
+        ),
+        ("u32", json!([[4294967295u32], [4294967295u32]]), json!([2])),
+    ] {
+        let p = program(&format!(
+            "fn sample(a:{ty},b:{ty})->{ty}{{return wrapping_add(wrapping_mul(a,b),1{ty});}}"
+        ));
+        let k = Kernel::compile(&p, "sample", true).unwrap();
+        assert!(k.wgsl().contains("bitcast<u32>"));
+        let columns: Vec<Vec<Value>> = serde_json::from_value(inputs).unwrap();
+        let result = k.run(&columns, &Options::default());
+        assert_eq!(json!(result.output.unwrap()), expected);
+    }
+}
+
+#[test]
 fn copies_can_be_removed_before_wgsl_emission_and_cpu_comparison() {
     let p = program("fn sample(x:i32)->i32 { y:i32=x; z:i32=y; return z+1; }");
     let k = Kernel::compile_with_pass(&p, "sample", Some(ssa::Pass::CopyElim)).unwrap();

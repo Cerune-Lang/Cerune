@@ -58,6 +58,7 @@ pub(super) fn emit_binary(op: Op, origin: Origin, name: &str, output: &mut super
         Op::BitAnd => "and",
         Op::BitOr => "or",
         Op::BitXor => "xor",
+        Op::Wrapping(op) => op.opcode(),
         Op::ShiftLeft | Op::ShiftRight => {
             emit_if(
                 "    local.get $right\n    i64.const 64\n    i64.ge_u\n",

@@ -956,6 +956,27 @@ This decision is recorded in Cerune IR and is not recomputed by individual backe
 
 Comparison operands must also have the same type. Cerune IR exposes the operand type separately from the resulting `bool` type.
 
+## Compute at a fixed bit width
+
+A register or a hash may need the low N bits of a result for the next step. Write these three operations like function calls. Both operands and the result have the same integer type.
+
+| Expression | Result | Calculation |
+| --- | --- | --- |
+| `wrapping_add(255u8, 1u8)` | `0` | Low eight bits of 256 |
+| `wrapping_sub(0u8, 1u8)` | `255` | Low eight bits of −1 |
+| `wrapping_mul(100i8, 2i8)` | `-56` | Low eight bits of 200 interpreted as signed |
+
+```text
+255u8 + 1u8                → integer-overflow
+wrapping_add(255u8, 1u8)   → 1 00000000 → 00000000 → 0u8
+```
+
+N is the width of the type. Reduce the mathematical result modulo 2ᴺ, then interpret signed results in two's complement. Each argument runs once, left to right, before the operation. In `wrapping_mul(255u8 + 1u8, 0u8)`, execution stops at the `+` in the first argument.
+
+The same rule applies in a constant such as `const LAST: u8 = wrapping_sub(0, 1);`. A function declared under that name in the current module takes precedence. Inspect the operation names with `emit-ir` and `emit-bytecode`. The [folding record](../design/ssa-constant-folding.en.md) identifies expressions replaced with constants.
+
+In the [register and hash example](../../examples/wrapping.ceru), a `u32` sum smaller than its left operand signals a carry. The example then hashes the bytes of `hello`, keeping the low 32 bits after each multiplication.
+
 ## Remainder and bit operations
 
 Bits are the zeros and ones that represent a number. A `u8` can be viewed as eight switches. Remainder and bit operations support all eight implemented integer kinds, not Boolean or floating-point values.

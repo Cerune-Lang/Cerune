@@ -1097,6 +1097,7 @@ impl From<hir::BinaryOp> for BinaryOp {
             | hir::BinaryOp::BitAnd
             | hir::BinaryOp::BitOr
             | hir::BinaryOp::BitXor
+            | hir::BinaryOp::Wrapping(_)
             | hir::BinaryOp::ShiftLeft
             | hir::BinaryOp::ShiftRight => {
                 unreachable!("integer operation uses separate lowering")
@@ -1123,6 +1124,7 @@ const fn compare_op(op: hir::BinaryOp) -> Option<CompareOp> {
         | hir::BinaryOp::BitAnd
         | hir::BinaryOp::BitOr
         | hir::BinaryOp::BitXor
+        | hir::BinaryOp::Wrapping(_)
         | hir::BinaryOp::ShiftLeft
         | hir::BinaryOp::ShiftRight => None,
         hir::BinaryOp::Equal => Some(CompareOp::Equal),

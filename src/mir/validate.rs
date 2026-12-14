@@ -177,6 +177,10 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
                     same(dst, &T::Bool)?;
                     require(is_numeric(a), "ordered operand type", o)
                 }
+                B::Wrapping(_) => {
+                    same(dst, a)?;
+                    require(matches!(a, T::Integer(_)), "wrapping operand type", o)
+                }
                 B::BitAnd | B::BitOr | B::BitXor | B::ShiftLeft | B::ShiftRight => {
                     same(dst, a)?;
                     require(matches!(a, T::Integer(_)), "bit operand type", o)
