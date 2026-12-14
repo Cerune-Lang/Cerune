@@ -1,6 +1,6 @@
 # Timing a loop in Cerune
 
-[日本語](README.md) · [Source](measure.ceru) · [Clock contract](../../docs/design/standard-modules.en.md)
+[日本語](README.md) · [Source](measure.ceru) · [Clock contract](../../docs/design/standard-modules.en.md) · [Timing host calls in Whitebase](../../docs/design/architecture.en.md#whitebase)
 
 Following [Whitebase Runner](https://github.com/Hokutaka/Whitebase/blob/ff5deec/crates/compute/whitebase-runner/src/runner.rs), prepare the program before timing and verify the result after each batch. Each batch adds `0.25` 10,000 times and must return `2500.0`.
 

@@ -1,6 +1,6 @@
 # Cerune のループを測る
 
-[English](README.en.md) · [ソース](measure.ceru) · [時計の仕様](../../docs/design/standard-modules.ja.md)
+[English](README.en.md) · [ソース](measure.ceru) · [時計の仕様](../../docs/design/standard-modules.ja.md) · [Whitebase で関数を呼ぶ場合](../../docs/design/architecture.ja.md#whitebase)
 
 [Whitebase Runner](https://github.com/Hokutaka/Whitebase/blob/ff5deec/crates/compute/whitebase-runner/src/runner.rs) に合わせ、準備と結果の確認を時計の外に置きます。1 回につき `0.25` を 1 万回足し、合計が `2500.0` になることを確かめます。
 
