@@ -21,6 +21,15 @@ pub(super) fn emit_support(op: IntegerBinaryOp, ty: IntegerType, output: &mut St
         IntegerBinaryOp::BitAnd => "and",
         IntegerBinaryOp::BitOr => "or",
         IntegerBinaryOp::BitXor => "xor",
+        IntegerBinaryOp::Wrapping(wrap) => {
+            let width = ty.bit_width();
+            if width < 64 {
+                let ext = if ty.is_signed() { "sext" } else { "zext" };
+                writeln!(output,"  %bits = {} i64 %left, %right\n  %low = trunc i64 %bits to i{width}\n  %result = {ext} i{width} %low to i64\n  ret i64 %result\n}}\n",wrap.opcode()).unwrap();
+                return;
+            }
+            wrap.opcode()
+        }
         IntegerBinaryOp::Remainder => {
             output.push_str("  %zero = icmp eq i64 %right, 0\n  br i1 %zero, label %trap, label %special\ntrap:\n");
             emit_trap(Code::RemainderByZero, output);

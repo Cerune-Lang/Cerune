@@ -5,7 +5,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 
-const targets = ['aarch64-apple-darwin', 'x86_64-apple-darwin',
+const targets = ['aarch64-apple-darwin',
     'aarch64-unknown-linux-gnu', 'x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc'];
 function inventory(version) {
     const compilers = ['source.tar.gz'];
@@ -16,7 +16,7 @@ function inventory(version) {
         compilers.push('cerune-lang-' + target + (win ? '.zip' : '.tar.xz'));
         archives.push('cerune-gui-' + target + (win ? '.zip' : '.tar.gz'),
             'cerune-kit-' + version + '-' + target + '.tar.gz');
-        if (target.startsWith('x86_64') && !target.endsWith('darwin')) {
+        if (target === 'x86_64-unknown-linux-gnu' || target === 'x86_64-pc-windows-msvc') {
             const stem = 'cerune-process-runtime-' + version + '-' + target;
             runtimes.push({target, stem});
             archives.push(stem + '.tar.gz');

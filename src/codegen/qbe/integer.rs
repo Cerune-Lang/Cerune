@@ -20,6 +20,15 @@ pub(super) fn emit_support(op: IntegerBinaryOp, ty: IntegerType, output: &mut St
         IntegerBinaryOp::BitAnd => "and",
         IntegerBinaryOp::BitOr => "or",
         IntegerBinaryOp::BitXor => "xor",
+        IntegerBinaryOp::Wrapping(wrap) => {
+            let shift = 64 - ty.bit_width();
+            if shift > 0 {
+                let right = if ty.is_signed() { "sar" } else { "shr" };
+                writeln!(output,"  %bits =l {} %left, %right\n  %high =l shl %bits, {shift}\n  %result =l {right} %high, {shift}\n  ret %result\n}}\n",wrap.opcode()).unwrap();
+                return;
+            }
+            wrap.opcode()
+        }
         IntegerBinaryOp::Remainder => {
             output.push_str("  %zero =w ceql %right, 0\n  jnz %zero, @trap, @special\n@special\n  %negative_one =w ceql %right, -1\n  jnz %negative_one, @zero_result, @ok\n@zero_result\n  ret 0\n@trap\n  call $cerune_fail_remainder_by_zero(l %origin, l %origin_len)\n  hlt\n@ok\n");
             "rem"

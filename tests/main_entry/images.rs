@@ -1,0 +1,259 @@
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+fn cli(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_cerune"))
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn cli_and_library_share_images_and_replay_without_the_source_file() {
+    const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
+    let cases = [
+        (
+            include_str!("../../experiments/images/levels.ceru"),
+            true,
+            "255\ntrue\n18446744073709551615\n",
+        ),
+        (
+            "fn f(n:u8)->u8{return n+1u8;} print(9);print(f(255u8));",
+            false,
+            "9\n",
+        ),
+        (SUM, true, "0\n55\n"),
+        (
+            "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",
+            false,
+            "7\n",
+        ),
+        (
+            "fn f(n:i64)->i64{return f(n);}print(5);print(f(1));",
+            false,
+            "5\n",
+        ),
+    ];
+    for (src, ok, expected) in cases {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        fs::write(dir.join("demo.ceru"), src).unwrap();
+        let baseline = cli(
+            dir,
+            &[
+                "run",
+                "demo.ceru",
+                "--call-depth-limit",
+                "3",
+                "--trace",
+                "source.trace",
+                "--diagnostic-format",
+                "runtime-v1",
+            ],
+        );
+        assert_eq!(baseline.status.success(), ok, "{baseline:?}");
+        assert_eq!(baseline.stdout, expected.as_bytes());
+        for route in ["ir", "vm"] {
+            let built = cli(
+                dir,
+                &[
+                    "build",
+                    route,
+                    "demo.ceru",
+                    "--call-depth-limit",
+                    "3",
+                    "--include-sources",
+                    "-o",
+                    route,
+                ],
+            );
+            assert!(built.status.success(), "{built:?}");
+            assert!(built.stdout.is_empty() && built.stderr.is_empty());
+            let original = fs::read(dir.join(route)).unwrap();
+            let sources = cerune_lang::source::SourceMap::with_anonymous("demo.ceru", src);
+            let source = sources
+                .get(cerune_lang::source::SourceId::ANONYMOUS)
+                .unwrap();
+            let program = cerune_lang::compile_source_to_ir(source).unwrap();
+            let limit = std::num::NonZeroU32::new(3).unwrap();
+            let api = if route == "ir" {
+                let loaded = cerune_lang::ir::image::load_ir(&original[..]).unwrap();
+                assert_eq!(loaded.program(), &program);
+                assert_eq!(loaded.call_depth_limit(), limit);
+                cerune_lang::ir::image::save_ir(&program, source, limit)
+            } else {
+                let loaded = cerune_lang::ir::image::load_vm(&original[..]).unwrap();
+                assert_eq!(loaded.call_depth_limit(), limit);
+                assert_eq!(
+                    cerune_lang::bytecode::format_program(loaded.program()),
+                    cerune_lang::bytecode::format_program(
+                        &cerune_lang::bytecode::lower(&program).unwrap()
+                    )
+                );
+                cerune_lang::ir::image::save_vm(&program, source, limit)
+            }
+            .unwrap();
+            assert_eq!(original, api);
+            fs::write(dir.join(format!("{route}.api")), api).unwrap();
+
+            let overwrite = cli(
+                dir,
+                &[
+                    "build",
+                    route,
+                    "demo.ceru",
+                    "--include-sources",
+                    "-o",
+                    route,
+                ],
+            );
+            assert!(!overwrite.status.success());
+            assert_eq!(original, fs::read(dir.join(route)).unwrap());
+        }
+        fs::remove_file(dir.join("demo.ceru")).unwrap();
+        for route in ["ir", "vm"] {
+            if src == SUM {
+                use cerune_lang::{
+                    embedding::{HostValue, IrRoute, invoke_function},
+                    ir::image::{load_ir, load_vm},
+                };
+                let file = fs::File::open(dir.join(route)).unwrap();
+                let sum = match route {
+                    "ir" => load_ir(file)
+                        .unwrap()
+                        .resolve_function("sum", IrRoute::Hir)
+                        .unwrap(),
+                    _ => load_vm(file).unwrap().resolve_function("sum").unwrap(),
+                };
+                assert_eq!(sum.call_depth_limit().unwrap().get(), 3);
+                for (n, expected) in [(0, 0), (10, 55), (11, 66)] {
+                    let result = invoke_function(&sum, &[HostValue::I64(n)]).unwrap();
+                    assert_eq!(result.return_value(), Some(&HostValue::I64(expected)));
+                    assert!(result.output().is_empty());
+                }
+            }
+            for record in [true, false] {
+                let trace = format!("{route}.trace");
+                let from_api = format!("{route}.api");
+                let mut args = vec![
+                    "run-image",
+                    route,
+                    if record { &from_api } else { route },
+                    "--diagnostic-format",
+                    "runtime-v1",
+                ];
+                if record {
+                    args.extend(["--trace", &trace]);
+                }
+                let r = cli(dir, &args);
+                assert_eq!(r.status, baseline.status, "{r:?}");
+                assert_eq!(r.stdout, baseline.stdout);
+                assert_eq!(r.stderr, baseline.stderr);
+                if record {
+                    assert_eq!(
+                        fs::read(dir.join(trace)).unwrap(),
+                        fs::read(dir.join("source.trace")).unwrap()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bad_images_and_unsupported_inputs_reject_before_any_output() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(root.join("bad"), "not JSON").unwrap();
+    fs::write(root.join("ok.ceru"), "print(3);").unwrap();
+    fs::write(
+        root.join("heap.ceru"),
+        "print(5);print(concat(\"a\",\"b\"));",
+    )
+    .unwrap();
+    fs::write(
+        root.join("imports.ceru"),
+        "import \"std:time\" as t; print(1);",
+    )
+    .unwrap();
+    for target in ["ir", "vm"] {
+        for args in [
+            vec![
+                "build",
+                target,
+                "heap.ceru",
+                "--include-sources",
+                "-o",
+                "test",
+            ],
+            vec![
+                "build",
+                target,
+                "imports.ceru",
+                "--include-sources",
+                "-o",
+                "test",
+            ],
+            vec!["build", target, "ok.ceru", "-o", "test"],
+            vec!["run-image", target, "bad", "--trace", "test"],
+            vec!["run-image", target, "bad", "--file-root", "."],
+        ] {
+            let out = cli(root, &args);
+            assert!(
+                !out.status.success() && out.stdout.is_empty(),
+                "{args:?}: {out:?}"
+            );
+            assert!(!root.join("test").exists());
+        }
+    }
+}
+
+// Files emitted by master at 13ef31b1. A round trip with today's writer and
+// reader would miss a field rename made in both places.
+#[test]
+fn read_existing_ir6_and_vm1_without_rebuilding() {
+    const OLD_TRACE: &[u8] = include_bytes!("../fixtures/images/next.jsonl");
+    for (route, bytes) in [
+        (
+            "ir",
+            include_bytes!("../fixtures/images/next.ir6.json").as_slice(),
+        ),
+        (
+            "vm",
+            include_bytes!("../fixtures/images/next.vm1.json").as_slice(),
+        ),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        fs::write(dir.join("next.json"), bytes).unwrap();
+        for record in [false, true] {
+            let mut args = vec![
+                "run-image",
+                route,
+                "next.json",
+                "--diagnostic-format",
+                "runtime-v1",
+            ];
+            if record {
+                args.extend(["--trace", "events.jsonl"]);
+            }
+            let output = cli(dir, &args);
+            assert_eq!(output.status.code(), Some(1), "{route}: {output:?}");
+            assert_eq!(output.stdout, b"7\n");
+            assert_eq!(
+                output.stderr,
+                b"cerune: runtime-v1 code=integer-overflow node=1 bytes=55..60\n"
+            );
+            let trace = dir.join("events.jsonl");
+            if record {
+                assert_eq!(fs::read(trace).unwrap(), OLD_TRACE);
+            } else {
+                assert!(!trace.exists());
+            }
+        }
+    }
+}

@@ -25,12 +25,24 @@ for x in [1.0, 3.5] {
 | `Arc<ir::Program>` | `resolve_ir_function` | `IrRoute::Hir`、`Mir`、`Ssa`、`SsaConstFoldV1`、`SsaCopyElimV1`、`SsaSccpV1`、`SsaLicmV1` から選んだ実行器 |
 | `Arc<BytecodeProgram>` | `resolve_function` | VM |
 
-関数名はコンパイル後の名前を完全一致で指定します。同名候補が複数ある場合、引数が `f64` 以外の場合、戻り値が `f64` または `void` 以外の場合は準備時に理由を返します。IR からはソースに本体のある関数を選べます。公開する関数を選ぶのはホストです。
+公開する関数は、ホストがコンパイル後の名前で選びます。準備時に本体のある関数が一つに決まることと、引数と戻り値の型を確認します。`extern "C"` の宣言やコンパイラが生成した補助関数を指定すると `UnsupportedFunction` を返します。
+
+`parameter_types()` は宣言順の引数型、`return_type()` は戻り値の型を返します。`void` の戻り値は `None` です。
+
+| Cerune の型 | Rust で渡す値の例 |
+| --- | --- |
+| `bool` | `HostValue::Bool(true)` |
+| 符号付き・符号なしの 8、16、32、64 ビット整数 | `HostValue::I8(-1)`、`HostValue::U64(u64::MAX)` |
+| `f32`、`f64` | `HostValue::F32(0.5)`、`HostValue::F64(0.5)` |
+
+[保存したプログラム](owned-routes.ja.md)を読み戻した関数にも、全整数型と `f32`、`f64`、`bool` を宣言どおりの型で渡せます。
 
 `ResolvedFunction` はプログラムと関数番号を一緒に保持します。MIR・SSA の生成と検査、指定した [SSA の変換](compiler-roadmap.ja.md)は準備中に完了します。Whitebase などで測るときはここで準備を終え、`invoke_function` を繰り返します。各回の時間に引数の変換、実行用の領域の準備、関数の実行、戻り値や出力の受取りが含まれます。
 
 ## 結果を確かめる
 
-成功時は `return_value()` と `output()`、失敗時は `runtime_failure()` と `output()` を確認します。`void` の戻り値は `None` です。実行時の停止には理由、NodeId、ソース範囲が付くものがあります。引数の個数が違う場合は関数を呼ぶ前にエラーを返します。各回の出力と実行用の領域は呼出しごとに初期化します。
+`invoke_function` は関数に入る前に引数の個数と型を検査します。たとえば `i64` の引数に `HostValue::U64(1)` を渡すと `InvalidArgumentType` が引数番号（先頭は 0）、期待した型、渡した型を返します。この時点では出力は空です。
 
-`cargo run --example host_calls -- target/host-calls` で [step と checked](../../examples/host_calls/math.ceru) を 5 通りで試せます。位置の更新結果と、1.5 を整数に変換できないときの停止記録を照合します。外部の C 関数やファイルを使う権限はこの API から指定できません。
+成功時は `return_value()` と `output()`、失敗時は `runtime_failure()` と `output()` を確認します。`void` の戻り値は `None` です。実行時の停止には理由、NodeId、ソース範囲が付くものがあります。各回の出力と実行用の領域は呼出しごとに初期化します。
+
+`cargo run --example host_calls -- target/host-calls` で [step と checked](../../examples/host_calls/math.ceru) を 8 通りで試せます。位置の更新結果と、1.5 を整数に変換できないときの停止記録を照合します。外部の C 関数やファイルを使う権限はこの API から指定できません。

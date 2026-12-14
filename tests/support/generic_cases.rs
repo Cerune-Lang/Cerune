@@ -3,6 +3,7 @@ pub fn all() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
 }
 
 const NUMBERS: &[(&str, &str)] = &[
+    (include_str!("../../examples/thresholds.ceru"), "4\n2\n"),
     (include_str!("../../examples/count_matching.ceru"), "4\n2\n"),
     (
         include_str!("../../examples/generic_constraints.ceru"),
@@ -11,6 +12,14 @@ const NUMBERS: &[(&str, &str)] = &[
 ];
 
 pub const STRINGS: &[(&str, &str)] = &[
+    (
+        include_str!("../../examples/modules/checks.ceru"),
+        r#"Ok{value: 0.30000000000000004}
+Err{error: Condition{}}
+Err{error: OutsideTolerance{}}
+Ok{value: "青"}
+"#,
+    ),
     (
         r#"fn join(a: string, b: string) -> string { print(4); return concat(a, b); }
 fn drop_tail(a: string, b: string) -> string { print(99); return a; }
@@ -32,6 +41,10 @@ invoke(fn display, out);"#,
     (
         include_str!("../../examples/generic_functions.ceru"),
         "型と長さ\n6\n9223372036854775809\n4\n日本語\n変更\n\0\r\n\n保存\ntrue\n8\n選択\n",
+    ),
+    (
+        include_str!("../../examples/modules/total.ceru"),
+        "skipped\nskipped\n7\n",
     ),
     (
         include_str!("../../examples/generic_evaluation_order.ceru"),

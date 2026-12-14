@@ -1,0 +1,299 @@
+//! Starting at instruction zero, follow every possible successor. At a join,
+//! retain only slots initialized on all incoming paths and require identical stacks.
+use super::{Body, MAX_NODES, Op, Procedure, Scalar, VmImage, validate_name};
+use std::collections::{HashSet, VecDeque};
+
+pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
+    if image.vm_format_version == 1 && image.needs_v2() {
+        return Err("numeric operation requires VM format 2");
+    }
+    let mut names = HashSet::new();
+    if image.functions.len() > MAX_NODES {
+        return Err("too many functions");
+    }
+    for f in &image.functions {
+        validate_name(&f.name)?;
+        if !names.insert(&f.name) {
+            return Err("duplicate function name");
+        }
+        if f.parameter_count > f.body.slots.len()
+            || f.body.slots[..f.parameter_count].iter().any(|s| s.mutable)
+        {
+            return Err("invalid parameter slots");
+        }
+    }
+    let main = image.functions.iter().position(|f| f.name == "main");
+    if let Some(id) = main {
+        let f = &image.functions[id];
+        if f.parameter_count != 0
+            || f.result.is_some()
+            || !image.entry.slots.is_empty()
+            || image.entry.instructions.len() != 2
+            || !matches!(image.entry.instructions[0].op,Op::Call{function,arguments:0} if function==id)
+            || image.entry.instructions[0].origin.is_some()
+            || !matches!(image.entry.instructions[1].op, Op::Halt)
+        {
+            return Err("invalid main entry");
+        }
+    }
+    let mut nodes = HashSet::new();
+    for f in &image.functions {
+        body(&f.body, Some(f), &image.functions, main, &mut nodes)?;
+    }
+    body(&image.entry, None, &image.functions, main, &mut nodes)
+}
+
+#[derive(Clone, Default)]
+struct State {
+    stack: Vec<Scalar>,
+    initialized: u64,
+}
+
+impl State {
+    fn pop(&mut self, expected: Scalar) -> Result<(), &'static str> {
+        if self.stack.pop() != Some(expected) {
+            return Err("VM operand type mismatch");
+        }
+        Ok(())
+    }
+    fn edge(
+        &self,
+        to: usize,
+        states: &mut [Option<State>],
+        queue: &mut VecDeque<usize>,
+    ) -> Result<(), &'static str> {
+        let dest = states.get_mut(to).ok_or("invalid VM successor")?;
+        if let Some(old) = dest {
+            if old.stack != self.stack {
+                return Err("inconsistent stack at VM join");
+            }
+            let all = old.initialized & self.initialized;
+            if old.initialized == all {
+                return Ok(());
+            }
+            old.initialized = all;
+        } else {
+            *dest = Some(self.clone());
+        }
+        queue.push_back(to);
+        Ok(())
+    }
+}
+
+fn body(
+    b: &Body,
+    procedure: Option<&Procedure>,
+    functions: &[Procedure],
+    main: Option<usize>,
+    nodes: &mut HashSet<usize>,
+) -> Result<(), &'static str> {
+    let steps = &b.instructions;
+    if b.slots.len() > MAX_NODES || steps.is_empty() || steps.len() > 2 * MAX_NODES + 2 {
+        return Err("invalid VM body size");
+    }
+    for s in &b.slots {
+        validate_name(&s.name)?;
+    }
+    let params = procedure.map_or(0, |f| f.parameter_count);
+    let mut stores = HashSet::new();
+    let mut branches = std::collections::HashMap::new();
+    for (pc, i) in steps.iter().enumerate() {
+        match &i.origin {
+            Some((id, _)) => {
+                if *id >= MAX_NODES || matches!(i.op, Op::Halt) {
+                    return Err("invalid VM origin");
+                }
+                // A structured branch can emit both jumps for one source statement.
+                if let Op::Jump(to) = i.op {
+                    let Some((test, false_edge, is_if)) = branches.remove(id) else {
+                        return Err("unpaired VM jump");
+                    };
+                    if false_edge != pc + 1 || (is_if && to <= pc) || (!is_if && to >= test) {
+                        return Err("invalid VM branch pair");
+                    }
+                } else if !nodes.insert(*id) {
+                    return Err("duplicate VM node");
+                }
+                if let Op::JumpIfFalse(to) = i.op {
+                    if to <= pc {
+                        return Err("VM condition must jump forward");
+                    }
+                    branches.insert(*id, (pc, to, i.if_condition.is_some()));
+                }
+            }
+            None => match i.op {
+                Op::Halt if procedure.is_none() && pc + 1 == steps.len() => {}
+                Op::Return(false)
+                    if procedure.is_some_and(|f| f.result.is_none()) && pc + 1 == steps.len() => {}
+                Op::Call { function, .. }
+                    if procedure.is_none() && Some(function) == main && pc == 0 => {}
+                _ => return Err("unexpected synthetic VM instruction"),
+            },
+        }
+        if let Some(id) = i.if_condition
+            && (!matches!(i.op, Op::JumpIfFalse(_))
+                || pc == 0
+                || steps[pc - 1].origin.as_ref().map(|o| o.0) != Some(id))
+        {
+            return Err("invalid VM condition origin");
+        }
+        if let Op::Store(slot) = i.op
+            && (slot < params || !stores.insert(slot))
+        {
+            return Err("duplicate VM slot declaration");
+        }
+    }
+    if procedure.is_none() && !matches!(steps.last().map(|s| s.op), Some(Op::Halt)) {
+        return Err("missing VM halt");
+    }
+    let mut states = vec![None; steps.len()];
+    let mut queue = VecDeque::new();
+    let initial = State {
+        stack: Vec::new(),
+        initialized: ((1u128 << params) - 1) as u64,
+    };
+    initial.edge(0, &mut states, &mut queue)?;
+    while let Some(pc) = queue.pop_front() {
+        let mut state = states[pc].clone().expect("enqueued state");
+        let op = steps[pc].op;
+        match op {
+            Op::I64(_) => state.stack.push(Scalar::I64),
+            Op::Integer(n) => state.stack.push(Scalar::Integer(n.checked_type()?)),
+            Op::F32Bits(bits) => {
+                let n = f32::from_bits(bits);
+                if !n.is_finite() || n.is_sign_negative() {
+                    return Err("invalid VM float literal");
+                }
+                state.stack.push(Scalar::F32);
+            }
+            Op::Negate(t) => {
+                if !t.can_negate() {
+                    return Err("invalid VM negation type");
+                }
+                state.pop(t)?;
+                state.stack.push(t);
+            }
+            Op::Less(t) => {
+                if t == Scalar::Bool {
+                    return Err("invalid VM comparison type");
+                }
+                state.pop(t)?;
+                state.pop(t)?;
+                state.stack.push(Scalar::Bool);
+            }
+            Op::Bool(_) => state.stack.push(Scalar::Bool),
+            Op::F64Bits(bits) => {
+                if !f64::from_bits(bits).is_finite() || f64::from_bits(bits).is_sign_negative() {
+                    return Err("invalid VM float literal");
+                }
+                state.stack.push(Scalar::F64);
+            }
+            Op::Load(s) | Op::Store(s) | Op::Assign(s) => {
+                let slot = b.slots.get(s).ok_or("invalid VM slot")?;
+                let mask = 1u64 << s;
+                if !matches!(op, Op::Store(_)) && state.initialized & mask == 0 {
+                    return Err("uninitialized VM slot");
+                }
+                if matches!(op, Op::Load(_)) {
+                    state.stack.push(slot.ty);
+                } else {
+                    if matches!(op, Op::Assign(_)) && !slot.mutable {
+                        return Err("immutable VM slot");
+                    }
+                    state.pop(slot.ty)?;
+                    state.initialized |= mask;
+                }
+            }
+            Op::Add(ty) => {
+                if ty == Scalar::Bool {
+                    return Err("invalid VM addition type");
+                }
+                state.pop(ty)?;
+                state.pop(ty)?;
+                state.stack.push(ty);
+            }
+            Op::LessI64 => {
+                state.pop(Scalar::I64)?;
+                state.pop(Scalar::I64)?;
+                state.stack.push(Scalar::Bool);
+            }
+            Op::Print(ty) => state.pop(ty)?,
+            Op::Call {
+                function,
+                arguments,
+            } => {
+                let f = functions.get(function).ok_or("unknown VM function")?;
+                if f.parameter_count != arguments {
+                    return Err("VM argument count mismatch");
+                }
+                for p in f.body.slots[..arguments].iter().rev() {
+                    state.pop(p.ty)?;
+                }
+                if let Some(ty) = f.result {
+                    state.stack.push(ty);
+                }
+            }
+            Op::Return(has_value) => {
+                let f = procedure.ok_or("VM return outside function")?;
+                if has_value != f.result.is_some() {
+                    return Err("VM return type mismatch");
+                }
+                if let Some(ty) = f.result {
+                    state.pop(ty)?;
+                }
+                if !state.stack.is_empty() {
+                    return Err("nonempty VM return stack");
+                }
+                continue;
+            }
+            Op::Halt => {
+                if procedure.is_some() || !state.stack.is_empty() {
+                    return Err("invalid VM halt");
+                }
+                continue;
+            }
+            Op::Jump(to) => {
+                state.edge(to, &mut states, &mut queue)?;
+                continue;
+            }
+            Op::JumpIfFalse(to) => {
+                state.pop(Scalar::Bool)?;
+                state.edge(to, &mut states, &mut queue)?;
+            }
+        }
+        state.edge(pc + 1, &mut states, &mut queue)?;
+    }
+    if states.iter().any(Option::is_none) {
+        return Err("unreachable VM instruction");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn joining_paths_requires_the_same_operand_types_and_definite_initialization() {
+        let mut queue = VecDeque::new();
+        let mut states = vec![None];
+        let mut incoming = State {
+            stack: vec![Scalar::I64],
+            initialized: 0b011,
+        };
+        incoming.edge(0, &mut states, &mut queue).unwrap();
+        assert_eq!(queue.pop_front(), Some(0));
+        incoming.initialized = 0b110;
+        incoming.edge(0, &mut states, &mut queue).unwrap();
+        assert_eq!(states[0].as_ref().unwrap().initialized, 0b010);
+        assert_eq!(queue.pop_front(), Some(0));
+        incoming.edge(0, &mut states, &mut queue).unwrap();
+        assert!(queue.is_empty());
+        incoming.stack[0] = Scalar::Bool;
+        assert_eq!(
+            incoming.edge(0, &mut states, &mut queue).unwrap_err(),
+            "inconsistent stack at VM join"
+        );
+        incoming.stack.clear();
+        assert!(incoming.edge(0, &mut states, &mut queue).is_err());
+    }
+}

@@ -1,3 +1,5 @@
+#[path = "observation_bundle/registers.rs"]
+mod registers;
 use std::{
     fs,
     path::{Path, PathBuf},

@@ -10,7 +10,7 @@ The audit covers Cerune at `e0d7270` and the [Tint* Wasm wrapper](https://github
 
 | Route | Implemented | Missing for this purpose |
 | --- | --- | --- |
-| [VM embedding](vm-embedding.en.md) | `embedding::resolve_function` retains a function bound to bytecode; `invoke_function` calls it repeatedly. f64 arguments, f64/void returns, output and failure origins | JS/TS exposure, other host value types, a user-facing public declaration catalog |
+| [Rust calls](vm-embedding.en.md) | Use `resolve_function` for VM or `resolve_ir_function` for HIR, MIR and SSA. `invoke_function` accepts booleans, integers and floats and reports a result (including `void`), output and failure locations. | JS/TS exposure, strings, arrays and a public declaration catalog |
 | IR Executor | Direct completed-IR execution, input/output and diagnostics | Public named-function invocation with typed arguments |
 | Tint* | Source checking, representation generation, IR/MIR/VM execution | `execute(source, path)` compiles each time and returns output text; no reusable typed JS function handle |
 | WAT | Compiles Cerune functions to Wasm; exports main and keeps memory private | Export selection, external type adaptation, checked JS and TS declarations |

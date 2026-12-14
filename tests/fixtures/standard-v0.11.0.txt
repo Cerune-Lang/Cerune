@@ -1,0 +1,268 @@
+[std:bytes]
+import "std:option" as opt;
+pub fn starts_with(borrow bytes: [u8], borrow prefix: [u8]) -> bool
+pub fn find(borrow bytes: [u8], borrow needle: [u8]) -> opt::Option<i64>
+
+[std:db]
+pub enum Value { Null, Integer { value: i64 }, Real { value: f64 }, Text { value: string }, Blob { value: [u8] } }
+pub type Row { cells: [Value] }
+pub type Statement { sql: string, parameters: [Value] }
+pub enum Finish { Commit, Rollback }
+pub type Request { statements: [Statement], finish: Finish }
+pub enum Transaction { NotStarted, Committed, RolledBack, Unknown }
+pub type StatementResult { rows: [Row] }
+pub type Failure { present: bool, phase: string, reason: string, statement_index: i64, sqlite_code: i64, denied: string, }
+pub type Outcome { transaction: Transaction, results: [StatementResult], failure: Failure, rollback_failure: Failure, }
+
+[std:db::run]
+import "std:db" as db;
+pub fn run(request: db::Request) -> db::Outcome
+
+[std:draw]
+pub fn rgb(red: u8, green: u8, blue: u8) -> i64
+pub fn text(x: i64, baseline: i64, size: i64, value: string, rgb: i64) -> void
+pub fn rounded(x: i64, y: i64, width: i64, height: i64, radius: i64, rgb: i64) -> void
+pub fn opacity(percent: i64) -> void
+pub fn rect(x: i64, y: i64, width: i64, height: i64, rgb: i64) -> void
+pub fn circle(x: i64, y: i64, radius: i64, rgb: i64) -> void
+pub fn line(x: i64, y: i64, x2: i64, y2: i64, width: i64, rgb: i64) -> void
+pub fn triangle(x: i64, y: i64, x2: i64, y2: i64, x3: i64, y3: i64, rgb: i64) -> void
+pub type Point { x: i64, y: i64 }
+pub type Map { a: i64 = 1000, b: i64 = 0, c: i64 = 0, d: i64 = 1000, x: i64 = 0, y: i64 = 0, }
+pub fn point(x: i64, y: i64) -> Point
+pub fn apply(m: Map, p: Point) -> Point
+pub fn compose(outer: Map, inner: Map) -> Map
+pub fn translate(x: i64, y: i64) -> Map
+pub fn scale(x: i64, y: i64) -> Map
+pub fn rotate(step: i64) -> Map
+pub fn stroke(a: Point, b: Point, width: i64, color: i64) -> void
+pub fn quadratic(a: Point, control: Point, b: Point, segments: i64, width: i64, color: i64) -> void
+pub fn begin(title: string, background: i64, foreground: i64, accent: i64) -> void
+pub fn present() -> void
+pub fn end() -> void
+pub fn canvas(id: i64, width: i64, height: i64, description: string) -> void
+pub fn sketch(id: i64, width: i64, height: i64, description: string) -> void
+pub fn drag_canvas(id: i64, width: i64, height: i64, description: string) -> void
+pub fn key_canvas(id: i64, width: i64, height: i64, description: string) -> void
+pub fn mix(a: i64, b: i64, percent: i64) -> i64
+pub fn cubic(a: Point, b: Point, c: Point, d: Point, i: i64, n: i64) -> Point
+pub fn path(borrow points: [Point], closed: bool, width: i64, color: i64) -> bool
+pub fn indexed_image(origin: Point, width: i64, height: i64, zoom: i64, borrow pixels: [u8], borrow palette: [i64]) -> bool
+
+[std:draw::batch]
+import "std:draw" as d;
+pub type Shape { op: i64, a: i64, b: i64 = 0, c: i64 = 0, d: i64 = 0, e: i64 = 0, f: i64 = 0, color: i64 = 0, }
+pub fn disc(p: d::Point, radius: i64, color: i64) -> Shape
+pub fn segment(p: d::Point, q: d::Point, width: i64, color: i64) -> Shape
+pub fn facet(p: d::Point, q: d::Point, r: d::Point, color: i64) -> Shape
+pub fn opacity(percent: i64) -> Shape
+pub fn submit(borrow shapes: [Shape]) -> bool
+
+[std:draw::space]
+pub type Vertex { x: i64, y: i64, z: i64 }
+pub type Camera { x: i64, y: i64, focal: i64, near: i64 = 1 }
+pub fn vertex(x: i64, y: i64, z: i64) -> Vertex
+pub fn shift(v: Vertex, x: i64, y: i64, z: i64) -> Vertex
+pub fn turn(v: Vertex, yaw: i64, pitch: i64) -> Vertex
+pub fn line(cam: Camera, a: Vertex, b: Vertex, width: i64, color: i64) -> void
+pub fn triangle(cam: Camera, a: Vertex, b: Vertex, c: Vertex, color: i64) -> void
+pub fn diffuse(normal: Vertex, light: Vertex, shadow: i64, lit: i64) -> i64
+
+[std:env]
+pub enum Argument { Value { text: string }, Missing }
+pub fn arg_count() -> i64
+pub fn arg(index: i64) -> Argument
+
+[std:ffi]
+pub enum Value { Void, I8 { value: i8 }, U8 { value: u8 }, I16 { value: i16 }, U16 { value: u16 }, I32 { value: i32 }, U32 { value: u32 }, I64 { value: i64 }, U64 { value: u64 }, F32 { value: f32 }, F64 { value: f64 }, }
+pub enum Status { Ok, Unconfigured, Unregistered, PermissionDenied, SignatureMismatch, LoadFailed, MissingSymbol, InvalidResult, CallFailed, ReleaseFailed, }
+pub type Outcome { status: Status, value: Value }
+pub fn call(name: string, borrow arguments: [Value]) -> Outcome
+pub enum Owner { None, Cerune, C }
+pub type ByteOutcome { status: Status, owner: Owner, called: bool, code: i32, processed: u64, written: u64, release_called: bool, release_code: i32, bytes: [u8], }
+pub fn call_bytes(name: string, borrow input: [u8], capacity: u64) -> ByteOutcome
+
+[std:fs]
+pub fn read_text(name: string, max_bytes: i64) -> string
+pub fn write_new(name: string, text: string, max_bytes: i64) -> void
+
+[std:fs::bytes]
+pub fn read_bytes(name: string, max_bytes: i64) -> [u8]
+pub fn write_bytes_new(name: string, bytes: [u8], max_bytes: i64) -> void
+
+[std:gui]
+pub const CLOSE: i64 = 0;
+pub const ACTIVATE: i64 = 1;
+pub const POINTER: i64 = 2;
+pub const RESIZE: i64 = 3;
+pub const SUBMIT: i64 = 4;
+pub const INVALID: i64 = 5;
+pub const CHANGE: i64 = 6;
+pub const TICK: i64 = 7;
+pub const KEY: i64 = 8;
+pub const SETTING: i64 = 9;
+pub const PRESS: i64 = 10;
+pub const DRAG: i64 = 11;
+pub const RELEASE: i64 = 12;
+pub const CANCEL: i64 = 13;
+pub const ESCAPE: i64 = 1;
+pub const LOST_CAPTURE: i64 = 2;
+pub const LOST_FOCUS: i64 = 3;
+pub const TARGET_CHANGED: i64 = 4;
+pub const OUTSIDE: i64 = 5;
+pub const FOCUS_MOVED: i64 = 6;
+pub const LEFT: i64 = 1;
+pub const UP: i64 = 2;
+pub const RIGHT: i64 = 3;
+pub const DOWN: i64 = 4;
+pub const OK: i64 = 0;
+pub const MISSING: i64 = 1;
+pub const DISABLED: i64 = 2;
+pub const FAILED: i64 = 3;
+pub type Event { kind: i64, id: i64 = 0, x: i64 = 0, y: i64 = 0, text: string = "", }
+pub fn rgb(red: u8, green: u8, blue: u8) -> i64
+pub fn begin(title: string, background: i64, foreground: i64, accent: i64) -> void
+pub fn present() -> void
+pub fn column(part: string) -> void
+pub fn row(part: string) -> void
+pub fn end() -> void
+pub fn label(value: string) -> void
+pub fn number(value: i64) -> void
+pub fn action(id: i64, selected: bool) -> void
+pub fn button(id: i64, title: string) -> void
+pub fn input(id: i64, caption: string) -> void
+pub fn checkbox(id: i64, caption: string, checked: bool) -> void
+pub fn slider(id: i64, caption: string, value: i64, maximum: i64) -> void
+pub fn after(id: i64, milliseconds: i64) -> void
+pub fn load_setting(id: i64, key: string, fallback: i64) -> void
+pub fn save_setting(id: i64, key: string, value: i64) -> void
+pub fn canvas(id: i64, width: i64, height: i64, description: string) -> void
+pub fn key_canvas(id: i64, width: i64, height: i64, description: string) -> void
+pub fn sketch(id: i64, width: i64, height: i64, description: string) -> void
+pub fn text(x: i64, baseline: i64, size: i64, value: string, rgb: i64) -> void
+pub fn rounded(x: i64, y: i64, width: i64, height: i64, radius: i64, rgb: i64) -> void
+pub fn opacity(percent: i64) -> void
+pub fn rect(x: i64, y: i64, width: i64, height: i64, rgb: i64) -> void
+pub fn circle(x: i64, y: i64, radius: i64, rgb: i64) -> void
+pub fn line(x: i64, y: i64, x2: i64, y2: i64, width: i64, rgb: i64) -> void
+pub fn triangle(x: i64, y: i64, x2: i64, y2: i64, x3: i64, y3: i64, rgb: i64) -> void
+pub fn next_event() -> Event
+pub fn choice(id: i64, title: string, selected: bool) -> void
+
+[std:gui::drag]
+import "std:gui" as ui;
+pub const IDLE: i64 = 0;
+pub const HELD: i64 = 1;
+pub const DROP: i64 = 2;
+pub const ABORT: i64 = 3;
+pub const REJECTED: i64 = 7;
+pub type State { phase: i64 = 0, surface: i64 = 0, item: i64 = 0, destination: i64 = 0, reason: i64 = 0, }
+pub type Region { id: i64, x: i64, y: i64, width: i64, height: i64 }
+pub fn hit(borrow regions: [Region], x: i64, y: i64) -> i64
+pub fn cancel(s: State, reason: i64) -> State
+pub fn step(s: State, surface: i64, e: ui::Event, item: i64, accepted: i64) -> State
+
+[std:io]
+pub enum ReadLine { Line { text: string }, End }
+pub fn read_line(max_bytes: i64) -> ReadLine
+
+[std:net::tcp]
+pub enum Status { Ok, Unregistered, AlreadyConnected, NotConnected, PermissionDenied, ByteLimit, AllocationFailed, ConnectionRefused, TimedOut, Transport, NoProgress, }
+pub type Outcome { status: Status, requested: u64, transferred: u64, eof: bool, bytes: [u8], }
+pub fn connect(name: string) -> Outcome
+pub fn send(name: string, bytes: [u8]) -> Outcome
+pub fn receive(name: string, max: u64) -> Outcome
+pub fn receive_exact(name: string, count: u64) -> Outcome
+pub fn disconnect(name: string) -> Outcome
+
+[std:net::tcp::server]
+import "std:net::tcp" as tcp;
+pub fn listen(name: string) -> tcp::Outcome
+pub fn accept(name: string) -> tcp::Outcome
+pub fn close_listener(name: string) -> tcp::Outcome
+
+[std:net::tcp::task]
+import "std:task" as task;
+import "std:net::tcp" as tcp;
+pub fn send(name: string, bytes: [u8]) -> task::Ticket
+pub fn receive(name: string, max: u64) -> task::Ticket
+pub fn receive_exact(name: string, count: u64) -> task::Ticket
+pub fn cancel(id: u64) -> task::State
+pub fn poll(id: u64) -> task::Poll<tcp::Outcome>
+
+[std:num]
+pub enum ParseI64 { Value { value: i64 }, InvalidFormat, OutOfRange }
+pub fn parse_i64(text: string) -> ParseI64
+pub enum ParseU64 { Value { value: u64 }, InvalidFormat, OutOfRange }
+pub fn parse_u64(text: string) -> ParseU64
+pub enum ParseI8 { Value { value: i8 }, InvalidFormat, OutOfRange }
+pub fn parse_i8(text: string) -> ParseI8
+pub enum ParseU8 { Value { value: u8 }, InvalidFormat, OutOfRange }
+pub fn parse_u8(text: string) -> ParseU8
+pub enum ParseI16 { Value { value: i16 }, InvalidFormat, OutOfRange }
+pub fn parse_i16(text: string) -> ParseI16
+pub enum ParseU16 { Value { value: u16 }, InvalidFormat, OutOfRange }
+pub fn parse_u16(text: string) -> ParseU16
+pub enum ParseI32 { Value { value: i32 }, InvalidFormat, OutOfRange }
+pub fn parse_i32(text: string) -> ParseI32
+pub enum ParseU32 { Value { value: u32 }, InvalidFormat, OutOfRange }
+pub fn parse_u32(text: string) -> ParseU32
+
+[std:num::float]
+pub enum ParseF32 { Value { value: f32 }, InvalidFormat, OutOfRange }
+pub enum ParseF64 { Value { value: f64 }, InvalidFormat, OutOfRange }
+pub fn parse_f32(text: string) -> ParseF32
+pub fn parse_f64(text: string) -> ParseF64
+
+[std:option]
+pub enum Option<T> { None, Some { value: T } }
+
+[std:process]
+pub type Request { target: string, arguments: [string], stdin: [u8], stdout_limit: u64, stderr_limit: u64, timeout_ms: u64, }
+pub enum Started { No, Yes, Unknown }
+pub enum Exit { Absent, Code { value: u32 }, Signal { value: u32 } }
+pub enum Channel { Stdin, Stdout, Stderr }
+pub enum Phase { Validate, Reserve, Start, Transfer { channel: Channel }, CloseStdin, Wait, Cleanup, }
+pub enum FailureCode { InvalidRequest, RequestLimit, Unconfigured, Unregistered, ConnectionDisabled, OutputBudget, AllocationFailed, NotFound, Denied, Resources, Unsupported, StartFailed, TransferFailed, CloseFailed, WaitFailed, ZeroProgress, InvalidResponse, OutputLimit, Timeout, CleanupFailed, ProgressUnknown, }
+pub enum Failure { None, Reason { code: FailureCode, phase: Phase } }
+pub enum CleanupError { Timeout, Terminate, Reap, Close, InvalidResponse }
+pub enum Cleanup { Absent, Complete { termination_requested: bool }, Incomplete { child_reaped: bool, handles_closed: bool, scope_finished: bool, error: CleanupError, }, }
+pub type Origin { node_id: u64, source_id: u64, start: u64, end: u64, }
+pub type Report { origin: Origin, started: Started, stdin_requested: u64, stdin_accepted: u64, stdout_limit: u64, stderr_limit: u64, timeout_ms: u64, stdout_read: u64, stderr_read: u64, stdout_retained: u64, stderr_retained: u64, progress_known: bool, exit: Exit, failure: Failure, cleanup: Cleanup, cleanup_reported: Cleanup, }
+pub type Outcome { report: Report, stdout: [u8], stderr: [u8], }
+
+[std:process::run]
+import "std:process" as process;
+pub fn run(request: process::Request) -> process::Outcome
+
+[std:process::task]
+import "std:task" as task;
+import "std:process" as process;
+pub fn start(request: process::Request) -> task::Ticket
+pub fn cancel(id: u64) -> task::State
+pub fn poll(id: u64) -> task::Poll<process::Outcome>
+
+[std:result]
+pub enum Result<T, E> { Ok { value: T }, Err { error: E } }
+
+[std:runtime]
+pub import "std:result" as result;
+pub type Stop { code: string, node_id: u64, source_id: u64, byte_start: u64, byte_end: u64 }
+pub fn attempt<T>(value: T) -> result::Result<T, Stop>
+
+[std:string]
+pub enum ByteAt { Byte { value: u8 }, OutOfBounds }
+pub enum FromUtf8 { Ok { text: string }, Invalid { offset: i64 } }
+pub fn scalar_count(text: string) -> i64
+pub fn byte_at(text: string, index: i64) -> u8
+pub fn byte_at_i64(text: string, index: i64) -> i64
+pub fn try_byte_at(text: string, index: i64) -> ByteAt
+pub fn to_bytes(text: string) -> [u8]
+pub fn validate_utf8_offset(bytes: [u8]) -> i64
+pub fn try_from_utf8(bytes: [u8]) -> FromUtf8
+pub fn from_utf8(bytes: [u8]) -> string
+
+[std:task]
+pub enum State { Pending, Cancelling, Ready, Cancelled, Unknown, Busy, Unconfigured, Unavailable }
+pub type Ticket { id: u64, state: State, }
+pub enum Poll<T> { Pending, Cancelling, Ready { value: T }, Cancelled { value: T }, Unknown, Unavailable, }

@@ -13,7 +13,8 @@ Current implementation and plans are summarized below.
 | Implemented | [Observation bundle](observation-bundle.en.md): sources, HIR, MIR, and annotated ASM from one compilation |
 | Implemented | [SSA](mir-ssa.en.md) construction, direct execution, CLI/bundles, SSA→MIR/Native, and finite-fixture Lean verification |
 | Implemented | x86-64 LIR lowering, display, saving, and structural validation; direct execution deferred ([design](lir-observation.en.md)) |
-| Explicit option | [Constant folding](ssa-constant-folding.en.md) replaces selected SSA operations with literals |
+| Explicit option | Choose one SSA pass such as [constant folding](ssa-constant-folding.en.md), [copy elimination](ssa-copy-elimination.en.md), [constant propagation and branch simplification](ssa-sccp.en.md), or [loop-invariant code motion](ssa-licm.en.md). Original instructions remain available |
+| Implemented | [Column computation](compute.en.md) compares a numeric function on CPU and GPU, including failure positions |
 | Implemented | [`build native`](native-build.en.md) links the Cerune object with Clang. [`release native`](native-release.en.md) packages the executable and its requirements. |
 | Planned | [Build and release for IR and VM](owned-routes.en.md). External tools consume C, LLVM, QBE and WAT output. |
 
@@ -236,8 +237,6 @@ Use `--ssa --pass ssa-const-fold-v1` to select constant folding. Inspect the ori
 
 ## Tool responsibilities
 
-Cerune, Tint*, and Whitebase have different responsibilities.
-
 ### Cerune
 
 Cerune owns compiler transformation and emission:
@@ -266,30 +265,29 @@ It should consume Cerune's public CLI observations rather than duplicate compile
 
 ### Whitebase
 
-Whitebase compares small `f32` and `f64` computations in Rust, C++, Assembly and Cerune. It maintains adapters for Cerune VM, C, LLVM, QBE, Assembly and Native.
-
-The diagram shows the intended workflow for experiments with generated artifacts. Whitebase selects routes and records the external tools and build settings used for each measurement.
+[Whitebase](https://github.com/Hokutaka/Whitebase) checks the results of each route on the same inputs before timing it. Cargo pins the Cerune commit. The adapters prepare a function through Cerune’s public Rust API.
 
 ```text
-Cerune source
-      ↓
-Cerune
-      ↓
-Observation artifact
-      ↓
-Whitebase
-  - select build route
-  - invoke external tools
-  - run
-  - measure
-  - compare
+add(lhs: f64, rhs: f64)
+  └─ HIR ─┬─ HIR, MIR, SSA, VM         → resolve the function
+          ├─ C, LLVM, QBE, ASM, Object → build a shared library
+          └─ WAT                       → load in wasmi
+
+Whitebase Runner
+  Check all 64 bits on four pairs → repeat the call with fixed arguments
 ```
 
-Whitebase should treat Cerune as an external tool boundary rather than depending on Cerune's internal Rust IR.
+For example, the checks for `-0.0 + -0.0` include the sign bit. Whitebase compares Rust with the VM, then the VM with every route. The [addition test](https://github.com/Hokutaka/Whitebase/blob/dev/docs/Layer/Cerune-Integration.en.md) reports missing routes, failed calls, different results and timings too short to measure. Compilation and linking finish before the timed calls begin.
 
-Cerune's regression tests verify that types, diagnostics, artifacts, and execution results follow language rules. Development tests using external compilers to check emitted code can belong to Cerune for that purpose. User-facing selection of toolchains and conditions, experiment storage, and comparison belong to the consumer. This does not prescribe a single test storage format or comparison method.
+The [36-route experiment](https://github.com/Hokutaka/Whitebase/blob/adce7aee57bebaa9ffaa6b0ea5bc443ab06fe8a1/docs/Layer/Cerune-Integration.en.md) supplies six inputs to each of the assembly and object emitters. For MIR, SSA and four individually transformed SSA programs, it compares the default output with [register reuse](native-encoder.en.md) enabled.
 
-Generation support, build readiness, execution readiness, and permission to execute are separate. See [Artifact consumer boundary](targets.en.md#artifact-consumer-boundary). Clarifying this boundary does not require a new public API or make language features such as strings wait for integration to be completed.
+| Question | Timed work | Example |
+| --- | --- | --- |
+| What does one host call cost? | Pass arguments, run a prepared function and receive its result | Whitebase’s `cerune_routes` |
+| How long does a loop in Cerune take? | Computation between two `std:time` readings | [10,000 additions](../../experiments/timing/README.en.md) |
+| How long does compilation take? | CLI startup through completed output | [Two builds on the same source](compiler-roadmap.en.md) |
+
+Cerune regression tests also compare the stop reason, source location and output before a stop. Programs that read a clock can replay the [same samples](standard-modules.en.md) on each route. Use a live clock to measure speed. Record the commit, target, [external tools](targets.en.md), optimizations and trace settings with the results.
 
 ## Reproducibility
 
@@ -310,13 +308,12 @@ The current design intentionally does not require:
 - mandatory SSA across backends (`run-mir` and Native generation offer `--ssa`)
 - implicit optimization;
 - managing external tools that consume C, LLVM, QBE or WAT output
-- benchmarking or performance measurement inside Cerune.
 
 Possible future work includes:
 
-- an explicit optimization pipeline with additional observation boundaries;
+- applying a sequence of optimizations and recording the instructions and source locations at each step
 - optional backend-IR inspection when a concrete use case requires it;
-- extending observation bundles with objects, other backends, and before/after comparisons;
+- including more generated representations and link results in observation bundles
 - verified, loadable IR/VM Images as completed artifacts, with formats and verifiers described in the [build / release plan](owned-routes.en.md).
 
 Those features should be added only when they preserve the central rule:

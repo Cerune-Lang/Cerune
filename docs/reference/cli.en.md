@@ -4,7 +4,7 @@
 
 This guide describes the CLI in this source tree. Run `cerune --version` to identify your installed version.
 
-[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are implemented. IR/VM [build / release](../design/owned-routes.en.md), and [Lean output](../design/lean-verification.en.md), remain at the design/experiment stage.
+[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. The development build can [save and run IR and VM images](../design/owned-routes.en.md). [Lean output](../design/lean-verification.en.md) remains experimental.
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 
@@ -97,6 +97,7 @@ cerune project fetch --allow-registry <https-catalog-url> --package <name> --req
 cerune project catalog --allow-read <package-directory> -o <new-catalog> <relative-package-file>...
 cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>
 cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>
+cerune project lock --manifest <path> --allow-read <project-directory> (--check | --diff) [--json]
 ```
 
 ### Test, build and distribute
@@ -111,6 +112,8 @@ cerune project release plan --manifest <path> --tests <path> --release <path> --
 cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
 cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
+cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>]
+cerune run-image (ir|vm) <file> [--trace <new-file>] [--diagnostic-format runtime-v1]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 ```
@@ -127,9 +130,9 @@ cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
 cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
 cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
-cerune emit-asm <file> [--with-trace] [--ssa] [--target <triple>] [--annotate-origins] [-o <output.s>]
-cerune emit-obj <file> [--with-trace] [--ssa] --target <triple> [--annotate-origins] -o <output.o>
-cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>
+cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
+cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
+cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>
 cerune emit-mir <file> [--ssa] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
@@ -143,12 +146,18 @@ Use `--ssa --pass <name>` to select one transformation. Plain `--ssa` keeps the 
 - `ssa-sccp-v1` [Conditional constant propagation and branch simplification](../design/ssa-sccp.en.md)
 - `ssa-licm-v1` [Loop-invariant code motion](../design/ssa-licm.en.md) for loops in `run-mir` or Native code.
 
+For `emit-asm`, `emit-obj` and `observe`, select [register reuse](../design/native-encoder.en.md) with `--reuse-registers`.
+
 The following commands select a function from SSA. [Column inputs and SIMD and GPU comparisons](../design/compute.en.md)
 
 ```text
 cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]
 cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
 ```
+
+## Run a saved program
+
+Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small, single-file calculations](../design/owned-routes.en.md) using integers, floating-point numbers and Booleans.
 
 ## Native release
 
@@ -439,8 +448,8 @@ cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
-cerune emit-asm <file> [--with-trace] [--target <triple>] [--annotate-origins] [-o <output.s>]
-cerune emit-obj <file> [--with-trace] --target <triple> [--annotate-origins] -o <output.o>
+cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
+cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
 

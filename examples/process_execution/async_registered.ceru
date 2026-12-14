@@ -7,26 +7,23 @@ fn main() -> void {
     print("before");
     ticket: = jobs::start(request);
     if ticket.id == 0u64 { print(ticket.state); return; }
-    while true {
-        match jobs::poll(ticket.id) {
-            task::Poll::<types::Outcome>::Pending {} => {},
-            task::Poll::<types::Outcome>::Cancelling {} => {},
-            task::Poll::<types::Outcome>::Ready { value: result } => {
-                print(result.report.failure);
-                print(result.report.exit);
-                print(result.stdout);
-                print(result.stderr);
-                print(result.report.stdin_accepted);
-                break;
-            },
-            task::Poll::<types::Outcome>::Cancelled { value: partial } => {
-                print("cancelled");
-                print(partial.report.stdin_accepted);
-                break;
-            },
-            task::Poll::<types::Outcome>::Unknown {} => { print("unknown"); return; },
-            task::Poll::<types::Outcome>::Unavailable {} => { print("unavailable"); return; },
-        }
+    if (jobs::wait(ticket.id) == task::State::Unavailable {}) { print("unavailable"); return; }
+    match jobs::poll(ticket.id) {
+        task::Poll::<types::Outcome>::Pending {} => { return; },
+        task::Poll::<types::Outcome>::Cancelling {} => { return; },
+        task::Poll::<types::Outcome>::Ready { value: result } => {
+            print(result.report.failure);
+            print(result.report.exit);
+            print(result.stdout);
+            print(result.stderr);
+            print(result.report.stdin_accepted);
+        },
+        task::Poll::<types::Outcome>::Cancelled { value: partial } => {
+            print("cancelled");
+            print(partial.report.stdin_accepted);
+        },
+        task::Poll::<types::Outcome>::Unknown {} => { print("unknown"); return; },
+        task::Poll::<types::Outcome>::Unavailable {} => { print("unavailable"); return; },
     }
     print("continued");
 }

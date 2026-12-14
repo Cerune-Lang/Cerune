@@ -3,6 +3,7 @@
 
 use super::call::Origin;
 mod bytes;
+pub mod notifications;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
     Call,

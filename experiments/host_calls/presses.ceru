@@ -1,0 +1,7 @@
+fn on_event(count: i64, increment: i64) -> i64 {
+    if increment < 1 {
+        print(count);
+        return count;
+    }
+    return count + increment;
+}

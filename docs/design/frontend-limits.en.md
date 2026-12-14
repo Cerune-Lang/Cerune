@@ -13,7 +13,7 @@ These are compiler acceptance limits, separate from runtime string/array budgets
 | Check | Limit and counting | Error location |
 | --- | --- | --- |
 | Open delimiters | 16 combined levels of `(`, `[`, and `{`; closed delimiters no longer count | Opening token that exceeds the limit |
-| Expanded declarations | Each [declaration with `?`](error-handling.en.md) adds two levels for a `match` and a success arm until the end of the enclosing block | `?` or the opening delimiter that crosses the limit |
+| Expanded declarations | Each [declaration with `?` or `binding-else`](error-handling.en.md) adds two levels for a `match` and a success arm until the end of the enclosing block | `?`, the `=` following a pattern or the opening delimiter that crosses the limit |
 | Recursive expression parsing | 16 active expression entries plus containing active blocks | Token starting the next expression |
 | Expression AST | 32 root-to-leaf nodes plus containing blocks; a leaf counts as 1 | Span of the expression exceeding the limit |
 | File-import depth | Existing limit of 128 levels | Import declaration |

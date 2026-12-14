@@ -493,6 +493,26 @@ struct ExecutionInput<'a> {
     arguments: &'a Arguments,
 }
 impl<'a> ExecutionInput<'a> {
+    fn enter(
+        &mut self,
+        function_id: usize,
+        origin: Option<call::Origin>,
+    ) -> Result<bool, VmErrorKind> {
+        let Some(calls) = &mut self.calls else {
+            return Ok(false);
+        };
+        calls
+            .enter(call::Frame {
+                function: crate::ir::FunctionId(function_id),
+                origin,
+            })
+            .map_err(|err| match err {
+                call::EnterError::Depth(f) => VmErrorKind::CallDepth(f),
+                call::EnterError::Allocation => VmErrorKind::AllocationFailed,
+            })?;
+        Ok(true)
+    }
+
     fn new(
         stdin: &'a mut dyn Source,
         files: &'a mut dyn files::Access,
@@ -619,7 +639,7 @@ fn execute_program(
 
 /// 定数式専用の引数なしフレーム。呼出し側が副作用を排除したIRだけを渡します。
 pub(crate) fn evaluate_constant(program: &BytecodeProgram) -> Result<Value, VmError> {
-    execute_function(program, 0, Vec::new())
+    execute_function(program, 0, Vec::new(), None)
         .map(|(value, _output)| value.expect("constant evaluator returns a value"))
 }
 
@@ -631,6 +651,7 @@ pub(crate) fn execute_function(
     program: &BytecodeProgram,
     function_id: usize,
     arguments: Vec<Value>,
+    limit: Option<NonZeroU32>,
 ) -> Result<(Option<Value>, String), VmError> {
     let mut output = Capture::default();
 
@@ -641,22 +662,13 @@ pub(crate) fn execute_function(
         &mut output,
         &mut StringHeap::new(program.string_heap_limit),
         &mut ArrayHeap::new(program.array_heap_limit),
-        &mut crate::vm::ExecutionInput {
-            trace: None,
-            #[cfg(feature = "sqlite")]
-            database: None,
-            calls: None,
-            #[cfg(test)]
-            fail_frame_after: None,
-            stdin: &mut crate::runtime::input::unconfigured(),
-            files: &mut crate::runtime::files::unconfigured(),
-            ffi: None,
-            clock: Default::default(),
-            tasks: Default::default(),
-            network: None,
-            processes: None,
-            arguments: &crate::runtime::arguments::Arguments::unconfigured(),
-        },
+        &mut ExecutionInput::new(
+            &mut input::unconfigured(),
+            &mut files::unconfigured(),
+            None,
+            &Arguments::unconfigured(),
+            limit,
+        ),
     ) {
         Ok(value) => Ok((value.map(string_heap::freeze), output.0)),
         Err(mut error) => {
@@ -786,7 +798,17 @@ fn execute_frame(
     active
         .try_reserve(1)
         .map_err(|_| frame.at(VmError::new(VmErrorKind::AllocationFailed, 0)))?;
-    active.push(Activation::new(program, frame, arguments).map_err(|e| frame.at(e))?);
+    let mut first = Activation::new(program, frame, arguments).map_err(|e| frame.at(e))?;
+    // A host invocation starts inside its first source function. The normal
+    // program entry instead reaches main through a bytecode Call instruction.
+    if let Frame::Function(id) = frame
+        && program.functions[id].lowering.is_none()
+    {
+        first.counted = input
+            .enter(id, None)
+            .map_err(|kind| frame.at(VmError::new(kind, 0)))?;
+    }
+    active.push(first);
     let result = (|| {
         loop {
             let current = active.last_mut().unwrap();
@@ -813,23 +835,8 @@ fn execute_frame(
                         crate::bytecode::InstructionOrigin::Synthetic => None,
                     };
                     let fault = |kind| caller.at(VmError::new(kind, pc));
-                    let counted = function.lowering.is_none() && input.calls.is_some();
-                    if counted {
-                        input
-                            .calls
-                            .as_mut()
-                            .unwrap()
-                            .enter(call::Frame {
-                                function: crate::ir::FunctionId(function_id),
-                                origin,
-                            })
-                            .map_err(|f| {
-                                fault(match f {
-                                    call::EnterError::Depth(f) => VmErrorKind::CallDepth(f),
-                                    call::EnterError::Allocation => VmErrorKind::AllocationFailed,
-                                })
-                            })?;
-                    }
+                    let counted = function.lowering.is_none()
+                        && input.enter(function_id, origin).map_err(fault)?;
                     if let Some(name) = &function.external {
                         let site = origin.ok_or_else(|| {
                             fault(VmErrorKind::Foreign(
@@ -2047,6 +2054,12 @@ fn execute_until_event(
                     pc,
                 )?;
             }
+            InstructionKind::Wrapping(op, ty) => {
+                at_instruction(
+                    integer_binary(*ty, stack, IntegerBinaryOperation::Wrapping(*op)),
+                    pc,
+                )?;
+            }
             InstructionKind::BitXor(ty) => {
                 at_instruction(
                     integer_binary(*ty, stack, IntegerBinaryOperation::BitXor),
@@ -2180,6 +2193,7 @@ enum IntegerBinaryOperation {
     BitAnd,
     BitOr,
     BitXor,
+    Wrapping(crate::types::WrappingOp),
     ShiftLeft,
     ShiftRight,
 }
@@ -2209,6 +2223,7 @@ fn integer_binary(
         IntegerBinaryOperation::BitAnd => left & right,
         IntegerBinaryOperation::BitOr => left | right,
         IntegerBinaryOperation::BitXor => left ^ right,
+        IntegerBinaryOperation::Wrapping(op) => op.evaluate(ty, left, right),
         IntegerBinaryOperation::ShiftLeft => left << right,
         IntegerBinaryOperation::ShiftRight => left >> right,
     };
@@ -3019,6 +3034,7 @@ mod tests {
             &program,
             function_id,
             vec![Value::F64(1.25), Value::F64(2.5)],
+            None,
         )
         .unwrap();
 

@@ -34,7 +34,7 @@ v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の�
 | --- | --- | --- |
 | Windows x64 | 非表示の 2 窓へ確定文字を送り、100〜300% の 5 段階で画素と入力位置を照合 | 日本語 IME の候補選択と、倍率の異なる画面をまたぐ操作 |
 | Linux x64・WSL 2 | [Wayland と X11 の操作を再生](../../examples/gui/README.md)。専用の表示先で Counter の 152,000 画素が PNG と一致 | 通常のデスクトップと WSLg での操作、日本語変換、表示倍率 |
-| macOS Intel・Apple Silicon | 両 CPU の CI で[作例を再生](../../tools/gui/native/tests/replay.rs)。非表示の AppKit ウィンドウでリサイズと確定文字を試験 | 実機での IME、Retina の表示、ウィンドウ間の移動 |
+| macOS Apple Silicon | CI で[作例を再生](../../tools/gui/native/tests/replay.rs)。非表示の AppKit ウィンドウでリサイズと確定文字を試験 | 実機での IME、Retina の表示、ウィンドウ間の移動 |
 | ブラウザ | [Bloom](https://cerune.hokutaka.dev/examples/gallery/) の操作と命令列を確認。変換中の選択範囲、貼付け、再描画と保存の順序を試験 | OS のクリップボードと連携するアプリでの操作 |
 
 1. **表示と入力**を[共通の描画処理](gui.ja.md)で試します。Studio で設定を保存して次の起動で復元し、書込みに失敗した後も操作できるかを確かめます。

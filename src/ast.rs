@@ -277,6 +277,15 @@ pub enum IterationMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
+    /// A variant pattern binds its fields for the remaining statements in arm.body.
+    /// The optional prefix is recorded in SourceSyntax.
+    BindingElse {
+        value: Expr,
+        arm: Box<MatchArm>,
+        otherwise: Vec<Stmt>,
+        else_span: Span,
+    },
+
     /// A typed declaration whose initializer ends in a question mark.
     Propagate {
         mutable: bool,
@@ -427,6 +436,8 @@ pub enum ExprKind {
     FunctionRef {
         name: String,
         name_span: Span,
+        /// Leading parameters bound by value when constructing the closure.
+        captured: usize,
     },
     BorrowSlice(Box<BorrowedSlice>),
     Match {
@@ -526,6 +537,7 @@ pub enum BinaryOp {
     BitAnd,
     BitOr,
     BitXor,
+    Wrapping(crate::types::WrappingOp),
     ShiftLeft,
     ShiftRight,
     Equal,

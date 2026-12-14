@@ -6,7 +6,7 @@
 
 [Repolarium](https://github.com/Cerune-Lang/Repolarium) reads NUL-delimited Git records. [Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) checks the ELF prefix and finds the end of a symbol inside the string table. Both need offsets relative to a borrowed slice. The compiler now bundles [the same two Cerune functions](../../src/standard/bytes.ceru) as `std:bytes`. [Run the examples](../../examples/repolarium/search.ceru) with `--array-heap-limit 0`.
 
-## The 31 modules in development
+## The 32 modules in development
 
 Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and each operation's design for route coverage.
 
@@ -18,6 +18,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Work with numbers | `math`, `collections`, `random` | Sum a [sample window](../../examples/sample_window.ceru) and replay a sequence. |
 | Inspect names | `path` | Read a file name and extension from [a text record](../../examples/path_record.ceru). |
 | Measure time | `time` | [Time a batch](../../experiments/timing/README.en.md) or replay a sequence of readings. |
+| Check a value | `test` | [Check a midpoint](../../examples/modules/checks.ceru) and report a missed tolerance. |
 | Call C functions | `ffi` | Select a [registration](c-ffi.en.md) by name and inspect status, progress and cleanup. |
 | Read values | `string`, `num`, `num::float` | Count UTF-8 bytes and Unicode scalars, parse integers and floating-point values. |
 | Supply inputs | `io`, `env` | Distinguish [a line from EOF](line-input.en.md) and retrieve arguments. Direct Windows console input is unsupported. |
@@ -39,7 +40,7 @@ Source call site         → request four bytes → count or failure → cleanup
 1. **Before the call**, check the registered name, types, length and calling convention. Expect zero calls on a missing name or type mismatch. Start with a trusted test library because in-process C code has the privileges of its host.
 2. **During the call**, pass `00 FF 0D 0A`. Test success and failure after two bytes. Input lives for the duration of the call. Use the registered release function for output allocated by C. `--trace` records the call site, owner, input length, output limit, progress, output lengths and both return codes. The input payload and registered `context` go only to the C function.
 3. **After the call**, compare call counts, processed data and releases of acquired resources using an independent peer per route. Check that observation adds no calls. Compare with a subprocess if a host must survive termination by foreign code.
-4. **For notifications**, specify unregistration, reentry, thread choice and handling of late events during shutdown. Start by [replaying two presses and a close](gui.en.md).
+4. **Notifications from C** use a [registration token and acceptance order](c-ffi.en.md). A Rust host receives two presses and a close once, then replays them in Cerune. A late call with the old token reports a closed registration.
 
 ## Handle input while waiting for a child or TCP
 

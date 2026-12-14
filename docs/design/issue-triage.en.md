@@ -20,7 +20,7 @@ The table lists all 38 open issues once. See [priorities and route coverage for 
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 released | [Item 4 on physical devices](language-roadmap.en.md) remains open. Record IME candidate selection, multiple displays, Retina and WSLg. |
 | [#254](https://github.com/Cerune-Lang/Cerune/issues/254) [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) [#257](https://github.com/Cerune-Lang/Cerune/issues/257) | GUI studies | #254 covers event order, #255 language support, #256 presentation options and #257 OS integration. Use the [existing input and replay examples](gui.en.md) to study cancellation and shutdown. |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | Partial. Web and Native | Start with WAT i32/f64 exports. Test additional types, CLI support and Tarot reproductions independently. |
-| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#198](https://github.com/Cerune-Lang/Cerune/issues/198) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | Proposals. Arithmetic and syntax | Compare wrapping use cases to checked arithmetic. Ordinary infer omission and else if work. Review iteration, conditional expressions, comments and braces separately for parsing, formatting and origins. |
+| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#198](https://github.com/Cerune-Lang/Cerune/issues/198) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | Proposals. Arithmetic and syntax | [Wrapping addition, subtraction and multiplication](../../examples/wrapping.ceru) work. Saturation and carry reporting remain proposals. Ordinary infer omission and else if work. Review iteration, conditional expressions, comments and braces separately for parsing, formatting and origins. |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | Upstream check. QBE | Retest [Windows arguments](qbe-windows.en.md) with a minimal example. Record the upstream release and commit. |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | Research. Self-hosting | Try rebuilding from Rust and selecting a small set of comparisons per PR. |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | Design. CPU and OS | RV64 depends on Sashimi encoding. Start LiseOS I/O with device, permissions and observation requirements. |
@@ -31,14 +31,14 @@ The table lists all 38 open issues once. See [priorities and route coverage for 
 ## Candidates for new issues
 
 - **Function parameter constraints**. Apply the same checks to [inferred types and lengths](generic-functions.en.md) and explicit arguments.
-- **Migration tests**. Pin earlier sources, CLI calls, configuration and observation formats. Show which inputs still work and which need conversion.
+- Extend the [v0.11.0 upgrade test](../distribution/compiler/README.en.md) with conversion examples for settings that require edits.
 
 Start optimization under #94 and timing investigations under #268 and #469. Link each implementation and verification example to the existing issue.
 
 ## Follow-up work
 
-1. Build on the [FFI checks](runtime-roadmap.en.md). Test registration, reentry, late results after cancellation and shutdown order. Send a live request once and replay the response for other routes.
-2. **Record glibc requirements for Linux archives**. Inspect version references in both x64 and ARM64 binaries and run on agreed supported systems.
+1. The [C notification test](c-ffi.en.md) covers concurrent closure, capacity and shutdown. Compare acceptance order and failure locations in an application next.
+2. Review the glibc references and runner versions from [Linux archive tests](../distribution/compiler/README.en.md) and choose additional systems to test.
 
 ## Related project references
 

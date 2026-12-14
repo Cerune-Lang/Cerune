@@ -21,6 +21,29 @@ The compiler recognizes these exact import names.
 | Drawing and GUI | `std:draw`, `std:draw::space`, `std:draw::batch`, `std:gui`, `std:gui::drag` |
 | Asynchronous operations | `std:task`, `std:process::task`, `std:net::tcp::task` |
 | Elapsed time | `std:time` |
+| Value checks | `std:test` |
+
+## Check a computed value
+
+Run [the midpoint example](../../examples/modules/checks.ceru) with `cerune run examples/modules/checks.ceru`. The midpoint of 0.2 and 0.4 evaluates to `0.30000000000000004`. If it falls within 0.000001 of 0.3, the next check receives the actual value.
+
+```cerune
+import "std:test" as test;
+print(test::near((0.2f64 + 0.4) / 2.0, 0.3f64, 0.000001, 0.0));
+```
+
+The [check functions](../../src/standard/test.ceru) return `Result<T, test::Failure>`. On success, `Ok` carries the first argument.
+
+| Call | Passes when | Reason for a mismatch |
+| --- | --- | --- |
+| `check(condition)` | The condition is true | `Condition` |
+| `equal(a, b)` | `a == b` | `ExpectedEqual` |
+| `different(a, b)` | `a != b` | `ExpectedDifferent` |
+| `near(a, b, absolute, relative)` | Either error is at or below its tolerance | `OutsideTolerance` |
+
+`near` uses one type (`f32` or `f64`) for all four arguments. A negative, infinite or NaN tolerance returns `InvalidTolerance`. Next, an infinite or NaN operand returns `NonFinite`. The absolute check accepts two zeros. Relative error divides the absolute difference by the larger magnitude. For opposite signs, divide each magnitude first and add the ratios to avoid overflow in the difference.
+
+Use [`?`](error-handling.en.md) to return the first `Err` to the caller. In a project test, compare the printed result with the expected output. Integer division by zero in an argument stops at that expression. The [regression tests](../../tests/modules/values.rs) check the location and prior output.
 
 ## Summarize and search part of an array
 
@@ -64,6 +87,12 @@ In the [record example](../../examples/path_record.ceru), NUL follows `src/星.c
 - `modules::from_source` resolves in-memory source and bundled modules only, rejecting relative file imports. compile(&str) and compile_to_ir(&str) use this path without implicit file I/O. APIs taking a single SourceFile preserve their existing behavior without resolving imports; use modules::from_source when the full SourceMap including standard sources is needed.
 
 The subprocess execution module is named `std:process::run`. Update imports using the previous spelling `std:process/run` to the new name. The entire import string is matched as a reserved identifier. Types come from `std:process` and the execution function comes from `std:process::run`.
+
+## Check calls and types from v0.11.0
+
+Changing `max` from `u64` to `u32` in `std:net::tcp`'s `receive(name: string, max: u64) -> Outcome` would break programs that pass a `u64`.
+
+Run `cargo test --locked --lib modules::compatibility` to import and type-check each of the 26 standard modules available in [v0.11.0](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/src/standard) with the current compiler. The test compares [207 public declarations and the 10 aliases they use](../../tests/fixtures/standard-v0.11.0.txt) with the current sources. You can add functions and edit their bodies. Changes to parameter names, types, `borrow`, or enum variants print the module name and the old declaration. Route tests check results and stop locations.
 
 ## SourceId and observation
 

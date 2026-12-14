@@ -1,8 +1,7 @@
 #[cfg(test)]
 pub(crate) use aggregates::visit_program as visit_program_mut;
 mod aggregates;
-#[cfg(test)]
-mod image_tests;
+pub mod image;
 mod input;
 pub(crate) use input::{visit_body, visit_program};
 mod ownership;
@@ -537,6 +536,7 @@ pub enum BinaryOp {
     BitAnd,
     BitOr,
     BitXor,
+    Wrapping(crate::types::WrappingOp),
     ShiftLeft,
     ShiftRight,
     Equal,

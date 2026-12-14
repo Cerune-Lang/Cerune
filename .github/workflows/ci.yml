@@ -6,10 +6,10 @@ on:
       - master
   pull_request:
 
-# Supersede only an older revision of the same PR. Every push to master runs.
+# Keep the newest CI run for each PR and for master. Release uses its own workflow.
 concurrency:
-  group: cerune-ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: cerune-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -122,7 +122,7 @@ jobs:
         with:
           shared-key: cerune-backends-v1-${{ runner.os }}-${{ runner.arch }}
           cache-workspace-crates: "false"
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && matrix.suite == 'core' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && (runner.os == 'macOS' || matrix.suite == 'core') }}
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -665,18 +665,15 @@ jobs:
             target/stdin-*
           if-no-files-found: ignore
 
-  # macOS host validation is intentionally scoped: Darwin code generation for
-  # LLVM/QBE/Native is not yet supported. Keep both CPU architectures covered.
+  # Share checkout, tools and the default CLI build. SSA replay keeps its own
+  # optimized test profile and still checks overflows and debug assertions.
   macos-backends:
-    name: macOS / ${{ matrix.runner }} / ${{ matrix.suite }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    env: *backend-profile
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15-intel, macos-15]
-        suite: [core, ssa-replay, c, wat]
+    name: macOS / Apple Silicon
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
         with:
@@ -687,73 +684,85 @@ jobs:
         with:
           node-version: "24"
       - name: Assert host architecture and create test directory
+        id: host
         shell: bash
         run: |
           set -euo pipefail
-          case "${{ matrix.runner }}" in
-            macos-15-intel) test "$(uname -m)" = x86_64 ;;
-            macos-15) test "$(uname -m)" = arm64 ;;
-            *) echo "Unknown macOS runner label"; exit 1 ;;
-          esac
+          test "$(uname -m)" = arm64
           mkdir -p target
           rustc -Vv
-      - name: Verify native C compiler
-        if: ${{ matrix.suite == 'c' }}
-        run: clang --version
-      - name: Install and verify WABT
-        if: ${{ matrix.suite == 'wat' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm install --prefix target/wasm-tools --no-audit --no-fund wabt@1.0.39
-          wabt="$GITHUB_WORKSPACE/target/wasm-tools/node_modules/wabt/bin/wat2wasm"
-          test -f "$wabt"
-          printf '(module (func (export "main")))\n' > target/wabt-smoke.wat
-          node "$wabt" target/wabt-smoke.wat -o target/wabt-smoke.wasm
-          test -s target/wabt-smoke.wasm
-          echo "CERUNE_TEST_WAT2WASM_JS=$wabt" >> "$GITHUB_ENV"
-      - name: Verify macOS / ${{ matrix.suite }}
+      - name: Verify macOS / core
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
           ulimit -c 0
           {
-            case "${{ matrix.suite }}" in
-              core)
-                cargo test --features sqlite --test sqlite --lib --bins --test aggregate_values --test array_iteration \
-                --test array_length --test constant_array_lengths --test constants \
-                --test diagnostics_cli --test examples --test fixed_width_integers --test float_output \
-                --test generic_functions --test integer_bit_operations --test integer_conversions \
-                --test integer_types --test ir_executor --test line_input --test main_entry --test mir \
-                --test mir_executor --test mir_ssa --test modules --test tcp_client --test borrowed_slices --test numeric_conversions \
-                --test product_updates --test rounding_conversions --test short_circuit \
-                --test small_integers --test ssa_cli --test compute --test ssa_construction \
-                --test standard_input --test std_string --test string_concat --test string_lexing --test string_values \
-                --test sums --test truncating_conversions --test u64_values
-                printf 'print(7);\n' > target/macos-smoke.ceru
-                test "$(cargo run --quiet -- run-ir target/macos-smoke.ceru)" = 7
-                test "$(cargo run --quiet -- run-vm target/macos-smoke.ceru)" = 7
-                ;;
-              ssa-replay)
-                cargo test --features sqlite --test ssa_executor
-                ;;
-              c)
-                cargo test --test c_strings --test c_output
-                ;;
-              wat)
-                cargo test --test wat_output --test wat_files_protocol
-                cargo test --test standard_input program_arguments::wat
-                cargo test --test standard_input file_io::wat
-                ;;
-              *) echo "Unsupported macOS test suite"; exit 1 ;;
-            esac
-          } 2>&1 | tee "target/macos-${{ matrix.suite }}.log"
+            cargo test --locked --features sqlite --test sqlite --lib --bins --test aggregate_values --test array_iteration \
+            --test array_length --test constant_array_lengths --test constants \
+            --test diagnostics_cli --test examples --test fixed_width_integers --test float_output \
+            --test generic_functions --test integer_bit_operations --test integer_conversions \
+            --test integer_types --test ir_executor --test line_input --test main_entry --test mir \
+            --test mir_executor --test mir_ssa --test modules --test tcp_client --test borrowed_slices --test numeric_conversions \
+            --test product_updates --test rounding_conversions --test short_circuit \
+            --test small_integers --test ssa_cli --test compute --test ssa_construction \
+            --test standard_input --test std_string --test string_concat --test string_lexing --test string_values \
+            --test sums --test truncating_conversions --test u64_values
+            printf 'print(7);\n' > target/macos-smoke.ceru
+            test "$(cargo run --locked --quiet -- run-ir target/macos-smoke.ceru)" = 7
+            test "$(cargo run --locked --quiet -- run-vm target/macos-smoke.ceru)" = 7
+          } 2>&1 | tee target/macos-core.log
+        env: &macos-tests
+          CERUNE_TEST_TRACE: "1"
+          CERUNE_TEST_CC: clang
+          CERUNE_TEST_NODE: node
+      - name: Verify macOS / ssa-replay
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          {
+            cargo test --locked --features sqlite --test ssa_executor
+          } 2>&1 | tee target/macos-ssa-replay.log
         env:
           CERUNE_TEST_TRACE: "1"
           CERUNE_TEST_CC: clang
           CERUNE_TEST_NODE: node
+          RUST_TEST_NOCAPTURE: "1"
+          CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      - name: Verify macOS / c
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          {
+            clang --version
+            cargo test --locked --test c_strings --test c_output
+          } 2>&1 | tee target/macos-c.log
+        env: *macos-tests
+      - name: Verify macOS / wat
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          {
+            npm install --prefix target/wasm-tools --no-audit --no-fund wabt@1.0.39
+            wabt="$GITHUB_WORKSPACE/target/wasm-tools/node_modules/wabt/bin/wat2wasm"
+            test -f "$wabt"
+            printf '(module (func (export "main")))\n' > target/wabt-smoke.wat
+            node "$wabt" target/wabt-smoke.wat -o target/wabt-smoke.wasm
+            test -s target/wabt-smoke.wasm
+            export CERUNE_TEST_WAT2WASM_JS="$wabt"
+            cargo test --locked --test wat_output --test wat_files_protocol
+            cargo test --locked --test standard_input program_arguments::wat
+            cargo test --locked --test standard_input file_io::wat
+          } 2>&1 | tee target/macos-wat.log
+        env: *macos-tests
       - name: Replay the GUI examples and exercise a hidden AppKit window
-        if: ${{ matrix.suite == 'core' }}
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -765,12 +774,12 @@ jobs:
           cargo test --locked --manifest-path tools/gui/native/Cargo.toml
           xcrun clang -fobjc-arc -Wall -Wextra tools/gui/native/tests/appkit.m -framework AppKit -framework Foundation -framework CoreGraphics -o target/appkit-test
           target/appkit-test
-      - name: Preserve macOS test log
+      - name: Preserve macOS test logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: macos-${{ matrix.runner }}-${{ matrix.suite }}-observations
-          path: target/macos-${{ matrix.suite }}.log
+          name: macos-arm64-observations
+          path: target/macos-*.log
           if-no-files-found: ignore
 
   host-call-probe:

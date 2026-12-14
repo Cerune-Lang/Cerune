@@ -26,6 +26,25 @@ pub(super) fn emit_support(op: IntegerBinaryOp, ty: IntegerType, output: &mut St
             };
             writeln!(output, "    return left {symbol} right;").unwrap();
         }
+        IntegerBinaryOp::Wrapping(op) => {
+            let mask = (1u128 << ty.bit_width()) - 1;
+            writeln!(
+                output,
+                "    uint64_t bits = ((uint64_t)left {} (uint64_t)right) & UINT64_C({mask});",
+                op.symbol()
+            )
+            .unwrap();
+            if ty.is_signed() {
+                // Subtract a representable magnitude instead of casting an out-of-range unsigned value.
+                writeln!(
+                    output,
+                    "    if (bits > UINT64_C({})) return -1 - (int64_t)(UINT64_C({mask}) - bits);",
+                    ty.maximum()
+                )
+                .unwrap();
+            }
+            output.push_str("    return (int64_t)bits;\n");
+        }
         IntegerBinaryOp::Remainder => {
             // Cの最小値 / -1は未定義ですが、Ceruneの余りは0になります。
             output.push_str("    if (right == 0) cerune_runtime_fail(\"remainder-by-zero\", origin);\n    if (right == -1) return 0;\n    return left % right;\n");

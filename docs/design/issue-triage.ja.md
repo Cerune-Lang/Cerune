@@ -20,7 +20,7 @@
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 公開済み | [項目 4 の実機確認](language-roadmap.ja.md)が残る。IME の候補選択、複数画面、Retina、WSLg の結果を記録する。 |
 | [#254](https://github.com/Cerune-Lang/Cerune/issues/254) [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) [#257](https://github.com/Cerune-Lang/Cerune/issues/257) | GUI の調査 | #254 はイベント順、#255 は言語機能、#256 は表示方法、#257 は OS ごとの実装を扱う。[実装済みの入力と再生](gui.ja.md)を基に、通知の取消と終了時の扱いを検討する。 |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
-| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#198](https://github.com/Cerune-Lang/Cerune/issues/198) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 提案。演算と構文 | 検査付き演算を基準に wrapping の用途を確認。通常の infer 省略と else if は実装済み。配列反復、条件式、コメント、波括弧は独立に構文・fmt・出自を検討する。 |
+| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#198](https://github.com/Cerune-Lang/Cerune/issues/198) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 提案。演算と構文 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数は検討中。通常の infer 省略と else if は実装済み。配列反復、条件式、コメント、波括弧は独立に構文・fmt・出自を検討する。 |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | 上流確認。QBE | [Windows の引数制約](qbe-windows.ja.md)を最小例で再検証する。上流版と対象コミットを記録して判断する。 |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | 研究。セルフホスト | Rust 版からの再生成と、PR ごとに照合する経路の選び方を試す。 |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | 設計。CPU と OS | RV64 は Sashimi の符号化が先。LiseOS の I/O は対象機器、許可と観測方法から決める。 |
@@ -31,14 +31,14 @@
 ## 新しい Issue の候補
 
 - **関数に渡せる型の指定**では、[型や配列長の推論](generic-functions.ja.md)で得た型を、明示した型と同じ規則で検査する。
-- **旧版からの移行試験**では、旧ソース、CLI、設定、観測形式を固定して、更新後も読めるものと変換が必要なものを示す。
+- [v0.11.0 の移行試験](../distribution/compiler/README.md)に続き、旧設定を変更する必要がある項目の変換例を追加する。
 
 最適化は #94、処理時間の調査は #268・#469 から始めます。実装単位が決まったら元の Issue に検証例と差分をひも付けます。
 
 ## 今後の検討項目
 
-1. [既存の FFI 試験](runtime-roadmap.ja.md)を基に、通知登録・再入・取消後の到着・終了順を検証する。実サービスへの送信は一度に限り、他経路では記録を再生する。
-2. **Linux 配布版の必要な glibc を記録する試験**。x64・ARM64 の配布ファイルが参照する版を記録し、サポート対象として合意した環境で起動する。
+1. [C の通知試験](c-ffi.ja.md)で、登録解除と同時に届く値、満杯、終了順を確認できます。次は実アプリで受付順と停止位置を照合します。
+2. [Linux 配布試験](../distribution/compiler/README.md)が記録する glibc の参照と実行環境を確認し、追加で試す OS を選ぶ。
 
 ## 関連プロジェクトの参照先
 

@@ -4,7 +4,7 @@
 
 この文書はリポジトリのソースに対応する CLI の使い方を説明します。`cerune --version` で手元の版を確認できます。
 
-[Native build](../design/native-build.ja.md)と[Native release](../design/native-release.ja.md)は実装済みです。IR/VMの[build・release](../design/owned-routes.ja.md)、[Lean出力](../design/lean-verification.ja.md)は設計・検証段階です。
+[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。開発版は [IR と VM の保存・実行](../design/owned-routes.ja.md) に対応しています。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
 
 `emit-lir`はNative生成のLIRを表示します。targetを明示し、`--ssa`でSSA経由も選べます。[LIRの観測・検証](../design/lir-observation.ja.md)を参照してください。`run-lir`は保留で、独立実行はHIR・MIR・SSA・Bytecodeです。
 
@@ -97,6 +97,7 @@ cerune project fetch --allow-registry <https-catalog-url> --package <name> --req
 cerune project catalog --allow-read <package-directory> -o <new-catalog> <relative-package-file>...
 cerune project pack --manifest <path> --allow-read <project-directory> -o <new-file>
 cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>
+cerune project lock --manifest <path> --allow-read <project-directory> (--check | --diff) [--json]
 ```
 
 ### テスト、ビルド、配布を行う
@@ -111,6 +112,8 @@ cerune project release plan --manifest <path> --tests <path> --release <path> --
 cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
 cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
+cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>]
+cerune run-image (ir|vm) <file> [--trace <new-file>] [--diagnostic-format runtime-v1]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 ```
@@ -127,9 +130,9 @@ cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
 cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
 cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
-cerune emit-asm <file> [--with-trace] [--ssa] [--target <triple>] [--annotate-origins] [-o <output.s>]
-cerune emit-obj <file> [--with-trace] [--ssa] --target <triple> [--annotate-origins] -o <output.o>
-cerune observe <file> [--ssa] [--lir] --target <triple> -o <new-directory>
+cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
+cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
+cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>
 cerune emit-mir <file> [--ssa] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
@@ -143,12 +146,18 @@ SSA の変換は `--ssa --pass <名前>` で 1 つ選べます。省略すると
 - `ssa-sccp-v1`　[合流点を通る定数伝播と分岐の簡約](../design/ssa-sccp.ja.md)
 - `ssa-licm-v1` [ループの前に移せる計算](../design/ssa-licm.ja.md)。ループを扱う `run-mir` や Native で使います。
 
+`emit-asm`・`emit-obj`・`observe` は [レジスタの再利用](../design/native-encoder.ja.md) を `--reuse-registers` で選べます。
+
 次の 2 つは SSA の関数を名前で選びます。[入力の並べ方と SIMD・GPU の照合手順](../design/compute.ja.md)
 
 ```text
 cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]
 cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]
 ```
+
+## 保存した計算を実行する
+
+[1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は単一ファイルで整数・浮動小数点数・真偽値を使う[小さな計算](../design/owned-routes.ja.md)です。
 
 ## Native release
 
@@ -439,8 +448,8 @@ cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
-cerune emit-asm <file> [--with-trace] [--target <triple>] [--annotate-origins] [-o <output.s>]
-cerune emit-obj <file> [--with-trace] --target <triple> [--annotate-origins] -o <output.o>
+cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
+cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
 

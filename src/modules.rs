@@ -18,6 +18,8 @@ pub(crate) fn invalid_propagation(operator: Span) -> Diagnostic {
     )
 }
 
+#[cfg(test)]
+mod compatibility;
 mod declarations;
 pub use declarations::FunctionDeclaration;
 mod limits;
@@ -323,6 +325,7 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:runtime", include_str!("standard/runtime.ceru")),
     ("std:string", include_str!("standard/string.ceru")),
     ("std:task", include_str!("standard/task.ceru")),
+    ("std:test", include_str!("standard/test.ceru")),
     ("std:time", include_str!("standard/time.ceru")),
 ];
 
@@ -402,6 +405,9 @@ fn visit(
                             ("std:process::task", "__cerune_process_task_start") => {
                                 Some("$process_task_start")
                             }
+                            ("std:process::task", "__cerune_process_task_wait") => {
+                                Some("$process_task_wait")
+                            }
                             ("std:process::task", "__cerune_process_task_status") => {
                                 Some("$process_task_status")
                             }
@@ -419,6 +425,9 @@ fn visit(
                             }
                             ("std:net::tcp::task", "__cerune_tcp_task_receive_exact") => {
                                 Some("$tcp_task_receive_exact")
+                            }
+                            ("std:net::tcp::task", "__cerune_tcp_task_wait") => {
+                                Some("$tcp_task_wait")
                             }
                             ("std:net::tcp::task", "__cerune_tcp_task_status") => {
                                 Some("$tcp_task_status")

@@ -29,6 +29,7 @@ pub(super) fn emit_binary(
         }
         Op::BitAnd => return output.push_str("  andq %rcx, %rax\n"),
         Op::BitOr => return output.push_str("  orq %rcx, %rax\n"),
+        Op::Wrapping(_) => unreachable!("wrapping was introduced after the reference emitter"),
         Op::BitXor => return output.push_str("  xorq %rcx, %rax\n"),
         Op::ShiftLeft | Op::ShiftRight => {
             output.push_str(&format!("  cmpq $64, %rcx\n  jae {bad}\n"));

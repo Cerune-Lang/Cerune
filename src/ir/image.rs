@@ -1,0 +1,919 @@
+//! Versioned images for single-source scalar programs.
+//! Load checks references, types, limits and source offsets before returning code.
+mod branches;
+mod functions;
+mod machine;
+pub use machine::{load_vm, save_vm};
+#[cfg(test)]
+mod tests;
+use super::{
+    AssignmentTarget, BinaryOp, BindingId, Expr, ExprKind, NodeId, Program, Statement,
+    StatementKind, Type,
+};
+use crate::{
+    source::{SourceFile, SourceMap, Span},
+    types::IntegerType,
+};
+use functions::{Call, SavedFunction, Signature, checked_span};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, HashSet},
+    io::Read,
+    num::NonZeroU32,
+    sync::Arc,
+};
+
+/// Maximum byte size for a single serialized scalar image.
+pub const MAX_BYTES: usize = 16 * 1024;
+const MAX_NODES: usize = 64;
+const I64: Type = Type::Integer(IntegerType::I64);
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Image {
+    format_version: u16,
+    semantics_version: u16,
+    #[serde(default = "first_registered")]
+    source_id: usize,
+    source_name: String,
+    source_text: String,
+    string_heap_limit: u64,
+    array_heap_limit: u64,
+    call_depth_limit: NonZeroU32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    functions: Vec<SavedFunction>,
+    entry: Entry,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Entry {
+    TopLevel(Vec<Node<Operation>>),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Node<T> {
+    id: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+    op: T,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Operation {
+    If {
+        condition: Node<Value>,
+        then_body: Vec<Node<Operation>>,
+        else_body: Vec<Node<Operation>>,
+    },
+    While {
+        condition: Node<Value>,
+        body: Vec<Node<Operation>>,
+    },
+    Return(Node<Value>),
+    ReturnVoid,
+    Call(Call),
+    PrintNumber {
+        ty: Scalar,
+        value: Node<Value>,
+    },
+    PrintF64(Node<Value>),
+    Assign {
+        target: Binding,
+        value: Node<Value>,
+    },
+    PrintI64(Node<Value>),
+    PrintBool(Node<Value>),
+    Bind {
+        declaration: Binding,
+        mutable: bool,
+        value: Node<Value>,
+    },
+}
+
+// Use the language's type names in both file formats. The old strings
+// "bool", "i64" and "f64" retain their original encoding.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "&'static str")]
+enum Scalar {
+    Integer(IntegerType),
+    Bool,
+    F32,
+    F64,
+}
+
+impl From<Scalar> for &'static str {
+    fn from(ty: Scalar) -> Self {
+        match ty {
+            Scalar::Integer(ty) => ty.name(),
+            Scalar::F32 => "f32",
+            Scalar::F64 => "f64",
+            Scalar::Bool => "bool",
+        }
+    }
+}
+
+impl TryFrom<String> for Scalar {
+    type Error = &'static str;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        match name.as_str() {
+            "f32" => Ok(Self::F32),
+            "f64" => Ok(Self::F64),
+            "bool" => Ok(Self::Bool),
+            _ => IntegerType::from_name(&name)
+                .map(Self::Integer)
+                .ok_or("unsupported scalar type"),
+        }
+    }
+}
+
+impl Scalar {
+    const I64: Self = Self::Integer(IntegerType::I64);
+
+    fn from_ir(ty: &Type) -> Result<Self, &'static str> {
+        match ty {
+            Type::Integer(t) => Ok(Self::Integer(*t)),
+            Type::F32 => Ok(Self::F32),
+            Type::F64 => Ok(Self::F64),
+            Type::Bool => Ok(Self::Bool),
+            _ => Err("unsupported scalar type"),
+        }
+    }
+    fn ir(self) -> Type {
+        match self {
+            Self::Integer(t) => Type::Integer(t),
+            Self::F32 => Type::F32,
+            Self::F64 => Type::F64,
+            Self::Bool => Type::Bool,
+        }
+    }
+    fn extended(self) -> bool {
+        !matches!(self, Self::I64 | Self::F64 | Self::Bool)
+    }
+    fn can_negate(self) -> bool {
+        match self {
+            Self::Integer(t) => t.is_signed(),
+            Self::F32 | Self::F64 => true,
+            Self::Bool => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Integer {
+    ty: Scalar,
+    value: i128,
+}
+
+impl Integer {
+    fn checked_type(&self) -> Result<IntegerType, &'static str> {
+        match self.ty {
+            Scalar::Integer(t) if t.contains(self.value) => Ok(t),
+            _ => Err("invalid integer type or literal out of range"),
+        }
+    }
+}
+
+// Keep writing IR 6 / VM 1 for programs those readers already understand.
+fn extended_numbers(program: &Program) -> bool {
+    let extended = |ty: &Type| Scalar::from_ir(ty).is_ok_and(Scalar::extended);
+    if program.function_definitions.iter().any(|f| {
+        f.parameters.iter().any(|p| extended(&p.ty))
+            || matches!(&f.return_type, super::ReturnType::Value(t) if extended(t))
+    }) {
+        return true;
+    }
+    let mut needed = false;
+    super::visit_program(
+        program,
+        &mut |e| {
+            needed |= extended(&e.ty)
+                || matches!(&e.kind, ExprKind::Unary { .. })
+                || matches!(&e.kind, ExprKind::Binary { op: BinaryOp::Less, left, .. } if left.ty != I64);
+        },
+        &mut |_| {},
+    );
+    needed
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    id: u32,
+    name: String,
+    ty: Scalar,
+}
+
+impl Binding {
+    fn encode(id: BindingId, name: &str, ty: &Type) -> Result<Self, &'static str> {
+        Ok(Self {
+            id: u32::try_from(id.0).map_err(|_| "binding id exceeds u32")?,
+            name: name.into(),
+            ty: Scalar::from_ir(ty)?,
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Value {
+    Integer(Integer),
+    F32(String),
+    Add {
+        ty: Scalar,
+        operands: Box<[Node<Value>; 2]>,
+    },
+    Less {
+        ty: Scalar,
+        operands: Box<[Node<Value>; 2]>,
+    },
+    Negate {
+        ty: Scalar,
+        value: Box<Node<Value>>,
+    },
+    Call(Call),
+    I64(i64),
+    F64(String),
+    AddF64(Box<[Node<Value>; 2]>),
+    LessI64(Box<[Node<Value>; 2]>),
+    AddI64(Box<[Node<Value>; 2]>),
+    Bool(bool),
+    Read(Binding),
+}
+
+fn node<T>(id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
+    let field = |n: usize| u32::try_from(n).map_err(|_| "origin exceeds u32");
+    Ok(Node {
+        id: field(id.0)?,
+        file: field(span.source_id().index())?,
+        start: field(span.start())?,
+        end: field(span.end())?,
+        op,
+    })
+}
+
+fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
+    let op = match &expr.kind {
+        ExprKind::Call {
+            function_id,
+            function_name,
+            arguments,
+        } => Value::Call(Call {
+            id: u32::try_from(function_id.0).map_err(|_| "function id exceeds u32")?,
+            name: function_name.clone(),
+            result: Some(Scalar::from_ir(&expr.ty)?),
+            arguments: arguments
+                .iter()
+                .map(encode_value)
+                .collect::<Result<_, _>>()?,
+        }),
+        ExprKind::Variable { id, name } => Value::Read(Binding::encode(*id, name, &expr.ty)?),
+        ExprKind::Boolean(b) if expr.ty == Type::Bool => Value::Bool(*b),
+        ExprKind::Integer(n) if expr.ty == I64 => {
+            Value::I64(i64::try_from(*n).map_err(|_| "literal exceeds i64")?)
+        }
+        ExprKind::Float { text } if expr.ty == Type::F64 => Value::F64(text.clone()),
+        ExprKind::Binary {
+            op: BinaryOp::Add,
+            left,
+            right,
+        } if expr.ty == Type::F64 => {
+            Value::AddF64(Box::new([encode_value(left)?, encode_value(right)?]))
+        }
+        ExprKind::Binary {
+            op: BinaryOp::Less,
+            left,
+            right,
+        } if left.ty == I64 && right.ty == I64 && expr.ty == Type::Bool => {
+            Value::LessI64(Box::new([encode_value(left)?, encode_value(right)?]))
+        }
+        ExprKind::Binary {
+            op: BinaryOp::Add,
+            left,
+            right,
+        } if expr.ty == I64 => Value::AddI64(Box::new([encode_value(left)?, encode_value(right)?])),
+        ExprKind::Integer(n) => Value::Integer(Integer {
+            ty: Scalar::from_ir(&expr.ty)?,
+            value: *n,
+        }),
+        ExprKind::Float { text } if expr.ty == Type::F32 => Value::F32(text.clone()),
+        ExprKind::Unary {
+            op: super::UnaryOp::Negate,
+            value,
+        } => Value::Negate {
+            ty: Scalar::from_ir(&expr.ty)?,
+            value: Box::new(encode_value(value)?),
+        },
+        ExprKind::Binary {
+            op: BinaryOp::Add,
+            left,
+            right,
+        } => Value::Add {
+            ty: Scalar::from_ir(&expr.ty)?,
+            operands: Box::new([encode_value(left)?, encode_value(right)?]),
+        },
+        ExprKind::Binary {
+            op: BinaryOp::Less,
+            left,
+            right,
+        } => Value::Less {
+            ty: Scalar::from_ir(&left.ty)?,
+            operands: Box::new([encode_value(left)?, encode_value(right)?]),
+        },
+        _ => return Err("unsupported expression"),
+    };
+    node(expr.id, expr.span, op)
+}
+
+fn encode_body(body: &[Statement]) -> Result<Vec<Node<Operation>>, &'static str> {
+    let mut statements = Vec::new();
+    for statement in body {
+        let op = match &statement.kind {
+            StatementKind::While { condition, body } => Operation::While {
+                condition: encode_value(condition)?,
+                body: encode_body(body)?,
+            },
+            StatementKind::Return { value: None } => Operation::ReturnVoid,
+            StatementKind::Call {
+                function_id,
+                function_name,
+                arguments,
+            } => Operation::Call(Call {
+                id: function_id
+                    .0
+                    .try_into()
+                    .map_err(|_| "function id exceeds u32")?,
+                name: function_name.clone(),
+                arguments: arguments
+                    .iter()
+                    .map(encode_value)
+                    .collect::<Result<_, _>>()?,
+                result: None,
+            }),
+            StatementKind::If {
+                condition,
+                then_body,
+                else_body,
+            } => Operation::If {
+                condition: encode_value(condition)?,
+                then_body: encode_body(then_body)?,
+                else_body: encode_body(else_body)?,
+            },
+            StatementKind::Return { value: Some(value) } => Operation::Return(encode_value(value)?),
+            StatementKind::Print { value } => match Scalar::from_ir(&value.ty)? {
+                Scalar::F64 => Operation::PrintF64(encode_value(value)?),
+                Scalar::I64 => Operation::PrintI64(encode_value(value)?),
+                Scalar::Bool => Operation::PrintBool(encode_value(value)?),
+                ty => Operation::PrintNumber {
+                    ty,
+                    value: encode_value(value)?,
+                },
+            },
+            StatementKind::Binding {
+                borrowed: false,
+                id,
+                mutable,
+                name,
+                ty,
+                value,
+            } => Operation::Bind {
+                declaration: Binding::encode(*id, name, ty)?,
+                mutable: *mutable,
+                value: encode_value(value)?,
+            },
+            StatementKind::Assignment { target, value }
+                if target.projections.is_empty() && target.root_ty == target.ty =>
+            {
+                Operation::Assign {
+                    target: Binding::encode(target.id, &target.name, &target.ty)?,
+                    value: encode_value(value)?,
+                }
+            }
+            _ => return Err("unsupported statement"),
+        };
+        statements.push(node(statement.id, statement.span, op)?);
+    }
+    Ok(statements)
+}
+
+fn encode(
+    program: &Program,
+    source: &SourceFile,
+    limit: NonZeroU32,
+) -> Result<Image, &'static str> {
+    if source.id().index() > 1
+        || !program.type_definitions.is_empty()
+        || !program.constant_definitions.is_empty()
+    {
+        return Err("expected a single source with scalar types and no constant definitions");
+    }
+    Ok(Image {
+        format_version: if extended_numbers(program) { 7 } else { 6 },
+        semantics_version: 1,
+        source_id: source.id().index(),
+        source_name: source.name().into(),
+        source_text: source.text().into(),
+        string_heap_limit: program.string_heap_limit,
+        array_heap_limit: program.array_heap_limit,
+        call_depth_limit: limit,
+        functions: program
+            .function_definitions
+            .iter()
+            .map(SavedFunction::encode)
+            .collect::<Result<_, _>>()?,
+        entry: Entry::TopLevel(encode_body(&program.statements)?),
+    })
+}
+
+struct Decoder<'a> {
+    format_version: u16,
+    source: &'a SourceFile,
+    ids: HashSet<NodeId>,
+    signatures: &'a [Signature],
+    in_function: bool,
+    binding_ids: HashSet<BindingId>,
+    bindings: HashMap<BindingId, (Binding, bool)>,
+}
+
+impl Decoder<'_> {
+    fn check<T>(&mut self, node: &Node<T>) -> Result<(NodeId, Span), &'static str> {
+        let id = NodeId(node.id as usize);
+        if id.0 >= MAX_NODES || !self.ids.insert(id) {
+            return Err("invalid or duplicate NodeId");
+        }
+        Ok((
+            id,
+            checked_span(self.source, node.file, node.start, node.end)?,
+        ))
+    }
+
+    fn require_numbers(&self) -> Result<(), &'static str> {
+        if self.format_version < 7 {
+            return Err("numeric operation requires format 7");
+        }
+        Ok(())
+    }
+
+    fn register(&mut self, binding: Binding, mutable: bool) -> Result<BindingId, &'static str> {
+        validate_name(&binding.name)?;
+        if binding.ty.extended() {
+            self.require_numbers()?;
+        }
+        if binding.ty == Scalar::F64 && self.format_version < 6 {
+            return Err("f64 requires format 6");
+        }
+        let id = BindingId(binding.id as usize);
+        if id.0 >= MAX_NODES {
+            return Err("binding id exceeds experiment limit");
+        }
+        if !self.binding_ids.insert(id) {
+            return Err("duplicate binding id");
+        }
+        self.bindings.insert(id, (binding, mutable));
+        Ok(id)
+    }
+
+    fn resolve(&self, reference: &Binding) -> Result<(BindingId, bool), &'static str> {
+        let id = BindingId(reference.id as usize);
+        let (declared, mutable) = self.bindings.get(&id).ok_or("unknown binding id")?;
+        if reference.ty != declared.ty {
+            return Err("binding reference type mismatch");
+        }
+        if reference.name != declared.name {
+            return Err("binding reference name mismatch");
+        }
+        Ok((id, *mutable))
+    }
+
+    fn typed_value(&mut self, node: Node<Value>, expected: Scalar) -> Result<Expr, &'static str> {
+        let expr = self.value(node)?;
+        if expr.ty != expected.ir() {
+            return Err("expression type mismatch");
+        }
+        Ok(expr)
+    }
+
+    fn binary(
+        &mut self,
+        [left, right]: [Node<Value>; 2],
+        operand: Scalar,
+        op: BinaryOp,
+        result: Type,
+    ) -> Result<(Type, ExprKind), &'static str> {
+        Ok((
+            result,
+            ExprKind::Binary {
+                op,
+                left: Box::new(self.typed_value(left, operand)?),
+                right: Box::new(self.typed_value(right, operand)?),
+            },
+        ))
+    }
+
+    fn value(&mut self, node: Node<Value>) -> Result<Expr, &'static str> {
+        let (id, span) = self.check(&node)?;
+        let (ty, kind) = match node.op {
+            Value::Call(call) => {
+                let ty = call.result.ok_or("void call used as a value")?;
+                let (function_id, function_name, arguments) = self.call(call)?;
+                (
+                    ty.ir(),
+                    ExprKind::Call {
+                        function_id,
+                        function_name,
+                        arguments,
+                    },
+                )
+            }
+            Value::Integer(n) => {
+                self.require_numbers()?;
+                (Type::Integer(n.checked_type()?), ExprKind::Integer(n.value))
+            }
+            Value::F32(text) => {
+                self.require_numbers()?;
+                if !text
+                    .parse::<f32>()
+                    .is_ok_and(|v| v.is_finite() && !v.is_sign_negative())
+                {
+                    return Err("invalid f32 literal");
+                }
+                (Type::F32, ExprKind::Float { text })
+            }
+            Value::Negate { ty, value } => {
+                self.require_numbers()?;
+                if !ty.can_negate() {
+                    return Err("invalid negation type");
+                }
+                (
+                    ty.ir(),
+                    ExprKind::Unary {
+                        op: super::UnaryOp::Negate,
+                        value: Box::new(self.typed_value(*value, ty)?),
+                    },
+                )
+            }
+            Value::Add { ty, operands } => {
+                self.require_numbers()?;
+                if ty == Scalar::Bool {
+                    return Err("invalid addition type");
+                }
+                self.binary(*operands, ty, BinaryOp::Add, ty.ir())?
+            }
+            Value::Less { ty, operands } => {
+                self.require_numbers()?;
+                if ty == Scalar::Bool {
+                    return Err("invalid comparison type");
+                }
+                self.binary(*operands, ty, BinaryOp::Less, Type::Bool)?
+            }
+            Value::F64(text) => {
+                if self.format_version < 6
+                    || !text
+                        .parse::<f64>()
+                        .is_ok_and(|v| v.is_finite() && !v.is_sign_negative())
+                {
+                    return Err("invalid f64 literal");
+                }
+                (Type::F64, ExprKind::Float { text })
+            }
+            Value::AddF64(pair) => {
+                if self.format_version < 6 {
+                    return Err("f64 requires format 6");
+                }
+                self.binary(*pair, Scalar::F64, BinaryOp::Add, Type::F64)?
+            }
+            Value::LessI64(pair) => {
+                if self.format_version < 6 {
+                    return Err("comparison requires format 6");
+                }
+                self.binary(*pair, Scalar::I64, BinaryOp::Less, Type::Bool)?
+            }
+            Value::I64(n) => (I64, ExprKind::Integer(n.into())),
+            Value::Bool(b) => (Type::Bool, ExprKind::Boolean(b)),
+            Value::Read(reference) => {
+                let (binding, _) = self.resolve(&reference)?;
+                (
+                    reference.ty.ir(),
+                    ExprKind::Variable {
+                        id: binding,
+                        name: reference.name,
+                    },
+                )
+            }
+            Value::AddI64(pair) => self.binary(*pair, Scalar::I64, BinaryOp::Add, I64)?,
+        };
+        Ok(Expr { id, span, ty, kind })
+    }
+
+    fn statement(
+        &mut self,
+        node: Node<Operation>,
+        result: Option<Scalar>,
+    ) -> Result<Statement, &'static str> {
+        let (id, span) = self.check(&node)?;
+        if self.format_version == 1 && !matches!(node.op, Operation::PrintI64(_)) {
+            return Err("unsupported version 1 statement");
+        }
+        if self.format_version < 6
+            && matches!(
+                &node.op,
+                Operation::While { .. }
+                    | Operation::Call(_)
+                    | Operation::ReturnVoid
+                    | Operation::PrintF64(_)
+            )
+        {
+            return Err("statement requires format 6");
+        }
+        let kind = match node.op {
+            Operation::While { condition, body } => StatementKind::While {
+                condition: self.typed_value(condition, Scalar::Bool)?,
+                body: self.branch(body, result)?,
+            },
+            Operation::Call(call) => {
+                if call.result.is_some() {
+                    return Err("expected a void call");
+                }
+                let (function_id, function_name, arguments) = self.call(call)?;
+                StatementKind::Call {
+                    function_id,
+                    function_name,
+                    arguments,
+                }
+            }
+            Operation::ReturnVoid if self.in_function && result.is_none() => {
+                StatementKind::Return { value: None }
+            }
+            Operation::ReturnVoid => return Err("invalid void return"),
+            Operation::PrintNumber { ty, value } => {
+                self.require_numbers()?;
+                if ty == Scalar::Bool {
+                    return Err("invalid numeric print type");
+                }
+                StatementKind::Print {
+                    value: self.typed_value(value, ty)?,
+                }
+            }
+            Operation::PrintF64(value) => StatementKind::Print {
+                value: self.typed_value(value, Scalar::F64)?,
+            },
+            Operation::If {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                if self.format_version < 5 {
+                    return Err("if requires format 5");
+                }
+                StatementKind::If {
+                    condition: self.typed_value(condition, Scalar::Bool)?,
+                    then_body: self.branch(then_body, result)?,
+                    else_body: self.branch(else_body, result)?,
+                }
+            }
+            Operation::Return(expr) => StatementKind::Return {
+                value: Some(self.typed_value(expr, result.ok_or("return outside function")?)?),
+            },
+            Operation::PrintI64(value) => StatementKind::Print {
+                value: self.typed_value(value, Scalar::I64)?,
+            },
+            Operation::PrintBool(value) => StatementKind::Print {
+                value: self.typed_value(value, Scalar::Bool)?,
+            },
+            Operation::Assign { target, value } => {
+                if self.format_version < 3 {
+                    return Err("assignment requires format 3");
+                }
+                let (id, mutable) = self.resolve(&target)?;
+                if !mutable {
+                    return Err("assignment to immutable binding");
+                }
+                let value = self.typed_value(value, target.ty)?;
+                StatementKind::Assignment {
+                    target: AssignmentTarget {
+                        id,
+                        name: target.name,
+                        root_ty: target.ty.ir(),
+                        projections: Vec::new(),
+                        ty: target.ty.ir(),
+                    },
+                    value,
+                }
+            }
+            Operation::Bind {
+                declaration,
+                mutable,
+                value,
+            } => {
+                let value = self.typed_value(value, declaration.ty)?;
+                let name = declaration.name.clone();
+                let ty = declaration.ty.ir();
+                StatementKind::Binding {
+                    borrowed: false,
+                    id: self.register(declaration, mutable)?,
+                    mutable,
+                    name,
+                    ty,
+                    value,
+                }
+            }
+        };
+        Ok(Statement { id, span, kind })
+    }
+}
+
+/// A checked program and the source positions and call limit recorded by the builder.
+#[derive(Debug)]
+pub struct Loaded<T> {
+    program: Arc<T>,
+    sources: SourceMap,
+    call_depth_limit: NonZeroU32,
+}
+
+impl<T> Loaded<T> {
+    pub fn program(&self) -> &T {
+        &self.program
+    }
+    /// Extract just the raw program. Keep the image to retain the source map
+    /// and enforce the recorded depth limit on each resolved host call.
+    pub fn into_program(self) -> T
+    where
+        T: Clone,
+    {
+        Arc::unwrap_or_clone(self.program)
+    }
+    pub fn sources(&self) -> &SourceMap {
+        &self.sources
+    }
+    pub fn call_depth_limit(&self) -> NonZeroU32 {
+        self.call_depth_limit
+    }
+}
+
+impl Loaded<Program> {
+    /// Prepare a saved IR function with the limit recorded by the builder.
+    pub fn resolve_function(
+        &self,
+        name: &str,
+        route: crate::embedding::IrRoute,
+    ) -> Result<crate::embedding::ResolvedFunction, crate::embedding::FunctionResolutionError> {
+        crate::embedding::resolve_ir_function(self.program.clone(), name, route)
+            .map(|f| f.with_image_limit(self.call_depth_limit))
+    }
+}
+
+impl Loaded<crate::bytecode::BytecodeProgram> {
+    /// Resolve the saved bytecode directly and keep the recorded depth limit.
+    pub fn resolve_function(
+        &self,
+        name: &str,
+    ) -> Result<crate::embedding::ResolvedFunction, crate::embedding::FunctionResolutionError> {
+        crate::embedding::resolve_function(self.program.clone(), name)
+            .map(|f| f.with_image_limit(self.call_depth_limit))
+    }
+}
+
+/// Serialize one source file together with its scalar HIR. Check the entire
+/// reconstruction before returning any bytes, including all source ranges.
+pub fn save_ir(
+    program: &Program,
+    source: &SourceFile,
+    limit: NonZeroU32,
+) -> Result<Vec<u8>, &'static str> {
+    if source.text().len() > MAX_BYTES {
+        return Err("source too large");
+    }
+    let image = encode(program, source, limit)?;
+    let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode IR")?;
+    let checked = load_ir(&bytes[..])?;
+    if checked.program() != program {
+        return Err("IR changed during round trip");
+    }
+    Ok(bytes)
+}
+
+/// Read the saved operations. Source text serves only to resolve positions.
+pub fn load_ir(reader: impl Read) -> Result<Loaded<Program>, &'static str> {
+    let (program, sources, call_depth_limit) = load(reader)?;
+    Ok(Loaded {
+        program: program.into(),
+        sources,
+        call_depth_limit,
+    })
+}
+
+fn read_bounded(reader: impl Read) -> Result<Vec<u8>, &'static str> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "read failed")?;
+    if bytes.len() > MAX_BYTES {
+        return Err("image too large");
+    }
+    Ok(bytes)
+}
+
+fn check_limits(
+    string_bytes: u64,
+    array_bytes: u64,
+    depth: NonZeroU32,
+) -> Result<(), &'static str> {
+    if string_bytes > super::DEFAULT_STRING_HEAP_LIMIT
+        || array_bytes > super::DEFAULT_ARRAY_HEAP_LIMIT
+        || depth.get() > 128
+    {
+        return Err("unsupported resource limits");
+    }
+    Ok(())
+}
+
+fn first_registered() -> usize {
+    1
+}
+
+fn image_source(id: usize, name: String, text: String) -> Result<SourceMap, &'static str> {
+    validate_name(&name)?;
+    match id {
+        0 => Ok(SourceMap::with_anonymous(name, text)),
+        1 => {
+            let mut s = SourceMap::new();
+            s.add(name, text);
+            Ok(s)
+        }
+        _ => Err("invalid image source id"),
+    }
+}
+
+fn validate_name(name: &str) -> Result<(), &'static str> {
+    if name.is_empty() || name.chars().any(char::is_control) {
+        return Err("invalid name in image");
+    }
+    Ok(())
+}
+
+fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
+    let bytes = read_bounded(reader)?;
+    let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
+    if !matches!(image.format_version, 1..=7) || image.semantics_version != 1 {
+        return Err("unsupported version");
+    }
+    check_limits(
+        image.string_heap_limit,
+        image.array_heap_limit,
+        image.call_depth_limit,
+    )?;
+    if image.format_version < 6 && image.source_id != 1 {
+        return Err("invalid legacy source id");
+    }
+    let sources = image_source(image.source_id, image.source_name, image.source_text)?;
+    let source = crate::source::SourceId::from_index(image.source_id);
+    if image.format_version < 4 && !image.functions.is_empty() {
+        return Err("functions require format 4");
+    }
+    let (signatures, bodies): (Vec<_>, Vec<_>) = image
+        .functions
+        .into_iter()
+        .map(|f| (f.signature, (f.span, f.body)))
+        .unzip();
+    functions::check_signatures(&signatures)?;
+    let mut decoder = Decoder {
+        signatures: &signatures,
+        in_function: false,
+        binding_ids: HashSet::new(),
+        format_version: image.format_version,
+        source: sources.get(source).ok_or("missing image source")?,
+        ids: HashSet::new(),
+        bindings: HashMap::new(),
+    };
+    let function_definitions = signatures
+        .iter()
+        .zip(bodies)
+        .map(|(signature, (span, body))| decoder.function(signature, span, body))
+        .collect::<Result<_, _>>()?;
+    let Entry::TopLevel(body) = image.entry;
+    if signatures.iter().any(Signature::is_main) && !body.is_empty() {
+        return Err("ambiguous entry");
+    }
+    let statements = body
+        .into_iter()
+        .map(|node| decoder.statement(node, None))
+        .collect::<Result<_, _>>()?;
+    Ok((
+        Program {
+            string_heap_limit: image.string_heap_limit,
+            array_heap_limit: image.array_heap_limit,
+            constant_definitions: vec![],
+            type_definitions: vec![],
+            function_definitions,
+            statements,
+        },
+        sources,
+        image.call_depth_limit,
+    ))
+}
