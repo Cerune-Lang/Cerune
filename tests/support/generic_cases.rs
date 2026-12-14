@@ -89,4 +89,8 @@ report(0); print(packet(2)); report(2);"#,
         include_str!("../../examples/runtime_arithmetic.ceru"),
         "20\ninteger-overflow\ninteger-overflow\n18446744073709551615\ninvalid-shift-count\n16\n",
     ),
+    (
+        include_str!("../../examples/generic_pairs.ceru"),
+        "海\n空\n3\n5\n9\n",
+    ),
 ];
