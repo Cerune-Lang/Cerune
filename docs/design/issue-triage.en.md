@@ -31,14 +31,14 @@ The table lists all 38 open issues once. See [priorities and route coverage for 
 ## Candidates for new issues
 
 - **Function parameter constraints**. Apply the same checks to [inferred types and lengths](generic-functions.en.md) and explicit arguments.
-- **Migration tests**. Pin earlier sources, CLI calls, configuration and observation formats. Show which inputs still work and which need conversion.
+- Extend the [v0.11.0 upgrade test](../distribution/compiler/README.en.md) with conversion examples for settings that require edits.
 
 Start optimization under #94 and timing investigations under #268 and #469. Link each implementation and verification example to the existing issue.
 
 ## Follow-up work
 
 1. Build on the [FFI checks](runtime-roadmap.en.md). Test registration, reentry, late results after cancellation and shutdown order. Send a live request once and replay the response for other routes.
-2. **Record glibc requirements for Linux archives**. Inspect version references in both x64 and ARM64 binaries and run on agreed supported systems.
+2. Review the glibc references and runner versions from [Linux archive tests](../distribution/compiler/README.en.md) and choose additional systems to test.
 
 ## Related project references
 

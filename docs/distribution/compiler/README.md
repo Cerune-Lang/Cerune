@@ -105,6 +105,28 @@ flowchart LR
 
 展開したコンパイラは絶対パスで起動します。通常はPATHを空にし、NativeビルドのときだけClangとシステムリンカが動作する環境を渡します。各コマンドには60秒の上限を設け、アーカイブ名・SHA-256・実行コマンド・終了状態・標準出力・標準エラーを `observations.json` に保存します。欠落や破損を検出したら、その理由を記録して失敗します。
 
+## v0.11.0 のプロジェクトを新しい版で試す
+
+[カウンターの移行試験](../../../tests/modules/upgrade_v011.rs)では、[v0.11.0 の6ファイル](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/examples/project)の内容を SHA-256 で確認し、LF 版と CRLF 版を一時領域に作ります。
+
+```sh
+cargo test --locked --test modules upgrade_v011::
+```
+
+| 入力 | 判定 |
+| --- | --- |
+| `Cerune.toml` と `Cerune.test.toml` | テスト計画のハッシュが同じで、通常の計算・引数付き実行・桁あふれの計6件が合格 |
+| `tests/overflow.ceru` | `counting` を表示し、`src/counter.ceru` の1行41列で `integer-overflow`。記録の有無で標準出力、診断、終了コードが一致 |
+| `trace-v1` | `main` → `next` → 停止を照合。改行を CRLF にすると、2行目以降の呼出し位置に CR の分が加わる |
+
+[公開版](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0)のコンパイラも照合する場合は、検証済みの実行ファイルの絶対パスを環境変数 `CERUNE_V011_BIN` に設定し、上のコマンドの末尾に `-- --include-ignored` を加えます。同じ改行の入力ごとに両版の `project test --json` の全項目を比較します。
+
+### Linux でコンパイラが起動する前に止まったとき
+
+`getconf GNU_LIBC_VERSION` で実行環境を確認します。Linux 配布試験は起動前に `readelf --version-info --wide` で展開済みのコンパイラを調べ、`observations.json` の `glibc` に試験機の版、参照名の一覧、数値で最も新しい参照名を保存します。
+
+v0.11.0 の x64 と ARM64 はどちらも `GLIBC_2.34` を参照します。x64 版は WSL の glibc 2.31 で起動時に停止し、Ubuntu 24.04 の glibc 2.39 で移行試験に合格しました。対応を公表する OS は[実際に起動した環境](../release-readiness.ja.md)を基に判断します。
+
 ## v0.8.0 の C 関数呼出し
 
 [配布試験](../../../scripts/ffi-archive-smoke.cjs)では、各実行環境で [C の試験用関数](../../../tests/fixtures/ffi/probe.c)をコンパイルし、展開した Cerune に登録します。HIR・MIR・SSA・VM で数値の受渡し、4バイトの成功、2バイト処理後の失敗、解放1回を確認します。`observations.json` の `ffi` に4経路で一致した呼出し記録を保存します。

@@ -105,6 +105,28 @@ The script requires all five targets in the plan and checks their runner mapping
 
 The smoke test uses the absolute path of the extracted compiler. Its PATH is empty except during the native build, when Clang may invoke the system linker. Each command has a 60-second timeout. `observations.json` records the archive name, SHA-256, commands, status, stdout and stderr. Missing or damaged artifacts produce a recorded failure.
 
+## Run the v0.11.0 counter with a newer compiler
+
+The [migration test](../../../tests/modules/upgrade_v011.rs) pins six inputs from the [v0.11.0 counter](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/examples/project) by SHA-256. It creates temporary copies with LF and CRLF endings.
+
+```sh
+cargo test --locked --test modules upgrade_v011::
+```
+
+| Input | Expected result |
+| --- | --- |
+| `Cerune.toml` and `Cerune.test.toml` | The plan hash matches and six runs pass across normal arithmetic, program arguments and overflow |
+| `tests/overflow.ceru` | Print `counting`, then stop with `integer-overflow` at line 1, column 41 of `src/counter.ceru`. Check stdout, diagnostics and exit code with tracing on and off |
+| `trace-v1` | Compare the calls to `main` and `next` and the stop. Each CR before a call adds one byte to its source position |
+
+To compare the [released compiler](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) too, set `CERUNE_V011_BIN` to the verified executable's absolute path and append `-- --include-ignored` to the command above. For each line ending, the test compares every field in the two `project test --json` results.
+
+### When the Linux loader stops before startup
+
+Check the host with `getconf GNU_LIBC_VERSION`. Before startup, Linux archive tests inspect the extracted compiler with `readelf --version-info --wide`. The `glibc` field in `observations.json` contains the host version, all required glibc names and the highest numeric reference.
+
+The x64 and ARM64 binaries for v0.11.0 both reference `GLIBC_2.34`. The x64 binary failed to start on glibc 2.31 in WSL and passed the migration test on Ubuntu 24.04 with glibc 2.39. Determine support from [actual execution tests](../release-readiness.en.md).
+
 ## Calling C functions in v0.8.0
 
 The [archive test](../../../scripts/ffi-archive-smoke.cjs) builds the [C test functions](../../../tests/fixtures/ffi/probe.c) on each host and registers them with the unpacked compiler. It checks numeric arguments, a four-byte success, failure after two bytes and one release on HIR, MIR, SSA and VM. The `ffi` field in `observations.json` holds the call records that matched across all four routes.
