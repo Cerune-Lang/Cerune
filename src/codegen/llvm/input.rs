@@ -28,7 +28,7 @@ fn data(out: &mut String, name: &str, text: &str) {
     }
     out.push_str("\"\n");
 }
-pub(super) fn emit_support(module: &Module, out: &mut String) {
+pub(super) fn emit_support(module: &Module, trace: bool, out: &mut String) {
     let mut origins = Vec::new();
     for item in module
         .instructions
@@ -93,7 +93,13 @@ pub(super) fn emit_support(module: &Module, out: &mut String) {
             out.push_str(declaration);
         }
     }
-    out.push_str(FAILURE);
+    let record = if trace {
+        out.push_str("declare void @cerune_trace_v1_input(ptr, ptr)\n");
+        "  call void @cerune_trace_v1_input(ptr %code, ptr %origin)\n"
+    } else {
+        ""
+    };
+    out.push_str(&FAILURE.replace("@TRACE_INPUT@\n", record));
     out.push_str(if windows {
         "  call i32 @_write(i32 2, ptr %text, i32 %count)\n"
     } else {
@@ -125,6 +131,7 @@ pub(super) fn emit_support(module: &Module, out: &mut String) {
 const FAILURE: &str = r#"
 define internal void @cerune.input.failed(ptr %code, i64 %limit, i64 %consumed, i1 %known, ptr %origin) noreturn {
 entry:
+@TRACE_INPUT@
   %text = alloca [512 x i8]
   %state = select i1 %known, ptr @cerune.input.known, ptr @cerune.input.unknown
   %length = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %text, i64 512, ptr @cerune.input.format, ptr %code, i64 %limit, i64 %consumed, ptr %state, ptr %origin)

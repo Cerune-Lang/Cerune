@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use crate::codegen::trace;
 
-fn literal(fields: &str) -> String {
+pub(super) fn literal(fields: &str) -> String {
     // 明示したUTF-8バイト列をCの文字集合設定に依存させない。
     let mut literal = String::from("\"");
     for byte in fields.bytes() {

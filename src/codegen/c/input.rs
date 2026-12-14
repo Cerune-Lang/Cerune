@@ -1,6 +1,14 @@
 //! Cの行入力を明示的な接続・UTF-8検査・文字列所有へ展開します。
-pub(super) fn support(limit: u64) -> String {
-    SOURCE.replace("@LIMIT@", &limit.to_string()) + CONNECTION
+pub(super) fn support(limit: u64, trace: bool) -> String {
+    let record = if trace {
+        "    cerune_trace_record_stop(code, origin, \"read-line\");\n"
+    } else {
+        ""
+    };
+    SOURCE
+        .replace("@LIMIT@", &limit.to_string())
+        .replace("@TRACE_INPUT@\n", record)
+        + CONNECTION
 }
 const SOURCE: &str = r#"
 #include <errno.h>
@@ -12,6 +20,7 @@ static int cerune_input_eof;
 
 static void cerune_input_failed(const char *code, int64_t limit, size_t consumed,
                                int known, const char *origin) {
+@TRACE_INPUT@
     fprintf(stderr, "cerune: io-v1 operation=read-line code=%s limit=%lld consumed=%llu consumption=%s%s",
         code, (long long)limit, (unsigned long long)consumed, known ? "known" : "unknown", origin);
     fflush(stderr);

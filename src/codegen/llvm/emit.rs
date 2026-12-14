@@ -148,10 +148,10 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     {
         output.push_str("declare i32 @_setmode(i32, i32)\n");
     }
-    super::output::emit_support(module, &mut output);
+    super::output::emit_support(module, with_trace, &mut output);
     super::arguments::emit_support(module, &mut output);
-    super::input::emit_support(module, &mut output);
-    super::files::emit_support(module, &mut output);
+    super::input::emit_support(module, with_trace, &mut output);
+    super::files::emit_support(module, with_trace, &mut output);
     super::process::support(module, &mut output);
     super::database::support(module, with_trace, &mut output);
     if module.has_tcp || super::process::used(module) {
@@ -258,7 +258,7 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
     output.push_str("}\n");
 
     super::arguments::emit_entry(module, with_trace, &mut output);
-    crate::codegen::output::llvm(module, &mut output);
+    crate::codegen::output::llvm(module, rows.as_mut().map(|r| &mut r.symbols), &mut output);
     super::call::support(module, with_trace, &mut output);
     if let Some(rows) = rows {
         writeln!(

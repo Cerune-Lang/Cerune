@@ -10,7 +10,46 @@ Same 140 commands × 16 rows
   └ Batch        Check → format digits → fill byte array → convert to string → print row
 ```
 
-## Results
+## Time spent converting bytes to a string
+
+Before the change, validating UTF-8 and making a string took about as long as formatting the numbers and filling the buffer. [Checking the leading ASCII bytes eight at a time](strings.en.md) reduced conversion time by 30.1–44.2%.
+
+Windows x64, Ryzen 9 5950X, Rust 1.98.0, release builds. Each value is the median of ten runs in milliseconds, with 16 rows summed per run. Arrows compare the [previous build](https://github.com/Cerune-Lang/Cerune/commit/a6672ef69666bd939dd371071897a0da4a729337) with the change. Other columns show the new build.
+
+| Route | Check, format and store | Copy used range | Validate UTF-8 and make string | print | Copy loop for comparison |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| HIR | 1401.19 | 303.07 | 1524.59 → 1049.49 | 0.838 | 873.58 |
+| MIR | 650.35 | 153.29 | 728.93 → 509.82 | 0.629 | 411.45 |
+| SSA | 886.82 | 208.07 | 1026.07 → 716.38 | 0.666 | 551.11 |
+| VM | 465.63 | 72.16 | 447.81 → 249.68 | 0.550 | 318.19 |
+
+After printing, a separate loop copies the same data to another array one byte at a time and the program checks the result. The last column includes indexing, loads, stores and loop control. Its indexing and arithmetic differ from those in the formatter, so subtracting it would give a misleading estimate.
+
+### Reproduce the stage timings
+
+```sh
+cargo build --locked --release --bin cerune
+python3 tools/gui/measure-waves.py target/release/cerune --stages --previous /path/to/previous/cerune
+```
+
+The [script](../../tools/gui/measure-waves.py) inserts [clock reads](../../experiments/timing/README.en.md) into a temporary copy of the current `draw_batch.ceru`. Both compilers read that copy and use their own bundled `std:string`. On Windows use Python 3 and add `.exe` to the executable names.
+
+A replay with seven known times per row checks the order and sum of the intervals. Each build then runs three warmups and ten timed trials with the live clock, alternating the order of the builds. After removing timing records, every frame matched the 97,405 bytes and SHA-256 below. The probes print extra lines and run the copy loop, so measure the original Waves program for whole-frame timings.
+
+### Check the unmodified Waves example
+
+Ubuntu 20.04.6, WSL 2, x86-64, Rust 1.97.1. Run the command above without `--stages` to measure one warmup and three trials with GNU time. Individual sends use the new build.
+
+| Route | Individual ms | Batch ms | Reduction for batch | Peak batch RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| HIR | 1084.74 | 3355.49 → 2894.75 | 13.7% | 12192 → 12272 |
+| MIR | 729.61 | 1638.22 → 1435.40 | 12.4% | 17096 → 17304 |
+| SSA | 830.63 | 2093.35 → 1839.69 | 12.1% | 30736 → 31036 |
+| VM | 534.53 | 1033.63 → 932.20 | 9.8% | 14100 → 14124 |
+
+The time from startup to exit in batch mode fell by 9.8–13.7%. Peak RSS rose by 24–300 KiB. For the first frame, individual sends remain faster on all four executors.
+
+## Earlier measurements of number formatting
 
 Ubuntu 24.04.4, WSL 2, x86-64. Each cell shows **median time (ms) / peak resident memory (KiB)**. The development build writes one to three digits directly. For example, 302 produces `3`, `0`, `2` in order. The search for the leading digit now starts at four digits.
 

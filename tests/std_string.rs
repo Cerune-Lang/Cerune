@@ -159,6 +159,32 @@ fn std_string_byte_at_out_of_bounds_traps_on_all_four_executors() {
 }
 
 #[test]
+fn ascii_prefix_preserves_the_first_invalid_byte_and_split_characters() {
+    let program = compile_hir(
+        r#"
+import "std:string" as s;
+for (mut i: i64 = 0; i <= 17; i = i + 1) {
+    mut bytes: [u8] = array_repeat::<u8>(0u8, 20);
+    print(s::validate_utf8_offset(array_copy_range(bytes,0,i)));
+    bytes[i] = 230u8;
+    bytes[i+1] = 151u8;
+    bytes[i+2] = 165u8;
+    print(s::validate_utf8_offset(bytes));
+    print(s::try_from_utf8(array_copy_range(bytes,0,i+2)));
+    bytes[i+2] = 65u8;
+    print(s::validate_utf8_offset(bytes));
+}
+"#,
+    );
+    let expected = (0..=17)
+        .map(|i| format!("-1\n-1\nInvalid{{offset: {i}}}\n{i}\n"))
+        .collect::<String>();
+    for result in run_four_executors(&program) {
+        assert_eq!(result.unwrap(), expected);
+    }
+}
+
+#[test]
 fn std_string_from_utf8_and_try_from_utf8_match_across_all_routes() {
     let source = r#"
 import "std:string" as s;

@@ -46,12 +46,15 @@ pub(super) fn branch_row(taken: bool, node: NodeId, span: Span) -> String {
         span,
     )
 }
-pub(super) fn depth_row(node: NodeId, span: Span) -> String {
+pub(super) fn host_stop_row(operation: &str, code: &str, node: NodeId, span: Span) -> String {
     row(
-        r#""event":"stop","operation":"call","code":"depth-limit""#,
+        &format!(r#""event":"stop","operation":"{operation}","code":"{code}""#),
         Some(node),
         span,
     )
+}
+pub(super) fn flush_row(node: NodeId, span: Span) -> String {
+    host_stop_row("flush", "flush-failed", node, span)
 }
 pub(super) fn stop_row(code: crate::runtime::FailureCode, node: NodeId, span: Span) -> String {
     row(
@@ -93,10 +96,19 @@ void cerune_trace_v1_tcp(const struct cerune_tcp_context_v1 *ctx, cerune_trace_t
 void cerune_trace_v1_stop(const char *code, const char *origin) {
     cerune_trace_stop(code, origin);
 }
+void cerune_trace_v1_input(const char *code, const char *origin) {
+    cerune_trace_record_stop(code, origin, "read-line");
+}
+void cerune_trace_v1_file(const char *operation, const char *code, const char *origin) {
+    cerune_trace_record_stop(code, origin, operation);
+}
+void cerune_trace_v1_write(const char *origin) {
+    cerune_trace_record_stop("write-failed", origin, "write");
+}
 void cerune_trace_v1_depth(const char *site) {
     /* Only a source call can exceed the positive limit. Skip its function ID. */
     const char *origin = strstr(site, " node=");
-    if (origin) cerune_trace_record_stop("depth-limit", origin, 1);
+    if (origin) cerune_trace_record_stop("depth-limit", origin, "call");
 }
 extern const uint8_t cerune_trace_v1_files, cerune_trace_v1_processes;
 #define CERUNE_HAS_FILE_ROOT (cerune_trace_v1_files & 1u)

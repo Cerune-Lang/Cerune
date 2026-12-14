@@ -2,7 +2,11 @@
 use crate::runtime::output::{Origin, flush_failure_record};
 use std::fmt::Write;
 
-pub(super) fn llvm(module: &super::llvm::ir::Module, out: &mut String) {
+pub(super) fn llvm(
+    module: &super::llvm::ir::Module,
+    mut rows: Option<&mut super::trace::RowTable>,
+    out: &mut String,
+) {
     use super::llvm::ir::{Instruction, Origin as O};
     let origins: Vec<_> = module
         .instructions
@@ -58,6 +62,14 @@ pub(super) fn llvm(module: &super::llvm::ir::Module, out: &mut String) {
             out.push_str("  %prior = call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))\n  %setup.failed = icmp eq ptr %prior, inttoptr (i64 -1 to ptr)\n  br i1 %setup.failed, label %failed, label %flush\nflush:\n");
         }
         out.push_str("  %status = call i32 @fflush(ptr %stream)\n  %ok = icmp eq i32 %status, 0\n  br i1 %ok, label %done, label %failed\nfailed:\n");
+        if let Some(rows) = rows.as_deref_mut() {
+            let row = rows.intern(super::trace::flush_row(origin.node_id, origin.span));
+            writeln!(
+                out,
+                "  call void @cerune_trace_v1_record(ptr @cerune.trace.row.{row})"
+            )
+            .unwrap();
+        }
         if windows {
             writeln!(
                 out,
@@ -79,7 +91,11 @@ pub(super) fn llvm(module: &super::llvm::ir::Module, out: &mut String) {
     }
 }
 
-pub(super) fn qbe(module: &super::qbe::ir::Module, out: &mut String) {
+pub(super) fn qbe(
+    module: &super::qbe::ir::Module,
+    mut rows: Option<&mut super::trace::RowTable>,
+    out: &mut String,
+) {
     use super::qbe::ir::Instruction;
     let origins: Vec<_> = module
         .instructions
@@ -127,6 +143,14 @@ pub(super) fn qbe(module: &super::qbe::ir::Module, out: &mut String) {
         out.push_str(
             "  %status =w call $fflush(l %stream)\n  jnz %status, @failed, @done\n@failed\n",
         );
+        if let Some(rows) = rows.as_deref_mut() {
+            let row = rows.intern(super::trace::flush_row(origin.node, origin.span));
+            writeln!(
+                out,
+                "  call $cerune_trace_v1_record(l $cerune_trace_row_{row})"
+            )
+            .unwrap();
+        }
         if windows {
             writeln!(
                 out,

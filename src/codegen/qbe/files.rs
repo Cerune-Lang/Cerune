@@ -47,7 +47,7 @@ fn data(out: &mut String, section: &str, name: &str, text: &str) {
     }
     out.push_str(" }\n");
 }
-pub(super) fn emit(module: &Module, out: &mut String) {
+pub(super) fn emit(module: &Module, trace: bool, out: &mut String) {
     let mut origins = Vec::new();
     let mut binary = false;
     for (origin, is_binary) in file_operations(module) {
@@ -137,7 +137,12 @@ pub(super) fn emit(module: &Module, out: &mut String) {
     if !out.contains("function w $cerune_utf8(") {
         out.push_str(super::utf8::SUPPORT);
     }
-    out.push_str(FAILURE);
+    let record = if trace {
+        "  call $cerune_trace_v1_file(l %operation, l %code, l %origin)\n"
+    } else {
+        ""
+    };
+    out.push_str(&FAILURE.replace("@TRACE_FILE@\n", record));
     out.push_str(if target == Target::X86_64PcWindowsMsvc {
         "  call $_write(w 2, l %text, w %count)\n"
     } else {
@@ -166,6 +171,7 @@ pub(super) fn emit(module: &Module, out: &mut String) {
 const FAILURE: &str = r#"
 function $cerune_files_fail(l %operation, l %phase, l %code, l %limit, w %requested_known, l %requested, l %transferred, w %known, l %created, l %cleanup, l %origin) {
 @start
+@TRACE_FILE@
   %text =l alloc8 1024
   %number =l alloc8 32
   call $fflush(l 0)

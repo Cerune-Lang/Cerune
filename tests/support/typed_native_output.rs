@@ -20,7 +20,7 @@ pub(in crate::codegen::x86_64) fn with_frozen_output(
 fn typed_output_matches_frozen_objects_and_observation_is_read_only() {
     for target in [Target::X86_64UnknownLinuxGnu, Target::X86_64PcWindowsMsvc] {
         let mut p = Program::new(crate::codegen::x86_64::machine::target(target));
-        append(&mut p);
+        append(&mut p, false);
         let saved = p.clone();
         let artifact = assemble_program(&p).unwrap();
         assert_eq!(
@@ -63,7 +63,7 @@ fn typed_output_executes_all_scalar_formats_and_exact_string_bytes() {
         Target::X86_64UnknownLinuxGnu
     };
     let mut p = Program::new(crate::codegen::x86_64::machine::target(target));
-    append(&mut p);
+    append(&mut p, false);
     let origin = local(&mut p, ".Ltest_origin");
     push(&mut p, EntryKind::Section(Section::ReadOnlyData));
     push(&mut p, EntryKind::Label(origin));

@@ -156,6 +156,19 @@ fn executors_match_hir_events_output_and_stops() {
         "fn pair()->[i64; 2] { return [4,9]; } a:[i64; 2]=pair(); print(a[1]); print(a[2]);",
     )
     .unwrap();
+    let input = dir.join("bad-input.ceru");
+    fs::write(
+        &input,
+        r#"import "std:io" as io; fn main()->void {print(11); print(io::read_line(0));print(12);}"#,
+    )
+    .unwrap();
+    let no_root = dir.join("no-root.ceru");
+    fs::write(
+        &no_root,
+        r#"import "std:fs::bytes" as fs;
+fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"#,
+    )
+    .unwrap();
     let implicit = dir.join("main.ceru");
     fs::write(&implicit, "fn main()->void { if true { print(7); } }").unwrap();
     let factorial = Path::new("examples/recursion/factorial.ceru");
@@ -165,6 +178,8 @@ fn executors_match_hir_events_output_and_stops() {
         (factorial, &["--trace-byte-limit", "128"][..], true),
         (factorial, &["--call-depth-limit", "3"][..], false),
         (implicit.as_path(), &[][..], true),
+        (input.as_path(), &[][..], false),
+        (no_root.as_path(), &[][..], false),
         (bounds.as_path(), &[][..], false),
         (values.as_path(), &[][..], true),
         (overflow_max.as_path(), &[][..], false),
@@ -201,6 +216,25 @@ fn executors_match_hir_events_output_and_stops() {
         assert_eq!(hir.status.success(), success, "{src:?}");
         let expected = fs::read(hir_path).unwrap();
         let depth_flag = extra.starts_with(&["--call-depth-limit"]);
+        if src == input || src == no_root {
+            assert_eq!(hir.stdout, b"11\n");
+            let log =
+                cerune_lang::runtime::trace::file::History::read(expected.as_slice()).unwrap();
+            let stop = log.records().last().unwrap();
+            let (operation, reason) = if src == input {
+                ("read-line", "invalid-limit")
+            } else {
+                assert!(
+                    !std::str::from_utf8(&expected)
+                        .unwrap()
+                        .contains("private.bin")
+                );
+                ("read-bytes", "unconfigured")
+            };
+            assert_eq!(stop.stop_operation(), Some(operation));
+            assert_eq!(stop.stop_code(), Some(reason));
+            assert_eq!(log.calls_at(stop.sequence()).count(), 2);
+        }
         if depth_flag {
             let log =
                 cerune_lang::runtime::trace::file::History::read(expected.as_slice()).unwrap();
@@ -557,6 +591,31 @@ fn check_generated_files(route: Route) {
     assert!(actual.stdout.starts_with(b"true\n"));
     assert!(String::from_utf8_lossy(&actual.stderr).contains("trace-v1: could not save"));
     assert_eq!(fs::read(path).unwrap(), "日本語\0\r\né\n".as_bytes());
+    check_existing_file(&root, |args| {
+        super::generated::run(&exe, &[&["--cerune-runtime-v1"][..], args].concat())
+    });
+}
+
+// A second write must leave the file from the first run intact. A complete
+// trace ends with the failed operation, even inside the imported fs function.
+fn check_existing_file(root: &Path, invoke: impl Fn(&[&str]) -> Output) {
+    let dest = root.join("refused.trace");
+    let input = root.join("sample.txt");
+    let original = fs::read(&input).unwrap();
+    let flags = ["--file-root", root.to_str().unwrap()];
+    let plain = invoke(&[&flags[..], &["--"]].concat());
+    let recorded = invoke(&[&flags[..], &["--trace", dest.to_str().unwrap(), "--"]].concat());
+    same_run(&recorded, &plain);
+    assert!(!recorded.status.success());
+    assert!(recorded.stdout.is_empty());
+    assert_eq!(fs::read(input).unwrap(), original);
+    let data = fs::read_to_string(dest).unwrap();
+    assert!(!data.contains("sample.txt") && !data.contains("日本語"));
+    let history = cerune_lang::runtime::trace::file::History::read(data.as_bytes()).unwrap();
+    let stop = history.records().last().unwrap();
+    assert_eq!(stop.stop_operation(), Some("write-new"));
+    assert_eq!(stop.stop_code(), Some("already-exists"));
+    assert_eq!(history.calls_at(stop.sequence()).count(), 1);
 }
 
 #[test]
@@ -642,6 +701,7 @@ fn wat_trace_keeps_program_arguments_and_saves_after_file_operations() {
     assert!(actual.stdout.starts_with(b"true\n"));
     assert!(String::from_utf8_lossy(&actual.stderr).contains("trace-v1: could not save"));
     assert_eq!(fs::read(file).unwrap(), "日本語\0\r\né\n".as_bytes());
+    check_existing_file(&dir, invoke);
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::fmt::Write;
 /// 各行を静的データに一度だけ置き、通過した命令からその行を指します。
 #[derive(Default)]
 pub(super) struct Rows {
-    symbols: trace::RowTable,
+    pub(super) symbols: trace::RowTable,
 }
 
 impl Rows {

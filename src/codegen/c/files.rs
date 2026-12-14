@@ -4,13 +4,22 @@ mod entry;
 pub(super) fn entry() -> String {
     entry::emit()
 }
-pub(super) fn support(limit: u64) -> String {
-    connection::SOURCE.to_owned() + &SOURCE.replace("@LIMIT@", &limit.to_string())
+pub(super) fn support(limit: u64, trace: bool) -> String {
+    let record = if trace {
+        "    cerune_trace_record_stop(code, origin, operation);\n"
+    } else {
+        ""
+    };
+    connection::SOURCE.to_owned()
+        + &SOURCE
+            .replace("@LIMIT@", &limit.to_string())
+            .replace("@TRACE_FILE@\n", record)
 }
 const SOURCE: &str = r#"
 static void cerune_file_failed(const char *operation, const char *phase, const char *code,
     int64_t limit, int requested_known, uint64_t requested, uint64_t transferred,
     int known, const char *created, const char *cleanup, const char *origin) {
+@TRACE_FILE@
     fflush(stdout);
     fprintf(stderr, "cerune: file-v1 operation=%s phase=%s code=%s limit=%lld requested=",
         operation, phase, code, (long long)limit);
