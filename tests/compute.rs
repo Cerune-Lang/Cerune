@@ -1,3 +1,6 @@
+#[path = "compute/simd.rs"]
+mod simd;
+
 use cerune_lang::{
     codegen::compute::{Backend, Device, Kernel, Options},
     compile_to_ir,

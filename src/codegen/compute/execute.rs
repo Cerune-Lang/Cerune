@@ -5,6 +5,9 @@ use crate::{
 };
 use std::time::Instant;
 
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+mod simd;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Device<'a> {
     pub api: &'a str,
@@ -14,6 +17,8 @@ pub struct Device<'a> {
 pub enum Backend<'a> {
     #[default]
     Cpu,
+    Simd,
+    CompareSimd,
     Gpu(Device<'a>),
     Compare(Device<'a>),
 }
@@ -242,22 +247,29 @@ impl Kernel<'_> {
     }
     fn execute(&self, columns: &[Vec<Json>], o: &Options<'_>, r: &mut Json) -> Result<Vec<Json>> {
         let (on_cpu, device) = match o.backend {
-            Backend::Cpu => (true, None),
+            Backend::Cpu | Backend::CompareSimd => (true, None),
+            Backend::Simd => (false, None),
             Backend::Gpu(d) => (false, Some(d)),
             Backend::Compare(d) => (true, Some(d)),
         };
         r["backend"] = json!(match o.backend {
             Backend::Cpu => "cpu",
+            Backend::Simd => "simd",
+            Backend::CompareSimd => "compare-simd",
             Backend::Gpu(_) => "gpu",
             Backend::Compare(_) => "compare",
         });
         if let Some(d) = device {
             r["requested"] = json!({"api":d.api,"software":d.software})
         }
+        let vector = matches!(o.backend, Backend::Simd | Backend::CompareSimd);
+        if vector && o.workers != 1 {
+            return Err("SIMD requires one worker".into());
+        }
         if !(1..=64).contains(&o.workers) || (!on_cpu && o.workers != 1) {
             return Err("expected 1..64 CPU workers".into());
         }
-        if !on_cpu
+        if matches!(o.backend, Backend::Gpu(_))
             && self.original.functions[self.id.0]
                 .values
                 .iter()
@@ -314,11 +326,27 @@ impl Kernel<'_> {
                 compare(&results, &changed, false, o, &mut r[check])?;
             }
         }
-        if let Some(d) = device {
+        let rows = if let Some(d) = device {
             r["groups"] = json!(n.div_ceil(WIDTH));
             r["upload_bytes"] = json!(words.len() * 4);
             r["read_bytes"] = json!(n * 8);
-            let rows = gpu(self, d, &words, n, r)?;
+
+            Some(gpu(self, d, &words, n, r)?)
+        } else if vector {
+            #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+            return Err("SIMD requires an x86-64 build with SSE2".into());
+            #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+            {
+                let p = self.optimized().map_or(self.original, |s| s.program());
+                let t = Instant::now();
+                let rows = simd::run(&p.functions[self.id.0], &words, n, r);
+                r["simd_ns"] = json!(t.elapsed().as_nanos());
+                Some(rows?)
+            }
+        } else {
+            None
+        };
+        if let Some(rows) = rows {
             if on_cpu {
                 let t = Instant::now();
                 let comparison = compare(

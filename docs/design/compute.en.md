@@ -33,7 +33,33 @@ cerune compute examples/compute/cells.ceru --function exposure --input examples/
 
 `--backend` defaults to `cpu`. Choose `gpu` for GPU only or `compare` to check against CPU and return the GPU results. Both require `--gpu-api vulkan|dx12|metal` and `--gpu-device hardware|software`. Missing devices or capabilities stop the run. CPU execution defaults to `--workers 1` and accepts up to 64.
 
-## Supported computations
+## Subtract four local averages at a time
+
+[contrast](../../examples/compute/cells.ceru) subtracts the local average from a pixel. Positive values mark brighter pixels and negative values mark darker ones. Try [five pixels](../../examples/compute/contrast.json) on x86-64 with SSE2.
+
+```sh
+cerune compute examples/compute/cells.ceru --function contrast --input examples/compute/contrast.json --backend compare-simd --observe contrast-run
+```
+
+```text
+Index       0     1     2     3    │    4
+Pixel      64   160    14   255    │    0
+Average    64   128   128   128    │  255
+Difference  0    32  -114   127    │ -255
+            ← one subtraction →    │ first of next group
+```
+
+- `simd` runs on one thread in groups of four. Only actual pixels contribute results or failures in the last group.
+- `compare-simd` evaluates the original SSA one position at a time and checks every position against SIMD. With a pass selected, it also checks scalar execution of the transformed SSA before running those instructions on SIMD.
+- In `contrast-run/compute.json`, expect 5 for `comparison.exact`, 2 for `simd.groups` and 1 for `simd.tail`. The original SSA takes `cpu_ns`, SIMD takes `simd_ns` and comparison takes `compare_ns`.
+
+Use a single block with `i32`, `u32` and `bool` values. Supported operations include literals, copies, addition, subtraction, negation, comparisons, bitwise operations and logical negation. Other instructions and builds without x86-64 SSE2 return a diagnostic.
+
+Each position retains its first overflowing instruction. If position 1 fails at an addition and position 0 fails at the next subtraction, the host reports the subtraction at position 0. The comparison checks the failure reason, original instruction, NodeId, source ID and byte range.
+
+On Windows x64 with a Ryzen 9 5950X and Rust 1.98.0 in release mode, we tested 65,539 pairs using `(71*i+11)%256` for pixel `i` and `(43*i+59)%256` for its average. After three warmups the median of ten runs was 645.50 ns/pixel for original SSA and 27.10 ns/pixel for SIMD. Alternating the two commands without observation, from launch through JSON output capture, gave 83.64 ms and 41.79 ms. SIMD also reuses temporary storage and avoids preparing a fresh function call for each pixel.
+
+## CPU and GPU operations
 
 - Select a named function with 1–16 arguments and one result. Use `bool`, 8-, 16- or 32-bit signed and unsigned integers, or `f32`. Operations include integer conversions, arithmetic, integer remainder, bitwise operations, comparisons, short circuits and branches.
 - Calls, I/O, array indexing, loops and shifts are outside the supported set. The compiler checks the reachable SSA instructions and allows up to 64 blocks, 256 instructions and 512 values.
@@ -41,8 +67,9 @@ cerune compute examples/compute/cells.ceru --function exposure --input examples/
 
 ```text
 Source → HIR → MIR → SSA ┬→ CPU reference
-                         └→ optional constant folding
-                              ├→ second CPU run if folded
+                         └→ selected SSA with optional pass
+                              ├→ second CPU run after a pass
+                              ├→ SSE2 → groups of four
                               └→ WGSL → GPU → collect results by index
 ```
 
