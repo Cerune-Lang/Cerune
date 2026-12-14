@@ -187,6 +187,7 @@ impl Fixture {
         let text = if trace {
             fs::read_to_string(history).unwrap()
         } else {
+            assert!(!history.exists());
             String::new()
         };
         let stdout = String::from_utf8(output.stdout).unwrap();
@@ -494,7 +495,7 @@ pub(super) fn packaged_get(program: &mut Command) {
     assert_eq!(out, "Ok{}\n200\ntrue\n6\nreceived\n");
 }
 
-pub(super) fn generated(mut program: impl FnMut(&Path) -> Command) {
+pub(super) fn generated(emit: impl Fn(&Path, &[&str]), run: impl Fn() -> Command) {
     let fixture = Fixture::new();
     let dir = tempfile::tempdir().unwrap();
     // Check the entire synthetic body without writing it to the trace or stdout.
@@ -508,19 +509,44 @@ print(reply.transferred);
 print(array_len(reply.bytes) == 6 && reply.bytes[0] == 83u8 && reply.bytes[1] == 51u8
     && reply.bytes[2] == 67u8 && reply.bytes[3] == 82u8 && reply.bytes[4] == 69u8 && reply.bytes[5] == 84u8);
 "#).unwrap();
-    let (out, rows) = fixture.exchange(&mut program(&get), true, register_get, |s| reply(s, OK));
-    assert_eq!(out, "Ok{}\n200\ntrue\n6\ntrue\n");
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["http_code"], 200);
-    assert_eq!(rows[0]["operation"], "https_get");
-    let (out, rows) = fixture.exchange(
-        &mut program(Path::new(SAMPLE)),
-        true,
-        |_| {},
-        |s| probe(s, false),
-    );
-    assert_eq!(out, "1\nTransport{}\n6\nfalse\nNotConnected{}\n");
-    assert_eq!(rows[3]["status"], "TlsTruncated");
+    for flags in [&[][..], &["--with-trace"]] {
+        let traced = !flags.is_empty();
+        emit(&get, flags);
+        let (out, rows) = fixture.exchange(&mut run(), traced, register_get, |s| reply(s, OK));
+        assert_eq!(out, "Ok{}\n200\ntrue\n6\ntrue\n");
+        assert_eq!(rows.len(), usize::from(traced));
+        if traced {
+            assert_eq!(rows[0]["http_code"], 200);
+            assert_eq!(rows[0]["operation"], "https_get");
+            assert_eq!(rows[0]["transferred"], 6);
+        }
+        // The server must not receive a GET when its certificate names another host.
+        let (out, rows) = fixture.exchange(
+            &mut run(),
+            traced,
+            |config| {
+                register_get(config);
+                config["https"][0]["server_name"] = json!("other.invalid");
+            },
+            |mut stream| assert!(stream.read(&mut [0; 1]).is_err()),
+        );
+        assert_eq!(out, "Transport{}\n0\nfalse\n0\nfalse\n");
+        if traced {
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["status"], "TlsCertificate");
+            assert!(rows[0].get("http_code").is_none());
+            assert_eq!(rows[0]["transferred"], 0);
+        }
+
+        emit(Path::new(SAMPLE), flags);
+        let (out, rows) = fixture.exchange(&mut run(), traced, |_| {}, |s| probe(s, false));
+        assert_eq!(out, "1\nTransport{}\n6\nfalse\nNotConnected{}\n");
+        if traced {
+            assert_eq!(rows[3]["status"], "TlsTruncated");
+            assert_eq!(rows[3]["eof"], false);
+            assert_eq!(rows[3]["transferred"], 6);
+        }
+    }
 }
 
 #[test]

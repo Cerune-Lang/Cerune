@@ -51,10 +51,7 @@ fn wat_client_matches_the_interpreted_exchange() {
         cmd
     };
     #[cfg(feature = "tls")]
-    super::tls::generated(|source| {
-        emit(source, &["--with-trace"]);
-        run()
-    });
+    super::tls::generated(emit, run);
     emit(Path::new(EXAMPLE), &[]);
     let module = fs::read_to_string(&artifact).unwrap();
     assert_eq!(module.matches("(export ").count(), 1);
@@ -409,23 +406,29 @@ fn check_client(emit: &str, extension: &str) {
                     .arg(&runtime),
             );
         }
-        super::tls::generated(|source| {
-            checked(
-                Command::new(env!("CARGO_BIN_EXE_cerune"))
-                    .arg(emit)
-                    .arg(source)
-                    .args(["--target", &target, "--with-trace", "-o"])
-                    .arg(&artifact),
-            );
-            link(
-                &artifact,
-                &executable,
-                (extension != "c").then_some(runtime.as_path()),
-            );
-            let mut client = Command::new(&executable);
-            client.arg("--cerune-runtime-v1");
-            client
-        });
+        super::tls::generated(
+            |source, flags| {
+                checked(
+                    Command::new(env!("CARGO_BIN_EXE_cerune"))
+                        .arg(emit)
+                        .arg(source)
+                        .args(["--target", &target])
+                        .args(flags)
+                        .arg("-o")
+                        .arg(&artifact),
+                );
+                link(
+                    &artifact,
+                    &executable,
+                    (extension != "c" && !flags.is_empty()).then_some(runtime.as_path()),
+                );
+            },
+            || {
+                let mut client = Command::new(&executable);
+                client.arg("--cerune-runtime-v1");
+                client
+            },
+        );
     }
     checked(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
