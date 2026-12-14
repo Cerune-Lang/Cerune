@@ -40,6 +40,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
     Module {
         database_element_widths: crate::codegen::database::element_widths(program),
         call_limit: None,
+        has_clock: program.first_clock_span().is_some(),
         has_tcp: crate::codegen::support::first_tcp(program).is_some(),
         source_functions: program
             .function_definitions
@@ -804,7 +805,14 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
-            cerune_ir::ExprKind::MonotonicNs => unreachable!("clock rejected before lowering"),
+            cerune_ir::ExprKind::MonotonicNs => {
+                let dest = self.next_temp();
+                self.push(Instruction::MonotonicNs { dest });
+                Value {
+                    ty: Type::I64,
+                    operand: Operand::Temp(dest),
+                }
+            }
             cerune_ir::ExprKind::Task { .. } => unreachable!("tasks rejected before lowering"),
             cerune_ir::ExprKind::FfiCall { .. } => unreachable!("FFI rejected before lowering"),
             cerune_ir::ExprKind::Tcp {

@@ -20,6 +20,21 @@ cargo run --release --locked --manifest-path experiments/wat_host/Cargo.toml --t
 
 The first array gives elapsed nanoseconds per batch. The last three lines show minimum, mean and maximum nanoseconds per iteration. Equal readings produce `too fast to measure`. Increase the batch size in that case.
 
+## Read elapsed time in a compiled program
+
+This Linux x64 example prints `4950` and `true`. Choose a new trace file on each run.
+
+```sh
+cerune emit-llvm examples/time/elapsed.ceru --target x86_64-unknown-linux-gnu --with-trace -o target/elapsed.ll
+cerune emit-clock-runtime --with-trace -o target/clock-runtime.c
+clang -std=c11 -O2 target/elapsed.ll target/clock-runtime.c -o target/elapsed
+./target/elapsed --cerune-runtime-v1 --clock-samples-ns 0,19 --trace target/elapsed.jsonl --
+```
+
+Generated C and `build native` include the clock. When linking LLVM, QBE, ASM or Object manually, add the C file shown above. For an uninstrumented run, omit both `--with-trace` flags and the `--trace` option. For a live measurement, also omit `--clock-samples-ns` and run the executable without arguments.
+
+For a clock comparison with `scripts/observe-native.cjs`, supply `--run --clock-samples-ns 0,19` so the VM and executable receive identical values.
+
 ## Sample run
 
 Windows x64, Ryzen 9 5950X, development build from `cargo build --release --locked --features sqlite,gpu`. One set per route. Times include function calls, loop control, assignment and clock overhead. A Whitebase host calling each function individually also measures the cost of passing arguments and returning values.

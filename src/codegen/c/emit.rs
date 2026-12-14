@@ -6,7 +6,7 @@ pub fn emit(module: &Module) -> String {
 }
 
 struct Emission<'a> {
-    tcp: bool,
+    caller_site: bool,
     module: &'a Module,
     trace: bool,
     database: bool,
@@ -27,10 +27,13 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         module,
         trace,
         database,
-        tcp,
+        caller_site: tcp || support.clock,
     };
     let module = &emission;
     let mut output = String::new();
+    if support.clock {
+        output.push_str(crate::codegen::clock::PREAMBLE);
+    }
     let binary_files = support.binary_files;
     let files = support.files;
     let processes = !support.processes.is_empty();
@@ -101,6 +104,17 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     if module.trace {
         output.push_str(crate::codegen::trace::RUNTIME);
         output.push_str(include_str!("trace/helpers.c.inc"));
+    }
+    if module.caller_site {
+        output.push_str(
+            "typedef struct { uint64_t coords[4]; const char *text; } cerune_host_site;\n",
+        );
+    }
+    if support.clock {
+        if module.trace {
+            output.push_str("#define CERUNE_CLOCK_TRACE 1\n");
+        }
+        output.push_str(crate::codegen::clock::RUNTIME);
     }
     let runtime_start = output.len();
 
@@ -264,7 +278,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         output.push_str("}\n\n");
     }
 
-    output.push_str(if arguments || module.trace {
+    output.push_str(if arguments || module.trace || support.clock {
         "static int cerune_program(void) {\n"
     } else {
         "int main(void) {\n"
@@ -272,8 +286,8 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
     if database {
         output.push_str("    const cerune_db_site *cerune_db_caller = NULL;\n");
     }
-    if tcp {
-        output.push_str("    const cerune_tcp_site *cerune_tcp_caller = NULL;\n");
+    if module.caller_site {
+        output.push_str("    const cerune_host_site *cerune_host_caller = NULL;\n");
     }
     if writes || strings || module.array_heap_limit.is_some() {
         // WindowsのテキストモードによるLFの書き換えを防ぎ、VMと同じバイトを出力します。
@@ -303,7 +317,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         }
         output.push_str("    ");
         output.push_str(&function_name(function.id, &function.name));
-        output.push_str(match (database, tcp) {
+        output.push_str(match (database, module.caller_site) {
             (true, true) => "(NULL, NULL);\n",
             (false, false) => "();\n",
             _ => "(NULL);\n",
@@ -327,7 +341,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         } else {
             super::arguments::ENTRY.to_owned()
         };
-        if module.trace {
+        if module.trace || support.clock {
             output.push_str(
                 &entry
                     .replace("int main(", "static int cerune_entry(")
@@ -346,7 +360,21 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
             u8::from(processes), u8::from(tcp)
         )
         .unwrap();
-        output.push_str(&crate::codegen::trace::ENTRY.replace(
+    } else if support.clock {
+        writeln!(
+            output,
+            "#define CERUNE_CLOCK_OTHER_SETTINGS {}",
+            u8::from(files || processes || tcp || database)
+        )
+        .unwrap();
+    }
+    if module.trace || support.clock {
+        let entry = if module.trace {
+            crate::codegen::trace::ENTRY
+        } else {
+            crate::codegen::clock::ENTRY
+        };
+        output.push_str(&entry.replace(
             "CERUNE_PROGRAM_ENTRY",
             if arguments {
                 "cerune_entry(argc, argv)"
@@ -370,17 +398,17 @@ fn emit_function_signature(function: &super::ir::Function, module: &Emission, ou
     output.push('(');
     if module.database {
         output.push_str("const cerune_db_site *cerune_db_caller");
-        if module.tcp || !function.parameters.is_empty() {
+        if module.caller_site || !function.parameters.is_empty() {
             output.push_str(", ");
         }
     }
-    if module.tcp {
-        output.push_str("const cerune_tcp_site *cerune_tcp_caller");
+    if module.caller_site {
+        output.push_str("const cerune_host_site *cerune_host_caller");
         if !function.parameters.is_empty() {
             output.push_str(", ");
         }
     }
-    if function.parameters.is_empty() && !module.database && !module.tcp {
+    if function.parameters.is_empty() && !module.database && !module.caller_site {
         output.push_str("void");
     } else {
         for (index, parameter) in function.parameters.iter().enumerate() {
@@ -860,6 +888,20 @@ fn emit_output(
     output.push_str(");\n");
 }
 
+fn emit_host_site(origin: super::ir::Origin, out: &mut String) {
+    write!(
+        out,
+        "&(const cerune_host_site){{{{{}ULL,{}ULL,{}ULL,{}ULL}}, ",
+        origin.node_id.0,
+        origin.span.source_id().index(),
+        origin.span.start(),
+        origin.span.end()
+    )
+    .unwrap();
+    super::failure::literal(origin, out);
+    out.push('}');
+}
+
 fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
     match &expr.kind {
         ExprKind::ArrayReserve {
@@ -923,6 +965,13 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
                 output.push(')');
             }
         }
+        ExprKind::MonotonicNs => {
+            output.push_str(
+                "cerune_clock_v1_read(cerune_host_caller ? cerune_host_caller->coords : NULL, (",
+            );
+            emit_host_site(expr.origin, output);
+            output.push_str(")->coords)");
+        }
         ExprKind::ArgumentCount => {
             output.push_str("cerune_arguments_count(");
             super::failure::literal(expr.origin, output);
@@ -984,8 +1033,8 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
                 }
                 _ => output.push_str("0, (cerune_dynamic_array){0}"),
             }
-            output.push_str(", cerune_tcp_caller ? cerune_tcp_caller : ");
-            super::tcp::site(expr.origin, output);
+            output.push_str(", cerune_host_caller ? cerune_host_caller : ");
+            emit_host_site(expr.origin, output);
             super::failure::argument(expr.origin, output);
             output.push(')');
         }
@@ -1341,6 +1390,7 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
 struct RuntimeSupport {
     databases: Vec<(usize, usize)>,
     tcp: Vec<usize>,
+    clock: bool,
     processes: Vec<(usize, usize)>,
     files: bool,
     binary_files: bool,
@@ -1417,6 +1467,7 @@ impl RuntimeSupport {
                 }
                 self.include_expr(request);
             }
+            ExprKind::MonotonicNs => self.clock = true,
             ExprKind::ArgumentCount => self.arguments = true,
             ExprKind::ArgumentGet { index } => {
                 self.arguments = true;
@@ -1746,15 +1797,15 @@ fn emit_call(
         } else {
             output.push_str("cerune_db_caller");
         }
-        if module.tcp || !arguments.is_empty() {
+        if module.caller_site || !arguments.is_empty() {
             output.push_str(", ");
         }
     }
-    if module.tcp {
+    if module.caller_site {
         if module.functions[function_id].source_function {
-            super::tcp::site(origin, output);
+            emit_host_site(origin, output);
         } else {
-            output.push_str("cerune_tcp_caller");
+            output.push_str("cerune_host_caller");
         }
         if !arguments.is_empty() {
             output.push_str(", ");

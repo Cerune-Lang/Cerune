@@ -8,7 +8,7 @@
 
 | 項目 | 初版の契約 |
 | --- | --- |
-| 入力 | schema `cerune-native-build-v1` から `cerune-native-build-v5`、status `success`のbuildディレクトリ |
+| 入力 | schema `cerune-native-build-v1` から `cerune-native-build-v6`、status `success`のbuildディレクトリ |
 | 出力 | 新規ディレクトリ。親は事前に作成。既存先・入力配下への出力は拒否 |
 | target・上限・SSA | buildの選択を保持。releaseで変更するオプションはない |
 | runtime | 対象OSのシステムruntimeを要求。システムライブラリ・SDK・コンパイラは同梱しない。子プロセスと SQLite の静的アーカイブをリンク入力として保存 |
@@ -18,12 +18,14 @@
 
 配布物の形式はディレクトリです。zip等への梱包は別ツールで行えますが、展開後の内容とLinux実行権限を保持してください。処理系自体のGitHub Releaseとは別の機能です。
 
+時計を使う v6 では、`clock-runtime.c` のサイズと SHA-256 を照合します。さらに `manifest.json`、`runtime.json`、`link-plan.json` の記録と外部関数名を確認します。配布先では [経過時間の例](../../examples/time/elapsed.ceru) を `program --cerune-runtime-v1 --clock-samples-ns 0,19 --` のように再生できます。
+
 ## 保存内容
 
 | パス | 内容 |
 | --- | --- |
 | `build/` | 元のbuildの全規定ファイル。実行ファイル、非最適化HIR/MIR、選択したSSA/LIR、型付き命令・Object、出自・リンク記録を同じバイト列で保持 |
-| `release.json` | schema `cerune-native-release-v1`（子プロセスのみはv2、SQLiteはv3、TCPはv4、SQLiteとTCPの併用はv5）、status、target、入口の相対パス、本文同梱の有無、ファイル別サイズ・SHA-256。全書込みの最後に作成 |
+| `release.json` | schema `cerune-native-release-v1`（子プロセスのみはv2、SQLiteはv3、TCPはv4、SQLiteとTCPの併用はv5、時計を使う場合は併用先を問わずv6）、status、target、入口の相対パス、本文同梱の有無、ファイル別サイズ・SHA-256。全書込みの最後に作成 |
 | `runtime-requirements.json` | 実行ファイルを非実行で解析した直接のruntime要求と、buildから継承したファイル・子プロセス・SQLite 接続の要件 |
 | `SHA256SUMS` | payloadとrelease.jsonのSHA-256。自分自身は含まない |
 | `README.md`・`README.en.md` | target、実行方法、依存条件、観測記録・ハッシュの意味 |

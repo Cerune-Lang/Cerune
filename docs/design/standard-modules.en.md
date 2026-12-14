@@ -107,6 +107,8 @@ The [GUI example](../../examples/gui/README.en.md) reads events with `std:io` an
 
 After `import "std:time" as time;`, `time::monotonic_ns()` returns elapsed nanoseconds as `u64`. The first read in each execution returns zero. Timer resolution can produce equal consecutive readings. A decreasing clock stops with `clock-reversed` and overflow with `clock-out-of-range`.
 
-HIR, MIR, SSA, the VM and the [WAT host](../../experiments/wat_host/README.en.md) read in the order they execute `time.monotonic_ns`. Short-circuiting skips a read. C, LLVM, QBE, Native and WAT library exports report an unsupported operation during generation.
+HIR, MIR, SSA, the VM, C, LLVM, QBE, Native and the [WAT host](../../experiments/wat_host/README.en.md) read in the order they execute `time.monotonic_ns`. Short-circuiting skips a read. WAT library exports diagnose clock reads at generation time.
+
+Generated C includes the clock code. LLVM, QBE and Native pass the call site to `cerune_clock_v1_read` and link the [same C11 code](../../src/codegen/clock/runtime.c.inc). It reads `QueryPerformanceCounter` on Windows and `clock_gettime(CLOCK_MONOTONIC)` on POSIX. An OS read failure stops with `clock-unavailable`. Live readings depend on the OS and execution conditions.
 
 The `clock` event in `--trace` records `ns`, the caller's NodeId and source span. Live time includes trace overhead. [Replay the same readings](../reference/cli.en.md) for comparisons with tracing enabled and disabled. Rust hosts get a fresh clock from `RunResources::new` and can set its `clock` field to a clock built with `Clock::replay`.

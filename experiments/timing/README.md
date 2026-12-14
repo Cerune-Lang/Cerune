@@ -20,6 +20,21 @@ cargo run --release --locked --manifest-path experiments/wat_host/Cargo.toml --t
 
 出力の最初の配列は各回の所要時間（ns）です。続く 3 行は 1 反復あたりの最小・平均・最大です。同じ時刻を続けて読んだ回があれば、測定単位を増やす目安として `too fast to measure` を表示します。
 
+## 生成したプログラムで経過時間を読む
+
+Linux x64 で実行する例です。結果は `4950` と `true` です。記録を取り直すときは新しいファイル名を指定します。
+
+```sh
+cerune emit-llvm examples/time/elapsed.ceru --target x86_64-unknown-linux-gnu --with-trace -o target/elapsed.ll
+cerune emit-clock-runtime --with-trace -o target/clock-runtime.c
+clang -std=c11 -O2 target/elapsed.ll target/clock-runtime.c -o target/elapsed
+./target/elapsed --cerune-runtime-v1 --clock-samples-ns 0,19 --trace target/elapsed.jsonl --
+```
+
+生成 C と `build native` には時計が入ります。LLVM・QBE・ASM・Object を自分でリンクするときは上記の C ファイルを加えます。記録が不要なら生成時の両方の `--with-trace` と起動時の `--trace` を省きます。実測するときは `--clock-samples-ns` も省き、引数なしで実行してください。
+
+`scripts/observe-native.cjs` で時計を使うプログラムを比較するときは `--run --clock-samples-ns 0,19` で VM と実行ファイルに同じ値を渡します。
+
 ## 実測例
 
 Windows x64、Ryzen 9 5950X、開発版を `cargo build --release --locked --features sqlite,gpu` でビルド。各経路で 1 セットずつ実行しました。関数呼出し、ループ制御、代入と時計を読む費用が含まれます。Whitebase のホストから 1 回ずつ関数を呼ぶ場合は、引数や結果の受渡しも計測対象になります。

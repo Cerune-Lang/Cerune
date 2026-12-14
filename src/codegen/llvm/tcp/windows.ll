@@ -27,9 +27,9 @@ entry:
   store %cerune.string %name, ptr %name.copy
   %send.copy = alloca %cerune.string, align 8
   store %cerune.string %send, ptr %send.copy
-  %origin.copy = alloca %cerune.tcp.origin, align 8
-  %origin = load %cerune.tcp.origin, ptr %site
-  store %cerune.tcp.origin %origin, ptr %origin.copy
+  %origin.copy = alloca %cerune.host.origin, align 8
+  %origin = load %cerune.host.origin, ptr %site
+  store %cerune.host.origin %origin, ptr %origin.copy
   %status = call i32 @cerune_tcp_v1_execute(ptr %ctx, i64 %op, ptr %name.copy, i64 %count, ptr %send.copy, ptr %origin.copy, ptr %received, i64 %capacity, ptr %out)
   ret i32 %status
 }

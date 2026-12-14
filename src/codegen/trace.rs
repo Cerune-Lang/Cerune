@@ -56,8 +56,19 @@ pub(super) fn stop_row(code: crate::runtime::FailureCode, node: NodeId, span: Sp
 
 /// LLVM IR・QBE IL・Nativeのトレース付き生成物にリンクするC11ソース。
 pub fn runtime_c() -> String {
-    let mut out = String::from("#include <stdint.h>\n#include <stdio.h>\n");
+    runtime(false)
+}
+pub(super) fn runtime(clock: bool) -> String {
+    let mut out = String::new();
+    if clock {
+        out.push_str(super::clock::PREAMBLE);
+    }
+    out.push_str("#include <stdint.h>\n#include <stdio.h>\n");
     out.push_str(RUNTIME);
+    if clock {
+        out.push_str("#define CERUNE_CLOCK_TRACE 1\n");
+        out.push_str(super::clock::RUNTIME);
+    }
     out.push_str(
         r#"
 void cerune_trace_v1_record(const char *row) { cerune_trace_record(row); }

@@ -159,7 +159,7 @@ fn invalid_samples_fail_before_execution() {
 }
 
 #[test]
-fn inspection_retains_clock_operations_and_unsupported_emitters_diagnose_them() {
+fn inspection_retains_clock_operations_and_links_the_program_clock() {
     let w = Workspace::new();
     let entry = w.put("time.ceru", SOURCE);
     for (cmd, args) in [
@@ -176,12 +176,18 @@ fn inspection_retains_clock_operations_and_unsupported_emitters_diagnose_them() 
     let wat = w.cli("emit-wat", &entry, &[]);
     assert!(wat.status.success(), "{wat:?}");
     assert!(String::from_utf8_lossy(&wat.stdout).contains("clock_monotonic_ns_v1"));
-    for cmd in ["emit-c", "emit-llvm", "emit-qbe", "emit-asm"] {
-        let out = w.cli(cmd, &entry, &["--target", "x86_64-pc-windows-msvc"]);
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            !out.status.success() && err.contains("monotonic clock"),
-            "{cmd}: {err}"
-        );
+    let c = w.cli("emit-c", &entry, &[]);
+    assert!(c.status.success(), "{c:?}");
+    assert!(String::from_utf8_lossy(&c.stdout).contains("cerune_clock_v1_read"));
+    for cmd in ["emit-llvm", "emit-qbe"] {
+        let generated = w.cli(cmd, &entry, &["--target", "x86_64-pc-windows-msvc"]);
+        assert!(generated.status.success(), "{generated:?}");
+        assert!(String::from_utf8_lossy(&generated.stdout).contains("cerune_clock_v1_read"));
+        let missing = w.cli(cmd, &entry, &[]);
+        assert!(!missing.status.success());
+        assert!(String::from_utf8_lossy(&missing.stderr).contains("--target"));
     }
+    let asm = w.cli("emit-asm", &entry, &["--target", "x86_64-pc-windows-msvc"]);
+    assert!(asm.status.success(), "{asm:?}");
+    assert!(String::from_utf8_lossy(&asm.stdout).contains("cerune_clock_v1_read"));
 }

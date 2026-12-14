@@ -710,10 +710,7 @@ fn piped_utf8_input_is_consumed_once_and_stays_out_of_the_trace() {
 }
 
 #[test]
-fn wat_clock_matches_hir_at_the_call_site() {
-    let Some(host) = std::env::var_os("CERUNE_TEST_WAT_HOST") else {
-        return;
-    };
+fn generated_clocks_match_hir_at_the_call_site() {
     let dir = fresh("trace-clock");
     let src = dir.join("main.ceru");
     fs::write(
@@ -727,6 +724,8 @@ pub fn tick() -> u64 { return t::monotonic_ns(); }
         &src,
         r#"import "./ticks.ceru" as ticks;
 import "std:time" as t;
+import "std:env" as env;
+if env::arg_count() != 2 { print(99); }
 print(ticks::tick());
 if false && t::monotonic_ns() == 0u64 { print(99); }
 print(t::monotonic_ns());
@@ -734,18 +733,47 @@ print(ticks::tick());
 "#,
     )
     .unwrap();
-    let plain = dir.join("plain.wat");
-    let traced = dir.join("traced.wat");
-    emit_wat(&src, &plain, false, &[]);
-    emit_wat(&src, &traced, true, &[]);
-    let invoke = |module: &Path, args: &[&str]| {
-        Command::new(&host)
-            .arg(module)
-            .args(args)
-            .args(["--", "--clock-samples-ns", "9"])
-            .output()
-            .unwrap()
-    };
+    if let Some(host) = std::env::var_os("CERUNE_TEST_WAT_HOST") {
+        let plain = dir.join("plain.wat");
+        let traced = dir.join("traced.wat");
+        emit_wat(&src, &plain, false, &[]);
+        emit_wat(&src, &traced, true, &[]);
+        check_clock(&src, &dir.join("wat"), |record, args| {
+            Command::new(&host)
+                .arg(if record { &traced } else { &plain })
+                .args(args)
+                .args(["--", "--clock-samples-ns", "9"])
+                .output()
+                .unwrap()
+        });
+    }
+    for route in [
+        Route::C,
+        Route::Llvm,
+        Route::Qbe,
+        Route::Native,
+        Route::NativeSsa,
+    ] {
+        let dir = dir.join(format!("{route:?}"));
+        let Some(plain) = route.compile_clock(&dir.join("plain"), &src, false) else {
+            continue;
+        };
+        let traced = route
+            .compile_clock(&dir.join("traced"), &src, true)
+            .unwrap();
+        check_clock(&src, &dir, |record, args| {
+            let opts = [
+                &["--cerune-runtime-v1"][..],
+                args,
+                &["--", "--clock-samples-ns", "9"],
+            ]
+            .concat();
+            super::generated::run(if record { &traced } else { &plain }, &opts)
+        });
+    }
+}
+fn check_clock(src: &Path, dir: &Path, invoke: impl Fn(bool, &[&str]) -> Output) {
+    fs::create_dir_all(dir).unwrap();
     for (i, (samples, limit, success)) in [
         ("0,0,18446744073709551615", "128", true),
         ("0,7", "128", false),
@@ -755,11 +783,11 @@ print(ticks::tick());
     .enumerate()
     {
         let expected = dir.join(format!("hir-{i}"));
-        let saved = dir.join(format!("wat-{i}"));
+        let saved = dir.join(format!("actual-{i}"));
         let args = ["--clock-samples-ns", samples];
         let hir = run(
             "run",
-            &src,
+            src,
             Some(&expected),
             &[
                 args.as_slice(),
@@ -768,13 +796,16 @@ print(ticks::tick());
                     limit,
                     "--diagnostic-format",
                     "runtime-v1",
+                    "--",
+                    "--clock-samples-ns",
+                    "9",
                 ],
             ]
             .concat(),
         );
         assert_eq!(hir.status.success(), success, "{hir:?}");
-        let wat = invoke(
-            &traced,
+        let actual = invoke(
+            true,
             &[
                 args.as_slice(),
                 &[
@@ -786,27 +817,38 @@ print(ticks::tick());
             ]
             .concat(),
         );
-        assert_eq!(wat.status.success(), success, "{wat:?}");
-        assert_eq!(hir.stdout, wat.stdout);
+        assert_eq!(actual.status.success(), success, "{actual:?}");
+        assert_eq!(hir.stdout, actual.stdout);
         let message = |o: &Output| {
             String::from_utf8_lossy(&o.stderr)
+                .replace("\r\n", "\n")
                 .trim_start_matches("cerune: ")
                 .to_owned()
         };
-        assert_eq!(message(&wat), message(&hir));
+        assert_eq!(message(&actual), message(&hir));
         assert_eq!(rows(&saved), rows(&expected));
         assert_eq!(fs::read(saved).unwrap(), fs::read(expected).unwrap());
-        same_run(&wat, &invoke(&plain, &args));
-        same_run(&wat, &invoke(&traced, &args));
+        same_run(&actual, &invoke(false, &args));
+        same_run(&actual, &invoke(true, &args));
     }
+    let max = "0,".repeat(9_999) + "0";
+    let over = format!("{max},0");
+    let full = invoke(false, &["--clock-samples-ns", &max]);
+    assert!(full.status.success(), "{full:?}");
+    assert_eq!(full.stdout, b"0\n0\n0\n");
     for bad in [
-        &["--clock-samples-ns", "0,9,2"][..],
+        &["--clock-samples-ns", over.as_str()][..],
+        &["--clock-samples-ns", "0,9,2"],
+        &["--clock-samples-ns", "1"],
+        &["--clock-samples-ns", "0,"],
+        &["--clock-samples-ns", "0,18446744073709551616"],
+        &["--clock-samples-ns", "0,-1"],
         &["--clock-samples-ns", "0", "--clock-samples-ns", "0"],
     ] {
-        let out = invoke(&plain, bad);
+        let out = invoke(false, bad);
         assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
     }
-    let live = invoke(&plain, &[]);
+    let live = invoke(false, &[]);
     assert!(live.status.success(), "{live:?}");
     let values: Vec<u64> = String::from_utf8(live.stdout)
         .unwrap()

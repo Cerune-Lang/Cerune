@@ -126,7 +126,7 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
     requirements["file_connection"] = file_connection.clone();
     if runtimes.linked() {
         runtimes.write(&mut requirements, "cerune-native-requirements", "policy");
-        requirements["libraries_bundled"] = json!(true);
+        requirements["libraries_bundled"] = json!(runtimes.has_archives());
         requirements["system_libraries_bundled"] = json!(false);
     }
     #[cfg(unix)]
@@ -181,7 +181,7 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
             "cerune-native-release",
             "runtime_policy",
         );
-        release_record["libraries_bundled"] = json!(true);
+        release_record["libraries_bundled"] = json!(runtimes.has_archives());
         release_record["system_libraries_bundled"] = json!(false);
     }
     let release = encoded(&release_record)?;
@@ -365,6 +365,9 @@ pub(crate) fn validate_manifest(
         .as_bool()
         .ok_or("missing source inclusion selection")?;
     let mut artifacts: BTreeSet<String> = BASE.iter().map(|s| s.to_string()).collect();
+    if runtimes.clock.is_some() {
+        artifacts.insert(super::native_build::runtimes::CLOCK.into());
+    }
     artifacts.extend(runtimes.archives(target).into_iter().map(str::to_owned));
     if m["optimization_passes"] != json!([]) {
         require(
@@ -466,7 +469,9 @@ fn guide(
     if file_connection["enabled"] == true {
         flags.push("--file-root <directory>");
     }
-    let command = if flags.is_empty() {
+    let command = if flags.is_empty() && runtimes.clock.is_some() {
+        command
+    } else if flags.is_empty() {
         format!("{command} 3")
     } else {
         format!(
@@ -487,6 +492,9 @@ fn guide(
                 "ファイル接続を生成せず、ファイル接続用の起動マーカーを解釈しません",
                 "ファイル接続を生成しません",
             );
+        if runtimes.clock.is_some() {
+            files.push_str(if english {"The program reads elapsed nanoseconds. To replay readings, put --clock-samples-ns 0,19 after --cerune-runtime-v1 and before --. Supply a value for each clock read. See build/clock-runtime.c and runtime-requirements.json for the linked code and its SHA-256.\n\n"} else {"時計は初回からの経過時間をナノ秒で返します。時刻を再生する場合は --cerune-runtime-v1 と -- の間に --clock-samples-ns 0,19 のように読取り回数分の値を指定します。時計のコードは build/clock-runtime.c、SHA-256 は runtime-requirements.json で確認できます。\n\n"});
+        }
         files.push_str(&super::native_build::process_runtime::guide(
             english,
             runtimes.process.is_some(),

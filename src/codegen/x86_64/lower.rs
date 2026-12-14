@@ -84,16 +84,6 @@ pub fn lower_with_argument_limits(
             for i in &b.instructions {
                 match &i.kind {
                     Kind::Assign {
-                        value: Op::MonotonicNs,
-                        ..
-                    } => {
-                        const MESSAGE: &str = "Native cannot read a monotonic clock yet";
-                        return Err(match i.origin.source() {
-                            Some(o) => crate::diagnostic::Diagnostic::new(MESSAGE, o.span),
-                            None => crate::diagnostic::Diagnostic::without_span(MESSAGE),
-                        });
-                    }
-                    Kind::Assign {
                         value: Op::Task { .. },
                         ..
                     } => {
@@ -833,7 +823,7 @@ impl Lowerer<'_> {
                 });
                 return;
             }
-            Op::MonotonicNs => unreachable!("clock rejected before lowering"),
+            Op::MonotonicNs => self.push(Instruction::MonotonicNs),
             Op::Task { .. } => unreachable!("tasks rejected before lowering"),
             Op::FfiCall { .. } => unreachable!("FFI rejected before lowering"),
             Op::Tcp {

@@ -10,6 +10,7 @@ use sashimi_assembler::program::Linkage;
 
 pub(super) struct Generated {
     pub files: Vec<(&'static str, Vec<u8>)>,
+    pub clock: bool,
     pub file_connection: serde_json::Value,
 }
 pub(super) fn prepare(
@@ -143,7 +144,13 @@ pub(super) fn prepare(
         text("sources.json", source.source_manifest());
     }
     files.push(("program.o", artifact.object));
+    let clock = program
+        .program()
+        .symbols
+        .iter()
+        .any(|s| s.linkage == Linkage::External && s.name == "cerune_clock_v1_read");
     Ok(Generated {
+        clock,
         files,
         file_connection,
     })

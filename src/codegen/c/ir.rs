@@ -245,6 +245,7 @@ pub enum ExprKind {
     ArrayReleaseOwner {
         value: Box<Expr>,
     },
+    MonotonicNs,
     ArgumentCount,
     ArgumentGet {
         index: Box<Expr>,

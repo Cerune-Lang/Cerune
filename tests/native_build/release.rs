@@ -450,3 +450,58 @@ fn folded_build_retains_evidence_through_packaging() {
     );
     assert!(!other.exists());
 }
+
+#[test]
+fn release_checks_the_clock_source_and_replays_after_relocation() {
+    let Some(clang) = driver() else {
+        return;
+    };
+    let scratch = Scratch::new();
+    let built = scratch.0.join("clock");
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/time/elapsed.ceru");
+    success(&output(
+        &mut build(&input, &built, &clang, true),
+        &scratch.0,
+    ));
+    let manifest = record(&built, "manifest.json");
+    assert_eq!(manifest["schema"], "cerune-native-build-v6");
+    let clock = &manifest["clock_runtime"];
+    assert_eq!(clock["path"], "clock-runtime.c");
+    assert_hash(
+        clock["sha256"].as_str().unwrap(),
+        &fs::read(built.join("clock-runtime.c")).unwrap(),
+    );
+    let plan = record(&built, "link-plan.json");
+    assert_eq!(plan["inputs"], json!(["program.o", "clock-runtime.c"]));
+    assert_eq!(plan["clock_runtime"], *clock);
+    let package = scratch.0.join("clock release");
+    success(&output(
+        release(&built, &package).env("PATH", ""),
+        &scratch.0,
+    ));
+    let requirements = record(&package, "runtime-requirements.json");
+    assert_eq!(requirements["clock_runtime"], *clock);
+    assert_eq!(requirements["libraries_bundled"], false);
+    let run = |samples: &str| {
+        output(
+            Command::new(exe(&package.join("build")))
+                .env("PATH", "")
+                .args(["--cerune-runtime-v1", "--clock-samples-ns", samples, "--"]),
+            &scratch.0,
+        )
+    };
+    let good = run("0,19");
+    success(&good);
+    assert_eq!(good.stdout, b"4950\ntrue\n");
+    let short = run("0");
+    assert!(!short.status.success());
+    assert!(String::from_utf8_lossy(&short.stderr).contains("clock-samples-exhausted node="));
+    fs::write(built.join("clock-runtime.c"), b"/* changed */").unwrap();
+    let bad = scratch.0.join("invalid release");
+    let stop = output(&mut release(&built, &bad), &scratch.0);
+    assert!(!stop.status.success() && !bad.exists());
+    assert!(
+        String::from_utf8_lossy(&stop.stderr).contains("clock runtime source"),
+        "{stop:?}"
+    );
+}
