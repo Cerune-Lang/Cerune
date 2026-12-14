@@ -298,6 +298,7 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:gui::drag", include_str!("standard/gui_drag.ceru")),
     ("std:io", include_str!("standard/io.ceru")),
     ("std:math", include_str!("standard/math.ceru")),
+    ("std:net::https", include_str!("standard/net_https.ceru")),
     ("std:net::tcp", include_str!("standard/net_tcp.ceru")),
     (
         "std:net::tcp::server",
@@ -446,7 +447,11 @@ fn visit(
                             }
                             ("std:ffi", "__cerune_ffi_call_bytes") => Some("$ffi_call_bytes"),
                             ("std:ffi", "__cerune_ffi_call") => Some("$ffi_call"),
+                            ("std:net::https", "__cerune_https_get") => Some("$https_get"),
                             ("std:net::tcp", "__cerune_tcp_connect") => Some("$tcp_connect"),
+                            ("std:net::tcp", "__cerune_tcp_connect_tls") => {
+                                Some("$tcp_connect_tls")
+                            }
                             ("std:net::tcp", "__cerune_tcp_send") => Some("$tcp_send"),
                             ("std:net::tcp", "__cerune_tcp_receive") => Some("$tcp_receive"),
                             ("std:net::tcp", "__cerune_tcp_receive_exact") => {

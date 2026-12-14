@@ -1,5 +1,6 @@
 //! An asynchronous transfer borrows the connected endpoint exclusively.
-//! The worker gets its own descriptor and owned byte buffer.
+//! A worker owns the byte buffer. Plain TCP duplicates the descriptor, while
+//! TLS keeps one record sequence and one buffer of unread application data.
 use super::*;
 use crate::runtime::task::{Control, State};
 use std::sync::Arc;
@@ -34,6 +35,10 @@ impl Network {
             if t.leased.upgrade().is_some() {
                 return Err(State::Busy);
             }
+            #[cfg(feature = "tls")]
+            if matches!(t.role, Role::Https(_)) {
+                return Err(State::Unavailable);
+            }
             let stream = t
                 .stream
                 .as_ref()
@@ -45,7 +50,11 @@ impl Network {
             Some(Target {
                 endpoint: t.endpoint.clone(),
                 id: t.id,
-                role: Role::Client,
+                role: match &t.role {
+                    #[cfg(feature = "tls")]
+                    Role::Tls(client) => Role::Tls(client.clone()),
+                    _ => Role::Client,
+                },
                 stream,
                 task: None,
                 leased: Default::default(),
@@ -61,6 +70,7 @@ impl Network {
             requested,
             transferred: 0,
             eof: false,
+            http_code: None,
             failure: None,
         };
         Ok((
@@ -77,14 +87,22 @@ impl Network {
         self.include_in_trace
     }
 
-    pub(crate) fn finish_task(&mut self, report: Report) {
-        if report.eof
+    pub(crate) fn finish_task(&mut self, report: Report, state: State) {
+        if (report.eof || state == State::Cancelled)
             && let Some(t) = self
                 .targets
                 .values_mut()
                 .find(|t| Some(t.id) == report.endpoint)
         {
-            t.eof = true
+            t.eof |= report.eof;
+            // Cancellation can win after the last byte but before publication.
+            // Preserve the byte counts and retire the stream before reuse.
+            #[cfg(feature = "tls")]
+            if state == State::Cancelled
+                && let Role::Tls(client) = &t.role
+            {
+                client.discard();
+            }
         }
         self.last = Some(report);
     }

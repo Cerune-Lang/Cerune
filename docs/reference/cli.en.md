@@ -70,6 +70,8 @@ cerune --version
 
 Arguments after the first `--` go to the program. Use `--file-root` for files, `--db-config` for [SQLite](../design/sqlite.en.md) and `--tcp-config` for [TCP](../design/tcp-client.en.md). SQLite requires Cerune built with the `sqlite` feature.
 
+For [TLS and HTTPS GET](../design/secure-clients.en.md), enable the `tls` feature on the runtime and supply v3 settings with `--tcp-config`.
+
 `--ffi-config` registers trusted C libraries and their function signatures. See [calls and traces](../design/c-ffi.en.md) for `extern "C"` and `std:ffi`.
 
 ### Set up and run a project

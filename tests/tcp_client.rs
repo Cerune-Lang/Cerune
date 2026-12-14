@@ -10,6 +10,47 @@ use std::{
 #[path = "tcp_client/tasks.rs"]
 mod tasks;
 
+#[cfg(not(feature = "tls"))]
+#[test]
+fn secure_config_requires_tls_before_any_execution_or_trace() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("private-config.json");
+    let trace = tmp.path().join("history.jsonl");
+    let config = serde_json::json!({
+        "schema":"cerune-tcp-config-v3","endpoints":[],"listeners":[],
+        "https":[{"name":"checks","server_name":"private.example","address":"127.0.0.1:1",
+            "path":"/private-path","send_bytes":256,"receive_bytes":4096,"timeout_ms":100}]
+    });
+    fs::write(&path, config.to_string()).unwrap();
+    for (route, flags) in [
+        ("run", &[][..]),
+        ("run-mir", &[]),
+        ("run-mir", &["--ssa"]),
+        ("run-vm", &[]),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .args([route, "examples/network/https.ceru"])
+            .args(flags)
+            .arg("--tcp-config")
+            .arg(&path)
+            .arg("--trace")
+            .arg(&trace)
+            .arg("--trace-tcp")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty() && !trace.exists());
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap().trim(),
+            "cerune: tcp-config-v1: cerune-tcp-config-v3 requires a runtime built with --features tls"
+        );
+    }
+}
+
+#[cfg(feature = "tls")]
+#[path = "tcp_client/tls.rs"]
+mod tls;
+
 const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/network/echo.ceru");
 
 #[test]
@@ -384,6 +425,26 @@ fn tcp_report_points_to_the_same_cerune_call_on_every_route() {
             previous = Some(report);
         }
     }
+}
+
+#[test]
+fn native_link_requires_tls_only_for_secure_calls_from_the_entry_point() {
+    let generate = |src: &str| cerune_lang::compile_to_x86_64_win_asm(src).unwrap();
+    let symbol = "cerune_tcp_v1_create_tls";
+    for src in [
+        include_str!("../examples/network/https.ceru"),
+        include_str!("../examples/network/tls.ceru"),
+    ] {
+        assert!(generate(src).contains(symbol));
+    }
+    let unused = r#"import "std:net::tcp" as tcp;
+fn open(n: i64) -> void {
+    if n > 0 { open(n - 1); return; }
+    print(tcp::connect_tls("monitor").status);
+}
+"#;
+    assert!(!generate(&format!("{unused}print(tcp::connect(\"echo\").status);")).contains(symbol));
+    assert!(generate(&format!("{unused}open(1);")).contains(symbol));
 }
 
 #[test]

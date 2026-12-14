@@ -95,5 +95,5 @@ convert:
   %eof = extractvalue %cerune.tcp.result %record, 3
   %closed = icmp ne i64 %eof, 0
   %value = insertvalue {ty} %d, i1 %closed, {}
-  ret {ty} %value\n}}", field(m,status_id,"$tag"),field(m,id,"bytes"),field(m,id,"requested"),field(m,id,"transferred"),field(m,id,"eof")).unwrap();
+  ret {ty} %value\n}}", field(m,status_id,"$tag"),field(m,id,"bytes"),1, 2, 3).unwrap();
 }

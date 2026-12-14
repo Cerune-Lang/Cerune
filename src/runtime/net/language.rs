@@ -33,7 +33,14 @@ pub(crate) fn status(failure: Option<Failure>) -> &'static str {
         Some(Failure::AllocationFailed) => "AllocationFailed",
         Some(Failure::ConnectionRefused) => "ConnectionRefused",
         Some(Failure::TimedOut) => "TimedOut",
-        Some(Failure::Transport) => "Transport",
+        Some(
+            Failure::Transport
+            | Failure::TlsCertificate
+            | Failure::TlsProtocol
+            | Failure::TlsTruncated
+            | Failure::HttpProtocol
+            | Failure::HttpTruncated,
+        ) => "Transport",
         Some(Failure::NoProgress) => "NoProgress",
     }
 }
@@ -57,6 +64,13 @@ impl From<ArrayError> for Error {
 }
 
 pub(crate) fn layout(definitions: &[TypeDefinition], id: TypeId) -> Result<&TypeDefinition, Error> {
+    layout_for(definitions, id, false)
+}
+pub(crate) fn layout_for(
+    definitions: &[TypeDefinition],
+    id: TypeId,
+    https: bool,
+) -> Result<&TypeDefinition, Error> {
     let ty = definitions
         .get(id.0)
         .filter(|t| t.id == id && t.variants.is_none())
@@ -68,9 +82,9 @@ pub(crate) fn layout(definitions: &[TypeDefinition], id: TypeId) -> Result<&Type
         return Err(Error::Invalid);
     };
     if status.name != "status"
-        || requested.name != "requested"
+        || requested.name != if https { "code" } else { "requested" }
         || transferred.name != "transferred"
-        || eof.name != "eof"
+        || eof.name != if https { "complete" } else { "eof" }
         || bytes.name != "bytes"
         || requested.ty != Type::Integer(IntegerType::U64)
         || transferred.ty != requested.ty
@@ -104,7 +118,7 @@ pub(crate) fn execute<V: Value>(
     heap: &mut ArrayHeap<V>,
     origin: Origin,
 ) -> Result<V, Error> {
-    let tag = layout(definitions, outcome_type)?;
+    let tag = layout_for(definitions, outcome_type, operation == Operation::HttpsGet)?;
     let (name, rest) = args.split_first().ok_or(Error::Invalid)?;
     let name = name.text().ok_or(Error::Invalid)?.borrow_text();
     let mut missing = Network::default();
@@ -115,6 +129,7 @@ pub(crate) fn execute<V: Value>(
         (Operation::Accept, []) => Request::Accept,
         (Operation::CloseListener, []) => Request::CloseListener,
         (Operation::Connect, []) => Request::Connect,
+        (Operation::ConnectTls, []) => Request::ConnectTls,
         (Operation::Disconnect, []) => Request::Disconnect,
         (Operation::Send, [bytes]) => {
             let storage = bytes.array(Element::Byte).ok_or(Error::Invalid)?;
@@ -127,6 +142,9 @@ pub(crate) fn execute<V: Value>(
             }
             Request::Send(&payload)
         }
+        (Operation::HttpsGet, [n]) => {
+            Request::HttpsGet(n.unsigned(IntegerType::U64).ok_or(Error::Invalid)?)
+        }
         (Operation::Receive, [n]) => {
             Request::Receive(n.unsigned(IntegerType::U64).ok_or(Error::Invalid)?)
         }
@@ -138,7 +156,7 @@ pub(crate) fn execute<V: Value>(
     // Reserve the language result before the first byte can leave or enter the socket.
     // A rejected read returns an empty array even if its requested count is huge.
     let capacity = match &request {
-        Request::Receive(n) | Request::ReceiveExact(n) => {
+        Request::Receive(n) | Request::ReceiveExact(n) | Request::HttpsGet(n) => {
             network.result_capacity(&name, operation, *n)
         }
         _ => 0,
@@ -183,9 +201,9 @@ pub(crate) fn finish<V: Value>(
     tag_fields.push(V::integer(number as i128, IntegerType::I64));
     fields.extend([
         V::aggregate(tag.id, tag_fields),
-        V::integer(r.requested.into(), IntegerType::U64),
+        V::integer(r.result_count().into(), IntegerType::U64),
         V::integer(r.transferred.into(), IntegerType::U64),
-        V::boolean(r.eof),
+        V::boolean(r.result_flag()),
         V::byte_array(array),
     ]);
     Ok(V::aggregate(outcome_type, fields))

@@ -63,6 +63,7 @@ impl Session {
         if matches!(
             operation,
             Operation::Connect
+                | Operation::ConnectTls
                 | Operation::Disconnect
                 | Operation::Listen
                 | Operation::Accept
@@ -206,6 +207,8 @@ impl Session {
                 Operation::Accept => Request::Accept,
                 Operation::CloseListener => Request::CloseListener,
                 Operation::Connect => Request::Connect,
+                Operation::ConnectTls => Request::ConnectTls,
+                Operation::HttpsGet => Request::HttpsGet(call.count),
                 Operation::Disconnect => Request::Disconnect,
                 Operation::Receive => Request::Receive(call.count),
                 Operation::ReceiveExact => Request::ReceiveExact(call.count),
@@ -217,8 +220,16 @@ impl Session {
         Ok((
             language::status_code(r.failure) as i32,
             r.transferred as i64,
-            i32::from(r.eof),
+            i32::from(r.result_flag()),
         ))
+    }
+    pub fn https_code(&self) -> Result<i32> {
+        match &self.phase {
+            Phase::Finished(out) if out.report.operation == Operation::HttpsGet => {
+                Ok(out.report.http_code.unwrap_or(0).into())
+            }
+            _ => Err("HTTPS result unavailable"),
+        }
     }
     pub fn copy(&self, offset: i64, count: i32) -> Result<i64> {
         let Phase::Finished(out) = &self.phase else {

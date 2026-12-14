@@ -29,6 +29,9 @@ pub fn imports<T: AsMut<Session> + 'static>(
             c.data_mut().as_mut().chunk(bits, n).map_err(Error::new)
         },
     )?;
+    linker.func_wrap("cerune", "https_code_v1", |mut c: Caller<'_, T>| {
+        c.data_mut().as_mut().https_code().map_err(Error::new)
+    })?;
     linker.func_wrap("cerune", "tcp_prepare_v1", |mut c: Caller<'_, T>| {
         c.data_mut().as_mut().prepare().map_err(Error::new)
     })?;

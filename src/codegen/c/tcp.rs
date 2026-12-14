@@ -57,8 +57,9 @@ pub(super) fn support(m: &Module, types: &[usize], with_trace: bool) -> String {
             .unwrap();
         }
         out.push_str("    default: cerune_tcp_check(1, site->text);\n    }\n");
-        for f in ["requested", "transferred", "eof"] {
-            writeln!(out, "    result.{} = r.{f};", field(f)).unwrap();
+        let fields = &m.definition(id).fields;
+        for (index, f) in ["requested", "transferred", "eof"].into_iter().enumerate() {
+            writeln!(out, "    result.{} = r.{f};", fields[index + 1].name).unwrap();
         }
         out.push_str("    return result;\n}\n");
     }

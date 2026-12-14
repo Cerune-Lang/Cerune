@@ -276,6 +276,9 @@ pub(super) fn run(
             .unwrap();
         let mut record: serde_json::Value =
             serde_json::from_slice(&runtime.1).map_err(|e| e.to_string())?;
+        if let Some(tcp) = &mut runtimes.tcp {
+            runtimes::select_tcp_config(tcp, &record);
+        }
         runtimes.write(&mut record, "cerune-native-runtime", "policy");
         record["cerune_runtime"] = runtimes.description().into();
         runtime.1 = serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?;

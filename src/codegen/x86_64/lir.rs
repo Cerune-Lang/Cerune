@@ -276,14 +276,21 @@ fn body(
                 use crate::runtime::net::Operation;
                 let needs_argument = matches!(
                     operation,
-                    Operation::Send | Operation::Receive | Operation::ReceiveExact
+                    Operation::Send
+                        | Operation::Receive
+                        | Operation::ReceiveExact
+                        | Operation::HttpsGet
                 );
                 if argument_offset.is_some() != needs_argument {
                     return Err(fail("invalid TCP operands"));
                 }
                 let definitions = crate::mir::runtime_types(&m.types);
-                crate::runtime::net::language::layout(&definitions, *outcome_type)
-                    .map_err(|_| fail("invalid TCP outcome type"))?;
+                crate::runtime::net::language::layout_for(
+                    &definitions,
+                    *outcome_type,
+                    *operation == Operation::HttpsGet,
+                )
+                .map_err(|_| fail("invalid TCP outcome type"))?;
                 let slots = layouts[outcome_type.0].slots;
                 stack(*outcome_offset, slots)?;
                 for &offset in std::iter::once(name_offset).chain(argument_offset) {

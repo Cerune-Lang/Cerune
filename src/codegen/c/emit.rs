@@ -1027,7 +1027,7 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
                     output.push_str("0, ");
                     emit_expr(&arguments[1], module, output);
                 }
-                Operation::Receive | Operation::ReceiveExact => {
+                Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet => {
                     emit_expr(&arguments[1], module, output);
                     output.push_str(", (cerune_dynamic_array){0}");
                 }

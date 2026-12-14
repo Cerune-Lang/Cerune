@@ -134,6 +134,7 @@ Select a version to read its release notes.
 - [Limited file I/O](design/file-io.en.md)
 - [SQLite connections and transactions](design/sqlite.en.md)
 - [TCP clients and servers](design/tcp-client.en.md)
+- [TLS clients and HTTPS GET](design/secure-clients.en.md)
 - [Register C functions](design/c-ffi.en.md) · [Byte buffers and cleanup](design/c-ffi-bytes.en.md)
 - [Line-input retained capacity and memory limits](design/input-memory.en.md)
 - [Reducing spare capacity in completed input lines](design/input-compaction.en.md)

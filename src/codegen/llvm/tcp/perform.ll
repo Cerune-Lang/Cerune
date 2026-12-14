@@ -34,7 +34,9 @@ entry:
   %transferred = load i64, ptr %transferred.ptr
   %some = icmp eq i64 %op, 3
   %exact = icmp eq i64 %op, 4
-  %reading = or i1 %some, %exact
+  %get = icmp eq i64 %op, 10
+  %tcp = or i1 %some, %exact
+  %reading = or i1 %tcp, %get
   %length = select i1 %reading, i64 %transferred, i64 0
   %fits = icmp ule i64 %length, %capacity
   br i1 %fits, label %loop, label %invalid

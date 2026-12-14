@@ -31,3 +31,11 @@ cerune project test --manifest examples/network/Cerune.toml --tests examples/net
 ## Work while waiting for a reply
 
 [async_echo.ceru](async_echo.ceru) calls `wait` to wait for completion and `poll` to collect the result. In a GUI, use `poll` once per timer event. [Tickets, cancellation and tracing](../../docs/design/async-io.en.md)
+
+## TLS clients and HTTPS GET
+
+[tls.ceru](tls.ceru) reads one byte and the rest over an encrypted connection. [https.ceru](https.ceru) reads a registered path and prints the response code and byte count. [Registration and results](../../docs/design/secure-clients.en.md)
+
+```sh
+cargo test --locked --features tls --test tcp_client tls::
+```

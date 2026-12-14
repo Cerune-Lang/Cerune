@@ -31,3 +31,11 @@ cerune project test --manifest examples/network/Cerune.toml --tests examples/net
 ## 応答を待つ間に別の処理を進める
 
 [async_echo.ceru](async_echo.ceru) では `wait` で処理の終了を待ち、`poll` で結果を受け取ります。GUI ではタイマーが届くたびに `poll` を一度呼びます。[受付番号、取消、記録の読み方](../../docs/design/async-io.ja.md)
+
+## TLS 接続と HTTPS GET
+
+[tls.ceru](tls.ceru) は暗号化した接続で先頭の1バイトと続きを読みます。[https.ceru](https.ceru) は登録したパスから本文を取得し、応答コードと受信量を表示します。[登録と結果の読み方](../../docs/design/secure-clients.ja.md)
+
+```sh
+cargo test --locked --features tls --test tcp_client tls::
+```

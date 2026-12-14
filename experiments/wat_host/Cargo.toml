@@ -4,6 +4,9 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
+[features]
+tls = ["cerune-lang/tls"]
+
 [dependencies]
 cerune-lang = { path = "../..", features = ["sqlite"] }
 wasmi = "=2.0.5"
