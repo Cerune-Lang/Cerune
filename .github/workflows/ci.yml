@@ -232,7 +232,7 @@ jobs:
           cargo rustc --locked --release --lib --features tcp-c-abi,process-c-abi,tls --crate-type staticlib
           cargo test --locked --features tls --lib runtime::net::
           cargo test --locked --features tls --test tcp_client -- --include-ignored --skip generated::qbe_client --skip generated::wat_client
-      - name: Link and run the QBE TCP client
+      - name: Link and run the QBE TCP and HTTPS clients
         if: ${{ matrix.suite == 'qbe' }}
         shell: bash
         env:
@@ -240,8 +240,8 @@ jobs:
           CERUNE_TEST_TCP_CLANG: clang
           CERUNE_TEST_TCP_RUNTIME: target/debug/libcerune_lang.a
         run: |
-          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
-          cargo test --locked --test tcp_client generated::qbe_client -- --ignored
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi,tls --crate-type staticlib
+          cargo test --locked --features tls --test tcp_client generated::qbe_client -- --ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
         shell: bash
@@ -263,17 +263,17 @@ jobs:
           timeout --kill-after=10s 5m cargo test --test standard_input file_io::wat 2>&1 | tee target/linux-wat-files.log
         env:
           CERUNE_TEST_NODE: node
-      - name: Compare WAT real OS file host
+      - name: Compare WAT files, TCP and HTTPS with the Rust host
         if: ${{ matrix.suite == 'wat' }}
         shell: bash
         run: |
           set -o pipefail
           cargo fmt --manifest-path experiments/wat_host/Cargo.toml --check
-          cargo clippy --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir target/wat-host --all-targets -- -D warnings
+          cargo clippy --manifest-path experiments/wat_host/Cargo.toml --locked --features tls --target-dir target/wat-host --all-targets -- -D warnings
           cargo build --locked --example subprocess_linux_supervisor --example subprocess_linux_backend
-          CERUNE_TEST_PROCESS_SUPERVISOR="$PWD/target/debug/examples/subprocess_linux_supervisor" CERUNE_TEST_PROCESS_FAULT_SUPERVISOR="$PWD/target/debug/examples/subprocess_linux_backend" timeout --kill-after=10s 5m cargo test --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir target/wat-host -- --include-ignored 2>&1 | tee target/linux-wat-os-files.log
+          CERUNE_TEST_PROCESS_SUPERVISOR="$PWD/target/debug/examples/subprocess_linux_supervisor" CERUNE_TEST_PROCESS_FAULT_SUPERVISOR="$PWD/target/debug/examples/subprocess_linux_backend" timeout --kill-after=10s 5m cargo test --manifest-path experiments/wat_host/Cargo.toml --locked --features tls --target-dir target/wat-host -- --include-ignored 2>&1 | tee target/linux-wat-os-files.log
           export CERUNE_TEST_WAT_HOST="$PWD/target/wat-host/debug/cerune-wat-host"
-          cargo test --locked --test tcp_client generated::wat_client -- --ignored
+          cargo test --locked --features tls --target-dir target/wat-host --test tcp_client generated::wat_client -- --ignored
           cargo test --locked --features sqlite --test sqlite wat_client_stores_and_replies_after_commit -- --ignored
           cargo test --locked --features sqlite --test sqlite wat_database_trace_matches_hir -- --ignored
           cargo test --locked --test execution_output_cli trace::
@@ -546,7 +546,7 @@ jobs:
           cargo test --locked --features tls --lib runtime::net::
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --features tls --test tcp_client -- --include-ignored --skip generated::qbe_client --skip generated::wat_client
-      - name: Link and run the QBE TCP client
+      - name: Link and run the QBE TCP and HTTPS clients
         if: ${{ matrix.suite == 'qbe' }}
         shell: pwsh
         env:
@@ -554,9 +554,9 @@ jobs:
           CERUNE_TEST_TCP_CLANG: clang
           CERUNE_TEST_TCP_RUNTIME: target/debug/cerune_lang.lib
         run: |
-          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi --crate-type staticlib
+          cargo rustc --locked --lib --features tcp-c-abi,process-c-abi,tls --crate-type staticlib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --test tcp_client generated::qbe_client -- --ignored
+          cargo test --locked --features tls --test tcp_client generated::qbe_client -- --ignored
       - name: Compare QBE arguments and files
         if: ${{ matrix.suite == 'qbe' }}
         shell: pwsh
@@ -581,18 +581,18 @@ jobs:
           exit $LASTEXITCODE
         env:
           CERUNE_TEST_NODE: node
-      - name: Compare WAT real OS file host
+      - name: Compare WAT files, TCP and HTTPS with the Rust host
         if: ${{ matrix.suite == 'wat' }}
         shell: pwsh
         run: |
           cargo fmt --manifest-path experiments/wat_host/Cargo.toml --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir target/wat-host --all-targets -- -D warnings
+          cargo clippy --manifest-path experiments/wat_host/Cargo.toml --locked --features tls --target-dir target/wat-host --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir target/wat-host 2>&1 | Tee-Object target/windows-wat-os-files.log
+          cargo test --manifest-path experiments/wat_host/Cargo.toml --locked --features tls --target-dir target/wat-host 2>&1 | Tee-Object target/windows-wat-os-files.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:CERUNE_TEST_WAT_HOST = (Resolve-Path target/wat-host/debug/cerune-wat-host.exe).Path
-          cargo test --locked --test tcp_client generated::wat_client -- --ignored
+          cargo test --locked --features tls --target-dir target/wat-host --test tcp_client generated::wat_client -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --features sqlite --test sqlite wat_client_stores_and_replies_after_commit -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
