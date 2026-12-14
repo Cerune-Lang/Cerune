@@ -50,6 +50,13 @@ pub(super) fn append(out: &mut NativeProgram) {
     // 呼出し時のrspは16byte整列。Windowsのshadow spaceとstack引数は0..64です。
 
     out.label(".Linput_format_failure");
+    if out.trace_rows.is_some() {
+        let (code, origin) = if linux { (7, 6) } else { (1, 2) };
+        out.emit(Opcode::Mov64, [address(4, None, 112), r64(code)]);
+        out.emit(Opcode::Mov64, [address(4, None, 72), r64(origin)]);
+        let symbol = out.symbol("cerune_trace_v1_input", Linkage::External);
+        out.emit(Opcode::Call, [Operand::Symbol(symbol)]);
+    }
 
     if linux {
         out.emit(Opcode::Lea64, [address(4, None, 160), r64(7)]);

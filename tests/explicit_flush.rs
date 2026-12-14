@@ -1,7 +1,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
     time::Duration,
 };
 #[path = "support/process.rs"]
@@ -37,6 +37,48 @@ fn tool(var: &str, default: &str) -> Option<std::ffi::OsString> {
         None
     }
 }
+// Use a read-only handle to fail the first print, then an ordinary pipe and
+// a failing flush to verify that the previously accepted line stays visible.
+fn check_failure_history(
+    command: impl Fn() -> Command,
+    source: &Path,
+    expected: &mut [Option<Vec<u8>>; 2],
+) -> Output {
+    let traces = tempfile::tempdir().unwrap();
+    let mut check = |index: usize, operation: &str| {
+        let path = traces.path().join(operation);
+        let mut cmd = command();
+        cmd.arg("--trace").arg(&path).arg("--");
+        let result = if operation == "write" {
+            cmd.stdout(fs::File::open(source).unwrap())
+                .output()
+                .unwrap()
+        } else {
+            run(&mut cmd, traces.path(), "traced-flush")
+        };
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains(&format!("io-v1 operation={operation} ")),
+            "{error}"
+        );
+        let data = fs::read(&path).unwrap();
+        let history = cerune_lang::runtime::trace::file::History::read(&data[..]).unwrap();
+        let stop = history.records().last().unwrap();
+        assert_eq!(stop.stop_operation(), Some(operation));
+        let reason = format!("{operation}-failed");
+        assert_eq!(stop.stop_code(), Some(reason.as_str()));
+        assert_eq!(history.calls_at(stop.sequence()).count(), 1);
+        assert_eq!(expected[index].get_or_insert_with(|| data.clone()), &data);
+        if operation == "write" {
+            assert!(error.contains("requested=7 accepted=0"), "{error}");
+        }
+        result
+    };
+    check(0, "write");
+    check(1, "flush")
+}
+
 // Replace only the external fflush symbol, keeping COFF/ELF string lengths.
 // The shim forwards accepted output, then reports failure; this is a controlled
 // runtime connection, not a claim that an actual OS failed in this way.
@@ -85,15 +127,21 @@ fn flush_example_and_failure_match_generated_routes() {
         format!("pub fn send() -> void {{ {failure_source} }}"),
     )
     .unwrap();
-    for mode in ["normal", "failure", "module", "live"] {
-        let failure = matches!(mode, "failure" | "module");
+    let mut history = [None, None];
+    let trace_runtime = dir.join("trace.c");
+    fs::write(&trace_runtime, cerune_lang::codegen::trace::runtime_c()).unwrap();
+    let wat_host = std::env::var_os("CERUNE_TEST_WAT_HOST");
+    for mode in ["normal", "failure", "module", "live", "history"] {
+        let traced = mode == "history";
+        let imported = mode == "module" || traced;
+        let failure = mode == "failure" || imported;
         let live = mode == "live";
         let source = dir.join("source.ceru");
         fs::write(
             &source,
             if live {
                 "print(\"ready\"); flush(); while true {}"
-            } else if mode == "module" {
+            } else if imported {
                 "import \"helper.ceru\" as helper; helper::send();"
             } else if failure {
                 failure_source
@@ -102,7 +150,7 @@ fn flush_example_and_failure_match_generated_routes() {
             },
         )
         .unwrap();
-        let record = if mode == "module" {
+        let record = if imported {
             let program = cerune_lang::modules::load(&source)
                 .unwrap()
                 .to_ir()
@@ -135,10 +183,10 @@ fn flush_example_and_failure_match_generated_routes() {
             ("wat", false),
         ] {
             if route == "wat" {
-                if live {
+                if live || (traced && wat_host.is_none()) {
                     continue;
                 }
-                if node.is_none() || !wabt.is_file() {
+                if !traced && (node.is_none() || !wabt.is_file()) {
                     eprintln!("flush WAT skipped");
                     continue;
                 }
@@ -164,11 +212,31 @@ fn flush_example_and_failure_match_generated_routes() {
             if matches!(route, "llvm" | "qbe" | "asm" | "obj") {
                 emit.args(["--target", target]);
             }
+            if traced {
+                emit.arg("--with-trace");
+            }
             if ssa {
                 emit.arg("--ssa");
             }
             ok(&mut emit, &dir, "emit");
-            let actual = if route == "wat" {
+            let actual = if route == "wat" && traced {
+                let module = fs::read_to_string(&artifact).unwrap();
+                assert!(module.contains("call $flush_stdout_v1"));
+                fs::write(
+                    &artifact,
+                    module.replace("call $flush_stdout_v1", "i32.const 1"),
+                )
+                .unwrap();
+                check_failure_history(
+                    || {
+                        let mut cmd = Command::new(wat_host.as_ref().unwrap());
+                        cmd.arg(&artifact);
+                        cmd
+                    },
+                    &source,
+                    &mut history,
+                )
+            } else if route == "wat" {
                 let wasm = dir.join("program.wasm");
                 ok(
                     Command::new(node.as_ref().unwrap())
@@ -237,6 +305,9 @@ fn flush_example_and_failure_match_generated_routes() {
                     clang.as_ref().unwrap()
                 });
                 link.arg(&input);
+                if traced && route != "c" {
+                    link.arg(&trace_runtime);
+                }
                 if failure {
                     link.arg(&shim);
                 }
@@ -253,7 +324,19 @@ fn flush_example_and_failure_match_generated_routes() {
                 if !failure {
                     closed_socket_flush_has_a_record(&exe, &dir, route);
                 }
-                run(&mut Command::new(&exe), &dir, "execute")
+                if traced {
+                    check_failure_history(
+                        || {
+                            let mut cmd = Command::new(&exe);
+                            cmd.arg("--cerune-runtime-v1");
+                            cmd
+                        },
+                        &source,
+                        &mut history,
+                    )
+                } else {
+                    run(&mut Command::new(&exe), &dir, "execute")
+                }
             };
             assert_eq!(
                 actual.status.success(),

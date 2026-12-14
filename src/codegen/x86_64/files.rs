@@ -450,6 +450,13 @@ fn diagnostic(o: &mut NativeProgram, binary: bool) {
     o.emit(Opcode::Sub64, [r64(0), live]);
     call(o, "free", &[slot(OWNER)]);
     label(o, "format");
+    if o.trace_rows.is_some() {
+        call(
+            o,
+            "cerune_trace_v1_file",
+            &[slot(OPERATION), slot(CODE), slot(ORIGIN)],
+        );
+    }
     call(o, "fflush", &[imm(0)]);
     pointer(o, "unknown", REQTEXT);
     compare(o, slot(LENGTH), -1);

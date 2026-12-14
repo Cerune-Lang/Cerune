@@ -37,7 +37,13 @@ fn diagnostic(text: &str, out: &mut String) {
         writeln!(out, "    i32.const {b}\n    call $write_error_byte").unwrap();
     }
 }
-pub(super) fn located(kind: &str, newline: bool, origin: Origin, name: &str, out: &mut String) {
+pub(super) fn located(
+    kind: &str,
+    newline: bool,
+    origin: Origin,
+    name: &str,
+    out: &mut super::trace::WatText,
+) {
     let suffix = format!(
         " node={}{} bytes={}..{}\n",
         origin.node_id.0,
@@ -54,6 +60,17 @@ pub(super) fn located(kind: &str, newline: bool, origin: Origin, name: &str, out
     writeln!(out, "  (func ${name} (param $value {})\n    (local $requested i64) (local $accepted i64) (local $status i32)\n    local.get $value\n    i32.const {}\n    call $cerune_output_{kind}\n    local.set $status\n    local.set $accepted\n    local.set $requested\n    local.get $status\n    if\n      local.get $status\n      i32.const 4\n      i32.eq\n      if", ty(kind), u8::from(newline)).unwrap();
     diagnostic("cerune: output formatting failed", out);
     out.push_str("      else\n");
+    if out.tracing() {
+        out.event(
+            crate::codegen::trace::host_stop_row(
+                "write",
+                "write-failed",
+                origin.node_id,
+                origin.span,
+            ),
+            "        ",
+        );
+    }
     diagnostic("cerune: io-v1 operation=write requested=", out);
     out.push_str("    local.get $requested\n    call $cerune_output_error_u64\n");
     diagnostic(" accepted=", out);

@@ -59,7 +59,7 @@ pub(super) fn build_into(
     super::call::support(module, &mut output);
     output.push(EntryKind::Section(Section::Text));
     if module.uses_write {
-        super::output::append(&mut output.program);
+        super::output::append(&mut output.program, trace);
     }
     if module.uses_strings {
         super::string::append(&mut output.program);

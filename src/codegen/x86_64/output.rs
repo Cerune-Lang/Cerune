@@ -9,7 +9,7 @@ pub(super) fn support(linux: bool) -> String {
     } else {
         super::Target::X86_64PcWindowsMsvc
     };
-    super::machine::render_support(target, append)
+    super::machine::render_support(target, |p| append(p, false))
 }
 fn label(program: &mut Program, name: &str) {
     let id = local(program, name);
@@ -18,7 +18,7 @@ fn label(program: &mut Program, name: &str) {
 // Internal entry: rax/xmm0=value, r10=newline, r11=origin.
 // Frame: 0..48 external arguments, 64..96 requested/accepted/origin/SIGPIPE,
 // 96..160 state, 160..416 body, 416..928 diagnostic. Calls are aligned to 16 bytes.
-pub(super) fn append(program: &mut Program) {
+pub(super) fn append(program: &mut Program, trace: bool) {
     let linux = program.target == sashimi_assembler::Target::X86_64UnknownLinuxGnu;
     push(program, EntryKind::Section(Section::ReadOnlyData));
     for (name, value) in [
@@ -93,6 +93,18 @@ pub(super) fn append(program: &mut Program) {
     append_part_end(program);
     label(program, "cerune_output_failed");
     instruction(program, Sub64, [imm(584), r64(4)]);
+    if trace {
+        // r10 points to the write counters. Preserve it above the outgoing arguments.
+        instruction(program, Mov64, [r64(10), memory(4, None, 48)]);
+        instruction(
+            program,
+            Mov64,
+            [memory(10, None, 16), r64(if linux { 7 } else { 1 })],
+        );
+        let symbol = external(program, "cerune_trace_v1_write");
+        instruction(program, Call, [sym(symbol)]);
+        instruction(program, Mov64, [memory(4, None, 48), r64(10)]);
+    }
 
     if linux {
         instruction(program, Lea64, [memory(4, None, 64), r64(7)]);

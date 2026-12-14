@@ -53,7 +53,7 @@ fn data(out: &mut String, name: &str, text: &str) {
     }
     out.push_str("\"\n");
 }
-pub(super) fn emit_support(module: &Module, out: &mut String) {
+pub(super) fn emit_support(module: &Module, trace: bool, out: &mut String) {
     let mut origins = Vec::new();
     let mut binary = false;
     for i in file_instructions(module) {
@@ -155,7 +155,13 @@ pub(super) fn emit_support(module: &Module, out: &mut String) {
         out.push_str(super::utf8::SUPPORT);
     }
 
-    out.push_str(FAILURE);
+    let record = if trace {
+        out.push_str("declare void @cerune_trace_v1_file(ptr, ptr, ptr)\n");
+        "  call void @cerune_trace_v1_file(ptr %operation, ptr %code, ptr %origin)\n"
+    } else {
+        ""
+    };
+    out.push_str(&FAILURE.replace("@TRACE_FILE@\n", record));
     out.push_str(if windows {
         "  call i32 @_write(i32 2, ptr %text, i32 %count)\n"
     } else {
@@ -184,6 +190,7 @@ pub(super) fn emit_support(module: &Module, out: &mut String) {
 const FAILURE: &str = r#"
 define internal void @cerune.files.fail(ptr %operation, ptr %phase, ptr %code, i64 %limit, i1 %requested.known, i64 %requested, i64 %transferred, i1 %known, ptr %created, ptr %cleanup, ptr %origin) noreturn {
 entry:
+@TRACE_FILE@
   %text = alloca [1024 x i8]
   %number = alloca [32 x i8]
   call i32 @fflush(ptr null)

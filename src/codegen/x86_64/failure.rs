@@ -187,6 +187,7 @@ impl Reporter {
 
             output.label(&format!(".Lcerune_flush_failed_{id}"));
             output.emit(Opcode::Add64, [Operand::Immediate(16), r64(4)]);
+            super::trace::flush_failure(node_id, span, self.target, output);
             output.emit(Opcode::Mov32, [Operand::Immediate(2), r32(7)]);
 
             let symbol = output.symbol(&label, Linkage::Local);
@@ -226,6 +227,7 @@ impl Reporter {
             let symbol = output.symbol(&format!(".Lcerune_flush_done_{id}"), Linkage::Local);
             output.emit(Opcode::JumpE, [Operand::Symbol(symbol)]);
 
+            super::trace::flush_failure(node_id, span, self.target, output);
             output.emit(Opcode::Mov32, [Operand::Immediate(2), r32(1)]);
 
             let symbol = output.symbol(&label, Linkage::Local);

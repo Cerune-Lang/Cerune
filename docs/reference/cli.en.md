@@ -295,7 +295,26 @@ The program prints `120` and `1`. After execution and the final stdout flush, th
 | `--trace-event-limit N` | 4096 events | Zero or more calls, branches, returns and stops in execution order |
 | `--trace-byte-limit N` | 1048576 bytes | At least 65. Counts each UTF-8 line, its LF, and the end record. The longest end record occupies 65 bytes |
 
-Use these limits with `--trace <new-file>`. Each JSON Lines event carries `schema: "trace-v1"`, a one-based `seq`, an `event`, the HIR `node`, the source ID `file`, and a UTF-8 byte range `[start, end)`. A `call` or `return` gives the function name, a `branch` gives the boolean decision, and a `stop` gives the failure `code`. A depth-limit stop sets `operation` to `call`. HIR, MIR, SSA and the VM also record the operation on I/O failure. An implicit site has a `null` node. [Event positions](../design/observability.en.md)
+Use these limits with `--trace <new-file>`. Each JSON Lines event carries `schema: "trace-v1"`, a one-based `seq`, an `event`, the HIR `node`, the source ID `file`, and a UTF-8 byte range `[start, end)`. A `call` or `return` gives the function name, a `branch` gives the boolean decision, and a `stop` gives the failure `code`. An implicit site has a `null` node. [Event positions](../design/observability.en.md)
+
+Read the final `stop` in `debug-trace` to find the operation and reason. These examples apply to the executors and generated programs built with tracing.
+
+| What happened | `operation` | `code` |
+| --- | --- | --- |
+| The next call would exceed the depth limit | `call` | `depth-limit` |
+| The program requested a zero-byte line limit | `read-line` | `invalid-limit` |
+| The input line contained invalid UTF-8 | `read-line` | `invalid-utf8` |
+| The input line exceeded its byte limit | `read-line` | `limit-exceeded` |
+| Writing to standard output failed | `write` | `write-failed` |
+| `flush();` failed | `flush` | `flush-failed` |
+| A byte read had no file root | `read-bytes` | `unconfigured` |
+| A byte read requested a missing file | `read-bytes` | `not-found` |
+| A text file contained invalid UTF-8 | `read-text` | `invalid-utf8` |
+| A file with the requested name already existed | `write-new` or `write-bytes-new` | `already-exists` |
+
+File stops record the operation, reason and source location. The `file-v1` diagnostic reports the byte count, creation and cleanup results. Both omit file names and contents. Use the same Cerune version for generation and for `emit-trace-runtime` (LLVM, QBE and Native) or the WAT reference host. An older WAT host can omit `operation` when saving a trace.
+
+A line-input stop records the source location and omits the input text. On output failure, the `io-v1` diagnostic reports requested and accepted byte counts. For example, `print(12345);` with standard output connected to a read-only file requests six bytes including the newline and stops with zero accepted.
 
 The end record describes the trace. Its `status` is `complete` when all captured events fit, including any recorded runtime stop. An event cap yields `event-limit`, a file size cap yields `byte-limit`, and an allocation failure during event capture yields `allocation-failed`. A capped file retains the prefix of whole events that fits. The program continues normally.
 

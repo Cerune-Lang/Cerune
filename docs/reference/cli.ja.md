@@ -295,7 +295,26 @@ cerune run-vm examples/recursion/factorial.ceru --trace factorial-vm.jsonl
 | `--trace-event-limit N` | 4096件 | 0以上。呼出し・分岐・復帰・停止を実行順に数える |
 | `--trace-byte-limit N` | 1048576バイト | 65以上。UTF-8の各行、LF、終端行を含む。65バイトは最長の終端行の長さ |
 
-上限は `--trace <新しいファイル名>` と一緒に指定します。JSON Linesの各イベントに `schema: "trace-v1"`、1からの `seq`、`event`、HIRの `node`、ソースID `file`、UTF-8バイト範囲 `[start, end)` が入ります。`call`・`return` は関数名、`branch` は条件の真偽、`stop` は停止理由を `code` に持ちます。呼出し深さの上限で止まると `operation` は `call` になります。HIR・MIR・SSA・VM では入出力の失敗時にも操作名を記録します。暗黙の位置では `node` が `null` になります。[実行中に記録する位置](../design/observability.ja.md)
+上限は `--trace <新しいファイル名>` と一緒に指定します。JSON Linesの各イベントに `schema: "trace-v1"`、1からの `seq`、`event`、HIRの `node`、ソースID `file`、UTF-8バイト範囲 `[start, end)` が入ります。`call`・`return` は関数名、`branch` は条件の真偽、`stop` は停止理由を `code` に持ちます。暗黙の位置では `node` が `null` になります。[実行中に記録する位置](../design/observability.ja.md)
+
+`debug-trace` では、最後の `stop` から操作名と理由を読み取れます。次の例は実行器とトレース付き生成物に共通です。
+
+| 起きたこと | `operation` | `code` |
+| --- | --- | --- |
+| 呼出し深さの上限を超えた | `call` | `depth-limit` |
+| 行のバイト数に 0 を指定した | `read-line` | `invalid-limit` |
+| 行の途中に不正な UTF-8 があった | `read-line` | `invalid-utf8` |
+| 行が指定したバイト数を超えた | `read-line` | `limit-exceeded` |
+| 標準出力へ書き込めなかった | `write` | `write-failed` |
+| `flush();` が失敗した | `flush` | `flush-failed` |
+| 未接続でバイト列を読もうとした | `read-bytes` | `unconfigured` |
+| 読取り先のファイルがなかった | `read-bytes` | `not-found` |
+| テキストファイルに不正な UTF-8 があった | `read-text` | `invalid-utf8` |
+| 新規保存先に同名のファイルがあった | `write-new`・`write-bytes-new` | `already-exists` |
+
+ファイルの停止記録には操作・理由・ソース位置が残ります。処理済みバイト数とファイルの作成・解放の結果は `file-v1` 診断で確認できます。ファイル名と内容は両方から省きます。LLVM・QBE・Native 用の `emit-trace-runtime` と WAT の参照ホストには、生成に使った Cerune と同じ版を使ってください。以前の WAT ホストで保存すると `operation` が抜ける場合があります。
+
+行入力の記録には失敗した位置が残り、入力本文は含まれません。出力時の診断 `io-v1` には要求・受理バイト数が残ります。たとえば、読取り専用ファイルに接続して `print(12345);` を実行すると、改行込みの6バイトを要求し、受理0バイトで止まります。
 
 終端行の `status` は記録の状態を示します。`complete` は停止を含めて取得したイベントをすべて保存した状態です。件数上限は `event-limit`、ファイル長の上限は `byte-limit`、イベント収集用のメモリ確保失敗は `allocation-failed` です。上限に達した場合は先頭から収まる行まで保存し、プログラムは通常どおり実行します。
 

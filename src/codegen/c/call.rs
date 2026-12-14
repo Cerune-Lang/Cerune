@@ -12,7 +12,7 @@ pub(super) fn enter(function: usize, origin: Option<Origin>, out: &mut String) {
 }
 pub(super) fn support(limit: NonZeroU32, trace: bool) -> String {
     let record = if trace {
-        "        cerune_trace_record_stop(\"depth-limit\", origin, 1);\n"
+        "        cerune_trace_record_stop(\"depth-limit\", origin, \"call\");\n"
     } else {
         ""
     };

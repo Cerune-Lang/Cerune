@@ -505,6 +505,12 @@ fn emit_instruction(
                     span: origin.span,
                 });
             writeln!(output, "{prefix}call $flush_stdout_v1\n{prefix}if").unwrap();
+            if output.tracing() {
+                output.event(
+                    crate::codegen::trace::flush_row(origin.node_id, origin.span),
+                    &prefix,
+                );
+            }
             for b in format!("cerune: {record}\n").bytes() {
                 writeln!(
                     output,
