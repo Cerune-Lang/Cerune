@@ -8,7 +8,7 @@ use std::{
     thread,
 };
 
-fn origin(node: usize) -> Origin {
+pub(super) fn origin(node: usize) -> Origin {
     Origin {
         node_id: NodeId(node),
         span: Span::in_source(SourceId::from_index(2), 7, 15),
@@ -22,6 +22,21 @@ fn endpoint(listener: &TcpListener) -> Endpoint {
         timeout_ms: NonZeroU32::new(5000).unwrap(),
         send_bytes: Some(8),
         receive_bytes: Some(8),
+    }
+}
+
+#[test]
+fn debugging_an_endpoint_omits_the_registration_and_address() {
+    let endpoint = Endpoint {
+        name: "private-service".into(),
+        address: "192.0.2.40:443".parse().unwrap(),
+        timeout_ms: NonZeroU32::new(100).unwrap(),
+        send_bytes: Some(80),
+        receive_bytes: None,
+    };
+    for view in [format!("{endpoint:?}"), format!("{endpoint:#?}")] {
+        assert!(!view.contains("private-service") && !view.contains("192.0.2.40"));
+        assert!(view.contains("timeout_ms"));
     }
 }
 
@@ -68,6 +83,37 @@ fn config_uses_named_socket_addresses_and_explicit_limits() {
         Some(Failure::PermissionDenied)
     );
     assert!(Network::from_config(&vec![b' '; Network::MAX_CONFIG_BYTES + 1]).is_err());
+}
+
+#[test]
+fn a_held_connection_rejects_reads_before_reserving_their_result() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut net = Network::new(vec![endpoint(&listener)]).unwrap();
+    let connected = net.execute("echo", Request::Connect, origin(1));
+    assert_eq!(connected.report.failure, None);
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.write_all(b"ok").unwrap();
+
+    let (work, _, lease) = net
+        .prepare_task("echo", task::Data::ReceiveExact(1), origin(2))
+        .unwrap();
+    // The caller owns the lease before the worker starts and until collection.
+    // Neither a heap limit nor worker scheduling should hide PermissionDenied.
+    for (operation, request) in [
+        (Operation::Receive, Request::Receive(8)),
+        (Operation::ReceiveExact, Request::ReceiveExact(8)),
+    ] {
+        assert_eq!(net.result_capacity("echo", operation, 8), 0);
+        let read = net.execute("echo", request, origin(3));
+        assert_eq!(read.report.failure, Some(Failure::PermissionDenied));
+        assert_eq!(read.report.transferred, 0);
+        assert!(read.bytes.is_empty());
+    }
+    drop(work);
+    drop(lease);
+    assert_eq!(net.result_capacity("echo", Operation::ReceiveExact, 8), 8);
+    let read = net.execute("echo", Request::ReceiveExact(2), origin(4));
+    assert_eq!(read.bytes, b"ok");
 }
 
 #[test]
@@ -322,6 +368,7 @@ fn send_retries_only_unaccepted_bytes_and_preserves_progress_on_error() {
         requested: 5,
         transferred: 0,
         eof: false,
+        http_code: None,
         failure: None,
     };
     let mut calls = vec![];
@@ -396,4 +443,76 @@ fn listener_permissions_and_socket_lifetimes_follow_each_operation() {
     assert_eq!(run(Request::Disconnect), None);
     assert_eq!(run(Request::Accept), Some(Failure::NotConnected));
     assert_eq!(net.last_report().unwrap().origin, origin(9));
+}
+
+#[cfg(feature = "tls")]
+#[test]
+fn secure_registrations_require_explicit_protocol_authority_and_limits() {
+    use serde_json::json;
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let client = endpoint(&listener);
+    let mut cfg = json!({"schema":"cerune-tcp-config-v3","endpoints":[client],"listeners":[],
+        "tls":[{"name":"probe","address":addr,"server_name":"localhost","timeout_ms":100,"receive_bytes":16}],
+        "https":[{"name":"app","address":addr,"server_name":"localhost","path":"/checks","timeout_ms":100,"send_bytes":256,"receive_bytes":16}]});
+    let network = |v: &serde_json::Value| Network::from_config(&serde_json::to_vec(v).unwrap());
+    let mut net = network(&cfg).unwrap();
+    for (name, req) in [
+        ("probe", Request::Connect),
+        ("echo", Request::ConnectTls),
+        ("echo", Request::HttpsGet(1)),
+        ("app", Request::Connect),
+        ("app", Request::ConnectTls),
+        ("probe", Request::HttpsGet(1)),
+        ("probe", Request::Send(b"forbidden")),
+    ] {
+        assert_eq!(
+            net.execute(name, req, origin(7)).report.failure,
+            Some(Failure::PermissionDenied)
+        );
+    }
+    assert_eq!(
+        net.execute("app", Request::HttpsGet(17), origin(8))
+            .report
+            .failure,
+        Some(Failure::ByteLimit)
+    );
+    let mut net = net.restrict_roles(&Default::default(), &["probe".into(), "app".into()].into());
+    assert_eq!(
+        net.execute("probe", Request::ConnectTls, origin(9))
+            .report
+            .failure,
+        Some(Failure::Unregistered)
+    );
+    assert_eq!(
+        net.execute("app", Request::HttpsGet(1), origin(10))
+            .report
+            .failure,
+        Some(Failure::Unregistered)
+    );
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    for (key, value) in [
+        ("path", "//other.invalid"),
+        ("path", "bad"),
+        ("path", "/x#token"),
+        ("path", "/a\r\nCookie: credential"),
+        ("server_name", "credential@localhost"),
+        ("server_name", "localhost\r\n"),
+        ("name", "probe"),
+        ("cookie", "credential"),
+        ("ca_pem", "-----BEGIN PRIVATE KEY-----credential"),
+    ] {
+        let mut bad = cfg.clone();
+        bad["https"][0][key] = json!(value);
+        let Err(message) = network(&bad) else {
+            panic!("invalid {key} accepted");
+        };
+        assert!(!message.contains("credential"));
+    }
+    cfg["https"][0]["send_bytes"] = json!(1);
+    assert!(network(&cfg).is_err());
 }

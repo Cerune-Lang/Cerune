@@ -19,10 +19,10 @@ fn database_record(target: Target, source: &str, name: &str, bytes: &[u8]) -> Va
             "sha256": archive::hash(bytes), "validation": "archive-members-target-and-external-link"},
         "configuration": {"schema": "cerune-sqlite-config-v1", "binding": "execution-time-json",
             "embedded": false, "startup": {"marker": "--cerune-runtime-v1", "option": "--db-config", "delimiter": "--"}},
-        "system_link_args": db_libraries(target), "executed_for_validation": false
+        "system_link_args": c_runtime_libraries(target), "executed_for_validation": false
     })
 }
-pub(super) fn db_libraries(target: Target) -> Vec<&'static str> {
+pub(super) fn c_runtime_libraries(target: Target) -> Vec<&'static str> {
     let mut args = archive::rust_libraries(target);
     if target == Target::X86_64PcWindowsMsvc {
         args.extend([
@@ -30,6 +30,14 @@ pub(super) fn db_libraries(target: Target) -> Vec<&'static str> {
             "-lmsvcrt",
             "-llegacy_stdio_definitions",
         ]);
+    }
+    args
+}
+pub(super) fn tcp_libraries(target: Target) -> Vec<&'static str> {
+    let mut args = c_runtime_libraries(target);
+    if target == Target::X86_64PcWindowsMsvc {
+        // The TLS provider exports C symbols. Only the executable belongs in the build.
+        args.push("-Wl,/noimplib,/noexp");
     }
     args
 }
@@ -47,8 +55,24 @@ fn tcp_record(target: Target, source: &str, name: &str, bytes: &[u8]) -> Value {
             "sha256": archive::hash(bytes), "validation": "archive-members-target-and-external-link"},
         "configuration": {"schema": "cerune-tcp-config-v1", "binding": "execution-time-json",
             "embedded": false, "startup": {"marker": "--cerune-runtime-v1", "option": "--tcp-config", "delimiter": "--"}},
-        "system_link_args": super::link::runtime_libraries(target), "executed_for_validation": false
+        "system_link_args": tcp_libraries(target), "executed_for_validation": false
     })
+}
+
+// Reconstruct the required configuration from the object imports at build
+// and package validation time. Older builds have only the plain entry point.
+pub(super) fn select_tcp_config(tcp: &mut Value, runtime: &Value) {
+    if runtime["external_symbols"]
+        .as_array()
+        .is_some_and(|symbols| {
+            symbols
+                .iter()
+                .any(|name| name == "cerune_tcp_v1_create_tls")
+        })
+    {
+        tcp["configuration"]["schema"] = json!("cerune-tcp-config-v3");
+        tcp["required_abi"]["constructor"] = json!("cerune_tcp_v1_create_tls");
+    }
 }
 
 type ArchiveInputs = Vec<(&'static str, Vec<u8>)>;
@@ -159,6 +183,12 @@ impl Runtimes {
             policy.push_str("+clock-runtime-v1");
         }
         policy
+    }
+    pub(super) fn legacy_tcp_link(&self, target: Target) -> bool {
+        target == Target::X86_64PcWindowsMsvc
+            && self.tcp.as_ref().is_some_and(|t| {
+                t["system_link_args"] == json!(super::link::runtime_libraries(target))
+            })
     }
     pub(crate) fn linked(&self) -> bool {
         self.clock.is_some() || self.has_archives()
@@ -289,7 +319,12 @@ impl Runtimes {
             let expected = if is_database {
                 database_record(target, source, name, bytes)
             } else {
-                tcp_record(target, source, name, bytes)
+                let mut tcp = tcp_record(target, source, name, bytes);
+                select_tcp_config(&mut tcp, &runtime);
+                if self.legacy_tcp_link(target) {
+                    tcp["system_link_args"] = json!(super::link::runtime_libraries(target));
+                }
+                tcp
             };
             if *record != expected {
                 return Err(format!(

@@ -115,6 +115,11 @@ fn render_message(error: &VmError) -> String {
             };
             format!("cannot convert {} to {}: {detail}", from.name(), to.name())
         }
+        VmErrorKind::InvalidShiftCount { ty, .. } if error.redact_operands => format!(
+            "shift count must be between 0 and {} for {}",
+            ty.bit_width() - 1,
+            ty.name()
+        ),
         VmErrorKind::InvalidShiftCount { ty, count } => format!(
             "shift count {count} must be between 0 and {} for {}",
             ty.bit_width() - 1,
@@ -186,6 +191,9 @@ fn render_message(error: &VmError) -> String {
             integer_operation_name(operation),
             type_name(ty)
         ),
+        VmErrorKind::ArrayIndexOutOfBounds { .. } if error.redact_operands => {
+            "array index is out of bounds".into()
+        }
         VmErrorKind::ArrayIndexOutOfBounds { index, length } => {
             format!("array index {index} is outside an array of length {length}")
         }
@@ -253,6 +261,30 @@ mod tests {
             render_compact(&error),
             "addition with i64 values produced a result outside the supported range at bytecode instruction 0002"
         );
+    }
+
+    #[test]
+    fn automatic_diagnostics_omit_network_operands_and_captured_output() {
+        let kind = VmErrorKind::ArrayIndexOutOfBounds {
+            index: 234,
+            length: 123,
+        };
+        let mut error = VmError::new(kind.clone(), 7);
+        error.output = "synthetic".into();
+        error.redact_operands = true;
+        let msg = render_compact(&error);
+        assert_eq!(
+            msg,
+            "array index is out of bounds at bytecode instruction 0007"
+        );
+        for debug in [format!("{error:?}"), format!("{error:#?}")] {
+            assert!(debug.contains(&msg));
+            assert!(
+                !debug.contains("234") && !debug.contains("123") && !debug.contains("synthetic")
+            );
+        }
+        assert_eq!(error.kind(), kind);
+        assert_eq!(error.output(), "synthetic");
     }
 
     #[test]

@@ -50,6 +50,8 @@ fn wat_client_matches_the_interpreted_exchange() {
         cmd.arg(&artifact);
         cmd
     };
+    #[cfg(feature = "tls")]
+    super::tls::generated(emit, run);
     emit(Path::new(EXAMPLE), &[]);
     let module = fs::read_to_string(&artifact).unwrap();
     assert_eq!(module.matches("(export ").count(), 1);
@@ -220,6 +222,7 @@ fn native_release_runs_the_packaged_echo_and_checks_the_link_inputs() {
         assert_eq!(runtime["target"], target);
         assert_eq!(runtime["archive"]["sha256"], hash);
         assert_eq!(runtime["configuration"]["embedded"], false);
+        assert_eq!(runtime["configuration"]["schema"], "cerune-tcp-config-v1");
         let name = runtime["archive"]["path"].as_str().unwrap();
         if mixed {
             assert_eq!(manifest["process_runtime"]["archive"]["path"], name);
@@ -265,6 +268,44 @@ fn native_release_runs_the_packaged_echo_and_checks_the_link_inputs() {
         assert!(!bad.status.success());
         assert!(!packaged.exists());
     }
+    #[cfg(feature = "tls")]
+    {
+        let packaged = dir.join("secure-package");
+        let source = Path::new(EXAMPLE).with_file_name("https.ceru");
+        checked(
+            build(&source, &built)
+                .arg("--tcp-runtime")
+                .arg(&archive)
+                .arg("--ssa"),
+        );
+        let runtime = record(built.join("runtime.json"));
+        let network = &runtime["tcp_runtime"];
+        assert_eq!(network["configuration"]["schema"], "cerune-tcp-config-v3");
+        assert_eq!(network["configuration"]["embedded"], false);
+        assert_eq!(
+            network["required_abi"]["constructor"],
+            "cerune_tcp_v1_create_tls"
+        );
+        assert_eq!(network, &record(built.join("manifest.json"))["tcp_runtime"]);
+        checked(
+            Command::new(exe)
+                .args(["release", "native"])
+                .arg(&built)
+                .arg("-o")
+                .arg(&packaged)
+                .env("PATH", ""),
+        );
+        let moved = dir.join("secure-moved");
+        fs::rename(packaged, &moved).unwrap();
+        let released = record(moved.join("release.json"));
+        assert_eq!(&released["tcp_runtime"], network);
+        assert_eq!(
+            &record(moved.join("runtime-requirements.json"))["tcp_runtime"],
+            network
+        );
+        let client = moved.join(released["entry"].as_str().unwrap());
+        super::tls::packaged_get(Command::new(client).arg("--cerune-runtime-v1"));
+    }
 }
 
 fn check_client(emit: &str, extension: &str) {
@@ -280,6 +321,9 @@ fn check_client(emit: &str, extension: &str) {
         .unwrap();
     let libs = if windows {
         &[
+            "-Wl,/nodefaultlib:libcmt",
+            "-lmsvcrt",
+            "-Wl,/noimplib,/noexp",
             "-llegacy_stdio_definitions",
             "-lkernel32",
             "-lntdll",
@@ -351,6 +395,41 @@ fn check_client(emit: &str, extension: &str) {
                 .arg(exe),
         );
     };
+    #[cfg(feature = "tls")]
+    {
+        fs::write(&probe_file, "").unwrap();
+        let runtime = dir.path().join("secure-trace.c");
+        if extension != "c" {
+            checked(
+                Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .args(["emit-trace-runtime", "-o"])
+                    .arg(&runtime),
+            );
+        }
+        super::tls::generated(
+            |source, flags| {
+                checked(
+                    Command::new(env!("CARGO_BIN_EXE_cerune"))
+                        .arg(emit)
+                        .arg(source)
+                        .args(["--target", &target])
+                        .args(flags)
+                        .arg("-o")
+                        .arg(&artifact),
+                );
+                link(
+                    &artifact,
+                    &executable,
+                    (extension != "c" && !flags.is_empty()).then_some(runtime.as_path()),
+                );
+            },
+            || {
+                let mut client = Command::new(&executable);
+                client.arg("--cerune-runtime-v1");
+                client
+            },
+        );
+    }
     checked(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
             .args([emit, EXAMPLE, "--target", &target, "-o"])

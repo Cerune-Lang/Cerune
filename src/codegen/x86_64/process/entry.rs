@@ -18,8 +18,9 @@ pub(in crate::codegen::x86_64) fn append(
     files: bool,
     process: bool,
     database: bool,
-    tcp: bool,
+    tcp_constructor: Option<&'static str>,
 ) {
+    let tcp = tcp_constructor.is_some();
     o.push(EntryKind::Section(Section::ReadOnlyData));
     for (n, t) in [
         ("configure", "configure"),
@@ -162,8 +163,8 @@ pub(in crate::codegen::x86_64) fn append(
     if database {
         connect(o, Connection::Database);
     }
-    if tcp {
-        connect(o, Connection::Tcp);
+    if let Some(constructor) = tcp_constructor {
+        connect(o, Connection::Tcp(constructor));
     }
     if !process {
         return;
@@ -304,12 +305,12 @@ fn parse(o: &mut NativeProgram, files: bool, process: bool, database: bool, tcp:
 enum Connection {
     Process,
     Database,
-    Tcp,
+    Tcp(&'static str),
 }
 
 fn connect(o: &mut NativeProgram, connection: Connection) {
     let database = connection == Connection::Database;
-    let tcp = connection == Connection::Tcp;
+    let tcp = matches!(connection, Connection::Tcp(_));
     let (prefix, max, entry_name, config_name, context_name) = match connection {
         Connection::Database => (
             "db",
@@ -318,7 +319,7 @@ fn connect(o: &mut NativeProgram, connection: Connection) {
             "cerune_db_selected_config",
             "cerune_db_context_value",
         ),
-        Connection::Tcp => (
+        Connection::Tcp(_) => (
             "tcp",
             crate::runtime::net::Network::MAX_CONFIG_BYTES as i128,
             "cerune_tcp_connect",
@@ -382,15 +383,13 @@ fn connect(o: &mut NativeProgram, connection: Connection) {
             "cerune_native_db_open",
             &[slot(128), slot(136), slot(176)],
         );
-    } else if tcp && linux(o) {
-        call(
-            o,
-            "cerune_tcp_v1_create",
-            &[imm(2), slot(128), slot(136), slot(176)],
-        );
-    } else if tcp {
-        ptr(o, 128, 184);
-        call(o, "cerune_tcp_v1_create", &[imm(1), slot(184), slot(176)]);
+    } else if let Connection::Tcp(constructor) = connection {
+        if linux(o) {
+            call(o, constructor, &[imm(2), slot(128), slot(136), slot(176)]);
+        } else {
+            ptr(o, 128, 184);
+            call(o, constructor, &[imm(1), slot(184), slot(176)]);
+        }
     } else if linux(o) {
         call(
             o,

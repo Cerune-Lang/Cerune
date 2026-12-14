@@ -1,0 +1,13 @@
+import "std:net::https" as https;
+
+// The host registers the request. No URL or credentials in the program.
+fn main() -> void {
+    response: = https::get("checks", 4096u64);
+    print(response.status);
+    print(response.code);
+    print(response.complete);
+    print(response.transferred);
+    if response.complete && response.code == 200u64 {
+        print("received");
+    }
+}

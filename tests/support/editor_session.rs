@@ -184,6 +184,50 @@ fn truncated_traces_keep_their_recording_status_and_stack() {
 }
 
 #[test]
+fn offline_tcp_inspection_displays_only_valid_operations_and_results() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("tcp.jsonl");
+    let inspect = |patch: Value| {
+        let mut row = json!({
+            "schema":"trace-v1","seq":1,"event":"tcp","node":2,"file":0,"start":4,"end":7,
+            "operation":"https_get","endpoint":0,"http_code":200,"requested":4,
+            "transferred":4,"eof":false,"status":"Ok"
+        });
+        for (key, value) in patch.as_object().unwrap() {
+            row[key] = value.clone();
+        }
+        let end = json!({"schema":"trace-v1","event":"end","status":"complete"});
+        std::fs::write(&path, format!("{row}\n{end}\n")).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .arg("debug-trace")
+            .arg(&path)
+            .output()
+            .unwrap();
+        for output in [&result.stdout, &result.stderr] {
+            assert!(!String::from_utf8_lossy(output).contains("test-marker"));
+        }
+        result
+    };
+    let valid = inspect(json!({"cookie":"test-marker","status":"HttpTruncated","transferred":2}));
+    assert!(valid.status.success());
+    let summary: Value = serde_json::from_slice(&valid.stdout).unwrap();
+    assert_eq!(summary["event"]["status"], "HttpTruncated");
+    assert_eq!(summary["event"]["http_code"], 200);
+    for patch in [
+        json!({"status":"test-marker"}),
+        json!({"operation":"test-marker"}),
+        json!({"http_code":700}),
+        json!({"http_code":null}),
+        json!({"operation":"receive"}),
+        json!({"transferred":5}),
+    ] {
+        let out = inspect(patch);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("invalid trace-v1 at line 1"));
+    }
+}
+
+#[test]
 fn replay_inspects_a_prior_failure_without_reopening_the_source() {
     let tmp = tempfile::tempdir().unwrap();
     let src = tmp.path().join("read.ceru");

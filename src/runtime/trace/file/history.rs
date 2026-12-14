@@ -122,6 +122,25 @@ impl History {
             if fields.start > fields.end {
                 return Err(invalid());
             }
+            if let Kind::Tcp {
+                operation,
+                http_code,
+                status,
+                requested,
+                transferred,
+                ..
+            } = &fields.kind
+            {
+                let get = *operation == crate::runtime::net::Operation::HttpsGet;
+                if transferred > requested
+                    || match http_code {
+                        Some(code) => !get || !(200..=599).contains(code),
+                        None => get && matches!(status, super::TcpStatus::Ok),
+                    }
+                {
+                    return Err(invalid());
+                }
+            }
             let parent = top;
             match &fields.kind {
                 Kind::Call { .. } if !stopped => top = Some(seq - 1),

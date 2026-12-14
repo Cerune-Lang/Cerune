@@ -15,6 +15,10 @@ pub fn connect(name: string) -> Outcome {
     return __cerune_tcp_connect(name);
 }
 
+pub fn connect_tls(name: string) -> Outcome {
+    return __cerune_tcp_connect_tls(name);
+}
+
 pub fn send(name: string, bytes: [u8]) -> Outcome {
     return __cerune_tcp_send(name, bytes);
 }

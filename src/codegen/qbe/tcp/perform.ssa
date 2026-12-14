@@ -44,7 +44,9 @@ function l $cerune_tcp_perform(l %op, l %name, l %count, l %send, l %site, l %re
   call $cerune_tcp_check(w %status, l %text)
 @TRACE@  %some =w ceql %op, 3
   %exact =w ceql %op, 4
-  %read =w or %some, %exact
+  %get =w ceql %op, 10
+  %tcp =w or %some, %exact
+  %read =w or %tcp, %get
   jnz %read, @transferred, @empty
 @transferred
   %transferred_ptr =l add %result, 16

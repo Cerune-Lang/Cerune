@@ -145,7 +145,7 @@ impl<V: IoValue> Tasks<V> {
         {
             let tracing = network.task_trace_enabled();
             if let Some(out) = result {
-                network.finish_task(out.report);
+                network.finish_task(out.report, r.state);
                 r.tcp_result(&out);
                 if tracing && let Some(t) = trace.as_deref_mut() {
                     t.record(Event::Tcp(out.report));
@@ -261,7 +261,7 @@ impl<V: IoValue> Tasks<V> {
                 let (state, out) = self.tcp.take(id).map_err(|_| INVALID)?;
                 r.state = state;
                 r.tcp_result(&out);
-                net.ok_or(INVALID)?.finish_task(out.report);
+                net.ok_or(INVALID)?.finish_task(out.report, state);
                 if let Some(trace) = trace.as_deref_mut() {
                     trace.record(Event::Tcp(out.report));
                 }

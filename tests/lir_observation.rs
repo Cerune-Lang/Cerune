@@ -107,6 +107,12 @@ fn examples_have_deterministic_lir_and_machine_generation() {
                     let symbol = b"cerune_clock_v1_read";
                     assert!(object.windows(symbol.len()).any(|bytes| bytes == symbol));
                 }
+                if file.ends_with("network/https.ceru") {
+                    assert!(text.contains("Tcp { operation: HttpsGet,"));
+                }
+                if file.ends_with("network/tls.ceru") {
+                    assert!(text.contains("Tcp { operation: ConnectTls,"));
+                }
                 if tcp_example {
                     for operation in ["Connect", "Send", "Receive", "ReceiveExact", "Disconnect"] {
                         assert!(
@@ -469,6 +475,7 @@ fn tcp_instructions_keep_the_operation_and_origin_from_mir() {
                 seen,
                 [
                     "__cerune_tcp_connect(name)",
+                    "__cerune_tcp_connect_tls(name)",
                     "__cerune_tcp_disconnect(name)",
                     "__cerune_tcp_receive(name, max)",
                     "__cerune_tcp_receive_exact(name, count)",

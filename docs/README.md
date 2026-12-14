@@ -134,6 +134,7 @@
 - [限定的なファイル入出力](design/file-io.ja.md)
 - [SQLite の接続とトランザクション](design/sqlite.ja.md)
 - [TCP の接続・待受け・送受信](design/tcp-client.ja.md)
+- [TLS 接続と HTTPS GET](design/secure-clients.ja.md)
 - [C 関数の登録](design/c-ffi.ja.md)・[バイト列の受け渡しと解放](design/c-ffi-bytes.ja.md)
 - [行入力の保持容量とメモリ上限](design/input-memory.ja.md)
 - [完成した入力行の余剰容量を減らす](design/input-compaction.ja.md)

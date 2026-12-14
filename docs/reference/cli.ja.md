@@ -70,6 +70,8 @@ cerune --version
 
 最初の `--` に続く値はプログラムの引数です。ファイル操作には `--file-root`、[SQLite](../design/sqlite.ja.md) には `--db-config`、[TCP](../design/tcp-client.ja.md) には `--tcp-config` を指定します。SQLite の実行には `sqlite` 機能を有効にした Cerune が必要です。
 
+[TLS 接続と HTTPS GET](../design/secure-clients.ja.md) には `tls` 機能を有効にした実行環境を使い、`--tcp-config` で v3 設定を指定します。
+
 `--ffi-config` は実行者が確認した C ライブラリと関数の型を登録します。`extern "C"` と `std:ffi` の[呼出し例とトレース](../design/c-ffi.ja.md)を参照してください。
 
 ### プロジェクトを作って実行する

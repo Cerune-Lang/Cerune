@@ -182,13 +182,25 @@ pub enum VmErrorKind {
 }
 
 /// Cerune VMの実行エラーと発生したbytecode命令位置を表します。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct VmError {
     kind: VmErrorKind,
     instruction_index: usize,
     pub(crate) source_override: Option<Box<crate::bytecode::InstructionOrigin>>,
     function_id: Option<usize>,
     output: Box<str>,
+    redact_operands: bool,
+}
+
+// Keep captured output and raw operands accessible through explicit accessors.
+// Debug formatting is also used by the outer ExecutionError and RunError.
+impl std::fmt::Debug for VmError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VmError")
+            .field("diagnostic", &render::render_compact(self))
+            .field("source_override", &self.source_override)
+            .finish_non_exhaustive()
+    }
 }
 
 impl VmError {
@@ -209,6 +221,7 @@ impl VmError {
             source_override: None,
             function_id: None,
             output: Box::from(""),
+            redact_operands: false,
         }
     }
 
@@ -219,7 +232,8 @@ impl VmError {
         self
     }
 
-    /// エラーの種類を返します。
+    /// 計算に使った添字やシフト量を含むエラーを返します。ネットワークから受け取った値が
+    /// 含まれる場合があります。診断の表示には `render::render_compact` を使います。
     pub fn kind(&self) -> VmErrorKind {
         self.kind.clone()
     }
@@ -629,6 +643,10 @@ fn execute_program(
         connection.trace.as_mut(),
     );
     if let Err(mut error) = result {
+        error.redact_operands = connection
+            .network
+            .as_deref()
+            .is_some_and(|net| net.can_receive());
         error.output = output.captured().into();
         return Err(error);
     }
@@ -1310,6 +1328,7 @@ fn execute_until_event(
                 use crate::runtime::net::{Operation, language};
                 let n = match operation {
                     Operation::Connect
+                    | Operation::ConnectTls
                     | Operation::Disconnect
                     | Operation::Listen
                     | Operation::Accept

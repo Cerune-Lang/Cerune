@@ -1,0 +1,22 @@
+import "std:net::tcp" as tcp;
+
+// The operator supplies the address, the certificate name and the limits.
+fn main() -> void {
+    session: = tcp::connect_tls("monitor");
+    if (session.status != tcp::Status::Ok {}) {
+        print(session.status);
+        return;
+    }
+    probe: = tcp::send("monitor", array_copy([1u8, 0u8]));
+    if (probe.status == tcp::Status::Ok {}) {
+        first: = tcp::receive("monitor", 1u64);
+        print(first.transferred);
+        reply: = tcp::receive_exact("monitor", 7u64);
+        print(reply.status);
+        print(reply.transferred);
+        print(reply.eof);
+    } else {
+        print(probe.status);
+    }
+    print(tcp::disconnect("monitor").status);
+}

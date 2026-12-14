@@ -48,7 +48,7 @@ pub(super) fn located(
     );
     let params = match op {
         Operation::Send => " (param $send i32)",
-        Operation::Receive | Operation::ReceiveExact => " (param $count i64)",
+        Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet => " (param $count i64)",
         _ => "",
     };
     write!(
@@ -58,7 +58,10 @@ pub(super) fn located(
     .unwrap();
     super::caller::params(out);
     out.push_str("\n    (local $len i64) (local $cap i64) (local $copy i32) (local $array i32) (local $status i32) (local $transferred i64) (local $eof i32) (local $tag i64)\n");
-    if !matches!(op, Operation::Receive | Operation::ReceiveExact) {
+    if !matches!(
+        op,
+        Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet
+    ) {
         out.push_str("    (local $count i64)\n");
     }
     if op == Operation::Send {
@@ -71,7 +74,10 @@ pub(super) fn located(
     chunk_status(origin, out);
     out.push_str("      call $tcp_prepare_v1\n      local.set $copy\n      local.set $cap\n");
 
-    let reading = matches!(op, Operation::Receive | Operation::ReceiveExact);
+    let reading = matches!(
+        op,
+        Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet
+    );
     if reading {
         out.push_str("      (br_if $invalid (i64.gt_u (local.get $cap) (local.get $count)))\n");
         if op == Operation::Receive {
@@ -107,6 +113,10 @@ pub(super) fn located(
     } else {
         out.push_str("      (br_if $invalid (local.get $eof))\n");
     }
+    let https = op == Operation::HttpsGet;
+    if https {
+        out.push_str("      (local.set $count (i64.extend_i32_u (call $https_code_v1)))\n      (br_if $invalid (i32.ne (local.get $eof) (i32.eqz (local.get $status))))\n      (br_if $invalid (i32.or (i64.gt_u (local.get $count) (i64.const 599)) (i32.and (i32.or (local.get $eof) (i64.ne (local.get $count) (i64.const 0))) (i64.lt_u (local.get $count) (i64.const 200)))))\n");
+    }
     out.push_str("      call $tcp_release_v1\n");
     let (_, Type::Named(tag)) = path(m, id, &["status"]) else {
         unreachable!()
@@ -118,9 +128,9 @@ pub(super) fn located(
     }
     writeln!(out,"      (memory.fill (local.get $out) (i32.const 0) (i32.const {}))\n      (i64.store offset={} (local.get $out) (local.get $tag))",size(m,&Type::Named(TypeId(id))),path(m,id,&["status","$tag"]).0).unwrap();
     for (field, var, width) in [
-        ("requested", "count", "i64"),
+        (if https { "code" } else { "requested" }, "count", "i64"),
         ("transferred", "transferred", "i64"),
-        ("eof", "eof", "i32"),
+        (if https { "complete" } else { "eof" }, "eof", "i32"),
         ("bytes", "array", "i32"),
     ] {
         writeln!(
