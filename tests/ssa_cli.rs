@@ -1,3 +1,5 @@
+#[path = "ssa_cli/copy.rs"]
+mod copy;
 #[path = "ssa_cli/fold.rs"]
 mod fold;
 use std::process::{Command, Output};

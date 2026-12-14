@@ -19,6 +19,7 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 | `--db-runtime <archive>` | Select the target SQLite static archive when the program contains `db.run`. [Build and execution example](sqlite.en.md) |
 | `--ssa` | Explicit SSA transformation; retain baseline MIR. No implicit optimization passes |
 | `--ssa --pass ssa-const-fold-v1` | Retain SSA before and after [constant folding](ssa-constant-folding.en.md) and its evidence. Generate the object from folded SSA |
+| `--ssa --pass ssa-copy-elim-v1` | [Integer and boolean copy elimination](ssa-copy-elimination.en.md). Save both SSA listings and the value map. Generate the object from the transformed SSA. |
 | `--include-sources` | Add exact source contents in `sources.json`. File names and literals in generated code are recorded even without this option |
 | `--link-timeout-seconds` | Limit for each of version query and link; default 60 seconds, range 1–3600 |
 | Heap/argument limits | The same four options as emit-obj, fixed in generated code and manifest |

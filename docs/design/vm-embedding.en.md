@@ -22,7 +22,7 @@ for x in [1.0, 3.5] {
 
 | Host input | Resolver | Executor |
 | --- | --- | --- |
-| `Arc<ir::Program>` | `resolve_ir_function` | Choose `IrRoute::Hir`, `Mir`, `Ssa` or `SsaConstFoldV1` |
+| `Arc<ir::Program>` | `resolve_ir_function` | Choose `IrRoute::Hir`, `Mir`, `Ssa`, `SsaConstFoldV1` or `SsaCopyElimV1` |
 | `Arc<BytecodeProgram>` | `resolve_function` | VM |
 
 Use the exact compiled name. Resolution reports missing and ambiguous names, parameters other than `f64` and returns other than `f64` or `void`. The IR resolver accepts source functions with bodies. The host chooses which functions to expose.

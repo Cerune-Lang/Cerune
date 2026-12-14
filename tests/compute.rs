@@ -16,6 +16,17 @@ fn cli(args: &[&str]) -> std::process::Output {
 }
 
 #[test]
+fn copies_can_be_removed_before_wgsl_emission_and_cpu_comparison() {
+    let p = program("fn sample(x:i32)->i32 { y:i32=x; z:i32=y; return z+1; }");
+    let k = Kernel::compile_with_pass(&p, "sample", Some(ssa::Pass::CopyElim)).unwrap();
+    assert!(k.optimized().unwrap().record()["removed"].as_u64().unwrap() > 0);
+    assert_eq!(k.manifest()["pass"], ssa::copy::PASS);
+    let result = k.run(&[vec![json!(11), json!(-8)]], &Options::default());
+    assert_eq!(json!(result.output.unwrap()), json!([12, -7]));
+    assert_eq!(result.report["copy_check"]["exact"], 2);
+}
+
+#[test]
 fn kernel_uses_scalar_columns_and_preserves_provenance() {
     let src = include_str!("../examples/compute/cells.ceru");
     let p = program(src);

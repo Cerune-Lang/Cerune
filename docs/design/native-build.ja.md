@@ -19,6 +19,7 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 | `--db-runtime <archive>` | `db.run` を含むときはターゲット用 SQLite 静的アーカイブを指定する。[構築と実行の例](sqlite.ja.md) |
 | `--ssa` | 明示的なSSA変換。基準MIRも残す。暗黙の最適化passはない |
 | `--ssa --pass ssa-const-fold-v1` | [定数畳み込み](ssa-constant-folding.ja.md)の前後と根拠を保存し、置換後の SSA から Object を生成 |
+| `--ssa --pass ssa-copy-elim-v1` | [整数と真偽値のコピー除去](ssa-copy-elimination.ja.md)の前後と値番号の対応表を保存し、変換後の SSA から Object を生成 |
 | `--include-sources` | 正確なソース本文を`sources.json`へ追加。既定でも出自のファイル名・生成コード中のリテラルは記録される |
 | `--link-timeout-seconds` | version照会とリンクそれぞれの上限。既定60秒、1〜3600 |
 | heap・argument上限 | 既存emit-objと同じ4オプション。生成物とmanifestへ固定 |

@@ -1,5 +1,5 @@
 use super::{
-    SsaMode, ir_for, observation_bundle, parse_output_option, parse_ssa_option, read_source,
+    ir_for, observation_bundle, parse_output_option, parse_ssa_option, read_source,
     render_compilation_result, required_path, ssa_cli, ssa_for, write_or_print,
 };
 use cerune_lang::{
@@ -123,7 +123,7 @@ pub fn run(
     let hir = ir_for(&source, strings, arrays)?;
     let mir = render_compilation_result(mir::lower(&hir).map_err(|e| e.diagnostic()), &source)?;
     let program = ssa_for(&mir, &source)?;
-    let kernel = Kernel::compile(&program, name, mode == SsaMode::Fold)?;
+    let kernel = Kernel::compile_with_pass(&program, name, mode.pass())?;
     let compile_ns = t.elapsed().as_nanos();
     if command == "emit-wgsl" {
         return write_or_print(
@@ -158,7 +158,7 @@ pub fn run(
                 serde_json::to_string_pretty(&run.report).map_err(|e| e.to_string())? + "\n",
             ),
         ];
-        if let Some(f) = kernel.folded() {
+        if let Some(f) = kernel.optimized() {
             files.extend(ssa_cli::artifacts(f, &source)?)
         }
         if let Err(e) = observation_bundle::write_new_directory(Path::new(path), &files) {

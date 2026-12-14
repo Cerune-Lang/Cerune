@@ -27,6 +27,20 @@ fn compare(hir: &ir::Program) {
     let a = cerune_lang::ir_executor::run(hir);
     let b = cerune_lang::mir_executor::run(&mir);
     let c = executor::run(&p);
+    let coalesced = ssa::copy::eliminate(&p).unwrap();
+    if coalesced.count() > 0 {
+        assert_eq!(
+            executor::run(&coalesced.program),
+            c,
+            "SSA after copy elimination"
+        );
+        let lowered = ssa::lower(&coalesced.program).unwrap();
+        assert_eq!(
+            mir_executor::run(&lowered.program),
+            b,
+            "copy elimination lowered to MIR"
+        );
+    }
     let optimized = ssa::fold::fold(&p).unwrap();
     if optimized.count() > 0 {
         assert_eq!(executor::run(&optimized.program), c, "folded SSA");

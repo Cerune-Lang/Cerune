@@ -37,20 +37,22 @@ pub(super) fn prepare(
             "program.ssa-map.txt",
             mir::ssa::mapping::emit(&ssa).map_err(|e| source.render(&e.diagnostic()))?,
         );
-        let ssa = if mode == crate::SsaMode::Fold {
-            let folded = mir::ssa::fold::fold(&ssa).map_err(|e| source.render(&e.diagnostic()))?;
-            for (name, contents) in crate::ssa_cli::artifacts(&folded, source)? {
+        let ssa = if let Some(pass) = mode.pass() {
+            let optimized = pass
+                .apply(&ssa)
+                .map_err(|e| source.render(&e.diagnostic()))?;
+            for (name, contents) in crate::ssa_cli::artifacts(&optimized, source)? {
                 text(name, contents);
             }
-            folded.program
+            optimized.into_program()
         } else {
             ssa
         };
         lowered = mir::ssa::lower(&ssa).map_err(|e| source.render(&e.diagnostic()))?;
         text(
             "program.ssa-lowered.mir.txt",
-            if mode == crate::SsaMode::Fold {
-                mir::text::emit_folded(&lowered.program)
+            if let Some(pass) = mode.pass() {
+                mir::text::emit_optimized(&lowered.program, pass)
             } else {
                 mir::text::emit(&lowered.program)
             },

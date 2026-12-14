@@ -31,3 +31,12 @@ Windows x64、Ryzen 9 5950X、開発版を `cargo build --release --locked --fea
 | VM | 625.42 | 643.51 | 657.43 |
 
 経路ごとの計算結果を検証するには、[短い例](../../examples/time/elapsed.ceru)に `--clock-samples-ns 0,19` を渡します。再生値は動作確認用です。速さの比較には実時計を使ってください。
+
+## 変数を交換する例
+
+[copy_swaps.ceru](copy_swaps.ceru) は、交換の回数が奇数と偶数のときに値がどう並ぶか確認します。[コピー除去の仕組みと実測](../../docs/design/ssa-copy-elimination.ja.md)も参照してください。
+
+```sh
+cerune run-mir experiments/timing/copy_swaps.ceru --ssa
+cerune run-mir experiments/timing/copy_swaps.ceru --ssa --pass ssa-copy-elim-v1
+```

@@ -157,7 +157,7 @@ pub(super) fn run(
             "argument_count_limit": limits.max_count, "argument_byte_limit": limits.max_bytes,
             "call_depth_limit": call_depth_limit
         });
-        if options.ssa == super::SsaMode::Fold {
+        if options.ssa.pass().is_some() {
             plan["optimization_passes"] = serde_json::json!(options.ssa.passes());
         }
         if let Some(path) = &options.db_runtime {
@@ -323,7 +323,7 @@ pub(super) fn run(
             generated.file_connection,
             error.map(json).unwrap_or("null".into())
         );
-        if project_record.is_some() || runtimes.linked() || options.ssa == super::SsaMode::Fold {
+        if project_record.is_some() || runtimes.linked() || options.ssa.pass().is_some() {
             let mut record: serde_json::Value =
                 serde_json::from_str(&text).expect("generated manifest JSON");
             record["optimization_passes"] = serde_json::json!(options.ssa.passes());

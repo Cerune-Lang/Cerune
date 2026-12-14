@@ -55,6 +55,7 @@
 | [非同期の子プロセス・TCP 送受信](async-io.ja.md) | ○ | ○ | ○ | ○ | 診 | 診 | 診 | 診 | 診 | [取消と回収の試験](../../tests/tcp_client/tasks.rs)。接続と切断は同期。 |
 | [登録した C 関数](c-ffi.ja.md) | ○ | ○ | ○ | ○ | 診 | 診 | 診 | 診 | 診 | [型と登録の試験](../../tests/modules/ffi.rs)。[生成時の検査](../../src/codegen/support.rs)・[Native の検査](../../src/codegen/x86_64/lower.rs)。 |
 | [SSA の定数畳み込み](../../tests/ssa_cli/fold.rs) | ― | ― | ○ | ― | ― | ― | ― | ― | ○ | `--ssa --pass ssa-const-fold-v1` で指定。[Native 試験](../../tests/ssa_native.rs)。 |
+| [整数と真偽値のコピー除去](ssa-copy-elimination.ja.md) | ― | ― | ○ | ― | ― | ― | ― | ― | ○ | `--ssa --pass ssa-copy-elim-v1`。[並列計算](compute.ja.md) でも指定可能。 |
 
 - **配布と OS**　[配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107)のコンパイラは Windows x64、Linux x64・arm64、macOS Intel・Apple Silicon。Native と子プロセス用ランタイムの検証対象は Windows x64 MSVC・Linux x86-64 GNU。[QBE の Windows 制限](qbe-windows.ja.md)を確認してください。
 - **描画と計算**　GUI ホストは描画命令とイベントを扱います。`compute` は選んだ関数の SSA から各要素を計算します。呼出し、ループ、I/O は対象外で、`f32` は CPU または比較で使用します。[計算試験](../../tests/compute.rs)と機器別の記録を参照してください。

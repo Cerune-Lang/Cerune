@@ -92,6 +92,7 @@
 - [AST直接実行の調査](design/ast-executor-study.ja.md)
 - [配列の計算を WGSL に変換し、CPU の結果と比べる](design/compute.ja.md)
 - [SSA の定数畳み込みと検証](design/ssa-constant-folding.ja.md)
+- [整数と真偽値のコピー除去](design/ssa-copy-elimination.ja.md)
 - [可観測性の契約](design/observability.ja.md)
 - [観測結果の一括保存](design/observation-bundle.ja.md)
 - [実行時停止の共通記録](design/runtime-diagnostics.ja.md)
