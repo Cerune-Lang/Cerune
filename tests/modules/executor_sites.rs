@@ -60,7 +60,7 @@ fn native_checks_executor_calls_before_requesting_or_opening_archives() {
             "dynamic.ceru:5:11",
             "registered C functions",
         ),
-        ("ffi/hypot.ceru", "at 2:7", "registered C functions"),
+        ("ffi/hypot.ceru", "at 4:11", "registered C functions"),
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("examples")
@@ -84,6 +84,20 @@ fn native_checks_executor_calls_before_requesting_or_opening_archives() {
         check(out, reason, site);
         assert!(!w.0.join("unused").exists());
     }
+}
+
+#[test]
+fn top_level_extern_call_retains_its_own_location() {
+    let w = Workspace::new();
+    let file = w.put(
+        "direct.ceru",
+        "extern \"C\" fn hypot(x: f64, y: f64) -> f64;\nprint(hypot(3.0f64, 4.0f64));\n",
+    );
+    check(
+        w.cli("emit-asm", &file, &["--target", LINUX]),
+        "registered C functions",
+        "at 2:7",
+    );
 }
 
 #[test]

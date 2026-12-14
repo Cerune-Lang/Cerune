@@ -91,6 +91,8 @@ cerune project list --manifest <path> [--json]
 cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]
 ```
 
+[登録アプリから C 関数を呼ぶ](../../examples/ffi/README.md)ときは `ffi-targets` に名前を列挙し、`project run` に `--permissions-sha256` と `--ffi-config` を渡します。
+
 ### ライブラリを梱包・取得する
 
 ```text
