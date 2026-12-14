@@ -5,7 +5,7 @@ use rusqlite::{
     config::DbConfig,
     ffi,
     hooks::{AuthAction as Action, AuthContext, Authorization},
-    types::{ToSqlOutput, ValueRef},
+    types::{Assign, ValueRef},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -184,7 +184,7 @@ fn failure(phase: Phase, code: Code) -> Failure {
 }
 fn engine(phase: Phase, error: rusqlite::Error) -> Failure {
     let extended = match &error {
-        rusqlite::Error::SqlInputError { error, .. } => Some(error.extended_code),
+        rusqlite::Error::SqlInputError { error, .. } => Some(error.extended_code.get()),
         _ => error.sqlite_extended_error_code(),
     };
     let code = match extended.map(|c| c & 255) {
@@ -526,15 +526,21 @@ impl Database {
     }
 }
 
-impl rusqlite::ToSql for Value {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(ToSqlOutput::Borrowed(match self {
+impl<'a> From<&'a Value> for ValueRef<'a> {
+    fn from(value: &'a Value) -> Self {
+        match value {
             Value::Null => ValueRef::Null,
             Value::Integer(n) => ValueRef::Integer(*n),
             Value::Real(n) => ValueRef::Real(*n),
             Value::Text(s) => ValueRef::Text(s.as_bytes()),
             Value::Blob(b) => ValueRef::Blob(b),
-        }))
+        }
+    }
+}
+
+impl rusqlite::ToSql for Value {
+    fn to_sql(&self, target: Assign) -> rusqlite::Result<()> {
+        ValueRef::from(self).to_sql(target)
     }
 }
 
