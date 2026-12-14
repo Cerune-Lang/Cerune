@@ -103,13 +103,13 @@ pub(super) fn support(m: &Module, trace: bool, out: &mut String) {
     });
     out.push_str("  call $fflush(l %stream)\n  ret\n}\n");
     let record = if trace {
-        "  %trace_site =l loadl %site\n  call $cerune_trace_v1_depth(l %trace_site)"
+        "  %trace_site =l loadl %site\n  call $cerune_trace_v1_depth(l %trace_site)\n"
     } else {
         ""
     };
     out.push_str(
         &SOURCE
-            .replace("$TRACE_DEPTH", record)
+            .replace("$TRACE_DEPTH\n", record)
             .replace("$LIMIT", &limit.to_string())
             .replace("$HEADER_LENGTH", &header.len().to_string()),
     );

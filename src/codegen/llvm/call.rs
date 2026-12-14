@@ -112,13 +112,13 @@ pub(super) fn support(m: &Module, trace: bool, out: &mut String) {
     out.push_str("  call i32 @fflush(ptr %stream)\n  ret void\n}\n");
     let record = if trace {
         out.push_str("declare void @cerune_trace_v1_depth(ptr)\n");
-        "  %trace_site = load ptr, ptr %site\n  call void @cerune_trace_v1_depth(ptr %trace_site)"
+        "  %trace_site = load ptr, ptr %site\n  call void @cerune_trace_v1_depth(ptr %trace_site)\n"
     } else {
         ""
     };
     out.push_str(
         &SOURCE
-            .replace("$TRACE_DEPTH", record)
+            .replace("$TRACE_DEPTH\n", record)
             .replace("$LIMIT", &limit.to_string())
             .replace("$HEADER_LENGTH", &header.len().to_string()),
     );

@@ -12,11 +12,11 @@ pub(super) fn enter(function: usize, origin: Option<Origin>, out: &mut String) {
 }
 pub(super) fn support(limit: NonZeroU32, trace: bool) -> String {
     let record = if trace {
-        r#"        cerune_trace_record_stop("depth-limit", origin, 1);"#
+        "        cerune_trace_record_stop(\"depth-limit\", origin, 1);\n"
     } else {
         ""
     };
-    let body = SUPPORT.replace("$TRACE_DEPTH", record);
+    let body = SUPPORT.replace("$TRACE_DEPTH\n", record);
     format!(
         "/* Explicit source-call depth limit: {limit}; not a physical stack guarantee. */\n#define CERUNE_CALL_LIMIT {limit}U\n{body}"
     )

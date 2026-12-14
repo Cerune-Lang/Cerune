@@ -123,14 +123,14 @@ pub(super) fn support(m: &Module, out: &mut super::trace::WatText) {
             }
         }
         out.push_str("  )\n");
-        "        (call $cerune_trace_depth (local.get $site))"
+        "        (call $cerune_trace_depth (local.get $site))\n"
     } else {
         ""
     };
     out.push_str(
         &SOURCE
             .replace("$LIMIT", &limit.to_string())
-            .replace("$TRACE_DEPTH", record),
+            .replace("$TRACE_DEPTH\n", record),
     );
 }
 const SOURCE: &str = r#"
