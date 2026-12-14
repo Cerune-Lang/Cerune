@@ -225,6 +225,7 @@ fn native_release_runs_the_packaged_echo_and_checks_the_link_inputs() {
         assert_eq!(runtime["target"], target);
         assert_eq!(runtime["archive"]["sha256"], hash);
         assert_eq!(runtime["configuration"]["embedded"], false);
+        assert_eq!(runtime["configuration"]["schema"], "cerune-tcp-config-v1");
         let name = runtime["archive"]["path"].as_str().unwrap();
         if mixed {
             assert_eq!(manifest["process_runtime"]["archive"]["path"], name);
@@ -269,6 +270,44 @@ fn native_release_runs_the_packaged_echo_and_checks_the_link_inputs() {
         let bad = release(&packaged).output().unwrap();
         assert!(!bad.status.success());
         assert!(!packaged.exists());
+    }
+    #[cfg(feature = "tls")]
+    {
+        let packaged = dir.join("secure-package");
+        let source = Path::new(EXAMPLE).with_file_name("https.ceru");
+        checked(
+            build(&source, &built)
+                .arg("--tcp-runtime")
+                .arg(&archive)
+                .arg("--ssa"),
+        );
+        let runtime = record(built.join("runtime.json"));
+        let network = &runtime["tcp_runtime"];
+        assert_eq!(network["configuration"]["schema"], "cerune-tcp-config-v3");
+        assert_eq!(network["configuration"]["embedded"], false);
+        assert_eq!(
+            network["required_abi"]["constructor"],
+            "cerune_tcp_v1_create_tls"
+        );
+        assert_eq!(network, &record(built.join("manifest.json"))["tcp_runtime"]);
+        checked(
+            Command::new(exe)
+                .args(["release", "native"])
+                .arg(&built)
+                .arg("-o")
+                .arg(&packaged)
+                .env("PATH", ""),
+        );
+        let moved = dir.join("secure-moved");
+        fs::rename(packaged, &moved).unwrap();
+        let released = record(moved.join("release.json"));
+        assert_eq!(&released["tcp_runtime"], network);
+        assert_eq!(
+            &record(moved.join("runtime-requirements.json"))["tcp_runtime"],
+            network
+        );
+        let client = moved.join(released["entry"].as_str().unwrap());
+        super::tls::packaged_get(Command::new(client).arg("--cerune-runtime-v1"));
     }
 }
 

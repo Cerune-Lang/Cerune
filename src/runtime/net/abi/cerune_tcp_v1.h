@@ -32,6 +32,8 @@ typedef struct {
    0 = success, 1 = invalid ABI argument, 2 = invalid config, 3 = wrong target.
    Language outcomes, including timeout and early EOF, return ABI success. */
 uint32_t cerune_tcp_v1_create(uint64_t target, cerune_tcp_bytes_v1 config, cerune_tcp_context_v1 **out);
+/* Only available in a TLS-enabled archive. Same ownership and status codes. */
+uint32_t cerune_tcp_v1_create_tls(uint64_t target, cerune_tcp_bytes_v1 config, cerune_tcp_context_v1 **out);
 void cerune_tcp_v1_destroy(cerune_tcp_context_v1 *ctx);
 /* Operations 1..10 are connect, send, receive, receive_exact, disconnect, listen, accept, close_listener,
    connect_tls and https_get. For https_get the input count limits the body,

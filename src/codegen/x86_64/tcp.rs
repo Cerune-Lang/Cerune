@@ -18,6 +18,30 @@ pub(super) fn used(m: &Module) -> bool {
         .any(|i| matches!(i, Instruction::Tcp { .. }))
 }
 
+// Imported modules include unused functions. Only require a TLS-enabled
+// archive when a call from the entry point can reach a secure operation.
+// Follow both branches, including recursive calls, without executing code.
+pub(super) fn constructor(m: &Module) -> &'static str {
+    let mut pending = vec![&m.instructions];
+    let mut seen = vec![false; m.functions.len()];
+    while let Some(body) = pending.pop() {
+        for instruction in body {
+            match instruction {
+                Instruction::Tcp {
+                    operation: Operation::ConnectTls | Operation::HttpsGet,
+                    ..
+                } => return "cerune_tcp_v1_create_tls",
+                Instruction::Call { function_id, .. } if !seen[*function_id] => {
+                    seen[*function_id] = true;
+                    pending.push(&m.functions[*function_id].instructions);
+                }
+                _ => {}
+            }
+        }
+    }
+    "cerune_tcp_v1_create"
+}
+
 pub(super) fn append(o: &mut NativeProgram) {
     o.push(EntryKind::Section(Section::Data));
     o.push(EntryKind::Align(3));

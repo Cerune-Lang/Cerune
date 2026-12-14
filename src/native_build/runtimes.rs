@@ -59,6 +59,22 @@ fn tcp_record(target: Target, source: &str, name: &str, bytes: &[u8]) -> Value {
     })
 }
 
+// Reconstruct the required configuration from the object imports at build
+// and package validation time. Older builds have only the plain entry point.
+pub(super) fn select_tcp_config(tcp: &mut Value, runtime: &Value) {
+    if runtime["external_symbols"]
+        .as_array()
+        .is_some_and(|symbols| {
+            symbols
+                .iter()
+                .any(|name| name == "cerune_tcp_v1_create_tls")
+        })
+    {
+        tcp["configuration"]["schema"] = json!("cerune-tcp-config-v3");
+        tcp["required_abi"]["constructor"] = json!("cerune_tcp_v1_create_tls");
+    }
+}
+
 type ArchiveInputs = Vec<(&'static str, Vec<u8>)>;
 
 pub(crate) const CLOCK: &str = "clock-runtime.c";
@@ -304,6 +320,7 @@ impl Runtimes {
                 database_record(target, source, name, bytes)
             } else {
                 let mut tcp = tcp_record(target, source, name, bytes);
+                select_tcp_config(&mut tcp, &runtime);
                 if self.legacy_tcp_link(target) {
                     tcp["system_link_args"] = json!(super::link::runtime_libraries(target));
                 }

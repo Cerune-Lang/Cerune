@@ -391,6 +391,26 @@ fn tcp_report_points_to_the_same_cerune_call_on_every_route() {
 }
 
 #[test]
+fn native_link_requires_tls_only_for_secure_calls_from_the_entry_point() {
+    let generate = |src: &str| cerune_lang::compile_to_x86_64_win_asm(src).unwrap();
+    let symbol = "cerune_tcp_v1_create_tls";
+    for src in [
+        include_str!("../examples/network/https.ceru"),
+        include_str!("../examples/network/tls.ceru"),
+    ] {
+        assert!(generate(src).contains(symbol));
+    }
+    let unused = r#"import "std:net::tcp" as tcp;
+fn open(n: i64) -> void {
+    if n > 0 { open(n - 1); return; }
+    print(tcp::connect_tls("monitor").status);
+}
+"#;
+    assert!(!generate(&format!("{unused}print(tcp::connect(\"echo\").status);")).contains(symbol));
+    assert!(generate(&format!("{unused}open(1);")).contains(symbol));
+}
+
+#[test]
 fn generated_tcp_clients_require_the_expected_target_or_host() {
     let source = include_str!("../examples/network/echo.ceru");
     for result in [

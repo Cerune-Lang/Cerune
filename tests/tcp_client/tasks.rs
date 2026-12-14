@@ -1,6 +1,9 @@
 use super::*;
 use serde_json::Value;
 
+pub(super) const THROUGH_COLLECTION: &str =
+    "Ok{}\nBusy{}\nPermissionDenied{}\nfalse\n0\nUnknown{}\n";
+
 pub(super) const SOURCE: &str = r#"
 import "std:task" as task;
 import "std:net::tcp" as tcp;
@@ -73,7 +76,7 @@ fn cancel_owned_transfer_then_close_once_across_executors() {
             );
             assert_eq!(
                 out.stdout,
-                b"Ok{}\nBusy{}\nPermissionDenied{}\nfalse\n0\nUnknown{}\nOk{}\n"
+                format!("{THROUGH_COLLECTION}Ok{{}}\n").as_bytes()
             );
             listener.set_nonblocking(true).unwrap();
             let (mut client, _) = listener.accept().unwrap();

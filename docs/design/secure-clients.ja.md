@@ -87,4 +87,16 @@ HTTP/1.1 の Content-Length、チャンク転送、本文のない 204・304 に
 
 [生成したクライアントの手順](tcp-client.ja.md)では TCP ランタイムを `--features tcp-c-abi,tls` でビルドします。Native 配布用には `--release` を付け、128 MiB 以内のアーカイブを指定します。WAT 参照ホストは `--features tls` を付けます。GET がある WAT は `https_code_v1` の提供も要求します。TLS を含まないランタイムは v3 設定を読み込む段階で停止します。
 
+### Native で必要なランタイムを確かめる
+
+`build native` はアプリの入口から呼び出す関数をたどります。条件分岐のどちらかに `connect_tls` または `https::get` があれば、生成した Object が `cerune_tcp_v1_create_tls` を要求します。`std:net::tcp` を読み込んで平文の `connect` だけを使うアプリでは、従来のアーカイブを使えます。
+
+| 確認するファイル | TLS を使うときの値 |
+| --- | --- |
+| `runtime.json` | `external_symbols` に `cerune_tcp_v1_create_tls` が含まれる |
+| `link-plan.json` | `tcp_runtime.required_abi.constructor` が同じシンボルを指す |
+| 配布先の `runtime-requirements.json` | `tcp_runtime.configuration.schema` は `cerune-tcp-config-v3`。接続設定は実行時に渡す |
+
+TLS を含まないアーカイブを選ぶとリンク時にシンボルの不足が分かります。C・LLVM・QBE の生成物は共通 ABI の関数を使い、設定の読込み時に v3 への対応を検査します。
+
 [接続先の照合についての RFC 9525](https://www.rfc-editor.org/rfc/rfc9525.html) と [HTTP メッセージの長さを決める RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3) を参照してください。

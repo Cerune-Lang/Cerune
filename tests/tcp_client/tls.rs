@@ -302,7 +302,11 @@ fn register_get(config: &mut Value) {
     entry["receive_bytes"] = json!(4096);
     config["https"] = json!([entry]);
 }
-fn reply(mut stream: Stream, response: &[u8]) {
+fn reply(stream: Stream, response: &[u8]) {
+    serve_http(stream, response, false)
+}
+
+fn serve_http(mut stream: Stream, response: &[u8], truncated: bool) {
     let mut buf = [0; 1024];
     let mut len = 0;
     while !buf[..len].ends_with(b"\r\n\r\n") {
@@ -313,8 +317,13 @@ fn reply(mut stream: Stream, response: &[u8]) {
     let port = stream.sock.local_addr().unwrap().port();
     assert_eq!(&buf[..len],format!("GET /build?test=credential HTTP/1.1\r\nHost: localhost:{port}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n").as_bytes());
     stream.write_all(response).unwrap();
-    stream.conn.send_close_notify();
-    stream.flush().unwrap();
+    // For an incomplete body the server must signal EOF first. With a framed
+    // response, let the client initiate closure. A simultaneous
+    // write can race the client closing its socket with unread data on Win32.
+    if truncated {
+        stream.conn.send_close_notify();
+        stream.flush().unwrap();
+    }
     assert_eq!(
         stream.read(&mut [0; 1]).unwrap(),
         0,
@@ -398,7 +407,7 @@ fn https_counts_body_bytes_and_treats_redirects_as_responses() {
             &mut cli("run", &[], Path::new(GET)),
             true,
             register_get,
-            move |s| reply(s, response),
+            move |s| serve_http(s, response, detail == "HttpTruncated"),
         );
         assert_eq!(out, outcome);
         assert_eq!(rows[0]["status"], detail);
@@ -422,14 +431,20 @@ fn complete_body_at_the_limit_and_truncated_chunk_are_distinguishable() {
         true,
         register_get,
         |s| {
-            reply(
+            serve_http(
                 s,
                 b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+                true,
             )
         },
     );
     assert_eq!(out, "Transport{}\n200\nfalse\n3\n");
     assert_eq!(rows[0]["status"], "HttpTruncated");
+}
+
+pub(super) fn packaged_get(program: &mut Command) {
+    let (out, _) = Fixture::new().exchange(program, false, register_get, |s| reply(s, OK));
+    assert_eq!(out, "Ok{}\n200\ntrue\n6\nreceived\n");
 }
 
 pub(super) fn generated(mut program: impl FnMut(&Path) -> Command) {
@@ -490,7 +505,7 @@ fn a_task_can_be_cancelled_and_collected_without_reusing_the_session() {
         );
         assert_eq!(
             out,
-            "Ok{}\nBusy{}\nPermissionDenied{}\nfalse\n0\nUnknown{}\nNotConnected{}\n"
+            format!("{}NotConnected{{}}\n", super::tasks::THROUGH_COLLECTION)
         );
         assert_eq!(rows.last().unwrap()["status"], "NotConnected");
     }

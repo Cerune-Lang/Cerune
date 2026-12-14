@@ -109,7 +109,13 @@ pub(super) fn build_into(
         super::database::append(module, &mut output);
     }
     if process || database || tcp {
-        super::process::entry::append(&mut output, files, process, database, tcp);
+        super::process::entry::append(
+            &mut output,
+            files,
+            process,
+            database,
+            tcp.then(|| super::tcp::constructor(module)),
+        );
     }
     if tcp {
         super::tcp::append(&mut output);

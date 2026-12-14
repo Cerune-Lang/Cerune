@@ -87,4 +87,16 @@ Trace rows omit registered names, addresses, URLs, headers, bodies and certifica
 
 For [generated clients](tcp-client.en.md), build the TCP archive with `--features tcp-c-abi,tls`. Use `--release` for Native distribution to keep the archive within 128 MiB. Build the WAT reference host with `--features tls`. WAT with GET also imports `https_code_v1`. A runtime built without TLS rejects v3 configuration at startup.
 
+### Check the runtime for a Native build
+
+`build native` follows calls from the program entry point. If either branch can call `connect_tls` or `https::get`, the object requires `cerune_tcp_v1_create_tls`. An application that imports `std:net::tcp` and uses only plain `connect` can keep using its original archive.
+
+| File | What to check for TLS |
+| --- | --- |
+| `runtime.json` | `external_symbols` includes `cerune_tcp_v1_create_tls` |
+| `link-plan.json` | `tcp_runtime.required_abi.constructor` names the same symbol |
+| Packaged `runtime-requirements.json` | `tcp_runtime.configuration.schema` is `cerune-tcp-config-v3`. Supply the settings at startup. |
+
+Selecting an archive without TLS produces a missing symbol at link time. C, LLVM and QBE output uses the shared ABI and checks for v3 support when loading the configuration.
+
 See [RFC 9525 on service identity](https://www.rfc-editor.org/rfc/rfc9525.html) and [RFC 9112 §6.3 on message length](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3).

@@ -107,6 +107,19 @@ unsafe extern "C" fn cerune_tcp_v1_last_report(ctx: *const Network, out: *mut Re
     unsafe { out.write(details) };
     0
 }
+// Native objects reference this entry point when their call graph uses TLS.
+// A plain archive cannot satisfy the link. The context still checks each
+// operation against the host's registered role.
+#[cfg(feature = "tls")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn cerune_tcp_v1_create_tls(
+    target: u64,
+    config: Bytes,
+    out: *mut *mut Network,
+) -> u32 {
+    unsafe { cerune_tcp_v1_create(target, config, out) }
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn cerune_tcp_v1_create(
     target: u64,
