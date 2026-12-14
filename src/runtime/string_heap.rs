@@ -95,19 +95,15 @@ impl StringHeap {
         bytes.push_str(&right);
         Ok(reservation.finish(bytes))
     }
-    pub(crate) fn allocate_utf8_bytes(&mut self, raw: &[u8]) -> HeapResult<StringValue> {
-        let text = std::str::from_utf8(raw).map_err(|_| HeapError::AllocationFailed)?;
-        let size = allocation_size(text.len(), 0)?;
-        if size == 0 {
+    pub(crate) fn allocate_utf8_bytes(&mut self, raw: Vec<u8>) -> HeapResult<StringValue> {
+        let text = String::from_utf8(raw).map_err(|_| HeapError::AllocationFailed)?;
+        self.allocate_text(text)
+    }
+    pub(crate) fn allocate_text(&mut self, text: String) -> HeapResult<StringValue> {
+        if text.is_empty() {
             return Ok(String::new().into());
         }
-        let reservation = self.reserve(size)?;
-        let mut bytes = String::new();
-        bytes
-            .try_reserve_exact(size)
-            .map_err(|_| HeapError::AllocationFailed)?;
-        bytes.push_str(text);
-        Ok(reservation.finish(bytes))
+        Ok(self.reserve(text.len())?.finish(text))
     }
     pub(crate) fn available(&self) -> u64 {
         self.limit - self.live
@@ -218,6 +214,35 @@ fn allocation_size(left: usize, right: usize) -> HeapResult<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn utf8_reuses_the_transfer_buffer_and_preserves_byte_accounting() {
+        let input = "海\0\r\ne\u{301}";
+        let mut heap = StringHeap::new(input.len() as u64);
+        let bytes = input.as_bytes().to_vec();
+        let address = bytes.as_ptr();
+        let value = heap.allocate_utf8_bytes(bytes).unwrap();
+        assert_eq!(value.borrow_text().as_ptr(), address);
+        assert_eq!(&*value.borrow_text(), input);
+        assert_eq!(heap.available(), 0);
+        assert_eq!(
+            heap.allocate_utf8_bytes(vec![b'a']),
+            Err(HeapError::AllocationLimitExceeded)
+        );
+        assert_eq!(
+            heap.allocate_utf8_bytes(vec![0xff]),
+            Err(HeapError::AllocationFailed)
+        );
+        assert_eq!(heap.allocate_utf8_bytes(Vec::new()).unwrap().len(), 0);
+        assert_eq!(heap.allocations.len(), 1);
+        heap.manage(&value, false).unwrap();
+        heap.assert_empty();
+        heap.fail_next_allocation();
+        assert_eq!(
+            heap.allocate_text("再".into()),
+            Err(HeapError::AllocationFailed)
+        );
+        heap.assert_empty();
+    }
     #[test]
     fn checked_sizes_do_not_wrap() {
         assert_eq!(
