@@ -59,7 +59,7 @@
 | [合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md) | ― | ― | ○ | ― | ― | ― | ― | ― | ○ | `--ssa --pass ssa-sccp-v1`。[回帰試験](../../tests/ssa_cli/sccp.rs) |
 | [ループの前に移せる計算](ssa-licm.ja.md) | ― | ― | ○ | ― | ― | ― | ― | ― | ○ | `--ssa --pass ssa-licm-v1`。[回帰試験](../../tests/ssa_cli/licm.rs) |
 
-- **配布と OS**　[配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107)のコンパイラは Windows x64、Linux x64・arm64、macOS Intel・Apple Silicon。Native と子プロセス用ランタイムの検証対象は Windows x64 MSVC・Linux x86-64 GNU。[QBE の Windows 制限](qbe-windows.ja.md)を確認してください。
+- **配布と OS**　[次回の配布対象](../distribution/compiler/README.md)は Windows x64、Linux x64・ARM64、macOS Apple Silicon。[v0.11.0 の試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107)には Intel Mac も含まれます。Native と子プロセス用ランタイムの検証対象は Windows x64 MSVC・Linux x86-64 GNU。[QBE の Windows 制限](qbe-windows.ja.md)を確認してください。
 - **描画と計算**　GUI ホストは描画命令とイベントを扱います。`compute` は選んだ関数の SSA から各要素を計算します。呼出し、ループ、I/O は対象外で、`f32` は CPU または比較で使用します。[計算試験](../../tests/compute.rs)と機器別の記録を参照してください。
 
 ### 配布先を選ぶときに分かること

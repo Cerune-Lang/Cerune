@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '..');
 const workflow = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
 const names = fs.readdirSync(path.join(root, 'tests'))
   .filter(name => name.endsWith('.rs')).map(name => name.slice(0, -3));
-test('current macOS matrix has a complete explicit inventory', () => {
+test('current macOS job has a complete explicit inventory', () => {
   const result = check(workflow, names);
   assert.ok(result.covered > 0);
   assert.ok(result.excluded > 0);
@@ -27,7 +27,19 @@ test('stale exclusions cannot silently persist', () => {
   assert.throws(() => check(workflow, names.filter(name => name !== 'qbe_windows')),
     /stale macOS exclusion/);
 });
-test('one-architecture macOS matrix is rejected', () => {
-  assert.throws(() => check(workflow.replace('macos-15-intel, macos-15', 'macos-15'), names),
-    /expected both macOS architectures/);
+test('SSA keeps the replay profile when the other suites share the runner', () => {
+  const changed = workflow.replace(/(name: Verify macOS \/ ssa-replay[\s\S]*?)CARGO_PROFILE_TEST_OPT_LEVEL: "1"/, '$1');
+  assert.throws(() => check(changed, names), /optimized test profile/);
+});
+test('only Apple Silicon is scheduled and the actual architecture is checked', () => {
+  assert.throws(() => check(workflow.replace('runs-on: macos-26', 'runs-on: macos-15-intel'), names),
+    /Apple Silicon/);
+  assert.throws(() => check(workflow.replace('test "$(uname -m)" = arm64', 'true'), names),
+    /verify arm64/);
+});
+test('the four suites keep their logs and cannot silently ignore failures', () => {
+  const changed = workflow.replace('tee target/macos-c.log', 'tee target/ignored.log');
+  assert.throws(() => check(changed, names), /log missing/);
+  assert.throws(() => check(workflow.replace('runs-on: macos-26',
+    'runs-on: macos-26\n    continue-on-error: true'), names), /one required job/);
 });

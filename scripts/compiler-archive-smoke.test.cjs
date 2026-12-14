@@ -18,8 +18,10 @@ function plan() {
     }
     return p;
 }
-test('select the compiler archive separately for all five native hosts', () => {
+test('select the compiler archive separately for all supported native hosts', () => {
     const p = plan(); validatePlan(p);
+    assert.deepEqual(Object.keys(hosts).filter(t => t.endsWith('apple-darwin')), ['aarch64-apple-darwin']);
+    assert.throws(() => selectArchive(p, 'x86_64-apple-darwin'), /unsupported compiler target/);
     for (const target of Object.keys(hosts)) assert(selectArchive(p, target).archive.includes(target));
 });
 for (const kind of ['absent', 'duplicate', 'missing-binary', 'missing-checksum', 'unsafe-name', 'unsafe-binary']) {

@@ -26,7 +26,6 @@ fn host() -> Option<&'static str> {
         ("windows", "x86_64") => Some("x86_64-pc-windows-msvc"),
         ("linux", "x86_64") => Some("x86_64-unknown-linux-gnu"),
         ("linux", "aarch64") => Some("aarch64-unknown-linux-gnu"),
-        ("macos", "x86_64") => Some("x86_64-apple-darwin"),
         ("macos", "aarch64") => Some("aarch64-apple-darwin"),
         _ => None,
     }

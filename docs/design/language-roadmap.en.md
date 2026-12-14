@@ -34,7 +34,7 @@ In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [c
 | --- | --- | --- |
 | Windows x64 | Deliver committed text to two hidden windows. Compare input coordinates and pixels at five scales from 100% to 300%. | Pick IME candidates and move between displays at different scales. |
 | Linux x64 and WSL 2 | [Replay Wayland and X11 interactions](../../examples/gui/README.en.md). All 152,000 Counter pixels matched the PNG on isolated displays. | Check desktop sessions, WSLg, Japanese composition and scaling. |
-| macOS Intel and Apple Silicon | [Replay examples](../../tools/gui/native/tests/replay.rs) on both CPUs in CI. Test resize and committed text in a hidden AppKit window. | Check IME, Retina output and focus changes on hardware. |
+| macOS on Apple Silicon | [Replay examples](../../tools/gui/native/tests/replay.rs) in CI. Test resize and committed text in a hidden AppKit window. | Check IME, Retina output and focus changes on hardware. |
 | Browser | Inspect [Bloom](https://cerune.hokutaka.dev/en/examples/gallery/) commands and test selection, paste, redraw and save order during composition or resizing. | Check applications that exchange text with the OS clipboard. |
 
 1. **Display and input.** Exercise the [shared renderer](gui.en.md). Save a setting in Studio, restore it on restart and check that the preview remains usable after a failed write.
