@@ -10,10 +10,10 @@ pub const MAX_EXPRESSION_DEPTH: usize = 32;
 
 pub(super) fn delimiters(tokens: &[Token]) -> Result<(), Diagnostic> {
     let mut stack = Vec::new();
-    // A postfix ? nests the rest of its block inside a match and an arm.
+    // Both ? and binding-else place the rest of the block inside a match arm.
     // Count those two implicit braces with the explicit delimiters.
     let mut implied = 0;
-    for token in tokens {
+    for (i, token) in tokens.iter().enumerate() {
         let closing = match token.kind {
             TokenKind::LeftParen => Some(TokenKind::RightParen),
             TokenKind::LeftBracket => Some(TokenKind::RightBracket),
@@ -28,12 +28,21 @@ pub(super) fn delimiters(tokens: &[Token]) -> Result<(), Diagnostic> {
                 ));
             }
             stack.push((closing, implied));
-        } else if token.kind == TokenKind::Question {
+        } else if token.kind == TokenKind::Question
+            // A closing pattern followed by a single equals sign introduces
+            // binding-else with or without a prefix. Equality uses its own token.
+            || (token.kind == TokenKind::Equal && i > 0 && tokens[i-1].kind == TokenKind::RightBrace)
+        {
             implied += 2;
             if stack.len() + implied > MAX_SYNTAX_NESTING {
                 return Err(Diagnostic::new(
                     format!(
-                        "syntax nesting exceeds {MAX_SYNTAX_NESTING} delimiters after expanding ?"
+                        "syntax nesting exceeds {MAX_SYNTAX_NESTING} delimiters after expanding {}",
+                        if token.kind == TokenKind::Question {
+                            "?"
+                        } else {
+                            "binding-else"
+                        }
                     ),
                     token.span,
                 ));

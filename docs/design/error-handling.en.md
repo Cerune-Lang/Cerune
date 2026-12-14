@@ -47,6 +47,31 @@ Write the success type explicitly in a declaration such as `n: i64 = decimal(tex
 
 The declarations in `std:option` and `std:result` determine type identity, including when imported under different aliases. The success arm copies the pattern binding into the declared variable. Array updates, allocation limits and cleanup at block exit follow the same rules as writing this branch and declaration by hand. For the remaining statements in the block, each `?` counts two levels toward the [nesting limit](frontend-limits.en.md) for the generated `match` and its success arm.
 
+## Sum numeric rows with binding-else
+
+[total.ceru](../../examples/modules/total.ceru) skips rows with an invalid format or a number outside the `i64` range. Both cases move to the next row. The pattern can name just the variant we need.
+
+```ceru
+num::ParseI64::Value { value: n } = num::parse_i64(text) else {
+    print("skipped");
+    continue;
+};
+sum = sum + n;
+```
+
+```text
+Call parse_i64 once per row
+    ├─ Value        → bind n → add it to the total
+    └─ other tags   → print skipped → advance to the next row
+```
+
+Run `cerune run examples/modules/total.ceru --trace total.jsonl`. The total is `12 + (-5) = 7`. Read the `taken` fields of the `branch` events pointing to `num::ParseI64::Value` in order. They read `true, false, false, true`.
+
+- A `binding-else` statement binds names on a match and takes the `else` branch otherwise. As with ordinary bindings, the `let` prefix is optional. End the statement with `;`.
+- Use a block such as a function or loop body. The type and field names follow the [`match` rules](sum-types.en.md). For example, `o::Option::<i64>::Some { value: n }` makes the value available as an immutable binding for the remaining statements of the block.
+- Every path through `else` must exit with `return` or, inside a loop, `break` or `continue`. Use `match` when the other variants need different actions.
+- Count two levels toward the [nesting limit](frontend-limits.en.md) from the `=` following the pattern to the end of the block. A stop while evaluating the initializer [reports the original operation](../../tests/support/binding_else.rs).
+
 ## What the caller can decide
 
 | Operation | What happens next |

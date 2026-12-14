@@ -277,6 +277,15 @@ pub enum IterationMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
+    /// A variant pattern binds its fields for the remaining statements in arm.body.
+    /// The optional prefix is recorded in SourceSyntax.
+    BindingElse {
+        value: Expr,
+        arm: Box<MatchArm>,
+        otherwise: Vec<Stmt>,
+        else_span: Span,
+    },
+
     /// A typed declaration whose initializer ends in a question mark.
     Propagate {
         mutable: bool,

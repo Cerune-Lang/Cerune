@@ -6,7 +6,7 @@ This document defines the syntax and semantics of Cerune.
 
 ## Grammar
 
-`let` is optional on ordinary bindings, for initializers and each array-iteration binding. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. The colon remains required; constants, parameters, fields and for updates do not accept the prefix. It is contextual: only an identifier or `mut` following it in a binding position makes it a prefix. Existing identifiers such as `let: i64 = 1;` remain valid. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
+`let` is optional on ordinary bindings, for initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. A variable name requires a following colon. Constants, parameters, fields and for updates have their own syntax. At a binding position, `let` acts as a prefix when followed by an identifier or `mut`. Existing identifiers such as `let: i64 = 1;` remain valid. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
 
 ```text
 program     := import_declaration* item* EOF
@@ -82,7 +82,9 @@ for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec ",")?
     "let"? "mut"? IDENT ":" type_spec "in" (expression | borrowed_slice) ")" block
 
-block       := "{" statement* "}"
+block       := "{" (statement | binding_else)* "}"
+
+binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else" block ";"
 
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
@@ -446,6 +448,14 @@ For ordinary iteration, Cerune IR exposes the snapshot, length, and cursor as in
 ## Sum types and match
 
 In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations ending in `?` and an example](../design/error-handling.en.md)
+
+Inside a block, `binding-else` selects one variant. For example, in a loop, `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` makes `n` available to the following statements when parsing succeeds. The prefix `let` is optional. Every path through `else` must exit with `return` or, inside a loop, `break` or `continue`. [Example and branch trace](../design/error-handling.en.md)
+
+| Spelling | Meaning |
+| --- | --- |
+| `n: = expr;` | Bind a new name and infer its type from the initializer. |
+| `E::A { x: n } = expr else { return; };` | On a match, bind field `x` to the new name `n` with the type declared for the field. |
+| `n = expr;`, `items[i] = expr;` | Update an existing variable or array element. |
 
 `enum Lookup { Found { text: string }, Missing }` declares a payload variant and an empty variant. Construct them with `Lookup::Found { text: "空" }` and `Lookup::Missing {}`. Types are nominal and can appear in bindings, arguments, returns, arrays, products, and constants.
 

@@ -586,9 +586,7 @@ fn check_function(function: &ast::FunctionDefinition, model: &SemanticModel) -> 
         Some(&definition.return_type),
         model,
     )?;
-    if matches!(definition.return_type, ReturnType::Value(_))
-        && !statements_guarantee_return(&function.body)
-    {
+    if matches!(definition.return_type, ReturnType::Value(_)) && !statements_exit(&function.body) {
         return Err(Diagnostic::new(
             format!(
                 "function `{}` may finish without returning a value",
@@ -600,19 +598,17 @@ fn check_function(function: &ast::FunctionDefinition, model: &SemanticModel) -> 
     Ok(())
 }
 
-fn statements_guarantee_return(statements: &[Stmt]) -> bool {
+/// Loops can finish without executing their bodies. Only direct exits from
+/// this sequence count. The type checker verifies their enclosing context.
+pub(crate) fn statements_exit(statements: &[Stmt]) -> bool {
     statements.iter().any(|statement| match &statement.kind {
-        StmtKind::Return { .. } => true,
-        StmtKind::Block(body) => statements_guarantee_return(body),
+        StmtKind::Return { .. } | StmtKind::Break | StmtKind::Continue => true,
+        StmtKind::Block(body) => statements_exit(body),
         StmtKind::If {
             then_body,
             else_body,
             ..
-        } => {
-            !else_body.is_empty()
-                && statements_guarantee_return(then_body)
-                && statements_guarantee_return(else_body)
-        }
+        } => !else_body.is_empty() && statements_exit(then_body) && statements_exit(else_body),
         _ => false,
     })
 }
@@ -898,7 +894,9 @@ fn check_statements(
                 check_statements(body, scopes, loop_depth, return_type, model)?;
                 scopes.pop();
             }
-            StmtKind::Match { .. } => unreachable!("match is elaborated before semantic analysis"),
+            StmtKind::Match { .. } | StmtKind::BindingElse { .. } => {
+                unreachable!("match is elaborated before semantic analysis")
+            }
             StmtKind::ForEach {
                 index,
                 value,
