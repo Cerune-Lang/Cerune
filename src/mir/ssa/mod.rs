@@ -3,6 +3,7 @@ mod construct;
 pub mod copy;
 mod dominators;
 pub mod fold;
+pub mod licm;
 mod lower;
 pub mod sccp;
 pub use construct::construct;
@@ -44,6 +45,7 @@ pub enum Construction {
     ScalarSsaV1,
     ScalarCopyElimV1,
     ScalarSccpV1,
+    ScalarLicmV1,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
