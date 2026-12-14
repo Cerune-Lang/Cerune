@@ -146,7 +146,6 @@ fn function(
                 INTERNAL,
             )
         };
-    let mut predecessors = vec![vec![]; f.blocks.len()];
     for (id, b) in f.blocks.iter().enumerate() {
         for &arg in &b.arguments {
             define(arg, id, None)?;
@@ -212,7 +211,6 @@ fn function(
                     t.origin,
                 )?;
             }
-            predecessors[e.target.0].push(id);
         }
         match t.kind {
             TerminatorKind::Branch { condition, .. } => require(
@@ -231,54 +229,27 @@ fn function(
         "value without definition",
         INTERNAL,
     )?;
-    let mut reachable = HashSet::new();
-    let mut pending = vec![f.entry.0];
-    while let Some(id) = pending.pop() {
-        if reachable.insert(id) {
-            pending.extend(
-                f.blocks[id]
-                    .terminator
-                    .kind
-                    .edges()
-                    .iter()
-                    .map(|e| e.target.0),
-            );
-        }
-    }
+    let tree = dominators::Dominators::compute(f.entry, f.blocks.len(), |id| {
+        f.blocks[id]
+            .terminator
+            .kind
+            .edges()
+            .iter()
+            .map(|e| e.target)
+            .collect()
+    });
     require(
-        reachable.len() == f.blocks.len(),
+        tree.order.len() == f.blocks.len(),
         "unreachable SSA block; retain original MIR instead",
         INTERNAL,
     )?;
-    // 入口の仮想的な前任を保ち、戻り辺があっても支配の初期条件を変えません。
-    let mut dom = vec![reachable.clone(); f.blocks.len()];
-    dom[f.entry.0] = HashSet::from([f.entry.0]);
-    loop {
-        let mut changed = false;
-        for id in 0..f.blocks.len() {
-            if id == f.entry.0 {
-                continue;
-            }
-            let mut next = reachable.clone();
-            for pred in &predecessors[id] {
-                next.retain(|v| dom[*pred].contains(v));
-            }
-            next.insert(id);
-            if dom[id] != next {
-                dom[id] = next;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+    let dom = tree.intervals();
     let usage =
         |v: ValueId, block: usize, position: usize, origin: Origin| -> Result<(), mir::Error> {
             value_type(v)?;
             let (definition_block, definition_position) = definitions[v.0].unwrap();
             require(
-                dom[block].contains(&definition_block)
+                dom[definition_block].contains(&dom[block].start)
                     && (definition_block != block
                         || definition_position.is_none_or(|p| p < position)),
                 "value definition does not dominate use",

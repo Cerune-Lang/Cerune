@@ -62,6 +62,30 @@ We alternated v0.11.0 and the changed compiler on the same Windows system. Both 
 
 Large blocks benefit most. The `check` time for Waves barely changed. For `emit-ir` on the single block, the median peak working set sampled at 2 ms intervals went from 13,092 to 9,926 KiB. Sampling can miss the end of a short run. We omitted `check` memory figures because some runs ended before the first sample.
 
+### Checking programs with many branches (#268)
+
+Before reading `x`, check that every incoming path initializes it.
+
+```text
+         condition
+          ↙    ↘
+   assign x    assign x
+          ↘    ↙
+          read x
+```
+
+MIR tracks one bit per local. AND of the two incoming sets keeps the locals initialized on both paths. SSA uses a dominator tree. Numbering each subtree as a range lets the checker test whether a definition must be reached before a use. For 14,641 four-block graphs including loops, tests also remove each block in turn and check whether the destination remains reachable.
+
+| Source | Before ms | After ms | Before KiB | After KiB |
+| --- | ---: | ---: | ---: | ---: |
+| 100 `if` | 214.47 | 40.38 | 33,070 | 10,496 |
+| 300 `if` | 1,448.87 | 65.95 | 146,530 | 17,948 |
+| Waves | 219.58 | 155.44 | 39,574 | 38,406 |
+
+Start with `mut total:i64=0;`. Repeat `if total < 1 { total=total+1; } else { total=total-1; }`, increasing the comparison literal by one each time. End with `print(total);`. The other input is [Waves](../../examples/gallery/waves.ceru).
+
+Windows x64, Ryzen 9 5950X, `cargo build --release --locked --bin cerune`. Alternate which compiler runs `cerune emit-mir <file> --ssa` first, comparing `868ee4ec` with the updated build. After three warmups each, take the mean launch-to-exit time and the median peak working set over ten runs. Poll the peak every 2 ms. All runs produced identical text.
+
 ### Why an unused addition matters
 
 ```cerune
