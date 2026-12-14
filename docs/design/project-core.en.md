@@ -261,7 +261,7 @@ cerune project run count --manifest examples/project/Cerune.toml --allow-read ex
 
 For this counter, `plan` reads only the manifest. It shows the entry `src/main.ceru` for `count`, the `hir` route, the directory to grant for source reads, and the declared roots `src` and `tests`. Append `--json` for the `cerune-project-run-plan-v1` report.
 
-Both `project plan` and `project run` accept `--route hir|mir|ssa|vm`. HIR is the default. For example, `cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project --route vm -- -2` executes the registered entry on the bytecode VM and prints `-1`. Each invocation runs the application once. File requests, process registrations and source positions apply on every route.
+Both `project plan` and `project run` accept `--route <route>`. HIR is the default. For example, `cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project --route vm -- -2` executes the registered entry on the bytecode VM and prints `-1`. Each invocation runs the application once. File requests, process registrations and source positions apply on every route. Use the same route names to [compare passes in tests](#replay-the-same-readings-before-and-after-optimization).
 
 Pass a registered target of `kind = "application"` to `run`. It reads the manifest afresh, checks the physical files for all registered entries, then checks the selected entry and its imports and passes that compilation to the IR executor. The example prints `-1`, or `5` with no arguments.
 
@@ -485,6 +485,30 @@ cerune project matrix run --manifest Cerune.toml --tests Cerune.test.toml --matr
 Jobs run sequentially in fresh processes. A matrix holds up to 128 jobs, with 10 seconds per job and 120 seconds overall. Each route receives the case's arguments and standard input. Runtime files and child processes are disconnected. Both overflow jobs pass when they print `counting\n` and stop with `integer-overflow` at line 1, column 41 of `src/counter.ceru`. After a failed job the remaining results are still recorded, and the command exits with code 1.
 
 Add `--json` for each job’s arguments, standard input, expectation, verdict, the source SHA-256 and the dependency lock SHA-256 when present. The `omitted` list identifies registered pairs outside this matrix. The required distribution tests are declared in `Cerune.release.toml`.
+
+## Replay the same readings before and after optimization
+
+The [sample program](../../examples/project_timing/src/main.ceru) adds 6 to each value from 0 through 99 and sums them to get `4950 + 600 = 5550`. It reads the monotonic clock before and after the loop. Pass `elapsed` to print the difference in nanoseconds.
+
+```sh
+cd examples/project_timing
+cerune project run measure --manifest Cerune.toml --allow-read . --route ssa -- elapsed
+cerune project run measure --manifest Cerune.toml --allow-read . --route ssa-sccp-v1 --clock-samples-ns 0,77 -- elapsed
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --json
+```
+
+The first run measures elapsed time, which varies with the machine and its workload. The second supplies both readings and always prints `sum`, `5550`, and `77` on separate lines. Use the [repeated timing procedure](../../experiments/timing/README.en.md) to compare performance.
+
+The [test manifest](../../examples/project_timing/Cerune.test.toml) accepts `hir`, `mir`, the original `ssa`, `vm`, and the SSA pass names in `cerune --help` as routes. For example, `ssa-sccp-v1` propagates constants and simplifies branches. Each named pass runs once on the original SSA. A saved file grant applies only to the exact route it names.
+
+| Case | `clock_samples_ns` | Required result on each route |
+| --- | --- | --- |
+| `elapsed` | `"0,77"` | All three lines match and the program exits normally |
+| `short` | `"0"` | After `sum` and a newline, the second read stops at line 16, column 15 with `clock-samples-exhausted`. NodeId and source range must match across routes |
+
+Set `clock_samples_ns` to a comma-separated string of 1 to 10,000 nondecreasing decimal `u64` values starting at zero. Omitting it selects the live clock. Changing the samples or pass name changes the SHA-256 of the [matrix plan](../../examples/project_timing/Cerune.matrix.toml).
+
+The [release plan](../../examples/project_timing/Cerune.release.toml) uses `elapsed` to check the candidate. When a required case specifies readings, the plan, verification receipt and distribution record use v5. Both the candidate and the extracted executable receive the same readings. Packaging checks their executable hashes and output. Plans without readings retain v1 through v4.
 
 ## Read a native application release plan
 

@@ -74,11 +74,13 @@ cerune --version
 
 [カウンタの実行例](../design/project-core.ja.md)で、起動するアプリの名前、ソースの読取り範囲、保存した許可の使い方を確認できます。
 
+`--route` に `hir`（既定）、`mir`、`ssa`、`vm`、または `ssa-sccp-v1` などの変換名を指定します。[同じ時刻列を使うテスト](../design/project-core.ja.md#最適化の前後で同じ時刻を読む) では、最適化の前後で出力と停止位置を照合します。
+
 ```text
-cerune project plan <name> --manifest <path> [--route <hir|mir|ssa|vm>] [--json]
+cerune project plan <name> --manifest <path> [--route <route>] [--json]
 cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>
 cerune project grant <show|revoke> <name>
-cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <hir|mir|ssa|vm>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
+cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
 cerune project init <new-directory>
 cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]
 cerune project list --manifest <path> [--json]

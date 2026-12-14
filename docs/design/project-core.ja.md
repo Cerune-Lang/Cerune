@@ -261,7 +261,7 @@ cerune project run count --manifest examples/project/Cerune.toml --allow-read ex
 
 `plan` は設定ファイルだけを読み、`count` の入口 `src/main.ceru`、実行経路 `hir`、起動時に指定する読取り許可のディレクトリ、宣言されたルート `src`・`tests` を表示します。末尾に `--json` を付けると `cerune-project-run-plan-v1` 形式で取得できます。
 
-`project plan` と `project run` は `--route hir|mir|ssa|vm` で経路を選べます。既定は HIR です。たとえば `cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project --route vm -- -2` は登録済みの入口をバイトコード VM で1回実行し、`-1` を表示します。どの経路でも同じファイル名と子プロセス名を照合し、停止したソース位置を記録します。
+`project plan` と `project run` は `--route <route>` で経路を選べます。既定は HIR です。たとえば `cerune project run count --manifest examples/project/Cerune.toml --allow-read examples/project --route vm -- -2` は登録済みの入口をバイトコード VM で1回実行し、`-1` を表示します。どの経路でも同じファイル名と子プロセス名を照合し、停止したソース位置を記録します。 [最適化ごとの比較](#最適化の前後で同じ時刻を読む)には、同じ経路名をテスト設定にも使えます。
 
 `run` には `kind = "application"` の登録名を指定します。指定した設定を読み直し、全入口の実ファイルを確認してから、選んだ入口とそのimport先を検査します。その結果をIR実行器に渡します。上の例は `-1`、引数を省くと `5` を表示します。
 
@@ -485,6 +485,30 @@ cerune project matrix run --manifest Cerune.toml --tests Cerune.test.toml --matr
 1件ずつ新しいプロセスでテストします。登録上限は128件、制限時間は1件10秒、全体120秒です。各経路には同じケースの引数と標準入力を渡します。外部ファイルや子プロセスの実行先は接続しません。2回の桁あふれはいずれも `counting\n` を出力した後、`src/counter.ceru` の1行41列で `integer-overflow` になれば合格です。1件失敗しても残りの結果を記録し、コマンドは終了コード1を返します。
 
 `--json` で、各ジョブの引数・標準入力・期待値、実行の判定、ソースの SHA-256、依存ロックを使った場合はその SHA-256 を取得できます。試験表で省いた経路は `omitted` に残ります。配布に必須の試験は `Cerune.release.toml` で指定します。
+
+## 最適化の前後で同じ時刻を読む
+
+[0から99までの各値に6を足して合計する例](../../examples/project_timing/src/main.ceru)の結果は `4950 + 600 = 5550` です。計算の前後で単調時計を読み、引数 `elapsed` を指定すると差をナノ秒で表示します。
+
+```sh
+cd examples/project_timing
+cerune project run measure --manifest Cerune.toml --allow-read . --route ssa -- elapsed
+cerune project run measure --manifest Cerune.toml --allow-read . --route ssa-sccp-v1 --clock-samples-ns 0,77 -- elapsed
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --json
+```
+
+最初の実行で表示する時間はマシンの負荷などで変わります。2回目は読取り値を指定したため、毎回 `sum`、`5550`、`77` の順に表示します。速度を比べるときは[反復計測の手順](../../experiments/timing/README.md)を使います。
+
+[テスト設定](../../examples/project_timing/Cerune.test.toml)の `routes` には、`hir`、`mir`、変換前の `ssa`、`vm` に加えて、`cerune --help` に載っている SSA の変換名を指定できます。例の `ssa-sccp-v1` は定数を伝播して分岐を簡略化します。各経路は元のプログラムから開始し、指定した変換を1回適用します。保存済みのファイル操作許可も、申請した経路名にだけ適用されます。
+
+| ケース | `clock_samples_ns` | 各経路の合格条件 |
+| --- | --- | --- |
+| `elapsed` | `"0,77"` | 3行の出力が一致して正常終了する |
+| `short` | `"0"` | `sum` と改行を出し、16行15列の2回目の読取りで `clock-samples-exhausted` が起きる。命令の NodeId とソース範囲も一致する |
+
+`clock_samples_ns` は0から始まる十進数をコンマでつないだ文字列です。各値は直前以上の `u64` で、1〜10,000個を指定できます。値を省略したケースには実時計を使います。[実行順の設定](../../examples/project_timing/Cerune.matrix.toml)では、時刻列や変換名を変えると計画の SHA-256 が変わります。
+
+[配布計画](../../examples/project_timing/Cerune.release.toml)では `elapsed` を候補の動作確認に使います。必須ケースに時刻列があると、計画・検証結果・展開後の記録には v5 を使います。候補と展開後の実行ファイルには同じ列を渡し、実行ファイルの SHA-256 と出力を照合します。時刻列のない計画は従来どおり v1〜v4 です。
 
 ## Nativeアプリの配布計画を読む
 
