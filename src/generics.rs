@@ -218,6 +218,7 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
     }
     let mut expander = Expander {
         source: program,
+        functions,
         type_templates,
         type_keys: HashMap::new(),
         type_pending: VecDeque::new(),
@@ -292,8 +293,44 @@ struct Pending<T> {
     substitutions: HashMap<String, Argument>,
     trace: Vec<(String, Span)>,
 }
+/// Resolve only unqualified calls with no local definition. Module resolution
+/// runs before renaming functions, and inline programs enter at expansion.
+pub(crate) fn resolve_wrapping(
+    expr: &mut Expr,
+    declared: impl FnOnce(&str) -> bool,
+) -> Result<(), Diagnostic> {
+    let ExprKind::Call {
+        name, arguments, ..
+    } = &mut expr.kind
+    else {
+        return Ok(());
+    };
+    let Some(op) = crate::types::WrappingOp::from_name(name) else {
+        return Ok(());
+    };
+    if declared(name) {
+        return Ok(());
+    }
+    let [left, right]: [Expr; 2] =
+        std::mem::take(arguments)
+            .try_into()
+            .map_err(|args: Vec<Expr>| {
+                Diagnostic::new(
+                    format!("{name} expects 2 arguments, found {}", args.len()),
+                    expr.span,
+                )
+            })?;
+    expr.kind = ExprKind::Binary {
+        op: BinaryOp::Wrapping(op),
+        left: Box::new(left),
+        right: Box::new(right),
+    };
+    Ok(())
+}
+
 struct Expander<'a> {
     source: &'a Program,
+    functions: HashSet<String>,
     type_templates: HashMap<String, &'a TypeDefinition>,
     type_keys: HashMap<(String, Vec<String>), usize>,
     type_pending: VecDeque<Pending<TypeDefinition>>,
@@ -654,6 +691,7 @@ impl Expander<'_> {
         Ok(())
     }
     fn expr(&mut self, expr: &mut Expr) -> Result<(), Diagnostic> {
+        resolve_wrapping(expr, |name| self.functions.contains(name))?;
         match &mut expr.kind {
             ExprKind::BorrowSlice(slice) => {
                 for operand in slice.operands_mut() {

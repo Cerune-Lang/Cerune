@@ -59,6 +59,7 @@ pub(super) fn emit_binary(
                 output.emit(Opcode::Or64, [r64(1), r64(0)]);
             };
         }
+        Op::Wrapping(op) => return super::emit::emit_wrapping(op, IntegerType::U64, output),
         Op::BitXor => {
             return {
                 output.emit(Opcode::Xor64, [r64(1), r64(0)]);

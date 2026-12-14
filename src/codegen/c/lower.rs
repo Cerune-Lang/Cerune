@@ -927,6 +927,7 @@ fn lower_binary_op(op: cerune_ir::BinaryOp, operand_ty: &cerune_ir::Type) -> Bin
             | cerune_ir::BinaryOp::BitAnd
             | cerune_ir::BinaryOp::BitOr
             | cerune_ir::BinaryOp::BitXor
+            | cerune_ir::BinaryOp::Wrapping(_)
             | cerune_ir::BinaryOp::ShiftLeft
             | cerune_ir::BinaryOp::ShiftRight,
             _,

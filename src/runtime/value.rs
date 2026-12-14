@@ -204,6 +204,7 @@ pub(crate) fn binary(op: B, left: Value, right: Value) -> Result<Value> {
                 B::BitAnd => Some(a & b),
                 B::BitOr => Some(a | b),
                 B::BitXor => Some(a ^ b),
+                B::Wrapping(op) => Some(op.evaluate(t, a, b)),
                 B::ShiftLeft => Some(a << b),
                 B::ShiftRight => Some(a >> b),
                 _ => return Err(Error::invalid("invalid integer operator")),

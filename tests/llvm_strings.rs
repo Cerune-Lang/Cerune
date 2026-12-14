@@ -305,6 +305,13 @@ impl Drop for Native {
 }
 
 #[test]
+fn wrapping_keeps_each_word_width_and_operand_order() {
+    let Some(native) = Native::new() else { return };
+    let (source, expected) = string_cases::WRAPPING;
+    native.matches(source, expected);
+}
+
+#[test]
 fn bytes_equality_and_mixed_output_match_vm_and_c() {
     let Some(native) = Native::new() else { return };
     native.matches(string_cases::CASES[0].0, string_cases::CASES[0].1);

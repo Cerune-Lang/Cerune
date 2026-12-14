@@ -631,6 +631,7 @@ fn emit_instruction(
                 IntegerBinaryOp::BitOr => {
                     output.emit(Opcode::Or64, [r64(1), r64(0)]);
                 }
+                IntegerBinaryOp::Wrapping(op) => emit_wrapping(*op, *ty, output),
                 IntegerBinaryOp::BitXor => {
                     output.emit(Opcode::Xor64, [r64(1), r64(0)]);
                 }
@@ -1636,5 +1637,30 @@ fn emit_origin(
             ));
             output.label(&format!("cerune_origin_n{}_{prefix}_{index}", node_id.0));
         }
+    }
+}
+
+pub(super) fn emit_wrapping(
+    op: crate::types::WrappingOp,
+    ty: crate::types::IntegerType,
+    output: &mut NativeProgram,
+) {
+    use crate::types::WrappingOp;
+    // Signed and unsigned multiplication have identical low bits.
+    let opcode = match op {
+        WrappingOp::Add => Opcode::Add64,
+        WrappingOp::Subtract => Opcode::Sub64,
+        WrappingOp::Multiply => Opcode::SignedMul64,
+    };
+    output.emit(opcode, [r64(1), r64(0)]);
+    if ty.bit_width() < 64 {
+        let shift = Operand::Immediate(i128::from(64 - ty.bit_width()));
+        output.emit(Opcode::ShiftLeft64, [shift.clone(), r64(0)]);
+        let right = if ty.is_signed() {
+            Opcode::ShiftArithmeticRight64
+        } else {
+            Opcode::ShiftRight64
+        };
+        output.emit(right, [shift, r64(0)]);
     }
 }

@@ -1433,6 +1433,7 @@ fn binary_op(op: cerune_ir::BinaryOp, ty: &Type) -> BinaryOp {
             | cerune_ir::BinaryOp::BitAnd
             | cerune_ir::BinaryOp::BitOr
             | cerune_ir::BinaryOp::BitXor
+            | cerune_ir::BinaryOp::Wrapping(_)
             | cerune_ir::BinaryOp::ShiftLeft
             | cerune_ir::BinaryOp::ShiftRight,
             _,
@@ -1486,6 +1487,7 @@ const fn compare_op(op: cerune_ir::BinaryOp) -> Option<CompareOp> {
         | cerune_ir::BinaryOp::BitAnd
         | cerune_ir::BinaryOp::BitOr
         | cerune_ir::BinaryOp::BitXor
+        | cerune_ir::BinaryOp::Wrapping(_)
         | cerune_ir::BinaryOp::ShiftLeft
         | cerune_ir::BinaryOp::ShiftRight => None,
         cerune_ir::BinaryOp::Equal => Some(CompareOp::Equal),

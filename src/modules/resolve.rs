@@ -458,6 +458,9 @@ impl Resolver<'_> {
     }
 
     fn expr(&self, expr: &mut Expr) -> Result<(), Diagnostic> {
+        crate::generics::resolve_wrapping(expr, |name| {
+            self.names[self.current].functions.contains_key(name)
+        })?;
         match &mut expr.kind {
             ExprKind::BorrowSlice(slice) => {
                 for operand in slice.operands_mut() {

@@ -534,6 +534,7 @@ pub enum BinaryOp {
     BitAnd,
     BitOr,
     BitXor,
+    Wrapping(crate::types::WrappingOp),
     ShiftLeft,
     ShiftRight,
     Equal,

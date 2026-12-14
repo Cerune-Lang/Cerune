@@ -362,6 +362,9 @@ fn emit_instruction(
                 | IntegerBinaryOp::Divide => unreachable!("u64 operations are emitted above"),
                 IntegerBinaryOp::BitAnd => output.push_str("  andq %rcx, %rax\n"),
                 IntegerBinaryOp::BitOr => output.push_str("  orq %rcx, %rax\n"),
+                IntegerBinaryOp::Wrapping(_) => {
+                    unreachable!("wrapping was introduced after the reference emitter")
+                }
                 IntegerBinaryOp::BitXor => output.push_str("  xorq %rcx, %rax\n"),
                 IntegerBinaryOp::Remainder => {
                     let divide = format!(".Lcerune_{label_prefix}_integer_rem_{label}");

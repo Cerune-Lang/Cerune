@@ -28,7 +28,7 @@ The [pass](../../src/mir/ssa/fold.rs) clones the validated SSA, starts with an e
 | --- | --- | --- |
 | Integer literal of any of the eight widths and signs, or bool | Type and value | Original literal |
 | Copy of a known value | Source ID, type and value | Original copy |
-| Integer addition, subtraction, multiplication, six comparisons, bool equality and inequality | Result if both operands are known and evaluation succeeds | Result literal on success, original operation otherwise |
+| Checked and wrapping integer addition, subtraction and multiplication, six comparisons, bool equality and inequality | Result if both operands are known and evaluation succeeds | Result literal on success, original operation otherwise |
 | Parameters, definitions from other blocks and other operations | Unknown | Original instruction |
 
 The pass calls the executor's `runtime::value::binary`. In [constant_overflow.ceru](../../examples/runtime_failures/constant_overflow.ceru), `limit + 1` exceeds u8. Keeping the addition lets execution print 7 before it reports `integer-overflow` at the original expression. Validation checks types and references before and after the pass.

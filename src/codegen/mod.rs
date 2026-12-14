@@ -110,8 +110,26 @@ pub enum IntegerBinaryOp {
     BitAnd,
     BitOr,
     BitXor,
+    Wrapping(crate::types::WrappingOp),
     ShiftLeft,
     ShiftRight,
+}
+
+impl crate::types::WrappingOp {
+    fn opcode(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::Subtract => "sub",
+            Self::Multiply => "mul",
+        }
+    }
+    fn symbol(self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Subtract => "-",
+            Self::Multiply => "*",
+        }
+    }
 }
 
 impl IntegerBinaryOp {
@@ -125,6 +143,7 @@ impl IntegerBinaryOp {
             Self::BitAnd => "bit_and",
             Self::BitOr => "bit_or",
             Self::BitXor => "bit_xor",
+            Self::Wrapping(op) => op.name(),
             Self::ShiftLeft => "shl",
             Self::ShiftRight => "shr",
         }
@@ -150,6 +169,7 @@ fn integer_binary_op(op: crate::ir::BinaryOp, ty: &crate::ir::Type) -> Option<In
         BinaryOp::BitAnd => Some(IntegerBinaryOp::BitAnd),
         BinaryOp::BitOr => Some(IntegerBinaryOp::BitOr),
         BinaryOp::BitXor => Some(IntegerBinaryOp::BitXor),
+        BinaryOp::Wrapping(op) => Some(IntegerBinaryOp::Wrapping(op)),
         BinaryOp::ShiftLeft => Some(IntegerBinaryOp::ShiftLeft),
         BinaryOp::ShiftRight => Some(IntegerBinaryOp::ShiftRight),
         BinaryOp::Add
