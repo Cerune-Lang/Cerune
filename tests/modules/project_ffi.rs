@@ -1,0 +1,158 @@
+use super::super::ffi::probe;
+use super::{MANIFEST, failure, pin, plan, project, run};
+use std::path::Path;
+
+#[test]
+fn ffi_requires_an_explicit_plan_before_reading_the_registration_file() {
+    let w = project();
+    let config = ["--ffi-config", "not-present.json"];
+    failure(run(&w, Some(&pin(&w)), &config), "requests no FFI targets");
+    w.put(
+        "Cerune.permissions.toml",
+        "schema=1\n[run.copy]\nffi-targets=['measure']",
+    );
+    let approved = pin(&w);
+    failure(run(&w, None, &config), "--permissions-sha256");
+    failure(
+        run(
+            &w,
+            None,
+            &["--saved-grant", "notes", "--ffi-config", "not-present.json"],
+        ),
+        "saved file grants cannot connect C functions",
+    );
+    w.put(
+        "Cerune.permissions.toml",
+        "schema=1\n[run.copy]\nffi-targets=['another']",
+    );
+    failure(
+        run(&w, Some(&approved), &config),
+        "differ from the approved",
+    );
+    w.put(
+        "Cerune.toml",
+        &MANIFEST.replace("run-permissions = true", ""),
+    );
+    failure(run(&w, None, &config), "requires declared FFI permissions");
+}
+
+#[test]
+fn project_filters_c_and_byte_calls_by_approved_name_before_loading() {
+    use serde_json::{Value, json};
+    let w = project();
+    let lib = probe::build(&w.0);
+    let source = r#"import "std:ffi" as ffi;
+extern "C" fn count_calls() -> u64;
+extern "C" fn count_releases() -> u64;
+extern "C" fn mark() -> void;
+
+fn main() -> void {
+    args: = [ffi::Value::U64 { value: 3u64 }];
+    bytes: = [0u8, 255u8];
+    print(ffi::call("blocked_alias", borrow args[0..0]).status);
+    print(ffi::call("absent", borrow args[0..0]).status);
+    print(ffi::call("allowed_alias", borrow args[0..0]).status);
+    print(ffi::call_bytes("buffer", borrow bytes, 2u64).status);
+    print(ffi::call_bytes("owned", borrow bytes, 2u64).bytes);
+    print(count_calls());
+    print(count_releases());
+    mark();
+    print(99);
+}"#;
+    w.put("src/copy.ceru", source);
+    w.put("Cerune.permissions.toml", "schema=1\n[run.copy]\nffi-targets=['owned','allowed_alias','count_calls','count_releases','absent']");
+    let policy: Value = serde_json::from_slice(&plan(&w).stdout).unwrap();
+    assert_eq!(
+        policy["run_permissions"]["ffi-targets"],
+        json!([
+            "absent",
+            "allowed_alias",
+            "count_calls",
+            "count_releases",
+            "owned"
+        ])
+    );
+    let approved = pin(&w);
+    let text = w.cli(
+        "project",
+        Path::new("plan"),
+        &["copy", "--manifest", "Cerune.toml"],
+    );
+    assert!(text.status.success());
+    assert!(
+        String::from_utf8(text.stdout)
+            .unwrap()
+            .contains("ffi-target\towned\n")
+    );
+    let scalar = |name: &str, symbol: &str, result: &str| json!({"name":name,"symbol":symbol,"library":lib,"abi":"C","parameters":[],"result":result});
+    let config = json!({"schema":"cerune-ffi-v1","functions":[
+        scalar("blocked_alias","mark","void"),
+        scalar("allowed_alias","mark","void"),
+        {"name":"buffer","library":w.0.join("absent-library"),"symbol":"copy_buffer","abi":"cerune-buffer-v1"},
+        {"name":"owned","library":lib,"symbol":"copy_owned","abi":"cerune-owned-v1","context":"hidden-context","release":"release_output"},
+        scalar("count_calls","count_calls","u64"),
+        scalar("count_releases","count_releases","u64"),
+        scalar("mark","mark","void")
+    ]});
+    w.put("functions.json", &config.to_string());
+    let mut expected = None;
+    for route in super::super::project_routes() {
+        let mut args = vec![
+            "--route",
+            route,
+            "--ffi-config",
+            "functions.json",
+            "--diagnostic-format",
+            "runtime-v1",
+        ];
+        let plain = run(&w, Some(&approved), &args);
+        assert!(!plain.status.success(), "{plain:?}");
+        assert_eq!(
+            plain.stdout,
+            b"PermissionDenied{}\nUnregistered{}\nOk{}\nPermissionDenied{}\n[0, 255]\n2\n1\n",
+            "{route}: {plain:?}"
+        );
+        let message = String::from_utf8_lossy(&plain.stderr);
+        assert!(
+            message.contains("ffi-permission-denied") && message.contains("node="),
+            "{route}: {message}"
+        );
+        let path = format!("events-{route}.jsonl");
+        args.extend(["--trace", &path]);
+        let traced = run(&w, Some(&approved), &args);
+        assert_eq!(traced, plain, "{route}");
+        let trace = std::fs::read_to_string(w.0.join(path)).unwrap();
+        for private in [
+            "blocked_alias",
+            "allowed_alias",
+            "hidden-context",
+            "absent-library",
+            "probe.",
+        ] {
+            assert!(
+                !trace.contains(private) && !message.contains(private),
+                "{route}: {private}"
+            );
+        }
+        let events = trace
+            .lines()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap())
+            .filter(|e| matches!(e["event"].as_str(), Some("ffi" | "ffi-bytes")))
+            .collect::<Vec<_>>();
+        assert_eq!(events.len(), 8, "{route}: {trace}");
+        let bindings = events.iter().map(|e| &e["binding"]).collect::<Vec<_>>();
+        assert_eq!(json!(bindings), json!([0, null, 1, 2, 3, 4, 5, 6]));
+        for i in [0, 3, 7] {
+            assert_eq!(events[i]["status"], "ffi-permission-denied");
+        }
+        assert_eq!(events[3]["processed"], 0);
+        assert!(events[3]["release_code"].is_null());
+        assert_eq!(events[4]["release_code"], 0);
+        assert_eq!(events[7]["start"], source.find("mark();").unwrap());
+        assert_eq!(
+            expected.get_or_insert((plain.stderr.clone(), events.clone())),
+            &(plain.stderr, events),
+            "{route}"
+        );
+    }
+}

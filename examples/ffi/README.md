@@ -18,3 +18,16 @@ cerune run examples/ffi/hypot.ceru --ffi-config examples/ffi/math.linux.example.
 [mixed.ceru](mixed.ceru) では[試験用ライブラリ](../../tests/fixtures/ffi/probe.c)を使い、整数と浮動小数点数の受渡しと呼出し回数を確認します。[登録方法と試験手順](../../docs/design/c-ffi.ja.md)を参照してください。
 
 [bytes.ceru](bytes.ceru) は4バイトの成功と2バイト処理後の失敗を比較します。[2通りの出力領域と解放の記録](../../docs/design/c-ffi-bytes.ja.md)を確認できます。
+
+## プロジェクトから呼ぶ
+
+[triangle](Cerune.toml) も同じ関数で斜辺を求めます。計画に出る登録名が [hypot だけ](Cerune.permissions.toml)であることを確認し、2行目の `<SHA-256>` を、表示された `permissions-sha256` の値に置き換えます。
+
+```sh
+cerune project plan triangle --manifest examples/ffi/Cerune.toml
+cerune project run triangle --manifest examples/ffi/Cerune.toml --allow-read examples/ffi --permissions-sha256 "<SHA-256>" --ffi-config examples/ffi/math.linux.example.json
+```
+
+Windows x64 では上と同じく登録表を `math.windows.example.json` に替えます。登録名はどちらも `hypot`、出力は `5` です。
+
+配布試験では同じプロジェクトの `probe` で [mixed.ceru](mixed.ceru) を実行します。試験用ライブラリの登録のうち、`count_calls`、`mixed`、`mark` だけを申告し、出力をファイル指定の実行と照合します。

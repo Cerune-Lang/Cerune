@@ -14,6 +14,11 @@ pub struct Requests {
     pub file_create: BTreeSet<String>,
     #[serde(deserialize_with = "unique")]
     pub process_targets: BTreeSet<String>,
+    #[serde(
+        deserialize_with = "unique",
+        skip_serializing_if = "BTreeSet::is_empty"
+    )]
+    pub ffi_targets: BTreeSet<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub database: Option<crate::runtime::db::Permissions>,
     #[serde(deserialize_with = "unique")]
@@ -87,14 +92,16 @@ impl TargetList {
                 {
                     return Err(format!("{FILENAME}: invalid TCP target name for {name}"));
                 }
-                if request
-                    .process_targets
-                    .iter()
-                    .any(|n| n.is_empty() || n.len() > 256 || n.chars().any(char::is_control))
-                {
-                    return Err(format!(
-                        "{FILENAME}: invalid process target name for {name}"
-                    ));
+                for (kind, names) in [
+                    ("process", &request.process_targets),
+                    ("FFI", &request.ffi_targets),
+                ] {
+                    if names
+                        .iter()
+                        .any(|n| n.is_empty() || n.len() > 256 || n.chars().any(char::is_control))
+                    {
+                        return Err(format!("{FILENAME}: invalid {kind} target name for {name}"));
+                    }
                 }
             }
             let requests = policy.run.remove(target).unwrap_or_default();

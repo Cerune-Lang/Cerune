@@ -308,6 +308,8 @@ An application can request a registered child by name with `process-targets = ["
 
 For a TCP client, list `tcp-targets = ["echo"]` under the application. A server declares `tcp-listeners = ["inbox"]`. Pass the reviewed `--permissions-sha256` and the operator’s `--tcp-config` to `project run`. Both must list the name. Saved file grants apply only to files. [TCP configuration](tcp-client.en.md)
 
+To call a [C function](c-ffi.en.md), list its registration name in the application’s `ffi-targets = ["hypot"]` and the operator’s `--ffi-config`. Pass `--permissions-sha256` to check the policy on each run.
+
 A named application can also request SQLite operations in the permission file, for example `database = { read = true, write = false, ddl = false }`. Review the plan and pass its digest and `--db-config` to `project run`. The JSON selects the database and can further restrict the requested operations. Saved file grants authorize file connections only. [Run the table-count example](sqlite.en.md#run-a-registered-application-by-name)
 
 Projects that omit `run-permissions` can still connect files and child processes through the launch options. A named `project run` needs a `database` declaration to connect SQLite. When launching a built Native executable, the operator selects the allowed database operations in `--db-config`.

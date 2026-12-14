@@ -53,6 +53,7 @@ fn preview_requires_only_project_metadata_and_pin_rejects_changed_or_removed_req
     assert_eq!(policy["file-read"], serde_json::json!(["note.txt"]));
     assert_eq!(policy["file-create"], serde_json::json!(["copy.txt"]));
     assert_eq!(policy["process-targets"], serde_json::json!([]));
+    assert!(policy.get("ffi-targets").is_none());
     let digest = pin(&w);
     assert_eq!(digest.len(), 64);
     let args = ["--file-root", "missing"];
@@ -128,11 +129,26 @@ fn project_tcp_uses_only_names_in_the_approved_application_plan() {
     failure(run(&w, Some(&approved), &args), "differ from the approved");
 }
 
+#[path = "project_ffi.rs"]
+mod ffi;
+
 #[test]
 fn malformed_requests_are_rejected_and_omitted_application_has_no_connections() {
     let w = project();
     for (policy, message) in [
         ("schema=2", "unsupported run permissions schema"),
+        (
+            "schema=1\n[run.copy]\nffi-targets=['x','x']",
+            "invalid run permissions",
+        ),
+        (
+            "schema=1\n[run.copy]\nffi-targets=['']",
+            "invalid FFI target",
+        ),
+        (
+            "schema=1\n[run.copy]\nffi-targets=[\"a\\tb\"]",
+            "invalid FFI target",
+        ),
         ("schema=1\n[run.unknown]", "unknown project target"),
         (
             "schema=1\n[run.copy]\nfile-read=['../secret']",

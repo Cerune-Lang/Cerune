@@ -2,7 +2,7 @@
 
 [English](c-ffi.en.md) · [標準モジュールと外部関数](runtime-roadmap.ja.md)
 
-[静的宣言と動的呼出しの例](../../examples/ffi/README.md)を、ファイル指定で HIR、MIR、SSA、VM から実行できます。どちらも `--ffi-config` で指定した[同じ登録表](../../src/runtime/ffi.rs)を使います。プロジェクト指定の権限と生成経路への接続は今後の課題です。
+[C 関数の呼出し例](../../examples/ffi/README.md)のうち、静的宣言の2例はファイル指定と `project run` で試せます。HIR・MIR・SSA・VM は `--ffi-config` の[登録表](../../src/runtime/ffi.rs)を使います。生成経路は未対応の宣言や呼出しの位置を示します。
 
 ```text
 静的  extern "C" fn mixed(...) -> f64; ─ 宣言と引数 ──┐
@@ -25,6 +25,21 @@
 | `LoadFailed`、`MissingSymbol` | ライブラリかシンボルを取得できない。実行者が登録を点検する |
 
 失敗時の `value` は `Void` です。成功かどうかは `status` で判断します。`--trace` で両方式の `ffi` 行に登録番号、引数の個数、成否と呼出し位置を記録します。登録番号は設定の先頭を 0 とし、名前が見つからない場合は `null` です。
+
+## プロジェクトで呼べる関数を確認する
+
+```text
+アプリの申告    ffi-targets = ["hypot"]        ┐
+                                              ├→ 登録名 hypot を許可 → 型の照合 → 呼出し
+実行者の登録表  hypot → ucrtbase.dll の _hypot ┘
+                other → 別の関数                 → 申告にないため拒否
+```
+
+1. [アプリの設定](../../examples/ffi/Cerune.toml)で `run-permissions = true` を選び、[申告書](../../examples/ffi/Cerune.permissions.toml)の `[run.triangle]` に登録名を列挙します。各名前は UTF-8 で 1〜256 バイトとし、制御文字と重複を除きます。
+2. [実行手順](../../examples/ffi/README.md)の `project plan` で名前と SHA-256 を確認します。この値が指すのは申告書全体です。ソースの固定には `--source-sha256` が使えます。ライブラリ、シンボル、型、解放関数は実行者が確認して登録します。
+3. 起動ごとに `--permissions-sha256` と `--ffi-config` を渡します。保存済みのファイル許可はファイル操作専用です。読み込んだモジュールの呼出しにも起動したアプリの申告が適用されます。
+
+登録表にだけある名前はライブラリを開く前に拒否します。静的宣言は `ffi-permission-denied` で停止し、`ffi::call` と `ffi::call_bytes` は `PermissionDenied` を返します。登録番号は元の表の位置を保ちます。[権限試験](../../tests/modules/project_permissions.rs)では同じシンボルへの別名と、未登録の名前も試します。
 
 ## 登録例
 

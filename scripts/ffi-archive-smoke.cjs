@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -33,6 +34,13 @@ print(ffi::call("echo_u64", borrow args).value);
 print(count_calls());
 `, {flag: 'wx'});
     const expected = 'Ok{}\nCerune{}\n0\n4\n[0, 255, 13, 10]\nfalse\nCallFailed{}\nC{}\n-7\n2\n[0, 255]\ntrue\n1\nU64{value: 18446744073709551615}\n3\n';
+    const project = path.join(root, 'examples/ffi');
+    const app = ['probe', '--manifest', path.join(project, 'Cerune.toml')];
+    const policy = fs.readFileSync(path.join(project, 'Cerune.permissions.toml'));
+    const digest = createHash('sha256').update(policy).digest('hex');
+    const plan = JSON.parse(run(exe, ['project', 'plan', ...app, '--json'], env, out).stdout);
+    assert.equal(plan.run_permissions.sha256, digest);
+    assert.deepEqual(plan.run_permissions['ffi-targets'], ['count_calls', 'mark', 'mixed']);
     let reference;
     for (const [id, route, ...flags] of [['hir', 'run'], ['mir', 'run-mir'], ['ssa', 'run-mir', '--ssa'], ['vm', 'run-vm']]) {
         const cli = (file, ...options) => {
@@ -40,7 +48,12 @@ print(count_calls());
             assert.equal(result.stderr, '', id + ' FFI diagnostics');
             return result.stdout;
         };
-        assert.equal(cli(path.join(root, 'examples/ffi/mixed.ceru')), '0\n7.75\n2\n');
+        const mixed = cli(path.join(project, 'mixed.ceru'));
+        assert.equal(mixed, '0\n7.75\n2\n');
+        const executed = run(exe, ['project', 'run', ...app, '--allow-read', project, '--route', id,
+            '--permissions-sha256', digest, '--ffi-config', config], env, out);
+        assert.equal(executed.stderr, '', id + ' project FFI diagnostics');
+        assert.equal(executed.stdout, mixed, id + ' project and single-file FFI');
         assert.equal(cli(source), expected, id);
         const trace = path.join(out, id + '.jsonl');
         assert.equal(cli(source, '--trace', trace), expected, id);

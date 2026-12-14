@@ -545,12 +545,7 @@ fn run() -> Result<(), String> {
             }
             let (rest, process_config) = config_path(rest, "--process-config")?;
             let (rest, ffi_config) = config_path(rest, "--ffi-config")?;
-            if ffi_config.is_some() && matches!(entry, Entry::Project(_)) {
-                return Err(
-                    "project run requires declared FFI permissions before using --ffi-config"
-                        .into(),
-                );
-            }
+            let file_entry = matches!(&entry, Entry::File(_));
             let (rest, tcp_config) = config_path(rest, "--tcp-config")?;
             let (rest, file_root) = file_cli::parse(rest)?;
             let runtime_format = match rest.as_slice() {
@@ -571,12 +566,13 @@ fn run() -> Result<(), String> {
                 requests,
                 files,
             } = match entry {
-                Entry::Project(app) => app.connect(
+                Entry::Project(app) => app.connect(project_cli::Connections {
                     file_root,
-                    process_config.is_some(),
-                    db_config.is_some(),
-                    tcp_config.is_some(),
-                )?,
+                    processes: process_config.is_some(),
+                    database: db_config.is_some(),
+                    tcp: tcp_config.is_some(),
+                    ffi: ffi_config.is_some(),
+                })?,
                 Entry::File(file) => project_cli::Loaded {
                     source: read_source(&file)?,
                     requests: None,
@@ -601,8 +597,15 @@ fn run() -> Result<(), String> {
                 .map(|path| {
                     let bytes =
                         std::fs::read(path).map_err(|_| "cannot read --ffi-config".to_owned())?;
-                    // SAFETY: only the operator supplies this trusted list of exact C prototypes.
-                    unsafe { cerune_lang::runtime::ffi::Registry::from_config(&bytes, |_| true) }
+                    let permit = |name: &str| {
+                        file_entry
+                            || requests
+                                .as_ref()
+                                .is_some_and(|r| r.ffi_targets.contains(name))
+                    };
+                    // SAFETY: only the operator supplies the library and exact C prototypes.
+                    // An application can only narrow the list by registration name.
+                    unsafe { cerune_lang::runtime::ffi::Registry::from_config(&bytes, permit) }
                         .map_err(|e| format!("--ffi-config: {}", e.name()))
                 })
                 .transpose()?;
