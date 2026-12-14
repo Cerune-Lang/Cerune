@@ -12,6 +12,14 @@ const NUMBERS: &[(&str, &str)] = &[
 
 pub const STRINGS: &[(&str, &str)] = &[
     (
+        include_str!("../../examples/modules/checks.ceru"),
+        r#"Ok{value: 0.30000000000000004}
+Err{error: Condition{}}
+Err{error: OutsideTolerance{}}
+Ok{value: "青"}
+"#,
+    ),
+    (
         r#"fn join(a: string, b: string) -> string { print(4); return concat(a, b); }
 fn drop_tail(a: string, b: string) -> string { print(99); return a; }
 fn select(which: bool) -> fn(string, string) -> string {
