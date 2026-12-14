@@ -76,61 +76,72 @@ pub struct Application {
     pub route: Route,
 }
 
+pub struct Connections {
+    pub file_root: Option<PathBuf>,
+    pub processes: bool,
+    pub database: bool,
+    pub tcp: bool,
+    pub ffi: bool,
+}
+
 impl Application {
     pub const USAGE: &str = "usage: cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]";
-    pub fn connect(
-        mut self,
-        root: Option<PathBuf>,
-        processes: bool,
-        database: bool,
-        tcp: bool,
-    ) -> Result<Loaded, String> {
+    pub fn connect(mut self, connections: Connections) -> Result<Loaded, String> {
         let expected = self.source_sha256.take();
         let lock = self.dependency_lock_sha256.take();
-        let loaded = self.load_connection(root, processes, database, tcp)?;
+        let loaded = self.load_connection(connections)?;
         if expected.is_some() || lock.is_some() {
             checked_digest(&loaded.source, expected.as_deref(), lock.as_deref())?;
         }
         Ok(loaded)
     }
 
-    fn load_connection(
-        self,
-        root: Option<PathBuf>,
-        processes: bool,
-        database: bool,
-        tcp: bool,
-    ) -> Result<Loaded, String> {
+    fn load_connection(self, connections: Connections) -> Result<Loaded, String> {
         if let Some(name) = &self.saved_grant {
-            if database {
+            if connections.ffi {
+                return Err("saved file grants cannot connect C functions".into());
+            }
+            if connections.database {
                 return Err("saved file grants cannot connect a database".into());
             }
-            if tcp {
+            if connections.tcp {
                 return Err("saved file grants cannot connect TCP endpoints".into());
             }
             #[cfg(any(target_os = "linux", windows))]
-            return saved_grants::run(name, &self, root.as_deref(), processes);
+            return saved_grants::run(
+                name,
+                &self,
+                connections.file_root.as_deref(),
+                connections.processes,
+            );
             #[cfg(not(any(target_os = "linux", windows)))]
             return Err(format!("saved file grant {name} requires Windows or Linux"));
         }
-        let (source, requests) = self.load(root.is_some(), processes, database, tcp)?;
+        let (source, requests) = self.load(&connections)?;
         Ok(Loaded {
             source,
             requests,
-            files: FileRoot::Path(root),
+            files: FileRoot::Path(connections.file_root),
         })
     }
 
-    fn load(
-        self,
-        files: bool,
-        processes: bool,
-        database: bool,
-        tcp: bool,
-    ) -> Result<(Compilation, Option<Requests>), String> {
+    fn load(self, connections: &Connections) -> Result<(Compilation, Option<Requests>), String> {
         let list = project::read_targets(&self.manifest)?;
         let policy = list.run_permissions(&self.manifest, &self.name)?;
-        let attaching = files || processes || database || tcp;
+        let Connections {
+            processes,
+            database,
+            tcp,
+            ffi,
+            ..
+        } = *connections;
+        let files = connections.file_root.is_some();
+        let attaching = files || processes || database || tcp || ffi;
+        if ffi && policy.is_none() {
+            return Err(
+                "project run requires declared FFI permissions before using --ffi-config".into(),
+            );
+        }
         if database
             && policy
                 .as_ref()
@@ -160,6 +171,9 @@ impl Application {
             }
             if tcp && request.tcp_targets.is_empty() && request.tcp_listeners.is_empty() {
                 return Err("application requests no TCP targets".into());
+            }
+            if ffi && request.ffi_targets.is_empty() {
+                return Err("application requests no FFI targets".into());
             }
             if processes && request.process_targets.is_empty() {
                 return Err("application requests no process targets".into());
@@ -712,6 +726,7 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
                 ("tcp-listener", policy.requests.tcp_listeners),
                 ("tcp-target", policy.requests.tcp_targets),
                 ("process-target", policy.requests.process_targets),
+                ("ffi-target", policy.requests.ffi_targets),
             ] {
                 for name in names {
                     println!("{label}\t{name}");

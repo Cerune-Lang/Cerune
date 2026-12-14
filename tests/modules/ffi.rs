@@ -1,7 +1,7 @@
 use super::Workspace;
 use serde_json::json;
 #[path = "../support/ffi.rs"]
-mod probe;
+pub(super) mod probe;
 
 const ROUTES: &[(&str, &[&str])] = &[
     ("run", &[]),

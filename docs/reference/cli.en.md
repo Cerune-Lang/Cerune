@@ -91,6 +91,8 @@ cerune project list --manifest <path> [--json]
 cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]
 ```
 
+To [call C from an application](../../examples/ffi/README.en.md), declare the names in `ffi-targets` and pass `--permissions-sha256` and `--ffi-config` to `project run`.
+
 ### Package and retrieve libraries
 
 ```text

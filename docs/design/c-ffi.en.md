@@ -2,7 +2,7 @@
 
 [日本語](c-ffi.ja.md) · [Runtime plan](runtime-roadmap.en.md)
 
-Run the [static and dynamic examples](../../examples/ffi/README.en.md) by file on HIR, MIR, SSA or VM. Both use the [same registry](../../src/runtime/ffi.rs) from `--ffi-config`. Project permissions and compiled routes are still pending.
+Run [the examples](../../examples/ffi/README.en.md) by file. Both static examples also support `project run`. HIR, MIR, SSA and VM share the [registry](../../src/runtime/ffi.rs) supplied by `--ffi-config`. Compiled routes report the locations of unsupported declarations or calls.
 
 ```text
 Static   extern "C" fn mixed(...) -> f64; ─ declaration + values ┐
@@ -25,6 +25,21 @@ A static call checks the declaration during compilation and compares the full si
 | `LoadFailed`, `MissingSymbol` | The operator should check the library or symbol. |
 
 Check `status` to distinguish success from failure. Every failure carries `Void`. The `ffi` rows in `--trace` include registration index, argument count, outcome and call site for both forms. Indices start at zero in configuration order. An unknown name has index `null`.
+
+## Check which functions an application can call
+
+```text
+Application    ffi-targets = ["hypot"]         ┐
+                                               ├→ allow hypot → check types → call
+Operator       hypot → _hypot in ucrtbase.dll  ┘
+               other → another function          → denied because the app omitted it
+```
+
+1. Set `run-permissions = true` in the [manifest](../../examples/ffi/Cerune.toml). List registration names under `[run.triangle]` in the [policy](../../examples/ffi/Cerune.permissions.toml). Use distinct names of 1–256 UTF-8 bytes without control characters.
+2. Review the names and SHA-256 with [project plan](../../examples/ffi/README.en.md). This digest covers the entire policy. Use `--source-sha256` to pin the source. The operator verifies and registers libraries, symbols, prototypes and release functions.
+3. Supply `--permissions-sha256` and `--ffi-config` on each run. Saved file grants cover files only. Imported modules use the application's permissions.
+
+A name present only in the registry is denied before opening the library. Static calls stop with `ffi-permission-denied`. Both `ffi::call` and `ffi::call_bytes` return `PermissionDenied`. Binding numbers keep their positions in the original registry. [Tests](../../tests/modules/project_ffi.rs) cover aliases of the same symbol and missing names.
 
 ## Example registration
 

@@ -18,3 +18,16 @@ Use the same configuration with `run-mir`, `run-mir` with `--ssa`, or `run-vm`. 
 [mixed.ceru](mixed.ceru) checks integers, floats and call counts using the [test library](../../tests/fixtures/ffi/probe.c). See [registration and testing](../../docs/design/c-ffi.en.md).
 
 [bytes.ceru](bytes.ceru) compares four-byte success with failure after two bytes. See [the two output ownership modes and release records](../../docs/design/c-ffi-bytes.en.md).
+
+## Run as a project
+
+[triangle](Cerune.toml) uses the same function. Check that the plan requests [only hypot](Cerune.permissions.toml). Replace `<SHA-256>` in the second command with the displayed `permissions-sha256` value.
+
+```sh
+cerune project plan triangle --manifest examples/ffi/Cerune.toml
+cerune project run triangle --manifest examples/ffi/Cerune.toml --allow-read examples/ffi --permissions-sha256 "<SHA-256>" --ffi-config examples/ffi/math.linux.example.json
+```
+
+On Windows x64, use `math.windows.example.json` as above. Both platforms use the registration name `hypot` and print `5`.
+
+The archive test runs [mixed.ceru](mixed.ceru) as the `probe` target in this project. It requests only `count_calls`, `mixed` and `mark` from the test registry and compares the output with the single-file run.

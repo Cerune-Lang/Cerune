@@ -1,0 +1,7 @@
+schema = 1
+
+[run.triangle]
+ffi-targets = ["hypot"]
+
+[run.probe]
+ffi-targets = ["count_calls", "mark", "mixed"]

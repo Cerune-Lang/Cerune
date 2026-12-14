@@ -1,0 +1,16 @@
+schema = 1
+
+[project]
+name = "triangle"
+run-permissions = true
+
+[sources]
+roots = ["."]
+
+[targets.triangle]
+kind = "application"
+entry = "hypot.ceru"
+
+[targets.probe]
+kind = "application"
+entry = "mixed.ceru"
