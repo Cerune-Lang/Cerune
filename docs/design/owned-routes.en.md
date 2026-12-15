@@ -25,7 +25,7 @@ The following records responsibilities and the implementation status of each ope
 | `run --via` | Unimplemented proposal: additional backend plus external tools. Distinguish missing tools, generation/build/launch failures, timeout, and language stops |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build` and `run-image` | Available for single-file scalar programs. Distribution with `release` is planned. |
+| IR/VM `build` and `run-image` | Available for single-file programs using numbers, booleans and string literals. Distribution with `release` is planned. |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -123,9 +123,10 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | --- | --- |
 | Entry | One file with top-level statements or a parameterless `fn main() -> void`. Rust callers can also load a file containing only functions. |
 | Values | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32`, `f64` and `bool`. Numbers support addition and `<`. Signed integers and floats support unary `-`. |
+| Strings | Literals, variables, function arguments and results, `print`, `==`, `!=`, `byte_len` and byte indexing. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, calls and `return`. Functions return one of the values above or `void`. |
 | Limits | 16 KiB of JSON, NodeId and BindingId from 0 to 63, call depth from 1 to 128. Each image records its file name, source and resource limits. |
-| Future work | Imports, strings, arrays, aggregates and external operations. Add operations as their retain and release rules become verifiable. |
+| Future work | Imports, dynamically created strings, arrays, aggregates and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Use the same files from Rust
 
@@ -161,6 +162,25 @@ For an IR file, use `load_ir` and select `image.resolve_function("sum", cerune_l
 
 The [tests](../../src/ir/image/tests/machine.rs) use five nested calls with a saved limit of four. Read the first four functions' output with `error.output()` and the rejected fifth call with its stack through `error.call_failure()`. The first function has no Cerune caller location. Extracting the raw code with `into_program()` leaves the host responsible for the limit and source map.
 
+### Save a program that uses strings
+
+The [label example](../../experiments/images/label.ceru) copies a function result to `saved` and then assigns an empty string to the original variable.
+
+```sh
+cerune build ir experiments/images/label.ceru --include-sources -o label.ir.json
+cerune run-image ir label.ir.json
+```
+
+`saved` retains all six bytes of 桜, NUL, CR and LF. Index 1 yields 161. The last comparison prints `false` because a combining sequence and a precomposed character have different bytes. Replace `ir` with `vm` in both commands to try bytecode.
+
+```text
+saved[1]  →  look up the byte  →  convert to u8
+                lookup ID          conversion ID
+                └──── same source span ────┘
+```
+
+[Loader tests](../../src/ir/image/tests/strings.rs) reject jumps directly into the conversion and mismatched spans. The 16 KiB image limit includes literal bytes. Literals work with a zero dynamic string budget. Saving `concat` awaits checks on when the program retains and releases an allocation. Direct Rust calls with `HostValue` still take and return numbers and booleans.
+
 ### How the writer chooses an image format
 
 The [temperature and counter example](../../experiments/images/levels.ceru) advances a `u8` counter to 255, compares two `f32` readings and prints the largest `u64`.
@@ -176,6 +196,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | --- | --- | --- |
 | Previously supported calculations, including an `i64` sum, an `f64` addition and a Boolean branch | 6 | 1 |
 | Any other integer width, unsigned integers, `f32`, numeric negation or `<` on a numeric type other than `i64` | 7 | 2 |
+| String type or value, including programs that also use numbers | 8 | 3 |
 
 For example, the image stores the type name and value of `255u8`. The loader checks the range 0 through 255. The executor checks addition for overflow at that width. An IR image preserves the numeric text of an `f32` literal. A VM image stores the 32 bits after rounding.
 
@@ -223,7 +244,7 @@ cerune run-image vm tests/fixtures/images/next.vm1.json --diagnostic-format runt
 
 The [regression test](../../tests/main_entry/images.rs) runs both images with and without tracing in a directory without the original `.ceru` file. Both runs must preserve the earlier output and the diagnostic. With tracing enabled, the call, return and stop events must also match [the original trace](../../tests/fixtures/images/next.jsonl) byte for byte.
 
-The loader checks types, references, source positions and the call limit. Verify the origin of a file before running it. Supporting strings and arrays will require checks on retention and release. Future distribution work includes how to package sources, identify runtime requirements and record instructions and their origins before and after optimization.
+The loader checks types, references, source positions and the call limit. Verify the origin of a file before running it. Supporting dynamically created strings and arrays will require checks on retention and release. Future distribution work includes how to package sources, identify runtime requirements and record instructions and their origins before and after optimization.
 
 ## Dependencies and implementation order
 
@@ -232,7 +253,7 @@ Emitters depend on shared contracts; the CLI composes available routes. Do not p
 
 1. Record responsibilities and open questions here; begin Lean with a separate verification experiment.
 2. Native build is implemented. Initial Native release is also implemented separately, verifying contents, direct runtime requirements and preserved origins.
-3. Save IR formats 6 and 7 and VM formats 1 and 2 and compare output, stops and call records across the CLI and Rust API.
+3. Save IR formats 6–8 and VM formats 1–3 and compare output, stops and call records across the CLI and Rust API.
 4. Extend validation to multiple sources and ownership operations, then decide on compatibility and runtime packaging.
 5. Separate optional emitters at boundaries justified by actual use.
 

@@ -17,6 +17,12 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
     let cases = [
         (
+            include_str!("../../experiments/images/label.ceru"),
+            true,
+            "桜\0\r\n\n6\n161\ntrue\ntrue\nfalse\n",
+        ),
+        (r#"print("start");print("桜"[3]);"#, false, "start\n"),
+        (
             include_str!("../../experiments/images/levels.ceru"),
             true,
             "255\ntrue\n18446744073709551615\n",

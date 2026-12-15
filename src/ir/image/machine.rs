@@ -59,9 +59,15 @@ struct Step {
     op: Op,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
+    String(String),
+    ByteLength,
+    ByteAt,
+    StringIndex,
+    StringEqual,
+    StringNotEqual,
     I64(i64),
     Integer(Integer),
     F32Bits(u32),
@@ -83,21 +89,32 @@ enum Op {
 }
 
 impl VmImage {
-    fn needs_v2(&self) -> bool {
+    fn required_version(&self) -> u16 {
         self.functions
             .iter()
-            .any(|f| f.result.is_some_and(Scalar::extended) || f.body.needs_v2())
-            || self.entry.needs_v2()
+            .fold(self.entry.required_version(), |v, f| {
+                v.max(f.result.map_or(1, Scalar::vm_version))
+                    .max(f.body.required_version())
+            })
     }
 }
 
 impl Scalar {
+    fn vm_version(self) -> u16 {
+        match self {
+            Self::String => 3,
+            Self::I64 | Self::F64 | Self::Bool => 1,
+            _ => 2,
+        }
+    }
+
     fn machine(self) -> bc::Type {
         self.ir().into()
     }
     fn from_machine(ty: &bc::Type) -> Result<Self, &'static str> {
         match ty {
             bc::Type::Bool => Ok(Self::Bool),
+            bc::Type::String => Ok(Self::String),
             bc::Type::Integer(t) => Ok(Self::Integer(*t)),
             bc::Type::F32 => Ok(Self::F32),
             bc::Type::F64 => Ok(Self::F64),
@@ -120,6 +137,15 @@ impl Step {
             I::Negate(ty) => Op::Negate(Scalar::from_machine(ty)?),
             I::PushF64(n) => Op::F64Bits(n.to_bits()),
             I::PushBool(b) => Op::Bool(*b),
+            I::PushString(text) => Op::String(text.clone()),
+            I::StringByteLength => Op::ByteLength,
+            I::StringByteAt => Op::ByteAt,
+            I::ConvertInteger {
+                from: IntegerType::I64,
+                to: IntegerType::U8,
+            } => Op::StringIndex,
+            I::Equal(bc::Type::String) => Op::StringEqual,
+            I::NotEqual(bc::Type::String) => Op::StringNotEqual,
             I::Load(s) => Op::Load(*s),
             I::Store(s) => Op::Store(*s),
             I::Assign(s) => Op::Assign(*s),
@@ -161,6 +187,15 @@ impl Step {
             Op::Less(ty) => I::Less(ty.machine()),
             Op::F64Bits(bits) => I::PushF64(f64::from_bits(bits)),
             Op::Bool(b) => I::PushBool(b),
+            Op::String(text) => I::PushString(text),
+            Op::ByteLength => I::StringByteLength,
+            Op::ByteAt => I::StringByteAt,
+            Op::StringIndex => I::ConvertInteger {
+                from: IntegerType::I64,
+                to: IntegerType::U8,
+            },
+            Op::StringEqual => I::Equal(bc::Type::String),
+            Op::StringNotEqual => I::NotEqual(bc::Type::String),
             Op::Load(s) => I::Load(s),
             Op::Store(s) => I::Store(s),
             Op::Assign(s) => I::Assign(s),
@@ -195,13 +230,20 @@ impl Step {
 }
 
 impl Body {
-    fn needs_v2(&self) -> bool {
-        self.slots.iter().any(|s| s.ty.extended())
-            || self.instructions.iter().any(|step| match step.op {
-                Op::Integer(_) | Op::F32Bits(_) | Op::Negate(_) | Op::Less(_) => true,
-                Op::Add(t) | Op::Print(t) => t.extended(),
-                _ => false,
-            })
+    fn required_version(&self) -> u16 {
+        let slots = self.slots.iter().map(|s| s.ty.vm_version());
+        let ops = self.instructions.iter().map(|step| match step.op {
+            Op::String(_)
+            | Op::ByteLength
+            | Op::ByteAt
+            | Op::StringIndex
+            | Op::StringEqual
+            | Op::StringNotEqual => 3,
+            Op::Integer(_) | Op::F32Bits(_) | Op::Negate(_) | Op::Less(_) => 2,
+            Op::Add(t) | Op::Print(t) => t.vm_version(),
+            _ => 1,
+        });
+        slots.chain(ops).max().unwrap_or(1)
     }
 
     fn encode(
@@ -247,7 +289,7 @@ impl Body {
     }
 }
 
-/// Build VM bytecode from the same checked scalar program as save_ir.
+/// Build VM bytecode from the same checked program as save_ir.
 /// The resulting bytes include the source and the VM instructions.
 pub fn save_vm(
     program: &Program,
@@ -282,9 +324,7 @@ pub fn save_vm(
         functions,
         entry: Body::encode(vm.slots, &vm.instructions)?,
     };
-    if image.needs_v2() {
-        image.vm_format_version = 2;
-    }
+    image.vm_format_version = image.required_version();
     let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode VM image")?;
     if bytes.len() > MAX_BYTES {
         return Err("image too large");
@@ -297,7 +337,7 @@ pub fn save_vm(
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let image: VmImage =
         serde_json::from_slice(&read_bounded(reader)?).map_err(|_| "invalid VM image")?;
-    if !matches!(image.vm_format_version, 1 | 2) || image.semantics_version != 1 {
+    if !matches!(image.vm_format_version, 1..=3) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

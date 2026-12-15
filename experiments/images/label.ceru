@@ -1,0 +1,13 @@
+fn label(ok: bool) -> string {
+    if ok { return "桜\0\r\n"; }
+    return "";
+}
+mut text: string = label(true);
+saved: = text;
+text = label(false);
+print(saved);
+print(byte_len(saved));
+print(saved[1]);
+print(text == "");
+print(saved != text);
+print("e\u{301}" == "\u{e9}");
