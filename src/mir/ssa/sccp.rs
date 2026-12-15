@@ -12,7 +12,15 @@ use analyze::Fact;
 pub const PASS: &str = "ssa-sccp-v1";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct Removed {
+    instruction: mir::InstructionId,
+    value: ValueId,
+    origin: Origin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Changes {
+    removed: Vec<Removed>,
     blocks: Vec<Option<BlockId>>,
     values: Vec<Option<ValueId>>,
     facts: Vec<Fact>,
@@ -50,6 +58,18 @@ impl Simplified {
 
 impl Changes {
     fn record(&self, f: &mir::Function) -> serde_json::Value {
+        let origin_record = |s: mir::SourceOrigin| {
+            json!({"node":s.node_id.0,"source":s.span.source_id().index(),
+                   "start":s.span.start(),"end":s.span.end()})
+        };
+        let removed: Vec<_> = self
+            .removed
+            .iter()
+            .map(|r| {
+                json!({"instruction":r.instruction.0,"value":r.value.0,
+                   "reason":"unused-scalar","origin":r.origin.source().map(origin_record)})
+            })
+            .collect();
         let mut constants = Vec::new();
         for (id, fact) in self.facts.iter().enumerate() {
             let text = match fact {
@@ -62,10 +82,10 @@ impl Changes {
         let mut decisions = Vec::new();
         for &(original, condition, taken) in &self.decisions {
             let t = &f.blocks[original.0].terminator;
-            let origin = t.if_condition.or_else(|| t.origin.source()).map(|s| {
-                json!({"node":s.node_id.0,"source":s.span.source_id().index(),
-                       "start":s.span.start(),"end":s.span.end()})
-            });
+            let origin = t
+                .if_condition
+                .or_else(|| t.origin.source())
+                .map(origin_record);
             decisions.push(json!({"original_block":original.0,"condition":condition.0,
                        "taken":taken,"instruction":t.id.0,"origin":origin}));
         }
@@ -78,7 +98,7 @@ impl Changes {
             "function": f.id.map(|i|i.0),
             "block_map": self.blocks.iter().map(|id|id.map(|v|v.0)).collect::<Vec<_>>(),
             "value_map": self.values.iter().map(|id|id.map(|v|v.0)).collect::<Vec<_>>(),
-            "constants": constants, "decisions": decisions, "replaced": replaced,
+            "constants": constants, "decisions": decisions, "replaced": replaced, "removed": removed,
         })
     }
 }
@@ -152,8 +172,10 @@ fn rewrite(f: &mut Function) -> Result<Changes, mir::Error> {
         }
         term.for_edges_mut(|e| e.target = blocks[e.target.0].expect("executable successor"));
     }
-    let values = live::remove_unused(f);
+    let mut removed = Vec::new();
+    let values = live::remove_unused(f, &mut removed);
     Ok(Changes {
+        removed,
         blocks,
         values,
         facts,

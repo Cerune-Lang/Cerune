@@ -1,0 +1,20 @@
+schema = 1
+
+[tests.flags]
+target = "packet-flags"
+args = ["check"]
+clock_samples_ns = "0,77"
+routes = ["hir", "mir", "ssa", "ssa-sccp-v1", "vm"]
+[tests.flags.expect]
+termination = "normal"
+stdout = "8\n77\n"
+
+[tests.missing-clock]
+target = "packet-flags"
+args = ["check"]
+clock_samples_ns = "0"
+routes = ["hir", "mir", "ssa", "ssa-sccp-v1", "vm"]
+[tests.missing-clock.expect]
+termination = "runtime-stop"
+stdout = "8\n"
+stop = { family = "runtime-v1", code = "clock-samples-exhausted", source = "packet_flags.ceru", line = 22, column = 23 }

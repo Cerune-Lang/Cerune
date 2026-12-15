@@ -1,9 +1,10 @@
 //! Liveness starts at observable operations and control decisions. An edge
 //! argument is needed only if the corresponding parameter is itself live.
+use super::Removed;
 use crate::mir::ssa::{Function, Operand::Value, TerminatorKind as T, ValueId};
-use crate::mir::{self, InstructionKind as I, Literal, Operation as O};
+use crate::mir::{self, InstructionKind as I, ssa::optimize::total_scalar};
 
-pub(super) fn remove_unused(f: &mut Function) -> Vec<Option<ValueId>> {
+pub(super) fn remove_unused(f: &mut Function, removed: &mut Vec<Removed>) -> Vec<Option<ValueId>> {
     let mut needed = vec![false; f.values.len()];
     let mut inputs = vec![Vec::new(); needed.len()];
     let mut roots = f.blocks[f.entry.0].arguments.clone();
@@ -22,10 +23,7 @@ pub(super) fn remove_unused(f: &mut Function) -> Vec<Option<ValueId>> {
                 value,
             } = &inst.kind
             {
-                if matches!(
-                    value,
-                    O::Literal(Literal::Boolean(_) | Literal::Integer(_)) | O::Copy(Value(_))
-                ) {
+                if total_scalar(value, &f.values, |_| true) {
                     inputs[dst.0].extend(reads);
                     continue;
                 }
@@ -64,7 +62,14 @@ pub(super) fn remove_unused(f: &mut Function) -> Vec<Option<ValueId>> {
             I::Assign {
                 destination: Value(dst),
                 ..
-            } => needed[dst.0],
+            } if !needed[dst.0] => {
+                removed.push(Removed {
+                    instruction: i.original_instruction,
+                    value: dst,
+                    origin: i.origin,
+                });
+                false
+            }
             _ => true,
         });
         b.terminator.kind.for_edges_mut(|edge| {

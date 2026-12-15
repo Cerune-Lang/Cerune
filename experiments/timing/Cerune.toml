@@ -1,0 +1,35 @@
+schema = 1
+
+[project]
+name = "timing"
+
+[sources]
+roots = ["."]
+
+[targets.measure]
+kind = "application"
+entry = "measure.ceru"
+
+[targets.array-stores]
+kind = "application"
+entry = "array_stores.ceru"
+
+[targets.copy-swaps]
+kind = "application"
+entry = "copy_swaps.ceru"
+
+[targets.packet-samples]
+kind = "application"
+entry = "packet_samples.ceru"
+
+[targets.packet-flags]
+kind = "application"
+entry = "packet_flags.ceru"
+
+[targets.scanline]
+kind = "application"
+entry = "scanline.ceru"
+
+[targets.pixels]
+kind = "library"
+entry = "pixels.ceru"
