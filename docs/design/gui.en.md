@@ -172,3 +172,27 @@ The host accepts a local JSON file with schema `cerune-settings-v1` and a values
 - `choice` marks the selected button. Windows fields support Left, Right, Home, End, Delete and Backspace at Unicode scalar positions. PageUp and PageDown scroll the view. Browser redraws preserve the selection and its direction. If the viewport changes during composition, the browser reports the latest size once before resuming timers. The [test](../../tools/gui/motion.test.mjs) selects the middle of “月🌙光” backwards and checks the sequence with observation on and off.
 - On Windows each window retains its own pending input and image. Composition pauses timers and suppresses Enter activation while committed text arrives through `WM_CHAR`. Losing focus discards an incomplete UTF-16 pair. A [two-window test](../../tools/gui/native/src/win.rs) verifies that closing one hidden window preserves the other window’s input. Candidate display and live IME composition still need hardware checks.
 - [Studio](../../examples/gallery/studio.ceru) previews and saves a theme. With observation off each snapshot entry retains the three fields frame, kind and target.
+
+## Moving a PNG on a transparent surface
+
+[cerune-sprite](../../tools/gui/native/src/bin/cerune-sprite.rs) uses images selected at launch.
+
+```text
+Host  ─── tick plus LF ───→ Program
+      ←── 1 24 0 plus LF ── Second image, 24 pixels right of the anchor
+```
+
+```sh
+cargo build --release --locked --manifest-path tools/gui/native/Cargo.toml --bin cerune-sprite
+cerune-sprite --replay events.txt last.png first.png second.png -- cerune project run demo --manifest Cerune.toml --allow-read . --route vm
+```
+
+Add the built command to PATH and prepare images and a project with a registered `demo`. Choose a trusted program after `--`. The first input is `start`, followed by one input per line of the file. For instance, write `tick`, `hold` and `release` on successive lines to advance a beat, press and release. End each reply with LF and `flush();`, then exit on EOF. Replay logs the input, image index and offsets to stdout and saves the final sprite as a new PNG.
+
+| Item | Details |
+| --- | --- |
+| Images | One to sixteen static RGBA8 PNGs, up to 4096 pixels per side and 4194304 pixels each. Average integer blocks to fit the longer side within 384 pixels and set alpha below 8 to zero. |
+| Reply | Zero-based image number and two offsets in ±2048, separated by spaces, up to 64 bytes including LF. The host waits three seconds. |
+| Replay | Up to 65536 bytes and 4096 lines. Other inputs include `cancel`, `tap` and `signal 0` through `signal 255`. |
+| Windows | Replace `--replay events.txt last.png` with `--window` to show a [transparent window](../../tools/gui/native/src/bin/sprite/windows.rs) above other windows. A tick arrives roughly every 33 ms. Left drag pauses ticks. Releasing in place sends `tap`. Right click closes. Placement stays in the primary work area. |
+| External input | Use `--window --signals` to accept one `signal N` per line from a dedicated pipe. The application assigns meanings to the numbers. |
