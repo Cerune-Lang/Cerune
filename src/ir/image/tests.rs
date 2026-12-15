@@ -3,6 +3,7 @@ use crate::ir_executor;
 mod branches;
 mod functions;
 mod machine;
+mod strings;
 
 const NEXT: &str = "fn next(value: i64) -> i64 { return value + 1; }\nprint(next(41));";
 const REASSIGN: &str = "mut value: i64 = 40;\nvalue = value + 2;\nprint(value);\n";
@@ -105,7 +106,7 @@ fn malformed_images_are_rejected_before_execution() {
     let (image, _) = compiled(OVERFLOW);
     let original = serde_json::to_value(&image).unwrap();
     for (field, invalid) in [
-        ("/format_version", json!(8)),
+        ("/format_version", json!(9)),
         ("/semantics_version", json!(2)),
         ("/entry", json!({"function": 0})),
         ("/call_depth_limit", json!(0)),

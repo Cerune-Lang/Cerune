@@ -34,7 +34,7 @@ struct SavedParameter {
     span: SourceRange,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SourceRange {
     file: u32,
@@ -159,10 +159,10 @@ impl Decoder<'_> {
         range: SourceRange,
         body: Vec<Node<Operation>>,
     ) -> Result<FunctionDefinition, &'static str> {
-        if signature.result.is_some_and(Scalar::extended) {
-            self.require_numbers()?;
+        if let Some(result) = signature.result {
+            self.require_type(result)?;
         }
-        if self.format_version < 6 && matches!(signature.result, None | Some(Scalar::F64)) {
+        if self.format_version < 6 && signature.result.is_none() {
             return Err("function requires format 6");
         }
         if signature.is_main() && (!signature.parameters.is_empty() || signature.result.is_some()) {

@@ -4,8 +4,8 @@ use super::{Body, MAX_NODES, Op, Procedure, Scalar, VmImage, validate_name};
 use std::collections::{HashSet, VecDeque};
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
-    if image.vm_format_version == 1 && image.needs_v2() {
-        return Err("numeric operation requires VM format 2");
+    if image.vm_format_version < image.required_version() {
+        return Err("operation requires a newer VM format");
     }
     let mut names = HashSet::new();
     if image.functions.len() > MAX_NODES {
@@ -98,6 +98,29 @@ fn body(
     let mut stores = HashSet::new();
     let mut branches = std::collections::HashMap::new();
     for (pc, i) in steps.iter().enumerate() {
+        // A source index lowers to a signed lookup followed by a checked u8 conversion.
+        // Both nodes have their own ID, but neither can be executed in isolation.
+        match i.op {
+            Op::ByteAt => {
+                let next = steps.get(pc + 1).ok_or("incomplete string index")?;
+                if !matches!(next.op, Op::StringIndex)
+                    || i.origin.as_ref().map(|o| &o.1) != next.origin.as_ref().map(|o| &o.1)
+                {
+                    return Err("invalid string index pair");
+                }
+            }
+            Op::StringIndex if pc == 0 || !matches!(steps[pc - 1].op, Op::ByteAt) => {
+                return Err("missing string lookup");
+            }
+            Op::Jump(to) | Op::JumpIfFalse(to)
+                if steps
+                    .get(to)
+                    .is_some_and(|s| matches!(s.op, Op::StringIndex)) =>
+            {
+                return Err("jump into string index");
+            }
+            _ => {}
+        }
         match &i.origin {
             Some((id, _)) => {
                 if *id >= MAX_NODES || matches!(i.op, Op::Halt) {
@@ -143,7 +166,7 @@ fn body(
             return Err("duplicate VM slot declaration");
         }
     }
-    if procedure.is_none() && !matches!(steps.last().map(|s| s.op), Some(Op::Halt)) {
+    if procedure.is_none() && !matches!(steps.last().map(|s| &s.op), Some(Op::Halt)) {
         return Err("missing VM halt");
     }
     let mut states = vec![None; steps.len()];
@@ -155,8 +178,29 @@ fn body(
     initial.edge(0, &mut states, &mut queue)?;
     while let Some(pc) = queue.pop_front() {
         let mut state = states[pc].clone().expect("enqueued state");
-        let op = steps[pc].op;
-        match op {
+        let op = &steps[pc].op;
+        match *op {
+            Op::String(_) => state.stack.push(Scalar::String),
+            Op::ByteLength => {
+                state.pop(Scalar::String)?;
+                state.stack.push(Scalar::I64);
+            }
+            Op::ByteAt => {
+                state.pop(Scalar::I64)?;
+                state.pop(Scalar::String)?;
+                state.stack.push(Scalar::I64);
+            }
+            Op::StringIndex => {
+                state.pop(Scalar::I64)?;
+                state
+                    .stack
+                    .push(Scalar::Integer(crate::types::IntegerType::U8));
+            }
+            Op::StringEqual | Op::StringNotEqual => {
+                state.pop(Scalar::String)?;
+                state.pop(Scalar::String)?;
+                state.stack.push(Scalar::Bool);
+            }
             Op::I64(_) => state.stack.push(Scalar::I64),
             Op::Integer(n) => state.stack.push(Scalar::Integer(n.checked_type()?)),
             Op::F32Bits(bits) => {
@@ -174,7 +218,7 @@ fn body(
                 state.stack.push(t);
             }
             Op::Less(t) => {
-                if t == Scalar::Bool {
+                if !t.is_number() {
                     return Err("invalid VM comparison type");
                 }
                 state.pop(t)?;
@@ -205,7 +249,7 @@ fn body(
                 }
             }
             Op::Add(ty) => {
-                if ty == Scalar::Bool {
+                if !ty.is_number() {
                     return Err("invalid VM addition type");
                 }
                 state.pop(ty)?;
