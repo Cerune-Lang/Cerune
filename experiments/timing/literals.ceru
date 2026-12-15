@@ -1,0 +1,13 @@
+fn read_size() -> i64 {
+    return byte_len("label") + 1;
+}
+
+fn main() -> void {
+    mut sum: i64 = 0;
+    mut i: i64 = 0;
+    while i < 20000 {
+        sum = sum + read_size();
+        i = i + 1;
+    }
+    print(sum);
+}

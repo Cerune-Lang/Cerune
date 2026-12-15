@@ -18,3 +18,11 @@ routes = ["hir", "mir", "ssa", "ssa-sccp-v1", "vm"]
 termination = "runtime-stop"
 stdout = "8\n"
 stop = { family = "runtime-v1", code = "clock-samples-exhausted", source = "packet_flags.ceru", line = 22, column = 23 }
+
+[tests.literals]
+target = "literals"
+args = []
+routes = ["hir", "mir", "ssa", "vm"]
+[tests.literals.expect]
+termination = "normal"
+stdout = "120000\n"

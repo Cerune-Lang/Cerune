@@ -631,7 +631,10 @@ fn operation<'a, R: Copy>(
         }
         O::Literal(v) => match v {
             mir::Literal::Boolean(v) => Value::Bool(*v),
-            mir::Literal::String(v) => Value::String(v.clone().into()),
+            mir::Literal::String(v) => {
+                let site = origin.source().map_or(0, |s| s.node_id.0);
+                Value::String(executor.state().strings.literal(site, v))
+            }
             mir::Literal::Integer(v) => {
                 let ir::Type::Integer(t) = ty else {
                     return Err(Fault::invalid("integer literal type"));

@@ -380,3 +380,37 @@ fn byte_length_preserves_ir_and_bytecode_origins_and_requires_native_targets() {
     assert!(cerune_lang::compile_to_llvm(source).is_err());
     assert!(cerune_lang::compile_to_qbe(source).is_err());
 }
+
+#[test]
+fn repeated_literals_share_no_dynamic_ownership_across_calls_or_tracing() {
+    use cerune_lang::{ir_executor, mir, mir_executor, ssa_executor};
+    let mut program = compile_to_ir(
+        r#"
+        fn get(f:bool)->string {
+            if f { return "海\0\r\n"; }
+            return "e\u{301}";
+        }
+        mut i:i64=0;
+        saved: = get(true);
+        while i < 3 { print(get(false)); i = i + 1; }
+        print(saved);
+        print(saved == get(true));
+        print(saved != get(false));
+        print(get(false) == "é");
+    "#,
+    )
+    .unwrap();
+    program.string_heap_limit = 0;
+    let m = mir::lower(&program).unwrap();
+    let s = mir::ssa::construct(&m).unwrap();
+    let b = bytecode::lower(&program).unwrap();
+    let expected = "e\u{301}\ne\u{301}\ne\u{301}\n海\0\r\n\ntrue\ntrue\nfalse\n";
+    assert_eq!(ir_executor::run(&program).unwrap(), expected);
+    assert_eq!(mir_executor::run(&m).unwrap(), expected);
+    assert_eq!(ssa_executor::run(&s).unwrap(), expected);
+    assert_eq!(vm::run(&b).unwrap(), expected);
+    let (reference, trace) = ir_executor::run_with_trace(&program, 64);
+    assert_eq!(reference.unwrap(), expected);
+    assert!(!trace.events().is_empty());
+    assert!(trace.incomplete().is_none());
+}

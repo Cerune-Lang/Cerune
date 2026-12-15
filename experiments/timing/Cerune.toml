@@ -33,3 +33,7 @@ entry = "scanline.ceru"
 [targets.pixels]
 kind = "library"
 entry = "pixels.ceru"
+
+[targets.literals]
+kind = "application"
+entry = "literals.ceru"

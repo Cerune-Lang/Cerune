@@ -44,7 +44,13 @@ impl StringValue {
         self.bytes.borrow().clone()
     }
 }
+// Keep a bounded set of short immutable literals for one run. These entries
+// never own a dynamic allocation or outlive the execution through a global pool.
+const LITERAL_SLOTS: usize = 32;
+const MAX_LITERAL_BYTES: usize = 4096;
+
 pub(crate) struct StringHeap {
+    literals: Vec<Option<StringValue>>,
     limit: u64,
     live: u64,
     next: u64,
@@ -59,6 +65,7 @@ impl StringHeap {
             live: 0,
             next: 0,
             allocations: HashMap::new(),
+            literals: Vec::new(),
             #[cfg(test)]
             fail_next_allocation: false,
         }
@@ -74,6 +81,28 @@ impl StringHeap {
     pub(crate) fn assert_empty(&self) {
         assert_eq!(self.live, 0);
         assert!(self.allocations.is_empty());
+    }
+    pub(crate) fn literal(&mut self, site: usize, text: &str) -> StringValue {
+        if text.len() > MAX_LITERAL_BYTES {
+            return text.to_owned().into();
+        }
+        if self.literals.is_empty() {
+            if self.literals.try_reserve_exact(LITERAL_SLOTS).is_err() {
+                return text.to_owned().into();
+            }
+            self.literals.resize_with(LITERAL_SLOTS, || None);
+        }
+        // A site selects only a candidate. Check the bytes even for an identical
+        // node ID: generated instructions can share an origin.
+        let slot = &mut self.literals[site % LITERAL_SLOTS];
+        if let Some(value) = slot
+            && &*value.borrow_text() == text
+        {
+            return value.clone();
+        }
+        let value = StringValue::from(text.to_owned());
+        *slot = Some(value.clone());
+        value
     }
     pub(crate) fn concat(
         &mut self,
@@ -214,6 +243,57 @@ fn allocation_size(left: usize, right: usize) -> HeapResult<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn literal_reuse_never_charges_or_releases_dynamic_bytes() {
+        let mut heap = StringHeap::new(0);
+        let a = heap.literal(3, "桜\0\r\n");
+        let b = heap.literal(3, "桜\0\r\n");
+        assert!(Rc::ptr_eq(&a.bytes, &b.bytes));
+        assert_eq!(heap.concat(&a, &b), Err(HeapError::AllocationLimitExceeded));
+        for retain in [true, false] {
+            heap.manage(&b, retain).unwrap();
+        }
+        heap.assert_empty();
+        let mut other = StringHeap::new(0);
+        assert!(!Rc::ptr_eq(&a.bytes, &other.literal(3, "桜\0\r\n").bytes));
+        drop(heap);
+        assert_eq!(a.text(), "桜\0\r\n");
+    }
+
+    #[test]
+    fn cache_collision_or_replacement_preserves_existing_values() {
+        let mut heap = StringHeap::new(4);
+        let a = heap.literal(1, "a\0x");
+        let b = heap.literal(1, "a\0y");
+        let c = heap.literal(1 + LITERAL_SLOTS, "a\0z");
+        assert_eq!(
+            (a.text(), b.text(), c.text()),
+            ("a\0x".into(), "a\0y".into(), "a\0z".into())
+        );
+        let empty = heap.literal(1, "");
+        let dynamic = heap.concat(&a, &empty).unwrap();
+        assert!(!Rc::ptr_eq(&dynamic.bytes, &a.bytes));
+        assert_eq!(heap.available(), 1);
+        heap.manage(&dynamic, false).unwrap();
+        assert_eq!(a.text(), "a\0x");
+        heap.assert_empty();
+    }
+
+    #[test]
+    fn large_literals_bypass_the_table_and_leave_no_retained_copy() {
+        let mut heap = StringHeap::new(0);
+        let s = "a".repeat(MAX_LITERAL_BYTES);
+        let large = format!("{s}b");
+        let original = heap.literal(7, &large);
+        assert!(heap.literals.is_empty());
+        let a = heap.literal(7, &s);
+        let b = heap.literal(7, &large);
+        assert!(!Rc::ptr_eq(&b.bytes, &original.bytes));
+        assert!(Rc::ptr_eq(&heap.literal(7, &s).bytes, &a.bytes));
+        assert_eq!(heap.literals.len(), LITERAL_SLOTS);
+    }
+
     #[test]
     fn utf8_reuses_the_transfer_buffer_and_preserves_byte_accounting() {
         let input = "海\0\r\ne\u{301}";

@@ -94,3 +94,35 @@ Windows x64、Ryzen 9 5950X、`cargo build --locked --release --bin cerune`。�
 | VM | 1990.06 | 1358.76 | 1290.71 | 1285.34 |
 
 MIR・SSA・VM の書換え例は約 31〜33% 短縮しました。Waves は全 50 回で [同じ 97,405 バイト](../../docs/design/waves-measurements.ja.md) を出力しました。Waves では動的配列への書込みや数値の整形も行います。今回の測定からは、画面全体でも同じ割合で短縮できるとは言えません。
+
+## 関数が同じ文字列を繰り返し読むとき
+
+[文字列の例](literals.ceru) は `byte_len("label") + 1` を返す関数を2万回呼びます。`cerune project run literals --manifest Cerune.toml --allow-read .` をこのディレクトリで実行すると、合計は120000です。
+
+[計測用プログラム](literals.rs) はラベルを指定バイト数の ASCII に置き換え、合計を毎回確かめます。次のコマンドはリポジトリのルートで実行します。`vm` を `hir`、`mir`、`ssa` に、32 を 0、4096、4097 に替えて比べられます。
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern','cerune_lang=target/release/libcerune_lang.rlib','-L','dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/literals.rs -o target/literal-time.exe
+rustc --edition 2024 -O @lib --cfg count_allocs experiments/timing/literals.rs -o target/literal-count.exe
+./target/literal-time.exe vm 32
+./target/literal-count.exe vm 32
+```
+
+時間の出力は経路、文字列のバイト数、実行時間（ns）です。確保を数える実行ファイルは、経路、文字列のバイト数、確保要求の回数、要求サイズの合計（バイト）を出します。再確保は新しいサイズを加算します。各測定には関数呼出しや出力の準備も含みます。
+
+### Windows x64 での測定例
+
+Rust 1.98.0、32バイトの文字列。左が [変更前](https://github.com/Cerune-Lang/Cerune/commit/ac1dee1cb8dda93bd6dd9edf6fe6af01ef08b208)、右が[短いリテラルを再利用する実装](../../src/runtime/string_heap.rs)です。コンパイルと各経路の準備を終えた後、3回の準備運転と10回の測定を行いました。時間は実行順を逆にした回も含む20回の中央値です。
+
+| 経路 | 1実行の確保要求（回） | 実行時間（ms） | プロセスのピーク常駐量（KiB） |
+| --- | ---: | ---: | ---: |
+| HIR | 100,009 → 60,012 | 36.546 → 35.102 | 6,404 → 6,336 |
+| MIR | 60,097 → 20,100 | 19.691 → 17.492 | 6,396 → 6,340 |
+| SSA | 100,315 → 60,318 | 25.632 → 23.976 | 6,428 → 6,384 |
+| VM | 60,008 → 20,011 | 11.749 → 10.274 | 6,896 → 6,844 |
+
+VM では4,096バイトの文字列で要求サイズの合計が86,721,497から3,846,409バイトになりました。4,097バイトは再利用対象から外れ、どちらも86,741,497バイトでした。ピーク常駐量にはコンパイルや各経路の準備も入ります。時間計測中の各プロセスから10 msごとに `PeakWorkingSet64` を読み、最大値を示しました。常駐量は測定ごとにばらつきがあり、この差から削減の効果を判断するには追加の計測が必要です。
+
+再利用する候補は1実行で32枠、1枠最大4,096バイトです。命令の出自を使って候補を選び、内容の全バイトが一致したときだけ共有します。同じ枠を使う別の文字列が来ても、すでに変数が持つ値は残ります。実行中に `concat` で確保した文字列は従来どおり最後の所有者が手放すと解放されます。

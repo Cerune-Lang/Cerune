@@ -780,7 +780,7 @@ impl Executor<'_, '_> {
                 Value::Bool(self.arrays.release_owner(&storage).map_err(array_error)?)
             }
             E::Boolean(v) => Value::Bool(*v),
-            E::String(v) => Value::String(v.clone().into()),
+            E::String(v) => Value::String(self.heap.literal(e.id.0, v)),
             E::Integer(v) => {
                 let ir::Type::Integer(t) = e.ty else {
                     return Err(Fault::invalid("integer literal type"));
