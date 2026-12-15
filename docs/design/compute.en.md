@@ -53,11 +53,34 @@ Difference  0    32  -114   127    │ -255
 - `compare-simd` evaluates the original SSA one position at a time and checks every position against SIMD. With a pass selected, it also checks scalar execution of the transformed SSA before running those instructions on SIMD.
 - In `contrast-run/compute.json`, expect 5 for `comparison.exact`, 2 for `simd.groups` and 1 for `simd.tail`. The original SSA takes `cpu_ns`, SIMD takes `simd_ns` and comparison takes `compare_ns`.
 
-Use a single block with `i32`, `u32` and `bool` values. Supported operations include literals, copies, addition, subtraction, negation, comparisons, bitwise operations and logical negation. Other instructions and builds without x86-64 SSE2 return a diagnostic.
+Use a single block with `i32`, `u32` and `bool` values. Supported operations include literals, copies, addition, subtraction, multiplication, `wrapping_add`, `wrapping_sub`, `wrapping_mul`, negation, comparisons, bitwise operations and logical negation. Other instructions and builds without x86-64 SSE2 return a diagnostic.
 
 Each position retains its first overflowing instruction. If position 1 fails at an addition and position 0 fails at the next subtraction, the host reports the subtraction at position 0. The comparison checks the failure reason, original instruction, NodeId, source ID and byte range.
 
 On Windows x64 with a Ryzen 9 5950X and Rust 1.98.0 in release mode, we tested 65,539 pairs using `(71*i+11)%256` for pixel `i` and `(43*i+59)%256` for its average. After three warmups the median of ten runs was 645.50 ns/pixel for original SSA and 27.10 ns/pixel for SIMD. Alternating the two commands without observation, from launch through JSON output capture, gave 83.64 ms and 41.79 ms. SIMD also reuses temporary storage and avoids preparing a fresh function call for each pixel.
+
+## Square pixel differences and check multiplication overflow
+
+[squared_difference](../../examples/compute/cells.ceru) subtracts the corresponding pixels in two images and squares each difference. The same five pairs produce `[0,1024,12996,16129,65025]`.
+
+```sh
+cerune compute examples/compute/cells.ceru --function squared_difference --input examples/compute/contrast.json --backend compare-simd --observe squares
+```
+
+```text
+Position         0     1     2     3   │     4
+Difference       0    32  -114   127   │  -255
+Square           0  1024 12996 16129   │ 65025
+                 └─ First four ────┘     Tail
+```
+
+A difference of 46,340 squares exactly in `i32`. For 46,341 the product triggers `integer-overflow`. If the subtraction already overflowed, the report points to the subtraction.
+
+SSE2 forms 64-bit products for even and odd positions and restores the four positions in input order. For `u32`, the upper word must be zero. For `i32`, the sign-corrected upper word must match the sign extension of the lower word. [`wrapping_mul`](../reference/language.en.md) takes the low 32 bits. [Tests](../../tests/compute/simd.rs) put an overflowing pair at each position, including groups ending with one to three pixels.
+
+We repeated the squared-difference test twice on the same 65,539 pairs. In each round, three warmups preceded ten measurements. Median times per pixel from `compare-simd` were 932.45 and 963.92 ns for original SSA and 37.82 and 33.92 ns for SIMD. Each output matched the independently calculated square.
+
+From process launch through JSON output capture, medians were 146.92 and 211.80 ms for [the previous build](https://github.com/Cerune-Lang/Cerune/tree/80eb6e72293abc05fcb2d78f4d3701c428c7e07e) with `cpu` and 86.94 and 133.09 ms for this build with `simd`. We alternated launch order and omitted observation files. The previous SIMD implementation rejected this function at the multiplication.
 
 ## CPU and GPU operations
 

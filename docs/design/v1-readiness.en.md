@@ -64,6 +64,7 @@ Required covers behavior proposed for a compatibility promise. Targets need evid
 | [Integer and boolean copy elimination](ssa-copy-elimination.en.md) | — | — | ✓ | — | — | — | — | — | ✓ | Select `--ssa --pass ssa-copy-elim-v1` for SSA, Native and [compute](compute.en.md). |
 | [Conditional constant propagation and branch simplification](ssa-sccp.en.md) | — | — | ✓ | — | — | — | — | — | ✓ | `--ssa --pass ssa-sccp-v1`. [Tests](../../tests/ssa_cli/sccp.rs). |
 | [Loop-invariant code motion](ssa-licm.en.md) | — | — | ✓ | — | — | — | — | — | ✓ | `--ssa --pass ssa-licm-v1`. [Tests](../../tests/ssa_cli/licm.rs). |
+| [Four integer positions at a time](compute.en.md) | — | — | ✓ | — | — | — | — | — | — | `compute --backend compare-simd` on x86-64 SSE2. Compare checked and wrapping addition, subtraction and multiplication of `i32` or `u32` in a single block. [First failures and tails](../../tests/compute/simd.rs). |
 | [Register reuse](native-encoder.en.md) | — | — | — | — | — | — | — | — | ✓ | Select `--reuse-registers` on `emit-asm` or `emit-obj`. Compare original instructions with removed loads using `observe`. |
 | [Depth-limit records](observability.en.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | [Compare limits of one and three](../../tests/execution_output_cli/trace.rs). The stop records `call` and `depth-limit` at the rejected call site. |
 

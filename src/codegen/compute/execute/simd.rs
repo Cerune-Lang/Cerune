@@ -8,7 +8,7 @@ use crate::{
         InstructionKind, Literal, Operation,
         ssa::{Operand::Value, TerminatorKind},
     },
-    types::IntegerType as Int,
+    types::{IntegerType as Int, WrappingOp},
 };
 use std::arch::x86_64::*;
 
@@ -64,12 +64,50 @@ fn checked(
         (false, false) => greater(a, result, false),
         (false, true) => greater(b, a, false),
     };
+    mark_overflow(overflow, site, errors);
+    result
+}
+
+// PMULUDQ multiplies lanes 0 and 2 as unsigned words. Shift lanes 1 and 3
+// into those positions for the second multiply, then transpose the two pairs
+// of 64-bit products back into low and high words in original lane order.
+#[target_feature(enable = "sse2")]
+fn product_words(a: V, b: V) -> (V, V) {
+    let even = _mm_mul_epu32(a, b);
+    let odd = _mm_mul_epu32(_mm_srli_epi64::<32>(a), _mm_srli_epi64::<32>(b));
+    let first = _mm_unpacklo_epi32(even, odd);
+    let last = _mm_unpackhi_epi32(even, odd);
+    (
+        _mm_unpacklo_epi64(first, last),
+        _mm_unpackhi_epi64(first, last),
+    )
+}
+
+#[target_feature(enable = "sse2")]
+fn multiply(a: V, b: V, signed: bool, site: Site, errors: &mut [Option<Site>; LANES]) -> V {
+    let (low, mut high) = product_words(a, b);
+    let expected = if signed {
+        // Each negative operand represents its unsigned word minus 2^32.
+        // This subtracts the other operand from the high word. The cross
+        // term for two negative operands vanishes modulo 2^64.
+        high = _mm_sub_epi32(high, _mm_and_si128(_mm_srai_epi32::<31>(a), b));
+        high = _mm_sub_epi32(high, _mm_and_si128(_mm_srai_epi32::<31>(b), a));
+        _mm_srai_epi32::<31>(low)
+    } else {
+        _mm_setzero_si128()
+    };
+    let overflow = _mm_xor_si128(_mm_cmpeq_epi32(high, expected), _mm_set1_epi32(-1));
+    mark_overflow(overflow, site, errors);
+    low
+}
+
+#[target_feature(enable = "sse2")]
+fn mark_overflow(overflow: V, site: Site, errors: &mut [Option<Site>; LANES]) {
     let mut mask = _mm_movemask_ps(_mm_castsi128_ps(overflow)) as u32;
     while mask != 0 {
         errors[mask.trailing_zeros() as usize].get_or_insert(site);
         mask &= mask - 1;
     }
-    result
 }
 
 #[target_feature(enable = "sse2")]
@@ -124,6 +162,10 @@ fn eval(
             // produce a mask with every bit set for a true lane.
             match op {
                 B::Add | B::Subtract => checked(a, b, signed, op == B::Subtract, site()?, errors),
+                B::Multiply => multiply(a, b, signed, site()?, errors),
+                B::Wrapping(WrappingOp::Add) => _mm_add_epi32(a, b),
+                B::Wrapping(WrappingOp::Subtract) => _mm_sub_epi32(a, b),
+                B::Wrapping(WrappingOp::Multiply) => product_words(a, b).0,
                 B::BitAnd => _mm_and_si128(a, b),
                 B::BitOr => _mm_or_si128(a, b),
                 B::BitXor => _mm_xor_si128(a, b),

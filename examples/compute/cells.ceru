@@ -22,6 +22,12 @@ fn contrast(pixel: i32, average: i32) -> i32 {
     return pixel - average;
 }
 
+// One term of the sum of squared differences between two images.
+fn squared_difference(pixel: i32, reference: i32) -> i32 {
+    difference: i32 = pixel - reference;
+    return difference * difference;
+}
+
 print(channel(240, 80));
 print(exposure(3, true));
 print(heat(0.0, 16.0, 0.0));

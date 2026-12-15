@@ -134,6 +134,8 @@ mod sse2 {
             for (ret, body) in [
                 (ty, "a+b"),
                 (ty, "a-b"),
+                (ty, "a*b"),
+                (ty, "wrapping_mul(a,b)"),
                 (ty, "(~a & b) | (a ^ b)"),
                 ("bool", "a<b"),
                 ("bool", "a>b"),
@@ -150,7 +152,7 @@ mod sse2 {
                     "{ty} {body} {:?}",
                     result.output
                 );
-                if matches!(body, "a+b" | "a-b") {
+                if matches!(body, "a+b" | "a-b" | "a*b") {
                     assert!(result.output.unwrap_err().contains("integer-overflow"));
                 } else {
                     assert_eq!(result.output.unwrap().len(), 25);
@@ -160,9 +162,160 @@ mod sse2 {
     }
 
     #[test]
+    fn pixel_example_matches_with_and_without_transforms() {
+        let p = program(include_str!("../../examples/compute/cells.ceru"));
+        let cols: Vec<Vec<Value>> =
+            serde_json::from_str(include_str!("../../examples/compute/contrast.json")).unwrap();
+        for pass in [
+            None,
+            Some(ssa::Pass::CopyElim),
+            Some(ssa::Pass::ConstFold),
+            Some(ssa::Pass::Sccp),
+        ] {
+            let k = Kernel::compile_with_pass(&p, "squared_difference", pass).unwrap();
+            let result = k.run(&cols, &opts(Backend::CompareSimd));
+            assert_eq!(
+                json!(result.output.unwrap()),
+                json!([0, 1024, 12996, 16129, 65025])
+            );
+            assert_eq!(result.report["comparison"]["exact"], 5);
+        }
+    }
+
+    #[test]
+    fn products_preserve_signed_high_words_and_first_fault_in_every_lane() {
+        for (ty, cases) in [
+            (
+                "i32",
+                [
+                    (i32::MIN as i64, 1, false),
+                    (-1, i32::MIN as i64, true),
+                    (-46340, -46340, false),
+                    (46341, 46341, true),
+                    (-65536, 32768, false),
+                    (-65536, 32769, true),
+                    (0, i32::MIN as i64, false),
+                    (i32::MIN as i64, i32::MIN as i64, true),
+                ],
+            ),
+            (
+                "u32",
+                [
+                    (65535, 65537, false),
+                    (65536, 65536, true),
+                    (1, u32::MAX as i64, false),
+                    (u32::MAX as i64, 2, true),
+                    (32768, 65536, false),
+                    (65536, 65537, true),
+                    (u32::MAX as i64, 0, false),
+                    (u32::MAX as i64, u32::MAX as i64, true),
+                ],
+            ),
+        ] {
+            let src = format!("fn f(x:{ty}, y:{ty})->{ty} {{ return x*y; }}");
+            let p = program(&src);
+            let k = Kernel::compile(&p, "f", false).unwrap();
+            for (a, b, overflow) in cases {
+                // Place a single product after zero or more entire groups. A
+                // partially occupied last group must never lose its last error.
+                for index in 0..8 {
+                    let mut cols = [vec![json!(2); index], vec![json!(3); index]];
+                    cols[0].push(json!(a));
+                    cols[1].push(json!(b));
+                    let run = k.run(&cols, &opts(Backend::CompareSimd));
+                    assert_eq!(run.report["comparison"]["exact"], index + 1);
+                    assert_eq!(run.report["failures_total"], usize::from(overflow));
+                    if overflow {
+                        assert!(run.output.unwrap_err().contains("integer-overflow"));
+                        assert_eq!(run.report["stop"]["lane"], index);
+                        assert_eq!(
+                            run.report["stop"]["fault"]["origin"]["start"],
+                            src.find("x*y").unwrap()
+                        );
+                    } else {
+                        let mut expected = vec![json!(6); index];
+                        expected.push(json!(a * b));
+                        assert_eq!(run.output.unwrap(), expected);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn checked_and_wrapping_steps_keep_the_fault_of_the_first_checked_operation() {
+        let src = "fn f(x:i32,y:i32)->i32 { a:i32=x+1; b:i32=a*y; return wrapping_add(b,b); }";
+        let p = program(src);
+        let k = Kernel::compile(&p, "f", false).unwrap();
+        let cols = [
+            vec![
+                json!(46340),
+                json!(i32::MAX),
+                json!(i32::MAX - 1),
+                json!(-2),
+                json!(1),
+            ],
+            vec![
+                json!(46341),
+                json!(-1),
+                json!(1),
+                json!(i32::MIN),
+                json!(i32::MAX),
+            ],
+        ];
+        for backend in [Backend::Cpu, Backend::Simd, Backend::CompareSimd] {
+            let run = k.run(&cols, &opts(backend));
+            assert!(run.output.unwrap_err().contains("integer-overflow"));
+            assert_eq!(run.report["failures_total"], 4);
+            assert_eq!(run.report["stop"]["lane"], 0);
+            assert_eq!(
+                run.report["stop"]["fault"]["origin"]["start"],
+                src.find("a*y").unwrap()
+            );
+            if matches!(backend, Backend::CompareSimd) {
+                assert_eq!(run.report["comparison"]["exact"], 5);
+            }
+        }
+    }
+
+    #[test]
+    fn wrapping_products_match_independent_low_words() {
+        for ty in ["i32", "u32"] {
+            let p = program(&format!(
+                "fn f(a:{ty},b:{ty})->{ty} {{ return wrapping_sub(wrapping_add(wrapping_mul(a,b),7{ty}),b); }}"
+            ));
+            let k = Kernel::compile(&p, "f", false).unwrap();
+            let word = |v: u32| {
+                if ty == "i32" {
+                    json!(v as i32)
+                } else {
+                    json!(v)
+                }
+            };
+            let mut cols = [vec![], vec![]];
+            let mut expected = vec![];
+            let mut seed = 0x32ef_581a_u32;
+            let mut next = || {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                seed
+            };
+            for _ in 0..1027 {
+                let (a, b) = (next(), next());
+                cols[0].push(word(a));
+                cols[1].push(word(b));
+                let wide = i128::from(a) * i128::from(b) + 7 - i128::from(b);
+                expected.push(word(wide as u32));
+            }
+            let run = k.run(&cols, &opts(Backend::CompareSimd));
+            assert_eq!(run.output.unwrap(), expected);
+            assert_eq!(run.report["comparison"]["exact"], 1027);
+        }
+    }
+
+    #[test]
     fn empty_columns_still_report_unsupported_operations() {
         for src in [
-            "fn f(x:i32)->i32{return x*2;}",
+            "fn f(x:i32)->i32{return x/2;}",
             "fn f(x:i32)->i32{if x>0{return x;} return 0;}",
             "fn f(x:f32)->f32{return x;}",
         ] {
