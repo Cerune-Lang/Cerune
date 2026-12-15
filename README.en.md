@@ -252,7 +252,7 @@ Windows linking requires an MSVC toolchain and Windows SDK. Linux linking needs 
 
 ## About This Project
 
-Cerune is an experimental personal project for learning about and exploring programming languages and compilers. Some images used in this repository may have been created with the assistance of generative AI.
+Cerune is an experimental personal project for learning about and exploring programming languages and compilers.
 
 ### Related Repositories
 
@@ -262,9 +262,9 @@ Please read the [Code of Conduct](translations/CODE_OF_CONDUCT.en.md) when parti
 
 ## License
 
-Cerune is dual-licensed under either of:
+You can use the Cerune software under either license.
 
 - [MIT License](LICENSE-MIT)
 - [Apache License 2.0](LICENSE-APACHE)
 
-at your option.
+Hokutaka drew the original illustration of the girl in *One Star* and its thumbnail. Generative AI assisted in creating the character artwork. Original illustration © Hokutaka. The claim covers the original illustration and human contributions to the extent protected by applicable law. It makes no blanket claim over the generated images as a whole.
