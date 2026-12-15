@@ -68,6 +68,7 @@ cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-confi
 cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune --version
+cerune digest (--stdin | --compiler)
 ```
 
 最初の `--` に続く値はプログラムの引数です。ファイル操作には `--file-root`、[SQLite](../design/sqlite.ja.md) には `--db-config`、[TCP](../design/tcp-client.ja.md) には `--tcp-config` を指定します。SQLite の実行には `sqlite` 機能を有効にした Cerune が必要です。
@@ -164,6 +165,18 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 ## 保存した計算を実行する
 
 [1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は単一ファイルで整数・浮動小数点数・真偽値を使う[小さな計算](../design/owned-routes.ja.md)です。
+
+## 標準入力からソースを実行する
+
+```sh
+cerune digest --compiler
+cerune digest --stdin < example.ceru
+cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
+```
+
+上から順に、起動したコンパイラのファイル、標準入力の全バイトの SHA-256 を表示し、最後にソースを実行します。上の例は POSIX シェル用です。Windows でもバイトをそのまま渡すパイプまたはファイルを使います。同じ内容を確かめるには、検査用に読み込んだバイト列を保持し、そのコピーを各回に渡してください。
+
+`run`・`run-ir`・`run-mir`（`--ssa` を含む）・`run-vm` で入力ファイル名を `--source-stdin` に置き換えます。コンパイラは EOF まで最大 1 MiB の UTF-8 を受け取り、メモリ上で解決します。import 先は同梱の標準モジュールに限り、実行中の行入力は最初から EOF です。ファイル・子プロセス・DB・TCP・FFI の接続指定は起動時に拒否します。実行者が指定した観測ファイルや診断は扱うソースに応じて保管してください。
 
 ## Native release
 

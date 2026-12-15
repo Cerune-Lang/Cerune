@@ -68,6 +68,7 @@ cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-confi
 cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune --version
+cerune digest (--stdin | --compiler)
 ```
 
 Arguments after the first `--` go to the program. Use `--file-root` for files, `--db-config` for [SQLite](../design/sqlite.en.md) and `--tcp-config` for [TCP](../design/tcp-client.en.md). SQLite requires Cerune built with the `sqlite` feature.
@@ -164,6 +165,18 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 ## Run a saved program
 
 Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small, single-file calculations](../design/owned-routes.en.md) using integers, floating-point numbers and Booleans.
+
+## Run source from standard input
+
+```sh
+cerune digest --compiler
+cerune digest --stdin < example.ceru
+cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
+```
+
+The first two commands print SHA-256 for the compiler file and every byte of stdin. The third runs the source. These examples use a POSIX shell. On Windows use a pipe or file that preserves the bytes. For comparisons, retain the reviewed bytes and send a copy to each invocation.
+
+Replace the filename with `--source-stdin` in `run`, `run-ir`, `run-mir` (including `--ssa`) or `run-vm`. The compiler reads through EOF, accepts up to 1 MiB of UTF-8 and resolves only bundled standard modules in memory. Line input starts at EOF. File, subprocess, database, TCP and FFI connection options are rejected at startup. Protect operator-selected trace files and diagnostics according to the sensitivity of the input.
 
 ## Native release
 

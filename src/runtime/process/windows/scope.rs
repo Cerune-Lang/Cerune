@@ -224,11 +224,16 @@ impl Scope {
         cwd: &Path,
         env: &[u16],
         stdio: [OwnedHandle; 3],
+        memory_bytes: Option<std::num::NonZeroUsize>,
     ) -> io::Result<Self> {
         let [input_child, output_child, error_child] = stdio;
         let job = owned(unsafe { CreateJobObjectW(ptr::null_mut(), ptr::null()) })?;
         let mut limits: ExtendedLimits = unsafe { zeroed() };
         limits.basic.flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if let Some(bytes) = memory_bytes {
+            limits.basic.flags |= 0x200; // JOB_OBJECT_LIMIT_JOB_MEMORY
+            limits.job_memory = bytes.get();
+        }
         check(unsafe {
             SetInformationJobObject(
                 job.as_raw_handle(),

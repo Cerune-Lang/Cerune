@@ -47,9 +47,14 @@
 | `limits.argument_bytes` | 対象名と全引数のUTF-8合計バイト上限。0〜16384。WindowsのUTF-16表現上限等は別途OS接続が検査 |
 | `limits.stdin_bytes` | 1要求の入力バイト上限 |
 | `limits.output_bytes` | 1要求で指定するstdout/stderr上限の合計上限 |
+| `limits.memory_bytes` | 任意。正の整数で、実行環境の `usize` 最大値未満。指定すると Windows では Job 全体のコミット量、Linux では子とその子孫の各プロセスの仮想アドレス空間を制限する。 |
 | `limits.timeout_ms` | 要求が指定できる実行時間の上限。正のu64ミリ秒 |
 | `limits.cleanup_timeout_ms` | 1操作の後始末の時間上限。正のu64ミリ秒 |
 | `transfer_bytes` | 両出力の予約領域と3個の4096バイト転送bufferの合計上限。言語の配列領域上限とは別 |
+
+例えば 512 MiB なら `limits` に `"memory_bytes": 536870912` を追加します。省略すると従来の OS 設定を使います。Linux では同じ版の supervisor を指定してください。監督プロセスは子を実行する前にアドレス空間の上限が効くかを試し、コアダンプの上限を 0 にします。検査に失敗した環境（確認した WSL 1 など）では起動前に止めます。古い supervisor は追加の設定を拒否します。WSL 2 と Linux での試験にはこの設定を利用できます。
+
+メモリ不足を観測した場合は、起動の失敗、実行中の終了値やシグナル、出力、回収結果を確認します。OS によっては終了理由を特定できないため、終了値だけでメモリ不足とは判定できません。
 
 件数・バイト数はホストの`usize`以内です。0の容量も明示可能で、受理できない要求は起動前の失敗値になります。数値の既定値や黙った切詰めは設けません。OS固有のパス・環境・登録総量の上限は[Windows](subprocess-windows.ja.md)・[Linux](subprocess-linux.ja.md)を参照してください。
 

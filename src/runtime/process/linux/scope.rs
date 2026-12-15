@@ -27,6 +27,51 @@ pub fn init() -> io::Result<()> {
     }
     Ok(())
 }
+// Runs in the forked child. Only use syscall wrappers and stack storage here.
+// On WSL 1 setrlimit and getrlimit can agree even when allocation is unrestricted.
+fn limit_memory(bytes: std::num::NonZeroUsize) -> io::Result<()> {
+    let zero = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    let mut prior = zero;
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_AS, &mut prior) != 0
+            || libc::setrlimit(libc::RLIMIT_CORE, &zero) != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let cap = prior.rlim_max.min(bytes.get() as libc::rlim_t);
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: cap,
+        };
+        if libc::setrlimit(libc::RLIMIT_AS, &limit) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // A zero soft limit must prevent even an inaccessible one-page mapping.
+        let page = libc::mmap(
+            std::ptr::null_mut(),
+            1,
+            libc::PROT_NONE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+            -1,
+            0,
+        );
+        if page != libc::MAP_FAILED {
+            libc::munmap(page, 1);
+            return Err(io::Error::from_raw_os_error(libc::ENOTSUP));
+        }
+        if io::Error::last_os_error().raw_os_error() != Some(libc::ENOMEM) {
+            return Err(io::Error::from_raw_os_error(libc::ENOTSUP));
+        }
+        limit.rlim_cur = prior.rlim_cur.min(cap);
+        if libc::setrlimit(libc::RLIMIT_AS, &limit) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
 pub struct Scope {
     child: Child,
     signalled: bool,
@@ -39,11 +84,18 @@ impl Scope {
         args: &[String],
         cwd: &Path,
         env: &[(String, String)],
+        memory: Option<std::num::NonZeroUsize>,
     ) -> io::Result<(Self, Pipes)> {
         let mut command = Command::new(exe);
         // 対象へ制御fdや他の監督fdを渡しません。全fdをCLOEXECにするだけでexec通知fdは閉じません。
         unsafe {
-            command.pre_exec(|| super::inherit::prepare(-1, false));
+            command.pre_exec(move || {
+                super::inherit::prepare(-1, false)?;
+                if let Some(bytes) = memory {
+                    limit_memory(bytes)?;
+                }
+                Ok(())
+            });
         }
         let mut child = command
             .args(args)

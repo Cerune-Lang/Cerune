@@ -89,6 +89,7 @@ struct Active {
 }
 pub struct Linux {
     supervisor: PathBuf,
+    pub(super) memory_bytes: Option<std::num::NonZeroUsize>,
     targets: Vec<Target>,
     epoch: Instant,
     active: Option<Box<Active>>,
@@ -113,6 +114,7 @@ impl Linux {
         Ok(Self {
             supervisor,
             targets,
+            memory_bytes: None,
             epoch: Instant::now(),
             active: Some(Box::default()),
             events: Vec::new(),
@@ -387,7 +389,7 @@ impl Backend for Linux {
         let Some(target) = self.targets.iter().find(|t| t.name == r.target) else {
             return Launch::NotStarted(StartError::Unregistered);
         };
-        let body = match configuration::encode(target, r.arguments) {
+        let body = match configuration::encode(target, r.arguments, self.memory_bytes) {
             Ok(b) => b,
             Err(_) => return Launch::NotStarted(StartError::Resources),
         };

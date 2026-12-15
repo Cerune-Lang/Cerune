@@ -49,8 +49,12 @@ Luve paletta_verify ─────┴─ Check the name and source SHA-256 agai
                    verdict.ceru → Expected result? Agreement across routes?
 ```
 
-- The [Paletta](https://github.com/Cerune-Lang/Paletta) host gives each run a fresh directory, EOF on stdin, no external grants and limits on time, memory and output. The case passes when all four routes emit the four expected bytes, stop for the given reason at the specified UTF-8 byte span and agree on the complete diagnostic including NodeId. Replay uses the record and original inputs.
-- [Luve](https://github.com/Cerune-Lang/Luve) loads ten English and Japanese guides at startup. Send `{"query":"print","language":"en"}` to `cerune_search` to get matching lines and document URIs. With a plan configured, send `{"name":"stop"}` to `paletta_verify` to run the check above.
+With the development compiler, check the reviewed bytes with `cerune digest --stdin` and pass copies to each route using `--source-stdin`. The operator sets the executable and memory cap in the [process configuration](subprocess-cli.en.md). The Cerune implementations of Luve's MCP tools and Paletta's runner accept only case names from the approved plan.
+
+The following checks describe the **original v0.11.0 clients**.
+
+- The [Paletta](https://github.com/Cerune-Lang/Paletta/tree/2320ae562dc1b103984078803a9feaf6b0a8c028) host gives each run a fresh directory, EOF on stdin, no external grants and limits on time, memory and output. The case passes when all four routes emit the four expected bytes, stop for the given reason at the specified UTF-8 byte span and agree on the complete diagnostic including NodeId. Replay uses the record and original inputs.
+- [Luve](https://github.com/Cerune-Lang/Luve/tree/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031) loads ten English and Japanese guides at startup. Send `{"query":"print","language":"en"}` to `cerune_search` to get matching lines and document URIs. With a plan configured, send `{"name":"stop"}` to `paletta_verify` to run the check above.
 
 On v0.11.0, [lookup.ceru](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/cerune_luve/lookup.ceru) ignores the trailing LF and folds ASCII case. [`string::find`](../../src/standard/string.ceru) in the development compiler searches for the exact UTF-8 bytes. Account for case and line endings when comparing results.
 
