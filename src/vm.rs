@@ -1551,7 +1551,11 @@ fn execute_until_event(
                 stack.push(Value::Bool(*value));
             }
             InstructionKind::PushString(value) => {
-                stack.push(Value::String(value.clone().into()));
+                let site = match instruction.origin {
+                    InstructionOrigin::Source { node_id, .. } => node_id.0,
+                    InstructionOrigin::Synthetic => pc,
+                };
+                stack.push(Value::String(heap.literal(site, value)));
             }
 
             InstructionKind::PushInteger(value, ty) => {

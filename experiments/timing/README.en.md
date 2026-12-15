@@ -94,3 +94,35 @@ Windows x64, Ryzen 9 5950X, `cargo build --locked --release --bin cerune`. Run f
 | VM | 1990.06 | 1358.76 | 1290.71 | 1285.34 |
 
 MIR, SSA and VM took about 31–33% less time on the array workload. All 50 Waves runs produced the [same 97,405 bytes](../../docs/design/waves-measurements.en.md). The frame also includes dynamic array writes and number formatting. The array result alone cannot predict the improvement for a whole frame.
+
+## Repeated reads of a string literal
+
+The [literal example](literals.ceru) calls a function returning `byte_len("label") + 1` 20,000 times. Run `cerune project run literals --manifest Cerune.toml --allow-read .` here to check the sum of 120000.
+
+The [measurement program](literals.rs) substitutes the requested number of ASCII bytes and checks the sum after every run. Run these commands at the repository root. Try `hir`, `mir` and `ssa` in place of `vm`, and lengths 0, 4096 and 4097 in place of 32.
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern','cerune_lang=target/release/libcerune_lang.rlib','-L','dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/literals.rs -o target/literal-time.exe
+rustc --edition 2024 -O @lib --cfg count_allocs experiments/timing/literals.rs -o target/literal-count.exe
+./target/literal-time.exe vm 32
+./target/literal-count.exe vm 32
+```
+
+The timing binary prints the route, literal length in bytes and elapsed nanoseconds. The counting binary prints the route, length, allocation requests and total requested bytes. A reallocation contributes its new size. Both measurements include function calls and output preparation.
+
+### Sample on Windows x64
+
+Rust 1.98.0, 32-byte literal. Each cell goes from the [baseline](https://github.com/Cerune-Lang/Cerune/commit/ac1dee1cb8dda93bd6dd9edf6fe6af01ef08b208) to [literal reuse](../../src/runtime/string_heap.rs). After compilation and lowering, each process ran three warmups and ten measurements. Elapsed time is the median of twenty measurements with the order reversed for the second set.
+
+| Route | Allocation requests per run | Elapsed ms | Peak working set in KiB |
+| --- | ---: | ---: | ---: |
+| HIR | 100,008 → 60,011 | 36.434 → 34.866 | 6,412 → 6,324 |
+| MIR | 60,091 → 20,094 | 18.931 → 17.540 | 6,384 → 6,336 |
+| SSA | 100,283 → 60,286 | 25.715 → 24.112 | 6,440 → 6,356 |
+| VM | 60,007 → 20,010 | 11.592 → 10.174 | 6,408 → 6,832 |
+
+At 4,096 bytes the VM requested 86,721,305 bytes in total before and 3,846,217 after. At 4,097 bytes reuse is disabled and both versions requested 86,741,305 bytes. Peak working set includes compilation and preparation of all routes. We sampled `PeakWorkingSet64` every 10 ms and report the maximum across the timing processes. The VM peak increased in this sample.
+
+Each run can keep 32 candidates of up to 4,096 bytes each. An instruction's origin selects a candidate. Sharing requires an exact byte match. Replacing an entry preserves any value held by an existing variable. Strings allocated by `concat` keep their existing lifetime and are released when the last owner drops them.
