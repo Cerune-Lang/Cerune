@@ -118,11 +118,11 @@ Rust 1.98.0, 32-byte literal. Each cell goes from the [baseline](https://github.
 
 | Route | Allocation requests per run | Elapsed ms | Peak working set in KiB |
 | --- | ---: | ---: | ---: |
-| HIR | 100,008 → 60,011 | 36.434 → 34.866 | 6,412 → 6,324 |
-| MIR | 60,091 → 20,094 | 18.931 → 17.540 | 6,384 → 6,336 |
-| SSA | 100,283 → 60,286 | 25.715 → 24.112 | 6,440 → 6,356 |
-| VM | 60,007 → 20,010 | 11.592 → 10.174 | 6,408 → 6,832 |
+| HIR | 100,009 → 60,012 | 36.546 → 35.102 | 6,404 → 6,336 |
+| MIR | 60,097 → 20,100 | 19.691 → 17.492 | 6,396 → 6,340 |
+| SSA | 100,315 → 60,318 | 25.632 → 23.976 | 6,428 → 6,384 |
+| VM | 60,008 → 20,011 | 11.749 → 10.274 | 6,896 → 6,844 |
 
-At 4,096 bytes the VM requested 86,721,305 bytes in total before and 3,846,217 after. At 4,097 bytes reuse is disabled and both versions requested 86,741,305 bytes. Peak working set includes compilation and preparation of all routes. We sampled `PeakWorkingSet64` every 10 ms and report the maximum across the timing processes. The VM peak increased in this sample.
+At 4,096 bytes the VM requested 86,721,497 bytes in total before and 3,846,409 after. At 4,097 bytes reuse is disabled and both versions requested 86,741,497 bytes. Peak working set includes compilation and preparation of all routes. We sampled `PeakWorkingSet64` every 10 ms and report the maximum across the timing processes. Peak working set varied between runs. The small differences here do not establish a reduction.
 
 Each run can keep 32 candidates of up to 4,096 bytes each. An instruction's origin selects a candidate. Sharing requires an exact byte match. Replacing an entry preserves any value held by an existing variable. Strings allocated by `concat` keep their existing lifetime and are released when the last owner drops them.
