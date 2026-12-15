@@ -38,27 +38,20 @@ Track argument acquisition in [#174](https://github.com/Cerune-Lang/Cerune/issue
 
 ## Verify the same case from a terminal and over MCP
 
-Choose `stop` in the [Paletta plan](https://github.com/Cerune-Lang/Paletta/blob/2320ae562dc1b103984078803a9feaf6b0a8c028/examples/plan.json). The [program](https://github.com/Cerune-Lang/Paletta/blob/2320ae562dc1b103984078803a9feaf6b0a8c028/examples/stop.ceru) prints 海 and a newline, then divides by zero at `5 / n`.
+Select `stop` in [Paletta's plan](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/examples/plan.json). The [example](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/examples/stop.ceru) prints 海 and a newline, then divides by zero at line 4, column 11. Follow the setup in [Paletta](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/README.en.md) or [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/README.en.md) with the specified development compiler.
 
 ```text
-CLI verify --case stop ──┐
-Luve paletta_verify ─────┴─ Check the name and source SHA-256 against the plan
-                                           ↓
-                            HIR   MIR   SSA   VM   same input
-                                           ↓
-                   verdict.ceru → Expected result? Agreement across routes?
+paletta    → verify plan.json stop ───────┐
+luve-check → paletta_verify {"name":"stop"} ┘
+                ↓  verify source SHA-256
+         --source-stdin → HIR / MIR / SSA / VM
+                ↓  compare each run with the plan and the other runs
+         passed = true
 ```
 
-With the development compiler, check the reviewed bytes with `cerune digest --stdin` and pass copies to each route using `--source-stdin`. The operator sets the executable and memory cap in the [process configuration](subprocess-cli.en.md). The Cerune implementations of Luve's MCP tools and Paletta's runner accept only case names from the approved plan.
+[The verifier](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/lib/verify.ceru) expects four output bytes followed by `division-by-zero` at the byte range of `5 / n`. All four diagnostics must match, including the NodeId. The operator chooses the executable and memory cap in the [process configuration](subprocess-cli.en.md). The child receives the same reviewed bytes, EOF for program input and no external grants. The initial harness accepts one reviewed file and rejects `import` even in comments.
 
-The following checks describe the **original v0.11.0 clients**.
-
-- The [Paletta](https://github.com/Cerune-Lang/Paletta/tree/2320ae562dc1b103984078803a9feaf6b0a8c028) host gives each run a fresh directory, EOF on stdin, no external grants and limits on time, memory and output. The case passes when all four routes emit the four expected bytes, stop for the given reason at the specified UTF-8 byte span and agree on the complete diagnostic including NodeId. Replay uses the record and original inputs.
-- [Luve](https://github.com/Cerune-Lang/Luve/tree/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031) loads ten English and Japanese guides at startup. Send `{"query":"print","language":"en"}` to `cerune_search` to get matching lines and document URIs. With a plan configured, send `{"name":"stop"}` to `paletta_verify` to run the check above.
-
-On v0.11.0, [lookup.ceru](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/cerune_luve/lookup.ceru) ignores the trailing LF and folds ASCII case. [`string::find`](../../src/standard/string.ceru) in the development compiler searches for the exact UTF-8 bytes. Account for case and line endings when comparing results.
-
-Paletta accepts reviewed single files and rejects `import` even in comments. Checking larger programs will require a way to pin every allowed module and its contents before execution.
+For documentation alone, run `luve`. Ask `cerune_search` for `{"query":"print","language":"en"}`. [The search](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/src/guides.ceru) ignores ASCII case and returns a URI, line number and UTF-8 byte range. [Compare the two launch plans](project-core.en.md#register-an-existing-application) to see which files and processes each app can access.
 
 ## Common argument contract
 

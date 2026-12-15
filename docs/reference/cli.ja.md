@@ -81,6 +81,8 @@ cerune digest (--stdin | --compiler)
 
 [カウンタの実行例](../design/project-core.ja.md)で、起動するアプリの名前、ソースの読取り範囲、保存した許可の使い方を確認できます。
 
+[登録済みのアプリ](../design/project-core.ja.md#既存のアプリを登録する)を `project run` で起動するときは、最初に `<名前> --manifest <設定ファイル> --allow-read <ディレクトリ>` を指定します。続けて経路と SHA-256、次に `--file-root` や `--process-config` など実行時の接続を指定します。`--` より後はアプリに渡す引数です。
+
 `--route` に `hir`（既定）、`mir`、`ssa`、`vm`、または `ssa-sccp-v1` などの変換名を指定します。[同じ時刻列を使うテスト](../design/project-core.ja.md#最適化の前後で同じ時刻を読む) では、最適化の前後で出力と停止位置を照合します。
 
 ```text

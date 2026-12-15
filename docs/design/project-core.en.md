@@ -27,6 +27,43 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 Choose a new directory under an existing parent. The CLI writes `src`, `tests`, and the manifests `Cerune.toml`, `Cerune.test.toml` and `Cerune.release.toml` from its bundled counter example. The directory can have any valid name. The template names the project `counter` and the application `count`. An existing file or directory produces an error before any write. The example prints `-1`, and all three test cases pass.
 
+## Register an existing application
+
+Start in the directory containing the sources. [Paletta](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/Cerune.toml) and [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/Cerune.toml) show how to add files as a project grows.
+
+| File | What to put in it | How to inspect it |
+| --- | --- | --- |
+| `Cerune.toml` | Source directories and a name for each application, test or public library | `project list` and `project check --sources` |
+| `Cerune.test.toml` | Input, routes, expected output and any expected stop | `project test plan` |
+| `Cerune.permissions.toml` | With `run-permissions = true`, the files and registered process names each app may use | `project plan` |
+| `Cerune.lock` | Manifests and library sources recorded by `project lock` | `project lock --check` |
+
+For a single existing file, start with this `Cerune.toml`. It registers the [copy example](../../examples/project_permissions/src/copy.ceru) as `copy`. Replace the source directory and entry with your own names.
+
+```toml
+schema = 1
+[project]
+name = "copy-note"
+run-permissions = true
+[sources]
+roots = ["src"]
+[targets.copy]
+kind = "application"
+entry = "src/copy.ceru"
+```
+
+Run `cerune project check --manifest Cerune.toml --allow-read .` to check the entry and imports. Before running the program, declare [the files it may open](../../examples/project_permissions/Cerune.permissions.toml) in `Cerune.permissions.toml`.
+
+Give each application its own private `fn main() -> void`. Move reusable functions to imported modules. For example, [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/Cerune.permissions.toml) offers two ways to start the same MCP session. Run these commands in its checkout after fetching the submodule.
+
+```sh
+cerune project plan luve --manifest Cerune.toml --route vm
+cerune project plan luve-check --manifest Cerune.toml --route vm
+cerune project graph luve-check --manifest Cerune.toml --allow-read .
+```
+
+The first plan lists ten manuals. The second adds the verification plan, two examples and the process name `compiler`. Both show the same SHA-256 because it covers the whole permissions file. Read the entries for the target you intend to run. The graph traces `pkg:paletta::verify` to [the library](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/lib/verify.ceru).
+
 ## Manifest fields
 
 - Supply `schema = 1`, `[project].name`, `[sources].roots`, and at least one `[targets.<name>]`. Project and target names use ASCII letters, digits, hyphens, and underscores. Optional `project.version` is a string. Optional `project.default-target` names a declared target.
