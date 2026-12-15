@@ -27,7 +27,7 @@ next = (state * 48271) % 2147483647
 | --- | --- |
 | 算術の期待値が正しいか | [Parallax の固定 seed 試験](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/scripts/seeded.py)では Python で期待値を計算し、Cerune の結果と比べます。 |
 | 入力を短くしても同じずれが出るか | [四則演算の縮小試験](https://github.com/Cerune-Lang/Parallax/blob/447815f0/docs/seeded-testing.md)では、式の両端から何バイトずれたかを記録します。`--with-ssa` を指定すると変換前の SSA と4種類の変換も試します。 |
-| 最適化で意味が変わったか | [Parallax の `--verify-ssa`](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/README.md) で7例を8通りの実行と観測の有無で比較します。 |
+| 最適化で意味が変わったか | [Parallax の `--verify-ssa`](https://github.com/Cerune-Lang/Parallax/blob/2be9b4a2cd8a429c5a07e474356f6871c55c53dc/README.md) で9例を8通りの実行と観測の有無で比較します。[比較結果を使わない例](https://github.com/Cerune-Lang/Parallax/blob/2be9b4a2cd8a429c5a07e474356f6871c55c53dc/cases/unused_comparison_stop.ceru)でも `(value + 1u8)` での桁あふれを確認します。 |
 | 正しい式で止まったか | [Fracta の5例](https://github.com/Cerune-Lang/Fracta/blob/753ee76b/cases/expectations.json)では、元の UTF-8 バイト列から式の位置を求めます。オプション名や診断に似た引数を含め、先行出力と停止理由も照合します。 |
 
 [ファイル入出力](file-io.ja.md)と[子プロセスの起動](subprocesses.ja.md)を使う場合は、経路ごとに一時フォルダを用意し、同じ入力と期待値を渡します。外部の変更を伴う処理は、保存したテスト用の結果を使って再現します。
@@ -38,7 +38,7 @@ next = (state * 48271) % 2147483647
 
 ## 同じ作例を端末と MCP から検証する
 
-[Paletta の計画](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/examples/plan.json)の `stop` を使います。[作例](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/examples/stop.ceru)は「海」と改行を出力し、4行11列でゼロ除算を起こします。[Paletta](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/README.md) または [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/README.md) の手順に沿って、指定版のコンパイラを準備してください。
+[Paletta の計画](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/examples/plan.json)の `stop` を使います。[作例](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/examples/stop.ceru)は「海」と改行を出力し、4行11列でゼロ除算を起こします。[Paletta](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/README.md) または [Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/README.md) の手順に沿って、指定版のコンパイラを準備してください。
 
 ```text
 paletta    → verify plan.json stop ───────┐
@@ -49,9 +49,24 @@ luve-check → paletta_verify {"name":"stop"} ┘
          passed = true
 ```
 
-[検証処理](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/lib/verify.ceru)は出力4バイトに続き、`5 / n` のバイト範囲で `division-by-zero` が起きることと、NodeId を含む診断が4経路で一致することを確かめます。起動先とメモリの上限は実行者が[子プロセスの設定](subprocess-cli.ja.md)で指定します。各回に同じソースを渡し、作例の標準入力は EOF、外部接続の許可は0件です。初版は審査済みの単一ファイルを対象とし、コメント内を含め `import` があれば拒否します。
+[検証処理](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/lib/verify.ceru)は出力4バイトに続き、`5 / n` のバイト範囲で `division-by-zero` が起きることと、NodeId を含む診断が4経路で一致することを確かめます。起動先とメモリの上限は実行者が[子プロセスの設定](subprocess-cli.ja.md)で指定します。各回に同じソースを渡し、作例の標準入力は EOF、外部接続の許可は0件です。初版は審査済みの単一ファイルを対象とし、コメント内を含め `import` があれば拒否します。
 
-資料だけを読む場合は `luve` で起動し、`cerune_search` に `{"query":"print","language":"ja"}` を渡します。[検索処理](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/src/guides.ceru)は ASCII 英字の大小を同一視し、URI、行番号、UTF-8 のバイト範囲を返します。[2つの起動計画](project-core.ja.md#既存のアプリを登録する)で、使えるファイルと子プロセスを確認できます。
+資料だけを読む場合は `luve` で起動し、`cerune_search` に `{"query":"print","language":"ja"}` を渡します。[検索処理](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/src/guides.ceru)は ASCII 英字の大小を同一視し、URI、行番号、UTF-8 のバイト範囲を返します。[3つの起動計画](project-core.ja.md#既存のアプリを登録する)で、使えるファイルと子プロセスを確認できます。
+
+## 仮想 CPU とカーネルの実行記録を読む
+
+[Cisa](https://github.com/Cerune-Lang/Cisa/blob/6ee672a9bb2fa57e00bf0363f7479b25648f3a4d/Cerune.test.toml) と [LiseOS](https://github.com/Cerune-Lang/LiseOS/blob/63922ec2eedc7366c790da0e1c22a2eecc9a049e/README.md) の各ディレクトリで `cerune project check --manifest Cerune.toml --allow-read . --sources` を実行すると、登録名と読み込んだソースの SHA-256 が分かります。
+
+```text
+Cisa   cpu     → Paletta verify → program.record.json → cerune://evidence/cisa
+LiseOS kernel  → QEMU + GDB     → liseos.entry.json   → cerune://evidence/liseos
+```
+
+1. [Paletta の手順](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/README.md)で Cisa の ROM を検証します。HIR・MIR・SSA・VM で `20`、`10`、`12` と各行末の改行を含む9バイトが一致します。
+2. LiseOS で ISO を作成し、`bash scripts/smoke-qemu.sh --report` を実行します。GDB でカーネルの `main` への到達を確認すると起動記録が残ります。
+3. [Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/README.md) の `luve-evidence` にこの2件を読ませます。コンパイラとカーネル ELF の SHA-256 は信頼できるビルドから取得してください。MCP からは上の URI で照合結果の要約を読めます。
+
+対象はレビューした ROM とカーネルです。起動記録から確認できるのは `main` への到達までです。記録の作成元は、CI の実行番号と対象コミットで確認してください。
 
 ## 引数取得の共通契約
 

@@ -27,7 +27,7 @@ The maximum product, 103661183076066, fits i64. Known expectations are compared 
 | --- | --- |
 | Is the arithmetic correct? | [Parallax seeded tests](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/scripts/seeded.py) calculate expected values in Python and compare them with Cerune. |
 | Can a smaller input reproduce the same location error? | [Arithmetic reduction](https://github.com/Cerune-Lang/Parallax/blob/447815f0/docs/seeded-testing.md) measures byte offsets from both ends of the expression. Add `--with-ssa` to include unmodified SSA and each of four passes. |
-| Does optimization preserve behavior? | [Parallax with `--verify-ssa`](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/README.md) compares seven fixtures in eight configurations, with and without observation. |
+| Does optimization preserve behavior? | [Parallax with `--verify-ssa`](https://github.com/Cerune-Lang/Parallax/blob/2be9b4a2cd8a429c5a07e474356f6871c55c53dc/README.en.md) compares nine fixtures in eight configurations, with and without observation. Even [an unused comparison](https://github.com/Cerune-Lang/Parallax/blob/2be9b4a2cd8a429c5a07e474356f6871c55c53dc/cases/unused_comparison_stop.ceru) must still stop on overflow at `(value + 1u8)`. |
 | Did execution stop at the right expression? | [Five Fracta cases](https://github.com/Cerune-Lang/Fracta/blob/753ee76b/cases/expectations.json) locate the expression in the original UTF-8 bytes. They check the stop reason and prior output, including arguments that resemble options or diagnostics. |
 
 For [file operations](file-io.en.md) and [subprocesses](subprocesses.en.md), use a fresh temporary directory for each route with the same inputs and expectations. Replay test responses for operations that would change external state.
@@ -38,7 +38,7 @@ Track argument acquisition in [#174](https://github.com/Cerune-Lang/Cerune/issue
 
 ## Verify the same case from a terminal and over MCP
 
-Select `stop` in [Paletta's plan](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/examples/plan.json). The [example](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/examples/stop.ceru) prints 海 and a newline, then divides by zero at line 4, column 11. Follow the setup in [Paletta](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/README.en.md) or [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/README.en.md) with the specified development compiler.
+Select `stop` in [Paletta's plan](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/examples/plan.json). The [example](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/examples/stop.ceru) prints 海 and a newline, then divides by zero at line 4, column 11. Follow the setup in [Paletta](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/README.en.md) or [Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/README.en.md) with the specified development compiler.
 
 ```text
 paletta    → verify plan.json stop ───────┐
@@ -49,9 +49,24 @@ luve-check → paletta_verify {"name":"stop"} ┘
          passed = true
 ```
 
-[The verifier](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/lib/verify.ceru) expects four output bytes followed by `division-by-zero` at the byte range of `5 / n`. All four diagnostics must match, including the NodeId. The operator chooses the executable and memory cap in the [process configuration](subprocess-cli.en.md). The child receives the same reviewed bytes, EOF for program input and no external grants. The initial harness accepts one reviewed file and rejects `import` even in comments.
+[The verifier](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/lib/verify.ceru) expects four output bytes followed by `division-by-zero` at the byte range of `5 / n`. All four diagnostics must match, including the NodeId. The operator chooses the executable and memory cap in the [process configuration](subprocess-cli.en.md). The child receives the same reviewed bytes, EOF for program input and no external grants. The initial harness accepts one reviewed file and rejects `import` even in comments.
 
-For documentation alone, run `luve`. Ask `cerune_search` for `{"query":"print","language":"en"}`. [The search](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/src/guides.ceru) ignores ASCII case and returns a URI, line number and UTF-8 byte range. [Compare the two launch plans](project-core.en.md#register-an-existing-application) to see which files and processes each app can access.
+For documentation alone, run `luve`. Ask `cerune_search` for `{"query":"print","language":"en"}`. [The search](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/src/guides.ceru) ignores ASCII case and returns a URI, line number and UTF-8 byte range. [Compare the three launch plans](project-core.en.md#register-an-existing-application) to see which files and processes each app can access.
+
+## Read virtual CPU and kernel reports
+
+In each checkout of [Cisa](https://github.com/Cerune-Lang/Cisa/blob/6ee672a9bb2fa57e00bf0363f7479b25648f3a4d/Cerune.test.toml) and [LiseOS](https://github.com/Cerune-Lang/LiseOS/blob/63922ec2eedc7366c790da0e1c22a2eecc9a049e/README.en.md), run `cerune project check --manifest Cerune.toml --allow-read . --sources` to see the registered name and the SHA-256 of each source file.
+
+```text
+Cisa   cpu     → Paletta verify → program.record.json → cerune://evidence/cisa
+LiseOS kernel  → QEMU + GDB     → liseos.entry.json   → cerune://evidence/liseos
+```
+
+1. Follow [Paletta's instructions](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/README.en.md) to verify the Cisa ROM. HIR, MIR, SSA and VM must all produce the same nine bytes, the lines `20`, `10` and `12` with a newline after each.
+2. Build the ISO in LiseOS and run `bash scripts/smoke-qemu.sh --report`. GDB stops at the kernel's `main` before the script writes the boot report.
+3. Start [Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/README.en.md) as `luve-evidence` with these two files. Supply the compiler and kernel ELF SHA-256 values from trusted builds. The MCP resources above return summaries of the checks.
+
+The tests cover a reviewed ROM and kernel. The boot report establishes that execution reached `main`. Check the CI run and commit to verify the origin of a report.
 
 ## Common argument contract
 

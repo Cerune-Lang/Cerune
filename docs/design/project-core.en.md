@@ -29,7 +29,7 @@ Choose a new directory under an existing parent. The CLI writes `src`, `tests`, 
 
 ## Register an existing application
 
-Start in the directory containing the sources. [Paletta](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/Cerune.toml) and [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/Cerune.toml) show how to add files as a project grows.
+Start in the directory containing the sources. [Paletta](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/Cerune.toml) and [Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/Cerune.toml) show how to add files as a project grows.
 
 | File | What to put in it | How to inspect it |
 | --- | --- | --- |
@@ -54,15 +54,24 @@ entry = "src/copy.ceru"
 
 Run `cerune project check --manifest Cerune.toml --allow-read .` to check the entry and imports. Before running the program, declare [the files it may open](../../examples/project_permissions/Cerune.permissions.toml) in `Cerune.permissions.toml`.
 
-Give each application its own private `fn main() -> void`. Move reusable functions to imported modules. For example, [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/Cerune.permissions.toml) offers two ways to start the same MCP session. Run these commands in its checkout after fetching the submodule.
+Give each application its own private `fn main() -> void` and import shared functions from each entry file. In [Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/README.en.md), choose the application by what the MCP client needs.
+
+| Task | Application | [Readable files](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/Cerune.permissions.toml) | Child processes |
+| --- | --- | --- | --- |
+| Look up a language rule | `luve` | Ten manuals in Japanese and English | None |
+| Read Cisa and LiseOS results | `luve-evidence` | `program.record.json`, `liseos.entry.json` | None |
+| Verify an example | `luve-check` | Ten manuals, a plan and two examples | `compiler` |
+
+In a Luve checkout with its submodule initialized, inspect the three plans.
 
 ```sh
 cerune project plan luve --manifest Cerune.toml --route vm
+cerune project plan luve-evidence --manifest Cerune.toml --route vm
 cerune project plan luve-check --manifest Cerune.toml --route vm
-cerune project graph luve-check --manifest Cerune.toml --allow-read .
+cerune project graph luve-evidence --manifest Cerune.toml --allow-read .
 ```
 
-The first plan lists ten manuals. The second adds the verification plan, two examples and the process name `compiler`. Both show the same SHA-256 because it covers the whole permissions file. Read the entries for the target you intend to run. The graph traces `pkg:paletta::verify` to [the library](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/lib/verify.ceru).
+All three plans show the same `permissions-sha256` because it covers the entire permissions file. Read the `file-read` and `process-target` rows to see what each application can do. The graph traces `pkg:paletta::evidence` to [the code that checks the reports](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/lib/evidence.ceru).
 
 ## Manifest fields
 
