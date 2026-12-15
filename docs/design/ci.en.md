@@ -2,6 +2,12 @@
 
 [日本語](ci.ja.md) · [Contributing](../../translations/CONTRIBUTING.en.md) · [CI workflow](../../.github/workflows/ci.yml)
 
+## Test an application with a published compiler
+
+[setup-cerune](https://github.com/Cerune-Lang/setup-cerune) checks the kit and executable before adding `cerune` to PATH. [Luve CI](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/.github/workflows/check.yml) pins the action commit, compiler version, manuals and examples. Jobs testing changes to the compiler build the source under review.
+
+In [one v0.11.0 run](https://github.com/Cerune-Lang/setup-cerune/actions/runs/49424101310) the setup step took one second each on Windows x64, Linux x64 and Linux arm64, and two seconds on macOS arm64. A source build took 51 seconds in [one Parallax run](https://github.com/Cerune-Lang/Parallax/actions/runs/49421715150). These measurements come from different jobs and commits.
+
 ## Add a test
 
 ```text

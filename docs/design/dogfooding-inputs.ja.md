@@ -36,6 +36,26 @@ next = (state * 48271) % 2147483647
 
 引数取得は[#174](https://github.com/Cerune-Lang/Cerune/issues/174)、整数の読取りは[#175](https://github.com/Cerune-Lang/Cerune/issues/175)で個別に追跡します。
 
+## 同じ作例を端末と MCP から検証する
+
+[Paletta の計画](https://github.com/Cerune-Lang/Paletta/blob/2320ae562dc1b103984078803a9feaf6b0a8c028/examples/plan.json)の `stop` を使います。[作例](https://github.com/Cerune-Lang/Paletta/blob/2320ae562dc1b103984078803a9feaf6b0a8c028/examples/stop.ceru)は「海」と改行を出力し、`5 / n` でゼロ除算を起こします。
+
+```text
+端末の verify --case stop ─┐
+Luve の paletta_verify ────┴─ 計画で名前とソースの SHA-256 を確認
+                               ↓
+                  HIR   MIR   SSA   VM   各回の入力を固定
+                               ↓
+                   verdict.ceru → 期待値と一致？ 4経路でも一致？
+```
+
+- [Paletta](https://github.com/Cerune-Lang/Paletta) のホストは毎回、新しい作業フォルダを用意し、時間、メモリ、出力量を制限します。標準入力は EOF、外部接続の許可は空です。期待した4バイトを出し、指定の理由と UTF-8 のバイト位置で停止し、NodeId を含む診断まで4経路で一致すると合格です。再現には記録と元の入力を使います。
+- [Luve](https://github.com/Cerune-Lang/Luve) は起動時に日英10文書を読みます。`cerune_search` に `{"query":"print","language":"ja"}` を渡すと、該当行と文書 URI を返します。計画も指定すると、`paletta_verify` に `{"name":"stop"}` を渡して上の試験を実行できます。
+
+公開版 v0.11.0 では [lookup.ceru](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/cerune_luve/lookup.ceru) が行末の LF を除き、英字の大小をそろえて検索します。開発版の [`string::find`](../../src/standard/string.ceru) は UTF-8 のバイト列をそのまま探します。両方の結果を比べるときは英字の大小と行末に注意してください。
+
+Paletta は審査済みの単一ファイルを対象にし、コメント内も含めて `import` のあるソースを拒否します。複数ファイルを検証するには、読込みを許可するモジュールと各ファイルの内容を実行前に固定できるようにする必要があります。
+
 ## 引数取得の共通契約
 
 標準モジュール `std:env` の `arg_count()` で個数を調べ、`arg(index)` で指定位置の引数を読みます。戻り値は `Argument::Value` または `Argument::Missing` です。

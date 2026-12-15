@@ -36,6 +36,26 @@ Python's existing random generator and the Cerune LCG use different algorithms. 
 
 Track argument acquisition in [#174](https://github.com/Cerune-Lang/Cerune/issues/174) and integer parsing in [#175](https://github.com/Cerune-Lang/Cerune/issues/175).
 
+## Verify the same case from a terminal and over MCP
+
+Choose `stop` in the [Paletta plan](https://github.com/Cerune-Lang/Paletta/blob/2320ae562dc1b103984078803a9feaf6b0a8c028/examples/plan.json). The [program](https://github.com/Cerune-Lang/Paletta/blob/2320ae562dc1b103984078803a9feaf6b0a8c028/examples/stop.ceru) prints 海 and a newline, then divides by zero at `5 / n`.
+
+```text
+CLI verify --case stop ──┐
+Luve paletta_verify ─────┴─ Check the name and source SHA-256 against the plan
+                                           ↓
+                            HIR   MIR   SSA   VM   same input
+                                           ↓
+                   verdict.ceru → Expected result? Agreement across routes?
+```
+
+- The [Paletta](https://github.com/Cerune-Lang/Paletta) host gives each run a fresh directory, EOF on stdin, no external grants and limits on time, memory and output. The case passes when all four routes emit the four expected bytes, stop for the given reason at the specified UTF-8 byte span and agree on the complete diagnostic including NodeId. Replay uses the record and original inputs.
+- [Luve](https://github.com/Cerune-Lang/Luve) loads ten English and Japanese guides at startup. Send `{"query":"print","language":"en"}` to `cerune_search` to get matching lines and document URIs. With a plan configured, send `{"name":"stop"}` to `paletta_verify` to run the check above.
+
+On v0.11.0, [lookup.ceru](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/cerune_luve/lookup.ceru) ignores the trailing LF and folds ASCII case. [`string::find`](../../src/standard/string.ceru) in the development compiler searches for the exact UTF-8 bytes. Account for case and line endings when comparing results.
+
+Paletta accepts reviewed single files and rejects `import` even in comments. Checking larger programs will require a way to pin every allowed module and its contents before execution.
+
 ## Common argument contract
 
 The standard module `std:env` provides `arg_count()` and `arg(index)`. A lookup returns either `Argument::Value` or `Argument::Missing`.

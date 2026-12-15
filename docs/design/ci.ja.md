@@ -2,6 +2,12 @@
 
 [English](ci.en.md) · [開発手順](../../CONTRIBUTING.md) · [CI の定義](../../.github/workflows/ci.yml)
 
+## 公開版でアプリを試す
+
+[setup-cerune](https://github.com/Cerune-Lang/setup-cerune) でキットと実行ファイルを検査し、`cerune` を PATH に加えます。[Luve の CI](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/.github/workflows/check.yml) では Action のコミット、コンパイラの版、読み込む資料、作例を固定しています。処理系への変更を試すジョブでは、対象のソースからコンパイラをビルドします。
+
+[公開版 v0.11.0 の導入試験](https://github.com/Cerune-Lang/setup-cerune/actions/runs/49424101310)で、Action のステップは Windows x64 と Linux x64・arm64 で各1秒、macOS arm64 で2秒でした。[Parallax の試験](https://github.com/Cerune-Lang/Parallax/actions/runs/49421715150)にはソースからのビルドに51秒かかった例があります。どちらも1回の記録で、対象のコミットとジョブが異なります。
+
 ## テストを追加する
 
 ```text
