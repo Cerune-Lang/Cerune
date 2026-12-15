@@ -91,6 +91,7 @@ cerune project grant create <name> --manifest <path> --target <app> --route <rou
 cerune project grant <show|revoke> <name>
 cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
 cerune project init <new-directory>
+cerune project lsp <name> --manifest <path> --allow-read <project-directory>
 cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]
 cerune project list --manifest <path> [--json]
 cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]
@@ -267,7 +268,22 @@ Configure an [LSP 3.17](https://microsoft.github.io/language-server-protocol/spe
 
 For example, in `print("青🌙");print(missing);` the underline covers `missing`, from offset 19 up to but excluding 26 in zero-based UTF-16 units. A late notification carrying an older revision leaves the newer text in place.
 
-The server checks the supplied text and bundled standard modules without running the program. A URI identifies a document. Save files with relative imports and run `cerune check <file>`. Use `cerune project check` for packages.
+Use `cerune lsp` to check the supplied text with bundled standard modules. To follow imports, choose an existing target and its source directory when launching the server. From [the counter project](../../examples/project/Cerune.toml), use this command in your editor.
+
+```sh
+cerune project lsp count --manifest Cerune.toml --allow-read .
+```
+
+Open `src/main.ceru` and `src/counter.ceru`. Rename `next` in the latter without saving. The diagnostic appears at the first call to `counter::next` in `main.ceru`. Undo the edit or close the edited file without saving to clear it.
+
+| Input | Text used for the selected target |
+| --- | --- |
+| Open project source | Latest full text for its local `file:` URI, after the loader validates the existing file |
+| Closed source | Saved text at the next check |
+| `pkg:` import | The dependency selected by the manifest, checked against `Cerune.lock` when enabled |
+| Other URI | A standalone document, checked against bundled modules only |
+
+A session selects one target. Opening, editing or closing a project source checks its reachable files and reports the first error. If its file is closed, the diagnostic at the start of an open document names the source and UTF-8 byte offset when available. Restart after editing the manifest. Use `project check` to check all saved targets. The server never runs the program.
 
 Limits are 8 MiB per document, 1,024 open documents, and 64 MiB of text and URIs in total. Each message allows 8 KiB of headers and a 16 MiB JSON body. After a partial update or a document limit error, reopen the document with full text within the limits.
 

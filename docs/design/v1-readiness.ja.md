@@ -41,7 +41,7 @@
 | GUI・描画 | [入力と再生](gui-interaction.ja.md)、[CPU/GPU 比較](gpu-rendering.ja.md)を実装。実機確認は一部。 | 目標 | #472 の IME、倍率の異なる画面、Retina、WSLg を実機で試す。安定対象に選ぶ操作には回帰試験を付ける。 |
 | 開発と配布 | [CPS](project-core.ja.md) の依存固定、テスト、[Native ビルド](native-build.ja.md)と配布は実装済み | 必須 | #338〜#340・#81。旧プロジェクトを読み込み、依存の変更、権限不足、破損した配布物を検出する。 |
 | 保存した計算 | [IR と VM の保存・実行](owned-routes.ja.md)は単一ファイルのスカラー計算に対応。 | 目標 | [読込み試験](../../tests/main_entry/images.rs)で型、命令の参照先、失敗位置を比較。配布時に含めるソースと形式の更新手順を検討する。 |
-| 編集と調査 | [`cerune lsp` と `debug-trace`](../reference/cli.ja.md) で編集中の文書を診断し、記録済みの実行を DAP でたどれる。 | 目標 | [版と位置の試験](../../tests/support/editor_session.rs)。Tint*・VS Code での編集、複数文書の診断、REPL は検討中。 |
+| 編集と調査 | [LSP の起動方法](../reference/cli.ja.md)に応じて単一文書または登録したターゲットの保存前の編集を検査。`debug-trace` で実行記録を DAP からたどれる。 | 目標 | [版と位置](../../tests/support/editor_session.rs)、[参照先の編集と依存の固定](../../tests/support/editor_project.rs)を試験。Tint*・VS Code での編集と REPL は検討中。 |
 | 並列計算 | [CPU 並列実行と WGSL](compute.ja.md)は対象を限定して実装。Metal 実機は未確認。 | 目標 | Nerune・Quantelia で数値誤差、最初の失敗、準備と転送を含む時間を測る。 |
 | 長期研究 | [個別の実験と提案](compiler-roadmap.ja.md) | 研究 | Ouroboros、RISC-V・FPGA、JIT、独自 GPU 接続、学習型最適化、Lean・K、ニューラルネットワーク向け生成。反例は本体の試験に戻す。 |
 

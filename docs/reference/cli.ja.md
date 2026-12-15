@@ -91,6 +91,7 @@ cerune project grant create <name> --manifest <path> --target <app> --route <rou
 cerune project grant <show|revoke> <name>
 cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]
 cerune project init <new-directory>
+cerune project lsp <name> --manifest <path> --allow-read <project-directory>
 cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]
 cerune project list --manifest <path> [--json]
 cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]
@@ -267,7 +268,22 @@ cerune emit-sources examples/modules/main.ceru -o sources.json
 
 たとえば `print("青🌙");print(missing);` の診断は `missing` に付きます。先頭を 0 として UTF-16 で 19 から 26 の手前までです。古い版が遅れて届いた場合は新しい版を維持します。
 
-初版で解析するのは受け取った本文と同梱の標準モジュールです。URI は文書の識別に使います。相対 import を含むファイルは保存して `cerune check <file>`、パッケージを使う場合は `cerune project check` で調べます。文書の検査中にプログラムを実行する操作はありません。
+単一の文書には `cerune lsp` を使います。エディタから届いた本文と同梱の標準モジュールを検査します。複数ファイルにまたがる呼出しを調べるには、起動時に登録名とソースを読む範囲を指定します。[カウンタの例](../../examples/project/Cerune.toml)のディレクトリで、次のコマンドをエディタに設定してください。
+
+```sh
+cerune project lsp count --manifest Cerune.toml --allow-read .
+```
+
+`src/main.ceru` と `src/counter.ceru` を開きます。後者の `next` を別の名前に変えると、保存前でも `main.ceru` の最初の `counter::next` に診断が付きます。名前を元に戻すか、保存せずに閉じると診断が消えます。
+
+| 入力 | 検査に使う本文 |
+| --- | --- |
+| 開いているプロジェクトのソース | 読込みが許可された既存ファイルに対応する、ローカルの `file:` URI の最新の全文 |
+| 閉じたソース | 次の検査時に読み込んだ保存済みの本文 |
+| `pkg:` で参照するライブラリ | 設定で選んだ依存先の本文。固定を有効にした場合は `Cerune.lock` と照合 |
+| その他の URI | その文書だけを同梱モジュールと一緒に検査 |
+
+起動時に選べるターゲットは1つです。プロジェクトのソースを開く・編集する・閉じるたびに、入口から参照するファイルを検査し、最初の誤りを知らせます。発生元が閉じている場合は、開いている文書の先頭に、取得できたファイル名と UTF-8 のバイト位置を表示します。マニフェストを変えたら再起動します。保存済みの全ターゲットは `project check` で検査できます。検査中にアプリを実行することはありません。
 
 上限は 1 文書 8 MiB、同時に 1,024 文書、URI と本文の合計 64 MiB です。通信にはヘッダー 8 KiB、JSON 本文 16 MiB の上限があります。部分更新を送った場合や文書の上限を超えた場合は、上限内の全文で開き直します。
 

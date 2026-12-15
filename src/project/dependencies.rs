@@ -15,6 +15,7 @@ pub(super) mod graph;
 pub(super) use lock::digest;
 mod bundle;
 pub(super) mod catalog;
+mod editor;
 pub(super) mod lock;
 
 struct Package {

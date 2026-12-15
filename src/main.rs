@@ -1078,6 +1078,7 @@ fn print_help() {
            cerune project grant <show|revoke> <name>\n\
            cerune project run <name> --manifest <path> --allow-read <project-directory> [--route <route>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] [--permissions-sha256 <digest> | --saved-grant <name>] [run options] [-- <arguments...>]\n\
            cerune project init <new-directory>\n\
+           cerune project lsp <name> --manifest <path> --allow-read <project-directory>\n\
            cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]\n\
            cerune project list --manifest <path> [--json]\n\
            cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]\n\
