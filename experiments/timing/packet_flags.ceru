@@ -1,0 +1,42 @@
+import "std:time" as time;
+import "std:env" as env;
+
+// Count packets on channel 1. The optional diagnostic also decodes the priority.
+fn count(packets: i64, mask: i64) -> i64 {
+    verbose: bool = false;
+    mut total: i64 = 0;
+    for (mut i: i64 = 0; i < packets; i = i + 1) {
+        priority: = (i & mask) != 0;
+        if verbose { print(priority); }
+        total = total + (i & 1);
+    }
+    return total;
+}
+
+fn main() -> void {
+    match env::arg(0) {
+        env::Argument::Value { text: mode } => {
+            if mode == "check" {
+                start: = time::monotonic_ns();
+                print(count(17, 6));
+                print(time::monotonic_ns() - start);
+                return;
+            }
+        },
+        env::Argument::Missing {} => {},
+    }
+
+    for (mut i: i64 = 0; i < 3; i = i + 1) {
+        if count(10000, 6) != 5000 { print("warmup mismatch"); return; }
+    }
+    mut samples: [u64; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (mut i: i64 = 0; i < 10; i = i + 1) {
+        start: = time::monotonic_ns();
+        value: = count(10000, 6);
+        elapsed: = time::monotonic_ns() - start;
+        if value != 5000 { print("result mismatch"); return; }
+        if elapsed == 0u64 { print("too fast to measure"); return; }
+        samples[i] = elapsed;
+    }
+    print(samples);
+}

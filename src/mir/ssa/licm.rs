@@ -4,8 +4,8 @@ use super::{
     Construction, Function, Operand, Program, TerminatorKind, ValueId, dominators::Dominators,
 };
 use crate::{
-    ir::{self, BinaryOp as B, UnaryOp as U},
-    mir::{self, InstructionKind as I, Literal, Operation as O, Origin},
+    ir,
+    mir::{self, InstructionKind as I, Origin},
 };
 use Operand::Value;
 use serde_json::json;
@@ -92,34 +92,6 @@ pub(super) fn replay(f: &mut Function, source: &mir::Function) {
     rewrite(f, source);
 }
 
-// These expressions may run even if the loop takes zero iterations. In
-// particular, shifts can reject their count, and arithmetic can overflow.
-fn safe(value: &O<Operand>, ready: impl Fn(ValueId) -> bool) -> bool {
-    match value {
-        O::Literal(Literal::Integer(_) | Literal::Boolean(_)) => true,
-        O::Copy(Value(v))
-        | O::Unary {
-            op: U::Not | U::BitNot,
-            value: Value(v),
-        } => ready(*v),
-        O::Binary {
-            op:
-                B::BitAnd
-                | B::BitOr
-                | B::BitXor
-                | B::Less
-                | B::LessEqual
-                | B::Greater
-                | B::GreaterEqual
-                | B::Equal
-                | B::NotEqual,
-            left: Value(a),
-            right: Value(b),
-        } => ready(*a) && ready(*b),
-        _ => false,
-    }
-}
-
 fn rewrite(f: &mut Function, source: &mir::Function) -> Vec<Move> {
     let n = f.blocks.len();
     let tree = Dominators::compute(f.entry, n, |b| {
@@ -197,7 +169,9 @@ fn rewrite(f: &mut Function, source: &mir::Function) -> Vec<Move> {
                         source.locals[f.values[v.0].original_local.0].kind,
                         mir::LocalKind::Temporary
                     )
-                    && safe(value, |arg| scalar(arg) && dominates(defs[arg.0], pre))
+                    && super::optimize::total_scalar(value, &f.values, |arg| {
+                        dominates(defs[arg.0], pre)
+                    })
                 {
                     defs[v.0] = pre;
                     moves.push(Move {

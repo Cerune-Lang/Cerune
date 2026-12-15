@@ -2,6 +2,15 @@
 
 [English](README.en.md) · [ソース](measure.ceru) · [時計の仕様](../../docs/design/standard-modules.ja.md) · [Whitebase で関数を呼ぶ場合](../../docs/design/architecture.ja.md#whitebase)
 
+[登録済みの計測例](Cerune.toml)を名前で選べます。パケットの例では先に固定の時刻列で結果と停止位置を確認し、次に実時計で[優先度の計算を省く効果](../../docs/design/ssa-sccp.ja.md)を測ります。
+
+```sh
+cd experiments/timing
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+cerune project run packet-flags --manifest Cerune.toml --allow-read . --route ssa-sccp-v1
+```
+
 [Whitebase Runner](https://github.com/Hokutaka/Whitebase/blob/ff5deec/crates/compute/whitebase-runner/src/runner.rs) に合わせ、準備と結果の確認を時計の外に置きます。1 回につき `0.25` を 1 万回足し、合計が `2500.0` になることを確かめます。
 
 ```text

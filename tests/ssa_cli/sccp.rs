@@ -101,6 +101,102 @@ fn backedges_widen_constants_and_retain_parallel_swaps() {
 }
 
 #[test]
+fn only_the_unused_path_through_the_mask_is_removed() {
+    let source = r#"
+    fn counter(x:u64, mask:u64, on:bool)->u64 {
+        common: = x & mask;
+        unused: = !((~common ^ (mask | x)) >= common);
+        if on { return common; }
+        return x;
+    }
+    print(counter(15, 3, true)); print(counter(15, 3, false));
+    "#;
+    let p = input(source);
+    let before = p.clone();
+    let out = simplify(&p).unwrap();
+    out.verify(&p).unwrap();
+    assert_eq!(before, p);
+    assert_eq!(out.program.original, p.original);
+    let f = &out.program.functions[0];
+    let remaining: Vec<_> = f.blocks.iter().flat_map(|b| &b.instructions).collect();
+    let evidence = out.record();
+    let record = &evidence["functions"][0];
+    let removed = record["removed"].as_array().unwrap();
+    let mut count = 0;
+    for i in p.functions[0].blocks.iter().flat_map(|b| &b.instructions) {
+        let mir::InstructionKind::Assign {
+            destination: ssa::Operand::Value(v),
+            value,
+        } = &i.kind
+        else {
+            continue;
+        };
+        let id = i.original_instruction;
+        let kept = remaining.iter().any(|a| a.original_instruction == id);
+        let row = removed.iter().find(|r| r["instruction"] == id.0);
+        assert_eq!(kept, row.is_none());
+        assert_eq!(kept, record["value_map"][v.0].is_number());
+        if let Some(r) = row {
+            assert_eq!(r["value"], v.0);
+            assert_eq!(r["reason"], "unused-scalar");
+            if let mir::Operation::Binary { .. } | mir::Operation::Unary { .. } = value {
+                count += 1;
+                let origin = i.origin.source().unwrap();
+                assert_eq!(r["origin"]["node"], origin.node_id.0);
+                assert_eq!(r["origin"]["start"], origin.span.start());
+                assert_eq!(r["origin"]["end"], origin.span.end());
+            }
+        }
+    }
+    assert_eq!(count, 5);
+    assert_eq!(ssa_executor::run(&out.program).unwrap(), "3\n15\n");
+    assert_eq!(
+        mir_executor::run(&ssa::lower(&out.program).unwrap().program).unwrap(),
+        "3\n15\n"
+    );
+    super::check_pass_traces(PASS, &[(source, true, "3\n15\n")]);
+}
+
+#[test]
+fn discarding_a_comparison_preserves_traps_and_effects_of_its_inputs() {
+    super::check_pass_traces(
+        PASS,
+        &[
+            (
+                "fn check(x:u8)->void { unused: = (x+1u8) == 0u8; } print(1);check(255);print(2);",
+                false,
+                "1\n",
+            ),
+            (
+                "fn check(n:i64)->void { unused: = (5/n) < 0; } print(2);check(0);print(3);",
+                false,
+                "2\n",
+            ),
+            (
+                "fn check(n:i64)->void { unused: = (1 << n) > 0; } print(3);check(64);print(4);",
+                false,
+                "3\n",
+            ),
+            (
+                "fn check(n:i64)->void { unused: = u8(n) != 0u8; } print(4);check(256);print(5);",
+                false,
+                "4\n",
+            ),
+            (
+                "fn tick()->i64 { print(7);return 2; } unused: = (tick() & 3) == 2;print(8);",
+                true,
+                "7\n8\n",
+            ),
+            (
+                "fn yes()->bool { print(9);return true; } ignored: = !yes() && yes();print(10);",
+                true,
+                "9\n10\n",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn preserve_errors_short_circuit_calls_and_clock_reads_in_order() {
     let cases = [
         (JOIN, true, "37\n37\n"),
