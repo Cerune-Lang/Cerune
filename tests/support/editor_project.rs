@@ -1,0 +1,318 @@
+use super::{run_pipe, session_for};
+use serde_json::{Value, json};
+use std::{fs, path::Path, process::Command};
+
+fn project(root: &Path, name: &str) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
+    cmd.args(["project", "lsp", name, "--manifest"])
+        .arg(root.join("Cerune.toml"))
+        .arg("--allow-read")
+        .arg(root);
+    cmd
+}
+
+fn uri(root: &Path, path: &str) -> String {
+    url::Url::from_file_path(root.join(path)).unwrap().into()
+}
+
+fn open(uri: &str, text: &str) -> Value {
+    json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":text}}})
+}
+
+fn edit(uri: &str, version: i32, text: &str) -> Value {
+    json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":version},"contentChanges":[{"text":text}]}})
+}
+
+fn close(uri: &str) -> Value {
+    json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":uri}}})
+}
+
+const APP: &str = "import \"math.ceru\" as m;\r\nfn main() -> void { print(m::one()); }";
+const GOOD: &str = "pub fn one() -> i64 { return 1; }";
+const MANIFEST: &str = r#"schema=1
+[project]
+name="desk"
+[sources]
+roots=["src"]
+[targets.app]
+kind="application"
+entry="src/app.ceru"
+[targets.math]
+kind="library"
+entry="src/math.ceru"
+"#;
+
+fn write_project(root: &Path) {
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("Cerune.toml"), MANIFEST).unwrap();
+    fs::write(root.join("src/app.ceru"), APP).unwrap();
+    fs::write(root.join("src/math.ceru"), GOOD).unwrap();
+}
+
+fn session(cmd: &mut Command, changes: Vec<Value>) -> Vec<Value> {
+    let mut input = vec![json!({"method":"initialize","id":1})];
+    input.extend(changes);
+    input.extend([
+        json!({"method":"shutdown","id":55}),
+        json!({"method":"exit"}),
+    ]);
+    let replies = session_for(cmd, input);
+    assert!(replies[0]["result"]["capabilities"].is_object());
+    assert_eq!(replies.last().unwrap()["id"], 55);
+    replies[1..replies.len() - 1].to_vec()
+}
+
+#[test]
+fn unsaved_import_rechecks_its_caller_and_closing_restores_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("青 moon");
+    write_project(&root);
+    let main = uri(&root, "src/app.ceru");
+    let math = uri(&root, "src/math.ceru");
+    let missing = "pub fn one() -> i64 {\r\nprint(\"青🌙\");return missing;\r\n}";
+    let replies = session(
+        &mut project(&root, "app"),
+        vec![
+            open(&main, APP),
+            open(&math, GOOD),
+            edit(&math, 2, missing),
+            edit(&math, 2, GOOD), // Delayed revision.
+            edit(&math, 3, "pub fn other() -> i64 { return 2; }"),
+            json!({"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":main}}}),
+            close(&math),
+            close(&main),
+        ],
+    );
+    let events = |uri: &str| {
+        replies
+            .iter()
+            .filter(|v| v["params"]["uri"] == uri)
+            .map(|v| &v["params"])
+            .collect::<Vec<_>>()
+    };
+    let m = events(&math);
+    assert_eq!(m.len(), 4, "{replies:?}");
+    assert_eq!(m[0]["diagnostics"], json!([]));
+    assert_eq!(m[1]["version"], 2);
+    assert_eq!(
+        m[1]["diagnostics"][0]["range"],
+        json!({"start":{"line":1,"character":20},"end":{"line":1,"character":27}})
+    );
+    assert_eq!(m[2]["version"], 3);
+    assert_eq!(m[2]["diagnostics"], json!([]));
+    assert!(m[3].get("version").is_none());
+    let a = events(&main);
+    assert_eq!(a.len(), 4);
+    assert_eq!(a[0]["diagnostics"], json!([]));
+    assert_eq!(a[1]["version"], 1);
+    assert!(
+        a[1]["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("one")
+    );
+    assert_eq!(a[2]["diagnostics"], json!([]));
+    assert_eq!(a[2]["version"], 1);
+    assert_eq!(
+        replies.iter().find(|v| v["id"] == 2).unwrap()["result"][0]["name"],
+        "main"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("src/math.ceru")).unwrap(),
+        GOOD
+    );
+}
+
+#[test]
+fn a_buffer_cannot_authorize_an_import_or_replace_a_dependency() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_project(root);
+    let dep = root.join("deps/units");
+    fs::create_dir_all(dep.join("src")).unwrap();
+    fs::write(
+        dep.join("Cerune.toml"),
+        r#"schema=1
+[project]
+name="unit"
+[sources]
+roots=["src"]
+[targets.unit]
+kind="library"
+entry="src/unit.ceru"
+"#,
+    )
+    .unwrap();
+    let unit = "deps/units/src/unit.ceru";
+    fs::write(root.join(unit), GOOD).unwrap();
+    let manifest = root.join("Cerune.toml");
+    fs::write(
+        &manifest,
+        format!("{MANIFEST}\n[dependencies.units]\npath='deps/units'\n"),
+    )
+    .unwrap();
+    cerune_lang::project::write_dependency_lock(&manifest, root, &root.join("Cerune.lock"))
+        .unwrap();
+    let locked = fs::read_to_string(&manifest)
+        .unwrap()
+        .replace("[project]", "[project]\nlock-dependencies=true");
+    fs::write(&manifest, locked).unwrap();
+    let main = uri(root, "src/app.ceru");
+    let text = APP.replace("math.ceru", "pkg:units::unit");
+    let replies = session(
+        &mut project(root, "app"),
+        vec![
+            open(&main, &text),
+            open(&uri(root, unit), "pub fn different() -> i64 { return 1; }"),
+            edit(&main, 2, &text),
+            open(&uri(root, "src/unsaved.ceru"), GOOD),
+            edit(&main, 3, &APP.replace("math.ceru", "unsaved.ceru")),
+            edit(&main, 4, &text),
+        ],
+    );
+    let events: Vec<_> = replies
+        .iter()
+        .filter(|v| v["params"]["uri"] == main)
+        .collect();
+    assert_eq!(events.len(), 4, "{replies:?}");
+    for i in [0, 1, 3] {
+        assert_eq!(events[i]["params"]["diagnostics"], json!([]));
+    }
+    assert!(
+        events[2]["params"]["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("unsaved.ceru")
+    );
+    assert!(!root.join("src/unsaved.ceru").exists());
+    fs::write(root.join(unit), format!("{GOOD}\n")).unwrap();
+    let result = run_pipe(&mut project(root, "app"), b"");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("Cerune.lock"));
+}
+
+#[test]
+fn explicit_grant_target_and_library_rules_are_required() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_project(root);
+    for (cmd, expected) in [
+        (&mut project(root, "unknown"), "unknown project target"),
+        (
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .args(["project", "lsp", "app", "--manifest"])
+                .arg(root.join("Cerune.toml")),
+            "usage: cerune project lsp",
+        ),
+        (
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .args(["project", "lsp", "app", "--manifest"])
+                .arg(root.join("Cerune.toml"))
+                .arg("--allow-read")
+                .arg(root.join("src")),
+            "--allow-read must identify",
+        ),
+    ] {
+        let result = run_pipe(cmd, b"");
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(expected));
+    }
+    let math = uri(root, "src/math.ceru");
+    let out = session(
+        &mut project(root, "math"),
+        vec![open(&math, "fn main() -> void {}"), edit(&math, 2, GOOD)],
+    );
+    assert!(
+        out[0]["params"]["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("library")
+    );
+    assert_eq!(out[1]["params"]["diagnostics"], json!([]));
+}
+
+#[test]
+fn edits_outside_the_grant_and_duplicate_uris_cannot_supply_project_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_project(root);
+    let app = uri(root, "src/app.ceru");
+    let math = uri(root, "src/math.ceru");
+    let alias = math.replace("math.ceru", "m%61th.ceru");
+    let remote = "file://other.invalid/src/math.ceru";
+    fs::write(root.join("outside.ceru"), GOOD).unwrap();
+    let bad = "pub fn wrong() -> i64 { return 1; }";
+    let replies = session(
+        &mut project(root, "app"),
+        vec![
+            open(&app, APP),
+            open(&math, GOOD),
+            open(&alias, bad),
+            open(remote, APP),
+            edit(&app, 2, APP),
+            edit(&app, 3, &APP.replace("math.ceru", "../outside.ceru")),
+            edit(&app, 4, APP),
+        ],
+    );
+    let denied = &replies
+        .iter()
+        .find(|m| m["params"]["uri"] == alias)
+        .unwrap()["params"];
+    assert!(
+        denied["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("already open")
+    );
+    let standalone = &replies
+        .iter()
+        .find(|m| m["params"]["uri"] == remote)
+        .unwrap()["params"];
+    assert!(
+        standalone["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("relative imports")
+    );
+    let changes: Vec<_> = replies
+        .iter()
+        .filter(|m| m["params"]["uri"] == app)
+        .map(|m| &m["params"])
+        .collect();
+    assert_eq!(changes.len(), 4);
+    assert_eq!(changes[1]["diagnostics"], json!([]));
+    assert_eq!(changes[2]["version"], 3);
+    assert!(!changes[2]["diagnostics"].as_array().unwrap().is_empty());
+    assert_eq!(changes[3]["diagnostics"], json!([]));
+}
+
+#[test]
+fn errors_in_saved_imports_never_borrow_the_callers_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_project(root);
+    let broken = GOOD.replace("return 1", "return missing");
+    fs::write(root.join("src/math.ceru"), &broken).unwrap();
+    let app = uri(root, "src/app.ceru");
+    let math = uri(root, "src/math.ceru");
+    let replies = session(
+        &mut project(root, "app"),
+        vec![open(&app, APP), open(&math, GOOD), close(&math)],
+    );
+    let updates: Vec<_> = replies
+        .iter()
+        .filter(|m| m["params"]["uri"] == app)
+        .collect();
+    assert_eq!(updates.len(), 3);
+    assert_eq!(updates[1]["params"]["diagnostics"], json!([]));
+    for i in [0, 2] {
+        let err = &updates[i]["params"]["diagnostics"][0];
+        assert!(
+            err["message"].as_str().unwrap().contains("src/math.ceru"),
+            "{err}"
+        );
+        assert_eq!(err["range"]["start"], json!({"line":0,"character":0}));
+        assert_eq!(err["range"]["end"], err["range"]["start"]);
+    }
+}

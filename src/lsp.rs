@@ -1,16 +1,27 @@
 //! A local language server for the editor's current, possibly unsaved, documents.
 mod document;
+#[cfg(any(unix, windows))]
+mod project;
+
 use crate::editor_wire as wire;
 
 use cerune_lang::modules::LoadLimits;
 use document::Document;
 use serde_json::{Value, json};
-use std::{collections::HashMap, io};
+use std::{collections::BTreeMap, io};
+
+#[cfg(any(unix, windows))]
+pub fn run_project(args: &[String]) -> Result<(), String> {
+    project::start(args)
+}
 
 pub fn run() -> Result<(), String> {
+    serve(Server::default())
+}
+
+fn serve(mut server: Server) -> Result<(), String> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
-    let mut server = Server::default();
     loop {
         let frame = wire::read(&mut input)
             .map_err(|e| e.to_string())?
@@ -30,6 +41,9 @@ pub fn run() -> Result<(), String> {
             }
             Ok(msg) => server.receive(&msg),
         };
+        for update in server.updates.drain(..) {
+            wire::write(&mut output, &update).map_err(|e| e.to_string())?;
+        }
         if let Some(reply) = reply {
             wire::write(&mut output, &reply).map_err(|e| e.to_string())?;
         }
@@ -47,7 +61,10 @@ enum Phase {
 #[derive(Default)]
 struct Server {
     phase: Phase,
-    open: HashMap<String, Document>,
+    open: BTreeMap<String, Document>,
+    updates: Vec<Value>,
+    #[cfg(any(unix, windows))]
+    project: Option<project::Project>,
 }
 
 fn error(id: &Value, code: i32, message: &str) -> Value {
@@ -60,6 +77,17 @@ fn publish(uri: &str, version: Option<i32>, diagnostics: Vec<Value>) -> Value {
         params["version"] = json!(v);
     }
     json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":params})
+}
+
+fn error_at_start(uri: &str, version: i32, message: &str) -> Value {
+    let start = json!({"line":0,"character":0});
+    publish(
+        uri,
+        Some(version),
+        vec![json!({
+            "range":{"start":start,"end":start},"severity":1,"source":"cerune","message":message
+        })],
+    )
 }
 
 impl Server {
@@ -121,7 +149,13 @@ impl Server {
         let doc = &params["textDocument"];
         let uri = doc["uri"].as_str()?;
         if method == "textDocument/didClose" {
-            self.open.remove(uri);
+            let _closed = self.open.remove(uri);
+            #[cfg(any(unix, windows))]
+            if let Some(project) = &mut self.project
+                && _closed.is_some_and(|doc| doc.path.is_some())
+            {
+                project.refresh(&self.open, uri, &mut self.updates);
+            }
             return Some(publish(uri, None, vec![]));
         }
         let version = i32::try_from(doc["version"].as_i64()?).ok()?;
@@ -139,6 +173,18 @@ impl Server {
             }
             _ => return None,
         };
+        #[cfg(any(unix, windows))]
+        let path = self.project.as_ref().and_then(|p| p.relative(uri));
+        #[cfg(any(unix, windows))]
+        let selected = self.project.as_mut().filter(|_| path.is_some());
+        #[cfg(any(unix, windows))]
+        if path.is_some() && self.open.values().any(|doc| doc.path == path) {
+            return Some(error_at_start(
+                uri,
+                version,
+                "This file is already open under a different URI.",
+            ));
+        }
         let limits = LoadLimits::default();
         let bytes: usize = self
             .open
@@ -150,20 +196,28 @@ impl Server {
                 && text.len() <= limits.max_file_bytes
                 && bytes + uri.len() + text.len() <= limits.max_total_bytes
         }) else {
-            let start = json!({"line":0,"character":0});
-            return Some(publish(
+            #[cfg(any(unix, windows))]
+            if let Some(project) = selected {
+                project.refresh(&self.open, uri, &mut self.updates);
+            }
+            return Some(error_at_start(
                 uri,
-                Some(version),
-                vec![json!({
-                    "range":{"start":start,"end":start},"severity":1,"source":"cerune",
-                    "message":"Reopen the document with full text within the source limits."
-                })],
+                version,
+                "Reopen the document with full text within the source limits.",
             ));
         };
         let document = Document {
             version,
             text: text.to_owned(),
+            #[cfg(any(unix, windows))]
+            path,
         };
+        #[cfg(any(unix, windows))]
+        if let Some(project) = selected {
+            self.open.insert(uri.to_owned(), document);
+            project.refresh(&self.open, uri, &mut self.updates);
+            return None;
+        }
         let diagnostics = document.diagnostics();
         self.open.insert(uri.to_owned(), document);
         Some(publish(uri, Some(version), diagnostics))

@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 pub(super) struct Document {
     pub version: i32,
     pub text: String,
+    #[cfg(any(unix, windows))]
+    pub path: Option<std::path::PathBuf>,
 }
 
 // The frontend uses UTF-8 byte offsets. Walk forward through the text so a
@@ -72,6 +74,15 @@ impl Document {
                 self.text.get(span.start()..span.end()).is_some()
             })
             .unwrap_or(Span::empty(0));
+        self.at(span, &message)
+    }
+
+    pub(super) fn at(&self, span: Span, message: &str) -> Value {
+        let span = if self.text.get(span.start()..span.end()).is_some() {
+            span
+        } else {
+            Span::empty(0)
+        };
         json!({
             "range":Position::default().range(&self.text, span),
             "severity":1, "source":"cerune", "message":message
@@ -90,26 +101,31 @@ impl Document {
     }
 
     pub fn symbols(&self, uri: &str) -> Value {
-        let Ok(unit) = modules::from_source(&self.text) else {
+        let Ok(unit) =
+            cerune_lang::lexer::lex(&self.text).and_then(cerune_lang::parser::parse_module)
+        else {
             return Value::Null;
         };
         let mut names: Vec<_> = unit
-            .function_declarations()
+            .program
+            .items
             .iter()
-            // A generated name can point at a keyword rather than a user identifier.
-            .filter(|f| {
-                let name = f.name_span();
-                f.is_entry() && self.text.get(name.start()..name.end()) == Some(f.name())
+            .filter_map(|item| {
+                let cerune_lang::ast::Item::FunctionDefinition(f) = item else {
+                    return None;
+                };
+                (self.text.get(f.name_span.start()..f.name_span.end()) == Some(f.name.as_str()))
+                    .then_some(f)
             })
             .collect();
-        names.sort_unstable_by_key(|f| f.name_span().start());
+        names.sort_unstable_by_key(|f| f.name_span.start());
         let mut pos = Position::default();
         Value::Array(
             names
                 .into_iter()
                 .map(|f| {
-                    let range = pos.range(&self.text, f.name_span());
-                    json!({"name":f.name(),"kind":12,"location":{"uri":uri,"range":range}})
+                    let range = pos.range(&self.text, f.name_span);
+                    json!({"name":f.name,"kind":12,"location":{"uri":uri,"range":range}})
                 })
                 .collect(),
         )

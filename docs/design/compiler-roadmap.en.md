@@ -104,7 +104,7 @@ With `--diagnostic-format runtime-v1` on v0.11.0, HIR, MIR, SSA, folded SSA and 
 
 | Work | Today | Next comparison |
 | --- | --- | --- |
-| Developer tools | [Project commands](project-core.en.md) cover saved files. For single files, [`cerune lsp` checks revisions and `debug-trace` reads a recording](../reference/cli.en.md). | Check project imports and editor integrations. A REPL needs rules for definition lifetime and repeating external operations. |
+| Developer tools | [Project commands](project-core.en.md) cover saved files. [Editor commands](../reference/cli.en.md) check one document or follow imports from a selected target with `project lsp`. | Check editor integrations with real projects. A REPL needs rules for definition lifetime and repeating external operations. |
 | Saved programs | [IR and VM images](owned-routes.en.md) support numbers, booleans, functions, branches and loops. The VM checks [jump targets and stack types](../../src/ir/image/machine/verify.rs) when loading an image. | Keep testing [rejection of malformed files before execution](../../tests/main_entry/images.rs). Investigate multiple sources, retention and release of strings and arrays, and compatibility for distribution. |
 | Self-hosting | Research proposal with Rust as a reference. | Port one small task and compare inputs and diagnostics. Compare IR, output and stops from a compiler built by Rust and its successor. Select representative routes for PRs and expand coverage in scheduled tests. |
 | CPUs and operating systems | x86-64 objects provide a reference. | Start with Sashimi RV64I encoding and ELF tests, then MIR instruction selection, ABI and Linux execution. Check memory layout and hardware I/O with LiseOS. |

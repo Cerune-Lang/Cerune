@@ -19,14 +19,25 @@ fn run_pipe(command: &mut Command, input: &[u8]) -> Output {
     child.wait_with_output().unwrap()
 }
 
+#[cfg(any(unix, windows))]
+#[path = "editor_project.rs"]
+mod editor_project;
+
 fn session(messages: Vec<Value>) -> Vec<Value> {
+    session_for(
+        Command::new(env!("CARGO_BIN_EXE_cerune")).arg("lsp"),
+        messages,
+    )
+}
+
+fn session_for(cmd: &mut Command, messages: Vec<Value>) -> Vec<Value> {
     let mut input = Vec::new();
     for mut msg in messages {
         msg["jsonrpc"] = json!("2.0");
         let payload = msg.to_string();
         write!(input,"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\nContent-Length: {}\r\n\r\n{}",payload.len(),payload).unwrap();
     }
-    let reply = decode(pipe(&input));
+    let reply = decode(run_pipe(cmd, &input));
     assert!(reply.iter().all(|msg| msg["jsonrpc"] == "2.0"));
     reply
 }

@@ -76,14 +76,29 @@ impl<'a> ProjectChecker<'a> {
         root: ProjectRoot,
         imports: Option<&mut Vec<ResolvedImport>>,
     ) -> Result<super::Compilation, String> {
+        self.analyze_root(entry, root, imports)
+            .map_err(|e| e.render())
+    }
+
+    pub(crate) fn analyze_root(
+        &mut self,
+        entry: &Path,
+        root: ProjectRoot,
+        imports: Option<&mut Vec<ResolvedImport>>,
+    ) -> Result<super::Compilation, super::LoadError> {
         let c = load_file(
             entry,
             SourceAccess::Project(self.files, root),
             &mut self.budget,
             imports,
-        )
-        .map_err(|e| e.render())?;
-        crate::semantic::check(&c.program).map_err(|e| c.render(&e))?;
+        )?;
+        if let Err(diagnostic) = crate::semantic::check(&c.program) {
+            return Err(super::LoadError {
+                diagnostic,
+                sources: c.sources,
+                entry: Some(c.entry),
+            });
+        }
         Ok(c)
     }
 }
