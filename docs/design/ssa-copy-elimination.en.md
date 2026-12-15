@@ -24,12 +24,12 @@ Each listing has its own value numbers. For example, `v2` holds `seed` on the le
 ```sh
 cerune run-mir examples/ir_stages/ssa_values.ceru --ssa
 cerune run-mir examples/ir_stages/ssa_values.ceru --ssa --pass ssa-copy-elim-v1
-cerune observe examples/ir_stages/ssa_values.ceru --ssa --pass ssa-copy-elim-v1 --lir --target x86_64-unknown-linux-gnu -o copies
+cerune observe examples/ir_stages/ssa_values.ceru --ssa --pass ssa-copy-elim-v1 --lir --target x86_64-unknown-linux-gnu -o target/copies
 ```
 
 Both executions print `14 / 16 / 20 / 10` on successive lines. The final two lines show the result of swapping 10 and 20 three times. Each loop transfer reads both values from the previous pair before assigning either new value.
 
-| File in `copies/` | What to look for |
+| File in `target/copies/` | What to look for |
 | --- | --- |
 | `program.ssa.txt` | Original MIR and SSA. The first function copies `v1` to `v2` at `mir-i0`. |
 | `program.copies.json` | All 30 removed copies with function, block, instruction, source location, original operands and replacement. In the first function, `value_map[2]` is 1, so look for `v1` in the new listing. |

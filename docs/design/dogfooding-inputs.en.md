@@ -2,11 +2,15 @@
 
 [日本語](dogfooding-inputs.ja.md)
 
-2026-10-24. This is the next design proposal for [#173](https://github.com/Cerune-Lang/Cerune/issues/173) and [#89](https://github.com/Cerune-Lang/Cerune/issues/89). **Argument acquisition works in HIR/MIR/SSA/VM, CLI and generated C/LLVM/QBE/WAT/Native; integer parsing is also implemented in [std:num](integer-parsing.en.md).** Existing stdin and WAT function exports remain in place.
+## Generate a sequence from a seed
 
-## Smallest use
+[seed.ceru](../../examples/arguments/seed.ceru) reads two arguments with `std:env` and parses them with [`std:num::parse_i64`](integer-parsing.en.md). The example accepts seeds from 0 to 2147483646 and counts from 0 to 100.
 
-Produce the same integer sequence from the same seed and count. First accept the seed as a program argument; file storage and subprocesses are separate stages.
+```sh
+cerune run examples/arguments/seed.ceru -- 1337 3
+```
+
+This prints 64538327, 1478294467 and 18110394 in order, one per line. The [CLI tests](../../tests/program_arguments/integer_parsing.rs) compare the output across HIR, MIR, SSA and VM. A count of zero produces empty output.
 
 [deterministic_seed.ceru](../../examples/deterministic_seed.ceru) is an executable baseline with source-defined seeds 0, 1, 1337 and 2147483646, plus zero iterations. It uses no OS randomness and is not cryptographic.
 
@@ -17,32 +21,46 @@ next = (state * 48271) % 2147483647
 
 The maximum product, 103661183076066, fits i64. Known expectations are compared across HIR/MIR/SSA/VM, including reads of the unchanged IR representation. This is a small computation baseline for argument support, not a copy of Parallax's generator or output protocol.
 
-## Baseline before implementation
+## What Parallax and Fracta check
 
-On master 200c1ec, `cerune run examples/deterministic_seed.ceru -- 1337` exits 1 with a usage diagnostic. A source containing only `import "std:env" as env;` also exits 1 with unknown standard module. This is historical evidence; the public API and CLI described below now support arguments.
+| Question | How to check |
+| --- | --- |
+| Is the arithmetic correct? | [Parallax seeded tests](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/scripts/seeded.py) calculate expected values in Python and compare them with Cerune. |
+| Can a smaller input reproduce the same location error? | [Arithmetic reduction](https://github.com/Cerune-Lang/Parallax/blob/447815f0/docs/seeded-testing.md) measures byte offsets from both ends of the expression. Add `--with-ssa` to include unmodified SSA and each of four passes. |
+| Does optimization preserve behavior? | [Parallax with `--verify-ssa`](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2/README.md) compares seven fixtures in eight configurations, with and without observation. |
+| Did execution stop at the right expression? | [Five Fracta cases](https://github.com/Cerune-Lang/Fracta/blob/753ee76b/cases/expectations.json) locate the expression in the original UTF-8 bytes. They check the stop reason and prior output, including arguments that resemble options or diagnostics. |
 
-## Responsibilities in Parallax
-
-The inspected revision is [Parallax 356f357](https://github.com/Cerune-Lang/Parallax/tree/356f357cb2bf347ef8ec7462e6bdd77410a6e7d7).
-
-| Operation | Current owner | Work for Cerune |
-| --- | --- | --- |
-| Generate values/operations from fixed seeds | Also implemented in .ceru | Replace source constants with program arguments |
-| Expected results | Independent Python oracle | Retain it; do not rely solely on Cerune to judge itself |
-| Build/reduce typed programs | Python; Cerune emits some generation parameters | Try bounded existing structures and split demonstrated string/recursion needs |
-| Parse numeric arguments and output protocol | Python | Define explicit string-to-integer rules |
-| Store/reload files | Python and temporary directories | Design limited file I/O later |
-| Execute/reap/compare | Python subprocess, timeouts, stdout/stderr/status | Design subprocess APIs last; observation must not execute programs |
+For [file operations](file-io.en.md) and [subprocesses](subprocesses.en.md), use a fresh temporary directory for each route with the same inputs and expectations. Replay test responses for operations that would change external state.
 
 Python's existing random generator and the Cerune LCG use different algorithms. Equal seeds do not promise equal sequences across generators. Record generator/version, seed, count and Cerune commit for reproduction.
 
 Track argument acquisition in [#174](https://github.com/Cerune-Lang/Cerune/issues/174) and integer parsing in [#175](https://github.com/Cerune-Lang/Cerune/issues/175).
 
+## Verify the same case from a terminal and over MCP
+
+Choose `stop` in the [Paletta plan](https://github.com/Cerune-Lang/Paletta/blob/2320ae562dc1b103984078803a9feaf6b0a8c028/examples/plan.json). The [program](https://github.com/Cerune-Lang/Paletta/blob/2320ae562dc1b103984078803a9feaf6b0a8c028/examples/stop.ceru) prints 海 and a newline, then divides by zero at `5 / n`.
+
+```text
+CLI verify --case stop ──┐
+Luve paletta_verify ─────┴─ Check the name and source SHA-256 against the plan
+                                           ↓
+                            HIR   MIR   SSA   VM   same input
+                                           ↓
+                   verdict.ceru → Expected result? Agreement across routes?
+```
+
+- The [Paletta](https://github.com/Cerune-Lang/Paletta) host gives each run a fresh directory, EOF on stdin, no external grants and limits on time, memory and output. The case passes when all four routes emit the four expected bytes, stop for the given reason at the specified UTF-8 byte span and agree on the complete diagnostic including NodeId. Replay uses the record and original inputs.
+- [Luve](https://github.com/Cerune-Lang/Luve) loads ten English and Japanese guides at startup. Send `{"query":"print","language":"en"}` to `cerune_search` to get matching lines and document URIs. With a plan configured, send `{"name":"stop"}` to `paletta_verify` to run the check above.
+
+On v0.11.0, [lookup.ceru](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/cerune_luve/lookup.ceru) ignores the trailing LF and folds ASCII case. [`string::find`](../../src/standard/string.ceru) in the development compiler searches for the exact UTF-8 bytes. Account for case and line endings when comparing results.
+
+Paletta accepts reviewed single files and rejects `import` even in comments. Checking larger programs will require a way to pin every allowed module and its contents before execution.
+
 ## Common argument contract
 
-A reserved virtual `std:env` module would expose argument count and indexed argument retrieval. This does not introduce environment-variable access or file searches. Public names are now arg_count / arg / Argument; generated connections follow separately.
+The standard module `std:env` provides `arg_count()` and `arg(index)`. A lookup returns either `Argument::Value` or `Argument::Missing`.
 
-| Item | Proposed contract |
+| Item | Behavior |
 | --- | --- |
 | CLI | `cerune run source.ceru [Cerune options] -- [program arguments...]`; same separation for run-ir/run-mir/--ssa/run-vm |
 | Splitting order | Separate the first delimiter before any option parsing; subsequent `--ssa` or `--string-heap-limit` remain program values |
@@ -58,7 +76,7 @@ CLI now strictly converts `env::args_os()` and separates program arguments befor
 
 `compile(&str)`, emit and observe do not acquire arguments and construct the same IR. Standard declarations/source use the existing SourceMap and std:io resolution, type identity and origin mechanisms, without separate frontend semantics.
 
-## Integer parsing as a separate pure operation
+## Read an integer from a string
 
 `std:num::parse_i64` implements string-to-i64 parsing. It is not seed-specific or an implicit extension to numeric `convert<T>`.
 

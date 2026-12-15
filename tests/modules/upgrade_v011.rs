@@ -55,7 +55,7 @@ fn run(w: &Workspace, bin: &Path, args: &[&str]) -> Output {
     process::bounded_output(
         Command::new(bin).args(args).current_dir(&w.0),
         &w.0,
-        "v011-counter",
+        "v011-project",
         Duration::from_secs(30),
     )
     .unwrap()
@@ -151,6 +151,115 @@ fn check(bin: &Path, crlf: bool) -> Value {
     result
 }
 
+// Keep the file-only plan usable across the upgrade. A new request to
+// call C changes the exact bytes the user reviews, even for the same app.
+#[cfg(any(windows, target_os = "linux"))]
+fn copy_plan(bin: &Path, released: bool) -> Value {
+    let w = Workspace::new();
+    let policy = include_str!("../../examples/project_permissions/Cerune.permissions.toml")
+        .replace("\r\n", "\n");
+    w.put(
+        "Cerune.toml",
+        include_str!("../../examples/project_permissions/Cerune.toml"),
+    );
+    w.put(
+        "src/copy.ceru",
+        include_str!("../../examples/project_permissions/src/copy.ceru"),
+    );
+    w.put("Cerune.permissions.toml", &policy);
+    let plan_args = [
+        "project",
+        "plan",
+        "copy",
+        "--manifest",
+        "Cerune.toml",
+        "--json",
+    ];
+    let before = run(&w, bin, &plan_args);
+    assert!(before.status.success(), "{before:?}");
+    let original: Value = serde_json::from_slice(&before.stdout).unwrap();
+    let grants = &original["run_permissions"];
+    assert_eq!(original["schema"], "cerune-project-run-plan-v1");
+    assert!(grants.get("ffi-targets").is_none());
+    // These two SHA-256 values pin the v0.11.0 file and its one-line extension with LF endings.
+    let pin = grants["sha256"].as_str().unwrap();
+    assert_eq!(
+        pin,
+        "eff5ed7da855fa4cac8449e88c7319ef3da0ff5252a4c9376233585c9c20f05a"
+    );
+    let note = "記録\0\r\n";
+    w.put("data/note.txt", note);
+    let output = w.0.join("data/copy.txt");
+    let copy = |pin: &str| {
+        run(
+            &w,
+            bin,
+            &[
+                "project",
+                "run",
+                "copy",
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "--permissions-sha256",
+                pin,
+                "--file-root",
+                "data",
+            ],
+        )
+    };
+    let check_copy = |pin: &str| {
+        let out = copy(pin);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, format!("{}\n", note.len()).as_bytes());
+        assert_eq!(fs::read(&output).unwrap(), note.as_bytes());
+    };
+    check_copy(pin);
+    fs::remove_file(&output).unwrap();
+
+    let updated = format!("{policy}\nffi-targets = [\"hypot\"]\n");
+    w.put("Cerune.permissions.toml", &updated);
+    let after = run(&w, bin, &plan_args);
+    if released {
+        assert!(
+            !after.status.success() && after.stdout.is_empty(),
+            "{after:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&after.stderr).contains(&format!(
+                "invalid run permissions manifest at byte {} ",
+                updated.find("ffi-targets").unwrap()
+            )),
+            "{after:?}"
+        );
+    } else {
+        assert!(after.status.success(), "{after:?}");
+        let changed: Value = serde_json::from_slice(&after.stdout).unwrap();
+        let current = "9c9371eed056f8d80a0c5a8d0bee79e87eddf8b90f074611f8f1bf92cf4550fb";
+        assert_eq!(changed["run_permissions"]["sha256"], current);
+        assert_eq!(changed["run_permissions"]["ffi-targets"], json!(["hypot"]));
+        let stale = copy(pin);
+        assert!(
+            !stale.status.success() && stale.stdout.is_empty(),
+            "{stale:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&stale.stderr).contains("differ from the approved"),
+            "{stale:?}"
+        );
+        assert!(!output.exists());
+        check_copy(current);
+    }
+    original
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn adding_a_c_function_requires_a_fresh_approval_for_the_same_app() {
+    copy_plan(Path::new(CANDIDATE), false);
+}
+
 #[test]
 fn v011_counter_retains_its_cli_project_and_trace_contracts() {
     for crlf in [false, true] {
@@ -170,6 +279,11 @@ fn v011_release_and_candidate_report_the_same_project_results() {
     let version = run(&Workspace::new(), &old, &["--version"]);
     assert!(version.status.success(), "{version:?}");
     assert_eq!(version.stdout, b"cerune 0.11.0\n");
+    #[cfg(any(windows, target_os = "linux"))]
+    assert_eq!(
+        copy_plan(&old, true),
+        copy_plan(Path::new(CANDIDATE), false)
+    );
     for crlf in [false, true] {
         assert_eq!(check(&old, crlf), check(Path::new(CANDIDATE), crlf));
     }

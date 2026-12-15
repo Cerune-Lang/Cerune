@@ -694,3 +694,37 @@ pub(crate) fn parse_inline(text: &str) -> Result<Program, Diagnostic> {
         parser::parse(tokens)
     }
 }
+
+// The first table in each guide lists the bundled imports in column two.
+#[test]
+fn documented_imports_match_the_compiler_registry() {
+    let mut expected: Vec<_> = STANDARD_SOURCES.iter().map(|&(name, _)| name).collect();
+    expected.sort_unstable();
+    for lang in ["ja", "en"] {
+        for guide in ["standard-modules", "runtime-roadmap"] {
+            let path = format!("docs/design/{guide}.{lang}.md");
+            let text = std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&path),
+            )
+            .unwrap();
+            let mut names = Vec::new();
+            let rows = text
+                .lines()
+                .skip_while(|s| !s.starts_with('|'))
+                .take_while(|s| s.starts_with('|'))
+                .skip(2);
+            for row in rows {
+                let cell = row.split('|').nth(2).expect("module column");
+                for name in cell.split('`').skip(1).step_by(2) {
+                    names.push(if guide == "runtime-roadmap" {
+                        format!("std:{name}")
+                    } else {
+                        name.to_owned()
+                    });
+                }
+            }
+            names.sort_unstable();
+            assert_eq!(names, expected, "{path}");
+        }
+    }
+}

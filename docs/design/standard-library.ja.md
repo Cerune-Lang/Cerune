@@ -1,0 +1,53 @@
+# 標準ライブラリの使い方と追加の基準
+
+[English](standard-library.en.md) · [全モジュールと宣言の読み方](standard-modules.ja.md) · [機能ごとの実行経路](v1-readiness.ja.md)
+
+たとえば「CI に通ったコミットを調べる」プログラムでは、どの ID が合格かはアプリが決めます。証明書の検査や応答の受取りは、ほかのアプリでも使える処理です。
+
+```text
+[アプリ]   Repolarium が手元の HEAD と照合する
+                    ↑ 状態、HTTP コード、受信量、完了、本文
+[標準 API] https::get("checks", 4096u64)
+                    ↓ 共通 IR の操作とソース位置
+[実行環境] checks に許可したアドレス、名前、パス、時間、送受信量を検査する
+                    ├ 証明書の検査に成功 → GET を1回送って応答を読む
+                    └ 操作の結果を記録する（記録を指定した場合）
+[記録]     呼出し位置、操作、登録番号、バイト数、状態、判明した HTTP コード
+```
+
+[この例を動かす](secure-clients.ja.md)ときは、起動時に接続先を登録します。単一ファイルからもプロジェクトからも同じ名前で関数を呼べます。[プロジェクト](project-core.ja.md)ではアプリが申告した名前と実行者が許可した名前の両方にあるものを使います。接続先を切り替えるには実行者が設定を変更します。診断と記録から URL、ヘッダー、本文を省きます。
+
+## import から実行まで
+
+1. **宣言を読む**　コンパイラは `std:` で始まる名前を[同梱ソース](../../src/standard)から解決します。未知の名前は import 行で診断します。ファイルの検索やパッケージの取得は不要です。
+2. **生成先を選ぶ**　呼ばない関数も生成対象に残ります。例えば結果の型だけを使う場合は `std:process` で足ります。`std:process::run` を読み込んだ生成プログラムには、対応するランタイムまたはホストが必要です。
+3. **操作を実行する**　ネットワークへの接続や子プロセスの起動はプログラムが該当する呼出しに達した時点で行います。観測記録はその結果を読み取るために使います。
+
+[import の試験](../../src/modules/compatibility.rs)は各モジュールを一つずつ import して `print(true);` を実行します。接続設定が空でも HIR・MIR・SSA・VM の出力は `true` の1行です。C・LLVM・QBE・Native Object は Windows x64 MSVC と Linux x86-64 GNU、WAT は共通の出力を生成して確認します。下表の「実行器のみ」は import だけでも生成時に理由を表示します。リンクと実際の入出力は各操作の試験で確かめます。
+
+```sh
+cargo test --locked --lib modules::compatibility
+```
+
+## 何を与え、何を確認するか
+
+表の名前には `std:` を付けます。利用する機能によって OS、リンク先、ホストの条件があります。
+
+| モジュールと操作 | 入力、失敗時に残るもの、試験方法 |
+| --- | --- |
+| `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
+| `bytes`、`string`、`path` | `find` の位置はバイト単位。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
+| `num`、`num::float`、`option`、`result`、`runtime`、`test` | 数値の形式と範囲、値の不在、計算の誤差を戻り値で調べます。[失敗の扱い](error-handling.ja.md)に従って呼出し元へ返せます。[attempt](runtime-diagnostics.ja.md) の対象式で停止前に確定した変更は残ります。 |
+| `random`、`time` | `next_u31` には前の結果を渡します。[経過時間の比較](../../experiments/timing/README.md)では `monotonic_ns` に同じナノ秒列を用意します。 |
+| `env`、`io`、`draw`、`draw::space`、`draw::batch`、`gui`、`gui::drag` | 引数は起動時に固定します。[行入力](line-input.ja.md)は改行を含むバイト数を指定します。[画面の試験](gui.ja.md)では同じイベント列を渡し、出力した描画命令の順を照合します。 |
+| `fs`、`fs::bytes` | [ファイル](file-io.ja.md)は許可した場所で読み、新規に書きます。書込みが途中で止まると作成済みのファイルが残り得ます。 |
+| `process`、`process::run`、`db`、`db::run` | [子プロセス](subprocess-execution.ja.md)は登録名で起動し、終了と回収を調べます。[SQLite](sqlite.ja.md) は同じ初期状態から毎回独立した DB を用意し、行とトランザクションの結果を比べます。 |
+| `net::tcp`、`net::tcp::server`、`net::https` | 接続先と待受け先を登録します。[TCP](tcp-client.ja.md) では残った受信データと転送量を確認します。[TLS と HTTPS](secure-clients.ja.md) は `tls` を有効にし、テスト用応答で照合します。 |
+| `task` と、実行器のみの `process::task`、`net::tcp::task` | `task` は受付番号と状態の型を提供します。[非同期呼出し](async-io.ja.md)では取消を要求した後も結果を回収し、完了した送受信量を確認します。 |
+| `ffi`（実行器のみ） | [C 関数](c-ffi.ja.md)の名前と型を登録します。実行者が `--ffi-config` を指定します。[登録アプリ](../../examples/ffi/README.md)では `ffi-targets` の申告と `--permissions-sha256` の照合も必要です。 |
+
+## 公開する API を決める
+
+- 型・評価順・所有・停止位置は言語仕様に従います。複数の用途で同じ処理を使うときは、まず通常の Cerune コードで試します。例えば [Git と ELF の検索](runtime-roadmap.ja.md)から `bytes::find` が生まれました。サービス固有の認証や CI の判定方法はアプリや外部パッケージが管理します。
+- 関数名は `snake_case`、型名は `UpperCamelCase`。入力を先に、上限・許容差を後に置きます。単位、範囲、借用期間、コピーの有無、失敗後に残る値を明記し、空入力と上限の前後を試します。新しい外部操作には許可の照合、部分的な成功、取消後の回収、記録に残す項目を決めます。
+- [旧版の公開宣言](../../tests/fixtures/standard-v0.11.0.txt)を変更する場合は、旧ソースの実行結果、代替の呼出し、旧名を使える期間を記録します。生成物とランタイム間の引数や戻り値を変える場合は ABI の版を確認し、[保存したプログラム](owned-routes.ja.md)は旧版のファイルを実際に読み戻します。v1.0.0 で保証する期間と対象は [#498](https://github.com/Cerune-Lang/Cerune/issues/498) で検討中です。

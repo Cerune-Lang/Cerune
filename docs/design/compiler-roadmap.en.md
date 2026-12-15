@@ -24,10 +24,11 @@ The [CLI](../../src/ssa_cli.rs) accepts one of four passes at a time. Choose [lo
 | Order | Work | Checks before adoption |
 | --- | --- | --- |
 | 1. Compilation (#268) | Measure entries copied, time and peak memory in name lookup, HIR construction, SSA construction and validation. | Compare `check` and generation results, shadowed names and diagnostic locations on the inputs below and real apps. |
-| 2. Executors (#133 and #469) | [Fixed array updates](../../experiments/timing/README.en.md) measured. Time formatting, dynamic array updates, UTF-8 validation and writes individually in [Waves](waves-measurements.en.md). | Compare the same 140 commands in HIR, MIR, SSA and the VM. Check command bytes, requested and accepted counts, stops and releases. |
+| 2. Executors (#133 and #469) | [Fixed array updates](../../experiments/timing/README.en.md) measured. Checking leading ASCII eight bytes at a time reduced [Waves](waves-measurements.en.md) batch time by 9.8–13.7% on Linux. | Compare the same 140 commands in HIR, MIR, SSA and the VM. Check command bytes, requested and accepted counts, stops and releases. |
 | 3. SSA (#60 and #94) | Propagate agreed values at joins and keep the outcome of resolved branches in the trace. | Retain original instructions, reasons and resulting references per pass. Test joins, first and subsequent loop iterations, short circuits and unreachable failures. |
 | 4. Unused computations (#131) | Drop unused integer and boolean constants, scalar copies and join arguments. Check for traps, external effects, allocation, release and budget consumption before extending this list. | Compare the counterexample below and generated cases before and after each pass against independent expectations. Trace deleted instructions back to source. |
-| 5. Loops and Native | Measure repeated expressions, index checks, loop invariants, temporary storage and register use in LIR. | Compare zero iterations, extrema, early stops, call depth, array aliases and rounding. Assess inlining and SIMD individually. |
+| 5. Loops and Native | Trace [computations moved out of loops](ssa-licm.en.md) and [register reuse](native-encoder.en.md) back to the original instructions. | Compare zero iterations, extrema, early stops, call depth, array aliases and rounding. |
+| 6. Parallel CPU computation | The [SSE2 example](compute.en.md) processes four pixels at a time. | With five pixels, compare all five against the original SSA, including the last pixel processed alone. Check supported types, instructions and time including startup. |
 
 In the [constant folding measurements](ssa-constant-folding.en.md), a loop evaluating the same integer expression 200,000 times took 228.63 ms after folding compared with 256.95 ms before. Peak memory rose from 8,196 to 8,272 KiB. Include transformation time when measuring real applications.
 
@@ -46,7 +47,7 @@ We timed `cerune check` on Windows x64 with a Ryzen 9 5950X and a v0.11.0 releas
 
 Write one declaration per line starting with `v0000: i64 = 1;` and increment the suffix by one. Wrap all declarations or each group of 50 in `if true { ... }`. End with one `print(7);` outside the blocks. All eight files printed 7 under `run`.
 
-At 2,000 declarations the ratio was about 7.8. In the [type checker](../../src/semantic.rs), `check_statements` calls `visible_bindings` for each statement, copying visible names and binding information. [HIR construction](../../src/ir/builder.rs) has similar code. The timings cover the entire `check` command and the two cases also differ in block count. The next table compares both versions under the same conditions.
+In v0.11.0 the ratio was about 7.8 at 2,000 declarations. During type checking, `check_statements` called `visible_bindings` for each statement, copying the names and types in scope. HIR construction made a similar copy. Since the block counts also differ, the next table measures the effect of the change on identical inputs.
 
 ### Looking up names on demand (#268)
 
@@ -104,7 +105,7 @@ With `--diagnostic-format runtime-v1` on v0.11.0, HIR, MIR, SSA, folded SSA and 
 | Work | Today | Next comparison |
 | --- | --- | --- |
 | Developer tools | [Project commands](project-core.en.md) cover saved files. For single files, [`cerune lsp` checks revisions and `debug-trace` reads a recording](../reference/cli.en.md). | Check project imports and editor integrations. A REPL needs rules for definition lifetime and repeating external operations. |
-| Saved programs | [IR round trips](owned-routes.en.md) cover functions and branches. Public IR and VM packages are pending. | Check loops, ownership and multiple sources in IR, jump targets and stack types in the VM. Test rejection of malformed artifacts before committing to compatibility rules. |
+| Saved programs | [IR and VM images](owned-routes.en.md) support numbers, booleans, functions, branches and loops. The VM checks [jump targets and stack types](../../src/ir/image/machine/verify.rs) when loading an image. | Keep testing [rejection of malformed files before execution](../../tests/main_entry/images.rs). Investigate multiple sources, retention and release of strings and arrays, and compatibility for distribution. |
 | Self-hosting | Research proposal with Rust as a reference. | Port one small task and compare inputs and diagnostics. Compare IR, output and stops from a compiler built by Rust and its successor. Select representative routes for PRs and expand coverage in scheduled tests. |
 | CPUs and operating systems | x86-64 objects provide a reference. | Start with Sashimi RV64I encoding and ELF tests, then MIR instruction selection, ABI and Linux execution. Check memory layout and hardware I/O with LiseOS. |
 

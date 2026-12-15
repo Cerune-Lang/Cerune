@@ -2,12 +2,15 @@
 
 [English](ecosystem.en.md) · [本体のロードマップ](language-roadmap.ja.md) · [Issue 整理案](issue-triage.ja.md)
 
-2026-12-12 に [Organization](https://github.com/Cerune-Lang) の公開リポジトリ 16 件を確認しました。表は各プロジェクトの用途と、Cerune を更新したときに試せる例です。
+2026-12-15 に [Organization](https://github.com/Cerune-Lang) の公開リポジトリ 19 件を確認しました。表は各プロジェクトの用途と、Cerune を更新したときに試せる例です。
 
 | リポジトリ | 用途と確認例 |
 | --- | --- |
 | [Cerune](https://github.com/Cerune-Lang/Cerune) | 言語仕様、IR、実行器、生成コード、標準モジュール、配布。各アプリで試した版を記録する。 |
-| [Repolarium](https://github.com/Cerune-Lang/Repolarium) | 複数リポジトリの Git 状態を読む。Git CLI と libgit2 の結果、失敗、解放を照合する。 |
+| [setup-cerune](https://github.com/Cerune-Lang/setup-cerune) | GitHub Actions で公開キットを入手し、SHA-256 と版を確かめる。[導入時間](ci.ja.md) |
+| [Paletta](https://github.com/Cerune-Lang/Paletta) | 計画に登録した作例を HIR・MIR・SSA・VM で実行し、期待値と4経路の結果を照合する。 |
+| [Luve](https://github.com/Cerune-Lang/Luve) | MCP クライアントで手元の仕様書を引き、Paletta の作例を名前で選ぶ。[実行例と制限](dogfooding-inputs.ja.md) |
+| [Repolarium](https://github.com/Cerune-Lang/Repolarium) | 複数リポジトリの Git 状態を読む。Git CLI と libgit2 の結果、失敗、解放を照合する。[起動時の HEAD と CI が確認したコミット](https://github.com/Cerune-Lang/Repolarium/blob/ad7cc4d87604bc5b52e2a267aa4dc48aa1c0878e/docs/ci.md)も比べる。 |
 | [Sashimi](https://github.com/Cerune-Lang/Sashimi) | 型付きの x86-64 命令から ASM・ELF64・COFF を生成。出自ごとに命令とバイト範囲を照合する。 |
 | [Symnexa](https://github.com/Cerune-Lang/Symnexa) | Rust の実験用 ELF64 リンカ。Cerune で再配置を 1 件適用する例を Rust と照合する。 |
 | [LiseOS](https://github.com/Cerune-Lang/LiseOS) | 通常のリンクは ld.lld。Symnexa の試験で x86-64 カーネルの起動を比較する。 |
@@ -41,4 +44,8 @@
 
 ## 経路の比較に使うもの
 
-[Parallax の検査例](https://github.com/Cerune-Lang/Parallax/tree/356f357cb2bf347ef8ec7462e6bdd77410a6e7d7)には停止前の出力と独立した Python の期待値計算があります。[Fracta の 4 例](https://github.com/Cerune-Lang/Fracta/tree/41248121ca0cdcaf759e61b8d0972bbe4130f7da)では想定した停止を検証できます。本体へ報告するときは、使用した Cerune のコミット、入力、経路、停止位置を添えます。[Whitebase で関数の呼出し](architecture.ja.md#whitebase)を測り、[Cerune でループ内の処理](../../experiments/timing/README.md)を測る例があります。
+| 知りたいこと | 手順 |
+| --- | --- |
+| 最適化で停止位置が変わったか | [Parallax](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/README.md) の `--verify-ssa` で、停止前の出力、理由、式のバイト位置、イベント列を照合する。 |
+| 停止を小さな例で再現できるか | [Fracta の5例](https://github.com/Cerune-Lang/Fracta/blob/753ee76b/cases/expectations.json)で試し、Cerune のコミット、入力、経路、停止位置を添える。 |
+| どの処理に時間がかかるか | [Whitebase](architecture.ja.md#whitebase) で準備を終えた関数の呼出しを36通り計測する。[Cerune の計測例](../../experiments/timing/README.md)ではループの前後で時計を読む。 |

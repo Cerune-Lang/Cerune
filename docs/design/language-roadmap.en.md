@@ -19,7 +19,7 @@
 
 In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [cancellation during Git queries and TCP transfers](async-io.en.md). In v0.11.0 [generate WGSL for array computations](compute.en.md) and compare results with CPU execution. The [two films](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) remain in the gallery.
 
-[Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) tracks evidence for v1.0.0. The proposed first tasks for v0.12.0 are generic records and [investigating the cost of checking many bindings](compiler-roadmap.en.md). Keep checking performance, failure locations and transformation records across releases.
+[Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) tracks evidence for v1.0.0. Try [generic records](../../examples/generic_pairs.ceru) and [function values](../../examples/thresholds.ceru) in the development build. [Performance measurements](compiler-roadmap.en.md) and [upgrade checks](v1-readiness.en.md) track changes to execution time, stop locations and traces.
 
 ## [v0.9.2 distribution checks](https://github.com/Cerune-Lang/Cerune/actions/runs/49126421252)
 
@@ -38,7 +38,7 @@ In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [c
 | Browser | Inspect [Bloom](https://cerune.hokutaka.dev/en/examples/gallery/) commands and test selection, paste, redraw and save order during composition or resizing. | Check applications that exchange text with the OS clipboard. |
 
 1. **Display and input.** Exercise the [shared renderer](gui.en.md). Save a setting in Studio, restore it on restart and check that the preview remains usable after a failed write.
-2. **Rendering time.** Measure [Waves](../../examples/gallery/waves.ceru). [Formatting short integers](waves-measurements.en.md) reduced batch time by 5.4–8.5% on four executors compared with [v0.9.0](../distribution/v0.9.0-readiness.en.md). [#469](https://github.com/Cerune-Lang/Cerune/issues/469) tracks why individual commands still win there. Replay the same commands in any direct transfer experiment.
+2. **Rendering time.** [Waves](../../examples/gallery/waves.ceru) provides a fixed command stream. [Stage timings](waves-measurements.en.md) show that checking the ASCII prefix eight bytes at a time reduced end-to-end batch time on Linux by 9.8–13.7%. Individual sends still win on the first frame in all four executors. Compare any direct transfer experiment with both methods on the same commands.
 3. **Applications and examples.** Search and scroll through a diff in [Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/5), save the view and restore it. Explore transforms, images, depth and materials in [Koi and Armillary](../../examples/gallery/README.en.md). One of the [six integration experiments](../../experiments/gui/README.en.md) led to [a playable map in stelle](https://github.com/Cerune-Lang/stelle/pull/19). All 19 frames matched across four routes.
 
 v0.9.1 shipped after [distribution tests](https://github.com/Cerune-Lang/Cerune/actions/runs/49070626216). Follow the remaining hardware checks in [#472](https://github.com/Cerune-Lang/Cerune/issues/472).

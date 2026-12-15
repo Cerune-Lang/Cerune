@@ -269,17 +269,18 @@ Tint*は、Ceruneのための視覚的な開発・観察環境です。
 
 ```text
 add(lhs: f64, rhs: f64)
-  └─ HIR ─┬─ HIR・MIR・SSA・VM       → 実行する関数を選ぶ
-          ├─ C・LLVM・QBE・ASM・Object → 共有ライブラリを作成
-          └─ WAT                      → wasmi に読み込む
+  ├─  8 通り    HIR、MIR、元の SSA、変換後の SSA 4 種、VM
+  ├─  4 通り    C、LLVM、QBE、WAT
+  └─ 24 通り    入力 6 種 × レジスタの再利用の有無 × ASM または Object
 
-Whitebase の Runner
-  4 組の入力で戻り値の全 64 ビットを照合 → 同じ引数で繰り返し呼ぶ
+4 組の入力で戻り値の全 64 ビットを照合 → 用意した関数を同じ引数で繰り返し呼ぶ
 ```
 
-例えば `-0.0 + -0.0` では結果の符号まで調べます。Rust と VM、次に VM と各経路を比べます。[加算の試験](https://github.com/Hokutaka/Whitebase/blob/dev/docs/Layer/Cerune-Integration.md)では経路の欠落、呼出しの失敗、結果の違い、計測不能を報告します。測定中は用意した関数を使い回すので、コンパイルやリンクの時間は含みません。
+[加算の試験](https://github.com/Hokutaka/Whitebase/blob/52a3777bf235fb1a8da2bd91edc2cf2dcf290ca7/docs/Layer/Cerune-Integration.md)では、Rust と VM、次に VM と各経路を比べます。例えば `-0.0 + -0.0` ではゼロの符号まで調べます。経路の欠落や重複、呼出しの失敗、結果の違いがあれば計測前に止まります。コンパイルとリンクを終えてから呼出し時間を測り、計測できなかった経路も報告します。
 
-[レジスタの再利用](native-encoder.ja.md)を試す[36 通りの比較](https://github.com/Hokutaka/Whitebase/blob/adce7aee57bebaa9ffaa6b0ea5bc443ab06fe8a1/docs/Layer/Cerune-Integration.md)では、ASM と Object にそれぞれ 6 種類の入力を渡します。入力は MIR、SSA、4 種類の変換を個別に適用した SSA です。入力ごとに通常の出力と再利用を指定した出力を比べます。
+[保存した関数の検査](https://github.com/Hokutaka/Whitebase/blob/52a3777bf235fb1a8da2bd91edc2cf2dcf290ca7/crates/compute/whitebase-runner/examples/cerune_routes.rs)では、最初の 8 通りを IR Image と VM Image からも準備します。引数と戻り値の型、呼出し深さの上限、計算結果、出力が空であることを確認します。読み戻した関数も同じ経路で動くため、計測表は 36 行です。
+
+[レジスタの再利用](native-encoder.ja.md)を試す 24 通りの入力は MIR、元の SSA、4 種類の変換を個別に適用した SSA です。
 
 | 知りたいこと | 測る範囲 | 試し方 |
 | --- | --- | --- |

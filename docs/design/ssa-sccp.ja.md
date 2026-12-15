@@ -29,7 +29,7 @@
 次のコマンドは [定数式を含む例](../../examples/ir_stages/constant_candidates.ceru) から、変換前後の SSA、MIR、LIR、アセンブリを作ります。
 
 ```sh
-cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-sccp-v1 --lir --target x86_64-unknown-linux-gnu -o decisions
+cerune observe examples/ir_stages/constant_candidates.ceru --ssa --pass ssa-sccp-v1 --lir --target x86_64-unknown-linux-gnu -o target/decisions
 ```
 
 | 調べたいこと | 見る場所 |

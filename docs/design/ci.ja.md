@@ -2,6 +2,12 @@
 
 [English](ci.en.md) · [開発手順](../../CONTRIBUTING.md) · [CI の定義](../../.github/workflows/ci.yml)
 
+## 公開版でアプリを試す
+
+[setup-cerune](https://github.com/Cerune-Lang/setup-cerune) でキットと実行ファイルを検査し、`cerune` を PATH に加えます。[Luve の CI](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/.github/workflows/check.yml) では Action のコミット、コンパイラの版、読み込む資料、作例を固定しています。処理系への変更を試すジョブでは、対象のソースからコンパイラをビルドします。
+
+[公開版 v0.11.0 の導入試験](https://github.com/Cerune-Lang/setup-cerune/actions/runs/49424101310)で、Action のステップは Windows x64 と Linux x64・arm64 で各1秒、macOS arm64 で2秒でした。[Parallax の試験](https://github.com/Cerune-Lang/Parallax/actions/runs/49421715150)にはソースからのビルドに51秒かかった例があります。どちらも1回の記録で、対象のコミットとジョブが異なります。
+
 ## テストを追加する
 
 ```text
@@ -35,6 +41,10 @@ GUI の変更は Linux のブラウザ用ホスト・Weston・X11、Windows の�
 [PR #535](https://github.com/Cerune-Lang/Cerune/actions/runs/49259764206) の Apple Silicon では、SSA 再生の開始まで 3 時間 54 分 42 秒、実行には 5 分 53 秒かかりました。現在は `macos-26` を 1 台確保して 4 組の試験を順に実行します。準備と通常のビルド結果を再利用し、SSA 再生は従来のテスト用最適化レベル 1 を使います。一つの組が失敗しても残りを試し、組ごとのログを保存します。1 台で処理するため、空いている時間帯には並列実行のほうが早い場合があります。
 
 [配布試験](../distribution/compiler/README.md)は作成と展開後の確認にそれぞれ新しい Mac を使います。1 回の PR 更新で必要な Mac は、通常 CI の 8 台と配布試験の 4 台から、合計 3 台になります。
+
+[PR #547 の通常 CI](https://github.com/Cerune-Lang/Cerune/actions/runs/49387919329/job/152003939429) では、Mac 1 台の割当てに 2 分 13 秒、4 組の実行に 11 分 54 秒かかりました。並行する他の OS を含む通常 CI 全体は 1 時間 5 分 42 秒です。混雑度とジョブ数が異なるため、#535 との時間差には実行機の空き状況も影響します。
+
+[同じ PR の配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49387919163/job/152026922039)では、Mac が割り当てられる前にジョブが取り消されました。再試行するときは Actions で対象コミットと注記を確認します。実行機名が空でステップが 0 件なら、その試験は未実行です。実行済みのステップがある場合はログで失敗した処理を特定します。
 
 ## 所要時間を比較する
 

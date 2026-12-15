@@ -10,7 +10,9 @@ This guide describes the CLI in this source tree. Run `cerune --version` to iden
 
 ## Save observations together
 
-`observe` [saves sources, HIR, MIR, annotated ASM, and a manifest from one compilation](../design/observation-bundle.en.md). Both `--target` and `-o` are required; both heap budgets are supported. Existing output paths are rejected; create the parent directory first. Input names and source text are included. No program execution, external tools, or linking occurs. Objects and other backend artifacts are not yet bundled.
+`observe` saves full sources, HIR, MIR, annotated ASM and a manifest in one compilation. Specify the target with `--target` and a new directory with `-o`. Both heap budgets are available. The compiler stops before program execution, external tools or linking. The bundle excludes objects and other backend outputs.
+
+In a Cerune checkout, save local runs under the Git-ignored `target/` directory. Create `target/` first, then choose a fresh name such as `-o target/observe-demo` for each run. See [saved files and sharing checks](../design/observation-bundle.en.md).
 
 ## Call depth
 

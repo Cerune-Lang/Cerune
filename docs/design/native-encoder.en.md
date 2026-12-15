@@ -32,12 +32,12 @@ Select `build_program_with_register_reuse` in Rust to apply this rule to validat
 ### Compare the two listings
 
 ```sh
-cerune observe experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers -o register-steps
+cerune observe experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers -o target/register-steps
 cerune emit-asm experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers --annotate-origins -o reuse.s
 cerune emit-obj experiments/timing/registers.ceru --target x86_64-unknown-linux-gnu --reuse-registers -o reuse.o
 ```
 
-1. Open `register-steps/program.origins.s` and `program.reused.origins.s`. Both use the same LIR.
+1. Open `target/register-steps/program.origins.s` and `program.reused.origins.s`. Both use the same LIR.
 2. In `program.reused.json`, each entry in `reused_loads` identifies the register, bit width and stack offset. Both `store` and `load` give the function-local LIR index and the corresponding MIR instruction and source location. Missing origins, for example on synthetic code, appear as `null`.
 3. With `--ssa`, compare against `program.ssa.origins.s`. If you also select a pass such as `--pass ssa-licm-v1`, compare against the listing for that pass, here `program.hoisted.origins.s`.
 

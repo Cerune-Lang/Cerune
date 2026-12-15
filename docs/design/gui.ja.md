@@ -51,7 +51,7 @@ Windows では `--size 480x360` で描画領域の広さを指定します。100
 
 [Wayland のテストサーバー](../../tools/gui/native/tests/wayland.rs)は Counter を 320×350 から 400×380 に変更し、クリックと Enter を送ります。表示値が 2 のときの全画素を再生した PNG と照合し、終了を要求します。キーの解釈には表示先から受け取った XKB の配列を使います。日本語 IME の変換と表示倍率の変更は [#472](https://github.com/Cerune-Lang/Cerune/issues/472) で追跡します。
 
-macOS の [AppKit 接続](../../tools/gui/native/src/appkit.m)は、Cerune の画素をコピーしてウィンドウに表示します。1 ポイントに 1 画素を割り当て、左上を原点にマウス位置を伝えます。Apple Silicon の CI は[5作例](../../tools/gui/native/tests/replay.rs)を HIR・MIR・SSA・VM で再生し、同じ環境で PNG を比較します。[非表示のウィンドウ](../../tools/gui/native/tests/appkit.m)では、画素の保持、サイズ変更、クリック、確定済みの「日」と「🌙」、終了を試します。実機で確かめたい項目は、変換中の文字の扱い、Retina の鮮明さ、ウィンドウ間のフォーカス移動です。
+macOS の [AppKit 接続](../../tools/gui/native/src/appkit.m)は、Cerune の画素をコピーしてウィンドウに表示します。1 ポイントに 1 画素を割り当て、左上を原点にマウス位置を伝えます。Apple Silicon の CI は[7作例](../../tools/gui/native/tests/replay.rs)を HIR・MIR・SSA・VM で再生し、同じ環境で PNG を比較します。[非表示のウィンドウ](../../tools/gui/native/tests/appkit.m)では、画素の保持、サイズ変更、クリック、確定済みの「日」と「🌙」、終了を試します。実機で確かめたい項目は、変換中の文字の扱い、Retina の鮮明さ、ウィンドウ間のフォーカス移動です。
 
 `--style FILE.json` でグループ名ごとに指定できます。例えば `{"menu":{"width":220,"gap":8,"pad":12,"panel":true}}` は幅220のメニューを描きます。`grow` で行の余白を配り、`font` で文字の高さを指定します。`accent` は強調色、`lightInk` と `darkInk` は背景の明暗に合わせて使う RGB 整数です。Tab と Shift+Tab で選択し、ホイールでスクロールします。
 

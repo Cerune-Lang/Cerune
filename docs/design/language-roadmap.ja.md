@@ -19,7 +19,7 @@
 
 v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。v0.11.0 では[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。
 
-[親 Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) で v1.0.0 の判断材料を集めます。v0.12.0 の着手案は、型引数を持つ `type` 宣言と、[変数が増えると型検査が遅くなる例の調査](compiler-roadmap.ja.md)です。以降の各版でも、性能、停止位置、変換の記録を継続して確かめます。
+[親 Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) で v1.0.0 の判断材料を集めます。開発版では[型引数を持つ `type` 宣言](../../examples/generic_pairs.ceru)と[関数値](../../examples/thresholds.ceru)を試せます。[最適化前後の計測](compiler-roadmap.ja.md)と[旧版からの移行試験](v1-readiness.ja.md)を続け、停止位置や記録の違いを確認します。
 
 ## [v0.9.2 の配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49126421252)
 
@@ -38,7 +38,7 @@ v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の�
 | ブラウザ | [Bloom](https://cerune.hokutaka.dev/examples/gallery/) の操作と命令列を確認。変換中の選択範囲、貼付け、再描画と保存の順序を試験 | OS のクリップボードと連携するアプリでの操作 |
 
 1. **表示と入力**を[共通の描画処理](gui.ja.md)で試します。Studio で設定を保存して次の起動で復元し、書込みに失敗した後も操作できるかを確かめます。
-2. **描画時間**を [Waves](../../examples/gallery/waves.ceru) で測ります。[v0.9.0](../distribution/v0.9.0-readiness.ja.md) から[短い整数の整形を見直し](waves-measurements.ja.md)、4 実行器の一括送信を 5.4〜8.5% 短縮しました。個別送信のほうが速い原因を [#469](https://github.com/Cerune-Lang/Cerune/issues/469) で追い、直接転送を試す場合も同じ命令列を再生します。
+2. **描画時間**を [Waves](../../examples/gallery/waves.ceru) で測ります。[整形から送信までの計測](waves-measurements.ja.md)では、先頭の ASCII を8バイトずつ検査すると Linux の一括送信が9.8〜13.7%短縮しました。初回は4実行器とも個別送信が速いため、直接転送を試す際も同じ命令列を両方式と比べます。
 3. **実用画面と作例**を増やします。[Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/5) で差分を検索し、スクロールして表示設定を保存・復元します。[Koi と Armillary](../../examples/gallery/README.md) で2Dの変形、画像、3Dの奥行きと材質を試せます。[周辺6例](../../experiments/gui/README.md)のうち、[stelle の地図](https://github.com/Cerune-Lang/stelle/pull/19)を第1章に組み込み、19画面分の命令を4経路で照合しました。
 
 [配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49070626216)を経て v0.9.1 を公開しました。[進捗表](https://github.com/Cerune-Lang/Cerune/issues/472)に実機での確認項目を残しています。

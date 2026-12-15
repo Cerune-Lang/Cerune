@@ -119,8 +119,9 @@ cargo test --locked --test modules upgrade_v011::
 | `Cerune.toml` and `Cerune.test.toml` | The plan hash matches and six runs pass across normal arithmetic, program arguments and overflow |
 | `tests/overflow.ceru` | Print `counting`, then stop with `integer-overflow` at line 1, column 41 of `src/counter.ceru`. Check stdout, diagnostics and exit code with tracing on and off |
 | `trace-v1` | Compare the calls to `main` and `next` and the stop. Each CR before a call adds one byte to its source position |
+| [Copy app permissions](../../../examples/project_permissions/Cerune.permissions.toml) on Windows and Linux | Copy Japanese text, NUL and CRLF. After adding `ffi-targets`, the old SHA-256 must stop the app before it creates a file. A fresh approval must preserve the same bytes |
 
-To compare the [released compiler](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) too, set `CERUNE_V011_BIN` to the verified executable's absolute path and append `-- --include-ignored` to the command above. For each line ending, the test compares every field in the two `project test --json` results.
+To compare the [released compiler](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) too, set `CERUNE_V011_BIN` to the verified executable's absolute path and append `-- --include-ignored` to the command above. For each line ending, the test compares every field in the two `project test --json` results. On Windows and Linux it also compares the full `project plan --json` for the file-only request. With the updated request, v0.11.0 reports the offset of `ffi-targets`.
 
 ### When the Linux loader stops before startup
 

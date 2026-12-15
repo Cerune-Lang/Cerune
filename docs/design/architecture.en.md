@@ -269,17 +269,18 @@ It should consume Cerune's public CLI observations rather than duplicate compile
 
 ```text
 add(lhs: f64, rhs: f64)
-  └─ HIR ─┬─ HIR, MIR, SSA, VM         → resolve the function
-          ├─ C, LLVM, QBE, ASM, Object → build a shared library
-          └─ WAT                       → load in wasmi
+  ├─  8 routes    HIR, MIR, original SSA, four SSA passes applied individually, VM
+  ├─  4 routes    C, LLVM, QBE, WAT
+  └─ 24 routes    six inputs × register reuse on or off × ASM or Object
 
-Whitebase Runner
-  Check all 64 bits on four pairs → repeat the call with fixed arguments
+Check all 64 result bits on four pairs → repeat the prepared call with fixed arguments
 ```
 
-For example, the checks for `-0.0 + -0.0` include the sign bit. Whitebase compares Rust with the VM, then the VM with every route. The [addition test](https://github.com/Hokutaka/Whitebase/blob/dev/docs/Layer/Cerune-Integration.en.md) reports missing routes, failed calls, different results and timings too short to measure. Compilation and linking finish before the timed calls begin.
+The [addition test](https://github.com/Hokutaka/Whitebase/blob/52a3777bf235fb1a8da2bd91edc2cf2dcf290ca7/docs/Layer/Cerune-Integration.en.md) compares Rust with the VM, then the VM with every route. For example, `-0.0 + -0.0` checks the sign bit of zero. A missing or duplicate route, a failed call or a mismatch stops the test before timing. The runner times calls after compilation and linking and reports any routes it could not measure.
 
-The [36-route experiment](https://github.com/Hokutaka/Whitebase/blob/adce7aee57bebaa9ffaa6b0ea5bc443ab06fe8a1/docs/Layer/Cerune-Integration.en.md) supplies six inputs to each of the assembly and object emitters. For MIR, SSA and four individually transformed SSA programs, it compares the default output with [register reuse](native-encoder.en.md) enabled.
+The [saved function checks](https://github.com/Hokutaka/Whitebase/blob/52a3777bf235fb1a8da2bd91edc2cf2dcf290ca7/crates/compute/whitebase-runner/examples/cerune_routes.rs) also prepare the first eight routes from IR and VM images. They verify the parameter and return types, call depth limit, result bits and empty output. Reloading uses the same executors, so the timing table still contains 36 rows.
+
+The 24 routes that test [register reuse](native-encoder.en.md) take MIR, original SSA or SSA with one of the four passes applied.
 
 | Question | Timed work | Example |
 | --- | --- | --- |

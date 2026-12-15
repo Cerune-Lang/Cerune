@@ -2,6 +2,12 @@
 
 [日本語](ci.ja.md) · [Contributing](../../translations/CONTRIBUTING.en.md) · [CI workflow](../../.github/workflows/ci.yml)
 
+## Test an application with a published compiler
+
+[setup-cerune](https://github.com/Cerune-Lang/setup-cerune) checks the kit and executable before adding `cerune` to PATH. [Luve CI](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/.github/workflows/check.yml) pins the action commit, compiler version, manuals and examples. Jobs testing changes to the compiler build the source under review.
+
+In [one v0.11.0 run](https://github.com/Cerune-Lang/setup-cerune/actions/runs/49424101310) the setup step took one second each on Windows x64, Linux x64 and Linux arm64, and two seconds on macOS arm64. A source build took 51 seconds in [one Parallax run](https://github.com/Cerune-Lang/Parallax/actions/runs/49421715150). These measurements come from different jobs and commits.
+
 ## Add a test
 
 ```text
@@ -35,6 +41,10 @@ GUI checks exercise the browser host, Weston and X11 on Linux, pixel buffers on 
 On [PR #535](https://github.com/Cerune-Lang/Cerune/actions/runs/49259764206), SSA replay on Apple Silicon waited 3 h 54 min 42 s and ran for 5 min 53 s. A single `macos-26` runner now runs four suites in sequence. They reuse setup and default builds. SSA replay keeps test optimization level 1. If a suite fails, later suites can still run. Each suite has its own log. Parallel runs can be faster when runners are readily available.
 
 The [distribution workflow](../distribution/compiler/README.en.md) uses fresh Macs for building and for testing the extracted archives. Each PR update now requests three Macs in total, down from eight for ordinary CI plus four for distribution.
+
+In [ordinary CI on PR #547](https://github.com/Cerune-Lang/Cerune/actions/runs/49387919329/job/152003939429), one Mac waited 2 min 13 s and ran all four suites in 11 min 54 s. The workflow took 1 h 5 min 42 s including other platforms. Job counts and runner availability differed from #535, so the timings also reflect queue conditions.
+
+The [archive check on the same PR](https://github.com/Cerune-Lang/Cerune/actions/runs/49387919163/job/152026922039) was cancelled before a Mac picked it up. Check the commit and annotations in Actions before retrying. An empty runner name and zero steps indicate the test never started. When steps did run, inspect their logs to locate the failure.
 
 ## Compare durations
 

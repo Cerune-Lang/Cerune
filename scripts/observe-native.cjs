@@ -172,6 +172,7 @@ function parseRuntimeFailure(bytes) {
 if (require.main === module) {
   if (process.argv.length === 3 && process.argv[2] === '--help') {
     console.log('Usage: node scripts/observe-native.cjs --source <file> --target <triple> --cerune <tool> --cc <tool> --objdump <tool> --output-dir <new-directory> [--encoder external|cerune] [--run [--clock-samples-ns 0,19] [--expect-trap]]');
+    console.log('For a local run in the Cerune repository, use a new path under target/ (for example, --output-dir target/observe-native). Review saved sources, paths, arguments and logs before sharing.');
     process.exit(0);
   }
   try {

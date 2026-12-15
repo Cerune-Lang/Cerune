@@ -2,7 +2,7 @@
 
 [日本語](v1-readiness.ja.md) · [Tracking issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) · [Work list](issue-triage.en.md) · [Roadmap](language-roadmap.en.md)
 
-Proposal as of 2026-12-14. [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) and master pointed to [c990908c](https://github.com/Cerune-Lang/Cerune/commit/c990908ca41e5ac36dc3c7b22b0d602f7f4548e0) with no open PRs. [Changes since v0.10.0](https://github.com/Cerune-Lang/Cerune/compare/v0.10.0...v0.11.0) include [SSA constant folding #497](https://github.com/Cerune-Lang/Cerune/pull/497) and [parallel computation #499](https://github.com/Cerune-Lang/Cerune/pull/499).
+The reference for [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) is [c990908c](https://github.com/Cerune-Lang/Cerune/commit/c990908ca41e5ac36dc3c7b22b0d602f7f4548e0). [Changes since v0.10.0](https://github.com/Cerune-Lang/Cerune/compare/v0.10.0...v0.11.0) include SSA constant folding and parallel computation. The tables also cover [development since v0.11.0](https://github.com/Cerune-Lang/Cerune/compare/v0.11.0...master). Use `cerune --version` for a release and record `git rev-parse HEAD` when building from source.
 
 **The v1.0.0 decision is pending.** An app that queries Git asynchronously can run with `run`, but `build native` currently stops at an asynchronous operation. Identify working distribution options, the APIs they support and projects that survive upgrades before committing to compatibility.
 
@@ -16,7 +16,7 @@ Measure a baseline → Improve compilation and execution → Recheck outputs, st
 
 | Stage | First task | Evidence to proceed |
 | --- | --- | --- |
-| 1. Proposed for v0.12.0 | Try `type` declarations with explicit type arguments. Start [measurements for #268 and SSA checks](compiler-roadmap.en.md) in parallel. | Pass the same `Pair<T>` between modules. Trace updates after copying, locations of type errors and instructions for each concrete type. |
+| 1. Type arguments and performance | Compare [explicit type arguments](../../examples/generic_pairs.ceru) with [inferred calls](../../examples/generic_inference.ceru). Track [compilation time and memory](compiler-roadmap.en.md). | The [multi-module test](../../tests/modules.rs) updates a copy of a `Pair<string>`, reads the original 海 and the new 波, and checks the definition and use sites of the type. |
 | 2. Standard APIs | Decide how to report failures in #341 and #342. Look for repeated search, slicing and formatting code in Repolarium Git records and Symnexa ELF files. | Try empty inputs, NUL, truncated data and capacity limits. Explain consumption, surviving values and when a retry is possible. |
 | 3. Runtime and distribution | Register real apps and lock dependencies in #338–#340. Select permissions and a distribution method for apps using async operations or FFI. | Reproduce edits, diagnostics, tests, builds, unpacking and execution in a fresh location. Flag missing permissions and unsupported operations before launch. |
 | 4. Stabilization | Keep testing older sources, settings, observation records and packages. | Record versions and results against the criteria below. Resolve every confirmed requirement. |
@@ -30,17 +30,18 @@ Required covers behavior proposed for a compatibility promise. Targets need evid
 | Area | v0.11.0 features and subsequent changes | Priority | Next check and related work |
 | --- | --- | --- | --- |
 | Types and ownership | [Generic functions](generic-functions.en.md), [enums](sum-types.en.md), [read-only arguments](slice-parameters.en.md) and [recursion](recursion.en.md) work. | Required | Compare evaluation order, copies, values after a borrow, call depth and resource exhaustion. |
-| Generic types | After v0.11.0, [`type Pair<T>`](../../examples/generic_pairs.ceru) and [type and length inference from arguments](../../examples/generic_inference.ceru) work. | First target | Try [numeric constraints](../../examples/generic_constraints.ceru), then check passing functions as values. |
-| Abstraction and syntax | Traits, constraints, function values, nested patterns and recursive values are missing. `match` supports guards and exhaustiveness checks. | Target | Study collection comparators, callback lifetimes, storage and release of recursive values. See #105, #198 and #306 for syntax. |
+| Generic types | [`type Pair<T>`](../../examples/generic_pairs.ceru), [type and length inference](../../examples/generic_inference.ceru) and [numeric constraints](../../examples/generic_constraints.ceru) work. | Target | Check that inferred and explicit type arguments select the same function. |
+| Function values and patterns | [Pass a predicate](../../examples/count_matching.ceru) or [capture values in a function](../../examples/thresholds.ceru) and call it with `invoke`. `match` supports guards and exhaustiveness checks. | Target | Evaluate user-defined constraints, nested patterns and storage and release of recursive values. See #105, #198 and #306 for syntax. |
 | Arithmetic and failures | Checked integers, `Option`, `Result` and [attempt on supported expressions](runtime-diagnostics.en.md) work. | Required | Illustrate stops, recoverable failures and partial updates in #341. [Explicit wrapping arithmetic](../../examples/wrapping.ceru) is available after v0.11.0. [A trailing `?` in a typed declaration](error-handling.en.md) returns `Err` or `None` to the caller. |
-| Standard library | [26 modules in v0.11.0, 32 in development](runtime-roadmap.en.md) include strings, bytes, numeric parsing and file I/O. | Required | Record types, limits, failures, routes and migrations for each public function in #342. |
+| Standard library | [Standard modules in development](runtime-roadmap.en.md) cover strings, bytes, numeric parsing and file I/O. | Required | Record types, limits, failures, routes and migrations for each public function in #342. |
 | Library additions | [Collections, math, time, pseudorandom sequences and paths](standard-modules.en.md) have initial APIs. `std:test` checks conditions, equality, inequality and tolerances. General maps and sets remain open. | Target | Gather examples including numeric formatting and encodings. Replay fixed time and random inputs. Compare JSON with an external package option. |
-| External effects | Synchronous operations appear below. [Async](async-io.en.md) allows one child and one TCP task. [FFI](c-ffi.en.md) takes a source file. | Required | Test permissions, timeouts, partial sends and cleanup on cancellation for each supported operation. See #89, #104 and #153. |
-| More integrations | [TLS clients and HTTPS GET](secure-clients.en.md) work with a TLS-enabled host. Incoming notifications, reentry and async support for generated programs are proposals. | Target | Check certificate failures, late notifications after unregistration, shutdown order and runtime needs in concrete apps. |
+| External effects | Synchronous operations appear below. [Async](async-io.en.md) allows one child and one TCP task. [FFI](c-ffi.en.md) supports single files and registered applications. | Required | Test permissions, timeouts, partial sends and cleanup on cancellation for each supported operation. See #89, #104 and #153. |
+| More integrations | [TLS clients and HTTPS GET](secure-clients.en.md) require `tls`. Rust hosts can receive [C notifications](c-ffi.en.md) in acceptance order. | Target | Check shutdown order, connections after cancellation and certificate failures in real applications. Reentry and asynchronous code generation remain open. |
 | Optimization and observation | Choose one of four SSA passes with [before and after records](observation-bundle.en.md). | Required | Keep inputs, reasons, origins and counterexamples in #60, #94 and #131. Include [time and memory](compiler-roadmap.en.md) when evaluating a new pass. |
 | GUI and graphics | [Input and replay](gui-interaction.en.md) and [CPU/GPU comparison](gpu-rendering.en.md) work. Hardware checks are partial. | Target | Test IME, mixed display scales, Retina and WSLg in #472. Add regressions for supported operations. |
 | Tools and distribution | [CPS](project-core.en.md) locks dependencies and runs tests. [Native builds](native-build.en.md) and distribution work. | Required | Open old projects and detect changed dependencies, missing permissions and damaged packages in #338–#340 and #81. |
-| Saved programs and tools | [IR and VM images](owned-routes.en.md) support single-file scalar programs. | Target | Validate instruction references and types. Check locations after edits with Tint* and VS Code. Assess LSP, DAP and REPL individually. |
+| Saved computations | [IR and VM images](owned-routes.en.md) support single-file scalar programs. | Target | [Load tests](../../tests/main_entry/images.rs) check types, instruction references and failure sites. Review source inclusion and format migration before distribution. |
+| Editing and inspection | [`cerune lsp` and `debug-trace`](../reference/cli.en.md) check an unsaved document and navigate recorded events over DAP. | Target | [Revision and position tests](../../tests/support/editor_session.rs). Evaluate Tint*, VS Code, multi-document checks and a REPL. |
 | Parallel computation | [CPU parallelism and WGSL](compute.en.md) cover selected functions. Metal hardware remains unverified. | Target | Measure numerical error, first failure and time including setup and transfers with Nerune and Quantelia. |
 | Long-term work | [Experiments and proposals](compiler-roadmap.en.md) | Research | Ouroboros, RISC-V, FPGA, JIT, direct GPU APIs, learned optimization, Lean, K and neural network compilation. Bring counterexamples back into the test suite. |
 
@@ -50,15 +51,21 @@ Required covers behavior proposed for a compatibility promise. Targets need evid
 
 | Operation | HIR | MIR | SSA | VM | C | LLVM | QBE | WAT | Native | Conditions and evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Function values](../../examples/count_matching.ceru) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Counting even and then positive values in the same array prints 4 and 2. [Target and evaluation order](../../tests/support/function_refs.rs) |
+| [Capturing a value](../../examples/thresholds.ceru) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Of five readings, four exceed 18 and two exceed 22. [Function and call site](../../tests/support/closures.rs) |
+| [`?` in a typed declaration](../../examples/modules/port.ceru) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Bind the success value or return early. [Expansion and failure sites](../../tests/support/propagate.rs) |
+| [binding-else](../../examples/modules/total.ceru) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Add the lines that parse as integers and skip the rest with `continue`. [Branch tests](../../tests/support/binding_else.rs) |
 | [Line input](standard-modules.en.md) and [files](file-io.en.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Line limit, permitted directory and [input tests](../../tests/standard_input.rs). |
 | [Synchronous child processes](subprocess-execution.en.md), [TCP](tcp-client.en.md) and [SQLite](sqlite.en.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Explicit registration. Generated programs need the corresponding runtime or host. |
 | [TLS clients and HTTPS GET](secure-clients.en.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Synchronous. Enable `tls` on the host and [compare using loopback peers](../../tests/tcp_client/tls.rs). |
 | [Async child processes and TCP transfers](async-io.en.md) | ✓ | ✓ | ✓ | ✓ | D | D | D | D | D | [Cancellation and cleanup tests](../../tests/tcp_client/tasks.rs). Connect and disconnect are synchronous. |
-| [Registered C functions](c-ffi.en.md) | ✓ | ✓ | ✓ | ✓ | D | D | D | D | D | [Types and registration](../../tests/modules/ffi.rs), [generation checks](../../src/codegen/support.rs) and [Native checks](../../src/codegen/x86_64/lower.rs). |
+| [Registered C functions](c-ffi.en.md) | ✓ | ✓ | ✓ | ✓ | D | D | D | D | D | [Types and registration](../../tests/modules/ffi.rs), [application permissions and stop locations](../../tests/modules/project_ffi.rs), [generation checks](../../src/codegen/support.rs) and [Native checks](../../src/codegen/x86_64/lower.rs). |
 | [SSA constant folding](../../tests/ssa_cli/fold.rs) | — | — | ✓ | — | — | — | — | — | ✓ | Select `--ssa --pass ssa-const-fold-v1`. [Native tests](../../tests/ssa_native.rs). |
 | [Integer and boolean copy elimination](ssa-copy-elimination.en.md) | — | — | ✓ | — | — | — | — | — | ✓ | Select `--ssa --pass ssa-copy-elim-v1` for SSA, Native and [compute](compute.en.md). |
 | [Conditional constant propagation and branch simplification](ssa-sccp.en.md) | — | — | ✓ | — | — | — | — | — | ✓ | `--ssa --pass ssa-sccp-v1`. [Tests](../../tests/ssa_cli/sccp.rs). |
 | [Loop-invariant code motion](ssa-licm.en.md) | — | — | ✓ | — | — | — | — | — | ✓ | `--ssa --pass ssa-licm-v1`. [Tests](../../tests/ssa_cli/licm.rs). |
+| [Register reuse](native-encoder.en.md) | — | — | — | — | — | — | — | — | ✓ | Select `--reuse-registers` on `emit-asm` or `emit-obj`. Compare original instructions with removed loads using `observe`. |
+| [Depth-limit records](observability.en.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | [Compare limits of one and three](../../tests/execution_output_cli/trace.rs). The stop records `call` and `depth-limit` at the rejected call site. |
 
 - **Packages and OS**. [Upcoming packages](../distribution/compiler/README.en.md) target Windows x64, Linux x64 and ARM64, and macOS on Apple Silicon. The [v0.11.0 tests](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107) also covered Intel Macs. Native and the process runtime target Windows x64 MSVC and Linux x86-64 GNU. See [QBE limits on Windows](qbe-windows.en.md).
 - **Drawing and computation**. GUI hosts handle drawing commands and events. `compute` evaluates the selected function's SSA per element. Calls, loops and I/O are excluded. Use `f32` on CPU or in comparison mode. See [compute tests](../../tests/compute.rs) and device records.
@@ -68,6 +75,33 @@ Required covers behavior proposed for a compatibility promise. Targets need evid
 On v0.11.0 the [TCP](../../examples/network/async_echo.ceru), [subprocess](../../examples/process_execution/async_registered.ceru), [static C](../../examples/ffi/hypot.ceru) and [dynamic call](../../examples/ffi/dynamic.ceru) examples all passed `check`. Running `emit-c`, `emit-llvm`, `emit-qbe`, `emit-wat` and `emit-asm` on each reported the unsupported operation and location in all 20 cases. All except WAT targeted `x86_64-pc-windows-msvc`.
 
 In v0.11.0 the TCP diagnostic pointed to `std:net::tcp::task:5:12`. The development build points to `jobs::wait` on [line 10 of the same example](async-io.en.md). The [generation checks](../../tests/modules/executor_sites.rs) also locate calls to static C functions and `std:ffi`. Showing a distribution plan still reads only the manifests.
+
+## Check programs after an upgrade
+
+These checks cover the published v0.11.0 interfaces and the image formats introduced during development.
+
+| Comparison | What the test checks |
+| --- | --- |
+| [v0.11.0 standard APIs](../../src/modules/compatibility.rs) | Load 26 modules and check [207 public declarations and 10 import aliases](../../tests/fixtures/standard-v0.11.0.txt). This detects changes to parameter types and variant order. Module examples test behavior. |
+| [v0.11.0 counter](../../tests/modules/upgrade_v011.rs) | Check counting and arguments, then the output before overflow, the reason and the location. Try LF and CRLF and six ways to run the program. [Distribution checks](../distribution/compiler/README.en.md) explain how to supply the old executable. |
+| [Image formats in development](owned-routes.en.md) | Load [saved IR 6 and VM 1 programs](../../tests/main_entry/images.rs) and compare the prior output `7`, failure site and trace. Programs that use `u8` or `f32` require IR 7 and VM 2. |
+| [Project calling C](../../examples/ffi/README.en.md) | The [archive test](../../scripts/ffi-archive-smoke.cjs) verifies the policy digest and requested names for `probe`. It checks call counts and results against the single-file run on HIR, MIR, SSA and VM. |
+| [Parallax stop example](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/cases/stop_after_loop.ceru) | Two divisions can fail. Expect `0`, `1`, then `計測`, followed by a stop at [the specified expression](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/cases/stop_after_loop.json). Compare results with tracing on and off, including diagnostic and stop offsets, on HIR, MIR, VM, original SSA and four individual passes. |
+| [Whitebase addition](https://github.com/Hokutaka/Whitebase/blob/52a3777bf235fb1a8da2bd91edc2cf2dcf290ca7/crates/compute/whitebase-runner/examples/cerune_routes.rs) | A Rust host checks reloaded functions on eight executors. It compares all 64 result bits, call depth and output on four inputs before timing 36 routes. |
+
+### How to announce a change (proposal)
+
+Start with what the user has installed or saved. When support ends, list the affected item, its last supported release, when to switch and a migration example in both languages in the distribution guide and release notes. Here are examples for the development version.
+
+| What you use today | What to check when upgrading |
+| --- | --- |
+| An Intel Mac kit | [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) is the last Intel Mac release. For the next release on a Mac, check that `uname -m` prints `arm64` on Apple Silicon and choose `aarch64-apple-darwin`. |
+| A tool that consumes `project test --json` | Run the [same counter inputs](../../tests/modules/upgrade_v011.rs) with both versions. Compare the exit code and all fields of `cerune-project-test-result-v2`. |
+| An app allowed to copy files | Upgrade the compiler before requesting C functions. v0.11.0 stops at `ffi-targets`. After changing the request, [review `project plan`](project-core.en.md) and supply the new `permissions-sha256`. |
+| A plain TCP configuration | Keep v1 for clients or v2 for listeners. To add TLS, use the [v3 example](secure-clients.en.md) to update the runtime, allowed endpoints and calls. |
+| Development files in IR 6 or VM 1 | Try the old files with `run-image`. To use new types, [rebuild from the original source](owned-routes.en.md) and save a new file that includes the full source text. |
+
+Keep the old input and expected result so others can repeat the comparison. For an expected stop, check the output before it, the reason and the source location. If CI cancels an earlier run, report results only for the [commit that completed testing](ci.en.md).
 
 ## Evidence for a release decision
 

@@ -130,7 +130,7 @@
 - [標準入出力：実行・制御・観測（設計）](design/standard-io.ja.md)
 - [CLI・生成C・LLVM・QBEの実stdin接続](design/stdin-connections.ja.md)
 - [上限付きUTF-8行入力](design/line-input.ja.md)
-- [仮想標準モジュールと出自](design/standard-modules.ja.md)
+- [標準ライブラリの使い方と追加の基準](design/standard-library.ja.md) · [仮想標準モジュールと出自](design/standard-modules.ja.md)
 - [限定的なファイル入出力](design/file-io.ja.md)
 - [SQLite の接続とトランザクション](design/sqlite.ja.md)
 - [TCP の接続・待受け・送受信](design/tcp-client.ja.md)

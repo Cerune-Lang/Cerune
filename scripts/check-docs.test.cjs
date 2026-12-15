@@ -4,6 +4,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { check, destinations } = require('./check-docs.cjs');
+test('an empty Git selection cannot report a successful documentation check', () => {
+  for (const files of [[], ['src/main.rs']]) {
+    assert.match(check(__dirname, files).errors[0], /No Markdown files/);
+  }
+});
+
 function fixture(t, entries) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cerune-docs-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

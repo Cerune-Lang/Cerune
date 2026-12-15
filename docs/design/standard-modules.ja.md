@@ -1,6 +1,6 @@
 # 仮想標準モジュール
 
-[English](standard-modules.en.md)
+[English](standard-modules.en.md) · [標準ライブラリの使い方と追加の基準](standard-library.ja.md)
 
 標準モジュールのソースはコンパイラに同梱しています。たとえば `import "std:io" as io;` と書くと、`io::read_line(4096)` で最大 4096 バイトの行を読めます。`print` と `flush` は組込み文です。
 
