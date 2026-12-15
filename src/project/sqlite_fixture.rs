@@ -245,9 +245,7 @@ impl SqliteFixture {
 
     #[cfg(feature = "sqlite")]
     fn compare(&self, path: &std::path::Path) -> Result<(), String> {
-        use rusqlite::{
-            Connection, OpenFlags, ToSql, config::DbConfig, limits::Limit, types::ToSqlOutput,
-        };
+        use rusqlite::{Connection, OpenFlags, config::DbConfig, limits::Limit, types::ValueRef};
         use std::sync::atomic::{AtomicU32, Ordering};
         let fail = |e: rusqlite::Error| {
             format!(
@@ -329,7 +327,7 @@ impl SqliteFixture {
                 };
                 for (i, cell) in expected.iter().enumerate() {
                     let value = row.get_ref(i).map_err(fail)?;
-                    if cell.to_sql().map_err(fail)? != ToSqlOutput::Borrowed(value) {
+                    if ValueRef::from(cell) != value {
                         return Err(format!(
                             "SQLite table {} differs at row {}, column {}",
                             t.name,
