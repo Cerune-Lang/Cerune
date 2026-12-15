@@ -760,22 +760,6 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
 
 fn test(args: &[String], json: bool) -> Result<(), String> {
     const USAGE: &str = "usage: cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json] or cerune project test <list|plan> --manifest <path> --tests <path> [--json]";
-    if let [manifest, file, tests, cases, allow, directory, filters @ ..] = args
-        && manifest == "--manifest"
-        && tests == "--tests"
-        && allow == "--allow-read"
-    {
-        #[cfg(any(unix, windows))]
-        return project::runner::suite(
-            Path::new(file),
-            Path::new(cases),
-            Path::new(directory),
-            project::runner::Selection::parse(filters)?,
-            json,
-        );
-        #[cfg(not(any(unix, windows)))]
-        return Err("project tests require a supported host filesystem".into());
-    }
     #[cfg(any(unix, windows))]
     if let [
         action,
@@ -803,16 +787,48 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
             inputs,
         );
     }
-    let [action, manifest_flag, project_file, tests_flag, tests_file] = args else {
-        return Err(USAGE.into());
+    let (action, options) = match args {
+        [name, rest @ ..] if matches!(name.as_str(), "list" | "plan") => {
+            (Some(name.as_str()), rest)
+        }
+        _ => (None, args),
     };
-    if !matches!(action.as_str(), "list" | "plan")
-        || manifest_flag != "--manifest"
-        || tests_flag != "--tests"
-    {
-        return Err(USAGE.into());
+    let (mut manifest, mut tests, mut grant, mut case, mut route) = (None, None, None, None, None);
+    let mut options = options.iter();
+    while let Some(option) = options.next() {
+        let slot = match option.as_str() {
+            "--manifest" => &mut manifest,
+            "--tests" => &mut tests,
+            "--allow-read" if action.is_none() => &mut grant,
+            "--case" if action.is_none() => &mut case,
+            "--route" if action.is_none() => &mut route,
+            _ => return Err(USAGE.into()),
+        };
+        let value = options
+            .next()
+            .map(String::as_str)
+            .filter(|s| !s.is_empty() && !s.starts_with("--"))
+            .filter(|s| !matches!(option.as_str(), "--case" | "--route") || !s.starts_with('-'))
+            .ok_or_else(|| format!("{option} needs a value"))?;
+        if slot.replace(value).is_some() {
+            return Err(format!("duplicate {option}"));
+        }
     }
-    let plan = project::testing::plan(Path::new(project_file), Path::new(tests_file))?;
+    let manifest = Path::new(manifest.ok_or(USAGE)?);
+    let tests = Path::new(tests.ok_or(USAGE)?);
+    let Some(action) = action else {
+        #[cfg(any(unix, windows))]
+        return project::runner::suite(
+            manifest,
+            tests,
+            Path::new(grant.ok_or(USAGE)?),
+            project::runner::Selection { case, route },
+            json,
+        );
+        #[cfg(not(any(unix, windows)))]
+        return Err("project tests require a supported host filesystem".into());
+    };
+    let plan = project::testing::plan(manifest, tests)?;
     if json {
         if action == "plan" {
             println!(

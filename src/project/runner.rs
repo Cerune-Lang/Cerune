@@ -263,30 +263,8 @@ pub(super) fn print_outcome(
 
 #[derive(Default, Serialize)]
 pub struct Selection<'a> {
-    case: Option<&'a str>,
-    route: Option<&'a str>,
-}
-
-impl<'a> Selection<'a> {
-    pub fn parse(args: &'a [String]) -> Result<Self, String> {
-        let mut selection = Self::default();
-        let mut args = args.iter();
-        while let Some(option) = args.next() {
-            let field = match option.as_str() {
-                "--case" => &mut selection.case,
-                "--route" => &mut selection.route,
-                _ => return Err(format!("unknown project test option {option}")),
-            };
-            let value = args
-                .next()
-                .filter(|s| !s.is_empty() && !s.starts_with('-'))
-                .ok_or_else(|| format!("{option} needs a value"))?;
-            if field.replace(value.as_str()).is_some() {
-                return Err(format!("duplicate {option}"));
-            }
-        }
-        Ok(selection)
-    }
+    pub(crate) case: Option<&'a str>,
+    pub(crate) route: Option<&'a str>,
 }
 
 pub(super) struct Workers<'a> {

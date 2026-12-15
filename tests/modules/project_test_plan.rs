@@ -191,3 +191,23 @@ fn invalid_cases_fail_before_any_listing_or_plan_is_printed() {
         }
     }
 }
+
+#[test]
+fn inspection_accepts_either_file_first_and_never_starts_a_suite() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    w.put("cases.toml", TESTS);
+    for action in ["list", "plan"] {
+        let opts = [action, "--tests", "cases.toml", "--manifest", "Cerune.toml"];
+        let check =
+            |tail: &[&str]| w.cli("project", Path::new("test"), &[&opts[..], tail].concat());
+        let reordered = check(&["--json"]);
+        assert!(reordered.status.success(), "{reordered:?}");
+        assert_eq!(reordered.stdout, invoke(&w, action).stdout);
+        for option in ["--allow-read", "--case", "--route"] {
+            let out = check(&[option, "."]);
+            assert!(!out.status.success());
+            assert!(out.stdout.is_empty());
+        }
+    }
+}
