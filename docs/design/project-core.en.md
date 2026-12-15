@@ -487,6 +487,8 @@ For example, compare the node and range to see which operation in `(a + b) / c` 
 
 ## Run the registered cases
 
+In `project test`, options that take a value can appear in any order. For example, reuse `--manifest … --allow-read …` from `project check` and append `--tests …`. Supply each option once at most and put `--json` last. Use a path such as `./--name` for a filename starting with `--`. For `list` and `plan`, put the action first and supply the two file options `--manifest` and `--tests`.
+
 ```sh
 cerune project test --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml --allow-read examples/project
 ```

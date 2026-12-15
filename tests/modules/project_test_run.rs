@@ -437,3 +437,90 @@ fn selected_cases_and_routes_are_reported_as_partial_verification() {
         assert!(!run(&filters).status.success(), "{filters:?}");
     }
 }
+
+#[test]
+fn shared_project_flags_work_in_either_order_and_still_require_the_grant() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    w.put("src/main.ceru", "fn main() -> void { print(1); }");
+    let suite = case("first", "vm", "1\\n") + &case("second", "hir", "1\\n");
+    let canonical = run(&w, &suite, ".");
+    assert!(canonical.status.success());
+    let invoke = |args: &[&str]| w.cli("project", Path::new("test"), args);
+    let common = [
+        "--manifest",
+        "Cerune.toml",
+        "--allow-read",
+        ".",
+        "--tests",
+        "tests.toml",
+    ];
+    let reordered = invoke(&[&common[..], &["--json"]].concat());
+    assert!(reordered.status.success(), "{reordered:?}");
+    assert_eq!(canonical.stdout, reordered.stdout);
+
+    let selected = invoke(&[
+        "--route",
+        "vm",
+        "--tests",
+        "tests.toml",
+        "--case",
+        "first",
+        "--allow-read",
+        ".",
+        "--manifest",
+        "Cerune.toml",
+        "--json",
+    ]);
+    assert!(selected.status.success(), "{selected:?}");
+    let report: Value = serde_json::from_slice(&selected.stdout).unwrap();
+    assert_eq!(report["registered_runs"], 2);
+    assert_eq!(report["selected_runs"], 1);
+    assert_eq!(report["tests"]["first"]["runs"][0]["route"], "vm");
+
+    for extra in ["--allow-read", "--manifest", "--tests"] {
+        let bad = invoke(&[&common[..], &[extra, "."]].concat());
+        assert!(!bad.status.success());
+        assert!(String::from_utf8_lossy(&bad.stderr).contains(&format!("duplicate {extra}")));
+        assert!(bad.stdout.is_empty());
+    }
+    for args in [
+        &["--tests", "tests.toml", "--manifest", "Cerune.toml"][..],
+        &[
+            "--manifest",
+            "Cerune.toml",
+            "--allow-read",
+            "--tests",
+            "tests.toml",
+        ],
+        &[
+            "--allow-read",
+            "",
+            "--manifest",
+            "Cerune.toml",
+            "--tests",
+            "tests.toml",
+        ],
+        &[
+            "--manifest",
+            "Cerune.toml",
+            "--tests",
+            "tests.toml",
+            "--allow-read",
+            "src",
+        ],
+        &[
+            "--manifest",
+            "Cerune.toml",
+            "--tests",
+            "tests.toml",
+            "--allow-read",
+            ".",
+            "--unknown",
+            "a",
+        ],
+    ] {
+        let bad = invoke(args);
+        assert!(!bad.status.success(), "{args:?}");
+    }
+}

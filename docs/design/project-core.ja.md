@@ -487,6 +487,8 @@ stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter
 
 ## 登録したケースを実行する
 
+`project test` では名前付きオプションと値を1組にして、任意の順に指定できます。たとえば `project check` で使った `--manifest … --allow-read …` の後ろに `--tests …` を追加できます。各オプションは1回までで、`--json` は末尾に置きます。`--` で始まるファイル名は `./--名前` と書きます。`list` と `plan` では操作名を先頭に置き、`--manifest` と `--tests` を指定します。
+
 ```sh
 cerune project test --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml --allow-read examples/project
 ```
