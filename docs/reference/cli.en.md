@@ -81,6 +81,8 @@ For [TLS and HTTPS GET](../design/secure-clients.en.md), enable the `tls` featur
 
 The [counter guide](../design/project-core.en.md) covers target names, source read permissions and saved grants.
 
+For an [existing application](../design/project-core.en.md#register-an-existing-application), pass options to `project run` in this order. Start with `<name> --manifest <path> --allow-read <directory>`, then select the route and any SHA-256 checks. Supply runtime inputs such as `--file-root` or `--process-config` next. Everything after `--` goes to the application.
+
 Use `--route` with `hir` (default), `mir`, `ssa`, `vm` or a pass name such as `ssa-sccp-v1`. [Replay clock readings](../design/project-core.en.md#replay-the-same-readings-before-and-after-optimization) to compare output and stop locations before and after optimization.
 
 ```text

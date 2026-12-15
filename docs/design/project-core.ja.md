@@ -27,6 +27,43 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 既存の親ディレクトリの下に、新しい名前を指定します。CLIに同梱したカウンタ例から `src`、`tests`、`Cerune.toml`、`Cerune.test.toml`、`Cerune.release.toml`を作成します。ディレクトリ名は自由で、ひな形のプロジェクト名は `counter`、アプリ名は `count` です。既存のファイルやディレクトリを指定すると、書込み前にエラーで終了します。上の例は `-1` を表示し、続くテストでは3ケースが通ります。
 
+## 既存のアプリを登録する
+
+ソースを置いたディレクトリから始めます。[Paletta](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/Cerune.toml) と [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/Cerune.toml) では、次のファイルを使っています。
+
+| ファイル | 書く内容 | 確認に使うコマンド |
+| --- | --- | --- |
+| `Cerune.toml` | ソースの場所と、アプリ・テスト・公開ライブラリの名前と入口 | `project list`、`project check --sources` |
+| `Cerune.test.toml` | 入力、実行経路、期待する出力、停止を試す場合は理由と位置 | `project test plan` |
+| `Cerune.permissions.toml` | `run-permissions = true` のときに各アプリが使うファイル名や子プロセスの登録名 | `project plan` |
+| `Cerune.lock` | `project lock` が記録した依存先の設定とライブラリの内容を示す SHA-256 | `project lock --check` |
+
+既存のソースが1本なら、まず次の `Cerune.toml` を置きます。[コピーの例](../../examples/project_permissions/src/copy.ceru) を `copy` として登録する設定です。手元のソースに合わせて場所と名前を変えてください。
+
+```toml
+schema = 1
+[project]
+name = "copy-note"
+run-permissions = true
+[sources]
+roots = ["src"]
+[targets.copy]
+kind = "application"
+entry = "src/copy.ceru"
+```
+
+`cerune project check --manifest Cerune.toml --allow-read .` で入口と参照先を検査します。起動前に `Cerune.permissions.toml` に[読み書きできるファイル名](../../examples/project_permissions/Cerune.permissions.toml)を登録します。
+
+アプリごとに非公開の `fn main() -> void` を1つ置き、共通の関数は両方から import します。たとえば [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/Cerune.permissions.toml) は、利用目的に合わせて同じ MCP の処理を2つの入口から呼びます。サブモジュールを取得した Luve のディレクトリで次を試せます。
+
+```sh
+cerune project plan luve --manifest Cerune.toml --route vm
+cerune project plan luve-check --manifest Cerune.toml --route vm
+cerune project graph luve-check --manifest Cerune.toml --allow-read .
+```
+
+最初の計画には資料10件が表示されます。次の計画には検証計画、作例2件、子プロセス名 `compiler` が加わります。SHA-256 は許可ファイル全体から計算するので、両方で同じ値です。起動する名前ごとに許可の一覧を確認してください。最後のコマンドで `pkg:paletta::verify` が参照する[ソース](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/lib/verify.ceru)をたどれます。
+
 ## 設定の書き方
 
 - `schema = 1`、`[project].name`、`[sources].roots`、1件以上の `[targets.<名前>]` を指定します。プロジェクト名とターゲット名にはASCII英数字、ハイフン、アンダースコアが使えます。`project.version` は任意の文字列、`project.default-target` は登録済みの名前です。どちらも省略できます。

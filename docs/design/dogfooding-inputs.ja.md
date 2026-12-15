@@ -38,27 +38,20 @@ next = (state * 48271) % 2147483647
 
 ## 同じ作例を端末と MCP から検証する
 
-[Paletta の計画](https://github.com/Cerune-Lang/Paletta/blob/2320ae562dc1b103984078803a9feaf6b0a8c028/examples/plan.json)の `stop` を使います。[作例](https://github.com/Cerune-Lang/Paletta/blob/2320ae562dc1b103984078803a9feaf6b0a8c028/examples/stop.ceru)は「海」と改行を出力し、`5 / n` でゼロ除算を起こします。
+[Paletta の計画](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/examples/plan.json)の `stop` を使います。[作例](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/examples/stop.ceru)は「海」と改行を出力し、4行11列でゼロ除算を起こします。[Paletta](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/README.md) または [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/README.md) の手順に沿って、指定版のコンパイラを準備してください。
 
 ```text
-端末の verify --case stop ─┐
-Luve の paletta_verify ────┴─ 計画で名前とソースの SHA-256 を確認
-                               ↓
-                  HIR   MIR   SSA   VM   各回の入力を固定
-                               ↓
-                   verdict.ceru → 期待値と一致？ 4経路でも一致？
+paletta    → verify plan.json stop ───────┐
+luve-check → paletta_verify {"name":"stop"} ┘
+                ↓  ソースの SHA-256 を照合
+         --source-stdin → HIR / MIR / SSA / VM
+                ↓  期待値と各回の結果を照合し、4経路でも比較
+         passed = true
 ```
 
-開発版では `cerune digest --stdin` で審査した内容を確認し、そのバイト列を `--source-stdin` で各経路へ渡せます。起動先とメモリ上限は[子プロセスの設定](subprocess-cli.ja.md)で実行者が指定します。Luve の検索と MCP の応答、Paletta の実行と判定を Cerune で書いた場合も、作例を選ぶ値は計画に登録した名前だけです。
+[検証処理](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/lib/verify.ceru)は出力4バイトに続き、`5 / n` のバイト範囲で `division-by-zero` が起きることと、NodeId を含む診断が4経路で一致することを確かめます。起動先とメモリの上限は実行者が[子プロセスの設定](subprocess-cli.ja.md)で指定します。各回に同じソースを渡し、作例の標準入力は EOF、外部接続の許可は0件です。初版は審査済みの単一ファイルを対象とし、コメント内を含め `import` があれば拒否します。
 
-以下は **v0.11.0 用の初版** での検証です。
-
-- [Paletta](https://github.com/Cerune-Lang/Paletta/tree/2320ae562dc1b103984078803a9feaf6b0a8c028) のホストは毎回、新しい作業フォルダを用意し、時間、メモリ、出力量を制限します。標準入力は EOF、外部接続の許可は空です。期待した4バイトを出し、指定の理由と UTF-8 のバイト位置で停止し、NodeId を含む診断まで4経路で一致すると合格です。再現には記録と元の入力を使います。
-- [Luve](https://github.com/Cerune-Lang/Luve/tree/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031) は起動時に日英10文書を読みます。`cerune_search` に `{"query":"print","language":"ja"}` を渡すと、該当行と文書 URI を返します。計画も指定すると、`paletta_verify` に `{"name":"stop"}` を渡して上の試験を実行できます。
-
-公開版 v0.11.0 では [lookup.ceru](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/cerune_luve/lookup.ceru) が行末の LF を除き、英字の大小をそろえて検索します。開発版の [`string::find`](../../src/standard/string.ceru) は UTF-8 のバイト列をそのまま探します。両方の結果を比べるときは英字の大小と行末に注意してください。
-
-Paletta は審査済みの単一ファイルを対象にし、コメント内も含めて `import` のあるソースを拒否します。複数ファイルを検証するには、読込みを許可するモジュールと各ファイルの内容を実行前に固定できるようにする必要があります。
+資料だけを読む場合は `luve` で起動し、`cerune_search` に `{"query":"print","language":"ja"}` を渡します。[検索処理](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/src/guides.ceru)は ASCII 英字の大小を同一視し、URI、行番号、UTF-8 のバイト範囲を返します。[2つの起動計画](project-core.ja.md#既存のアプリを登録する)で、使えるファイルと子プロセスを確認できます。
 
 ## 引数取得の共通契約
 
