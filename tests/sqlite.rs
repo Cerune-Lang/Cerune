@@ -141,6 +141,23 @@ fn bound_storage_classes_order_and_observations_survive_commit_and_rollback() {
 }
 
 #[test]
+fn parameter_text_and_empty_values_keep_their_storage_classes() {
+    let mut db = Database::memory(ALL, LIMITS).unwrap();
+    let values = [
+        Value::Text("sample ' ; -- ?2\0末尾".into()),
+        Value::Text(String::new()),
+        Value::Blob(Vec::new()),
+        Value::Null,
+    ];
+    let outcome = committed(&mut db, &[stmt("SELECT ?1, ?2, ?3, ?4", &values, 1)]);
+    assert_eq!(outcome.results[0], [values.to_vec()]);
+    assert_eq!(outcome.report.statements.len(), 1);
+    let report = serde_json::to_string(&outcome.report).unwrap();
+    assert!(!report.contains("sample"));
+    assert!(!report.contains("末尾"));
+}
+
+#[test]
 fn read_write_ddl_and_unsupported_operations_have_distinct_permissions() {
     let temp = database_directory();
     let path = temp.path().join("data.sqlite");
