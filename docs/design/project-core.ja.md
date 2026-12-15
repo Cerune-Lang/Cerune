@@ -29,7 +29,7 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 ## 既存のアプリを登録する
 
-ソースを置いたディレクトリから始めます。[Paletta](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/Cerune.toml) と [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/Cerune.toml) では、次のファイルを使っています。
+ソースを置いたディレクトリから始めます。[Paletta](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/Cerune.toml) と [Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/Cerune.toml) では、次のファイルを使っています。
 
 | ファイル | 書く内容 | 確認に使うコマンド |
 | --- | --- | --- |
@@ -54,15 +54,24 @@ entry = "src/copy.ceru"
 
 `cerune project check --manifest Cerune.toml --allow-read .` で入口と参照先を検査します。起動前に `Cerune.permissions.toml` に[読み書きできるファイル名](../../examples/project_permissions/Cerune.permissions.toml)を登録します。
 
-アプリごとに非公開の `fn main() -> void` を1つ置き、共通の関数は両方から import します。たとえば [Luve](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/Cerune.permissions.toml) は、利用目的に合わせて同じ MCP の処理を2つの入口から呼びます。サブモジュールを取得した Luve のディレクトリで次を試せます。
+アプリごとに非公開の `fn main() -> void` を1つ置き、共通の関数は各アプリから import します。[Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/README.md) では、MCP で何をしたいかに合わせて起動する名前を選びます。
+
+| 目的 | アプリ名 | [読めるファイル](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/Cerune.permissions.toml) | 起動できる子プロセス |
+| --- | --- | --- | --- |
+| 言語仕様を調べる | `luve` | 日英の資料10件 | なし |
+| Cisa と LiseOS の結果を読む | `luve-evidence` | `program.record.json`、`liseos.entry.json` | なし |
+| 作例を検証する | `luve-check` | 資料10件、検証計画、作例2件 | `compiler` |
+
+サブモジュールを取得した Luve のディレクトリで、各アプリの起動計画を確認します。
 
 ```sh
 cerune project plan luve --manifest Cerune.toml --route vm
+cerune project plan luve-evidence --manifest Cerune.toml --route vm
 cerune project plan luve-check --manifest Cerune.toml --route vm
-cerune project graph luve-check --manifest Cerune.toml --allow-read .
+cerune project graph luve-evidence --manifest Cerune.toml --allow-read .
 ```
 
-最初の計画には資料10件が表示されます。次の計画には検証計画、作例2件、子プロセス名 `compiler` が加わります。SHA-256 は許可ファイル全体から計算するので、両方で同じ値です。起動する名前ごとに許可の一覧を確認してください。最後のコマンドで `pkg:paletta::verify` が参照する[ソース](https://github.com/Cerune-Lang/Paletta/blob/08b7813d124c3f3bd40a418b2fc36b7278b3f758/lib/verify.ceru)をたどれます。
+3つの計画に表示される `permissions-sha256` は、同じ許可ファイル全体を指します。各アプリに許可する操作は `file-read` と `process-target` の行で確認できます。最後のコマンドでは、`pkg:paletta::evidence` から[記録の照合処理](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/lib/evidence.ceru)をたどれます。
 
 ## 設定の書き方
 
