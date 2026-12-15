@@ -121,7 +121,7 @@ fn reject_invalid_control_flow_origins_types_and_slots() {
     let base = "/entry/instructions";
     // i64, store, true, jump-if-false, i64, assign, load, print, halt.
     for (field, value) in [
-        ("/vm_format_version", json!(3)),
+        ("/vm_format_version", json!(4)),
         ("/semantics_version", json!(2)),
         ("/call_depth_limit", json!(0)),
         ("/entry/slots/0/mutable", json!(false)),

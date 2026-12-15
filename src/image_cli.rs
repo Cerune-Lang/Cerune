@@ -35,7 +35,7 @@ pub(super) fn build(args: Vec<String>) -> Result<(), String> {
         })
         .map_err(|e| format!("cannot read image source: {e}"))?;
     if text.len() > image::MAX_BYTES {
-        return Err("source too large for a scalar image".into());
+        return Err("source too large for an image".into());
     }
     let sources = SourceMap::with_anonymous(name, text);
     let id = cerune_lang::source::SourceId::ANONYMOUS;

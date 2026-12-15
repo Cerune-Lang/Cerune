@@ -167,7 +167,7 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 ## 保存した計算を実行する
 
-[1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は単一ファイルで整数・浮動小数点数・真偽値を使う[小さな計算](../design/owned-routes.ja.md)です。
+[1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は単一ファイルで整数・浮動小数点数・真偽値・文字列リテラルを使う[小さな計算](../design/owned-routes.ja.md)です。
 
 ## 標準入力からソースを実行する
 
