@@ -185,3 +185,27 @@ macOS の [AppKit 接続](../../tools/gui/native/src/appkit.m)は、Cerune の�
 - `choice` は選択中の項目をボタンで示します。左右、Home、End、Delete、Backspace で Windows の入力欄を Unicode スカラー値単位で編集できます。PageUp と PageDown でスクロールします。ブラウザは再描画後に選択範囲と向きを戻します。文字変換中にサイズが変わると、変換終了後に最新の大きさを一度通知してからタイマーを再開します。[試験](../../tools/gui/motion.test.mjs)では「月🌙光」の中央を右から左へ選び、観測の有無を変えて同じ順序を確かめます。
 - Windows では各ウィンドウが、届いた入力と描画済みの画素を保持します。文字の変換中はタイマーと Enter によるボタン操作を待たせ、確定した文字を `WM_CHAR` で受け取ります。入力先が移ると、途中まで受け取った UTF-16 のペアを破棄します。[非表示の2画面を使う試験](../../tools/gui/native/src/win.rs)は、片方を閉じた後も他方の入力が残ることを確認します。実際の IME の候補表示や変換操作は実機で確かめる項目です。
 - [Studio](../../examples/gallery/studio.ceru) はテーマのプレビューと保存を選べます。観測が無効なときは従来どおり snapshot の各項目が frame、kind、target の3つです。
+
+## 透明な背景で PNG を動かす
+
+[cerune-sprite](../../tools/gui/native/src/bin/cerune-sprite.rs) は、起動時に指定した画像を使います。
+
+```text
+ホスト  ── tick と改行 ─────→ プログラム
+        ←─ 1 24 0 と改行 ──   2枚目を基準位置から右へ24画素
+```
+
+```sh
+cargo build --release --locked --manifest-path tools/gui/native/Cargo.toml --bin cerune-sprite
+cerune-sprite --replay events.txt last.png first.png second.png -- cerune project run demo --manifest Cerune.toml --allow-read . --route vm
+```
+
+実行前に生成したコマンドを PATH に追加し、`demo` を登録したプロジェクトと画像を用意します。実行するのは `--` の後に指定した信頼できるプログラムです。最初の入力は `start`、以降はファイルの1行につき1入力です。例えば `tick`、`hold`、`release` を順に書くと、時間を1拍進めた後に押して離す動作を試せます。各行への応答を改行して `flush();` で送り、EOF で終了します。ホストは入力・画像番号・横と縦の変位を標準出力に記録し、最後の画像を新規 PNG に保存します。
+
+| 項目 | 指定方法 |
+| --- | --- |
+| 画像 | 1〜16枚の静止 RGBA8 PNG。各辺4096画素まで、面積4194304画素まで。長辺が384画素以内になるよう整数倍の面積で縮小し、8未満のアルファ値を0にします。 |
+| 応答 | 0 から始まる画像番号と ±2048 までの変位2個。半角空白で区切り、改行込み64バイト以内。待ち時間は3秒です。 |
+| 再生 | 入力は65536バイト・4096行まで。`cancel`、`tap`、`signal 0`〜`signal 255` も使えます。 |
+| Windows | `--replay events.txt last.png` を `--window` に変えると[透過ウィンドウ](../../tools/gui/native/src/bin/sprite/windows.rs)を手前に表示します。約33msごとに `tick` を送り、左ドラッグ中は停止、移動せず離すと `tap`、右クリックで終了します。主画面の作業領域内に配置します。 |
+| 外部入力 | `--window --signals` で起動し、専用のパイプから1行ずつ `signal N` を送ります。数値の意味はアプリ側で決めます。 |
