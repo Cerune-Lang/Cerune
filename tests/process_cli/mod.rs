@@ -65,6 +65,11 @@ fn rejects_invalid_configuration_before_execution() {
             .contains("invalid configuration")
     );
     let base = config(&w);
+    for invalid in [json!(0), json!(null), json!(-1), json!(0.5), json!("512")] {
+        let mut bad = base.clone();
+        bad["limits"]["memory_bytes"] = invalid;
+        reject(&w, &bad.to_string(), "invalid configuration");
+    }
     reject(
         &w,
         &base.to_string().replace(
@@ -231,6 +236,7 @@ fn os_connections_preserve_results_and_other_execution_resources() {
     .unwrap();
     assert!(compiled.status.success(), "{compiled:?}");
     let mut cfg = config(&w);
+    cfg["limits"]["memory_bytes"] = json!(536870912);
     cfg["targets"][0]["executable"] = json!(child);
     cfg["targets"][0]["environment"] = json!([["CERUNE_CHILD_VALUE", "日本語\r\n"]]);
     if cfg!(target_os = "linux") {
@@ -241,7 +247,10 @@ fn os_connections_preserve_results_and_other_execution_resources() {
     }
     w.put("child-directory-marker", "registered cwd");
     let config_path = w.put("config.json", &cfg.to_string());
-    let entry = w.put("example.ceru", EXAMPLE);
+    let entry = w.put(
+        "example.ceru",
+        &EXAMPLE.replace("\"echo\"", "\"check-memory\""),
+    );
     for (route, options) in ROUTES {
         let mut args = options.to_vec();
         args.extend(["--process-config", config_path.to_str().unwrap()]);
@@ -501,5 +510,86 @@ print(jobs::start(request).state);
             b"before\nBusy{}\nCode{value: 0}\nfalse\nYes{}\ncancelled\nUnknown{}\nCode{value: 7}\ncontinued\n"
         );
         fs::remove_file(w.0.join("running-child")).unwrap();
+    }
+}
+
+#[test]
+fn pipe_input_hash_and_execution() {
+    use std::process::{Command, Stdio};
+    let w = Workspace::new();
+    let invoke = |args: &[&str], bytes: &[u8]| {
+        let input = w.0.join("stream");
+        std::fs::write(&input, bytes).unwrap();
+        super::process::bounded_output_with_stdin(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .args(args)
+                .current_dir(&w.0),
+            &w.0,
+            "pipe",
+            std::time::Duration::from_secs(20),
+            Stdio::from(std::fs::File::open(input).unwrap()),
+        )
+        .unwrap()
+    };
+    let result = invoke(&["digest", "--stdin"], b"abc");
+    assert!(result.status.success());
+    assert_eq!(
+        result.stdout,
+        b"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n"
+    );
+    let result = invoke(&["digest", "--compiler"], b"");
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(env!("CARGO_BIN_EXE_cerune")).unwrap();
+    let expected: String = Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(result.stdout, format!("{expected}\n").as_bytes());
+    let valid = r#"import "std:io" as io;
+match io::read_line(16) {
+    io::ReadLine::Line { text: t } => { print("unexpected"); },
+    io::ReadLine::End {} => { print("海"); },
+}"#;
+    let mut diagnostic = None;
+    w.put("local.ceru", "pub fn value() -> i64 { return 77; }");
+    for (route, options) in ROUTES {
+        let mut args = vec![*route, "--source-stdin"];
+        args.extend_from_slice(options);
+        args.extend(["--diagnostic-format", "runtime-v1"]);
+        let out = invoke(&args, valid.as_bytes());
+        assert!(out.status.success(), "{route} {out:?}");
+        assert_eq!(out.stdout, "海\n".as_bytes());
+        let out = invoke(&args, "print(\"海\"); n:i32=0; print(5 / n);".as_bytes());
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(out.stdout, "海\n".as_bytes());
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            error.contains("runtime-v1 code=division-by-zero") && error.contains("bytes=29..34"),
+            "{error}"
+        );
+        assert_eq!(diagnostic.get_or_insert(error.clone()), &error);
+        let out = invoke(
+            &args,
+            br#"import "local.ceru" as module; print(module::value());"#,
+        );
+        assert!(!out.status.success() && out.stdout.is_empty(), "{route}");
+    }
+    let args = ["run", "--source-stdin"];
+    for bytes in [vec![255], vec![32; 1024 * 1024 + 1]] {
+        let out = invoke(&args, &bytes);
+        assert!(!out.status.success() && out.stdout.is_empty());
+    }
+    assert!(invoke(&args, &vec![32; 1024 * 1024]).status.success());
+    for flag in [
+        "--file-root",
+        "--process-config",
+        "--tcp-config",
+        "--ffi-config",
+    ] {
+        let out = invoke(&["run", "--source-stdin", flag, "unused"], b"print(1);");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("accepts no"),
+            "{out:?}"
+        );
     }
 }

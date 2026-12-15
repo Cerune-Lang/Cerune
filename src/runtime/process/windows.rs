@@ -1,4 +1,4 @@
-//! Windows実OS接続の初版です。言語API・CLI・生成経路にはまだ公開していません。
+//! Windows 子プロセスの起動、転送、Job Object の回収を担当します。
 //! 最後の所有者を破棄しても終端未確認資源は解放しません。明示reclaimを優先してください。
 use super::transfers::{CancelReply, Completion, Kind, Ticket, Transfer};
 use super::{
@@ -87,6 +87,7 @@ impl Active {
     }
 }
 pub struct Windows {
+    pub(super) memory_bytes: Option<std::num::NonZeroUsize>,
     targets: Vec<Prepared>,
     epoch: Instant,
     active: Option<Box<Active>>,
@@ -102,6 +103,7 @@ impl Windows {
         }
         Ok(Self {
             targets: configuration::prepare(targets)?,
+            memory_bytes: None,
             epoch: Instant::now(),
             active: Some(Box::default()),
             events: Vec::new(),
@@ -312,6 +314,7 @@ impl Backend for Windows {
                 &target.directory,
                 &target.environment,
                 stdio,
+                self.memory_bytes,
             )?;
             self.a().scope = Some(scope);
             // 期限後にはユーザーコードをresumeせず、起動済み資源を後始末へ渡します。

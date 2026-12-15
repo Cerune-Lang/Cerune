@@ -19,9 +19,13 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_secs(20));
         return;
     }
+    if args.first().map(String::as_str) == Some("check-memory") {
+        // The registered test limit is 512 MiB. No pages are written.
+        assert!(Vec::<u8>::new().try_reserve_exact(513 * 1024 * 1024).is_err());
+    }
     let bulk = args == ["bulk"];
     let empty = args == ["empty"];
-    if !bulk && !empty {
+    if !bulk && !empty && args.first().map(String::as_str) != Some("check-memory") {
         assert_eq!(args, ["echo", "", "日本語", "a\"b", "tail\\", "--"]);
     }
     assert_eq!(std::env::var("CERUNE_CHILD_VALUE").unwrap(), "日本語\r\n");

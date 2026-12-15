@@ -49,8 +49,12 @@ Luve の paletta_verify ────┴─ 計画で名前とソースの SHA-25
                    verdict.ceru → 期待値と一致？ 4経路でも一致？
 ```
 
-- [Paletta](https://github.com/Cerune-Lang/Paletta) のホストは毎回、新しい作業フォルダを用意し、時間、メモリ、出力量を制限します。標準入力は EOF、外部接続の許可は空です。期待した4バイトを出し、指定の理由と UTF-8 のバイト位置で停止し、NodeId を含む診断まで4経路で一致すると合格です。再現には記録と元の入力を使います。
-- [Luve](https://github.com/Cerune-Lang/Luve) は起動時に日英10文書を読みます。`cerune_search` に `{"query":"print","language":"ja"}` を渡すと、該当行と文書 URI を返します。計画も指定すると、`paletta_verify` に `{"name":"stop"}` を渡して上の試験を実行できます。
+開発版では `cerune digest --stdin` で審査した内容を確認し、そのバイト列を `--source-stdin` で各経路へ渡せます。起動先とメモリ上限は[子プロセスの設定](subprocess-cli.ja.md)で実行者が指定します。Luve の検索と MCP の応答、Paletta の実行と判定を Cerune で書いた場合も、作例を選ぶ値は計画に登録した名前だけです。
+
+以下は **v0.11.0 用の初版** での検証です。
+
+- [Paletta](https://github.com/Cerune-Lang/Paletta/tree/2320ae562dc1b103984078803a9feaf6b0a8c028) のホストは毎回、新しい作業フォルダを用意し、時間、メモリ、出力量を制限します。標準入力は EOF、外部接続の許可は空です。期待した4バイトを出し、指定の理由と UTF-8 のバイト位置で停止し、NodeId を含む診断まで4経路で一致すると合格です。再現には記録と元の入力を使います。
+- [Luve](https://github.com/Cerune-Lang/Luve/tree/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031) は起動時に日英10文書を読みます。`cerune_search` に `{"query":"print","language":"ja"}` を渡すと、該当行と文書 URI を返します。計画も指定すると、`paletta_verify` に `{"name":"stop"}` を渡して上の試験を実行できます。
 
 公開版 v0.11.0 では [lookup.ceru](https://github.com/Cerune-Lang/Luve/blob/e9bcc7c69e3ca9af9c20ab7636471e40a4f99031/cerune_luve/lookup.ceru) が行末の LF を除き、英字の大小をそろえて検索します。開発版の [`string::find`](../../src/standard/string.ceru) は UTF-8 のバイト列をそのまま探します。両方の結果を比べるときは英字の大小と行末に注意してください。
 

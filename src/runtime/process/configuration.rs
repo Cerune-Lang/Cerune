@@ -32,6 +32,8 @@ struct ConfigLimits {
     output_bytes: usize,
     timeout_ms: u64,
     cleanup_timeout_ms: u64,
+    #[serde(default, deserialize_with = "memory_limit")]
+    memory_bytes: Option<std::num::NonZeroUsize>,
 }
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -42,6 +44,17 @@ struct Registration {
     directory: PathBuf,
     environment: Vec<(String, String)>,
 }
+// Missing means the host imposes no additional limit. Reject null and zero.
+fn memory_limit<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Option<std::num::NonZeroUsize>, D::Error> {
+    let bytes = std::num::NonZeroUsize::deserialize(de)?;
+    if bytes.get() == usize::MAX {
+        return Err(serde::de::Error::custom("reserved memory limit"));
+    }
+    Ok(Some(bytes))
+}
+
 impl Config {
     fn limits(&self) -> Result<Limits, String> {
         if self.schema != "cerune-process-v1" {
@@ -85,6 +98,10 @@ impl Config {
                 );
             }
             OsBackend::new(targets, 0)
+                .map(|mut os| {
+                    os.memory_bytes = self.limits.memory_bytes;
+                    os
+                })
                 .map_err(|e| format!("process-config-v1: invalid target registration ({e:?})"))
         }
         #[cfg(target_os = "linux")]
@@ -92,9 +109,14 @@ impl Config {
             let supervisor = self
                 .linux_supervisor
                 .ok_or("process-config-v1: linux_supervisor is required on Linux")?;
-            OsBackend::new(supervisor, targets, 0).map_err(|e| {
-                format!("process-config-v1: invalid supervisor or target registration ({e:?})")
-            })
+            OsBackend::new(supervisor, targets, 0)
+                .map(|mut os| {
+                    os.memory_bytes = self.limits.memory_bytes;
+                    os
+                })
+                .map_err(|e| {
+                    format!("process-config-v1: invalid supervisor or target registration ({e:?})")
+                })
         }
     }
     #[cfg(not(any(windows, target_os = "linux")))]

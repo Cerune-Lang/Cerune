@@ -47,9 +47,14 @@ This Linux example shows the structure. Supply absolute paths appropriate for yo
 | `limits.argument_bytes` | Combined UTF-8 bytes of target name and all arguments, 0–16384; OS connections separately validate Windows UTF-16 and other representation limits |
 | `limits.stdin_bytes` | Input byte limit per request |
 | `limits.output_bytes` | Limit on the sum of requested stdout/stderr capacities |
+| `limits.memory_bytes` | Optional positive integer below the host's maximum `usize`. Caps total job commit on Windows and per-process virtual address space for the child and descendants on Linux. |
 | `limits.timeout_ms` | Maximum execution duration a request may specify, positive u64 milliseconds |
 | `limits.cleanup_timeout_ms` | Cleanup deadline allowance per operation, positive u64 milliseconds |
 | `transfer_bytes` | Combined output reservations plus three 4096-byte transfer buffers; separate from language array storage limits |
+
+For 512 MiB add `"memory_bytes": 536870912` to `limits`. Omit it to keep existing OS settings. Use the matching Linux supervisor. Before executing the child it checks that the kernel enforces the address-space limit and sets the core dump limit to zero. A failed probe (observed on WSL 1) prevents launch. Older supervisors reject the extended request. The capped configuration was tested on WSL 2.
+
+When investigating memory pressure, check launch errors, exit codes or signals, output and cleanup. An exit code alone may be insufficient to establish the cause.
 
 Counts and byte capacities must fit host `usize`. Zero capacity is explicit and can produce a prelaunch failure value. There are no numeric defaults or silent clamps. See [Windows](subprocess-windows.en.md) and [Linux](subprocess-linux.en.md) for OS-specific path, environment, and total registration limits.
 

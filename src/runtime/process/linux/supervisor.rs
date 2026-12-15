@@ -66,7 +66,7 @@ pub fn serve(control: OwnedFd) -> io::Result<()> {
     {
         return Err(wire::invalid());
     }
-    let (target, args) = configuration::decode(&start.body)?;
+    let (target, args, memory) = configuration::decode(&start.body)?;
     // 監督のwatchdogは親喪失時の補助です。共通runtimeの期限判定は置き換えません。
     let watchdog =
         Instant::now() + Duration::from_millis(start.value as u64) + Duration::from_secs(5);
@@ -75,6 +75,7 @@ pub fn serve(control: OwnedFd) -> io::Result<()> {
         &args,
         &target.directory,
         &target.environment,
+        memory,
     );
     let (mut managed, pipes) = match launched {
         Ok(pair) => pair,

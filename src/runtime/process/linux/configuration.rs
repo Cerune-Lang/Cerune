@@ -75,7 +75,11 @@ fn put(out: &mut Vec<u8>, bytes: &[u8]) -> io::Result<()> {
     out.extend_from_slice(bytes);
     Ok(())
 }
-pub(super) fn encode(t: &Target, args: &[&str]) -> io::Result<Vec<u8>> {
+pub(super) fn encode(
+    t: &Target,
+    args: &[&str],
+    memory: Option<std::num::NonZeroUsize>,
+) -> io::Result<Vec<u8>> {
     if args.len() > 4096
         || args
             .iter()
@@ -95,6 +99,14 @@ pub(super) fn encode(t: &Target, args: &[&str]) -> io::Result<Vec<u8>> {
     for (k, v) in &t.environment {
         put(&mut out, k.as_bytes())?;
         put(&mut out, v.as_bytes())?;
+    }
+    // Existing supervisors reject trailing data. Never silently drop a requested cap.
+    if let Some(bytes) = memory {
+        out.extend_from_slice(b"MEM1");
+        out.extend_from_slice(&(bytes.get() as u64).to_le_bytes());
+        if out.len() > MAX_REQUEST {
+            return Err(invalid());
+        }
     }
     Ok(out)
 }
@@ -119,7 +131,8 @@ impl<'a> Reader<'a> {
         String::from_utf8(self.bytes()?.to_vec()).map_err(|_| invalid())
     }
 }
-pub(super) fn decode(bytes: &[u8]) -> io::Result<(Target, Vec<String>)> {
+type Decoded = (Target, Vec<String>, Option<std::num::NonZeroUsize>);
+pub(super) fn decode(bytes: &[u8]) -> io::Result<Decoded> {
     if bytes.len() > MAX_REQUEST {
         return Err(invalid());
     }
@@ -142,9 +155,16 @@ pub(super) fn decode(bytes: &[u8]) -> io::Result<(Target, Vec<String>)> {
     for _ in 0..count {
         environment.push((r.text()?, r.text()?));
     }
-    if !r.0.is_empty() {
-        return Err(invalid());
-    }
+    let memory = if r.0.is_empty() {
+        None
+    } else {
+        let data = r.0.strip_prefix(b"MEM1").ok_or_else(invalid)?;
+        let bytes = u64::from_le_bytes(data.try_into().map_err(|_| invalid())?);
+        Some(
+            std::num::NonZeroUsize::try_from(usize::try_from(bytes).map_err(|_| invalid())?)
+                .map_err(|_| invalid())?,
+        )
+    };
     let t = Target {
         name: "registered".into(),
         executable,
@@ -152,7 +172,7 @@ pub(super) fn decode(bytes: &[u8]) -> io::Result<(Target, Vec<String>)> {
         environment,
     };
     validate(std::slice::from_ref(&t)).map_err(|_| invalid())?;
-    Ok((t, args))
+    Ok((t, args, memory))
 }
 #[cfg(test)]
 mod tests {
@@ -168,8 +188,16 @@ mod tests {
                 ("PATH".into(), "é".into()),
             ],
         };
-        let bytes = encode(&t, &["", "日本語\r\n", ";&|$()"]).unwrap();
-        let (got, args) = decode(&bytes).unwrap();
+        let bytes = encode(&t, &["", "日本語\r\n", ";&|$()"], None).unwrap();
+        let (got, args, memory) = decode(&bytes).unwrap();
+        assert!(memory.is_none());
+        let cap = std::num::NonZeroUsize::new(128 << 20);
+        let mut limited = encode(&t, &[], cap).unwrap();
+        assert_eq!(decode(&limited).unwrap().2, cap);
+        assert!(decode(&limited[..limited.len() - 1]).is_err());
+        let n = limited.len();
+        limited[n - 8..].fill(0);
+        assert!(decode(&limited).is_err());
         assert_eq!(got.environment, t.environment);
         assert_eq!(args, ["", "日本語\r\n", ";&|$()"]);
         for n in 0..bytes.len() {
@@ -181,7 +209,7 @@ mod tests {
         let mut dup = t.clone();
         dup.environment.push(("PATH".into(), "x".into()));
         assert_eq!(validate(&[dup]), Err(ConfigError::Duplicate));
-        assert!(encode(&t, &["a\0b"]).is_err());
+        assert!(encode(&t, &["a\0b"], None).is_err());
         let mut relative = t;
         relative.directory = ".".into();
         assert_eq!(validate(&[relative]), Err(ConfigError::Invalid));

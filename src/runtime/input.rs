@@ -144,7 +144,15 @@ impl<R: Read> Input<R> {
         }
     }
 
-    /// 未設定の接続をEOFに見せません。
+    /// The host has already consumed this stream through EOF.
+    pub fn exhausted() -> Self {
+        Self {
+            eof: true,
+            ..Self::unconfigured()
+        }
+    }
+
+    /// Keep a missing connection observable as Unconfigured.
     pub fn unconfigured() -> Self {
         Self {
             reader: None,
@@ -251,13 +259,13 @@ impl<R: Read> Input<R> {
         if !(1..=MAX_LINE_BYTES).contains(&max_bytes) {
             return Err(Code::InvalidLimit);
         }
-        let reader = self.reader.as_mut().ok_or(Code::Unconfigured)?;
         if let Some(code) = self.connection_error {
             return Err(code);
         }
         if self.eof {
             return Ok(None);
         }
+        let reader = self.reader.as_mut().ok_or(Code::Unconfigured)?;
         if max_bytes as u64 > available_bytes {
             return Err(Code::BudgetExceeded);
         }

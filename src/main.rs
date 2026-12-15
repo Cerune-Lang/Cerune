@@ -12,6 +12,7 @@ mod native_build;
 mod native_registers;
 mod native_release;
 mod observation_bundle;
+mod pipe_cli;
 mod process_cli;
 mod program_arguments;
 mod program_output;
@@ -559,6 +560,7 @@ fn run() -> Result<(), String> {
             let (rest, process_config) = config_path(rest, "--process-config")?;
             let (rest, ffi_config) = config_path(rest, "--ffi-config")?;
             let file_entry = matches!(&entry, Entry::File(_));
+            let piped = matches!(&entry, Entry::File(f) if f.as_os_str() == "--source-stdin");
             let (rest, tcp_config) = config_path(rest, "--tcp-config")?;
             let (rest, file_root) = file_cli::parse(rest)?;
             let runtime_format = match rest.as_slice() {
@@ -586,6 +588,21 @@ fn run() -> Result<(), String> {
                     tcp: tcp_config.is_some(),
                     ffi: ffi_config.is_some(),
                 })?,
+                Entry::File(_) if piped => {
+                    if file_root.is_some()
+                        || process_config.is_some()
+                        || db_config.is_some()
+                        || tcp_config.is_some()
+                        || ffi_config.is_some()
+                    {
+                        return Err("--source-stdin accepts no file, process, database, TCP or FFI connections".into());
+                    }
+                    project_cli::Loaded {
+                        source: pipe_cli::source()?,
+                        requests: None,
+                        files: project_cli::FileRoot::Path(None),
+                    }
+                }
                 Entry::File(file) => project_cli::Loaded {
                     source: read_source(&file)?,
                     requests: None,
@@ -632,7 +649,11 @@ fn run() -> Result<(), String> {
                 files = files.restrict_names(request.file_read, request.file_create);
             }
             let mut output = cerune_lang::runtime::output::Output::new(program_output::stdout());
-            let mut stdin = cerune_lang::runtime::input::stdin();
+            let mut stdin = if piped {
+                cerune_lang::runtime::input::Input::exhausted()
+            } else {
+                cerune_lang::runtime::input::stdin()
+            };
             let options = cerune_lang::runtime::RunOptions {
                 call_depth_limit,
                 trace_event_limit: trace_config.as_ref().map(|c| c.events),
@@ -803,6 +824,7 @@ fn run() -> Result<(), String> {
             outcome
         }
 
+        "digest" => pipe_cli::digest(args),
         "--version" | "-V" | "version" => {
             println!("cerune {}", env!("CARGO_PKG_VERSION"));
 
@@ -1098,7 +1120,9 @@ fn print_help() {
            cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--clock-samples-ns <0,...>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--clock-samples-ns <0,...>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
            cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--clock-samples-ns <0,...>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]\n\
+           cerune digest (--stdin | --compiler)\n\
            cerune --version\n\n\
+         run / run-ir / run-mir / run-vm: replace <file> with --source-stdin to read a UTF-8 program (1 MiB) with no external connections.\n\
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
          run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\
          --ssa: explicit scalar SSA construction for emit-mir / run-mir / emit-lir / emit-asm / emit-obj / observe; no optimization.\n\
