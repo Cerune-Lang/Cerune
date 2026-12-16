@@ -17,6 +17,60 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
     let cases = [
         (
+            include_str!("../../examples/greeting.ceru"),
+            true,
+            "こんにちは、世界\nこんにちは、Cerune\n",
+        ),
+        (
+            include_str!("../../experiments/images/joined.ceru"),
+            true,
+            "Cerune\nCerune!\n",
+        ),
+        (
+            r#"print(5);print(concat("桜\0","\r\n雪"));"#,
+            true,
+            "5\n桜\0\r\n雪\n",
+        ),
+        (
+            r#"fn f(s:string,b:bool)->string{if b{return s;}return concat(s,"!");}print(f("x",true));"#,
+            true,
+            "x\n",
+        ),
+        (
+            r#"fn f(s:string)->void{print(s);} f(concat("a","b"));"#,
+            true,
+            "ab\n",
+        ),
+        (
+            r#"mut s:string="";while byte_len(s)<2 {s=concat(s,"x");}print(s);"#,
+            true,
+            "xx\n",
+        ),
+        (
+            r#"fn label(text:string,number:i64)->string{print(number);return concat(text,"!");}print(label("call",30));"#,
+            true,
+            "30\ncall!\n",
+        ),
+        (
+            r#"print(concat(concat("a","b"),concat("c",".")));"#,
+            true,
+            "abc.\n",
+        ),
+        (
+            r#"mut x:string=concat("a","b"); x="c";print(x);"#,
+            true,
+            "c\n",
+        ),
+        (
+            r#"s:=concat("a","b");print(s[1]);print(byte_len(s));"#,
+            true,
+            "98\n2\n",
+        ),
+        (r#"s:=concat("a","b");print(s);print(s[2]);"#, false, "ab\n"),
+        (r#"print(true && (concat("a","b")=="ab"));"#, true, "true\n"),
+        (r#"print(concat("",""));"#, true, "\n"),
+        (r#"print(concat("a","b")[0]);"#, true, "97\n"),
+        (
             include_str!("../../examples/shopping_total.ceru"),
             true,
             "450\n50\n",
@@ -282,6 +336,95 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
 }
 
 #[test]
+fn images_use_the_saved_limit_and_release_dead_temporaries() {
+    let live = r#"s:=concat("a","b");print(s);print(concat(s,"!"));"#;
+    for (src, bytes, ok, expected) in [
+        (live, "4", false, "ab\n"),
+        (live, "5", true, "ab\nab!\n"),
+        (
+            r#"print(concat("a","b"));print(concat("c","d"));"#,
+            "2",
+            true,
+            "ab\ncd\n",
+        ),
+        (
+            r#"print(false && (concat("a","b")=="ab"));"#,
+            "0",
+            true,
+            "false\n",
+        ),
+        (
+            r#"fn label(s:string)->string{return concat(s,"!");}print(label("ok"));"#,
+            "3",
+            true,
+            "ok!\n",
+        ),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        fs::write(dir.join("text.ceru"), src).unwrap();
+        let source = cli(
+            dir,
+            &[
+                "run",
+                "text.ceru",
+                "--call-depth-limit",
+                "1",
+                "--string-heap-limit",
+                bytes,
+                "--trace",
+                "source",
+                "--diagnostic-format",
+                "runtime-v1",
+            ],
+        );
+        assert_eq!(source.stdout, expected.as_bytes(), "{source:?}");
+        assert_eq!(source.status.success(), ok, "{source:?}");
+        if !ok {
+            assert!(String::from_utf8_lossy(&source.stderr).contains("allocation-limit-exceeded"));
+        }
+        for route in ["ir", "vm"] {
+            let built = cli(
+                dir,
+                &[
+                    "build",
+                    route,
+                    "text.ceru",
+                    "--call-depth-limit",
+                    "1",
+                    "--string-heap-limit",
+                    bytes,
+                    "--include-sources",
+                    "-o",
+                    route,
+                ],
+            );
+            assert!(built.status.success(), "{built:?}");
+            let trace = format!("{route}.trace");
+            let replay = cli(
+                dir,
+                &[
+                    "run-image",
+                    route,
+                    route,
+                    "--diagnostic-format",
+                    "runtime-v1",
+                    "--trace",
+                    &trace,
+                ],
+            );
+            assert_eq!(replay.status, source.status, "{replay:?}");
+            assert_eq!(replay.stdout, source.stdout);
+            assert_eq!(replay.stderr, source.stderr);
+            assert_eq!(
+                fs::read(dir.join(trace)).unwrap(),
+                fs::read(dir.join("source")).unwrap()
+            );
+        }
+    }
+}
+
+#[test]
 fn bad_images_and_unsupported_inputs_reject_before_any_output() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
@@ -289,7 +432,7 @@ fn bad_images_and_unsupported_inputs_reject_before_any_output() {
     fs::write(root.join("ok.ceru"), "print(3);").unwrap();
     fs::write(
         root.join("heap.ceru"),
-        "print(5);print(concat(\"a\",\"b\"));",
+        "print(5);items:[i64]=array_copy([1,2]);print(items[0]);",
     )
     .unwrap();
     fs::write(

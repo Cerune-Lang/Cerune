@@ -21,6 +21,8 @@ pub(super) struct SavedFunction {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Signature {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    helper: Option<owners::Helper>,
     id: u32,
     name: String,
     parameters: Vec<SavedParameter>,
@@ -87,7 +89,7 @@ impl Signature {
 }
 impl SavedFunction {
     pub(super) fn encode(f: &FunctionDefinition) -> Result<Self, &'static str> {
-        if f.external.is_some() || f.lowering.is_some() || f.generic_origin.is_some() {
+        if f.external.is_some() || f.generic_origin.is_some() {
             return Err("expected a source function");
         }
         let result = match &f.return_type {
@@ -103,6 +105,7 @@ impl SavedFunction {
         }
         Ok(Self {
             signature: Signature {
+                helper: owners::Helper::encode(f.lowering)?,
                 id: f.id.0.try_into().map_err(|_| "function id exceeds u32")?,
                 name: f.name.clone(),
                 parameters,
@@ -216,7 +219,7 @@ impl Decoder<'_> {
             body,
             span,
             generic_origin: None,
-            lowering: None,
+            lowering: signature.helper.map(owners::Helper::kind),
         })
     }
 }

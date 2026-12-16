@@ -74,6 +74,9 @@ pub(super) fn inspect(steps: &[Step]) -> Result<Vec<Position>, &'static str> {
                         | Op::Store(_)
                         | Op::Assign(_)
                         | Op::Print(_)
+                        | Op::Retain
+                        | Op::Release
+                        | Op::Borrow(_)
                         | Op::Return(_)
                         | Op::Halt
                         | Op::For(_)

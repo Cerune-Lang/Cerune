@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small programs using numbers, booleans and string literals as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
+[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small programs using numbers, booleans, strings and one-dimensional fixed arrays as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -25,7 +25,7 @@ The following records responsibilities and the implementation status of each ope
 | `run --via` | Unimplemented proposal: additional backend plus external tools. Distinguish missing tools, generation/build/launch failures, timeout, and language stops |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build` and `run-image` | Available for single-file programs using numbers, booleans and string literals. Distribution with `release` is planned. |
+| IR/VM `build` and `run-image` | Available for single-file programs using numbers, booleans, strings and one-dimensional fixed arrays. Distribution with `release` is planned. |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -127,11 +127,11 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Integer operations | Remainder `%`, bitwise `~`, `&`, `\|`, `^`, shifts `<<` and `>>`, `wrapping_add`, `wrapping_sub` and `wrapping_mul`. |
 | Booleans | `bool` supports negation `!` and comparisons `==` and `!=`. |
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
-| Strings | Literals, variables, function arguments and results, `print`, `==`, `!=`, `byte_len` and byte indexing. |
+| Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len` and byte indexing. |
 | Fixed arrays | One dimension with 1 to 64 numbers, booleans or string literals. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Limits | 16 KiB of JSON, NodeId and BindingId from 0 to 63, call depth from 1 to 128. Each image records its file name, source and resource limits. |
-| Future work | Imports, dynamically created strings, nested arrays, dynamic arrays, other aggregates and external operations. Add operations as their retain and release rules become verifiable. |
+| Future work | Imports, arrays containing concatenated strings, nested arrays, dynamic arrays, other aggregates and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Use the same files from Rust
 
@@ -184,7 +184,22 @@ saved[1]  →  look up the byte  →  convert to u8
                 └──── same source span ────┘
 ```
 
-[Loader tests](../../src/ir/image/tests/strings.rs) reject jumps directly into the conversion and mismatched spans. The 16 KiB image limit includes literal bytes. Literals work with a zero dynamic string budget. Saving `concat` awaits checks on when the program retains and releases an allocation. Direct Rust calls with `HostValue` still take and return numbers and booleans.
+[Loader tests](../../src/ir/image/tests/strings.rs) reject jumps directly into the conversion and mismatched spans. The 16 KiB image limit includes literal bytes. Literals work with a zero dynamic string budget. Direct Rust calls with `HostValue` still take and return numbers and booleans.
+
+### Reassign a string after making a copy
+
+The [concatenation example](../../experiments/images/joined.ceru) saves a copy of `word` in `saved` before appending `!` to `word`. It prints `Cerune` and then `Cerune!`.
+
+```sh
+cerune build vm experiments/images/joined.ceru --include-sources --string-heap-limit 13 -o joined.vm.json
+cerune run-image vm joined.vm.json --diagnostic-format runtime-v1
+```
+
+Both variables initially share the same six bytes. The right side of the assignment creates seven more bytes, so thirteen bytes must fit at once. Build a new file with a limit of twelve to see `allocation-limit-exceeded` at the second `concat` during execution. Substitute `ir` for `vm` in both commands to try IR.
+
+IR format 13 and VM format 8 record temporary reads, `retain` for copies, `release` after use and transfers to functions. The loaders follow branches, loops and function exits to detect [missing retains, double releases and reads after release](../../src/ir/image/tests/owned.rs). Generated string management helpers do not count toward the call depth limit.
+
+For `concat("a", "b")[0]`, the temporary string may be released between byte lookup and conversion to `u8`. Only the checked conversion at the same source span can read the raw result. Saving programs that combine string arrays with `concat` requires further checks on each element's lifetime.
 
 ### When does a saved condition evaluate the right operand?
 
@@ -237,6 +252,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | `for`, `break` or `continue` | 10 | 5 |
 | Subtraction, multiplication, division, remainder, bitwise operations, shifts, `wrapping_*`, numeric comparisons other than `<`, boolean negation or comparison | 11 | 6 |
 | Fixed array type or operation | 12 | 7 |
+| `concat`, temporary borrows, string retain, release or ownership helpers | 13 | 8 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
 
@@ -294,7 +310,7 @@ cerune run-image vm tests/fixtures/images/next.vm1.json --diagnostic-format runt
 
 The [regression test](../../tests/main_entry/images.rs) runs both images with and without tracing in a directory without the original `.ceru` file. Both runs must preserve the earlier output and the diagnostic. With tracing enabled, the call, return and stop events must also match [the original trace](../../tests/fixtures/images/next.jsonl) byte for byte.
 
-The loader checks types, references, source positions and the call limit. Verify the origin of a file before running it. Supporting dynamically created strings and dynamic arrays will require checks on retention and release. Future distribution work includes how to package sources, identify runtime requirements and record instructions and their origins before and after optimization.
+The loader checks types, references, source positions and the call limit. Verify the origin of a file before running it. Future distribution work includes how to package sources, identify runtime requirements and record instructions and their origins before and after optimization.
 
 ## Dependencies and implementation order
 
@@ -302,7 +318,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–11 and VM formats 1–6 | Track origins across files and verify retention and release. Compiled routes support dynamic arrays. Saving them requires lifetime checks. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–13 and VM formats 1–8 | Track origins across files and verify retention and release for dynamic arrays and their elements. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

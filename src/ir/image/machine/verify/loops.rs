@@ -52,6 +52,9 @@ fn expression_start(
             | Op::Store(_)
             | Op::Assign(_)
             | Op::Print(_)
+            | Op::Retain
+            | Op::Release
+            | Op::Borrow(_)
             | Op::Return(_)
             | Op::Halt => return Err("statement inside loop clause"),
             _ => {}
