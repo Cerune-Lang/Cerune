@@ -150,6 +150,35 @@ fn executors_match_hir_events_output_and_stops() {
     let values = choose("branch-values.ceru", &calls);
     let overflow = choose("branch-254.ceru", "print(choose(254));");
     let overflow_max = choose("branch-255.ceru", "print(choose(255));");
+    // Keep the function text intact so trace sites match the Lean and K fixtures.
+    let control = fs::read_to_string("experiments/lean/for_control.ceru").unwrap();
+    let failure = fs::read_to_string("experiments/lean/for_update_failure.ceru").unwrap();
+    let (failure, tail) = failure.split_once("print(advance(1));").unwrap();
+    assert!(tail.trim().is_empty());
+    let mut loops = Vec::new();
+    let mut add_loop = |name: &str, program: String, success| {
+        let path = dir.join(format!("{name}.ceru"));
+        fs::write(&path, program).unwrap();
+        loops.push((path, success));
+    };
+    let calls = (0..=250)
+        .map(|i| format!("print(advance({i}));\n"))
+        .collect::<String>();
+    add_loop("for-values", format!("{control}\n{calls}"), true);
+    for i in 251..=255 {
+        add_loop(
+            &format!("for-{i}"),
+            format!("{control}\nprint(advance({i}));"),
+            false,
+        );
+    }
+    for i in [0, 254, 255] {
+        add_loop(
+            &format!("for-failure-{i}"),
+            format!("{failure}print(17);\nprint(advance({i}));"),
+            false,
+        );
+    }
     let bounds = dir.join("bounds.ceru");
     fs::write(
         &bounds,
@@ -208,6 +237,11 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
         ),
     ]
     .into_iter()
+    .chain(
+        loops
+            .iter()
+            .map(|(src, success)| (src.as_path(), &[][..], *success)),
+    )
     .enumerate()
     {
         let flags = [&["--diagnostic-format", "runtime-v1"][..], extra].concat();

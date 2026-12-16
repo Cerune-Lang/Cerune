@@ -1,10 +1,11 @@
-name: K choose experiment
+name: K control flow experiments
 on:
   pull_request:
     paths:
       - 'experiments/k/**'
-      - 'experiments/lean/branch.ceru'
-      - 'experiments/lean/BranchProperties.lean'
+      - 'experiments/lean/**'
+      - '!experiments/lean/*.md'
+      - 'tests/execution_output_cli/trace.rs'
       - '.github/workflows/k-choose.yml'
   workflow_dispatch:
 
@@ -28,7 +29,9 @@ jobs:
           curl -fLsS --retry 3 https://github.com/leanprover/lean4/releases/download/v4.34.1/lean-4.34.1-linux.tar.zst -o target/lean.tar.zst
           echo '47bf4bbd78f70c2e9670598ab7124d92b6efb7330ff33e5fbb4030f6fd72e4e4  target/lean.tar.zst' | sha256sum -c -
           tar --zstd -xf target/lean.tar.zst -C target
-      - name: Check K claims, Lean results and Cerune traces before and after SSA passes
+      - name: Test the K exporter
+        run: cargo test --locked --example k_choose
+      - name: Check short circuits and loops against Lean and Cerune before and after SSA passes
         run: python3 experiments/k/verify.py --prove
         env:
           CERUNE_TEST_LEAN: ${{ github.workspace }}/target/lean-4.34.1-linux/bin/lean
@@ -36,11 +39,5 @@ jobs:
         if: always()
         with:
           name: k-choose-evidence
-          path: |
-            target/k-choose-*/*.term
-            target/k-choose-*/*.txt
-            target/k-choose-*/*.jsonl
-            target/k-choose-*/*/result.json
-            target/k-choose-*/proof/*.k
-            target/k-choose-*/proof/*.txt
-          if-no-files-found: ignore
+          path: target/k-choose-*/**
+          if-no-files-found: warn

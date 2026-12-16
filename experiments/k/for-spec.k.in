@@ -1,0 +1,60 @@
+requires "choose.k"
+
+module FOR-SPEC
+  imports CHOOSE-CALL
+
+  // index 0 continues, 1 and 2 complete, 3 breaks. No fourth update.
+  claim <k> $control => endCall </k>
+        <input> X:Int </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(X, true, $first))
+                          ListItem(enteredUpdate(X))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, false, $last))
+                          ListItem(enteredUpdate(X))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, false, $last))
+                          ListItem(enteredUpdate(X))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, true, $last))
+                          ListItem(returned(X, X +Int 5, $returned)) </events>
+    requires (0 <=Int X) andBool (X <=Int 250)
+
+  claim <k> $control => endCall </k>
+        <input> X:Int </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(X, true, $first))
+                          ListItem(enteredUpdate(X))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, false, $last))
+                          ListItem(enteredUpdate(X))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, false, $last))
+                          ListItem(enteredUpdate(X))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, true, $last))
+                          ListItem(integerOverflow(X, $sum)) </events>
+    requires (251 <=Int X) andBool (X <=Int 253)
+
+  // Same failing expression, different numbers of updates before the stop.
+  claim <k> $control => endCall </k>
+        <input> 254 </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(254, true, $first))
+                          ListItem(enteredUpdate(254))
+                          ListItem(decided(254, false, $first)) ListItem(decided(254, false, $last))
+                          ListItem(enteredUpdate(254))
+                          ListItem(decided(254, false, $first)) ListItem(decided(254, false, $last))
+                          ListItem(integerOverflow(254, $body)) </events>
+
+  claim <k> $control => endCall </k>
+        <input> 255 </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(255, true, $first))
+                          ListItem(enteredUpdate(255))
+                          ListItem(decided(255, false, $first)) ListItem(decided(255, false, $last))
+                          ListItem(integerOverflow(255, $body)) </events>
+
+  // In the second fixture, entering the update is itself observable before it fails.
+  claim <k> $failure => endCall </k>
+        <input> X:Int </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(X, true, $check))
+                          ListItem(enteredUpdate(X))
+                          ListItem(integerOverflow(X, $update)) </events>
+    requires (0 <=Int X) andBool (X <=Int 254)
+
+  claim <k> $failure => endCall </k>
+        <input> 255 </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(255, false, $check))
+                          ListItem(integerOverflow(255, $failBody)) </events>
+endmodule
