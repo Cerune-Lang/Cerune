@@ -99,7 +99,8 @@ Select a version to read its release notes.
 - [Observability contract](design/observability.en.md)
 - [Observation bundle](design/observation-bundle.en.md)
 - [Runtime diagnostics](design/runtime-diagnostics.en.md)
-- [Lean verification](design/lean-verification.en.md)
+- [Checking short-circuit evaluation with Lean and K](design/lean-k-verification.en.md)
+- [Proving IR correspondence and program properties in Lean](design/lean-verification.en.md)
 
 ### Code generation and external hosts
 

@@ -13,7 +13,7 @@ Once Cerune self-hosts, the compiler written in Cerune can itself become a subje
 Self-hosting is not a correctness proof: compiler specifications, input domains, and output semantics still need definitions and proofs.
 It also does not automatically verify today's Rust compiler or other backends.
 
-**Current status: design and a small verification experiment. The public Lean backend, `emit-lean`, and a formal semantics for the whole language are not implemented.**
+**The experiments currently verify individual functions.** The [short-circuit example](lean-k-verification.en.md) compares Lean theorems with K and Cerune execution records.
 The [experiment](../../experiments/lean/README.en.md) checks actual `increment: u8 → u8` HIR against direct Lean and lowered MIR, together with user properties. A second function, `choose: u8 → u8`, adds if/short-circuiting and an independent MIR model of typed locals, instructions, jumps, branches, and returns. Five fixtures of `advance: u8 → u8` cover while/for, mutable locals/cyclic CFGs, break/continue inside if, innermost-loop behavior, and for initialization/updates/update overflow. Each fixture checks values or overflow/origins for all 256 inputs. Heap and general loop termination remain outside the proof scope.
 
 The MIR branch evaluator uses block count as fuel; the exporter rejects cycles including unreachable blocks. The all-256-input correspondence also checks completion within that bound. `completed (.error …)` (language failure), `invalid` (invalid model state), and `exhausted` (insufficient fuel) are distinct; matching fuel exhaustion is not proof success. The loop fixture uses separate explicit bounds and additionally proves completion for every input within 16 HIR statement visits/11 MIR block visits for plain while, 22/22 for break/continue, 28/23 for nesting, 23/25 for for-control, and 8/5 for update failure. Completion includes language-level failure; the update-failure fixture overflows for every input. Checks reject incorrect iteration counts, updates, backedges, failure origins, break/continue targets, inner-to-outer jumps, skipped for initialization/updates, changed update origins, and setting both fuels to zero. These bounds are fixture-specific, not a proof of general termination or a bound-discovery algorithm.
@@ -59,9 +59,9 @@ Finite-fuel agreement proves agreement only within that fuel. It does not establ
 Total execution claims need termination proofs or an execution relation admitting divergence.
 Cerune resource-limit failures are distinct from proof-checker/test timeouts.
 
-## Backend and checker boundary
+## Generating Lean definitions and checking theorems
 
-Lean is [emit-only](owned-routes.en.md). A future `emit-lean` emits Lean source and tracking metadata; the ordinary Cerune CLI does not invoke Lean.
+The [proposed command](owned-routes.en.md) `emit-lean` would produce Lean definitions and a map back to the original expressions. The experiments currently use a dedicated generator.
 Development tests and CI use a pinned Lean version to check code and theorems.
 
 Start with per-program translation validation.
@@ -74,7 +74,7 @@ Do not remove unsupported types, values, or ownership operations and call the re
 Accepting a whole program requires coverage checks including unused definitions.
 A function-only experiment must name the selected function and explicitly exclude unverified callers.
 
-## Distinguishing tests and proofs
+## What execution tests and proofs establish
 
 - Compare known expectations with IR Executor, VM, and generated-route execution.
 - Prove correspondence between the Lean model and output, reviewing the theorem statement and assumptions.

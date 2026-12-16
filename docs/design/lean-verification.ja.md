@@ -13,7 +13,7 @@ Lean backendでは、次の2つを両立させます。
 self-hostそのものは正しさの証明ではありません。処理系の仕様、対象とする入力、生成結果の意味を別途定義して証明します。
 現在のRust処理系や、Lean以外のbackendまで自動的に証明済みになることもありません。
 
-**現状は設計と小さな検証実験です。公開Lean backend、`emit-lean`、全言語の形式意味論は未実装です。**
+**現在は関数ごとの検証実験です。** [短絡評価の例](lean-k-verification.ja.md)で、Lean の定理と K・Cerune の実行記録を読み比べられます。
 [検証実験](../../experiments/lean/README.md)では、実際の`increment: u8 → u8`のHIRと生成Lean、HIRとlowering済みMIRの対応、および利用者の性質を検査します。`choose: u8 → u8`ではifと短絡を追加し、MIRの型付き局所値・命令列・jump／branch／returnを独立に評価します。`advance: u8 → u8`の5例ではwhile／for・可変局所値・循環CFG、if内のbreak／continue、入れ子の最内周への作用、forの初期化・更新・更新時のoverflowを扱います。それぞれ全256入力の値またはoverflowと出自を検証します。heap・一般のloop停止性は証明対象外です。
 
 分岐例のMIR評価ではblock数をfuelにし、exporterが未到達blockも含めた循環を拒否します。各経路がこの上限内で完了することを全256入力の対応定理でも検査します。`completed (.error …)`（言語上の停止）、`invalid`（モデルの不正状態）、`exhausted`（fuel不足）を区別し、fuel不足同士の一致で成功にはしません。ループ例では別の明示上限を使い、単純なwhileはHIR 16文／MIR 11block、break／continue付きは22文／22block、入れ子は28文／23block、forは23文／25block、更新停止例は8文／5blockで全入力が完了することを追加証明します。完了には言語上の異常停止も含み、更新停止例は全入力でoverflowします。反復回数・更新・戻り辺・停止出自、break／continueの飛び先や内側から外側への誤ジャンプ、forの初期化・更新の飛ばし・更新出自の改変、両方のfuelを0にする変更を拒否します。上限は例ごとの値であり、一般のloop停止性や上限探索アルゴリズムを証明したものではありません。
@@ -59,9 +59,9 @@ Cerune source → 共通frontend → 完成済みCerune IR
 全域の実行結果を語る段階では、停止性の証明か、発散を含む実行関係が必要です。
 資源上限によるCeruneの停止と、証明器・テストの時間切れも区別します。
 
-## backendと検証器の境界
+## Lean の定義を生成し、定理を検査する
 
-Leanは[emit-only](owned-routes.ja.md)です。将来の`emit-lean`はLeanソースと追跡情報を生成し、Leanの起動を通常のCerune CLIへ内包しません。
+[出力案](owned-routes.ja.md)の `emit-lean` は、Lean の定義と元の式をたどる対応表を生成するコマンドです。現在は実験用の生成器を使います。
 開発用テスト・CIでは、版を固定したLeanを起動して生成コード・定理を検査します。
 
 最初はプログラムごとの対応証明を検査するtranslation validationを採用します。
@@ -74,7 +74,7 @@ Leanは[emit-only](owned-routes.ja.md)です。将来の`emit-lean`はLeanソー
 未使用の定義を含む全体を受け付ける場合も、対応範囲を先に検査します。
 関数だけを検証する実験なら、選択した関数と、証明していない呼出側を明示します。
 
-## テストと証明を分ける
+## 実行試験と証明で確認できること
 
 - 既知の期待値と、IR Executor・VM・各生成経路の実行結果を比較する。
 - Leanモデルと生成結果の対応を証明し、前提を含む定理の文面を確認する。
