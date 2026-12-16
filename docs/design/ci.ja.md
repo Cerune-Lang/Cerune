@@ -36,6 +36,12 @@ node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.
 
 GUI の変更は Linux のブラウザ用ホスト・Weston・X11、Windows の画素バッファ、macOS の非表示の AppKit ウィンドウで確認します。[アーカイブの試験](../distribution/compiler/README.md)では、展開した GUI で Studio の操作を再生します。
 
+## Windows でリンクが時間切れになったとき
+
+[Windows の Native 試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49829896347/job/153534752516)では、4 件が最初のリンクで 30 秒を超えました。いずれも生成プログラムの起動前です。
+
+`native` と `cross-io` では、並列試験の前に小さな C プログラムを 1 本ビルドして実行します。`Check the first Clang link` のログにコンパイルとリンクの所要時間がミリ秒で残ります。この準備には 3 分の上限があります。準備に成功してから個々のリンクが時間切れになった場合は、該当テストの入力とログを確認します。Native 試験のリンク上限は引き続き 30 秒です。
+
 ## Mac の待ち時間を確認する
 
 [PR #535](https://github.com/Cerune-Lang/Cerune/actions/runs/49259764206) の Apple Silicon では、SSA 再生の開始まで 3 時間 54 分 42 秒、実行には 5 分 53 秒かかりました。現在は `macos-26` を 1 台確保して 4 組の試験を順に実行します。準備と通常のビルド結果を再利用し、SSA 再生は従来のテスト用最適化レベル 1 を使います。一つの組が失敗しても残りを試し、組ごとのログを保存します。1 台で処理するため、空いている時間帯には並列実行のほうが早い場合があります。
