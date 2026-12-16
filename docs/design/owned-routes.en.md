@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small numeric and boolean programs as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
+[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small programs using numbers, booleans and string literals as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -123,7 +123,9 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Item | Development build |
 | --- | --- |
 | Entry | One file with top-level statements or a parameterless `fn main() -> void`. Rust callers can also load a file containing only functions. |
-| Values | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32`, `f64` and `bool`. Numbers support addition and `<`. Signed integers and floats support unary `-`. |
+| Numbers | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32` and `f64`. Same-type operands support arithmetic and comparison. Signed integers and floats support unary `-`. |
+| Integer operations | Remainder `%`, bitwise `~`, `&`, `\|`, `^`, shifts `<<` and `>>`, `wrapping_add`, `wrapping_sub` and `wrapping_mul`. |
+| Booleans | `bool` supports negation `!` and comparisons `==` and `!=`. |
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `print`, `==`, `!=`, `byte_len` and byte indexing. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
@@ -232,8 +234,11 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | String type or value | 8 | 3 |
 | Short-circuit expression | 9 | 4 |
 | `for`, `break` or `continue` | 10 | 5 |
+| Subtraction, multiplication, division, remainder, bitwise operations, shifts, `wrapping_*`, numeric comparisons other than `<`, boolean negation or comparison | 11 | 6 |
 
-The writer uses the last matching row. For example, a `for` loop with a short-circuit expression uses IR format 10 or VM format 5. The reader must support the corresponding format.
+The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
+
+The [channel example](../../experiments/images/channel.ceru) saves `(header >> 4u8) & 7u8`. The input 214 is `11010110` in binary. Shifting right by four gives `1101`. Keeping the low three bits gives `101`, or 5. The [test for all 256 bytes](../../src/ir/image/tests/machine.rs) checks the loaded function against a calculation using integer division and remainder, `(header / 16) % 8`.
 
 For example, the image stores the type name and value of `255u8`. The loader checks the range 0 through 255. The executor checks addition for overflow at that width. An IR image preserves the numeric text of an `f32` literal. A VM image stores the 32 bits after rounding.
 
@@ -289,7 +294,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–10 and VM formats 1–5 | Track origins across files and verify retention and release. Compiled routes support dynamic arrays. Saving them requires lifetime checks. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–11 and VM formats 1–6 | Track origins across files and verify retention and release. Compiled routes support dynamic arrays. Saving them requires lifetime checks. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 
