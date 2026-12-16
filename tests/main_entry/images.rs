@@ -258,6 +258,41 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             false,
             "9\n",
         ),
+        (
+            include_str!("../../experiments/images/sky.ceru"),
+            true,
+            "青空\n雲\n青空\n",
+        ),
+        (
+            "a:[i64]=array_copy_range([1],1,1);print(array_len(a));",
+            true,
+            "0\n",
+        ),
+        (
+            "print(7);a:[i64]=array_copy_range([3,4],1,3);print(a[0]);",
+            false,
+            "7\n",
+        ),
+        (
+            "a:[i64]=array_copy([1,2]);b:=array_append(a,3);print(b[2]);",
+            true,
+            "3\n",
+        ),
+        (
+            r#"mut a:[string]=array_copy([concat("a","b")]);a[0]=concat(a[0],"!");print(a[0]);"#,
+            true,
+            "ab!\n",
+        ),
+        (
+            "fn f(a:[i64])->i64{return a[0];}print(f(array_copy([1])));",
+            true,
+            "1\n",
+        ),
+        (
+            "fn rhs()->i64{print(99);return 1;}mut a:[i64]=array_copy([1]);print(7);a[-1]=rhs();",
+            false,
+            "7\n",
+        ),
         (SUM, true, "0\n55\n"),
         (
             "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",
@@ -439,67 +474,93 @@ fn images_use_the_saved_limit_and_release_dead_temporaries() {
             "ok!\n",
         ),
     ] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
-        fs::write(dir.join("text.ceru"), src).unwrap();
-        let source = cli(
+        compare_heap(src, "--string-heap-limit", bytes, ok, expected);
+    }
+}
+
+#[test]
+fn images_count_every_array_until_its_last_owner_releases_it() {
+    let sky = include_str!("../../experiments/images/sky.ceru");
+    compare_heap(sky, "--array-heap-limit", "32", true, "青空\n雲\n青空\n");
+    compare_heap(sky, "--array-heap-limit", "31", false, "");
+    compare_heap(sky, "--array-heap-limit", "15", false, "");
+    compare_heap(
+        "print(array_copy([1])[0]);print(array_copy([2])[0]);",
+        "--array-heap-limit",
+        "8",
+        true,
+        "1\n2\n",
+    );
+    compare_heap(
+        r#"print(array_copy([concat("a","b")])[0]);print(concat("c","d"));"#,
+        "--string-heap-limit",
+        "2",
+        true,
+        "ab\ncd\n",
+    );
+}
+
+fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("text.ceru"), src).unwrap();
+    let source = cli(
+        dir,
+        &[
+            "run",
+            "text.ceru",
+            "--call-depth-limit",
+            "1",
+            limit,
+            bytes,
+            "--trace",
+            "source",
+            "--diagnostic-format",
+            "runtime-v1",
+        ],
+    );
+    assert_eq!(source.stdout, expected.as_bytes(), "{source:?}");
+    assert_eq!(source.status.success(), ok, "{source:?}");
+    if !ok {
+        assert!(String::from_utf8_lossy(&source.stderr).contains("allocation-limit-exceeded"));
+    }
+    for route in ["ir", "vm"] {
+        let built = cli(
             dir,
             &[
-                "run",
+                "build",
+                route,
                 "text.ceru",
                 "--call-depth-limit",
                 "1",
-                "--string-heap-limit",
+                limit,
                 bytes,
-                "--trace",
-                "source",
-                "--diagnostic-format",
-                "runtime-v1",
+                "--include-sources",
+                "-o",
+                route,
             ],
         );
-        assert_eq!(source.stdout, expected.as_bytes(), "{source:?}");
-        assert_eq!(source.status.success(), ok, "{source:?}");
-        if !ok {
-            assert!(String::from_utf8_lossy(&source.stderr).contains("allocation-limit-exceeded"));
-        }
-        for route in ["ir", "vm"] {
-            let built = cli(
-                dir,
-                &[
-                    "build",
-                    route,
-                    "text.ceru",
-                    "--call-depth-limit",
-                    "1",
-                    "--string-heap-limit",
-                    bytes,
-                    "--include-sources",
-                    "-o",
-                    route,
-                ],
-            );
-            assert!(built.status.success(), "{built:?}");
-            let trace = format!("{route}.trace");
-            let replay = cli(
-                dir,
-                &[
-                    "run-image",
-                    route,
-                    route,
-                    "--diagnostic-format",
-                    "runtime-v1",
-                    "--trace",
-                    &trace,
-                ],
-            );
-            assert_eq!(replay.status, source.status, "{replay:?}");
-            assert_eq!(replay.stdout, source.stdout);
-            assert_eq!(replay.stderr, source.stderr);
-            assert_eq!(
-                fs::read(dir.join(trace)).unwrap(),
-                fs::read(dir.join("source")).unwrap()
-            );
-        }
+        assert!(built.status.success(), "{built:?}");
+        let trace = format!("{route}.trace");
+        let replay = cli(
+            dir,
+            &[
+                "run-image",
+                route,
+                route,
+                "--diagnostic-format",
+                "runtime-v1",
+                "--trace",
+                &trace,
+            ],
+        );
+        assert_eq!(replay.status, source.status, "{replay:?}");
+        assert_eq!(replay.stdout, source.stdout);
+        assert_eq!(replay.stderr, source.stderr);
+        assert_eq!(
+            fs::read(dir.join(trace)).unwrap(),
+            fs::read(dir.join("source")).unwrap()
+        );
     }
 }
 
@@ -511,7 +572,7 @@ fn bad_images_and_unsupported_inputs_reject_before_any_output() {
     fs::write(root.join("ok.ceru"), "print(3);").unwrap();
     fs::write(
         root.join("heap.ceru"),
-        "print(5);items:[i64]=array_copy([1,2]);print(items[0]);",
+        "print(5);items:[[i64]]=array_copy([array_copy([1])]);print(items[0][0]);",
     )
     .unwrap();
     fs::write(

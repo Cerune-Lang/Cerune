@@ -1,19 +1,37 @@
-//! A manager receives the entire array, visits every element once, then returns.
-//! Checking the counter and index together prevents repeated or skipped releases.
+//! Check both the order of the element visits and the lifetime of the storage.
 use super::*;
 
-fn arithmetic(e: &Expr, op: BinaryOp, slot: BindingId, n: i128) -> bool {
-    matches!(&e.kind, E::Binary { op: actual, left, right }
-        if *actual == op && variable(left) == Some(slot.0) && right.kind == E::Integer(n))
-}
-
-pub(super) fn fixed(f: &FunctionDefinition, retain: bool) -> Check {
-    let param = &f.parameters[0];
-    let Type::Array { length, .. } = param.ty else {
-        return Err("expected a fixed array");
-    };
-    let [cycle, ret] = f.body.as_slice() else {
+pub(super) fn check(f: &FunctionDefinition, retain: bool) -> Check {
+    let p = &f.parameters[0];
+    let [action, ret] = f.body.as_slice() else {
         return Err("invalid array manager");
+    };
+    if !matches!(ret.kind, S::Return { value: None }) {
+        return Err("invalid manager return");
+    }
+    let (cycle, length, strings) = match &p.ty {
+        Type::Array { length, .. } => (action, Some(*length), true),
+        Type::DynamicArray { element } if !retain => {
+            let S::If {
+                condition,
+                then_body,
+                else_body,
+            } = &action.kind
+            else {
+                return Err("missing last owner test");
+            };
+            let [cycle, free] = then_body.as_slice() else {
+                return Err("invalid array cleanup");
+            };
+            if !else_body.is_empty()
+                || !matches!(&condition.kind,E::ArrayReleaseOwner{value} if variable(value)==Some(p.id.0))
+                || !matches!(&free.kind,S::ArrayFree{value} if variable(value)==Some(p.id.0))
+            {
+                return Err("array storage must be freed by the last owner");
+            }
+            (cycle, None, **element == Type::String)
+        }
+        _ => return Err("invalid array manager type"),
     };
     let S::For {
         initializer,
@@ -34,13 +52,23 @@ pub(super) fn fixed(f: &FunctionDefinition, retain: bool) -> Check {
     else {
         return Err("invalid array cursor");
     };
-    let S::Assignment {
-        target,
-        value: next,
-    } = &update.kind
-    else {
-        return Err("invalid cursor update");
+    let n = length.unwrap_or(0) as i128;
+    let (cmp, step, limit) = if retain {
+        (BinaryOp::Less, BinaryOp::Add, n)
+    } else {
+        (BinaryOp::Greater, BinaryOp::Subtract, 0)
     };
+    let valid_start = if length.is_some() {
+        start.kind == E::Integer(if retain { 0 } else { n })
+    } else {
+        matches!(&start.kind,E::ArrayLength{value} if variable(value)==Some(p.id.0))
+    };
+    if !valid_start || !arithmetic(condition, cmp, *id, limit) || !cursor_step(update, *id, step) {
+        return Err("invalid array manager traversal");
+    }
+    if !strings && body.is_empty() {
+        return Ok(());
+    }
     let [item] = body.as_slice() else {
         return Err("invalid manager loop body");
     };
@@ -54,26 +82,12 @@ pub(super) fn fixed(f: &FunctionDefinition, retain: bool) -> Check {
     let E::Index { base, index } = &value.kind else {
         return Err("invalid element");
     };
-    let n = length as i128;
-    let (first, limit, cmp, step) = if retain {
-        (0, n, BinaryOp::Less, BinaryOp::Add)
-    } else {
-        (n, 0, BinaryOp::Greater, BinaryOp::Subtract)
-    };
     let cursor = if retain {
         variable(index) == Some(id.0)
     } else {
         arithmetic(index, BinaryOp::Subtract, *id, 1)
     };
-    if !matches!(ret.kind, S::Return { value: None })
-        || start.kind != E::Integer(first)
-        || !arithmetic(condition, cmp, *id, limit)
-        || target.id != *id
-        || !arithmetic(next, step, *id, 1)
-        || variable(base) != Some(param.id.0)
-        || !cursor
-        || *action != retain
-    {
+    if variable(base) != Some(p.id.0) || !cursor || *action != retain {
         return Err("array manager must visit every element exactly once");
     }
     Ok(())

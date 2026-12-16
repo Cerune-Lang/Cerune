@@ -72,7 +72,8 @@ impl Helper {
 
 impl ValueType {
     pub(super) fn managed_array(self) -> bool {
-        matches!(self, Self::Array(a) if a.element == Scalar::String)
+        matches!(self, Self::Dynamic { .. })
+            || matches!(self, Self::Array(a) if a.element == Scalar::String)
     }
 
     pub(super) fn managed(self) -> bool {
@@ -88,7 +89,7 @@ enum Operand {
     Element(usize),
     Replacing(usize),
     Replaced(usize),
-    // concat and calls that return a string produce one owned result.
+    // A concatenation, allocation or call can produce one owned result.
     Fresh,
 }
 
@@ -117,14 +118,14 @@ impl Owners {
 
     pub fn read(&mut self, slot: usize) -> Result<(), &'static str> {
         if !self.owned.contains(&slot) && !self.loans.contains_key(&slot) {
-            return Err("read of expired string");
+            return Err("read of expired string or array");
         }
         self.stack.push(Operand::Local(slot));
         Ok(())
     }
 
     fn pop(&mut self) -> Result<Operand, &'static str> {
-        self.stack.pop().ok_or("missing string operand")
+        self.stack.pop().ok_or("missing string or array operand")
     }
 
     pub fn inspect(&mut self) -> Result<(), &'static str> {
@@ -142,6 +143,24 @@ impl Owners {
         Ok(())
     }
 
+    pub fn initialize(&mut self, string: bool) -> Result<(), &'static str> {
+        if string {
+            self.transfer()?;
+        }
+        let Operand::Local(array) = self.pop()? else {
+            return Err("missing array under construction");
+        };
+        self.writable(array)
+    }
+
+    pub fn writable(&self, slot: usize) -> Result<(), &'static str> {
+        if self.owned.contains(&slot) && self.stack.is_empty() {
+            Ok(())
+        } else {
+            Err("missing owner for array update")
+        }
+    }
+
     pub fn index(&mut self) -> Result<(), &'static str> {
         let Operand::Local(base) = self.pop()? else {
             return Err("missing array binding");
@@ -151,9 +170,7 @@ impl Owners {
     }
 
     pub fn begin_update(&mut self, base: usize) -> Result<(), &'static str> {
-        if !self.owned.contains(&base) || !self.stack.is_empty() {
-            return Err("missing owner for array update");
-        }
+        self.writable(base)?;
         self.stack.push(Operand::Replacing(base));
         Ok(())
     }
@@ -181,7 +198,7 @@ impl Owners {
     pub fn bind(&mut self, slot: usize, borrowed: bool) -> Result<(), &'static str> {
         let operand = self.pop()?;
         if !self.stack.is_empty() || self.owned.contains(&slot) || self.pending.is_some() {
-            return Err("overwrite of live string");
+            return Err("overwrite of live string or array");
         }
         self.loans.remove(&slot);
         let owner = match operand {
@@ -208,14 +225,14 @@ impl Owners {
 
     pub fn manage(&mut self, retain: bool) -> Result<(), &'static str> {
         let Operand::Local(slot) = self.pop()? else {
-            return Err("expected a local string");
+            return Err("expected a local string or array");
         };
         if !self.stack.is_empty() {
-            return Err("unfinished string expression");
+            return Err("unfinished string or array expression");
         }
         if retain {
             if self.pending.take() != Some(slot) || self.loans.remove(&slot).is_none() {
-                return Err("unexpected string retain");
+                return Err("unexpected retain");
             }
             self.owned.insert(slot);
             Ok(())
@@ -236,12 +253,12 @@ impl Owners {
 
     fn consume(&mut self, slot: usize) -> Result<(), &'static str> {
         if !self.owned.remove(&slot) {
-            return Err("string transfer or release without ownership");
+            return Err("transfer or release without ownership");
         }
         self.loans.retain(|_, root| *root != Some(slot));
         // Earlier arguments can still be waiting for the enclosing call.
         if self.has_expired_operand() {
-            return Err("string argument expired during evaluation");
+            return Err("argument expired during evaluation");
         }
         Ok(())
     }
@@ -299,7 +316,7 @@ impl Owners {
             self.transfer()?;
         }
         if !self.owned.is_empty() || !self.stack.is_empty() || self.pending.is_some() {
-            return Err("unreleased string at exit");
+            return Err("unreleased string or array at exit");
         }
         Ok(())
     }
@@ -308,13 +325,13 @@ impl Owners {
     // if every path still points to the same owner.
     pub fn merge(&mut self, other: &Self) -> Result<bool, &'static str> {
         if self.owned != other.owned || self.stack != other.stack || self.pending != other.pending {
-            return Err("inconsistent string ownership at join");
+            return Err("inconsistent ownership at join");
         }
         let before = self.loans.len();
         self.loans
             .retain(|slot, root| other.loans.get(slot) == Some(root));
         if self.has_expired_operand() {
-            return Err("expired string at join");
+            return Err("expired string or array at join");
         }
         Ok(before != self.loans.len())
     }

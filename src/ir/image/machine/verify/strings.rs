@@ -1,4 +1,4 @@
-//! Follow string operands in lockstep with the existing typed stack verifier.
+//! Follow string and array operands in lockstep with the existing typed stack verifier.
 use super::super::{Body, Helper, Op, Owners, Procedure, Scalar, ValueType};
 
 pub(super) fn initial(
@@ -55,7 +55,7 @@ pub(super) fn step(
         && !matches!(op, Op::Retain)
         && !matches!(op, Op::Call {function, ..} if functions.get(*function).is_some_and(|f| f.helper == Some(Helper::Retain)))
     {
-        return Err("missing VM string retain");
+        return Err("missing VM retain for string or array");
     }
     match *op {
         Op::String(_) => state.literal(),
@@ -70,7 +70,10 @@ pub(super) fn step(
                 } else {
                     let check_only = matches!(op, Op::Store(_))
                         && pc > 0
-                        && matches!(b.instructions[pc - 1].op, Op::Index(_))
+                        && matches!(
+                            b.instructions[pc - 1].op,
+                            Op::Index(_) | Op::DynamicIndex(_)
+                        )
                         && !b
                             .instructions
                             .iter()
@@ -88,7 +91,21 @@ pub(super) fn step(
         Op::Print(Scalar::String) | Op::ByteLength | Op::ByteAt => state.inspect()?,
         Op::Array(a) if a.element == Scalar::String => state.construct(a.length)?,
         Op::Length(a) if a.element == Scalar::String => state.inspect()?,
-        Op::Index(a) if a.element == Scalar::String => {
+        Op::Allocate(_) => state.construct(0)?,
+        Op::Initialize => {
+            // The allocation check has proved the two immediate loads.
+            let Op::Load(s) = b.instructions[pc - 1].op else {
+                return Err("missing element");
+            };
+            state.initialize(b.slots[s].ty.managed())?;
+        }
+        Op::DynamicLength(_) => state.inspect()?,
+        Op::DynamicIndex(t) if t != Scalar::String => state.inspect()?,
+        Op::Index(super::super::Fixed {
+            element: Scalar::String,
+            ..
+        })
+        | Op::DynamicIndex(Scalar::String) => {
             // The saved index slot must be read twice, with no intervening
             // assignment. The old value goes directly to the replacement call.
             let prev = |offset| pc.checked_sub(offset).map(|i| &b.instructions[i].op);
@@ -108,7 +125,11 @@ pub(super) fn step(
             }
         }
         Op::SetElement(s) if b.slots.get(s).is_some_and(|slot| slot.ty.managed_array()) => {
-            state.end_update(s)?
+            if b.slots[s].ty.element()? == Scalar::String {
+                state.end_update(s)?;
+            } else {
+                state.writable(s)?;
+            }
         }
 
         Op::Call { function, .. } => {

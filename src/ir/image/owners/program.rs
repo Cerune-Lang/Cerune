@@ -1,5 +1,6 @@
 //! Walk typed IR directly. The executor never needs bytecode to load an image.
 use super::*;
+mod dynamic;
 mod manager;
 use crate::ir::{
     AssignmentProjection, ExprKind as E, FunctionDefinition, ReturnType, StatementKind as S,
@@ -34,9 +35,10 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
         if let Some(kind) = helper
             && kind.manager()
         {
-            manager::fixed(f, kind == Helper::Retain)?;
+            manager::check(f, kind == Helper::Retain)?;
             continue;
         }
+        dynamic::check(&f.body)?;
         if helper == Some(Helper::Replace) {
             let [release, ret] = f.body.as_slice() else {
                 return Err("invalid replacement body");
@@ -79,6 +81,7 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
         }
     }
     let mut state = Owners::default();
+    dynamic::check(&program.statements)?;
     Frame {
         reads: &reads,
         functions,
@@ -97,6 +100,16 @@ fn variable(e: &Expr) -> Option<usize> {
         E::Variable { id, .. } => Some(id.0),
         _ => None,
     }
+}
+
+fn arithmetic(e: &Expr, op: BinaryOp, slot: BindingId, n: i128) -> bool {
+    matches!(&e.kind, E::Binary { op: actual, left, right }
+        if *actual == op && variable(left) == Some(slot.0) && right.kind == E::Integer(n))
+}
+
+fn cursor_step(s: &Statement, cursor: BindingId, op: BinaryOp) -> bool {
+    matches!(&s.kind,S::Assignment{target,value}
+        if target.id==cursor && target.projections.is_empty() && arithmetic(value,op,cursor,1))
 }
 
 struct Frame<'a> {
@@ -142,6 +155,10 @@ impl Frame<'_> {
             E::ConvertInteger { value, .. } if matches!(value.kind, E::StringByteAt { .. }) => {
                 self.lookup(state, value)?
             }
+            E::ArrayAllocate { length, .. } => {
+                self.expr(state, length)?;
+                state.construct(0)?;
+            }
             E::Array(items) => {
                 for item in items {
                     self.expr(state, item)?;
@@ -161,7 +178,11 @@ impl Frame<'_> {
                 self.expr(state, base)?;
                 self.expr(state, index)?;
                 if managed(&base.ty) {
-                    state.index()?;
+                    if managed(&e.ty) {
+                        state.index()?;
+                    } else {
+                        state.inspect()?;
+                    }
                 }
             }
             E::Binary { left, right, .. } => {
@@ -178,7 +199,7 @@ impl Frame<'_> {
                 self.expr(&mut branch, right)?;
                 state.merge(&branch)?;
             }
-            _ => return Err("unsupported expression in string ownership check"),
+            _ => return Err("unsupported expression in ownership check"),
         }
         Ok(())
     }
@@ -312,7 +333,7 @@ impl Frame<'_> {
             if let Some(slot) = state.pending()
                 && !self.manages(s, true, Some(slot))
             {
-                return Err("missing string retain");
+                return Err("missing retain for string or array");
             }
             match &s.kind {
                 S::Binding {
@@ -342,15 +363,26 @@ impl Frame<'_> {
                         state.bind(id.0, *borrowed || check_only)?;
                     }
                 }
+                S::ArrayRangeCheck { length, start, end } => {
+                    for e in [length, start, end] {
+                        self.expr(state, e)?;
+                    }
+                }
+                S::ArrayInitialize { array, value } => {
+                    self.expr(state, array)?;
+                    self.expr(state, value)?;
+                    state.initialize(managed(&value.ty))?;
+                }
                 S::Assignment { target, value } => {
                     for part in &target.projections {
-                        let AssignmentProjection::Index { index, .. } = part else {
-                            return Err("unsupported projection");
-                        };
+                        let (AssignmentProjection::Index { index, .. }
+                        | AssignmentProjection::DynamicIndex { index, .. }) = part;
                         self.expr(state, index)?;
                     }
-                    if let [AssignmentProjection::Index { index, .. }] =
-                        target.projections.as_slice()
+                    if let [
+                        AssignmentProjection::Index { index, .. }
+                        | AssignmentProjection::DynamicIndex { index, .. },
+                    ] = target.projections.as_slice()
                         && managed(&value.ty)
                     {
                         self.update(state, target.id.0, index, value)?;
@@ -358,6 +390,8 @@ impl Frame<'_> {
                         self.expr(state, value)?;
                         if managed(&value.ty) {
                             state.bind(target.id.0, false)?;
+                        } else if matches!(target.root_ty, Type::DynamicArray { .. }) {
+                            state.writable(target.id.0)?;
                         }
                     }
                 }
@@ -410,17 +444,17 @@ impl Frame<'_> {
                     self.iteration(state, condition, body, Some(update))?;
                 }
                 S::Break | S::Continue => {
-                    state.loop_edge(loop_state.ok_or("missing string loop state")?)?;
+                    state.loop_edge(loop_state.ok_or("missing loop ownership state")?)?;
                     live = false;
                 }
-                _ => return Err("unsupported statement in string ownership check"),
+                _ => return Err("unsupported statement in ownership check"),
             }
         }
         if lookup.is_some() {
             return Err("unchecked byte temporary");
         }
         if state.pending().is_some() {
-            return Err("missing string retain");
+            return Err("missing retain for string or array");
         }
         Ok(live)
     }
@@ -429,7 +463,7 @@ impl Frame<'_> {
 impl Owners {
     fn loop_edge(&self, header: &Self) -> Check {
         if header.clone().merge(self)? {
-            return Err("borrowed string expired in loop");
+            return Err("borrowed value expired in loop");
         }
         Ok(())
     }

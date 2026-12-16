@@ -1,13 +1,14 @@
-//! One-dimensional fixed arrays have value semantics. A scalar keeps its old
-//! spelling ("i64", "string", ...), while an array records its element and length.
+//! One-dimensional arrays have value semantics. A scalar keeps its old
+//! spelling ("i64", "string", ...), while an array records its element and, when fixed, its length.
 use super::*;
 use crate::ir::AssignmentProjection;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub(super) enum ValueType {
     Scalar(Scalar),
     Array(Fixed),
+    Dynamic { dynamic: Scalar },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +36,9 @@ impl From<Scalar> for ValueType {
 impl ValueType {
     pub(super) fn from_ir(ty: &Type) -> Result<Self, &'static str> {
         match ty {
+            Type::DynamicArray { element } => Ok(Self::Dynamic {
+                dynamic: Scalar::from_ir(element)?,
+            }),
             Type::Array { element, length } => Ok(Self::Array(Fixed {
                 element: Scalar::from_ir(element)?,
                 length: *length,
@@ -46,6 +50,9 @@ impl ValueType {
     pub(super) fn ir(self) -> Type {
         match self {
             Self::Scalar(ty) => ty.ir(),
+            Self::Dynamic { dynamic } => Type::DynamicArray {
+                element: Box::new(dynamic.ir()),
+            },
             Self::Array(a) => Type::Array {
                 element: Box::new(a.element.ir()),
                 length: a.length,
@@ -57,6 +64,15 @@ impl ValueType {
         match self {
             Self::Scalar(t) => t.ir_version(),
             Self::Array(_) => 12,
+            Self::Dynamic { .. } => 16,
+        }
+    }
+
+    pub(super) fn element(self) -> Result<Scalar, &'static str> {
+        match self {
+            Self::Array(a) => Ok(a.element),
+            Self::Dynamic { dynamic } => Ok(dynamic),
+            _ => Err("expected an array"),
         }
     }
 
@@ -81,11 +97,11 @@ impl Decoder<'_> {
         if !mutable {
             return Err("assignment to immutable array");
         }
-        let array = target.ty.array()?;
-        let element = array.element.ir();
+        let scalar = target.ty.element()?;
+        let element = scalar.ir();
         let span = range.decode(self.source)?;
         let index = self.typed_value(index, Scalar::I64)?;
-        let value = self.typed_value(value, array.element)?;
+        let value = self.typed_value(value, scalar)?;
         if !functions::SourceRange::encode(statement)?.contains(&range)
             || !range.contains(&functions::SourceRange::encode(index.span)?)
             || !range.precedes(&functions::SourceRange::encode(value.span)?)
@@ -98,11 +114,18 @@ impl Decoder<'_> {
                 name: target.name,
                 root_ty: target.ty.ir(),
                 ty: element.clone(),
-                projections: vec![AssignmentProjection::Index {
-                    index,
-                    element,
-                    length: array.length,
-                    span,
+                projections: vec![match target.ty {
+                    ValueType::Dynamic { .. } => AssignmentProjection::DynamicIndex {
+                        index,
+                        element,
+                        span,
+                    },
+                    _ => AssignmentProjection::Index {
+                        index,
+                        element,
+                        length: target.ty.array()?.length,
+                        span,
+                    },
                 }],
             },
             value,

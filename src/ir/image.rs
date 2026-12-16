@@ -1,4 +1,4 @@
-//! Versioned images for single-source programs with scalars and fixed arrays.
+//! Versioned images for single-source programs with scalars and arrays.
 //! Load checks references, types, limits and source offsets before returning code.
 mod branches;
 mod fixed;
@@ -29,13 +29,24 @@ use std::{
 };
 
 /// Maximum byte size for a single serialized image.
-pub const MAX_BYTES: usize = 16 * 1024;
+pub const MAX_BYTES: usize = 32 * 1024;
+/// Source text and earlier formats keep their original bound.
+pub const MAX_SOURCE_BYTES: usize = 16 * 1024;
+
+fn check_size(size: usize, dynamic: bool) -> Result<(), &'static str> {
+    if size > MAX_BYTES || !dynamic && size > MAX_SOURCE_BYTES {
+        return Err("image too large");
+    }
+    Ok(())
+}
 // Lowering may leave gaps in the original IDs. Never renumber them:
 // a replay must point to the same node as execution from source.
 const LEGACY_NODES: usize = 64;
 const MAX_NODES: usize = 128;
 // The retain and release loops add their own origin IDs for every step.
 const ARRAY_NODES: usize = 256;
+// A dynamic array copy expands into a second allocation and fill loop.
+const DYNAMIC_NODES: usize = 512;
 const MAX_SLOTS: usize = u64::BITS as usize;
 const MAX_FUNCTIONS: usize = 64;
 const MAX_ARRAY_LEN: usize = 64;
@@ -77,6 +88,9 @@ struct Node<T> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
+    RangeCheck(Box<[Node<Value>; 3]>),
+    Initialize(Box<[Node<Value>; 2]>),
+    FreeArray(Node<Value>),
     If {
         condition: Node<Value>,
         then_body: Vec<Node<Operation>>,
@@ -188,6 +202,12 @@ impl Scalar {
             Self::String => Type::String,
         }
     }
+    // Both executors account for the same element width. The image
+    // carries the element type, so it cannot override this cost.
+    fn width(self) -> u64 {
+        super::element_width(&[], &self.ir())
+    }
+
     fn is_number(self) -> bool {
         matches!(self, Self::Integer(_) | Self::F32 | Self::F64)
     }
@@ -306,7 +326,15 @@ fn operation_version(program: &Program) -> u16 {
                 s.kind,
                 StatementKind::StringManage { .. } | StatementKind::Binding { borrowed: true, .. }
             ) {
-                statement_version = 13;
+                statement_version = statement_version.max(13);
+            }
+            if matches!(
+                s.kind,
+                StatementKind::ArrayRangeCheck { .. }
+                    | StatementKind::ArrayInitialize { .. }
+                    | StatementKind::ArrayFree { .. }
+            ) {
+                statement_version = 16;
             }
         },
     );
@@ -334,6 +362,11 @@ impl Binding {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Value {
+    Allocate {
+        element: Scalar,
+        length: Box<Node<Value>>,
+    },
+    LastOwner(Box<Node<Value>>),
     Array {
         element: Scalar,
         values: Vec<Node<Value>>,
@@ -399,6 +432,11 @@ fn node<T>(id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
 
 fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
     let op = match &expr.kind {
+        ExprKind::ArrayAllocate { length, .. } => Value::Allocate {
+            element: ValueType::from_ir(&expr.ty)?.element()?,
+            length: Box::new(encode_value(length)?),
+        },
+        ExprKind::ArrayReleaseOwner { value } => Value::LastOwner(Box::new(encode_value(value)?)),
         ExprKind::Array(values) => Value::Array {
             element: ValueType::from_ir(&expr.ty)?.array()?.element,
             values: values.iter().map(encode_value).collect::<Result<_, _>>()?,
@@ -552,6 +590,15 @@ fn encode_body(body: &[Statement]) -> Result<Vec<Node<Operation>>, &'static str>
 
 fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static str> {
     let op = match &statement.kind {
+        StatementKind::ArrayRangeCheck { length, start, end } => Operation::RangeCheck(Box::new([
+            encode_value(length)?,
+            encode_value(start)?,
+            encode_value(end)?,
+        ])),
+        StatementKind::ArrayInitialize { array, value } => {
+            Operation::Initialize(Box::new([encode_value(array)?, encode_value(value)?]))
+        }
+        StatementKind::ArrayFree { value } => Operation::FreeArray(encode_value(value)?),
         StatementKind::For {
             initializer,
             condition,
@@ -636,10 +683,12 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
             }
         }
         StatementKind::Assignment { target, value } => {
-            let [super::AssignmentProjection::Index { index, span, .. }] =
-                target.projections.as_slice()
+            let [
+                super::AssignmentProjection::Index { index, span, .. }
+                | super::AssignmentProjection::DynamicIndex { index, span, .. },
+            ] = target.projections.as_slice()
             else {
-                return Err("expected a single fixed array index");
+                return Err("expected a single array index");
             };
             Operation::SetElement {
                 target: Binding::encode(target.id, &target.name, &target.root_ty)?,
@@ -697,7 +746,9 @@ struct Decoder<'a> {
 impl Decoder<'_> {
     fn check<T>(&mut self, node: &Node<T>) -> Result<(NodeId, Span), &'static str> {
         let id = NodeId(node.id as usize);
-        let limit = if self.format_version >= 15 {
+        let limit = if self.format_version >= 16 {
+            DYNAMIC_NODES
+        } else if self.format_version >= 15 {
             ARRAY_NODES
         } else if self.format_version >= 14 {
             MAX_NODES
@@ -728,7 +779,10 @@ impl Decoder<'_> {
             ValueType::Array(_) if self.format_version < 12 => {
                 return Err("fixed array requires format 12");
             }
-            ValueType::Array(_) => return Ok(()),
+            ValueType::Dynamic { .. } if self.format_version < 16 => {
+                return Err("dynamic array requires format 16");
+            }
+            ValueType::Dynamic { .. } | ValueType::Array(_) => return Ok(()),
             ValueType::Scalar(ty) => ty,
         };
         match ty {
@@ -841,16 +895,32 @@ impl Decoder<'_> {
                     .collect::<Result<_, _>>()?;
                 (ty, ExprKind::Array(elements))
             }
+            Value::Allocate { element, length } => {
+                let ty = ValueType::Dynamic { dynamic: element };
+                self.require_type(ty)?;
+                let length = Box::new(self.typed_value(*length, Scalar::I64)?);
+                (
+                    ty.ir(),
+                    ExprKind::ArrayAllocate {
+                        length,
+                        element_width: element.width(),
+                    },
+                )
+            }
+            Value::LastOwner(arg) => {
+                let value = Box::new(self.dynamic(*arg)?);
+                (Type::Bool, ExprKind::ArrayReleaseOwner { value })
+            }
             Value::Index(pair) => {
                 let [base, index] = *pair;
                 let base = Box::new(self.value(base)?);
-                let array = ValueType::from_ir(&base.ty)?.array()?;
+                let element = ValueType::from_ir(&base.ty)?.element()?;
                 let index = Box::new(self.typed_value(index, Scalar::I64)?);
-                (array.element.ir(), ExprKind::Index { base, index })
+                (element.ir(), ExprKind::Index { base, index })
             }
             Value::Length(value) => {
                 let value = Box::new(self.value(*value)?);
-                ValueType::from_ir(&value.ty)?.array()?;
+                ValueType::from_ir(&value.ty)?.element()?;
                 (I64, ExprKind::ArrayLength { value })
             }
             Value::Binary { .. } | Value::Not(_) | Value::BitNot { .. }
@@ -1057,6 +1127,14 @@ impl Decoder<'_> {
         Ok(Expr { id, span, ty, kind })
     }
 
+    fn dynamic(&mut self, node: Node<Value>) -> Result<Expr, &'static str> {
+        let value = self.value(node)?;
+        if !matches!(value.ty, Type::DynamicArray { .. }) {
+            return Err("expected a dynamic array");
+        }
+        Ok(value)
+    }
+
     fn statement(
         &mut self,
         node: Node<Operation>,
@@ -1086,6 +1164,23 @@ impl Decoder<'_> {
             return Err("loop control requires format 10");
         }
         let kind = match node.op {
+            Operation::RangeCheck(args) => {
+                let [length, start, end] = *args;
+                StatementKind::ArrayRangeCheck {
+                    length: self.typed_value(length, Scalar::I64)?,
+                    start: self.typed_value(start, Scalar::I64)?,
+                    end: self.typed_value(end, Scalar::I64)?,
+                }
+            }
+            Operation::Initialize(args) => {
+                let [a, v] = *args;
+                let array = self.dynamic(a)?;
+                let value = self.typed_value(v, ValueType::from_ir(&array.ty)?.element()?)?;
+                StatementKind::ArrayInitialize { array, value }
+            }
+            Operation::FreeArray(arg) => StatementKind::ArrayFree {
+                value: self.dynamic(arg)?,
+            },
             Operation::While { condition, body } => StatementKind::While {
                 condition: self.typed_value(condition, Scalar::Bool)?,
                 body: self.loop_body(body, result)?,
@@ -1270,7 +1365,7 @@ pub fn save_ir(
     source: &SourceFile,
     limit: NonZeroU32,
 ) -> Result<Vec<u8>, &'static str> {
-    if source.text().len() > MAX_BYTES {
+    if source.text().len() > MAX_SOURCE_BYTES {
         return Err("source too large");
     }
     let image = encode(program, source, limit)?;
@@ -1323,6 +1418,9 @@ fn first_registered() -> usize {
 }
 
 fn image_source(id: usize, name: String, text: String) -> Result<SourceMap, &'static str> {
+    if text.len() > MAX_SOURCE_BYTES {
+        return Err("source too large");
+    }
     validate_name(&name)?;
     match id {
         0 => Ok(SourceMap::with_anonymous(name, text)),
@@ -1345,7 +1443,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=15) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=16) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(
@@ -1400,6 +1498,10 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         statements,
     };
     let required = operation_version(&program);
+    check_size(bytes.len(), required >= 16)?;
+    if image.format_version < 16 && required >= 16 {
+        return Err("dynamic array requires format 16");
+    }
     if image.format_version < 15 && required >= 15 {
         return Err("array management requires format 15");
     }

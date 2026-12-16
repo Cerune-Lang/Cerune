@@ -30,11 +30,11 @@ pub(super) fn build(args: Vec<String>) -> Result<(), String> {
     let mut text = String::new();
     File::open(input)
         .and_then(|f| {
-            f.take((image::MAX_BYTES + 1) as u64)
+            f.take((image::MAX_SOURCE_BYTES + 1) as u64)
                 .read_to_string(&mut text)
         })
         .map_err(|e| format!("cannot read image source: {e}"))?;
-    if text.len() > image::MAX_BYTES {
+    if text.len() > image::MAX_SOURCE_BYTES {
         return Err("source too large for an image".into());
     }
     let sources = SourceMap::with_anonymous(name, text);

@@ -87,3 +87,168 @@ fn escaping_element_requires_retain_before_releasing_the_array() {
     reject_edits(&a, &[("/entry/top_level", Json::Array(body))]);
     reject_edits(&b, &[("/entry/instructions", Json::Array(ops))]);
 }
+
+#[test]
+fn dynamic_array_must_be_filled_before_use_and_freed_by_the_last_owner() {
+    let (a, b) = images("a:[i64]=array_copy([1,2]);print(a[1]);");
+    assert_eq!(a["format_version"], 16);
+    assert_eq!(b["vm_format_version"], 11);
+    reject_edits(
+        &a,
+        &[
+            ("/format_version", json!(15)),
+            ("/entry/top_level/0/id", json!(512)),
+            (
+                "/functions/0/body/5/op/bind/value/op/allocate/element",
+                json!("u8"),
+            ),
+            (
+                "/functions/0/body/5/op/bind/value/op/allocate/length/op",
+                json!({"i64":1}),
+            ),
+            (
+                "/functions/0/body/6/op/for/initializer/op/bind/value/op/i64",
+                json!(1),
+            ),
+            (
+                "/functions/0/body/6/op/for/condition/op/less_i64/1/op",
+                json!({"i64":1}),
+            ),
+            (
+                "/functions/0/body/6/op/for/update/op/assign/value/op/add_i64/1/op/i64",
+                json!(2),
+            ),
+            (
+                "/functions/0/body/6/op/for/body/6/op",
+                json!({"print_i64":a["functions"][0]["body"][6]["op"]["for"]["body"][6]["op"]["initialize"][1]}),
+            ),
+            (
+                "/functions/1/body/0/op/if/condition/op",
+                json!({"bool":true}),
+            ),
+            (
+                "/functions/1/body/0/op/if/then_body/0/op/for/initializer/op/bind/value/op",
+                json!({"i64":0}),
+            ),
+        ],
+    );
+    reject_edits(
+        &b,
+        &[
+            ("/vm_format_version", json!(10)),
+            ("/entry/instructions/0/origin/0", json!(512)),
+            ("/functions/0/body/instructions/17/op/allocate", json!("u8")),
+            ("/functions/0/body/instructions/19/op/i64", json!(1)),
+            ("/functions/0/body/instructions/22/op/load", json!(0)),
+            ("/functions/0/body/instructions/45/op/i64", json!(2)),
+            (
+                "/functions/0/body/instructions/24/op/for",
+                json!(usize::MAX),
+            ),
+            (
+                "/functions/1/body/instructions/2/op/jump_if_false",
+                json!(15),
+            ),
+            ("/functions/1/body/instructions/11/op/i64", json!(0)),
+            ("/functions/1/body/instructions/16/op", json!("last_owner")),
+        ],
+    );
+}
+
+#[test]
+fn append_needs_space_for_one_more_element() {
+    let (a, b) = images("a:[i64]=array_append([1],2);print(a[1]);");
+    let mut body = a["functions"][0]["body"].as_array().unwrap().clone();
+    assert!(body.remove(7)["op"].get("initialize").is_some());
+    reject_edits(
+        &a,
+        &[
+            (
+                "/functions/0/body/4/op/bind/value/op/allocate/length/op/add_i64/1/op/i64",
+                json!(0),
+            ),
+            ("/functions/0/body", Json::Array(body)),
+        ],
+    );
+    let mut steps = b["functions"][0]["body"]["instructions"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let last = steps.iter().rposition(|s| s["op"] == "initialize").unwrap();
+    steps.drain(last - 2..=last);
+    reject_edits(
+        &b,
+        &[("/functions/0/body/instructions", Json::Array(steps))],
+    );
+}
+
+#[test]
+fn unfinished_array_cannot_be_its_own_copy_source() {
+    let (a, b) = images("a:[i64]=array_copy([1,2]);b:=array_append(a,3);print(b[2]);");
+    let ops = a["functions"][1]["body"].as_array().unwrap();
+    let loop_id = ops
+        .iter()
+        .position(|s| s["op"].get("for").is_some())
+        .unwrap();
+    let result = ops[loop_id - 1]["op"]["bind"]["declaration"].clone();
+    assert!(result.is_object());
+    // Both variables have type [i64]. A type check alone cannot catch the change.
+    reject_edits(
+        &a,
+        &[(
+            &format!("/functions/1/body/{loop_id}/op/for/body/0/op/bind/value/op/read"),
+            result,
+        )],
+    );
+    let steps = b["functions"][1]["body"]["instructions"]
+        .as_array()
+        .unwrap();
+    let head = steps
+        .iter()
+        .position(|i| i["op"].get("for").is_some())
+        .unwrap()
+        + 1;
+    let allocate = steps
+        .iter()
+        .position(|s| s["op"].get("allocate").is_some())
+        .unwrap();
+    let dst = steps[allocate + 1]["op"]["store"].clone();
+    assert!(dst.is_number());
+    assert_ne!(steps[head]["op"]["load"], dst);
+    reject_edits(
+        &b,
+        &[(
+            &format!("/functions/1/body/instructions/{head}/op/load"),
+            dst,
+        )],
+    );
+}
+
+#[test]
+fn only_dynamic_array_programs_can_use_the_larger_image_size() {
+    for (src, allowed) in [
+        ("print(1);", false),
+        ("a:[bool]=array_copy([true]);print(a[0]);", true),
+    ] {
+        let (a, b) = images(src);
+        for image in [a, b] {
+            let vm = image.get("vm_format_version").is_some();
+            let accepts = |bytes: &[u8]| {
+                if vm {
+                    load_vm(bytes).is_ok()
+                } else {
+                    load_ir(bytes).is_ok()
+                }
+            };
+            let mut bytes = serde_json::to_vec(&image).unwrap();
+            bytes.resize(MAX_SOURCE_BYTES, b' ');
+            assert!(accepts(&bytes));
+            bytes.push(b' ');
+            assert_eq!(accepts(&bytes), allowed);
+            bytes.resize(MAX_BYTES, b' ');
+            assert_eq!(accepts(&bytes), allowed);
+            bytes.push(b' ');
+            assert!(!accepts(&bytes));
+        }
+    }
+}
