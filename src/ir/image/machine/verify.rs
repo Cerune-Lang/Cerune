@@ -3,6 +3,7 @@
 use super::{Body, MAX_NODES, Op, Procedure, Scalar, VmImage, validate_name};
 use std::collections::{HashSet, VecDeque};
 mod logical;
+mod loops;
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     if image.vm_format_version < image.required_version() {
@@ -97,6 +98,7 @@ fn body(
         validate_name(&s.name)?;
     }
     let logical = logical::inspect(steps)?;
+    let loops = loops::inspect(steps, &logical)?;
     let params = procedure.map_or(0, |f| f.parameter_count);
     let mut stores = HashSet::new();
     let mut branches = std::collections::HashMap::new();
@@ -115,7 +117,7 @@ fn body(
             Op::StringIndex if pc == 0 || !matches!(steps[pc - 1].op, Op::ByteAt) => {
                 return Err("missing string lookup");
             }
-            Op::Jump(to) | Op::JumpIfFalse(to)
+            Op::Jump(to) | Op::JumpIfFalse(to) | Op::For(to) | Op::Break(to) | Op::Continue(to)
                 if !logical[pc].helper
                     && (logical.get(to).is_some_and(|s| s.parent.is_some())
                         || steps
@@ -124,7 +126,13 @@ fn body(
             {
                 return Err("jump into short circuit");
             }
-            Op::Jump(to) | Op::JumpIfFalse(to) | Op::AndThen(to) | Op::OrElse(to)
+            Op::Jump(to)
+            | Op::JumpIfFalse(to)
+            | Op::For(to)
+            | Op::Break(to)
+            | Op::Continue(to)
+            | Op::AndThen(to)
+            | Op::OrElse(to)
                 if steps
                     .get(to)
                     .is_some_and(|s| matches!(s.op, Op::StringIndex)) =>
@@ -151,7 +159,7 @@ fn body(
                         return Err("duplicate VM node");
                     }
                 }
-                if let Op::JumpIfFalse(to) = i.op {
+                if let Op::JumpIfFalse(to) | Op::For(to) = i.op {
                     if to <= pc {
                         return Err("VM condition must jump forward");
                     }
@@ -208,6 +216,9 @@ fn body(
                 .ok_or("missing left operand")?,
             None => 0,
         };
+        if loops[pc].empty_stack && !state.stack.is_empty() {
+            return Err("nonempty stack at loop clause");
+        }
         let op = &steps[pc].op;
         match *op {
             Op::String(_) => state.stack.push(Scalar::String),
@@ -307,6 +318,8 @@ fn body(
                     state.stack.push(ty);
                 } else if logical[pc].parent.is_some() {
                     return Err("void call inside short circuit");
+                } else if loops[pc].clause {
+                    return Err("void call inside loop clause");
                 }
             }
             Op::Return(has_value) => {
@@ -328,12 +341,20 @@ fn body(
                 }
                 continue;
             }
-            Op::Jump(to) => {
+            Op::Jump(to) | Op::Break(to) | Op::Continue(to) => {
+                if matches!(op, Op::Break(_) | Op::Continue(_)) && !state.stack.is_empty() {
+                    return Err("nonempty stack at loop transfer");
+                }
                 state.edge(to, &mut states, &mut queue)?;
                 continue;
             }
-            Op::JumpIfFalse(to) | Op::AndThen(to) | Op::OrElse(to) => {
+            Op::JumpIfFalse(to) | Op::For(to) | Op::AndThen(to) | Op::OrElse(to) => {
                 state.pop(Scalar::Bool)?;
+                if let Some(update) = loops[pc].update {
+                    // Validate the update in the header scope even when all paths
+                    // break or return. This edge exists only in the verifier.
+                    state.edge(update, &mut states, &mut queue)?;
+                }
                 state.edge(to, &mut states, &mut queue)?;
             }
         }

@@ -126,7 +126,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Values | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32`, `f64` and `bool`. Numbers support addition and `<`. Signed integers and floats support unary `-`. |
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `print`, `==`, `!=`, `byte_len` and byte indexing. |
-| Statements | Declarations, reassignment, `print`, `if`, `while`, calls and `return`. Functions return one of the values above or `void`. |
+| Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Limits | 16 KiB of JSON, NodeId and BindingId from 0 to 63, call depth from 1 to 128. Each image records its file name, source and resource limits. |
 | Future work | Imports, dynamically created strings, arrays, aggregates and external operations. Add operations as their retain and release rules become verifiable. |
 
@@ -196,6 +196,24 @@ The output lines are 1, 127, 129, 130 and 255. The [test over all 256 inputs](..
 
 IR stores both operands. VM images label the conditional jump with `and_then` or `or_else` and record its target. The [loader tests](../../src/ir/image/tests/logical.rs) cover incorrect types and source positions even on a skipped arm, as well as jumps into the middle of an expression.
 
+### Where does `continue` go after loading a loop?
+
+In the [for example](../../experiments/lean/for_control.ceru), `continue` runs at index 0 and `break` at index 3. The body increments the argument twice. Adding the final index of 3 gives 5 for `advance(0)`.
+
+```sh
+cerune build ir experiments/lean/for_control.ceru --include-sources -o advance.ir.json
+cerune run-image ir advance.ir.json --trace advance.jsonl
+```
+
+The four output lines are 5, 6, 254 and 255. To try the VM, replace `ir` with `vm` in both commands and choose fresh output paths.
+
+| Last statement executed in the body | Next action in `for` | Next action in `while` |
+| --- | --- | --- |
+| `continue` | Run the entire update and test the condition | Test the condition from the start |
+| `break` | Exit the innermost loop | Exit the innermost loop |
+
+In the [failing update](../../experiments/lean/for_update_failure.ceru), inputs 0 through 254 overflow at `index + 2` after `continue`. Input 255 overflows at `current + 1` in the body. The [loader tests](../../src/ir/image/tests/loops.rs) reject transfers to an outer loop and references from the update to a body-local variable. The VM loader checks update types and references even when every path through the body ends in `break` or `return`.
+
 ### How the writer chooses an image format
 
 The [temperature and counter example](../../experiments/images/levels.ceru) advances a `u8` counter to 255, compares two `f32` readings and prints the largest `u64`.
@@ -213,8 +231,9 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Any other integer width, unsigned integers, `f32`, numeric negation or `<` on a numeric type other than `i64` | 7 | 2 |
 | String type or value | 8 | 3 |
 | Short-circuit expression | 9 | 4 |
+| `for`, `break` or `continue` | 10 | 5 |
 
-The writer uses the last matching row. To read an image containing a short-circuit expression, use a reader that supports IR format 9 or VM format 4, respectively.
+The writer uses the last matching row. For example, a `for` loop with a short-circuit expression uses IR format 10 or VM format 5. The reader must support the corresponding format.
 
 For example, the image stores the type name and value of `255u8`. The loader checks the range 0 through 255. The executor checks addition for overflow at that width. An IR image preserves the numeric text of an `f32` literal. A VM image stores the 32 bits after rounding.
 
@@ -266,19 +285,15 @@ The loader checks types, references, source positions and the call limit. Verify
 
 ## Dependencies and implementation order
 
-The shared frontend, IR, and runtime semantics must not depend on individual optional emitters.
-Emitters depend on shared contracts; the CLI composes available routes. Do not prematurely freeze crate splitting or a plugin ABI.
+Each emitter consumes IR from the shared frontend and follows Cerune's evaluation rules. The CLI selects the emitter. Decide how to split crates and define a plugin ABI when an emitter needs independent distribution.
 
-1. Record artifacts and open questions for each route. Evaluate the proposed Lean and K exports through [experiments](lean-k-verification.en.md).
-2. Native build is implemented. Initial Native release is also implemented separately, verifying contents, direct runtime requirements and preserved origins.
-3. Save IR formats 6–9 and VM formats 1–4 and compare output, stops and call records across the CLI and Rust API.
-4. Extend validation to multiple sources and ownership operations, then decide on compatibility and runtime packaging.
-5. Separate optional emitters at boundaries justified by actual use.
+| Route | Current checks | Next checks |
+| --- | --- | --- |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–10 and VM formats 1–5 | Track origins across files and verify retention and release. Compiled routes support dynamic arrays. Saving them requires lifetime checks. |
+| Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
+| [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 
-The [roadmap](language-roadmap.en.md) tracks overall priorities. Native build need not wait for optimization, recursion, new I/O, a standard library, or IR/VM Image loaders. Start with current examples, updating runtime dependencies and manifests as I/O is added.
-
-Each stage includes examples, failure cases, and observations.
-Dynamic arrays are supported by current compiled routes. Classification changes do not resolve remaining differences such as I/O failure handling.
+The [roadmap](language-roadmap.en.md) sets priorities.
 
 ## Open decisions
 

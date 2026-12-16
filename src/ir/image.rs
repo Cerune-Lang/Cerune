@@ -73,6 +73,14 @@ enum Operation {
         condition: Node<Value>,
         body: Vec<Node<Operation>>,
     },
+    For {
+        initializer: Box<Node<Operation>>,
+        condition: Node<Value>,
+        update: Box<Node<Operation>>,
+        body: Vec<Node<Operation>>,
+    },
+    Break,
+    Continue,
     Return(Node<Value>),
     ReturnVoid,
     Call(Call),
@@ -195,6 +203,7 @@ impl Integer {
 // Keep the oldest compatible writer, including when only a signature uses a new type.
 fn ir_version(program: &Program) -> u16 {
     let mut version = 6;
+    let mut loop_control = false;
     let for_type = |ty: &Type| Scalar::from_ir(ty).map_or(6, Scalar::ir_version);
     for f in &program.function_definitions {
         for p in &f.parameters {
@@ -217,9 +226,14 @@ fn ir_version(program: &Program) -> u16 {
                 version = version.max(7);
             }
         },
-        &mut |_| {},
+        &mut |s| {
+            loop_control |= matches!(
+                s.kind,
+                StatementKind::For { .. } | StatementKind::Break | StatementKind::Continue
+            );
+        },
     );
-    version
+    if loop_control { 10 } else { version }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -398,75 +412,88 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
 }
 
 fn encode_body(body: &[Statement]) -> Result<Vec<Node<Operation>>, &'static str> {
-    let mut statements = Vec::new();
-    for statement in body {
-        let op = match &statement.kind {
-            StatementKind::While { condition, body } => Operation::While {
-                condition: encode_value(condition)?,
-                body: encode_body(body)?,
-            },
-            StatementKind::Return { value: None } => Operation::ReturnVoid,
-            StatementKind::Call {
-                function_id,
-                function_name,
-                arguments,
-            } => Operation::Call(Call {
-                id: function_id
-                    .0
-                    .try_into()
-                    .map_err(|_| "function id exceeds u32")?,
-                name: function_name.clone(),
-                arguments: arguments
-                    .iter()
-                    .map(encode_value)
-                    .collect::<Result<_, _>>()?,
-                result: None,
-            }),
-            StatementKind::If {
-                condition,
-                then_body,
-                else_body,
-            } => Operation::If {
-                condition: encode_value(condition)?,
-                then_body: encode_body(then_body)?,
-                else_body: encode_body(else_body)?,
-            },
-            StatementKind::Return { value: Some(value) } => Operation::Return(encode_value(value)?),
-            StatementKind::Print { value } => match Scalar::from_ir(&value.ty)? {
-                Scalar::String => Operation::PrintString(encode_value(value)?),
-                Scalar::F64 => Operation::PrintF64(encode_value(value)?),
-                Scalar::I64 => Operation::PrintI64(encode_value(value)?),
-                Scalar::Bool => Operation::PrintBool(encode_value(value)?),
-                ty => Operation::PrintNumber {
-                    ty,
-                    value: encode_value(value)?,
-                },
-            },
-            StatementKind::Binding {
-                borrowed: false,
-                id,
-                mutable,
-                name,
+    body.iter().map(encode_statement).collect()
+}
+
+fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static str> {
+    let op = match &statement.kind {
+        StatementKind::For {
+            initializer,
+            condition,
+            update,
+            body,
+        } => Operation::For {
+            initializer: Box::new(encode_statement(initializer)?),
+            condition: encode_value(condition)?,
+            update: Box::new(encode_statement(update)?),
+            body: encode_body(body)?,
+        },
+        StatementKind::Break => Operation::Break,
+        StatementKind::Continue => Operation::Continue,
+        StatementKind::While { condition, body } => Operation::While {
+            condition: encode_value(condition)?,
+            body: encode_body(body)?,
+        },
+        StatementKind::Return { value: None } => Operation::ReturnVoid,
+        StatementKind::Call {
+            function_id,
+            function_name,
+            arguments,
+        } => Operation::Call(Call {
+            id: function_id
+                .0
+                .try_into()
+                .map_err(|_| "function id exceeds u32")?,
+            name: function_name.clone(),
+            arguments: arguments
+                .iter()
+                .map(encode_value)
+                .collect::<Result<_, _>>()?,
+            result: None,
+        }),
+        StatementKind::If {
+            condition,
+            then_body,
+            else_body,
+        } => Operation::If {
+            condition: encode_value(condition)?,
+            then_body: encode_body(then_body)?,
+            else_body: encode_body(else_body)?,
+        },
+        StatementKind::Return { value: Some(value) } => Operation::Return(encode_value(value)?),
+        StatementKind::Print { value } => match Scalar::from_ir(&value.ty)? {
+            Scalar::String => Operation::PrintString(encode_value(value)?),
+            Scalar::F64 => Operation::PrintF64(encode_value(value)?),
+            Scalar::I64 => Operation::PrintI64(encode_value(value)?),
+            Scalar::Bool => Operation::PrintBool(encode_value(value)?),
+            ty => Operation::PrintNumber {
                 ty,
-                value,
-            } => Operation::Bind {
-                declaration: Binding::encode(*id, name, ty)?,
-                mutable: *mutable,
                 value: encode_value(value)?,
             },
-            StatementKind::Assignment { target, value }
-                if target.projections.is_empty() && target.root_ty == target.ty =>
-            {
-                Operation::Assign {
-                    target: Binding::encode(target.id, &target.name, &target.ty)?,
-                    value: encode_value(value)?,
-                }
+        },
+        StatementKind::Binding {
+            borrowed: false,
+            id,
+            mutable,
+            name,
+            ty,
+            value,
+        } => Operation::Bind {
+            declaration: Binding::encode(*id, name, ty)?,
+            mutable: *mutable,
+            value: encode_value(value)?,
+        },
+        StatementKind::Assignment { target, value }
+            if target.projections.is_empty() && target.root_ty == target.ty =>
+        {
+            Operation::Assign {
+                target: Binding::encode(target.id, &target.name, &target.ty)?,
+                value: encode_value(value)?,
             }
-            _ => return Err("unsupported statement"),
-        };
-        statements.push(node(statement.id, statement.span, op)?);
-    }
-    Ok(statements)
+        }
+        _ => return Err("unsupported statement"),
+    };
+    node(statement.id, statement.span, op)
 }
 
 fn encode(
@@ -504,6 +531,7 @@ struct Decoder<'a> {
     ids: HashSet<NodeId>,
     signatures: &'a [Signature],
     in_function: bool,
+    in_loop: bool,
     binding_ids: HashSet<BindingId>,
     bindings: HashMap<BindingId, (Binding, bool)>,
 }
@@ -776,11 +804,28 @@ impl Decoder<'_> {
         {
             return Err("statement requires format 6");
         }
+        if self.format_version < 10
+            && matches!(
+                node.op,
+                Operation::For { .. } | Operation::Break | Operation::Continue
+            )
+        {
+            return Err("loop control requires format 10");
+        }
         let kind = match node.op {
             Operation::While { condition, body } => StatementKind::While {
                 condition: self.typed_value(condition, Scalar::Bool)?,
-                body: self.branch(body, result)?,
+                body: self.loop_body(body, result)?,
             },
+            Operation::For {
+                initializer,
+                condition,
+                update,
+                body,
+            } => self.for_loop(*initializer, condition, *update, body, result)?,
+            Operation::Break if self.in_loop => StatementKind::Break,
+            Operation::Continue if self.in_loop => StatementKind::Continue,
+            Operation::Break | Operation::Continue => return Err("loop control outside loop"),
             Operation::Call(call) => {
                 if call.result.is_some() {
                     return Err("expected a void call");
@@ -1012,7 +1057,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=9) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=10) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(
@@ -1037,6 +1082,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     let mut decoder = Decoder {
         signatures: &signatures,
         in_function: false,
+        in_loop: false,
         binding_ids: HashSet::new(),
         format_version: image.format_version,
         source: sources.get(source).ok_or("missing image source")?,

@@ -5,6 +5,9 @@ on:
       - 'experiments/k/**'
       - 'experiments/lean/**'
       - '!experiments/lean/*.md'
+      - 'src/ir/image.rs'
+      - 'src/ir/image/**'
+      - 'tests/main_entry/images.rs'
       - 'tests/execution_output_cli/trace.rs'
       - '.github/workflows/k-choose.yml'
   workflow_dispatch:

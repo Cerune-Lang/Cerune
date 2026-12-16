@@ -60,6 +60,7 @@ index 3    break ───────→ return current + index
 | 検査 | 入力と出力 |
 | --- | --- |
 | HIR・MIR・SSA 経由の MIR・VM、定数畳み込み・コピー除去・SCCP・ループ不変式の移動を個別に適用した計 8 通り | 6 例とも全入力で記録の有無による終了状態、出力、診断の一致を確認します。停止する入力は 1 件ずつ起動します。元の例の出力も照合します。更新失敗の例では呼出し前に 17 を出力します。 |
+| [保存した IR と VM](../../docs/design/owned-routes.ja.md) | 同じ 6 例を保存し、作成に使ったソースを取り除いて `run-image` で実行します。各入力の分岐・復帰・停止を HIR と照合します。64 個のノードに収まるように正常な呼出しを 4 件ずつ追加し、停止する呼出しは 1 件ずつ追加します。 |
 | [生成経路の試験](../../tests/execution_output_cli/trace.rs) | 各ツールを有効にして C・LLVM・QBE・WAT・Native（通常と SSA 経由）の記録と出力を HIR と比較します。短絡・通常の for・while 3 例は全入力、更新失敗は 0・254・255 を実行します。 |
 
 誤りを見つけられるかも試します。右辺を必ず計算させると、128 は `value + 128` で止まり、254 は停止位置が変わります。通常の for で `break` を `continue` にすると 0 の戻り値は 6 になります。更新失敗の例で逆に置き換えると 254 が返ります。誤った主張「128 は 131 を返す」では、反例に入力 128、`else`、戻り値 130 が現れることを求めます。
@@ -78,4 +79,4 @@ Windows では Rust・Lean・Python で記録を作り、指定した WSL の Li
 python experiments/k/verify.py --prove --wsl Ubuntu-24.04
 ```
 
-`--prove` を省くと具体的な入力だけを照合します。`target/k-choose-*/` の例ごとのフォルダに HIR から写した項、K の最終状態、Lean の結果表、各経路の JSON Lines を保存します。証明時は `proof/` に規則、展開した条件、`kprove.txt`、`for-kprove.txt`、`while-kprove.txt`、`counterexample.txt` も残ります。[Linux の実行手順](../../.github/workflows/k-choose.yml) · [初期の 4 実行器での記録](https://github.com/Cerune-Lang/Cerune/actions/runs/45371871146)
+`--prove` を省くと具体的な入力だけを照合します。`target/k-choose-*/` の例ごとのフォルダに HIR から写した項、K の最終状態、Lean の結果表、各経路の JSON Lines を保存します。各例の `images/` に保存した命令とソースが入ります。証明時は `proof/` に規則、展開した条件、`kprove.txt`、`for-kprove.txt`、`while-kprove.txt`、`counterexample.txt` も残ります。[Linux の実行手順](../../.github/workflows/k-choose.yml) · [初期の 4 実行器での記録](https://github.com/Cerune-Lang/Cerune/actions/runs/45371871146)

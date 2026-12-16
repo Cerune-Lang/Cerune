@@ -10,6 +10,7 @@ from string import Template
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = ROOT / "experiments/k/choose.k"
+BINARY = ROOT / "target/debug" / ("cerune.exe" if os.name == "nt" else "cerune")
 ROUTES = {"hir": ["run"], "mir": ["run-mir"], "ssa": ["run-mir", "--ssa"], "vm": ["run-vm"]}
 for optimization in ("ssa-const-fold-v1", "ssa-copy-elim-v1", "ssa-sccp-v1", "ssa-licm-v1"):
     ROUTES[optimization] = ["run-mir", "--ssa", "--pass", optimization]
@@ -57,7 +58,7 @@ def lean_table(directory, case):
     assert sum(line.startswith("row ") for line in output.splitlines()) == 256
 
 
-def drivers(directory, case):
+def drivers(directory, case, batch_size=256):
     prefix = case.source()
     if case == FAILURE:
         # The sample stops on its first call. Keep definition bytes and print a marker
@@ -65,14 +66,27 @@ def drivers(directory, case):
         prefix, found, rest = prefix.partition(b"print(advance(1));")
         assert found and not rest.strip()
         prefix += b"print(17);\n"
-    batches = [[i] for i in range(case.first_error, 256)]
-    if case.first_error:
-        batches.insert(0, list(range(case.first_error)))
+    batches = [list(range(i, min(i + batch_size, case.first_error)))
+               for i in range(0, case.first_error, batch_size)]
+    batches.extend([i] for i in range(case.first_error, 256))
     for inputs in batches:
         src = directory / f"inputs-{inputs[0]}.ceru"
         calls = "".join(f"print({case.function}({i}));\n" for i in inputs)
         src.write_bytes(prefix + b"\n" + calls.encode())
         yield src, inputs
+
+
+def saved_drivers(directory, case):
+    # Four extra calls fit beside the longest sample within the 64-node limit.
+    images = {"ir": [], "vm": []}
+    directory.mkdir()
+    for src, inputs in drivers(directory, case, batch_size=4):
+        for route, files in images.items():
+            path = src.with_suffix(f".{route}.json")
+            execute([BINARY, "build", route, src, "--include-sources", "-o", path])
+            files.append((path, inputs))
+        src.unlink()
+    return images
 
 
 def read_calls(events, outputs, function):
@@ -107,12 +121,12 @@ def read_calls(events, outputs, function):
 
 
 def route_observations(directory, case, programs, name, command):
-    binary = ROOT / "target/debug" / ("cerune.exe" if os.name == "nt" else "cerune")
     observations = []
     for src, inputs in programs:
         trace = directory / f"{name}-{inputs[0]}.jsonl"
         command_name, *options = command
-        args = [binary, command_name, src, *options, "--diagnostic-format", "runtime-v1"]
+        args = [BINARY, *command, src] if command_name == "run-image" else [BINARY, command_name, src, *options]
+        args.extend(["--diagnostic-format", "runtime-v1"])
         expected = int(inputs[0] >= case.first_error)
         plain = execute(args, expected=expected)
         p = execute([*args, "--trace", trace], expected=expected)
@@ -150,14 +164,17 @@ def collect(directory):
         (work / "program.term").write_text(term.stdout, encoding="utf8")
         lean_table(work, case)
         programs = list(drivers(work, case))
-        for name, command in ROUTES.items():
-            actual = route_observations(work, case, programs, name, command)
+        checks = [(name, command, programs) for name, command in ROUTES.items()]
+        for route, files in saved_drivers(work / "images", case).items():
+            checks.append((f"saved-{route}", ["run-image", route], files))
+        for name, command, inputs in checks:
+            actual = route_observations(work, case, inputs, name, command)
             if name == "hir":
                 hir = actual
                 (work / "hir.json").write_text(json.dumps(hir), encoding="utf8")
             for i, (left, right) in enumerate(zip(hir, actual, strict=True)):
                 assert left == right, (case.name, name, i, left, right)
-        print(f"{case.name}: eight routes agree on all 256 inputs with and without tracing.", flush=True)
+        print(f"{case.name}: eight routes and both saved images agree on all 256 inputs with and without tracing.", flush=True)
 
 
 def read_events(raw):

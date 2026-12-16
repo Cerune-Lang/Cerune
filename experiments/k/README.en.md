@@ -60,6 +60,7 @@ For each of the 256 inputs per fixture, the [comparison script](verify.py) compa
 | Check | Inputs and outputs |
 | --- | --- |
 | HIR, MIR, MIR via SSA, VM and four individual SSA passes (constant folding, copy elimination, SCCP and loop-invariant code motion) | Compare exit status, output and diagnostics with and without tracing for all six fixtures and all inputs. Each failing input runs separately. Check the original sample outputs and the marker 17 printed before each failing-update call. |
+| [Saved IR and VM](../../docs/design/owned-routes.en.md) | Save all six programs, remove the driver sources and execute with `run-image`. Compare branches, returns and stops with HIR for each input. Add up to four successful calls at a time to fit the 64-node limit. Add each failing call on its own. |
 | [Generated code tests](../../tests/execution_output_cli/trace.rs) | With their tools enabled, compare C, LLVM, QBE, WAT and Native (baseline and via SSA) output and traces with HIR. Cover all inputs for short circuits, the first for loop and all three while loops, and 0, 254 and 255 for the failing update. |
 
 Three more tests change the rules or statements. Eager evaluation stops 128 at `value + 128` and changes the stop site for 254. Replacing `break` with `continue` makes the first loop return 6 for 0. The reverse change makes the failing update fixture return 254 for 254. The false claim that 128 returns 131 must also produce a counterexample with input 128, the `else` branch and result 130.
@@ -78,4 +79,4 @@ On Windows, record with Rust, Lean and Python, then compare with Python, K and Z
 python experiments/k/verify.py --prove --wsl Ubuntu-24.04
 ```
 
-Omit `--prove` for concrete comparisons only. Each fixture under `target/k-choose-*/` retains the exported term, final K configurations, Lean table and per-route JSON Lines. Proof runs also store the rules, instantiated claims, `kprove.txt`, `for-kprove.txt`, `while-kprove.txt` and `counterexample.txt` under `proof/`. [Linux workflow](../../.github/workflows/k-choose.yml) · [Original four-executor run](https://github.com/Cerune-Lang/Cerune/actions/runs/45371871146)
+Omit `--prove` for concrete comparisons only. Each fixture under `target/k-choose-*/` retains the exported term, final K configurations, Lean table and per-route JSON Lines. The `images/` directory in each fixture retains the saved instructions and embedded source. Proof runs also store the rules, instantiated claims, `kprove.txt`, `for-kprove.txt`, `while-kprove.txt` and `counterexample.txt` under `proof/`. [Linux workflow](../../.github/workflows/k-choose.yml) · [Original four-executor run](https://github.com/Cerune-Lang/Cerune/actions/runs/45371871146)

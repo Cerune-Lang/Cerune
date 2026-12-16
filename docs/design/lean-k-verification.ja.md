@@ -62,9 +62,11 @@ K は更新式に入った時点で `enteredUpdate` を記録します。Cerune 
 | [K の実行規則](../../experiments/k/choose.k) | [4 つの条件](../../experiments/k/choose-spec.k.in)で、右辺に進む回数と順序、分岐、復帰または停止を検査します。[照合プログラム](../../experiments/k/verify.py)は全 256 入力を実行して Lean の仕様と比べ、短絡を壊した規則で 128 と 254 の誤りも検出します。 |
 | [Cerune の実行記録](../../tests/execution_output_cli/trace.rs) | HIR・MIR・SSA 経由の MIR・VM と 4 種類の SSA 最適化の出力と、分岐の選択、分岐・復帰・停止の位置を K と照合します。位置にはノード番号、ソース番号、バイト範囲を使います。生成 C・LLVM・QBE・WAT・Native（通常と SSA 経由）は、各ツールを有効にした回帰試験で HIR と照合します。 |
 
+[IR と VM の保存試験](owned-routes.ja.md)でも、同じ 6 例の各 256 入力を実行します。保存した命令から得た分岐の順序、戻り値、停止理由、位置を、K と照合した HIR の記録と比べます。
+
 証明の対象は `choose` と 5 つの `advance` の関数本体です。呼出し側の `print` やコンパイラ全体の正しさは対象外です。停止前の出力は実行試験で確認します。SSA 変換前後の命令と結果を調べるには [SSA の証明テスト](../../tests/lean_ssa.rs)を参照してください。
 
-再現手順は [Lean](../../experiments/lean/README.md) と [K の証明と 8 通りの実行](../../experiments/k/README.md)にあります。
+再現手順は [Lean](../../experiments/lean/README.md) と [K の証明・8 通りの実行・保存後の再実行](../../experiments/k/README.md)にあります。
 
 ## Lean の elaboration に近い仕事を K ではどう書くか
 
