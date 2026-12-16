@@ -240,6 +240,8 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
 
+In the [shopping example](../../examples/shopping_total.ceru), `for (price: u64 in prices)` takes a snapshot and adds 120, 250 and 80 in order. It prints 450 for the total and 50 for the change. The generated length lookup, cursor initialization, test and update all point to the same loop header. The VM uses the instruction sequence together with that location to check that `continue` advances to the next item.
+
 In the [array copy example](../../experiments/images/changed.ceru), the function adds 3 to the first element of a copy. It prints the original first element `37`, then the two elements of the copy, `40` and `-21`. Print each element separately. Saving the helper function generated for whole-array display is future work.
 
 In `items[i] = rhs();`, an out-of-range index stops execution at the subscript before the call to `rhs`. The VM keeps the checked index on the stack below the operands of the right-hand side. The [loader tests](../../src/ir/image/tests/fixed.rs) cover mismatched array slots and NodeIds between the check and the write, as well as instructions that would consume the index too early.

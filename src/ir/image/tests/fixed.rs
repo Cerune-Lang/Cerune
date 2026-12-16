@@ -110,3 +110,38 @@ fn signatures_require_fixed_array_support_even_without_an_array_literal() {
         ],
     );
 }
+
+#[test]
+fn shared_for_in_origins_do_not_allow_skipping_the_cursor_update() {
+    let (_, vm) = images("a:[i64;2]=[4,5];for(n:i64 in a){continue;}");
+    let steps = vm["entry"]["instructions"].as_array().unwrap();
+    let next = steps
+        .iter()
+        .position(|s| s["op"].get("continue").is_some())
+        .unwrap();
+    let test = steps
+        .iter()
+        .position(|s| s["op"].get("for").is_some())
+        .unwrap();
+    let exit = steps[test]["op"]["for"].as_u64().unwrap() as usize;
+    let head = steps[exit - 1]["op"]["jump"].as_u64().unwrap() as usize;
+    assert_eq!(steps[next]["op"]["continue"], next + 1);
+    assert_eq!(steps[head - 1]["origin"][1], steps[test]["origin"][1]);
+    reject_edits(
+        &vm,
+        &[
+            (
+                &format!("/entry/instructions/{next}/op/continue"),
+                json!(head),
+            ),
+            (
+                &format!("/entry/instructions/{next}/op/continue"),
+                json!(next + 2),
+            ),
+            (
+                &format!("/entry/instructions/{}/op/jump", exit - 1),
+                json!(head - 2),
+            ),
+        ],
+    );
+}

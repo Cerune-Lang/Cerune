@@ -17,6 +17,21 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
     let cases = [
         (
+            include_str!("../../examples/shopping_total.ceru"),
+            true,
+            "450\n50\n",
+        ),
+        (
+            "mut a:[i64;3]=[1,2,3];for(n:i64 in a){a[2]=9;if n==2{continue;}print(n);}print(a[2]);",
+            true,
+            "1\n3\n9\n",
+        ),
+        (
+            "xs: [i64;1] = [7]; for (x:i64 in xs) {} print(xs[0]);",
+            true,
+            "7\n",
+        ),
+        (
             include_str!("../../experiments/images/changed.ceru"),
             true,
             "37\n40\n-21\n",
