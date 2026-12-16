@@ -1,4 +1,5 @@
 //! Stack machine images. On load, the VM consumes these instructions directly.
+use super::owners::{Helper, Owners};
 use super::{
     BinaryOp, Fixed, Integer, Loaded, MAX_BYTES, MAX_NODES, NonZeroU32, Operator, Program, Read,
     Scalar, SourceFile, ValueType, check_limits, functions::SourceRange, read_bounded,
@@ -31,6 +32,8 @@ struct VmImage {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Procedure {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    helper: Option<Helper>,
     declaration: SourceRange,
     name: String,
     parameter_count: usize,
@@ -77,6 +80,10 @@ enum Op {
     Not,
     BitNot(Scalar),
     String(String),
+    Concat,
+    Retain,
+    Release,
+    Borrow(usize),
     ByteLength,
     ByteAt,
     StringIndex,
@@ -115,7 +122,8 @@ impl VmImage {
         self.functions
             .iter()
             .fold(self.entry.required_version(), |v, f| {
-                v.max(f.result.map_or(1, ValueType::vm_version))
+                v.max(if f.helper.is_some() { 8 } else { 1 })
+                    .max(f.result.map_or(1, ValueType::vm_version))
                     .max(f.body.required_version())
             })
     }
@@ -180,6 +188,7 @@ impl Scalar {
 struct Branches {
     logical: HashMap<NodeId, LogicalOp>,
     loops: HashMap<NodeId, LoopJump>,
+    borrowed: std::collections::HashSet<NodeId>,
 }
 
 enum LoopJump {
@@ -199,6 +208,9 @@ impl Branches {
                 }
             },
             &mut |s| {
+                if matches!(&s.kind, StatementKind::Binding { borrowed: true, .. }) {
+                    branches.borrowed.insert(s.id);
+                }
                 let kind = match s.kind {
                     StatementKind::For { .. } => LoopJump::For,
                     StatementKind::Break => LoopJump::Break,
@@ -255,7 +267,11 @@ impl Step {
             I::Equal(bc::Type::String) => Op::StringEqual,
             I::NotEqual(bc::Type::String) => Op::StringNotEqual,
             I::Load(s) => Op::Load(*s),
+            I::Store(s) if node.is_some_and(|id| branches.borrowed.contains(&id)) => Op::Borrow(*s),
             I::Store(s) => Op::Store(*s),
+            I::StringConcat => Op::Concat,
+            I::StringManage { retain: true } => Op::Retain,
+            I::StringManage { retain: false } => Op::Release,
             I::Assign(s) => Op::Assign(*s),
             I::Print(ty) => Op::Print(Scalar::from_machine(ty)?),
             I::Add(ty) => Op::Add(Scalar::from_machine(ty)?),
@@ -385,7 +401,10 @@ impl Step {
             Op::StringEqual => I::Equal(bc::Type::String),
             Op::StringNotEqual => I::NotEqual(bc::Type::String),
             Op::Load(s) => I::Load(s),
-            Op::Store(s) => I::Store(s),
+            Op::Borrow(s) | Op::Store(s) => I::Store(s),
+            Op::Concat => I::StringConcat,
+            Op::Retain => I::StringManage { retain: true },
+            Op::Release => I::StringManage { retain: false },
             Op::Assign(s) => I::Assign(s),
             Op::Print(ty) => I::Print(ty.machine()),
             Op::Add(ty) => I::Add(ty.machine()),
@@ -421,6 +440,7 @@ impl Body {
     fn required_version(&self) -> u16 {
         let slots = self.slots.iter().map(|s| s.ty.vm_version());
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::Borrow(_) | Op::Concat | Op::Retain | Op::Release => 8,
             Op::Array(_)
             | Op::Index(_)
             | Op::Length(_)
@@ -503,6 +523,7 @@ pub fn save_vm(
             bc::ReturnType::Void => None,
         };
         functions.push(Procedure {
+            helper: Helper::encode(f.lowering)?,
             name: f.name,
             declaration: SourceRange::encode(f.declaration)?,
             parameter_count: f.parameter_count,
@@ -535,7 +556,7 @@ pub fn save_vm(
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let image: VmImage =
         serde_json::from_slice(&read_bounded(reader)?).map_err(|_| "invalid VM image")?;
-    if !matches!(image.vm_format_version, 1..=7) || image.semantics_version != 1 {
+    if !matches!(image.vm_format_version, 1..=8) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(
@@ -559,7 +580,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
                 .result
                 .map_or(bc::ReturnType::Void, |s| bc::ReturnType::Value(s.machine())),
             external: None,
-            lowering: None,
+            lowering: f.helper.map(Helper::kind),
             declaration: f.declaration.decode(source)?,
         });
     }

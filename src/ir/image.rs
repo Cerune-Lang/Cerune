@@ -6,6 +6,7 @@ use fixed::{Fixed, ValueType};
 mod functions;
 mod machine;
 mod operators;
+mod owners;
 pub use machine::{load_vm, save_vm};
 use operators::Operator;
 #[cfg(test)]
@@ -93,6 +94,8 @@ enum Operation {
         value: Node<Value>,
     },
     PrintString(Node<Value>),
+    Retain(Node<Value>),
+    Release(Node<Value>),
     PrintF64(Node<Value>),
     SetElement {
         target: Binding,
@@ -108,6 +111,8 @@ enum Operation {
     PrintBool(Node<Value>),
     Bind {
         declaration: Binding,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        borrowed: bool,
         mutable: bool,
         value: Node<Value>,
     },
@@ -216,6 +221,9 @@ fn ir_version(program: &Program) -> u16 {
     let mut statement_version = 6;
     let for_type = |ty: &Type| ValueType::from_ir(ty).map_or(6, ValueType::ir_version);
     for f in &program.function_definitions {
+        if f.lowering.is_some() {
+            version = 13;
+        }
         for p in &f.parameters {
             version = version.max(for_type(&p.ty));
         }
@@ -228,6 +236,7 @@ fn ir_version(program: &Program) -> u16 {
         &mut |e| {
             version = version.max(for_type(&e.ty));
             let required = match &e.kind {
+                ExprKind::StringConcat { .. } => 13,
                 ExprKind::Logical { .. } => 9,
                 ExprKind::Unary {
                     op: super::UnaryOp::Negate,
@@ -263,7 +272,13 @@ fn ir_version(program: &Program) -> u16 {
                 s.kind,
                 StatementKind::For { .. } | StatementKind::Break | StatementKind::Continue
             ) {
-                statement_version = 10;
+                statement_version = statement_version.max(10);
+            }
+            if matches!(
+                s.kind,
+                StatementKind::StringManage { .. } | StatementKind::Binding { borrowed: true, .. }
+            ) {
+                statement_version = 13;
             }
         },
     );
@@ -311,7 +326,10 @@ enum Value {
     AndThen(Box<[Node<Value>; 2]>),
     OrElse(Box<[Node<Value>; 2]>),
     String(String),
+    Concat(Box<[Node<Value>; 2]>),
     ByteLength(Box<Node<Value>>),
+    Lookup(Box<[Node<Value>; 2]>),
+    CheckedByte(Box<Node<Value>>),
     // Keep both the checked conversion and the signed lookup's origin.
     StringIndex(Box<Node<[Node<Value>; 2]>>),
     StringEqual(Box<[Node<Value>; 2]>),
@@ -383,7 +401,21 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
         }),
         ExprKind::Variable { id, name } => Value::Read(Binding::encode(*id, name, &expr.ty)?),
         ExprKind::String(text) => Value::String(text.clone()),
+        ExprKind::StringConcat { left, right } => {
+            Value::Concat(Box::new([encode_value(left)?, encode_value(right)?]))
+        }
         ExprKind::StringByteLength { value } => Value::ByteLength(Box::new(encode_value(value)?)),
+        ExprKind::StringByteAt { value, index } => {
+            Value::Lookup(Box::new([encode_value(value)?, encode_value(index)?]))
+        }
+        ExprKind::ConvertInteger {
+            syntax: crate::source::ConversionSyntax::StringIndex,
+            from: IntegerType::I64,
+            to: IntegerType::U8,
+            value,
+        } if matches!(value.kind, ExprKind::Variable { .. }) => {
+            Value::CheckedByte(Box::new(encode_value(value)?))
+        }
         ExprKind::ConvertInteger {
             syntax: crate::source::ConversionSyntax::StringIndex,
             from: IntegerType::I64,
@@ -546,8 +578,16 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
                 value: encode_value(value)?,
             },
         },
+        StatementKind::StringManage {
+            value,
+            retain: true,
+        } => Operation::Retain(encode_value(value)?),
+        StatementKind::StringManage {
+            value,
+            retain: false,
+        } => Operation::Release(encode_value(value)?),
         StatementKind::Binding {
-            borrowed: false,
+            borrowed,
             id,
             mutable,
             name,
@@ -555,6 +595,7 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
             value,
         } => Operation::Bind {
             declaration: Binding::encode(*id, name, ty)?,
+            borrowed: *borrowed,
             mutable: *mutable,
             value: encode_value(value)?,
         },
@@ -815,12 +856,49 @@ impl Decoder<'_> {
                 self.require_type(Scalar::String)?;
                 (Type::String, ExprKind::String(text))
             }
+            Value::Concat(pair) => {
+                let [left, right] = *pair;
+                (
+                    Type::String,
+                    ExprKind::StringConcat {
+                        left: Box::new(self.typed_value(left, Scalar::String)?),
+                        right: Box::new(self.typed_value(right, Scalar::String)?),
+                    },
+                )
+            }
             Value::ByteLength(value) => {
                 self.require_type(Scalar::String)?;
                 (
                     I64,
                     ExprKind::StringByteLength {
                         value: Box::new(self.typed_value(*value, Scalar::String)?),
+                    },
+                )
+            }
+            Value::Lookup(_) | Value::CheckedByte(_) if self.format_version < 13 => {
+                return Err("string temporary requires format 13");
+            }
+            Value::Lookup(pair) => {
+                let [text, index] = *pair;
+                (
+                    I64,
+                    ExprKind::StringByteAt {
+                        value: Box::new(self.typed_value(text, Scalar::String)?),
+                        index: Box::new(self.typed_value(index, Scalar::I64)?),
+                    },
+                )
+            }
+            Value::CheckedByte(value) => {
+                if !matches!(value.op, Value::Read(_)) {
+                    return Err("expected byte temporary");
+                }
+                (
+                    Type::Integer(IntegerType::U8),
+                    ExprKind::ConvertInteger {
+                        syntax: crate::source::ConversionSyntax::StringIndex,
+                        value: Box::new(self.typed_value(*value, Scalar::I64)?),
+                        from: IntegerType::I64,
+                        to: IntegerType::U8,
                     },
                 )
             }
@@ -1062,8 +1140,17 @@ impl Decoder<'_> {
                     value,
                 }
             }
+            Operation::Retain(value) => StatementKind::StringManage {
+                value: self.typed_value(value, Scalar::String)?,
+                retain: true,
+            },
+            Operation::Release(value) => StatementKind::StringManage {
+                value: self.typed_value(value, Scalar::String)?,
+                retain: false,
+            },
             Operation::Bind {
                 declaration,
+                borrowed,
                 mutable,
                 value,
             } => {
@@ -1071,7 +1158,7 @@ impl Decoder<'_> {
                 let name = declaration.name.clone();
                 let ty = declaration.ty.ir();
                 StatementKind::Binding {
-                    borrowed: false,
+                    borrowed,
                     id: self.register(declaration, mutable)?,
                     mutable,
                     name,
@@ -1217,7 +1304,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=12) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=13) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(
@@ -1262,16 +1349,18 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .into_iter()
         .map(|node| decoder.statement(node, None))
         .collect::<Result<_, _>>()?;
-    Ok((
-        Program {
-            string_heap_limit: image.string_heap_limit,
-            array_heap_limit: image.array_heap_limit,
-            constant_definitions: vec![],
-            type_definitions: vec![],
-            function_definitions,
-            statements,
-        },
-        sources,
-        image.call_depth_limit,
-    ))
+    let program = Program {
+        string_heap_limit: image.string_heap_limit,
+        array_heap_limit: image.array_heap_limit,
+        constant_definitions: vec![],
+        type_definitions: vec![],
+        function_definitions,
+        statements,
+    };
+    if image.format_version >= 13 {
+        owners::verify(&program)?;
+    } else if ir_version(&program) >= 13 {
+        return Err("string ownership requires format 13");
+    }
+    Ok((program, sources, image.call_depth_limit))
 }

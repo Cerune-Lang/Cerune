@@ -1,0 +1,5 @@
+mut word: string = concat("Cer", "une");
+saved: = word;
+word = concat(word, "!");
+print(saved);
+print(word);

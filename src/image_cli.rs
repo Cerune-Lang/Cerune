@@ -9,7 +9,7 @@ use std::{
     path::Path,
 };
 
-const BUILD: &str = "usage: cerune build (ir|vm) <file> --include-sources -o <new-file>";
+const BUILD: &str = "usage: cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
 const RUN: &str =
     "usage: cerune run-image (ir|vm) <file> [--diagnostic-format runtime-v1] [--trace <new-file>]";
 

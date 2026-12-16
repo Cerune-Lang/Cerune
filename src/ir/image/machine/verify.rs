@@ -1,9 +1,10 @@
 //! Starting at instruction zero, follow every possible successor. At a join,
 //! retain only slots initialized on all incoming paths and require identical stacks.
-use super::{Body, MAX_NODES, Op, Procedure, Scalar, ValueType, VmImage, validate_name};
+use super::{Body, Helper, MAX_NODES, Op, Owners, Scalar, ValueType, VmImage, validate_name};
 use std::collections::{HashSet, VecDeque};
 mod logical;
 mod loops;
+mod strings;
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     if image.vm_format_version < image.required_version() {
@@ -39,15 +40,23 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
         }
     }
     let mut nodes = HashSet::new();
-    for f in &image.functions {
-        body(&f.body, Some(f), &image.functions, main, &mut nodes)?;
+    for (id, f) in image.functions.iter().enumerate() {
+        if image.vm_format_version >= 8 {
+            let types = f.body.slots[..f.parameter_count]
+                .iter()
+                .map(|s| s.ty)
+                .collect::<Vec<_>>();
+            Helper::check(id, &f.name, f.helper, f.result, &types)?;
+        }
+        body(&f.body, Some(id), image, main, &mut nodes)?;
     }
-    body(&image.entry, None, &image.functions, main, &mut nodes)
+    body(&image.entry, None, image, main, &mut nodes)
 }
 
 #[derive(Clone, Default)]
 struct State {
     stack: Vec<ValueType>,
+    strings: Option<Owners>,
     // Keep the checked index under the RHS until the matching array assignment.
     checked: Option<usize>,
     floor: usize,
@@ -76,7 +85,11 @@ impl State {
                 return Err("inconsistent stack at VM join");
             }
             let all = old.initialized & self.initialized;
-            if old.initialized == all {
+            let changed = match (&mut old.strings, &self.strings) {
+                (Some(first), Some(next)) => first.merge(next)?,
+                _ => false,
+            };
+            if old.initialized == all && !changed {
                 return Ok(());
             }
             old.initialized = all;
@@ -90,11 +103,14 @@ impl State {
 
 fn body(
     b: &Body,
-    procedure: Option<&Procedure>,
-    functions: &[Procedure],
+    function_id: Option<usize>,
+    image: &VmImage,
     main: Option<usize>,
     nodes: &mut HashSet<usize>,
 ) -> Result<(), &'static str> {
+    let functions = &image.functions;
+    let procedure = function_id.map(|id| &functions[id]);
+    let helper = function_id.filter(|id| functions[*id].helper.is_some());
     let steps = &b.instructions;
     if b.slots.len() > MAX_NODES || steps.is_empty() || steps.len() > 2 * MAX_NODES + 2 {
         return Err("invalid VM body size");
@@ -107,21 +123,9 @@ fn body(
     let params = procedure.map_or(0, |f| f.parameter_count);
     let mut stores = HashSet::new();
     let mut branches = std::collections::HashMap::new();
+    let interior = strings::index_interiors(b, image.vm_format_version >= 8)?;
     for (pc, i) in steps.iter().enumerate() {
-        // A source index lowers to a signed lookup followed by a checked u8 conversion.
-        // Both nodes have their own ID, but neither can be executed in isolation.
         match i.op {
-            Op::ByteAt => {
-                let next = steps.get(pc + 1).ok_or("incomplete string index")?;
-                if !matches!(next.op, Op::StringIndex)
-                    || i.origin.as_ref().map(|o| &o.1) != next.origin.as_ref().map(|o| &o.1)
-                {
-                    return Err("invalid string index pair");
-                }
-            }
-            Op::StringIndex if pc == 0 || !matches!(steps[pc - 1].op, Op::ByteAt) => {
-                return Err("missing string lookup");
-            }
             Op::Jump(to) | Op::JumpIfFalse(to) | Op::For(to) | Op::Break(to) | Op::Continue(to)
                 if !logical[pc].helper
                     && (logical.get(to).is_some_and(|s| s.parent.is_some())
@@ -138,9 +142,7 @@ fn body(
             | Op::Continue(to)
             | Op::AndThen(to)
             | Op::OrElse(to)
-                if steps
-                    .get(to)
-                    .is_some_and(|s| matches!(s.op, Op::StringIndex)) =>
+                if interior.get(to) == Some(&true) =>
             {
                 return Err("jump into string index");
             }
@@ -191,7 +193,7 @@ fn body(
         {
             return Err("invalid VM condition origin");
         }
-        if let Op::Store(slot) = i.op
+        if let Op::Store(slot) | Op::Borrow(slot) = i.op
             && (slot < params || !stores.insert(slot))
         {
             return Err("duplicate VM slot declaration");
@@ -203,6 +205,11 @@ fn body(
     let mut states = vec![None; steps.len()];
     let mut queue = VecDeque::new();
     let initial = State {
+        strings: if image.vm_format_version >= 8 {
+            Some(strings::initial(b, procedure)?)
+        } else {
+            None
+        },
         stack: Vec::new(),
         checked: None,
         floor: 0,
@@ -231,6 +238,9 @@ fn body(
             match *op {
                 Op::Jump(_) if logical[pc].helper => (),
                 Op::Store(_)
+                | Op::Borrow(_)
+                | Op::Retain
+                | Op::Release
                 | Op::Assign(_)
                 | Op::CheckElement(_)
                 | Op::Jump(_)
@@ -244,7 +254,28 @@ fn body(
                 _ => (),
             }
         }
+        if let Some(owners) = &mut state.strings {
+            strings::step(
+                owners,
+                op,
+                b,
+                functions,
+                helper,
+                procedure.and_then(|p| p.result),
+            )?;
+        }
         match *op {
+            Op::Concat => {
+                state.pop(Scalar::String)?;
+                state.pop(Scalar::String)?;
+                state.push(Scalar::String);
+            }
+            Op::Release | Op::Retain => {
+                if state.stack.len() != 1 {
+                    return Err("expected one string to manage");
+                }
+                state.pop(Scalar::String)?;
+            }
             Op::Array(a) => {
                 for _ in 0..a.length {
                     state.pop(a.element)?;
@@ -341,10 +372,10 @@ fn body(
                 }
                 state.push(Scalar::F64);
             }
-            Op::Load(s) | Op::Store(s) | Op::Assign(s) => {
+            Op::Load(s) | Op::Borrow(s) | Op::Store(s) | Op::Assign(s) => {
                 let slot = b.slots.get(s).ok_or("invalid VM slot")?;
                 let mask = 1u64 << s;
-                if !matches!(op, Op::Store(_)) && state.initialized & mask == 0 {
+                if !matches!(op, Op::Store(_) | Op::Borrow(_)) && state.initialized & mask == 0 {
                     return Err("uninitialized VM slot");
                 }
                 if matches!(op, Op::Load(_)) {
@@ -459,6 +490,7 @@ mod tests {
         let mut queue = VecDeque::new();
         let mut states = vec![None];
         let mut incoming = State {
+            strings: None,
             stack: vec![Scalar::I64.into()],
             checked: None,
             floor: 0,

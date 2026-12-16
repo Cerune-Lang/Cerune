@@ -1125,7 +1125,7 @@ fn print_help() {
            cerune --version\n\n\
          run / run-ir / run-mir / run-vm: replace <file> with --source-stdin to read a UTF-8 program (1 MiB) with no external connections.\n\
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
-         run / run-ir / run-mir / run-vm / observe / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\
+         run / run-ir / run-mir / run-vm / observe / build ir / build vm / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\
          --ssa: explicit scalar SSA construction for emit-mir / run-mir / emit-lir / emit-asm / emit-obj / observe; no optimization.\n\
          --pass ssa-sccp-v1: propagate constants, resolve branches and drop unused scalar values with --ssa.\n\
          --pass ssa-licm-v1: move loop-invariant integer and boolean temporaries with --ssa.\n\
