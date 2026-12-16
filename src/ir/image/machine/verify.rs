@@ -1,6 +1,6 @@
 //! Starting at instruction zero, follow every possible successor. At a join,
 //! retain only slots initialized on all incoming paths and require identical stacks.
-use super::{Body, MAX_NODES, Op, Procedure, Scalar, VmImage, validate_name};
+use super::{Body, MAX_NODES, Op, Procedure, Scalar, ValueType, VmImage, validate_name};
 use std::collections::{HashSet, VecDeque};
 mod logical;
 mod loops;
@@ -47,14 +47,19 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
 
 #[derive(Clone, Default)]
 struct State {
-    stack: Vec<Scalar>,
+    stack: Vec<ValueType>,
+    // Keep the checked index under the RHS until the matching array assignment.
+    checked: Option<usize>,
     floor: usize,
     initialized: u64,
 }
 
 impl State {
-    fn pop(&mut self, expected: Scalar) -> Result<(), &'static str> {
-        if self.stack.len() <= self.floor || self.stack.pop() != Some(expected) {
+    fn push(&mut self, ty: impl Into<ValueType>) {
+        self.stack.push(ty.into());
+    }
+    fn pop(&mut self, expected: impl Into<ValueType>) -> Result<(), &'static str> {
+        if self.stack.len() <= self.floor || self.stack.pop() != Some(expected.into()) {
             return Err("VM operand type mismatch");
         }
         Ok(())
@@ -67,7 +72,7 @@ impl State {
     ) -> Result<(), &'static str> {
         let dest = states.get_mut(to).ok_or("invalid VM successor")?;
         if let Some(old) = dest {
-            if old.stack != self.stack {
+            if old.stack != self.stack || old.checked != self.checked {
                 return Err("inconsistent stack at VM join");
             }
             let all = old.initialized & self.initialized;
@@ -155,7 +160,7 @@ fn body(
                         if false_edge != pc + 1 || (is_if && to <= pc) || (!is_if && to >= test) {
                             return Err("invalid VM branch pair");
                         }
-                    } else if !nodes.insert(*id) {
+                    } else if !matches!(i.op, Op::SetElement(_)) && !nodes.insert(*id) {
                         return Err("duplicate VM node");
                     }
                 }
@@ -199,6 +204,7 @@ fn body(
     let mut queue = VecDeque::new();
     let initial = State {
         stack: Vec::new(),
+        checked: None,
         floor: 0,
         initialized: ((1u128 << params) - 1) as u64,
     };
@@ -220,43 +226,105 @@ fn body(
             return Err("nonempty stack at loop clause");
         }
         let op = &steps[pc].op;
+        if state.checked.is_some() {
+            state.floor = state.floor.max(1);
+            match *op {
+                Op::Jump(_) if logical[pc].helper => (),
+                Op::Store(_)
+                | Op::Assign(_)
+                | Op::CheckElement(_)
+                | Op::Jump(_)
+                | Op::JumpIfFalse(_)
+                | Op::Break(_)
+                | Op::Continue(_)
+                | Op::For(_)
+                | Op::Print(_)
+                | Op::Return(_)
+                | Op::Halt => return Err("statement inside array assignment"),
+                _ => (),
+            }
+        }
         match *op {
-            Op::String(_) => state.stack.push(Scalar::String),
+            Op::Array(a) => {
+                for _ in 0..a.length {
+                    state.pop(a.element)?;
+                }
+                state.push(ValueType::Array(a));
+            }
+            Op::Length(a) => {
+                state.pop(ValueType::Array(a))?;
+                state.push(Scalar::I64);
+            }
+            Op::Index(a) => {
+                state.pop(Scalar::I64)?;
+                state.pop(ValueType::Array(a))?;
+                state.push(a.element);
+            }
+            Op::CheckElement(s) | Op::SetElement(s) => {
+                let slot = b.slots.get(s).ok_or("invalid VM array slot")?;
+                let array = slot.ty.array()?;
+                if !slot.mutable || state.initialized & (1u64 << s) == 0 {
+                    return Err("expected initialized mutable VM array");
+                }
+                let (id, range) = steps[pc]
+                    .origin
+                    .as_ref()
+                    .ok_or("missing array assignment origin")?;
+                if matches!(op, Op::CheckElement(_)) {
+                    if state.stack != [Scalar::I64.into()] {
+                        return Err("expected one array index");
+                    }
+                    state.checked = Some(pc);
+                } else {
+                    let at = state.checked.take().ok_or("missing array index check")?;
+                    let check = &steps[at];
+                    if state.stack.len() != 2
+                        || !matches!(check.op, Op::CheckElement(t) if t == s)
+                        || !check.origin.as_ref().is_some_and(|(source, index_span)| {
+                            source == id && range.contains(index_span)
+                        })
+                    {
+                        return Err("array assignment without matching check");
+                    }
+                    state.pop(array.element)?;
+                    state.floor = 0;
+                    state.pop(Scalar::I64)?;
+                }
+            }
+            Op::String(_) => state.push(Scalar::String),
             Op::ByteLength => {
                 state.pop(Scalar::String)?;
-                state.stack.push(Scalar::I64);
+                state.push(Scalar::I64);
             }
             Op::ByteAt => {
                 state.pop(Scalar::I64)?;
                 state.pop(Scalar::String)?;
-                state.stack.push(Scalar::I64);
+                state.push(Scalar::I64);
             }
             Op::StringIndex => {
                 state.pop(Scalar::I64)?;
-                state
-                    .stack
-                    .push(Scalar::Integer(crate::types::IntegerType::U8));
+                state.push(Scalar::Integer(crate::types::IntegerType::U8));
             }
             Op::StringEqual | Op::StringNotEqual => {
                 state.pop(Scalar::String)?;
                 state.pop(Scalar::String)?;
-                state.stack.push(Scalar::Bool);
+                state.push(Scalar::Bool);
             }
-            Op::I64(_) => state.stack.push(Scalar::I64),
-            Op::Integer(n) => state.stack.push(Scalar::Integer(n.checked_type()?)),
+            Op::I64(_) => state.push(Scalar::I64),
+            Op::Integer(n) => state.push(Scalar::Integer(n.checked_type()?)),
             Op::F32Bits(bits) => {
                 let n = f32::from_bits(bits);
                 if !n.is_finite() || n.is_sign_negative() {
                     return Err("invalid VM float literal");
                 }
-                state.stack.push(Scalar::F32);
+                state.push(Scalar::F32);
             }
             Op::Negate(t) => {
                 if !t.can_negate() {
                     return Err("invalid VM negation type");
                 }
                 state.pop(t)?;
-                state.stack.push(t);
+                state.push(t);
             }
             Op::Less(t) => {
                 if !t.is_number() {
@@ -264,14 +332,14 @@ fn body(
                 }
                 state.pop(t)?;
                 state.pop(t)?;
-                state.stack.push(Scalar::Bool);
+                state.push(Scalar::Bool);
             }
-            Op::Bool(_) => state.stack.push(Scalar::Bool),
+            Op::Bool(_) => state.push(Scalar::Bool),
             Op::F64Bits(bits) => {
                 if !f64::from_bits(bits).is_finite() || f64::from_bits(bits).is_sign_negative() {
                     return Err("invalid VM float literal");
                 }
-                state.stack.push(Scalar::F64);
+                state.push(Scalar::F64);
             }
             Op::Load(s) | Op::Store(s) | Op::Assign(s) => {
                 let slot = b.slots.get(s).ok_or("invalid VM slot")?;
@@ -280,7 +348,7 @@ fn body(
                     return Err("uninitialized VM slot");
                 }
                 if matches!(op, Op::Load(_)) {
-                    state.stack.push(slot.ty);
+                    state.push(slot.ty);
                 } else {
                     if matches!(op, Op::Assign(_)) && !slot.mutable {
                         return Err("immutable VM slot");
@@ -293,16 +361,16 @@ fn body(
                 let result = ty.binary_result(operator)?;
                 state.pop(ty)?;
                 state.pop(ty)?;
-                state.stack.push(result);
+                state.push(result);
             }
             Op::Not => {
                 state.pop(Scalar::Bool)?;
-                state.stack.push(Scalar::Bool);
+                state.push(Scalar::Bool);
             }
             Op::BitNot(ty) => {
                 ty.integer()?;
                 state.pop(ty)?;
-                state.stack.push(ty);
+                state.push(ty);
             }
             Op::Add(ty) => {
                 if !ty.is_number() {
@@ -310,12 +378,12 @@ fn body(
                 }
                 state.pop(ty)?;
                 state.pop(ty)?;
-                state.stack.push(ty);
+                state.push(ty);
             }
             Op::LessI64 => {
                 state.pop(Scalar::I64)?;
                 state.pop(Scalar::I64)?;
-                state.stack.push(Scalar::Bool);
+                state.push(Scalar::Bool);
             }
             Op::Print(ty) => state.pop(ty)?,
             Op::Call {
@@ -330,9 +398,11 @@ fn body(
                     state.pop(p.ty)?;
                 }
                 if let Some(ty) = f.result {
-                    state.stack.push(ty);
+                    state.push(ty);
                 } else if logical[pc].parent.is_some() {
                     return Err("void call inside short circuit");
+                } else if state.checked.is_some() {
+                    return Err("void call inside array assignment");
                 } else if loops[pc].clause {
                     return Err("void call inside loop clause");
                 }
@@ -389,7 +459,8 @@ mod tests {
         let mut queue = VecDeque::new();
         let mut states = vec![None];
         let mut incoming = State {
-            stack: vec![Scalar::I64],
+            stack: vec![Scalar::I64.into()],
+            checked: None,
             floor: 0,
             initialized: 0b011,
         };
@@ -401,7 +472,7 @@ mod tests {
         assert_eq!(queue.pop_front(), Some(0));
         incoming.edge(0, &mut states, &mut queue).unwrap();
         assert!(queue.is_empty());
-        incoming.stack[0] = Scalar::Bool;
+        incoming.stack[0] = Scalar::Bool.into();
         assert_eq!(
             incoming.edge(0, &mut states, &mut queue).unwrap_err(),
             "inconsistent stack at VM join"

@@ -128,9 +128,10 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Booleans | `bool` supports negation `!` and comparisons `==` and `!=`. |
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `print`, `==`, `!=`, `byte_len` and byte indexing. |
+| Fixed arrays | One dimension with 1 to 64 numbers, booleans or string literals. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Limits | 16 KiB of JSON, NodeId and BindingId from 0 to 63, call depth from 1 to 128. Each image records its file name, source and resource limits. |
-| Future work | Imports, dynamically created strings, arrays, aggregates and external operations. Add operations as their retain and release rules become verifiable. |
+| Future work | Imports, dynamically created strings, nested arrays, dynamic arrays, other aggregates and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Use the same files from Rust
 
@@ -235,8 +236,13 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Short-circuit expression | 9 | 4 |
 | `for`, `break` or `continue` | 10 | 5 |
 | Subtraction, multiplication, division, remainder, bitwise operations, shifts, `wrapping_*`, numeric comparisons other than `<`, boolean negation or comparison | 11 | 6 |
+| Fixed array type or operation | 12 | 7 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
+
+In the [array copy example](../../experiments/images/changed.ceru), the function adds 3 to the first element of a copy. It prints the original first element `37`, then the two elements of the copy, `40` and `-21`. Print each element separately. Saving the helper function generated for whole-array display is future work.
+
+In `items[i] = rhs();`, an out-of-range index stops execution at the subscript before the call to `rhs`. The VM keeps the checked index on the stack below the operands of the right-hand side. The [loader tests](../../src/ir/image/tests/fixed.rs) cover mismatched array slots and NodeIds between the check and the write, as well as instructions that would consume the index too early.
 
 The [channel example](../../experiments/images/channel.ceru) saves `(header >> 4u8) & 7u8`. The input 214 is `11010110` in binary. Shifting right by four gives `1101`. Keeping the low three bits gives `101`, or 5. The [test for all 256 bytes](../../src/ir/image/tests/machine.rs) checks the loaded function against a calculation using integer division and remainder, `(header / 16) % 8`.
 
@@ -286,7 +292,7 @@ cerune run-image vm tests/fixtures/images/next.vm1.json --diagnostic-format runt
 
 The [regression test](../../tests/main_entry/images.rs) runs both images with and without tracing in a directory without the original `.ceru` file. Both runs must preserve the earlier output and the diagnostic. With tracing enabled, the call, return and stop events must also match [the original trace](../../tests/fixtures/images/next.jsonl) byte for byte.
 
-The loader checks types, references, source positions and the call limit. Verify the origin of a file before running it. Supporting dynamically created strings and arrays will require checks on retention and release. Future distribution work includes how to package sources, identify runtime requirements and record instructions and their origins before and after optimization.
+The loader checks types, references, source positions and the call limit. Verify the origin of a file before running it. Supporting dynamically created strings and dynamic arrays will require checks on retention and release. Future distribution work includes how to package sources, identify runtime requirements and record instructions and their origins before and after optimization.
 
 ## Dependencies and implementation order
 

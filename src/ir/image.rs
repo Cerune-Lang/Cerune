@@ -1,6 +1,8 @@
-//! Versioned images for single-source programs with numbers, booleans and static strings.
+//! Versioned images for single-source programs with scalars and fixed arrays.
 //! Load checks references, types, limits and source offsets before returning code.
 mod branches;
+mod fixed;
+use fixed::{Fixed, ValueType};
 mod functions;
 mod machine;
 mod operators;
@@ -92,6 +94,12 @@ enum Operation {
     },
     PrintString(Node<Value>),
     PrintF64(Node<Value>),
+    SetElement {
+        target: Binding,
+        range: functions::SourceRange,
+        index: Node<Value>,
+        value: Node<Value>,
+    },
     Assign {
         target: Binding,
         value: Node<Value>,
@@ -206,7 +214,7 @@ impl Integer {
 fn ir_version(program: &Program) -> u16 {
     let mut version = 6;
     let mut statement_version = 6;
-    let for_type = |ty: &Type| Scalar::from_ir(ty).map_or(6, Scalar::ir_version);
+    let for_type = |ty: &Type| ValueType::from_ir(ty).map_or(6, ValueType::ir_version);
     for f in &program.function_definitions {
         for p in &f.parameters {
             version = version.max(for_type(&p.ty));
@@ -267,7 +275,7 @@ fn ir_version(program: &Program) -> u16 {
 struct Binding {
     id: u32,
     name: String,
-    ty: Scalar,
+    ty: ValueType,
 }
 
 impl Binding {
@@ -275,7 +283,7 @@ impl Binding {
         Ok(Self {
             id: u32::try_from(id.0).map_err(|_| "binding id exceeds u32")?,
             name: name.into(),
-            ty: Scalar::from_ir(ty)?,
+            ty: ValueType::from_ir(ty)?,
         })
     }
 }
@@ -283,6 +291,12 @@ impl Binding {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Value {
+    Array {
+        element: Scalar,
+        values: Vec<Node<Value>>,
+    },
+    Index(Box<[Node<Value>; 2]>),
+    Length(Box<Node<Value>>),
     Binary {
         #[serde(with = "Operator")]
         operator: BinaryOp,
@@ -339,6 +353,14 @@ fn node<T>(id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
 
 fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
     let op = match &expr.kind {
+        ExprKind::Array(values) => Value::Array {
+            element: ValueType::from_ir(&expr.ty)?.array()?.element,
+            values: values.iter().map(encode_value).collect::<Result<_, _>>()?,
+        },
+        ExprKind::Index { base, index } => {
+            Value::Index(Box::new([encode_value(base)?, encode_value(index)?]))
+        }
+        ExprKind::ArrayLength { value } => Value::Length(Box::new(encode_value(value)?)),
         ExprKind::Logical { op, left, right } => {
             let pair = Box::new([encode_value(left)?, encode_value(right)?]);
             match op {
@@ -353,7 +375,7 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
         } => Value::Call(Call {
             id: u32::try_from(function_id.0).map_err(|_| "function id exceeds u32")?,
             name: function_name.clone(),
-            result: Some(Scalar::from_ir(&expr.ty)?),
+            result: Some(ValueType::from_ir(&expr.ty)?),
             arguments: arguments
                 .iter()
                 .map(encode_value)
@@ -544,6 +566,19 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
                 value: encode_value(value)?,
             }
         }
+        StatementKind::Assignment { target, value } => {
+            let [super::AssignmentProjection::Index { index, span, .. }] =
+                target.projections.as_slice()
+            else {
+                return Err("expected a single fixed array index");
+            };
+            Operation::SetElement {
+                target: Binding::encode(target.id, &target.name, &target.root_ty)?,
+                range: functions::SourceRange::encode(*span)?,
+                index: encode_value(index)?,
+                value: encode_value(value)?,
+            }
+        }
         _ => return Err("unsupported statement"),
     };
     node(statement.id, statement.span, op)
@@ -608,7 +643,14 @@ impl Decoder<'_> {
         Ok(())
     }
 
-    fn require_type(&self, ty: Scalar) -> Result<(), &'static str> {
+    fn require_type(&self, ty: impl Into<ValueType>) -> Result<(), &'static str> {
+        let ty = match ty.into() {
+            ValueType::Array(_) if self.format_version < 12 => {
+                return Err("fixed array requires format 12");
+            }
+            ValueType::Array(_) => return Ok(()),
+            ValueType::Scalar(ty) => ty,
+        };
         match ty {
             Scalar::String if self.format_version < 8 => Err("string operation requires format 8"),
             Scalar::F64 if self.format_version < 6 => Err("f64 requires format 6"),
@@ -643,9 +685,13 @@ impl Decoder<'_> {
         Ok((id, *mutable))
     }
 
-    fn typed_value(&mut self, node: Node<Value>, expected: Scalar) -> Result<Expr, &'static str> {
+    fn typed_value(
+        &mut self,
+        node: Node<Value>,
+        expected: impl Into<ValueType>,
+    ) -> Result<Expr, &'static str> {
         let expr = self.value(node)?;
-        if expr.ty != expected.ir() {
+        if expr.ty != expected.into().ir() {
             return Err("expression type mismatch");
         }
         Ok(expr)
@@ -696,6 +742,37 @@ impl Decoder<'_> {
     fn value(&mut self, node: Node<Value>) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
+            Value::Array { .. } | Value::Index(_) | Value::Length(_)
+                if self.format_version < 12 =>
+            {
+                return Err("fixed array requires format 12");
+            }
+            Value::Array { element, values } => {
+                if !(1..=MAX_NODES).contains(&values.len()) {
+                    return Err("invalid array literal length");
+                }
+                let ty = Type::Array {
+                    element: Box::new(element.ir()),
+                    length: values.len(),
+                };
+                let elements = values
+                    .into_iter()
+                    .map(|v| self.typed_value(v, element))
+                    .collect::<Result<_, _>>()?;
+                (ty, ExprKind::Array(elements))
+            }
+            Value::Index(pair) => {
+                let [base, index] = *pair;
+                let base = Box::new(self.value(base)?);
+                let array = ValueType::from_ir(&base.ty)?.array()?;
+                let index = Box::new(self.typed_value(index, Scalar::I64)?);
+                (array.element.ir(), ExprKind::Index { base, index })
+            }
+            Value::Length(value) => {
+                let value = Box::new(self.value(*value)?);
+                ValueType::from_ir(&value.ty)?.array()?;
+                (I64, ExprKind::ArrayLength { value })
+            }
             Value::Binary { .. } | Value::Not(_) | Value::BitNot { .. }
                 if self.format_version < 11 =>
             {
@@ -864,7 +941,7 @@ impl Decoder<'_> {
     fn statement(
         &mut self,
         node: Node<Operation>,
-        result: Option<Scalar>,
+        result: Option<ValueType>,
     ) -> Result<Statement, &'static str> {
         let (id, span) = self.check(&node)?;
         if self.format_version == 1 && !matches!(node.op, Operation::PrintI64(_)) {
@@ -959,6 +1036,12 @@ impl Decoder<'_> {
             Operation::PrintBool(value) => StatementKind::Print {
                 value: self.typed_value(value, Scalar::Bool)?,
             },
+            Operation::SetElement {
+                target,
+                range,
+                index,
+                value,
+            } => self.array_write(span, target, range, index, value)?,
             Operation::Assign { target, value } => {
                 if self.format_version < 3 {
                     return Err("assignment requires format 3");
@@ -1134,7 +1217,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=11) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=12) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

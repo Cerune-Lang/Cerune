@@ -35,6 +35,8 @@ fn expression_start(
             | Op::For(_)
             | Op::Break(_)
             | Op::Continue(_)
+            | Op::CheckElement(_)
+            | Op::SetElement(_)
             | Op::Store(_)
             | Op::Assign(_)
             | Op::Print(_)
@@ -97,7 +99,10 @@ pub(super) fn inspect(
             if !back
                 || head == 0
                 || exit < test + 4
-                || !matches!(steps[head - 1].op, Op::Store(_) | Op::Assign(_))
+                || !matches!(
+                    steps[head - 1].op,
+                    Op::CheckElement(_) | Op::SetElement(_) | Op::Store(_) | Op::Assign(_)
+                )
                 || !matches!(steps[exit - 2].op, Op::Assign(_))
             {
                 return Err("invalid for clauses");
@@ -110,7 +115,7 @@ pub(super) fn inspect(
             if let Op::Store(slot) = steps[head - 1].op
                 && steps[exit..]
                     .iter()
-                    .any(|s| matches!(s.op, Op::Load(i) | Op::Assign(i) if i == slot))
+                    .any(|s| matches!(s.op, Op::Load(i) | Op::Assign(i) | Op::CheckElement(i) | Op::SetElement(i) if i == slot))
             {
                 return Err("for binding out of scope");
             }
