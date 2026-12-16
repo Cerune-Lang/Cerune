@@ -496,7 +496,9 @@ fn check_mutations(
         // モデル自体も逐次読取りへ壊し、並列受渡しが検査対象であることを確認します。
         let old = "let incoming ← ssaReadArguments edge.arguments values\n  ssaBindArguments target.arguments incoming values";
         let new = "let pairs := target.arguments.zip edge.arguments\n  pairs.foldlM (fun current (dest, source) => do\n    let value ← current source\n    pure (fun index => if index = dest then some value else current index)) values";
-        assert!(generated.contains(old));
+        // Git の改行設定にかかわらず、検査用の Lean コードの同じ 1 か所を書き換えます。
+        let generated = generated.replace("\r\n", "\n");
+        assert_eq!(generated.matches(old).count(), 1);
         let bad = generated.replace(old, new);
         rejected(directory, "SequentialSsa", &format!("{bad}\n{PROOFS}"));
     }
