@@ -120,7 +120,7 @@ v0.11.0  Numeric program → emit GPU instructions and run in parallel → compa
 
 ## Research that can proceed independently
 
-- **[Verification with Lean and K](lean-k-verification.en.md)** — K checked short circuits in `choose` and update order and stop sites in two versions of `advance`. The Lean specification and eight execution variants agreed on all 256 inputs per fixture. Lean authors can use `ceru8%` to check input ranges. Nested loops are a candidate for the next experiment.
+- **[Verification with Lean and K](lean-k-verification.en.md)** — K checked short circuits in `choose` and update order, stop sites and nested loops in five versions of `advance`. The Lean specification and eight execution variants agreed on all 256 inputs per fixture. Lean authors can use `ceru8%` to check input ranges. Deliberately targeting the outer loop with an inner `break` or `continue` changed the result in both tests.
 - **Cranelift** — A proposed experiment would emit CLIF from the same HIR used by other external emitters and read it in a dedicated tool. Start with `choose` results and stop locations. Record the target, ABI and tool version.
 - **FPGA** — [#93](https://github.com/Cerune-Lang/Cerune/issues/93) uses a small virtual CPU as a reference for comparing inputs, registers and outputs at each clock tick.
 - **Automating transformations** — Use an independent checker for generated candidates. Retain the original, candidate, counterexample and reproduction steps to evaluate pre-link optimization or automated fixes.

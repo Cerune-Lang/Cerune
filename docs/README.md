@@ -99,7 +99,7 @@
 - [可観測性の契約](design/observability.ja.md)
 - [観測結果の一括保存](design/observation-bundle.ja.md)
 - [実行時停止の共通記録](design/runtime-diagnostics.ja.md)
-- [Lean と K で短絡評価と for の更新を確かめる](design/lean-k-verification.ja.md)
+- [Lean と K で短絡評価とループの進み方を確かめる](design/lean-k-verification.ja.md)
 - [Lean で IR の変換とプログラムの性質を証明する](design/lean-verification.ja.md)
 
 ### コード生成・外部ホスト
