@@ -57,7 +57,7 @@ rule andThen(truth(false), _) => truth(false)
 ## 検証の進み具合と次の実験
 
 1. **K で 1 回の呼出しを検証済み。** [`claim` と `kprove`](https://kframework.org/k-distribution/k-tutorial/1_basic/22_proofs/) で上の 4 行を検査しました。128 が 131 を返すと仮定した場合は、`else` を通って 130 を返す反例を確認しました。
-2. **Lean で値の書き方を試す。** [increment](../../experiments/lean/increment.ceru) の同じ定義に対し、通常の Lean と独自の `elab` で同じ性質を証明します。254 は 255、255 は加算で停止、入力値 256 は式の検査で拒否します。Lean 4.34.1 では `#eval (256 : Fin 256).val` が 0 になるため、`Fin` を作る前に `u8` の範囲を検査します。誤りの位置が分かりやすくなるか、証明が読みやすくなるかで採否を決めます。
+2. **Lean で入力の書き間違いを検出。** [証明用の記法](../../experiments/lean/README.md) `ceru8%` で [increment](../../experiments/lean/increment.ceru) に 254 と 255 を渡し、通常の Lean と同じ定理を使って戻り値と桁あふれの位置を確認しました。256 では [式の検査](../../experiments/lean/U8Literals.lean)が誤った数字を指摘します。記法を使うのは手書きの証明だけです。
 3. **ループと最適化へ広げる。** [Lean の実験](lean-verification.ja.md)にある `advance` で、`continue` から更新式へ進む回数と桁あふれの位置を K でも追います。最適化の比較では変換前の命令を残し、観測の有無で出力・停止理由・位置が変わらないことを確認します。
 
 [コンパイラの研究計画](compiler-roadmap.ja.md)では、公開コマンドの採否を実験結果から判断します。`emit-lean` は Lean の定義、`emit-k` は K の項と適用する規則の版を書き出す案です。どちらも未実装です。再現用にソースと IR の識別情報、位置の対応表、ツールの版、検証条件、結果と反例を残します。

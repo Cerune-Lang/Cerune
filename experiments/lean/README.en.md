@@ -29,6 +29,18 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [for_update_failure.ceru](for_update_failure.ceru) · [ForFailureProperties.lean](ForFailureProperties.lean) | Expected failure distinguishing update and body overflow |
 | [main.rs](main.rs) · [lean-toolchain](lean-toolchain) | Development tool and pinned checker |
 
+## Writing a `u8` value in a proof
+
+[U8Literals.lean](U8Literals.lean) lets a proof author write `ceru8% 254` for `⟨254, by decide⟩ : Fin 256` in Lean. The commands below generate `target/lean-verification/U8Literals.lean` with the same functions and theorems as `Verified.lean`.
+
+| Input | What to check |
+| --- | --- |
+| `ceru8% 254` | Apply `increment_exact` to prove that addition returns 255. |
+| `ceru8% 255` | The input is valid. The overflowing addition reports the original site `rootOrigin`. |
+| `ceru8% 256` | Lean points to the three digits of `256` when checking the input. `#guard_msgs` checks the span and message. |
+
+Lean 4.34.1 evaluates `#eval (256 : Fin 256).val` to 0. To avoid proving a property about the wrong input, `ceru8%` checks the numeral against 0–255 before constructing the value.
+
 ## Commands
 
 Run from the repository root; the example prints `1 → 42 → 255`.
@@ -84,6 +96,7 @@ cargo run --quiet -- run-vm experiments/lean/for_control.ceru
 cargo run --quiet -- run experiments/lean/for_update_failure.ceru
 cargo run --quiet --example lean_verification
 lean +leanprover/lean4:v4.34.1 target/lean-verification/Verified.lean
+lean +leanprover/lean4:v4.34.1 target/lean-verification/U8Literals.lean
 lean +leanprover/lean4:v4.34.1 target/lean-verification/BranchVerified.lean
 lean +leanprover/lean4:v4.34.1 target/lean-verification/LoopVerified.lean
 lean +leanprover/lean4:v4.34.1 target/lean-verification/LoopControlVerified.lean
