@@ -1,10 +1,11 @@
 //! Starting at instruction zero, follow every possible successor. At a join,
 //! retain only slots initialized on all incoming paths and require identical stacks.
 use super::{
-    ARRAY_NODES, Body, Helper, LEGACY_NODES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS, Op, Owners,
-    Scalar, ValueType, VmImage, validate_name,
+    ARRAY_NODES, Body, DYNAMIC_NODES, Helper, LEGACY_NODES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS,
+    Op, Owners, Scalar, ValueType, VmImage, validate_name,
 };
 use std::collections::{HashSet, VecDeque};
+mod dynamic;
 mod logical;
 mod loops;
 mod manager;
@@ -119,7 +120,9 @@ fn body(
     let procedure = function_id.map(|id| &functions[id]);
     let helper = function_id.filter(|id| functions[*id].helper.is_some());
     let steps = &b.instructions;
-    let limit = if image.vm_format_version >= 10 {
+    let limit = if image.vm_format_version >= 11 {
+        DYNAMIC_NODES
+    } else if image.vm_format_version >= 10 {
         ARRAY_NODES
     } else if image.vm_format_version >= 9 {
         MAX_NODES
@@ -223,6 +226,7 @@ fn body(
             manager::check(b, kind)?;
             None
         } else if owned {
+            dynamic::check(b)?;
             Some(strings::initial(b, procedure, functions)?)
         } else {
             None
@@ -259,6 +263,9 @@ fn body(
                 | Op::Retain
                 | Op::Release
                 | Op::Assign(_)
+                | Op::RangeCheck
+                | Op::Initialize
+                | Op::FreeArray
                 | Op::CheckElement(_)
                 | Op::Jump(_)
                 | Op::JumpIfFalse(_)
@@ -293,6 +300,44 @@ fn body(
                 }
                 state.pop(Scalar::String)?;
             }
+            Op::RangeCheck => {
+                for _ in 0..3 {
+                    state.pop(Scalar::I64)?;
+                }
+            }
+            Op::Allocate(dynamic) => {
+                state.pop(Scalar::I64)?;
+                state.push(ValueType::Dynamic { dynamic });
+            }
+            Op::Initialize => {
+                let [ValueType::Dynamic { dynamic }, ValueType::Scalar(element)] =
+                    state.stack.as_slice()
+                else {
+                    return Err("expected array and element");
+                };
+                if element != dynamic {
+                    return Err("invalid VM element type");
+                }
+                state.stack.clear();
+            }
+            Op::DynamicLength(dynamic) => {
+                state.pop(ValueType::Dynamic { dynamic })?;
+                state.push(Scalar::I64);
+            }
+            Op::DynamicIndex(dynamic) => {
+                state.pop(Scalar::I64)?;
+                state.pop(ValueType::Dynamic { dynamic })?;
+                state.push(dynamic);
+            }
+            Op::LastOwner | Op::FreeArray => {
+                if !matches!(state.stack.as_slice(), [ValueType::Dynamic { .. }]) {
+                    return Err("expected array to release");
+                }
+                state.stack.clear();
+                if matches!(op, Op::LastOwner) {
+                    state.push(Scalar::Bool);
+                }
+            }
             Op::Array(a) => {
                 for _ in 0..a.length {
                     state.pop(a.element)?;
@@ -310,7 +355,7 @@ fn body(
             }
             Op::CheckElement(s) | Op::SetElement(s) => {
                 let slot = b.slots.get(s).ok_or("invalid VM array slot")?;
-                let array = slot.ty.array()?;
+                let element = slot.ty.element()?;
                 if !slot.mutable || state.initialized & (1u64 << s) == 0 {
                     return Err("expected initialized mutable VM array");
                 }
@@ -334,7 +379,7 @@ fn body(
                     {
                         return Err("array assignment without matching check");
                     }
-                    state.pop(array.element)?;
+                    state.pop(element)?;
                     state.floor = 0;
                     state.pop(Scalar::I64)?;
                 }

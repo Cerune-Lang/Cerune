@@ -1,7 +1,7 @@
 //! Stack machine images. On load, the VM consumes these instructions directly.
 use super::owners::{Helper, Owners};
 use super::{
-    ARRAY_NODES, BinaryOp, Fixed, Integer, LEGACY_NODES, Loaded, MAX_BYTES, MAX_FUNCTIONS,
+    ARRAY_NODES, BinaryOp, DYNAMIC_NODES, Fixed, Integer, LEGACY_NODES, Loaded, MAX_FUNCTIONS,
     MAX_NODES, MAX_SLOTS, NonZeroU32, Operator, Program, Read, Scalar, SourceFile, ValueType,
     check_limits, functions::SourceRange, read_bounded, validate_name,
 };
@@ -67,6 +67,13 @@ struct Step {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
+    RangeCheck,
+    Allocate(Scalar),
+    Initialize,
+    DynamicIndex(Scalar),
+    DynamicLength(Scalar),
+    LastOwner,
+    FreeArray,
     Array(Fixed),
     Length(Fixed),
     Index(Fixed),
@@ -161,10 +168,14 @@ impl ValueType {
         match self {
             Self::Scalar(t) => t.vm_version(),
             Self::Array(_) => 7,
+            Self::Dynamic { .. } => 11,
         }
     }
     fn from_machine(ty: &bc::Type) -> Result<Self, &'static str> {
         match ty {
+            bc::Type::DynamicArray { element } => Ok(Self::Dynamic {
+                dynamic: Scalar::from_machine(element)?,
+            }),
             bc::Type::Array { element, length } => {
                 Ok(Self::Array(Fixed::from_machine(element, *length)?))
             }
@@ -251,6 +262,22 @@ impl Step {
         let loop_jump = node.and_then(|id| branches.loops.get(&id));
         let binary = |operator, ty| Op::Binary { operator, ty };
         let op = match &i.kind {
+            I::ArrayRangeCheck => Op::RangeCheck,
+            I::ArrayAllocate {
+                element,
+                element_width,
+            } => {
+                let ty = Scalar::from_machine(element)?;
+                if *element_width != ty.width() {
+                    return Err("wrong VM element width");
+                }
+                Op::Allocate(ty)
+            }
+            I::ArrayInitialize => Op::Initialize,
+            I::DynamicIndex { element } => Op::DynamicIndex(Scalar::from_machine(element)?),
+            I::DynamicArrayLength { element } => Op::DynamicLength(Scalar::from_machine(element)?),
+            I::ArrayReleaseOwner => Op::LastOwner,
+            I::ArrayFree => Op::FreeArray,
             I::ConstructArray { element, length } => {
                 Op::Array(Fixed::from_machine(element, *length)?)
             }
@@ -258,12 +285,8 @@ impl Step {
             I::ArrayLength { element, length } => {
                 Op::Length(Fixed::from_machine(element, *length)?)
             }
-            I::ArrayCheck { slot, path } if path.len() == 1 && path[0].length.is_some() => {
-                Op::CheckElement(*slot)
-            }
-            I::ArrayAssign { slot, path } if path.len() == 1 && path[0].length.is_some() => {
-                Op::SetElement(*slot)
-            }
+            I::ArrayCheck { slot, path } if path.len() == 1 => Op::CheckElement(*slot),
+            I::ArrayAssign { slot, path } if path.len() == 1 => Op::SetElement(*slot),
             I::PushInteger(n, IntegerType::I64) => {
                 Op::I64((*n).try_into().map_err(|_| "integer out of range")?)
             }
@@ -353,15 +376,31 @@ impl Step {
     ) -> Result<bc::Instruction, &'static str> {
         // The slot already carries the checked element type and length.
         let path = |slot: usize| {
-            let Some(bc::Type::Array { element, length }) = slots.get(slot).map(|s| &s.ty) else {
-                return Err("invalid VM array slot");
+            let (element, length) = match slots.get(slot).map(|s| &s.ty) {
+                Some(bc::Type::Array { element, length }) => (element, Some(*length)),
+                Some(bc::Type::DynamicArray { element }) => (element, None),
+                _ => return Err("invalid VM array slot"),
             };
             Ok(vec![bc::ArrayAccess {
                 element: (**element).clone(),
-                length: Some(*length),
+                length,
             }])
         };
         let kind = match self.op {
+            Op::RangeCheck => I::ArrayRangeCheck,
+            Op::Allocate(element) => I::ArrayAllocate {
+                element: element.machine(),
+                element_width: element.width(),
+            },
+            Op::Initialize => I::ArrayInitialize,
+            Op::DynamicIndex(element) => I::DynamicIndex {
+                element: element.machine(),
+            },
+            Op::DynamicLength(element) => I::DynamicArrayLength {
+                element: element.machine(),
+            },
+            Op::LastOwner => I::ArrayReleaseOwner,
+            Op::FreeArray => I::ArrayFree,
             Op::Array(a) => I::ConstructArray {
                 element: a.element.machine(),
                 length: a.length,
@@ -458,6 +497,13 @@ impl Body {
     fn required_version(&self) -> u16 {
         let slots = self.slots.iter().map(|s| s.ty.vm_version());
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::RangeCheck
+            | Op::Allocate(_)
+            | Op::Initialize
+            | Op::DynamicIndex(_)
+            | Op::DynamicLength(_)
+            | Op::LastOwner
+            | Op::FreeArray => 11,
             Op::Borrow(_) | Op::Concat | Op::Retain | Op::Release => 8,
             Op::Array(_)
             | Op::Index(_)
@@ -563,18 +609,17 @@ pub fn save_vm(
     };
     image.vm_format_version = image.writer_version();
     let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode VM image")?;
-    if bytes.len() > MAX_BYTES {
-        return Err("image too large");
-    }
+    super::check_size(bytes.len(), image.operation_version() >= 11)?;
     verify::program(&image)?;
     Ok(bytes)
 }
 
 /// Validate the stack and all control-flow edges before exposing any instructions.
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
-    let image: VmImage =
-        serde_json::from_slice(&read_bounded(reader)?).map_err(|_| "invalid VM image")?;
-    if !matches!(image.vm_format_version, 1..=10) || image.semantics_version != 1 {
+    let bytes = read_bounded(reader)?;
+    let image: VmImage = serde_json::from_slice(&bytes).map_err(|_| "invalid VM image")?;
+    super::check_size(bytes.len(), image.operation_version() >= 11)?;
+    if !matches!(image.vm_format_version, 1..=11) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

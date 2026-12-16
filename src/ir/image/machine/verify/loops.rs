@@ -31,11 +31,25 @@ fn expression_start(
         // cursor initialization, test and update. A declaration ends the
         // preceding statement even when its origin lies inside that span.
         // Each clause still has to start with an empty operand stack.
-        if matches!(steps[start - 1].op, Op::Store(_) | Op::Retain | Op::Release)
-            && start < end
-            && steps[start..end]
-                .iter()
-                .all(|s| s.origin.as_ref().is_some_and(|(_, range)| range == span))
+        // The append count can point at the source argument inside the
+        // call. Only the validated array loop uses this shorter span.
+        let copy_test = end == start + 3
+            && start >= 4
+            && matches!(steps[end].op, Op::For(_))
+            && matches!(steps[start - 4].op, Op::Allocate(_));
+        // The last-owner branch starts the loop. Numeric arrays have
+        // no per-element cleanup, so the update immediately follows For.
+        let cleanup = matches!(steps.get(1).map(|s| &s.op), Some(Op::LastOwner))
+            && matches!(steps[start - 1].op, Op::JumpIfFalse(_) | Op::For(_));
+        if start < end
+            && (copy_test
+                || cleanup
+                || matches!(
+                    steps[start - 1].op,
+                    Op::Store(_) | Op::Retain | Op::Release | Op::Initialize
+                ) && steps[start..end]
+                    .iter()
+                    .all(|s| s.origin.as_ref().is_some_and(|(_, range)| range == span)))
         {
             break;
         }
@@ -48,6 +62,9 @@ fn expression_start(
             | Op::Break(_)
             | Op::Continue(_)
             | Op::CheckElement(_)
+            | Op::RangeCheck
+            | Op::Initialize
+            | Op::FreeArray
             | Op::SetElement(_)
             | Op::Store(_)
             | Op::Assign(_)
