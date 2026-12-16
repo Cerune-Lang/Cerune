@@ -1,4 +1,4 @@
-# Checking short circuits and for-loop updates with Lean and K
+# Checking short circuits and loop control with Lean and K
 
 [日本語](lean-k-verification.ja.md)
 
@@ -36,6 +36,17 @@ The [second advance](../../experiments/lean/for_update_failure.ceru) adds 2 to 2
 
 K records `enteredUpdate` just before evaluating the update. Cerune's `trace-v1` gives the `if` choices and sites of returns and stops. We compare the shared events and check update order in the K claims.
 
+## Which loop does break leave?
+
+The [nested while example](../../experiments/lean/nested_loop_control.ceru) runs the outer loop twice. Each iteration resets `inner` to zero. The inner loop continues when `inner < 2` is true. When it is false, the loop adds one and breaks.
+
+```text
+Input 254    true → false → 255    true → false → overflow
+Input 255    true → false → overflow
+```
+
+Both calls stop at `current + 1`. The decisions show that the second addition failed for 254 and the first failed for 255. Changing one K rule at a time to target the outer loop makes input 254 return 254 for a misplaced `continue` or 255 for a misplaced `break`.
+
 ## What the experiments establish
 
 ```text
@@ -51,7 +62,7 @@ Each .ceru → Cerune resolves names and types → HIR
 | [K rules](../../experiments/k/choose.k) | [Four claims](../../experiments/k/choose-spec.k.in) check right-operand entry count and order, branch choice, and return or stop. The [comparison script](../../experiments/k/verify.py) checks all 256 inputs against the Lean specification and detects the faulty short-circuit rule at 128 and 254. |
 | [Cerune traces](../../tests/execution_output_cli/trace.rs) | The comparison checks output, branch choices, and branch, return and stop sites from HIR, MIR, MIR via SSA, the VM and four individual SSA passes against K. Each site carries a node ID, source ID and byte range. Regression tests compare generated C, LLVM, QBE, WAT and Native (baseline and via SSA) with HIR when their tools are enabled. |
 
-The theorems cover the exported bodies of `choose` and both versions of `advance`. The caller's `print` and the compiler as a whole fall outside the proof. Execution tests check output before a stop. The [SSA proof tests](../../tests/lean_ssa.rs) cover instructions and results before and after SSA conversion.
+The theorems cover the exported bodies of `choose` and five versions of `advance`. The caller's `print` and the compiler as a whole fall outside the proof. Execution tests check output before a stop. The [SSA proof tests](../../tests/lean_ssa.rs) cover instructions and results before and after SSA conversion.
 
 Follow the [Lean instructions](../../experiments/lean/README.en.md) and the [K proofs and eight execution variants](../../experiments/k/README.en.md) to reproduce the experiments.
 
@@ -71,6 +82,7 @@ rule andThen(truth(false), _) => truth(false)
 
 1. **Verified a single call in K.** [`claim` and `kprove`](https://kframework.org/k-distribution/k-tutorial/1_basic/22_proofs/) checked the four conditions for `choose`. The false claim that 128 returns 131 yielded a counterexample that takes `else` and returns 130.
 2. **Caught an invalid input in Lean.** The [proof notation](../../experiments/lean/README.en.md) `ceru8%` lets us apply the existing theorems for [increment](../../experiments/lean/increment.ceru) to check the result at 254 and the overflow site at 255. At 256 the [elaborator](../../experiments/lean/U8Literals.lean) points to the offending digits. Only handwritten proofs use this notation.
-3. **Verified for-loop updates.** [Six claims](../../experiments/k/for-spec.k.in) check the order of updates and distinguish overflow in the body, update or return. A candidate for the next experiment is [nested loops](../../experiments/lean/nested_loop_control.ceru). Check whether the test catches an inner `break` incorrectly ending the outer loop.
+3. **Verified for-loop updates.** [Six claims](../../experiments/k/for-spec.k.in) check the order of updates and distinguish overflow in the body, update or return.
+4. **Verified while loops.** [Nine claims](../../experiments/k/while-spec.k.in) check four repeated additions, early loop exit and the decisions and outcomes of nested loops.
 
 The [compiler research plan](compiler-roadmap.en.md) uses these experiments to evaluate two potential commands. `emit-lean` would export Lean definitions. `emit-k` would export a K term and identify the rule version it requires. Both commands are proposals. Retain source and IR identifiers, origin maps, tool versions, verification conditions, outcomes and counterexamples for reproduction.

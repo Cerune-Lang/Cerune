@@ -31,7 +31,10 @@ class Fixture:
 BRANCH = Fixture("branch", "choose", "Branch", "branchExpected", 254, (1, 127, 129, 130, 255))
 CONTROL = Fixture("for_control", "advance", "For", "forExpected", 251, (5, 6, 254, 255))
 FAILURE = Fixture("for_update_failure", "advance", "ForFailure", "forFailureExpected", 0, ())
-FIXTURES = (BRANCH, CONTROL, FAILURE)
+LOOP = Fixture("loop", "advance", "Loop", "loopExpected", 252, (4, 5, 254, 255))
+WHILE = Fixture("loop_control", "advance", "LoopControl", "controlExpected", 250, (6, 7, 254, 255))
+NESTED = Fixture("nested_loop_control", "advance", "NestedControl", "nestedExpected", 254, (2, 3, 254, 255))
+FIXTURES = (BRANCH, CONTROL, FAILURE, LOOP, WHILE, NESTED)
 
 
 def execute(args, cwd=ROOT, expected=0):
@@ -232,12 +235,33 @@ def loop_specification(programs, hir):
     )
 
 
+def while_specification(programs, hir):
+    loop, control, nested = LOOP.source(), WHILE.source(), NESTED.source()
+    a, b, c = hir[LOOP], hir[WHILE], hir[NESTED]
+    spec = MODEL.with_name("while-spec.k.in").read_text(encoding="utf8")
+    assert spec.count("claim <k>") == 9
+    return Template(spec).substitute(
+        loop=programs[LOOP], control=programs[WHILE], nested=programs[NESTED],
+        loopReturn=checked_site(loop, a[0][-1], "return", b"return current;"),
+        loopAdd=checked_site(loop, a[252][-1], "stop", b"current + 1"),
+        first=checked_site(control, b[0][0], "branch", b"index < 2"),
+        last=checked_site(control, b[0][2], "branch", b"3 < index"),
+        returned=checked_site(control, b[0][-1], "return", b"return current + index;"),
+        sum=checked_site(control, b[250][-1], "stop", b"current + index"),
+        body=checked_site(control, b[254][-1], "stop", b"current + 1"),
+        test=checked_site(nested, c[0][0], "branch", b"inner < 2"),
+        nestedReturn=checked_site(nested, c[0][-1], "return", b"return current;"),
+        nestedAdd=checked_site(nested, c[254][-1], "stop", b"current + 1"),
+    )
+
+
 def prove(directory, build, rules, programs, hir):
     directory.mkdir()
     build.mkdir()
     (directory / "choose.k").write_text(rules, encoding="utf8")
     (directory / "choose-spec.k").write_text(specification(programs[BRANCH], hir[BRANCH]), encoding="utf8")
     (directory / "for-spec.k").write_text(loop_specification(programs, hir), encoding="utf8")
+    (directory / "while-spec.k").write_text(while_specification(programs, hir), encoding="utf8")
     (build / "choose.k").write_text(rules, encoding="utf8")
     execute(["kompile", "choose.k", "--backend", "haskell", "--main-module", "CHOOSE-CALL",
              "--syntax-module", "CHOOSE-SYNTAX"], cwd=build)
@@ -253,6 +277,7 @@ def prove(directory, build, rules, programs, hir):
     for file, module, log in [
         ("choose-spec.k", "CHOOSE-SPEC", "kprove.txt"),
         ("for-spec.k", "FOR-SPEC", "for-kprove.txt"),
+        ("while-spec.k", "WHILE-SPEC", "while-kprove.txt"),
     ]:
         proof = check(file, module, log)
         if proof.returncode or proof.stdout.strip() != "#Top":
@@ -279,8 +304,10 @@ def check_outcomes(case, events, lean, hir):
             # At 254/255, overflow interrupts the second/first increment of current.
             count = 3 if i < 254 else 256 - i
             expected = [(j, "update") for j in (1, 4, 7)[:count]]
-        else:
+        elif case == FAILURE:
             expected = [(1, "update")] if i < 255 else []
+        else:
+            expected = []  # A while loop goes straight back to its condition.
         assert markers == expected, (case.name, i, markers, expected)
         shared = [item for item in row if item[0] not in ("right", "update")]
         visible = [[kind, value, list(site)] for kind, value, site in shared]
@@ -319,6 +346,22 @@ def check_mutations(directory, build, rules, programs):
             assert result[254].count(("update",)) == 0 and result[254][-1][:2] == ("return", 254)
             checked_site(case.source(), result[255][-1], "stop", b"current + 1")
     print("Extra update after break and missing update on continue both change outcomes.", flush=True)
+
+    # The inner loop is the final statement in the outer body. Make each transfer
+    # consume both pending loop markers to simulate targeting the outer loop.
+    output = directory / NESTED.name
+    for op, expected, taken in [("skipRest", 0, [True, True]), ("leaveLoop", 1, [True, False])]:
+        before = f"rule {op} ~> afterBody("
+        assert rules.count(before) == 1
+        wrong = rules.replace(before, f"rule {op} ~> afterBody(_, _, _) ~> afterBody(")
+        variant = build.with_name(f"outer-{op}")
+        compile_model(variant, wrong)
+        result = run_model(variant, output / "program.term", output / f"outer-{op}.json")
+        assert [e[:2] for e in result[0]] == [
+            ("branch", taken[0]), ("branch", taken[1]), ("return", expected)
+        ]
+        assert result[254][-1][:2] == ("return", 254 + expected)
+    print("Targeting the outer loop changes input 0 from 2 to 0 or 1 and masks overflow at 254.", flush=True)
 
     before = "andThen(truth(false), _) => truth(false)"
     assert rules.count(before) == 1
@@ -359,7 +402,7 @@ def check(directory, proofs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prove", action="store_true", help="Prove the ten single-call claims with kprove")
+    parser.add_argument("--prove", action="store_true", help="Prove the single-call claims with kprove")
     parser.add_argument("--wsl", metavar="DISTRO", help="Run K in this WSL distribution from Windows")
     args = parser.parse_args()
     if not __debug__:

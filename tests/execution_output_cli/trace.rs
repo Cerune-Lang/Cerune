@@ -151,7 +151,6 @@ fn executors_match_hir_events_output_and_stops() {
     let overflow = choose("branch-254.ceru", "print(choose(254));");
     let overflow_max = choose("branch-255.ceru", "print(choose(255));");
     // Keep the function text intact so trace sites match the Lean and K fixtures.
-    let control = fs::read_to_string("experiments/lean/for_control.ceru").unwrap();
     let failure = fs::read_to_string("experiments/lean/for_update_failure.ceru").unwrap();
     let (failure, tail) = failure.split_once("print(advance(1));").unwrap();
     assert!(tail.trim().is_empty());
@@ -161,16 +160,28 @@ fn executors_match_hir_events_output_and_stops() {
         fs::write(&path, program).unwrap();
         loops.push((path, success));
     };
-    let calls = (0..=250)
-        .map(|i| format!("print(advance({i}));\n"))
-        .collect::<String>();
-    add_loop("for-values", format!("{control}\n{calls}"), true);
-    for i in 251..=255 {
+    for (name, fixture, first_failure) in [
+        ("for", "for_control", 251),
+        ("while", "loop", 252),
+        ("while-control", "loop_control", 250),
+        ("while-nested", "nested_loop_control", 254),
+    ] {
+        let source = fs::read_to_string(format!("experiments/lean/{fixture}.ceru")).unwrap();
+        let calls = (0..first_failure)
+            .map(|i| format!("print(advance({i}));\n"))
+            .collect::<String>();
         add_loop(
-            &format!("for-{i}"),
-            format!("{control}\nprint(advance({i}));"),
-            false,
+            &format!("{name}-values"),
+            format!("{source}\n{calls}"),
+            true,
         );
+        for i in first_failure..=255 {
+            add_loop(
+                &format!("{name}-{i}"),
+                format!("{source}\nprint(advance({i}));"),
+                false,
+            );
+        }
     }
     for i in [0, 254, 255] {
         add_loop(

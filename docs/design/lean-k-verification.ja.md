@@ -1,4 +1,4 @@
-# Lean と K で短絡評価と for の更新を確かめる
+# Lean と K で短絡評価とループの進み方を確かめる
 
 [English](lean-k-verification.en.md)
 
@@ -36,6 +36,17 @@ fn choose(value: u8) -> u8 {
 
 K は更新式に入った時点で `enteredUpdate` を記録します。Cerune の `trace-v1` で読み取れるのは `if` の選択と復帰・停止の位置です。両方から読める項目を照合し、更新への進入順は K の証明条件で検査します。
 
+## 内側の break でどこまで抜けるか
+
+[入れ子の while](../../experiments/lean/nested_loop_control.ceru) は、外側を 2 回繰り返します。各回で `inner` を 0 に戻し、内側の条件 `inner < 2` が真なら `continue`、偽なら 1 を足して `break` します。
+
+```text
+入力 254    真 → 偽 → 255    真 → 偽 → 桁あふれ
+入力 255    真 → 偽 → 桁あふれ
+```
+
+停止した式はどちらも `current + 1` です。条件の記録をたどると、254 では 2 回目、255 では 1 回目の加算で止まったと分かります。K の規則を一か所ずつ変えて、内側の操作で外側に飛ばすと、254 は `continue` の誤りで 254、`break` の誤りで 255 を返します。
+
 ## 何を確かめたか
 
 ```text
@@ -51,7 +62,7 @@ K は更新式に入った時点で `enteredUpdate` を記録します。Cerune 
 | [K の実行規則](../../experiments/k/choose.k) | [4 つの条件](../../experiments/k/choose-spec.k.in)で、右辺に進む回数と順序、分岐、復帰または停止を検査します。[照合プログラム](../../experiments/k/verify.py)は全 256 入力を実行して Lean の仕様と比べ、短絡を壊した規則で 128 と 254 の誤りも検出します。 |
 | [Cerune の実行記録](../../tests/execution_output_cli/trace.rs) | HIR・MIR・SSA 経由の MIR・VM と 4 種類の SSA 最適化の出力と、分岐の選択、分岐・復帰・停止の位置を K と照合します。位置にはノード番号、ソース番号、バイト範囲を使います。生成 C・LLVM・QBE・WAT・Native（通常と SSA 経由）は、各ツールを有効にした回帰試験で HIR と照合します。 |
 
-証明の対象は `choose` と 2 つの `advance` の関数本体です。呼出し側の `print` やコンパイラ全体の正しさは対象外です。停止前の出力は実行試験で確認します。SSA 変換前後の命令と結果を調べるには [SSA の証明テスト](../../tests/lean_ssa.rs)を参照してください。
+証明の対象は `choose` と 5 つの `advance` の関数本体です。呼出し側の `print` やコンパイラ全体の正しさは対象外です。停止前の出力は実行試験で確認します。SSA 変換前後の命令と結果を調べるには [SSA の証明テスト](../../tests/lean_ssa.rs)を参照してください。
 
 再現手順は [Lean](../../experiments/lean/README.md) と [K の証明と 8 通りの実行](../../experiments/k/README.md)にあります。
 
@@ -71,6 +82,7 @@ rule andThen(truth(false), _) => truth(false)
 
 1. **K で 1 回の呼出しを検証済み。** [`claim` と `kprove`](https://kframework.org/k-distribution/k-tutorial/1_basic/22_proofs/) で `choose` の 4 条件を検査しました。128 が 131 を返すと仮定した場合は、`else` を通って 130 を返す反例を確認しました。
 2. **Lean で入力の書き間違いを検出。** [証明用の記法](../../experiments/lean/README.md) `ceru8%` で [increment](../../experiments/lean/increment.ceru) に 254 と 255 を渡し、通常の Lean と同じ定理を使って戻り値と桁あふれの位置を確認しました。256 では [式の検査](../../experiments/lean/U8Literals.lean)が誤った数字を指摘します。記法を使うのは手書きの証明だけです。
-3. **for の更新を検証済み。** [6 つの条件](../../experiments/k/for-spec.k.in)で、更新に進む順序と、本文・更新式・復帰時のどの加算で止まるかを確認しました。次の候補は [入れ子のループ](../../experiments/lean/nested_loop_control.ceru)です。内側の `break` が外側の反復を終わらせてしまう誤りを検出できるか試します。
+3. **for の更新を検証済み。** [6 つの条件](../../experiments/k/for-spec.k.in)で、更新に進む順序と、本文・更新式・復帰時のどの加算で止まるかを確認しました。
+4. **while の反復を検証済み。** [9 つの条件](../../experiments/k/while-spec.k.in)で、4 回の加算、途中で抜けるループ、入れ子のループの分岐と結果を確認しました。
 
 [コンパイラの研究計画](compiler-roadmap.ja.md)では、公開コマンドの採否を実験結果から判断します。`emit-lean` は Lean の定義、`emit-k` は K の項と適用する規則の版を書き出す案です。どちらも未実装です。再現用にソースと IR の識別情報、位置の対応表、ツールの版、検証条件、結果と反例を残します。

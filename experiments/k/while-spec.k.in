@@ -1,0 +1,67 @@
+requires "choose.k"
+
+module WHILE-SPEC
+  imports CHOOSE-CALL
+
+  // All four additions use the same site. The first overflow ends the call.
+  claim <k> $loop => endCall </k>
+        <input> X:Int </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(returned(X, X +Int 4, $loopReturn)) </events>
+    requires (0 <=Int X) andBool (X <=Int 251)
+
+  claim <k> $loop => endCall </k>
+        <input> X:Int </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(integerOverflow(X, $loopAdd)) </events>
+    requires (252 <=Int X) andBool (X <=Int 255)
+
+  // Continue at 1, add at 2 and 3, then break at 4.
+  claim <k> $control => endCall </k>
+        <input> X:Int </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(X, true, $first))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, false, $last))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, false, $last))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, true, $last))
+                          ListItem(returned(X, X +Int 6, $returned)) </events>
+    requires (0 <=Int X) andBool (X <=Int 249)
+
+  claim <k> $control => endCall </k>
+        <input> X:Int </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(X, true, $first))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, false, $last))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, false, $last))
+                          ListItem(decided(X, false, $first)) ListItem(decided(X, true, $last))
+                          ListItem(integerOverflow(X, $sum)) </events>
+    requires (250 <=Int X) andBool (X <=Int 253)
+
+  claim <k> $control => endCall </k>
+        <input> 254 </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(254, true, $first))
+                          ListItem(decided(254, false, $first)) ListItem(decided(254, false, $last))
+                          ListItem(decided(254, false, $first)) ListItem(decided(254, false, $last))
+                          ListItem(integerOverflow(254, $body)) </events>
+
+  claim <k> $control => endCall </k>
+        <input> 255 </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(255, true, $first))
+                          ListItem(decided(255, false, $first)) ListItem(decided(255, false, $last))
+                          ListItem(integerOverflow(255, $body)) </events>
+
+  // Each outer iteration resets inner, continues once, adds once and breaks.
+  claim <k> $nested => endCall </k>
+        <input> X:Int </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(X, true, $test)) ListItem(decided(X, false, $test))
+                          ListItem(decided(X, true, $test)) ListItem(decided(X, false, $test))
+                          ListItem(returned(X, X +Int 2, $nestedReturn)) </events>
+    requires (0 <=Int X) andBool (X <=Int 253)
+
+  claim <k> $nested => endCall </k>
+        <input> 254 </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(254, true, $test)) ListItem(decided(254, false, $test))
+                          ListItem(decided(254, true, $test)) ListItem(decided(254, false, $test))
+                          ListItem(integerOverflow(254, $nestedAdd)) </events>
+
+  claim <k> $nested => endCall </k>
+        <input> 255 </input> <locals> .Map => ?_:Map </locals>
+        <events> .List => ListItem(decided(255, true, $test)) ListItem(decided(255, false, $test))
+                          ListItem(integerOverflow(255, $nestedAdd)) </events>
+endmodule

@@ -1,4 +1,4 @@
-# K で短絡評価と for の更新を確かめる
+# K で短絡評価とループの進み方を確かめる
 
 [English](README.en.md) · [Lean・K と実行器の比較](../../docs/design/lean-k-verification.ja.md)
 
@@ -35,18 +35,32 @@ index 3    break ───────→ return current + index
 | 更新失敗 | 0〜254 | 1 | 更新式の `index + 2` |
 | 更新失敗 | 255 | 0 | 本文の `current + 1` |
 
+## while はどの条件に戻るか
+
+[9 つの証明条件](while-spec.k.in)で、次の 3 例を調べます。表の最後の二行では同じ加算式で止まります。条件の判定順から、どの反復で止まったかを読み取れます。
+
+| 例 | 入力 | 結果 |
+| --- | --- | --- |
+| [4 回の加算](../lean/loop.ceru) | 0〜251 ／ 252〜255 | 入力 + 4 ／ 加算の途中で桁あふれ |
+| [途中で抜ける例](../lean/loop_control.ceru) | 0〜249 ／ 250〜253 ／ 254・255 | 入力 + 6 ／ 復帰式で停止 ／ 本文で停止 |
+| [入れ子](../lean/nested_loop_control.ceru) | 0〜253 | 内側で 1 回ずつ加算し、入力 + 2 |
+| 入れ子 | 254 | `inner < 2` は真・偽・真・偽。2 回目の加算で停止 |
+| 入れ子 | 255 | `inner < 2` は真・偽。1 回目の加算で停止 |
+
+内側の `continue` を外側に向けると、入力 0 の結果は 2 から 0 に変わります。`break` の行き先だけを変えると 1 になります。どちらの誤りでも入力 254 の桁あふれが消えます。[4 回の加算](../lean/LoopProperties.lean)・[途中で抜ける例](../lean/LoopControlProperties.lean)・[入れ子](../lean/NestedControlProperties.lean)の期待値は Lean で定義しています。
+
 ## 証明と実行記録の読み方
 
-[変換器](main.rs)が各関数の HIR を K の項に写します。[CHOOSE-CALL](choose.k) は束縛番号ごとに値を保持し、本文の後に `afterBody` を置きます。`continue` はそこまでの残りの文を捨てて更新に進み、`break` は更新も飛ばします。`endCall` で 1 回分の記録が揃うと、実行用の `CHOOSE` が局所変数を空にして次の入力に進みます。
+[変換器](main.rs)が各関数の HIR を K の項に写します。[CHOOSE-CALL](choose.k) は束縛番号ごとに値を保持し、本文の後に `afterBody` を置きます。`continue` は最も近い `afterBody` までの文を飛ばします。`for` は更新式を実行し、`while` はすぐ条件に戻ります。`break` はその印まで取り除き、ループの次の文に進みます。`endCall` で 1 回分の記録が揃うと、実行用の `CHOOSE` が局所変数を空にして次の入力に進みます。
 
-`kprove` は各関数の 1 回の呼出しを検査します。成功条件は終了コード 0 と `#Top` です。位置は HIR 実行器から取得し、ノード番号、ソース番号、バイト範囲と原文を確認します。証明器の時間制限は各 300 秒です。証明の対象は表の 3 例と今回の評価規則です。
+`kprove` は各関数の 1 回の呼出しを検査します。成功条件は終了コード 0 と `#Top` です。位置は HIR 実行器から取得し、ノード番号、ソース番号、バイト範囲と原文を確認します。証明器の時間制限は各 300 秒です。証明の対象は表の 6 例と今回の評価規則です。
 
-[照合プログラム](verify.py)は 3 例それぞれの全 256 入力で、`krun` の結果を Lean の仕様（[短絡](../lean/BranchProperties.lean)・[通常の for](../lean/ForProperties.lean)・[更新失敗](../lean/ForFailureProperties.lean)）と比較します。K が記録した右辺と更新式への進入順を確認し、`if` の選択、復帰、停止の位置を Cerune の `trace-v1` と照合します。
+[照合プログラム](verify.py)は 6 例それぞれの全 256 入力で、`krun` の結果を Lean の仕様（[短絡](../lean/BranchProperties.lean)・[通常の for](../lean/ForProperties.lean)・[更新失敗](../lean/ForFailureProperties.lean)）と比較します。K が記録した右辺と更新式への進入順を確認し、`if` の選択、復帰、停止の位置を Cerune の `trace-v1` と照合します。
 
 | 検査 | 入力と出力 |
 | --- | --- |
-| HIR・MIR・SSA 経由の MIR・VM、定数畳み込み・コピー除去・SCCP・ループ不変式の移動を個別に適用した計 8 通り | 3 例とも全入力で記録の有無による終了状態、出力、診断の一致を確認します。停止する入力は 1 件ずつ起動します。短絡と通常の for は元の 5 回と 4 回の出力、更新失敗は呼出し前に出力した 17 を確認します。 |
-| [生成経路の試験](../../tests/execution_output_cli/trace.rs) | 各ツールを有効にして C・LLVM・QBE・WAT・Native（通常と SSA 経由）の記録と出力を HIR と比較します。短絡と通常の for は全入力、更新失敗は 0・254・255 を実行します。 |
+| HIR・MIR・SSA 経由の MIR・VM、定数畳み込み・コピー除去・SCCP・ループ不変式の移動を個別に適用した計 8 通り | 6 例とも全入力で記録の有無による終了状態、出力、診断の一致を確認します。停止する入力は 1 件ずつ起動します。元の例の出力も照合します。更新失敗の例では呼出し前に 17 を出力します。 |
+| [生成経路の試験](../../tests/execution_output_cli/trace.rs) | 各ツールを有効にして C・LLVM・QBE・WAT・Native（通常と SSA 経由）の記録と出力を HIR と比較します。短絡・通常の for・while 3 例は全入力、更新失敗は 0・254・255 を実行します。 |
 
 誤りを見つけられるかも試します。右辺を必ず計算させると、128 は `value + 128` で止まり、254 は停止位置が変わります。通常の for で `break` を `continue` にすると 0 の戻り値は 6 になります。更新失敗の例で逆に置き換えると 254 が返ります。誤った主張「128 は 131 を返す」では、反例に入力 128、`else`、戻り値 130 が現れることを求めます。
 
@@ -64,4 +78,4 @@ Windows では Rust・Lean・Python で記録を作り、指定した WSL の Li
 python experiments/k/verify.py --prove --wsl Ubuntu-24.04
 ```
 
-`--prove` を省くと具体的な入力だけを照合します。`target/k-choose-*/` の例ごとのフォルダに HIR から写した項、K の最終状態、Lean の結果表、各経路の JSON Lines を保存します。証明時は `proof/` に規則、展開した条件、`kprove.txt`、`for-kprove.txt`、`counterexample.txt` も残ります。[Linux の実行手順](../../.github/workflows/k-choose.yml) · [初期の 4 実行器での記録](https://github.com/Cerune-Lang/Cerune/actions/runs/45371871146)
+`--prove` を省くと具体的な入力だけを照合します。`target/k-choose-*/` の例ごとのフォルダに HIR から写した項、K の最終状態、Lean の結果表、各経路の JSON Lines を保存します。証明時は `proof/` に規則、展開した条件、`kprove.txt`、`for-kprove.txt`、`while-kprove.txt`、`counterexample.txt` も残ります。[Linux の実行手順](../../.github/workflows/k-choose.yml) · [初期の 4 実行器での記録](https://github.com/Cerune-Lang/Cerune/actions/runs/45371871146)

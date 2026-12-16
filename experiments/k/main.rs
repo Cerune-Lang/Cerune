@@ -106,10 +106,18 @@ fn statement(stmt: &Statement, param: ir::BindingId) -> Result<String, String> {
             update,
             body: statements,
         } => Ok(format!(
-            "seq({}, loop({}, {}, {}))",
+            "seq({}, loop({}, doUpdate({}), {}))",
             statement(initializer, param)?,
             expression(condition, param)?,
             statement(update, param)?,
+            body(statements, param)?
+        )),
+        StatementKind::While {
+            condition,
+            body: statements,
+        } => Ok(format!(
+            "loop({}, recheck, {})",
+            expression(condition, param)?,
             body(statements, param)?
         )),
         StatementKind::Continue => Ok("skipRest".into()),
@@ -163,7 +171,12 @@ fn main() -> Result<(), String> {
         (Some("for_update_failure"), None) => {
             (include_str!("../lean/for_update_failure.ceru"), "advance")
         }
-        _ => return Err("expected branch, for_control or for_update_failure".into()),
+        (Some("loop"), None) => (include_str!("../lean/loop.ceru"), "advance"),
+        (Some("loop_control"), None) => (include_str!("../lean/loop_control.ceru"), "advance"),
+        (Some("nested_loop_control"), None) => {
+            (include_str!("../lean/nested_loop_control.ceru"), "advance")
+        }
+        _ => return Err("expected branch, for_control, for_update_failure, loop, loop_control or nested_loop_control".into()),
     };
     println!("{}", export(source, name)?);
     Ok(())
@@ -179,6 +192,7 @@ mod tests {
         let term = export(source, "advance").unwrap();
         let changed = export(&source.replace("index + 1", "index + 2"), "advance").unwrap();
         // A one-digit edit preserves every source offset. Only the update operand changes.
+        assert_eq!(term.matches("doUpdate(").count(), 1);
         assert!(term.contains("local(2), num(1))"));
         assert_eq!(
             changed,
@@ -186,6 +200,19 @@ mod tests {
         );
         assert!(term.contains("skipRest"));
         assert!(term.contains("leaveLoop"));
+    }
+
+    #[test]
+    fn nested_while_rechecks_each_condition_without_a_for_update() {
+        let source = include_str!("../lean/nested_loop_control.ceru");
+        let term = export(source, "advance").unwrap();
+        assert_eq!(term.matches("recheck").count(), 2);
+        assert!(!term.contains("doUpdate("));
+        assert_eq!(term.matches("skipRest").count(), 1);
+        assert_eq!(term.matches("leaveLoop").count(), 1);
+        let changed = export(&source.replace("inner < 3", "inner < 4"), "advance").unwrap();
+        assert_eq!(changed, term.replace("num(3)", "num(4)"));
+        assert_ne!(term, changed);
     }
 
     #[test]

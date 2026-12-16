@@ -7,10 +7,11 @@ module CHOOSE-SYNTAX
                | add(Site, Exp, Exp) [seqstrict(2,3)]
                | lt(Exp, Exp) [seqstrict]
                | andThen(Exp, Exp) [strict(1)]
+  syntax LoopStep ::= "recheck" | doUpdate(Stmt)
   syntax Stmt ::= when(Site, Exp, Stmt, Stmt) [strict(2)]
                 | ret(Site, Exp) [strict(2)]
                 | "done" | seq(Stmt, Stmt) | store(Int, Exp) [strict(2)]
-                | loop(Exp, Stmt, Stmt) | "skipRest" | "leaveLoop"
+                | loop(Exp, LoopStep, Stmt) | "skipRest" | "leaveLoop"
 endmodule
 
 module CHOOSE-CALL
@@ -19,8 +20,8 @@ module CHOOSE-CALL
   imports MAP
   syntax KResult ::= Val
   syntax KItem ::= "again" | "endCall"
-                 | testFor(Exp, Exp, Stmt, Stmt) [strict(1)]
-                 | afterBody(Exp, Stmt, Stmt)
+                 | testLoop(Exp, Exp, LoopStep, Stmt) [strict(1)]
+                 | afterBody(Exp, LoopStep, Stmt)
   syntax Observation ::= enteredRight(Int) [symbol(enteredRight)]
                        | enteredUpdate(Int) [symbol(enteredUpdate)]
                        | decided(Int, Bool, Site) [symbol(decided)]
@@ -57,16 +58,17 @@ module CHOOSE-CALL
   rule <k> local(N) => num(V) ... </k> <locals> ... N |-> V:Int ... </locals>
 
   // Keep the original condition for the next test. Only if produces a branch in trace-v1.
-  rule loop(C, U, B) => testFor(C, C, U, B)
-  rule testFor(truth(false), _, _, _) => .K
-  rule testFor(truth(true), C, U, B) => B ~> afterBody(C, U, B)
+  rule loop(C, U, B) => testLoop(C, C, U, B)
+  rule testLoop(truth(false), _, _, _) => .K
+  rule testLoop(truth(true), C, U, B) => B ~> afterBody(C, U, B)
 
-  // Discard pending statements up to the innermost loop. Continue keeps its update.
+  // Discard pending statements up to the innermost loop. Continue resumes that loop.
   rule skipRest ~> _:Stmt => skipRest
   rule leaveLoop ~> _:Stmt => leaveLoop
   rule skipRest ~> afterBody(C, U, B) => afterBody(C, U, B)
   rule leaveLoop ~> afterBody(_, _, _) => .K
-  rule <k> afterBody(C, U, B) => U ~> loop(C, U, B) ... </k>
+  rule afterBody(C, recheck, B) => loop(C, recheck, B)
+  rule <k> afterBody(C, doUpdate(U), B) => U ~> loop(C, doUpdate(U), B) ... </k>
        <input> I </input> <events> L => L ListItem(enteredUpdate(I)) </events>
 endmodule
 
