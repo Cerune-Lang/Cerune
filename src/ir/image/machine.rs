@@ -1,9 +1,9 @@
 //! Stack machine images. On load, the VM consumes these instructions directly.
 use super::owners::{Helper, Owners};
 use super::{
-    BinaryOp, Fixed, Integer, Loaded, MAX_BYTES, MAX_NODES, NonZeroU32, Operator, Program, Read,
-    Scalar, SourceFile, ValueType, check_limits, functions::SourceRange, read_bounded,
-    validate_name,
+    BinaryOp, Fixed, Integer, LEGACY_NODES, Loaded, MAX_BYTES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS,
+    NonZeroU32, Operator, Program, Read, Scalar, SourceFile, ValueType, check_limits,
+    functions::SourceRange, read_bounded, validate_name,
 };
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
@@ -118,7 +118,20 @@ enum Op {
 }
 
 impl VmImage {
-    fn required_version(&self) -> u16 {
+    fn writer_version(&self) -> u16 {
+        let mut bodies = std::iter::once(&self.entry).chain(self.functions.iter().map(|f| &f.body));
+        if bodies.any(|b| {
+            b.instructions
+                .iter()
+                .any(|s| s.origin.as_ref().is_some_and(|(id, _)| *id >= LEGACY_NODES))
+        }) {
+            9
+        } else {
+            self.operation_version()
+        }
+    }
+
+    fn operation_version(&self) -> u16 {
         self.functions
             .iter()
             .fold(self.entry.required_version(), |v, f| {
@@ -543,7 +556,7 @@ pub fn save_vm(
         functions,
         entry: Body::encode(vm.slots, &vm.instructions, &branches)?,
     };
-    image.vm_format_version = image.required_version();
+    image.vm_format_version = image.writer_version();
     let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode VM image")?;
     if bytes.len() > MAX_BYTES {
         return Err("image too large");
@@ -556,7 +569,7 @@ pub fn save_vm(
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let image: VmImage =
         serde_json::from_slice(&read_bounded(reader)?).map_err(|_| "invalid VM image")?;
-    if !matches!(image.vm_format_version, 1..=8) || image.semantics_version != 1 {
+    if !matches!(image.vm_format_version, 1..=9) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

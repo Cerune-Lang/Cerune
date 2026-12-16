@@ -15,7 +15,25 @@ fn cli(root: &Path, args: &[&str]) -> Output {
 #[test]
 fn cli_and_library_share_images_and_replay_without_the_source_file() {
     const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
+    // The failing expression itself has a NodeId above the old limit.
+    let late_stop = format!("{}print(1 / 0);", "print(1);".repeat(32));
+    let prior_output = "1\n".repeat(32);
     let cases = [
+        (late_stop.as_str(), false, prior_output.as_str()),
+        (
+            include_str!("../../examples/bubble_sort.ceru"),
+            true,
+            "1\n2\n3\n4\n5\n8\n",
+        ),
+        (
+            r#"mut first: string = concat("桜", "");
+            saved: = first;
+            first = concat(first, "!");
+            print(first);
+            print(saved[3]);"#,
+            false,
+            "桜!\n",
+        ),
         (
             include_str!("../../examples/greeting.ceru"),
             true,

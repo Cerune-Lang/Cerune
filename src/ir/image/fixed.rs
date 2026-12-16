@@ -20,7 +20,7 @@ pub(super) struct Fixed {
 
 fn length<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<usize, D::Error> {
     let n = usize::deserialize(reader)?;
-    if !(1..=MAX_NODES).contains(&n) {
+    if !(1..=MAX_ARRAY_LEN).contains(&n) {
         return Err(serde::de::Error::custom("invalid fixed array length"));
     }
     Ok(n)

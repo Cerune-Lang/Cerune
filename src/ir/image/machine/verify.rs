@@ -1,17 +1,21 @@
 //! Starting at instruction zero, follow every possible successor. At a join,
 //! retain only slots initialized on all incoming paths and require identical stacks.
-use super::{Body, Helper, MAX_NODES, Op, Owners, Scalar, ValueType, VmImage, validate_name};
+use super::{
+    Body, Helper, LEGACY_NODES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS, Op, Owners, Scalar, ValueType,
+    VmImage, validate_name,
+};
 use std::collections::{HashSet, VecDeque};
 mod logical;
 mod loops;
 mod strings;
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
-    if image.vm_format_version < image.required_version() {
+    let required = image.operation_version();
+    if image.vm_format_version < required {
         return Err("operation requires a newer VM format");
     }
     let mut names = HashSet::new();
-    if image.functions.len() > MAX_NODES {
+    if image.functions.len() > MAX_FUNCTIONS {
         return Err("too many functions");
     }
     for f in &image.functions {
@@ -39,18 +43,19 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
             return Err("invalid main entry");
         }
     }
+    let owned = image.vm_format_version == 8 || required >= 8;
     let mut nodes = HashSet::new();
     for (id, f) in image.functions.iter().enumerate() {
-        if image.vm_format_version >= 8 {
+        if owned {
             let types = f.body.slots[..f.parameter_count]
                 .iter()
                 .map(|s| s.ty)
                 .collect::<Vec<_>>();
             Helper::check(id, &f.name, f.helper, f.result, &types)?;
         }
-        body(&f.body, Some(id), image, main, &mut nodes)?;
+        body(&f.body, Some(id), image, owned, main, &mut nodes)?;
     }
-    body(&image.entry, None, image, main, &mut nodes)
+    body(&image.entry, None, image, owned, main, &mut nodes)
 }
 
 #[derive(Clone, Default)]
@@ -105,6 +110,7 @@ fn body(
     b: &Body,
     function_id: Option<usize>,
     image: &VmImage,
+    owned: bool,
     main: Option<usize>,
     nodes: &mut HashSet<usize>,
 ) -> Result<(), &'static str> {
@@ -112,7 +118,12 @@ fn body(
     let procedure = function_id.map(|id| &functions[id]);
     let helper = function_id.filter(|id| functions[*id].helper.is_some());
     let steps = &b.instructions;
-    if b.slots.len() > MAX_NODES || steps.is_empty() || steps.len() > 2 * MAX_NODES + 2 {
+    let limit = if image.vm_format_version >= 9 {
+        MAX_NODES
+    } else {
+        LEGACY_NODES
+    };
+    if b.slots.len() > MAX_SLOTS || steps.is_empty() || steps.len() > 2 * limit + 2 {
         return Err("invalid VM body size");
     }
     for s in &b.slots {
@@ -123,7 +134,7 @@ fn body(
     let params = procedure.map_or(0, |f| f.parameter_count);
     let mut stores = HashSet::new();
     let mut branches = std::collections::HashMap::new();
-    let interior = strings::index_interiors(b, image.vm_format_version >= 8)?;
+    let interior = strings::index_interiors(b, owned)?;
     for (pc, i) in steps.iter().enumerate() {
         match i.op {
             Op::Jump(to) | Op::JumpIfFalse(to) | Op::For(to) | Op::Break(to) | Op::Continue(to)
@@ -150,7 +161,7 @@ fn body(
         }
         match &i.origin {
             Some((id, _)) => {
-                if *id >= MAX_NODES || matches!(i.op, Op::Halt) {
+                if *id >= limit || matches!(i.op, Op::Halt) {
                     return Err("invalid VM origin");
                 }
                 // A structured branch can emit both jumps for one source statement.
@@ -205,7 +216,7 @@ fn body(
     let mut states = vec![None; steps.len()];
     let mut queue = VecDeque::new();
     let initial = State {
-        strings: if image.vm_format_version >= 8 {
+        strings: if owned {
             Some(strings::initial(b, procedure)?)
         } else {
             None

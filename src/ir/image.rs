@@ -30,7 +30,13 @@ use std::{
 
 /// Maximum byte size for a single serialized image.
 pub const MAX_BYTES: usize = 16 * 1024;
-const MAX_NODES: usize = 64;
+// Lowering may leave gaps in the original IDs. Never renumber them:
+// a replay must point to the same node as execution from source.
+const LEGACY_NODES: usize = 64;
+const MAX_NODES: usize = 128;
+const MAX_SLOTS: usize = u64::BITS as usize;
+const MAX_FUNCTIONS: usize = 64;
+const MAX_ARRAY_LEN: usize = 64;
 const I64: Type = Type::Integer(IntegerType::I64);
 
 #[derive(Serialize, Deserialize)]
@@ -217,6 +223,21 @@ impl Integer {
 
 // Keep the oldest compatible writer, including when only a signature uses a new type.
 fn ir_version(program: &Program) -> u16 {
+    let mut large_expr = false;
+    let mut large_stmt = false;
+    super::visit_program(
+        program,
+        &mut |e| large_expr |= e.id.0 >= LEGACY_NODES,
+        &mut |s| large_stmt |= s.id.0 >= LEGACY_NODES,
+    );
+    if large_expr || large_stmt {
+        14
+    } else {
+        operation_version(program)
+    }
+}
+
+fn operation_version(program: &Program) -> u16 {
     let mut version = 6;
     let mut statement_version = 6;
     let for_type = |ty: &Type| ValueType::from_ir(ty).map_or(6, ValueType::ir_version);
@@ -658,6 +679,7 @@ struct Decoder<'a> {
     format_version: u16,
     source: &'a SourceFile,
     ids: HashSet<NodeId>,
+    split_index: bool,
     signatures: &'a [Signature],
     in_function: bool,
     in_loop: bool,
@@ -668,8 +690,16 @@ struct Decoder<'a> {
 impl Decoder<'_> {
     fn check<T>(&mut self, node: &Node<T>) -> Result<(NodeId, Span), &'static str> {
         let id = NodeId(node.id as usize);
-        if id.0 >= MAX_NODES || !self.ids.insert(id) {
-            return Err("invalid or duplicate NodeId");
+        let limit = if self.format_version >= 14 {
+            MAX_NODES
+        } else {
+            LEGACY_NODES
+        };
+        if id.0 >= limit {
+            return Err("NodeId exceeds image format limit");
+        }
+        if !self.ids.insert(id) {
+            return Err("duplicate NodeId");
         }
         Ok((
             id,
@@ -704,7 +734,7 @@ impl Decoder<'_> {
         validate_name(&binding.name)?;
         self.require_type(binding.ty)?;
         let id = BindingId(binding.id as usize);
-        if id.0 >= MAX_NODES {
+        if id.0 >= MAX_SLOTS {
             return Err("binding id exceeds experiment limit");
         }
         if !self.binding_ids.insert(id) {
@@ -789,7 +819,7 @@ impl Decoder<'_> {
                 return Err("fixed array requires format 12");
             }
             Value::Array { element, values } => {
-                if !(1..=MAX_NODES).contains(&values.len()) {
+                if !(1..=MAX_ARRAY_LEN).contains(&values.len()) {
                     return Err("invalid array literal length");
                 }
                 let ty = Type::Array {
@@ -879,6 +909,7 @@ impl Decoder<'_> {
                 return Err("string temporary requires format 13");
             }
             Value::Lookup(pair) => {
+                self.split_index = true;
                 let [text, index] = *pair;
                 (
                     I64,
@@ -889,6 +920,7 @@ impl Decoder<'_> {
                 )
             }
             Value::CheckedByte(value) => {
+                self.split_index = true;
                 if !matches!(value.op, Value::Read(_)) {
                     return Err("expected byte temporary");
                 }
@@ -1304,7 +1336,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=13) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=14) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(
@@ -1334,6 +1366,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         format_version: image.format_version,
         source: sources.get(source).ok_or("missing image source")?,
         ids: HashSet::new(),
+        split_index: false,
         bindings: HashMap::new(),
     };
     let function_definitions = signatures
@@ -1357,10 +1390,13 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         function_definitions,
         statements,
     };
-    if image.format_version >= 13 {
+    // A larger node number alone does not create a dynamic string.
+    // Also check split indexes when the image omits all ownership markers.
+    if image.format_version == 13 || decoder.split_index || operation_version(&program) >= 13 {
+        if image.format_version < 13 {
+            return Err("string ownership requires format 13");
+        }
         owners::verify(&program)?;
-    } else if ir_version(&program) >= 13 {
-        return Err("string ownership requires format 13");
     }
     Ok((program, sources, image.call_depth_limit))
 }
