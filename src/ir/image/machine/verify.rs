@@ -2,6 +2,7 @@
 //! retain only slots initialized on all incoming paths and require identical stacks.
 use super::{Body, MAX_NODES, Op, Procedure, Scalar, VmImage, validate_name};
 use std::collections::{HashSet, VecDeque};
+mod logical;
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     if image.vm_format_version < image.required_version() {
@@ -46,12 +47,13 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
 #[derive(Clone, Default)]
 struct State {
     stack: Vec<Scalar>,
+    floor: usize,
     initialized: u64,
 }
 
 impl State {
     fn pop(&mut self, expected: Scalar) -> Result<(), &'static str> {
-        if self.stack.pop() != Some(expected) {
+        if self.stack.len() <= self.floor || self.stack.pop() != Some(expected) {
             return Err("VM operand type mismatch");
         }
         Ok(())
@@ -94,6 +96,7 @@ fn body(
     for s in &b.slots {
         validate_name(&s.name)?;
     }
+    let logical = logical::inspect(steps)?;
     let params = procedure.map_or(0, |f| f.parameter_count);
     let mut stores = HashSet::new();
     let mut branches = std::collections::HashMap::new();
@@ -113,6 +116,15 @@ fn body(
                 return Err("missing string lookup");
             }
             Op::Jump(to) | Op::JumpIfFalse(to)
+                if !logical[pc].helper
+                    && (logical.get(to).is_some_and(|s| s.parent.is_some())
+                        || steps
+                            .get(to)
+                            .is_some_and(|s| matches!(s.op, Op::AndThen(_) | Op::OrElse(_)))) =>
+            {
+                return Err("jump into short circuit");
+            }
+            Op::Jump(to) | Op::JumpIfFalse(to) | Op::AndThen(to) | Op::OrElse(to)
                 if steps
                     .get(to)
                     .is_some_and(|s| matches!(s.op, Op::StringIndex)) =>
@@ -127,15 +139,17 @@ fn body(
                     return Err("invalid VM origin");
                 }
                 // A structured branch can emit both jumps for one source statement.
-                if let Op::Jump(to) = i.op {
-                    let Some((test, false_edge, is_if)) = branches.remove(id) else {
-                        return Err("unpaired VM jump");
-                    };
-                    if false_edge != pc + 1 || (is_if && to <= pc) || (!is_if && to >= test) {
-                        return Err("invalid VM branch pair");
+                if !logical[pc].helper {
+                    if let Op::Jump(to) = i.op {
+                        let Some((test, false_edge, is_if)) = branches.remove(id) else {
+                            return Err("unpaired VM jump");
+                        };
+                        if false_edge != pc + 1 || (is_if && to <= pc) || (!is_if && to >= test) {
+                            return Err("invalid VM branch pair");
+                        }
+                    } else if !nodes.insert(*id) {
+                        return Err("duplicate VM node");
                     }
-                } else if !nodes.insert(*id) {
-                    return Err("duplicate VM node");
                 }
                 if let Op::JumpIfFalse(to) = i.op {
                     if to <= pc {
@@ -156,7 +170,11 @@ fn body(
         if let Some(id) = i.if_condition
             && (!matches!(i.op, Op::JumpIfFalse(_))
                 || pc == 0
-                || steps[pc - 1].origin.as_ref().map(|o| o.0) != Some(id))
+                || steps[logical[pc].result.unwrap_or(pc - 1)]
+                    .origin
+                    .as_ref()
+                    .map(|o| o.0)
+                    != Some(id))
         {
             return Err("invalid VM condition origin");
         }
@@ -173,11 +191,23 @@ fn body(
     let mut queue = VecDeque::new();
     let initial = State {
         stack: Vec::new(),
+        floor: 0,
         initialized: ((1u128 << params) - 1) as u64,
     };
     initial.edge(0, &mut states, &mut queue)?;
     while let Some(pc) = queue.pop_front() {
         let mut state = states[pc].clone().expect("enqueued state");
+        // An RHS cannot consume operands belonging to the enclosing call or expression.
+        state.floor = match logical[pc].parent {
+            Some(test) => states[test]
+                .as_ref()
+                .ok_or("missing short circuit test")?
+                .stack
+                .len()
+                .checked_sub(1)
+                .ok_or("missing left operand")?,
+            None => 0,
+        };
         let op = &steps[pc].op;
         match *op {
             Op::String(_) => state.stack.push(Scalar::String),
@@ -275,6 +305,8 @@ fn body(
                 }
                 if let Some(ty) = f.result {
                     state.stack.push(ty);
+                } else if logical[pc].parent.is_some() {
+                    return Err("void call inside short circuit");
                 }
             }
             Op::Return(has_value) => {
@@ -300,7 +332,7 @@ fn body(
                 state.edge(to, &mut states, &mut queue)?;
                 continue;
             }
-            Op::JumpIfFalse(to) => {
+            Op::JumpIfFalse(to) | Op::AndThen(to) | Op::OrElse(to) => {
                 state.pop(Scalar::Bool)?;
                 state.edge(to, &mut states, &mut queue)?;
             }
@@ -322,6 +354,7 @@ mod tests {
         let mut states = vec![None];
         let mut incoming = State {
             stack: vec![Scalar::I64],
+            floor: 0,
             initialized: 0b011,
         };
         incoming.edge(0, &mut states, &mut queue).unwrap();

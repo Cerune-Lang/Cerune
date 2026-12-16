@@ -124,6 +124,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | --- | --- |
 | Entry | One file with top-level statements or a parameterless `fn main() -> void`. Rust callers can also load a file containing only functions. |
 | Values | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32`, `f64` and `bool`. Numbers support addition and `<`. Signed integers and floats support unary `-`. |
+| Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `print`, `==`, `!=`, `byte_len` and byte indexing. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, calls and `return`. Functions return one of the values above or `void`. |
 | Limits | 16 KiB of JSON, NodeId and BindingId from 0 to 63, call depth from 1 to 128. Each image records its file name, source and resource limits. |
@@ -182,6 +183,19 @@ saved[1]  →  look up the byte  →  convert to u8
 
 [Loader tests](../../src/ir/image/tests/strings.rs) reject jumps directly into the conversion and mismatched spans. The 16 KiB image limit includes literal bytes. Literals work with a zero dynamic string budget. Saving `concat` awaits checks on when the program retains and releases an allocation. Direct Rust calls with `HostValue` still take and return numbers and booleans.
 
+### When does a saved condition evaluate the right operand?
+
+The [choose example](../../experiments/lean/branch.ceru) tests `value < 128 && value + 128 < 255` on a `u8`. For `choose(128)` the left comparison is false. The function skips the overflowing `128 + 128` and returns 130 through `128 + 2` in the `else` arm.
+
+```sh
+cerune build vm experiments/lean/branch.ceru --include-sources -o choose.vm.json
+cerune run-image vm choose.vm.json
+```
+
+The output lines are 1, 127, 129, 130 and 255. The [test over all 256 inputs](../../src/ir/image/tests/machine.rs) checks that only 254 and 255 stop at `value + 2` in the `else` arm.
+
+IR stores both operands. VM images label the conditional jump with `and_then` or `or_else` and record its target. The [loader tests](../../src/ir/image/tests/logical.rs) cover incorrect types and source positions even on a skipped arm, as well as jumps into the middle of an expression.
+
 ### How the writer chooses an image format
 
 The [temperature and counter example](../../experiments/images/levels.ceru) advances a `u8` counter to 255, compares two `f32` readings and prints the largest `u64`.
@@ -197,7 +211,10 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | --- | --- | --- |
 | Previously supported calculations, including an `i64` sum, an `f64` addition and a Boolean branch | 6 | 1 |
 | Any other integer width, unsigned integers, `f32`, numeric negation or `<` on a numeric type other than `i64` | 7 | 2 |
-| String type or value, including programs that also use numbers | 8 | 3 |
+| String type or value | 8 | 3 |
+| Short-circuit expression | 9 | 4 |
+
+The writer uses the last matching row. To read an image containing a short-circuit expression, use a reader that supports IR format 9 or VM format 4, respectively.
 
 For example, the image stores the type name and value of `255u8`. The loader checks the range 0 through 255. The executor checks addition for overflow at that width. An IR image preserves the numeric text of an `f32` literal. A VM image stores the 32 bits after rounding.
 
@@ -254,7 +271,7 @@ Emitters depend on shared contracts; the CLI composes available routes. Do not p
 
 1. Record artifacts and open questions for each route. Evaluate the proposed Lean and K exports through [experiments](lean-k-verification.en.md).
 2. Native build is implemented. Initial Native release is also implemented separately, verifying contents, direct runtime requirements and preserved origins.
-3. Save IR formats 6–8 and VM formats 1–3 and compare output, stops and call records across the CLI and Rust API.
+3. Save IR formats 6–9 and VM formats 1–4 and compare output, stops and call records across the CLI and Rust API.
 4. Extend validation to multiple sources and ownership operations, then decide on compatibility and runtime packaging.
 5. Separate optional emitters at boundaries justified by actual use.
 

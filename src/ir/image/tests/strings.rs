@@ -1,42 +1,6 @@
 use super::*;
-use crate::{bytecode, vm};
-use serde_json::{Value as Json, json};
-
-fn images(code: &str) -> (Json, Json) {
-    let map = SourceMap::with_anonymous("sample.ceru", code);
-    let source = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
-    let mut program = crate::compile_source_to_ir(source).unwrap();
-    // Literal payloads are part of the saved program, even with no dynamic budget.
-    program.string_heap_limit = 0;
-    let depth = NonZeroU32::new(3).unwrap();
-    let ir = save_ir(&program, source, depth).unwrap();
-    let machine = save_vm(&program, source, depth).unwrap();
-    assert_eq!(load_ir(ir.as_slice()).unwrap().program(), &program);
-    assert_eq!(
-        bytecode::format_program(load_vm(machine.as_slice()).unwrap().program()),
-        bytecode::format_program(&bytecode::lower(&program).unwrap())
-    );
-    (
-        serde_json::from_slice(&ir).unwrap(),
-        serde_json::from_slice(&machine).unwrap(),
-    )
-}
-
-fn bad(image: &Json, edits: &[(&str, Json)]) {
-    for (pointer, edit) in edits {
-        let mut changed = image.clone();
-        *changed
-            .pointer_mut(pointer)
-            .unwrap_or_else(|| panic!("missing {pointer}")) = edit.clone();
-        let bytes = serde_json::to_vec(&changed).unwrap();
-        let rejected = if image.get("vm_format_version").is_some() {
-            load_vm(bytes.as_slice()).is_err()
-        } else {
-            load_ir(bytes.as_slice()).is_err()
-        };
-        assert!(rejected, "accepted {pointer}");
-    }
-}
+use crate::vm;
+use serde_json::json;
 
 #[test]
 fn signatures_and_intermediate_values_require_the_string_format() {
@@ -51,8 +15,8 @@ fn signatures_and_intermediate_values_require_the_string_format() {
         let (a, b) = images(code);
         assert_eq!(a["format_version"], 8);
         assert_eq!(b["vm_format_version"], 3);
-        bad(&a, &[("/format_version", json!(7))]);
-        bad(&b, &[("/vm_format_version", json!(2))]);
+        reject_edits(&a, &[("/format_version", json!(7))]);
+        reject_edits(&b, &[("/vm_format_version", json!(2))]);
     }
 }
 
@@ -84,7 +48,7 @@ fn saved_literals_outlive_source_changes_and_keep_original_bytes() {
 fn reject_mixed_operands_and_numeric_opcodes_on_text() {
     let (a, b) = images(r#"print("ab"=="ab");"#);
     let pair = &a["entry"]["top_level"][0]["op"]["print_bool"]["op"]["string_equal"];
-    bad(
+    reject_edits(
         &a,
         &[
             (
@@ -97,7 +61,7 @@ fn reject_mixed_operands_and_numeric_opcodes_on_text() {
             ),
         ],
     );
-    bad(
+    reject_edits(
         &b,
         &[
             ("/entry/instructions/1/op", json!({"i64":1})),
@@ -106,21 +70,21 @@ fn reject_mixed_operands_and_numeric_opcodes_on_text() {
     );
     let (a, b) = images(r#"print("ok");"#);
     let val = &a["entry"]["top_level"][0]["op"]["print_string"];
-    bad(
+    reject_edits(
         &a,
         &[(
             "/entry/top_level/0/op",
             json!({"print_number":{"ty":"string","value":val}}),
         )],
     );
-    bad(&b, &[("/entry/instructions/1/op", json!({"print":"u8"}))]);
+    reject_edits(&b, &[("/entry/instructions/1/op", json!({"print":"u8"}))]);
 }
 
 #[test]
 fn lookup_and_conversion_must_be_a_single_entry_pair_with_distinct_ids() {
     let (a, b) = images(r#"print("ok"[0]);"#);
     let outer = &a["entry"]["top_level"][0]["op"]["print_number"]["value"];
-    bad(
+    reject_edits(
         &a,
         &[
             (
@@ -137,7 +101,7 @@ fn lookup_and_conversion_must_be_a_single_entry_pair_with_distinct_ids() {
             ),
         ],
     );
-    bad(
+    reject_edits(
         &b,
         &[
             ("/entry/instructions/2/op", json!("byte_length")),

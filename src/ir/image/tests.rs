@@ -1,9 +1,47 @@
 use super::*;
 use crate::ir_executor;
+use serde_json::Value as Json;
 mod branches;
 mod functions;
+mod logical;
 mod machine;
 mod strings;
+
+fn images(code: &str) -> (Json, Json) {
+    let map = SourceMap::with_anonymous("sample.ceru", code);
+    let source = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
+    let mut program = crate::compile_source_to_ir(source).unwrap();
+    // Literal payloads are part of the saved program, even with no dynamic budget.
+    program.string_heap_limit = 0;
+    let depth = NonZeroU32::new(3).unwrap();
+    let ir = save_ir(&program, source, depth).unwrap();
+    let machine = save_vm(&program, source, depth).unwrap();
+    assert_eq!(load_ir(ir.as_slice()).unwrap().program(), &program);
+    assert_eq!(
+        crate::bytecode::format_program(load_vm(machine.as_slice()).unwrap().program()),
+        crate::bytecode::format_program(&crate::bytecode::lower(&program).unwrap())
+    );
+    (
+        serde_json::from_slice(&ir).unwrap(),
+        serde_json::from_slice(&machine).unwrap(),
+    )
+}
+
+fn reject_edits(image: &Json, edits: &[(&str, Json)]) {
+    for (pointer, edit) in edits {
+        let mut changed = image.clone();
+        *changed
+            .pointer_mut(pointer)
+            .unwrap_or_else(|| panic!("missing {pointer}")) = edit.clone();
+        let bytes = serde_json::to_vec(&changed).unwrap();
+        let rejected = if image.get("vm_format_version").is_some() {
+            load_vm(bytes.as_slice()).is_err()
+        } else {
+            load_ir(bytes.as_slice()).is_err()
+        };
+        assert!(rejected, "accepted {pointer}");
+    }
+}
 
 const NEXT: &str = "fn next(value: i64) -> i64 { return value + 1; }\nprint(next(41));";
 const REASSIGN: &str = "mut value: i64 = 40;\nvalue = value + 2;\nprint(value);\n";
@@ -106,7 +144,7 @@ fn malformed_images_are_rejected_before_execution() {
     let (image, _) = compiled(OVERFLOW);
     let original = serde_json::to_value(&image).unwrap();
     for (field, invalid) in [
-        ("/format_version", json!(9)),
+        ("/format_version", json!(10)),
         ("/semantics_version", json!(2)),
         ("/entry", json!({"function": 0})),
         ("/call_depth_limit", json!(0)),

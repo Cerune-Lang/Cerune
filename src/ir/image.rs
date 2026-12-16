@@ -7,7 +7,7 @@ pub use machine::{load_vm, save_vm};
 #[cfg(test)]
 mod tests;
 use super::{
-    AssignmentTarget, BinaryOp, BindingId, Expr, ExprKind, NodeId, Program, Statement,
+    AssignmentTarget, BinaryOp, BindingId, Expr, ExprKind, LogicalOp, NodeId, Program, Statement,
     StatementKind, Type,
 };
 use crate::{
@@ -208,6 +208,9 @@ fn ir_version(program: &Program) -> u16 {
         program,
         &mut |e| {
             version = version.max(for_type(&e.ty));
+            if matches!(&e.kind, ExprKind::Logical { .. }) {
+                version = version.max(9);
+            }
             if matches!(&e.kind, ExprKind::Unary { .. })
                 || matches!(&e.kind, ExprKind::Binary { op: BinaryOp::Less, left, .. } if left.ty != I64)
             {
@@ -240,6 +243,8 @@ impl Binding {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Value {
+    AndThen(Box<[Node<Value>; 2]>),
+    OrElse(Box<[Node<Value>; 2]>),
     String(String),
     ByteLength(Box<Node<Value>>),
     // Keep both the checked conversion and the signed lookup's origin.
@@ -283,6 +288,13 @@ fn node<T>(id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
 
 fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
     let op = match &expr.kind {
+        ExprKind::Logical { op, left, right } => {
+            let pair = Box::new([encode_value(left)?, encode_value(right)?]);
+            match op {
+                LogicalOp::And => Value::AndThen(pair),
+                LogicalOp::Or => Value::OrElse(pair),
+            }
+        }
         ExprKind::Call {
             function_id,
             function_name,
@@ -575,9 +587,36 @@ impl Decoder<'_> {
         ))
     }
 
+    fn logical(
+        &mut self,
+        [left, right]: [Node<Value>; 2],
+        op: LogicalOp,
+        span: Span,
+    ) -> Result<(Type, ExprKind), &'static str> {
+        if self.format_version < 9 {
+            return Err("short circuit requires format 9");
+        }
+        if span.start() > left.start as usize
+            || left.end > right.start
+            || right.end as usize > span.end()
+        {
+            return Err("invalid short circuit operand positions");
+        }
+        Ok((
+            Type::Bool,
+            ExprKind::Logical {
+                op,
+                left: Box::new(self.typed_value(left, Scalar::Bool)?),
+                right: Box::new(self.typed_value(right, Scalar::Bool)?),
+            },
+        ))
+    }
+
     fn value(&mut self, node: Node<Value>) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
+            Value::AndThen(pair) => self.logical(*pair, LogicalOp::And, span)?,
+            Value::OrElse(pair) => self.logical(*pair, LogicalOp::Or, span)?,
             Value::Call(call) => {
                 let ty = call.result.ok_or("void call used as a value")?;
                 let (function_id, function_name, arguments) = self.call(call)?;
@@ -973,7 +1012,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=8) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=9) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(
