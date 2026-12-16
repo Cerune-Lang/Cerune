@@ -43,6 +43,14 @@ pub(super) struct SourceRange {
 }
 
 impl SourceRange {
+    pub(super) fn precedes(&self, other: &Self) -> bool {
+        self.file == other.file && self.end <= other.start
+    }
+
+    pub(super) fn contains(&self, other: &Self) -> bool {
+        self.file == other.file && self.start <= other.start && other.end <= self.end
+    }
+
     pub(super) fn encode(span: Span) -> Result<Self, &'static str> {
         Ok(Self {
             file: span

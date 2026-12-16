@@ -17,6 +17,24 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
     let cases = [
         (
+            concat!(
+                include_str!("../../experiments/lean/branch.ceru"),
+                "\nprint(choose(254));"
+            ),
+            false,
+            "1\n127\n129\n130\n255\n",
+        ),
+        (
+            "fn mark(n:i64)->bool{print(n);return n<3;}
+             print(false && mark(1));
+             print(true || mark(2));
+             if (false || mark(3)) || (true && mark(2)) {print(4);}
+             mut n:i64=0;while n<1 || (n<2 && mark(n)) {n=n+1;}
+             print(n);",
+            true,
+            "false\ntrue\n3\n2\n4\n1\n2\n",
+        ),
+        (
             include_str!("../../experiments/images/label.ceru"),
             true,
             "桜\0\r\n\n6\n161\ntrue\ntrue\nfalse\n",

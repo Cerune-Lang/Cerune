@@ -26,6 +26,38 @@ fn pair(code: &str) -> (Vec<u8>, Vec<u8>, Program) {
         ir,
     )
 }
+
+#[test]
+fn saved_choose_matches_all_u8_inputs_including_the_two_overflows() {
+    let code = include_str!("../../../../experiments/lean/branch.ceru");
+    let (a, b, original) = pair(code);
+    let ir = load_ir(&a[..]).unwrap();
+    assert_eq!(ir.program(), &original);
+    let machine = load_vm(&b[..]).unwrap();
+    let mut functions = vec![machine.resolve_function("choose").unwrap()];
+    for mode in ROUTES {
+        functions.push(ir.resolve_function("choose", mode).unwrap());
+    }
+    let mut expected_stop = None;
+    for function in functions {
+        for n in u8::MIN..=u8::MAX {
+            let result = invoke_function(&function, &[HostValue::U8(n)]);
+            if let Some(value) = n.checked_add(if n < 127 { 1 } else { 2 }) {
+                let returned = result.unwrap();
+                assert!(returned.output().is_empty());
+                assert_eq!(returned.return_value(), Some(&HostValue::U8(value)));
+            } else {
+                let error = result.unwrap_err();
+                let stop = error.runtime_failure().unwrap();
+                assert!(error.output().is_empty());
+                assert_eq!(stop.code.name(), "integer-overflow");
+                assert_eq!(&code[stop.span.start()..stop.span.end()], "value + 2");
+                assert_eq!(expected_stop.get_or_insert(stop), &stop);
+            }
+        }
+    }
+}
+
 #[test]
 fn load_and_call_the_same_f64_function_on_every_host_path() {
     let (a, b, _) = pair("fn add(lhs: f64, rhs: f64) -> f64 { return lhs + rhs; }");
@@ -121,7 +153,7 @@ fn reject_invalid_control_flow_origins_types_and_slots() {
     let base = "/entry/instructions";
     // i64, store, true, jump-if-false, i64, assign, load, print, halt.
     for (field, value) in [
-        ("/vm_format_version", json!(4)),
+        ("/vm_format_version", json!(5)),
         ("/semantics_version", json!(2)),
         ("/call_depth_limit", json!(0)),
         ("/entry/slots/0/mutable", json!(false)),
