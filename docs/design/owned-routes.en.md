@@ -130,7 +130,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len` and byte indexing. |
 | Fixed arrays | One dimension with 1 to 64 numbers, booleans or string literals. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
-| Limits | 16 KiB of JSON, NodeId and BindingId from 0 to 63, call depth from 1 to 128. Each image records its file name, source and resource limits. |
+| Limits | 16 KiB of JSON, NodeId from 0 to 127, BindingId from 0 to 63, call depth from 1 to 128. Each image records its file name, source and resource limits. |
 | Future work | Imports, arrays containing concatenated strings, nested arrays, dynamic arrays, other aggregates and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Use the same files from Rust
@@ -253,8 +253,13 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Subtraction, multiplication, division, remainder, bitwise operations, shifts, `wrapping_*`, numeric comparisons other than `<`, boolean negation or comparison | 11 | 6 |
 | Fixed array type or operation | 12 | 7 |
 | `concat`, temporary borrows, string retain, release or ownership helpers | 13 | 8 |
+| An instruction or expression has a NodeId from 64 through 127 | 14 | 9 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
+
+[Bubble sort](../../examples/bubble_sort.ceru) uses IDs up to 69, so its images use IR 14 and VM 9. The [logistic map](../../examples/logistic_map.ceru) reaches 127. The writer preserves the original numbers even when lowering leaves gaps. The same ID identifies a failing expression in both source execution and replay.
+
+IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and the new formats reject 128. Binding IDs still range from 0 through 63 and a fixed array holds up to 64 elements.
 
 In the [shopping example](../../examples/shopping_total.ceru), `for (price: u64 in prices)` takes a snapshot and adds 120, 250 and 80 in order. It prints 450 for the total and 50 for the change. The generated length lookup, cursor initialization, test and update all point to the same loop header. The VM uses the instruction sequence together with that location to check that `continue` advances to the next item.
 
@@ -278,7 +283,7 @@ The [IR reader](../../src/ir/image.rs) also accepts earlier experimental formats
 | Call `fn next(value: i64) -> i64 { return value + 1; }` from `print(next(41));` | Print `42`. Keep source locations for the definition, parameter, call and returned expression. |
 | Print `7`, then evaluate `9223372036854775807 + 1` | Keep `7\n` on stdout. Match `integer-overflow` and the addition's NodeId and Span. Resolve the saved source to line 3, column 7 of `sum.ceru`. |
 
-The reader checks format and semantics versions, entry kind, typed operations, unique NodeIds, SourceId, and UTF-8 byte ranges in the embedded source. The experiment accepts at most 16 KiB and NodeIds 0 through 63. It restores and checks the string and array budgets and the call depth limit. It uses the source text to locate diagnostics. Changing only the embedded text to `10 + 1` still gives `42` when the saved IR executes `40 + 2`. [Implementation and rejection tests](../../src/ir/image/tests.rs)
+The reader checks format and semantics versions, entry kind, typed operations, unique NodeIds, SourceId, and UTF-8 byte ranges in the embedded source. The size limit is 16 KiB. The new formats accept NodeIds 0 through 127. It restores and checks the string and array budgets and the call depth limit. It uses the source text to locate diagnostics. Changing only the embedded text to `10 + 1` still gives `42` when the saved IR executes `40 + 2`. [Implementation and rejection tests](../../src/ir/image/tests.rs)
 
 The reader checks the initializer's type before registering the declaration's BindingId (0 through 63), name and type. At each read, it looks up the ID and checks the recorded name and type. For example, the reader rejects a bool variable used as the left operand of i64 addition. Tests also cover self-references, forward references and duplicate IDs.
 
@@ -318,7 +323,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–13 and VM formats 1–8 | Track origins across files and verify retention and release for dynamic arrays and their elements. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–14 and VM formats 1–9 | Track origins across files and verify retention and release for dynamic arrays and their elements. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

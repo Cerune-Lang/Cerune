@@ -121,7 +121,7 @@ pub(super) fn check_signatures(signatures: &[Signature]) -> Result<(), &'static 
     let mut names = HashSet::new();
     for (index, f) in signatures.iter().enumerate() {
         validate_name(&f.name)?;
-        if index >= MAX_NODES || f.id as usize != index {
+        if index >= MAX_FUNCTIONS || f.id as usize != index {
             return Err("invalid function id");
         }
         if !names.insert(&f.name) {
