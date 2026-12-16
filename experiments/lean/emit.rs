@@ -28,6 +28,14 @@ pub const PROPERTIES: &str = include_str!("Properties.lean");
 pub const SOURCE: &str = include_str!("increment.ceru");
 pub const TOOLCHAIN: &str = include_str!("lean-toolchain");
 
+/// Keep elaborator imports and notation local to the proof-author experiment.
+pub fn with_u8_literals(verified: &str) -> String {
+    format!(
+        "import Lean.Elab.Term\n{verified}\n{}",
+        include_str!("U8Literals.lean")
+    )
+}
+
 fn origin(expr: &Expr) -> String {
     format!(
         "⟨{}, {}, {}, {}⟩",

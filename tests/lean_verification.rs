@@ -130,6 +130,28 @@ fn lean_checks_correspondence_properties_execution_and_mutations() {
         );
     }
 
+    // The Lean file also checks the diagnostic span on the invalid literal 256.
+    let literals = directory.join("U8Literals.lean");
+    fs::write(&literals, experiment::with_u8_literals(&verified)).unwrap();
+    let output = run(&literals, false);
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let log = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !log.contains("warning:") && !log.contains("error:"),
+        "{log}"
+    );
+    for theorem in ["literal_success", "literal_overflow"] {
+        assert!(
+            log.contains(&format!(
+                "'CeruneProof.{theorem}' does not depend on any axioms"
+            )),
+            "{log}"
+        );
+    }
+
     // 生成された定義を実行し、256入力すべてをIR・MIR・VM・既知の期待値と照合します。
     let executable = directory.join("Execute.lean");
     fs::write(

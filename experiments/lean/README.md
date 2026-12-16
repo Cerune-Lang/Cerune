@@ -29,6 +29,18 @@
 | [for_update_failure.ceru](for_update_failure.ceru)・[ForFailureProperties.lean](ForFailureProperties.lean) | 更新と本文のoverflowを区別する異常停止例 |
 | [main.rs](main.rs)・[lean-toolchain](lean-toolchain) | 開発ツールと固定Lean版 |
 
+## 証明で `u8` の値を書く
+
+[U8Literals.lean](U8Literals.lean) では、`⟨254, by decide⟩ : Fin 256` を `ceru8% 254` と書けます。Lean の証明を書くときだけ使える記法です。下のコマンドで生成する `target/lean-verification/U8Literals.lean` には、`Verified.lean` と同じ関数と定理が入ります。
+
+| 入力 | 検査すること |
+| --- | --- |
+| `ceru8% 254` | `increment_exact` を使って、加算の結果が 255 になることを示す |
+| `ceru8% 255` | 255 は有効な入力。桁あふれを検出した加算の位置が `rootOrigin` に一致する |
+| `ceru8% 256` | Lean が値を作る時点で `256` の 3 桁を指摘する。`#guard_msgs` で位置と診断文を検査する |
+
+Lean 4.34.1 で `#eval (256 : Fin 256).val` を実行すると 0 になります。入力を取り違えたまま証明が通るのを防ぐため、`ceru8%` は数値を読んだ直後に 0〜255 に収まるか検査します。
+
 ## 実行
 
 リポジトリのルートから実行します。実行例の出力は`1 → 42 → 255`です。
@@ -84,6 +96,7 @@ cargo run --quiet -- run-vm experiments/lean/for_control.ceru
 cargo run --quiet -- run experiments/lean/for_update_failure.ceru
 cargo run --quiet --example lean_verification
 lean +leanprover/lean4:v4.34.1 target/lean-verification/Verified.lean
+lean +leanprover/lean4:v4.34.1 target/lean-verification/U8Literals.lean
 lean +leanprover/lean4:v4.34.1 target/lean-verification/BranchVerified.lean
 lean +leanprover/lean4:v4.34.1 target/lean-verification/LoopVerified.lean
 lean +leanprover/lean4:v4.34.1 target/lean-verification/LoopControlVerified.lean

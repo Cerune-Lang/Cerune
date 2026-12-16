@@ -14,9 +14,11 @@ fn main() {
     )
     .unwrap();
     std::fs::write(directory.join("Generated.lean"), &generated).unwrap();
+    let verified = format!("{generated}\n{}", experiment::PROPERTIES);
+    std::fs::write(directory.join("Verified.lean"), &verified).unwrap();
     std::fs::write(
-        directory.join("Verified.lean"),
-        format!("{generated}\n{}", experiment::PROPERTIES),
+        directory.join("U8Literals.lean"),
+        experiment::with_u8_literals(&verified),
     )
     .unwrap();
     std::fs::write(
@@ -113,6 +115,6 @@ fn main() {
     }
     println!("Generated BranchGenerated.lean, BranchVerified.lean, branch.ceir and branch.mir.txt");
     println!(
-        "Generated target/lean-verification/{{Generated,Verified}}.lean and increment.{{ceir,mir.txt}}"
+        "Generated target/lean-verification/{{Generated,Verified,U8Literals}}.lean and increment.{{ceir,mir.txt}}"
     );
 }
