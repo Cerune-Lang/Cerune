@@ -19,6 +19,49 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     let late_stop = format!("{}print(1 / 0);", "print(1);".repeat(32));
     let prior_output = "1\n".repeat(32);
     let cases = [
+        (
+            include_str!("../../experiments/images/labels.ceru"),
+            true,
+            "雲\n青空!\n",
+        ),
+        (
+            r#"fn label(a:[string;1])->string{return a[0];} print(label([concat("a","b")]));"#,
+            true,
+            "ab\n",
+        ),
+        (
+            r#"fn echo(x:[string;1])->[string;1]{return x;} a:=echo([concat("a","b")]);print(a[0]);"#,
+            true,
+            "ab\n",
+        ),
+        (r#"a:=[concat("a","b")];print(array_len(a));"#, true, "1\n"),
+        (
+            r#"a:=[concat("a","b")];print(2);print(a[1]);"#,
+            false,
+            "2\n",
+        ),
+        (
+            r#"mut a:=[concat("a","b")];print(7);a[1]=concat("a","b");"#,
+            false,
+            "7\n",
+        ),
+        (
+            r#"mut a:=[concat("a","b")]; a=["c"];print(a[0]);"#,
+            true,
+            "c\n",
+        ),
+        (r#"print([concat("a","b")][0]);"#, true, "ab\n"),
+        (
+            r#"a:=[concat("a","b")]; print(concat(a[0],a[0]));"#,
+            true,
+            "abab\n",
+        ),
+        (
+            r#"mut a:=[concat("a","b")]; b:=a; a[0]="z";print(b[0]);"#,
+            true,
+            "ab\n",
+        ),
+        (r#"a:=[concat("a","b")]; b:=a[0];print(b);"#, true, "ab\n"),
         (late_stop.as_str(), false, prior_output.as_str()),
         (
             include_str!("../../examples/bubble_sort.ceru"),
@@ -357,6 +400,24 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
 fn images_use_the_saved_limit_and_release_dead_temporaries() {
     let live = r#"s:=concat("a","b");print(s);print(concat(s,"!"));"#;
     for (src, bytes, ok, expected) in [
+        (
+            include_str!("../../experiments/images/labels.ceru"),
+            "13",
+            true,
+            "雲\n青空!\n",
+        ),
+        (
+            include_str!("../../experiments/images/labels.ceru"),
+            "12",
+            false,
+            "",
+        ),
+        (
+            r#"print([concat("a","b")][0]); print(concat("c","d"));"#,
+            "2",
+            true,
+            "ab\ncd\n",
+        ),
         (live, "4", false, "ab\n"),
         (live, "5", true, "ab\nab!\n"),
         (

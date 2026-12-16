@@ -1,5 +1,6 @@
 //! Walk typed IR directly. The executor never needs bytecode to load an image.
 use super::*;
+mod manager;
 use crate::ir::{
     AssignmentProjection, ExprKind as E, FunctionDefinition, ReturnType, StatementKind as S,
 };
@@ -30,11 +31,33 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
             ReturnType::Value(ty) => Some(ValueType::from_ir(ty)?),
         };
         Helper::check(f.id.0, &f.name, helper, result, &types)?;
+        if let Some(kind) = helper
+            && kind.manager()
+        {
+            manager::fixed(f, kind == Helper::Retain)?;
+            continue;
+        }
         if helper == Some(Helper::Replace) {
             let [release, ret] = f.body.as_slice() else {
                 return Err("invalid replacement body");
             };
-            if !matches!(&release.kind, S::StringManage { retain: false, value } if variable(value) == Some(f.parameters[0].id.0))
+            let old = Some(f.parameters[0].id.0);
+            let drops_old = match &release.kind {
+                S::StringManage {
+                    retain: false,
+                    value,
+                } => variable(value) == old,
+                S::Call {
+                    function_id,
+                    arguments,
+                    ..
+                } => {
+                    functions[function_id.0].lowering == Some(LoweringKind::OwnershipRelease)
+                        && matches!(arguments.as_slice(), [value] if variable(value) == old)
+                }
+                _ => false,
+            };
+            if !drops_old
                 || !matches!(&ret.kind, S::Return { value: Some(value) } if variable(value) == Some(f.parameters[1].id.0))
             {
                 return Err("invalid replacement operands");
@@ -42,7 +65,7 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
         }
         let mut state = Owners::default();
         for p in &f.parameters {
-            if p.ty == Type::String {
+            if managed(&p.ty) {
                 state.parameter(p.id.0, helper == Some(Helper::Expression));
             }
         }
@@ -63,6 +86,10 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
     }
     .block(&mut state, &program.statements, None)?;
     state.finish(false)
+}
+
+fn managed(ty: &Type) -> bool {
+    ValueType::from_ir(ty).is_ok_and(ValueType::managed)
 }
 
 fn variable(e: &Expr) -> Option<usize> {
@@ -88,18 +115,15 @@ impl Frame<'_> {
             self.helper,
             id,
             Helper::encode(f.lowering)?,
-            args.iter().filter(|a| a.ty == Type::String).count(),
-            f.return_type == ReturnType::Value(Type::String),
+            args.iter().filter(|a| managed(&a.ty)).count(),
+            matches!(&f.return_type, ReturnType::Value(t) if managed(t)),
         )
     }
 
     fn expr(&self, state: &mut Owners, e: &Expr) -> Check {
-        if matches!(&e.ty, Type::Array { element, .. } if **element == Type::String) {
-            return Err("string arrays require element ownership checks");
-        }
         match &e.kind {
             E::String(_) => state.literal(),
-            E::Variable { id, .. } if e.ty == Type::String => state.read(id.0)?,
+            E::Variable { id, .. } if managed(&e.ty) => state.read(id.0)?,
             E::Variable { .. } | E::Boolean(_) | E::Integer(_) | E::Float { .. } => {}
             E::Call {
                 function_id,
@@ -122,11 +146,23 @@ impl Frame<'_> {
                 for item in items {
                     self.expr(state, item)?;
                 }
+                if managed(&e.ty) {
+                    state.construct(items.len())?;
+                }
             }
-            E::Unary { value, .. } | E::ArrayLength { value } => self.expr(state, value)?,
+            E::ArrayLength { value } => {
+                self.expr(state, value)?;
+                if managed(&value.ty) {
+                    state.inspect()?;
+                }
+            }
+            E::Unary { value, .. } => self.expr(state, value)?,
             E::Index { base, index } => {
                 self.expr(state, base)?;
                 self.expr(state, index)?;
+                if managed(&base.ty) {
+                    state.index()?;
+                }
             }
             E::Binary { left, right, .. } => {
                 self.expr(state, left)?;
@@ -154,6 +190,62 @@ impl Frame<'_> {
         self.expr(state, value)?;
         self.expr(state, index)?;
         state.inspect()
+    }
+
+    fn manages(&self, s: &Statement, retain: bool, slot: Option<usize>) -> bool {
+        let matches_slot = |v: &Expr| variable(v).is_some_and(|id| slot.is_none_or(|s| id == s));
+        match &s.kind {
+            S::StringManage {
+                retain: action,
+                value,
+            } => *action == retain && matches_slot(value),
+            S::Call {
+                function_id,
+                arguments,
+                ..
+            } => {
+                let kind = if retain {
+                    LoweringKind::OwnershipRetain
+                } else {
+                    LoweringKind::OwnershipRelease
+                };
+                self.functions[function_id.0].lowering == Some(kind)
+                    && matches!(arguments.as_slice(), [v] if matches_slot(v))
+            }
+            _ => false,
+        }
+    }
+
+    fn update(&self, state: &mut Owners, base: usize, index: &Expr, rhs: &Expr) -> Check {
+        let E::Call {
+            function_id,
+            arguments,
+            ..
+        } = &rhs.kind
+        else {
+            return Err("missing element replacement");
+        };
+        let [old, new] = arguments.as_slice() else {
+            return Err("invalid replacement operands");
+        };
+        let E::Index {
+            base: array,
+            index: previous,
+        } = &old.kind
+        else {
+            return Err("missing old element");
+        };
+        if self.functions[function_id.0].lowering != Some(LoweringKind::OwnershipReplace)
+            || variable(array) != Some(base)
+            || variable(index).is_none()
+            || variable(index) != variable(previous)
+        {
+            return Err("replacement must release the checked array element");
+        }
+        state.begin_update(base)?;
+        self.expr(state, new)?;
+        state.call(self.helper, function_id.0, Some(Helper::Replace), 2, true)?;
+        state.end_update(base)
     }
 
     fn iteration(
@@ -212,14 +304,13 @@ impl Frame<'_> {
             // Lowering appends lexical cleanup even after a terminating statement.
             // The bytecode writer omits this unreachable suffix.
             if !live {
-                if matches!(&s.kind, S::StringManage { retain: false, value } if variable(value).is_some())
-                {
+                if self.manages(s, false, None) {
                     continue;
                 }
                 return Err("unexpected statement after transfer");
             }
             if let Some(slot) = state.pending()
-                && !matches!(&s.kind, S::StringManage { retain: true, value } if variable(value) == Some(slot))
+                && !self.manages(s, true, Some(slot))
             {
                 return Err("missing string retain");
             }
@@ -243,8 +334,12 @@ impl Frame<'_> {
                         continue;
                     }
                     self.expr(state, value)?;
-                    if value.ty == Type::String {
-                        state.bind(id.0, *borrowed)?;
+                    if managed(&value.ty) {
+                        // A read used solely for a bounds check before assignment
+                        // has no consumer. An escaping element needs a retain.
+                        let check_only = matches!(value.kind, E::Index { .. })
+                            && !self.reads.contains_key(&id.0);
+                        state.bind(id.0, *borrowed || check_only)?;
                     }
                 }
                 S::Assignment { target, value } => {
@@ -254,12 +349,16 @@ impl Frame<'_> {
                         };
                         self.expr(state, index)?;
                     }
-                    self.expr(state, value)?;
-                    if value.ty == Type::String {
-                        if !target.projections.is_empty() {
-                            return Err("unsupported string element assignment");
+                    if let [AssignmentProjection::Index { index, .. }] =
+                        target.projections.as_slice()
+                        && managed(&value.ty)
+                    {
+                        self.update(state, target.id.0, index, value)?;
+                    } else {
+                        self.expr(state, value)?;
+                        if managed(&value.ty) {
+                            state.bind(target.id.0, false)?;
                         }
-                        state.bind(target.id.0, false)?;
                     }
                 }
                 S::StringManage { retain, value } => {
@@ -281,7 +380,7 @@ impl Frame<'_> {
                     if let Some(e) = value {
                         self.expr(state, e)?;
                     }
-                    state.finish(value.as_ref().is_some_and(|v| v.ty == Type::String))?;
+                    state.finish(value.as_ref().is_some_and(|v| managed(&v.ty)))?;
                     live = false;
                 }
                 S::If {

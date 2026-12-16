@@ -1,9 +1,9 @@
 //! Stack machine images. On load, the VM consumes these instructions directly.
 use super::owners::{Helper, Owners};
 use super::{
-    BinaryOp, Fixed, Integer, LEGACY_NODES, Loaded, MAX_BYTES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS,
-    NonZeroU32, Operator, Program, Read, Scalar, SourceFile, ValueType, check_limits,
-    functions::SourceRange, read_bounded, validate_name,
+    ARRAY_NODES, BinaryOp, Fixed, Integer, LEGACY_NODES, Loaded, MAX_BYTES, MAX_FUNCTIONS,
+    MAX_NODES, MAX_SLOTS, NonZeroU32, Operator, Program, Read, Scalar, SourceFile, ValueType,
+    check_limits, functions::SourceRange, read_bounded, validate_name,
 };
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
@@ -119,15 +119,16 @@ enum Op {
 
 impl VmImage {
     fn writer_version(&self) -> u16 {
+        let version = self.operation_version();
         let mut bodies = std::iter::once(&self.entry).chain(self.functions.iter().map(|f| &f.body));
         if bodies.any(|b| {
             b.instructions
                 .iter()
                 .any(|s| s.origin.as_ref().is_some_and(|(id, _)| *id >= LEGACY_NODES))
         }) {
-            9
+            version.max(9)
         } else {
-            self.operation_version()
+            version
         }
     }
 
@@ -135,9 +136,13 @@ impl VmImage {
         self.functions
             .iter()
             .fold(self.entry.required_version(), |v, f| {
-                v.max(if f.helper.is_some() { 8 } else { 1 })
-                    .max(f.result.map_or(1, ValueType::vm_version))
-                    .max(f.body.required_version())
+                v.max(match f.helper {
+                    Some(h) if h.manager() => 10,
+                    Some(_) => 8,
+                    None => 1,
+                })
+                .max(f.result.map_or(1, ValueType::vm_version))
+                .max(f.body.required_version())
             })
     }
 }
@@ -569,7 +574,7 @@ pub fn save_vm(
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let image: VmImage =
         serde_json::from_slice(&read_bounded(reader)?).map_err(|_| "invalid VM image")?;
-    if !matches!(image.vm_format_version, 1..=9) || image.semantics_version != 1 {
+    if !matches!(image.vm_format_version, 1..=10) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

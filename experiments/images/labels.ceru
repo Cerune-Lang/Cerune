@@ -1,0 +1,5 @@
+mut labels: [string; 2] = [concat("青", "空"), "雲"];
+saved: = labels;
+labels[1] = concat(labels[0], "!");
+print(saved[1]);
+print(labels[1]);

@@ -1,12 +1,13 @@
 //! Starting at instruction zero, follow every possible successor. At a join,
 //! retain only slots initialized on all incoming paths and require identical stacks.
 use super::{
-    Body, Helper, LEGACY_NODES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS, Op, Owners, Scalar, ValueType,
-    VmImage, validate_name,
+    ARRAY_NODES, Body, Helper, LEGACY_NODES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS, Op, Owners,
+    Scalar, ValueType, VmImage, validate_name,
 };
 use std::collections::{HashSet, VecDeque};
 mod logical;
 mod loops;
+mod manager;
 mod strings;
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
@@ -118,7 +119,9 @@ fn body(
     let procedure = function_id.map(|id| &functions[id]);
     let helper = function_id.filter(|id| functions[*id].helper.is_some());
     let steps = &b.instructions;
-    let limit = if image.vm_format_version >= 9 {
+    let limit = if image.vm_format_version >= 10 {
+        ARRAY_NODES
+    } else if image.vm_format_version >= 9 {
         MAX_NODES
     } else {
         LEGACY_NODES
@@ -216,8 +219,11 @@ fn body(
     let mut states = vec![None; steps.len()];
     let mut queue = VecDeque::new();
     let initial = State {
-        strings: if owned {
-            Some(strings::initial(b, procedure)?)
+        strings: if let Some(kind) = procedure.and_then(|p| p.helper).filter(|h| h.manager()) {
+            manager::check(b, kind)?;
+            None
+        } else if owned {
+            Some(strings::initial(b, procedure, functions)?)
         } else {
             None
         },
@@ -268,7 +274,7 @@ fn body(
         if let Some(owners) = &mut state.strings {
             strings::step(
                 owners,
-                op,
+                pc,
                 b,
                 functions,
                 helper,

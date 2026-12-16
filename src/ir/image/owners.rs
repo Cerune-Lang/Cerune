@@ -1,4 +1,4 @@
-//! Check the lifetime of a string independently of its bytes or its current
+//! Check the lifetime of strings and arrays independently of their current
 //! reference count. One owner is responsible for one release or transfer.
 //! IR uses binding IDs here and bytecode uses local slot numbers.
 use super::*;
@@ -11,14 +11,22 @@ pub(super) use program::verify;
 pub(super) enum Helper {
     Expression,
     Replace,
+    Retain,
+    Release,
 }
 
 impl Helper {
+    pub fn manager(self) -> bool {
+        matches!(self, Self::Retain | Self::Release)
+    }
+
     pub fn encode(kind: Option<LoweringKind>) -> Result<Option<Self>, &'static str> {
         Ok(match kind {
             None => None,
             Some(LoweringKind::OwnershipExpression) => Some(Self::Expression),
             Some(LoweringKind::OwnershipReplace) => Some(Self::Replace),
+            Some(LoweringKind::OwnershipRetain) => Some(Self::Retain),
+            Some(LoweringKind::OwnershipRelease) => Some(Self::Release),
             _ => return Err("unsupported generated function"),
         })
     }
@@ -27,6 +35,8 @@ impl Helper {
         match self {
             Self::Expression => LoweringKind::OwnershipExpression,
             Self::Replace => LoweringKind::OwnershipReplace,
+            Self::Retain => LoweringKind::OwnershipRetain,
+            Self::Release => LoweringKind::OwnershipRelease,
         }
     }
 
@@ -37,17 +47,36 @@ impl Helper {
         result: Option<ValueType>,
         params: &[ValueType],
     ) -> Result<(), &'static str> {
-        let string = Scalar::String.into();
-        match helper {
-            None if !name.starts_with('$') => Ok(()),
-            Some(kind) if name == format!("$ownership{id}") && result.is_some() => {
-                if kind == Self::Replace && (params != [string, string] || result != Some(string)) {
-                    return Err("invalid replacement signature");
-                }
+        let Some(kind) = helper else {
+            return if name.starts_with('$') {
+                Err("unmarked helper")
+            } else {
+                Ok(())
+            };
+        };
+        if name != format!("$ownership{id}") {
+            return Err("invalid ownership name");
+        }
+        match (kind, params, result) {
+            (Self::Expression, _, Some(_)) => Ok(()),
+            (Self::Replace, [old, new], Some(result))
+                if old == new && *new == result && result.managed() =>
+            {
                 Ok(())
             }
-            _ => Err("invalid ownership helper"),
+            (Self::Retain | Self::Release, [ty], None) if ty.managed_array() => Ok(()),
+            _ => Err("invalid ownership signature"),
         }
+    }
+}
+
+impl ValueType {
+    pub(super) fn managed_array(self) -> bool {
+        matches!(self, Self::Array(a) if a.element == Scalar::String)
+    }
+
+    pub(super) fn managed(self) -> bool {
+        self == Scalar::String.into() || self.managed_array()
     }
 }
 
@@ -55,6 +84,10 @@ impl Helper {
 enum Operand {
     Literal,
     Local(usize),
+    // Indexing borrows one element. Only a checked update can consume it.
+    Element(usize),
+    Replacing(usize),
+    Replaced(usize),
     // concat and calls that return a string produce one owned result.
     Fresh,
 }
@@ -95,9 +128,46 @@ impl Owners {
     }
 
     pub fn inspect(&mut self) -> Result<(), &'static str> {
-        if self.pop()? == Operand::Fresh {
-            return Err("discarded owned string");
+        match self.pop()? {
+            Operand::Literal | Operand::Local(_) | Operand::Element(_) => Ok(()),
+            _ => Err("discarded owned value"),
         }
+    }
+
+    pub fn construct(&mut self, count: usize) -> Result<(), &'static str> {
+        for _ in 0..count {
+            self.transfer()?;
+        }
+        self.stack.push(Operand::Fresh);
+        Ok(())
+    }
+
+    pub fn index(&mut self) -> Result<(), &'static str> {
+        let Operand::Local(base) = self.pop()? else {
+            return Err("missing array binding");
+        };
+        self.stack.push(Operand::Element(base));
+        Ok(())
+    }
+
+    pub fn begin_update(&mut self, base: usize) -> Result<(), &'static str> {
+        if !self.owned.contains(&base) || !self.stack.is_empty() {
+            return Err("missing owner for array update");
+        }
+        self.stack.push(Operand::Replacing(base));
+        Ok(())
+    }
+
+    pub fn awaiting_write(&self) -> bool {
+        matches!(self.stack.last(), Some(Operand::Replaced(_)))
+    }
+
+    pub fn end_update(&mut self, base: usize) -> Result<(), &'static str> {
+        if self.pop()? != Operand::Replaced(base) || !self.stack.is_empty() {
+            return Err("array update needs replacement of the checked element");
+        }
+        // A previously borrowed element may have been the one released.
+        self.loans.retain(|_, root| *root != Some(base));
         Ok(())
     }
 
@@ -121,8 +191,9 @@ impl Owners {
                 return Ok(());
             }
             Operand::Literal => None,
-            Operand::Local(s) if self.owned.contains(&s) => Some(s),
-            Operand::Local(s) => *self.loans.get(&s).ok_or("invalid string loan")?,
+            Operand::Local(s) | Operand::Element(s) if self.owned.contains(&s) => Some(s),
+            Operand::Local(s) | Operand::Element(s) => *self.loans.get(&s).ok_or("invalid loan")?,
+            _ => return Err("unfinished array replacement"),
         };
         self.loans.insert(slot, owner);
         if !borrowed {
@@ -155,7 +226,10 @@ impl Owners {
 
     fn has_expired_operand(&self) -> bool {
         self.stack.iter().any(|arg| match arg {
-            Operand::Local(s) => !self.owned.contains(s) && !self.loans.contains_key(s),
+            Operand::Local(s) | Operand::Element(s) => {
+                !self.owned.contains(s) && !self.loans.contains_key(s)
+            }
+            Operand::Replacing(s) | Operand::Replaced(s) => !self.owned.contains(s),
             Operand::Literal | Operand::Fresh => false,
         })
     }
@@ -176,7 +250,7 @@ impl Owners {
         match self.pop()? {
             Operand::Local(slot) => self.consume(slot),
             Operand::Fresh => Ok(()),
-            Operand::Literal => Err("unretained string transfer"),
+            _ => Err("unretained value transfer"),
         }
     }
 
@@ -185,15 +259,29 @@ impl Owners {
         caller: Option<usize>,
         callee: usize,
         helper: Option<Helper>,
-        strings: usize,
+        managed_args: usize,
         result: bool,
     ) -> Result<(), &'static str> {
+        // The two manager bodies are verified separately and cannot recurse.
+        if let Some(h) = helper
+            && h.manager()
+        {
+            return self.manage(h == Helper::Retain);
+        }
         // Helpers do not count toward source call depth. They may only call
         // later helpers, so every recursive cycle contains a source call.
         if helper.is_some() && caller.is_some_and(|id| id >= callee) {
             return Err("recursive ownership helper");
         }
-        for _ in 0..strings {
+        if helper == Some(Helper::Replace)
+            && self.stack.len() == 2
+            && let Operand::Replacing(slot) = self.stack[0]
+        {
+            self.transfer()?;
+            self.stack[0] = Operand::Replaced(slot);
+            return Ok(());
+        }
+        for _ in 0..managed_args {
             if helper == Some(Helper::Expression) {
                 self.inspect()?;
             } else {
@@ -206,8 +294,8 @@ impl Owners {
         Ok(())
     }
 
-    pub fn finish(&mut self, returns_string: bool) -> Result<(), &'static str> {
-        if returns_string {
+    pub fn finish(&mut self, returns_managed: bool) -> Result<(), &'static str> {
+        if returns_managed {
             self.transfer()?;
         }
         if !self.owned.is_empty() || !self.stack.is_empty() || self.pending.is_some() {
