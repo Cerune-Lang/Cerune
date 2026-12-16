@@ -1,7 +1,8 @@
 //! Stack machine images. On load, the VM consumes these instructions directly.
 use super::{
-    BinaryOp, Integer, Loaded, MAX_BYTES, MAX_NODES, NonZeroU32, Operator, Program, Read, Scalar,
-    SourceFile, check_limits, functions::SourceRange, read_bounded, validate_name,
+    BinaryOp, Fixed, Integer, Loaded, MAX_BYTES, MAX_NODES, NonZeroU32, Operator, Program, Read,
+    Scalar, SourceFile, ValueType, check_limits, functions::SourceRange, read_bounded,
+    validate_name,
 };
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
@@ -33,7 +34,7 @@ struct Procedure {
     declaration: SourceRange,
     name: String,
     parameter_count: usize,
-    result: Option<Scalar>,
+    result: Option<ValueType>,
     body: Body,
 }
 
@@ -48,7 +49,7 @@ struct Body {
 #[serde(deny_unknown_fields)]
 struct Slot {
     name: String,
-    ty: Scalar,
+    ty: ValueType,
     mutable: bool,
 }
 
@@ -63,6 +64,11 @@ struct Step {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
+    Array(Fixed),
+    Length(Fixed),
+    Index(Fixed),
+    CheckElement(usize),
+    SetElement(usize),
     Binary {
         #[serde(with = "Operator")]
         operator: BinaryOp,
@@ -109,9 +115,38 @@ impl VmImage {
         self.functions
             .iter()
             .fold(self.entry.required_version(), |v, f| {
-                v.max(f.result.map_or(1, Scalar::vm_version))
+                v.max(f.result.map_or(1, ValueType::vm_version))
                     .max(f.body.required_version())
             })
+    }
+}
+
+impl Fixed {
+    fn from_machine(element: &bc::Type, length: usize) -> Result<Self, &'static str> {
+        Ok(Self {
+            element: Scalar::from_machine(element)?,
+            length,
+        })
+    }
+}
+
+impl ValueType {
+    fn vm_version(self) -> u16 {
+        match self {
+            Self::Scalar(t) => t.vm_version(),
+            Self::Array(_) => 7,
+        }
+    }
+    fn from_machine(ty: &bc::Type) -> Result<Self, &'static str> {
+        match ty {
+            bc::Type::Array { element, length } => {
+                Ok(Self::Array(Fixed::from_machine(element, *length)?))
+            }
+            _ => Ok(Self::Scalar(Scalar::from_machine(ty)?)),
+        }
+    }
+    fn machine(self) -> bc::Type {
+        self.ir().into()
     }
 }
 
@@ -186,6 +221,19 @@ impl Step {
         let loop_jump = node.and_then(|id| branches.loops.get(&id));
         let binary = |operator, ty| Op::Binary { operator, ty };
         let op = match &i.kind {
+            I::ConstructArray { element, length } => {
+                Op::Array(Fixed::from_machine(element, *length)?)
+            }
+            I::Index { element, length } => Op::Index(Fixed::from_machine(element, *length)?),
+            I::ArrayLength { element, length } => {
+                Op::Length(Fixed::from_machine(element, *length)?)
+            }
+            I::ArrayCheck { slot, path } if path.len() == 1 && path[0].length.is_some() => {
+                Op::CheckElement(*slot)
+            }
+            I::ArrayAssign { slot, path } if path.len() == 1 && path[0].length.is_some() => {
+                Op::SetElement(*slot)
+            }
             I::PushInteger(n, IntegerType::I64) => {
                 Op::I64((*n).try_into().map_err(|_| "integer out of range")?)
             }
@@ -264,8 +312,42 @@ impl Step {
             if_condition: i.if_condition.map(|id| id.0),
         })
     }
-    fn decode(self, source: &SourceFile) -> Result<bc::Instruction, &'static str> {
+    fn decode(
+        self,
+        source: &SourceFile,
+        slots: &[bc::Slot],
+    ) -> Result<bc::Instruction, &'static str> {
+        // The slot already carries the checked element type and length.
+        let path = |slot: usize| {
+            let Some(bc::Type::Array { element, length }) = slots.get(slot).map(|s| &s.ty) else {
+                return Err("invalid VM array slot");
+            };
+            Ok(vec![bc::ArrayAccess {
+                element: (**element).clone(),
+                length: Some(*length),
+            }])
+        };
         let kind = match self.op {
+            Op::Array(a) => I::ConstructArray {
+                element: a.element.machine(),
+                length: a.length,
+            },
+            Op::Length(a) => I::ArrayLength {
+                element: a.element.machine(),
+                length: a.length,
+            },
+            Op::Index(a) => I::Index {
+                element: a.element.machine(),
+                length: a.length,
+            },
+            Op::CheckElement(slot) => I::ArrayCheck {
+                slot,
+                path: path(slot)?,
+            },
+            Op::SetElement(slot) => I::ArrayAssign {
+                slot,
+                path: path(slot)?,
+            },
             Op::I64(n) => I::PushInteger(n.into(), IntegerType::I64),
             Op::Integer(n) => I::PushInteger(n.value, n.checked_type()?),
             Op::F32Bits(bits) => I::PushF32(f32::from_bits(bits)),
@@ -339,6 +421,11 @@ impl Body {
     fn required_version(&self) -> u16 {
         let slots = self.slots.iter().map(|s| s.ty.vm_version());
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::Array(_)
+            | Op::Index(_)
+            | Op::Length(_)
+            | Op::CheckElement(_)
+            | Op::SetElement(_) => 7,
             Op::Binary { .. } | Op::Not | Op::BitNot(_) => 6,
             Op::For(_) | Op::Break(_) | Op::Continue(_) => 5,
             Op::AndThen(_) | Op::OrElse(_) => 4,
@@ -366,7 +453,7 @@ impl Body {
                 .map(|s| {
                     Ok(Slot {
                         name: s.name,
-                        ty: Scalar::from_machine(&s.ty)?,
+                        ty: ValueType::from_machine(&s.ty)?,
                         mutable: s.mutable,
                     })
                 })
@@ -381,7 +468,7 @@ impl Body {
         self,
         source: &SourceFile,
     ) -> Result<(Vec<bc::Slot>, Vec<bc::Instruction>), &'static str> {
-        let slots = self
+        let slots: Vec<_> = self
             .slots
             .into_iter()
             .map(|s| bc::Slot {
@@ -393,7 +480,7 @@ impl Body {
         let instructions = self
             .instructions
             .into_iter()
-            .map(|i| i.decode(source))
+            .map(|i| i.decode(source, &slots))
             .collect::<Result<_, _>>()?;
         Ok((slots, instructions))
     }
@@ -412,7 +499,7 @@ pub fn save_vm(
     let mut functions = Vec::new();
     for f in vm.functions {
         let result = match &f.return_type {
-            bc::ReturnType::Value(ty) => Some(Scalar::from_machine(ty)?),
+            bc::ReturnType::Value(ty) => Some(ValueType::from_machine(ty)?),
             bc::ReturnType::Void => None,
         };
         functions.push(Procedure {
@@ -448,7 +535,7 @@ pub fn save_vm(
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let image: VmImage =
         serde_json::from_slice(&read_bounded(reader)?).map_err(|_| "invalid VM image")?;
-    if !matches!(image.vm_format_version, 1..=6) || image.semantics_version != 1 {
+    if !matches!(image.vm_format_version, 1..=7) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

@@ -4,7 +4,7 @@ impl Decoder<'_> {
     pub(super) fn loop_body(
         &mut self,
         body: Vec<Node<Operation>>,
-        result: Option<Scalar>,
+        result: Option<ValueType>,
     ) -> Result<Vec<Statement>, &'static str> {
         let outer = std::mem::replace(&mut self.in_loop, true);
         let statements = self.branch(body, result);
@@ -18,7 +18,7 @@ impl Decoder<'_> {
         condition: Node<Value>,
         update: Node<Operation>,
         body: Vec<Node<Operation>>,
-        result: Option<Scalar>,
+        result: Option<ValueType>,
     ) -> Result<StatementKind, &'static str> {
         if !matches!(
             initializer.op,
@@ -46,7 +46,7 @@ impl Decoder<'_> {
     pub(super) fn branch(
         &mut self,
         body: Vec<Node<Operation>>,
-        result: Option<Scalar>,
+        result: Option<ValueType>,
     ) -> Result<Vec<Statement>, &'static str> {
         let statements = body
             .into_iter()

@@ -27,6 +27,18 @@ fn expression_start(
             .as_ref()
             .is_some_and(|(_, s)| span.contains(s))
     {
+        // A for-in expansion uses the same header span for the length,
+        // cursor initialization, test and update. A declaration ends the
+        // preceding statement even when its origin lies inside that span.
+        // Each clause still has to start with an empty operand stack.
+        if matches!(steps[start - 1].op, Op::Store(_))
+            && start < end
+            && steps[start..end]
+                .iter()
+                .all(|s| s.origin.as_ref().is_some_and(|(_, range)| range == span))
+        {
+            break;
+        }
         start -= 1;
         match steps[start].op {
             Op::Jump(_) if logical[start].helper => {}
@@ -35,6 +47,8 @@ fn expression_start(
             | Op::For(_)
             | Op::Break(_)
             | Op::Continue(_)
+            | Op::CheckElement(_)
+            | Op::SetElement(_)
             | Op::Store(_)
             | Op::Assign(_)
             | Op::Print(_)
@@ -110,7 +124,7 @@ pub(super) fn inspect(
             if let Op::Store(slot) = steps[head - 1].op
                 && steps[exit..]
                     .iter()
-                    .any(|s| matches!(s.op, Op::Load(i) | Op::Assign(i) if i == slot))
+                    .any(|s| matches!(s.op, Op::Load(i) | Op::Assign(i) | Op::CheckElement(i) | Op::SetElement(i) if i == slot))
             {
                 return Err("for binding out of scope");
             }

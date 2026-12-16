@@ -1,0 +1,11 @@
+fn changed(items: [i64; 2], delta: i64) -> [i64; 2] {
+    mut copy: = items;
+    copy[0] = copy[0] + delta;
+    return copy;
+}
+
+original: [i64; 2] = [37, -21];
+updated: = changed(original, 3);
+print(original[0]);
+print(updated[0]);
+print(updated[1]);

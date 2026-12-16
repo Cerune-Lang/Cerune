@@ -7,7 +7,7 @@ pub(super) struct Call {
     pub id: u32,
     pub name: String,
     pub arguments: Vec<Node<Value>>,
-    pub result: Option<Scalar>,
+    pub result: Option<ValueType>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -24,7 +24,7 @@ pub(super) struct Signature {
     id: u32,
     name: String,
     parameters: Vec<SavedParameter>,
-    result: Option<Scalar>,
+    result: Option<ValueType>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -91,7 +91,7 @@ impl SavedFunction {
             return Err("expected a source function");
         }
         let result = match &f.return_type {
-            ReturnType::Value(ty) => Some(Scalar::from_ir(ty)?),
+            ReturnType::Value(ty) => Some(ValueType::from_ir(ty)?),
             ReturnType::Void => None,
         };
         let mut parameters = Vec::new();

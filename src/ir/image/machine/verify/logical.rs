@@ -69,7 +69,9 @@ pub(super) fn inspect(steps: &[Step]) -> Result<Vec<Position>, &'static str> {
                 || (index != literal && index != skip && !left.precedes(range))
                 || matches!(
                     child.op,
-                    Op::Store(_)
+                    Op::CheckElement(_)
+                        | Op::SetElement(_)
+                        | Op::Store(_)
                         | Op::Assign(_)
                         | Op::Print(_)
                         | Op::Return(_)
