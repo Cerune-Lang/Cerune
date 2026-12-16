@@ -1,0 +1,8 @@
+// Bits 4, 5 and 6 encode a channel. Ignore the high flag and the low four bits.
+fn channel(header: u8) -> u8 {
+    return (header >> 4u8) & 7u8;
+}
+
+print(channel(0u8));
+print(channel(214u8));
+print(channel(255u8));

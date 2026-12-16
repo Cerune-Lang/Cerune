@@ -1,7 +1,7 @@
 //! Stack machine images. On load, the VM consumes these instructions directly.
 use super::{
-    Integer, Loaded, MAX_BYTES, MAX_NODES, NonZeroU32, Program, Read, Scalar, SourceFile,
-    check_limits, functions::SourceRange, read_bounded, validate_name,
+    BinaryOp, Integer, Loaded, MAX_BYTES, MAX_NODES, NonZeroU32, Operator, Program, Read, Scalar,
+    SourceFile, check_limits, functions::SourceRange, read_bounded, validate_name,
 };
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
@@ -63,6 +63,13 @@ struct Step {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
+    Binary {
+        #[serde(with = "Operator")]
+        operator: BinaryOp,
+        ty: Scalar,
+    },
+    Not,
+    BitNot(Scalar),
     String(String),
     ByteLength,
     ByteAt,
@@ -82,7 +89,10 @@ enum Op {
     Add(Scalar),
     LessI64,
     Print(Scalar),
-    Call { function: usize, arguments: usize },
+    Call {
+        function: usize,
+        arguments: usize,
+    },
     Return(bool),
     Jump(usize),
     JumpIfFalse(usize),
@@ -174,6 +184,7 @@ impl Step {
             InstructionOrigin::Source { node_id, .. } => Some(node_id),
         };
         let loop_jump = node.and_then(|id| branches.loops.get(&id));
+        let binary = |operator, ty| Op::Binary { operator, ty };
         let op = match &i.kind {
             I::PushInteger(n, IntegerType::I64) => {
                 Op::I64((*n).try_into().map_err(|_| "integer out of range")?)
@@ -202,6 +213,23 @@ impl Step {
             I::Add(ty) => Op::Add(Scalar::from_machine(ty)?),
             I::Less(bc::Type::Integer(IntegerType::I64)) => Op::LessI64,
             I::Less(t) => Op::Less(Scalar::from_machine(t)?),
+            I::Not => Op::Not,
+            I::BitNot(ty) => Op::BitNot(Scalar::Integer(*ty)),
+            I::Wrapping(op, ty) => binary(BinaryOp::Wrapping(*op), Scalar::Integer(*ty)),
+            I::Subtract(ty) => binary(BinaryOp::Subtract, Scalar::from_machine(ty)?),
+            I::Multiply(ty) => binary(BinaryOp::Multiply, Scalar::from_machine(ty)?),
+            I::Divide(ty) => binary(BinaryOp::Divide, Scalar::from_machine(ty)?),
+            I::Equal(ty) => binary(BinaryOp::Equal, Scalar::from_machine(ty)?),
+            I::NotEqual(ty) => binary(BinaryOp::NotEqual, Scalar::from_machine(ty)?),
+            I::LessEqual(ty) => binary(BinaryOp::LessEqual, Scalar::from_machine(ty)?),
+            I::Greater(ty) => binary(BinaryOp::Greater, Scalar::from_machine(ty)?),
+            I::GreaterEqual(ty) => binary(BinaryOp::GreaterEqual, Scalar::from_machine(ty)?),
+            I::Remainder(ty) => binary(BinaryOp::Remainder, Scalar::Integer(*ty)),
+            I::BitAnd(ty) => binary(BinaryOp::BitAnd, Scalar::Integer(*ty)),
+            I::BitOr(ty) => binary(BinaryOp::BitOr, Scalar::Integer(*ty)),
+            I::BitXor(ty) => binary(BinaryOp::BitXor, Scalar::Integer(*ty)),
+            I::ShiftLeft(ty) => binary(BinaryOp::ShiftLeft, Scalar::Integer(*ty)),
+            I::ShiftRight(ty) => binary(BinaryOp::ShiftRight, Scalar::Integer(*ty)),
             I::Call {
                 function_id,
                 argument_count,
@@ -243,6 +271,26 @@ impl Step {
             Op::F32Bits(bits) => I::PushF32(f32::from_bits(bits)),
             Op::Negate(ty) => I::Negate(ty.machine()),
             Op::Less(ty) => I::Less(ty.machine()),
+            Op::Not => I::Not,
+            Op::BitNot(t) => I::BitNot(t.integer()?),
+            Op::Binary { operator, ty } => match operator {
+                BinaryOp::Subtract => I::Subtract(ty.machine()),
+                BinaryOp::Multiply => I::Multiply(ty.machine()),
+                BinaryOp::Divide => I::Divide(ty.machine()),
+                BinaryOp::Equal => I::Equal(ty.machine()),
+                BinaryOp::NotEqual => I::NotEqual(ty.machine()),
+                BinaryOp::LessEqual => I::LessEqual(ty.machine()),
+                BinaryOp::Greater => I::Greater(ty.machine()),
+                BinaryOp::GreaterEqual => I::GreaterEqual(ty.machine()),
+                BinaryOp::Remainder => I::Remainder(ty.integer()?),
+                BinaryOp::BitAnd => I::BitAnd(ty.integer()?),
+                BinaryOp::BitOr => I::BitOr(ty.integer()?),
+                BinaryOp::BitXor => I::BitXor(ty.integer()?),
+                BinaryOp::ShiftLeft => I::ShiftLeft(ty.integer()?),
+                BinaryOp::ShiftRight => I::ShiftRight(ty.integer()?),
+                BinaryOp::Wrapping(op) => I::Wrapping(op, ty.integer()?),
+                BinaryOp::Add | BinaryOp::Less => return Err("invalid binary operator tag"),
+            },
             Op::F64Bits(bits) => I::PushF64(f64::from_bits(bits)),
             Op::Bool(b) => I::PushBool(b),
             Op::String(text) => I::PushString(text),
@@ -291,6 +339,7 @@ impl Body {
     fn required_version(&self) -> u16 {
         let slots = self.slots.iter().map(|s| s.ty.vm_version());
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::Binary { .. } | Op::Not | Op::BitNot(_) => 6,
             Op::For(_) | Op::Break(_) | Op::Continue(_) => 5,
             Op::AndThen(_) | Op::OrElse(_) => 4,
             Op::String(_)
@@ -399,7 +448,7 @@ pub fn save_vm(
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let image: VmImage =
         serde_json::from_slice(&read_bounded(reader)?).map_err(|_| "invalid VM image")?;
-    if !matches!(image.vm_format_version, 1..=5) || image.semantics_version != 1 {
+    if !matches!(image.vm_format_version, 1..=6) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

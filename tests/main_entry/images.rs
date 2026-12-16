@@ -17,6 +17,33 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
     let cases = [
         (
+            include_str!("../../experiments/images/channel.ceru"),
+            true,
+            "0\n5\n7\n",
+        ),
+        (
+            "print(false && 1 / 0 == 0); print(!false); print(~0u8); print(true != false);",
+            true,
+            "false\ntrue\n255\ntrue\n",
+        ),
+        (
+            "print(wrapping_add(255u8,1u8));print(wrapping_sub(0u8,1u8));print(wrapping_mul(128u8,2u8));",
+            true,
+            "0\n255\n0\n",
+        ),
+        (
+            "mut i:i64=2; while i>0 {print(i); i=i-1;} print(3 / i);",
+            false,
+            "2\n1\n",
+        ),
+        ("print(1);print(-128i8 / -1i8);", false, "1\n"),
+        ("print(7 % 3);print(1u8 << 8u8);", false, "1\n"),
+        (
+            "v:f32=1.5;factor:f32=0.5;print(v * factor); print(5.0/2.0);",
+            true,
+            "0.75\n2.5\n",
+        ),
+        (
             include_str!("../../experiments/lean/nested_loop_control.ceru"),
             true,
             "2\n3\n254\n255\n",

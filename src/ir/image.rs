@@ -3,7 +3,9 @@
 mod branches;
 mod functions;
 mod machine;
+mod operators;
 pub use machine::{load_vm, save_vm};
+use operators::Operator;
 #[cfg(test)]
 mod tests;
 use super::{
@@ -203,7 +205,7 @@ impl Integer {
 // Keep the oldest compatible writer, including when only a signature uses a new type.
 fn ir_version(program: &Program) -> u16 {
     let mut version = 6;
-    let mut loop_control = false;
+    let mut statement_version = 6;
     let for_type = |ty: &Type| Scalar::from_ir(ty).map_or(6, Scalar::ir_version);
     for f in &program.function_definitions {
         for p in &f.parameters {
@@ -217,23 +219,47 @@ fn ir_version(program: &Program) -> u16 {
         program,
         &mut |e| {
             version = version.max(for_type(&e.ty));
-            if matches!(&e.kind, ExprKind::Logical { .. }) {
-                version = version.max(9);
-            }
-            if matches!(&e.kind, ExprKind::Unary { .. })
-                || matches!(&e.kind, ExprKind::Binary { op: BinaryOp::Less, left, .. } if left.ty != I64)
-            {
-                version = version.max(7);
-            }
+            let required = match &e.kind {
+                ExprKind::Logical { .. } => 9,
+                ExprKind::Unary {
+                    op: super::UnaryOp::Negate,
+                    ..
+                } => 7,
+                ExprKind::Unary { .. } => 11,
+                ExprKind::Binary {
+                    op: BinaryOp::Add, ..
+                } => 6,
+                ExprKind::Binary {
+                    op: BinaryOp::Less,
+                    left,
+                    ..
+                } => {
+                    if left.ty == I64 {
+                        6
+                    } else {
+                        7
+                    }
+                }
+                ExprKind::Binary {
+                    op: BinaryOp::Equal | BinaryOp::NotEqual,
+                    left,
+                    ..
+                } if left.ty == Type::String => 8,
+                ExprKind::Binary { .. } => 11,
+                _ => 6,
+            };
+            version = version.max(required);
         },
         &mut |s| {
-            loop_control |= matches!(
+            if matches!(
                 s.kind,
                 StatementKind::For { .. } | StatementKind::Break | StatementKind::Continue
-            );
+            ) {
+                statement_version = 10;
+            }
         },
     );
-    if loop_control { 10 } else { version }
+    version.max(statement_version)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -257,6 +283,17 @@ impl Binding {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Value {
+    Binary {
+        #[serde(with = "Operator")]
+        operator: BinaryOp,
+        ty: Scalar,
+        operands: Box<[Node<Value>; 2]>,
+    },
+    Not(Box<Node<Value>>),
+    BitNot {
+        ty: Scalar,
+        value: Box<Node<Value>>,
+    },
     AndThen(Box<[Node<Value>; 2]>),
     OrElse(Box<[Node<Value>; 2]>),
     String(String),
@@ -405,6 +442,22 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
         } => Value::Less {
             ty: Scalar::from_ir(&left.ty)?,
             operands: Box::new([encode_value(left)?, encode_value(right)?]),
+        },
+        ExprKind::Binary { op, left, right } => Value::Binary {
+            operator: *op,
+            ty: Scalar::from_ir(&left.ty)?,
+            operands: Box::new([encode_value(left)?, encode_value(right)?]),
+        },
+        ExprKind::Unary {
+            op: super::UnaryOp::Not,
+            value,
+        } => Value::Not(Box::new(encode_value(value)?)),
+        ExprKind::Unary {
+            op: super::UnaryOp::BitNot,
+            value,
+        } => Value::BitNot {
+            ty: Scalar::from_ir(&value.ty)?,
+            value: Box::new(encode_value(value)?),
         },
         _ => return Err("unsupported expression"),
     };
@@ -643,6 +696,30 @@ impl Decoder<'_> {
     fn value(&mut self, node: Node<Value>) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
+            Value::Binary { .. } | Value::Not(_) | Value::BitNot { .. }
+                if self.format_version < 11 =>
+            {
+                return Err("operator requires format 11");
+            }
+            Value::Binary {
+                operator,
+                ty,
+                operands,
+            } => self.binary(*operands, ty, operator, ty.binary_result(operator)?.ir())?,
+            Value::Not(value) => (
+                Type::Bool,
+                ExprKind::Unary {
+                    op: super::UnaryOp::Not,
+                    value: Box::new(self.typed_value(*value, Scalar::Bool)?),
+                },
+            ),
+            Value::BitNot { ty, value } => (
+                Type::Integer(ty.integer()?),
+                ExprKind::Unary {
+                    op: super::UnaryOp::BitNot,
+                    value: Box::new(self.typed_value(*value, ty)?),
+                },
+            ),
             Value::AndThen(pair) => self.logical(*pair, LogicalOp::And, span)?,
             Value::OrElse(pair) => self.logical(*pair, LogicalOp::Or, span)?,
             Value::Call(call) => {
@@ -1057,7 +1134,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=10) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=11) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

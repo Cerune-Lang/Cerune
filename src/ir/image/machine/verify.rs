@@ -289,6 +289,21 @@ fn body(
                     state.initialized |= mask;
                 }
             }
+            Op::Binary { operator, ty } => {
+                let result = ty.binary_result(operator)?;
+                state.pop(ty)?;
+                state.pop(ty)?;
+                state.stack.push(result);
+            }
+            Op::Not => {
+                state.pop(Scalar::Bool)?;
+                state.stack.push(Scalar::Bool);
+            }
+            Op::BitNot(ty) => {
+                ty.integer()?;
+                state.pop(ty)?;
+                state.stack.push(ty);
+            }
             Op::Add(ty) => {
                 if !ty.is_number() {
                     return Err("invalid VM addition type");
