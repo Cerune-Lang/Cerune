@@ -1,26 +1,36 @@
 //! Follow string operands in lockstep with the existing typed stack verifier.
 use super::super::{Body, Helper, Op, Owners, Procedure, Scalar, ValueType};
 
-pub(super) fn initial(b: &Body, function: Option<&Procedure>) -> Result<Owners, &'static str> {
+pub(super) fn initial(
+    b: &Body,
+    function: Option<&Procedure>,
+    functions: &[Procedure],
+) -> Result<Owners, &'static str> {
     let mut state = Owners::default();
-    if b.slots
-        .iter()
-        .any(|s| matches!(s.ty, ValueType::Array(a) if a.element == Scalar::String))
-    {
-        return Err("string arrays require element ownership checks");
-    }
     if let Some(f) = function {
         for (i, slot) in b.slots[..f.parameter_count].iter().enumerate() {
-            if slot.ty == Scalar::String.into() {
+            if slot.ty.managed() {
                 state.parameter(i, f.helper == Some(Helper::Expression));
             }
         }
         if f.helper == Some(Helper::Replace) {
             let ops = b.instructions.iter().map(|s| &s.op).collect::<Vec<_>>();
-            if !matches!(
-                ops.as_slice(),
-                [Op::Load(0), Op::Release, Op::Load(1), Op::Return(true)]
-            ) {
+            let valid = match ops.as_slice() {
+                [Op::Load(0), Op::Release, Op::Load(1), Op::Return(true)] => true,
+                [
+                    Op::Load(0),
+                    Op::Call {
+                        function,
+                        arguments: 1,
+                    },
+                    Op::Load(1),
+                    Op::Return(true),
+                ] => functions
+                    .get(*function)
+                    .is_some_and(|f| f.helper == Some(Helper::Release)),
+                _ => false,
+            };
+            if !valid {
                 return Err("invalid VM replacement body");
             }
         }
@@ -30,15 +40,20 @@ pub(super) fn initial(b: &Body, function: Option<&Procedure>) -> Result<Owners, 
 
 pub(super) fn step(
     state: &mut Owners,
-    op: &Op,
+    pc: usize,
     b: &Body,
     functions: &[Procedure],
     helper: Option<usize>,
     result: Option<ValueType>,
 ) -> Result<(), &'static str> {
+    let op = &b.instructions[pc].op;
+    if state.awaiting_write() && !matches!(op, Op::SetElement(_)) {
+        return Err("expected immediate write of replacement element");
+    }
     if let Some(pending) = state.pending()
         && !matches!(op, Op::Load(s) if *s == pending)
         && !matches!(op, Op::Retain)
+        && !matches!(op, Op::Call {function, ..} if functions.get(*function).is_some_and(|f| f.helper == Some(Helper::Retain)))
     {
         return Err("missing VM string retain");
     }
@@ -49,11 +64,18 @@ pub(super) fn step(
             if matches!(op, Op::Borrow(_)) && slot.mutable {
                 return Err("mutable VM read binding");
             }
-            if slot.ty == Scalar::String.into() {
+            if slot.ty.managed() {
                 if matches!(op, Op::Load(_)) {
                     state.read(s)?;
                 } else {
-                    state.bind(s, matches!(op, Op::Borrow(_)))?;
+                    let check_only = matches!(op, Op::Store(_))
+                        && pc > 0
+                        && matches!(b.instructions[pc - 1].op, Op::Index(_))
+                        && !b
+                            .instructions
+                            .iter()
+                            .any(|i| matches!(i.op, Op::Load(slot) if slot == s));
+                    state.bind(s, matches!(op, Op::Borrow(_)) || check_only)?;
                 }
             }
         }
@@ -64,24 +86,46 @@ pub(super) fn step(
             state.inspect()?;
         }
         Op::Print(Scalar::String) | Op::ByteLength | Op::ByteAt => state.inspect()?,
-        Op::Array(a) | Op::Index(a) | Op::Length(a) if a.element == Scalar::String => {
-            return Err("unsupported string array operation");
+        Op::Array(a) if a.element == Scalar::String => state.construct(a.length)?,
+        Op::Length(a) if a.element == Scalar::String => state.inspect()?,
+        Op::Index(a) if a.element == Scalar::String => {
+            // The saved index slot must be read twice, with no intervening
+            // assignment. The old value goes directly to the replacement call.
+            let prev = |offset| pc.checked_sub(offset).map(|i| &b.instructions[i].op);
+            if let (
+                Some(Op::Load(i)),
+                Some(Op::CheckElement(base)),
+                Some(Op::Load(s)),
+                Some(Op::Load(j)),
+            ) = (prev(4), prev(3), prev(2), prev(1))
+                && i == j
+                && base == s
+            {
+                state.inspect()?;
+                state.begin_update(*base)?;
+            } else {
+                state.index()?;
+            }
         }
+        Op::SetElement(s) if b.slots.get(s).is_some_and(|slot| slot.ty.managed_array()) => {
+            state.end_update(s)?
+        }
+
         Op::Call { function, .. } => {
             let f = functions.get(function).ok_or("unknown VM function")?;
             let count = f.body.slots[..f.parameter_count]
                 .iter()
-                .filter(|s| s.ty == Scalar::String.into())
+                .filter(|s| s.ty.managed())
                 .count();
             state.call(
                 helper,
                 function,
                 f.helper,
                 count,
-                f.result == Some(Scalar::String.into()),
+                f.result.is_some_and(ValueType::managed),
             )?;
         }
-        Op::Return(_) | Op::Halt => state.finish(result == Some(Scalar::String.into()))?,
+        Op::Return(_) | Op::Halt => state.finish(result.is_some_and(ValueType::managed))?,
         _ => {}
     }
     Ok(())

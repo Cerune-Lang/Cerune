@@ -31,7 +31,7 @@ fn expression_start(
         // cursor initialization, test and update. A declaration ends the
         // preceding statement even when its origin lies inside that span.
         // Each clause still has to start with an empty operand stack.
-        if matches!(steps[start - 1].op, Op::Store(_))
+        if matches!(steps[start - 1].op, Op::Store(_) | Op::Retain | Op::Release)
             && start < end
             && steps[start..end]
                 .iter()

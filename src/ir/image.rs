@@ -34,6 +34,8 @@ pub const MAX_BYTES: usize = 16 * 1024;
 // a replay must point to the same node as execution from source.
 const LEGACY_NODES: usize = 64;
 const MAX_NODES: usize = 128;
+// The retain and release loops add their own origin IDs for every step.
+const ARRAY_NODES: usize = 256;
 const MAX_SLOTS: usize = u64::BITS as usize;
 const MAX_FUNCTIONS: usize = 64;
 const MAX_ARRAY_LEN: usize = 64;
@@ -230,10 +232,11 @@ fn ir_version(program: &Program) -> u16 {
         &mut |e| large_expr |= e.id.0 >= LEGACY_NODES,
         &mut |s| large_stmt |= s.id.0 >= LEGACY_NODES,
     );
+    let version = operation_version(program);
     if large_expr || large_stmt {
-        14
+        version.max(14)
     } else {
-        operation_version(program)
+        version
     }
 }
 
@@ -242,9 +245,13 @@ fn operation_version(program: &Program) -> u16 {
     let mut statement_version = 6;
     let for_type = |ty: &Type| ValueType::from_ir(ty).map_or(6, ValueType::ir_version);
     for f in &program.function_definitions {
-        if f.lowering.is_some() {
-            version = 13;
-        }
+        version = version.max(match f.lowering {
+            Some(super::LoweringKind::OwnershipRetain | super::LoweringKind::OwnershipRelease) => {
+                15
+            }
+            Some(_) => 13,
+            None => 6,
+        });
         for p in &f.parameters {
             version = version.max(for_type(&p.ty));
         }
@@ -690,7 +697,9 @@ struct Decoder<'a> {
 impl Decoder<'_> {
     fn check<T>(&mut self, node: &Node<T>) -> Result<(NodeId, Span), &'static str> {
         let id = NodeId(node.id as usize);
-        let limit = if self.format_version >= 14 {
+        let limit = if self.format_version >= 15 {
+            ARRAY_NODES
+        } else if self.format_version >= 14 {
             MAX_NODES
         } else {
             LEGACY_NODES
@@ -1336,7 +1345,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=14) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=15) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(
@@ -1390,9 +1399,13 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         function_definitions,
         statements,
     };
+    let required = operation_version(&program);
+    if image.format_version < 15 && required >= 15 {
+        return Err("array management requires format 15");
+    }
     // A larger node number alone does not create a dynamic string.
     // Also check split indexes when the image omits all ownership markers.
-    if image.format_version == 13 || decoder.split_index || operation_version(&program) >= 13 {
+    if image.format_version == 13 || decoder.split_index || required >= 13 {
         if image.format_version < 13 {
             return Err("string ownership requires format 13");
         }
