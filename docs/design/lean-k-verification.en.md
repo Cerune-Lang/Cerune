@@ -35,12 +35,12 @@ branch.ceru → Cerune resolves names and types → HIR
 | Check | Evidence |
 | --- | --- |
 | [Lean theorems](../../experiments/lean/BranchProperties.lean) | For every `x : Fin 256`, `branch_expected` shows that the HIR evaluation agrees with a handwritten specification. `mir_branch_expected` shows that MIR evaluation completes with the same outcome. The outcome includes the site of any overflow. |
-| [K rules](../../experiments/k/choose.k) | `andThen` evaluates the left operand first and discards the right operand if the left is false. The [comparison script](../../experiments/k/verify.py) executes all 256 inputs in K and checks the return value or stop reason and site against the Lean specification function. It also detects the faulty short-circuit rule at 128. |
-| [Cerune traces](../../tests/execution_output_cli/trace.rs) | The comparison checks output, branch choices, and branch, return and stop sites from HIR, MIR, MIR via SSA and the VM against K. Each site carries a node ID, source ID and byte range. Regression tests compare generated C, LLVM, QBE, WAT and Native (baseline and via SSA) with HIR when their tools are enabled. |
+| [K rules](../../experiments/k/choose.k) | [Four claims](../../experiments/k/choose-spec.k.in) check right-operand entry count and order, branch choice, and return or stop. The [comparison script](../../experiments/k/verify.py) checks all 256 inputs against the Lean specification and detects the faulty short-circuit rule at 128 and 254. |
+| [Cerune traces](../../tests/execution_output_cli/trace.rs) | The comparison checks output, branch choices, and branch, return and stop sites from HIR, MIR, MIR via SSA, the VM and four individual SSA passes against K. Each site carries a node ID, source ID and byte range. Regression tests compare generated C, LLVM, QBE, WAT and Native (baseline and via SSA) with HIR when their tools are enabled. |
 
 The theorems cover the exported body of `choose`. The caller's `print` and the compiler as a whole fall outside the proof. Execution tests check output before a stop. The [SSA proof tests](../../tests/lean_ssa.rs) cover instructions and results before and after SSA conversion.
 
-Follow the [Lean instructions](../../experiments/lean/README.en.md) and the [K and four-executor comparison](../../experiments/k/README.en.md) to reproduce the experiments.
+Follow the [Lean instructions](../../experiments/lean/README.en.md) and the [K proofs and eight execution variants](../../experiments/k/README.en.md) to reproduce the experiments.
 
 ## Where does the work of a Lean elaborator happen in K?
 
@@ -54,9 +54,9 @@ For example, `value < 128` becomes `lt(argument, num(128))`. When it evaluates t
 rule andThen(truth(false), _) => truth(false)
 ```
 
-## Proposed experiments in order
+## Progress and next experiments
 
-1. **Verify one call in K.** Factor one call out of the current 256-input loop. Use [`claim` and `kprove`](https://kframework.org/k-distribution/k-tutorial/1_basic/22_proofs/) to check that 128–253 take `else` and return `x + 2`, while 254–255 stop at that addition. Record each step into the right operand and check that breaking short-circuit evaluation yields a counterexample at 128. Report timeouts and open obligations. Any termination claim needs its own justification.
+1. **Verified a single call in K.** [`claim` and `kprove`](https://kframework.org/k-distribution/k-tutorial/1_basic/22_proofs/) checked the four rows above. The false claim that 128 returns 131 yielded a counterexample that takes `else` and returns 130.
 2. **Try a Lean notation for values.** Prove the same property of [increment](../../experiments/lean/increment.ceru) using ordinary Lean and a custom `elab` over the same definition. Input 254 returns 255, 255 stops at the addition, and the expression checker must reject input 256. Lean 4.34.1 evaluates `#eval (256 : Fin 256).val` to 0, so check the `u8` range before constructing a `Fin`. Keep the notation if it helps locate mistakes or makes the proof easier to read.
 3. **Extend to loops and optimization.** Use `advance` from the [Lean experiments](lean-verification.en.md) to track how often `continue` reaches the update and where overflow occurs in K. Keep the original instructions when comparing optimizations. Check that enabling observation preserves output, stop reasons and sites.
 

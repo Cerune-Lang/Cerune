@@ -11,12 +11,13 @@ module CHOOSE-SYNTAX
                 | ret(Site, Exp) [strict(2)]
 endmodule
 
-module CHOOSE
+module CHOOSE-CALL
   imports CHOOSE-SYNTAX
   imports LIST
   syntax KResult ::= Val
   syntax KItem ::= "again" | "advance"
-  syntax Observation ::= decided(Int, Bool, Site) [symbol(decided)]
+  syntax Observation ::= enteredRight(Int) [symbol(enteredRight)]
+                       | decided(Int, Bool, Site) [symbol(decided)]
                        | returned(Int, Int, Site) [symbol(returned)]
                        | integerOverflow(Int, Site) [symbol(integerOverflow)]
 
@@ -25,18 +26,16 @@ module CHOOSE
                   <input> 0 </input> <events> .List </events>
                 </state>
 
-  rule <k> again => B </k> <body> B:Stmt </body> <input> I </input> requires I <Int 256
-  rule <k> again => .K </k> <input> 256 </input>
-  rule <k> advance => again </k> <input> I => I +Int 1 </input>
-
   rule <k> argument => num(I) ... </k> <input> I </input>
   rule add(_, num(A), num(B)) => num(A +Int B) requires A +Int B <=Int 255
   rule <k> (add(S, num(A), num(B)) ~> _:K) => advance </k>
        <input> I </input> <events> L => L ListItem(integerOverflow(I, S)) </events>
        requires A +Int B >Int 255
-  rule lt(num(A), num(B)) => truth(A <Int B)
+  rule lt(num(A), num(B)) => truth(true) requires A <Int B
+  rule lt(num(A), num(B)) => truth(false) requires A >=Int B
   rule andThen(truth(false), _) => truth(false)
-  rule andThen(truth(true), R) => R
+  rule <k> andThen(truth(true), R) => R ... </k> <input> I </input>
+       <events> L => L ListItem(enteredRight(I)) </events>
 
   rule <k> when(S, truth(true), T, _) => T ... </k> <input> I </input>
        <events> L => L ListItem(decided(I, true, S)) </events>
@@ -44,4 +43,12 @@ module CHOOSE
        <events> L => L ListItem(decided(I, false, S)) </events>
   rule <k> ret(S, num(V)) => advance </k> <input> I </input>
        <events> L => L ListItem(returned(I, V, S)) </events>
+endmodule
+
+module CHOOSE
+  imports CHOOSE-CALL
+
+  rule <k> again => B </k> <body> B:Stmt </body> <input> I </input> requires I <Int 256
+  rule <k> again => .K </k> <input> 256 </input>
+  rule <k> advance => again </k> <input> I => I +Int 1 </input>
 endmodule

@@ -1,0 +1,42 @@
+requires "choose.k"
+
+module CHOOSE-SPEC
+  imports CHOOSE-CALL
+
+  // One execution of the exported HIR body. Only the batch driver consumes advance.
+  claim <k> $body => advance </k>
+        <input> X:Int </input>
+        <events> .List => ListItem(enteredRight(X))
+                          ListItem(decided(X, true, $condition))
+                          ListItem(returned(X, X +Int 1, $yes)) </events>
+    requires (0 <=Int X) andBool (X <=Int 126)
+
+  // At 127 the right operand is evaluated but 255 < 255 is false.
+  claim <k> $body => advance </k>
+        <input> 127 </input>
+        <events> .List => ListItem(enteredRight(127))
+                          ListItem(decided(127, false, $condition))
+                          ListItem(returned(127, 129, $no)) </events>
+
+  claim <k> $body => advance </k>
+        <input> X:Int </input>
+        <events> .List => ListItem(decided(X, false, $condition))
+                          ListItem(returned(X, X +Int 2, $no)) </events>
+    requires (128 <=Int X) andBool (X <=Int 253)
+
+  claim <k> $body => advance </k>
+        <input> X:Int </input>
+        <events> .List => ListItem(decided(X, false, $condition))
+                          ListItem(integerOverflow(X, $overflow)) </events>
+    requires (254 <=Int X) andBool (X <=Int 255)
+endmodule
+
+module CHOOSE-WRONG-SPEC
+  imports CHOOSE-CALL
+
+  // Negative control. 128 returns 130, not 131.
+  claim <k> $body => advance </k>
+        <input> 128 </input>
+        <events> .List => ListItem(decided(128, false, $condition))
+                          ListItem(returned(128, 131, $no)) </events>
+endmodule

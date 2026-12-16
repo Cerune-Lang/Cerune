@@ -120,7 +120,7 @@ v0.11.0  Numeric program → emit GPU instructions and run in parallel → compa
 
 ## Research that can proceed independently
 
-- **[Verification with Lean and K](lean-k-verification.en.md)** — The Lean specification, K results and four executor traces agree on all 256 inputs of `choose`. Next, check when K skips the right operand and where evaluation stops, then try Lean notation that checks the `u8` range.
+- **[Verification with Lean and K](lean-k-verification.en.md)** — K checked right-operand entry and stop sites for `choose`. The Lean specification and eight runs including four SSA optimizations agreed on all 256 inputs. Next, try Lean notation that checks the `u8` range.
 - **Cranelift** — A proposed experiment would emit CLIF from the same HIR used by other external emitters and read it in a dedicated tool. Start with `choose` results and stop locations. Record the target, ABI and tool version.
 - **FPGA** — [#93](https://github.com/Cerune-Lang/Cerune/issues/93) uses a small virtual CPU as a reference for comparing inputs, registers and outputs at each clock tick.
 - **Automating transformations** — Use an independent checker for generated candidates. Retain the original, candidate, counterexample and reproduction steps to evaluate pre-link optimization or automated fixes.
