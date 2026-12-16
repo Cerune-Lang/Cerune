@@ -64,6 +64,7 @@
 | [整数と真偽値のコピー除去](ssa-copy-elimination.ja.md) | ― | ― | ○ | ― | ― | ― | ― | ― | ○ | `--ssa --pass ssa-copy-elim-v1`。[並列計算](compute.ja.md) でも指定可能。 |
 | [合流点を通る定数伝播と分岐の簡約](ssa-sccp.ja.md) | ― | ― | ○ | ― | ― | ― | ― | ― | ○ | `--ssa --pass ssa-sccp-v1`。[回帰試験](../../tests/ssa_cli/sccp.rs) |
 | [ループの前に移せる計算](ssa-licm.ja.md) | ― | ― | ○ | ― | ― | ― | ― | ― | ○ | `--ssa --pass ssa-licm-v1`。[回帰試験](../../tests/ssa_cli/licm.rs) |
+| [4位置ずつの整数演算](compute.ja.md) | ― | ― | ○ | ― | ― | ― | ― | ― | ― | x86-64 SSE2 の `compute --backend compare-simd`。1ブロック内の `i32`・`u32` の加減乗算と明示的な wrapping を照合。[最初の停止位置と端数の試験](../../tests/compute/simd.rs) |
 | [レジスタの再利用](native-encoder.ja.md) | ― | ― | ― | ― | ― | ― | ― | ― | ○ | `emit-asm`・`emit-obj` で `--reuse-registers` を指定。`observe` で元の命令と省いた読込みを照合。 |
 | [呼出し深さの記録](observability.ja.md) | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | [深さ 1 と 3 の比較](../../tests/execution_output_cli/trace.rs)。上限に達した呼出し元の位置に `call`・`depth-limit` を残す。 |
 

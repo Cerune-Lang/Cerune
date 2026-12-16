@@ -53,11 +53,34 @@ cerune compute examples/compute/cells.ceru --function contrast --input examples/
 - `compare-simd` は元の SSA を1個ずつ実行し、各位置の結果を SIMD と照合します。変換を指定すると、変換後の SSA も1個ずつ検査してから同じ命令を SIMD で実行します。
 - `contrast-run/compute.json` で `comparison.exact` は5、`simd.groups` は2、`simd.tail` は1になります。時間は元の SSA が `cpu_ns`、SIMD が `simd_ns`、照合が `compare_ns` です。
 
-対象は1ブロックの関数で、値は `i32`、`u32`、`bool` です。定数、コピー、加減算、符号反転、大小・等値比較、ビット演算、論理否定を扱います。ほかの命令や SSE2 が使えないビルドでは、理由を表示して終了します。
+対象は1ブロックの関数で、値は `i32`、`u32`、`bool` です。定数、コピー、加減乗算、`wrapping_add`・`wrapping_sub`・`wrapping_mul`、符号反転、大小・等値比較、ビット演算、論理否定を扱います。ほかの命令や SSE2 が使えないビルドでは、理由を表示して終了します。
 
 桁あふれは各位置で最初に失敗した命令を記録します。位置1が加算で、位置0が次の減算で失敗した場合、報告するのは位置0の減算です。比較では停止理由と元の命令番号、NodeId、ソース番号、バイト位置まで照合します。
 
 Windows x64、Ryzen 9 5950X、Rust 1.98.0 の Release 版で、位置 `i` の画素を `(71*i+11)%256`、平均値を `(43*i+59)%256` として65,539組を試しました。3回の準備後、10回の中央値は元の SSA が 645.50 ns/画素、SIMD が 27.10 ns/画素でした。各コマンドを交互に起動し、記録を省いて起動から JSON 出力の回収まで測ると 83.64 ms と 41.79 ms です。SIMD 版では4個ずつ処理するとともに、一時値の領域を使い回し、画素ごとの関数呼出しの準備を省いています。
+
+## 画素の差を二乗して乗算の桁あふれを調べる
+
+[squared_difference](../../examples/compute/cells.ceru) は2枚の画像で同じ位置の画素を引き、その差を二乗します。上の5組を使うと `[0,1024,12996,16129,65025]` が返ります。
+
+```sh
+cerune compute examples/compute/cells.ceru --function squared_difference --input examples/compute/contrast.json --backend compare-simd --observe squares
+```
+
+```text
+入力位置       0     1     2     3   │   4
+差             0    32  -114   127   │ -255
+差 × 差        0  1024 12996 16129   │65025
+              └─── 最初の4画素 ────┘   最後の1画素
+```
+
+`i32` の差が 46,340 なら二乗できます。46,341 なら二乗の位置で `integer-overflow` が発生します。減算ですでに範囲を超えていた場合は、その減算の位置を報告します。
+
+SSE2 では偶数位置と奇数位置でそれぞれ64ビットの積を作り、元の4位置に戻します。`u32` は上位32ビットがゼロか、`i32` は符号を補正した上位32ビットが下位32ビットの符号拡張と一致するかを検査します。[`wrapping_mul`](../reference/language.ja.md) を指定すると下位32ビットを採用します。[試験](../../tests/compute/simd.rs)では各位置へ順番に範囲外の値を置き、最後の組が1〜3画素のときも確かめます。
+
+差の二乗も上の65,539組で測りました。3回の準備後に10回測る手順を2セット実施し、`compare-simd` の各中央値は元の SSA が 932.45 と 963.92 ns/画素、SIMD が 37.82 と 33.92 ns/画素でした。各組の出力を独立に計算した二乗と照合しました。
+
+起動から JSON 出力の回収までを含めると、[変更前](https://github.com/Cerune-Lang/Cerune/tree/80eb6e72293abc05fcb2d78f4d3701c428c7e07e)の `cpu` は 146.92 と 211.80 ms、変更後の `simd` は 86.94 と 133.09 ms でした。実行順は毎回入れ替え、観測ファイルの保存を省きました。変更前の `simd` は乗算を含むこの関数を受け付けません。
 
 ## CPU と GPU で計算できること
 
