@@ -35,12 +35,12 @@ branch.ceru → Cerune が名前と型を解決 → HIR
 | 検証 | 読み取れること |
 | --- | --- |
 | [Lean の定理](../../experiments/lean/BranchProperties.lean) | `branch_expected` は全入力 `x : Fin 256` について、HIR の評価結果が手書きの仕様に一致することを示します。`mir_branch_expected` は同じ結果まで MIR の評価が完了することを示します。桁あふれの位置も結果に含みます。 |
-| [K の実行規則](../../experiments/k/choose.k) | `andThen` は左辺を先に評価し、偽なら右辺を捨てます。[照合プログラム](../../experiments/k/verify.py)は全 256 入力で K を実行し、戻り値または停止理由・位置を Lean の仕様関数と照合します。短絡を壊した規則で 128 の誤りも検出します。 |
-| [Cerune の実行記録](../../tests/execution_output_cli/trace.rs) | HIR・MIR・SSA 経由の MIR・VM の出力と、分岐の選択、分岐・復帰・停止の位置を K と照合します。位置にはノード番号、ソース番号、バイト範囲を使います。生成 C・LLVM・QBE・WAT・Native（通常と SSA 経由）は、各ツールを有効にした回帰試験で HIR と照合します。 |
+| [K の実行規則](../../experiments/k/choose.k) | [4 つの条件](../../experiments/k/choose-spec.k.in)で、右辺に進む回数と順序、分岐、復帰または停止を検査します。[照合プログラム](../../experiments/k/verify.py)は全 256 入力を実行して Lean の仕様と比べ、短絡を壊した規則で 128 と 254 の誤りも検出します。 |
+| [Cerune の実行記録](../../tests/execution_output_cli/trace.rs) | HIR・MIR・SSA 経由の MIR・VM と 4 種類の SSA 最適化の出力と、分岐の選択、分岐・復帰・停止の位置を K と照合します。位置にはノード番号、ソース番号、バイト範囲を使います。生成 C・LLVM・QBE・WAT・Native（通常と SSA 経由）は、各ツールを有効にした回帰試験で HIR と照合します。 |
 
 証明の対象は書き出した `choose` の関数本体です。呼出し側の `print` やコンパイラ全体の正しさは対象外です。停止前の出力は実行試験で確認します。SSA 変換前後の命令と結果を調べるには [SSA の証明テスト](../../tests/lean_ssa.rs)を参照してください。
 
-再現手順は [Lean](../../experiments/lean/README.md) と [K・4 実行器の照合](../../experiments/k/README.md)にあります。
+再現手順は [Lean](../../experiments/lean/README.md) と [K の証明と 8 通りの実行](../../experiments/k/README.md)にあります。
 
 ## Lean の elaboration に近い仕事を K ではどう書くか
 
@@ -54,9 +54,9 @@ K では `syntax` で項の書き方を決め、略記が必要なら [`macro`](
 rule andThen(truth(false), _) => truth(false)
 ```
 
-## 次に試す順序
+## 検証の進み具合と次の実験
 
-1. **K で 1 回の呼出しを検証する。** 現在の 256 回の反復から 1 回分の規則を取り出し、[`claim` と `kprove`](https://kframework.org/k-distribution/k-tutorial/1_basic/22_proofs/) で、128〜253 は `else` を通って `x + 2` を返し、254・255 は同じ加算で止まることを調べます。右辺へ進む規則の適用も記録し、短絡を壊すと 128 で反例が得られるか確認します。時間切れや未証明の条件を記録し、終了性を主張する場合はその根拠を示します。
+1. **K で 1 回の呼出しを検証済み。** [`claim` と `kprove`](https://kframework.org/k-distribution/k-tutorial/1_basic/22_proofs/) で上の 4 行を検査しました。128 が 131 を返すと仮定した場合は、`else` を通って 130 を返す反例を確認しました。
 2. **Lean で値の書き方を試す。** [increment](../../experiments/lean/increment.ceru) の同じ定義に対し、通常の Lean と独自の `elab` で同じ性質を証明します。254 は 255、255 は加算で停止、入力値 256 は式の検査で拒否します。Lean 4.34.1 では `#eval (256 : Fin 256).val` が 0 になるため、`Fin` を作る前に `u8` の範囲を検査します。誤りの位置が分かりやすくなるか、証明が読みやすくなるかで採否を決めます。
 3. **ループと最適化へ広げる。** [Lean の実験](lean-verification.ja.md)にある `advance` で、`continue` から更新式へ進む回数と桁あふれの位置を K でも追います。最適化の比較では変換前の命令を残し、観測の有無で出力・停止理由・位置が変わらないことを確認します。
 

@@ -1,34 +1,38 @@
-# Checking short circuits with K
+# Checking short-circuit evaluation with K
 
-[日本語](README.md)
+[日本語](README.md) · [Comparing Lean, K and Cerune execution](../../docs/design/lean-k-verification.en.md)
 
-Run the [branch fixture](../lean/branch.ceru)'s `choose(value: u8)` on every u8 input. At 128 the left operand `value < 128` is false, so the function skips the addition on the right and returns 130. At 254 it skips the same operand and overflows in the selected else arm's `value + 2`.
+[choose](../lean/branch.ceru) tests `value < 128 && value + 128 < 255`. Evaluating the right operand would overflow for any input from 128 onward. K records `enteredRight` each time evaluation enters that operand.
 
-| Input | Selected arm | Outcome |
-| --- | --- | --- |
-| 0–126 | then | input + 1 |
-| 127–253 | else | input + 2 |
-| 254–255 | else | `integer-overflow` at the else addition's NodeId and span |
+| Input | Right operand evaluations | Branch | Outcome |
+| --- | ---: | --- | --- |
+| 0–126 | 1 | then | Input + 1 |
+| 127 | 1 | else | 129 because `255 < 255` is false |
+| 128–253 | 0 | else | Input + 2 |
+| 254–255 | 0 | else | `integer-overflow` at `value + 2` |
 
-## Comparison
+## Proving properties of a single call
 
-1. The [translator](main.rs) reads the completed HIR for the body of `choose`. It translates the parameter, literals, addition, comparison, short circuit, branch and returns into a K term and carries their source sites from HIR.
-2. The [K rules](choose.k) execute the term for inputs 0 through 255. Binary arithmetic evaluates left to right. A true left operand of `andThen` selects the right operand. An overflow discards the pending computation and records the addition site.
-3. The [comparison](verify.py) checks values or stop codes and sites against the evaluated [Lean specification](../lean/BranchProperties.lean). HIR, MIR, SSA and VM run the same function. The comparison reads their stdout and matches their `trace-v1` branch, return and stop sites with K.
-4. A second run changes a copy of the short-circuit rule to evaluate the right operand when the left operand is false. At 128 this produces overflow at `value + 128`.
+The [exporter](main.rs) translates the completed HIR body of `choose` to a K term. [CHOOSE-CALL](choose.k) handles argument lookup, addition, comparison, short circuits, branches and returns. A return or overflow reaches `advance` with the complete record for that call. The `CHOOSE` module drives iteration over the inputs.
 
-## Results and use
+The [four claims](choose-spec.k.in) correspond to the rows above. For each input condition, `kprove` checks the exact sequence of right-operand entries, branch choices and returns or stops. Expected sites come from the HIR executor trace. They carry a node ID, source ID and byte range. The script also checks that each range selects the intended expression in the source file.
 
-For all 256 inputs, K matched Lean on the return value or stop reason and site. Branch and return or stop events matched all four executors. Changing the short-circuit rule replaced the expected return of 130 at input 128 with an overflow in the right operand, which the comparison detected. [Linux verification run](https://github.com/Cerune-Lang/Cerune/actions/runs/45371871146)
+Success requires exit code 0 and `#Top`. The false claim that 128 returns 131 must produce a counterexample with input 128, the else branch and return value 130. Each proof invocation has a 300-second timeout. The proofs concern the exported function and its evaluation rules. Compiler correctness and termination of arbitrary loops remain outside their scope.
 
-This experiment runs concrete inputs with `krun`. The [Lean and K verification plan](../../docs/design/lean-k-verification.en.md) proposes checking short-circuit evaluation and stop sites over input ranges with `kprove`. For other functions, start with an example that exposes evaluation order or early termination.
+## Comparing all 256 concrete inputs
+
+The [comparison script](verify.py) matches the return value or stop reason and site from `krun` against the [specification function](../lean/BranchProperties.lean) verified in Lean. It checks right-operand entry count and order before matching the shared branch, return and stop events against Cerune's `trace-v1`.
+
+Eight runs cover HIR, MIR, MIR via SSA, the VM, and each of constant folding, copy elimination, SCCP and loop-invariant code motion individually. Each run must agree with its untraced counterpart on exit status, stdout and diagnostics. Inputs 254 and 255 have separate runs so the script can check all five original outputs before each stop.
+
+A copy of the rules evaluates the right operand even when the left operand is false. Input 128 now stops at `value + 128` instead of returning 130. Input 254 still overflows, but the site moves from `value + 2` to `value + 128`.
 
 ## Reproduce
 
-Use K 7.1.337, Lean 4.34.1, the project's Rust toolchain and Python 3.10 or later on Linux. Run from the repository root. Set `CERUNE_TEST_LEAN` to select a particular Lean executable.
+Use K 7.1.337, Z3, Lean 4.34.1, the project's Rust toolchain and Python 3.10 or later on Linux. Run from the repository root. Set `CERUNE_TEST_LEAN` to select a Lean executable.
 
 ```sh
-python3 experiments/k/verify.py
+python3 experiments/k/verify.py --prove
 ```
 
-Each run writes a fresh directory under `target/k-choose-*` containing the HIR term, final K configurations, the Lean table and JSON Lines for all four executors. Normal compiler use requires only the built Cerune binary. [Linux verification steps](../../.github/workflows/k-choose.yml)
+Omit `--prove` for just the concrete comparison. Each run leaves the exported term, final K configurations, Lean table and per-route JSON Lines under `target/k-choose-*`. Proof runs also save the rules, instantiated claims, `kprove.txt` and `counterexample.txt` under `proof/`. [Linux workflow](../../.github/workflows/k-choose.yml) · [Original four-executor run](https://github.com/Cerune-Lang/Cerune/actions/runs/45371871146)
