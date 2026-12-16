@@ -62,9 +62,11 @@ Each .ceru → Cerune resolves names and types → HIR
 | [K rules](../../experiments/k/choose.k) | [Four claims](../../experiments/k/choose-spec.k.in) check right-operand entry count and order, branch choice, and return or stop. The [comparison script](../../experiments/k/verify.py) checks all 256 inputs against the Lean specification and detects the faulty short-circuit rule at 128 and 254. |
 | [Cerune traces](../../tests/execution_output_cli/trace.rs) | The comparison checks output, branch choices, and branch, return and stop sites from HIR, MIR, MIR via SSA, the VM and four individual SSA passes against K. Each site carries a node ID, source ID and byte range. Regression tests compare generated C, LLVM, QBE, WAT and Native (baseline and via SSA) with HIR when their tools are enabled. |
 
+The [IR and VM image tests](owned-routes.en.md) execute all 256 inputs for each of the same six programs. They compare branch order, return values, stop reasons and source positions with the HIR traces checked against K.
+
 The theorems cover the exported bodies of `choose` and five versions of `advance`. The caller's `print` and the compiler as a whole fall outside the proof. Execution tests check output before a stop. The [SSA proof tests](../../tests/lean_ssa.rs) cover instructions and results before and after SSA conversion.
 
-Follow the [Lean instructions](../../experiments/lean/README.en.md) and the [K proofs and eight execution variants](../../experiments/k/README.en.md) to reproduce the experiments.
+Follow the [Lean instructions](../../experiments/lean/README.en.md) and the [K proofs, eight execution variants and saved images](../../experiments/k/README.en.md) to reproduce the experiments.
 
 ## Where does the work of a Lean elaborator happen in K?
 

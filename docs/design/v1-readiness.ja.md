@@ -85,7 +85,7 @@ v0.11.0 では TCP の診断位置が `std:net::tcp::task:5:12` でした。開�
 | --- | --- |
 | [v0.11.0 の標準 API](../../src/modules/compatibility.rs) | 26 モジュールを読み込み、[公開宣言207件と import の別名10件](../../tests/fixtures/standard-v0.11.0.txt)を照合する。引数の型や列挙順の変更を検出する。動作は各モジュールの例で試す。 |
 | [v0.11.0 のカウンタ](../../tests/modules/upgrade_v011.rs) | 通常の計数と引数、桁あふれの直前の出力、停止理由・位置を照合する。改行は LF と CRLF、実行は6通り。旧版の実行ファイルを使う手順は[配布試験](../distribution/compiler/README.md)を参照。 |
-| [開発中の保存形式](owned-routes.ja.md) | [保存済みの IR 6 と VM 1](../../tests/main_entry/images.rs)を読み、先行出力の `7`、停止位置、履歴を照合する。`u8` や `f32` の計算は IR 7・VM 2、[文字列を含む例](../../experiments/images/label.ceru)は IR 8・VM 3、[短絡評価を使う例](../../experiments/lean/branch.ceru)は IR 9・VM 4 で保存する。 |
+| [開発中の保存形式](owned-routes.ja.md#読み書きする形式の選び方) | [IR 6・VM 1 の保存例](../../tests/main_entry/images.rs)で停止前の出力 `7`、停止位置、履歴を照合する。[IR 10・VM 5 のループ](../../experiments/lean/for_control.ceru)では `continue` 後の更新と `break` 後の戻り値を確かめる。 |
 | [C の関数を使うプロジェクト](../../examples/ffi/README.md) | [展開したコンパイラの試験](../../scripts/ffi-archive-smoke.cjs)で `probe` の申告書の SHA-256 と登録名を照合する。HIR・MIR・SSA・VM でファイル実行と同じ呼出し回数と計算結果を確認する。 |
 | [Parallax の停止例](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/cases/stop_after_loop.ceru) | ゼロ除算が2か所ある。正しくは `0`、`1`、`計測` の順に表示し、[指定した式](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/cases/stop_after_loop.json)で止まる。HIR・MIR・VM・元の SSA・4種類の変換で、記録の有無、診断と停止イベントのバイト位置を照合する。 |
 | [Whitebase の加算例](https://github.com/Hokutaka/Whitebase/blob/52a3777bf235fb1a8da2bd91edc2cf2dcf290ca7/crates/compute/whitebase-runner/examples/cerune_routes.rs) | Rust ホストが読み戻した関数を8通りで呼ぶ。4組の入力で戻り値の64ビット、呼出し深さ、出力を確かめてから36経路を計測する。 |

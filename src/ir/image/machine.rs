@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
-    ir::{ExprKind, LogicalOp, NodeId},
+    ir::{ExprKind, LogicalOp, NodeId, StatementKind},
     types::IntegerType,
 };
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,9 @@ enum Op {
     JumpIfFalse(usize),
     AndThen(usize),
     OrElse(usize),
+    For(usize),
+    Break(usize),
+    Continue(usize),
     Halt,
 }
 
@@ -126,11 +129,51 @@ impl Scalar {
     }
 }
 
+// Keep the reason for each jump. The loader checks destinations without
+// parsing the source or lowering the program again.
+#[derive(Default)]
+struct Branches {
+    logical: HashMap<NodeId, LogicalOp>,
+    loops: HashMap<NodeId, LoopJump>,
+}
+
+enum LoopJump {
+    For,
+    Break,
+    Continue,
+}
+
+impl Branches {
+    fn collect(program: &Program) -> Self {
+        let mut branches = Self::default();
+        crate::ir::visit_program(
+            program,
+            &mut |e| {
+                if let ExprKind::Logical { op, .. } = &e.kind {
+                    branches.logical.insert(e.id, *op);
+                }
+            },
+            &mut |s| {
+                let kind = match s.kind {
+                    StatementKind::For { .. } => LoopJump::For,
+                    StatementKind::Break => LoopJump::Break,
+                    StatementKind::Continue => LoopJump::Continue,
+                    _ => return,
+                };
+                branches.loops.insert(s.id, kind);
+            },
+        );
+        branches
+    }
+}
+
 impl Step {
-    fn encode(
-        i: &bc::Instruction,
-        logical: &HashMap<NodeId, LogicalOp>,
-    ) -> Result<Self, &'static str> {
+    fn encode(i: &bc::Instruction, branches: &Branches) -> Result<Self, &'static str> {
+        let node = match i.origin {
+            InstructionOrigin::Synthetic => None,
+            InstructionOrigin::Source { node_id, .. } => Some(node_id),
+        };
+        let loop_jump = node.and_then(|id| branches.loops.get(&id));
         let op = match &i.kind {
             I::PushInteger(n, IntegerType::I64) => {
                 Op::I64((*n).try_into().map_err(|_| "integer out of range")?)
@@ -167,14 +210,16 @@ impl Step {
                 arguments: *argument_count,
             },
             I::Return { has_value } => Op::Return(*has_value),
-            I::Jump(j) => Op::Jump(*j),
-            I::JumpIfFalse(j) => match i.origin {
-                InstructionOrigin::Source { node_id, .. } => match logical.get(&node_id) {
-                    Some(LogicalOp::And) => Op::AndThen(*j),
-                    Some(LogicalOp::Or) => Op::OrElse(*j),
-                    None => Op::JumpIfFalse(*j),
-                },
-                InstructionOrigin::Synthetic => Op::JumpIfFalse(*j),
+            I::Jump(j) => match loop_jump {
+                Some(LoopJump::Break) => Op::Break(*j),
+                Some(LoopJump::Continue) => Op::Continue(*j),
+                _ => Op::Jump(*j),
+            },
+            I::JumpIfFalse(j) if matches!(loop_jump, Some(LoopJump::For)) => Op::For(*j),
+            I::JumpIfFalse(j) => match node.and_then(|id| branches.logical.get(&id)) {
+                Some(LogicalOp::And) => Op::AndThen(*j),
+                Some(LogicalOp::Or) => Op::OrElse(*j),
+                None => Op::JumpIfFalse(*j),
             },
             I::Halt => Op::Halt,
             _ => return Err("unsupported VM operation"),
@@ -223,8 +268,8 @@ impl Step {
                 argument_count: arguments,
             },
             Op::Return(has_value) => I::Return { has_value },
-            Op::Jump(j) => I::Jump(j),
-            Op::JumpIfFalse(j) | Op::AndThen(j) | Op::OrElse(j) => I::JumpIfFalse(j),
+            Op::Jump(j) | Op::Break(j) | Op::Continue(j) => I::Jump(j),
+            Op::JumpIfFalse(j) | Op::For(j) | Op::AndThen(j) | Op::OrElse(j) => I::JumpIfFalse(j),
             Op::Halt => I::Halt,
         };
         let origin = match self.origin {
@@ -246,6 +291,7 @@ impl Body {
     fn required_version(&self) -> u16 {
         let slots = self.slots.iter().map(|s| s.ty.vm_version());
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::For(_) | Op::Break(_) | Op::Continue(_) => 5,
             Op::AndThen(_) | Op::OrElse(_) => 4,
             Op::String(_)
             | Op::ByteLength
@@ -263,7 +309,7 @@ impl Body {
     fn encode(
         slots: Vec<bc::Slot>,
         instructions: &[bc::Instruction],
-        logical: &HashMap<NodeId, LogicalOp>,
+        branches: &Branches,
     ) -> Result<Self, &'static str> {
         Ok(Self {
             slots: slots
@@ -278,7 +324,7 @@ impl Body {
                 .collect::<Result<_, &'static str>>()?,
             instructions: instructions
                 .iter()
-                .map(|i| Step::encode(i, logical))
+                .map(|i| Step::encode(i, branches))
                 .collect::<Result<_, _>>()?,
         })
     }
@@ -313,18 +359,7 @@ pub fn save_vm(
 ) -> Result<Vec<u8>, &'static str> {
     super::save_ir(program, source, limit)?;
     let vm = bc::lower(program).map_err(|_| "could not lower to VM")?;
-    // Lowering uses JumpIfFalse for statements and expressions alike. Preserve
-    // the operator so the loader can check its two arms without parsing source.
-    let mut logical = HashMap::new();
-    crate::ir::visit_program(
-        program,
-        &mut |e| {
-            if let ExprKind::Logical { op, .. } = &e.kind {
-                logical.insert(e.id, *op);
-            }
-        },
-        &mut |_| {},
-    );
+    let branches = Branches::collect(program);
     let mut functions = Vec::new();
     for f in vm.functions {
         let result = match &f.return_type {
@@ -336,7 +371,7 @@ pub fn save_vm(
             declaration: SourceRange::encode(f.declaration)?,
             parameter_count: f.parameter_count,
             result,
-            body: Body::encode(f.slots, &f.instructions, &logical)?,
+            body: Body::encode(f.slots, &f.instructions, &branches)?,
         });
     }
     let mut image = VmImage {
@@ -349,7 +384,7 @@ pub fn save_vm(
         string_heap_limit: vm.string_heap_limit,
         call_depth_limit: limit,
         functions,
-        entry: Body::encode(vm.slots, &vm.instructions, &logical)?,
+        entry: Body::encode(vm.slots, &vm.instructions, &branches)?,
     };
     image.vm_format_version = image.required_version();
     let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode VM image")?;
@@ -364,7 +399,7 @@ pub fn save_vm(
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let image: VmImage =
         serde_json::from_slice(&read_bounded(reader)?).map_err(|_| "invalid VM image")?;
-    if !matches!(image.vm_format_version, 1..=4) || image.semantics_version != 1 {
+    if !matches!(image.vm_format_version, 1..=5) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

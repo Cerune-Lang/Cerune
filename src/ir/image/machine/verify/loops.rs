@@ -1,0 +1,166 @@
+//! Recover each loop's condition and update from the instruction origins.
+//! A continue must start that exact expression, even inside nested loops.
+use super::super::{Op, Step};
+use super::logical;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Targets {
+    next: usize,
+    exit: usize,
+}
+
+// Lowering emits all operands immediately before the test or assignment.
+// Include the whole expression, including the branches of && and ||.
+fn expression_start(
+    steps: &[Step],
+    logical: &[logical::Position],
+    end: usize,
+) -> Result<usize, &'static str> {
+    let (_, span) = steps[end]
+        .origin
+        .as_ref()
+        .ok_or("missing loop clause origin")?;
+    let mut start = end;
+    while start > 0
+        && steps[start - 1]
+            .origin
+            .as_ref()
+            .is_some_and(|(_, s)| span.contains(s))
+    {
+        start -= 1;
+        match steps[start].op {
+            Op::Jump(_) if logical[start].helper => {}
+            Op::Jump(_)
+            | Op::JumpIfFalse(_)
+            | Op::For(_)
+            | Op::Break(_)
+            | Op::Continue(_)
+            | Op::Store(_)
+            | Op::Assign(_)
+            | Op::Print(_)
+            | Op::Return(_)
+            | Op::Halt => return Err("statement inside loop clause"),
+            _ => {}
+        }
+    }
+    if start == end || logical[start].parent.is_some() {
+        return Err("missing loop operand");
+    }
+    Ok(start)
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Position {
+    pub update: Option<usize>,
+    pub empty_stack: bool,
+    pub clause: bool,
+}
+
+pub(super) fn inspect(
+    steps: &[Step],
+    logical: &[logical::Position],
+) -> Result<Vec<Position>, &'static str> {
+    let mut positions = vec![Position::default(); steps.len()];
+    if !steps
+        .iter()
+        .any(|s| matches!(s.op, Op::For(_) | Op::Break(_) | Op::Continue(_)))
+    {
+        return Ok(positions);
+    }
+    let mut owners: Vec<Option<Targets>> = vec![None; steps.len()];
+    for (test, step) in steps.iter().enumerate() {
+        let exit = match step.op {
+            Op::For(to) => to,
+            Op::JumpIfFalse(to) if step.if_condition.is_none() => to,
+            _ => continue,
+        };
+        if exit <= test + 1 || exit >= steps.len() {
+            return Err("invalid loop exit");
+        }
+        let head = expression_start(steps, logical, test)?;
+        let last = &steps[exit - 1];
+        let back = matches!(last.op, Op::Jump(_));
+        if back
+            && (!matches!(last.op, Op::Jump(to) if to == head)
+                || last.origin.as_ref().map(|o| o.0) != step.origin.as_ref().map(|o| o.0))
+        {
+            return Err("invalid loop back edge");
+        }
+        positions[head].empty_stack = true;
+        for slot in &mut positions[head..test] {
+            slot.clause = true;
+        }
+        let mut start = head;
+        let mut body_end = exit - usize::from(back);
+        let mut next = head;
+        if matches!(step.op, Op::For(_)) {
+            if !back
+                || head == 0
+                || exit < test + 4
+                || !matches!(steps[head - 1].op, Op::Store(_) | Op::Assign(_))
+                || !matches!(steps[exit - 2].op, Op::Assign(_))
+            {
+                return Err("invalid for clauses");
+            }
+            start = expression_start(steps, logical, head - 1)?;
+            let update = expression_start(steps, logical, exit - 2)?;
+            if update <= test {
+                return Err("invalid for update");
+            }
+            if let Op::Store(slot) = steps[head - 1].op
+                && steps[exit..]
+                    .iter()
+                    .any(|s| matches!(s.op, Op::Load(i) | Op::Assign(i) if i == slot))
+            {
+                return Err("for binding out of scope");
+            }
+            positions[start].empty_stack = true;
+            positions[update].empty_stack = true;
+            positions[test].update = Some(update);
+            for slot in &mut positions[start..head - 1] {
+                slot.clause = true;
+            }
+            for slot in &mut positions[update..exit - 2] {
+                slot.clause = true;
+            }
+            next = update;
+            body_end = update;
+        } else if !back && !matches!(last.op, Op::Break(_) | Op::Continue(_) | Op::Return(_)) {
+            return Err("missing while back edge");
+        }
+        // Tests occur in outer-to-inner order. Only nested bodies replace an owner.
+        let body = test + 1..body_end;
+        let whole = start..exit;
+        if owners[whole.clone()]
+            .iter()
+            .any(|owner| *owner != owners[test])
+        {
+            return Err("overlapping loop bodies");
+        }
+        owners[body.clone()].fill(Some(Targets { next, exit }));
+        for (pc, other) in steps.iter().enumerate() {
+            let to = match other.op {
+                Op::Jump(to) if !logical[pc].helper => to,
+                Op::JumpIfFalse(to) | Op::For(to) => to,
+                _ => continue,
+            };
+            if (!whole.contains(&pc) && start < to && to < exit)
+                || (body.contains(&pc) && !(body.start..=body.end).contains(&to))
+            {
+                return Err("jump crosses loop body");
+            }
+        }
+    }
+    for (pc, step) in steps.iter().enumerate() {
+        match step.op {
+            Op::Break(to) if owners[pc].is_none_or(|t| t.exit != to) => {
+                return Err("invalid break target");
+            }
+            Op::Continue(to) if owners[pc].is_none_or(|t| t.next != to) => {
+                return Err("invalid continue target");
+            }
+            _ => {}
+        }
+    }
+    Ok(positions)
+}

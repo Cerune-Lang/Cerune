@@ -27,35 +27,91 @@ fn pair(code: &str) -> (Vec<u8>, Vec<u8>, Program) {
     )
 }
 
-#[test]
-fn saved_choose_matches_all_u8_inputs_including_the_two_overflows() {
-    let code = include_str!("../../../../experiments/lean/branch.ceru");
+fn check_saved_u8(code: &str, name: &str, expected: impl Fn(u8) -> Result<u8, &'static str>) {
     let (a, b, original) = pair(code);
     let ir = load_ir(&a[..]).unwrap();
     assert_eq!(ir.program(), &original);
     let machine = load_vm(&b[..]).unwrap();
-    let mut functions = vec![machine.resolve_function("choose").unwrap()];
+    let mut functions = vec![machine.resolve_function(name).unwrap()];
     for mode in ROUTES {
-        functions.push(ir.resolve_function("choose", mode).unwrap());
+        functions.push(ir.resolve_function(name, mode).unwrap());
     }
-    let mut expected_stop = None;
-    for function in functions {
-        for n in u8::MIN..=u8::MAX {
-            let result = invoke_function(&function, &[HostValue::U8(n)]);
-            if let Some(value) = n.checked_add(if n < 127 { 1 } else { 2 }) {
-                let returned = result.unwrap();
-                assert!(returned.output().is_empty());
-                assert_eq!(returned.return_value(), Some(&HostValue::U8(value)));
-            } else {
-                let error = result.unwrap_err();
-                let stop = error.runtime_failure().unwrap();
-                assert!(error.output().is_empty());
-                assert_eq!(stop.code.name(), "integer-overflow");
-                assert_eq!(&code[stop.span.start()..stop.span.end()], "value + 2");
-                assert_eq!(expected_stop.get_or_insert(stop), &stop);
+    for n in u8::MIN..=u8::MAX {
+        let mut expected_stop = None;
+        for function in &functions {
+            let result = invoke_function(function, &[HostValue::U8(n)]);
+            match expected(n) {
+                Ok(value) => {
+                    let returned = result.unwrap();
+                    assert!(returned.output().is_empty());
+                    assert_eq!(
+                        returned.return_value(),
+                        Some(&HostValue::U8(value)),
+                        "{name}({n})"
+                    );
+                }
+                Err(expression) => {
+                    let error = result.unwrap_err();
+                    let stop = error.runtime_failure().unwrap();
+                    assert!(error.output().is_empty());
+                    assert_eq!(stop.code.name(), "integer-overflow");
+                    assert_eq!(
+                        &code[stop.span.start()..stop.span.end()],
+                        expression,
+                        "{name}({n})"
+                    );
+                    assert_eq!(expected_stop.get_or_insert(stop), &stop);
+                }
             }
         }
     }
+}
+
+#[test]
+fn saved_choose_matches_all_u8_inputs_including_the_two_overflows() {
+    check_saved_u8(
+        include_str!("../../../../experiments/lean/branch.ceru"),
+        "choose",
+        |n| {
+            n.checked_add(if n < 127 { 1 } else { 2 })
+                .ok_or("value + 2")
+        },
+    );
+}
+
+#[test]
+fn saved_loops_match_every_input_and_stop_at_the_correct_addition() {
+    check_saved_u8(
+        include_str!("../../../../experiments/lean/loop.ceru"),
+        "advance",
+        |n| n.checked_add(4).ok_or("current + 1"),
+    );
+    check_saved_u8(
+        include_str!("../../../../experiments/lean/nested_loop_control.ceru"),
+        "advance",
+        |n| n.checked_add(2).ok_or("current + 1"),
+    );
+    // Both run two increments. The for loop breaks with index 3, the while loop with 4.
+    for (code, index) in [
+        (
+            include_str!("../../../../experiments/lean/for_control.ceru"),
+            3,
+        ),
+        (
+            include_str!("../../../../experiments/lean/loop_control.ceru"),
+            4,
+        ),
+    ] {
+        check_saved_u8(code, "advance", |n| {
+            let current = n.checked_add(2).ok_or("current + 1")?;
+            current.checked_add(index).ok_or("current + index")
+        });
+    }
+    check_saved_u8(
+        include_str!("../../../../experiments/lean/for_update_failure.ceru"),
+        "advance",
+        |n| Err(if n == 255 { "current + 1" } else { "index + 2" }),
+    );
 }
 
 #[test]
@@ -153,7 +209,7 @@ fn reject_invalid_control_flow_origins_types_and_slots() {
     let base = "/entry/instructions";
     // i64, store, true, jump-if-false, i64, assign, load, print, halt.
     for (field, value) in [
-        ("/vm_format_version", json!(5)),
+        ("/vm_format_version", json!(6)),
         ("/semantics_version", json!(2)),
         ("/call_depth_limit", json!(0)),
         ("/entry/slots/0/mutable", json!(false)),
