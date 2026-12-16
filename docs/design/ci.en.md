@@ -36,6 +36,12 @@ The required checks on `master` are `rust`, `ci-gate` and `Dependency Review`. T
 
 GUI checks exercise the browser host, Weston and X11 on Linux, pixel buffers on Windows and a hidden AppKit window on macOS. The [archive checks](../distribution/compiler/README.en.md) replay Studio using the extracted GUI.
 
+## Diagnose Windows link timeouts
+
+In this [Windows Native run](https://github.com/Cerune-Lang/Cerune/actions/runs/49829896347/job/153534752516), four tests exceeded 30 seconds on their first link. None had reached execution of the generated program.
+
+Before running tests in parallel, `native` and `cross-io` build and run one small C program. The `Check the first Clang link` log reports compile and link times in milliseconds. This setup step has a three-minute limit. If a subsequent link times out, check the inputs and log for that specific test. Native test links retain their 30-second limit.
+
 ## Measure Mac queue time
 
 On [PR #535](https://github.com/Cerune-Lang/Cerune/actions/runs/49259764206), SSA replay on Apple Silicon waited 3 h 54 min 42 s and ran for 5 min 53 s. A single `macos-26` runner now runs four suites in sequence. They reuse setup and default builds. SSA replay keeps test optimization level 1. If a suite fails, later suites can still run. Each suite has its own log. Parallel runs can be faster when runners are readily available.

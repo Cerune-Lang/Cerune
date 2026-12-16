@@ -448,6 +448,23 @@ jobs:
             & $binary --version
             if ($LASTEXITCODE -ne 0) { throw "$tool is not usable" }
           }
+      - name: Check the first Clang link before parallel tests
+        if: ${{ matrix.suite == 'native' || matrix.suite == 'cross-io' }}
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        timeout-minutes: 3
+        run: |
+          Set-Content -LiteralPath cerune-probe.c -Encoding ascii -Value 'int main(void) { return 0; }'
+          $timer = [System.Diagnostics.Stopwatch]::StartNew()
+          clang -c cerune-probe.c -o cerune-probe.obj
+          if ($LASTEXITCODE -ne 0) { throw 'Clang could not compile the probe' }
+          Write-Host "Clang compile: $($timer.ElapsedMilliseconds) ms"
+          $timer.Restart()
+          clang cerune-probe.obj -o cerune-probe.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Clang could not link the probe' }
+          Write-Host "Clang link: $($timer.ElapsedMilliseconds) ms"
+          .\cerune-probe.exe
+          if ($LASTEXITCODE -ne 0) { throw 'The Clang probe failed' }
       - name: Build pinned QBE 1.3 for Windows
         if: ${{ matrix.suite == 'qbe' }}
         shell: msys2 {0}
