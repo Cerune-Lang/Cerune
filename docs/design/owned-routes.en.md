@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small numeric and boolean programs as IR or VM instructions. IR and VM distribution and Lean output remain future work.
+[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small numeric and boolean programs as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -64,8 +64,10 @@ flowchart LR
     subgraph Emit["Emit-only: external build, execution, proof checking"]
         IR --> EXIST["C / LLVM / QBE / WAT"]
         EXIST --> OUT["emit-c / emit-llvm / emit-qbe / emit-wat"]
-        IR -.-> FUT["Rust / JavaScript / Lean, etc."]
-        FUT -.-> FUTOUT["emit-rust / emit-js / emit-lean, etc."]
+        IR -.-> FUT["Candidates: Rust / JavaScript"]
+        FUT -.-> FUTOUT["emit-rust / emit-js"]
+        IR -.-> PROOF["Verification experiments: Lean / K"]
+        PROOF -.-> PROOFOUT["Proposed: emit-lean / emit-k"]
     end
 ```
 
@@ -87,17 +89,16 @@ Use the `.ceir` and `.cebc` text from `emit-ir` and `emit-bytecode` to inspect t
 IR and VM artifacts need compatible runtimes. Bundling a runtime versus requiring one from the environment must be an explicit distribution choice.
 The initial Native completed artifact is an **executable**, linked by the explicit Clang driver and requiring the target system runtime. Library artifacts, alternate linkers, and a custom linker are outside this change.
 
-## External tools
+## Running external tools and checking results
 
-C, LLVM, QBE, and WAT are currently emit-only; the normal CLI does not manage downstream tools. A future `run --via` is discussed in [#81](https://github.com/Cerune-Lang/Cerune/issues/81) as a separate operation from emission. Emit-only is not a permanent classification: responsibility depends on managing supported environments, artifacts, failures, and execution contracts. Invoking Lean remains separate verification work.
-**Cerune remains responsible for preserving IR semantics in generated output and testing that preservation.**
-Lean follows the same boundary for [semantic correspondence and program properties](lean-verification.en.md).
+C, LLVM, QBE and WAT are currently emit-only. Users run the generated output with external tools. Cerune's development tests check **whether the output preserves IR semantics**. [#81](https://github.com/Cerune-Lang/Cerune/issues/81) considers adding `run --via` for routes with defined environments, artifacts, invocation and failure handling.
+
+The [Lean and K experiments](lean-k-verification.en.md) invoke external tools through verification scripts. The proposed `emit-lean` and `emit-k` commands would save definitions and terms for those checks.
 
 Native stays Cerune-owned when it uses an external linker. Cerune manages the explicit tool, arguments, target, ABI, required libraries, and completed-artifact contract.
 The running OS must not silently determine the target or output behavior. Missing tools, link failure, and execution failure on the target are distinct results.
 
-Development tests invoking external tools do not expand the user-facing CLI contract.
-Retain known expectations, IR/VM comparisons, and Native execution tests on supported targets. An unexecuted route is not a successful test.
+Development tests record known expectations, comparisons with IR and VM, and Native results on supported targets. Record any unexecuted routes explicitly.
 
 ## Save a program and run it later (#81)
 
@@ -251,7 +252,7 @@ The loader checks types, references, source positions and the call limit. Verify
 The shared frontend, IR, and runtime semantics must not depend on individual optional emitters.
 Emitters depend on shared contracts; the CLI composes available routes. Do not prematurely freeze crate splitting or a plugin ABI.
 
-1. Record responsibilities and open questions here; begin Lean with a separate verification experiment.
+1. Record artifacts and open questions for each route. Evaluate the proposed Lean and K exports through [experiments](lean-k-verification.en.md).
 2. Native build is implemented. Initial Native release is also implemented separately, verifying contents, direct runtime requirements and preserved origins.
 3. Save IR formats 6–8 and VM formats 1–3 and compare output, stops and call records across the CLI and Rust API.
 4. Extend validation to multiple sources and ownership operations, then decide on compatibility and runtime packaging.

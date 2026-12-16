@@ -2,7 +2,9 @@
 
 [English](README.en.md)
 
-公開backendの前段階です。実際の完成済みHIR・MIRと、SSA・SSA経由のMIRのu8関数`increment`・`choose`・`advance`・`swap`を検証します。呼出側のprintや他の関数は証明対象に含めません。[設計](../../docs/design/lean-verification.ja.md)。
+実験用の生成器で `increment`・`choose`・`advance`・`swap` の各 `u8` 関数を検証します。対象は Cerune が生成した HIR、MIR、SSA、SSA から戻した MIR です。呼出し側の `print` や他の関数は証明の対象外です。
+
+[短絡評価を K と照合する例](../../docs/design/lean-k-verification.ja.md) · [Lean の検証範囲と設計](../../docs/design/lean-verification.ja.md)
 
 ## ファイル
 

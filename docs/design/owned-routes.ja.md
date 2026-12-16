@@ -9,7 +9,7 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 実行方式や暗黙の最適化を選ぶ操作ではありません。
 
 現行実装には`run`／`run-ir`、`run-mir`、`run-vm`、各`emit-*`と、[観測bundleを保存する`observe`](observation-bundle.ja.md)があります。
-[Native build](native-build.ja.md) と [Native release](native-release.ja.md) を利用できます。開発版では数値と真偽値を扱う小さなプログラムを IR または VM 命令で保存し、読み戻して実行できます。IR・VM の配布と Lean 出力は今後の課題です。
+[Native build](native-build.ja.md) と [Native release](native-release.ja.md) を利用できます。開発版では数値と真偽値を扱う小さなプログラムを IR または VM 命令で保存し、読み戻して実行できます。IR・VM の配布は今後の課題です。[Lean と K への出力](lean-k-verification.ja.md)は研究段階です。
 以下の図の破線は計画を示します。言語機能の対応状況は経路ごとに別途管理します。
 動的配列はIR・MIR・VM・C・LLVM・QBE・WAT・Windows/Linux ASM・自前Objectで対応済みです。[IR段階設計](ir-stages.ja.md)のMIR生成・独立実行は実装済みです。これは新しいbuild／releaseの配布routeを確定するものではありません。
 
@@ -64,8 +64,10 @@ flowchart LR
     subgraph Emit["emit-only：外部でのビルド・実行・証明検査"]
         IR --> EXIST["C / LLVM / QBE / WAT"]
         EXIST --> OUT["emit-c / emit-llvm / emit-qbe / emit-wat"]
-        IR -.-> FUT["Rust / JavaScript / Lean など"]
-        FUT -.-> FUTOUT["emit-rust / emit-js / emit-lean など"]
+        IR -.-> FUT["候補：Rust / JavaScript"]
+        FUT -.-> FUTOUT["emit-rust / emit-js"]
+        IR -.-> PROOF["検証実験：Lean / K"]
+        PROOF -.-> PROOFOUT["提案：emit-lean / emit-k"]
     end
 ```
 
@@ -87,17 +89,16 @@ flowchart LR
 IR・VM成果物の実行には互換ランタイムが必要です。releaseにランタイムを同梱するか、利用環境へ要求するかは明示的な配布方式にします。
 Native初版の完成成果物は**実行ファイル**です。明示したClang driverでリンクし、対象OSのシステムruntimeを要求します。ライブラリ成果物、別リンカ、自作リンカは今回含みません。
 
-## 外部ツールとの境界
+## 外部ツールの起動と検証
 
-現在のC・LLVM・QBE・WATはemit-onlyで、通常のCLIは後続ツールを管理しません。将来の`run --via`は、生成と外部実行を別の操作として扱う[#81](https://github.com/Cerune-Lang/Cerune/issues/81)の検討事項です。emit-onlyを永久の分類とはせず、対応環境・成果物・失敗・実行契約を管理できるかで判断します。Leanの証明器起動は引き続き別の検証作業です。
-一方、**生成結果がCerune IRの意味を守る責任と、その検証はCerune側に残ります。**
-Leanも同じ境界で、[意味の対応とプログラムの性質](lean-verification.ja.md)を検証します。
+C・LLVM・QBE・WAT は現在 emit-only です。利用者が生成物を外部ツールに渡して実行します。Cerune の開発時には、**生成物の実行結果が IR の意味を保つか**を試験します。[#81](https://github.com/Cerune-Lang/Cerune/issues/81) では、対応環境・成果物・起動方法・失敗の扱いを定めた経路に `run --via` を追加する案を検討しています。
+
+[Lean と K の実験](lean-k-verification.ja.md)では、検証用のプログラムが外部ツールを起動します。`emit-lean` と `emit-k` は、検証に使う定義や項を保存するコマンドの候補です。
 
 Nativeは外部リンカを使ってもCerune-ownedです。Ceruneが明示したツール・引数・ターゲット・ABI・必要なライブラリと、完成成果物の契約を管理します。
 実行中のOSからターゲットや出力方式を黙って選びません。必要なツールの欠落、リンク失敗、対象環境での実行失敗は区別します。
 
-開発用テストが外部ツールを起動することと、利用者向けCLIの責務は別です。
-既知の期待値、IR・VMとの比較、対象環境でのNative実行を継続します。未実行の経路を成功とは数えません。
+開発用テストでは、既知の期待値、IR・VM との比較結果、対象環境での Native の実行結果を残し、未実行の経路を明記します。
 
 ## 計算したいプログラムをファイルに保存する（#81）
 
@@ -251,7 +252,7 @@ cerune run-image vm tests/fixtures/images/next.vm1.json --diagnostic-format runt
 共通frontend・IR・runtime意味論から個別のoptional emitterへ依存させません。
 emitterが共通契約を参照し、CLIが利用可能な経路を組み合わせます。現行crateの分割方法やplugin ABIを先行して固定しません。
 
-1. 本文書で責務と未確定事項を整理する。Leanは別の検証実験から開始する。
+1. 各経路の成果物と未確定事項を記録する。Lean と K の出力案は [検証実験](lean-k-verification.ja.md)で評価する。
 2. Native buildを実装済み。Native release初版も別変更で実装し、配布構成・直接runtime要求・出自保持を検証。
 3. IR 形式 6〜8 と VM 形式 1〜3 を保存・検査し、CLI と Rust API で出力・停止・呼出し記録を比較する。
 4. 複数ソースと所有操作の検査を拡張し、配布時の互換性、ランタイムの提供方法を決める。

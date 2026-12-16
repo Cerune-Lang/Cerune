@@ -2,7 +2,9 @@
 
 [日本語](README.md)
 
-This precedes a public backend. It verifies the u8 functions `increment`, `choose`, `advance`, and `swap` from actual completed HIR/MIR and SSA/reconstructed MIR, not printing callers or other functions. [Design](../../docs/design/lean-verification.en.md).
+The experimental generator verifies the `u8` functions `increment`, `choose`, `advance` and `swap` using HIR, MIR, SSA and MIR lowered from SSA as produced by Cerune. The calling `print` statements and other functions fall outside these proofs.
+
+[Checking short circuits with K](../../docs/design/lean-k-verification.en.md) · [Lean verification scope and design](../../docs/design/lean-verification.en.md)
 
 ## Files
 

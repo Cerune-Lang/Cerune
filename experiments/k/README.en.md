@@ -21,7 +21,7 @@ Run the [branch fixture](../lean/branch.ceru)'s `choose(value: u8)` on every u8 
 
 For all 256 inputs, K matched Lean on the return value or stop reason and site. Branch and return or stop events matched all four executors. Changing the short-circuit rule replaced the expected return of 130 at input 128 with an overflow in the right operand, which the comparison detected. [Linux verification run](https://github.com/Cerune-Lang/Cerune/actions/runs/45371871146)
 
-Use K as a reference for examples where evaluation order or early termination matters. This experiment covers every input to `choose`. Extending it to another function or language feature starts with choosing a property and an example that exercises it.
+This experiment runs concrete inputs with `krun`. The [Lean and K verification plan](../../docs/design/lean-k-verification.en.md) proposes checking short-circuit evaluation and stop sites over input ranges with `kprove`. For other functions, start with an example that exposes evaluation order or early termination.
 
 ## Reproduce
 
