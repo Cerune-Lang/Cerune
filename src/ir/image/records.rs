@@ -78,6 +78,10 @@ pub(super) fn temporary(name: &str) -> bool {
 }
 
 impl Record {
+    pub(super) fn field_types(&self) -> impl Iterator<Item = ValueType> + '_ {
+        self.fields.iter().map(|f| f.ty)
+    }
+
     pub(super) fn default_span(&self, id: usize) -> Option<&SourceRange> {
         self.fields.get(id)?.default.as_ref()
     }
@@ -92,8 +96,16 @@ pub(super) fn get(records: &[Record], id: usize) -> Result<&Record, &'static str
 }
 
 impl ValueType {
+    fn record_id(self) -> Option<usize> {
+        match self {
+            Self::Record { record } => Some(record),
+            Self::Array(a) => a.element.record(),
+            Self::Dynamic { dynamic } => dynamic.record(),
+            Self::Scalar(_) => None,
+        }
+    }
     pub(super) fn check_record(self, records: &[Record]) -> Result<(), &'static str> {
-        if let Self::Record { record } = self {
+        if let Some(record) = self.record_id() {
             get(records, record)?;
         }
         Ok(())
@@ -123,12 +135,15 @@ pub(super) fn formats(records: &[Record], display: bool) -> (u16, u16) {
 
 // Resolve leaves first so forward references work. Counting a shared type
 // once per occurrence bounds the size of the value, even for a diamond.
-pub(super) fn validate(records: &[Record], version_has_records: bool) -> Result<(), &'static str> {
+pub(super) fn validate(
+    records: &[Record],
+    version_has_records: bool,
+) -> Result<Vec<usize>, &'static str> {
     if records.is_empty() == version_has_records {
         return Err("invalid record table for image format");
     }
     if records.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let mut names = HashSet::new();
     for def in records {
@@ -156,35 +171,103 @@ pub(super) fn validate(records: &[Record], version_has_records: bool) -> Result<
             previous = Some(&f.span);
         }
     }
-    let mut sizes = vec![None; records.len()];
+    let mut sizes = vec![0usize; records.len()];
     for _ in 0..MAX_DEPTH {
         let previous = sizes.clone();
         'record: for (i, def) in records.iter().enumerate() {
-            if sizes[i].is_some() {
+            if sizes[i] != 0 {
                 continue;
             }
             let mut size = 0;
             for f in &def.fields {
-                size += match f.ty {
-                    ValueType::Record { record } => match previous[record] {
-                        Some(n) => n,
-                        None => continue 'record,
-                    },
-                    ValueType::Scalar(_) => 1,
+                let copies = match f.ty {
                     ValueType::Array(a) => a.element.fixed_items(a.length)?,
                     ValueType::Dynamic { .. } => return Err("dynamic array in record"),
+                    _ => 1,
                 };
+                let count = match f.ty.record_id() {
+                    Some(record) if previous[record] == 0 => continue 'record,
+                    Some(record) => previous[record],
+                    None => 1,
+                };
+                // Both factors were already checked against MAX_FIXED_ITEMS.
+                size += copies * count;
                 if size > element::MAX_FIXED_ITEMS {
                     return Err("too many record elements");
                 }
             }
-            sizes[i] = Some(size.max(1));
+            sizes[i] = size.max(1);
         }
-        if sizes.iter().all(Option::is_some) {
-            return Ok(());
+        if !sizes.contains(&0) {
+            return Ok(sizes);
         }
     }
     Err("cyclic or deeply nested record")
+}
+
+// Check the expanded size of arrays in parameters, results and temporary
+// expressions as well as arrays stored in a field.
+pub(super) fn check_array(ty: ValueType, sizes: &[usize]) -> Result<bool, &'static str> {
+    match ty {
+        ValueType::Array(a) => {
+            let Some(id) = a.element.record() else {
+                return Ok(false);
+            };
+            let count = sizes.get(id).ok_or("unknown array record")?;
+            if a.element.fixed_items(a.length)? * count > element::MAX_FIXED_ITEMS {
+                return Err("too many elements in an array of records");
+            }
+            Ok(true)
+        }
+        ValueType::Dynamic { dynamic } if dynamic.record().is_some() => {
+            Err("dynamic arrays of records are not supported in images")
+        }
+        _ => Ok(false),
+    }
+}
+
+pub(super) fn program_arrays(
+    program: &Program,
+    sizes: Option<&[usize]>,
+) -> Result<bool, &'static str> {
+    let mut present = false;
+    let mut check = |ty: &Type| -> Result<(), &'static str> {
+        if !matches!(ty, Type::Array { .. } | Type::DynamicArray { .. }) {
+            return Ok(());
+        }
+        let ty = ValueType::from_ir(ty)?;
+        if let Some(sizes) = sizes {
+            present |= check_array(ty, sizes)?;
+        } else {
+            present |= ty.record_id().is_some();
+        }
+        Ok(())
+    };
+    for d in &program.type_definitions {
+        for f in &d.fields {
+            check(&f.ty)?;
+        }
+    }
+    for f in &program.function_definitions {
+        for p in &f.parameters {
+            check(&p.ty)?;
+        }
+        if let crate::ir::ReturnType::Value(result) = &f.return_type {
+            check(result)?;
+        }
+    }
+    let mut result = Ok(());
+    crate::ir::visit_program(
+        program,
+        &mut |e| {
+            if result.is_ok() {
+                result = check(&e.ty);
+            }
+        },
+        &mut |_| {},
+    );
+    result?;
+    Ok(present)
 }
 
 // Strings stored in records can only be literals or copies of literals.

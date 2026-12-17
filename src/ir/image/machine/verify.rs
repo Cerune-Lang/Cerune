@@ -14,6 +14,18 @@ mod loops;
 mod manager;
 mod strings;
 
+// Check all type operands, including those in unreachable instructions.
+fn check_static_data(image: &VmImage, sizes: &[usize]) -> Result<(), &'static str> {
+    let mut found = !image.constants.is_empty();
+    for ty in image.operand_types() {
+        found |= records::check_array(ty, sizes)?;
+    }
+    if found != (image.vm_format_version == super::super::VM_STATIC_DATA) {
+        return Err("constants or record arrays do not match VM format");
+    }
+    Ok(())
+}
+
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     let record_format =
         (super::super::VM_RECORDS..=super::super::VM_DEFAULTS).contains(&image.vm_format_version);
@@ -23,7 +35,8 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
         return Err("record declarations or display do not match the VM format");
     }
     let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
-    records::validate(&image.records, record_format || wide_records)?;
+    let sizes = records::validate(&image.records, record_format || wide_records)?;
+    check_static_data(image, &sizes)?;
     let required = image.operation_version();
     if image.vm_format_version < VM_NESTED && image.has_nested() {
         return Err("nested arrays require VM format 15");
@@ -578,7 +591,7 @@ fn body(
                 let [(ValueType::Dynamic { dynamic }, _)] = state.stack.as_slice() else {
                     return Err("expected a dynamic array to reserve");
                 };
-                if width != dynamic.width() {
+                if width != dynamic.width()? {
                     return Err("wrong VM reservation element width");
                 }
             }

@@ -146,6 +146,7 @@ impl Frame<'_> {
             E::FieldAccess { base, .. } => self.expr(state, base)?,
             E::String(_) => state.literal(),
             E::Variable { id, .. } if managed(&e.ty) => state.read(id.0)?,
+            E::Constant { value, .. } => self.expr(state, value)?,
             E::Variable { .. } | E::Boolean(_) | E::Integer(_) | E::Float { .. } => {}
             E::Call {
                 function_id,

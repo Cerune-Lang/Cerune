@@ -108,6 +108,52 @@ pub fn divide<T:Integer>(x:T,y:T)->T{return x / y;}"#,
 }
 
 #[test]
+fn imported_lengths_and_labels_survive_removing_the_project() {
+    for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
+        let w = project();
+        w.put(
+            "src/main.ceru",
+            r#"import "generic_arrays.ceru" as a;
+fn main() -> void {
+    values: [a::Label; a::COUNT] = [
+        a::Label { text: "日本語\0\r\n" },
+        a::Label { text: "予備" },
+    ];
+    print(a::pair::<a::Label>(values).text);
+    print(a::COUNT);
+}"#,
+        );
+        w.put(
+            "src/generic_arrays.ceru",
+            include_str!("../../examples/modules/generic_arrays.ceru"),
+        );
+        let flags = ["--diagnostic-format", "runtime-v1", "--trace", "original"];
+        let original = run(&w, direct, &flags);
+        assert!(original.status.success(), "{original:?}");
+        assert_eq!(original.stdout, "日本語\0\r\n\n2\n".as_bytes());
+        let result = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+        assert!(result.status.success(), "{result:?}");
+        let bytes = fs::read(w.0.join(route)).unwrap();
+        replay_without_sources(w, route, &bytes, &original);
+
+        if route == "vm" {
+            let vm = image::load_vm(&bytes[..]).unwrap();
+            let count = vm
+                .constants()
+                .iter()
+                .find(|c| c.name.ends_with("COUNT"))
+                .unwrap();
+            assert_eq!(count.span.source_id().index(), 2);
+            let [site] = &count.array_length_uses[..] else {
+                panic!("expected one array length use")
+            };
+            assert_eq!(site.source_id().index(), 1);
+            assert_eq!(vm.sources().slice(*site), Some("a::COUNT"));
+        }
+    }
+}
+
+#[test]
 fn imported_failure_replays_after_removing_the_project() {
     for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
         let w = project();

@@ -1,6 +1,7 @@
 //! Versioned images for programs with scalars, arrays and records.
 //! Load checks references, types, limits and source offsets before returning code.
 mod branches;
+mod constants;
 mod display;
 mod element;
 mod fixed;
@@ -86,8 +87,10 @@ const IR_WIDE: u16 = 24;
 const VM_WIDE: u16 = 19;
 const IR_GENERICS: u16 = 25;
 const VM_GENERICS: u16 = 20;
-const MAX_IR_FORMAT: u16 = IR_GENERICS;
-const MAX_VM_FORMAT: u16 = VM_GENERICS;
+const IR_STATIC_DATA: u16 = 26;
+const VM_STATIC_DATA: u16 = 21;
+const MAX_IR_FORMAT: u16 = IR_STATIC_DATA;
+const MAX_VM_FORMAT: u16 = VM_STATIC_DATA;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +107,8 @@ struct Image {
     records: Vec<records::Record>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     generic_origins: Vec<generics::Origin>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    constants: Vec<constants::Declaration>,
     // Declaration expressions in field order, including unused defaults.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     defaults: Vec<Node<Value>>,
@@ -480,6 +485,10 @@ impl Binding {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Value {
+    Constant {
+        constant: usize,
+        value_id: u32,
+    },
     Construct {
         record: usize,
         base: Option<Box<Node<Value>>>,
@@ -562,6 +571,10 @@ fn node<T>(id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
 
 fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
     let op = match &expr.kind {
+        ExprKind::Constant { id, value } => Value::Constant {
+            constant: *id,
+            value_id: u32::try_from(value.id.0).map_err(|_| "constant node exceeds u32")?,
+        },
         ExprKind::Construct {
             type_id,
             base,
@@ -867,13 +880,18 @@ fn encode(
     limit: NonZeroU32,
 ) -> Result<Image, &'static str> {
     let source = inputs.entry;
-    if source.id().index() > 1 || !program.constant_definitions.is_empty() {
-        return Err("expected an entry source without constant definitions");
+    if source.id().index() > 1 {
+        return Err("expected an entry source");
     }
     let records = records::encode(program)?;
     let generic_origins = generics::encode(program)?;
     Ok(Image {
-        format_version: if generic_origins.is_empty() {
+        constants: constants::encode(program)?,
+        format_version: if !program.constant_definitions.is_empty()
+            || records::program_arrays(program, None)?
+        {
+            IR_STATIC_DATA
+        } else if generic_origins.is_empty() {
             ir_version(program, &records, !inputs.imports.is_empty())
         } else {
             IR_GENERICS
@@ -916,6 +934,7 @@ struct Decoder<'a> {
     split_index: bool,
     signatures: &'a [Signature],
     records: &'a [records::Record],
+    constants: &'a [crate::ir::ConstantDefinition],
     in_function: bool,
     temporary_values: HashMap<BindingId, records::Fact>,
     construct_values: HashMap<NodeId, records::Fact>,
@@ -1070,6 +1089,7 @@ impl Decoder<'_> {
     ) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
+            Value::Constant { constant, value_id } => self.constant(constant, value_id, span)?,
             Value::Construct {
                 record,
                 base,
@@ -1104,7 +1124,7 @@ impl Decoder<'_> {
                     ty.ir(),
                     ExprKind::ArrayAllocate {
                         length,
-                        element_width: element.width(),
+                        element_width: element.width()?,
                     },
                 )
             }
@@ -1115,7 +1135,7 @@ impl Decoder<'_> {
             Value::Reserve(args) => {
                 let [array, total] = *args;
                 let array = Box::new(self.dynamic(array)?);
-                let element_width = ValueType::from_ir(&array.ty)?.element()?.width();
+                let element_width = ValueType::from_ir(&array.ty)?.element()?.width()?;
                 let total = Box::new(self.typed_value(total, Scalar::I64)?);
                 (
                     array.ty.clone(),
@@ -1574,6 +1594,7 @@ impl Decoder<'_> {
 pub struct Loaded<T> {
     program: Arc<T>,
     vm_origins: HashMap<String, crate::ast::GenericOrigin>,
+    vm_constants: Vec<crate::ir::ConstantDefinition>,
     sources: SourceMap,
     call_depth_limit: NonZeroU32,
 }
@@ -1674,6 +1695,7 @@ pub fn load_ir(reader: impl Read) -> Result<Loaded<Program>, &'static str> {
     Ok(Loaded {
         program: program.into(),
         vm_origins: HashMap::new(),
+        vm_constants: Vec::new(),
         sources,
         call_depth_limit,
     })
@@ -1770,11 +1792,14 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     if record_format && image.format_version != records::formats(&image.records, display).0 {
         return Err("record declarations or display do not match the IR format");
     }
-    let generic_records = image.format_version == IR_GENERICS && !image.records.is_empty();
-    records::validate(&image.records, record_format || generic_records)?;
+    let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
+    let sizes = records::validate(&image.records, record_format || has_records)?;
+    let mut ids = HashSet::new();
+    let constant_definitions = constants::restore(image.constants, &sources, &mut ids)?;
     let mut type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder {
         records: &image.records,
+        constants: &constant_definitions,
         signatures: &signatures,
         in_function: false,
         temporary_values: HashMap::new(),
@@ -1786,7 +1811,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         sources: &sources,
         default_scope: None,
         imported_temps: HashMap::new(),
-        ids: HashSet::new(),
+        ids,
         split_index: false,
         bindings: HashMap::new(),
     };
@@ -1811,17 +1836,26 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     if decoder.imported_temps.values().any(|(_, used)| !used) {
         return Err("unused temporary from imported default");
     }
+    let split_index = decoder.split_index;
     let mut program = Program {
         string_heap_limit: image.string_heap_limit,
         array_heap_limit: image.array_heap_limit,
-        constant_definitions: vec![],
+        constant_definitions,
         type_definitions,
         function_definitions,
         statements,
     };
+    let arrays = records::program_arrays(&program, Some(&sizes))?;
+    if (image.format_version == IR_STATIC_DATA)
+        != (arrays || !program.constant_definitions.is_empty())
+    {
+        return Err("constants or record arrays do not match IR format");
+    }
+    let generic = image.format_version == IR_GENERICS
+        || (image.format_version == IR_STATIC_DATA && !image.generic_origins.is_empty());
     let mut origins = generics::restore(
         image.generic_origins,
-        image.format_version == IR_GENERICS,
+        generic,
         &sources,
         &program.type_definitions,
         program
@@ -1861,7 +1895,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     }
     // A larger node number alone does not create a dynamic string.
     // Also check split indexes when the image omits all ownership markers.
-    if image.format_version == 13 || decoder.split_index || required >= 13 {
+    if image.format_version == 13 || split_index || required >= 13 {
         if image.format_version < 13 {
             return Err("string ownership requires format 13");
         }
