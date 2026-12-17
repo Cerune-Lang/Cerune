@@ -1,6 +1,6 @@
 //! Recover each loop's condition and update from the instruction origins.
 //! A continue must start that exact expression, even inside nested loops.
-use super::super::{Op, Step};
+use super::super::{Op, Procedure, Step};
 use super::logical;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -14,6 +14,7 @@ struct Targets {
 fn expression_start(
     steps: &[Step],
     logical: &[logical::Position],
+    functions: &[Procedure],
     end: usize,
 ) -> Result<usize, &'static str> {
     let (_, span) = steps[end]
@@ -41,8 +42,13 @@ fn expression_start(
         // no per-element cleanup, so the update immediately follows For.
         let cleanup = matches!(steps.get(1).map(|s| &s.op), Some(Op::LastOwner))
             && matches!(steps[start - 1].op, Op::JumpIfFalse(_) | Op::For(_));
+        // A row display or cleanup is a complete statement, even if it
+        // shares the loop's span. Value-returning calls remain operands.
+        let void_call = matches!(steps[start-1].op, Op::Call {function,..}
+            if functions.get(function).is_some_and(|f| f.result.is_none()));
         if start < end
-            && (copy_test
+            && (void_call
+                || copy_test
                 || cleanup
                 || matches!(
                     steps[start - 1].op,
@@ -62,6 +68,8 @@ fn expression_start(
             | Op::Break(_)
             | Op::Continue(_)
             | Op::CheckElement(_)
+            | Op::CheckPath { .. }
+            | Op::SetPath { .. }
             | Op::RangeCheck
             | Op::Initialize
             | Op::FreeArray
@@ -94,6 +102,7 @@ pub(super) struct Position {
 pub(super) fn inspect(
     steps: &[Step],
     logical: &[logical::Position],
+    functions: &[Procedure],
 ) -> Result<Vec<Position>, &'static str> {
     let mut positions = vec![Position::default(); steps.len()];
     if !steps
@@ -112,7 +121,7 @@ pub(super) fn inspect(
         if exit <= test + 1 || exit >= steps.len() {
             return Err("invalid loop exit");
         }
-        let head = expression_start(steps, logical, test)?;
+        let head = expression_start(steps, logical, functions, test)?;
         let last = &steps[exit - 1];
         let back = matches!(last.op, Op::Jump(_));
         if back
@@ -137,15 +146,15 @@ pub(super) fn inspect(
             {
                 return Err("invalid for clauses");
             }
-            start = expression_start(steps, logical, head - 1)?;
-            let update = expression_start(steps, logical, exit - 2)?;
+            start = expression_start(steps, logical, functions, head - 1)?;
+            let update = expression_start(steps, logical, functions, exit - 2)?;
             if update <= test {
                 return Err("invalid for update");
             }
             if let Op::Store(slot) = steps[head - 1].op
                 && steps[exit..]
                     .iter()
-                    .any(|s| matches!(s.op, Op::Load(i) | Op::Assign(i) | Op::CheckElement(i) | Op::SetElement(i) if i == slot))
+                    .any(|s| matches!(s.op, Op::Load(i) | Op::Assign(i) | Op::CheckElement(i) | Op::SetElement(i) | Op::CheckPath {slot:i,..} | Op::SetPath {slot:i,..} if i == slot))
             {
                 return Err("for binding out of scope");
             }

@@ -1,7 +1,11 @@
 //! Check both the order of the element visits and the lifetime of the storage.
 use super::*;
 
-pub(super) fn check(f: &FunctionDefinition, retain: bool) -> Check {
+pub(super) fn check(
+    f: &FunctionDefinition,
+    retain: bool,
+    functions: &[FunctionDefinition],
+) -> Check {
     let p = &f.parameters[0];
     let [action, ret] = f.body.as_slice() else {
         return Err("invalid array manager");
@@ -9,8 +13,8 @@ pub(super) fn check(f: &FunctionDefinition, retain: bool) -> Check {
     if !matches!(ret.kind, S::Return { value: None }) {
         return Err("invalid manager return");
     }
-    let (cycle, length, strings) = match &p.ty {
-        Type::Array { length, .. } => (action, Some(*length), true),
+    let (cycle, length, element) = match &p.ty {
+        Type::Array { length, element } => (action, Some(*length), element.as_ref()),
         Type::DynamicArray { element } if !retain => {
             let S::If {
                 condition,
@@ -29,7 +33,7 @@ pub(super) fn check(f: &FunctionDefinition, retain: bool) -> Check {
             {
                 return Err("array storage must be freed by the last owner");
             }
-            (cycle, None, **element == Type::String)
+            (cycle, None, element.as_ref())
         }
         _ => return Err("invalid array manager type"),
     };
@@ -66,18 +70,26 @@ pub(super) fn check(f: &FunctionDefinition, retain: bool) -> Check {
     if !valid_start || !arithmetic(condition, cmp, *id, limit) || !cursor_step(update, *id, step) {
         return Err("invalid array manager traversal");
     }
-    if !strings && body.is_empty() {
+    if !managed(element) && body.is_empty() {
         return Ok(());
     }
     let [item] = body.as_slice() else {
         return Err("invalid manager loop body");
     };
-    let S::StringManage {
-        value,
-        retain: action,
-    } = &item.kind
-    else {
-        return Err("expected element management");
+    let value = match &item.kind {
+        S::StringManage {
+            value,
+            retain: action,
+        } if *action == retain => value,
+        // The checked call signature makes the child one dimension smaller.
+        S::Call {
+            function_id,
+            arguments,
+            ..
+        } if functions[function_id.0].lowering == f.lowering && arguments.len() == 1 => {
+            &arguments[0]
+        }
+        _ => return Err("expected element management"),
     };
     let E::Index { base, index } = &value.kind else {
         return Err("invalid element");
@@ -87,7 +99,7 @@ pub(super) fn check(f: &FunctionDefinition, retain: bool) -> Check {
     } else {
         arithmetic(index, BinaryOp::Subtract, *id, 1)
     };
-    if variable(base) != Some(p.id.0) || !cursor || *action != retain {
+    if variable(base) != Some(p.id.0) || !cursor {
         return Err("array manager must visit every element exactly once");
     }
     Ok(())

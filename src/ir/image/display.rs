@@ -1,19 +1,23 @@
 //! The generated function writes "[", the conditional separator, one
-//! element, "]" and a newline. Both loaders check the same output sites.
+//! element and "]". Only the outer display adds a newline. Both loaders check the same output sites.
 use super::{Program, Scalar, Statement, StatementKind as S, ValueType, owners::Helper};
 use crate::ir::{LoweringKind, ReturnType};
+use std::collections::HashSet;
 
 type Check<T = ()> = Result<T, &'static str>;
 
 pub(super) struct Sequence {
-    element: Option<Scalar>,
+    element: Option<ValueType>,
     next: u8,
 }
 
 impl Sequence {
     pub(super) fn new(parameter: Option<ValueType>) -> Check<Self> {
         Ok(Self {
-            element: parameter.map(ValueType::element).transpose()?,
+            element: parameter
+                .map(ValueType::element)
+                .transpose()?
+                .map(Into::into),
             next: 0,
         })
     }
@@ -22,11 +26,24 @@ impl Sequence {
         let element = self.element.ok_or("fragment outside array display")?;
         let expected = match self.next {
             0 | 1 | 3 => (Scalar::String, false),
-            2 => (element, element == Scalar::String),
+            2 => {
+                let ValueType::Scalar(item) = element else {
+                    return Err("missing row display");
+                };
+                (item, item == Scalar::String)
+            }
             _ => return Err("unexpected display fragment"),
         };
         if (ty, quoted) != expected {
             return Err("incorrect display fragment type or quoting");
+        }
+        self.next += 1;
+        Ok(())
+    }
+
+    pub(super) fn row(&mut self, ty: ValueType) -> Check {
+        if self.next != 2 || self.element != Some(ty) || ty.element().is_err() {
+            return Err("invalid row display");
         }
         self.next += 1;
         Ok(())
@@ -42,8 +59,8 @@ impl Sequence {
         Ok(())
     }
 
-    pub(super) fn finish(&self) -> Check {
-        if self.element.is_some() && self.next != 5 {
+    pub(super) fn finish(&self, row: bool) -> Check {
+        if self.element.is_some() && self.next != if row { 4 } else { 5 } {
             return Err("incomplete array display");
         }
         Ok(())
@@ -51,6 +68,16 @@ impl Sequence {
 }
 
 pub(super) fn verify(program: &Program, version: u16) -> Check {
+    let mut rows = HashSet::new();
+    for f in &program.function_definitions {
+        if f.lowering == Some(LoweringKind::AggregateDisplay) {
+            crate::ir::visit_body(&f.body, &mut |_| {}, &mut |s| {
+                if let S::Call { function_id, .. } = &s.kind {
+                    rows.insert(function_id.0);
+                }
+            });
+        }
+    }
     for f in &program.function_definitions {
         let display = f.lowering == Some(LoweringKind::AggregateDisplay);
         let parameter = if display {
@@ -69,12 +96,18 @@ pub(super) fn verify(program: &Program, version: u16) -> Check {
         } else {
             None
         };
-        body(&f.body, parameter)?;
+        body(program, &f.body, parameter, &rows, rows.contains(&f.id.0))?;
     }
-    body(&program.statements, None)
+    body(program, &program.statements, None, &rows, false)
 }
 
-fn body(stmts: &[Statement], parameter: Option<ValueType>) -> Check {
+fn body(
+    program: &Program,
+    stmts: &[Statement],
+    parameter: Option<ValueType>,
+    rows: &HashSet<usize>,
+    row: bool,
+) -> Check {
     let mut seq = Sequence::new(parameter)?;
     let mut result = Ok(());
     crate::ir::visit_body(stmts, &mut |_| {}, &mut |s| {
@@ -88,6 +121,18 @@ fn body(stmts: &[Statement], parameter: Option<ValueType>) -> Check {
             S::Print { value } if parameter.is_some() => {
                 Scalar::from_ir(&value.ty).and_then(|ty| seq.print(ty))
             }
+            S::Call {
+                function_id,
+                arguments,
+                ..
+            } if rows.contains(&function_id.0) => match arguments.as_slice() {
+                [v] if program.function_definitions[function_id.0].lowering
+                    == Some(LoweringKind::AggregateDisplay) =>
+                {
+                    ValueType::from_ir(&v.ty).and_then(|t| seq.row(t))
+                }
+                _ => Err("invalid row display call"),
+            },
             S::Call { .. } | S::Break | S::Continue if parameter.is_some() => {
                 Err("unexpected transfer during display")
             }
@@ -100,5 +145,5 @@ fn body(stmts: &[Statement], parameter: Option<ValueType>) -> Check {
         };
     });
     result?;
-    seq.finish()
+    seq.finish(row)
 }

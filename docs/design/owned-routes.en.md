@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small programs using numbers, booleans, strings and one-dimensional fixed and dynamic arrays as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
+[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small programs using numbers, booleans, strings and fixed and dynamic arrays of up to eight dimensions as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -25,7 +25,7 @@ The following records responsibilities and the implementation status of each ope
 | `run --via` | Unimplemented proposal: additional backend plus external tools. Distinguish missing tools, generation/build/launch failures, timeout, and language stops |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build` and `run-image` | Available for individual files and registered applications using numbers, booleans, strings and one-dimensional fixed and dynamic arrays. Distribution with `release` is planned. |
+| IR/VM `build` and `run-image` | Available for individual files and registered applications using numbers, booleans, strings and fixed and dynamic arrays of up to eight dimensions. Distribution with `release` is planned. |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -128,11 +128,12 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Booleans | `bool` supports negation `!` and comparisons `==` and `!=`. |
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len` and byte indexing. |
-| Fixed arrays | One dimension with 1 to 64 numbers, booleans or strings including concatenation results. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
-| Dynamic arrays | One dimension of numbers, booleans or strings. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
+| Fixed arrays | Each fixed dimension has 1 to 64 entries. Elements can be numbers, booleans or strings including concatenation results. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
+| Dynamic arrays | Arrays of numbers, booleans or strings. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
-| Limits | 64 KiB of JSON for whole-array display, 32 KiB for dynamic array types or operations and 16 KiB otherwise, up to 64 files including the entry and 16 KiB of source text in total, NodeId from 0 to 63, 127, 255 or 511 depending on the format, BindingId from 0 to 127 in IR 17 and later or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
-| Future work | Standard modules, nested arrays, other aggregates and external operations. Add operations as their retain and release rules become verifiable. |
+| Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
+| Limits | 128 KiB of JSON for nested arrays, 64 KiB for displaying a whole one-dimensional array, 32 KiB for dynamic array types or operations and 16 KiB otherwise, up to 64 files including the entry and 16 KiB of source text in total, NodeId from 0 to 63, 127, 255, 511 or 1,023 depending on the format, BindingId from 0 to 255 in IR 20, 0 to 127 in IR 17–19 or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
+| Future work | Standard modules, structs, enums and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Locate an error in a saved application
 
@@ -328,12 +329,25 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Generated function for printing an entire one-dimensional array | 17 | 12 |
 | `array_capacity`, `array_reserve` or `array_try_push` | 18 | 13 |
 | Multiple files loaded by relative or `pkg:` imports | 19 | 14 |
+| Nested array types, row copies and assignments with multiple indices | 20 | 15 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
 
 [Bubble sort](../../examples/bubble_sort.ceru) uses IDs up to 69, so its images use IR 14 and VM 9. The [logistic map](../../examples/logistic_map.ceru) reaches 127. The writer preserves the original numbers even when lowering leaves gaps. The same ID identifies a failing expression in both source execution and replay.
 
-IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17–19 and VM 12–14 keep the same NodeId range. IR 17 and later allow 128 binding IDs across the program to accommodate the display loops. The VM still allows 64 local slots per function and a fixed array holds up to 64 elements.
+IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17–19 and VM 12–14 keep the same NodeId range. IR 17–19 allow 128 binding IDs across the program to accommodate the display loops. To include per-row allocation and cleanup, IR 20 and VM 15 accept NodeIds through 1,023. IR 20 accepts binding IDs through 255. The VM allows 64 local slots per function.
+
+The [matrix update](../../examples/runtime_failures/array_update.ceru) prints `4` before reaching `matrix[1][2] = replacement();`.
+
+| Order | Source | Result |
+| --- | --- | --- |
+| 1 | Row `[1]` | Select the second row. |
+| 2 | Column `[2]` | The row has two columns. Report `array-index-out-of-bounds` at this subscript. |
+| 3 | Right-hand side `replacement()` | Execution has already stopped before the call. |
+
+IR records the expression and source span of each index. VM instructions record the target slot and the number of indices checked so far. Each row type lists its leaf type and lengths from the outside in. For example, `[[i64; 3]]` has a dynamic outer dimension and rows of type `{"leaf":"i64","dimensions":[3]}`. A dynamic row uses `null` for its length.
+
+When copying dynamic rows, the inner loop fills one row before the outer loop stores it. The [loader tests](../../src/ir/image/tests/nested.rs) reject jumps into that loop and attempts to release a column other than the one checked. Only the outer display writes a newline, so `print([[1], [2]]);` produces one line.
 
 In the [shopping example](../../examples/shopping_total.ceru), `for (price: u64 in prices)` takes a snapshot and adds 120, 250 and 80 in order. It prints 450 for the total and 50 for the change. The generated length lookup, cursor initialization, test and update all point to the same loop header. The VM uses the instruction sequence together with that location to check that `continue` advances to the next item.
 
@@ -401,7 +415,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–19 and VM formats 1–14 | Check that nested arrays are retained and released correctly. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–20 and VM formats 1–15 | Plan how to save struct and enum values. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

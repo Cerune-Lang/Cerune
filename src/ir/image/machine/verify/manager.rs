@@ -1,15 +1,30 @@
 //! Only these loops may retain or release an element through an array parameter.
 //! The typed verifier still checks all slots, stack entries, jumps and origins.
-use super::super::{Body, Helper, Op, Scalar, ValueType};
+use super::super::{Body, Element, Helper, Op, Procedure, Scalar, ValueType};
 use crate::ir::BinaryOp::{Greater, Subtract};
 
-pub(super) fn check(b: &Body, kind: Helper) -> Result<(), &'static str> {
+// The operand verifier checks the row type against the helper signature.
+fn action(op: &Op, kind: Helper, functions: &[Procedure]) -> bool {
+    match op {
+        Op::Retain => kind == Helper::Retain,
+        Op::Release => kind == Helper::Release,
+        Op::Call {
+            function,
+            arguments: 1,
+        } => functions
+            .get(*function)
+            .is_some_and(|f| f.helper == Some(kind)),
+        _ => false,
+    }
+}
+
+pub(super) fn check(b: &Body, kind: Helper, functions: &[Procedure]) -> Result<(), &'static str> {
     let ops = b.instructions.iter().map(|i| &i.op).collect::<Vec<_>>();
     if b.slots.len() != 2 {
         return Err("invalid manager slots");
     }
     if let ValueType::Dynamic { dynamic } = b.slots[0].ty {
-        return dynamic_manager(&ops, dynamic, kind);
+        return dynamic_manager(&ops, dynamic, kind, functions);
     }
     let array = b.slots[0].ty.array()?;
     let n = array.length as i64;
@@ -17,19 +32,19 @@ pub(super) fn check(b: &Body, kind: Helper) -> Result<(), &'static str> {
         matches!(ops.as_slice(),[
             Op::I64(0), Op::Store(1),
             Op::Load(1), Op::I64(end), Op::LessI64, Op::For(15),
-            Op::Load(0), Op::Load(1), Op::Index(a), Op::Retain,
+            Op::Load(0), Op::Load(1), Op::Index(a), visit,
             Op::Load(1), Op::I64(1), Op::Add(Scalar::I64), Op::Assign(1), Op::Jump(2),
             Op::Return(false),
-        ] if *end == n && *a == array)
+        ] if *end == n && *a == array && action(visit, kind, functions))
     } else {
         matches!(ops.as_slice(),[
             Op::I64(start), Op::Store(1),
             Op::Load(1), Op::I64(0), Op::Binary {operator: Greater,ty:Scalar::I64}, Op::For(17),
             Op::Load(0), Op::Load(1), Op::I64(1), Op::Binary {operator:Subtract,ty:Scalar::I64},
-            Op::Index(a), Op::Release,
+            Op::Index(a), visit,
             Op::Load(1), Op::I64(1), Op::Binary {operator:Subtract,ty:Scalar::I64}, Op::Assign(1), Op::Jump(2),
             Op::Return(false),
-        ] if *start == n && *a == array)
+        ] if *start == n && *a == array && action(visit, kind, functions))
     };
     if !valid {
         return Err("invalid VM array manager");
@@ -37,7 +52,12 @@ pub(super) fn check(b: &Body, kind: Helper) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn dynamic_manager(ops: &[&Op], element: Scalar, kind: Helper) -> Result<(), &'static str> {
+fn dynamic_manager(
+    ops: &[&Op],
+    element: Element,
+    kind: Helper,
+    functions: &[Procedure],
+) -> Result<(), &'static str> {
     let [
         Op::Load(0),
         Op::LastOwner,
@@ -68,7 +88,7 @@ fn dynamic_manager(ops: &[&Op], element: Scalar, kind: Helper) -> Result<(), &'s
     else {
         return Err("invalid VM array cleanup");
     };
-    let valid_item = if element == Scalar::String {
+    let valid_item = if element.managed() {
         matches!(
             item,
             [
@@ -79,9 +99,9 @@ fn dynamic_manager(ops: &[&Op], element: Scalar, kind: Helper) -> Result<(), &'s
                     operator: Subtract,
                     ty: Scalar::I64
                 },
-                Op::DynamicIndex(Scalar::String),
-                Op::Release
-            ]
+                Op::DynamicIndex(t),
+                visit
+            ] if *t == element && action(visit, kind, functions)
         )
     } else {
         item.is_empty()

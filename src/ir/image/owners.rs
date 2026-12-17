@@ -89,7 +89,7 @@ impl Helper {
 impl ValueType {
     pub(super) fn managed_array(self) -> bool {
         matches!(self, Self::Dynamic { .. })
-            || matches!(self, Self::Array(a) if a.element == Scalar::String)
+            || matches!(self, Self::Array(a) if a.element.managed())
     }
 
     pub(super) fn managed(self) -> bool {
@@ -183,8 +183,8 @@ impl Owners {
         Ok(())
     }
 
-    pub fn initialize(&mut self, string: bool) -> Result<(), &'static str> {
-        if string {
+    pub fn initialize(&mut self, managed: bool) -> Result<(), &'static str> {
+        if managed {
             self.transfer()?;
         }
         let Operand::Local(array) = self.pop()? else {
@@ -206,7 +206,7 @@ impl Owners {
     }
 
     pub fn index(&mut self) -> Result<(), &'static str> {
-        let Operand::Local(base) = self.pop()? else {
+        let (Operand::Local(base) | Operand::Element(base)) = self.pop()? else {
             return Err("missing array binding");
         };
         self.stack.push(Operand::Element(base));

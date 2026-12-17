@@ -229,7 +229,8 @@ fn each_image_size_limit_requires_the_matching_operations() {
     for (src, limit) in [
         ("print(1);", MAX_SOURCE_BYTES),
         ("a:[bool]=array_copy([true]);print(a[0]);", DYNAMIC_BYTES),
-        ("print([true]);", MAX_BYTES),
+        ("print([true]);", DISPLAY_BYTES),
+        ("print([[true]]);", MAX_BYTES),
     ] {
         let (a, b) = images(src);
         for image in [a, b] {

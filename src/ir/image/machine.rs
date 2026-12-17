@@ -1,9 +1,10 @@
 //! Stack machine images. On load, the VM consumes these instructions directly.
 use super::owners::{Helper, Owners};
 use super::{
-    ARRAY_NODES, BinaryOp, DYNAMIC_NODES, Fixed, Integer, LEGACY_NODES, Loaded, MAX_FUNCTIONS,
-    MAX_NODES, MAX_SLOTS, NonZeroU32, Operator, Program, Read, Scalar, SourceFile, ValueType,
-    check_limits, functions::SourceRange, read_bounded, validate_name,
+    ARRAY_NODES, BinaryOp, DYNAMIC_NODES, Element, Fixed, Integer, LEGACY_NODES, Loaded,
+    MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS, NESTED_NODES, NonZeroU32, Operator, Program, Read, Scalar,
+    SourceFile, VM_NESTED, ValueType, check_limits, functions::SourceRange, read_bounded,
+    validate_name,
 };
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
@@ -70,13 +71,13 @@ struct Step {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
     RangeCheck,
-    Allocate(Scalar),
-    Capacity(Scalar),
+    Allocate(Element),
+    Capacity(Element),
     Reserve(u64),
     OpenSlot,
     Initialize,
-    DynamicIndex(Scalar),
-    DynamicLength(Scalar),
+    DynamicIndex(Element),
+    DynamicLength(Element),
     LastOwner,
     FreeArray,
     Array(Fixed),
@@ -84,6 +85,14 @@ enum Op {
     Index(Fixed),
     CheckElement(usize),
     SetElement(usize),
+    CheckPath {
+        slot: usize,
+        depth: usize,
+    },
+    SetPath {
+        slot: usize,
+        depth: usize,
+    },
     Binary {
         #[serde(with = "Operator")]
         operator: BinaryOp,
@@ -140,7 +149,18 @@ impl VmImage {
             .any(|f| f.helper == Some(Helper::Display))
     }
 
+    fn has_nested(&self) -> bool {
+        self.entry.has_nested()
+            || self
+                .functions
+                .iter()
+                .any(|f| f.result.is_some_and(ValueType::nested) || f.body.has_nested())
+    }
+
     fn writer_version(&self) -> u16 {
+        if self.has_nested() {
+            return VM_NESTED;
+        }
         if !self.imports.is_empty() {
             return super::VM_MODULES;
         }
@@ -178,10 +198,30 @@ impl VmImage {
 
 impl Fixed {
     fn from_machine(element: &bc::Type, length: usize) -> Result<Self, &'static str> {
-        Ok(Self {
-            element: Scalar::from_machine(element)?,
-            length,
-        })
+        Self::new(Element::from_machine(element)?, length)
+    }
+}
+
+impl Element {
+    fn from_machine(mut ty: &bc::Type) -> Result<Self, &'static str> {
+        let mut dims = Vec::new();
+        loop {
+            match ty {
+                bc::Type::Array { element, length } => {
+                    dims.push(Some(*length));
+                    ty = element;
+                }
+                bc::Type::DynamicArray { element } => {
+                    dims.push(None);
+                    ty = element;
+                }
+                _ => return Self::new(Scalar::from_machine(ty)?, &dims),
+            }
+        }
+    }
+
+    fn machine(self) -> bc::Type {
+        self.ir().into()
     }
 }
 
@@ -196,7 +236,7 @@ impl ValueType {
     fn from_machine(ty: &bc::Type) -> Result<Self, &'static str> {
         match ty {
             bc::Type::DynamicArray { element } => Ok(Self::Dynamic {
-                dynamic: Scalar::from_machine(element)?,
+                dynamic: Element::from_machine(element)?,
             }),
             bc::Type::Array { element, length } => {
                 Ok(Self::Array(Fixed::from_machine(element, *length)?))
@@ -289,18 +329,18 @@ impl Step {
                 element,
                 element_width,
             } => {
-                let ty = Scalar::from_machine(element)?;
+                let ty = Element::from_machine(element)?;
                 if *element_width != ty.width() {
                     return Err("wrong VM element width");
                 }
                 Op::Allocate(ty)
             }
             I::ArrayReserve { element_width } => Op::Reserve(*element_width),
-            I::ArrayCapacity { element } => Op::Capacity(Scalar::from_machine(element)?),
+            I::ArrayCapacity { element } => Op::Capacity(Element::from_machine(element)?),
             I::ArrayOpenSlot => Op::OpenSlot,
             I::ArrayInitialize => Op::Initialize,
-            I::DynamicIndex { element } => Op::DynamicIndex(Scalar::from_machine(element)?),
-            I::DynamicArrayLength { element } => Op::DynamicLength(Scalar::from_machine(element)?),
+            I::DynamicIndex { element } => Op::DynamicIndex(Element::from_machine(element)?),
+            I::DynamicArrayLength { element } => Op::DynamicLength(Element::from_machine(element)?),
             I::ArrayReleaseOwner => Op::LastOwner,
             I::ArrayFree => Op::FreeArray,
             I::ConstructArray { element, length } => {
@@ -312,6 +352,14 @@ impl Step {
             }
             I::ArrayCheck { slot, path } if path.len() == 1 => Op::CheckElement(*slot),
             I::ArrayAssign { slot, path } if path.len() == 1 => Op::SetElement(*slot),
+            I::ArrayCheck { slot, path } => Op::CheckPath {
+                slot: *slot,
+                depth: path.len(),
+            },
+            I::ArrayAssign { slot, path } => Op::SetPath {
+                slot: *slot,
+                depth: path.len(),
+            },
             I::PushInteger(n, IntegerType::I64) => {
                 Op::I64((*n).try_into().map_err(|_| "integer out of range")?)
             }
@@ -404,16 +452,22 @@ impl Step {
         slots: &[bc::Slot],
     ) -> Result<bc::Instruction, &'static str> {
         // The slot already carries the checked element type and length.
-        let path = |slot: usize| {
-            let (element, length) = match slots.get(slot).map(|s| &s.ty) {
-                Some(bc::Type::Array { element, length }) => (element, Some(*length)),
-                Some(bc::Type::DynamicArray { element }) => (element, None),
-                _ => return Err("invalid VM array slot"),
-            };
-            Ok(vec![bc::ArrayAccess {
-                element: (**element).clone(),
-                length,
-            }])
+        let path = |slot: usize, depth: usize| {
+            let mut ty = &slots.get(slot).ok_or("invalid VM array slot")?.ty;
+            let mut path = Vec::new();
+            for _ in 0..depth {
+                let (element, length) = match ty {
+                    bc::Type::Array { element, length } => (element, Some(*length)),
+                    bc::Type::DynamicArray { element } => (element, None),
+                    _ => return Err("invalid VM array slot"),
+                };
+                ty = element;
+                path.push(bc::ArrayAccess {
+                    element: ty.clone(),
+                    length,
+                });
+            }
+            Ok(path)
         };
         let kind = match self.op {
             Op::RangeCheck => I::ArrayRangeCheck,
@@ -447,13 +501,21 @@ impl Step {
                 element: a.element.machine(),
                 length: a.length,
             },
+            Op::CheckPath { slot, depth } => I::ArrayCheck {
+                slot,
+                path: path(slot, depth)?,
+            },
+            Op::SetPath { slot, depth } => I::ArrayAssign {
+                slot,
+                path: path(slot, depth)?,
+            },
             Op::CheckElement(slot) => I::ArrayCheck {
                 slot,
-                path: path(slot)?,
+                path: path(slot, 1)?,
             },
             Op::SetElement(slot) => I::ArrayAssign {
                 slot,
-                path: path(slot)?,
+                path: path(slot, 1)?,
             },
             Op::I64(n) => I::PushInteger(n.into(), IntegerType::I64),
             Op::Integer(n) => I::PushInteger(n.value, n.checked_type()?),
@@ -532,6 +594,18 @@ impl Step {
 }
 
 impl Body {
+    fn has_nested(&self) -> bool {
+        self.slots.iter().any(|s| s.ty.nested())
+            || self.instructions.iter().any(|s| match s.op {
+                Op::CheckPath { .. } | Op::SetPath { .. } => true,
+                Op::Allocate(e) | Op::Capacity(e) | Op::DynamicIndex(e) | Op::DynamicLength(e) => {
+                    e.nested()
+                }
+                Op::Array(a) | Op::Index(a) | Op::Length(a) => a.element.nested(),
+                _ => false,
+            })
+    }
+
     fn required_version(&self) -> u16 {
         let slots = self.slots.iter().map(|s| s.ty.vm_version());
         let ops = self.instructions.iter().map(|step| match step.op {
@@ -548,7 +622,9 @@ impl Body {
             | Op::Index(_)
             | Op::Length(_)
             | Op::CheckElement(_)
-            | Op::SetElement(_) => 7,
+            | Op::SetElement(_)
+            | Op::CheckPath { .. }
+            | Op::SetPath { .. } => 7,
             Op::Binary { .. } | Op::Not | Op::BitNot(_) => 6,
             Op::For(_) | Op::Break(_) | Op::Continue(_) => 5,
             Op::AndThen(_) | Op::OrElse(_) => 4,
@@ -671,6 +747,7 @@ fn save_vm_from(
         bytes.len(),
         image.operation_version() >= 11,
         image.has_display(),
+        image.has_nested(),
     )?;
     verify::program(&image)?;
     Ok(bytes)
@@ -684,6 +761,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         bytes.len(),
         image.operation_version() >= 11,
         image.has_display(),
+        image.has_nested(),
     )?;
     if !matches!(image.vm_format_version, 1..=super::MAX_VM_FORMAT) || image.semantics_version != 1
     {
@@ -695,12 +773,14 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         image.call_depth_limit,
     )?;
     verify::program(&image)?;
+    let modular = image.vm_format_version == super::VM_MODULES
+        || (image.vm_format_version > super::VM_MODULES && !image.imports.is_empty());
     let sources = super::sources::restore(
         image.source_id,
         image.source_name,
         image.source_text,
         image.imports,
-        image.vm_format_version >= super::VM_MODULES,
+        modular,
     )?;
     let entry = sources.files().next().ok_or("missing image source")?;
     let mut functions = Vec::new();
