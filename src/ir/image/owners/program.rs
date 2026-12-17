@@ -68,7 +68,7 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
         let mut state = Owners::default();
         for p in &f.parameters {
             if managed(&p.ty) {
-                state.parameter(p.id.0, helper == Some(Helper::Expression));
+                state.parameter(p.id.0, helper.is_some_and(Helper::borrows));
             }
         }
         let frame = Frame {
@@ -399,7 +399,7 @@ impl Frame<'_> {
                     state.read(variable(value).ok_or("expected a string variable")?)?;
                     state.manage(*retain)?;
                 }
-                S::Print { value } => {
+                S::Print { value } | S::Write { value, .. } => {
                     self.expr(state, value)?;
                     if value.ty == Type::String {
                         state.inspect()?;

@@ -109,6 +109,10 @@ enum Op {
     Add(Scalar),
     LessI64,
     Print(Scalar),
+    Write {
+        ty: Scalar,
+        quoted: bool,
+    },
     Call {
         function: usize,
         arguments: usize,
@@ -125,7 +129,16 @@ enum Op {
 }
 
 impl VmImage {
+    fn has_display(&self) -> bool {
+        self.functions
+            .iter()
+            .any(|f| f.helper == Some(Helper::Display))
+    }
+
     fn writer_version(&self) -> u16 {
+        if self.has_display() {
+            return 12;
+        }
         let version = self.operation_version();
         let mut bodies = std::iter::once(&self.entry).chain(self.functions.iter().map(|f| &f.body));
         if bodies.any(|b| {
@@ -144,6 +157,7 @@ impl VmImage {
             .iter()
             .fold(self.entry.required_version(), |v, f| {
                 v.max(match f.helper {
+                    Some(Helper::Display) => 7,
                     Some(h) if h.manager() => 10,
                     Some(_) => 8,
                     None => 1,
@@ -314,6 +328,10 @@ impl Step {
             I::StringManage { retain: true } => Op::Retain,
             I::StringManage { retain: false } => Op::Release,
             I::Assign(s) => Op::Assign(*s),
+            I::Write { ty, quoted } => Op::Write {
+                ty: Scalar::from_machine(ty)?,
+                quoted: *quoted,
+            },
             I::Print(ty) => Op::Print(Scalar::from_machine(ty)?),
             I::Add(ty) => Op::Add(Scalar::from_machine(ty)?),
             I::Less(bc::Type::Integer(IntegerType::I64)) => Op::LessI64,
@@ -463,6 +481,10 @@ impl Step {
             Op::Retain => I::StringManage { retain: true },
             Op::Release => I::StringManage { retain: false },
             Op::Assign(s) => I::Assign(s),
+            Op::Write { ty, quoted } => I::Write {
+                ty: ty.machine(),
+                quoted,
+            },
             Op::Print(ty) => I::Print(ty.machine()),
             Op::Add(ty) => I::Add(ty.machine()),
             Op::LessI64 => I::Less(bc::Type::Integer(IntegerType::I64)),
@@ -609,7 +631,11 @@ pub fn save_vm(
     };
     image.vm_format_version = image.writer_version();
     let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode VM image")?;
-    super::check_size(bytes.len(), image.operation_version() >= 11)?;
+    super::check_size(
+        bytes.len(),
+        image.operation_version() >= 11,
+        image.has_display(),
+    )?;
     verify::program(&image)?;
     Ok(bytes)
 }
@@ -618,8 +644,12 @@ pub fn save_vm(
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let bytes = read_bounded(reader)?;
     let image: VmImage = serde_json::from_slice(&bytes).map_err(|_| "invalid VM image")?;
-    super::check_size(bytes.len(), image.operation_version() >= 11)?;
-    if !matches!(image.vm_format_version, 1..=11) || image.semantics_version != 1 {
+    super::check_size(
+        bytes.len(),
+        image.operation_version() >= 11,
+        image.has_display(),
+    )?;
+    if !matches!(image.vm_format_version, 1..=12) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(

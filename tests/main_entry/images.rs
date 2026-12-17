@@ -293,6 +293,27 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             false,
             "7\n",
         ),
+        (
+            include_str!("../../experiments/images/display.ceru"),
+            true,
+            "[\"月曜\", \"火曜\"]\n[\"月曜\", \"風\\n雨\"]\n",
+        ),
+        (
+            r#"print(["青\0\r\n","\\\""]);"#,
+            true,
+            "[\"青\\0\\r\\n\", \"\\\\\\\"\"]\n",
+        ),
+        ("print(array_copy_range([1],0,0));", true, "[]\n"),
+        (
+            "fn show(a:[i64;2])->void{print(a);}show([9,8]);",
+            true,
+            "[9, 8]\n",
+        ),
+        (
+            "print([true,false]);print([1.5,-2.0]);",
+            true,
+            "[true, false]\n[1.5, -2]\n",
+        ),
         (SUM, true, "0\n55\n"),
         (
             "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",
@@ -481,6 +502,9 @@ fn images_use_the_saved_limit_and_release_dead_temporaries() {
 #[test]
 fn images_count_every_array_until_its_last_owner_releases_it() {
     let sky = include_str!("../../experiments/images/sky.ceru");
+    let display = "fn show(a:[i64])->void{print(a);}a:=[1,2];show(array_copy(a));";
+    compare_heap(display, "--array-heap-limit", "16", true, "[1, 2]\n");
+    compare_heap(display, "--array-heap-limit", "15", false, "");
     compare_heap(sky, "--array-heap-limit", "32", true, "青空\n雲\n青空\n");
     compare_heap(sky, "--array-heap-limit", "31", false, "");
     compare_heap(sky, "--array-heap-limit", "15", false, "");

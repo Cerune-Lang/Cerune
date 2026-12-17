@@ -10,12 +10,17 @@ pub(super) use program::verify;
 #[serde(rename_all = "snake_case")]
 pub(super) enum Helper {
     Expression,
+    Display,
     Replace,
     Retain,
     Release,
 }
 
 impl Helper {
+    pub fn borrows(self) -> bool {
+        matches!(self, Self::Display | Self::Expression)
+    }
+
     pub fn manager(self) -> bool {
         matches!(self, Self::Retain | Self::Release)
     }
@@ -23,6 +28,7 @@ impl Helper {
     pub fn encode(kind: Option<LoweringKind>) -> Result<Option<Self>, &'static str> {
         Ok(match kind {
             None => None,
+            Some(LoweringKind::AggregateDisplay) => Some(Self::Display),
             Some(LoweringKind::OwnershipExpression) => Some(Self::Expression),
             Some(LoweringKind::OwnershipReplace) => Some(Self::Replace),
             Some(LoweringKind::OwnershipRetain) => Some(Self::Retain),
@@ -33,6 +39,7 @@ impl Helper {
 
     pub fn kind(self) -> LoweringKind {
         match self {
+            Self::Display => LoweringKind::AggregateDisplay,
             Self::Expression => LoweringKind::OwnershipExpression,
             Self::Replace => LoweringKind::OwnershipReplace,
             Self::Retain => LoweringKind::OwnershipRetain,
@@ -54,6 +61,15 @@ impl Helper {
                 Ok(())
             };
         };
+        if kind == Self::Display {
+            if name != format!("$display{id}")
+                || result.is_some()
+                || !matches!(params, [ty] if ty.element().is_ok())
+            {
+                return Err("invalid array display signature");
+            }
+            return Ok(());
+        }
         if name != format!("$ownership{id}") {
             return Err("invalid ownership name");
         }
@@ -299,7 +315,7 @@ impl Owners {
             return Ok(());
         }
         for _ in 0..managed_args {
-            if helper == Some(Helper::Expression) {
+            if helper.is_some_and(Helper::borrows) {
                 self.inspect()?;
             } else {
                 self.transfer()?;

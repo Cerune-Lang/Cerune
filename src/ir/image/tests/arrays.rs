@@ -225,10 +225,11 @@ fn unfinished_array_cannot_be_its_own_copy_source() {
 }
 
 #[test]
-fn only_dynamic_array_programs_can_use_the_larger_image_size() {
-    for (src, allowed) in [
-        ("print(1);", false),
-        ("a:[bool]=array_copy([true]);print(a[0]);", true),
+fn each_image_size_limit_requires_the_matching_operations() {
+    for (src, limit) in [
+        ("print(1);", MAX_SOURCE_BYTES),
+        ("a:[bool]=array_copy([true]);print(a[0]);", DYNAMIC_BYTES),
+        ("print([true]);", MAX_BYTES),
     ] {
         let (a, b) = images(src);
         for image in [a, b] {
@@ -241,12 +242,8 @@ fn only_dynamic_array_programs_can_use_the_larger_image_size() {
                 }
             };
             let mut bytes = serde_json::to_vec(&image).unwrap();
-            bytes.resize(MAX_SOURCE_BYTES, b' ');
+            bytes.resize(limit, b' ');
             assert!(accepts(&bytes));
-            bytes.push(b' ');
-            assert_eq!(accepts(&bytes), allowed);
-            bytes.resize(MAX_BYTES, b' ');
-            assert_eq!(accepts(&bytes), allowed);
             bytes.push(b' ');
             assert!(!accepts(&bytes));
         }

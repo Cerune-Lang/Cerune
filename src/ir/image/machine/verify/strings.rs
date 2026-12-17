@@ -10,7 +10,7 @@ pub(super) fn initial(
     if let Some(f) = function {
         for (i, slot) in b.slots[..f.parameter_count].iter().enumerate() {
             if slot.ty.managed() {
-                state.parameter(i, f.helper == Some(Helper::Expression));
+                state.parameter(i, f.helper.is_some_and(Helper::borrows));
             }
         }
         if f.helper == Some(Helper::Replace) {
@@ -88,7 +88,12 @@ pub(super) fn step(
             state.inspect()?;
             state.inspect()?;
         }
-        Op::Print(Scalar::String) | Op::ByteLength | Op::ByteAt => state.inspect()?,
+        Op::Print(Scalar::String)
+        | Op::Write {
+            ty: Scalar::String, ..
+        }
+        | Op::ByteLength
+        | Op::ByteAt => state.inspect()?,
         Op::Array(a) if a.element == Scalar::String => state.construct(a.length)?,
         Op::Length(a) if a.element == Scalar::String => state.inspect()?,
         Op::Allocate(_) => state.construct(0)?,

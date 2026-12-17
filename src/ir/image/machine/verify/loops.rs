@@ -46,7 +46,7 @@ fn expression_start(
                 || cleanup
                 || matches!(
                     steps[start - 1].op,
-                    Op::Store(_) | Op::Retain | Op::Release | Op::Initialize
+                    Op::Store(_) | Op::Retain | Op::Release | Op::Initialize | Op::Write { .. }
                 ) && steps[start..end]
                     .iter()
                     .all(|s| s.origin.as_ref().is_some_and(|(_, range)| range == span)))
@@ -69,6 +69,7 @@ fn expression_start(
             | Op::Store(_)
             | Op::Assign(_)
             | Op::Print(_)
+            | Op::Write { .. }
             | Op::Retain
             | Op::Release
             | Op::Borrow(_)

@@ -1,6 +1,7 @@
 //! Versioned images for single-source programs with scalars and arrays.
 //! Load checks references, types, limits and source offsets before returning code.
 mod branches;
+mod display;
 mod fixed;
 use fixed::{Fixed, ValueType};
 mod functions;
@@ -29,12 +30,23 @@ use std::{
 };
 
 /// Maximum byte size for a single serialized image.
-pub const MAX_BYTES: usize = 32 * 1024;
+pub const MAX_BYTES: usize = 64 * 1024;
+const DYNAMIC_BYTES: usize = 32 * 1024;
+// IR assigns IDs across all functions, including both generated display
+// loops in a copy-and-print example. The VM still uses 64 local slots.
+const DISPLAY_BINDINGS: usize = 128;
 /// Source text and earlier formats keep their original bound.
 pub const MAX_SOURCE_BYTES: usize = 16 * 1024;
 
-fn check_size(size: usize, dynamic: bool) -> Result<(), &'static str> {
-    if size > MAX_BYTES || !dynamic && size > MAX_SOURCE_BYTES {
+fn check_size(size: usize, dynamic: bool, display: bool) -> Result<(), &'static str> {
+    let limit = if display {
+        MAX_BYTES
+    } else if dynamic {
+        DYNAMIC_BYTES
+    } else {
+        MAX_SOURCE_BYTES
+    };
+    if size > limit {
         return Err("image too large");
     }
     Ok(())
@@ -116,6 +128,10 @@ enum Operation {
         value: Node<Value>,
     },
     PrintString(Node<Value>),
+    Write {
+        value: Node<Value>,
+        quoted: bool,
+    },
     Retain(Node<Value>),
     Release(Node<Value>),
     PrintF64(Node<Value>),
@@ -244,7 +260,17 @@ impl Integer {
 }
 
 // Keep the oldest compatible writer, including when only a signature uses a new type.
+fn has_display(program: &Program) -> bool {
+    program
+        .function_definitions
+        .iter()
+        .any(|f| f.lowering == Some(super::LoweringKind::AggregateDisplay))
+}
+
 fn ir_version(program: &Program) -> u16 {
+    if has_display(program) {
+        return 17;
+    }
     let mut large_expr = false;
     let mut large_stmt = false;
     super::visit_program(
@@ -269,6 +295,9 @@ fn operation_version(program: &Program) -> u16 {
             Some(super::LoweringKind::OwnershipRetain | super::LoweringKind::OwnershipRelease) => {
                 15
             }
+            // A display loop can borrow an array of literals even when
+            // the program has no heap operations at all.
+            Some(super::LoweringKind::AggregateDisplay) => 12,
             Some(_) => 13,
             None => 6,
         });
@@ -643,6 +672,10 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
             else_body: encode_body(else_body)?,
         },
         StatementKind::Return { value: Some(value) } => Operation::Return(encode_value(value)?),
+        StatementKind::Write { value, quoted } => Operation::Write {
+            value: encode_value(value)?,
+            quoted: *quoted,
+        },
         StatementKind::Print { value } => match Scalar::from_ir(&value.ty)? {
             Scalar::String => Operation::PrintString(encode_value(value)?),
             Scalar::F64 => Operation::PrintF64(encode_value(value)?),
@@ -797,7 +830,12 @@ impl Decoder<'_> {
         validate_name(&binding.name)?;
         self.require_type(binding.ty)?;
         let id = BindingId(binding.id as usize);
-        if id.0 >= MAX_SLOTS {
+        let limit = if self.format_version >= 17 {
+            DISPLAY_BINDINGS
+        } else {
+            MAX_SLOTS
+        };
+        if id.0 >= limit {
             return Err("binding id exceeds experiment limit");
         }
         if !self.binding_ids.insert(id) {
@@ -1218,6 +1256,14 @@ impl Decoder<'_> {
                     value: self.typed_value(value, ty)?,
                 }
             }
+            Operation::Write { value, quoted } => {
+                if self.format_version < 17 {
+                    return Err("array display requires format 17");
+                }
+                let value = self.value(value)?;
+                Scalar::from_ir(&value.ty)?;
+                StatementKind::Write { value, quoted }
+            }
             Operation::PrintString(value) => {
                 self.require_type(Scalar::String)?;
                 StatementKind::Print {
@@ -1443,7 +1489,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=16) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=17) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(
@@ -1497,8 +1543,9 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         function_definitions,
         statements,
     };
+    display::verify(&program, image.format_version)?;
     let required = operation_version(&program);
-    check_size(bytes.len(), required >= 16)?;
+    check_size(bytes.len(), required >= 16, has_display(&program))?;
     if image.format_version < 16 && required >= 16 {
         return Err("dynamic array requires format 16");
     }

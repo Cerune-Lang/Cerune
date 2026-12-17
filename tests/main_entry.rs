@@ -1,3 +1,5 @@
+#[path = "main_entry/image_pipe.rs"]
+mod image_pipe;
 #[path = "main_entry/images.rs"]
 mod images;
 use cerune_lang::{

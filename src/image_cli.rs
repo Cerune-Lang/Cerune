@@ -5,34 +5,48 @@ use cerune_lang::{
 };
 use std::{
     fs::File,
-    io::{Read, Write},
+    io::{IsTerminal, Read, Write},
     path::Path,
 };
 
-const BUILD: &str = "usage: cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
-const RUN: &str =
-    "usage: cerune run-image (ir|vm) <file> [--diagnostic-format runtime-v1] [--trace <new-file>]";
+const BUILD: &str = "usage: cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
+const RUN: &str = "usage: cerune run-image (ir|vm) (<file>|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>]";
 
 pub(super) fn build(args: Vec<String>) -> Result<(), String> {
     let (args, string_limit, array_limit) = super::parse_heap_limits(args, "build")?;
     let (args, depth) = super::call_depth_cli::parse(args, "build")?;
     let (args, include) = super::parse_flag(args, "--include-sources")?;
-    let [route, input, flag, output] = args.as_slice() else {
-        return Err(BUILD.into());
-    };
-    if !include || !matches!(flag.as_str(), "-o" | "--output") {
+    if !include {
         return Err(BUILD.into());
     }
-    let name = Path::new(input)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or(BUILD)?;
+    let (route, name, reader, output): (_, _, Box<dyn Read>, _) = match args.as_slice() {
+        [route, input, flag] if input == "--source-stdin" && flag == "--stdout" => {
+            if std::io::stdout().is_terminal() {
+                return Err("redirect the image containing the source to a file or pipe".into());
+            }
+            (
+                route,
+                "<stdin>",
+                Box::new(super::pipe_cli::stream()?.lock()),
+                None,
+            )
+        }
+        [route, input, flag, output]
+            if input != "--source-stdin" && matches!(flag.as_str(), "-o" | "--output") =>
+        {
+            let name = Path::new(input)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or(BUILD)?;
+            let file = File::open(input).map_err(|e| format!("cannot read image source: {e}"))?;
+            (route, name, Box::new(file), Some(output))
+        }
+        _ => return Err(BUILD.into()),
+    };
     let mut text = String::new();
-    File::open(input)
-        .and_then(|f| {
-            f.take((image::MAX_SOURCE_BYTES + 1) as u64)
-                .read_to_string(&mut text)
-        })
+    reader
+        .take((image::MAX_SOURCE_BYTES + 1) as u64)
+        .read_to_string(&mut text)
         .map_err(|e| format!("cannot read image source: {e}"))?;
     if text.len() > image::MAX_SOURCE_BYTES {
         return Err("source too large for an image".into());
@@ -50,7 +64,12 @@ pub(super) fn build(args: Vec<String>) -> Result<(), String> {
         _ => return Err(BUILD.into()),
     }
     .map_err(|e| format!("cannot build {route} image: {e}"))?;
-    let mut f = File::create_new(output).map_err(|e| format!("cannot create image: {e}"))?;
+    let mut f: Box<dyn Write> = match output {
+        Some(path) => {
+            Box::new(File::create_new(path).map_err(|e| format!("cannot create image: {e}"))?)
+        }
+        None => Box::new(std::io::stdout().lock()),
+    };
     f.write_all(&bytes)
         .and_then(|_| f.flush())
         .map_err(|e| format!("incomplete image: {e}"))
@@ -73,7 +92,14 @@ pub(super) fn run(args: Vec<String>) -> Result<(), String> {
         [flag, value] if flag == "--diagnostic-format" && value == "runtime-v1" => true,
         _ => return Err(RUN.into()),
     };
-    let open = || File::open(file).map_err(|e| format!("cannot read image: {e}"));
+    let open = || -> Result<Box<dyn Read>, String> {
+        match file.as_str() {
+            "--image-stdin" => Ok(Box::new(super::pipe_cli::stream()?.lock())),
+            _ => File::open(file)
+                .map(|f| Box::new(f) as Box<dyn Read>)
+                .map_err(|e| format!("cannot read image: {e}")),
+        }
+    };
     let code = match route.as_str() {
         "ir" => Code::Ir(image::load_ir(open()?)?),
         "vm" => Code::Vm(image::load_vm(open()?)?),
