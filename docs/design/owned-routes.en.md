@@ -133,7 +133,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, copy and update with `..base`, field reads, parameters and return values. Up to 64 records, 64 fields per record, eight levels of nesting and 4,096 elements per expanded value |
-| `enum` and `match` | Up to 64 variants, with at most 64 fields counting the tag and all payloads together. Guards, `match` expressions and printing records and enums |
+| `enum` and `match` | Up to 64 variants, with at most 64 fields counting the tag and all payloads together. Guards, `match` expressions, binding-else and printing records and enums |
 | Limits | 128 KiB of JSON for records or nested arrays, 64 KiB for displaying a whole one-dimensional array, 32 KiB for dynamic array types or operations and 16 KiB otherwise, up to 64 files including the entry and 16 KiB of source text in total, NodeId from 0 to 63, 127, 255, 511 or 1,023 depending on the format, BindingId from 0 to 255 in IR 20–22, 0 to 127 in IR 17–19 or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
 | Future work | Field defaults, generic types, standard modules and external operations. Add operations as their retain and release rules become verifiable. |
 
@@ -167,6 +167,8 @@ cerune run-image ir guards.ir.json
 | `false`, `1` | The left operand of `&&` skips the match on the right. The final loop prints 1. |
 
 The `variants` list in `records` assigns tags in declaration order. Here `Value` is 0 and `Empty` is 1. A constructor stores the tag, the selected initializers in source order, then zero values for the remaining fields. The [IR and VM loader tests](../../src/ir/image/tests/variants.rs) catch invalid tags, nonzero inactive fields, incorrect display names and wrong jump targets. Generated match and display functions take no source call depth. The loaders check for cycles consisting entirely of generated functions.
+
+A call to `concat` or `array_copy` in the same program can introduce temporary variables for retain and release operations. Even an enum containing only numbers can then get its tag from a temporary. The readers currently verify literal tags only. Saving a `match` expression or a record display that uses these extra temporaries also requires further work.
 
 ### Locate an error in a saved application
 

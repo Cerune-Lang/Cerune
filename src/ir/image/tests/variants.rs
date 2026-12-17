@@ -186,3 +186,33 @@ fn display_checks_even_unselected_branches_and_quoted_fields() {
         ],
     );
 }
+
+#[test]
+fn both_writers_report_the_same_enum_limits() {
+    let variants = (0..64)
+        .map(|i| format!("V{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    images(&format!("enum Test {{{variants}}} x:=Test::V63{{}};"));
+    let too_many = format!("enum Test {{{variants},V64}} x:=Test::V64{{}};");
+    for (source, message) in [
+        (too_many.as_str(), "at most 64 variants"),
+        (
+            r#"enum S{A,B} x:=S::B{};print(concat("a","b"));"#,
+            "literal tag",
+        ),
+        (
+            "enum S{A,B} x:=S::B{};ys:=array_copy([2,3]);print(ys[1]);",
+            "literal tag",
+        ),
+    ] {
+        let map = SourceMap::with_anonymous("limits.ceru", source);
+        let file = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
+        let program = crate::compile_source_to_ir(file).unwrap();
+        let depth = NonZeroU32::new(3).unwrap();
+        let ir = save_ir(&program, file, depth).unwrap_err();
+        let vm = save_vm(&program, file, depth).unwrap_err();
+        assert_eq!(ir, vm);
+        assert!(ir.contains(message), "{ir}");
+    }
+}

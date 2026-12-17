@@ -96,7 +96,10 @@ impl Record {
             }
             return Ok(());
         };
-        if !(1..=MAX_VARIANTS).contains(&names.len())
+        if names.len() > MAX_VARIANTS {
+            return Err("images support at most 64 variants per enum");
+        }
+        if names.is_empty()
             || !self
                 .fields
                 .first()
@@ -165,7 +168,11 @@ impl Record {
             fields,
         )) = inputs.split_first()
         else {
-            return Err("expected a generated enum tag");
+            // Ownership lowering can store even an integer tag in a temporary.
+            // The readers can currently verify only the literal itself.
+            return Err(
+                "enum images require a literal tag and cannot yet use ownership temporaries",
+            );
         };
         if base {
             return Err("enum with base copy");

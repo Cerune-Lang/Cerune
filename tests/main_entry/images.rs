@@ -427,6 +427,22 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             false,
             "2\n0\n",
         ),
+        (
+            "enum S { V { n:i64 }, Empty }
+             fn get(x:S)->i64 { S::V{n:a} = x else {return -1;}; return a; }
+             print(get(S::Empty{}));print(get(S::V{n:4}));",
+            true,
+            "-1\n4\n",
+        ),
+        (
+            "enum S { A { x:i64 }, B }
+             fn f(s:S)->i64 {return match s {
+                 S::A{x:n} if n>0=>f(S::A{x:n-1}), S::A{x:_}=>8, S::B{}=>9,
+             };}
+             print(f(S::A{x:2}));print(f(S::A{x:3}));",
+            false,
+            "8\n",
+        ),
         (SUM, true, "0\n55\n"),
         (
             "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",
