@@ -70,6 +70,36 @@ fn the_table_uses_declaration_order_and_construction_uses_source_order() {
 }
 
 #[test]
+fn record_and_field_counts_select_the_oldest_compatible_format() {
+    for (n, ir_version, vm_version) in [(64, 21, 16), (65, 22, 17)] {
+        let fields = (0..n)
+            .map(|i| format!("x{i}:i64"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let values = (0..n)
+            .map(|i| format!("x{i}:{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let types = (0..n)
+            .map(|i| format!("type T{i} {{ x:i64 }} "))
+            .collect::<String>();
+        let last = n - 1;
+        for source in [
+            format!("type P {{{fields}}} p:=P{{{values}}}; print(p.x{last});"),
+            format!("{types} p:=T{last}{{x:7}}; print(p.x);"),
+        ] {
+            let (ir, vm) = images(&source);
+            assert_eq!(ir["format_version"], ir_version);
+            assert_eq!(vm["vm_format_version"], vm_version);
+            if n == 65 {
+                reject_edits(&ir, &[("/format_version", json!(21))]);
+                reject_edits(&vm, &[("/vm_format_version", json!(16))]);
+            }
+        }
+    }
+}
+
+#[test]
 fn even_unused_definitions_have_bounded_finite_values() {
     let (ir, vm) =
         images("type Outer { a:Inner, b:Inner } type Inner { grid:[[i64;32];64] } print(3);");

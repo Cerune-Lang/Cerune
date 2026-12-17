@@ -1,4 +1,4 @@
-//! The generated function writes "[", the conditional separator, one
+//! The generated array function writes "[", the conditional separator, one
 //! element and "]". Only the outer display adds a newline. Both loaders check the same output sites.
 use super::{Program, Scalar, Statement, StatementKind as S, ValueType, owners::Helper};
 use crate::ir::{LoweringKind, ReturnType};
@@ -67,7 +67,7 @@ impl Sequence {
     }
 }
 
-pub(super) fn verify(program: &Program, version: u16) -> Check {
+pub(super) fn verify(program: &Program, version: u16, records: &[super::records::Record]) -> Check {
     let mut rows = HashSet::new();
     for f in &program.function_definitions {
         if f.lowering == Some(LoweringKind::AggregateDisplay) {
@@ -92,6 +92,17 @@ pub(super) fn verify(program: &Program, version: u16) -> Check {
             }
             let ty = ValueType::from_ir(&p.ty)?;
             Helper::check(f.id.0, &f.name, Some(Helper::Display), None, &[ty])?;
+            if let ValueType::Record { record } = ty {
+                super::records::check_display(
+                    program,
+                    records,
+                    record,
+                    p.id,
+                    &f.body,
+                    rows.contains(&f.id.0),
+                )?;
+                continue;
+            }
             Some(ty)
         } else {
             None

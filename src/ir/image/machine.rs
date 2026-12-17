@@ -76,7 +76,7 @@ enum Op {
     Construct {
         record: usize,
         has_base: bool,
-        fields: Vec<usize>,
+        fields: Vec<FieldSlot>,
     },
     Field {
         record: usize,
@@ -154,6 +154,26 @@ enum Op {
     Halt,
 }
 
+// Keep the numeric spelling of explicit fields from VM format 16.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum FieldSlot {
+    Explicit(usize),
+    Generated { generated: usize },
+}
+
+impl FieldSlot {
+    fn id(&self) -> usize {
+        match *self {
+            Self::Explicit(id) | Self::Generated { generated: id } => id,
+        }
+    }
+
+    fn generated(&self) -> bool {
+        matches!(self, Self::Generated { .. })
+    }
+}
+
 impl VmImage {
     fn has_display(&self) -> bool {
         self.functions
@@ -169,7 +189,20 @@ impl VmImage {
                 .any(|f| f.result.is_some_and(ValueType::nested) || f.body.has_nested())
     }
 
+    fn displays_record(&self) -> bool {
+        self.functions.iter().any(|f| {
+            f.helper == Some(Helper::Display)
+                && f.body
+                    .slots
+                    .first()
+                    .is_some_and(|s| matches!(s.ty, ValueType::Record { .. }))
+        })
+    }
+
     fn writer_version(&self) -> u16 {
+        if records::needs_extended_table(&self.records) || self.displays_record() {
+            return super::VM_VARIANTS;
+        }
         if !self.records.is_empty() {
             return super::VM_RECORDS;
         }
@@ -200,7 +233,7 @@ impl VmImage {
             .iter()
             .fold(self.entry.required_version(), |v, f| {
                 v.max(match f.helper {
-                    Some(Helper::Display) => 7,
+                    Some(Helper::Display | Helper::MatchBinding | Helper::MatchSelect) => 7,
                     Some(h) if h.manager() => 10,
                     Some(_) => 8,
                     None => 1,
@@ -348,7 +381,16 @@ impl Step {
             } => Op::Construct {
                 record: *type_id,
                 has_base: *has_base,
-                fields: fields.iter().map(|f| f.field_id).collect(),
+                fields: fields
+                    .iter()
+                    .map(|f| match f.origin {
+                        bc::FieldOrigin::Explicit => Ok(FieldSlot::Explicit(f.field_id)),
+                        bc::FieldOrigin::Generated => Ok(FieldSlot::Generated {
+                            generated: f.field_id,
+                        }),
+                        bc::FieldOrigin::Default => Err("unexpected VM field default"),
+                    })
+                    .collect::<Result<_, _>>()?,
             },
             I::FieldGet { type_id, field_id } => Op::Field {
                 record: *type_id,
@@ -509,9 +551,13 @@ impl Step {
                 has_base,
                 fields: fields
                     .into_iter()
-                    .map(|field_id| bc::ConstructField {
-                        field_id,
-                        origin: bc::FieldOrigin::Explicit,
+                    .map(|slot| bc::ConstructField {
+                        field_id: slot.id(),
+                        origin: if slot.generated() {
+                            bc::FieldOrigin::Generated
+                        } else {
+                            bc::FieldOrigin::Explicit
+                        },
                     })
                     .collect(),
             },

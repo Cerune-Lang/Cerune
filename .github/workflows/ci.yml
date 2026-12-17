@@ -437,7 +437,7 @@ jobs:
         run: |
           $suite = '${{ matrix.suite }}'
           $tools = @('node')
-          if ($suite -in @('c-llvm', 'native', 'cross-io', 'cross-runtime', 'qbe')) {
+          if ($suite -in @('core', 'c-llvm', 'native', 'cross-io', 'cross-runtime', 'qbe')) {
             $tools += 'clang'
           }
           if ($suite -in @('native', 'cross-io', 'cross-runtime')) {
@@ -449,7 +449,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "$tool is not usable" }
           }
       - name: Check the first Clang link before parallel tests
-        if: ${{ matrix.suite == 'native' || matrix.suite == 'cross-io' }}
+        if: ${{ matrix.suite == 'core' || matrix.suite == 'native' || matrix.suite == 'cross-io' }}
         shell: pwsh
         working-directory: ${{ runner.temp }}
         timeout-minutes: 3

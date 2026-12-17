@@ -208,15 +208,41 @@ fn row_writes_in_an_import_keep_the_column_failure_in_that_file() {
 
 #[test]
 fn an_imported_record_keeps_its_declaration_and_division_failure() {
+    imported_value_failure(
+        "c::Item { n: 7 }",
+        "pub type Item { n:i64 } pub fn show(item:Item)->void{print(item.n);print(1/(item.n-7));}",
+        b"7\n",
+    );
+}
+
+#[test]
+fn a_guard_failure_keeps_the_imported_enum_and_its_source() {
+    imported_value_failure(
+        "c::Item::Value { n: 7 }",
+        "pub enum Item { Value { n:i64 }, Empty }
+         pub fn show(item:Item)->void{
+             print(item);
+             match item {
+                 Item::Value { n:n } if 1/(n-7)>0 => { print(n); },
+                 Item::Value { n:_ } => { print(1); },
+                 Item::Empty {} => { print(2); },
+             }
+         }",
+        b"Value{n: 7}\n",
+    );
+}
+
+fn imported_value_failure(value: &str, module: &str, prior: &[u8]) {
     for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
         let w = project();
         w.put(
             "src/main.ceru",
-            r#"import "counter.ceru" as c; fn main() -> void { c::show(c::Item { n: 7 }); }"#,
+            &format!(r#"import "counter.ceru" as c; fn main() -> void {{ c::show({value}); }}"#),
         );
-        w.put("src/counter.ceru","pub type Item { n:i64 } pub fn show(item:Item)->void{print(item.n);print(1/(item.n-7));}");
+        w.put("src/counter.ceru", module);
         let expected = run(&w, direct, &["--diagnostic-format", "runtime-v1"]);
-        assert_eq!(expected.stdout, b"7\n", "{expected:?}");
+        assert_eq!(expected.stdout, prior, "{expected:?}");
+        assert!(String::from_utf8_lossy(&expected.stderr).contains("code=division-by-zero"));
         assert!(String::from_utf8_lossy(&expected.stderr).contains(" file=2 "));
         let built = build(&w, route, &["--allow-read", ".", "--include-sources"]);
         assert!(built.status.success(), "{built:?}");

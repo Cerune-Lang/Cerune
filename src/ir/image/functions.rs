@@ -106,6 +106,14 @@ pub(super) fn checked_span(
 }
 
 impl Signature {
+    pub(super) fn displays_record(&self) -> bool {
+        self.helper == Some(owners::Helper::Display)
+            && self
+                .parameters
+                .first()
+                .is_some_and(|p| matches!(p.binding.ty, ValueType::Record { .. }))
+    }
+
     pub(super) fn is_main(&self) -> bool {
         self.name == "main"
     }
@@ -245,4 +253,119 @@ impl Decoder<'_> {
             lowering: signature.helper.map(owners::Helper::kind),
         })
     }
+}
+
+// Matching an expression calls earlier helpers. Nested displays call later
+// ones. Check the actual calls rather than guessing the order from the ids.
+// Source functions have no outgoing edges here: they consume call depth.
+pub(super) fn check_helper_calls(calls: &[Vec<usize>]) -> Result<(), &'static str> {
+    let mut done = vec![false; calls.len()];
+    for _ in 0..calls.len() {
+        let mut changed = false;
+        for (id, targets) in calls.iter().enumerate() {
+            if !done[id] && targets.iter().all(|&t| done.get(t) == Some(&true)) {
+                done[id] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    if done.contains(&false) {
+        return Err("recursive or unknown helper call");
+    }
+    Ok(())
+}
+
+pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'static str> {
+    use crate::ir::LoweringKind::{MatchBinding, MatchSelect};
+    let mut calls = vec![Vec::new(); program.function_definitions.len()];
+    for f in &program.function_definitions {
+        if matches!(f.lowering, Some(MatchBinding | MatchSelect)) {
+            if version < IR_VARIANTS {
+                return Err("match helper requires format 22");
+            }
+            // A managed expression first binds its result, then returns that slot.
+            let returns_value = |arm: &[Statement]| {
+                let Some((last, prefix)) = arm.split_last() else {
+                    return false;
+                };
+                let StatementKind::Return { value: Some(value) } = &last.kind else {
+                    return false;
+                };
+                match prefix {
+                    [] => true,
+                    [temp] => {
+                        let StatementKind::Binding {
+                            id,
+                            mutable: false,
+                            value: init,
+                            ..
+                        } = &temp.kind
+                        else {
+                            return false;
+                        };
+                        matches!(init.kind, ExprKind::Call { function_id, .. }
+                            if program.function_definitions[function_id.0].lowering==Some(crate::ir::LoweringKind::OwnershipExpression))
+                            && matches!(value.kind, ExprKind::Variable { id:read,.. } if read==*id)
+                    }
+                    _ => false,
+                }
+            };
+            let shape = match (f.lowering, f.body.as_slice()) {
+                (Some(MatchBinding), [binding, ret @ ..]) => {
+                    matches!(binding.kind, StatementKind::Binding { mutable: false, .. })
+                        && returns_value(ret)
+                }
+                (Some(MatchSelect), [branch]) => match &branch.kind {
+                    StatementKind::If {
+                        then_body,
+                        else_body,
+                        ..
+                    } => [then_body, else_body]
+                        .into_iter()
+                        .all(|arm| returns_value(arm)),
+                    _ => false,
+                },
+                _ => false,
+            };
+            if !shape || f.parameters.iter().any(|p| !p.name.starts_with("$capture")) {
+                return Err("invalid match body");
+            }
+            let result = match &f.return_type {
+                ReturnType::Value(t) => Some(ValueType::from_ir(t)?),
+                ReturnType::Void => None,
+            };
+            owners::Helper::check(
+                f.id.0,
+                &f.name,
+                owners::Helper::encode(f.lowering)?,
+                result,
+                &[],
+            )?;
+        } else if f.lowering.is_none() && f.name.starts_with("$match_") {
+            return Err("unmarked match helper");
+        }
+        if f.lowering.is_none() {
+            continue;
+        }
+        let mut statements = Vec::new();
+        let targets = &mut calls[f.id.0];
+        crate::ir::visit_body(
+            &f.body,
+            &mut |e| {
+                if let ExprKind::Call { function_id, .. } = e.kind {
+                    targets.push(function_id.0);
+                }
+            },
+            &mut |s| {
+                if let StatementKind::Call { function_id, .. } = s.kind {
+                    statements.push(function_id.0);
+                }
+            },
+        );
+        targets.extend(statements);
+    }
+    check_helper_calls(&calls)
 }

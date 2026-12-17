@@ -4,15 +4,22 @@ use super::*;
 use crate::ir::{FieldDefinition, FieldId, FieldValue, FieldValueOrigin, TypeDefinition, TypeId};
 use functions::SourceRange;
 
-const MAX_RECORDS: usize = 64;
-const MAX_FIELDS: usize = 64;
+// IR 21 and VM 16 readers reject larger declaration tables.
+const LEGACY_RECORDS: usize = 64;
+const LEGACY_FIELDS: usize = 64;
 const MAX_DEPTH: usize = 8;
+mod display;
+mod variants;
+pub(super) use display::{Part, check_display};
+pub(super) use variants::{Fact, Input, tag_test};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Record {
     name: String,
     span: SourceRange,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) variants: Option<Vec<String>>,
     fields: Vec<Field>,
 }
 
@@ -28,6 +35,8 @@ struct Field {
 #[serde(deny_unknown_fields)]
 pub(super) struct Initializer {
     field: usize,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    generated: bool,
     span: SourceRange,
     value: Node<Value>,
 }
@@ -35,8 +44,8 @@ pub(super) struct Initializer {
 pub(super) fn encode(program: &Program) -> Result<Vec<Record>, &'static str> {
     let mut records = Vec::new();
     for def in &program.type_definitions {
-        if def.generic_origin.is_some() || def.variants.is_some() {
-            return Err("expected a non-generic product type");
+        if def.generic_origin.is_some() {
+            return Err("expected a non-generic type");
         }
         let mut fields = Vec::new();
         for f in &def.fields {
@@ -52,33 +61,22 @@ pub(super) fn encode(program: &Program) -> Result<Vec<Record>, &'static str> {
         records.push(Record {
             name: def.name.clone(),
             span: SourceRange::encode(def.span)?,
+            variants: def.variants.clone(),
             fields,
         });
     }
     Ok(records)
 }
 
+// Ownership lowering may inline temporaries at the call site or create
+// a helper. In both cases require an immutable, checked initializer.
+pub(super) fn temporary(name: &str) -> bool {
+    name.starts_with("$owned") || name.starts_with("$read")
+}
+
 impl Record {
     pub(super) fn field(&self, id: usize) -> Result<ValueType, &'static str> {
         self.fields.get(id).map(|f| f.ty).ok_or("unknown field id")
-    }
-
-    pub(super) fn check_fields(
-        &self,
-        base: bool,
-        ids: impl Iterator<Item = usize>,
-    ) -> Result<(), &'static str> {
-        let mut seen = HashSet::new();
-        for id in ids {
-            self.field(id)?;
-            if !seen.insert(id) {
-                return Err("duplicate field initializer");
-            }
-        }
-        if !base && seen.len() != self.fields.len() {
-            return Err("incomplete record");
-        }
-        Ok(())
     }
 }
 
@@ -95,21 +93,39 @@ impl ValueType {
     }
 }
 
+// The source and JSON byte limits bound the table itself. The expansion
+// check below bounds the memory needed for each value.
+pub(super) fn needs_extended_table(records: &[Record]) -> bool {
+    records.len() > LEGACY_RECORDS
+        || records
+            .iter()
+            .any(|def| def.variants.is_some() || def.fields.len() > LEGACY_FIELDS)
+}
+
 // Resolve leaves first so forward references work. Counting a shared type
 // once per occurrence bounds the size of the value, even for a diamond.
-pub(super) fn validate(records: &[Record], version_has_records: bool) -> Result<(), &'static str> {
-    if records.is_empty() == version_has_records || records.len() > MAX_RECORDS {
+pub(super) fn validate(
+    records: &[Record],
+    version_has_records: bool,
+    extended_format: bool,
+    displays_record: bool,
+) -> Result<(), &'static str> {
+    if records.is_empty() == version_has_records {
         return Err("invalid record table for image format");
     }
     if records.is_empty() {
         return Ok(());
     }
+    if (displays_record || needs_extended_table(records)) != extended_format {
+        return Err("record declarations or display do not match the image format");
+    }
     let mut names = HashSet::new();
     for def in records {
         validate_name(&def.name)?;
-        if !names.insert(&def.name) || def.fields.len() > MAX_FIELDS {
-            return Err("duplicate type name or too many fields");
+        if !names.insert(&def.name) {
+            return Err("duplicate type name");
         }
+        def.check_variants()?;
         let mut fields = HashSet::new();
         let mut previous: Option<&SourceRange> = None;
         for f in &def.fields {
@@ -191,7 +207,7 @@ pub(super) fn restore(
             name: def.name.clone(),
             fields,
             generic_origin: None,
-            variants: None,
+            variants: def.variants.clone(),
             span: def.span.decode(source)?,
         });
     }
@@ -200,11 +216,14 @@ pub(super) fn restore(
 
 impl Initializer {
     pub(super) fn encode(field: &FieldValue) -> Result<Self, &'static str> {
-        let FieldValueOrigin::Explicit { span } = field.origin else {
-            return Err("expected an explicit field initializer");
+        let (span, generated) = match field.origin {
+            FieldValueOrigin::Explicit { span } => (span, false),
+            FieldValueOrigin::Generated { span } => (span, true),
+            FieldValueOrigin::Default { .. } => return Err("unexpected field default"),
         };
         Ok(Self {
             field: field.id.0,
+            generated,
             span: SourceRange::encode(span)?,
             value: encode_value(&field.value)?,
         })
@@ -214,13 +233,17 @@ impl Initializer {
 impl Decoder<'_> {
     pub(super) fn construct(
         &mut self,
+        id: NodeId,
         span: Span,
         record: usize,
         base: Option<Box<Node<Value>>>,
         fields: Vec<Initializer>,
+        allow_fill: bool,
     ) -> Result<(Type, ExprKind), &'static str> {
         let def = get(self.records, record)?;
-        def.check_fields(base.is_some(), fields.iter().map(|f| f.field))?;
+        if fields.len() > def.fields.len() {
+            return Err("too many initializers");
+        }
         let ty = ValueType::Record { record };
         let range = SourceRange::encode(span)?;
         let base = base
@@ -234,24 +257,47 @@ impl Decoder<'_> {
             return Err("invalid record base position");
         }
         let mut values = Vec::new();
+        let mut inputs = Vec::new();
         for field in fields {
-            let declared = &def.fields[field.field];
-            let value = self.typed_value(field.value, declared.ty)?;
+            let declared = def.fields.get(field.field).ok_or("unknown field id")?;
+            let value = self.value_in_field(field.value, field.generated)?;
+            if value.ty != declared.ty.ir() {
+                return Err("field type mismatch");
+            }
             if !range.contains(&field.span)
                 || !field.span.contains(&SourceRange::encode(value.span)?)
-                || previous.is_some_and(|s| !s.precedes(&field.span))
             {
                 return Err("invalid field initializer position");
             }
+            let span = field.span.decode(self.source)?;
+            let origin = if field.generated {
+                if self.format_version < IR_VARIANTS || span != value.span {
+                    return Err("invalid generated field position");
+                }
+                FieldValueOrigin::Generated { span }
+            } else {
+                if previous.is_some_and(|s| !s.precedes(&field.span)) {
+                    return Err("invalid field initializer order");
+                }
+                previous = Some(field.span);
+                FieldValueOrigin::Explicit { span }
+            };
+            inputs.push(Input {
+                id: field.field,
+                generated: field.generated,
+                fact: self.fact(&value),
+            });
             values.push(FieldValue {
                 id: FieldId(field.field),
                 name: declared.name.clone(),
                 value,
-                origin: FieldValueOrigin::Explicit {
-                    span: field.span.decode(self.source)?,
-                },
+                origin,
             });
-            previous = Some(field.span);
+        }
+        let fact = def.check_fields(base.is_some(), &inputs)?;
+        self.construct_values.insert(id, fact);
+        if fact == Fact::Fill && !allow_fill {
+            return Err("generated record outside inactive storage");
         }
         Ok((
             ty.ir(),

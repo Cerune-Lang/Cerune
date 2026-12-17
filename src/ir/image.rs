@@ -84,8 +84,10 @@ const IR_NESTED: u16 = 20;
 const VM_NESTED: u16 = 15;
 const IR_RECORDS: u16 = 21;
 const VM_RECORDS: u16 = 16;
-const MAX_IR_FORMAT: u16 = IR_RECORDS;
-const MAX_VM_FORMAT: u16 = VM_RECORDS;
+const IR_VARIANTS: u16 = 22;
+const VM_VARIANTS: u16 = 17;
+const MAX_IR_FORMAT: u16 = IR_VARIANTS;
+const MAX_VM_FORMAT: u16 = VM_VARIANTS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -291,8 +293,18 @@ fn has_display(program: &Program) -> bool {
         .any(|f| f.lowering == Some(super::LoweringKind::AggregateDisplay))
 }
 
-fn ir_version(program: &Program) -> u16 {
-    if !program.type_definitions.is_empty() {
+fn ir_version(program: &Program, records: &[records::Record]) -> u16 {
+    if records::needs_extended_table(records)
+        || program.function_definitions.iter().any(|f| {
+            f.lowering == Some(super::LoweringKind::AggregateDisplay)
+                && f.parameters
+                    .first()
+                    .is_some_and(|p| matches!(p.ty, Type::Named(_)))
+        })
+    {
+        return IR_VARIANTS;
+    }
+    if !records.is_empty() {
         return IR_RECORDS;
     }
     let mut large_expr = false;
@@ -331,9 +343,13 @@ fn operation_version(program: &Program) -> (u16, bool) {
             Some(super::LoweringKind::OwnershipRetain | super::LoweringKind::OwnershipRelease) => {
                 15
             }
-            // A display loop can borrow an array of literals even when
-            // the program has no heap operations at all.
-            Some(super::LoweringKind::AggregateDisplay) => 12,
+            // Matching and printing literal payloads can use generated
+            // helpers without any heap operations.
+            Some(
+                super::LoweringKind::AggregateDisplay
+                | super::LoweringKind::MatchBinding
+                | super::LoweringKind::MatchSelect,
+            ) => 12,
             Some(_) => 13,
             None => 6,
         });
@@ -821,8 +837,9 @@ fn encode(
     if source.id().index() > 1 || !program.constant_definitions.is_empty() {
         return Err("expected an entry source without constant definitions");
     }
+    let records = records::encode(program)?;
     Ok(Image {
-        format_version: ir_version(program).max(if inputs.imports.is_empty() {
+        format_version: ir_version(program, &records).max(if inputs.imports.is_empty() {
             1
         } else {
             IR_MODULES
@@ -832,7 +849,7 @@ fn encode(
         source_name: source.name().into(),
         source_text: source.text().into(),
         imports: inputs.imports,
-        records: records::encode(program)?,
+        records,
         string_heap_limit: program.string_heap_limit,
         array_heap_limit: program.array_heap_limit,
         call_depth_limit: limit,
@@ -853,6 +870,8 @@ struct Decoder<'a> {
     signatures: &'a [Signature],
     records: &'a [records::Record],
     in_function: bool,
+    temporary_values: HashMap<BindingId, records::Fact>,
+    construct_values: HashMap<NodeId, records::Fact>,
     in_loop: bool,
     binding_ids: HashSet<BindingId>,
     bindings: HashMap<BindingId, (Binding, bool)>,
@@ -985,9 +1004,16 @@ impl Decoder<'_> {
         if self.format_version < 9 {
             return Err("short circuit requires format 9");
         }
-        if span.start() > left.start as usize
-            || left.end > right.start
-            || right.end as usize > span.end()
+        let left = self.typed_value(left, Scalar::Bool)?;
+        let right = self.typed_value(right, Scalar::Bool)?;
+        // A lowered match guard has the origin of the variant path.
+        // Its right operand follows that path in the same source.
+        let guard = op == LogicalOp::And
+            && left.span == span
+            && records::tag_test(&left, self.records).is_some();
+        if span.start() > left.span.start()
+            || left.span.end() > right.span.start()
+            || (!guard && right.span.end() > span.end())
         {
             return Err("invalid short circuit operand positions");
         }
@@ -995,20 +1021,28 @@ impl Decoder<'_> {
             Type::Bool,
             ExprKind::Logical {
                 op,
-                left: Box::new(self.typed_value(left, Scalar::Bool)?),
-                right: Box::new(self.typed_value(right, Scalar::Bool)?),
+                left: Box::new(left),
+                right: Box::new(right),
             },
         ))
     }
 
     fn value(&mut self, node: Node<Value>) -> Result<Expr, &'static str> {
+        self.value_in_field(node, false)
+    }
+
+    fn value_in_field(
+        &mut self,
+        node: Node<Value>,
+        allow_fill: bool,
+    ) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
             Value::Construct {
                 record,
                 base,
                 fields,
-            } => self.construct(span, record, base, fields)?,
+            } => self.construct(id, span, record, base, fields, allow_fill)?,
             Value::Field {
                 record,
                 field,
@@ -1267,6 +1301,10 @@ impl Decoder<'_> {
             Value::Bool(b) => (Type::Bool, ExprKind::Boolean(b)),
             Value::Read(reference) => {
                 let (binding, _) = self.resolve(&reference)?;
+                if !allow_fill && self.temporary_values.get(&binding) == Some(&records::Fact::Fill)
+                {
+                    return Err("generated record outside inactive storage");
+                }
                 (
                     reference.ty.ir(),
                     ExprKind::Variable {
@@ -1460,12 +1498,22 @@ impl Decoder<'_> {
                 mutable,
                 value,
             } => {
-                let value = self.typed_value(value, declaration.ty)?;
+                let temporary = self.format_version >= IR_VARIANTS
+                    && !mutable
+                    && records::temporary(&declaration.name);
+                let value = self.value_in_field(value, temporary)?;
                 let name = declaration.name.clone();
                 let ty = declaration.ty.ir();
+                if value.ty != ty {
+                    return Err("expression type mismatch");
+                }
+                let id = self.register(declaration, mutable)?;
+                if temporary {
+                    self.temporary_values.insert(id, self.fact(&value));
+                }
                 StatementKind::Binding {
                     borrowed,
-                    id: self.register(declaration, mutable)?,
+                    id,
                     mutable,
                     name,
                     ty,
@@ -1658,12 +1706,19 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .map(|f| (f.signature, (f.span, f.body)))
         .unzip();
     functions::check_signatures(&signatures)?;
-    records::validate(&image.records, image.format_version >= IR_RECORDS)?;
+    records::validate(
+        &image.records,
+        image.format_version >= IR_RECORDS,
+        image.format_version >= IR_VARIANTS,
+        signatures.iter().any(Signature::displays_record),
+    )?;
     let type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder {
         records: &image.records,
         signatures: &signatures,
         in_function: false,
+        temporary_values: HashMap::new(),
+        construct_values: HashMap::new(),
         in_loop: false,
         binding_ids: HashSet::new(),
         format_version: image.format_version,
@@ -1697,7 +1752,8 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         function_definitions,
         statements,
     };
-    display::verify(&program, image.format_version)?;
+    functions::check_helpers(&program, image.format_version)?;
+    display::verify(&program, image.format_version, &image.records)?;
     let (required, nested) = operation_version(&program);
     check_size(
         bytes.len(),

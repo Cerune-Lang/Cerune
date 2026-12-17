@@ -1,11 +1,12 @@
 //! Starting at instruction zero, follow every possible successor. At a join,
 //! retain only slots initialized on all incoming paths and require identical stacks.
-use super::records;
+use super::records::{self, Fact, Input};
 use super::{
     ARRAY_NODES, Body, DYNAMIC_NODES, Helper, LEGACY_NODES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS,
     NESTED_NODES, Op, Owners, Scalar, VM_NESTED, ValueType, VmImage, validate_name,
 };
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+mod display;
 mod dynamic;
 mod logical;
 mod loops;
@@ -16,6 +17,8 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     records::validate(
         &image.records,
         image.vm_format_version >= super::super::VM_RECORDS,
+        image.vm_format_version >= super::super::VM_VARIANTS,
+        image.displays_record(),
     )?;
     let required = image.operation_version();
     if image.vm_format_version < VM_NESTED && image.has_nested() {
@@ -77,9 +80,29 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
             _ => None,
         })
         .collect();
+    let mut calls = vec![Vec::new(); image.functions.len()];
     let mut nodes = HashSet::new();
     for (id, f) in image.functions.iter().enumerate() {
-        if owned || f.helper == Some(Helper::Display) {
+        if f.helper.is_some() {
+            calls[id] = f
+                .body
+                .instructions
+                .iter()
+                .filter_map(|step| match step.op {
+                    Op::Call { function, .. } => Some(function),
+                    _ => None,
+                })
+                .collect();
+        }
+        if matches!(f.helper, Some(Helper::MatchBinding | Helper::MatchSelect)) {
+            if image.vm_format_version < super::super::VM_VARIANTS {
+                return Err("match helper requires VM format 17");
+            }
+            check_match(f, image)?;
+        } else if f.helper.is_none() && f.name.starts_with("$match_") {
+            return Err("unmarked match helper");
+        }
+        if owned || f.helper.is_some() {
             let types = f.body.slots[..f.parameter_count]
                 .iter()
                 .map(|s| s.ty)
@@ -88,6 +111,7 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
         }
         body(&f.body, Some(id), image, owned, main, &mut nodes, &rows)?;
     }
+    super::super::functions::check_helper_calls(&calls)?;
     body(&image.entry, None, image, owned, main, &mut nodes, &rows)?;
     if required >= 13 {
         dynamic::check_captures(image)?;
@@ -95,9 +119,54 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn check_match(f: &super::Procedure, image: &VmImage) -> Result<(), &'static str> {
+    let binding = f.helper == Some(Helper::MatchBinding);
+    let mut stores = 0;
+    let mut returns = 0;
+    let mut branches = 0;
+    let mut temps = 0;
+    let steps = &f.body.instructions;
+    for (pc, s) in steps.iter().enumerate() {
+        match s.op {
+            Op::Store(i) if binding && i == f.parameter_count => stores += 1,
+            Op::Store(i)
+                if pc > 0
+                    && matches!(steps[pc-1].op, Op::Call { function, .. }
+                    if image.functions.get(function).is_some_and(|p|p.helper==Some(Helper::Expression)))
+                    && matches!(steps.get(pc+1).map(|s|&s.op), Some(Op::Load(slot)) if *slot == i)
+                    && matches!(steps.get(pc + 2).map(|s| &s.op), Some(Op::Return(true))) =>
+            {
+                temps += 1
+            }
+            Op::Return(true) => returns += 1,
+            Op::JumpIfFalse(_) if s.if_condition.is_some() => branches += 1,
+            Op::Print(_)
+            | Op::Write { .. }
+            | Op::Store(_)
+            | Op::Assign(_)
+            | Op::For(_)
+            | Op::Break(_)
+            | Op::Continue(_) => return Err("invalid match operation"),
+            _ => {}
+        }
+    }
+    let expected = if binding { (1, 1, 0) } else { (0, 2, 1) };
+    if (stores, returns, branches) != expected
+        || f.body.slots.len() != f.parameter_count + usize::from(binding) + temps
+        || f.body.slots.iter().any(|s| s.mutable)
+        || f.body.slots[..f.parameter_count]
+            .iter()
+            .any(|p| !p.name.starts_with("$capture"))
+    {
+        return Err("invalid VM match body");
+    }
+    Ok(())
+}
+
 #[derive(Clone, Default)]
 struct State {
-    stack: Vec<ValueType>,
+    stack: Vec<(ValueType, Fact)>,
+    temporary_values: HashMap<usize, Fact>,
     strings: Option<Owners>,
     // Program counters of the checked prefix. All indices stay below the RHS.
     checked: Vec<usize>,
@@ -107,11 +176,23 @@ struct State {
 
 impl State {
     fn push(&mut self, ty: impl Into<ValueType>) {
-        self.stack.push(ty.into());
+        self.push_fact(ty, Fact::Unknown);
+    }
+    fn push_fact(&mut self, ty: impl Into<ValueType>, fact: Fact) {
+        self.stack.push((ty.into(), fact));
+    }
+    fn take(&mut self, expected: impl Into<ValueType>) -> Result<Fact, &'static str> {
+        if self.stack.len() > self.floor
+            && let Some((ty, fact)) = self.stack.pop()
+            && ty == expected.into()
+        {
+            return Ok(fact);
+        }
+        Err("VM operand type mismatch")
     }
     fn pop(&mut self, expected: impl Into<ValueType>) -> Result<(), &'static str> {
-        if self.stack.len() <= self.floor || self.stack.pop() != Some(expected.into()) {
-            return Err("VM operand type mismatch");
+        if self.take(expected)? == Fact::Fill {
+            return Err("generated record outside inactive storage");
         }
         Ok(())
     }
@@ -123,15 +204,41 @@ impl State {
     ) -> Result<(), &'static str> {
         let dest = states.get_mut(to).ok_or("invalid VM successor")?;
         if let Some(old) = dest {
-            if old.stack != self.stack || old.checked != self.checked {
+            if old.stack.len() != self.stack.len() || old.checked != self.checked {
                 return Err("inconsistent stack at VM join");
             }
             let all = old.initialized & self.initialized;
-            let changed = match (&mut old.strings, &self.strings) {
+            let mut changed = match (&mut old.strings, &self.strings) {
                 (Some(first), Some(next)) => first.merge(next)?,
                 _ => false,
             };
-            if old.initialized == all && !changed {
+            // A literal is known only if every incoming path supplies it.
+            for ((ty, fact), (next, value)) in old.stack.iter_mut().zip(&self.stack) {
+                if ty != next || (*fact == Fact::Fill) != (*value == Fact::Fill) {
+                    return Err("inconsistent stack at VM join");
+                }
+                if fact != value && *fact != Fact::Unknown {
+                    *fact = Fact::Unknown;
+                    changed = true;
+                }
+            }
+            // A temporary must have the same proven value on every incoming path.
+            for slot in old
+                .temporary_values
+                .keys()
+                .chain(self.temporary_values.keys())
+            {
+                if all & (1u64 << *slot) != 0
+                    && (old.temporary_values.get(slot) == Some(&Fact::Fill))
+                        != (self.temporary_values.get(slot) == Some(&Fact::Fill))
+                {
+                    return Err("inconsistent inactive storage at VM join");
+                }
+            }
+            let before = old.temporary_values.len();
+            old.temporary_values
+                .retain(|slot, fact| self.temporary_values.get(slot) == Some(fact));
+            if old.initialized == all && !changed && before == old.temporary_values.len() {
                 return Ok(());
             }
             old.initialized = all;
@@ -154,7 +261,6 @@ fn body(
 ) -> Result<(), &'static str> {
     let functions = &image.functions;
     let procedure = function_id.map(|id| &functions[id]);
-    let helper = function_id.filter(|id| functions[*id].helper.is_some());
     let steps = &b.instructions;
     let limit = if image.vm_format_version >= VM_NESTED {
         NESTED_NODES
@@ -178,8 +284,16 @@ fn body(
     if display.is_some() && image.vm_format_version < 12 {
         return Err("array display requires VM format 12");
     }
-    let mut output = super::super::display::Sequence::new(display.map(|_| b.slots[0].ty))?;
-    let logical = logical::inspect(steps)?;
+    let nested = function_id.is_some_and(|id| rows.contains(&id));
+    let parameter = display.map(|_| b.slots[0].ty);
+    let record_display = if let Some(ValueType::Record { record }) = parameter {
+        display::verify(image, record, steps, nested)?;
+        true
+    } else {
+        false
+    };
+    let mut output = super::super::display::Sequence::new(parameter.filter(|_| !record_display))?;
+    let logical = logical::inspect(steps, &image.records)?;
     let loops = loops::inspect(steps, &logical, functions)?;
     let params = procedure.map_or(0, |f| f.parameter_count);
     let mut stores = HashSet::new();
@@ -187,6 +301,7 @@ fn body(
     let interior = strings::index_interiors(b, owned)?;
     for (pc, i) in steps.iter().enumerate() {
         match i.op {
+            _ if record_display => {}
             Op::Write { ty, quoted } => output.write(ty, quoted)?,
             Op::Print(ty) => output.print(ty)?,
             Op::Call { function, .. } if rows.contains(&function) => {
@@ -290,7 +405,7 @@ fn body(
             return Err("duplicate VM slot declaration");
         }
     }
-    output.finish(function_id.is_some_and(|id| rows.contains(&id)))?;
+    output.finish(nested)?;
     if procedure.is_none() && !matches!(steps.last().map(|s| &s.op), Some(Op::Halt)) {
         return Err("missing VM halt");
     }
@@ -307,6 +422,7 @@ fn body(
             None
         },
         stack: Vec::new(),
+        temporary_values: HashMap::new(),
         checked: Vec::new(),
         floor: 0,
         initialized: ((1u128 << params) - 1) as u64,
@@ -363,7 +479,6 @@ fn body(
                 pc,
                 b,
                 functions,
-                helper,
                 procedure.and_then(|p| p.result),
             )?;
         }
@@ -374,15 +489,27 @@ fn body(
                 ref fields,
             } => {
                 let def = records::get(&image.records, record)?;
-                def.check_fields(has_base, fields.iter().copied())?;
-                // The last field evaluated is at the top of the stack.
-                for &field in fields.iter().rev() {
-                    state.pop(def.field(field)?)?;
+                let mut inputs = Vec::new();
+                // The last initializer is on top. Restore evaluation order before checking the tag.
+                for slot in fields.iter().rev() {
+                    if slot.generated() && image.vm_format_version < super::super::VM_VARIANTS {
+                        return Err("generated field requires VM format 17");
+                    }
+                    let id = slot.id();
+                    inputs.push(Input {
+                        id,
+                        generated: slot.generated(),
+                        fact: state.take(def.field(id)?)?,
+                    });
                 }
+                inputs.reverse();
                 if has_base {
                     state.pop(ValueType::Record { record })?;
                 }
-                state.push(ValueType::Record { record });
+                state.push_fact(
+                    ValueType::Record { record },
+                    def.check_fields(has_base, &inputs)?,
+                );
             }
             Op::Field { record, field } => {
                 state.pop(ValueType::Record { record })?;
@@ -409,7 +536,8 @@ fn body(
                 state.push(ValueType::Dynamic { dynamic });
             }
             Op::Initialize => {
-                let [ValueType::Dynamic { dynamic }, element] = state.stack.as_slice() else {
+                let [(ValueType::Dynamic { dynamic }, _), (element, _)] = state.stack.as_slice()
+                else {
                     return Err("expected array and element");
                 };
                 if *element != ValueType::from(*dynamic) {
@@ -419,7 +547,7 @@ fn body(
             }
             Op::Reserve(width) => {
                 state.pop(Scalar::I64)?;
-                let [ValueType::Dynamic { dynamic }] = state.stack.as_slice() else {
+                let [(ValueType::Dynamic { dynamic }, _)] = state.stack.as_slice() else {
                     return Err("expected a dynamic array to reserve");
                 };
                 if width != dynamic.width() {
@@ -427,7 +555,7 @@ fn body(
                 }
             }
             Op::OpenSlot => {
-                if !matches!(state.stack.as_slice(), [ValueType::Dynamic { .. }]) {
+                if !matches!(state.stack.as_slice(), [(ValueType::Dynamic { .. }, _)]) {
                     return Err("expected a dynamic array for push");
                 }
                 state.stack.clear();
@@ -442,7 +570,7 @@ fn body(
                 state.push(dynamic);
             }
             Op::LastOwner | Op::FreeArray => {
-                if !matches!(state.stack.as_slice(), [ValueType::Dynamic { .. }]) {
+                if !matches!(state.stack.as_slice(), [(ValueType::Dynamic { .. }, _)]) {
                     return Err("expected array to release");
                 }
                 state.stack.clear();
@@ -451,10 +579,11 @@ fn body(
                 }
             }
             Op::Array(a) => {
+                let mut zero = true;
                 for _ in 0..a.length {
-                    state.pop(a.element)?;
+                    zero &= state.take(a.element)? == Fact::Literal(0);
                 }
-                state.push(ValueType::Array(a));
+                state.push_fact(ValueType::Array(a), Fact::zero(zero));
             }
             Op::Length(a) => {
                 state.pop(ValueType::Array(a))?;
@@ -506,7 +635,7 @@ fn body(
                 if checking {
                     if depth != state.checked.len() + 1
                         || state.stack.len() != depth
-                        || state.stack.last() != Some(&Scalar::I64.into())
+                        || state.stack.last().map(|v| v.0) != Some(Scalar::I64.into())
                     {
                         return Err("expected one array index");
                     }
@@ -523,7 +652,7 @@ fn body(
                     }
                 }
             }
-            Op::String(_) => state.push(Scalar::String),
+            Op::String(ref s) => state.push_fact(Scalar::String, Fact::zero(s.is_empty())),
             Op::ByteLength => {
                 state.pop(Scalar::String)?;
                 state.push(Scalar::I64);
@@ -542,14 +671,16 @@ fn body(
                 state.pop(Scalar::String)?;
                 state.push(Scalar::Bool);
             }
-            Op::I64(_) => state.push(Scalar::I64),
-            Op::Integer(n) => state.push(Scalar::Integer(n.checked_type()?)),
+            Op::I64(n) => state.push_fact(Scalar::I64, Fact::integer(n.into())),
+            Op::Integer(n) => {
+                state.push_fact(Scalar::Integer(n.checked_type()?), Fact::integer(n.value))
+            }
             Op::F32Bits(bits) => {
                 let n = f32::from_bits(bits);
                 if !n.is_finite() || n.is_sign_negative() {
                     return Err("invalid VM float literal");
                 }
-                state.push(Scalar::F32);
+                state.push_fact(Scalar::F32, Fact::zero(bits == 0));
             }
             Op::Negate(t) => {
                 if !t.can_negate() {
@@ -566,12 +697,12 @@ fn body(
                 state.pop(t)?;
                 state.push(Scalar::Bool);
             }
-            Op::Bool(_) => state.push(Scalar::Bool),
+            Op::Bool(b) => state.push_fact(Scalar::Bool, Fact::zero(!b && !logical[pc].helper)),
             Op::F64Bits(bits) => {
                 if !f64::from_bits(bits).is_finite() || f64::from_bits(bits).is_sign_negative() {
                     return Err("invalid VM float literal");
                 }
-                state.push(Scalar::F64);
+                state.push_fact(Scalar::F64, Fact::zero(bits == 0));
             }
             Op::Load(s) | Op::Borrow(s) | Op::Store(s) | Op::Assign(s) => {
                 let slot = b.slots.get(s).ok_or("invalid VM slot")?;
@@ -580,7 +711,20 @@ fn body(
                     return Err("uninitialized VM slot");
                 }
                 if matches!(op, Op::Load(_)) {
-                    state.push(slot.ty);
+                    let fact = state
+                        .temporary_values
+                        .get(&s)
+                        .copied()
+                        .unwrap_or(Fact::Unknown);
+                    state.push_fact(slot.ty, fact);
+                } else if !slot.mutable
+                    && matches!(op, Op::Store(_) | Op::Borrow(_))
+                    && image.vm_format_version >= super::super::VM_VARIANTS
+                    && records::temporary(&slot.name)
+                {
+                    let fact = state.take(slot.ty)?;
+                    state.temporary_values.insert(s, fact);
+                    state.initialized |= mask;
                 } else {
                     if matches!(op, Op::Assign(_)) && !slot.mutable {
                         return Err("immutable VM slot");
@@ -687,12 +831,33 @@ fn body(
 mod tests {
     use super::*;
     #[test]
+    fn only_agreeing_immutable_values_survive_a_join() {
+        let mut queue = VecDeque::new();
+        let mut states = vec![None];
+        let mut incoming = State {
+            initialized: 0b11,
+            ..State::default()
+        };
+        incoming.temporary_values.insert(0, Fact::Literal(3));
+        incoming.temporary_values.insert(1, Fact::Literal(5));
+        incoming.edge(0, &mut states, &mut queue).unwrap();
+        incoming.temporary_values.insert(0, Fact::Literal(4));
+        incoming.edge(0, &mut states, &mut queue).unwrap();
+        let values = &states[0].as_ref().unwrap().temporary_values;
+        assert!(!values.contains_key(&0));
+        assert!(values.get(&1) == Some(&Fact::Literal(5)));
+        incoming.temporary_values.insert(0, Fact::Fill);
+        assert!(incoming.edge(0, &mut states, &mut queue).is_err());
+    }
+
+    #[test]
     fn joining_paths_requires_the_same_operand_types_and_definite_initialization() {
         let mut queue = VecDeque::new();
         let mut states = vec![None];
         let mut incoming = State {
             strings: None,
-            stack: vec![Scalar::I64.into()],
+            stack: vec![(Scalar::I64.into(), Fact::Unknown)],
+            temporary_values: HashMap::new(),
             checked: Vec::new(),
             floor: 0,
             initialized: 0b011,
@@ -705,7 +870,7 @@ mod tests {
         assert_eq!(queue.pop_front(), Some(0));
         incoming.edge(0, &mut states, &mut queue).unwrap();
         assert!(queue.is_empty());
-        incoming.stack[0] = Scalar::Bool.into();
+        incoming.stack[0].0 = Scalar::Bool.into();
         assert_eq!(
             incoming.edge(0, &mut states, &mut queue).unwrap_err(),
             "inconsistent stack at VM join"

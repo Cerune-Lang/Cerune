@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small programs using numbers, booleans, strings and fixed and dynamic arrays of up to eight dimensions as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
+[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small programs using numbers, booleans, strings, arrays of up to eight dimensions, records and enums as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -25,7 +25,7 @@ The following records responsibilities and the implementation status of each ope
 | `run --via` | Unimplemented proposal: additional backend plus external tools. Distinguish missing tools, generation/build/launch failures, timeout, and language stops |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build` and `run-image` | Available for individual files and registered applications using numbers, booleans, strings and fixed and dynamic arrays of up to eight dimensions. Distribution with `release` is planned. |
+| IR/VM `build` and `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Distribution with `release` is planned. |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -132,9 +132,10 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Dynamic arrays | Arrays of numbers, booleans or strings. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
-| Records declared with `type` | Construction, copy and update with `..base`, field reads, parameters and return values. Up to 64 records, 64 fields per record, eight levels of nesting and 4,096 elements per expanded value |
-| Limits | 128 KiB of JSON for records or nested arrays, 64 KiB for displaying a whole one-dimensional array, 32 KiB for dynamic array types or operations and 16 KiB otherwise, up to 64 files including the entry and 16 KiB of source text in total, NodeId from 0 to 63, 127, 255, 511 or 1,023 depending on the format, BindingId from 0 to 255 in IR 20–21, 0 to 127 in IR 17–19 or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
-| Future work | Field defaults, enums, standard modules and external operations. Add operations as their retain and release rules become verifiable. |
+| Records declared with `type` | Construction, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
+| `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
+| Limits | 128 KiB of JSON for records or nested arrays, 64 KiB for displaying a whole one-dimensional array, 32 KiB for dynamic array types or operations and 16 KiB otherwise, up to 64 files including the entry and 16 KiB of source text in total, NodeId from 0 to 63, 127, 255, 511 or 1,023 depending on the format, BindingId from 0 to 255 in IR 20–22, 0 to 127 in IR 17–19 or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
+| Future work | Field defaults, generic types, standard modules and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Copy a packet and update two fields
 
@@ -147,7 +148,31 @@ cerune run-image vm packet.vm.json
 
 The `records` table lists types and fields in declaration order. A `construct` evaluates the base copy first, then each initializer in source order. If the declaration lists `x, y` and the initializer reads `y: f(), x: g()`, replay calls `f()` first. [Both loaders](../../src/ir/image/tests/records.rs) detect cyclic types, duplicate or missing fields and type mismatches before execution.
 
-Fields can hold numbers, booleans, fixed arrays and other records. The [matrix example](../../examples/matrix_composition.ceru) stores a two-dimensional array. The element count expands each nested record and array. Records containing strings are supported when the program uses only string literals and their copies and requires no ownership checks. Storing heap strings or dynamic arrays requires further checks on how each field is retained and released.
+Fields can hold numbers, booleans, fixed arrays, records and enums. The [matrix example](../../examples/matrix_composition.ceru) stores a two-dimensional array. The element count expands each nested record and array. Records containing strings are supported when the program uses only string literals and their copies and requires no ownership checks. Storing heap strings or dynamic arrays requires further checks on how each field is retained and released.
+
+### Check the order of `match` guards
+
+In the [guard example](../../examples/match_guards.ceru), `subject(saved)` returns `Value { n: 7 }`.
+
+```sh
+cerune build ir examples/match_guards.ceru --include-sources -o guards.ir.json
+cerune run-image ir guards.ir.json
+```
+
+| Output | What happened |
+| --- | --- |
+| `対象` | The program calls `subject` once and keeps its result for the match. |
+| `負数?`, `正数?` | It skips the `Empty` guard and tests the two `Value` guards in source order. |
+| `7`, `Empty{}` | The extracted `n` still holds 7 after reassignment. The program then prints the new `saved`. |
+| `false`, `1` | The left operand of `&&` skips the match on the right. The final loop prints 1. |
+
+The `variants` list in `records` assigns tags in declaration order. Here `Value` is 0 and `Empty` is 1. A constructor stores the tag, the selected initializers in source order, then zero values for the remaining fields. The [IR and VM loader tests](../../src/ir/image/tests/variants.rs) catch invalid tags, nonzero inactive fields, incorrect display names and wrong jump targets. Generated match and display functions take no source call depth. The loaders check for cycles consisting entirely of generated functions.
+
+With `concat` or `array_copy`, the compiler introduces temporaries to track retain and release operations. If it stores the tag 1 for `Empty` in a temporary, the loader follows the assignment to verify the value. At a VM join, the value must agree on every incoming path.
+
+Even 257 variants without payloads need just one tag per value. The [round-trip test](../../src/ir/image/tests/variants.rs) reads back the last tag, 256, and rejects 257 as out of range. The variant names count towards the source and JSON byte limits.
+
+If a program declares 65 types with one integer each and reads the last one, its value holds one element. A single record with 65 integer fields holds 65 elements. The [format selection test](../../src/ir/image/tests/records.rs) saves both examples as IR 22 and VM 17. Reducing the count to 64 in either example keeps the previous IR 21 and VM 16 formats.
 
 ### Locate an error in a saved application
 
@@ -345,12 +370,13 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Multiple files loaded by relative or `pkg:` imports | 19 | 14 |
 | Nested array types, row copies and assignments with multiple indices | 20 | 15 |
 | Record declarations, construction, copy updates and field reads | 21 | 16 |
+| Enum declarations, guarded matches, printing records and enums, more than 64 types or more than 64 fields in one type | 22 | 17 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
 
 [Bubble sort](../../examples/bubble_sort.ceru) uses IDs up to 69, so its images use IR 14 and VM 9. The [logistic map](../../examples/logistic_map.ceru) reaches 127. The writer preserves the original numbers even when lowering leaves gaps. The same ID identifies a failing expression in both source execution and replay.
 
-IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17–19 and VM 12–14 keep the same NodeId range. IR 17–19 allow 128 binding IDs across the program to accommodate the display loops. To include per-row allocation and cleanup, IR 20–21 and VM 15–16 accept NodeIds through 1,023. IR 20–21 accept binding IDs through 255. The VM allows 64 local slots per function.
+IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17–19 and VM 12–14 keep the same NodeId range. IR 17–19 allow 128 binding IDs across the program to accommodate the display loops. To include per-row allocation and cleanup, IR 20–22 and VM 15–17 accept NodeIds through 1,023. IR 20–22 accept binding IDs through 255. The VM allows 64 local slots per function.
 
 The [matrix update](../../examples/runtime_failures/array_update.ceru) prints `4` before reaching `matrix[1][2] = replacement();`.
 
@@ -430,7 +456,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–21 and VM formats 1–16 | Verify enum variants and how each field is retained and released. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–22 and VM formats 1–17 | Check how each field retains and releases heap strings and arrays. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

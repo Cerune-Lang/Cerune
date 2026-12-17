@@ -169,7 +169,7 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 ## Run a saved program
 
-Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small calculations](../design/owned-routes.en.md) using integers, floating-point numbers, Booleans, string concatenation, fixed and dynamic arrays of up to eight dimensions, and [record copies and updates](../../examples/packet_counter.ceru).
+Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small calculations](../design/owned-routes.en.md) using integers, floating-point numbers, Booleans, string concatenation, fixed and dynamic arrays of up to eight dimensions, [record copies and updates](../../examples/packet_counter.ceru) and [enums with guarded matches](../../examples/match_guards.ceru).
 
 For imports, follow the [registered application example](../design/owned-routes.en.md#locate-an-error-in-a-saved-application). `project build` includes the full text of dependencies loaded by the application. The limit is 64 files including the entry and 16 KiB of source in total.
 

@@ -10,6 +10,8 @@ pub(super) use program::verify;
 #[serde(rename_all = "snake_case")]
 pub(super) enum Helper {
     Expression,
+    MatchBinding,
+    MatchSelect,
     Display,
     Replace,
     Retain,
@@ -18,7 +20,10 @@ pub(super) enum Helper {
 
 impl Helper {
     pub fn borrows(self) -> bool {
-        matches!(self, Self::Display | Self::Expression)
+        matches!(
+            self,
+            Self::Display | Self::Expression | Self::MatchBinding | Self::MatchSelect
+        )
     }
 
     pub fn manager(self) -> bool {
@@ -29,6 +34,8 @@ impl Helper {
         Ok(match kind {
             None => None,
             Some(LoweringKind::AggregateDisplay) => Some(Self::Display),
+            Some(LoweringKind::MatchBinding) => Some(Self::MatchBinding),
+            Some(LoweringKind::MatchSelect) => Some(Self::MatchSelect),
             Some(LoweringKind::OwnershipExpression) => Some(Self::Expression),
             Some(LoweringKind::OwnershipReplace) => Some(Self::Replace),
             Some(LoweringKind::OwnershipRetain) => Some(Self::Retain),
@@ -40,6 +47,8 @@ impl Helper {
     pub fn kind(self) -> LoweringKind {
         match self {
             Self::Display => LoweringKind::AggregateDisplay,
+            Self::MatchBinding => LoweringKind::MatchBinding,
+            Self::MatchSelect => LoweringKind::MatchSelect,
             Self::Expression => LoweringKind::OwnershipExpression,
             Self::Replace => LoweringKind::OwnershipReplace,
             Self::Retain => LoweringKind::OwnershipRetain,
@@ -61,12 +70,23 @@ impl Helper {
                 Ok(())
             };
         };
+        if matches!(kind, Self::MatchBinding | Self::MatchSelect) {
+            let prefix = if kind == Self::MatchBinding {
+                "$match_bind"
+            } else {
+                "$match_select"
+            };
+            if result.is_none() || name != format!("{prefix}{id}") {
+                return Err("invalid match signature");
+            }
+            return Ok(());
+        }
         if kind == Self::Display {
             if name != format!("$display{id}")
                 || result.is_some()
-                || !matches!(params, [ty] if ty.element().is_ok())
+                || !matches!(params, [ty] if ty.element().is_ok() || matches!(ty,ValueType::Record{..}))
             {
-                return Err("invalid array display signature");
+                return Err("invalid aggregate display signature");
             }
             return Ok(());
         }
@@ -317,8 +337,6 @@ impl Owners {
 
     pub fn call(
         &mut self,
-        caller: Option<usize>,
-        callee: usize,
         helper: Option<Helper>,
         managed_args: usize,
         result: bool,
@@ -328,11 +346,6 @@ impl Owners {
             && h.manager()
         {
             return self.manage(h == Helper::Retain);
-        }
-        // Helpers do not count toward source call depth. They may only call
-        // later helpers, so every recursive cycle contains a source call.
-        if helper.is_some() && caller.is_some_and(|id| id >= callee) {
-            return Err("recursive ownership helper");
         }
         if helper == Some(Helper::Replace)
             && self.stack.len() == 2
