@@ -132,7 +132,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Dynamic arrays | Arrays of numbers, booleans or strings. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
-| Records declared with `type` | Construction, copy and update with `..base`, field reads, parameters and return values. Up to 64 record and enum declarations combined, 64 fields per product type, eight levels of nesting and 4,096 elements per expanded value |
+| Records declared with `type` | Construction, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
 | Limits | 128 KiB of JSON for records or nested arrays, 64 KiB for displaying a whole one-dimensional array, 32 KiB for dynamic array types or operations and 16 KiB otherwise, up to 64 files including the entry and 16 KiB of source text in total, NodeId from 0 to 63, 127, 255, 511 or 1,023 depending on the format, BindingId from 0 to 255 in IR 20–22, 0 to 127 in IR 17–19 or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
 | Future work | Field defaults, generic types, standard modules and external operations. Add operations as their retain and release rules become verifiable. |
@@ -171,6 +171,8 @@ The `variants` list in `records` assigns tags in declaration order. Here `Value`
 With `concat` or `array_copy`, the compiler introduces temporaries to track retain and release operations. If it stores the tag 1 for `Empty` in a temporary, the loader follows the assignment to verify the value. At a VM join, the value must agree on every incoming path.
 
 Even 257 variants without payloads need just one tag per value. The [round-trip test](../../src/ir/image/tests/variants.rs) reads back the last tag, 256, and rejects 257 as out of range. The variant names count towards the source and JSON byte limits.
+
+If a program declares 65 types with one integer each and reads the last one, its value holds one element. A single record with 65 integer fields holds 65 elements. The [format selection test](../../src/ir/image/tests/records.rs) saves both examples as IR 22 and VM 17. Reducing the count to 64 in either example keeps the previous IR 21 and VM 16 formats.
 
 ### Locate an error in a saved application
 
@@ -368,7 +370,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Multiple files loaded by relative or `pkg:` imports | 19 | 14 |
 | Nested array types, row copies and assignments with multiple indices | 20 | 15 |
 | Record declarations, construction, copy updates and field reads | 21 | 16 |
-| Enum declarations, guarded matches, printing records and enums | 22 | 17 |
+| Enum declarations, guarded matches, printing records and enums, more than 64 types or more than 64 fields in one type | 22 | 17 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
 

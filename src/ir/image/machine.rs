@@ -200,7 +200,7 @@ impl VmImage {
     }
 
     fn writer_version(&self) -> u16 {
-        if self.records.iter().any(|d| d.variants.is_some()) || self.displays_record() {
+        if records::needs_extended_table(&self.records) || self.displays_record() {
             return super::VM_VARIANTS;
         }
         if !self.records.is_empty() {

@@ -293,11 +293,8 @@ fn has_display(program: &Program) -> bool {
         .any(|f| f.lowering == Some(super::LoweringKind::AggregateDisplay))
 }
 
-fn ir_version(program: &Program) -> u16 {
-    if program
-        .type_definitions
-        .iter()
-        .any(|d| d.variants.is_some())
+fn ir_version(program: &Program, records: &[records::Record]) -> u16 {
+    if records::needs_extended_table(records)
         || program.function_definitions.iter().any(|f| {
             f.lowering == Some(super::LoweringKind::AggregateDisplay)
                 && f.parameters
@@ -307,7 +304,7 @@ fn ir_version(program: &Program) -> u16 {
     {
         return IR_VARIANTS;
     }
-    if !program.type_definitions.is_empty() {
+    if !records.is_empty() {
         return IR_RECORDS;
     }
     let mut large_expr = false;
@@ -840,8 +837,9 @@ fn encode(
     if source.id().index() > 1 || !program.constant_definitions.is_empty() {
         return Err("expected an entry source without constant definitions");
     }
+    let records = records::encode(program)?;
     Ok(Image {
-        format_version: ir_version(program).max(if inputs.imports.is_empty() {
+        format_version: ir_version(program, &records).max(if inputs.imports.is_empty() {
             1
         } else {
             IR_MODULES
@@ -851,7 +849,7 @@ fn encode(
         source_name: source.name().into(),
         source_text: source.text().into(),
         imports: inputs.imports,
-        records: records::encode(program)?,
+        records,
         string_heap_limit: program.string_heap_limit,
         array_heap_limit: program.array_heap_limit,
         call_depth_limit: limit,

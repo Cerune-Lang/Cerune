@@ -4,8 +4,9 @@ use super::*;
 use crate::ir::{FieldDefinition, FieldId, FieldValue, FieldValueOrigin, TypeDefinition, TypeId};
 use functions::SourceRange;
 
-const MAX_RECORDS: usize = 64;
-const MAX_FIELDS: usize = 64;
+// IR 21 and VM 16 readers reject larger declaration tables.
+const LEGACY_RECORDS: usize = 64;
+const LEGACY_FIELDS: usize = 64;
 const MAX_DEPTH: usize = 8;
 mod display;
 mod variants;
@@ -92,29 +93,37 @@ impl ValueType {
     }
 }
 
+// The source and JSON byte limits bound the table itself. The expansion
+// check below bounds the memory needed for each value.
+pub(super) fn needs_extended_table(records: &[Record]) -> bool {
+    records.len() > LEGACY_RECORDS
+        || records
+            .iter()
+            .any(|def| def.variants.is_some() || def.fields.len() > LEGACY_FIELDS)
+}
+
 // Resolve leaves first so forward references work. Counting a shared type
 // once per occurrence bounds the size of the value, even for a diamond.
 pub(super) fn validate(
     records: &[Record],
     version_has_records: bool,
-    version_has_variants: bool,
+    extended_format: bool,
     displays_record: bool,
 ) -> Result<(), &'static str> {
-    if records.is_empty() == version_has_records || records.len() > MAX_RECORDS {
+    if records.is_empty() == version_has_records {
         return Err("invalid record table for image format");
     }
     if records.is_empty() {
         return Ok(());
     }
-    if (displays_record || records.iter().any(|def| def.variants.is_some())) != version_has_variants
-    {
-        return Err("invalid enum table for image format");
+    if (displays_record || needs_extended_table(records)) != extended_format {
+        return Err("record declarations or display do not match the image format");
     }
     let mut names = HashSet::new();
     for def in records {
         validate_name(&def.name)?;
-        if !names.insert(&def.name) || (def.variants.is_none() && def.fields.len() > MAX_FIELDS) {
-            return Err("duplicate type name or too many fields");
+        if !names.insert(&def.name) {
+            return Err("duplicate type name");
         }
         def.check_variants()?;
         let mut fields = HashSet::new();
