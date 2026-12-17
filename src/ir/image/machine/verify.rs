@@ -1,5 +1,6 @@
 //! Starting at instruction zero, follow every possible successor. At a join,
 //! retain only slots initialized on all incoming paths and require identical stacks.
+use super::records;
 use super::{
     ARRAY_NODES, Body, DYNAMIC_NODES, Helper, LEGACY_NODES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS,
     NESTED_NODES, Op, Owners, Scalar, VM_NESTED, ValueType, VmImage, validate_name,
@@ -12,6 +13,10 @@ mod manager;
 mod strings;
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
+    records::validate(
+        &image.records,
+        image.vm_format_version >= super::super::VM_RECORDS,
+    )?;
     let required = image.operation_version();
     if image.vm_format_version < VM_NESTED && image.has_nested() {
         return Err("nested arrays require VM format 15");
@@ -25,6 +30,9 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     }
     for f in &image.functions {
         validate_name(&f.name)?;
+        if let Some(result) = f.result {
+            result.check_record(&image.records)?;
+        }
         if !names.insert(&f.name) {
             return Err("duplicate function name");
         }
@@ -49,6 +57,9 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
         }
     }
     let owned = image.vm_format_version == 8 || required >= 8;
+    if owned {
+        records::check_ownership(&image.records)?;
+    }
     let rows: HashSet<_> = image
         .functions
         .iter()
@@ -161,6 +172,7 @@ fn body(
     }
     for s in &b.slots {
         validate_name(&s.name)?;
+        s.ty.check_record(&image.records)?;
     }
     let display = procedure.filter(|f| f.helper == Some(Helper::Display));
     if display.is_some() && image.vm_format_version < 12 {
@@ -356,6 +368,26 @@ fn body(
             )?;
         }
         match *op {
+            Op::Construct {
+                record,
+                has_base,
+                ref fields,
+            } => {
+                let def = records::get(&image.records, record)?;
+                def.check_fields(has_base, fields.iter().copied())?;
+                // The last field evaluated is at the top of the stack.
+                for &field in fields.iter().rev() {
+                    state.pop(def.field(field)?)?;
+                }
+                if has_base {
+                    state.pop(ValueType::Record { record })?;
+                }
+                state.push(ValueType::Record { record });
+            }
+            Op::Field { record, field } => {
+                state.pop(ValueType::Record { record })?;
+                state.push(records::get(&image.records, record)?.field(field)?);
+            }
             Op::Concat => {
                 state.pop(Scalar::String)?;
                 state.pop(Scalar::String)?;

@@ -1,4 +1,4 @@
-//! Versioned images for programs with scalars and arrays.
+//! Versioned images for programs with scalars, arrays and records.
 //! Load checks references, types, limits and source offsets before returning code.
 mod branches;
 mod display;
@@ -10,6 +10,7 @@ mod functions;
 mod machine;
 mod operators;
 mod owners;
+mod records;
 mod sources;
 pub use machine::{load_vm, save_vm, save_vm_with_sources};
 use operators::Operator;
@@ -42,8 +43,13 @@ const DISPLAY_BINDINGS: usize = 128;
 /// Source text and earlier formats keep their original bound.
 pub const MAX_SOURCE_BYTES: usize = 16 * 1024;
 
-fn check_size(size: usize, dynamic: bool, display: bool, nested: bool) -> Result<(), &'static str> {
-    let limit = if nested {
+fn check_size(
+    size: usize,
+    dynamic: bool,
+    display: bool,
+    nested_or_record: bool,
+) -> Result<(), &'static str> {
+    let limit = if nested_or_record {
         MAX_BYTES
     } else if display {
         DISPLAY_BYTES
@@ -76,8 +82,10 @@ const IR_MODULES: u16 = 19;
 const VM_MODULES: u16 = 14;
 const IR_NESTED: u16 = 20;
 const VM_NESTED: u16 = 15;
-const MAX_IR_FORMAT: u16 = IR_NESTED;
-const MAX_VM_FORMAT: u16 = VM_NESTED;
+const IR_RECORDS: u16 = 21;
+const VM_RECORDS: u16 = 16;
+const MAX_IR_FORMAT: u16 = IR_RECORDS;
+const MAX_VM_FORMAT: u16 = VM_RECORDS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,6 +98,8 @@ struct Image {
     source_text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     imports: Vec<sources::ImportedFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    records: Vec<records::Record>,
     string_heap_limit: u64,
     array_heap_limit: u64,
     call_depth_limit: NonZeroU32,
@@ -282,6 +292,9 @@ fn has_display(program: &Program) -> bool {
 }
 
 fn ir_version(program: &Program) -> u16 {
+    if !program.type_definitions.is_empty() {
+        return IR_RECORDS;
+    }
     let mut large_expr = false;
     let mut large_stmt = false;
     super::visit_program(
@@ -418,6 +431,16 @@ impl Binding {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Value {
+    Construct {
+        record: usize,
+        base: Option<Box<Node<Value>>>,
+        fields: Vec<records::Initializer>,
+    },
+    Field {
+        record: usize,
+        field: usize,
+        base: Box<Node<Value>>,
+    },
     Allocate {
         element: Element,
         length: Box<Node<Value>>,
@@ -490,6 +513,29 @@ fn node<T>(id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
 
 fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
     let op = match &expr.kind {
+        ExprKind::Construct {
+            type_id,
+            base,
+            fields,
+            ..
+        } => Value::Construct {
+            record: type_id.0,
+            base: base.as_deref().map(encode_value).transpose()?.map(Box::new),
+            fields: fields
+                .iter()
+                .map(records::Initializer::encode)
+                .collect::<Result<_, _>>()?,
+        },
+        ExprKind::FieldAccess {
+            type_id,
+            field_id,
+            base,
+            ..
+        } => Value::Field {
+            record: type_id.0,
+            field: field_id.0,
+            base: Box::new(encode_value(base)?),
+        },
         ExprKind::ArrayAllocate { length, .. } => Value::Allocate {
             element: ValueType::from_ir(&expr.ty)?.element()?,
             length: Box::new(encode_value(length)?),
@@ -772,15 +818,8 @@ fn encode(
     limit: NonZeroU32,
 ) -> Result<Image, &'static str> {
     let source = inputs.entry;
-    if source.id().index() > 1
-        || !program.type_definitions.is_empty()
-        || !program.constant_definitions.is_empty()
-    {
-        return Err(if inputs.imports.is_empty() {
-            "expected a single source without type or constant definitions"
-        } else {
-            "images cannot include type or constant definitions"
-        });
+    if source.id().index() > 1 || !program.constant_definitions.is_empty() {
+        return Err("expected an entry source without constant definitions");
     }
     Ok(Image {
         format_version: ir_version(program).max(if inputs.imports.is_empty() {
@@ -793,6 +832,7 @@ fn encode(
         source_name: source.name().into(),
         source_text: source.text().into(),
         imports: inputs.imports,
+        records: records::encode(program)?,
         string_heap_limit: program.string_heap_limit,
         array_heap_limit: program.array_heap_limit,
         call_depth_limit: limit,
@@ -811,6 +851,7 @@ struct Decoder<'a> {
     ids: HashSet<NodeId>,
     split_index: bool,
     signatures: &'a [Signature],
+    records: &'a [records::Record],
     in_function: bool,
     in_loop: bool,
     binding_ids: HashSet<BindingId>,
@@ -862,6 +903,7 @@ impl Decoder<'_> {
                 return Err("dynamic array requires format 16");
             }
             ValueType::Dynamic { .. } | ValueType::Array(_) => return Ok(()),
+            ty @ ValueType::Record { .. } => return ty.check_record(self.records),
             ValueType::Scalar(ty) => ty,
         };
         match ty {
@@ -962,6 +1004,16 @@ impl Decoder<'_> {
     fn value(&mut self, node: Node<Value>) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
+            Value::Construct {
+                record,
+                base,
+                fields,
+            } => self.construct(span, record, base, fields)?,
+            Value::Field {
+                record,
+                field,
+                base,
+            } => self.field(span, record, field, *base)?,
             Value::Array { .. } | Value::Index(_) | Value::Length(_)
                 if self.format_version < 12 =>
             {
@@ -1606,7 +1658,10 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .map(|f| (f.signature, (f.span, f.body)))
         .unzip();
     functions::check_signatures(&signatures)?;
+    records::validate(&image.records, image.format_version >= IR_RECORDS)?;
+    let type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder {
+        records: &image.records,
         signatures: &signatures,
         in_function: false,
         in_loop: false,
@@ -1638,13 +1693,18 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         string_heap_limit: image.string_heap_limit,
         array_heap_limit: image.array_heap_limit,
         constant_definitions: vec![],
-        type_definitions: vec![],
+        type_definitions,
         function_definitions,
         statements,
     };
     display::verify(&program, image.format_version)?;
     let (required, nested) = operation_version(&program);
-    check_size(bytes.len(), required >= 16, has_display(&program), nested)?;
+    check_size(
+        bytes.len(),
+        required >= 16,
+        has_display(&program),
+        nested || !image.records.is_empty(),
+    )?;
     if image.format_version < IR_NESTED && nested {
         return Err("nested arrays require format 20");
     }
@@ -1663,6 +1723,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         if image.format_version < 13 {
             return Err("string ownership requires format 13");
         }
+        records::check_ownership(&image.records)?;
         owners::verify(&program)?;
     }
     Ok((program, sources, image.call_depth_limit))

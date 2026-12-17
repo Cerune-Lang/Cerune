@@ -1,5 +1,6 @@
 //! Stack machine images. On load, the VM consumes these instructions directly.
 use super::owners::{Helper, Owners};
+use super::records;
 use super::{
     ARRAY_NODES, BinaryOp, DYNAMIC_NODES, Element, Fixed, Integer, LEGACY_NODES, Loaded,
     MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS, NESTED_NODES, NonZeroU32, Operator, Program, Read, Scalar,
@@ -25,6 +26,8 @@ struct VmImage {
     source_text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     imports: Vec<super::sources::ImportedFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    records: Vec<records::Record>,
     string_heap_limit: u64,
     array_heap_limit: u64,
     call_depth_limit: NonZeroU32,
@@ -70,6 +73,15 @@ struct Step {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
+    Construct {
+        record: usize,
+        has_base: bool,
+        fields: Vec<usize>,
+    },
+    Field {
+        record: usize,
+        field: usize,
+    },
     RangeCheck,
     Allocate(Element),
     Capacity(Element),
@@ -158,6 +170,9 @@ impl VmImage {
     }
 
     fn writer_version(&self) -> u16 {
+        if !self.records.is_empty() {
+            return super::VM_RECORDS;
+        }
         if self.has_nested() {
             return VM_NESTED;
         }
@@ -229,12 +244,14 @@ impl ValueType {
     fn vm_version(self) -> u16 {
         match self {
             Self::Scalar(t) => t.vm_version(),
+            Self::Record { .. } => 1,
             Self::Array(_) => 7,
             Self::Dynamic { .. } => 11,
         }
     }
     fn from_machine(ty: &bc::Type) -> Result<Self, &'static str> {
         match ty {
+            bc::Type::Named(id) => Ok(Self::Record { record: *id }),
             bc::Type::DynamicArray { element } => Ok(Self::Dynamic {
                 dynamic: Element::from_machine(element)?,
             }),
@@ -324,6 +341,19 @@ impl Step {
         let loop_jump = node.and_then(|id| branches.loops.get(&id));
         let binary = |operator, ty| Op::Binary { operator, ty };
         let op = match &i.kind {
+            I::Construct {
+                type_id,
+                has_base,
+                fields,
+            } => Op::Construct {
+                record: *type_id,
+                has_base: *has_base,
+                fields: fields.iter().map(|f| f.field_id).collect(),
+            },
+            I::FieldGet { type_id, field_id } => Op::Field {
+                record: *type_id,
+                field: *field_id,
+            },
             I::ArrayRangeCheck => Op::RangeCheck,
             I::ArrayAllocate {
                 element,
@@ -470,6 +500,25 @@ impl Step {
             Ok(path)
         };
         let kind = match self.op {
+            Op::Construct {
+                record,
+                has_base,
+                fields,
+            } => I::Construct {
+                type_id: record,
+                has_base,
+                fields: fields
+                    .into_iter()
+                    .map(|field_id| bc::ConstructField {
+                        field_id,
+                        origin: bc::FieldOrigin::Explicit,
+                    })
+                    .collect(),
+            },
+            Op::Field { record, field } => I::FieldGet {
+                type_id: record,
+                field_id: field,
+            },
             Op::RangeCheck => I::ArrayRangeCheck,
             Op::Allocate(element) => I::ArrayAllocate {
                 element: element.machine(),
@@ -735,6 +784,7 @@ fn save_vm_from(
         source_name: source.name().into(),
         source_text: source.text().into(),
         imports: inputs.imports,
+        records: records::encode(program)?,
         array_heap_limit: vm.array_heap_limit,
         string_heap_limit: vm.string_heap_limit,
         call_depth_limit: limit,
@@ -747,7 +797,7 @@ fn save_vm_from(
         bytes.len(),
         image.operation_version() >= 11,
         image.has_display(),
-        image.has_nested(),
+        image.has_nested() || !image.records.is_empty(),
     )?;
     verify::program(&image)?;
     Ok(bytes)
@@ -761,7 +811,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         bytes.len(),
         image.operation_version() >= 11,
         image.has_display(),
-        image.has_nested(),
+        image.has_nested() || !image.records.is_empty(),
     )?;
     if !matches!(image.vm_format_version, 1..=super::MAX_VM_FORMAT) || image.semantics_version != 1
     {
@@ -807,7 +857,10 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         slots,
         instructions,
         functions,
-        type_definitions: vec![],
+        type_definitions: records::restore(&image.records, &sources)?
+            .iter()
+            .map(bc::TypeDefinition::from)
+            .collect(),
         string_heap_limit: image.string_heap_limit,
         array_heap_limit: image.array_heap_limit,
     };

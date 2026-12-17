@@ -140,6 +140,15 @@ impl Frame<'_> {
 
     fn expr(&self, state: &mut Owners, e: &Expr) -> Check {
         match &e.kind {
+            E::Construct { base, fields, .. } => {
+                if let Some(base) = base {
+                    self.expr(state, base)?;
+                }
+                for field in fields {
+                    self.expr(state, &field.value)?;
+                }
+            }
+            E::FieldAccess { base, .. } => self.expr(state, base)?,
             E::String(_) => state.literal(),
             E::Variable { id, .. } if managed(&e.ty) => state.read(id.0)?,
             E::Variable { .. } | E::Boolean(_) | E::Integer(_) | E::Float { .. } => {}

@@ -364,6 +364,35 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             true,
             "[true, false]\n[1.5, -2]\n",
         ),
+        (
+            include_str!("../../examples/matrix_composition.ceru"),
+            true,
+            "0\n3\n2\n0\n4\n5\n15\n8\n",
+        ),
+        (
+            include_str!("../../examples/packet_counter.ceru"),
+            true,
+            "packet counter\n9223372036854775808\n9223372036854775809\n1\n3\ntrue\n9\ntrue\n受信\0\r\n\n",
+        ),
+        (
+            "type Data { p:Point } type Point { x:i64, y:i64 }
+             fn mark(n:i64)->i64{print(n);return n;}
+             fn start()->Point{print(1);return Point{y:mark(2),x:mark(3)};}
+             d:=Data{p:Point{..start(),y:mark(4)}};print(d.p.x);print(d.p.y);",
+            true,
+            "1\n2\n3\n4\n3\n4\n",
+        ),
+        (
+            r#"type Size { bytes:i64 } p:=Size{bytes:byte_len(concat("a","bc"))};print(p.bytes);"#,
+            true,
+            "3\n",
+        ),
+        (
+            "type P { x:i64, y:i64 } fn bad()->i64{print(8);return 1/0;}
+             fn later()->i64{print(9);return 2;} print(7); p:=P{y:bad(),x:later()};print(p.x);",
+            false,
+            "7\n8\n",
+        ),
         (SUM, true, "0\n55\n"),
         (
             "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",
