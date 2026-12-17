@@ -274,12 +274,16 @@ point = Point { x: 3.0, y: point.y, };
 
 Reassigning the original binding after copying a product value into another binding does not change the earlier value. This is the language-level value rule. Each backend's physical placement and copying remain observable in emitted artifacts.
 
-The `{` immediately after an `if` or `while` condition starts its block. Parenthesize a construction expression when accessing one of its fields in a condition.
+In `if` and `while` conditions, a `{` after a bare name starts the body. Parenthesize a constructor to read a field directly in the condition. When passing a new value to a function, the call parentheses suffice.
 
 ```cerune
 type Flags { enabled: bool, }
+fn enabled(flags: Flags) -> bool { return flags.enabled; }
 
 if (Flags { enabled: true, }).enabled {
+    print(true);
+}
+if enabled(Flags { enabled: true }) {
     print(true);
 }
 ```

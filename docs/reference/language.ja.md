@@ -274,12 +274,16 @@ point = Point { x: 3.0, y: point.y, };
 
 積値を別の束縛へ入れた後で元の束縛へ再代入しても、先の値は変化しません。これは言語上の値としての規則です。各backendが物理的にどう配置・コピーするかは、生成物で観測できます。
 
-`if`と`while`の条件の直後にある`{`はブロックの開始として読みます。構築式から得たfieldを条件にする場合は、構築式を丸括弧で囲みます。
+`if` と `while` の条件では、名前に続く `{` から本文が始まります。作った値のフィールドをそのまま条件にするときは、値を丸括弧で囲みます。関数の引数に渡すときは、呼出しの丸括弧だけで書けます。
 
 ```cerune
 type Flags { enabled: bool, }
+fn enabled(flags: Flags) -> bool { return flags.enabled; }
 
 if (Flags { enabled: true, }).enabled {
+    print(true);
+}
+if enabled(Flags { enabled: true }) {
     print(true);
 }
 ```
