@@ -305,6 +305,56 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
         ),
         ("print(array_copy_range([1],0,0));", true, "[]\n"),
         (
+            "mut a: [[i64]]=array_copy([array_copy([1])]);item: = array_copy([2]);print(array_try_push(a, item));print(a);",
+            true,
+            "false\n[[1]]\n",
+        ),
+        (
+            "mut a: [[i64]]=array_copy([array_copy([1])]);item: = array_copy([2]);array_reserve(a, 3);print(array_try_push(a, item));print(a);",
+            true,
+            "true\n[[1], [2]]\n",
+        ),
+        (
+            r#"mut a: [[string;1]]=array_copy([["a"]]);item: = ["b"];array_reserve(a,2);print(array_try_push(a,item));print(a);"#,
+            true,
+            "true\n[[\"a\"], [\"b\"]]\n",
+        ),
+        (
+            include_str!("../../examples/matrix_vector_product.ceru"),
+            true,
+            "14\n32\n50\n",
+        ),
+        (
+            include_str!("../../examples/runtime_failures/array_update.ceru"),
+            false,
+            "4\n",
+        ),
+        (
+            include_str!("../../examples/dynamic_arrays/repeat_empty.ceru"),
+            true,
+            "seed\ncount\n[]\n0\n",
+        ),
+        (
+            "mut m:[[i64]]=array_copy([array_copy([1,2,3])]);copy:=m;m[0][1]=8;print(m);print(copy);",
+            true,
+            "[[1, 8, 3]]\n[[1, 2, 3]]\n",
+        ),
+        (
+            r#"mut m:[[string]]=array_copy([array_copy(["a"])]);m[0][0]=concat("b","c");print(m);"#,
+            true,
+            "[[\"bc\"]]\n",
+        ),
+        (
+            "a: [[i64]]=array_copy([array_copy([3])]);b:=array_append(a,array_copy([1]));print(b);",
+            true,
+            "[[3], [1]]\n",
+        ),
+        (
+            r#"fn row()->i64{print("row");return 0;}fn col()->i64{print("column");return 3;}fn rhs()->i64{print("rhs");return 1/0;}mut m:[[i64]]=array_copy([array_copy([1,2,3])]);m[row()][col()]=rhs();print("end");"#,
+            false,
+            "row\ncolumn\n",
+        ),
+        (
             "fn show(a:[i64;2])->void{print(a);}show([9,8]);",
             true,
             "[9, 8]\n",
@@ -502,6 +552,9 @@ fn images_use_the_saved_limit_and_release_dead_temporaries() {
 #[test]
 fn images_count_every_array_until_its_last_owner_releases_it() {
     let sky = include_str!("../../experiments/images/sky.ceru");
+    let matrix = "mut m:[[i64]]=array_copy([array_copy([1,2,3])]);m[0][1]=8;print(m[0][1]);";
+    compare_heap(matrix, "--array-heap-limit", "64", true, "8\n");
+    compare_heap(matrix, "--array-heap-limit", "63", false, "");
     let display = "fn show(a:[i64])->void{print(a);}a:=[1,2];show(array_copy(a));";
     compare_heap(display, "--array-heap-limit", "16", true, "[1, 2]\n");
     compare_heap(display, "--array-heap-limit", "15", false, "");
@@ -640,8 +693,8 @@ fn bad_images_and_unsupported_inputs_reject_before_any_output() {
     fs::write(root.join("bad"), "not JSON").unwrap();
     fs::write(root.join("ok.ceru"), "print(3);").unwrap();
     fs::write(
-        root.join("heap.ceru"),
-        "print(5);items:[[i64]]=array_copy([array_copy([1])]);print(items[0][0]);",
+        root.join("rank.ceru"),
+        "print(5);items: = [[[[[[[[[1]]]]]]]]];print(items[0][0][0][0][0][0][0][0][0]);",
     )
     .unwrap();
     fs::write(
@@ -654,7 +707,7 @@ fn bad_images_and_unsupported_inputs_reject_before_any_output() {
             vec![
                 "build",
                 target,
-                "heap.ceru",
+                "rank.ceru",
                 "--include-sources",
                 "-o",
                 "test",

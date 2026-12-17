@@ -1,21 +1,43 @@
 //! Check initialization before the general stack walk. Only the loop's
 //! back edge and exit may target the interior of a construction.
-use super::super::{Body, Helper, Op, Scalar, VmImage};
+use super::super::{Body, Helper, Op, Procedure, Scalar, VmImage};
 use std::collections::HashSet;
 
-pub(super) fn check(b: &Body) -> Result<(), &'static str> {
+fn retains(op: &Op, functions: &[Procedure]) -> bool {
+    match op {
+        Op::Retain => true,
+        Op::Call {
+            function,
+            arguments: 1,
+        } => functions
+            .get(*function)
+            .is_some_and(|f| f.helper == Some(Helper::Retain)),
+        _ => false,
+    }
+}
+
+pub(super) fn check(b: &Body, functions: &[Procedure]) -> Result<(), &'static str> {
     let mut writes = 0;
     let ops = b.instructions.iter().map(|s| &s.op).collect::<Vec<_>>();
-    for (pc, op) in ops.iter().enumerate() {
+    // Validate inner copies first. An outer loop may contain an entire
+    // validated row construction, never an isolated jump or initialization.
+    let mut ends = vec![None; ops.len()];
+    for (pc, op) in ops.iter().enumerate().rev() {
         match op {
             Op::LastOwner | Op::FreeArray => return Err("array cleanup outside manager"),
             Op::Initialize => writes += 1,
-            Op::OpenSlot => {
-                push(b, &ops, pc)?;
-                writes -= 1;
+            Op::OpenSlot => writes -= 1,
+            Op::Allocate(_) => {
+                let (end, count) = allocation(b, &ops, pc, &ends, functions)?;
+                ends[pc] = Some(end);
+                writes -= count;
             }
-            Op::Allocate(_) => writes -= allocation(b, &ops, pc)?,
             _ => {}
+        }
+    }
+    for (pc, op) in ops.iter().enumerate() {
+        if matches!(op, Op::OpenSlot) {
+            push(b, &ops, pc, &ends, functions)?;
         }
     }
     if writes != 0 {
@@ -24,7 +46,13 @@ pub(super) fn check(b: &Body) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn allocation(b: &Body, ops: &[&Op], pc: usize) -> Result<i32, &'static str> {
+fn allocation(
+    b: &Body,
+    ops: &[&Op],
+    pc: usize,
+    ends: &[Option<usize>],
+    functions: &[Procedure],
+) -> Result<(usize, i32), &'static str> {
     let (start, count, append) = match &ops[..pc] {
         [.., Op::Store(a), Op::Load(c)] if a == c => (pc - 1, *c, false),
         [
@@ -74,24 +102,32 @@ fn allocation(b: &Body, ops: &[&Op], pc: usize) -> Result<i32, &'static str> {
     if i != cursor || j != cursor || *head != pc + 4 {
         return Err("invalid VM initialization step");
     }
-    item(body, *dst)?;
+    let mut allowed = vec![pc + 7, *exit - 1];
+    item(body, *dst, pc + 8, ends, functions, &mut allowed)?;
     let mut end = *exit;
     if append {
         let tail = &ops[end..];
         let last = tail
-            .iter()
-            .position(|op| matches!(op, Op::Initialize))
+            .windows(3)
+            .position(|ops| matches!(ops, [Op::Load(s), Op::Load(_), Op::Initialize] if s == dst))
+            .map(|i| i + 2)
             .ok_or("missing VM append element")?;
-        item(&tail[..=last], *dst)?;
+        item(&tail[..=last], *dst, end, ends, functions, &mut allowed)?;
         end += last + 1;
     }
-    reject_incoming(ops, start..end, &[pc + 7, *exit - 1])?;
-    Ok(if append { 2 } else { 1 })
+    reject_incoming(ops, start..end, &allowed)?;
+    Ok((end, if append { 2 } else { 1 }))
 }
 
 // Match the entire push, including the copy (and string retain) made
 // only when the length check succeeds. No jump may skip the check.
-fn push(b: &Body, ops: &[&Op], pc: usize) -> Result<(), &'static str> {
+fn push(
+    b: &Body,
+    ops: &[&Op],
+    pc: usize,
+    ends: &[Option<usize>],
+    functions: &[Procedure],
+) -> Result<(), &'static str> {
     let [
         Op::OpenSlot,
         Op::Load(dst),
@@ -105,10 +141,10 @@ fn push(b: &Body, ops: &[&Op], pc: usize) -> Result<(), &'static str> {
     let [before @ .., Op::Load(array)] = &ops[..pc] else {
         return Err("missing VM push target");
     };
-    let before = match before {
-        [rest @ .., Op::Load(s), Op::Retain] if s == item => rest,
-        _ => before,
-    };
+    let guard = before
+        .iter()
+        .rposition(|op| matches!(op, Op::JumpIfFalse(to) if *to == pc + 4))
+        .ok_or("missing VM push test")?;
     let [
         prefix @ ..,
         Op::Load(a),
@@ -119,11 +155,50 @@ fn push(b: &Body, ops: &[&Op], pc: usize) -> Result<(), &'static str> {
         Op::Store(test),
         Op::Load(flag),
         Op::JumpIfFalse(end),
-        Op::Load(_),
-        Op::Store(copied),
-    ] = before
+    ] = &before[..=guard]
     else {
         return Err("missing VM push guard");
+    };
+    let mut allowed = Vec::new();
+    let copy = &before[guard + 1..];
+    let copied = match copy {
+        [Op::Load(_), Op::Store(s)] => s,
+        [Op::Load(_), Op::Store(s), Op::Load(t), op] if s == t && retains(op, functions) => s,
+        [
+            Op::Load(_),
+            Op::Borrow(row),
+            Op::Load(x),
+            Op::DynamicLength(_),
+            Op::I64(0),
+            Op::Load(y),
+            Op::DynamicLength(_),
+            Op::RangeCheck,
+            Op::Load(z),
+            Op::DynamicLength(_),
+            Op::I64(0),
+            Op::Binary {
+                operator: crate::ir::BinaryOp::Subtract,
+                ty: Scalar::I64,
+            },
+            Op::Store(_),
+            Op::Load(_),
+            Op::Allocate(_),
+            Op::Store(s),
+            loop_body @ ..,
+        ] if row == x && row == y && row == z => {
+            let allocation = before.len() - loop_body.len() - 2;
+            if ends[allocation] != Some(before.len()) {
+                return Err("incomplete VM push row");
+            }
+            // Only the previously validated row copy may branch inside a push.
+            for (at, op) in before.iter().enumerate().skip(allocation) {
+                if matches!(op, Op::For(_) | Op::Jump(_)) {
+                    allowed.push(at);
+                }
+            }
+            s
+        }
+        _ => return Err("invalid VM push copy"),
     };
     let span = |at: usize| b.instructions[at].origin.as_ref().map(|(_, range)| range);
     if a != array
@@ -140,7 +215,7 @@ fn push(b: &Body, ops: &[&Op], pc: usize) -> Result<(), &'static str> {
     {
         return Err("mismatched VM push guard");
     }
-    reject_incoming(ops, prefix.len() + 1..*end, &[])
+    reject_incoming(ops, prefix.len() + 1..*end, &allowed)
 }
 
 fn reject_incoming(
@@ -165,24 +240,57 @@ fn reject_incoming(
     Ok(())
 }
 
-fn item(ops: &[&Op], target: usize) -> Result<(), &'static str> {
-    let [steps @ .., Op::Load(dst), Op::Load(_), Op::Initialize] = ops else {
+fn item(
+    ops: &[&Op],
+    target: usize,
+    start: usize,
+    ends: &[Option<usize>],
+    functions: &[Procedure],
+    allowed: &mut Vec<usize>,
+) -> Result<(), &'static str> {
+    let [steps @ .., Op::Load(dst), Op::Load(value), Op::Initialize] = ops else {
         return Err("missing VM array element");
     };
     if *dst != target
-        || steps.iter().any(|op| match op {
-            Op::Load(s) => *s == target,
-            Op::I64(_)
+        || *value == target
+        || steps
+            .iter()
+            .any(|op| matches!(op,Op::Load(s) if *s == target))
+    {
+        return Err("invalid VM element initializer");
+    }
+    let mut i = 0;
+    while i < steps.len() {
+        match steps[i] {
+            Op::Allocate(_) => {
+                let end = ends[start + i].ok_or("missing VM row initializer")? - start;
+                if end > steps.len() || i < 2 {
+                    return Err("incomplete VM row initializer");
+                }
+                for (j, op) in steps[i..end].iter().enumerate() {
+                    if matches!(op, Op::For(_) | Op::Jump(_)) {
+                        allowed.push(start + i + j);
+                    }
+                }
+                i = end;
+            }
+            Op::Load(_)
+            | Op::I64(_)
             | Op::Store(_)
             | Op::Borrow(_)
             | Op::Index(_)
             | Op::DynamicIndex(_)
-            | Op::Retain
-            | Op::Add(Scalar::I64) => false,
-            _ => true,
-        })
-    {
-        return Err("invalid VM element initializer");
+            | Op::DynamicLength(_)
+            | Op::Length(_)
+            | Op::RangeCheck
+            | Op::Binary {
+                operator: crate::ir::BinaryOp::Subtract,
+                ty: Scalar::I64,
+            }
+            | Op::Add(Scalar::I64) => i += 1,
+            op if retains(op, functions) => i += 1,
+            _ => return Err("invalid VM element initializer"),
+        }
     }
     Ok(())
 }

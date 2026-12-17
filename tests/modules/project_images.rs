@@ -177,3 +177,31 @@ fn project_images_copy_only_explicitly_authorized_sources() {
         assert!(!build(&w, route, &flags).status.success());
     }
 }
+
+#[test]
+fn row_writes_in_an_import_keep_the_column_failure_in_that_file() {
+    for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
+        let w = project();
+        w.put(
+            "src/main.ceru",
+            r#"import "counter.ceru" as c; fn main() -> void { c::change(); }"#,
+        );
+        w.put(
+            "src/counter.ceru",
+            "pub fn change() -> void { mut m: [[i64;1];1] = [[7]]; print(m); m[0][1]=8; }",
+        );
+        let expected = run(&w, direct, &["--diagnostic-format", "runtime-v1"]);
+        assert_eq!(expected.stdout, b"[[7]]\n");
+        assert!(String::from_utf8_lossy(&expected.stderr).contains(" file=2 "));
+        let built = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+        assert!(built.status.success(), "{built:?}");
+        let saved = w.cli(
+            "run-image",
+            Path::new(route),
+            &[route, "--diagnostic-format", "runtime-v1"],
+        );
+        assert!(!saved.status.success());
+        assert_eq!(saved.stdout, expected.stdout);
+        assert_eq!(saved.stderr, expected.stderr);
+    }
+}

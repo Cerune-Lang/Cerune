@@ -3,7 +3,25 @@
 //! length check and exactly one write to the newly opened slot.
 use super::*;
 
-pub(super) fn check(body: &[Statement]) -> Check {
+struct Remaining<'a> {
+    allocations: i32,
+    writes: i32,
+    functions: &'a [FunctionDefinition],
+}
+
+impl Remaining<'_> {
+    fn retain(&self, s: &Statement) -> bool {
+        match &s.kind {
+            S::StringManage { retain: true, .. } => true,
+            S::Call { function_id, .. } => {
+                self.functions[function_id.0].lowering == Some(LoweringKind::OwnershipRetain)
+            }
+            _ => false,
+        }
+    }
+}
+
+pub(super) fn check(body: &[Statement], functions: &[FunctionDefinition]) -> Check {
     let mut allocations = 0;
     let mut writes = 0;
     let mut opens = 0;
@@ -22,16 +40,30 @@ pub(super) fn check(body: &[Statement]) -> Check {
             }
         },
     );
-    if opens > 0 {
-        if guarded_pushes(body)? != opens {
-            return Err("array push without capacity check");
-        }
-        writes -= opens;
-    }
-    if allocations == 0 && writes == 0 {
+    if allocations == 0 && writes == 0 && opens == 0 {
         return Ok(());
     }
+    let mut remaining = Remaining {
+        allocations,
+        writes: writes - opens,
+        functions,
+    };
+    if opens > 0 && guarded_pushes(body, &mut remaining)? != opens {
+        return Err("array push without capacity check");
+    }
+    sequences(body, &mut remaining)?;
+    if remaining.allocations != 0 || remaining.writes != 0 {
+        return Err("unpaired array allocation or initialization");
+    }
+    Ok(())
+}
+
+fn sequences(body: &[Statement], remaining: &mut Remaining<'_>) -> Check {
+    let mut covered = 0;
     for (i, s) in body.iter().enumerate() {
+        if i < covered {
+            continue;
+        }
         let S::Binding {
             id,
             value: expr,
@@ -91,34 +123,36 @@ pub(super) fn check(body: &[Statement]) -> Check {
         {
             return Err("initialization must cover the allocated length");
         }
-        item(items, *id)?;
-        allocations -= 1;
-        writes -= 1;
+        item(items, *id, remaining)?;
+        remaining.allocations -= 1;
+        remaining.writes -= 1;
         if append {
             let end = tail
                 .iter()
                 .position(|s| matches!(s.kind, S::ArrayInitialize { .. }))
                 .ok_or("missing append element")?;
-            item(&tail[..=end], *id)?;
-            writes -= 1;
+            item(&tail[..=end], *id, remaining)?;
+            // The appended row may have its own allocation in this same block.
+            covered = i + 3 + end;
+            remaining.writes -= 1;
         }
-    }
-    if allocations != 0 || writes != 0 {
-        return Err("unpaired array allocation or initialization");
     }
     Ok(())
 }
 
-fn item(body: &[Statement], target: BindingId) -> Check {
+fn item(body: &[Statement], target: BindingId, remaining: &mut Remaining<'_>) -> Check {
     let Some((last, steps)) = body.split_last() else {
         return Err("missing initialization");
     };
     if !matches!(&last.kind,S::ArrayInitialize{array,value} if variable(array)==Some(target.0) && variable(value).is_some())
-        || steps.iter().any(|s| {
-            !matches!(
-                s.kind,
-                S::Binding { .. } | S::StringManage { retain: true, .. }
-            )
+        || steps.iter().enumerate().any(|(i, s)| match &s.kind {
+            S::Binding { .. } | S::ArrayRangeCheck { .. } => false,
+            _ if remaining.retain(s) => false,
+            S::For { .. } if i > 0 => {
+                !matches!(&steps[i-1].kind, S::Binding {value, mutable:false, borrowed:false,..}
+                if matches!(value.kind,E::ArrayAllocate {..}))
+            }
+            _ => true,
         })
     {
         return Err("invalid element initializer");
@@ -132,12 +166,13 @@ fn item(body: &[Statement], target: BindingId) -> Check {
     if reads {
         return Err("read of unfinished array");
     }
-    Ok(())
+    // A row must finish its own counted loop before transfer to the parent.
+    sequences(steps, remaining)
 }
 
 // A push can occur inside a source loop or branch. Match the adjacent
 // comparison and branch so no other call can consume the last free slot.
-fn guarded_pushes(body: &[Statement]) -> Check<i32> {
+fn guarded_pushes(body: &[Statement], remaining: &mut Remaining<'_>) -> Check<i32> {
     let mut count = 0;
     for (i, stmt) in body.iter().enumerate() {
         match &stmt.kind {
@@ -161,41 +196,76 @@ fn guarded_pushes(body: &[Statement]) -> Check<i32> {
                     {
                         return Err("invalid capacity test");
                     }
-                    let [first, rest @ ..] = copy else {
-                        return Err("missing push item");
-                    };
-                    let S::Binding {
-                        id,
-                        value: item,
-                        mutable: false,
-                        borrowed: false,
-                        ..
-                    } = &first.kind
-                    else {
-                        return Err("invalid push item");
-                    };
-                    if variable(item).is_none()
-                        || !matches!(
-                            rest,
-                            [] | [Statement {
-                                kind: S::StringManage { retain: true, .. },
+                    let copied = match copy {
+                        [first, rest @ ..]
+                            if rest.is_empty()
+                                || (rest.len() == 1 && remaining.retain(&rest[0])) =>
+                        {
+                            let S::Binding {
+                                id,
+                                value,
+                                mutable: false,
+                                borrowed: false,
                                 ..
-                            }]
-                        )
-                        || !matches!(
-                            &init.kind, S::ArrayInitialize { array: dst, value }
-                                if variable(dst) == Some(array) && variable(value) == Some(id.0)
-                        )
+                            } = &first.kind
+                            else {
+                                return Err("invalid push item");
+                            };
+                            if variable(value).is_none() {
+                                return Err("invalid push copy");
+                            }
+                            *id
+                        }
+                        // A dynamic row is copied into its own storage only when
+                        // the capacity test succeeds. Validate that entire copy.
+                        [read, range, count, alloc, cycle]
+                            if matches!(range.kind, S::ArrayRangeCheck { .. })
+                                && matches!(count.kind, S::Binding { .. })
+                                && matches!(cycle.kind, S::For { .. }) =>
+                        {
+                            let S::Binding {
+                                value: src,
+                                borrowed: true,
+                                mutable: false,
+                                ..
+                            } = &read.kind
+                            else {
+                                return Err("invalid push row source");
+                            };
+                            let S::Binding {
+                                id,
+                                value,
+                                borrowed: false,
+                                mutable: false,
+                                ..
+                            } = &alloc.kind
+                            else {
+                                return Err("invalid push row target");
+                            };
+                            if variable(src).is_none()
+                                || !matches!(value.kind, E::ArrayAllocate { .. })
+                            {
+                                return Err("invalid push row");
+                            }
+                            sequences(copy, remaining)?;
+                            *id
+                        }
+                        _ => return Err("invalid push item"),
+                    };
+                    if !matches!(&init.kind, S::ArrayInitialize { array: dst, value }
+                        if variable(dst) == Some(array) && variable(value) == Some(copied.0))
                     {
                         return Err("invalid push initialization");
                     }
                     count += 1;
                 } else {
-                    count += guarded_pushes(then_body)?;
+                    count += guarded_pushes(then_body, remaining)?;
                 }
-                count += guarded_pushes(else_body)?;
+                count += guarded_pushes(else_body, remaining)?;
             }
-            S::While { body, .. } | S::For { body, .. } => count += guarded_pushes(body)?,
+            S::While { body, .. } | S::For { body, .. } => {
+                count += guarded_pushes(body, remaining)?
+            }
             _ => {}
         }
     }

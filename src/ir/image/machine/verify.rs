@@ -2,7 +2,7 @@
 //! retain only slots initialized on all incoming paths and require identical stacks.
 use super::{
     ARRAY_NODES, Body, DYNAMIC_NODES, Helper, LEGACY_NODES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS,
-    Op, Owners, Scalar, ValueType, VmImage, validate_name,
+    NESTED_NODES, Op, Owners, Scalar, VM_NESTED, ValueType, VmImage, validate_name,
 };
 use std::collections::{HashSet, VecDeque};
 mod dynamic;
@@ -13,6 +13,9 @@ mod strings;
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     let required = image.operation_version();
+    if image.vm_format_version < VM_NESTED && image.has_nested() {
+        return Err("nested arrays require VM format 15");
+    }
     if image.vm_format_version < required {
         return Err("operation requires a newer VM format");
     }
@@ -46,6 +49,23 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
         }
     }
     let owned = image.vm_format_version == 8 || required >= 8;
+    let rows: HashSet<_> = image
+        .functions
+        .iter()
+        .filter(|f| f.helper == Some(Helper::Display))
+        .flat_map(|f| &f.body.instructions)
+        .filter_map(|step| match step.op {
+            Op::Call { function, .. }
+                if image
+                    .functions
+                    .get(function)
+                    .is_some_and(|f| f.helper == Some(Helper::Display)) =>
+            {
+                Some(function)
+            }
+            _ => None,
+        })
+        .collect();
     let mut nodes = HashSet::new();
     for (id, f) in image.functions.iter().enumerate() {
         if owned || f.helper == Some(Helper::Display) {
@@ -55,9 +75,9 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
                 .collect::<Vec<_>>();
             Helper::check(id, &f.name, f.helper, f.result, &types)?;
         }
-        body(&f.body, Some(id), image, owned, main, &mut nodes)?;
+        body(&f.body, Some(id), image, owned, main, &mut nodes, &rows)?;
     }
-    body(&image.entry, None, image, owned, main, &mut nodes)?;
+    body(&image.entry, None, image, owned, main, &mut nodes, &rows)?;
     if required >= 13 {
         dynamic::check_captures(image)?;
     }
@@ -68,8 +88,8 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
 struct State {
     stack: Vec<ValueType>,
     strings: Option<Owners>,
-    // Keep the checked index under the RHS until the matching array assignment.
-    checked: Option<usize>,
+    // Program counters of the checked prefix. All indices stay below the RHS.
+    checked: Vec<usize>,
     floor: usize,
     initialized: u64,
 }
@@ -119,12 +139,15 @@ fn body(
     owned: bool,
     main: Option<usize>,
     nodes: &mut HashSet<usize>,
+    rows: &HashSet<usize>,
 ) -> Result<(), &'static str> {
     let functions = &image.functions;
     let procedure = function_id.map(|id| &functions[id]);
     let helper = function_id.filter(|id| functions[*id].helper.is_some());
     let steps = &b.instructions;
-    let limit = if image.vm_format_version >= 11 {
+    let limit = if image.vm_format_version >= VM_NESTED {
+        NESTED_NODES
+    } else if image.vm_format_version >= 11 {
         DYNAMIC_NODES
     } else if image.vm_format_version >= 10 {
         ARRAY_NODES
@@ -145,7 +168,7 @@ fn body(
     }
     let mut output = super::super::display::Sequence::new(display.map(|_| b.slots[0].ty))?;
     let logical = logical::inspect(steps)?;
-    let loops = loops::inspect(steps, &logical)?;
+    let loops = loops::inspect(steps, &logical, functions)?;
     let params = procedure.map_or(0, |f| f.parameter_count);
     let mut stores = HashSet::new();
     let mut branches = std::collections::HashMap::new();
@@ -154,6 +177,14 @@ fn body(
         match i.op {
             Op::Write { ty, quoted } => output.write(ty, quoted)?,
             Op::Print(ty) => output.print(ty)?,
+            Op::Call { function, .. } if rows.contains(&function) => {
+                let p = functions[function]
+                    .body
+                    .slots
+                    .first()
+                    .ok_or("missing VM row parameter")?;
+                output.row(p.ty)?;
+            }
             Op::Call { function, .. }
                 if display.is_some()
                     && functions.get(function).and_then(|f| f.helper)
@@ -206,7 +237,11 @@ fn body(
                         if false_edge != pc + 1 || (is_if && to <= pc) || (!is_if && to >= test) {
                             return Err("invalid VM branch pair");
                         }
-                    } else if !matches!(i.op, Op::SetElement(_)) && !nodes.insert(*id) {
+                    } else if !matches!(
+                        i.op,
+                        Op::SetElement(_) | Op::CheckPath { .. } | Op::SetPath { .. }
+                    ) && !nodes.insert(*id)
+                    {
                         return Err("duplicate VM node");
                     }
                 }
@@ -243,7 +278,7 @@ fn body(
             return Err("duplicate VM slot declaration");
         }
     }
-    output.finish()?;
+    output.finish(function_id.is_some_and(|id| rows.contains(&id)))?;
     if procedure.is_none() && !matches!(steps.last().map(|s| &s.op), Some(Op::Halt)) {
         return Err("missing VM halt");
     }
@@ -251,16 +286,16 @@ fn body(
     let mut queue = VecDeque::new();
     let initial = State {
         strings: if let Some(kind) = procedure.and_then(|p| p.helper).filter(|h| h.manager()) {
-            manager::check(b, kind)?;
+            manager::check(b, kind, functions)?;
             None
         } else if owned {
-            dynamic::check(b)?;
+            dynamic::check(b, functions)?;
             Some(strings::initial(b, procedure, functions)?)
         } else {
             None
         },
         stack: Vec::new(),
-        checked: None,
+        checked: Vec::new(),
         floor: 0,
         initialized: ((1u128 << params) - 1) as u64,
     };
@@ -282,8 +317,8 @@ fn body(
             return Err("nonempty stack at loop clause");
         }
         let op = &steps[pc].op;
-        if state.checked.is_some() {
-            state.floor = state.floor.max(1);
+        if !state.checked.is_empty() {
+            state.floor = state.floor.max(state.checked.len());
             match *op {
                 Op::Jump(_) if logical[pc].helper => (),
                 Op::Store(_)
@@ -312,6 +347,7 @@ fn body(
         if let Some(owners) = &mut state.strings {
             strings::step(
                 owners,
+                &state.checked,
                 pc,
                 b,
                 functions,
@@ -341,12 +377,10 @@ fn body(
                 state.push(ValueType::Dynamic { dynamic });
             }
             Op::Initialize => {
-                let [ValueType::Dynamic { dynamic }, ValueType::Scalar(element)] =
-                    state.stack.as_slice()
-                else {
+                let [ValueType::Dynamic { dynamic }, element] = state.stack.as_slice() else {
                     return Err("expected array and element");
                 };
-                if element != dynamic {
+                if *element != ValueType::from(*dynamic) {
                     return Err("invalid VM element type");
                 }
                 state.stack.clear();
@@ -399,9 +433,21 @@ fn body(
                 state.pop(ValueType::Array(a))?;
                 state.push(a.element);
             }
-            Op::CheckElement(s) | Op::SetElement(s) => {
+            Op::CheckElement(s)
+            | Op::SetElement(s)
+            | Op::CheckPath { slot: s, .. }
+            | Op::SetPath { slot: s, .. } => {
                 let slot = b.slots.get(s).ok_or("invalid VM array slot")?;
-                let element = slot.ty.element()?;
+                let depth = match *op {
+                    Op::CheckPath { depth, .. } | Op::SetPath { depth, .. } => {
+                        if depth < 2 {
+                            return Err("invalid VM array depth");
+                        }
+                        depth
+                    }
+                    _ => 1,
+                };
+                let element = slot.ty.at_depth(depth)?;
                 if !slot.mutable || state.initialized & (1u64 << s) == 0 {
                     return Err("expected initialized mutable VM array");
                 }
@@ -409,25 +455,40 @@ fn body(
                     .origin
                     .as_ref()
                     .ok_or("missing array assignment origin")?;
-                if matches!(op, Op::CheckElement(_)) {
-                    if state.stack != [Scalar::I64.into()] {
-                        return Err("expected one array index");
-                    }
-                    state.checked = Some(pc);
-                } else {
-                    let at = state.checked.take().ok_or("missing array index check")?;
+                let checking = matches!(op, Op::CheckElement(_) | Op::CheckPath { .. });
+                for &at in &state.checked {
                     let check = &steps[at];
-                    if state.stack.len() != 2
-                        || !matches!(check.op, Op::CheckElement(t) if t == s)
-                        || !check.origin.as_ref().is_some_and(|(source, index_span)| {
-                            source == id && range.contains(index_span)
+                    if !matches!(check.op, Op::CheckElement(t) | Op::CheckPath { slot: t, .. } if t == s)
+                        || !check.origin.as_ref().is_some_and(|(source, span)| {
+                            source == id
+                                && if checking {
+                                    span.precedes(range)
+                                } else {
+                                    range.contains(span)
+                                }
                         })
                     {
                         return Err("array assignment without matching check");
                     }
+                }
+                if checking {
+                    if depth != state.checked.len() + 1
+                        || state.stack.len() != depth
+                        || state.stack.last() != Some(&Scalar::I64.into())
+                    {
+                        return Err("expected one array index");
+                    }
+                    state.checked.push(pc);
+                } else {
+                    if state.checked.len() != depth || state.stack.len() != depth + 1 {
+                        return Err("array assignment without matching check");
+                    }
                     state.pop(element)?;
                     state.floor = 0;
-                    state.pop(Scalar::I64)?;
+                    state.checked.clear();
+                    for _ in 0..depth {
+                        state.pop(Scalar::I64)?;
+                    }
                 }
             }
             Op::String(_) => state.push(Scalar::String),
@@ -540,7 +601,7 @@ fn body(
                     state.push(ty);
                 } else if logical[pc].parent.is_some() {
                     return Err("void call inside short circuit");
-                } else if state.checked.is_some() {
+                } else if !state.checked.is_empty() {
                     return Err("void call inside array assignment");
                 } else if loops[pc].clause {
                     return Err("void call inside loop clause");
@@ -600,7 +661,7 @@ mod tests {
         let mut incoming = State {
             strings: None,
             stack: vec![Scalar::I64.into()],
-            checked: None,
+            checked: Vec::new(),
             floor: 0,
             initialized: 0b011,
         };

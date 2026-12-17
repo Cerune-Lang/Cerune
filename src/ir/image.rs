@@ -2,7 +2,9 @@
 //! Load checks references, types, limits and source offsets before returning code.
 mod branches;
 mod display;
+mod element;
 mod fixed;
+use element::Element;
 use fixed::{Fixed, ValueType};
 mod functions;
 mod machine;
@@ -31,7 +33,8 @@ use std::{
 };
 
 /// Maximum byte size for a single serialized image.
-pub const MAX_BYTES: usize = 64 * 1024;
+pub const MAX_BYTES: usize = 128 * 1024;
+const DISPLAY_BYTES: usize = 64 * 1024;
 const DYNAMIC_BYTES: usize = 32 * 1024;
 // IR assigns IDs across all functions, including both generated display
 // loops in a copy-and-print example. The VM still uses 64 local slots.
@@ -39,9 +42,11 @@ const DISPLAY_BINDINGS: usize = 128;
 /// Source text and earlier formats keep their original bound.
 pub const MAX_SOURCE_BYTES: usize = 16 * 1024;
 
-fn check_size(size: usize, dynamic: bool, display: bool) -> Result<(), &'static str> {
-    let limit = if display {
+fn check_size(size: usize, dynamic: bool, display: bool, nested: bool) -> Result<(), &'static str> {
+    let limit = if nested {
         MAX_BYTES
+    } else if display {
+        DISPLAY_BYTES
     } else if dynamic {
         DYNAMIC_BYTES
     } else {
@@ -60,14 +65,19 @@ const MAX_NODES: usize = 128;
 const ARRAY_NODES: usize = 256;
 // A dynamic array copy expands into a second allocation and fill loop.
 const DYNAMIC_NODES: usize = 512;
+// A copied matrix needs separate allocation and cleanup loops for the rows.
+const NESTED_NODES: usize = 1024;
+const NESTED_BINDINGS: usize = 256;
 const MAX_SLOTS: usize = u64::BITS as usize;
 const MAX_FUNCTIONS: usize = 64;
 const MAX_ARRAY_LEN: usize = 64;
 const I64: Type = Type::Integer(IntegerType::I64);
 const IR_MODULES: u16 = 19;
 const VM_MODULES: u16 = 14;
-const MAX_IR_FORMAT: u16 = IR_MODULES;
-const MAX_VM_FORMAT: u16 = VM_MODULES;
+const IR_NESTED: u16 = 20;
+const VM_NESTED: u16 = 15;
+const MAX_IR_FORMAT: u16 = IR_NESTED;
+const MAX_VM_FORMAT: u16 = VM_NESTED;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -147,6 +157,8 @@ enum Operation {
         target: Binding,
         range: functions::SourceRange,
         index: Node<Value>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rest: Vec<fixed::Subscript>,
         value: Node<Value>,
     },
     Assign {
@@ -226,12 +238,6 @@ impl Scalar {
             Self::String => Type::String,
         }
     }
-    // Both executors account for the same element width. The image
-    // carries the element type, so it cannot override this cost.
-    fn width(self) -> u64 {
-        super::element_width(&[], &self.ir())
-    }
-
     fn is_number(self) -> bool {
         matches!(self, Self::Integer(_) | Self::F32 | Self::F64)
     }
@@ -283,8 +289,10 @@ fn ir_version(program: &Program) -> u16 {
         &mut |e| large_expr |= e.id.0 >= LEGACY_NODES,
         &mut |s| large_stmt |= s.id.0 >= LEGACY_NODES,
     );
-    let version = operation_version(program);
-    if has_display(program) {
+    let (version, nested) = operation_version(program);
+    if nested {
+        IR_NESTED
+    } else if has_display(program) {
         version.max(17)
     } else if large_expr || large_stmt {
         version.max(14)
@@ -293,10 +301,18 @@ fn ir_version(program: &Program) -> u16 {
     }
 }
 
-fn operation_version(program: &Program) -> u16 {
+// A nested array of literals needs the new wire layout but does not
+// introduce heap operations or ownership helpers.
+fn operation_version(program: &Program) -> (u16, bool) {
     let mut version = 6;
     let mut statement_version = 6;
-    let for_type = |ty: &Type| ValueType::from_ir(ty).map_or(6, ValueType::ir_version);
+    let mut nested = false;
+    let mut for_type = |ty: &Type| {
+        ValueType::from_ir(ty).map_or(6, |ty| {
+            nested |= ty.nested();
+            ty.ir_version()
+        })
+    };
     for f in &program.function_definitions {
         version = version.max(match f.lowering {
             Some(super::LoweringKind::OwnershipRetain | super::LoweringKind::OwnershipRelease) => {
@@ -378,7 +394,7 @@ fn operation_version(program: &Program) -> u16 {
             }
         },
     );
-    version.max(statement_version)
+    (version.max(statement_version), nested)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -403,14 +419,14 @@ impl Binding {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Value {
     Allocate {
-        element: Scalar,
+        element: Element,
         length: Box<Node<Value>>,
     },
     Capacity(Box<Node<Value>>),
     Reserve(Box<[Node<Value>; 2]>),
     LastOwner(Box<Node<Value>>),
     Array {
-        element: Scalar,
+        element: Element,
         values: Vec<Node<Value>>,
     },
     Index(Box<[Node<Value>; 2]>),
@@ -734,17 +750,14 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
             }
         }
         StatementKind::Assignment { target, value } => {
-            let [
-                super::AssignmentProjection::Index { index, span, .. }
-                | super::AssignmentProjection::DynamicIndex { index, span, .. },
-            ] = target.projections.as_slice()
-            else {
-                return Err("expected a single array index");
-            };
+            let mut indices = target.projections.iter().map(fixed::Subscript::encode);
+            let fixed::Subscript { range, index } =
+                indices.next().ok_or("missing array index")??;
             Operation::SetElement {
                 target: Binding::encode(target.id, &target.name, &target.root_ty)?,
-                range: functions::SourceRange::encode(*span)?,
-                index: encode_value(index)?,
+                range,
+                index,
+                rest: indices.collect::<Result<_, _>>()?,
                 value: encode_value(value)?,
             }
         }
@@ -770,11 +783,11 @@ fn encode(
         });
     }
     Ok(Image {
-        format_version: if inputs.imports.is_empty() {
-            ir_version(program)
+        format_version: ir_version(program).max(if inputs.imports.is_empty() {
+            1
         } else {
             IR_MODULES
-        },
+        }),
         semantics_version: 1,
         source_id: source.id().index(),
         source_name: source.name().into(),
@@ -807,7 +820,9 @@ struct Decoder<'a> {
 impl Decoder<'_> {
     fn check<T>(&mut self, node: &Node<T>) -> Result<(NodeId, Span), &'static str> {
         let id = NodeId(node.id as usize);
-        let limit = if self.format_version >= 16 {
+        let limit = if self.format_version >= IR_NESTED {
+            NESTED_NODES
+        } else if self.format_version >= 16 {
             DYNAMIC_NODES
         } else if self.format_version >= 15 {
             ARRAY_NODES
@@ -837,6 +852,9 @@ impl Decoder<'_> {
 
     fn require_type(&self, ty: impl Into<ValueType>) -> Result<(), &'static str> {
         let ty = match ty.into() {
+            ty if ty.nested() && self.format_version < IR_NESTED => {
+                return Err("nested arrays require format 20");
+            }
             ValueType::Array(_) if self.format_version < 12 => {
                 return Err("fixed array requires format 12");
             }
@@ -858,7 +876,9 @@ impl Decoder<'_> {
         validate_name(&binding.name)?;
         self.require_type(binding.ty)?;
         let id = BindingId(binding.id as usize);
-        let limit = if self.format_version >= 17 {
+        let limit = if self.format_version >= IR_NESTED {
+            NESTED_BINDINGS
+        } else if self.format_version >= 17 {
             DISPLAY_BINDINGS
         } else {
             MAX_SLOTS
@@ -951,10 +971,7 @@ impl Decoder<'_> {
                 if !(1..=MAX_ARRAY_LEN).contains(&values.len()) {
                     return Err("invalid array literal length");
                 }
-                let ty = Type::Array {
-                    element: Box::new(element.ir()),
-                    length: values.len(),
-                };
+                let ty = ValueType::Array(Fixed::new(element, values.len())?).ir();
                 let elements = values
                     .into_iter()
                     .map(|v| self.typed_value(v, element))
@@ -1349,8 +1366,14 @@ impl Decoder<'_> {
                 target,
                 range,
                 index,
+                rest,
                 value,
-            } => self.array_write(span, target, range, index, value)?,
+            } => self.array_write(
+                span,
+                target,
+                std::iter::once(fixed::Subscript { range, index }).chain(rest),
+                value,
+            )?,
             Operation::Assign { target, value } => {
                 if self.format_version < 3 {
                     return Err("assignment requires format 3");
@@ -1564,12 +1587,14 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     if image.format_version < 6 && image.source_id != 1 {
         return Err("invalid legacy source id");
     }
+    let modular = image.format_version == IR_MODULES
+        || (image.format_version > IR_MODULES && !image.imports.is_empty());
     let sources = sources::restore(
         image.source_id,
         image.source_name,
         image.source_text,
         image.imports,
-        image.format_version >= IR_MODULES,
+        modular,
     )?;
     let entry = sources.files().next().ok_or("missing image source")?;
     if image.format_version < 4 && !image.functions.is_empty() {
@@ -1618,8 +1643,11 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         statements,
     };
     display::verify(&program, image.format_version)?;
-    let required = operation_version(&program);
-    check_size(bytes.len(), required >= 16, has_display(&program))?;
+    let (required, nested) = operation_version(&program);
+    check_size(bytes.len(), required >= 16, has_display(&program), nested)?;
+    if image.format_version < IR_NESTED && nested {
+        return Err("nested arrays require format 20");
+    }
     if image.format_version < 18 && required >= 18 {
         return Err("array capacity requires format 18");
     }

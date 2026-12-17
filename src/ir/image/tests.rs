@@ -10,6 +10,7 @@ mod functions;
 mod logical;
 mod loops;
 mod machine;
+mod nested;
 mod operators;
 mod origins;
 mod owned;

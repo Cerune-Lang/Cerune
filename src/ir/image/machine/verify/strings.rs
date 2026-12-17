@@ -38,8 +38,35 @@ pub(super) fn initial(
     Ok(state)
 }
 
+// A replacement re-reads exactly the indices just checked, in the same order.
+// The verifier keeps each index on the operand stack until the final write.
+fn old_element(b: &Body, checked: &[usize], pc: usize) -> Option<usize> {
+    let first = *checked.first()?;
+    let Op::CheckElement(base) = b.instructions[first].op else {
+        return None;
+    };
+    let start = first + checked.len() * 2 - 1;
+    if pc != start + checked.len() * 2 || !matches!(b.instructions[start].op,Op::Load(s) if s==base)
+    {
+        return None;
+    }
+    for (i, &at) in checked.iter().enumerate() {
+        if at != first + 2 * i
+            || at == 0
+            || !matches!(
+                (&b.instructions[at-1].op, &b.instructions[start+2*i+1].op, &b.instructions[start+2*i+2].op),
+                (Op::Load(a), Op::Load(b), Op::Index(_) | Op::DynamicIndex(_)) if a == b
+            )
+        {
+            return None;
+        }
+    }
+    Some(base)
+}
+
 pub(super) fn step(
     state: &mut Owners,
+    checked: &[usize],
     pc: usize,
     b: &Body,
     functions: &[Procedure],
@@ -47,7 +74,7 @@ pub(super) fn step(
     result: Option<ValueType>,
 ) -> Result<(), &'static str> {
     let op = &b.instructions[pc].op;
-    if state.awaiting_write() && !matches!(op, Op::SetElement(_)) {
+    if state.awaiting_write() && !matches!(op, Op::SetElement(_) | Op::SetPath { .. }) {
         return Err("expected immediate write of replacement element");
     }
     if let Some(pending) = state.pending()
@@ -94,8 +121,8 @@ pub(super) fn step(
         }
         | Op::ByteLength
         | Op::ByteAt => state.inspect()?,
-        Op::Array(a) if a.element == Scalar::String => state.construct(a.length)?,
-        Op::Length(a) if a.element == Scalar::String => state.inspect()?,
+        Op::Array(a) if a.element.managed() => state.construct(a.length)?,
+        Op::Length(a) if a.element.managed() => state.inspect()?,
         Op::Allocate(_) => state.construct(0)?,
         Op::Initialize => {
             // The allocation check has proved the two immediate loads.
@@ -112,32 +139,19 @@ pub(super) fn step(
         }
         Op::OpenSlot => state.open_slot()?,
         Op::DynamicLength(_) | Op::Capacity(_) => state.inspect()?,
-        Op::DynamicIndex(t) if t != Scalar::String => state.inspect()?,
-        Op::Index(super::super::Fixed {
-            element: Scalar::String,
-            ..
-        })
-        | Op::DynamicIndex(Scalar::String) => {
-            // The saved index slot must be read twice, with no intervening
-            // assignment. The old value goes directly to the replacement call.
-            let prev = |offset| pc.checked_sub(offset).map(|i| &b.instructions[i].op);
-            if let (
-                Some(Op::Load(i)),
-                Some(Op::CheckElement(base)),
-                Some(Op::Load(s)),
-                Some(Op::Load(j)),
-            ) = (prev(4), prev(3), prev(2), prev(1))
-                && i == j
-                && base == s
-            {
+        Op::DynamicIndex(t) if !t.managed() => state.inspect()?,
+        Op::Index(super::super::Fixed { element: t, .. }) | Op::DynamicIndex(t) if t.managed() => {
+            if let Some(base) = old_element(b, checked, pc) {
                 state.inspect()?;
-                state.begin_update(*base)?;
+                state.begin_update(base)?;
             } else {
                 state.index()?;
             }
         }
-        Op::SetElement(s) if b.slots.get(s).is_some_and(|slot| slot.ty.managed_array()) => {
-            if b.slots[s].ty.element()? == Scalar::String {
+        Op::SetElement(s) | Op::SetPath { slot: s, .. }
+            if b.slots.get(s).is_some_and(|slot| slot.ty.managed_array()) =>
+        {
+            if b.slots[s].ty.at_depth(checked.len())?.managed() {
                 state.end_update(s)?;
             } else {
                 state.writable(s)?;

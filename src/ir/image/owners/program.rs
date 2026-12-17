@@ -36,10 +36,10 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
         if let Some(kind) = helper
             && kind.manager()
         {
-            manager::check(f, kind == Helper::Retain)?;
+            manager::check(f, kind == Helper::Retain, functions)?;
             continue;
         }
-        dynamic::check(&f.body)?;
+        dynamic::check(&f.body, functions)?;
         if helper == Some(Helper::Replace) {
             let [release, ret] = f.body.as_slice() else {
                 return Err("invalid replacement body");
@@ -82,7 +82,7 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
         }
     }
     let mut state = Owners::default();
-    dynamic::check(&program.statements)?;
+    dynamic::check(&program.statements, functions)?;
     Frame {
         reads: &reads,
         functions,
@@ -242,7 +242,13 @@ impl Frame<'_> {
         }
     }
 
-    fn update(&self, state: &mut Owners, base: usize, index: &Expr, rhs: &Expr) -> Check {
+    fn update(
+        &self,
+        state: &mut Owners,
+        base: usize,
+        path: &[AssignmentProjection],
+        rhs: &Expr,
+    ) -> Check {
         let E::Call {
             function_id,
             arguments,
@@ -254,17 +260,24 @@ impl Frame<'_> {
         let [old, new] = arguments.as_slice() else {
             return Err("invalid replacement operands");
         };
-        let E::Index {
-            base: array,
-            index: previous,
-        } = &old.kind
-        else {
-            return Err("missing old element");
-        };
+        let mut array = old;
+        for part in path.iter().rev() {
+            let (AssignmentProjection::Index { index, .. }
+            | AssignmentProjection::DynamicIndex { index, .. }) = part;
+            let E::Index {
+                base: parent,
+                index: previous,
+            } = &array.kind
+            else {
+                return Err("missing old element");
+            };
+            if variable(index).is_none() || variable(index) != variable(previous) {
+                return Err("replacement must release the checked array element");
+            }
+            array = parent;
+        }
         if self.functions[function_id.0].lowering != Some(LoweringKind::OwnershipReplace)
             || variable(array) != Some(base)
-            || variable(index).is_none()
-            || variable(index) != variable(previous)
         {
             return Err("replacement must release the checked array element");
         }
@@ -398,18 +411,13 @@ impl Frame<'_> {
                         | AssignmentProjection::DynamicIndex { index, .. }) = part;
                         self.expr(state, index)?;
                     }
-                    if let [
-                        AssignmentProjection::Index { index, .. }
-                        | AssignmentProjection::DynamicIndex { index, .. },
-                    ] = target.projections.as_slice()
-                        && managed(&value.ty)
-                    {
-                        self.update(state, target.id.0, index, value)?;
+                    if !target.projections.is_empty() && managed(&value.ty) {
+                        self.update(state, target.id.0, &target.projections, value)?;
                     } else {
                         self.expr(state, value)?;
                         if managed(&value.ty) {
                             state.bind(target.id.0, false)?;
-                        } else if matches!(target.root_ty, Type::DynamicArray { .. }) {
+                        } else if managed(&target.root_ty) {
                             state.writable(target.id.0)?;
                         }
                     }
