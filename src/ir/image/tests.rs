@@ -17,6 +17,7 @@ mod owned;
 mod records;
 mod sources;
 mod strings;
+mod variants;
 
 fn images(code: &str) -> (Json, Json) {
     let map = SourceMap::with_anonymous("sample.ceru", code);

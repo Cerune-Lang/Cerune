@@ -84,8 +84,10 @@ const IR_NESTED: u16 = 20;
 const VM_NESTED: u16 = 15;
 const IR_RECORDS: u16 = 21;
 const VM_RECORDS: u16 = 16;
-const MAX_IR_FORMAT: u16 = IR_RECORDS;
-const MAX_VM_FORMAT: u16 = VM_RECORDS;
+const IR_VARIANTS: u16 = 22;
+const VM_VARIANTS: u16 = 17;
+const MAX_IR_FORMAT: u16 = IR_VARIANTS;
+const MAX_VM_FORMAT: u16 = VM_VARIANTS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -292,6 +294,19 @@ fn has_display(program: &Program) -> bool {
 }
 
 fn ir_version(program: &Program) -> u16 {
+    if program
+        .type_definitions
+        .iter()
+        .any(|d| d.variants.is_some())
+        || program.function_definitions.iter().any(|f| {
+            f.lowering == Some(super::LoweringKind::AggregateDisplay)
+                && f.parameters
+                    .first()
+                    .is_some_and(|p| matches!(p.ty, Type::Named(_)))
+        })
+    {
+        return IR_VARIANTS;
+    }
     if !program.type_definitions.is_empty() {
         return IR_RECORDS;
     }
@@ -331,9 +346,13 @@ fn operation_version(program: &Program) -> (u16, bool) {
             Some(super::LoweringKind::OwnershipRetain | super::LoweringKind::OwnershipRelease) => {
                 15
             }
-            // A display loop can borrow an array of literals even when
-            // the program has no heap operations at all.
-            Some(super::LoweringKind::AggregateDisplay) => 12,
+            // Matching and printing literal payloads can use generated
+            // helpers without any heap operations.
+            Some(
+                super::LoweringKind::AggregateDisplay
+                | super::LoweringKind::MatchBinding
+                | super::LoweringKind::MatchSelect,
+            ) => 12,
             Some(_) => 13,
             None => 6,
         });
@@ -985,9 +1004,16 @@ impl Decoder<'_> {
         if self.format_version < 9 {
             return Err("short circuit requires format 9");
         }
-        if span.start() > left.start as usize
-            || left.end > right.start
-            || right.end as usize > span.end()
+        let left = self.typed_value(left, Scalar::Bool)?;
+        let right = self.typed_value(right, Scalar::Bool)?;
+        // A lowered match guard has the origin of the variant path.
+        // Its right operand follows that path in the same source.
+        let guard = op == LogicalOp::And
+            && left.span == span
+            && records::tag_test(&left, self.records).is_some();
+        if span.start() > left.span.start()
+            || left.span.end() > right.span.start()
+            || (!guard && right.span.end() > span.end())
         {
             return Err("invalid short circuit operand positions");
         }
@@ -995,20 +1021,28 @@ impl Decoder<'_> {
             Type::Bool,
             ExprKind::Logical {
                 op,
-                left: Box::new(self.typed_value(left, Scalar::Bool)?),
-                right: Box::new(self.typed_value(right, Scalar::Bool)?),
+                left: Box::new(left),
+                right: Box::new(right),
             },
         ))
     }
 
     fn value(&mut self, node: Node<Value>) -> Result<Expr, &'static str> {
+        self.value_in_field(node, false)
+    }
+
+    fn value_in_field(
+        &mut self,
+        node: Node<Value>,
+        allow_fill: bool,
+    ) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
             Value::Construct {
                 record,
                 base,
                 fields,
-            } => self.construct(span, record, base, fields)?,
+            } => self.construct(span, record, base, fields, allow_fill)?,
             Value::Field {
                 record,
                 field,
@@ -1658,7 +1692,12 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .map(|f| (f.signature, (f.span, f.body)))
         .unzip();
     functions::check_signatures(&signatures)?;
-    records::validate(&image.records, image.format_version >= IR_RECORDS)?;
+    records::validate(
+        &image.records,
+        image.format_version >= IR_RECORDS,
+        image.format_version >= IR_VARIANTS,
+        signatures.iter().any(Signature::displays_record),
+    )?;
     let type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder {
         records: &image.records,
@@ -1697,7 +1736,8 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         function_definitions,
         statements,
     };
-    display::verify(&program, image.format_version)?;
+    functions::check_helpers(&program, image.format_version)?;
+    display::verify(&program, image.format_version, &image.records)?;
     let (required, nested) = operation_version(&program);
     check_size(
         bytes.len(),

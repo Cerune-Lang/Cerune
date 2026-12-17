@@ -1,7 +1,37 @@
 //! Check the exact jump and constant emitted by bytecode lowering.
 //! AND: test -> false, RHS, jump -> end, false, end
 //! OR:  test -> RHS, true, jump -> end, RHS, end
-use super::super::{Op, Step};
+use super::super::{BinaryOp, Op, Scalar, Step, records::Record};
+
+pub(super) fn tag_test(steps: &[Step], records: &[Record]) -> Option<(usize, usize, usize)> {
+    let [load, field, tag, equal] = steps else {
+        return None;
+    };
+    let Op::Load(slot) = load.op else { return None };
+    let Op::Field { record, field: 0 } = field.op else {
+        return None;
+    };
+    let Op::I64(n) = tag.op else { return None };
+    if !matches!(
+        equal.op,
+        Op::Binary {
+            operator: BinaryOp::Equal,
+            ty: Scalar::I64
+        }
+    ) {
+        return None;
+    }
+    let span = &equal.origin.as_ref()?.1;
+    if steps
+        .iter()
+        .any(|s| s.origin.as_ref().map(|o| &o.1) != Some(span))
+    {
+        return None;
+    }
+    let tag = usize::try_from(n).ok()?;
+    records.get(record)?.variants.as_ref()?.get(tag)?;
+    Some((slot, record, tag))
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Position {
@@ -13,7 +43,7 @@ pub(super) struct Position {
     pub result: Option<usize>,
 }
 
-pub(super) fn inspect(steps: &[Step]) -> Result<Vec<Position>, &'static str> {
+pub(super) fn inspect(steps: &[Step], records: &[Record]) -> Result<Vec<Position>, &'static str> {
     let mut positions = vec![Position::default(); steps.len()];
     for (pc, step) in steps.iter().enumerate() {
         let (target, short_value) = match step.op {
@@ -54,7 +84,12 @@ pub(super) fn inspect(steps: &[Step]) -> Result<Vec<Position>, &'static str> {
             return Err("invalid short circuit origin");
         }
 
-        // A nested expression must fit wholly inside one arm of its parent.
+        // Only a generated tag comparison can carry the path span instead of the full test.
+        let guard = !short_value
+            && full == left
+            && pc >= 4
+            && producer == pc - 1
+            && tag_test(&steps[pc - 4..pc], records).is_some();
         let parent = positions[pc].parent;
         for index in pc + 1..end {
             let child = &steps[index];
@@ -65,7 +100,7 @@ pub(super) fn inspect(steps: &[Step]) -> Result<Vec<Position>, &'static str> {
                 .ok_or("missing short circuit operand")?;
             if slot.parent != parent
                 || slot.helper
-                || !full.contains(range)
+                || ((!guard || index == literal || index == skip) && !full.contains(range))
                 || (index != literal && index != skip && !left.precedes(range))
                 || matches!(
                     child.op,

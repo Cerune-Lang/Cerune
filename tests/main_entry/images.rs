@@ -393,6 +393,40 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             false,
             "7\n8\n",
         ),
+        (
+            include_str!("../../examples/match_guards.ceru"),
+            true,
+            "対象\n負数?\n正数?\n7\nEmpty{}\nfalse\n1\n",
+        ),
+        (
+            include_str!("../../examples/bounded_sequence.ceru"),
+            true,
+            "0\n1\n[7, 0, 0, 0]\n[99, 0, 0, 0]\nFull{rejected: 50}\nInvalidLength{length: -1}\n",
+        ),
+        (
+            r#"enum Lookup { Found { text:string }, Missing }
+            fn label(x:Lookup)->string {
+              return match x {
+                Lookup::Found{text:t} if byte_len(t)>0=>t,
+                Lookup::Found{text:_}=>"empty",
+                Lookup::Missing{}=>"missing",
+              };
+            }
+            print(label(Lookup::Found{text:"空"}));print(label(Lookup::Missing{}));"#,
+            true,
+            "空\nmissing\n",
+        ),
+        (
+            "enum Item{Value{n:i64}, Empty}
+             fn probe(n:i64)->bool{print(n);return 10/n>0;}
+             fn get(x:Item)->i64{return match x{
+                 Item::Value{n:n} if probe(n)=>n,
+                 Item::Value{n:_}=>1, Item::Empty{}=>2,
+             };}
+             print(get(Item::Empty{}));print(get(Item::Value{n:0}));print(99);",
+            false,
+            "2\n0\n",
+        ),
         (SUM, true, "0\n55\n"),
         (
             "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",

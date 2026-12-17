@@ -70,7 +70,6 @@ pub(super) fn step(
     pc: usize,
     b: &Body,
     functions: &[Procedure],
-    helper: Option<usize>,
     result: Option<ValueType>,
 ) -> Result<(), &'static str> {
     let op = &b.instructions[pc].op;
@@ -164,13 +163,7 @@ pub(super) fn step(
                 .iter()
                 .filter(|s| s.ty.managed())
                 .count();
-            state.call(
-                helper,
-                function,
-                f.helper,
-                count,
-                f.result.is_some_and(ValueType::managed),
-            )?;
+            state.call(f.helper, count, f.result.is_some_and(ValueType::managed))?;
         }
         Op::Return(_) | Op::Halt => state.finish(result.is_some_and(ValueType::managed))?,
         _ => {}

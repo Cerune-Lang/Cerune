@@ -75,7 +75,6 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
         let frame = Frame {
             reads: &reads,
             functions,
-            helper: helper.map(|_| f.id.0),
         };
         if frame.block(&mut state, &f.body, None)? {
             state.finish(false)?;
@@ -86,7 +85,6 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
     Frame {
         reads: &reads,
         functions,
-        helper: None,
     }
     .block(&mut state, &program.statements, None)?;
     state.finish(false)?;
@@ -120,7 +118,6 @@ fn cursor_step(s: &Statement, cursor: BindingId, op: BinaryOp) -> bool {
 struct Frame<'a> {
     reads: &'a HashMap<usize, usize>,
     functions: &'a [FunctionDefinition],
-    helper: Option<usize>,
 }
 
 impl Frame<'_> {
@@ -130,8 +127,6 @@ impl Frame<'_> {
             self.expr(state, arg)?;
         }
         state.call(
-            self.helper,
-            id,
             Helper::encode(f.lowering)?,
             args.iter().filter(|a| managed(&a.ty)).count(),
             matches!(&f.return_type, ReturnType::Value(t) if managed(t)),
@@ -292,7 +287,7 @@ impl Frame<'_> {
         }
         state.begin_update(base)?;
         self.expr(state, new)?;
-        state.call(self.helper, function_id.0, Some(Helper::Replace), 2, true)?;
+        state.call(Some(Helper::Replace), 2, true)?;
         state.end_update(base)
     }
 
