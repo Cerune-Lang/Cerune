@@ -27,7 +27,22 @@
 | [nested_loop_control.ceru](nested_loop_control.ceru)・[NestedControlProperties.lean](NestedControlProperties.lean) | 最も内側のループへの作用 |
 | [for_control.ceru](for_control.ceru)・[ForProperties.lean](ForProperties.lean) | 初期化、continueの更新、breakでの更新省略 |
 | [for_update_failure.ceru](for_update_failure.ceru)・[ForFailureProperties.lean](ForFailureProperties.lean) | 更新と本文のoverflowを区別する異常停止例 |
+| [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
 | [main.rs](main.rs)・[lean-toolchain](lean-toolchain) | 開発ツールと固定Lean版 |
+
+## 分岐の後で読める変数
+
+たとえば、左の経路で変数 63 と 64、右の経路で変数 64 と 255 に値を入れたとします。合流後、どちらを通っても値が入っているのは 64 だけです。
+
+[VM の読込検査](../../src/ir/image/machine/verify.rs)は変数 0〜255 の初期化を 64 ビットずつ 4 語に記録します。Lean ではこの記録方法をモデル化し、次の性質を証明します。
+
+| 定理 | 読み出せる変数 |
+| --- | --- |
+| `read_empty` | 空の記録では 0 件 |
+| `read_insert` | すでに値が入っていた変数と、今回書き込んだ変数 |
+| `read_join` | 両方の経路で値が入っていた変数 |
+
+証明の対象は 4 語のモデルです。Rust のテストでは 65,536 通りの変数の組を使い、記録位置、書込み、読出し、合流を検査します。[Lean のテスト](../../tests/lean_verification.rs)では、片方の経路だけで書き込んだ変数を合流後に認めるなど、4 通りの誤りを入れると証明が失敗することも確かめます。
 
 ## 証明で `u8` の値を書く
 
