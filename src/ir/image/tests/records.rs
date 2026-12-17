@@ -153,3 +153,98 @@ fn equal_layouts_do_not_make_two_records_interchangeable() {
     );
     reject_edits(&vm, &[("/entry/instructions/4/op/field/record", json!(1))]);
 }
+
+#[test]
+fn defaults_keep_the_declaration_and_each_separate_use() {
+    let (ir, vm) = images("type P{x:i64=2,y:i64,z:i64=5} p:=P{y:4}; print(p);");
+    assert_eq!(ir["format_version"], 23);
+    assert_eq!(vm["vm_format_version"], 18);
+    assert_eq!(ir["records"], vm["records"]);
+    assert_eq!(ir["defaults"].as_array().unwrap().len(), 2);
+    let path = "/entry/top_level/0/op/bind/value/op/construct/fields";
+    let fields = ir.pointer(path).unwrap().as_array().unwrap();
+    assert_ne!(ir["defaults"][0]["id"], fields[1]["value"]["id"]);
+    assert_eq!(ir["defaults"][0]["op"], fields[1]["value"]["op"]);
+    let order = "/entry/instructions/3/op/construct/fields";
+    assert_eq!(
+        vm.pointer(order).unwrap(),
+        &json!([1, {"default":0}, {"default":2}])
+    );
+    for image in [&ir, &vm] {
+        reject_edits(
+            image,
+            &[
+                ("/records/0/fields/0/default", json!(null)),
+                ("/records/0/fields/0/default/file", json!(7)),
+                ("/records/0/fields/0/default/end", json!(15)),
+            ],
+        );
+    }
+    let mut generated = fields[1].clone();
+    generated["generated"] = json!(true);
+    reject_edits(
+        &ir,
+        &[
+            ("/format_version", json!(22)),
+            ("/defaults", json!([])),
+            ("/defaults/0/id", fields[1]["value"]["id"].clone()),
+            ("/defaults/0/op", json!({"bool":true})),
+            (&format!("{path}/1"), generated),
+            (&format!("{path}/1/default"), json!(false)),
+            (&format!("{path}/1/span/start"), json!(8)),
+            (&format!("{path}/2/value/start"), json!(13)),
+            (path, json!([fields[0], fields[2], fields[1]])),
+            (path, json!([fields[1], fields[0], fields[2]])),
+        ],
+    );
+    reject_edits(
+        &vm,
+        &[
+            ("/vm_format_version", json!(17)),
+            (order, json!([1,0,{"default":2}])),
+            (order, json!([1,{"default":2},{"default":0}])),
+            (order, json!([{"default":0},1,{"default":2}])),
+            ("/entry/instructions/1/origin/1/start", json!(12)),
+            ("/entry/instructions/1/origin/1/file", json!(3)),
+        ],
+    );
+}
+
+#[test]
+fn unused_defaults_and_defaults_inside_other_expressions_round_trip() {
+    images(include_str!(
+        "../../../../examples/product_update_order.ceru"
+    ));
+    images(include_str!("../../../../examples/sum_values.ceru"));
+    images(include_str!("../../../../examples/string_byte_length.ceru"));
+    images(
+        "type Inner{a:i64,b:i64=7} type Outer{a:i64,b:Inner=Inner{a:2}}
+        print(Outer{a:1});print(Outer{a:3});",
+    );
+    images(
+        "type T{n:i64,m:bool=true && (false || true)}
+        print(false || T{n:1}.m); print(false && T{n:2}.m);",
+    );
+    images("type T{n:i64=1/0} print(7);");
+    let (ir, vm) = images("type T{n:i64,k:i64=10} a:=T{n:2}; b:=T{..a,k:9};");
+    let mut update = ir
+        .pointer("/entry/top_level/1/op/bind/value/op/construct/fields")
+        .unwrap()
+        .clone();
+    update[0] = ir
+        .pointer("/entry/top_level/0/op/bind/value/op/construct/fields/1")
+        .unwrap()
+        .clone();
+    update[0]["value"]["id"] = json!(100);
+    reject_edits(
+        &ir,
+        &[(
+            "/entry/top_level/1/op/bind/value/op/construct/fields",
+            update,
+        )],
+    );
+    let mut instructions = vm["entry"]["instructions"].clone();
+    instructions[5]["origin"][1] = instructions[1]["origin"][1].clone();
+    instructions[6]["op"]["construct"]["fields"] = json!([{"default":1}]);
+    reject_edits(&vm, &[("/entry/instructions", instructions)]);
+}

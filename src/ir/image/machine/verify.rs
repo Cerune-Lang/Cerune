@@ -6,6 +6,7 @@ use super::{
     NESTED_NODES, Op, Owners, Scalar, VM_NESTED, ValueType, VmImage, validate_name,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
+mod defaults;
 mod display;
 mod dynamic;
 mod logical;
@@ -14,11 +15,14 @@ mod manager;
 mod strings;
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
+    if image.vm_format_version >= super::super::VM_RECORDS
+        && image.vm_format_version != records::formats(&image.records, image.displays_record()).1
+    {
+        return Err("record declarations or display do not match the VM format");
+    }
     records::validate(
         &image.records,
         image.vm_format_version >= super::super::VM_RECORDS,
-        image.vm_format_version >= super::super::VM_VARIANTS,
-        image.displays_record(),
     )?;
     let required = image.operation_version();
     if image.vm_format_version < VM_NESTED && image.has_nested() {
@@ -492,13 +496,15 @@ fn body(
                 let mut inputs = Vec::new();
                 // The last initializer is on top. Restore evaluation order before checking the tag.
                 for slot in fields.iter().rev() {
-                    if slot.generated() && image.vm_format_version < super::super::VM_VARIANTS {
+                    let generated = matches!(slot, super::FieldSlot::Generated { .. });
+                    if generated && image.vm_format_version < super::super::VM_VARIANTS {
                         return Err("generated field requires VM format 17");
                     }
                     let id = slot.id();
                     inputs.push(Input {
                         id,
-                        generated: slot.generated(),
+                        generated,
+                        default: matches!(slot, super::FieldSlot::Default { .. }),
                         fact: state.take(def.field(id)?)?,
                     });
                 }
@@ -824,7 +830,8 @@ fn body(
     if states.iter().any(Option::is_none) {
         return Err("unreachable VM instruction");
     }
-    Ok(())
+    let file = procedure.map_or(image.source_id, |f| f.declaration.file_id());
+    defaults::check(b, &image.records, &states, &logical, file)
 }
 
 #[cfg(test)]

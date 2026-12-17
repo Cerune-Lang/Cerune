@@ -160,17 +160,24 @@ enum Op {
 enum FieldSlot {
     Explicit(usize),
     Generated { generated: usize },
+    Default { default: usize },
 }
 
 impl FieldSlot {
     fn id(&self) -> usize {
         match *self {
-            Self::Explicit(id) | Self::Generated { generated: id } => id,
+            Self::Explicit(id)
+            | Self::Generated { generated: id }
+            | Self::Default { default: id } => id,
         }
     }
 
-    fn generated(&self) -> bool {
-        matches!(self, Self::Generated { .. })
+    fn origin(&self) -> bc::FieldOrigin {
+        match self {
+            Self::Explicit(_) => bc::FieldOrigin::Explicit,
+            Self::Generated { .. } => bc::FieldOrigin::Generated,
+            Self::Default { .. } => bc::FieldOrigin::Default,
+        }
     }
 }
 
@@ -200,11 +207,8 @@ impl VmImage {
     }
 
     fn writer_version(&self) -> u16 {
-        if records::needs_extended_table(&self.records) || self.displays_record() {
-            return super::VM_VARIANTS;
-        }
         if !self.records.is_empty() {
-            return super::VM_RECORDS;
+            return records::formats(&self.records, self.displays_record()).1;
         }
         if self.has_nested() {
             return VM_NESTED;
@@ -384,13 +388,15 @@ impl Step {
                 fields: fields
                     .iter()
                     .map(|f| match f.origin {
-                        bc::FieldOrigin::Explicit => Ok(FieldSlot::Explicit(f.field_id)),
-                        bc::FieldOrigin::Generated => Ok(FieldSlot::Generated {
+                        bc::FieldOrigin::Explicit => FieldSlot::Explicit(f.field_id),
+                        bc::FieldOrigin::Generated => FieldSlot::Generated {
                             generated: f.field_id,
-                        }),
-                        bc::FieldOrigin::Default => Err("unexpected VM field default"),
+                        },
+                        bc::FieldOrigin::Default => FieldSlot::Default {
+                            default: f.field_id,
+                        },
                     })
-                    .collect::<Result<_, _>>()?,
+                    .collect(),
             },
             I::FieldGet { type_id, field_id } => Op::Field {
                 record: *type_id,
@@ -520,7 +526,7 @@ impl Step {
     }
     fn decode(
         self,
-        source: &SourceFile,
+        sources: &super::SourceMap,
         slots: &[bc::Slot],
     ) -> Result<bc::Instruction, &'static str> {
         // The slot already carries the checked element type and length.
@@ -553,11 +559,7 @@ impl Step {
                     .into_iter()
                     .map(|slot| bc::ConstructField {
                         field_id: slot.id(),
-                        origin: if slot.generated() {
-                            bc::FieldOrigin::Generated
-                        } else {
-                            bc::FieldOrigin::Explicit
-                        },
+                        origin: slot.origin(),
                     })
                     .collect(),
             },
@@ -677,7 +679,7 @@ impl Step {
             None => InstructionOrigin::Synthetic,
             Some((node, range)) => InstructionOrigin::Source {
                 node_id: NodeId(node),
-                span: range.decode(source)?,
+                span: range.decode(range.source(sources)?)?,
             },
         };
         Ok(bc::Instruction {
@@ -760,7 +762,7 @@ impl Body {
     }
     fn decode(
         self,
-        source: &SourceFile,
+        sources: &super::SourceMap,
     ) -> Result<(Vec<bc::Slot>, Vec<bc::Instruction>), &'static str> {
         let slots: Vec<_> = self
             .slots
@@ -774,7 +776,7 @@ impl Body {
         let instructions = self
             .instructions
             .into_iter()
-            .map(|i| i.decode(source, &slots))
+            .map(|i| i.decode(sources, &slots))
             .collect::<Result<_, _>>()?;
         Ok((slots, instructions))
     }
@@ -884,7 +886,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         let source = f
             .declaration
             .function_source(&sources, entry, f.name == "main")?;
-        let (slots, instructions) = f.body.decode(source)?;
+        let (slots, instructions) = f.body.decode(&sources)?;
         functions.push(bc::BytecodeFunction {
             slots,
             instructions,
@@ -898,7 +900,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
             declaration: f.declaration.decode(source)?,
         });
     }
-    let (slots, instructions) = image.entry.decode(entry)?;
+    let (slots, instructions) = image.entry.decode(&sources)?;
     let program = BytecodeProgram {
         slots,
         instructions,

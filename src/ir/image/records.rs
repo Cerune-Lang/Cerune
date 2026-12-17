@@ -29,6 +29,8 @@ struct Field {
     name: String,
     span: SourceRange,
     ty: ValueType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    default: Option<SourceRange>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -37,6 +39,8 @@ pub(super) struct Initializer {
     field: usize,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     generated: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    default: bool,
     span: SourceRange,
     value: Node<Value>,
 }
@@ -49,10 +53,12 @@ pub(super) fn encode(program: &Program) -> Result<Vec<Record>, &'static str> {
         }
         let mut fields = Vec::new();
         for f in &def.fields {
-            if f.default.is_some() {
-                return Err("field defaults are not supported in images");
-            }
             fields.push(Field {
+                default: f
+                    .default
+                    .as_ref()
+                    .map(|e| SourceRange::encode(e.span))
+                    .transpose()?,
                 name: f.name.clone(),
                 span: SourceRange::encode(f.span)?,
                 ty: ValueType::from_ir(&f.ty)?,
@@ -75,6 +81,10 @@ pub(super) fn temporary(name: &str) -> bool {
 }
 
 impl Record {
+    pub(super) fn default_span(&self, id: usize) -> Option<&SourceRange> {
+        self.fields.get(id)?.default.as_ref()
+    }
+
     pub(super) fn field(&self, id: usize) -> Result<ValueType, &'static str> {
         self.fields.get(id).map(|f| f.ty).ok_or("unknown field id")
     }
@@ -95,29 +105,33 @@ impl ValueType {
 
 // The source and JSON byte limits bound the table itself. The expansion
 // check below bounds the memory needed for each value.
-pub(super) fn needs_extended_table(records: &[Record]) -> bool {
-    records.len() > LEGACY_RECORDS
+pub(super) fn formats(records: &[Record], display: bool) -> (u16, u16) {
+    if records
+        .iter()
+        .flat_map(|d| &d.fields)
+        .any(|f| f.default.is_some())
+    {
+        (IR_DEFAULTS, VM_DEFAULTS)
+    } else if display
+        || records.len() > LEGACY_RECORDS
         || records
             .iter()
             .any(|def| def.variants.is_some() || def.fields.len() > LEGACY_FIELDS)
+    {
+        (IR_VARIANTS, VM_VARIANTS)
+    } else {
+        (IR_RECORDS, VM_RECORDS)
+    }
 }
 
 // Resolve leaves first so forward references work. Counting a shared type
 // once per occurrence bounds the size of the value, even for a diamond.
-pub(super) fn validate(
-    records: &[Record],
-    version_has_records: bool,
-    extended_format: bool,
-    displays_record: bool,
-) -> Result<(), &'static str> {
+pub(super) fn validate(records: &[Record], version_has_records: bool) -> Result<(), &'static str> {
     if records.is_empty() == version_has_records {
         return Err("invalid record table for image format");
     }
     if records.is_empty() {
         return Ok(());
-    }
-    if (displays_record || needs_extended_table(records)) != extended_format {
-        return Err("record declarations or display do not match the image format");
     }
     let mut names = HashSet::new();
     for def in records {
@@ -131,6 +145,11 @@ pub(super) fn validate(
         for f in &def.fields {
             validate_name(&f.name)?;
             f.ty.check_record(records)?;
+            if let Some(default) = &f.default
+                && (def.variants.is_some() || default.is_empty() || !f.span.contains(default))
+            {
+                return Err("invalid field default declaration");
+            }
             if !fields.insert(&f.name)
                 || !def.span.contains(&f.span)
                 || previous.is_some_and(|last| !last.precedes(&f.span))
@@ -194,6 +213,9 @@ pub(super) fn restore(
         let source = def.span.source(sources)?;
         let mut fields = Vec::new();
         for (i, f) in def.fields.iter().enumerate() {
+            if let Some(default) = &f.default {
+                default.decode(source)?;
+            }
             fields.push(FieldDefinition {
                 id: FieldId(i),
                 name: f.name.clone(),
@@ -216,14 +238,15 @@ pub(super) fn restore(
 
 impl Initializer {
     pub(super) fn encode(field: &FieldValue) -> Result<Self, &'static str> {
-        let (span, generated) = match field.origin {
-            FieldValueOrigin::Explicit { span } => (span, false),
-            FieldValueOrigin::Generated { span } => (span, true),
-            FieldValueOrigin::Default { .. } => return Err("unexpected field default"),
+        let (span, generated, default) = match field.origin {
+            FieldValueOrigin::Explicit { span } => (span, false, false),
+            FieldValueOrigin::Generated { span } => (span, true, false),
+            FieldValueOrigin::Default { definition_span } => (definition_span, false, true),
         };
         Ok(Self {
             field: field.id.0,
             generated,
+            default,
             span: SourceRange::encode(span)?,
             value: encode_value(&field.value)?,
         })
@@ -231,6 +254,98 @@ impl Initializer {
 }
 
 impl Decoder<'_> {
+    // Ownership lowering can evaluate part of a default before the
+    // constructor. Every such temporary must reach a read at the same span.
+    pub(super) fn imported_default_statement(
+        &mut self,
+        node: Node<Operation>,
+        result: Option<ValueType>,
+    ) -> Result<Statement, &'static str> {
+        let source = self
+            .sources
+            .get(crate::source::SourceId::from_index(node.file as usize))
+            .ok_or("unknown source of field default")?;
+        let span = checked_span(source, node.file, node.start, node.end)?;
+        let range = SourceRange::encode(span)?;
+        if !self
+            .records
+            .iter()
+            .flat_map(|r| &r.fields)
+            .any(|field| field.default.as_ref().is_some_and(|s| s.contains(&range)))
+        {
+            return Err("statement outside function source");
+        }
+        let binding = match &node.op {
+            Operation::Bind {
+                declaration,
+                mutable: false,
+                ..
+            } if temporary(&declaration.name) => Some(BindingId(declaration.id as usize)),
+            Operation::Release(value) | Operation::Retain(value) => {
+                let Value::Read(b) = &value.op else {
+                    return Err("invalid default cleanup");
+                };
+                if self.imported_temps.get(&BindingId(b.id as usize)) != Some(&(span, true)) {
+                    return Err("invalid imported default cleanup");
+                }
+                None
+            }
+            _ => return Err("unexpected statement in field default"),
+        };
+        let caller = self.source;
+        self.source = source;
+        self.default_scope = Some(span);
+        let statement = self.statement(node, result)?;
+        self.source = caller;
+        self.default_scope = None;
+        if let Some(id) = binding {
+            if !matches!(&statement.kind, StatementKind::Binding { value, .. } if value.span == span)
+            {
+                return Err("invalid temporary initializer position");
+            }
+            self.imported_temps.insert(id, (span, false));
+        }
+        Ok(statement)
+    }
+
+    // A use has its own NodeIds, but the expression belongs to the declaring
+    // field, possibly in an imported module. Nested defaults enter their own file.
+    fn default_expr(&mut self, node: Node<Value>, field: &Field) -> Result<Expr, &'static str> {
+        let origin = field.default.as_ref().ok_or("missing field default")?;
+        let source = origin.source(self.sources)?;
+        let span = origin.decode(source)?;
+        let caller = self.source;
+        let previous = self.default_scope.replace(span);
+        self.source = source;
+        let value = self.typed_value(node, field.ty)?;
+        self.source = caller;
+        self.default_scope = previous;
+        if value.span != span {
+            return Err("wrong field default expression");
+        }
+        Ok(value)
+    }
+
+    pub(super) fn restore_defaults(
+        &mut self,
+        definitions: &mut [TypeDefinition],
+        defaults: Vec<Node<Value>>,
+    ) -> Result<(), &'static str> {
+        let mut nodes = defaults.into_iter();
+        for (record, definition) in self.records.iter().zip(definitions) {
+            for (field, item) in record.fields.iter().zip(&mut definition.fields) {
+                if field.default.is_some() {
+                    let node = nodes.next().ok_or("missing field default expression")?;
+                    item.default = Some(self.default_expr(node, field)?);
+                }
+            }
+        }
+        if nodes.next().is_some() {
+            return Err("unexpected field default expression");
+        }
+        Ok(())
+    }
+
     pub(super) fn construct(
         &mut self,
         id: NodeId,
@@ -260,31 +375,42 @@ impl Decoder<'_> {
         let mut inputs = Vec::new();
         for field in fields {
             let declared = def.fields.get(field.field).ok_or("unknown field id")?;
-            let value = self.value_in_field(field.value, field.generated)?;
-            if value.ty != declared.ty.ir() {
-                return Err("field type mismatch");
-            }
-            if !range.contains(&field.span)
-                || !field.span.contains(&SourceRange::encode(value.span)?)
-            {
-                return Err("invalid field initializer position");
-            }
-            let span = field.span.decode(self.source)?;
-            let origin = if field.generated {
-                if self.format_version < IR_VARIANTS || span != value.span {
-                    return Err("invalid generated field position");
+            let (value, origin) = if field.default {
+                if field.generated || field.span != declared.span {
+                    return Err("invalid default field origin");
                 }
-                FieldValueOrigin::Generated { span }
+                let value = self.default_expr(field.value, declared)?;
+                let definition_span = declared.span.decode(declared.span.source(self.sources)?)?;
+                (value, FieldValueOrigin::Default { definition_span })
             } else {
-                if previous.is_some_and(|s| !s.precedes(&field.span)) {
-                    return Err("invalid field initializer order");
+                let value = self.value_in_field(field.value, field.generated)?;
+                if value.ty != declared.ty.ir() {
+                    return Err("field type mismatch");
                 }
-                previous = Some(field.span);
-                FieldValueOrigin::Explicit { span }
+                if !range.contains(&field.span)
+                    || !field.span.contains(&SourceRange::encode(value.span)?)
+                {
+                    return Err("invalid field initializer position");
+                }
+                let span = field.span.decode(self.source)?;
+                let origin = if field.generated {
+                    if self.format_version < IR_VARIANTS || span != value.span {
+                        return Err("invalid generated field position");
+                    }
+                    FieldValueOrigin::Generated { span }
+                } else {
+                    if previous.is_some_and(|s| !s.precedes(&field.span)) {
+                        return Err("invalid field initializer order");
+                    }
+                    previous = Some(field.span);
+                    FieldValueOrigin::Explicit { span }
+                };
+                (value, origin)
             };
             inputs.push(Input {
                 id: field.field,
                 generated: field.generated,
+                default: field.default,
                 fact: self.fact(&value),
             });
             values.push(FieldValue {

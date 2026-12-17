@@ -132,10 +132,10 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Dynamic arrays | Arrays of numbers, booleans or strings. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
-| Records declared with `type` | Construction, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
+| Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Limits | 128 KiB of JSON for records or nested arrays, 64 KiB for displaying a whole one-dimensional array, 32 KiB for dynamic array types or operations and 16 KiB otherwise, up to 64 files including the entry and 16 KiB of source text in total, NodeId from 0 to 63, 127, 255, 511 or 1,023 depending on the format, BindingId from 0 to 255 in IR 20–22, 0 to 127 in IR 17–19 or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
-| Future work | Field defaults, generic types, standard modules and external operations. Add operations as their retain and release rules become verifiable. |
+| Limits | 128 KiB of JSON for records or nested arrays, 64 KiB for displaying a whole one-dimensional array, 32 KiB for dynamic array types or operations and 16 KiB otherwise, up to 64 files including the entry and 16 KiB of source text in total, NodeId from 0 to 63, 127, 255, 511 or 1,023 depending on the format, BindingId from 0 to 255 in IR 20–23, 0 to 127 in IR 17–19 or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
+| Future work | Generic types, standard modules and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Copy a packet and update two fields
 
@@ -149,6 +149,26 @@ cerune run-image vm packet.vm.json
 The `records` table lists types and fields in declaration order. A `construct` evaluates the base copy first, then each initializer in source order. If the declaration lists `x, y` and the initializer reads `y: f(), x: g()`, replay calls `f()` first. [Both loaders](../../src/ir/image/tests/records.rs) detect cyclic types, duplicate or missing fields and type mismatches before execution.
 
 Fields can hold numbers, booleans, fixed arrays, records and enums. The [matrix example](../../examples/matrix_composition.ceru) stores a two-dimensional array. The element count expands each nested record and array. Records containing strings are supported when the program uses only string literals and their copies and requires no ownership checks. Storing heap strings or dynamic arrays requires further checks on how each field is retained and released.
+
+### When does a field default run?
+
+In the [`Reading` example](../../examples/product_update_order.ceru), `label` defaults to `text("default")`. The function prints its argument before returning it, so the output shows when it runs.
+
+```sh
+cerune build vm examples/product_update_order.ceru --include-sources -o reading.vm.json
+cerune run-image vm reading.vm.json
+```
+
+| Operation | First four lines of output |
+| --- | --- |
+| Enter `source()` to create the original value | `base` |
+| Evaluate the omitted `label` in `Reading { value: 1 }` | `default` |
+| Evaluate the new `label` for the copy | `replacement` |
+| Evaluate the new `value` | `2` |
+
+A fresh value evaluates explicit fields in written order, then omitted fields in declaration order. With `..base`, omitted fields keep their values from the original.
+
+IR records the NodeId of the declaration expression and the distinct NodeIds of its uses. VM construction instructions mark the field numbers that use defaults. The [multi-file tests](../../tests/modules/project_images.rs) check that a failing default points to the type declaration and a failing explicit expression points to the caller.
 
 ### Check the order of `match` guards
 
@@ -371,12 +391,13 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Nested array types, row copies and assignments with multiple indices | 20 | 15 |
 | Record declarations, construction, copy updates and field reads | 21 | 16 |
 | Enum declarations, guarded matches, printing records and enums, more than 64 types or more than 64 fields in one type | 22 | 17 |
+| Declarations and uses of field defaults | 23 | 18 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
 
 [Bubble sort](../../examples/bubble_sort.ceru) uses IDs up to 69, so its images use IR 14 and VM 9. The [logistic map](../../examples/logistic_map.ceru) reaches 127. The writer preserves the original numbers even when lowering leaves gaps. The same ID identifies a failing expression in both source execution and replay.
 
-IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17–19 and VM 12–14 keep the same NodeId range. IR 17–19 allow 128 binding IDs across the program to accommodate the display loops. To include per-row allocation and cleanup, IR 20–22 and VM 15–17 accept NodeIds through 1,023. IR 20–22 accept binding IDs through 255. The VM allows 64 local slots per function.
+IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17–19 and VM 12–14 keep the same NodeId range. IR 17–19 allow 128 binding IDs across the program to accommodate the display loops. To include per-row allocation and cleanup, IR 20–23 and VM 15–18 accept NodeIds through 1,023. IR 20–23 accept binding IDs through 255. The VM allows 64 local slots per function.
 
 The [matrix update](../../examples/runtime_failures/array_update.ceru) prints `4` before reaching `matrix[1][2] = replacement();`.
 
@@ -456,7 +477,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–22 and VM formats 1–17 | Check how each field retains and releases heap strings and arrays. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–23 and VM formats 1–18 | Check how each field retains and releases heap strings and arrays. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

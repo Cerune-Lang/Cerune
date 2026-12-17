@@ -64,8 +64,16 @@ impl SourceRange {
             end: span.end().try_into().map_err(|_| "span exceeds u32")?,
         })
     }
-    // A function's parameters, body and instructions must all point into
-    // its declaration file, even when another file has the same byte range.
+    pub(super) fn is_empty(&self) -> bool {
+        self.start >= self.end
+    }
+
+    pub(super) fn file_id(&self) -> usize {
+        self.file as usize
+    }
+
+    // Each body belongs to its declaration file. A field default inside
+    // the body uses the source of the declaring type.
     pub(super) fn function_source<'a>(
         &self,
         sources: &'a SourceMap,

@@ -105,7 +105,7 @@ v0.11.0 で `--diagnostic-format runtime-v1` を指定し、HIR・MIR・SSA・�
 | 作業 | 現在地 | 次に比較するもの |
 | --- | --- | --- |
 | 開発ツール | 保存済みのファイルは[プロジェクトのコマンド](project-core.ja.md)で調べる。[編集時の検査](../reference/cli.ja.md)では `project lsp` で登録名を指定すると import 先の編集も反映できる。 | 実アプリでエディタ連携を検証する。REPL には定義の寿命と外部操作の再実行規則が必要。 |
-| 保存したプログラム | [IR と VM の保存・読込み](owned-routes.ja.md)は数値・真偽値・文字列の連結・配列のコピーと容量予約・[多次元配列の代入と解放](../../src/ir/image/tests/nested.rs)・[`type` のコピーと更新](../../examples/packet_counter.ceru)・[`enum` と条件付き `match`](../../examples/match_guards.ceru)・関数・分岐・反復に対応。[登録アプリの停止位置](../../tests/modules/project_images.rs)は依存先のファイルまでたどれる。VM は読込み時に[飛び先とスタックの型](../../src/ir/image/machine/verify.rs)を確認する。 | [破損したファイルを実行前に拒む試験](../../tests/main_entry/images.rs)を続ける。フィールドの既定値と保持・解放、配布時の互換性を検討する。 |
+| 保存したプログラム | [IR と VM の保存・読込み](owned-routes.ja.md)は数値・真偽値・文字列の連結・配列のコピーと容量予約・[多次元配列の代入と解放](../../src/ir/image/tests/nested.rs)・[`type` のコピーと更新](../../examples/packet_counter.ceru)・[フィールドの既定値](../../examples/product_update_order.ceru)・[`enum` と条件付き `match`](../../examples/match_guards.ceru)・関数・分岐・反復に対応。[登録アプリの停止位置](../../tests/modules/project_images.rs)は依存先のファイルまでたどれる。VM は読込み時に[飛び先とスタックの型](../../src/ir/image/machine/verify.rs)を確認する。 | [破損したファイルを実行前に拒む試験](../../tests/main_entry/images.rs)を続ける。フィールドごとに文字列と配列の保持・解放を検査し、配布時の互換性を検討する。 |
 | セルフホスト | 研究案。Rust 版が比較の基準。 | 小さな処理を移植して同じ入力と診断で比較する。Rust 版が作る第 1 世代と、その処理系が作る第 2 世代の IR・出力・停止を照合する。PR は代表経路、定期試験は組合せを増やす。 |
 | 新しい CPU と OS | x86-64 の Object 生成が基準。 | Sashimi の RV64I 符号化と ELF 試験から、MIR の命令選択、ABI、Linux 実行へ進む。OS 向けのメモリ配置と機器 I/O は LiseOS で個別に確かめる。 |
 
