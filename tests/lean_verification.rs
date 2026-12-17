@@ -262,6 +262,7 @@ fn lean_checks_correspondence_properties_execution_and_mutations() {
         );
     }
     check_image_slots(&directory, &run);
+    check_image_fields(&directory, &run);
     check_i64_arithmetic(&directory, &run);
     check_branch_proofs(&directory, &run);
     check_loop_proofs(&directory, &run);
@@ -304,6 +305,33 @@ fn check_model(
             "expected a proof error for {namespace}.{name}: {output:?}"
         );
     }
+}
+
+fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {
+    let axioms = "propext, Quot.sound";
+    let inequality = "error: omega could not prove the goal";
+    check_model(
+        directory,
+        run,
+        "ImageFields",
+        include_str!("../experiments/lean/ImageFields.lean"),
+        &[("count_expanded", axioms), ("step_fits", axioms)],
+        &[
+            (
+                "IgnoreItemSize",
+                "used + f.copies * f.items",
+                "used + f.copies",
+                inequality,
+            ),
+            ("RejectExactLimit", "next > 4096", "next ≥ 4096", inequality),
+            (
+                "ZeroForEmpty",
+                "some (max 1 used)",
+                "some used",
+                "error: unsolved goals",
+            ),
+        ],
+    );
 }
 
 fn check_image_slots(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {

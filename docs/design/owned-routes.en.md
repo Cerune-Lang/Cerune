@@ -161,7 +161,7 @@ In the [type and length example](../../examples/generic_functions.ceru), `const 
 | --- | --- |
 | Declaration, initializer and frozen value | IR `program().constant_definitions` or VM `constants()` on the loaded image. Keep the VM image to inspect these locations. |
 | Use of `PAIR` in the array type | Pass each span in `array_length_uses` to `sources().slice(span)`. The [project test](../../tests/modules/project_images.rs) follows a length from the application back to an imported file. |
-| Size of an array of records | A point with two numeric fields counts as two items. 32 rows of 64 points use all 4,096 items. The [loader tests](../../src/ir/image/tests/static_data.rs) check the limit even on an unused function parameter. |
+| Size of an array of records | A point with two numeric fields counts as two items. 32 rows of 64 points use all 4,096 items. The [loader tests](../../src/ir/image/tests/static_data.rs) check the limit even on an unused function parameter. [Lean checks the counting rule](../../experiments/lean/ImageFields.lean). |
 
 The loader checks that the integer literal and the frozen value agree in type, value and source location. Each keeps its own node ID. The VM executes the saved instructions, which already contain the literal at each read.
 
