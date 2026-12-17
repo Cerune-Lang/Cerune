@@ -40,7 +40,9 @@ GUI の変更は Linux のブラウザ用ホスト・Weston・X11、Windows の�
 
 [Windows の Native 試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49829896347/job/153534752516)では、4 件が最初のリンクで 30 秒を超えました。いずれも生成プログラムの起動前です。
 
-`native` と `cross-io` では、並列試験の前に小さな C プログラムを 1 本ビルドして実行します。`Check the first Clang link` のログにコンパイルとリンクの所要時間がミリ秒で残ります。この準備には 3 分の上限があります。準備に成功してから個々のリンクが時間切れになった場合は、該当テストの入力とログを確認します。Native 試験のリンク上限は引き続き 30 秒です。
+[Windows の core 試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49990322520/job/154092501140)でも、LLVM のファイル入出力を試す最初の 4 件で Clang のビルドが時間切れになりました。後続の 3 件は成功しました。
+
+`core`、`native`、`cross-io` では、並列試験の前に小さな C プログラムを 1 本ビルドして実行します。`Check the first Clang link` のログにコンパイルとリンクの所要時間がミリ秒で残ります。この準備には 3 分の上限があります。準備に成功してから個々のリンクが時間切れになった場合は、該当テストの入力とログを確認します。LLVM のファイル入出力試験で使うビルドと Native 試験のリンクには、それぞれ 30 秒の上限があります。
 
 ## Mac の待ち時間を確認する
 

@@ -40,7 +40,9 @@ GUI checks exercise the browser host, Weston and X11 on Linux, pixel buffers on 
 
 In this [Windows Native run](https://github.com/Cerune-Lang/Cerune/actions/runs/49829896347/job/153534752516), four tests exceeded 30 seconds on their first link. None had reached execution of the generated program.
 
-Before running tests in parallel, `native` and `cross-io` build and run one small C program. The `Check the first Clang link` log reports compile and link times in milliseconds. This setup step has a three-minute limit. If a subsequent link times out, check the inputs and log for that specific test. Native test links retain their 30-second limit.
+In the [Windows core run](https://github.com/Cerune-Lang/Cerune/actions/runs/49990322520/job/154092501140), the first four LLVM file tests timed out while building with Clang. The next three passed.
+
+Before running tests in parallel, `core`, `native` and `cross-io` build and run one small C program. The `Check the first Clang link` log reports compile and link times in milliseconds. This setup step has a three-minute limit. If a subsequent link times out, check the inputs and log for that specific test. LLVM file test builds and Native test links each retain their 30-second limit.
 
 ## Measure Mac queue time
 
