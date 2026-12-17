@@ -175,6 +175,22 @@ doubled: = count * 2;
 
 Ordinary bindings and for initializers may use `value: = expression;` with exactly the same inference. This combines with `mut` and optional `let`; the declaration colon remains required. Array iteration still needs a type specification such as `value: infer in values`. Omission does not extend to constants, parameters, results or fields. Formatting preserves inference spelling. See the [contract and verification](../design/infer-omission.en.md).
 
+## Comments
+
+`//` starts a comment that runs to the end of the line. A block comment between `/*` and `*/` can appear inside an expression or span multiple lines. Each `*/` closes the innermost open comment.
+
+```cerune
+/* Share twelve cards equally.
+   /* Count the cards each player gets. */
+*/
+print(12 / /* players */ 3);
+print("/* text */");
+```
+
+The [example](../../examples/formatting/comments.ceru) prints `4` and `/* text */`. Markers inside strings are literal text. Comments act like whitespace, so `a/**/b` gives two names. Leave a space after the division operator in `/ /* players */` because two adjacent slashes start a line comment.
+
+An unterminated comment diagnostic points to the file and the outermost unclosed `/*`. See [how formatting handles comments](../design/formatting.en.md).
+
 ## Strings
 
 `string` is a UTF-8 string, written in double quotes. Empty strings (`""`) and Japanese text are supported.

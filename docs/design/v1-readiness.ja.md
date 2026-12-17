@@ -31,7 +31,7 @@
 | --- | --- | --- | --- |
 | 型・所有 | [型引数付き関数](generic-functions.ja.md)と [enum](sum-types.ja.md)、[読取り専用の引数](slice-parameters.ja.md)、[再帰呼出し](recursion.ja.md)は実装済み | 必須 | 評価順、コピー、借用終了後の値、呼出し深さ、容量不足を照合する。 |
 | 型引数 | [`type Pair<T>`](../../examples/generic_pairs.ceru)、[型と長さの推論](../../examples/generic_inference.ceru)、[数値の型制約](../../examples/generic_constraints.ceru)に対応。 | 目標 | 型引数を省いた呼出しで、明示した場合と同じ関数が選ばれることを確かめる。 |
-| 関数値とパターン | [判定関数の受渡し](../../examples/count_matching.ceru)、値を取り込む[無名関数](../../examples/thresholds.ceru)、`invoke`、`match` のガードと網羅性検査に対応。 | 目標 | 利用者が定義する型制約、入れ子のパターン、再帰的な値の格納と解放は検討中。記法は #105・#198・#306。 |
+| 関数値とパターン | [判定関数の受渡し](../../examples/count_matching.ceru)、値を取り込む[無名関数](../../examples/thresholds.ceru)、`invoke`、`match` のガードと網羅性検査に対応。 | 目標 | 利用者が定義する型制約、入れ子のパターン、再帰的な値の格納と解放は検討中。記法は #105・#306。 |
 | 演算と失敗 | 検査付き整数演算、`Option`・`Result`、[対応する式の attempt](runtime-diagnostics.ja.md) は実装済み | 必須 | #341 で停止、呼出し側に返せる失敗、途中までの更新を例示。v0.11.0 以降の変更で [明示的な加減乗算](../../examples/wrapping.ceru) に対応。[型を書いた宣言の末尾の `?`](error-handling.ja.md) で `Err` や `None` を呼出し元に返せる。 |
 | 標準ライブラリ | [開発版の標準モジュール一覧](runtime-roadmap.ja.md)。文字列・バイト列、数値読取り、ファイル入出力などを提供。 | 必須 | #342 で公開する関数ごとに型・上限・失敗・対応経路・変更時の移行例を記録する。 |
 | 追加ライブラリ | [集計・数値計算・時刻・疑似乱数・パス操作](standard-modules.ja.md)に対応。`std:test` で真偽・等値・不等・誤差を検査できる。汎用の辞書・集合は検討中。 | 目標 | 数値整形・エンコーディングも含めて複数の利用例を集める。時刻と乱数は入力を固定して再生。JSON は外部パッケージ案と比較。 |

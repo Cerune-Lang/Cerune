@@ -25,7 +25,9 @@ Use `cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>
 
 The first version standardizes four-space indentation, spacing around punctuation/operators, block line breaks and a final newline. Keep constructors, match patterns and enum payloads compact; distinguish type-argument angle brackets from comparison operators. Empty input stays empty. It offers no line-width selection, configuration files, import sorting or recursive formatting. Preserve at most one blank line.
 
-Comments and string/numeric literal spellings are copied from source. Japanese text, escapes, NUL and CR/LF inside strings are unchanged. Code uses LF line endings. Line-comment contents are preserved; a terminal CR is treated as a line ending.
+Comments and string/numeric literal spellings are copied from source. Japanese text, escapes, NUL and CR/LF inside strings are unchanged. Code uses LF line endings. Line-comment contents are preserved. A terminal CR is treated as a line ending.
+
+The formatter copies [block comments](../../examples/formatting/comments.ceru) from `/*` through the matching `*/`, including indentation and line endings. Both the lexer and the formatter count nested pairs in one loop. Each opening consumes two input bytes, so the file size limit also bounds the depth. A `//` inside a block comment is part of its text.
 
 Formatting validates syntax only: it does not read imports, infer types or execute code. Files with unavailable dependencies can be formatted. Invalid syntax/UTF-8, excessive input and invalid options do not write output files. File input uses the existing loader default per-file limit (8 MiB). Saving uses a temporary file in the same directory and refuses to replace symbolic links.
 

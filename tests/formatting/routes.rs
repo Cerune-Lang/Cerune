@@ -13,6 +13,10 @@ pub(super) fn cases() -> Vec<(ir::Program, &'static str)> {
     let inferred_output = "6\n[9, 4]\n[2, 4]\n18446744073709551615\n1.5\n日本語\nfalse\n";
     let mut programs = Vec::new();
     for (input, expected) in [
+        (
+            include_str!("../../examples/formatting/comments.ceru"),
+            "4\n/* text */\n",
+        ),
         (EXAMPLE, EXPECTED),
         (inferred, inferred_output),
         (&explicit, inferred_output),

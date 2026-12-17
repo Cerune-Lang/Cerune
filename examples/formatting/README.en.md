@@ -36,6 +36,13 @@ Comments and literals are retained. Formatting does not load imports or execute 
 
 ## Omitting infer
 
+[comments.ceru](comments.ceru) shares cards among players. Formatting preserves both the nested explanation and the inline note before the divisor. The program prints `4` and the literal string `/* text */`.
+
+```sh
+cargo run --quiet -- fmt examples/formatting/comments.ceru
+cargo run --quiet -- run examples/formatting/comments.ceru
+```
+
 [infer.ceru](infer.ceru) uses inference through `value: = expression;`. It covers ordinary bindings, for initializers, u8 array copying, u64, floating point, strings and short circuiting.
 
 ```sh
