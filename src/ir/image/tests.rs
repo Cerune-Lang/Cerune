@@ -7,6 +7,7 @@ mod capacity;
 mod display;
 mod fixed;
 mod functions;
+mod generics;
 mod logical;
 mod loops;
 mod machine;

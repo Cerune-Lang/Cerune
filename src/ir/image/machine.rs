@@ -1,12 +1,12 @@
 //! Stack machine images. On load, the VM consumes these instructions directly.
 use super::owners::{Helper, Owners};
-use super::records;
 use super::{
     ARRAY_NODES, BinaryOp, DYNAMIC_NODES, Element, Fixed, Integer, LEGACY_NODES, LEGACY_SLOTS,
     Loaded, MAX_BINDINGS, MAX_FUNCTIONS, MAX_NODES, NESTED_NODES, NonZeroU32, Operator, Program,
     Read, Scalar, SourceFile, VM_NESTED, VM_WIDE, ValueType, check_limits, functions::SourceRange,
     read_bounded, validate_name,
 };
+use super::{generics, records};
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
     ir::{ExprKind, LogicalOp, NodeId, StatementKind},
@@ -28,6 +28,8 @@ struct VmImage {
     imports: Vec<super::sources::ImportedFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     records: Vec<records::Record>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    generic_origins: Vec<generics::Origin>,
     string_heap_limit: u64,
     array_heap_limit: u64,
     call_depth_limit: NonZeroU32,
@@ -217,6 +219,9 @@ impl VmImage {
     }
 
     fn writer_version(&self) -> u16 {
+        if !self.generic_origins.is_empty() {
+            return super::VM_GENERICS;
+        }
         if self.entry.slots.len() > LEGACY_SLOTS
             || self
                 .functions
@@ -262,7 +267,7 @@ impl VmImage {
         super::byte_limit(
             self.operation_version() >= 11,
             self.has_display(),
-            self.has_nested() || !self.records.is_empty() || self.vm_format_version == VM_WIDE,
+            self.has_nested() || !self.records.is_empty() || self.vm_format_version >= VM_WIDE,
         )
     }
 
@@ -867,6 +872,7 @@ fn save_vm_from(
         source_text: source.text().into(),
         imports: inputs.imports,
         records: records::encode(program)?,
+        generic_origins: generics::encode(program)?,
         array_heap_limit: vm.array_heap_limit,
         string_heap_limit: vm.string_heap_limit,
         call_depth_limit: limit,
@@ -935,20 +941,36 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         });
     }
     let (slots, instructions) = image.entry.decode(&sources)?;
+    let definitions = records::restore(&image.records, &sources)?;
+    let vm_origins = generics::restore(
+        image.generic_origins,
+        image.vm_format_version == super::VM_GENERICS,
+        &sources,
+        &definitions,
+        functions
+            .iter()
+            .map(|f| (f.name.as_str(), f.declaration, f.lowering.is_some())),
+    )?;
     let program = BytecodeProgram {
         slots,
         instructions,
         functions,
-        type_definitions: records::restore(&image.records, &sources)?
-            .iter()
-            .map(bc::TypeDefinition::from)
-            .collect(),
+        type_definitions: definitions.iter().map(bc::TypeDefinition::from).collect(),
         string_heap_limit: image.string_heap_limit,
         array_heap_limit: image.array_heap_limit,
     };
     Ok(Loaded {
         program: program.into(),
+        vm_origins,
         sources,
         call_depth_limit: image.call_depth_limit,
     })
+}
+
+impl Loaded<BytecodeProgram> {
+    /// Look up the template and use sites of a concrete type or function.
+    /// Keep the loaded image alongside the executable to inspect these spans.
+    pub fn generic_origin(&self, name: &str) -> Option<&crate::ast::GenericOrigin> {
+        self.vm_origins.get(name)
+    }
 }

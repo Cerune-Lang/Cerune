@@ -64,7 +64,9 @@ impl Helper {
         params: &[ValueType],
     ) -> Result<(), &'static str> {
         let Some(kind) = helper else {
-            return if name.starts_with('$') {
+            // Concrete source functions still count towards the call limit.
+            // Both readers require a matching declaration in generic_origins.
+            return if name.starts_with('$') && !name.starts_with(generics::FUNCTION_PREFIX) {
                 Err("unmarked helper")
             } else {
                 Ok(())

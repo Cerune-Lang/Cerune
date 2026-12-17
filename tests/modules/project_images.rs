@@ -26,6 +26,87 @@ fn run(w: &Workspace, route: &str, flags: &[&str]) -> Output {
     w.cli("project", Path::new("run"), &args)
 }
 
+fn replay_without_sources(w: Workspace, route: &str, bytes: &[u8], original: &Output) -> Workspace {
+    let standalone = Workspace::new();
+    fs::write(standalone.0.join(route), bytes).unwrap();
+    let original_trace = fs::read(w.0.join("original")).unwrap();
+    drop(w);
+    let replay = standalone.cli(
+        "run-image",
+        Path::new(route),
+        &[
+            route,
+            "--diagnostic-format",
+            "runtime-v1",
+            "--trace",
+            "replay",
+        ],
+    );
+    assert_eq!(replay.status, original.status);
+    assert_eq!(replay.stdout, original.stdout);
+    assert_eq!(replay.stderr, original.stderr);
+    assert_eq!(
+        fs::read(standalone.0.join("replay")).unwrap(),
+        original_trace
+    );
+    standalone
+}
+
+#[test]
+fn generic_project_remembers_inference_and_the_failure_in_the_import() {
+    for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
+        let w = project();
+        w.put(
+            "src/main.ceru",
+            r#"import "counter.ceru" as c;
+fn main() -> void {
+    n: i64 = 9;
+    a: c::Pair<i64> = c::pair(n);
+    print(a.first);
+    print(c::divide::<i64>(n, 0));
+}"#,
+        );
+        w.put(
+            "src/counter.ceru",
+            r#"pub type Pair<T>{ first:T, second:T }
+pub fn pair<T>(x:T)->Pair<T>{return Pair::<T>{first:x, second:x};}
+pub fn divide<T:Integer>(x:T,y:T)->T{return x / y;}"#,
+        );
+        let flags = ["--diagnostic-format", "runtime-v1", "--trace", "original"];
+        let original = run(&w, direct, &flags);
+        assert_eq!(original.stdout, b"9\n", "{original:?}");
+        assert!(!original.status.success());
+        let diagnostic = String::from_utf8_lossy(&original.stderr);
+        assert!(
+            diagnostic.contains("code=division-by-zero") && diagnostic.contains("file=2"),
+            "{diagnostic}"
+        );
+
+        let result = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+        assert!(result.status.success(), "{result:?}");
+        let bytes = fs::read(w.0.join(route)).unwrap();
+        replay_without_sources(w, route, &bytes, &original);
+
+        if route == "vm" {
+            let vm = image::load_vm(&bytes[..]).unwrap();
+            let origin = vm
+                .program()
+                .functions
+                .iter()
+                .find_map(|f| {
+                    vm.generic_origin(&f.name)
+                        .filter(|o| o.template.ends_with("pair"))
+                })
+                .unwrap();
+            assert_eq!(origin.definition.source_id().index(), 2);
+            let site = &origin.calls[0];
+            assert!(site.inferred);
+            assert_eq!(site.span.source_id().index(), 1);
+            assert_eq!(vm.sources().slice(site.argument_spans[0]), Some("n"));
+        }
+    }
+}
+
 #[test]
 fn imported_failure_replays_after_removing_the_project() {
     for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
@@ -87,28 +168,7 @@ fn imported_failure_replays_after_removing_the_project() {
         assert_eq!(json["imports"][0]["name"], "src/counter.ceru");
         assert!(!String::from_utf8_lossy(&bytes).contains("other target data"));
 
-        let standalone = Workspace::new();
-        fs::write(standalone.0.join(route), bytes).unwrap();
-        let original_trace = fs::read(w.0.join("original")).unwrap();
-        drop(w);
-        let replay = standalone.cli(
-            "run-image",
-            Path::new(route),
-            &[
-                route,
-                "--diagnostic-format",
-                "runtime-v1",
-                "--trace",
-                "replay",
-            ],
-        );
-        assert_eq!(replay.status, original.status);
-        assert_eq!(replay.stdout, original.stdout);
-        assert_eq!(replay.stderr, original.stderr);
-        assert_eq!(
-            fs::read(standalone.0.join("replay")).unwrap(),
-            original_trace
-        );
+        let standalone = replay_without_sources(w, route, &bytes, &original);
         let stopped = standalone.cli("run-image", Path::new(route), &[route]);
         assert!(
             String::from_utf8_lossy(&stopped.stderr).contains("src/counter.ceru:2:41 (file=2)")

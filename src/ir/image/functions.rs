@@ -128,7 +128,7 @@ impl Signature {
 }
 impl SavedFunction {
     pub(super) fn encode(f: &FunctionDefinition) -> Result<Self, &'static str> {
-        if f.external.is_some() || f.generic_origin.is_some() {
+        if f.external.is_some() {
             return Err("expected a source function");
         }
         let result = match &f.return_type {
