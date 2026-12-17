@@ -300,11 +300,9 @@ pub enum FieldOrigin {
     Default,
 }
 
-pub fn lower(program: &Program) -> Result<BytecodeProgram, Diagnostic> {
-    let type_definitions = program
-        .type_definitions
-        .iter()
-        .map(|definition| TypeDefinition {
+impl From<&ir::TypeDefinition> for TypeDefinition {
+    fn from(definition: &ir::TypeDefinition) -> Self {
+        Self {
             variants: definition.variants.clone(),
             name: definition.name.clone(),
             fields: definition
@@ -315,7 +313,15 @@ pub fn lower(program: &Program) -> Result<BytecodeProgram, Diagnostic> {
                     ty: field.ty.clone().into(),
                 })
                 .collect(),
-        })
+        }
+    }
+}
+
+pub fn lower(program: &Program) -> Result<BytecodeProgram, Diagnostic> {
+    let type_definitions = program
+        .type_definitions
+        .iter()
+        .map(TypeDefinition::from)
         .collect();
     let functions = program
         .function_definitions

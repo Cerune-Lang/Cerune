@@ -75,9 +75,16 @@ impl SourceRange {
         if main && self.file as usize != entry.id().index() {
             return Err("main must belong to the entry source");
         }
+        self.source(sources)
+    }
+
+    pub(super) fn source<'a>(
+        &self,
+        sources: &'a SourceMap,
+    ) -> Result<&'a SourceFile, &'static str> {
         sources
             .get(crate::source::SourceId::from_index(self.file as usize))
-            .ok_or("unknown function source")
+            .ok_or("unknown declaration source")
     }
 
     pub(super) fn decode(&self, source: &SourceFile) -> Result<Span, &'static str> {

@@ -205,3 +205,33 @@ fn row_writes_in_an_import_keep_the_column_failure_in_that_file() {
         assert_eq!(saved.stderr, expected.stderr);
     }
 }
+
+#[test]
+fn an_imported_record_keeps_its_declaration_and_division_failure() {
+    for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
+        let w = project();
+        w.put(
+            "src/main.ceru",
+            r#"import "counter.ceru" as c; fn main() -> void { c::show(c::Item { n: 7 }); }"#,
+        );
+        w.put("src/counter.ceru","pub type Item { n:i64 } pub fn show(item:Item)->void{print(item.n);print(1/(item.n-7));}");
+        let expected = run(&w, direct, &["--diagnostic-format", "runtime-v1"]);
+        assert_eq!(expected.stdout, b"7\n", "{expected:?}");
+        assert!(String::from_utf8_lossy(&expected.stderr).contains(" file=2 "));
+        let built = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+        assert!(built.status.success(), "{built:?}");
+        let json: serde_json::Value =
+            serde_json::from_slice(&fs::read(w.0.join(route)).unwrap()).unwrap();
+        let record = &json["records"][0];
+        assert_eq!(record["span"]["file"], 2);
+        assert_eq!(record["fields"][0]["span"]["file"], 2);
+        let saved = w.cli(
+            "run-image",
+            Path::new(route),
+            &[route, "--diagnostic-format", "runtime-v1"],
+        );
+        assert!(!saved.status.success());
+        assert_eq!(saved.stdout, expected.stdout);
+        assert_eq!(saved.stderr, expected.stderr);
+    }
+}

@@ -5,7 +5,7 @@ use super::{Fixed, MAX_ARRAY_LEN, Scalar, Type, ValueType};
 use serde::{Deserialize, Serialize};
 
 pub(super) const MAX_RANK: usize = 8;
-const MAX_FIXED_ITEMS: usize = MAX_ARRAY_LEN * MAX_ARRAY_LEN;
+pub(super) const MAX_FIXED_ITEMS: usize = MAX_ARRAY_LEN * MAX_ARRAY_LEN;
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -85,6 +85,20 @@ impl Element {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn fixed_items(self, outer: usize) -> Result<usize, &'static str> {
+        // check_extent validated the product when the array was decoded.
+        self.dimensions
+            .into_iter()
+            .flatten()
+            .try_fold(outer, |count, length| {
+                if length == 0 {
+                    Err("dynamic row in record")
+                } else {
+                    Ok(count * length as usize)
+                }
+            })
     }
 
     pub(super) fn from_ir(mut ty: &Type) -> Result<Self, &'static str> {

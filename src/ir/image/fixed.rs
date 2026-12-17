@@ -7,6 +7,7 @@ use crate::ir::AssignmentProjection;
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum ValueType {
     Scalar(Scalar),
+    Record { record: usize },
     Array(Fixed),
     Dynamic { dynamic: Element },
 }
@@ -51,6 +52,7 @@ impl From<Scalar> for ValueType {
 impl ValueType {
     pub(super) fn from_ir(ty: &Type) -> Result<Self, &'static str> {
         match ty {
+            Type::Named(id) => Ok(Self::Record { record: id.0 }),
             Type::DynamicArray { element } => Ok(Self::Dynamic {
                 dynamic: Element::from_ir(element)?,
             }),
@@ -65,6 +67,7 @@ impl ValueType {
     pub(super) fn ir(self) -> Type {
         match self {
             Self::Scalar(ty) => ty.ir(),
+            Self::Record { record } => Type::Named(crate::ir::TypeId(record)),
             Self::Dynamic { dynamic } => Type::DynamicArray {
                 element: Box::new(dynamic.ir()),
             },
@@ -82,6 +85,7 @@ impl ValueType {
     pub(super) fn ir_version(self) -> u16 {
         match self {
             Self::Scalar(t) => t.ir_version(),
+            Self::Record { .. } => 6,
             Self::Array(_) => 12,
             Self::Dynamic { .. } => 16,
         }
