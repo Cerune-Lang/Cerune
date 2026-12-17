@@ -48,9 +48,6 @@ pub(super) struct Initializer {
 pub(super) fn encode(program: &Program) -> Result<Vec<Record>, &'static str> {
     let mut records = Vec::new();
     for def in &program.type_definitions {
-        if def.generic_origin.is_some() {
-            return Err("expected a non-generic type");
-        }
         let mut fields = Vec::new();
         for f in &def.fields {
             fields.push(Field {

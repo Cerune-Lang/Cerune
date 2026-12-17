@@ -7,6 +7,7 @@ mod fixed;
 use element::Element;
 use fixed::{Fixed, ValueType};
 mod functions;
+mod generics;
 mod machine;
 mod operators;
 mod owners;
@@ -83,8 +84,10 @@ const IR_DEFAULTS: u16 = 23;
 const VM_DEFAULTS: u16 = 18;
 const IR_WIDE: u16 = 24;
 const VM_WIDE: u16 = 19;
-const MAX_IR_FORMAT: u16 = IR_WIDE;
-const MAX_VM_FORMAT: u16 = VM_WIDE;
+const IR_GENERICS: u16 = 25;
+const VM_GENERICS: u16 = 20;
+const MAX_IR_FORMAT: u16 = IR_GENERICS;
+const MAX_VM_FORMAT: u16 = VM_GENERICS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -99,6 +102,8 @@ struct Image {
     imports: Vec<sources::ImportedFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     records: Vec<records::Record>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    generic_origins: Vec<generics::Origin>,
     // Declaration expressions in field order, including unused defaults.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     defaults: Vec<Node<Value>>,
@@ -866,8 +871,14 @@ fn encode(
         return Err("expected an entry source without constant definitions");
     }
     let records = records::encode(program)?;
+    let generic_origins = generics::encode(program)?;
     Ok(Image {
-        format_version: ir_version(program, &records, !inputs.imports.is_empty()),
+        format_version: if generic_origins.is_empty() {
+            ir_version(program, &records, !inputs.imports.is_empty())
+        } else {
+            IR_GENERICS
+        },
+        generic_origins,
         semantics_version: 1,
         source_id: source.id().index(),
         source_name: source.name().into(),
@@ -1562,6 +1573,7 @@ impl Decoder<'_> {
 #[derive(Debug)]
 pub struct Loaded<T> {
     program: Arc<T>,
+    vm_origins: HashMap<String, crate::ast::GenericOrigin>,
     sources: SourceMap,
     call_depth_limit: NonZeroU32,
 }
@@ -1661,6 +1673,7 @@ pub fn load_ir(reader: impl Read) -> Result<Loaded<Program>, &'static str> {
     let (program, sources, call_depth_limit) = load(reader)?;
     Ok(Loaded {
         program: program.into(),
+        vm_origins: HashMap::new(),
         sources,
         call_depth_limit,
     })
@@ -1757,7 +1770,8 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     if record_format && image.format_version != records::formats(&image.records, display).0 {
         return Err("record declarations or display do not match the IR format");
     }
-    records::validate(&image.records, record_format)?;
+    let generic_records = image.format_version == IR_GENERICS && !image.records.is_empty();
+    records::validate(&image.records, record_format || generic_records)?;
     let mut type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder {
         records: &image.records,
@@ -1797,7 +1811,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     if decoder.imported_temps.values().any(|(_, used)| !used) {
         return Err("unused temporary from imported default");
     }
-    let program = Program {
+    let mut program = Program {
         string_heap_limit: image.string_heap_limit,
         array_heap_limit: image.array_heap_limit,
         constant_definitions: vec![],
@@ -1805,6 +1819,22 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         function_definitions,
         statements,
     };
+    let mut origins = generics::restore(
+        image.generic_origins,
+        image.format_version == IR_GENERICS,
+        &sources,
+        &program.type_definitions,
+        program
+            .function_definitions
+            .iter()
+            .map(|f| (f.name.as_str(), f.span, f.lowering.is_some())),
+    )?;
+    for def in &mut program.type_definitions {
+        def.generic_origin = origins.remove(&def.name);
+    }
+    for f in &mut program.function_definitions {
+        f.generic_origin = origins.remove(&f.name);
+    }
     functions::check_helpers(&program, image.format_version)?;
     display::verify(&program, image.format_version, &image.records)?;
     let (required, nested) = operation_version(&program);
@@ -1812,7 +1842,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         > byte_limit(
             required >= 16,
             has_display(&program),
-            nested || record_format || image.format_version == IR_WIDE,
+            nested || record_format || image.format_version >= IR_WIDE,
         )
     {
         return Err("image too large");

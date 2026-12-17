@@ -22,7 +22,7 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     {
         return Err("record declarations or display do not match the VM format");
     }
-    let wide_records = image.vm_format_version == VM_WIDE && !image.records.is_empty();
+    let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
     records::validate(&image.records, record_format || wide_records)?;
     let required = image.operation_version();
     if image.vm_format_version < VM_NESTED && image.has_nested() {
@@ -294,7 +294,7 @@ fn body(
     let procedure = function_id.map(|id| &functions[id]);
     let steps = &b.instructions;
     let limit = super::node_limit(image.vm_format_version);
-    let slot_limit = if image.vm_format_version == VM_WIDE {
+    let slot_limit = if image.vm_format_version >= VM_WIDE {
         MAX_BINDINGS
     } else {
         LEGACY_SLOTS
