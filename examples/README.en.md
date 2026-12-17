@@ -21,7 +21,7 @@ Normal examples are the `.ceru` files in this directory.
 | [dynamic_arrays](dynamic_arrays/README.en.md) | Dynamic array copies, ranges, nesting; IR/MIR/VM/C/LLVM/QBE/WAT/ASM/native-object execution |
 | [build_native](build_native/README.en.md) | Build an executable with an explicit target/Clang; arguments, array copies, and generation records |
 | [arguments](arguments/README.en.md) | Program arguments, empty values, UTF-8 bytes and seed selection; all existing routes |
-| [formatting](formatting/README.en.md) | Optional let, infer omission, formatting, prefix policies and execution comparisons |
+| [formatting](formatting/README.en.md) | Optional let, infer omission, [nested comments](formatting/comments.ceru) and execution before and after formatting |
 | [integer_parsing](integer_parsing/README.en.md) | Explicit i64 parsing, invalid syntax and range errors |
 | [files](files/README.en.md) | Save and read back text, write binary integer fields, copy an ELF object, and look up a relocation's symbol name |
 | [stdin](stdin/README.en.md) | Actual stdin lines/blank lines/EOF, prompt flush, UTF-8 byte counts; compared across routes |

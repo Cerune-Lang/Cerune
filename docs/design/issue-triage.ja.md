@@ -1,8 +1,8 @@
-# Issue 一覧と次の作業（2026-12-17）
+# Issue 一覧と次の作業（2026-12-18）
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-[v1.0.0 の優先順位と経路別の対応表](v1-readiness.ja.md)を基に、今回の更新後も継続する31件を下表に掲載します。先に着手する項目、実アプリで確かめる項目、研究を順に並べています。
+[v1.0.0 の優先順位と経路別の対応表](v1-readiness.ja.md)を基に、今回の更新後も継続する30件を下表に掲載します。先に着手する項目、実アプリで確かめる項目、研究を順に並べています。
 
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
@@ -17,13 +17,15 @@
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 公開済み | [項目 4 の実機確認](language-roadmap.ja.md)が残る。IME の候補選択、複数画面、Retina、WSLg の結果を記録する。 |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | OS とのコピーと貼付け | [現在の入力処理](gui.ja.md)では、Native は同じウィンドウ内でコピーできる。#255 は貼付けの要求と失敗時の選択範囲、#256 は表示先ごとの権限と取消を調べる。 |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
-| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#198](https://github.com/Cerune-Lang/Cerune/issues/198) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 提案。演算と構文 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数は検討中。通常の infer 省略と else if は実装済み。配列反復、条件式、コメント、波括弧は独立に構文・fmt・出自を検討する。 |
+| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 提案。演算と構文 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数は検討中。通常の infer 省略と else if は実装済み。配列反復、条件式、波括弧については、書き方、整形結果、診断が指す位置を検討する。 |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | 上流確認。QBE | [Windows の引数制約](qbe-windows.ja.md)を最小例で再検証する。上流版と対象コミットを記録して判断する。 |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | 研究。セルフホスト | Rust 版からの再生成と、PR ごとに照合する経路の選び方を試す。 |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | 設計。CPU と OS | RV64 は Sashimi の符号化が先。LiseOS の I/O は対象機器、許可と観測方法から決める。 |
 | [#93](https://github.com/Cerune-Lang/Cerune/issues/93) [#325](https://github.com/Cerune-Lang/Cerune/issues/325) | 研究。回路とリンク前の変換 | 回路には CPU の参照結果、Object の変換には元の命令と出自を用意し、個別に比較する。 |
 
 ## 今回完了した調査と実装
+
+- [#198](https://github.com/Cerune-Lang/Cerune/issues/198) で[入れ子のブロックコメント](../../examples/formatting/comments.ceru)に対応。整形後も本文が残り、閉じ忘れた場合は一番外側の `/*` を指します。[VS Code 拡張](https://github.com/Cerune-Lang/Cerune-vscode/pull/2)でも入れ子の範囲を正しく強調表示できます。
 
 - [#89](https://github.com/Cerune-Lang/Cerune/issues/89#issuecomment-7717075111) では[対話入力](line-input.ja.md)を確認しました。Linux で QBE、Windows で WAT を含め、入力を送る前に表示を受け取り、パイプを閉じると EOF になることを試しました。
 - [#118](https://github.com/Cerune-Lang/Cerune/issues/118) の手順では、[観測記録を保存する例](observation-bundle.ja.md)を Git の対象外の `target/` にそろえました。

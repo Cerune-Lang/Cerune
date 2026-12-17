@@ -81,7 +81,7 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: LetStyle) -> Result<St
     let mut writer = Writer::default();
     let mut end = 0;
     for (index, token) in tokens.iter().enumerate() {
-        writer.gap(&source[end..token.span.start()]);
+        writer.gap(&source[end..token.span.start()])?;
         end = token.span.end();
         if token.kind == K::Eof {
             break;
@@ -138,6 +138,7 @@ struct Writer {
     pending_break: bool,
     tight_after: bool,
     previous_angle: bool,
+    after_block_comment: bool,
 }
 impl Writer {
     fn at_start(&self) -> bool {
@@ -148,6 +149,7 @@ impl Writer {
             self.output.push('\n');
         }
         self.pending_break = false;
+        self.after_block_comment = false;
     }
     fn put(&mut self, text: &str, space: bool) {
         if self.at_start() {
@@ -157,22 +159,35 @@ impl Writer {
         }
         self.output.push_str(text);
     }
-    fn gap(&mut self, gap: &str) {
+    fn gap(&mut self, gap: &str) -> Result<(), Diagnostic> {
         let mut rest = gap;
-        while let Some(at) = rest.find("//") {
+        // The lexer has already checked that the gap contains only whitespace
+        // and comments. Consume one whole comment before looking for another.
+        while let Some(at) = rest.find('/') {
             let before = &rest[..at];
             if before.contains('\n') {
                 self.newline();
             }
             self.blank_line(before);
             let tail = &rest[at..];
-            let end = tail.find('\n').unwrap_or(tail.len());
-            let comment = tail[..end].strip_suffix('\r').unwrap_or(&tail[..end]);
-            self.put(comment, true);
+            if tail.starts_with("/*") {
+                let end = lexer::block_comment_end(tail.as_bytes(), 0)?;
+                self.put(&tail[..end], true);
+                self.after_block_comment = true;
+                rest = &tail[end..];
+            } else {
+                let end = tail.find('\n').unwrap_or(tail.len());
+                let comment = tail[..end].strip_suffix('\r').unwrap_or(&tail[..end]);
+                self.put(comment, true);
+                self.newline();
+                rest = &tail[end..];
+            }
+        }
+        if self.after_block_comment && rest.contains('\n') {
             self.newline();
-            rest = &tail[end..];
         }
         self.blank_line(rest);
+        Ok(())
     }
     fn blank_line(&mut self, whitespace: &str) {
         if whitespace.bytes().filter(|b| *b == b'\n').count() >= 2 && !self.output.is_empty() {
@@ -197,7 +212,13 @@ impl Writer {
         let space = self.previous.as_ref().is_some_and(|prev| {
             needs_space(prev, kind, self.tight_after, self.previous_angle, angle)
         });
-        self.put(text, space);
+        let after_comment = self.after_block_comment
+            && !matches!(
+                kind,
+                K::Comma | K::Semicolon | K::RightParen | K::RightBracket | K::Colon | K::Dot
+            );
+        self.put(text, space || after_comment);
+        self.after_block_comment = false;
         self.tight_after = (angle && *kind == K::Less)
             || matches!(kind, K::Bang | K::Tilde)
             || (*kind == K::Minus && self.previous.as_ref().is_none_or(|p| !ends_expression(p)));

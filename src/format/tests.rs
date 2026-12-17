@@ -65,6 +65,45 @@ fn else_if_keeps_its_layout_comments_and_optional_final_else() {
 }
 
 #[test]
+fn block_comments_survive_formatting_and_optional_prefixes() {
+    let comment = "/* 港\r\n   /* nested // */\r\n   end */";
+    let source = format!(
+        "{comment}\r\nlet/* binding */n:i64=12; // /* line\r\n\
+         if true{{print(n/ /* divisor */3);}}/* trailing */\n\
+         print(\"/* not a comment */\");/**/"
+    );
+    for style in STYLES {
+        let output = format(&source, style).unwrap();
+        assert_eq!(format(&output, style).unwrap(), output);
+        assert!(output.starts_with(&format!("{comment}\n")));
+        for part in [
+            "/* binding */",
+            "// /* line\n",
+            "n / /* divisor */ 3",
+            "/* trailing */",
+            "/**/",
+        ] {
+            assert_eq!(output.matches(part).count(), 1, "{output}");
+        }
+        assert_eq!(crate::run_ir(&output).unwrap(), "4\n/* not a comment */\n");
+    }
+}
+
+#[test]
+fn block_comment_spacing_does_not_merge_operators_or_tokens() {
+    let source = "print(8/**// /* gap */2); print(!/**/false);";
+    let output = format(source, LetStyle::Preserve).unwrap();
+    assert_eq!(
+        output,
+        "print(8 /**/ / /* gap */ 2);\nprint(! /**/ false);\n"
+    );
+    assert_eq!(crate::run_vm(&output).unwrap(), "4\ntrue\n");
+    assert!(format("pri/**/nt(1);", LetStyle::Preserve).is_err());
+    assert!(format("print(1); /*", LetStyle::Preserve).is_err());
+    assert_eq!(format("/**/", LetStyle::Preserve).unwrap(), "/**/\n");
+}
+
+#[test]
 fn exact_layout_and_comments_do_not_rewrite_literals() {
     let source = "// heading\r\nlet// prefix\r\nmut x:i64=001; // tail  \r\nif true{print(\"a\\0\\r\\n//日本語\");}\r\n";
     let expected = "// heading\nlet // prefix\nmut x: i64 = 001; // tail  \nif true {\n    print(\"a\\0\\r\\n//日本語\");\n}\n";

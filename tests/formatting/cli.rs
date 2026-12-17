@@ -65,6 +65,15 @@ fn formatter_errors_preserve_input_and_output_and_do_not_load_imports() {
         assert_eq!(fs::read_to_string(&input).unwrap(), "let missing=1;");
         assert_eq!(fs::read_to_string(&output).unwrap(), "keep");
     }
+    let unterminated = "print(1);\r\n/* outer /* 港 */";
+    fs::write(&input, unterminated).unwrap();
+    for args in [vec!["--write"], vec!["-o", output.to_str().unwrap()]] {
+        let out = w.cli("fmt", &input, &args);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("unterminated block comment"));
+        assert_eq!(fs::read_to_string(&input).unwrap(), unterminated);
+        assert_eq!(fs::read_to_string(&output).unwrap(), "keep");
+    }
     fs::write(&input, [255, 0]).unwrap();
     assert!(
         !w.cli("fmt", &input, &["-o", output.to_str().unwrap()])
@@ -89,7 +98,7 @@ fn formatter_errors_preserve_input_and_output_and_do_not_load_imports() {
 #[test]
 fn formatted_failures_refer_to_their_own_source_positions() {
     let w = Workspace::new();
-    let before = "// original\nlet x: =0; print(7);print(1/x);print(99);";
+    let before = "// original\nlet x: =0; /* 港\r\n/* nested */ */ print(7);print(1/x);print(99);";
     let after = format(before, LetStyle::Hide).unwrap();
     let explicit = before.replace(": =", ": infer =");
     let mut spans = vec![];

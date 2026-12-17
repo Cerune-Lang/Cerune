@@ -36,6 +36,13 @@ false
 
 ## inferを省略する
 
+[comments.ceru](comments.ceru) はカードを配る例です。入れ子の説明と割り算の途中の注記を残したまま整形します。実行すると `4` と、文字列に書いた `/* text */` が表示されます。
+
+```sh
+cargo run --quiet -- fmt examples/formatting/comments.ceru
+cargo run --quiet -- run examples/formatting/comments.ceru
+```
+
 [infer.ceru](infer.ceru)は、`value: = expression;`で型推論を使う例です。通常の束縛とfor初期化、u8配列のコピー、u64・小数・文字列・短絡を確認します。
 
 ```sh

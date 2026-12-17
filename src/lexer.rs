@@ -97,6 +97,33 @@ pub fn lex_source(source: &crate::source::SourceFile) -> Result<Vec<Token>, Diag
         })
 }
 
+// Both the lexer and formatter start at the opening slash. Each level
+// consumes two input bytes, so a counter suffices even for very deep input.
+pub(crate) fn block_comment_end(bytes: &[u8], start: usize) -> Result<usize, Diagnostic> {
+    let mut depth = 1usize;
+    let mut i = start + 2;
+    while i + 1 < bytes.len() {
+        match (bytes[i], bytes[i + 1]) {
+            (b'/', b'*') => {
+                depth += 1;
+                i += 2;
+            }
+            (b'*', b'/') => {
+                depth -= 1;
+                i += 2;
+                if depth == 0 {
+                    return Ok(i);
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    Err(Diagnostic::new(
+        "unterminated block comment",
+        Span::new(start, start + 2),
+    ))
+}
+
 pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
@@ -119,6 +146,11 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 i += 1;
             }
 
+            continue;
+        }
+
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i = block_comment_end(bytes, i)?;
             continue;
         }
 
@@ -651,6 +683,60 @@ mod tests {
                 .iter()
                 .any(|token| token.kind == TokenKind::Float("1.5e-3".into()))
         );
+    }
+
+    #[test]
+    fn block_comments_keep_adjacent_tokens_and_utf8_byte_offsets() {
+        let text = "// /* ignored\r\nalpha/**/beta / /* 星\r\n/* // */\n\" */ 2*3";
+        let tokens = lex(text).unwrap();
+        let expected = [
+            (TokenKind::Identifier("alpha".into()), "alpha"),
+            (TokenKind::Identifier("beta".into()), "beta"),
+            (TokenKind::Slash, "/"),
+            (TokenKind::Integer("2".into()), "2"),
+            (TokenKind::Star, "*"),
+            (TokenKind::Integer("3".into()), "3"),
+        ];
+        assert_eq!(tokens.len(), expected.len() + 1);
+        for (token, (kind, spelling)) in tokens.iter().zip(expected) {
+            assert_eq!(token.kind, kind);
+            assert_eq!(&text[token.span.start()..token.span.end()], spelling);
+        }
+        assert_eq!(tokens[3].span.start(), text.find('2').unwrap());
+        assert_eq!(tokens.last().unwrap().span, Span::empty(text.len()));
+    }
+
+    #[test]
+    fn block_comment_markers_inside_strings_and_line_comments_are_literal() {
+        let text = "/* first *//**/\"/* // */\"// /*\n\"*/\"";
+        let tokens = lex(text).unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::String("/* // */".into()));
+        assert_eq!(tokens[1].kind, TokenKind::String("*/".into()));
+        assert_eq!(tokens[2].kind, TokenKind::Eof);
+    }
+
+    #[test]
+    fn unterminated_block_comments_point_to_the_outer_opener_in_the_right_file() {
+        let mut files = crate::source::SourceMap::new();
+        files.add("main.ceru", "");
+        for tail in ["/*", "/*/", "/* 内側 /*", "/* 内側 /* */", "/*\r\n//"] {
+            let prefix = "print(\"港\");\r\n";
+            let id = files.add("notes.ceru", format!("{prefix}{tail}"));
+            let error = super::lex_source(files.get(id).unwrap()).unwrap_err();
+            assert_eq!(error.message(), "unterminated block comment");
+            assert_eq!(
+                error.primary_span(),
+                Some(Span::in_source(id, prefix.len(), prefix.len() + 2))
+            );
+        }
+    }
+
+    #[test]
+    fn deep_block_comments_use_no_recursive_descent() {
+        let text = format!("{}{}print(1);", "/*".repeat(100_000), "*/".repeat(100_000));
+        let tokens = lex(&text).unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Print);
+        assert_eq!(tokens[0].span.start(), 400_000);
     }
 
     #[test]

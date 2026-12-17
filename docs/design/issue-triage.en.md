@@ -1,8 +1,8 @@
-# Issue inventory and next steps, 2026-12-17
+# Issue inventory and next steps, 2026-12-18
 
 [日本語](issue-triage.ja.md) · [Roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-The table lists 31 issues to follow after this update. See [priorities and route coverage for v1.0.0](v1-readiness.en.md). The first rows cover immediate work, followed by application checks and research.
+The table lists 30 issues to follow after this update. See [priorities and route coverage for v1.0.0](v1-readiness.en.md). The first rows cover immediate work, followed by application checks and research.
 
 | Issue | Status | Suggested update |
 | --- | --- | --- |
@@ -17,13 +17,15 @@ The table lists 31 issues to follow after this update. See [priorities and route
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 released | [Item 4 on physical devices](language-roadmap.en.md) remains open. Record IME candidate selection, multiple displays, Retina and WSLg. |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | System clipboard | [Native editing](gui.en.md) supports copying within one window. Track the paste request and selection after failure in #255, permissions and cancellation by host in #256. |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | Partial. Web and Native | Start with WAT i32/f64 exports. Test additional types, CLI support and Tarot reproductions independently. |
-| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#198](https://github.com/Cerune-Lang/Cerune/issues/198) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | Proposals. Arithmetic and syntax | [Wrapping addition, subtraction and multiplication](../../examples/wrapping.ceru) work. Saturation and carry reporting remain proposals. Ordinary infer omission and else if work. Review iteration, conditional expressions, comments and braces separately for parsing, formatting and origins. |
+| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | Proposals. Arithmetic and syntax | [Wrapping addition, subtraction and multiplication](../../examples/wrapping.ceru) work. Saturation and carry reporting remain proposals. Ordinary infer omission and else if work. Review the syntax, formatting and diagnostic locations for iteration, conditional expressions and braces. |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | Upstream check. QBE | Retest [Windows arguments](qbe-windows.en.md) with a minimal example. Record the upstream release and commit. |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | Research. Self-hosting | Try rebuilding from Rust and selecting a small set of comparisons per PR. |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | Design. CPU and OS | RV64 depends on Sashimi encoding. Start LiseOS I/O with device, permissions and observation requirements. |
 | [#93](https://github.com/Cerune-Lang/Cerune/issues/93) [#325](https://github.com/Cerune-Lang/Cerune/issues/325) | Research. Circuits and pre-link transforms | Compare circuits with CPU results. Check object transformations against original instructions and origins. |
 
 ## Completed in this review
+
+- [#198](https://github.com/Cerune-Lang/Cerune/issues/198) adds [nested block comments](../../examples/formatting/comments.ceru). Formatting preserves the comment text. An unclosed comment points to its outermost opener. The [VS Code extension](https://github.com/Cerune-Lang/Cerune-vscode/pull/2) highlights nested comments.
 
 - [#89](https://github.com/Cerune-Lang/Cerune/issues/89#issuecomment-7717075111) checked [interactive input](line-input.en.md) including QBE on Linux and WAT on Windows. The prompt arrives before input, and closing the pipe signals EOF.
 - [#118](https://github.com/Cerune-Lang/Cerune/issues/118) moves the [observation examples](observation-bundle.en.md) under the Git-ignored `target/` directory.
