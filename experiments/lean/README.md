@@ -28,6 +28,7 @@
 | [for_control.ceru](for_control.ceru)・[ForProperties.lean](ForProperties.lean) | 初期化、continueの更新、breakでの更新省略 |
 | [for_update_failure.ceru](for_update_failure.ceru)・[ForFailureProperties.lean](ForFailureProperties.lean) | 更新と本文のoverflowを区別する異常停止例 |
 | [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
+| [ImageFields.lean](ImageFields.lean) | 固定長配列を含むレコードの要素数と上限の判定 |
 | [CheckedI64.lean](CheckedI64.lean) | `i64` の四則演算と符号反転で、計算結果と停止条件を証明する |
 | [main.rs](main.rs)・[lean-toolchain](lean-toolchain) | 開発ツールと固定Lean版 |
 
@@ -60,6 +61,21 @@
 | `read_join` | 両方の経路で値が入っていた変数 |
 
 証明の対象は 4 語のモデルです。Rust のテストでは 65,536 通りの変数の組を使い、記録位置、書込み、読出し、合流を検査します。[Lean のテスト](../../tests/lean_verification.rs)では、片方の経路だけで書き込んだ変数を合流後に認めるなど、4 通りの誤りを入れると証明が失敗することも確かめます。
+
+## レコード一つを何要素と数えるか
+
+点には二つの座標があります。64点とラベル一つを持つレコードなら、次のように数えます。
+
+| フィールド | 個数 | 1個あたりの要素数 | ここまでの合計 |
+| --- | ---: | ---: | ---: |
+| 点 | 64 | 2 | 128 |
+| ラベル | 1 | 1 | 129 |
+
+[読込み処理](../../src/ir/image/records.rs)はフィールドごとに個数と要素数を掛け、合計が4,096を超えた時点で止まります。空のレコードも1要素と数えます。
+
+[ImageFields](ImageFields.lean) の証明は、各フィールドの型と大きさが決まった後の計算を扱います。`count_expanded` は、点を一つずつ並べて数えた場合と、掛け算でまとめて数えた場合に、合計と上限超過の判定が一致することを示します。`step_fits` は、足す前の合計、個数、1個あたりの要素数がそれぞれ4,096以下なら、判定直前の計算結果が符号なし32ビットに収まることを示します。
+
+[Lean の試験](../../tests/lean_verification.rs)では、掛け算を省く、4,096ちょうどで止める、空のレコードを0要素と数える、という変更を一つずつ加え、どれも証明が通らなくなることを確かめます。[Rust の試験](../../src/ir/image/tests/static_data.rs)では保存した IR と VM を使い、配列の大きさや型の参照先を調べます。
 
 ## 証明で `u8` の値を書く
 

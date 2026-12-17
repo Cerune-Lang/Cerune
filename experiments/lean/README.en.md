@@ -28,6 +28,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [for_control.ceru](for_control.ceru) · [ForProperties.lean](ForProperties.lean) | Initialization, continue through update, break skipping update |
 | [for_update_failure.ceru](for_update_failure.ceru) · [ForFailureProperties.lean](ForFailureProperties.lean) | Expected failure distinguishing update and body overflow |
 | [ImageSlots.lean](ImageSlots.lean) | Which variables a saved VM program can read after a branch |
+| [ImageFields.lean](ImageFields.lean) | Count the items in a record that contains fixed arrays |
 | [CheckedI64.lean](CheckedI64.lean) | Prove results and stop conditions for signed `i64` arithmetic |
 | [main.rs](main.rs) · [lean-toolchain](lean-toolchain) | Development tool and pinned checker |
 
@@ -60,6 +61,21 @@ The [VM image verifier](../../src/ir/image/machine/verify.rs) tracks slots 0–2
 | `read_join` | Slots initialized on both paths |
 
 The proof covers the four-word model. A Rust test checks the bit positions, writes, reads, and joins in the implementation across all 65,536 slot pairs. The [Lean test](../../tests/lean_verification.rs) also checks that four mutations break the proof, including accepting a write from just one path.
+
+## How many items does a record occupy?
+
+Suppose a point has two coordinates and a record stores 64 points and one label.
+
+| Field | Copies | Items per copy | Running total |
+| --- | ---: | ---: | ---: |
+| Points | 64 | 2 | 128 |
+| Label | 1 | 1 | 129 |
+
+[The reader](../../src/ir/image/records.rs) multiplies the two counts for each field and adds the product to the total. It stops above 4,096 items. An empty record counts as one item.
+
+[ImageFields](ImageFields.lean) models this step after the reader has resolved the field types. `count_expanded` proves that the result, including rejection, agrees with listing each copy and summing its size. `step_fits` shows that the addition before the check fits in 32 unsigned bits when each operand is at most 4,096.
+
+[The Lean tests](../../tests/lean_verification.rs) change the formula, reject exactly 4,096 or count an empty record as zero. All three changes break the proof. [The Rust tests](../../src/ir/image/tests/static_data.rs) exercise the IR and VM readers with saved arrays and invalid type references.
 
 ## Writing a `u8` value in a proof
 
