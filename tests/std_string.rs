@@ -5,6 +5,50 @@ use cerune_lang::{
     bytecode, codegen, ir, ir_executor, mir, mir_executor, modules, ssa_executor, vm,
 };
 
+#[path = "support/utf8_cases.rs"]
+mod utf8_cases;
+
+#[test]
+fn nested_utf8_slices_keep_relative_offsets_and_own_their_text() {
+    for (source, expected) in [utf8_cases::FIXED, utf8_cases::DYNAMIC] {
+        let program = compile_hir(source);
+        for (route, output) in run_four_executors(&program).into_iter().enumerate() {
+            assert_eq!(output.unwrap(), expected, "route {route}");
+        }
+    }
+}
+
+#[test]
+fn validating_either_parameter_form_needs_one_source_call() {
+    let p = compile_hir(
+        r#"
+import "std:string" as s;
+data: [u8] = array_copy([255u8, 65u8, 226u8, 130u8, 172u8]);
+print(s::validate_utf8_offset(data));
+print(s::validate_utf8_slice(borrow data[1..5]));
+print(s::validate_utf8_slice(borrow data[1..4]));
+"#,
+    );
+    let m = mir::lower(&p).unwrap();
+    let ssa = mir::ssa::construct(&m).unwrap();
+    let bc = bytecode::lower(&p).unwrap();
+    let limit = std::num::NonZeroU32::MIN;
+    let expected = "0\n-1\n1\n";
+    assert_eq!(
+        ir_executor::run_with_call_limit(&p, limit).unwrap(),
+        expected
+    );
+    assert_eq!(
+        mir_executor::run_with_call_limit(&m, limit).unwrap(),
+        expected
+    );
+    assert_eq!(
+        ssa_executor::run_with_call_limit(&ssa, limit).unwrap(),
+        expected
+    );
+    assert_eq!(vm::run_with_call_limit(&bc, limit).unwrap(), expected);
+}
+
 fn compile_hir(source: &str) -> ir::Program {
     modules::from_source(source)
         .unwrap_or_else(|d| panic!("compile failed: {d:?}"))

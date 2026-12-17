@@ -969,8 +969,10 @@ impl LoweringContext<'_> {
                 instructions.push(Instruction::StringConcat.at(expr));
                 Value::Scalar(Type::String)
             }
-            cerune_ir::ExprKind::StringFromUtf8Bytes { bytes } => {
+            cerune_ir::ExprKind::StringFromUtf8Bytes { bytes, start, end } => {
                 self.lower_expr(bytes, instructions);
+                self.lower_expr(start, instructions);
+                self.lower_expr(end, instructions);
                 instructions.push(Instruction::StringFromUtf8Bytes.at(expr));
                 Value::Scalar(Type::String)
             }

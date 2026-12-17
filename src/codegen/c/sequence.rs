@@ -171,6 +171,9 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
             expression(right, temporaries, counted);
             return;
         }
+        ExprKind::StringFromUtf8Bytes { bytes, start, end } => {
+            vec![bytes, start, end]
+        }
         ExprKind::ArrayAllocate { length: value, .. }
         | ExprKind::ArrayReleaseOwner { value }
         | ExprKind::ArrayCapacity { value }
@@ -180,7 +183,6 @@ fn expression(expr: &mut Expr, temporaries: &mut Vec<Type>, counted: &[bool]) {
         | ExprKind::ProcessRun { request: value }
         | ExprKind::ReadLine { max_bytes: value }
         | ExprKind::StringByteLength { value }
-        | ExprKind::StringFromUtf8Bytes { bytes: value }
         | ExprKind::ConvertNumeric { value, .. }
         | ExprKind::CheckIntegerRange { value, .. }
         | ExprKind::Unary { value, .. }

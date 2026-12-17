@@ -743,11 +743,16 @@ fn operation<'a, R: Copy>(
             frame.get(*v)?.string()?.len() as i128,
             IntegerType::I64,
         )),
-        O::StringFromUtf8Bytes(v) => {
-            let arr = frame.get(*v)?;
-            let raw = files::extract_bytes(&arr)
-                .ok_or_else(|| Fault::invalid("string_from_utf8_bytes expects [u8]"))?;
-            Value::String(executor.state().strings.allocate_utf8_bytes(raw)?)
+        O::StringFromUtf8Bytes { bytes, start, end } => {
+            let arr = frame.get(*bytes)?;
+            let start = frame.get(*start)?.integer(IntegerType::I64)? as i64;
+            let end = frame.get(*end)?.integer(IntegerType::I64)? as i64;
+            let result = executor
+                .state()
+                .strings
+                .decode_utf8(&arr, start, end)
+                .ok_or_else(|| Fault::invalid("invalid UTF-8 byte range"))?;
+            Value::String(result?)
         }
         O::StringConcat { left, right } => Value::String(
             executor

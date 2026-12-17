@@ -273,7 +273,11 @@ pub enum Operation<R = LocalId> {
         index: R,
     },
     StringByteLength(R),
-    StringFromUtf8Bytes(R),
+    StringFromUtf8Bytes {
+        bytes: R,
+        start: R,
+        end: R,
+    },
     StringConcat {
         left: R,
         right: R,

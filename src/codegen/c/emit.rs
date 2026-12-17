@@ -175,11 +175,11 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
         {
             output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
             output.push_str(
-                "static cerune_string cerune_string_from_utf8_bytes(cerune_dynamic_array arr, const char *origin) {\n\
-                 \x20   int64_t length = cerune_array_length(arr);\n\
+                "static cerune_string cerune_string_from_utf8_bytes(cerune_dynamic_array arr, int64_t start, int64_t end, const char *origin) {\n\
+                 \x20   int64_t length = end - start;\n\
                  \x20   cerune_string out = cerune_string_from_raw_bytes(NULL, length, origin);\n\
                  \x20   const int64_t *slots = arr.owner ? arr.owner->data : NULL;\n\
-                 \x20   for (int64_t i = 0; i < length; ++i) ((unsigned char *)out.data)[i] = (unsigned char)slots[i];\n\
+                 \x20   for (int64_t i = 0; i < length; ++i) ((unsigned char *)out.data)[i] = (unsigned char)slots[start + i];\n\
                  \x20   return out;\n\
                  }\n",
             );
@@ -1076,9 +1076,13 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
             super::failure::argument(expr.origin, output);
             output.push(')');
         }
-        ExprKind::StringFromUtf8Bytes { bytes } => {
+        ExprKind::StringFromUtf8Bytes { bytes, start, end } => {
             output.push_str("cerune_string_from_utf8_bytes(");
             emit_expr(bytes, module, output);
+            output.push_str(", ");
+            emit_expr(start, module, output);
+            output.push_str(", ");
+            emit_expr(end, module, output);
             super::failure::argument(expr.origin, output);
             output.push(')');
         }
@@ -1440,9 +1444,11 @@ impl RuntimeSupport {
                 self.include_expr(value);
                 self.include_expr(index);
             }
-            ExprKind::StringFromUtf8Bytes { bytes } => {
+            ExprKind::StringFromUtf8Bytes { bytes, start, end } => {
                 self.string_from_utf8 = true;
                 self.include_expr(bytes);
+                self.include_expr(start);
+                self.include_expr(end);
             }
             ExprKind::DatabaseRun { request } => {
                 let (Type::Named(a), Type::Named(b)) = (&request.ty, &expr.ty) else {

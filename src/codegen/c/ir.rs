@@ -259,6 +259,8 @@ pub enum ExprKind {
     },
     StringFromUtf8Bytes {
         bytes: Box<Expr>,
+        start: Box<Expr>,
+        end: Box<Expr>,
     },
     ArrayLength {
         value: Box<Expr>,

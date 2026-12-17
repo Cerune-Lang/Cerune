@@ -491,12 +491,21 @@ fn emit_instruction(
                 output.emit(Opcode::Call, [Operand::Symbol(symbol)]);
             };
         }
-        Instruction::StringFromUtf8Bytes { label } => {
-            if module.target.is_linux() {
-                output.emit(Opcode::Mov64, [r64(0), r64(7)]);
-            } else {
-                output.emit(Opcode::Mov64, [r64(0), r64(1)]);
-            }
+        Instruction::StringFromUtf8Bytes {
+            start_offset,
+            end_offset,
+            label,
+        } => {
+            let reg = |i| r64(integer_argument_register(i, module.target));
+            output.emit(Opcode::Mov64, [r64(0), reg(0)]);
+            output.emit(
+                Opcode::Mov64,
+                [address(5, None, *start_offset as i128), reg(1)],
+            );
+            output.emit(
+                Opcode::Mov64,
+                [address(5, None, *end_offset as i128), reg(2)],
+            );
             let symbol = output.symbol("cerune_string_from_utf8_bytes", Linkage::Local);
             output.emit(Opcode::Call, [Operand::Symbol(symbol)]);
             output.emit(Opcode::Test64, [r64(2), r64(2)]);

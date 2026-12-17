@@ -51,6 +51,9 @@ mod string_cases;
 #[allow(dead_code)]
 #[path = "support/u64_cases.rs"]
 mod u64_cases;
+#[cfg(windows)]
+#[path = "support/utf8_cases.rs"]
+mod utf8_cases;
 
 #[cfg(windows)]
 mod execution {
@@ -247,6 +250,9 @@ mod execution {
             h.compare(&format!("failure-{index}-{code}"), &program, None);
         }
         for (index, (source, limit, expected)) in [
+            (utf8_cases::FIXED.0, 11, Some(utf8_cases::FIXED.1)),
+            (utf8_cases::FIXED.0, 10, None),
+            (utf8_cases::DYNAMIC.0, 5, Some(utf8_cases::DYNAMIC.1)),
             (concat_cases::BORROWED_READS.0, 30, Some(concat_cases::BORROWED_READS.1)),
             (concat_cases::BORROWED_READS.0, 29, None),
             (concat_cases::PROJECTED_TEMPORARIES, 6, Some("true\n")),

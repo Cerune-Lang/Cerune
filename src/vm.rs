@@ -1509,8 +1509,10 @@ fn execute_until_event(
                 stack.push(Value::Integer(value.len() as i128, IntegerType::I64));
             }
             InstructionKind::StringFromUtf8Bytes => {
+                let end = at_instruction(pop_i64(stack), pc)?;
+                let start = at_instruction(pop_i64(stack), pc)?;
                 let arr = at_instruction(pop_value(stack), pc)?;
-                let raw = files::extract_bytes(&arr).ok_or_else(|| {
+                let result = heap.decode_utf8(&arr, start, end).ok_or_else(|| {
                     VmError::new(
                         VmErrorKind::TypeMismatch {
                             expected: Type::DynamicArray {
@@ -1521,10 +1523,7 @@ fn execute_until_event(
                         pc,
                     )
                 })?;
-                let text = at_instruction(
-                    heap.allocate_utf8_bytes(raw).map_err(string_heap::error),
-                    pc,
-                )?;
+                let text = at_instruction(result.map_err(string_heap::error), pc)?;
                 stack.push(Value::String(text));
             }
             InstructionKind::ConvertNumeric { from, to, mode } => {

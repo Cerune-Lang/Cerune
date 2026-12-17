@@ -73,6 +73,26 @@ impl Builder<'_> {
         )
     }
 
+    // std:string passes a named binding. Its checked window already holds absolute indices.
+    pub(super) fn byte_range(&self, bytes: &Expr, span: Span) -> (Expr, Expr) {
+        if let Some(window) = self.window_for(bytes) {
+            return (
+                self.endpoint(window, 0, span),
+                self.endpoint(window, 1, span),
+            );
+        }
+        let binding = self.slice_expr(bytes.ty.clone(), bytes.kind.clone(), bytes.span);
+        let start = self.slice_expr(integer_type(), ExprKind::Integer(0), span);
+        let end = self.slice_expr(
+            integer_type(),
+            ExprKind::ArrayLength {
+                value: Box::new(binding),
+            },
+            span,
+        );
+        (start, end)
+    }
+
     pub(super) fn window_length(&self, window: &Parameter, span: Span) -> Expr {
         self.offset(
             self.endpoint(window, 1, span),

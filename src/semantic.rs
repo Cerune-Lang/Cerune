@@ -2082,10 +2082,11 @@ fn check_call(
         let expected = Type::DynamicArray {
             element: Box::new(Type::Integer(IntegerType::U8)),
         };
-        if model.type_of_expr_expected(&arguments[0], bindings, Some(expected.clone()))? != expected
+        if !matches!(arguments[0].kind, ExprKind::Variable(_))
+            || model.read_array_type(&arguments[0], bindings)? != expected
         {
             return Err(Diagnostic::new(
-                "string_from_utf8_bytes expects [u8]",
+                "string_from_utf8_bytes expects a named [u8] binding",
                 arguments[0].span,
             ));
         }

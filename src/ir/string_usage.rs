@@ -149,6 +149,9 @@ fn string_expr(expr: &Expr) -> Option<Span> {
             unreachable!("match expressions are lowered before code generation")
         }
         ExprKind::Constant { value, .. } => string_expr(value),
+        ExprKind::StringFromUtf8Bytes { bytes, start, end } => string_expr(bytes)
+            .or_else(|| string_expr(start))
+            .or_else(|| string_expr(end)),
         ExprKind::ArrayCapacity { value }
         | ExprKind::ArrayLength { value }
         | ExprKind::DatabaseRun { request: value }
@@ -156,7 +159,6 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         | ExprKind::ArgumentGet { index: value }
         | ExprKind::ReadLine { max_bytes: value }
         | ExprKind::StringByteLength { value }
-        | ExprKind::StringFromUtf8Bytes { bytes: value }
         | ExprKind::ConvertNumeric { value, .. }
         | ExprKind::ConvertInteger { value, .. }
         | ExprKind::Unary { value, .. }

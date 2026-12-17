@@ -951,15 +951,15 @@ impl<'a> Builder<'a> {
             },
             ast::ExprKind::Call {
                 name, arguments, ..
-            } if name == "$string_from_utf8_bytes" => ExprKind::StringFromUtf8Bytes {
-                bytes: Box::new(self.build_expr(
-                    &arguments[0],
-                    Some(semantic::Type::DynamicArray {
-                        element: Box::new(semantic::Type::Integer(IntegerType::U8)),
-                    }),
-                    bindings,
-                )?),
-            },
+            } if name == "$string_from_utf8_bytes" => {
+                let bytes = self.build_expr(&arguments[0], None, bindings)?;
+                let (start, end) = self.byte_range(&bytes, expr.span);
+                ExprKind::StringFromUtf8Bytes {
+                    bytes: Box::new(bytes),
+                    start: Box::new(start),
+                    end: Box::new(end),
+                }
+            }
             ast::ExprKind::Convert {
                 value,
                 syntax,

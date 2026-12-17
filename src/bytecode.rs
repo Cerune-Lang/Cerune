@@ -1112,8 +1112,10 @@ impl Compiler {
                 self.emit_expr(value);
                 self.emit_source(InstructionKind::StringByteLength, expr.id, expr.span);
             }
-            ExprKind::StringFromUtf8Bytes { bytes } => {
+            ExprKind::StringFromUtf8Bytes { bytes, start, end } => {
                 self.emit_expr(bytes);
+                self.emit_expr(start);
+                self.emit_expr(end);
                 self.emit_source(InstructionKind::StringFromUtf8Bytes, expr.id, expr.span);
             }
             ExprKind::ConvertNumeric {
@@ -1671,7 +1673,7 @@ fn format_instruction(
             writeln!(output, "byte_len.string").unwrap();
         }
         InstructionKind::StringFromUtf8Bytes => {
-            writeln!(output, "from_utf8_bytes.string").unwrap();
+            writeln!(output, "from_utf8_bytes.string range").unwrap();
         }
         InstructionKind::PushString(value) => {
             writeln!(output, "push.string {value:?}").unwrap();

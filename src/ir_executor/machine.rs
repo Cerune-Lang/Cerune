@@ -699,6 +699,11 @@ fn statement_operand(s: &Statement, index: usize) -> Option<&Expr> {
 fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
     match &e.kind {
         E::ArrayAllocate { length, .. } => (index == 0).then_some(length),
+        E::StringFromUtf8Bytes { bytes, start, end } => {
+            [bytes.as_ref(), start.as_ref(), end.as_ref()]
+                .get(index)
+                .copied()
+        }
         E::DatabaseRun { request: value }
         | E::ProcessRun { request: value }
         | E::ArgumentGet { index: value }
@@ -708,7 +713,6 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::ArrayCapacity { value }
         | E::ArrayLength { value }
         | E::StringByteLength { value }
-        | E::StringFromUtf8Bytes { bytes: value }
         | E::ConvertNumeric { value, .. }
         | E::ConvertInteger { value, .. }
         | E::FieldAccess { base: value, .. }
