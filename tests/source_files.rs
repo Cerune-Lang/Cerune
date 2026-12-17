@@ -615,8 +615,13 @@ fn module_observation_keeps_dependency_sources_for_both_encoders() {
     };
     for encoder in ["external", "cerune"] {
         let directory = w.0.join(encoder);
-        w.success(
+        // Each tool has its own 30 s deadline in observe-native.cjs. The
+        // outer limit covers the entire sequence, from version checks
+        // through linking, execution and the final source comparison.
+        let label = format!("module-observer/{encoder}");
+        let output = process::bounded_output(
             Command::new(&node)
+                .env("CERUNE_TEST_TRACE", "1")
                 .arg(root.join("scripts/observe-native.cjs"))
                 .arg("--source")
                 .arg(root.join("examples/modules/failure.ceru"))
@@ -628,7 +633,17 @@ fn module_observation_keeps_dependency_sources_for_both_encoders() {
                 .arg("--output-dir")
                 .arg(&directory)
                 .args(["--encoder", encoder, "--run", "--expect-trap"]),
-            "module-observer",
+            &w.0,
+            &label,
+            Duration::from_secs(90),
+        )
+        .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{label}: {log}");
+        assert!(log.contains("[observe-native] start link\n"), "{log}");
+        assert!(
+            log.contains("[observe-native] end verify-sources "),
+            "{log}"
         );
         let sources = fs::read_to_string(directory.join("sources.json")).unwrap();
         assert!(sources.contains("values.ceru"));

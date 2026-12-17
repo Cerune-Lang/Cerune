@@ -49,8 +49,17 @@ function observe(options) {
   const report = { schema: 'cerune-native-observation-v1', target, encoder: options['--encoder'] || 'external', sourceSha256: hash(sourceBytes), tools: {}, steps: [], artifacts: {}, status: 'building' };
   let created = false;
   const save = () => { if (created) fs.writeFileSync(path.join(directory, 'manifest.json'), JSON.stringify(report, null, 2) + '\n'); };
+  const trace = process.env.CERUNE_TEST_TRACE === '1';
   const run = (stage, tool, args, allowFailure = false) => {
+    // A stalled child can outlive the outer test deadline. Write the stage
+    // synchronously so the test can report it even if Node is terminated.
+    const start = trace && process.hrtime.bigint();
+    if (trace) fs.writeSync(2, `[observe-native] start ${stage}\n`);
     const result = spawnSync(tool, args, { cwd: created ? directory : undefined, timeout: 30000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+    if (trace) {
+      const elapsed = (process.hrtime.bigint() - start) / 1000000n;
+      fs.writeSync(2, `[observe-native] end ${stage} ${elapsed}ms\n`);
+    }
     report.steps.push({ stage, tool, args, exitCode: result.status, signal: result.signal, status: result.error ? 'tool-error' : result.status === 0 ? 'passed' : 'failed' });
     if (created && (result.error || result.status !== 0)) {
       write(stage + '.stdout', result.stdout || Buffer.alloc(0));

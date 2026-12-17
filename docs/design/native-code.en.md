@@ -46,6 +46,8 @@ node scripts/observe-native.cjs --source examples/native_values.ceru --target x8
 
 WSL users setting `CARGO_TARGET_DIR=target/unix` should select `--cerune target/unix/debug/cerune`. The output directory must be new and its parent must exist. Existing artifacts are never overwritten. Omit `--run` to generate and inspect without execution. Execution requires a matching host and explicit target. The script checks the assembler's object format too.
 
+To investigate a slow run, set `CERUNE_TEST_TRACE=1` before running the command above. Standard error shows each stage as it starts and the elapsed time when it ends. For example, `start link` without a matching `end link` means the script is waiting for the linker. Each command has a 30-second deadline. The [module observation test](../../tests/source_files.rs) allows 90 seconds per encoder for the complete sequence from version checks through final source verification.
+
 | Artifact | Contents |
 | --- | --- |
 | `source.ceru` / `program.ceir` | input, types, expressions, NodeIds |
