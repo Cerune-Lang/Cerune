@@ -1,4 +1,4 @@
-# Issue inventory and next steps, 2026-12-15
+# Issue inventory and next steps, 2026-12-17
 
 [日本語](issue-triage.ja.md) · [Roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
@@ -13,7 +13,7 @@ The table lists 31 issues to follow after this update. See [priorities and route
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Partial. Standard APIs and failures | See [examples of `?` and binding-else](error-handling.en.md) and [standard APIs](standard-library.en.md). Check when callers can continue and which updates persist. |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Partial. Projects, tests and CLI | [Locks, permissions, test matrices and distribution plans](project-core.en.md) are available. The [upgrade checks](v1-readiness.en.md) also verify that an old approval expires when the app requests a C function. |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | Continue. Effects and records | Compare [TLS and HTTPS](secure-clients.en.md) with local fixtures. Keep checking collection after cancellation and the exclusion of payloads from traces. |
-| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | Partial. Artifacts | The CLI and Rust load the same [IR and VM images](owned-routes.en.md). String literals and byte indexing work. Next, check retention, release and size limits for `concat` and arrays. |
+| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | Partial. Saving and replay | The CLI and Rust load the same [IR and VM images](owned-routes.en.md). In the [array copy example](../../experiments/images/sky.ceru), the copy retains `青空` after the original changes to `雲`. Next, track the origins of generic declarations and decide which sources to include in a distribution. |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 released | [Item 4 on physical devices](language-roadmap.en.md) remains open. Record IME candidate selection, multiple displays, Retina and WSLg. |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | System clipboard | [Native editing](gui.en.md) supports copying within one window. Track the paste request and selection after failure in #255, permissions and cancellation by host in #256. |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | Partial. Web and Native | Start with WAT i32/f64 exports. Test additional types, CLI support and Tarot reproductions independently. |

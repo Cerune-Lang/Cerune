@@ -858,6 +858,30 @@ fn body(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initialized_slots_match_the_four_word_model_for_every_pair() {
+        assert_eq!(MAX_BINDINGS, 256, "keep ImageSlots.lean in sync");
+        let empty = Initialized::default();
+        let full = Initialized::from_slots(0..MAX_BINDINGS);
+        for i in 0..MAX_BINDINGS {
+            assert!(!empty.contains(i));
+            assert!(full.contains(i));
+            let one = Initialized::from_slots([i, i]);
+            let mut expected = [0u64; 4];
+            expected[i / 64] = 1 << (i % 64);
+            assert_eq!(one.0, expected);
+            for j in 0..MAX_BINDINGS {
+                assert_eq!(one.contains(j), i == j, "wrote {i}, read {j}");
+                let other = Initialized::from_slots([j]);
+                let both = Initialized::from_slots([i, j]);
+                assert!(both.contains(i) && both.contains(j));
+                assert_eq!(one.intersection(other), if i == j { one } else { empty });
+                assert_eq!(both.intersection(other), other);
+            }
+        }
+    }
+
     #[test]
     fn only_agreeing_immutable_values_survive_a_join() {
         let mut queue = VecDeque::new();

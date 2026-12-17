@@ -27,7 +27,22 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [nested_loop_control.ceru](nested_loop_control.ceru) · [NestedControlProperties.lean](NestedControlProperties.lean) | Innermost-loop behavior |
 | [for_control.ceru](for_control.ceru) · [ForProperties.lean](ForProperties.lean) | Initialization, continue through update, break skipping update |
 | [for_update_failure.ceru](for_update_failure.ceru) · [ForFailureProperties.lean](ForFailureProperties.lean) | Expected failure distinguishing update and body overflow |
+| [ImageSlots.lean](ImageSlots.lean) | Which variables a saved VM program can read after a branch |
 | [main.rs](main.rs) · [lean-toolchain](lean-toolchain) | Development tool and pinned checker |
+
+## Reading variables after a branch
+
+Suppose the left path writes slots 63 and 64 and the right path writes slots 64 and 255. After the paths join, only slot 64 has a value on both paths.
+
+The [VM image verifier](../../src/ir/image/machine/verify.rs) tracks slots 0–255 in four 64-bit words. Lean proves three properties of this model.
+
+| Theorem | Slots available to read |
+| --- | --- |
+| `read_empty` | None in an empty state |
+| `read_insert` | Previously initialized slots and the slot just written |
+| `read_join` | Slots initialized on both paths |
+
+The proof covers the four-word model. A Rust test checks the bit positions, writes, reads, and joins in the implementation across all 65,536 slot pairs. The [Lean test](../../tests/lean_verification.rs) also checks that four mutations break the proof, including accepting a write from just one path.
 
 ## Writing a `u8` value in a proof
 
