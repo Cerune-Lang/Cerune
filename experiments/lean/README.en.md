@@ -28,21 +28,24 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [for_control.ceru](for_control.ceru) · [ForProperties.lean](ForProperties.lean) | Initialization, continue through update, break skipping update |
 | [for_update_failure.ceru](for_update_failure.ceru) · [ForFailureProperties.lean](ForFailureProperties.lean) | Expected failure distinguishing update and body overflow |
 | [ImageSlots.lean](ImageSlots.lean) | Which variables a saved VM program can read after a branch |
-| [CheckedI64.lean](CheckedI64.lean) | Prove the signed overflow tests for `i64` addition and subtraction |
+| [CheckedI64.lean](CheckedI64.lean) | Prove results and stop conditions for signed `i64` arithmetic |
 | [main.rs](main.rs) · [lean-toolchain](lean-toolchain) | Development tool and pinned checker |
 
 ## When an i64 result can be stored
 
-If `n` is 9223372036854775807, the result of `n = n + 1;` exceeds the signed 64-bit range. The x86-64 [lowering pass](../../src/codegen/x86_64/lower.rs) places `TrapIfOverflow` immediately after the arithmetic operation. The [emitter](../../src/codegen/x86_64/emit.rs) uses `jno` to continue when the overflow flag is clear.
+For example, `-17 / 4` gives −4 because division truncates toward zero. Dividing −2⁶³ by −1 exceeds the largest signed result by one. The x86-64 [lowering pass](../../src/codegen/x86_64/lower.rs) checks for failures before division and checks overflow immediately after addition, subtraction, multiplication and negation.
 
-| Calculation | Signs that indicate overflow |
-| --- | --- |
-| `x + y` | Both inputs have the same sign and the result has the opposite sign to `x`. |
-| `x - y` | The inputs have different signs and the result has the opposite sign to `x`. |
+For all 64-bit inputs, [the Lean model](CheckedI64.lean) proves that the tests and results below agree with computing over mathematical integers and checking the inclusive range −2⁶³ through 2⁶³−1.
 
-[The Lean model](CheckedI64.lean) reads the sign bits and returns `some` with the value on success or `none` on overflow. For every pair of 64-bit inputs, `add_correct` and `sub_correct` show that this result agrees with computing over mathematical integers and checking the inclusive range −2⁶³ through 2⁶³−1.
+| Expression | When execution stops | Theorem |
+| --- | --- | --- |
+| `x + y` | The inputs have the same sign and the result has the opposite sign to `x`. | `add_correct` |
+| `x - y` | The inputs have different signs and the result has the opposite sign to `x`. | `sub_correct` |
+| `x * y` | The product of the two sign-extended 128-bit operands falls outside the range. | `mul_correct` |
+| `-x` | The input is −2⁶³. | `neg_correct` |
+| `x / y` | A zero divisor causes division by zero. Dividing −2⁶³ by −1 causes division overflow. | `div_correct` |
 
-The proofs cover the arithmetic and the next decision. [Execution tests](../../tests/support/runtime_cases.rs) compare the stop location and preceding output for assignments one unit beyond each limit with both operations. [Proof tests](../../tests/lean_verification.rs) perturb each sign test, the branch direction and the handling of the minimum value, one at a time.
+The 128-bit product describes the overflow condition. The actual [machine code](../../src/codegen/x86_64/emit.rs) reads the overflow flag from `imul`. [Execution tests](../../tests/support/runtime_cases.rs) compare the stop location and preceding output across routes. [Proof tests](../../tests/lean_verification.rs) inject nine errors, one at a time, including zero-extending an operand, reporting the wrong reason for a zero divisor and rounding a quotient toward negative infinity.
 
 ## Reading variables after a branch
 

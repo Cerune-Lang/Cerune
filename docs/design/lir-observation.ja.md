@@ -57,7 +57,7 @@ targetはWindows/Linuxのx86-64 tripleを明示します。ホストOSから補�
 除算               TrapIfInvalidI64Division → SignExtendRax → DivideRaxByRcx
 ```
 
-加算の直後に別の計算を挟むと、検査が読むフラグが変わることがあります。除算ではゼロ除算と最小値を −1 で割る場合を先に検査します。[回帰試験](../../tests/lir_observation.rs)は検査の欠落、順序の誤り、出典のずれを調べます。[Lean の証明](../../experiments/lean/CheckedI64.lean)は加算と減算の符号判定とその結果を扱います。
+加算の直後に別の計算を挟むと、検査が読むフラグが変わることがあります。除算ではゼロ除算と最小値を −1 で割る場合を先に検査します。[回帰試験](../../tests/lir_observation.rs)は検査の欠落、順序の誤り、出典のずれを調べます。[Lean の証明](../../experiments/lean/CheckedI64.lean)は上表の 5 演算を扱います。任意の 64 ビット入力について値と停止条件を照合し、除算では 2 種類の停止理由も検査します。
 
 ## 浮動小数点の定数を探す
 

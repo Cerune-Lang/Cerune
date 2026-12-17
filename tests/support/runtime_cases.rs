@@ -171,6 +171,15 @@ pub const FAILURES: &[(&str, &str)] = &[
         "mut n: i64 = -9223372036854775808; n = n - 1; print(n);",
         "integer-overflow",
     ),
+    // 2倍すると上限を1、または下限を2だけ超える。
+    (
+        "mut n: i64 = 4611686018427387904; n = n * 2; print(n);",
+        "integer-overflow",
+    ),
+    (
+        "mut n: i64 = -4611686018427387905; n = n * 2; print(n);",
+        "integer-overflow",
+    ),
 ];
 
 // source、停止理由、停止前の出力、失敗する式を固定します。
