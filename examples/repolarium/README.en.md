@@ -2,7 +2,9 @@
 
 [日本語](README.md) · [Program](status.ceru) · [Issue #456](https://github.com/Cerune-Lang/Cerune/issues/456)
 
-[Repolarium](https://github.com/Cerune-Lang/Repolarium) now has its own repository. This regression example uses Cerune v0.8.0 to read `result.stdout` directly. With v0.7.0 use the [original application](https://github.com/Cerune-Lang/Repolarium/tree/b1a8396).
+Try [Repolarium](https://github.com/Cerune-Lang/Repolarium)’s Git reader with a development build of Cerune. `std:string::try_from_utf8_slice` reads the branch name between `# branch.head ` and the next NUL. The example reports `incomplete git status` for an empty name and `duplicate branch` for a second header.
+
+For older releases, see the [v0.8.0 example](https://github.com/Cerune-Lang/Cerune/tree/v0.8.0/examples/repolarium) or the [v0.7.0 application](https://github.com/Cerune-Lang/Repolarium/tree/b1a8396).
 
 ## Try it
 

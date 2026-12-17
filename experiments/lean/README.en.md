@@ -29,6 +29,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [for_update_failure.ceru](for_update_failure.ceru) · [ForFailureProperties.lean](ForFailureProperties.lean) | Expected failure distinguishing update and body overflow |
 | [ImageSlots.lean](ImageSlots.lean) | Which variables a saved VM program can read after a branch |
 | [ImageFields.lean](ImageFields.lean) | Count the items in a record that contains fixed arrays |
+| [SliceWindow.lean](SliceWindow.lean) | Indices, lengths and invalid requests when slicing a borrowed range |
 | [CheckedI64.lean](CheckedI64.lean) | Prove results and stop conditions for signed `i64` arithmetic |
 | [main.rs](main.rs) · [lean-toolchain](lean-toolchain) | Development tool and pinned checker |
 
@@ -76,6 +77,20 @@ Suppose a point has two coordinates and a record stores 64 points and one label.
 [ImageFields](ImageFields.lean) models this step after the reader has resolved the field types. `count_expanded` proves that the result, including rejection, agrees with listing each copy and summing its size. `step_fits` shows that the addition before the check fits in 32 unsigned bits when each operand is at most 4,096.
 
 [The Lean tests](../../tests/lean_verification.rs) change the formula, reject exactly 4,096 or count an empty record as zero. All three changes break the proof. [The Rust tests](../../src/ir/image/tests/static_data.rs) exercise the IR and VM readers with saved arrays and invalid type references.
+
+## Reading part of a borrowed range
+
+Suppose a function borrows five bytes at `[2..7]` in a nine-byte array. [The generated check](../../src/ir/builder/slices.rs) measures the request against those five bytes.
+
+| Requested range | Position in the array | Result |
+| --- | --- | --- |
+| `[1..4]` | `[3..6]` | Three bytes |
+| `[5..5]` | `[7..7]` | Empty range |
+| `[1..6]` | End past 7 | Out of bounds |
+
+In the [Lean model](SliceWindow.lean), `same_bytes` proves that selecting directly from the original array agrees with slicing a copy of the borrowed bytes, including which requests fail. If the end of the borrowed range fits in `i64`, `range_fits` proves that both computed indices fit and that the length stays the same.
+
+The proof covers index arithmetic. [Execution tests](../../tests/support/utf8_cases.rs) check UTF-8 decoding and the saved string after a change to the array. An empty range is valid UTF-8. The [Git example](../../examples/repolarium/README.en.md) treats an empty branch name as missing input.
 
 ## Writing a `u8` value in a proof
 
