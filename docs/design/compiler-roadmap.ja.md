@@ -121,6 +121,7 @@ v0.11.0  Cerune の数値計算 → GPU 向け命令を生成して並列実行 
 ## 並行できる研究
 
 - **[Lean と K による検証](lean-k-verification.ja.md)** — `choose` の短絡と `advance` 5 例の更新順・停止位置・入れ子の反復を K で検証しました。各例の全 256 入力で Lean の仕様と 8 通りの実行が一致しました。Lean の証明では `ceru8%` で入力範囲を検査できます。内側の `break` や `continue` が外側へ飛ぶ誤りを再現し、結果の差を確認しました。
+- **[Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249)** — [Ribuné](https://github.com/Cerune-Lang/Ribune) は Cerune で書いた x86-64 向けコンパイラです。Rust 版 Cerune でビルドし、整数の宣言・再代入と表示を試せます。Clang が組み立てた命令を Sashimi と Symnexa の Cerune 実装で照合します。次は Ribuné 自身の関数の再コンパイルと、各世代を作った処理系の記録を目指します。
 - **Cranelift** — 研究候補です。他の外部向け生成と同じ HIR から CLIF を保存し、専用ツールで読み戻す案です。まず `choose` の結果と停止位置、ターゲット、ABI、ツール版を照合します。
 - **FPGA** — [#93](https://github.com/Cerune-Lang/Cerune/issues/93) では小さな仮想 CPU を使い、各クロックの入力、レジスタと出力をソフトウェアの計算と照合します。
 - **変換の自動化** — 候補を生成する側と採否を検査する側を独立させます。原本と候補、反例と再現手順を保存できたら、リンク前の最適化や自動修正の比較に使えます。

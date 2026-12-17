@@ -150,6 +150,70 @@ fn append(m: &mut Module, i: Instruction) {
 }
 
 #[test]
+fn checked_i64_operations_require_their_checks_and_origins() {
+    use Instruction::*;
+    for target in TARGETS {
+        let source =
+            "mut n: i64 = 5; n = n + 1; n = n - 2; n = n * 3; n = -n; n = n / 2; print(n);";
+        let m = module(source, target);
+        let mut pairs = 0;
+        for (index, op) in m.instructions.iter().enumerate() {
+            match op {
+                NegI64 | I64Binary(_) => {
+                    pairs += 1;
+                    assert!(matches!(m.instructions[index + 1], TrapIfOverflow(_)));
+                    rejects(
+                        m.clone(),
+                        |m| m.instructions[index + 1] = ObserveOnly,
+                        "overflow check",
+                    );
+                    rejects(
+                        m.clone(),
+                        |m| m.instructions[index] = ObserveOnly,
+                        "overflow check",
+                    );
+                    rejects(
+                        m.clone(),
+                        |m| {
+                            m.origins[index + 1] = Origin::Synthetic;
+                            m.mir_origins[index + 1] = None;
+                        },
+                        "arithmetic origin",
+                    );
+                }
+                TrapIfInvalidI64Division(_) => {
+                    rejects(
+                        m.clone(),
+                        |m| m.instructions.swap(index + 1, index + 2),
+                        "division",
+                    );
+                    rejects(
+                        m.clone(),
+                        |m| m.mir_origins[index + 2] = None,
+                        "arithmetic origin",
+                    );
+                    for offset in 0..3 {
+                        rejects(
+                            m.clone(),
+                            |m| m.instructions[index + offset] = ObserveOnly,
+                            "division",
+                        );
+                    }
+                    rejects(
+                        m.clone(),
+                        |m| m.instructions[index] = I64Binary(BinaryOp::Divide),
+                        "division",
+                    );
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(pairs, 4);
+        assert!(m.instructions.iter().any(|op| matches!(op, DivideRaxByRcx)));
+    }
+}
+
+#[test]
 fn floating_point_loads_match_width_and_id_in_main_and_functions() {
     for target in TARGETS {
         let mut m = module("fn f() -> f64 { return 1.25; } print(f());", target);
@@ -320,8 +384,10 @@ fn rejects_invalid_references_origins_frames_and_abi_before_emitting() {
         rejects(
             m.clone(),
             |m| {
-                append(m, Instruction::TrapIfOverflow(999));
-                append(m, Instruction::TrapIfOverflow(999));
+                for _ in 0..2 {
+                    append(m, Instruction::NegI64);
+                    append(m, Instruction::TrapIfOverflow(999));
+                }
             },
             "helper",
         );

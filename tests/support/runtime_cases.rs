@@ -154,6 +154,23 @@ pub const FAILURES: &[(&str, &str)] = &[
     (UPDATE_FAILURES[1].0, UPDATE_FAILURES[1].1),
     (UPDATE_FAILURES[2].0, UPDATE_FAILURES[2].1),
     (UPDATE_FAILURES[3].0, UPDATE_FAILURES[3].1),
+    // 右辺で上下の限界を1だけ超える。直後の print は実行されない。
+    (
+        "mut n: i64 = 9223372036854775807; n = n + 1; print(n);",
+        "integer-overflow",
+    ),
+    (
+        "mut n: i64 = -9223372036854775808; n = n + (-1); print(n);",
+        "integer-overflow",
+    ),
+    (
+        "mut n: i64 = 9223372036854775807; n = n - (-1); print(n);",
+        "integer-overflow",
+    ),
+    (
+        "mut n: i64 = -9223372036854775808; n = n - 1; print(n);",
+        "integer-overflow",
+    ),
 ];
 
 // source、停止理由、停止前の出力、失敗する式を固定します。
