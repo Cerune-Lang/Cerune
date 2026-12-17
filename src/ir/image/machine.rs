@@ -2,10 +2,10 @@
 use super::owners::{Helper, Owners};
 use super::records;
 use super::{
-    ARRAY_NODES, BinaryOp, DYNAMIC_NODES, Element, Fixed, Integer, LEGACY_NODES, Loaded,
-    MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS, NESTED_NODES, NonZeroU32, Operator, Program, Read, Scalar,
-    SourceFile, VM_NESTED, ValueType, check_limits, functions::SourceRange, read_bounded,
-    validate_name,
+    ARRAY_NODES, BinaryOp, DYNAMIC_NODES, Element, Fixed, Integer, LEGACY_NODES, LEGACY_SLOTS,
+    Loaded, MAX_BINDINGS, MAX_FUNCTIONS, MAX_NODES, NESTED_NODES, NonZeroU32, Operator, Program,
+    Read, Scalar, SourceFile, VM_NESTED, VM_WIDE, ValueType, check_limits, functions::SourceRange,
+    read_bounded, validate_name,
 };
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
@@ -181,6 +181,16 @@ impl FieldSlot {
     }
 }
 
+fn node_limit(version: u16) -> usize {
+    match version {
+        VM_NESTED.. => NESTED_NODES,
+        11.. => DYNAMIC_NODES,
+        10 => ARRAY_NODES,
+        9 => MAX_NODES,
+        _ => LEGACY_NODES,
+    }
+}
+
 impl VmImage {
     fn has_display(&self) -> bool {
         self.functions
@@ -207,29 +217,53 @@ impl VmImage {
     }
 
     fn writer_version(&self) -> u16 {
+        if self.entry.slots.len() > LEGACY_SLOTS
+            || self
+                .functions
+                .iter()
+                .any(|f| f.body.slots.len() > LEGACY_SLOTS)
+        {
+            return VM_WIDE;
+        }
         if !self.records.is_empty() {
             return records::formats(&self.records, self.displays_record()).1;
         }
         if self.has_nested() {
             return VM_NESTED;
         }
+        let mut version = self.operation_version();
         if !self.imports.is_empty() {
-            return super::VM_MODULES;
+            version = super::VM_MODULES;
+        } else if self.has_display() {
+            version = version.max(12);
         }
-        let version = self.operation_version();
-        if self.has_display() {
-            return version.max(12);
+        let mut max_id = 0;
+        let mut longest = 0;
+        for b in std::iter::once(&self.entry).chain(self.functions.iter().map(|f| &f.body)) {
+            longest = longest.max(b.instructions.len());
+            for step in &b.instructions {
+                if let Some((id, _)) = &step.origin {
+                    max_id = max_id.max(*id);
+                }
+            }
         }
-        let mut bodies = std::iter::once(&self.entry).chain(self.functions.iter().map(|f| &f.body));
-        if bodies.any(|b| {
-            b.instructions
-                .iter()
-                .any(|s| s.origin.as_ref().is_some_and(|(id, _)| *id >= LEGACY_NODES))
-        }) {
-            version.max(9)
+        if max_id >= LEGACY_NODES {
+            version = version.max(9);
+        }
+        let limit = node_limit(version);
+        if max_id >= limit || longest > 2 * limit + 2 {
+            VM_WIDE
         } else {
             version
         }
+    }
+
+    fn byte_limit(&self) -> usize {
+        super::byte_limit(
+            self.operation_version() >= 11,
+            self.has_display(),
+            self.has_nested() || !self.records.is_empty() || self.vm_format_version == VM_WIDE,
+        )
     }
 
     fn operation_version(&self) -> u16 {
@@ -840,13 +874,16 @@ fn save_vm_from(
         entry: Body::encode(vm.slots, &vm.instructions, &branches)?,
     };
     image.vm_format_version = image.writer_version();
-    let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode VM image")?;
-    super::check_size(
-        bytes.len(),
-        image.operation_version() >= 11,
-        image.has_display(),
-        image.has_nested() || !image.records.is_empty(),
-    )?;
+    let serialize =
+        |image: &VmImage| serde_json::to_vec(image).map_err(|_| "could not encode VM image");
+    let mut bytes = serialize(&image)?;
+    if bytes.len() > image.byte_limit() && image.vm_format_version < VM_NESTED {
+        image.vm_format_version = VM_WIDE;
+        bytes = serialize(&image)?;
+    }
+    if bytes.len() > super::MAX_BYTES {
+        return Err("image too large");
+    }
     verify::program(&image)?;
     Ok(bytes)
 }
@@ -855,12 +892,9 @@ fn save_vm_from(
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let bytes = read_bounded(reader)?;
     let image: VmImage = serde_json::from_slice(&bytes).map_err(|_| "invalid VM image")?;
-    super::check_size(
-        bytes.len(),
-        image.operation_version() >= 11,
-        image.has_display(),
-        image.has_nested() || !image.records.is_empty(),
-    )?;
+    if bytes.len() > image.byte_limit() {
+        return Err("image too large");
+    }
     if !matches!(image.vm_format_version, 1..=super::MAX_VM_FORMAT) || image.semantics_version != 1
     {
         return Err("unsupported version");

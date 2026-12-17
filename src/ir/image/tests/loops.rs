@@ -126,3 +126,29 @@ fn a_branch_cannot_jump_past_the_initializer() {
         "jump crosses loop body"
     );
 }
+
+#[test]
+fn the_range_check_ends_before_the_borrowed_cursor_initializer() {
+    let (_, vm) = images(include_str!(
+        "../../../../examples/dynamic_arrays/borrowed_range.ceru"
+    ));
+    let code = vm["entry"]["instructions"].as_array().unwrap();
+    let check = code.iter().position(|i| i["op"] == "range_check").unwrap();
+    let end = code[check]["origin"][1]["end"].as_u64().unwrap();
+    let mut late = code.clone();
+    late.swap(check, check + 1);
+    reject_edits(
+        &vm,
+        &[
+            (
+                &format!("/entry/instructions/{check}/origin/1/end"),
+                json!(end - 1),
+            ),
+            ("/entry/instructions", json!(late)),
+            (
+                &format!("/entry/instructions/{}/op", check + 1),
+                json!("range_check"),
+            ),
+        ],
+    );
+}

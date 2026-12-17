@@ -134,7 +134,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Limits | 128 KiB of JSON for records or nested arrays, 64 KiB for displaying a whole one-dimensional array, 32 KiB for dynamic array types or operations and 16 KiB otherwise, up to 64 files including the entry and 16 KiB of source text in total, NodeId from 0 to 63, 127, 255, 511 or 1,023 depending on the format, BindingId from 0 to 255 in IR 20–23, 0 to 127 in IR 17–19 or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
+| Storage and execution limits | Up to 64 files including the entry, 16 KiB of source in total and 128 KiB of JSON. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Future work | Generic types, standard modules and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Copy a packet and update two fields
@@ -392,12 +392,30 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Record declarations, construction, copy updates and field reads | 21 | 16 |
 | Enum declarations, guarded matches, printing records and enums, more than 64 types or more than 64 fields in one type | 22 | 17 |
 | Declarations and uses of field defaults | 23 | 18 |
+| The IDs, instruction count or JSON size exceed the format selected above, or one VM function needs more than 64 slots | 24 | 19 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
 
 [Bubble sort](../../examples/bubble_sort.ceru) uses IDs up to 69, so its images use IR 14 and VM 9. The [logistic map](../../examples/logistic_map.ceru) reaches 127. The writer preserves the original numbers even when lowering leaves gaps. The same ID identifies a failing expression in both source execution and replay.
 
-IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17–19 and VM 12–14 keep the same NodeId range. IR 17–19 allow 128 binding IDs across the program to accommodate the display loops. To include per-row allocation and cleanup, IR 20–23 and VM 15–18 accept NodeIds through 1,023. IR 20–23 accept binding IDs through 255. The VM allows 64 local slots per function.
+### Which format stores 65 print statements?
+
+Each `print(1);` has one ID for the statement and another for the value. With 64 statements the last ID is 127, which fits IR 14 and VM 9. With 65 it is 129, so the writer uses IR 24 and VM 19. The [loader tests](../../src/ir/image/tests/origins.rs) also change just the version numbers back to IR 14 and VM 9 and check that both readers reject the images before replay.
+
+| IR | VM | NodeId | BindingId (IR) |
+| --- | --- | --- | --- |
+| 1–13 | 1–8 | 0–63 | 0–63 |
+| 14 | 9 | 0–127 | 0–63 |
+| 15 | 10 | 0–255 | 0–63 |
+| 16 | 11 | 0–511 | 0–63 |
+| 17–19 | 12–14 | 0–511 | 0–127 |
+| 20–24 | 15–19 | 0–1,023 | 0–255 |
+
+IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 allows 256.
+
+The [binding tests](../../src/ir/image/tests/origins.rs) spread 65 parameters across 17 functions taking at most four parameters each. This program uses IR 24 and VM 1. A single function with 65 slots requires VM 19. Where branches join, a read is valid only if every incoming path initialized that slot.
+
+Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
 
 The [matrix update](../../examples/runtime_failures/array_update.ceru) prints `4` before reaching `matrix[1][2] = replacement();`.
 
@@ -477,7 +495,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–23 and VM formats 1–18 | Check how each field retains and releases heap strings and arrays. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–24 and VM formats 1–19 | Check how each field retains and releases heap strings and arrays. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

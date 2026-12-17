@@ -2,8 +2,8 @@
 //! retain only slots initialized on all incoming paths and require identical stacks.
 use super::records::{self, Fact, Input};
 use super::{
-    ARRAY_NODES, Body, DYNAMIC_NODES, Helper, LEGACY_NODES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS,
-    NESTED_NODES, Op, Owners, Scalar, VM_NESTED, ValueType, VmImage, validate_name,
+    Body, Helper, LEGACY_SLOTS, MAX_BINDINGS, MAX_FUNCTIONS, Op, Owners, Scalar, VM_NESTED,
+    VM_WIDE, ValueType, VmImage, validate_name,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 mod defaults;
@@ -15,15 +15,15 @@ mod manager;
 mod strings;
 
 pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
-    if image.vm_format_version >= super::super::VM_RECORDS
+    let record_format =
+        (super::super::VM_RECORDS..=super::super::VM_DEFAULTS).contains(&image.vm_format_version);
+    if record_format
         && image.vm_format_version != records::formats(&image.records, image.displays_record()).1
     {
         return Err("record declarations or display do not match the VM format");
     }
-    records::validate(
-        &image.records,
-        image.vm_format_version >= super::super::VM_RECORDS,
-    )?;
+    let wide_records = image.vm_format_version == VM_WIDE && !image.records.is_empty();
+    records::validate(&image.records, record_format || wide_records)?;
     let required = image.operation_version();
     if image.vm_format_version < VM_NESTED && image.has_nested() {
         return Err("nested arrays require VM format 15");
@@ -167,6 +167,33 @@ fn check_match(f: &super::Procedure, image: &VmImage) -> Result<(), &'static str
     Ok(())
 }
 
+// Slots are local to a function. The body check bounds every slot index
+// before any shift, including parameters and verifier-generated facts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Initialized([u64; MAX_BINDINGS.div_ceil(64)]);
+
+impl Initialized {
+    fn from_slots(slots: impl IntoIterator<Item = usize>) -> Self {
+        let mut result = Self::default();
+        for slot in slots {
+            result.insert(slot);
+        }
+        result
+    }
+
+    fn insert(&mut self, slot: usize) {
+        self.0[slot / 64] |= 1 << (slot % 64);
+    }
+
+    fn contains(&self, slot: usize) -> bool {
+        self.0[slot / 64] & (1 << (slot % 64)) != 0
+    }
+
+    fn intersection(self, other: Self) -> Self {
+        Self(std::array::from_fn(|i| self.0[i] & other.0[i]))
+    }
+}
+
 #[derive(Clone, Default)]
 struct State {
     stack: Vec<(ValueType, Fact)>,
@@ -175,7 +202,7 @@ struct State {
     // Program counters of the checked prefix. All indices stay below the RHS.
     checked: Vec<usize>,
     floor: usize,
-    initialized: u64,
+    initialized: Initialized,
 }
 
 impl State {
@@ -211,7 +238,7 @@ impl State {
             if old.stack.len() != self.stack.len() || old.checked != self.checked {
                 return Err("inconsistent stack at VM join");
             }
-            let all = old.initialized & self.initialized;
+            let all = old.initialized.intersection(self.initialized);
             let mut changed = match (&mut old.strings, &self.strings) {
                 (Some(first), Some(next)) => first.merge(next)?,
                 _ => false,
@@ -232,7 +259,7 @@ impl State {
                 .keys()
                 .chain(self.temporary_values.keys())
             {
-                if all & (1u64 << *slot) != 0
+                if all.contains(*slot)
                     && (old.temporary_values.get(slot) == Some(&Fact::Fill))
                         != (self.temporary_values.get(slot) == Some(&Fact::Fill))
                 {
@@ -266,18 +293,13 @@ fn body(
     let functions = &image.functions;
     let procedure = function_id.map(|id| &functions[id]);
     let steps = &b.instructions;
-    let limit = if image.vm_format_version >= VM_NESTED {
-        NESTED_NODES
-    } else if image.vm_format_version >= 11 {
-        DYNAMIC_NODES
-    } else if image.vm_format_version >= 10 {
-        ARRAY_NODES
-    } else if image.vm_format_version >= 9 {
-        MAX_NODES
+    let limit = super::node_limit(image.vm_format_version);
+    let slot_limit = if image.vm_format_version == VM_WIDE {
+        MAX_BINDINGS
     } else {
-        LEGACY_NODES
+        LEGACY_SLOTS
     };
-    if b.slots.len() > MAX_SLOTS || steps.is_empty() || steps.len() > 2 * limit + 2 {
+    if b.slots.len() > slot_limit || steps.is_empty() || steps.len() > 2 * limit + 2 {
         return Err("invalid VM body size");
     }
     for s in &b.slots {
@@ -429,7 +451,7 @@ fn body(
         temporary_values: HashMap::new(),
         checked: Vec::new(),
         floor: 0,
-        initialized: ((1u128 << params) - 1) as u64,
+        initialized: Initialized::from_slots(0..params),
     };
     initial.edge(0, &mut states, &mut queue)?;
     while let Some(pc) = queue.pop_front() {
@@ -615,7 +637,7 @@ fn body(
                     _ => 1,
                 };
                 let element = slot.ty.at_depth(depth)?;
-                if !slot.mutable || state.initialized & (1u64 << s) == 0 {
+                if !slot.mutable || !state.initialized.contains(s) {
                     return Err("expected initialized mutable VM array");
                 }
                 let (id, range) = steps[pc]
@@ -712,8 +734,7 @@ fn body(
             }
             Op::Load(s) | Op::Borrow(s) | Op::Store(s) | Op::Assign(s) => {
                 let slot = b.slots.get(s).ok_or("invalid VM slot")?;
-                let mask = 1u64 << s;
-                if !matches!(op, Op::Store(_) | Op::Borrow(_)) && state.initialized & mask == 0 {
+                if !matches!(op, Op::Store(_) | Op::Borrow(_)) && !state.initialized.contains(s) {
                     return Err("uninitialized VM slot");
                 }
                 if matches!(op, Op::Load(_)) {
@@ -730,13 +751,13 @@ fn body(
                 {
                     let fact = state.take(slot.ty)?;
                     state.temporary_values.insert(s, fact);
-                    state.initialized |= mask;
+                    state.initialized.insert(s);
                 } else {
                     if matches!(op, Op::Assign(_)) && !slot.mutable {
                         return Err("immutable VM slot");
                     }
                     state.pop(slot.ty)?;
-                    state.initialized |= mask;
+                    state.initialized.insert(s);
                 }
             }
             Op::Binary { operator, ty } => {
@@ -842,7 +863,7 @@ mod tests {
         let mut queue = VecDeque::new();
         let mut states = vec![None];
         let mut incoming = State {
-            initialized: 0b11,
+            initialized: Initialized::from_slots([0, 1]),
             ..State::default()
         };
         incoming.temporary_values.insert(0, Fact::Literal(3));
@@ -867,13 +888,16 @@ mod tests {
             temporary_values: HashMap::new(),
             checked: Vec::new(),
             floor: 0,
-            initialized: 0b011,
+            initialized: Initialized::from_slots([0, 1, 63, 64, 127, 128, 192, 255]),
         };
         incoming.edge(0, &mut states, &mut queue).unwrap();
         assert_eq!(queue.pop_front(), Some(0));
-        incoming.initialized = 0b110;
+        incoming.initialized = Initialized::from_slots([1, 2, 64, 128, 191, 255]);
         incoming.edge(0, &mut states, &mut queue).unwrap();
-        assert_eq!(states[0].as_ref().unwrap().initialized, 0b010);
+        assert_eq!(
+            states[0].as_ref().unwrap().initialized,
+            Initialized::from_slots([1, 64, 128, 255])
+        );
         assert_eq!(queue.pop_front(), Some(0));
         incoming.edge(0, &mut states, &mut queue).unwrap();
         assert!(queue.is_empty());
