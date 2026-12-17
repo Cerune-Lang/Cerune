@@ -46,6 +46,8 @@ node scripts/observe-native.cjs --source examples/native_values.ceru --target x8
 
 WSLで`CARGO_TARGET_DIR=target/unix`を使う場合は、`--cerune target/unix/debug/cerune`へ変更します。出力先は新規ディレクトリに限定し、親ディレクトリは先に用意します。同名の既存成果物を上書きしません。`--run`を省略すると生成と観測だけを行います。実行はホストと指定ターゲットが一致するときに限ります。アセンブラが出したオブジェクト形式も検査します。
 
+実行に時間がかかるときは `CERUNE_TEST_TRACE=1` を設定して上のコマンドを実行します。標準エラーに各工程の開始と終了、所要時間が出ます。たとえば `start link` の次に `end link` が出るまではリンクを待っています。各コマンドの上限は30秒です。[モジュールの観測試験](../../tests/source_files.rs)では、バージョン確認から最後のソース照合までをエンコーダーごとに90秒以内で実行します。
+
 | 成果物 | 読めるもの |
 | --- | --- |
 | `source.ceru` / `program.ceir` | 入力と型・式・NodeId |
