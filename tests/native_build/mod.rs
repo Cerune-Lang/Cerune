@@ -58,6 +58,8 @@ fn driver() -> Option<PathBuf> {
     }
     path
 }
+// Point a deadline failure at the build, release or run that timed out.
+#[track_caller]
 fn output(command: &mut Command, dir: &Path) -> Output {
     process::bounded_output(command, dir, "native-build", Duration::from_secs(45)).unwrap()
 }

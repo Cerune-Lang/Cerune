@@ -163,11 +163,21 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
         "CERUNE-LICENSE-APACHE".into(),
         include_bytes!("../LICENSE-APACHE").to_vec(),
     );
-    let entries: Vec<_> = payload.iter().map(|(name,bytes)| json!({"path":name,"bytes":bytes.len(),"sha256":hash(bytes),"executable":name == &format!("build/{executable}")})).collect();
+    let entry_path = format!("build/{executable}");
+    let mut entries = Vec::with_capacity(payload.len());
+    let mut sums = String::new();
+    for (name, bytes) in &payload {
+        let digest = hash(bytes);
+        sums.push_str(&format!("{digest}  {name}\n"));
+        entries.push(json!({
+            "path": name, "bytes": bytes.len(), "sha256": digest,
+            "executable": name == &entry_path,
+        }));
+    }
     let mut release_record = json!({
         "schema":"cerune-native-release-v1", "status":"success", "route":"native",
         "cerune_version":env!("CARGO_PKG_VERSION"), "build_cerune_version":manifest["cerune_version"],
-        "target":target.triple(), "entry":format!("build/{executable}"),
+        "target":target.triple(), "entry":entry_path,
         "build_manifest":"build/manifest.json", "runtime_requirements":"runtime-requirements.json",
         "runtime_policy":"target-system-runtime", "libraries_bundled":false,
         "compiled":false, "linked":false, "executed":false, "optimization_passes":manifest["optimization_passes"],
@@ -185,10 +195,6 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
         release_record["system_libraries_bundled"] = json!(false);
     }
     let release = encoded(&release_record)?;
-    let mut sums = payload
-        .iter()
-        .map(|(name, bytes)| format!("{}  {name}\n", hash(bytes)))
-        .collect::<String>();
     sums.push_str(&format!("{}  release.json\n", hash(&release)));
     // Validation and snapshotting finish before any output is created.
     fs::create_dir(output).map_err(|e| format!("cannot create release directory: {e}"))?;
@@ -198,11 +204,7 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = if name == &format!("build/{executable}") {
-                0o755
-            } else {
-                0o644
-            };
+            let mode = if name == &entry_path { 0o755 } else { 0o644 };
             fs::set_permissions(output.join(name), fs::Permissions::from_mode(mode))
                 .map_err(|e| e.to_string())?;
         }

@@ -93,6 +93,11 @@ sha2 = "0.11"
 goblin = { version = "0.10.7", default-features = false, features = ["std", "elf32", "elf64", "pe64", "endian_fd"] }
 sashimi-assembler = { git = "https://github.com/Cerune-Lang/SASHIMI.git", rev = "06b9737451d9492e59d498f5b1d290461dc12e43" }
 
+# Native packaging tests checksum large runtime archives repeatedly.
+# Keep Cerune and the other crates on the usual test settings.
+[profile.test.package.sha2]
+opt-level = 3
+
 # The profile that 'dist' will build with
 [profile.dist]
 inherits = "release"

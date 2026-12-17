@@ -27,11 +27,13 @@ For v6, packaging checks the size and SHA-256 of `clock-runtime.c`, the external
 | `build/` | Every prescribed build file, byte-for-byte: executable, baseline HIR/MIR, selected SSA/LIR, typed instructions/Object, origins and link records |
 | `release.json` | Schema `cerune-native-release-v1` (v2 for subprocesses alone, v3 for SQLite, v4 for TCP, v5 for SQLite with TCP, v6 whenever the clock is linked), status, target, relative entry path, source inclusion, per-file sizes and SHA-256; written last |
 | `runtime-requirements.json` | Direct runtime requirements inspected without executing the binary, plus file, subprocess and SQLite connection requirements inherited from build |
-| `SHA256SUMS` | SHA-256 of all payload files and release.json, excluding itself |
+| `SHA256SUMS` | One SHA-256 and relative path per line in the order listed in `release.json`, followed by a line for `release.json` itself |
 | `README.md`, `README.en.md` | Target, invocation, dependency conditions, observation records and checksum meaning |
 | `CERUNE-LICENSE-MIT`, `CERUNE-LICENSE-APACHE` | Cerune license texts; this does not assign a license to the user's program |
 
-The entry is `build/program` on Linux or `build/program.exe` on Windows. Absolute build paths and linker choices remain historical records, not instructions to relink at the new location. Omitting source contents does not remove literals, filenames or toolchain paths.
+Packaging computes a SHA-256 from each file’s bytes and records the same digest in `release.json` and `SHA256SUMS`. The [packaging tests](../../tests/native_build/release.rs) read the files back, check the order and line count, and recompute the digests.
+
+Run `build/program` on Linux or `build/program.exe` on Windows. The package retains the original build paths and linker choice for reference. Even when you omit source text, the package can contain literals, filenames and toolchain paths.
 
 ## Runtime inspection limits
 

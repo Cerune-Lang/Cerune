@@ -75,15 +75,20 @@ fn release_preserves_build_bytes_and_runs_after_relocation_without_tools() {
             );
             assert_eq!(fs::read(packaged.join("build").join(name)).unwrap(), *bytes);
         }
+        let sums = text(&packaged, "SHA256SUMS");
+        let mut lines = sums.lines();
         for entry in m["files"].as_array().unwrap() {
             let bytes = fs::read(packaged.join(entry["path"].as_str().unwrap())).unwrap();
             assert_eq!(entry["bytes"], bytes.len());
             assert_hash(entry["sha256"].as_str().unwrap(), &bytes);
+            let (hash, name) = lines.next().unwrap().split_once("  ").unwrap();
+            assert_eq!(name, entry["path"].as_str().unwrap());
+            assert_eq!(hash, entry["sha256"].as_str().unwrap());
         }
-        for line in text(&packaged, "SHA256SUMS").lines() {
-            let (hash, name) = line.split_once("  ").unwrap();
-            assert_hash(hash, &fs::read(packaged.join(name)).unwrap());
-        }
+        let (hash, name) = lines.next().unwrap().split_once("  ").unwrap();
+        assert_eq!(name, "release.json");
+        assert_hash(hash, &fs::read(packaged.join(name)).unwrap());
+        assert!(lines.next().is_none());
         let r = record(&packaged, "runtime-requirements.json");
         assert_eq!(r["target"], target());
         assert_eq!(r["deployment_verified"], false);
