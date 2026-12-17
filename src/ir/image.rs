@@ -872,6 +872,8 @@ struct Decoder<'a> {
     signatures: &'a [Signature],
     records: &'a [records::Record],
     in_function: bool,
+    temporary_values: HashMap<BindingId, records::Fact>,
+    construct_values: HashMap<NodeId, records::Fact>,
     in_loop: bool,
     binding_ids: HashSet<BindingId>,
     bindings: HashMap<BindingId, (Binding, bool)>,
@@ -1042,7 +1044,7 @@ impl Decoder<'_> {
                 record,
                 base,
                 fields,
-            } => self.construct(span, record, base, fields, allow_fill)?,
+            } => self.construct(id, span, record, base, fields, allow_fill)?,
             Value::Field {
                 record,
                 field,
@@ -1301,6 +1303,10 @@ impl Decoder<'_> {
             Value::Bool(b) => (Type::Bool, ExprKind::Boolean(b)),
             Value::Read(reference) => {
                 let (binding, _) = self.resolve(&reference)?;
+                if !allow_fill && self.temporary_values.get(&binding) == Some(&records::Fact::Fill)
+                {
+                    return Err("generated record outside inactive storage");
+                }
                 (
                     reference.ty.ir(),
                     ExprKind::Variable {
@@ -1494,12 +1500,22 @@ impl Decoder<'_> {
                 mutable,
                 value,
             } => {
-                let value = self.typed_value(value, declaration.ty)?;
+                let temporary = self.format_version >= IR_VARIANTS
+                    && !mutable
+                    && records::temporary(&declaration.name);
+                let value = self.value_in_field(value, temporary)?;
                 let name = declaration.name.clone();
                 let ty = declaration.ty.ir();
+                if value.ty != ty {
+                    return Err("expression type mismatch");
+                }
+                let id = self.register(declaration, mutable)?;
+                if temporary {
+                    self.temporary_values.insert(id, self.fact(&value));
+                }
                 StatementKind::Binding {
                     borrowed,
-                    id: self.register(declaration, mutable)?,
+                    id,
                     mutable,
                     name,
                     ty,
@@ -1703,6 +1719,8 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         records: &image.records,
         signatures: &signatures,
         in_function: false,
+        temporary_values: HashMap::new(),
+        construct_values: HashMap::new(),
         in_loop: false,
         binding_ids: HashSet::new(),
         format_version: image.format_version,

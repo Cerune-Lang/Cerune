@@ -443,6 +443,22 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             false,
             "8\n",
         ),
+        (
+            r#"enum S { V{x:i64}, B }
+            x:=S::V{x:4};
+            print(concat("a","b"));
+            y:=match x{S::V{x:n} if n>0=>n,S::V{x:_}=>-1,S::B{}=>0,};
+            print(y);print(x);print(S::V{x:-1});"#,
+            true,
+            "ab\n4\nV{x: 4}\nV{x: -1}\n",
+        ),
+        (
+            "type N{n:i64} enum S{A{v:N},B}
+             x:=S::B{}; ys:=array_copy([2,3]);print(ys[1]);print(x);
+             print(S::A{v:N{n:7}});",
+            true,
+            "3\nB{}\nA{v: {n: 7}}\n",
+        ),
         (SUM, true, "0\n55\n"),
         (
             "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",

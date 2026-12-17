@@ -5,7 +5,7 @@ use super::{
     ARRAY_NODES, Body, DYNAMIC_NODES, Helper, LEGACY_NODES, MAX_FUNCTIONS, MAX_NODES, MAX_SLOTS,
     NESTED_NODES, Op, Owners, Scalar, VM_NESTED, ValueType, VmImage, validate_name,
 };
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 mod display;
 mod dynamic;
 mod logical;
@@ -98,7 +98,7 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
             if image.vm_format_version < super::super::VM_VARIANTS {
                 return Err("match helper requires VM format 17");
             }
-            check_match(f)?;
+            check_match(f, image)?;
         } else if f.helper.is_none() && f.name.starts_with("$match_") {
             return Err("unmarked match helper");
         }
@@ -119,14 +119,25 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn check_match(f: &super::Procedure) -> Result<(), &'static str> {
+fn check_match(f: &super::Procedure, image: &VmImage) -> Result<(), &'static str> {
     let binding = f.helper == Some(Helper::MatchBinding);
     let mut stores = 0;
     let mut returns = 0;
     let mut branches = 0;
-    for s in &f.body.instructions {
+    let mut temps = 0;
+    let steps = &f.body.instructions;
+    for (pc, s) in steps.iter().enumerate() {
         match s.op {
-            Op::Store(i) if i == f.parameter_count => stores += 1,
+            Op::Store(i) if binding && i == f.parameter_count => stores += 1,
+            Op::Store(i)
+                if pc > 0
+                    && matches!(steps[pc-1].op, Op::Call { function, .. }
+                    if image.functions.get(function).is_some_and(|p|p.helper==Some(Helper::Expression)))
+                    && matches!(steps.get(pc+1).map(|s|&s.op), Some(Op::Load(slot)) if *slot == i)
+                    && matches!(steps.get(pc + 2).map(|s| &s.op), Some(Op::Return(true))) =>
+            {
+                temps += 1
+            }
             Op::Return(true) => returns += 1,
             Op::JumpIfFalse(_) if s.if_condition.is_some() => branches += 1,
             Op::Print(_)
@@ -141,7 +152,7 @@ fn check_match(f: &super::Procedure) -> Result<(), &'static str> {
     }
     let expected = if binding { (1, 1, 0) } else { (0, 2, 1) };
     if (stores, returns, branches) != expected
-        || f.body.slots.len() != f.parameter_count + usize::from(binding)
+        || f.body.slots.len() != f.parameter_count + usize::from(binding) + temps
         || f.body.slots.iter().any(|s| s.mutable)
         || f.body.slots[..f.parameter_count]
             .iter()
@@ -155,6 +166,7 @@ fn check_match(f: &super::Procedure) -> Result<(), &'static str> {
 #[derive(Clone, Default)]
 struct State {
     stack: Vec<(ValueType, Fact)>,
+    temporary_values: HashMap<usize, Fact>,
     strings: Option<Owners>,
     // Program counters of the checked prefix. All indices stay below the RHS.
     checked: Vec<usize>,
@@ -210,7 +222,23 @@ impl State {
                     changed = true;
                 }
             }
-            if old.initialized == all && !changed {
+            // A temporary must have the same proven value on every incoming path.
+            for slot in old
+                .temporary_values
+                .keys()
+                .chain(self.temporary_values.keys())
+            {
+                if all & (1u64 << *slot) != 0
+                    && (old.temporary_values.get(slot) == Some(&Fact::Fill))
+                        != (self.temporary_values.get(slot) == Some(&Fact::Fill))
+                {
+                    return Err("inconsistent inactive storage at VM join");
+                }
+            }
+            let before = old.temporary_values.len();
+            old.temporary_values
+                .retain(|slot, fact| self.temporary_values.get(slot) == Some(fact));
+            if old.initialized == all && !changed && before == old.temporary_values.len() {
                 return Ok(());
             }
             old.initialized = all;
@@ -394,6 +422,7 @@ fn body(
             None
         },
         stack: Vec::new(),
+        temporary_values: HashMap::new(),
         checked: Vec::new(),
         floor: 0,
         initialized: ((1u128 << params) - 1) as u64,
@@ -682,7 +711,20 @@ fn body(
                     return Err("uninitialized VM slot");
                 }
                 if matches!(op, Op::Load(_)) {
-                    state.push(slot.ty);
+                    let fact = state
+                        .temporary_values
+                        .get(&s)
+                        .copied()
+                        .unwrap_or(Fact::Unknown);
+                    state.push_fact(slot.ty, fact);
+                } else if !slot.mutable
+                    && matches!(op, Op::Store(_) | Op::Borrow(_))
+                    && image.vm_format_version >= super::super::VM_VARIANTS
+                    && records::temporary(&slot.name)
+                {
+                    let fact = state.take(slot.ty)?;
+                    state.temporary_values.insert(s, fact);
+                    state.initialized |= mask;
                 } else {
                     if matches!(op, Op::Assign(_)) && !slot.mutable {
                         return Err("immutable VM slot");
@@ -789,12 +831,33 @@ fn body(
 mod tests {
     use super::*;
     #[test]
+    fn only_agreeing_immutable_values_survive_a_join() {
+        let mut queue = VecDeque::new();
+        let mut states = vec![None];
+        let mut incoming = State {
+            initialized: 0b11,
+            ..State::default()
+        };
+        incoming.temporary_values.insert(0, Fact::Literal(3));
+        incoming.temporary_values.insert(1, Fact::Literal(5));
+        incoming.edge(0, &mut states, &mut queue).unwrap();
+        incoming.temporary_values.insert(0, Fact::Literal(4));
+        incoming.edge(0, &mut states, &mut queue).unwrap();
+        let values = &states[0].as_ref().unwrap().temporary_values;
+        assert!(!values.contains_key(&0));
+        assert!(values.get(&1) == Some(&Fact::Literal(5)));
+        incoming.temporary_values.insert(0, Fact::Fill);
+        assert!(incoming.edge(0, &mut states, &mut queue).is_err());
+    }
+
+    #[test]
     fn joining_paths_requires_the_same_operand_types_and_definite_initialization() {
         let mut queue = VecDeque::new();
         let mut states = vec![None];
         let mut incoming = State {
             strings: None,
             stack: vec![(Scalar::I64.into(), Fact::Unknown)],
+            temporary_values: HashMap::new(),
             checked: Vec::new(),
             floor: 0,
             initialized: 0b011,

@@ -286,10 +286,35 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
             if version < IR_VARIANTS {
                 return Err("match helper requires format 22");
             }
-            let returns_value =
-                |s: &Statement| matches!(s.kind, StatementKind::Return { value: Some(_) });
+            // A managed expression first binds its result, then returns that slot.
+            let returns_value = |arm: &[Statement]| {
+                let Some((last, prefix)) = arm.split_last() else {
+                    return false;
+                };
+                let StatementKind::Return { value: Some(value) } = &last.kind else {
+                    return false;
+                };
+                match prefix {
+                    [] => true,
+                    [temp] => {
+                        let StatementKind::Binding {
+                            id,
+                            mutable: false,
+                            value: init,
+                            ..
+                        } = &temp.kind
+                        else {
+                            return false;
+                        };
+                        matches!(init.kind, ExprKind::Call { function_id, .. }
+                            if program.function_definitions[function_id.0].lowering==Some(crate::ir::LoweringKind::OwnershipExpression))
+                            && matches!(value.kind, ExprKind::Variable { id:read,.. } if read==*id)
+                    }
+                    _ => false,
+                }
+            };
             let shape = match (f.lowering, f.body.as_slice()) {
-                (Some(MatchBinding), [binding, ret]) => {
+                (Some(MatchBinding), [binding, ret @ ..]) => {
                     matches!(binding.kind, StatementKind::Binding { mutable: false, .. })
                         && returns_value(ret)
                 }
@@ -300,7 +325,7 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
                         ..
                     } => [then_body, else_body]
                         .into_iter()
-                        .all(|arm| arm.len() == 1 && returns_value(&arm[0])),
+                        .all(|arm| returns_value(arm)),
                     _ => false,
                 },
                 _ => false,

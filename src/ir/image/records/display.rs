@@ -50,6 +50,73 @@ impl Record {
     }
 }
 
+// Ownership lowering can introduce a read immediately before a fragment.
+// Only follow immutable bindings whose values are part of that fragment.
+fn input<'a>(value: &'a Expr, temps: &mut Vec<(BindingId, &'a Expr)>) -> &'a Expr {
+    if let ExprKind::Variable { id, .. } = value.kind
+        && let Some((slot, source)) = temps.last().copied()
+        && slot == id
+    {
+        temps.pop();
+        return source;
+    }
+    value
+}
+
+fn condition_tag(
+    program: &Program,
+    records: &[Record],
+    expr: &Expr,
+) -> Option<(BindingId, usize, usize)> {
+    let ExprKind::Call {
+        function_id,
+        arguments,
+        ..
+    } = &expr.kind
+    else {
+        return tag_test(expr, records);
+    };
+    let [arg] = arguments.as_slice() else {
+        return None;
+    };
+    let ExprKind::Variable { id, .. } = arg.kind else {
+        return None;
+    };
+    let f = &program.function_definitions[function_id.0];
+    if f.lowering != Some(crate::ir::LoweringKind::OwnershipExpression) {
+        return None;
+    }
+    let [param] = f.parameters.as_slice() else {
+        return None;
+    };
+    let (ret, assignments) = f.body.split_last()?;
+    let S::Return {
+        value: Some(result),
+    } = &ret.kind
+    else {
+        return None;
+    };
+    // Account for each binding so unused work cannot hide in the comparison.
+    let mut values = HashMap::new();
+    for s in assignments {
+        let S::Binding {
+            id,
+            mutable: false,
+            value,
+            ..
+        } = &s.kind
+        else {
+            return None;
+        };
+        values.insert(*id, value);
+    }
+    let (binding, record, tag) = super::variants::resolve_tag(result, records, |v| match v.kind {
+        ExprKind::Variable { id, .. } => values.remove(&id).unwrap_or(v),
+        _ => v,
+    })?;
+    (binding == param.id && values.is_empty()).then_some((id, record, tag))
+}
+
 pub(in crate::ir::image) fn check_display(
     program: &Program,
     records: &[Record],
@@ -67,12 +134,21 @@ pub(in crate::ir::image) fn check_display(
             }
             continue;
         }
-        let s = &arm
-            .as_mut()
-            .unwrap_or(&mut outer)
-            .next()
-            .ok_or("incomplete record display")?
-            .kind;
+        let iter = arm.as_mut().unwrap_or(&mut outer);
+        let mut temps = Vec::new();
+        let s = loop {
+            let stmt = iter.next().ok_or("incomplete record display")?;
+            match &stmt.kind {
+                S::Binding {
+                    id,
+                    mutable: false,
+                    borrowed: true,
+                    value,
+                    ..
+                } => temps.push((*id, value)),
+                kind => break kind,
+            }
+        };
         match (part, s) {
             (
                 Part::IfTag(tag),
@@ -82,7 +158,7 @@ pub(in crate::ir::image) fn check_display(
                     else_body,
                 },
             ) if else_body.is_empty()
-                && tag_test(condition, records) == Some((parameter, record, tag)) =>
+                && condition_tag(program, records, condition) == Some((parameter, record, tag)) =>
             {
                 arm = Some(then_body.iter());
             }
@@ -92,7 +168,7 @@ pub(in crate::ir::image) fn check_display(
                     value,
                     quoted: false,
                 },
-            ) if matches!(&value.kind, ExprKind::String(v) if *v == text) => {}
+            ) if matches!(&input(value,&mut temps).kind, ExprKind::String(v) if *v == text) => {}
             (Part::Field(index, ty), _) => {
                 let value = match (ty, s) {
                     (ValueType::Scalar(t), S::Write { value, quoted })
@@ -120,21 +196,24 @@ pub(in crate::ir::image) fn check_display(
                     field_id,
                     base,
                     ..
-                } = &value.kind
+                } = &input(value, &mut temps).kind
                 else {
                     return Err("missing record display field");
                 };
                 if type_id.0 != record
                     || field_id.0 != index
-                    || !matches!(base.kind, ExprKind::Variable { id, .. } if id == parameter)
+                    || !matches!(input(base,&mut temps).kind, ExprKind::Variable { id, .. } if id == parameter)
                 {
                     return Err("wrong record display field");
                 }
             }
-            (Part::Newline, S::Print { value }) if matches!(&value.kind, ExprKind::String(v) if v.is_empty()) =>
+            (Part::Newline, S::Print { value }) if matches!(&input(value,&mut temps).kind, ExprKind::String(v) if v.is_empty()) =>
                 {}
             (Part::Return, S::Return { value: None }) => {}
             _ => return Err("invalid record display"),
+        }
+        if !temps.is_empty() {
+            return Err("unused record display input");
         }
     }
     if outer.next().is_some() {

@@ -13,10 +13,6 @@ fn enum_tags_and_inactive_storage_are_checked_before_use() {
             &[
                 ("/records/0/variants", json!(["Value", "Value"])),
                 ("/records/0/variants", json!(["Other", "Empty"])),
-                (
-                    "/records/0/variants",
-                    json!((0..65).map(|n| format!("V{n}")).collect::<Vec<_>>()),
-                ),
                 ("/records/0/fields/0/name", json!("index")),
                 ("/records/0/fields/1/name", json!("$Other$x")),
                 ("/records/0/fields/1/name", json!("$Value$")),
@@ -188,31 +184,47 @@ fn display_checks_even_unselected_branches_and_quoted_fields() {
 }
 
 #[test]
-fn both_writers_report_the_same_enum_limits() {
-    let variants = (0..64)
+fn number_of_variants_does_not_depend_on_slot_count_or_tag_width() {
+    let names = (0..257)
         .map(|i| format!("V{i}"))
         .collect::<Vec<_>>()
         .join(",");
-    images(&format!("enum Test {{{variants}}} x:=Test::V63{{}};"));
-    let too_many = format!("enum Test {{{variants},V64}} x:=Test::V64{{}};");
-    for (source, message) in [
-        (too_many.as_str(), "at most 64 variants"),
-        (
-            r#"enum S{A,B} x:=S::B{};print(concat("a","b"));"#,
-            "literal tag",
-        ),
-        (
-            "enum S{A,B} x:=S::B{};ys:=array_copy([2,3]);print(ys[1]);",
-            "literal tag",
-        ),
-    ] {
-        let map = SourceMap::with_anonymous("limits.ceru", source);
-        let file = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
-        let program = crate::compile_source_to_ir(file).unwrap();
-        let depth = NonZeroU32::new(3).unwrap();
-        let ir = save_ir(&program, file, depth).unwrap_err();
-        let vm = save_vm(&program, file, depth).unwrap_err();
-        assert_eq!(ir, vm);
-        assert!(ir.contains(message), "{ir}");
-    }
+    let (ir, vm) = images(&format!("enum Test {{{names}}} x:=Test::V256{{}};"));
+    let tag = "/entry/top_level/0/op/bind/value/op/construct/fields/0/value/op/i64";
+    assert_eq!(ir.pointer(tag), Some(&json!(256)));
+    reject_edits(&ir, &[(tag, json!(257))]);
+    reject_edits(&vm, &[("/entry/instructions/0/op/i64", json!(257))]);
+    let payloads = (0..65)
+        .map(|i| format!("V{i}{{x:i64}}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    images(&format!("enum Test {{{payloads}}} x:=Test::V64{{x:7}};"));
+}
+
+#[test]
+fn generated_tags_follow_immutable_values_and_display_checks_the_same_tag() {
+    let (ir, vm) = images(r#"enum S{V{x:i64},B} x:=S::B{};print(concat("a","b"));print(x);"#);
+    reject_edits(
+        &ir,
+        &[
+            ("/functions/3/body/0/op/bind/mutable", json!(true)),
+            ("/functions/3/body/0/op/bind/value/op/i64", json!(2)),
+            ("/functions/3/body/1/op/bind/value/op/i64", json!(1)),
+            ("/functions/1/body/2/op/bind/value/op/i64", json!(1)),
+            (
+                "/functions/0/body/0/op/if/then_body/0/op/bind/value/op/string",
+                json!("B"),
+            ),
+        ],
+    );
+    reject_edits(
+        &vm,
+        &[
+            ("/functions/3/body/slots/0/mutable", json!(true)),
+            ("/functions/3/body/instructions/0/op/i64", json!(2)),
+            ("/functions/3/body/instructions/2/op/i64", json!(1)),
+            ("/functions/1/body/instructions/5/op/i64", json!(1)),
+            ("/functions/0/body/instructions/3/op/string", json!("B")),
+        ],
+    );
 }

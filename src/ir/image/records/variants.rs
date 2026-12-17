@@ -2,43 +2,49 @@
 //! then zeros for the other variants. Check the same facts at an IR constructor
 //! and on the VM operand stack. No user function can supply an inactive value.
 use super::*;
-const MAX_VARIANTS: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::ir::image) enum Fact {
     Unknown,
     // Only a literal i64 can be a tag. For other types zero denotes a
     // literal false, empty string, positive zero or all-zero fixed array.
-    Literal(u8),
+    Literal(usize),
     // An all-generated product used only to fill an inactive payload.
     Fill,
 }
 
 impl Fact {
     pub(in crate::ir::image) fn integer(n: i128) -> Self {
-        u8::try_from(n).map_or(Self::Unknown, Self::Literal)
+        usize::try_from(n).map_or(Self::Unknown, Self::Literal)
     }
 
     pub(in crate::ir::image) fn zero(yes: bool) -> Self {
         if yes { Self::Literal(0) } else { Self::Unknown }
     }
+}
 
-    pub(super) fn of(e: &Expr) -> Self {
+impl Decoder<'_> {
+    // Binding ids are unique. The decoder also checks scope on every read.
+    pub(in crate::ir::image) fn fact(&self, e: &Expr) -> Fact {
         match &e.kind {
-            ExprKind::Integer(n) => Self::integer(*n),
-            ExprKind::Float { text } => Self::zero(text.parse::<f64>() == Ok(0.0)),
-            ExprKind::Boolean(b) => Self::zero(!b),
-            ExprKind::String(s) => Self::zero(s.is_empty()),
+            ExprKind::Integer(n) => Fact::integer(*n),
+            ExprKind::Float { text } => Fact::zero(text.parse::<f64>() == Ok(0.0)),
+            ExprKind::Boolean(b) => Fact::zero(!b),
+            ExprKind::String(s) => Fact::zero(s.is_empty()),
             ExprKind::Array(items) => {
-                Self::zero(items.iter().all(|item| Self::of(item) == Self::Literal(0)))
+                Fact::zero(items.iter().all(|v| self.fact(v) == Fact::Literal(0)))
             }
-            ExprKind::Construct {
-                base: None, fields, ..
-            } => Self::zero(fields.iter().all(|f| {
-                matches!(f.origin, FieldValueOrigin::Generated { .. })
-                    && Self::of(&f.value) == Self::Literal(0)
-            })),
-            _ => Self::Unknown,
+            ExprKind::Variable { id, .. } => self
+                .temporary_values
+                .get(id)
+                .copied()
+                .unwrap_or(Fact::Unknown),
+            ExprKind::Construct { .. } => self
+                .construct_values
+                .get(&e.id)
+                .copied()
+                .unwrap_or(Fact::Unknown),
+            _ => Fact::Unknown,
         }
     }
 }
@@ -54,6 +60,15 @@ pub(in crate::ir::image) fn tag_test(
     expr: &Expr,
     records: &[Record],
 ) -> Option<(BindingId, usize, usize)> {
+    resolve_tag(expr, records, std::convert::identity)
+}
+
+pub(super) fn resolve_tag<'a>(
+    expr: &'a Expr,
+    records: &[Record],
+    mut resolve: impl FnMut(&'a Expr) -> &'a Expr,
+) -> Option<(BindingId, usize, usize)> {
+    let expr = resolve(expr);
     let ExprKind::Binary {
         op: BinaryOp::Equal,
         left,
@@ -62,6 +77,8 @@ pub(in crate::ir::image) fn tag_test(
     else {
         return None;
     };
+    let left = resolve(left);
+    let right = resolve(right);
     let ExprKind::FieldAccess {
         type_id,
         field_id: FieldId(0),
@@ -71,6 +88,7 @@ pub(in crate::ir::image) fn tag_test(
     else {
         return None;
     };
+    let base = resolve(base);
     let ExprKind::Variable { id, .. } = base.kind else {
         return None;
     };
@@ -96,9 +114,6 @@ impl Record {
             }
             return Ok(());
         };
-        if names.len() > MAX_VARIANTS {
-            return Err("images support at most 64 variants per enum");
-        }
         if names.is_empty()
             || !self
                 .fields
@@ -168,16 +183,12 @@ impl Record {
             fields,
         )) = inputs.split_first()
         else {
-            // Ownership lowering can store even an integer tag in a temporary.
-            // The readers can currently verify only the literal itself.
-            return Err(
-                "enum images require a literal tag and cannot yet use ownership temporaries",
-            );
+            return Err("expected an enum tag with a known integer value");
         };
         if base {
             return Err("enum with base copy");
         }
-        let variant = names.get(*tag as usize).ok_or("unknown enum tag")?;
+        let variant = names.get(*tag).ok_or("unknown enum tag")?;
         let prefix = format!("${variant}$");
         let mut last_inactive = 0;
         for input in fields {

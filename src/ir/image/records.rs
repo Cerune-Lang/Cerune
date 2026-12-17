@@ -67,6 +67,12 @@ pub(super) fn encode(program: &Program) -> Result<Vec<Record>, &'static str> {
     Ok(records)
 }
 
+// Ownership lowering may inline temporaries at the call site or create
+// a helper. In both cases require an immutable, checked initializer.
+pub(super) fn temporary(name: &str) -> bool {
+    name.starts_with("$owned") || name.starts_with("$read")
+}
+
 impl Record {
     pub(super) fn field(&self, id: usize) -> Result<ValueType, &'static str> {
         self.fields.get(id).map(|f| f.ty).ok_or("unknown field id")
@@ -107,7 +113,7 @@ pub(super) fn validate(
     let mut names = HashSet::new();
     for def in records {
         validate_name(&def.name)?;
-        if !names.insert(&def.name) || def.fields.len() > MAX_FIELDS {
+        if !names.insert(&def.name) || (def.variants.is_none() && def.fields.len() > MAX_FIELDS) {
             return Err("duplicate type name or too many fields");
         }
         def.check_variants()?;
@@ -218,6 +224,7 @@ impl Initializer {
 impl Decoder<'_> {
     pub(super) fn construct(
         &mut self,
+        id: NodeId,
         span: Span,
         record: usize,
         base: Option<Box<Node<Value>>>,
@@ -269,7 +276,7 @@ impl Decoder<'_> {
             inputs.push(Input {
                 id: field.field,
                 generated: field.generated,
-                fact: Fact::of(&value),
+                fact: self.fact(&value),
             });
             values.push(FieldValue {
                 id: FieldId(field.field),
@@ -278,7 +285,9 @@ impl Decoder<'_> {
                 origin,
             });
         }
-        if def.check_fields(base.is_some(), &inputs)? == Fact::Fill && !allow_fill {
+        let fact = def.check_fields(base.is_some(), &inputs)?;
+        self.construct_values.insert(id, fact);
+        if fact == Fact::Fill && !allow_fill {
             return Err("generated record outside inactive storage");
         }
         Ok((

@@ -1,10 +1,56 @@
 //! Match the saved VM instructions against the record declaration, including
 //! the jump over each inactive variant and the outermost newline.
-use super::super::Step;
+use super::super::{BinaryOp, Step};
 use super::{
     Helper, Op, Scalar, ValueType, VmImage, logical,
     records::{self, Part},
 };
+
+// In ownership mode the display stores a borrowed value and immediately
+// loads the same slot. This consumes verifier input only, never runtime steps.
+fn operand<'a>(iter: &mut std::slice::Iter<'a, Step>) -> Option<&'a Op> {
+    let op = &iter.next()?.op;
+    if let [
+        Step {
+            op: Op::Borrow(temp),
+            ..
+        },
+        Step {
+            op: Op::Load(slot), ..
+        },
+        ..,
+    ] = iter.as_slice()
+        && temp == slot
+    {
+        iter.nth(1)?;
+    }
+    Some(op)
+}
+
+fn tag_helper(image: &VmImage, function: usize, record: usize, tag: usize) -> bool {
+    let Some(f) = image.functions.get(function) else {
+        return false;
+    };
+    if f.helper != Some(Helper::Expression)
+        || f.parameter_count != 1
+        || f.body.instructions.len() != 13
+    {
+        return false;
+    }
+    let ops: Vec<_> = f.body.instructions.iter().map(|i| &i.op).collect();
+    matches!(
+        ops.as_slice(),
+        [
+            Op::Load(0), Op::Borrow(a), Op::Load(base),
+            Op::Field { record: r, field: 0 }, Op::Borrow(b),
+            Op::I64(n), Op::Borrow(c),
+            Op::Load(lhs), Op::Load(rhs),
+            Op::Binary { operator: BinaryOp::Equal, ty: Scalar::I64 },
+            Op::Store(d), Op::Load(ret), Op::Return(true)
+        ] if *r == record && usize::try_from(*n) == Ok(tag)
+            && a == base && b == lhs && c == rhs && d == ret
+    )
+}
 
 pub(super) fn verify(
     image: &VmImage,
@@ -18,18 +64,34 @@ pub(super) fn verify(
         let pc = steps.len() - iter.len();
         match part {
             Part::IfTag(tag) => {
-                if logical::tag_test(
-                    steps.get(pc..pc + 4).ok_or("missing tag check")?,
-                    &image.records,
-                ) != Some((0, record, tag))
-                {
-                    return Err("invalid VM display tag test");
-                }
+                let count = match iter.as_slice() {
+                    [
+                        Step {
+                            op: Op::Load(0), ..
+                        },
+                        Step {
+                            op:
+                                Op::Call {
+                                    function,
+                                    arguments: 1,
+                                },
+                            ..
+                        },
+                        ..,
+                    ] if tag_helper(image, *function, record, tag) => 2,
+                    test if test.len() >= 4
+                        && logical::tag_test(&test[..4], &image.records)
+                            == Some((0, record, tag)) =>
+                    {
+                        4
+                    }
+                    _ => return Err("invalid VM display tag test"),
+                };
                 let Some(Step {
                     op: Op::JumpIfFalse(to),
                     if_condition: Some(_),
                     ..
-                }) = iter.nth(4)
+                }) = iter.nth(count)
                 else {
                     return Err("missing VM display branch");
                 };
@@ -41,7 +103,7 @@ pub(super) fn verify(
                 }
             }
             Part::Text(text) => {
-                if !matches!(iter.next().map(|s| &s.op), Some(Op::String(t)) if *t == text)
+                if !matches!(operand(&mut iter), Some(Op::String(t)) if *t == text)
                     || !matches!(
                         iter.next().map(|s| &s.op),
                         Some(Op::Write {
@@ -54,8 +116,8 @@ pub(super) fn verify(
                 }
             }
             Part::Field(index, ty) => {
-                if !matches!(iter.next().map(|s| &s.op), Some(Op::Load(0)))
-                    || !matches!(iter.next().map(|s| &s.op), Some(Op::Field { record:r, field }) if *r == record && *field == index)
+                if !matches!(operand(&mut iter), Some(Op::Load(0)))
+                    || !matches!(operand(&mut iter), Some(Op::Field { record:r, field }) if *r == record && *field == index)
                 {
                     return Err("wrong VM display field");
                 }
@@ -76,7 +138,7 @@ pub(super) fn verify(
                 }
             }
             Part::Newline => {
-                if !matches!(iter.next().map(|s| &s.op), Some(Op::String(t)) if t.is_empty())
+                if !matches!(operand(&mut iter), Some(Op::String(t)) if t.is_empty())
                     || !matches!(iter.next().map(|s| &s.op), Some(Op::Print(Scalar::String)))
                 {
                     return Err("missing VM display newline");
