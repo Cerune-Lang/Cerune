@@ -40,6 +40,11 @@ fn summarize(name: string, borrow bytes: [u8]) -> void {
                 return;
             }
             first: i64 = start + array_len(head_key);
+            if first == end {
+                print(name);
+                print("incomplete git status");
+                return;
+            }
             match text::try_from_utf8_slice(borrow bytes[first..end]) {
                 text::FromUtf8::Ok { text: head } => {
                     branch = head;

@@ -263,6 +263,7 @@ fn lean_checks_correspondence_properties_execution_and_mutations() {
     }
     check_image_slots(&directory, &run);
     check_image_fields(&directory, &run);
+    check_slice_window(&directory, &run);
     check_i64_arithmetic(&directory, &run);
     check_branch_proofs(&directory, &run);
     check_loop_proofs(&directory, &run);
@@ -305,6 +306,28 @@ fn check_model(
             "expected a proof error for {namespace}.{name}: {output:?}"
         );
     }
+}
+
+fn check_slice_window(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {
+    let axioms = "propext, Classical.choice, Quot.sound";
+    let inequality = "error: omega could not prove the goal";
+    check_model(
+        directory,
+        run,
+        "SliceWindow",
+        include_str!("../experiments/lean/SliceWindow.lean"),
+        &[("same_bytes", axioms), ("range_fits", axioms)],
+        &[
+            ("WrongEnd", "lo + last.toNat", "last.toNat", inequality),
+            (
+                "RejectEmpty",
+                "first ≤ last ∧ last ≤ (hi",
+                "first < last ∧ last ≤ (hi",
+                inequality,
+            ),
+            ("PastParent", "- lo then", "- lo + 1 then", inequality),
+        ],
+    );
 }
 
 fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {

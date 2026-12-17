@@ -2,7 +2,9 @@
 
 [English](README.en.md) · [実行例](status.ceru) · [Issue #456](https://github.com/Cerune-Lang/Cerune/issues/456)
 
-[Repolarium](https://github.com/Cerune-Lang/Repolarium) の開発先は独立リポジトリに移りました。ここではv0.8.0 の `borrow result.stdout` を Git の出力で試します。v0.7.0 では[移行時のアプリ](https://github.com/Cerune-Lang/Repolarium/tree/b1a8396)が動きます。
+[Repolarium](https://github.com/Cerune-Lang/Repolarium) の Git 読取りを Cerune の開発版で試せます。`std:string::try_from_utf8_slice` は `# branch.head ` の直後から NUL の手前までを読み、ブランチ名の文字列を作ります。名前が空なら `incomplete git status`、名前を二度受け取ると `duplicate branch` を表示します。
+
+過去の版を使う場合は [v0.8.0 の例](https://github.com/Cerune-Lang/Cerune/tree/v0.8.0/examples/repolarium) と [v0.7.0 用のアプリ](https://github.com/Cerune-Lang/Repolarium/tree/b1a8396) を参照してください。
 
 ## 試す
 

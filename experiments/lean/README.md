@@ -29,6 +29,7 @@
 | [for_update_failure.ceru](for_update_failure.ceru)・[ForFailureProperties.lean](ForFailureProperties.lean) | 更新と本文のoverflowを区別する異常停止例 |
 | [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
 | [ImageFields.lean](ImageFields.lean) | 固定長配列を含むレコードの要素数と上限の判定 |
+| [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
 | [CheckedI64.lean](CheckedI64.lean) | `i64` の四則演算と符号反転で、計算結果と停止条件を証明する |
 | [main.rs](main.rs)・[lean-toolchain](lean-toolchain) | 開発ツールと固定Lean版 |
 
@@ -76,6 +77,20 @@
 [ImageFields](ImageFields.lean) の証明は、各フィールドの型と大きさが決まった後の計算を扱います。`count_expanded` は、点を一つずつ並べて数えた場合と、掛け算でまとめて数えた場合に、合計と上限超過の判定が一致することを示します。`step_fits` は、足す前の合計、個数、1個あたりの要素数がそれぞれ4,096以下なら、判定直前の計算結果が符号なし32ビットに収まることを示します。
 
 [Lean の試験](../../tests/lean_verification.rs)では、掛け算を省く、4,096ちょうどで止める、空のレコードを0要素と数える、という変更を一つずつ加え、どれも証明が通らなくなることを確かめます。[Rust の試験](../../src/ir/image/tests/static_data.rs)では保存した IR と VM を使い、配列の大きさや型の参照先を調べます。
+
+## 借りた範囲の何バイト目を読むか
+
+元の配列に 9 バイトあり、関数が `[2..7]` の 5 バイトを借りたとします。[添字を計算する処理](../../src/ir/builder/slices.rs)は、まずこの 5 バイトに収まるかを調べます。
+
+| 関数が読む範囲 | 元の配列での位置 | 結果 |
+| --- | --- | --- |
+| `[1..4]` | `[3..6]` | 3 バイト |
+| `[5..5]` | `[7..7]` | 空の範囲 |
+| `[1..6]` | 終点が 7 を超える | 範囲外で停止 |
+
+[Lean のモデル](SliceWindow.lean)で、`same_bytes` は借りた範囲をいったんコピーしてから選ぶ場合と、元の配列から直接選ぶ場合で、読めるバイト列と範囲外になる条件が一致することを示します。`range_fits` は借りた範囲の終点が `i64` に収まるとき、選んだ範囲の両端も `i64` に収まり、長さが変わらないことを示します。
+
+証明の対象は添字の計算です。[実行試験](../../tests/support/utf8_cases.rs)では選んだバイト列の UTF-8 復号と、元の配列を書き換えた後の文字列を確認します。空の範囲は有効な UTF-8 ですが、[Git の例](../../examples/repolarium/README.md)では空のブランチ名を入力の欠落として報告します。
 
 ## 証明で `u8` の値を書く
 

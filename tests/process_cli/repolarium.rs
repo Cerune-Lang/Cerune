@@ -9,9 +9,18 @@ use std::fs;
 )]
 fn reads_git_status_without_changing_the_index_and_continues_after_errors() {
     let w = Workspace::new();
+    // Exercise the parser with records Git would never produce, after the real queries.
+    let sample = include_str!("../../examples/repolarium/status.ceru");
     let source = w.put(
         "status.ceru",
-        include_str!("../../examples/repolarium/status.ceru"),
+        &format!(
+            r##"{sample}
+empty: = text::to_bytes("# branch.head \0# branch.head main\0");
+duplicate: = text::to_bytes("# branch.head main\0# branch.head other\0");
+summarize("empty", borrow empty);
+summarize("duplicate", borrow duplicate);
+"##
+        ),
     );
     let clean = w.0.join("clean");
     let dirty = w.0.join("dirty");
@@ -65,7 +74,8 @@ fn reads_git_status_without_changing_the_index_and_continues_after_errors() {
     let expected = format!(
         "outside\nCode{{value: 128}}\n\
          {{repository: \"dirty\", branch: \"main\", changes: {changes}}}\n\
-         {{repository: \"clean\", branch: \"main\", changes: 0}}\n"
+         {{repository: \"clean\", branch: \"main\", changes: 0}}\n\
+         empty\nincomplete git status\nduplicate\nduplicate branch\n"
     );
     for (route, flags) in ROUTES {
         let mut args = flags.to_vec();
