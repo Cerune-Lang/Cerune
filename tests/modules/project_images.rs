@@ -232,6 +232,17 @@ fn a_guard_failure_keeps_the_imported_enum_and_its_source() {
     );
 }
 
+#[test]
+fn an_omitted_field_stops_at_the_imported_default_after_the_explicit_argument() {
+    imported_value_failure(
+        "c::Item { n: c::read() }",
+        "pub type Item { q:i64 = 12 / 0, n:i64 }
+         pub fn read()->i64{print(7);return 2;}
+         pub fn show(item:Item)->void{print(item.n);}",
+        b"7\n",
+    );
+}
+
 fn imported_value_failure(value: &str, module: &str, prior: &[u8]) {
     for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
         let w = project();
@@ -259,5 +270,106 @@ fn imported_value_failure(value: &str, module: &str, prior: &[u8]) {
         assert!(!saved.status.success());
         assert_eq!(saved.stdout, expected.stdout);
         assert_eq!(saved.stderr, expected.stderr);
+    }
+}
+
+#[test]
+fn imported_defaults_survive_ownership_lowering_and_keep_the_right_failure_site() {
+    let module = r#"pub type Item { q:i64 = 12 / 0, n:i64 }"#;
+    for (prefix, value, source, prior) in [
+        (r#"print(concat("a","b"));"#, "c::Item{n:4}", 2, "ab\n"),
+        (
+            "xs:=array_copy([1,2]);print(xs[0]);",
+            "c::Item{n:4}",
+            2,
+            "1\n",
+        ),
+        (
+            "print(false && c::Item{n:1}.q==0);",
+            "c::Item{n:5}",
+            2,
+            "false\n",
+        ),
+        ("print(7);", "c::Item{n:16 / 0}", 1, "7\n"),
+    ] {
+        let w = project();
+        let main =
+            format!(r#"import "counter.ceru" as c; fn main()->void{{{prefix}print({value}.q);}}"#);
+        w.put("src/main.ceru", &main);
+        w.put("src/counter.ceru", module);
+        let start = if source == 2 {
+            module.find("12 / 0").unwrap()
+        } else {
+            main.find("16 / 0").unwrap()
+        };
+        let expected = run(
+            &w,
+            "hir",
+            &["--diagnostic-format", "runtime-v1", "--trace", "direct"],
+        );
+        assert_eq!(expected.stdout, prior.as_bytes(), "{expected:?}");
+        let diagnostic = String::from_utf8_lossy(&expected.stderr);
+        assert!(diagnostic.contains("code=division-by-zero"));
+        assert!(
+            diagnostic.contains(&format!(" file={source} bytes={start}..{}", start + 6)),
+            "{diagnostic}"
+        );
+        let trace = fs::read(w.0.join("direct")).unwrap();
+        let replay = Workspace::new();
+        for route in ["ir", "vm"] {
+            let saved = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+            assert!(saved.status.success(), "{saved:?}");
+            fs::copy(w.0.join(route), replay.0.join(route)).unwrap();
+        }
+        drop(w);
+        for route in ["ir", "vm"] {
+            let log = format!("{route}.trace");
+            let saved = replay.cli(
+                "run-image",
+                Path::new(route),
+                &[route, "--diagnostic-format", "runtime-v1", "--trace", &log],
+            );
+            assert_eq!(saved.status, expected.status);
+            assert_eq!(saved.stdout, expected.stdout);
+            assert_eq!(saved.stderr, expected.stderr);
+            assert_eq!(fs::read(replay.0.join(log)).unwrap(), trace);
+        }
+    }
+}
+
+#[test]
+fn an_imported_default_can_create_and_release_a_temporary_string() {
+    let w = project();
+    w.put(
+        "src/main.ceru",
+        r#"import "counter.ceru" as c; fn main()->void{print(c::Item{n:3}.v);}"#,
+    );
+    w.put(
+        "src/counter.ceru",
+        r#"pub type Item { n:i64, v:i64=byte_len(concat("雪","!")) }"#,
+    );
+    for route in ["ir", "vm"] {
+        let saved = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+        assert!(saved.status.success(), "{saved:?}");
+        let replay = w.cli("run-image", Path::new(route), &[route]);
+        assert_eq!(replay.stdout, b"4\n", "{replay:?}");
+        let mut data: serde_json::Value =
+            serde_json::from_slice(&fs::read(w.0.join(route)).unwrap()).unwrap();
+        if route == "ir" {
+            let body = data["functions"][0]["body"].as_array_mut().unwrap();
+            let op = body
+                .iter_mut()
+                .find(|op| op["file"] == 2 && op["op"]["bind"].is_object())
+                .unwrap();
+            op["file"] = 1.into();
+            assert!(image::load_ir(&serde_json::to_vec(&data).unwrap()[..]).is_err());
+        } else {
+            let body = data["functions"][0]["body"]["instructions"]
+                .as_array_mut()
+                .unwrap();
+            let op = body.iter_mut().find(|op| op["op"] == "release").unwrap();
+            op["origin"][1]["file"] = 1.into();
+            assert!(image::load_vm(&serde_json::to_vec(&data).unwrap()[..]).is_err());
+        }
     }
 }

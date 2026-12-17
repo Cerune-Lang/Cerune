@@ -41,6 +41,9 @@ pub(super) struct Position {
     pub helper: bool,
     /// Jump carrying the full expression origin for a result arriving here.
     pub result: Option<usize>,
+    /// An operand outside the RHS must supply a default to a constructor
+    /// inside that RHS. The stack verifier later proves this relationship.
+    pub default_before: Option<usize>,
 }
 
 pub(super) fn inspect(steps: &[Step], records: &[Record]) -> Result<Vec<Position>, &'static str> {
@@ -98,10 +101,13 @@ pub(super) fn inspect(steps: &[Step], records: &[Record]) -> Result<Vec<Position
                 .origin
                 .as_ref()
                 .ok_or("missing short circuit operand")?;
+            if ((!guard || index == literal || index == skip) && !full.contains(range))
+                || (index != literal && index != skip && !left.precedes(range))
+            {
+                slot.default_before = Some(end);
+            }
             if slot.parent != parent
                 || slot.helper
-                || ((!guard || index == literal || index == skip) && !full.contains(range))
-                || (index != literal && index != skip && !left.precedes(range))
                 || matches!(
                     child.op,
                     Op::CheckElement(_)

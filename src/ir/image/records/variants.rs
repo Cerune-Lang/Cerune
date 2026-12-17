@@ -52,6 +52,7 @@ impl Decoder<'_> {
 pub(in crate::ir::image) struct Input {
     pub id: usize,
     pub generated: bool,
+    pub default: bool,
     pub fact: Fact,
 }
 
@@ -151,8 +152,22 @@ impl Record {
         inputs: &[Input],
     ) -> Result<Fact, &'static str> {
         let mut seen = HashSet::new();
+        // A copy inherits omitted fields. A fresh value evaluates explicit
+        // fields first, then the remaining defaults in declaration order.
+        let mut last_default = None;
         for input in inputs {
             self.field(input.id)?;
+            if input.default {
+                if base
+                    || self.fields[input.id].default.is_none()
+                    || last_default.is_some_and(|last| last >= input.id)
+                {
+                    return Err("invalid field default order or base");
+                }
+                last_default = Some(input.id);
+            } else if last_default.is_some() {
+                return Err("explicit field after default");
+            }
             if !seen.insert(input.id) {
                 return Err("duplicate field initializer");
             }
@@ -178,6 +193,7 @@ impl Record {
             Input {
                 id: 0,
                 generated: true,
+                default: false,
                 fact: Fact::Literal(tag),
             },
             fields,

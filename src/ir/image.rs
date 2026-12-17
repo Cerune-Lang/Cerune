@@ -86,8 +86,10 @@ const IR_RECORDS: u16 = 21;
 const VM_RECORDS: u16 = 16;
 const IR_VARIANTS: u16 = 22;
 const VM_VARIANTS: u16 = 17;
-const MAX_IR_FORMAT: u16 = IR_VARIANTS;
-const MAX_VM_FORMAT: u16 = VM_VARIANTS;
+const IR_DEFAULTS: u16 = 23;
+const VM_DEFAULTS: u16 = 18;
+const MAX_IR_FORMAT: u16 = IR_DEFAULTS;
+const MAX_VM_FORMAT: u16 = VM_DEFAULTS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,6 +104,9 @@ struct Image {
     imports: Vec<sources::ImportedFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     records: Vec<records::Record>,
+    // Declaration expressions in field order, including unused defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    defaults: Vec<Node<Value>>,
     string_heap_limit: u64,
     array_heap_limit: u64,
     call_depth_limit: NonZeroU32,
@@ -294,18 +299,14 @@ fn has_display(program: &Program) -> bool {
 }
 
 fn ir_version(program: &Program, records: &[records::Record]) -> u16 {
-    if records::needs_extended_table(records)
-        || program.function_definitions.iter().any(|f| {
+    if !records.is_empty() {
+        let display = program.function_definitions.iter().any(|f| {
             f.lowering == Some(super::LoweringKind::AggregateDisplay)
                 && f.parameters
                     .first()
                     .is_some_and(|p| matches!(p.ty, Type::Named(_)))
-        })
-    {
-        return IR_VARIANTS;
-    }
-    if !records.is_empty() {
-        return IR_RECORDS;
+        });
+        return records::formats(records, display).0;
     }
     let mut large_expr = false;
     let mut large_stmt = false;
@@ -850,6 +851,13 @@ fn encode(
         source_text: source.text().into(),
         imports: inputs.imports,
         records,
+        defaults: program
+            .type_definitions
+            .iter()
+            .flat_map(|d| &d.fields)
+            .filter_map(|f| f.default.as_ref())
+            .map(encode_value)
+            .collect::<Result<_, _>>()?,
         string_heap_limit: program.string_heap_limit,
         array_heap_limit: program.array_heap_limit,
         call_depth_limit: limit,
@@ -865,6 +873,11 @@ fn encode(
 struct Decoder<'a> {
     format_version: u16,
     source: &'a SourceFile,
+    sources: &'a SourceMap,
+    default_scope: Option<Span>,
+    // Only compiler temporaries consumed by a field default can originate
+    // outside their enclosing function's file.
+    imported_temps: HashMap<BindingId, (Span, bool)>,
     ids: HashSet<NodeId>,
     split_index: bool,
     signatures: &'a [Signature],
@@ -897,10 +910,13 @@ impl Decoder<'_> {
         if !self.ids.insert(id) {
             return Err("duplicate NodeId");
         }
-        Ok((
-            id,
-            checked_span(self.source, node.file, node.start, node.end)?,
-        ))
+        let span = checked_span(self.source, node.file, node.start, node.end)?;
+        if let Some(scope) = self.default_scope
+            && (span.start() < scope.start() || span.end() > scope.end())
+        {
+            return Err("expression outside field default");
+        }
+        Ok((id, span))
     }
 
     fn require_numbers(&self) -> Result<(), &'static str> {
@@ -1301,6 +1317,15 @@ impl Decoder<'_> {
             Value::Bool(b) => (Type::Bool, ExprKind::Boolean(b)),
             Value::Read(reference) => {
                 let (binding, _) = self.resolve(&reference)?;
+                if self.default_scope.is_some() && !self.temporary_values.contains_key(&binding) {
+                    return Err("field default reads a local binding");
+                }
+                if let Some((origin, used)) = self.imported_temps.get_mut(&binding) {
+                    if self.default_scope.is_none() || *origin != span {
+                        return Err("temporary outside imported field default");
+                    }
+                    *used = true;
+                }
                 if !allow_fill && self.temporary_values.get(&binding) == Some(&records::Fact::Fill)
                 {
                     return Err("generated record outside inactive storage");
@@ -1331,6 +1356,9 @@ impl Decoder<'_> {
         node: Node<Operation>,
         result: Option<ValueType>,
     ) -> Result<Statement, &'static str> {
+        if node.file as usize != self.source.id().index() {
+            return self.imported_default_statement(node, result);
+        }
         let (id, span) = self.check(&node)?;
         if self.format_version == 1 && !matches!(node.op, Operation::PrintI64(_)) {
             return Err("unsupported version 1 statement");
@@ -1706,13 +1734,14 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .map(|f| (f.signature, (f.span, f.body)))
         .unzip();
     functions::check_signatures(&signatures)?;
-    records::validate(
-        &image.records,
-        image.format_version >= IR_RECORDS,
-        image.format_version >= IR_VARIANTS,
-        signatures.iter().any(Signature::displays_record),
-    )?;
-    let type_definitions = records::restore(&image.records, &sources)?;
+    let display = signatures.iter().any(Signature::displays_record);
+    if image.format_version >= IR_RECORDS
+        && image.format_version != records::formats(&image.records, display).0
+    {
+        return Err("record declarations or display do not match the IR format");
+    }
+    records::validate(&image.records, image.format_version >= IR_RECORDS)?;
+    let mut type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder {
         records: &image.records,
         signatures: &signatures,
@@ -1723,10 +1752,14 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         binding_ids: HashSet::new(),
         format_version: image.format_version,
         source: entry,
+        sources: &sources,
+        default_scope: None,
+        imported_temps: HashMap::new(),
         ids: HashSet::new(),
         split_index: false,
         bindings: HashMap::new(),
     };
+    decoder.restore_defaults(&mut type_definitions, image.defaults)?;
     let function_definitions = signatures
         .iter()
         .zip(bodies)
@@ -1744,6 +1777,9 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .into_iter()
         .map(|node| decoder.statement(node, None))
         .collect::<Result<_, _>>()?;
+    if decoder.imported_temps.values().any(|(_, used)| !used) {
+        return Err("unused temporary from imported default");
+    }
     let program = Program {
         string_heap_limit: image.string_heap_limit,
         array_heap_limit: image.array_heap_limit,

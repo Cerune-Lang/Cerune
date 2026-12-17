@@ -459,6 +459,31 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             true,
             "3\nB{}\nA{v: {n: 7}}\n",
         ),
+        (
+            "fn mark(n:i64)->i64{print(n);return n;}
+             type P{x:i64=mark(1),y:i64,z:i64=mark(3),w:i64}
+             p:=P{w:mark(4),y:mark(2)}; q:=P{..p,y:mark(8)};
+             print(q.x);print(q.y);print(p.y);",
+            true,
+            "4\n2\n1\n3\n8\n1\n8\n2\n",
+        ),
+        (
+            "type P{x:i64=12/0,y:i64}
+             fn show()->i64{print(5);return 9;}
+             print(false && P{y:show()}.x==0);print(P{y:show()});",
+            false,
+            "false\n5\n",
+        ),
+        (
+            "type P{x:i64=12/0} p:=P{x:4}; print(P{..p}.x);",
+            true,
+            "4\n",
+        ),
+        (
+            include_str!("../../examples/sum_values.ceru"),
+            true,
+            "subject\nlimit\npacket\ndefault\n99\n10\n18446744073709551615\ndata\nchanged\nempty\n",
+        ),
         (SUM, true, "0\n55\n"),
         (
             "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",
