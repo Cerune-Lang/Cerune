@@ -252,7 +252,7 @@ fn binding_references_must_match_a_preceding_declaration() {
         (
             "/entry/top_level/1/op/bind/declaration/id",
             json!(64),
-            "binding id exceeds experiment limit",
+            "binding id exceeds image format limit",
         ),
     ] {
         let mut damaged = original.clone();

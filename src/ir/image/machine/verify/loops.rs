@@ -31,7 +31,8 @@ fn expression_start(
         // A for-in expansion uses the same header span for the length,
         // cursor initialization, test and update. A declaration ends the
         // preceding statement even when its origin lies inside that span.
-        // Each clause still has to start with an empty operand stack.
+        // A borrowed range also checks its bounds immediately before the
+        // cursor initializer. The clause must start with an empty stack.
         // The append count can point at the source argument inside the
         // call. Only the validated array loop uses this shorter span.
         let copy_test = end == start + 3
@@ -46,16 +47,25 @@ fn expression_start(
         // shares the loop's span. Value-returning calls remain operands.
         let void_call = matches!(steps[start-1].op, Op::Call {function,..}
             if functions.get(function).is_some_and(|f| f.result.is_none()));
+        let range_checked = matches!(steps[end].op, Op::Store(_))
+            && matches!(steps[start - 1].op, Op::RangeCheck)
+            && steps[start - 1]
+                .origin
+                .as_ref()
+                .is_some_and(|(_, range)| range == span);
+        let previous_statement = range_checked
+            || matches!(
+                steps[start - 1].op,
+                Op::Store(_) | Op::Retain | Op::Release | Op::Initialize | Op::Write { .. }
+            );
         if start < end
             && (void_call
                 || copy_test
                 || cleanup
-                || matches!(
-                    steps[start - 1].op,
-                    Op::Store(_) | Op::Retain | Op::Release | Op::Initialize | Op::Write { .. }
-                ) && steps[start..end]
-                    .iter()
-                    .all(|s| s.origin.as_ref().is_some_and(|(_, range)| range == span)))
+                || previous_statement
+                    && steps[start..end]
+                        .iter()
+                        .all(|s| s.origin.as_ref().is_some_and(|(_, range)| range == span)))
         {
             break;
         }

@@ -38,18 +38,15 @@ pub const MAX_BYTES: usize = 128 * 1024;
 const DISPLAY_BYTES: usize = 64 * 1024;
 const DYNAMIC_BYTES: usize = 32 * 1024;
 // IR assigns IDs across all functions, including both generated display
-// loops in a copy-and-print example. The VM still uses 64 local slots.
+// loops in a copy-and-print example.
 const DISPLAY_BINDINGS: usize = 128;
 /// Source text and earlier formats keep their original bound.
 pub const MAX_SOURCE_BYTES: usize = 16 * 1024;
 
-fn check_size(
-    size: usize,
-    dynamic: bool,
-    display: bool,
-    nested_or_record: bool,
-) -> Result<(), &'static str> {
-    let limit = if nested_or_record {
+// Older formats derive their byte allowance from the operations present.
+// A wide image has the same overall ceiling as a record or nested array.
+fn byte_limit(dynamic: bool, display: bool, wide: bool) -> usize {
+    if wide {
         MAX_BYTES
     } else if display {
         DISPLAY_BYTES
@@ -57,11 +54,7 @@ fn check_size(
         DYNAMIC_BYTES
     } else {
         MAX_SOURCE_BYTES
-    };
-    if size > limit {
-        return Err("image too large");
     }
-    Ok(())
 }
 // Lowering may leave gaps in the original IDs. Never renumber them:
 // a replay must point to the same node as execution from source.
@@ -73,8 +66,8 @@ const ARRAY_NODES: usize = 256;
 const DYNAMIC_NODES: usize = 512;
 // A copied matrix needs separate allocation and cleanup loops for the rows.
 const NESTED_NODES: usize = 1024;
-const NESTED_BINDINGS: usize = 256;
-const MAX_SLOTS: usize = u64::BITS as usize;
+const MAX_BINDINGS: usize = 256;
+const LEGACY_SLOTS: usize = 64;
 const MAX_FUNCTIONS: usize = 64;
 const MAX_ARRAY_LEN: usize = 64;
 const I64: Type = Type::Integer(IntegerType::I64);
@@ -88,8 +81,10 @@ const IR_VARIANTS: u16 = 22;
 const VM_VARIANTS: u16 = 17;
 const IR_DEFAULTS: u16 = 23;
 const VM_DEFAULTS: u16 = 18;
-const MAX_IR_FORMAT: u16 = IR_DEFAULTS;
-const MAX_VM_FORMAT: u16 = VM_DEFAULTS;
+const IR_WIDE: u16 = 24;
+const VM_WIDE: u16 = 19;
+const MAX_IR_FORMAT: u16 = IR_WIDE;
+const MAX_VM_FORMAT: u16 = VM_WIDE;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -290,7 +285,6 @@ impl Integer {
     }
 }
 
-// Keep the oldest compatible writer, including when only a signature uses a new type.
 fn has_display(program: &Program) -> bool {
     program
         .function_definitions
@@ -298,7 +292,26 @@ fn has_display(program: &Program) -> bool {
         .any(|f| f.lowering == Some(super::LoweringKind::AggregateDisplay))
 }
 
-fn ir_version(program: &Program, records: &[records::Record]) -> u16 {
+fn ir_node_limit(version: u16) -> usize {
+    match version {
+        IR_NESTED.. => NESTED_NODES,
+        16.. => DYNAMIC_NODES,
+        15 => ARRAY_NODES,
+        14 => MAX_NODES,
+        _ => LEGACY_NODES,
+    }
+}
+
+fn ir_binding_limit(version: u16) -> usize {
+    match version {
+        IR_NESTED.. => MAX_BINDINGS,
+        17.. => DISPLAY_BINDINGS,
+        _ => LEGACY_SLOTS,
+    }
+}
+
+// Keep the earlier encoding whenever the operations and IDs still fit.
+fn ir_version(program: &Program, records: &[records::Record], imports: bool) -> u16 {
     if !records.is_empty() {
         let display = program.function_definitions.iter().any(|f| {
             f.lowering == Some(super::LoweringKind::AggregateDisplay)
@@ -308,27 +321,41 @@ fn ir_version(program: &Program, records: &[records::Record]) -> u16 {
         });
         return records::formats(records, display).0;
     }
-    let mut large_expr = false;
-    let mut large_stmt = false;
-    super::visit_program(
-        program,
-        &mut |e| large_expr |= e.id.0 >= LEGACY_NODES,
-        &mut |s| large_stmt |= s.id.0 >= LEGACY_NODES,
-    );
-    let (version, nested) = operation_version(program);
+    let (mut version, nested) = operation_version(program);
     if nested {
-        IR_NESTED
+        return IR_NESTED;
+    }
+    if imports {
+        version = IR_MODULES;
     } else if has_display(program) {
-        version.max(17)
-    } else if large_expr || large_stmt {
-        version.max(14)
+        version = version.max(17);
+    }
+    let mut expr = 0;
+    let mut stmt = 0;
+    let mut binding = program
+        .function_definitions
+        .iter()
+        .flat_map(|f| &f.parameters)
+        .map(|p| p.id.0)
+        .max()
+        .unwrap_or(0);
+    super::visit_program(program, &mut |e| expr = expr.max(e.id.0), &mut |s| {
+        stmt = stmt.max(s.id.0);
+        if let StatementKind::Binding { id, .. } = &s.kind {
+            binding = binding.max(id.0);
+        }
+    });
+    let node = expr.max(stmt);
+    if node >= LEGACY_NODES {
+        version = version.max(14);
+    }
+    if node >= ir_node_limit(version) || binding >= ir_binding_limit(version) {
+        IR_WIDE
     } else {
         version
     }
 }
 
-// A nested array of literals needs the new wire layout but does not
-// introduce heap operations or ownership helpers.
 fn operation_version(program: &Program) -> (u16, bool) {
     let mut version = 6;
     let mut statement_version = 6;
@@ -840,11 +867,7 @@ fn encode(
     }
     let records = records::encode(program)?;
     Ok(Image {
-        format_version: ir_version(program, &records).max(if inputs.imports.is_empty() {
-            1
-        } else {
-            IR_MODULES
-        }),
+        format_version: ir_version(program, &records, !inputs.imports.is_empty()),
         semantics_version: 1,
         source_id: source.id().index(),
         source_name: source.name().into(),
@@ -893,18 +916,7 @@ struct Decoder<'a> {
 impl Decoder<'_> {
     fn check<T>(&mut self, node: &Node<T>) -> Result<(NodeId, Span), &'static str> {
         let id = NodeId(node.id as usize);
-        let limit = if self.format_version >= IR_NESTED {
-            NESTED_NODES
-        } else if self.format_version >= 16 {
-            DYNAMIC_NODES
-        } else if self.format_version >= 15 {
-            ARRAY_NODES
-        } else if self.format_version >= 14 {
-            MAX_NODES
-        } else {
-            LEGACY_NODES
-        };
-        if id.0 >= limit {
+        if id.0 >= ir_node_limit(self.format_version) {
             return Err("NodeId exceeds image format limit");
         }
         if !self.ids.insert(id) {
@@ -953,15 +965,8 @@ impl Decoder<'_> {
         validate_name(&binding.name)?;
         self.require_type(binding.ty)?;
         let id = BindingId(binding.id as usize);
-        let limit = if self.format_version >= IR_NESTED {
-            NESTED_BINDINGS
-        } else if self.format_version >= 17 {
-            DISPLAY_BINDINGS
-        } else {
-            MAX_SLOTS
-        };
-        if id.0 >= limit {
-            return Err("binding id exceeds experiment limit");
+        if id.0 >= ir_binding_limit(self.format_version) {
+            return Err("binding id exceeds image format limit");
         }
         if !self.binding_ids.insert(id) {
             return Err("duplicate binding id");
@@ -1629,8 +1634,21 @@ fn save_ir_from(
     inputs: sources::Inputs<'_>,
     limit: NonZeroU32,
 ) -> Result<Vec<u8>, &'static str> {
-    let image = encode(program, inputs, limit)?;
-    let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode IR")?;
+    let mut image = encode(program, inputs, limit)?;
+    let serialize = |image: &Image| serde_json::to_vec(image).map_err(|_| "could not encode IR");
+    let mut bytes = serialize(&image)?;
+    if bytes.len() > MAX_SOURCE_BYTES
+        && image.format_version < IR_NESTED
+        && bytes.len()
+            > byte_limit(
+                operation_version(program).0 >= 16,
+                has_display(program),
+                false,
+            )
+    {
+        image.format_version = IR_WIDE;
+        bytes = serialize(&image)?;
+    }
     let checked = load_ir(&bytes[..])?;
     if checked.program() != program {
         return Err("IR changed during round trip");
@@ -1735,12 +1753,11 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .unzip();
     functions::check_signatures(&signatures)?;
     let display = signatures.iter().any(Signature::displays_record);
-    if image.format_version >= IR_RECORDS
-        && image.format_version != records::formats(&image.records, display).0
-    {
+    let record_format = (IR_RECORDS..=IR_DEFAULTS).contains(&image.format_version);
+    if record_format && image.format_version != records::formats(&image.records, display).0 {
         return Err("record declarations or display do not match the IR format");
     }
-    records::validate(&image.records, image.format_version >= IR_RECORDS)?;
+    records::validate(&image.records, record_format)?;
     let mut type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder {
         records: &image.records,
@@ -1791,12 +1808,15 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     functions::check_helpers(&program, image.format_version)?;
     display::verify(&program, image.format_version, &image.records)?;
     let (required, nested) = operation_version(&program);
-    check_size(
-        bytes.len(),
-        required >= 16,
-        has_display(&program),
-        nested || !image.records.is_empty(),
-    )?;
+    if bytes.len()
+        > byte_limit(
+            required >= 16,
+            has_display(&program),
+            nested || record_format || image.format_version == IR_WIDE,
+        )
+    {
+        return Err("image too large");
+    }
     if image.format_version < IR_NESTED && nested {
         return Err("nested arrays require format 20");
     }

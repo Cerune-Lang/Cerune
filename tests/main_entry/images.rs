@@ -18,6 +18,8 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     // The failing expression itself has a NodeId above the old limit.
     let late_stop = format!("{}print(1 / 0);", "print(1);".repeat(32));
     let prior_output = "1\n".repeat(32);
+    let wide_stop = format!("{}print(1 / 0);", "print(1);".repeat(65));
+    let wide_output = "1\n".repeat(65);
     let cases = [
         (
             include_str!("../../experiments/images/labels.ceru"),
@@ -63,6 +65,17 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
         ),
         (r#"a:=[concat("a","b")]; b:=a[0];print(b);"#, true, "ab\n"),
         (late_stop.as_str(), false, prior_output.as_str()),
+        (wide_stop.as_str(), false, wide_output.as_str()),
+        (
+            include_str!("../../examples/dynamic_arrays/borrowed_range.ceru"),
+            true,
+            "0\n20\n1\n30\n90\n",
+        ),
+        (
+            include_str!("../../examples/ir_stages/owned_values.ceru"),
+            true,
+            "[\"こんにちは\", \"Cerune\"]\n[\"こんにちは！\", \"Cerune\"]\n[\"反復\"]\n",
+        ),
         (
             include_str!("../../examples/bubble_sort.ceru"),
             true,
