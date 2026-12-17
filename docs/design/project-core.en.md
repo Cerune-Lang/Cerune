@@ -86,7 +86,11 @@ The [temperature project](../../examples/project_library/Cerune.toml) declares `
 ```sh
 cerune project check --manifest Cerune.toml --allow-read .
 cerune project run weather --manifest Cerune.toml --allow-read .
+cerune project build ir weather --manifest Cerune.toml --allow-read . --include-sources -o weather.ir.json
+cerune run-image ir weather.ir.json
 ```
+
+With the development build, the last two commands save the IR and both source files, then execute the saved IR. The output is again `68`. See [the VM example and supported features](owned-routes.en.md#locate-an-error-in-a-saved-application).
 
 ### Use a public function from another project
 

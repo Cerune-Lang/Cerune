@@ -121,6 +121,7 @@ cerune project test <list|plan> --manifest <path> --tests <path> [--json]
 cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]
 cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
 cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
+cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] --allow-read <project-directory> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
@@ -168,7 +169,9 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 ## 保存した計算を実行する
 
-[1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は単一ファイルで整数・浮動小数点数・真偽値・文字列連結・一次元の固定長配列・動的配列を使う[小さな計算](../design/owned-routes.ja.md)です。
+[1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は整数・浮動小数点数・真偽値・文字列連結・一次元の固定長配列・動的配列を使う[小さな計算](../design/owned-routes.ja.md)です。
+
+複数のファイルを使うときは [登録アプリの例](../design/owned-routes.ja.md#保存したアプリの停止位置をたどる) を参照してください。`project build` はアプリが読み込んだ依存先の本文も保存します。入口を含めて最大64ファイル、本文は合計 16 KiB までです。
 
 POSIX シェルでは [配列を表示する例](../../experiments/images/display.ceru) を次のように実行できます。標準入力から読み取るソースは UTF-8 で最大 16 KiB です。保存データにはソース全文が含まれるため、`--stdout` の出力先にはパイプかファイルを指定します。検証ツールでは最初のコマンドの終了コードと標準エラーを確認し、成功したときだけ最大 64 KiB のデータを次のプロセスへ渡します。実行するプログラムの標準入力は未接続です。
 

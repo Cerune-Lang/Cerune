@@ -64,6 +64,22 @@ impl SourceRange {
             end: span.end().try_into().map_err(|_| "span exceeds u32")?,
         })
     }
+    // A function's parameters, body and instructions must all point into
+    // its declaration file, even when another file has the same byte range.
+    pub(super) fn function_source<'a>(
+        &self,
+        sources: &'a SourceMap,
+        entry: &'a SourceFile,
+        main: bool,
+    ) -> Result<&'a SourceFile, &'static str> {
+        if main && self.file as usize != entry.id().index() {
+            return Err("main must belong to the entry source");
+        }
+        sources
+            .get(crate::source::SourceId::from_index(self.file as usize))
+            .ok_or("unknown function source")
+    }
+
     pub(super) fn decode(&self, source: &SourceFile) -> Result<Span, &'static str> {
         checked_span(source, self.file, self.start, self.end)
     }

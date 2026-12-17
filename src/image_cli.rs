@@ -10,57 +10,67 @@ use std::{
 };
 
 const BUILD: &str = "usage: cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
+pub(super) const PROJECT_BUILD: &str = "usage: cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] --allow-read <project-directory> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
 const RUN: &str = "usage: cerune run-image (ir|vm) (<file>|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>]";
 
-pub(super) fn build(args: Vec<String>) -> Result<(), String> {
+pub(super) fn build(
+    args: Vec<String>,
+    project: Option<super::project_cli::Build>,
+) -> Result<(), String> {
     let (args, string_limit, array_limit) = super::parse_heap_limits(args, "build")?;
     let (args, depth) = super::call_depth_cli::parse(args, "build")?;
     let (args, include) = super::parse_flag(args, "--include-sources")?;
     if !include {
-        return Err(BUILD.into());
+        let usage = if project.is_some() {
+            PROJECT_BUILD
+        } else {
+            BUILD
+        };
+        return Err(usage.into());
     }
-    let (route, name, reader, output): (_, _, Box<dyn Read>, _) = match args.as_slice() {
-        [route, input, flag] if input == "--source-stdin" && flag == "--stdout" => {
-            if std::io::stdout().is_terminal() {
-                return Err("redirect the image containing the source to a file or pipe".into());
+    let (route, mut ir, sources, output) = if let Some(build) = project {
+        let [flag, path] = args.as_slice() else {
+            return Err(PROJECT_BUILD.into());
+        };
+        if !matches!(flag.as_str(), "-o" | "--output") {
+            return Err(PROJECT_BUILD.into());
+        }
+        let (ir, sources) = compile_project(&build)?;
+        (build.route, ir, sources, Some(path))
+    } else {
+        let (route, name, reader, output): (_, _, Box<dyn Read>, _) = match args.as_slice() {
+            [route, input, flag] if input == "--source-stdin" && flag == "--stdout" => {
+                if std::io::stdout().is_terminal() {
+                    return Err("redirect the image containing the source to a file or pipe".into());
+                }
+                (
+                    route,
+                    "<stdin>",
+                    Box::new(super::pipe_cli::stream()?.lock()),
+                    None,
+                )
             }
-            (
-                route,
-                "<stdin>",
-                Box::new(super::pipe_cli::stream()?.lock()),
-                None,
-            )
-        }
-        [route, input, flag, output]
-            if input != "--source-stdin" && matches!(flag.as_str(), "-o" | "--output") =>
-        {
-            let name = Path::new(input)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .ok_or(BUILD)?;
-            let file = File::open(input).map_err(|e| format!("cannot read image source: {e}"))?;
-            (route, name, Box::new(file), Some(output))
-        }
-        _ => return Err(BUILD.into()),
+            [route, input, flag, output]
+                if input != "--source-stdin" && matches!(flag.as_str(), "-o" | "--output") =>
+            {
+                let name = Path::new(input)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or(BUILD)?;
+                let file =
+                    File::open(input).map_err(|e| format!("cannot read image source: {e}"))?;
+                (route, name, Box::new(file), Some(output))
+            }
+            _ => return Err(BUILD.into()),
+        };
+        let (ir, sources) = compile_single(name, reader)?;
+        (route.clone(), ir, sources, output)
     };
-    let mut text = String::new();
-    reader
-        .take((image::MAX_SOURCE_BYTES + 1) as u64)
-        .read_to_string(&mut text)
-        .map_err(|e| format!("cannot read image source: {e}"))?;
-    if text.len() > image::MAX_SOURCE_BYTES {
-        return Err("source too large for an image".into());
-    }
-    let sources = SourceMap::with_anonymous(name, text);
-    let id = cerune_lang::source::SourceId::ANONYMOUS;
-    let source = sources.get(id).ok_or("missing source")?;
-    let mut ir = cerune_lang::compile_source_to_ir(source)
-        .map_err(|d| render::render_compact_with_sources(&d, &sources))?;
     ir.string_heap_limit = string_limit;
     ir.array_heap_limit = array_limit;
     let bytes = match route.as_str() {
-        "ir" => image::save_ir(&ir, source, depth),
-        "vm" => image::save_vm(&ir, source, depth),
+        "ir" => image::save_ir_with_sources(&ir, &sources, depth),
+        "vm" => image::save_vm_with_sources(&ir, &sources, depth),
         _ => return Err(BUILD.into()),
     }
     .map_err(|e| format!("cannot build {route} image: {e}"))?;
@@ -73,6 +83,48 @@ pub(super) fn build(args: Vec<String>) -> Result<(), String> {
     f.write_all(&bytes)
         .and_then(|_| f.flush())
         .map_err(|e| format!("incomplete image: {e}"))
+}
+
+fn compile_project(
+    build: &super::project_cli::Build,
+) -> Result<(cerune_lang::ir::Program, SourceMap), String> {
+    let grant = build.grant.as_deref().ok_or(PROJECT_BUILD)?;
+    let list = super::project::read_targets(&build.manifest)?;
+    let app = list.load_application(&build.manifest, grant, &build.name)?;
+    super::project_cli::checked_digest(
+        &app,
+        build.source_sha256.as_deref(),
+        build.dependency_lock_sha256.as_deref(),
+    )?;
+    let ir = app.to_ir().map_err(|d| app.render(&d))?;
+    let sources = if app.modular {
+        app.sources
+    } else {
+        // A project without imports keeps the anonymous spans of a standalone run.
+        let root = app.sources.files().next().ok_or("missing project entry")?;
+        SourceMap::with_anonymous(root.name(), root.text())
+    };
+    Ok((ir, sources))
+}
+
+fn compile_single(
+    name: &str,
+    reader: impl Read,
+) -> Result<(cerune_lang::ir::Program, SourceMap), String> {
+    let mut text = String::new();
+    reader
+        .take((image::MAX_SOURCE_BYTES + 1) as u64)
+        .read_to_string(&mut text)
+        .map_err(|e| format!("cannot read image source: {e}"))?;
+    if text.len() > image::MAX_SOURCE_BYTES {
+        return Err("source too large for an image".into());
+    }
+    let sources = SourceMap::with_anonymous(name, text);
+    let id = cerune_lang::source::SourceId::ANONYMOUS;
+    let source = sources.get(id).ok_or("missing source")?;
+    let ir = cerune_lang::compile_source_to_ir(source)
+        .map_err(|d| render::render_compact_with_sources(&d, &sources))?;
+    Ok((ir, sources))
 }
 
 enum Code {

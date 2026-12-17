@@ -13,6 +13,7 @@ mod machine;
 mod operators;
 mod origins;
 mod owned;
+mod sources;
 mod strings;
 
 fn images(code: &str) -> (Json, Json) {
@@ -64,7 +65,12 @@ fn compiled(text: &str) -> (Image, Program) {
     let mut program = crate::compile_source_to_ir(file).unwrap();
     program.string_heap_limit = 31;
     program.array_heap_limit = 47;
-    let image = encode(&program, file, NonZeroU32::new(3).unwrap()).unwrap();
+    let image = encode(
+        &program,
+        super::sources::Inputs::one(file).unwrap(),
+        NonZeroU32::new(3).unwrap(),
+    )
+    .unwrap();
     (image, program)
 }
 

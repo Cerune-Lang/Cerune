@@ -1,0 +1,179 @@
+use super::{Workspace, project_check::project};
+use cerune_lang::{
+    ir::image,
+    project::{read_targets, source_sha256},
+};
+use std::{fs, path::Path, process::Output};
+
+fn build(w: &Workspace, route: &str, flags: &[&str]) -> Output {
+    let mut args = vec![route, "count", "--manifest", "Cerune.toml"];
+    args.extend_from_slice(flags);
+    args.extend(["-o", route]);
+    w.cli("project", Path::new("build"), &args)
+}
+
+fn run(w: &Workspace, route: &str, flags: &[&str]) -> Output {
+    let mut args = vec![
+        "count",
+        "--manifest",
+        "Cerune.toml",
+        "--allow-read",
+        ".",
+        "--route",
+        route,
+    ];
+    args.extend_from_slice(flags);
+    w.cli("project", Path::new("run"), &args)
+}
+
+#[test]
+fn imported_failure_replays_after_removing_the_project() {
+    for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
+        let w = project();
+        w.put(
+            "src/main.ceru",
+            &include_str!("../../examples/project/tests/overflow.ceru")
+                .replace("../src/counter.ceru", "counter.ceru"),
+        );
+        w.put(
+            "src/counter.ceru",
+            "// 温度\r\npub fn next(value: i64) -> i64 { return value + 1; }\r\n",
+        );
+        w.put("src/unrelated.ceru", "// other target data");
+        let app = read_targets(&w.0.join("Cerune.toml"))
+            .unwrap()
+            .load_application(&w.0.join("Cerune.toml"), &w.0, "count")
+            .unwrap();
+        let digest = source_sha256(&app);
+        let original = run(
+            &w,
+            direct,
+            &["--diagnostic-format", "runtime-v1", "--trace", "original"],
+        );
+        let human = run(&w, direct, &[]);
+        assert!(!original.status.success());
+        assert_eq!(original.stdout, b"counting\n");
+        assert_eq!(
+            original.stderr,
+            b"cerune: runtime-v1 code=integer-overflow node=6 file=2 bytes=51..60\n"
+        );
+        let result = build(
+            &w,
+            route,
+            &[
+                "--source-sha256",
+                &digest,
+                "--allow-read",
+                ".",
+                "--include-sources",
+            ],
+        );
+        assert!(result.status.success(), "{result:?}");
+        let bytes = fs::read(w.0.join(route)).unwrap();
+        let ir = app.to_ir().unwrap();
+        let serialized = if route == "ir" {
+            let loaded = image::load_ir(&bytes[..]).unwrap();
+            assert_eq!(loaded.program(), &ir);
+            image::save_ir_with_sources(&ir, &app.sources, loaded.call_depth_limit())
+        } else {
+            let loaded = image::load_vm(&bytes[..]).unwrap();
+            image::save_vm_with_sources(&ir, &app.sources, loaded.call_depth_limit())
+        }
+        .unwrap();
+        assert_eq!(serialized, bytes);
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["source_name"], "src/main.ceru");
+        assert_eq!(json["imports"].as_array().unwrap().len(), 1);
+        assert_eq!(json["imports"][0]["name"], "src/counter.ceru");
+        assert!(!String::from_utf8_lossy(&bytes).contains("other target data"));
+
+        let standalone = Workspace::new();
+        fs::write(standalone.0.join(route), bytes).unwrap();
+        let original_trace = fs::read(w.0.join("original")).unwrap();
+        drop(w);
+        let replay = standalone.cli(
+            "run-image",
+            Path::new(route),
+            &[
+                route,
+                "--diagnostic-format",
+                "runtime-v1",
+                "--trace",
+                "replay",
+            ],
+        );
+        assert_eq!(replay.status, original.status);
+        assert_eq!(replay.stdout, original.stdout);
+        assert_eq!(replay.stderr, original.stderr);
+        assert_eq!(
+            fs::read(standalone.0.join("replay")).unwrap(),
+            original_trace
+        );
+        let stopped = standalone.cli("run-image", Path::new(route), &[route]);
+        assert!(
+            String::from_utf8_lossy(&stopped.stderr).contains("src/counter.ceru:2:41 (file=2)")
+        );
+        assert_eq!(stopped.stderr, human.stderr);
+    }
+}
+
+#[test]
+fn project_images_copy_only_explicitly_authorized_sources() {
+    let w = project();
+    w.put("src/main.ceru", "fn main() -> void { print(7); }");
+    for flags in [
+        &["--allow-read", "."][..],
+        &["--include-sources"],
+        &["--allow-read", "src", "--include-sources"],
+        &["--plan", "--include-sources"],
+        &[
+            "--profile",
+            "baseline",
+            "--allow-read",
+            ".",
+            "--include-sources",
+        ],
+        &[
+            "--source-sha256",
+            &"0".repeat(64),
+            "--allow-read",
+            ".",
+            "--include-sources",
+        ],
+        &[
+            "--dependency-lock-sha256",
+            &"0".repeat(64),
+            "--allow-read",
+            ".",
+            "--include-sources",
+        ],
+        &["--allow-read", ".", "--include-sources", "--stdout"],
+    ] {
+        let result = build(&w, "ir", flags);
+        assert!(
+            !result.status.success() && result.stdout.is_empty(),
+            "{flags:?}"
+        );
+        assert!(!w.0.join("ir").exists());
+    }
+    let flags = ["--allow-read", ".", "--include-sources"];
+    w.put(
+        "src/main.ceru",
+        r#"import "std:time" as t; fn main() -> void { print(7); }"#,
+    );
+    assert!(!build(&w, "ir", &flags).status.success());
+    assert!(!w.0.join("ir").exists());
+    w.put("src/main.ceru", "fn main() -> void { print(7); }");
+    for route in ["ir", "vm"] {
+        let result = build(&w, route, &flags);
+        assert!(result.status.success(), "{result:?}");
+        let json: serde_json::Value =
+            serde_json::from_slice(&fs::read(w.0.join(route)).unwrap()).unwrap();
+        assert_eq!(json["source_id"], 0);
+        assert!(json.get("imports").is_none());
+        let replay = w.cli("run-image", Path::new(route), &[route]);
+        assert!(replay.status.success());
+        assert_eq!(replay.stdout, b"7\n");
+        assert!(!build(&w, route, &flags).status.success());
+    }
+}

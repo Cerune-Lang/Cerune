@@ -123,11 +123,14 @@ fn run() -> Result<(), String> {
     if command == "run-image" {
         return image_cli::run(compiler_args);
     }
-    if command == "build"
-        && project_build.is_none()
-        && matches!(compiler_args.first().map(String::as_str), Some("ir" | "vm"))
-    {
-        return image_cli::build(compiler_args);
+    if command == "build" {
+        let route = project_build
+            .as_ref()
+            .map(|b| b.route.as_str())
+            .or_else(|| compiler_args.first().map(String::as_str));
+        if matches!(route, Some("ir" | "vm")) {
+            return image_cli::build(compiler_args, project_build);
+        }
     }
     let (compiler_args, trace_config) =
         if matches!(command.as_str(), "run" | "run-ir" | "run-mir" | "run-vm") {
@@ -1094,6 +1097,7 @@ fn print_help() {
            cerune project lock --manifest <path> --allow-read <project-directory> -o <new-file>\n\
            cerune project lock --manifest <path> --allow-read <project-directory> (--check | --diff) [--json]\n\
            cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]\n\
+           cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] --allow-read <project-directory> --include-sources -o <new-file> [image build options]\n\
            cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
          Build and format:\n\
            cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>]\n\

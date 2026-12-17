@@ -278,6 +278,7 @@ fn target_manifest(
 }
 
 pub struct Build {
+    pub route: String,
     pub name: String,
     pub manifest: PathBuf,
     pub grant: Option<PathBuf>,
@@ -289,10 +290,16 @@ pub struct Build {
 impl Build {
     pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<Self, String> {
         const USAGE: &str = "usage: cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory>";
-        if args.next().as_deref() != Some(std::ffi::OsStr::new("native")) {
-            return Err(USAGE.into());
-        }
-        let (name, manifest) = target_manifest(args, USAGE)?;
+        let route = args
+            .next()
+            .and_then(|s| s.into_string().ok())
+            .ok_or(USAGE)?;
+        let usage = match route.as_str() {
+            "native" => USAGE,
+            "ir" | "vm" => super::image_cli::PROJECT_BUILD,
+            _ => return Err("project build requires an explicit route (ir, vm or native)".into()),
+        };
+        let (name, manifest) = target_manifest(args, usage)?;
         manifest
             .to_str()
             .ok_or("project build manifest path must be UTF-8")?;
@@ -301,15 +308,15 @@ impl Build {
         let mut dependency_lock_sha256 = None;
         let grant = loop {
             match args.next().as_deref().and_then(|arg| arg.to_str()) {
-                Some("--profile") if profile.is_none() => {
-                    let value = args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE)?;
+                Some("--profile") if route == "native" && profile.is_none() => {
+                    let value = args.next().ok_or(usage)?.into_string().map_err(|_| usage)?;
                     if !cerune_lang::project::identifier(&value) {
-                        return Err(USAGE.into());
+                        return Err(usage.into());
                     }
                     profile = Some(value);
                 }
                 Some("--dependency-lock-sha256") => {
-                    let value = args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE)?;
+                    let value = args.next().ok_or(usage)?.into_string().map_err(|_| usage)?;
                     set_digest(
                         &mut dependency_lock_sha256,
                         "--dependency-lock-sha256",
@@ -317,17 +324,18 @@ impl Build {
                     )?;
                 }
                 Some("--source-sha256") => {
-                    let value = args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE)?;
+                    let value = args.next().ok_or(usage)?.into_string().map_err(|_| usage)?;
                     set_digest(&mut source_sha256, "--source-sha256", value)?;
                 }
-                Some("--plan") => break None,
+                Some("--plan") if route == "native" => break None,
                 Some("--allow-read") => {
-                    break Some(args.next().filter(|p| !p.is_empty()).ok_or(USAGE)?.into());
+                    break Some(args.next().filter(|p| !p.is_empty()).ok_or(usage)?.into());
                 }
-                _ => return Err(USAGE.into()),
+                _ => return Err(usage.into()),
             }
         };
         Ok(Self {
+            route,
             name,
             manifest,
             grant,
