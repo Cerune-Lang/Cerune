@@ -3,6 +3,7 @@ use crate::ir_executor;
 use serde_json::Value as Json;
 mod arrays;
 mod branches;
+mod capacity;
 mod display;
 mod fixed;
 mod functions;
@@ -151,7 +152,7 @@ fn malformed_images_are_rejected_before_execution() {
     let (image, _) = compiled(OVERFLOW);
     let original = serde_json::to_value(&image).unwrap();
     for (field, invalid) in [
-        ("/format_version", json!(18)),
+        ("/format_version", json!(MAX_IR_FORMAT + 1)),
         ("/semantics_version", json!(2)),
         ("/entry", json!({"function": 0})),
         ("/call_depth_limit", json!(0)),

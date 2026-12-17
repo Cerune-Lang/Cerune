@@ -104,7 +104,14 @@ pub(super) fn step(
             };
             state.initialize(b.slots[s].ty.managed())?;
         }
-        Op::DynamicLength(_) => state.inspect()?,
+        Op::Reserve(_) => {
+            let Some(Op::Assign(dst)) = b.instructions.get(pc + 1).map(|i| &i.op) else {
+                return Err("missing VM assignment after reservation");
+            };
+            state.reserve(*dst)?;
+        }
+        Op::OpenSlot => state.open_slot()?,
+        Op::DynamicLength(_) | Op::Capacity(_) => state.inspect()?,
         Op::DynamicIndex(t) if t != Scalar::String => state.inspect()?,
         Op::Index(super::super::Fixed {
             element: Scalar::String,

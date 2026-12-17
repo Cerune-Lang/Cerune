@@ -524,6 +524,51 @@ fn images_count_every_array_until_its_last_owner_releases_it() {
     );
 }
 
+#[test]
+fn saved_push_keeps_the_copy_and_reports_the_reservation_site() {
+    let retry = include_str!("../../examples/dynamic_arrays/reserve_retry.ceru");
+    compare_heap(
+        retry,
+        "--array-heap-limit",
+        "32",
+        true,
+        "false\ntrue\n[10, 20]\n3\n[10]\n",
+    );
+    compare_heap(retry, "--array-heap-limit", "31", false, "false\n");
+    let last_slot = "
+        mut a: [bool] = array_copy([true]);
+        array_reserve(a, 2);
+        array_reserve(a, 1);
+        print(array_try_push(a, array_try_push(a, false)));
+        print(a);
+    ";
+    compare_heap(
+        last_slot,
+        "--array-heap-limit",
+        "16",
+        true,
+        "false\n[true, false]\n",
+    );
+    // Even a full array evaluates its item once. A successful string push
+    // must retain the copied payload when the temporary is released.
+    let strings = r#"
+        fn item()->string { print(8);return concat("青","空"); }
+        mut a:[string]=array_copy(["夕"]);
+        print(array_try_push(a,item()));
+        array_reserve(a,2);
+        print(array_try_push(a,item()));
+        print(a[1]);
+    "#;
+    compare_heap(
+        strings,
+        "--string-heap-limit",
+        "6",
+        true,
+        "8\nfalse\n8\ntrue\n青空\n",
+    );
+    compare_heap(strings, "--string-heap-limit", "5", false, "8\n");
+}
+
 fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

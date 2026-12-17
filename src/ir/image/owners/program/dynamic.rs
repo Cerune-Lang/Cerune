@@ -1,10 +1,12 @@
 //! A freshly allocated array may only be written by its counted loop and,
-//! for append, one final store. The array becomes readable after both.
+//! for append, one final store. A push to existing storage needs its own
+//! length check and exactly one write to the newly opened slot.
 use super::*;
 
 pub(super) fn check(body: &[Statement]) -> Check {
     let mut allocations = 0;
     let mut writes = 0;
+    let mut opens = 0;
     crate::ir::visit_body(
         body,
         &mut |e| {
@@ -15,9 +17,17 @@ pub(super) fn check(body: &[Statement]) -> Check {
         &mut |s| {
             if matches!(s.kind, S::ArrayInitialize { .. }) {
                 writes += 1;
+            } else if matches!(s.kind, S::ArrayOpenSlot { .. }) {
+                opens += 1;
             }
         },
     );
+    if opens > 0 {
+        if guarded_pushes(body)? != opens {
+            return Err("array push without capacity check");
+        }
+        writes -= opens;
+    }
     if allocations == 0 && writes == 0 {
         return Ok(());
     }
@@ -121,6 +131,171 @@ fn item(body: &[Statement], target: BindingId) -> Check {
     );
     if reads {
         return Err("read of unfinished array");
+    }
+    Ok(())
+}
+
+// A push can occur inside a source loop or branch. Match the adjacent
+// comparison and branch so no other call can consume the last free slot.
+fn guarded_pushes(body: &[Statement]) -> Check<i32> {
+    let mut count = 0;
+    for (i, stmt) in body.iter().enumerate() {
+        match &stmt.kind {
+            S::If {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                if let [copy @ .., open, init] = then_body.as_slice()
+                    && let S::ArrayOpenSlot { value } = &open.kind
+                {
+                    let array = variable(value).ok_or("missing push target")?;
+                    let Some(test) = i.checked_sub(1).map(|n| &body[n]) else {
+                        return Err("missing capacity test");
+                    };
+                    if !else_body.is_empty()
+                        || !guard(test, condition, array)
+                        || test.span != stmt.span
+                        || open.span != stmt.span
+                        || init.span != stmt.span
+                    {
+                        return Err("invalid capacity test");
+                    }
+                    let [first, rest @ ..] = copy else {
+                        return Err("missing push item");
+                    };
+                    let S::Binding {
+                        id,
+                        value: item,
+                        mutable: false,
+                        borrowed: false,
+                        ..
+                    } = &first.kind
+                    else {
+                        return Err("invalid push item");
+                    };
+                    if variable(item).is_none()
+                        || !matches!(
+                            rest,
+                            [] | [Statement {
+                                kind: S::StringManage { retain: true, .. },
+                                ..
+                            }]
+                        )
+                        || !matches!(
+                            &init.kind, S::ArrayInitialize { array: dst, value }
+                                if variable(dst) == Some(array) && variable(value) == Some(id.0)
+                        )
+                    {
+                        return Err("invalid push initialization");
+                    }
+                    count += 1;
+                } else {
+                    count += guarded_pushes(then_body)?;
+                }
+                count += guarded_pushes(else_body)?;
+            }
+            S::While { body, .. } | S::For { body, .. } => count += guarded_pushes(body)?,
+            _ => {}
+        }
+    }
+    Ok(count)
+}
+
+fn guard(test: &Statement, condition: &Expr, target: usize) -> bool {
+    let S::Binding {
+        id,
+        value,
+        mutable: false,
+        borrowed: false,
+        ..
+    } = &test.kind
+    else {
+        return false;
+    };
+    let E::Binary {
+        left,
+        op: BinaryOp::Less,
+        right,
+    } = &value.kind
+    else {
+        return false;
+    };
+    variable(condition) == Some(id.0)
+        && condition.span == test.span
+        && value.span == test.span
+        && right.span == test.span
+        && matches!(&left.kind, E::ArrayLength { value } if variable(value) == Some(target))
+        && matches!(&right.kind, E::ArrayCapacity { value } if variable(value) == Some(target))
+}
+
+// Expression helpers receive the caller's storage. A push through a helper
+// parameter requires a mutable variable at every call site. The ownership
+// walk has already checked that helper calls go to higher function IDs.
+pub(super) fn check_captures(program: &Program) -> Check {
+    let functions = &program.function_definitions;
+    let mut required = vec![HashSet::<usize>::new(); functions.len()];
+    let expression =
+        |f: &&FunctionDefinition| f.lowering == Some(LoweringKind::OwnershipExpression);
+    let captures = functions.iter().rev().filter(expression);
+    let callers = functions.iter().filter(|f| !expression(f));
+    for current in captures.chain(callers).map(Some).chain([None]) {
+        let body = current.map_or(&program.statements, |f| &f.body);
+        let mut borrowed = HashMap::new();
+        let mut mutable = HashSet::new();
+        let mut opened = Vec::new();
+        let mut writes = Vec::new();
+        crate::ir::visit_body(
+            body,
+            &mut |e| {
+                if let E::Call {
+                    function_id,
+                    arguments,
+                    ..
+                } = &e.kind
+                {
+                    for &i in &required[function_id.0] {
+                        writes.push(arguments.get(i).and_then(variable));
+                    }
+                }
+            },
+            &mut |s| match &s.kind {
+                S::Binding {
+                    id, mutable: true, ..
+                } => {
+                    mutable.insert(id.0);
+                }
+                S::Binding {
+                    id,
+                    borrowed: true,
+                    value,
+                    ..
+                } => {
+                    borrowed.insert(id.0, variable(value));
+                }
+                S::ArrayOpenSlot { value } => opened.push(variable(value)),
+                _ => {}
+            },
+        );
+        for alias in opened {
+            writes.push(alias.and_then(|id| borrowed.get(&id).copied().flatten()));
+        }
+        for id in writes {
+            let id = id.ok_or("expected a variable for push")?;
+            if mutable.contains(&id) {
+                continue;
+            }
+            let Some(f) = current.filter(|f| f.lowering == Some(LoweringKind::OwnershipExpression))
+            else {
+                return Err("push through immutable binding");
+            };
+            let arg = f
+                .parameters
+                .iter()
+                .position(|p| p.id.0 == id)
+                .ok_or("push through immutable local")?;
+            required[f.id.0].insert(arg);
+        }
     }
     Ok(())
 }

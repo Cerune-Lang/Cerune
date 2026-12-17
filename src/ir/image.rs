@@ -63,6 +63,8 @@ const MAX_SLOTS: usize = u64::BITS as usize;
 const MAX_FUNCTIONS: usize = 64;
 const MAX_ARRAY_LEN: usize = 64;
 const I64: Type = Type::Integer(IntegerType::I64);
+const MAX_IR_FORMAT: u16 = 18;
+const MAX_VM_FORMAT: u16 = 13;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -101,6 +103,7 @@ struct Node<T> {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
     RangeCheck(Box<[Node<Value>; 3]>),
+    OpenSlot(Node<Value>),
     Initialize(Box<[Node<Value>; 2]>),
     FreeArray(Node<Value>),
     If {
@@ -268,9 +271,6 @@ fn has_display(program: &Program) -> bool {
 }
 
 fn ir_version(program: &Program) -> u16 {
-    if has_display(program) {
-        return 17;
-    }
     let mut large_expr = false;
     let mut large_stmt = false;
     super::visit_program(
@@ -279,7 +279,9 @@ fn ir_version(program: &Program) -> u16 {
         &mut |s| large_stmt |= s.id.0 >= LEGACY_NODES,
     );
     let version = operation_version(program);
-    if large_expr || large_stmt {
+    if has_display(program) {
+        version.max(17)
+    } else if large_expr || large_stmt {
         version.max(14)
     } else {
         version
@@ -313,6 +315,7 @@ fn operation_version(program: &Program) -> u16 {
         &mut |e| {
             version = version.max(for_type(&e.ty));
             let required = match &e.kind {
+                ExprKind::ArrayReserve { .. } | ExprKind::ArrayCapacity { .. } => 18,
                 ExprKind::StringConcat { .. } => 13,
                 ExprKind::Logical { .. } => 9,
                 ExprKind::Unary {
@@ -363,7 +366,10 @@ fn operation_version(program: &Program) -> u16 {
                     | StatementKind::ArrayInitialize { .. }
                     | StatementKind::ArrayFree { .. }
             ) {
-                statement_version = 16;
+                statement_version = statement_version.max(16);
+            }
+            if matches!(s.kind, StatementKind::ArrayOpenSlot { .. }) {
+                statement_version = 18;
             }
         },
     );
@@ -395,6 +401,8 @@ enum Value {
         element: Scalar,
         length: Box<Node<Value>>,
     },
+    Capacity(Box<Node<Value>>),
+    Reserve(Box<[Node<Value>; 2]>),
     LastOwner(Box<Node<Value>>),
     Array {
         element: Scalar,
@@ -473,6 +481,10 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
         ExprKind::Index { base, index } => {
             Value::Index(Box::new([encode_value(base)?, encode_value(index)?]))
         }
+        ExprKind::ArrayReserve { array, total, .. } => {
+            Value::Reserve(Box::new([encode_value(array)?, encode_value(total)?]))
+        }
+        ExprKind::ArrayCapacity { value } => Value::Capacity(Box::new(encode_value(value)?)),
         ExprKind::ArrayLength { value } => Value::Length(Box::new(encode_value(value)?)),
         ExprKind::Logical { op, left, right } => {
             let pair = Box::new([encode_value(left)?, encode_value(right)?]);
@@ -624,6 +636,7 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
             encode_value(start)?,
             encode_value(end)?,
         ])),
+        StatementKind::ArrayOpenSlot { value } => Operation::OpenSlot(encode_value(value)?),
         StatementKind::ArrayInitialize { array, value } => {
             Operation::Initialize(Box::new([encode_value(array)?, encode_value(value)?]))
         }
@@ -945,6 +958,24 @@ impl Decoder<'_> {
                     },
                 )
             }
+            Value::Capacity(arg) => {
+                let value = Box::new(self.dynamic(*arg)?);
+                (I64, ExprKind::ArrayCapacity { value })
+            }
+            Value::Reserve(args) => {
+                let [array, total] = *args;
+                let array = Box::new(self.dynamic(array)?);
+                let element_width = ValueType::from_ir(&array.ty)?.element()?.width();
+                let total = Box::new(self.typed_value(total, Scalar::I64)?);
+                (
+                    array.ty.clone(),
+                    ExprKind::ArrayReserve {
+                        array,
+                        total,
+                        element_width,
+                    },
+                )
+            }
             Value::LastOwner(arg) => {
                 let value = Box::new(self.dynamic(*arg)?);
                 (Type::Bool, ExprKind::ArrayReleaseOwner { value })
@@ -1210,6 +1241,9 @@ impl Decoder<'_> {
                     end: self.typed_value(end, Scalar::I64)?,
                 }
             }
+            Operation::OpenSlot(arg) => StatementKind::ArrayOpenSlot {
+                value: self.dynamic(arg)?,
+            },
             Operation::Initialize(args) => {
                 let [a, v] = *args;
                 let array = self.dynamic(a)?;
@@ -1489,7 +1523,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let bytes = read_bounded(reader)?;
     let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
-    if !matches!(image.format_version, 1..=17) || image.semantics_version != 1 {
+    if !matches!(image.format_version, 1..=MAX_IR_FORMAT) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
     check_limits(
@@ -1546,6 +1580,9 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     display::verify(&program, image.format_version)?;
     let required = operation_version(&program);
     check_size(bytes.len(), required >= 16, has_display(&program))?;
+    if image.format_version < 18 && required >= 18 {
+        return Err("array capacity requires format 18");
+    }
     if image.format_version < 16 && required >= 16 {
         return Err("dynamic array requires format 16");
     }

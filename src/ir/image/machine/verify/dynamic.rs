@@ -1,6 +1,7 @@
 //! Check initialization before the general stack walk. Only the loop's
 //! back edge and exit may target the interior of a construction.
-use super::super::{Body, Op, Scalar};
+use super::super::{Body, Helper, Op, Scalar, VmImage};
+use std::collections::HashSet;
 
 pub(super) fn check(b: &Body) -> Result<(), &'static str> {
     let mut writes = 0;
@@ -9,6 +10,10 @@ pub(super) fn check(b: &Body) -> Result<(), &'static str> {
         match op {
             Op::LastOwner | Op::FreeArray => return Err("array cleanup outside manager"),
             Op::Initialize => writes += 1,
+            Op::OpenSlot => {
+                push(b, &ops, pc)?;
+                writes -= 1;
+            }
             Op::Allocate(_) => writes -= allocation(b, &ops, pc)?,
             _ => {}
         }
@@ -80,6 +85,69 @@ fn allocation(b: &Body, ops: &[&Op], pc: usize) -> Result<i32, &'static str> {
         item(&tail[..=last], *dst)?;
         end += last + 1;
     }
+    reject_incoming(ops, start..end, &[pc + 7, *exit - 1])?;
+    Ok(if append { 2 } else { 1 })
+}
+
+// Match the entire push, including the copy (and string retain) made
+// only when the length check succeeds. No jump may skip the check.
+fn push(b: &Body, ops: &[&Op], pc: usize) -> Result<(), &'static str> {
+    let [
+        Op::OpenSlot,
+        Op::Load(dst),
+        Op::Load(item),
+        Op::Initialize,
+        ..,
+    ] = &ops[pc..]
+    else {
+        return Err("missing VM push initialization");
+    };
+    let [before @ .., Op::Load(array)] = &ops[..pc] else {
+        return Err("missing VM push target");
+    };
+    let before = match before {
+        [rest @ .., Op::Load(s), Op::Retain] if s == item => rest,
+        _ => before,
+    };
+    let [
+        prefix @ ..,
+        Op::Load(a),
+        Op::DynamicLength(_),
+        Op::Load(c),
+        Op::Capacity(_),
+        Op::LessI64,
+        Op::Store(test),
+        Op::Load(flag),
+        Op::JumpIfFalse(end),
+        Op::Load(_),
+        Op::Store(copied),
+    ] = before
+    else {
+        return Err("missing VM push guard");
+    };
+    let span = |at: usize| b.instructions[at].origin.as_ref().map(|(_, range)| range);
+    if a != array
+        || c != array
+        || dst != array
+        || copied != item
+        || test != flag
+        || *end != pc + 4
+        || b.slots.get(*test).is_none_or(|s| s.mutable)
+        || b.slots.get(*item).is_none_or(|s| s.mutable)
+        || b.instructions[prefix.len() + 7].if_condition.is_none()
+        || (3..=7).any(|i| span(prefix.len() + i) != span(pc))
+        || span(pc) != span(pc + 3)
+    {
+        return Err("mismatched VM push guard");
+    }
+    reject_incoming(ops, prefix.len() + 1..*end, &[])
+}
+
+fn reject_incoming(
+    ops: &[&Op],
+    interior: std::ops::Range<usize>,
+    allowed: &[usize],
+) -> Result<(), &'static str> {
     for (at, op) in ops.iter().enumerate() {
         if let Op::Jump(to)
         | Op::JumpIfFalse(to)
@@ -88,14 +156,13 @@ fn allocation(b: &Body, ops: &[&Op], pc: usize) -> Result<i32, &'static str> {
         | Op::Continue(to)
         | Op::AndThen(to)
         | Op::OrElse(to) = op
-            && (start..end).contains(to)
-            && at != pc + 7
-            && at != *exit - 1
+            && interior.contains(to)
+            && !allowed.contains(&at)
         {
             return Err("jump into VM array initialization");
         }
     }
-    Ok(if append { 2 } else { 1 })
+    Ok(())
 }
 
 fn item(ops: &[&Op], target: usize) -> Result<(), &'static str> {
@@ -116,6 +183,69 @@ fn item(ops: &[&Op], target: usize) -> Result<(), &'static str> {
         })
     {
         return Err("invalid VM element initializer");
+    }
+    Ok(())
+}
+
+// Work back from the push to its borrow and through any expression helper
+// captures. The stack walk has checked instruction operands and helper order.
+pub(super) fn check_captures(image: &VmImage) -> Result<(), &'static str> {
+    let mut required = vec![HashSet::<usize>::new(); image.functions.len()];
+    let functions = image.functions.iter().enumerate();
+    let captures = functions
+        .clone()
+        .rev()
+        .filter(|(_, f)| f.helper == Some(Helper::Expression));
+    let callers = functions.filter(|(_, f)| f.helper != Some(Helper::Expression));
+    for current in captures.chain(callers).map(Some).chain([None]) {
+        let body = current.map_or(&image.entry, |(_, f)| &f.body);
+        let ops = body.instructions.iter().map(|i| &i.op).collect::<Vec<_>>();
+        let mut writes = Vec::new();
+        for (pc, op) in ops.iter().enumerate() {
+            match op {
+                Op::OpenSlot => {
+                    let [.., Op::Load(alias)] = &ops[..pc] else {
+                        return Err("missing VM push target");
+                    };
+                    let at = ops
+                        .iter()
+                        .position(|op| matches!(op, Op::Borrow(i) if i == alias))
+                        .ok_or("missing VM push borrow")?;
+                    let [.., Op::Load(src)] = &ops[..at] else {
+                        return Err("missing VM push source");
+                    };
+                    reject_incoming(&ops, at..at + 1, &[])?;
+                    writes.push(*src);
+                }
+                Op::Call {
+                    function,
+                    arguments,
+                } if !required[*function].is_empty() => {
+                    let start = pc.checked_sub(*arguments).ok_or("missing VM captures")?;
+                    reject_incoming(&ops, start + 1..pc + 1, &[])?;
+                    for (i, arg) in ops[start..pc].iter().enumerate() {
+                        let Op::Load(src) = arg else {
+                            return Err("expected captured variables for VM push");
+                        };
+                        if required[*function].contains(&i) {
+                            writes.push(*src);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for slot in writes {
+            if body.slots[slot].mutable {
+                continue;
+            }
+            let Some((id, _)) = current
+                .filter(|(_, f)| f.helper == Some(Helper::Expression) && slot < f.parameter_count)
+            else {
+                return Err("VM push through immutable slot");
+            };
+            required[id].insert(slot);
+        }
     }
     Ok(())
 }
