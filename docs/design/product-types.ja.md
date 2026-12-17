@@ -291,13 +291,15 @@ print(line.start.y);
 
 field accessは、意味解析で型とfieldへ解決します。文字列としてfield名をbackendへ渡し、backend側で再解決することはしません。
 
-`if`と`while`では、条件の直後の`{`を本文の開始として読みます。構築直後のfieldを条件に使う場合は、構築式を丸括弧で囲みます。
+`if`・`while` の条件と `match` の対象を読むとき、名前の直後の `{` は本文の始まりです。値を作ってすぐにフィールドを読むときは、下の例のように値を丸括弧で囲みます。
 
 ```cerune
 if (Flags { enabled: true, }).enabled {
     print(true);
 }
 ```
+
+関数の引数、数値変換の引数、配列の要素、添字、スライスの両端では、対応する `)` または `]` が式の終わりを示します。例えば `if test(Flags { enabled: true }) && ready { ... }` の最初の `{` は `Flags` のフィールドを列挙し、`ready` の後の `{` は本文を始めます。
 
 ## 不変性と再代入
 

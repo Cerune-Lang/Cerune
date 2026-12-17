@@ -291,13 +291,15 @@ print(line.start.y);
 
 Semantic analysis resolves a field access to its type and field. Backends do not receive an unresolved field name and repeat this lookup.
 
-In an `if` or `while`, the `{` immediately after the condition starts the body. Parenthesize a construction expression when accessing one of its fields in a condition.
+In an `if` or `while` condition or a `match` subject, a `{` after a bare name starts the body. To access a field directly on a new value, enclose the constructor in parentheses.
 
 ```cerune
 if (Flags { enabled: true, }).enabled {
     print(true);
 }
 ```
+
+Calls, conversions, array literals, indices and slice bounds have their own closing `)` or `]`. In `if test(Flags { enabled: true }) && ready { ... }`, the first `{` opens the fields of `Flags`. The `{` after `ready` starts the body.
 
 ## Immutability and reassignment
 

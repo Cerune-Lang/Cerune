@@ -1162,11 +1162,23 @@ impl Parser {
     }
 
     fn parse_expression(&mut self) -> ParseResult<Expr> {
+        self.parse_expression_with_constructors(true)
+    }
+
+    fn parse_block_condition(&mut self) -> ParseResult<Expr> {
+        // Only the outer expression can consume the brace that starts the block.
+        // Calls, indices and other delimited subexpressions use parse_expression.
+        self.parse_expression_with_constructors(false)
+    }
+
+    fn parse_expression_with_constructors(&mut self, allow_construct: bool) -> ParseResult<Expr> {
         if self.expression_nesting + self.block_nesting == MAX_SYNTAX_NESTING {
             return Err(self.error(format!("expression nesting exceeds {MAX_SYNTAX_NESTING}")));
         }
         self.expression_nesting += 1;
+        let previous = std::mem::replace(&mut self.allow_construct, allow_construct);
         let result = self.parse_logical_or();
+        self.allow_construct = previous;
         self.expression_nesting -= 1;
         let expr = result?;
         limits::expression(&expr, self.block_nesting)?;
@@ -1209,14 +1221,6 @@ impl Parser {
             limits::expression(&expr, self.block_nesting)?;
         }
         Ok(expr)
-    }
-
-    fn parse_block_condition(&mut self) -> ParseResult<Expr> {
-        let previous = self.allow_construct;
-        self.allow_construct = false;
-        let result = self.parse_expression();
-        self.allow_construct = previous;
-        result
     }
 
     fn parse_if(&mut self) -> ParseResult<Stmt> {
@@ -1826,11 +1830,7 @@ impl Parser {
             }
 
             TokenKind::LeftParen => {
-                let previous = self.allow_construct;
-                self.allow_construct = true;
-                let result = self.parse_expression();
-                self.allow_construct = previous;
-                let expr = result?;
+                let expr = self.parse_expression()?;
                 let closing_span = self.expect_simple(TokenKind::RightParen)?;
                 let span = self.span(span.start(), closing_span.end());
 
@@ -2533,6 +2533,56 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn block_conditions_resume_after_nested_constructors() {
+        let source = "if ok(Flag { value: true }) && ready { answer: = 7; }";
+        let program = parse(lex(source).unwrap()).unwrap();
+        let StmtKind::If {
+            condition,
+            then_body,
+            ..
+        } = &program.statement(0).kind
+        else {
+            panic!("expected if");
+        };
+        assert_eq!(
+            &source[condition.span.start()..condition.span.end()],
+            "ok(Flag { value: true }) && ready"
+        );
+        assert!(matches!(then_body[0].kind, StmtKind::Binding { .. }));
+        let ExprKind::Logical { left, .. } = &condition.kind else {
+            panic!("expected conjunction");
+        };
+        let ExprKind::Call { arguments, .. } = &left.kind else {
+            panic!("expected call");
+        };
+        let arg = &arguments[0];
+        assert_eq!(
+            &source[arg.span.start()..arg.span.end()],
+            "Flag { value: true }"
+        );
+        assert!(matches!(arg.kind, ExprKind::Construct { .. }));
+    }
+
+    #[test]
+    fn block_conditions_still_require_grouping_for_direct_constructors() {
+        for source in [
+            "if ready {}",
+            "if (Flag { value: true }).value {}",
+            "while check(Option::<i64>::None {}) && ready {}",
+            "if check(Box::<bool> { value: true }) {}",
+        ] {
+            parse(lex(source).unwrap()).unwrap();
+        }
+        for source in [
+            "if Flag { value: true }.value {}",
+            "if check(Flag { value: true } {}",
+            "while [Flag { value: true }[0].value {}",
+        ] {
+            assert!(parse(lex(source).unwrap()).is_err(), "{source}");
+        }
     }
 
     #[test]
