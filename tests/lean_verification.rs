@@ -339,7 +339,13 @@ fn check_i64_arithmetic(directory: &Path, run: &impl Fn(&Path, bool) -> std::pro
         run,
         "CheckedI64",
         include_str!("../experiments/lean/CheckedI64.lean"),
-        &[("add_correct", axioms), ("sub_correct", axioms)],
+        &[
+            ("add_correct", axioms),
+            ("sub_correct", axioms),
+            ("mul_correct", axioms),
+            ("neg_correct", axioms),
+            ("div_correct", axioms),
+        ],
         &[
             (
                 "AddSign",
@@ -352,6 +358,36 @@ fn check_i64_arithmetic(directory: &Path, run: &impl Fn(&Path, bool) -> std::pro
                 "!x.msb && y.msb",
                 "!x.msb && !y.msb",
                 "error: Type mismatch",
+            ),
+            (
+                "ProductSign",
+                "x.signExtend 128 * y.signExtend 128",
+                "x.signExtend 128 * y.zeroExtend 128",
+                "error: Tactic `rfl` failed",
+            ),
+            (
+                "NegMinimum",
+                "x == BitVec.intMin 64",
+                "x == BitVec.intMax 64",
+                "error: Tactic `decide` proved",
+            ),
+            (
+                "DivZero",
+                "if y = 0#64 then .byZero",
+                "if y = 0#64 then .overflow",
+                "error: unsolved goals",
+            ),
+            (
+                "DivMinimum",
+                "∧ y = -1#64 then .overflow",
+                "∧ y = 1#64 then .overflow",
+                "error: Tactic `decide` proved",
+            ),
+            (
+                "RoundDown",
+                "(n.tdiv d)",
+                "(n.fdiv d)",
+                "error: Tactic `rewrite` failed",
             ),
             (
                 "Branch",

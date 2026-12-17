@@ -57,7 +57,7 @@ Negate                    NegI64 → TrapIfOverflow
 Divide                    TrapIfInvalidI64Division → SignExtendRax → DivideRaxByRcx
 ```
 
-Inserting another calculation after addition can change the flag the check reads. Division first checks for a zero divisor and the minimum integer divided by −1. [Regression tests](../../tests/lir_observation.rs) cover missing checks, incorrect order and mismatched origins. [The Lean proofs](../../experiments/lean/CheckedI64.lean) cover the sign tests and results for addition and subtraction.
+Inserting another calculation after addition can change the flag the check reads. Division first checks for a zero divisor and the minimum integer divided by −1. [Regression tests](../../tests/lir_observation.rs) cover missing checks, incorrect order and mismatched origins. [The Lean proofs](../../experiments/lean/CheckedI64.lean) cover all five operations above. They check values and stop conditions for every 64-bit input, including the two distinct division failures.
 
 ## Looking up floating-point constants
 
