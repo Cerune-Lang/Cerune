@@ -1,12 +1,12 @@
-# LIR observation and structural validation
+# Inspect LIR instructions and their origins
 
 [日本語](lir-observation.ja.md)
 
-Expose and validate the existing x86-64 LIR used by Native generation. This adds neither another semantic representation nor another execution route. Tracked in [#123](https://github.com/Cerune-Lang/Cerune/issues/123).
+Save or display the x86-64 LIR used by Native code generation. Follow each instruction to its source expression and check the instructions and their origins before emitting assembly or an object file. Tracked in [#123](https://github.com/Cerune-Lang/Cerune/issues/123).
 
 ## Implemented scope
 
-Text observation and ASM generation consume the same Module. Baseline and SSA-derived artifacts remain separate.
+Text output and code generation consume the same `Module`. Save both the baseline and SSA-derived instructions to compare them.
 
 | Operation | Input and result |
 | --- | --- |
@@ -35,6 +35,7 @@ Validation catches malformed internal snapshots early.
 | Area | Checks |
 | --- | --- |
 | Provenance | Instruction and both provenance-array lengths; source origin agrees with MIR provenance |
+| `i64` arithmetic | Overflow checks and division setup occur in order and share the source and MIR origins of the operation. |
 | Functions/branches | Function ID/index agreement, callees, duplicate/referenced block labels, duplicate expansion label IDs |
 | Types | Type/field IDs and indices, references, duplicate enum names, inline cycles and slot-count overflow |
 | Subprocess | Full request/result slot extents and non-overlap, type IDs, source origins, string/array runtime settings |
@@ -45,6 +46,18 @@ Validation catches malformed internal snapshots early.
 | Runtime | Required string/array/write settings, write kinds, SysV output instruction target |
 
 This does not prove initialization, pointer validity, ownership lifetimes, full callee type/arity agreement, existence of provenance IDs in the original MIR, or semantic correctness of ASM expansion, encoding, and the real ABI. Original MIR and source contents are not duplicated inside LIR; validating actual provenance references and UTF-8 spans requires other bundle stages. This is not a safe loader for untrusted executable input.
+
+## Integer operations and stop locations
+
+If the right side of `n = n + 1;` overflows, both the operation and its check lead back to the same expression. [LIR validation](../../src/codegen/x86_64/lir.rs) requires the instructions in each row to occur consecutively with matching origins.
+
+```text
+Add, subtract, multiply   I64Binary(Add / Subtract / Multiply) → TrapIfOverflow
+Negate                    NegI64 → TrapIfOverflow
+Divide                    TrapIfInvalidI64Division → SignExtendRax → DivideRaxByRcx
+```
+
+Inserting another calculation after addition can change the flag the check reads. Division first checks for a zero divisor and the minimum integer divided by −1. [Regression tests](../../tests/lir_observation.rs) cover missing checks, incorrect order and mismatched origins. [The Lean proofs](../../experiments/lean/CheckedI64.lean) cover the sign tests and results for addition and subtraction.
 
 ## Looking up floating-point constants
 

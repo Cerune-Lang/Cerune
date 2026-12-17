@@ -103,6 +103,7 @@ fn body(
             return Err(error("duplicate block label"));
         }
     }
+    let mut next_group = 0;
     for (index, i) in code.iter().enumerate() {
         let fail = |message: &str| {
             let message = format!("LIR {name} i{index}: {message}");
@@ -184,6 +185,43 @@ fn body(
                 .ok_or_else(|| fail("stack extent overflow"))
         };
         use Instruction::*;
+        // Arithmetic and the instructions that consume its flags or prepare idiv
+        // must stay together. Still check each instruction's labels and operands below.
+        if index == next_group {
+            let count = match &code[index..] {
+                [I64Binary(BinaryOp::Divide), ..] => {
+                    return Err(fail("i64 division requires the checked division sequence"));
+                }
+                [NegI64 | I64Binary(_), TrapIfOverflow(_), ..] => 2,
+                [NegI64 | I64Binary(_) | TrapIfOverflow(_), ..] => {
+                    return Err(fail(
+                        "expected i64 arithmetic followed by its overflow check",
+                    ));
+                }
+                [
+                    TrapIfInvalidI64Division(_),
+                    SignExtendRax,
+                    DivideRaxByRcx,
+                    ..,
+                ] => 3,
+                [
+                    TrapIfInvalidI64Division(_) | SignExtendRax | DivideRaxByRcx,
+                    ..,
+                ] => {
+                    return Err(fail(
+                        "expected i64 division check, sign extension and divide",
+                    ));
+                }
+                _ => 1,
+            };
+            next_group = index + count;
+            if (index + 1..next_group).any(|j| origins[j] != origins[index] || mir[j] != mir[index])
+            {
+                return Err(fail(
+                    "i64 arithmetic origin differs within the instruction sequence",
+                ));
+            }
+        }
         let helper = match i {
             ArrayReserve { label, .. }
             | ArrayAllocate { label, .. }

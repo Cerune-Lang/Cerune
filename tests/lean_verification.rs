@@ -262,15 +262,22 @@ fn lean_checks_correspondence_properties_execution_and_mutations() {
         );
     }
     check_image_slots(&directory, &run);
+    check_i64_arithmetic(&directory, &run);
     check_branch_proofs(&directory, &run);
     check_loop_proofs(&directory, &run);
     check_loop_control_proofs(&directory, &run);
     check_for_proofs(&directory, &run);
 }
 
-fn check_image_slots(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {
-    let model = include_str!("../experiments/lean/ImageSlots.lean");
-    let path = directory.join("ImageSlots.lean");
+fn check_model(
+    directory: &Path,
+    run: &impl Fn(&Path, bool) -> std::process::Output,
+    namespace: &str,
+    model: &str,
+    theorems: &[(&str, &str)],
+    mutations: &[(&str, &str, &str, &str)],
+) {
+    let path = directory.join(format!("{namespace}.lean"));
     fs::write(&path, model).unwrap();
     let output = run(&path, false);
     let log = String::from_utf8_lossy(&output.stdout);
@@ -278,39 +285,88 @@ fn check_image_slots(directory: &Path, run: &impl Fn(&Path, bool) -> std::proces
         output.status.success() && output.stderr.is_empty() && !log.contains("warning:"),
         "{output:?}"
     );
-    for (theorem, axioms) in [
-        ("read_empty", "propext, Quot.sound"),
-        ("read_insert", "propext, Classical.choice, Quot.sound"),
-        ("read_join", "propext, Quot.sound"),
-    ] {
+    for (theorem, axioms) in theorems {
         assert!(
             log.contains(&format!(
-                "'ImageSlots.{theorem}' depends on axioms: [{axioms}]"
+                "'{namespace}.{theorem}' depends on axioms: [{axioms}]"
             )),
             "{log}"
         );
     }
-
-    for (name, old, new) in [
-        ("ClearOtherBits", "s w ||| ((", "s w &&& (("),
-        (
-            "ReadFirstWord",
-            "(s (word i)).getLsbD",
-            "(s ⟨0, by decide⟩).getLsbD",
-        ),
-        ("Union", "s w &&& t w", "s w ||| t w"),
-        ("LeftOnly", "s w &&& t w", "s w &&& s w"),
-    ] {
+    for &(name, old, new, expected_error) in mutations {
         assert_eq!(model.matches(old).count(), 1, "mutation {name}");
-        let path = directory.join(format!("RejectedImageSlots{name}.lean"));
+        let path = directory.join(format!("Rejected{namespace}{name}.lean"));
         fs::write(&path, model.replace(old, new)).unwrap();
         let output = run(&path, false);
         let log = String::from_utf8_lossy(&output.stdout);
         assert!(
-            !output.status.success() && log.contains("error: unsolved goals"),
-            "expected an unproved goal for {name}: {output:?}"
+            !output.status.success() && log.contains(expected_error),
+            "expected a proof error for {namespace}.{name}: {output:?}"
         );
     }
+}
+
+fn check_image_slots(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {
+    let error = "error: unsolved goals";
+    check_model(
+        directory,
+        run,
+        "ImageSlots",
+        include_str!("../experiments/lean/ImageSlots.lean"),
+        &[
+            ("read_empty", "propext, Quot.sound"),
+            ("read_insert", "propext, Classical.choice, Quot.sound"),
+            ("read_join", "propext, Quot.sound"),
+        ],
+        &[
+            ("ClearOtherBits", "s w ||| ((", "s w &&& ((", error),
+            (
+                "ReadFirstWord",
+                "(s (word i)).getLsbD",
+                "(s ⟨0, by decide⟩).getLsbD",
+                error,
+            ),
+            ("Union", "s w &&& t w", "s w ||| t w", error),
+            ("LeftOnly", "s w &&& t w", "s w &&& s w", error),
+        ],
+    );
+}
+
+fn check_i64_arithmetic(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {
+    let axioms = "propext, Classical.choice, Quot.sound";
+    check_model(
+        directory,
+        run,
+        "CheckedI64",
+        include_str!("../experiments/lean/CheckedI64.lean"),
+        &[("add_correct", axioms), ("sub_correct", axioms)],
+        &[
+            (
+                "AddSign",
+                "x.msb == y.msb",
+                "x.msb != y.msb",
+                "error: Type mismatch",
+            ),
+            (
+                "SubSign",
+                "!x.msb && y.msb",
+                "!x.msb && !y.msb",
+                "error: Type mismatch",
+            ),
+            (
+                "Branch",
+                "if !overflow then",
+                "if overflow then",
+                "error: unsolved goals",
+            ),
+            (
+                "ExcludeMinimum",
+                "n < -(2 ^ 63)",
+                "n ≤ -(2 ^ 63)",
+                "error: 'change' tactic failed",
+            ),
+        ],
+    );
 }
 
 fn changed_mir(original: &cerune_lang::mir::Program, change: &str) -> cerune_lang::mir::Program {

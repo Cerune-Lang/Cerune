@@ -28,7 +28,21 @@
 | [for_control.ceru](for_control.ceru)・[ForProperties.lean](ForProperties.lean) | 初期化、continueの更新、breakでの更新省略 |
 | [for_update_failure.ceru](for_update_failure.ceru)・[ForFailureProperties.lean](ForFailureProperties.lean) | 更新と本文のoverflowを区別する異常停止例 |
 | [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
+| [CheckedI64.lean](CheckedI64.lean) | `i64` の加減算で、符号から桁あふれを判定できることを証明する |
 | [main.rs](main.rs)・[lean-toolchain](lean-toolchain) | 開発ツールと固定Lean版 |
+
+## 64 ビットの加減算で値を保存できる条件
+
+たとえば `n` が 9223372036854775807 のとき、`n = n + 1;` の結果は 64 ビットの符号付き整数に収まりません。x86-64 の [命令選択](../../src/codegen/x86_64/lower.rs)は加減算の直後に `TrapIfOverflow` を置きます。[出力](../../src/codegen/x86_64/emit.rs)では `jno` で桁あふれのないときに先へ進みます。
+
+| 計算 | 桁あふれを示す符号の変化 |
+| --- | --- |
+| `x + y` | `x` と `y` が同符号で、結果の符号が `x` と逆 |
+| `x - y` | `x` と `y` が異符号で、結果の符号が `x` と逆 |
+
+[Lean のモデル](CheckedI64.lean)は符号ビットを読み、先へ進む場合は `some 値`、止まる場合は `none` で表します。`add_correct` と `sub_correct` は、任意の 64 ビットの入力対について、この結果が整数で計算してから範囲 −2⁶³〜2⁶³−1 を調べた結果に一致することを示します。
+
+証明の対象は加減算とその直後の判定です。[実行試験](../../tests/support/runtime_cases.rs)では、上限と下限を 1 だけ超える再代入を足し算と引き算で試し、停止位置と停止前の出力を照合します。[証明の試験](../../tests/lean_verification.rs)では、加算と減算の符号判定、分岐の向き、最小値の扱いを 1 か所ずつ変えて検出します。
 
 ## 分岐の後で読める変数
 

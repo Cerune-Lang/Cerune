@@ -1,12 +1,12 @@
-# LIRの観測・構造検証
+# LIR の命令と出典を確認する
 
 [English](lir-observation.en.md)
 
-Native生成で使っているx86-64 LIRを、そのまま表示・保存・構造検証します。新しい意味表現や実行経路は作りません。対応Issueは[#123](https://github.com/Cerune-Lang/Cerune/issues/123)です。
+Native の生成で使う x86-64 LIR を、テキストで表示・保存できます。各命令がどの式から生成されたかを調べ、アセンブリやオブジェクトファイルの生成前に命令と出典を検査できます。[#123](https://github.com/Cerune-Lang/Cerune/issues/123)
 
 ## 実装した範囲
 
-同じModuleをテキスト表示とASM生成に渡します。基準経路とSSA経由の生成物を分けて残します。
+同じ `Module` を表示とコード生成に使います。通常の MIR と SSA を経た MIR が生成する命令は、それぞれ保存して比較できます。
 
 | 操作 | 入力と結果 |
 | --- | --- |
@@ -14,7 +14,7 @@ Native生成で使っているx86-64 LIRを、そのまま表示・保存・構�
 | `emit-lir <file> --ssa --target <triple>` | HIR→元MIR→SSA→copy付きMIR→LIRの観測テキスト |
 | `observe <file> --lir --target <triple> -o <new-directory>` | 既存のbundleに基準LIRを追加。schemaはv4 |
 | `observe <file> --ssa --lir --target <triple> -o <new-directory>` | 基準LIRとSSA経由LIRを両方追加。schemaはv4 |
-| `x86_64::lir::validate(&module)` | 内部snapshotを構造検証 |
+| `x86_64::lir::validate(&module)` | 命令の並び、参照先、出典を検査 |
 | `x86_64::lir::emit(&module)` | 検証後に観測テキストを生成 |
 | `emit_asm_from_lir`／`emit_object_from_lir` | 検証後、同じModuleからASM／自前Objectを生成 |
 
@@ -35,6 +35,7 @@ targetはWindows/Linuxのx86-64 tripleを明示します。ホストOSから補�
 | 対象 | 検証 |
 | --- | --- |
 | 出典 | 命令と2種類の出典配列の長さ、MIR出典から得たソース出典との一致 |
+| `i64` の演算 | 桁あふれ検査と除算の準備が正しい順序で並び、演算と同じソース・MIR 命令を指すこと |
 | 関数・分岐 | 関数IDとindex、呼出先、block labelの重複と参照、展開用label IDの重複 |
 | 型 | 型・フィールドIDとindex、参照先、enum名の重複、インライン型の循環、slot数のoverflow |
 | 子プロセス | 要求・結果の全slotの範囲と非重複、型ID、ソース出自、文字列・配列runtimeの設定 |
@@ -45,6 +46,18 @@ targetはWindows/Linuxのx86-64 tripleを明示します。ホストOSから補�
 | runtime | 文字列・配列・writeに必要な設定、writeの種類、SysV出力命令のtarget |
 
 値の初期化、pointer先の有効性、所有の寿命、呼出先との型・引数数の完全一致、元MIRに対する出典IDの存在、ASM展開・encoder・実ABIの意味の正しさは保証しません。元MIRやソース本文はLIRに重複保存しないため、出典の実在やUTF-8範囲の照合にはbundleの他段階も必要です。未信頼入力を安全に実行するloaderとしては使いません。
+
+## 整数の計算と停止位置
+
+`n = n + 1;` の右辺が桁あふれしたとき、どの式で止まったかは演算と検査の両方からたどれます。[LIR の検査](../../src/codegen/x86_64/lir.rs)では、次の各行の命令が連続し、出典が一致することを確かめます。
+
+```text
+加算・減算・乗算   I64Binary(Add / Subtract / Multiply) → TrapIfOverflow
+符号反転           NegI64 → TrapIfOverflow
+除算               TrapIfInvalidI64Division → SignExtendRax → DivideRaxByRcx
+```
+
+加算の直後に別の計算を挟むと、検査が読むフラグが変わることがあります。除算ではゼロ除算と最小値を −1 で割る場合を先に検査します。[回帰試験](../../tests/lir_observation.rs)は検査の欠落、順序の誤り、出典のずれを調べます。[Lean の証明](../../experiments/lean/CheckedI64.lean)は加算と減算の符号判定とその結果を扱います。
 
 ## 浮動小数点の定数を探す
 
