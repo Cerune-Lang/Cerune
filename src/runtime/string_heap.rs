@@ -7,6 +7,8 @@ pub(crate) enum HeapError {
     InvalidStringOwnership,
 }
 type HeapResult<T> = Result<T, HeapError>;
+use super::array_heap::io_values::{ArrayIoValue, Element};
+use crate::types::IntegerType;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 #[derive(Debug, Clone)]
 pub(crate) struct StringValue {
@@ -124,7 +126,35 @@ impl StringHeap {
         bytes.push_str(&right);
         Ok(reservation.finish(bytes))
     }
-    pub(crate) fn allocate_utf8_bytes(&mut self, raw: Vec<u8>) -> HeapResult<StringValue> {
+    // The standard module has validated these bytes. Check the selected length
+    // before reserving the buffer that will become the string.
+    pub(crate) fn decode_utf8<V: ArrayIoValue>(
+        &mut self,
+        value: &V,
+        start: i64,
+        end: i64,
+    ) -> Option<HeapResult<StringValue>> {
+        let storage;
+        let values = if let Some(array) = value.array(Element::Byte) {
+            storage = array.borrow_values().ok()?;
+            &storage[..]
+        } else {
+            value.borrowed_bytes()?
+        };
+        let selected = values.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)?;
+        if selected.len() as u64 > self.available() {
+            return Some(Err(HeapError::AllocationLimitExceeded));
+        }
+        let mut raw = Vec::new();
+        if raw.try_reserve_exact(selected.len()).is_err() {
+            return Some(Err(HeapError::AllocationFailed));
+        }
+        for byte in selected {
+            raw.push(byte.unsigned(IntegerType::U8)? as u8);
+        }
+        Some(self.allocate_utf8_bytes(raw))
+    }
+    fn allocate_utf8_bytes(&mut self, raw: Vec<u8>) -> HeapResult<StringValue> {
         let text = String::from_utf8(raw).map_err(|_| HeapError::AllocationFailed)?;
         self.allocate_text(text)
     }

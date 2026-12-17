@@ -37,11 +37,11 @@ pub(super) fn concat(origin: Origin, name: &str, output: &mut super::trace::WatT
 pub(super) fn from_utf8_bytes(origin: Origin, name: &str, output: &mut super::trace::WatText) {
     writeln!(
         output,
-        "  (func \u{24}{name} (param \u{24}owner i32) (result i32)\n    (local \u{24}length i64) (local \u{24}value i32) (local \u{24}error i32) (local \u{24}i i32)"
+        "  (func \u{24}{name} (param $owner i32) (param $start i64) (param $end i64) (result i32)\n    (local \u{24}length i64) (local \u{24}value i32) (local \u{24}error i32) (local \u{24}i i32)"
     )
     .unwrap();
     output.push_str(
-        "    local.get $owner\n    call $cerune_array_length\n    local.tee $length\n    call $cerune_string_allocate\n    local.set $error\n    local.set $value\n",
+        "    local.get $end\n    local.get $start\n    i64.sub\n    local.tee $length\n    call $cerune_string_allocate\n    local.set $error\n    local.set $value\n",
     );
     for (number, code) in [
         (1, FailureCode::AllocationSizeOverflow),
@@ -68,7 +68,7 @@ pub(super) fn from_utf8_bytes(origin: Origin, name: &str, output: &mut super::tr
         "    (if (i64.gt_s (local.get $length) (i64.const 0)) (then\n\
          \x20     (loop $pack\n\
          \x20       (i64.store8 (i32.add (i32.add (local.get $value) (i32.const 8)) (local.get $i))\n\
-         \x20         (i64.load (call $cerune_array_element_address (local.get $owner) (i64.extend_i32_u (local.get $i)))))\n\
+         \x20         (i64.load (call $cerune_array_element_address (local.get $owner) (i64.add (local.get $start) (i64.extend_i32_u (local.get $i))))))\n\
          \x20       (local.set $i (i32.add (local.get $i) (i32.const 1)))\n\
          \x20       (br_if $pack (i32.lt_u (local.get $i) (i32.wrap_i64 (local.get $length)))))))\n\
          \x20   local.get $value\n  )\n",

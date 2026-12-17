@@ -548,7 +548,15 @@ All existing routes support it. Bundled Cerune source implements the checks and 
 
 Import `"std:string" as str` to inspect UTF-8 bytes and decode validated byte arrays into strings. Byte reads are provided by `str::byte_at(text: string, index: i64) -> u8` and `str::byte_at_i64(text: string, index: i64) -> i64`, both of which stop via the runtime check on out-of-range indices. Use `str::try_byte_at(text: string, index: i64) -> str::ByteAt` (`Byte { value: u8 }` / `OutOfBounds {}`) to handle out-of-range indices as values, and `str::to_bytes(text: string) -> [u8]` to copy all UTF-8 bytes into a dynamic array.
 
-Decoding `[u8]` into `string` is provided by `str::try_from_utf8(bytes: [u8]) -> str::FromUtf8` (`Ok { text: string }` / `Invalid { offset: i64 }`) and `str::from_utf8(bytes: [u8]) -> string` (which stops on invalid UTF-8). Strict RFC 3629 validation (rejecting overlong encodings, UTF-16 surrogates, code points above `U+10FFFF`, truncated sequences, and stray continuation bytes, while preserving embedded NUL) is implemented in bundled Cerune source via `str::validate_utf8_offset(bytes: [u8]) -> i64` and supported across HIR, MIR, SSA, VM, C, LLVM, QBE, WAT, and Native. Decoded strings obey the existing string-heap limit.
+Use [UTF-8 byte conversion](../design/strings.en.md) in `std:string`.
+
+| Operation | Whole dynamic array | Range of a fixed or dynamic array | Result |
+| --- | --- | --- | --- |
+| Validate | `str::validate_utf8_offset(bytes)` | `str::validate_utf8_slice(borrow bytes[i..j])` | An `i64` equal to `-1` on success or the start of the first invalid sequence |
+| Decode | `str::try_from_utf8(bytes)` | `str::try_from_utf8_slice(borrow bytes[i..j])` | `str::FromUtf8` with `Ok { text: string }` or `Invalid { offset: i64 }` |
+| Stop on invalid input | `str::from_utf8(bytes)` | — | `string` |
+
+Offsets count bytes from zero at the start of the supplied range. Empty input is valid. The RFC 3629 checks reject overlong encodings, UTF-16 surrogates, code points above `U+10FFFF`, truncated sequences and stray continuation bytes. Embedded NUL is preserved. Exceeding the string heap limit stops execution at the conversion.
 
 ### Program arguments
 

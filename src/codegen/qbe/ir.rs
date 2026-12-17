@@ -241,6 +241,8 @@ pub enum Instruction {
     StringFromUtf8Bytes {
         dest: Temp,
         bytes: Operand,
+        start: Operand,
+        end: Operand,
         origin: FailureOrigin,
     },
     StringManage {

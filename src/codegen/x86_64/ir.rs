@@ -213,6 +213,8 @@ pub enum Instruction {
         label: usize,
     },
     StringFromUtf8Bytes {
+        start_offset: isize,
+        end_offset: isize,
         label: usize,
     },
     StringManage {

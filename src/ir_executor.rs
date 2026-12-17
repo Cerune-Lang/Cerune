@@ -1099,9 +1099,13 @@ impl Executor<'_, '_> {
             }
             E::StringFromUtf8Bytes { .. } => {
                 let arr = operand(values)?;
-                let raw = files::extract_bytes(&arr)
-                    .ok_or_else(|| Fault::invalid("string_from_utf8_bytes expects [u8]"))?;
-                Value::String(self.heap.allocate_utf8_bytes(raw).map_err(heap_error)?)
+                let start = operand(values)?.integer(IntegerType::I64)? as i64;
+                let end = operand(values)?.integer(IntegerType::I64)? as i64;
+                let result = self
+                    .heap
+                    .decode_utf8(&arr, start, end)
+                    .ok_or_else(|| Fault::invalid("invalid UTF-8 byte range"))?;
+                Value::String(result.map_err(heap_error)?)
             }
             E::ArrayCapacity { .. } => {
                 let Value::DynamicArray { storage, .. } = operand(values)? else {

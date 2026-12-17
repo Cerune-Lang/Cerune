@@ -8,9 +8,9 @@ pub(super) fn from_utf8_bytes_support(limit: u64) -> String {
     FROM_UTF8_BYTES.replace("@LIMIT@", &limit.to_string())
 }
 const FROM_UTF8_BYTES: &str = r#"
-function l $cerune_string_from_utf8_bytes(l %owner, l %origin, l %origin_len) {
+function l $cerune_string_from_utf8_bytes(l %owner, l %first, l %end, l %origin, l %origin_len) {
 @start
-  %length =l call $cerune_array_length(l %owner)
+  %length =l sub %end, %first
   %empty =w cslel %length, 0
   jnz %empty, @zero, @check_overflow
 @zero
@@ -36,7 +36,9 @@ function l $cerune_string_from_utf8_bytes(l %owner, l %origin, l %origin_len) {
   %string =l add %p, 16
   storel %length, %string
   %data =l add %p, 24
-  %elements =l loadl %owner
+  %base =l loadl %owner
+  %skip =l mul %first, 8
+  %elements =l add %base, %skip
   jmp @pack
 @pack
   %index =l phi @copy 0, @pack %next

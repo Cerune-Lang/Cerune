@@ -230,7 +230,7 @@ fn body(
             | DynamicArrayAddress { label, .. }
             | LoadStringByte { label, .. }
             | StringConcat { label, .. }
-            | StringFromUtf8Bytes { label }
+            | StringFromUtf8Bytes { label, .. }
             | ConvertNumeric { label, .. }
             | IntegerBinary { label, .. }
             | CheckIntegerRange { label, .. }
@@ -534,8 +534,15 @@ fn body(
             | F32Binary(_)
             | F64Binary(_)
             | CompareF32(_)
-            | CompareF64(_)
-            | StringFromUtf8Bytes { .. } => {}
+            | CompareF64(_) => {}
+            StringFromUtf8Bytes {
+                start_offset,
+                end_offset,
+                ..
+            } => {
+                stack(*start_offset, 1)?;
+                stack(*end_offset, 1)?;
+            }
         }
         if let Output { kind, .. } = i
             && !matches!(

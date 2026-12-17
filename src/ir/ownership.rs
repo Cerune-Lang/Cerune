@@ -716,6 +716,11 @@ impl Lowerer {
                 };
             };
         match &mut value.kind {
+            ExprKind::StringFromUtf8Bytes { bytes, start, end } => {
+                child(bytes, Read, self, body);
+                child(start, Read, self, body);
+                child(end, Read, self, body);
+            }
             ExprKind::ArrayCapacity { value }
             | ExprKind::ArrayLength { value }
             | ExprKind::DatabaseRun { request: value }
@@ -723,7 +728,6 @@ impl Lowerer {
             | ExprKind::ArgumentGet { index: value }
             | ExprKind::ReadLine { max_bytes: value }
             | ExprKind::StringByteLength { value }
-            | ExprKind::StringFromUtf8Bytes { bytes: value }
             | ExprKind::ConvertNumeric { value, .. }
             | ExprKind::ConvertInteger { value, .. }
             | ExprKind::Unary { value, .. } => child(value, Read, self, body),

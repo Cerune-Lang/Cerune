@@ -796,10 +796,17 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
-            cerune_ir::ExprKind::StringFromUtf8Bytes { bytes } => {
+            cerune_ir::ExprKind::StringFromUtf8Bytes { bytes, start, end } => {
                 let bytes = self.lower_expr(bytes).operand;
+                let start = self.lower_expr(start).operand;
+                let end = self.lower_expr(end).operand;
                 let dest = self.next_temp();
-                self.push(Instruction::StringFromUtf8Bytes { dest, bytes });
+                self.push(Instruction::StringFromUtf8Bytes {
+                    dest,
+                    bytes,
+                    start,
+                    end,
+                });
                 Value {
                     ty: Type::String,
                     operand: Operand::Temp(dest),

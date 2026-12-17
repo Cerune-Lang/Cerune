@@ -219,6 +219,11 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
                 visit_expr(end, f);
             }
         }
+        ExprKind::StringFromUtf8Bytes { bytes, start, end } => {
+            visit_expr(bytes, f);
+            visit_expr(start, f);
+            visit_expr(end, f);
+        }
         ExprKind::ArrayAllocate { length: value, .. }
         | ExprKind::ArrayReleaseOwner { value }
         | ExprKind::Constant { value, .. }
@@ -229,7 +234,6 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::ArgumentGet { index: value }
         | ExprKind::ReadLine { max_bytes: value }
         | ExprKind::StringByteLength { value }
-        | ExprKind::StringFromUtf8Bytes { bytes: value }
         | ExprKind::ConvertNumeric { value, .. }
         | ExprKind::ConvertInteger { value, .. }
         | ExprKind::Unary { value, .. }

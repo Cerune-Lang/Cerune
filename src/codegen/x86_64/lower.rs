@@ -115,7 +115,7 @@ pub fn lower_with_argument_limits(
                     | Kind::Assign {
                         value:
                             Op::StringConcat { .. }
-                            | Op::StringFromUtf8Bytes(_)
+                            | Op::StringFromUtf8Bytes { .. }
                             | Op::ReadLine(_)
                             | Op::FileReadText { .. }
                             | Op::FileReadBytes { .. },
@@ -893,10 +893,14 @@ impl Lowerer<'_> {
                     label,
                 });
             }
-            Op::StringFromUtf8Bytes(bytes) => {
+            Op::StringFromUtf8Bytes { bytes, start, end } => {
                 self.load(*bytes);
                 let label = self.next_label();
-                self.push(Instruction::StringFromUtf8Bytes { label });
+                self.push(Instruction::StringFromUtf8Bytes {
+                    start_offset: self.offset(*start),
+                    end_offset: self.offset(*end),
+                    label,
+                });
             }
             Op::ArrayReserve {
                 array,

@@ -109,9 +109,9 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
         {
             output.push_str(&super::heap::from_utf8_bytes_support(str_limit));
             output.push_str(
-                "define internal %cerune.string @cerune.string.from.utf8.bytes(%cerune.array %arr, ptr %failure) {\n\
+                "define internal %cerune.string @cerune.string.from.utf8.bytes(%cerune.array %arr, i64 %start, i64 %end, ptr %failure) {\n\
                  entry:\n\
-                 \x20 %len = call i64 @cerune.array.length(%cerune.array %arr)\n\
+                 \x20 %len = sub i64 %end, %start\n\
                  \x20 %owner = extractvalue %cerune.array %arr, 0\n\
                  \x20 %empty = icmp eq ptr %owner, null\n\
                  \x20 br i1 %empty, label %zero, label %load\n\
@@ -119,7 +119,8 @@ pub(super) fn emit_configured(module: &Module, annotate_origins: bool, with_trac
                  \x20 %z = call %cerune.string @cerune.string.from.slots(ptr null, i64 0, ptr %failure)\n\
                  \x20 ret %cerune.string %z\n\
                  load:\n\
-                 \x20 %data = load ptr, ptr %owner\n\
+                 \x20 %base = load ptr, ptr %owner\n\
+                 \x20 %data = getelementptr i64, ptr %base, i64 %start\n\
                  \x20 %res = call %cerune.string @cerune.string.from.slots(ptr %data, i64 %len, ptr %failure)\n\
                  \x20 ret %cerune.string %res\n\
                  }\n",
@@ -629,12 +630,17 @@ fn emit_instruction(
             writeln!(output, "  {} = call %cerune.string @cerune.string.concat(%cerune.string {}, %cerune.string {}, ptr {failure})",
                 temp(*dest), operand(*left), operand(*right)).unwrap();
         }
-        Instruction::StringFromUtf8Bytes { dest, bytes } => {
+        Instruction::StringFromUtf8Bytes {
+            dest,
+            bytes,
+            start,
+            end,
+        } => {
             writeln!(
                 output,
-                "  {} = call %cerune.string @cerune.string.from.utf8.bytes(%cerune.array {}, ptr {failure})",
+                "  {} = call %cerune.string @cerune.string.from.utf8.bytes(%cerune.array {}, i64 {}, i64 {}, ptr {failure})",
                 temp(*dest),
-                operand(*bytes)
+                operand(*bytes), operand(*start), operand(*end)
             )
             .unwrap();
         }

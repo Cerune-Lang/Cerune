@@ -324,7 +324,20 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:random", include_str!("standard/random.ceru")),
     ("std:result", include_str!("standard/result.ceru")),
     ("std:runtime", include_str!("standard/runtime.ceru")),
-    ("std:string", include_str!("standard/string.ceru")),
+    // Keep direct indexing for owned arrays and preserve the call depth of
+    // validate_utf8_offset. emit-sources shows both bodies with their own spans.
+    (
+        "std:string",
+        concat!(
+            include_str!("standard/string.ceru"),
+            "\n// Return -1 for valid UTF-8 or the offset of the first invalid sequence.\n",
+            "pub fn validate_utf8_offset(bytes: [u8]) -> i64 ",
+            include_str!("standard/utf8_validation.ceru.inc"),
+            "\n// Offsets are relative to the first byte of the slice.\n",
+            "pub fn validate_utf8_slice(borrow bytes: [u8]) -> i64 ",
+            include_str!("standard/utf8_validation.ceru.inc"),
+        ),
+    ),
     ("std:task", include_str!("standard/task.ceru")),
     ("std:test", include_str!("standard/test.ceru")),
     ("std:time", include_str!("standard/time.ceru")),

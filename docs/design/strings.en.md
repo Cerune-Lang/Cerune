@@ -18,6 +18,19 @@ Comparison uses the entire contents without Unicode normalization or case conver
 
 For example, [std:string](../../src/standard/string.ceru) detects invalid UTF-8 at the third byte of `[65u8, 0u8, 255u8]`. The zero-based result of `try_from_utf8` is `Invalid { offset: 2 }`. The embedded zero belongs to the text.
 
+The [Git status example](../../examples/repolarium/status.ceru) borrows a branch name between its header and the NUL delimiter. Here both ranges exclude the leading `255`. The second range also drops the last byte of 水, so the decoder reports the start of 水 at offset `1` within the range.
+
+```ceru
+import "std:string" as str;
+bytes: [u8; 5] = [255u8, 65u8, 230u8, 176u8, 180u8];
+print(str::try_from_utf8_slice(borrow bytes[1..5])); // Ok{text: "A水"}
+print(str::try_from_utf8_slice(borrow bytes[1..4])); // Invalid{offset: 1}
+```
+
+`borrow` passes the array and the checked start and end positions. Inspect the array and its range in `from_utf8_bytes.string` with `emit-ir`. Success copies the selected bytes into a new string. A fixed array works with `--array-heap-limit 0`. An invalid sequence returns `Invalid` so the caller can examine the next record.
+
+[Both parameter forms](../../src/modules.rs) include [the same Cerune validation code](../../src/standard/utf8_validation.ceru.inc). Each validator runs at a call depth of one and appears with its own source locations in `emit-sources`.
+
 Starting at the beginning, the validator takes the bitwise OR of eight bytes. A result below 128 proves that all eight are ASCII. It advances by eight only in that case. At the first mixed group or the final partial group it resumes character-by-character validation from the start of the group.
 
 In `AAAAAAA日`, byte eight is `E6`, the first byte of `日`. The validator reads the following `97 A5` to complete the character. If `A5` is missing, it reports `7`, the zero-based offset of the incomplete character. See the [tests at different offsets](../../tests/std_string.rs) and [Waves timings](waves-measurements.en.md).

@@ -8,6 +8,8 @@ mod concat_cases;
 mod crash_dialogs;
 #[path = "support/process.rs"]
 mod process;
+#[path = "support/utf8_cases.rs"]
+mod utf8_cases;
 use std::{
     fs,
     path::PathBuf,
@@ -82,7 +84,7 @@ fn budgets_cleanup_and_failure_origins_match_all_available_routes() {
         "x86_64-unknown-linux-gnu"
     };
     let cerune = env!("CARGO_BIN_EXE_cerune");
-    for (case, (source, limit, expected)) in [
+    for (case, (source, limit, expected, array_limit)) in [
         (r#"import "std:string" as s;
 print(s::from_utf8(s::to_bytes("水\0A\r\n")));
 print(s::from_utf8(s::to_bytes("")));
@@ -107,14 +109,29 @@ print(s::validate_utf8_offset(block));"#, 64, Some("水\0A\r\n\n\n01234567A\0BCD
         (r#"print("before"); mut s:string=concat("a","b"); saved:string=s; s=concat(s,"c"); print("bad");"#, 4, None),
         (r#"fn right()->string{print("bad");return "";} print("before");print(concat(concat("a","b"),right()));"#, 1, None),
         (r#"fn later()->i64{print("bad");return 0;} mut a:[[string;1];1]=[[concat("a","b")]];print("before");a[1][later()]=concat("x","y");"#, 2, None),
-    ].into_iter().enumerate() {
+    ].into_iter().map(|(source, limit, expected)| (source, limit, expected, None))
+        .chain([
+            // The fixed input occupies no dynamic storage. The seven dynamic slots use 56 bytes.
+            (utf8_cases::DYNAMIC.0, 5, Some(utf8_cases::DYNAMIC.1), Some("56")),
+            (utf8_cases::FIXED.0, 11, Some(utf8_cases::FIXED.1), Some("0")),
+            (utf8_cases::FIXED.0, 10, None, Some("0")),
+        ]).enumerate() {
         let source_path = w.0.join("source.ceru");
         fs::write(&source_path, source).unwrap();
         let budget = limit.to_string();
-        let vm = output(&w, Command::new(cerune).arg("run-vm").arg(&source_path).args(["--string-heap-limit", &budget, "--diagnostic-format", "runtime-v1"]), "vm");
+        let mut limits = vec!["--string-heap-limit", budget.as_str()];
+        if let Some(bytes) = array_limit {
+            limits.extend(["--array-heap-limit", bytes]);
+        }
+        let vm = output(&w, Command::new(cerune).arg("run-vm").arg(&source_path).args(&limits).args(["--diagnostic-format", "runtime-v1"]), "vm");
         if let Some(expected) = expected { assert!(vm.status.success()); assert_eq!(vm.stdout, expected.as_bytes()); }
         else { assert!(!vm.status.success()); assert!(vm.stderr.starts_with(b"cerune: runtime-v1 code=")); }
-        let direct = output(&w, Command::new(cerune).arg("run-ir").arg(&source_path).args(["--string-heap-limit", &budget, "--diagnostic-format", "runtime-v1"]), "ir-executor");
+        if source == utf8_cases::FIXED.0 && expected.is_none() {
+            let (prior, _) = utf8_cases::FIXED.1.split_once("Ok{text: \"A🚀\"}").unwrap();
+            assert_eq!(vm.stdout, prior.as_bytes());
+            assert!(vm.stderr.starts_with(b"cerune: runtime-v1 code=allocation-limit-exceeded "));
+        }
+        let direct = output(&w, Command::new(cerune).arg("run-ir").arg(&source_path).args(&limits).args(["--diagnostic-format", "runtime-v1"]), "ir-executor");
         assert_eq!(direct.status.success(), vm.status.success(), "IR case {case}");
         assert_eq!(direct.stdout, vm.stdout, "IR case {case}");
         assert_eq!(direct.stderr, vm.stderr, "IR case {case}");
@@ -125,7 +142,7 @@ print(s::validate_utf8_offset(block));"#, 64, Some("水\0A\r\n\n\n01234567A\0BCD
             let input = w.0.join(match route { "c"=>"program.c", "llvm"=>"program.ll", "qbe"=>"program.ssa", "asm"=>"program.s", "obj"=>"program.o", _=>"program.wat" });
             let exe = w.0.join(if cfg!(windows) { "program.exe" } else { "program" });
             let mut emit = Command::new(cerune);
-            emit.arg(format!("emit-{route}")).arg(&source_path).args(["--string-heap-limit", &budget]).arg("-o").arg(&input);
+            emit.arg(format!("emit-{route}")).arg(&source_path).args(&limits).arg("-o").arg(&input);
             if matches!(route, "llvm"|"qbe"|"asm"|"obj") { emit.args(["--target", target]); }
             success(&w, &mut emit, "emit");
             let repeats = if route == "wat" && expected.is_some() { 20 } else { 1 };

@@ -40,7 +40,7 @@ fn summarize(name: string, borrow bytes: [u8]) -> void {
                 return;
             }
             first: i64 = start + array_len(head_key);
-            match text::try_from_utf8(array_copy_range(bytes, first, end)) {
+            match text::try_from_utf8_slice(borrow bytes[first..end]) {
                 text::FromUtf8::Ok { text: head } => {
                     branch = head;
                 },

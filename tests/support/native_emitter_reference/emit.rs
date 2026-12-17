@@ -280,11 +280,15 @@ fn emit_instruction(
                 "  callq cerune_string_release\n"
             });
         }
-        Instruction::StringFromUtf8Bytes { label } => {
+        Instruction::StringFromUtf8Bytes {
+            start_offset,
+            end_offset,
+            label,
+        } => {
             if module.target.is_linux() {
-                output.push_str("  movq %rax, %rdi\n");
+                output.push_str(&format!("  movq %rax, %rdi\n  movq {start_offset}(%rbp), %rsi\n  movq {end_offset}(%rbp), %rdx\n"));
             } else {
-                output.push_str("  movq %rax, %rcx\n");
+                output.push_str(&format!("  movq %rax, %rcx\n  movq {start_offset}(%rbp), %rdx\n  movq {end_offset}(%rbp), %r8\n"));
             }
             output.push_str(&format!(
                 "  callq cerune_string_from_utf8_bytes\n  testq %rdx, %rdx\n  je .L{label_prefix}_from_utf8_ok_{label}\n  cmpq $1, %rdx\n  jne .L{label_prefix}_from_utf8_limit_{label}\n"

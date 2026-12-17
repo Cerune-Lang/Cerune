@@ -18,6 +18,19 @@
 
 [std:string](../../src/standard/string.ceru) の `try_from_utf8` は、例えば `[65u8, 0u8, 255u8]` の 3 バイト目で不正な UTF-8 を見つけ、先頭を 0 として `Invalid { offset: 2 }` を返します。途中の 0 は文字列の一部です。
 
+[Git のブランチ名を読む例](../../examples/repolarium/status.ceru)では、見出しの直後から区切りの NUL の手前までを借ります。次の例では先頭の `255` が範囲外です。2 回目は「水」の末尾も外れるため、範囲内で「水」が始まる位置 `1` が返ります。
+
+```ceru
+import "std:string" as str;
+bytes: [u8; 5] = [255u8, 65u8, 230u8, 176u8, 180u8];
+print(str::try_from_utf8_slice(borrow bytes[1..5])); // Ok{text: "A水"}
+print(str::try_from_utf8_slice(borrow bytes[1..4])); // Invalid{offset: 1}
+```
+
+`borrow` は配列と検査済みの開始・終了位置を渡します。`emit-ir` の `from_utf8_bytes.string` で、元の配列と読み取る範囲を確認できます。成功時には選んだバイトだけが新しい文字列に入ります。固定配列なら `--array-heap-limit 0` でも変換できます。不正な列は `Invalid` として呼出し元に戻り、次のレコードの検査を続けられます。
+
+配列用と借用用の関数は[同じ検査手順](../../src/standard/utf8_validation.ceru.inc)を[標準モジュールに組み込みます](../../src/modules.rs)。どちらも関数の呼出し深さ 1 で検査でき、`emit-sources` には各関数の本文と位置が残ります。
+
 先頭から 8 バイトずつ読み、ビット OR の結果が 128 未満なら、8 バイトとも ASCII です。この確認を通った分だけ先に進みます。残りが 8 バイト未満のときや最上位ビットが立つバイトを見つけたときは、その組の先頭から 1 文字ずつ調べます。
 
 例えば `AAAAAAA日` の 8 バイト目は `日` の先頭 `E6` です。次の `97 A5` も読んで 1 文字と判定します。最後の `A5` が欠けていれば、不完全な文字の開始位置 `7` を返します。[開始位置を変える試験](../../tests/std_string.rs)と[波面の計測](waves-measurements.ja.md)で、返す位置と実行時間を確認できます。

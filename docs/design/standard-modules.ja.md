@@ -77,6 +77,7 @@ borrow samples[1 .. 5]      10   12   12   25       → sum = 59
 [レコードの例](../../examples/path_record.ceru)では `src/星.ceru` に NUL が続きます。`string::find` は NUL の位置を `Some(12)` として返します。位置は先頭が 0 の UTF-8 バイト数です。
 
 - [`string::starts_with`・`string::ends_with`・`string::find`](../../src/standard/string.ceru) と [`bytes` の同名関数](../../src/standard/bytes.ceru) はバイト単位で照合します。空の検索語は先頭でも末尾でも一致し、最初の位置は 0 です。一致がなければ `find` は `None` を返します。
+- [文字列にする範囲を選ぶ](strings.ja.md)には `string::try_from_utf8_slice(borrow bytes[start..end])` を使います。`string::validate_utf8_slice` は検査だけを行います。
 - `string::slice(text, start, end)` は開始位置を含み終了位置を除く文字列を `Option<string>` で返します。負の位置、逆順、長さ超過、文字の途中なら `None` です。有効な同じ位置なら空文字列、全体なら元の値を返します。ほかの範囲は必要なバイトだけを一時配列へコピーします。配列や文字列の容量不足では通常どおり停止します。
 - [`path::file_name`・`path::extension`](../../src/standard/path.ceru) は文字列と `Separators::Slash {}`（`/`）または `Separators::SlashOrBackslash {}`（`/` と `\`）を受け取ります。末尾の名前が空なら `None`、最後の点が名前の先頭か末尾なら拡張子は `None` です。点のない名前も同様です。入力は文字列として扱い、実際のファイルを開くときの許可とパスの確認は `std:fs` が担います。
 

@@ -850,12 +850,16 @@ impl Lowerer<'_> {
                     operand: Operand::Temp(dest),
                 }
             }
-            cerune_ir::ExprKind::StringFromUtf8Bytes { bytes } => {
+            cerune_ir::ExprKind::StringFromUtf8Bytes { bytes, start, end } => {
                 let (_, bytes) = self.lower_scalar_expr(bytes);
+                let (_, start) = self.lower_scalar_expr(start);
+                let (_, end) = self.lower_scalar_expr(end);
                 let dest = self.next_temp();
                 self.instructions.push(Instruction::StringFromUtf8Bytes {
                     dest,
                     bytes,
+                    start,
+                    end,
                     origin: FailureOrigin {
                         node: expr.id,
                         span: expr.span,

@@ -754,13 +754,17 @@ fn emit_instruction(
         Instruction::StringFromUtf8Bytes {
             dest,
             bytes,
+            start,
+            end,
             origin,
         } => {
             writeln!(
                 output,
-                "  {} =l call $cerune_string_from_utf8_bytes(l {}, {})",
+                "  {} =l call $cerune_string_from_utf8_bytes(l {}, l {}, l {}, {})",
                 temp(*dest),
                 operand(bytes, slots),
+                operand(start, slots),
+                operand(end, slots),
                 super::failure::arguments(*origin)
             )
             .unwrap();

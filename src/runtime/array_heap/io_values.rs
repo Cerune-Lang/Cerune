@@ -11,6 +11,7 @@ pub(crate) trait ArrayIoValue: Clone {
     fn byte(n: u8) -> Self;
     fn unsigned(&self, ty: IntegerType) -> Option<u64>;
     fn array(&self, element: Element) -> Option<&ArrayValue<Self>>;
+    fn borrowed_bytes(&self) -> Option<&[Self]>;
     fn byte_array(storage: ArrayValue<Self>) -> Self;
 }
 impl ArrayIoValue for crate::runtime::value::Value {
@@ -40,6 +41,15 @@ impl ArrayIoValue for crate::runtime::value::Value {
             _ => None,
         }
     }
+    fn borrowed_bytes(&self) -> Option<&[Self]> {
+        match self {
+            Self::BorrowedFixed {
+                element: ir::Type::Integer(IntegerType::U8),
+                values,
+            } => Some(values),
+            _ => None,
+        }
+    }
     fn byte_array(storage: ArrayValue<Self>) -> Self {
         Self::DynamicArray {
             element: ir::Type::Integer(IntegerType::U8),
@@ -64,6 +74,15 @@ impl ArrayIoValue for crate::vm::Value {
         };
         match self {
             Self::DynamicArray { element, storage } if *element == ty => Some(storage),
+            _ => None,
+        }
+    }
+    fn borrowed_bytes(&self) -> Option<&[Self]> {
+        match self {
+            Self::BorrowedFixed {
+                element: crate::bytecode::Type::Integer(IntegerType::U8),
+                values,
+            } => Some(values),
             _ => None,
         }
     }
