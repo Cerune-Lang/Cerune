@@ -103,6 +103,7 @@ enum Operand {
     Local(usize),
     // Indexing borrows one element. Only a checked update can consume it.
     Element(usize),
+    Opening(usize),
     Replacing(usize),
     Replaced(usize),
     // A concatenation, allocation or call can produce one owned result.
@@ -159,6 +160,29 @@ impl Owners {
         Ok(())
     }
 
+    // Reallocation consumes the old storage. The result must go straight
+    // back into the same mutable binding and old loans expire here.
+    pub fn reserve(&mut self, dst: usize) -> Result<(), &'static str> {
+        if self.pop()? != Operand::Local(dst) {
+            return Err("reservation must replace its source");
+        }
+        self.writable(dst)?;
+        self.consume(dst)?;
+        self.stack.push(Operand::Fresh);
+        Ok(())
+    }
+
+    pub fn open_slot(&mut self) -> Result<(), &'static str> {
+        let Operand::Local(slot) = self.pop()? else {
+            return Err("missing array for push");
+        };
+        if !self.stack.is_empty() || !self.loans.contains_key(&slot) {
+            return Err("push needs a live array borrow");
+        }
+        self.stack.push(Operand::Opening(slot));
+        Ok(())
+    }
+
     pub fn initialize(&mut self, string: bool) -> Result<(), &'static str> {
         if string {
             self.transfer()?;
@@ -166,6 +190,10 @@ impl Owners {
         let Operand::Local(array) = self.pop()? else {
             return Err("missing array under construction");
         };
+        if self.stack == [Operand::Opening(array)] {
+            self.stack.clear();
+            return Ok(());
+        }
         self.writable(array)
     }
 
@@ -259,7 +287,7 @@ impl Owners {
 
     fn has_expired_operand(&self) -> bool {
         self.stack.iter().any(|arg| match arg {
-            Operand::Local(s) | Operand::Element(s) => {
+            Operand::Opening(s) | Operand::Local(s) | Operand::Element(s) => {
                 !self.owned.contains(s) && !self.loans.contains_key(s)
             }
             Operand::Replacing(s) | Operand::Replaced(s) => !self.owned.contains(s),

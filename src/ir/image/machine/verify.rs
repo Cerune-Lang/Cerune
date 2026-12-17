@@ -57,7 +57,11 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
         }
         body(&f.body, Some(id), image, owned, main, &mut nodes)?;
     }
-    body(&image.entry, None, image, owned, main, &mut nodes)
+    body(&image.entry, None, image, owned, main, &mut nodes)?;
+    if required >= 13 {
+        dynamic::check_captures(image)?;
+    }
+    Ok(())
 }
 
 #[derive(Clone, Default)]
@@ -288,6 +292,8 @@ fn body(
                 | Op::Release
                 | Op::Assign(_)
                 | Op::RangeCheck
+                | Op::Reserve(_)
+                | Op::OpenSlot
                 | Op::Initialize
                 | Op::FreeArray
                 | Op::CheckElement(_)
@@ -345,7 +351,22 @@ fn body(
                 }
                 state.stack.clear();
             }
-            Op::DynamicLength(dynamic) => {
+            Op::Reserve(width) => {
+                state.pop(Scalar::I64)?;
+                let [ValueType::Dynamic { dynamic }] = state.stack.as_slice() else {
+                    return Err("expected a dynamic array to reserve");
+                };
+                if width != dynamic.width() {
+                    return Err("wrong VM reservation element width");
+                }
+            }
+            Op::OpenSlot => {
+                if !matches!(state.stack.as_slice(), [ValueType::Dynamic { .. }]) {
+                    return Err("expected a dynamic array for push");
+                }
+                state.stack.clear();
+            }
+            Op::DynamicLength(dynamic) | Op::Capacity(dynamic) => {
                 state.pop(ValueType::Dynamic { dynamic })?;
                 state.push(Scalar::I64);
             }

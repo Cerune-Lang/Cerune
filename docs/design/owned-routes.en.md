@@ -129,10 +129,10 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len` and byte indexing. |
 | Fixed arrays | One dimension with 1 to 64 numbers, booleans or strings including concatenation results. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
-| Dynamic arrays | One dimension of numbers, booleans or strings. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range` and `array_append`. |
+| Dynamic arrays | One dimension of numbers, booleans or strings. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
-| Limits | 64 KiB of JSON for whole-array display, 32 KiB for dynamic array types or operations and 16 KiB otherwise, 16 KiB of source text, NodeId from 0 to 63, 127, 255 or 511 depending on the format, BindingId from 0 to 127 in IR 17 or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
-| Future work | Imports, nested arrays, capacity reservation, other aggregates and external operations. Add operations as their retain and release rules become verifiable. |
+| Limits | 64 KiB of JSON for whole-array display, 32 KiB for dynamic array types or operations and 16 KiB otherwise, 16 KiB of source text, NodeId from 0 to 63, 127, 255 or 511 depending on the format, BindingId from 0 to 127 in IR 17 and later or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
+| Future work | Imports, nested arrays, other aggregates and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Use the same files from Rust
 
@@ -230,6 +230,25 @@ Each array holds a 16-byte reference to the string. Together they use 32 array b
 
 The loader checks that the loop fills the allocated elements. For `array_append` it also checks the final write. The last owner releases strings in reverse order and then frees the array storage. The [loader tests](../../src/ir/image/tests/arrays.rs) change the loop count and the condition for freeing the array.
 
+### Add another item to a full array
+
+In the [reserve and retry example](../../examples/dynamic_arrays/reserve_retry.ceru), `values` and its copy `saved` each start with one slot. Each slot holds an eight-byte `i64`.
+
+| Operation | `values` | Slots in use | Result |
+| --- | --- | --- | --- |
+| Push 20 | `[10]` | 1 / 1 | The array is full, so the call returns `false` |
+| Reserve three slots in total | `[10]` | 1 / 3 | The array and its one-slot copy now use 32 bytes |
+| Push 20 again | `[10, 20]` | 2 / 3 | The call returns `true`. The copy still holds `[10]` |
+
+```sh
+cerune build vm examples/dynamic_arrays/reserve_retry.ceru --array-heap-limit 32 --include-sources -o retry.vm.json
+cerune run-image vm retry.vm.json --diagnostic-format runtime-v1
+```
+
+Build to a new file with a 31-byte limit. Replay prints the first `false` and stops at `array_reserve` on line 8 with `allocation-limit-exceeded`. Replace `vm` with `ir` in both commands to check the same stop site.
+
+`array_try_push` evaluates the item once before checking the remaining space. The [loader checks](../../src/ir/image/tests/capacity.rs) follow generated helpers back to a mutable variable in the caller. The capacity check, slot opening and write must all refer to the same array.
+
 ### When does a saved condition evaluate the right operand?
 
 The [choose example](../../experiments/lean/branch.ceru) tests `value < 128 && value + 128 < 255` on a `u8`. For `choose(128)` the left comparison is false. The function skips the overflowing `128 + 128` and returns 130 through `128 + 2` in the `else` arm.
@@ -286,12 +305,13 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | A helper retains or releases an array of strings | 15 | 10 |
 | A dynamic array type or operation | 16 | 11 |
 | Generated function for printing an entire one-dimensional array | 17 | 12 |
+| `array_capacity`, `array_reserve` or `array_try_push` | 18 | 13 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
 
 [Bubble sort](../../examples/bubble_sort.ceru) uses IDs up to 69, so its images use IR 14 and VM 9. The [logistic map](../../examples/logistic_map.ceru) reaches 127. The writer preserves the original numbers even when lowering leaves gaps. The same ID identifies a failing expression in both source execution and replay.
 
-IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17 and VM 12 keep the same NodeId range. IR 17 allows 128 binding IDs across the program to accommodate the display loops. The VM still allows 64 local slots per function and a fixed array holds up to 64 elements.
+IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17–18 and VM 12–13 keep the same NodeId range. IR 17 and later allow 128 binding IDs across the program to accommodate the display loops. The VM still allows 64 local slots per function and a fixed array holds up to 64 elements.
 
 In the [shopping example](../../examples/shopping_total.ceru), `for (price: u64 in prices)` takes a snapshot and adds 120, 250 and 80 in order. It prints 450 for the total and 50 for the change. The generated length lookup, cursor initialization, test and update all point to the same loop header. The VM uses the instruction sequence together with that location to check that `continue` advances to the next item.
 
@@ -359,7 +379,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–17 and VM formats 1–12 | Track origins across files and verify nested arrays and writes to reserved storage. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–18 and VM formats 1–13 | Track origins across files and verify nested arrays. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

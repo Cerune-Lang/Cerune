@@ -69,6 +69,9 @@ struct Step {
 enum Op {
     RangeCheck,
     Allocate(Scalar),
+    Capacity(Scalar),
+    Reserve(u64),
+    OpenSlot,
     Initialize,
     DynamicIndex(Scalar),
     DynamicLength(Scalar),
@@ -136,10 +139,10 @@ impl VmImage {
     }
 
     fn writer_version(&self) -> u16 {
-        if self.has_display() {
-            return 12;
-        }
         let version = self.operation_version();
+        if self.has_display() {
+            return version.max(12);
+        }
         let mut bodies = std::iter::once(&self.entry).chain(self.functions.iter().map(|f| &f.body));
         if bodies.any(|b| {
             b.instructions
@@ -287,6 +290,9 @@ impl Step {
                 }
                 Op::Allocate(ty)
             }
+            I::ArrayReserve { element_width } => Op::Reserve(*element_width),
+            I::ArrayCapacity { element } => Op::Capacity(Scalar::from_machine(element)?),
+            I::ArrayOpenSlot => Op::OpenSlot,
             I::ArrayInitialize => Op::Initialize,
             I::DynamicIndex { element } => Op::DynamicIndex(Scalar::from_machine(element)?),
             I::DynamicArrayLength { element } => Op::DynamicLength(Scalar::from_machine(element)?),
@@ -410,6 +416,11 @@ impl Step {
                 element: element.machine(),
                 element_width: element.width(),
             },
+            Op::Reserve(element_width) => I::ArrayReserve { element_width },
+            Op::Capacity(element) => I::ArrayCapacity {
+                element: element.machine(),
+            },
+            Op::OpenSlot => I::ArrayOpenSlot,
             Op::Initialize => I::ArrayInitialize,
             Op::DynamicIndex(element) => I::DynamicIndex {
                 element: element.machine(),
@@ -519,6 +530,7 @@ impl Body {
     fn required_version(&self) -> u16 {
         let slots = self.slots.iter().map(|s| s.ty.vm_version());
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::Reserve(_) | Op::Capacity(_) | Op::OpenSlot => 13,
             Op::RangeCheck
             | Op::Allocate(_)
             | Op::Initialize
@@ -649,7 +661,8 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         image.operation_version() >= 11,
         image.has_display(),
     )?;
-    if !matches!(image.vm_format_version, 1..=12) || image.semantics_version != 1 {
+    if !matches!(image.vm_format_version, 1..=super::MAX_VM_FORMAT) || image.semantics_version != 1
+    {
         return Err("unsupported version");
     }
     check_limits(

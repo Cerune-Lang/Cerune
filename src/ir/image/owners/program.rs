@@ -11,6 +11,7 @@ type Check<T = ()> = Result<T, &'static str>;
 pub(in crate::ir::image) fn verify(program: &Program) -> Check {
     let functions = &program.function_definitions;
     let mut reads = HashMap::new();
+    let mut push = false;
     crate::ir::visit_program(
         program,
         &mut |expr| {
@@ -18,7 +19,7 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
                 *reads.entry(id).or_insert(0usize) += 1;
             }
         },
-        &mut |_| {},
+        &mut |s| push |= matches!(s.kind, S::ArrayOpenSlot { .. }),
     );
     for f in functions {
         let helper = Helper::encode(f.lowering)?;
@@ -88,7 +89,11 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
         helper: None,
     }
     .block(&mut state, &program.statements, None)?;
-    state.finish(false)
+    state.finish(false)?;
+    if push {
+        dynamic::check_captures(program)?;
+    }
+    Ok(())
 }
 
 fn managed(ty: &Type) -> bool {
@@ -167,7 +172,7 @@ impl Frame<'_> {
                     state.construct(items.len())?;
                 }
             }
-            E::ArrayLength { value } => {
+            E::ArrayLength { value } | E::ArrayCapacity { value } => {
                 self.expr(state, value)?;
                 if managed(&value.ty) {
                     state.inspect()?;
@@ -368,12 +373,26 @@ impl Frame<'_> {
                         self.expr(state, e)?;
                     }
                 }
+                S::ArrayOpenSlot { value } => {
+                    self.expr(state, value)?;
+                    state.open_slot()?;
+                }
                 S::ArrayInitialize { array, value } => {
                     self.expr(state, array)?;
                     self.expr(state, value)?;
                     state.initialize(managed(&value.ty))?;
                 }
                 S::Assignment { target, value } => {
+                    if let E::ArrayReserve { array, total, .. } = &value.kind {
+                        if !target.projections.is_empty() {
+                            return Err("reservation requires a whole array");
+                        }
+                        self.expr(state, array)?;
+                        self.expr(state, total)?;
+                        state.reserve(target.id.0)?;
+                        state.bind(target.id.0, false)?;
+                        continue;
+                    }
                     for part in &target.projections {
                         let (AssignmentProjection::Index { index, .. }
                         | AssignmentProjection::DynamicIndex { index, .. }) = part;
