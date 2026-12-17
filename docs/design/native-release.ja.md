@@ -27,11 +27,13 @@
 | `build/` | 元のbuildの全規定ファイル。実行ファイル、非最適化HIR/MIR、選択したSSA/LIR、型付き命令・Object、出自・リンク記録を同じバイト列で保持 |
 | `release.json` | schema `cerune-native-release-v1`（子プロセスのみはv2、SQLiteはv3、TCPはv4、SQLiteとTCPの併用はv5、時計を使う場合は併用先を問わずv6）、status、target、入口の相対パス、本文同梱の有無、ファイル別サイズ・SHA-256。全書込みの最後に作成 |
 | `runtime-requirements.json` | 実行ファイルを非実行で解析した直接のruntime要求と、buildから継承したファイル・子プロセス・SQLite 接続の要件 |
-| `SHA256SUMS` | payloadとrelease.jsonのSHA-256。自分自身は含まない |
+| `SHA256SUMS` | `release.json` のファイル一覧と同じ順に SHA-256 と相対パスを1行ずつ記載し、最後に `release.json` 自身の行を追加 |
 | `README.md`・`README.en.md` | target、実行方法、依存条件、観測記録・ハッシュの意味 |
 | `CERUNE-LICENSE-MIT`・`CERUNE-LICENSE-APACHE` | Ceruneのライセンス本文。利用者のプログラムのライセンスを設定する操作ではない |
 
-実行入口は`build/program`（Linux）または`build/program.exe`（Windows）です。buildの絶対パス・下位リンカの選択は履歴としてそのまま残し、新しい場所でリンクを再実行する手順とは扱いません。本文省略時もリテラル・ファイル名・toolchainパスは含まれ得ます。
+梱包時に各ファイルのバイト列から SHA-256 を計算し、同じ値を `release.json` と `SHA256SUMS` に記録します。[配布試験](../../tests/native_build/release.rs)ではファイルを読み直し、一覧の順序、行数、計算した値を照合します。
+
+起動するファイルは Linux では `build/program`、Windows では `build/program.exe` です。ビルド時の絶対パスやリンカの選択は履歴として残ります。ソース本文を省略しても、リテラル、ファイル名、ツールのパスが含まれる場合があります。
 
 ## runtime要求の確認範囲
 
