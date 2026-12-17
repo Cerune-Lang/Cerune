@@ -266,5 +266,3 @@ You can use the Cerune software under either license.
 
 - [MIT License](LICENSE-MIT)
 - [Apache License 2.0](LICENSE-APACHE)
-
-Hokutaka drew the original illustration of the girl in *One Star* and its thumbnail. Generative AI assisted in creating the character artwork. Original illustration © Hokutaka. The claim covers the original illustration and human contributions to the extent protected by applicable law. It makes no blanket claim over the generated images as a whole.
