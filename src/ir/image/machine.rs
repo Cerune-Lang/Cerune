@@ -22,6 +22,8 @@ struct VmImage {
     source_id: usize,
     source_name: String,
     source_text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    imports: Vec<super::sources::ImportedFile>,
     string_heap_limit: u64,
     array_heap_limit: u64,
     call_depth_limit: NonZeroU32,
@@ -139,6 +141,9 @@ impl VmImage {
     }
 
     fn writer_version(&self) -> u16 {
+        if !self.imports.is_empty() {
+            return super::VM_MODULES;
+        }
         let version = self.operation_version();
         if self.has_display() {
             return version.max(12);
@@ -611,7 +616,25 @@ pub fn save_vm(
     source: &SourceFile,
     limit: NonZeroU32,
 ) -> Result<Vec<u8>, &'static str> {
-    super::save_ir(program, source, limit)?;
+    save_vm_from(program, super::sources::Inputs::one(source)?, limit)
+}
+
+/// Save VM instructions with the same source map and checks as save_ir_with_sources.
+pub fn save_vm_with_sources(
+    program: &Program,
+    sources: &super::SourceMap,
+    limit: NonZeroU32,
+) -> Result<Vec<u8>, &'static str> {
+    save_vm_from(program, super::sources::Inputs::from_map(sources)?, limit)
+}
+
+fn save_vm_from(
+    program: &Program,
+    inputs: super::sources::Inputs<'_>,
+    limit: NonZeroU32,
+) -> Result<Vec<u8>, &'static str> {
+    super::save_ir_from(program, inputs.clone(), limit)?;
+    let source = inputs.entry;
     let vm = bc::lower(program).map_err(|_| "could not lower to VM")?;
     let branches = Branches::collect(program);
     let mut functions = Vec::new();
@@ -635,6 +658,7 @@ pub fn save_vm(
         source_id: source.id().index(),
         source_name: source.name().into(),
         source_text: source.text().into(),
+        imports: inputs.imports,
         array_heap_limit: vm.array_heap_limit,
         string_heap_limit: vm.string_heap_limit,
         call_depth_limit: limit,
@@ -671,11 +695,19 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         image.call_depth_limit,
     )?;
     verify::program(&image)?;
-    let sources = super::image_source(image.source_id, image.source_name, image.source_text)?;
-    let id = crate::source::SourceId::from_index(image.source_id);
-    let source = sources.get(id).ok_or("missing image source")?;
+    let sources = super::sources::restore(
+        image.source_id,
+        image.source_name,
+        image.source_text,
+        image.imports,
+        image.vm_format_version >= super::VM_MODULES,
+    )?;
+    let entry = sources.files().next().ok_or("missing image source")?;
     let mut functions = Vec::new();
     for f in image.functions {
+        let source = f
+            .declaration
+            .function_source(&sources, entry, f.name == "main")?;
         let (slots, instructions) = f.body.decode(source)?;
         functions.push(bc::BytecodeFunction {
             slots,
@@ -690,7 +722,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
             declaration: f.declaration.decode(source)?,
         });
     }
-    let (slots, instructions) = image.entry.decode(source)?;
+    let (slots, instructions) = image.entry.decode(entry)?;
     let program = BytecodeProgram {
         slots,
         instructions,

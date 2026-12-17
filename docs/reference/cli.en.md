@@ -121,6 +121,7 @@ cerune project test <list|plan> --manifest <path> --tests <path> [--json]
 cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]
 cerune project release verify --manifest <path> --tests <path> --release <path> --target <triple> --allow-read <project-directory> --build <directory> --receipt <new-file> [--json]
 cerune project release package --receipt <candidate.json> --build <directory> --archive <new-file.tar.gz> [--json]
+cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] --allow-read <project-directory> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
@@ -168,7 +169,9 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 ## Run a saved program
 
-Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small, single-file calculations](../design/owned-routes.en.md) using integers, floating-point numbers, Booleans, string concatenation and one-dimensional fixed and dynamic arrays.
+Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small calculations](../design/owned-routes.en.md) using integers, floating-point numbers, Booleans, string concatenation and one-dimensional fixed and dynamic arrays.
+
+For imports, follow the [registered application example](../design/owned-routes.en.md#locate-an-error-in-a-saved-application). `project build` includes the full text of dependencies loaded by the application. The limit is 64 files including the entry and 16 KiB of source in total.
 
 In a POSIX shell, try the [array example](../../experiments/images/display.ceru) with the pipeline below. The build reads up to 16 KiB of UTF-8. Its output includes the full source, so redirect `--stdout` to a file or pipe. Verification tools should check the build exit status and stderr before forwarding a successful image of up to 64 KiB to the next process. The loaded program has no stdin connection.
 

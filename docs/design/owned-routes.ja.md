@@ -25,7 +25,7 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 | `run --via` | 未実装の案。追加backendと外部ツールで実行。ツール欠落・生成失敗・build失敗・起動失敗・timeout・言語上の停止を区別 |
 | `build native` | 実装済み。明示target・Clangで実行ファイルと生成・リンク記録を構築 |
 | `release native` | 実装済み。成功済みbuildを直接runtime要求・SHA-256とともに配布ディレクトリへ保存 |
-| IR/VM の `build` と `run-image` | 単一ファイルの数値・真偽値・文字列・一次元の固定長配列・動的配列に対応。配布用の `release` は検討中 |
+| IR/VM の `build` と `run-image` | 単一ファイルと登録アプリで、数値・真偽値・文字列・一次元の固定長配列・動的配列に対応。配布用の `release` は検討中 |
 
 ownedかどうかは外部ツールの有無ではなく、成立条件・成果物・互換性・失敗・実行をCeruneがどこまで管理するかで判断します。**owned・実装済み・この環境で利用可能・指定targetへbuild可能・ここで実行可能は別の状態です。** routeと成果物種別も分けます。
 
@@ -122,7 +122,7 @@ triangular.ceru → 型を確認した HIR ┬→ sum.ir.json → 宣言と式�
 
 | 項目 | 開発版の対応範囲 |
 | --- | --- |
-| 入口 | 単一ファイルのトップレベル文、または引数のない `fn main() -> void`。関数だけを保存して Rust から呼ぶことも可能 |
+| 入口 | 単一ファイルのトップレベル文、または引数のない `fn main() -> void`。登録アプリの入口は `main`。関数だけを保存して Rust から呼ぶことも可能 |
 | 数値 | 符号付き・符号なしの 8・16・32・64 ビット整数、`f32`・`f64`。同じ型の値で四則演算と比較が可能。符号付き整数と浮動小数点数には単項 `-` も使える |
 | 整数の演算 | 余り `%`、ビット演算 `~`・`&`・`\|`・`^`、シフト `<<`・`>>`、`wrapping_add`・`wrapping_sub`・`wrapping_mul` |
 | 真偽値 | `bool` の否定 `!` と比較 `==`・`!=` |
@@ -131,10 +131,31 @@ triangular.ceru → 型を確認した HIR ┬→ sum.ir.json → 宣言と式�
 | 固定長配列 | 1〜64 要素の一次元配列。数値、真偽値、連結した文字列を格納できる。要素の読取り・代入、`array_len`、コピー、関数への引渡しと返却 |
 | 動的配列 | 一次元の数値、真偽値、文字列。要素の読取り・代入、関数への引渡しと返却、`array_len`、`array_copy`、`array_copy_range`、`array_append`、`array_capacity`、`array_reserve`、`array_try_push` |
 | 文 | 宣言、再代入、`print`、`if`、`while`、初期化・条件・更新を持つ `for`、`break`、`continue`、関数呼出し、`return`。関数の戻り値は上記の値または `void` |
-| 上限 | JSON は配列全体を表示するとき 64 KiB、動的配列の型や操作を含むとき 32 KiB、ほかは 16 KiB。ソース本文は 16 KiB。NodeId は形式により 0〜63、0〜127、0〜255、0〜511。BindingId は IR 17 以降で 0〜127、それ以前は 0〜63、呼出し深さは 1〜128。ファイル名・本文・資源の上限も保存 |
-| 次の拡張 | import、多次元配列、ほかの複合値、外部操作。保持と解放を検査できる操作から追加する |
+| 上限 | JSON は配列全体を表示するとき 64 KiB、動的配列の型や操作を含むとき 32 KiB、ほかは 16 KiB。ソースは入口を含めて最大64件、本文の合計は最大 16 KiB。NodeId は形式により 0〜63、0〜127、0〜255、0〜511。BindingId は IR 17 以降で 0〜127、それ以前は 0〜63、呼出し深さは 1〜128。ファイル名・本文・資源の上限も保存 |
+| 次の拡張 | 標準モジュール、多次元配列、ほかの複合値、外部操作。保持と解放を検査できる操作から追加する |
+
+### 保存したアプリの停止位置をたどる
+
+[気温変換の例](../../examples/project_dependencies/Cerune.toml)では、アプリ `report` が依存先の関数を呼び出して、摂氏20度を華氏に換算します。リポジトリのルートで次のコマンドを実行すると、保存した VM 命令が `68` を出力します。両方の `vm` を `ir` に替えると IR から試せます。
+
+```sh
+cerune project build vm report --manifest examples/project_dependencies/Cerune.toml --allow-read examples/project_dependencies --include-sources -o report.vm.json
+cerune run-image vm report.vm.json
+```
+
+| SourceId | 保存する相対名 | 呼び出す関数 |
+| --- | --- | --- |
+| 1 | `src/main.ceru` | `main` |
+| 2 | `packages/temperature/src/degrees.ceru` | `fahrenheit` |
+| 3 | `packages/temperature/src/scale.ceru` | `to_fahrenheit` |
+
+`--allow-read` で指定したディレクトリで、`project run` と同じ手順でアプリを読み込みます。**保存先には依存先を含めて、このアプリが読み込んだ全ソースの本文が入ります。** 入口の番号は 1、`imports` の各項目には登録順に 2 からの番号、相対名、本文を記録します。実行時のファイル参照権限は付与されません。
+
+たとえば診断に `file=3` があれば、`bytes` の範囲を3番の本文で探します。読込み時に、関数の宣言、引数、本文の各位置が同じファイルを指し、UTF-8 の文字の途中で切れていないことを確認します。[停止例の試験](../../tests/modules/project_images.rs)では元のプロジェクトを削除し、先に出た文字、桁あふれの理由、式の番号と位置、実行記録を照合します。
 
 ### Rust から同じファイルを使う
+
+複数ファイルのときは `save_ir_with_sources` または `save_vm_with_sources` に HIR、対象アプリの `&Compilation.sources`、呼出し深さを渡します。渡した全ファイルが入るため、[この例](../../src/ir/image/tests/sources.rs)のように対象のアプリだけを読み込んで使います。
 
 `cerune_lang::ir::image` の `save_ir` と `save_vm` は HIR、ソース、呼出し深さから JSON のバイト列を返します。`load_ir` と `load_vm` は `Read` を受け取り、検査済みのプログラムを返します。[CLI と API の相互読込み試験](../../tests/main_entry/images.rs)で同じ入力から同じバイト列になることを確認できます。
 
@@ -306,12 +327,13 @@ cerune run-image vm levels.vm.json
 | 動的配列の型または操作 | 16 | 11 |
 | 一次元配列全体を表示する関数 | 17 | 12 |
 | `array_capacity`、`array_reserve`、`array_try_push` | 18 | 13 |
+| 相対 import や `pkg:` で読み込んだ複数のファイル | 19 | 14 |
 
 複数の行に当てはまる場合は、一番下の該当行を使います。同じ `for` でも、更新式が `i = i + 1` なら IR 10・VM 5、`i = i - 1` なら IR 11・VM 6 が必要です。読み込む側にもその形式への対応が必要です。
 
 [バブルソート](../../examples/bubble_sort.ceru)では、式と文の番号が69まであるため IR 14・VM 9 を使います。[ロジスティック写像](../../examples/logistic_map.ceru)は127まで使います。変換中に一部の番号が抜けても、保存時には元の番号を残します。通常実行と保存後の診断で、同じ式を同じ番号から探せます。
 
-IR 13 以前・VM 8 以前が扱える NodeId は0〜63です。[番号の検査](../../src/ir/image/tests/origins.rs)では、旧形式に64、IR 14・VM 9 に128が含まれると読込み時に拒否します。IR 15・VM 10 では要素ごとの保持・解放の手順にも番号を付けるため、0〜255を使えます。IR 16・VM 11 では動的配列の確保とコピーのループも記録するため、0〜511を使えます。IR 17〜18・VM 12〜13 でも NodeId は 0〜511 です。IR 17 以降では表示用の変数を含めて最大128個の番号を使えます。VM のローカル変数は各関数で最大64個、固定長配列は最大64要素です。
+IR 13 以前・VM 8 以前が扱える NodeId は0〜63です。[番号の検査](../../src/ir/image/tests/origins.rs)では、旧形式に64、IR 14・VM 9 に128が含まれると読込み時に拒否します。IR 15・VM 10 では要素ごとの保持・解放の手順にも番号を付けるため、0〜255を使えます。IR 16・VM 11 では動的配列の確保とコピーのループも記録するため、0〜511を使えます。IR 17〜19・VM 12〜14 でも NodeId は 0〜511 です。IR 17 以降では表示用の変数を含めて最大128個の番号を使えます。VM のローカル変数は各関数で最大64個、固定長配列は最大64要素です。
 
 [買い物の合計を求める例](../../examples/shopping_total.ceru)では、`for (price: u64 in prices)` が開始時に配列をコピーし、120・250・80 を順に足します。合計は 450、お釣りは 50 です。コンパイラが作る長さの取得、添字の初期化、条件判定と更新は同じ `for` の位置を指します。VM はその位置と命令の並びから、`continue` で次の要素へ進む場所を確かめます。
 
@@ -379,7 +401,7 @@ cerune run-image vm tests/fixtures/images/next.vm1.json --diagnostic-format runt
 
 | 対象 | 現在の検査 | 次に確かめること |
 | --- | --- | --- |
-| IR・VM | IR 形式 6〜18 と VM 形式 1〜13 で、CLI と Rust API からの出力、呼出し、停止位置を照合 | 複数ファイルの出自と多次元配列を検査 |
+| IR・VM | IR 形式 6〜19 と VM 形式 1〜14 で、CLI と Rust API からの出力、呼出し、停止位置を照合 | 多次元配列の保持・解放を検査 |
 | Native | `build` でリンクし、`release` で配布物の内容、必要なランタイム、出自を検査 | 入出力を追加したら、必要なライブラリとマニフェストを更新し、失敗時の出力と診断を比較 |
 | [Lean・K の検証実験](lean-k-verification.ja.md) | 分岐とループの例で、計算結果や停止位置を実行記録と照合 | 扱う命令を増やすたびに、正常な例と、誤った規則を検出できる例を追加 |
 

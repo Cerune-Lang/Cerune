@@ -209,7 +209,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 **Handling failures** Import `std:runtime` as `rt`. The `rt::attempt` operation takes a numeric or [boolean expression](examples/runtime_boolean.ceru) and reports the reason and location of failures in [integer arithmetic and shifts](examples/runtime_arithmetic.ceru), [division](examples/runtime_capture.ceru), [integer](examples/runtime_conversion.ceru) and [floating-point conversions](examples/runtime_float.ceru), and array [reads](examples/runtime_index.ceru), [writes](examples/runtime_assignment.ceru) and [slices](examples/runtime_slice.ceru).
 
-Use `build native` to create an executable and `release native` to package it. The [roadmap for build and release](docs/design/owned-routes.en.md) also covers plans for IR and VM.
+Use `build native` to create an executable and `release native` to package it. The development build can [save IR or VM instructions](docs/design/owned-routes.en.md#locate-an-error-in-a-saved-application) for execution with `run-image`.
 
 ## Examples and Development
 

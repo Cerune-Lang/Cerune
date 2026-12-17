@@ -101,6 +101,9 @@ mod project_check;
 #[path = "modules/project_permissions.rs"]
 mod project_permissions;
 
+#[path = "modules/project_images.rs"]
+mod project_images;
+
 #[path = "modules/project_run.rs"]
 mod project_run;
 

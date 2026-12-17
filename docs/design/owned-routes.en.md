@@ -25,7 +25,7 @@ The following records responsibilities and the implementation status of each ope
 | `run --via` | Unimplemented proposal: additional backend plus external tools. Distinguish missing tools, generation/build/launch failures, timeout, and language stops |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build` and `run-image` | Available for single-file programs using numbers, booleans, strings and one-dimensional fixed and dynamic arrays. Distribution with `release` is planned. |
+| IR/VM `build` and `run-image` | Available for individual files and registered applications using numbers, booleans, strings and one-dimensional fixed and dynamic arrays. Distribution with `release` is planned. |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -122,7 +122,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 
 | Item | Development build |
 | --- | --- |
-| Entry | One file with top-level statements or a parameterless `fn main() -> void`. Rust callers can also load a file containing only functions. |
+| Entry | One file with top-level statements or a parameterless `fn main() -> void`. Registered applications start at `main`. Rust callers can also load a file containing only functions. |
 | Numbers | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32` and `f64`. Same-type operands support arithmetic and comparison. Signed integers and floats support unary `-`. |
 | Integer operations | Remainder `%`, bitwise `~`, `&`, `\|`, `^`, shifts `<<` and `>>`, `wrapping_add`, `wrapping_sub` and `wrapping_mul`. |
 | Booleans | `bool` supports negation `!` and comparisons `==` and `!=`. |
@@ -131,10 +131,31 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Fixed arrays | One dimension with 1 to 64 numbers, booleans or strings including concatenation results. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
 | Dynamic arrays | One dimension of numbers, booleans or strings. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
-| Limits | 64 KiB of JSON for whole-array display, 32 KiB for dynamic array types or operations and 16 KiB otherwise, 16 KiB of source text, NodeId from 0 to 63, 127, 255 or 511 depending on the format, BindingId from 0 to 127 in IR 17 and later or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
-| Future work | Imports, nested arrays, other aggregates and external operations. Add operations as their retain and release rules become verifiable. |
+| Limits | 64 KiB of JSON for whole-array display, 32 KiB for dynamic array types or operations and 16 KiB otherwise, up to 64 files including the entry and 16 KiB of source text in total, NodeId from 0 to 63, 127, 255 or 511 depending on the format, BindingId from 0 to 127 in IR 17 and later or 0 to 63 in earlier formats, call depth from 1 to 128. Each image records its file name, source and resource limits. |
+| Future work | Standard modules, nested arrays, other aggregates and external operations. Add operations as their retain and release rules become verifiable. |
+
+### Locate an error in a saved application
+
+The [temperature example](../../examples/project_dependencies/Cerune.toml) calls a dependency to convert 20 degrees Celsius to Fahrenheit. Run these commands from the repository root. The saved VM instructions print `68`. Replace `vm` with `ir` in both commands to try IR.
+
+```sh
+cerune project build vm report --manifest examples/project_dependencies/Cerune.toml --allow-read examples/project_dependencies --include-sources -o report.vm.json
+cerune run-image vm report.vm.json
+```
+
+| SourceId | Saved relative name | Function |
+| --- | --- | --- |
+| 1 | `src/main.ceru` | `main` |
+| 2 | `packages/temperature/src/degrees.ceru` | `fahrenheit` |
+| 3 | `packages/temperature/src/scale.ceru` | `to_fahrenheit` |
+
+The builder uses the directory granted with `--allow-read` and the same checks as `project run`. **The image includes the full text of every file loaded for this application, including dependencies.** The entry has ID 1. Each record in `imports` carries a consecutive ID starting at 2, a relative name and the text. The read grant applies only during the build.
+
+If a diagnostic says `file=3`, look up its `bytes` range in the third file. The loader checks that the declaration, parameters and body of each function refer to the same file and that each range covers whole UTF-8 characters. The [failure test](../../tests/modules/project_images.rs) removes the project and compares prior output, overflow reason, expression ID, source location and trace.
 
 ### Use the same files from Rust
+
+For multiple files, pass HIR, the application’s source map and the call depth to `save_ir_with_sources` or `save_vm_with_sources`. Both include every file in the map. Load just the selected application as in the [package test](../../src/ir/image/tests/sources.rs).
 
 In `cerune_lang::ir::image`, `save_ir` and `save_vm` take the HIR, source and call depth and return JSON bytes. `load_ir` and `load_vm` accept a `Read` implementation and return a checked program. The [CLI and API tests](../../tests/main_entry/images.rs) compare bytes and load each other's output.
 
@@ -306,12 +327,13 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | A dynamic array type or operation | 16 | 11 |
 | Generated function for printing an entire one-dimensional array | 17 | 12 |
 | `array_capacity`, `array_reserve` or `array_try_push` | 18 | 13 |
+| Multiple files loaded by relative or `pkg:` imports | 19 | 14 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
 
 [Bubble sort](../../examples/bubble_sort.ceru) uses IDs up to 69, so its images use IR 14 and VM 9. The [logistic map](../../examples/logistic_map.ceru) reaches 127. The writer preserves the original numbers even when lowering leaves gaps. The same ID identifies a failing expression in both source execution and replay.
 
-IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17–18 and VM 12–13 keep the same NodeId range. IR 17 and later allow 128 binding IDs across the program to accommodate the display loops. The VM still allows 64 local slots per function and a fixed array holds up to 64 elements.
+IR through version 13 and VM through version 8 accept NodeIds 0 through 63. The [loader tests](../../src/ir/image/tests/origins.rs) check that older formats reject 64 and IR 14 and VM 9 reject 128. IR 15 and VM 10 accept IDs through 255 to account for the instructions that retain and release each element. IR 16 and VM 11 accept IDs through 511 to include allocation and copy loops. IR 17–19 and VM 12–14 keep the same NodeId range. IR 17 and later allow 128 binding IDs across the program to accommodate the display loops. The VM still allows 64 local slots per function and a fixed array holds up to 64 elements.
 
 In the [shopping example](../../examples/shopping_total.ceru), `for (price: u64 in prices)` takes a snapshot and adds 120, 250 and 80 in order. It prints 450 for the total and 50 for the change. The generated length lookup, cursor initialization, test and update all point to the same loop header. The VM uses the instruction sequence together with that location to check that `continue` advances to the next item.
 
@@ -379,7 +401,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–18 and VM formats 1–13 | Track origins across files and verify nested arrays. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–19 and VM formats 1–14 | Check that nested arrays are retained and released correctly. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

@@ -1,4 +1,4 @@
-//! Versioned images for single-source programs with scalars and arrays.
+//! Versioned images for programs with scalars and arrays.
 //! Load checks references, types, limits and source offsets before returning code.
 mod branches;
 mod display;
@@ -8,7 +8,8 @@ mod functions;
 mod machine;
 mod operators;
 mod owners;
-pub use machine::{load_vm, save_vm};
+mod sources;
+pub use machine::{load_vm, save_vm, save_vm_with_sources};
 use operators::Operator;
 #[cfg(test)]
 mod tests;
@@ -63,8 +64,10 @@ const MAX_SLOTS: usize = u64::BITS as usize;
 const MAX_FUNCTIONS: usize = 64;
 const MAX_ARRAY_LEN: usize = 64;
 const I64: Type = Type::Integer(IntegerType::I64);
-const MAX_IR_FORMAT: u16 = 18;
-const MAX_VM_FORMAT: u16 = 13;
+const IR_MODULES: u16 = 19;
+const VM_MODULES: u16 = 14;
+const MAX_IR_FORMAT: u16 = IR_MODULES;
+const MAX_VM_FORMAT: u16 = VM_MODULES;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -75,6 +78,8 @@ struct Image {
     source_id: usize,
     source_name: String,
     source_text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    imports: Vec<sources::ImportedFile>,
     string_heap_limit: u64,
     array_heap_limit: u64,
     call_depth_limit: NonZeroU32,
@@ -750,21 +755,31 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
 
 fn encode(
     program: &Program,
-    source: &SourceFile,
+    inputs: sources::Inputs<'_>,
     limit: NonZeroU32,
 ) -> Result<Image, &'static str> {
+    let source = inputs.entry;
     if source.id().index() > 1
         || !program.type_definitions.is_empty()
         || !program.constant_definitions.is_empty()
     {
-        return Err("expected a single source without type or constant definitions");
+        return Err(if inputs.imports.is_empty() {
+            "expected a single source without type or constant definitions"
+        } else {
+            "images cannot include type or constant definitions"
+        });
     }
     Ok(Image {
-        format_version: ir_version(program),
+        format_version: if inputs.imports.is_empty() {
+            ir_version(program)
+        } else {
+            IR_MODULES
+        },
         semantics_version: 1,
         source_id: source.id().index(),
         source_name: source.name().into(),
         source_text: source.text().into(),
+        imports: inputs.imports,
         string_heap_limit: program.string_heap_limit,
         array_heap_limit: program.array_heap_limit,
         call_depth_limit: limit,
@@ -1445,10 +1460,25 @@ pub fn save_ir(
     source: &SourceFile,
     limit: NonZeroU32,
 ) -> Result<Vec<u8>, &'static str> {
-    if source.text().len() > MAX_SOURCE_BYTES {
-        return Err("source too large");
-    }
-    let image = encode(program, source, limit)?;
+    save_ir_from(program, sources::Inputs::one(source)?, limit)
+}
+
+/// Include every user file in the supplied compilation map, in SourceId order.
+/// Use relative project names and pass only the selected application's sources.
+pub fn save_ir_with_sources(
+    program: &Program,
+    sources: &SourceMap,
+    limit: NonZeroU32,
+) -> Result<Vec<u8>, &'static str> {
+    save_ir_from(program, sources::Inputs::from_map(sources)?, limit)
+}
+
+fn save_ir_from(
+    program: &Program,
+    inputs: sources::Inputs<'_>,
+    limit: NonZeroU32,
+) -> Result<Vec<u8>, &'static str> {
+    let image = encode(program, inputs, limit)?;
     let bytes = serde_json::to_vec(&image).map_err(|_| "could not encode IR")?;
     let checked = load_ir(&bytes[..])?;
     if checked.program() != program {
@@ -1534,8 +1564,14 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     if image.format_version < 6 && image.source_id != 1 {
         return Err("invalid legacy source id");
     }
-    let sources = image_source(image.source_id, image.source_name, image.source_text)?;
-    let source = crate::source::SourceId::from_index(image.source_id);
+    let sources = sources::restore(
+        image.source_id,
+        image.source_name,
+        image.source_text,
+        image.imports,
+        image.format_version >= IR_MODULES,
+    )?;
+    let entry = sources.files().next().ok_or("missing image source")?;
     if image.format_version < 4 && !image.functions.is_empty() {
         return Err("functions require format 4");
     }
@@ -1551,7 +1587,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         in_loop: false,
         binding_ids: HashSet::new(),
         format_version: image.format_version,
-        source: sources.get(source).ok_or("missing image source")?,
+        source: entry,
         ids: HashSet::new(),
         split_index: false,
         bindings: HashMap::new(),
@@ -1559,8 +1595,12 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     let function_definitions = signatures
         .iter()
         .zip(bodies)
-        .map(|(signature, (span, body))| decoder.function(signature, span, body))
+        .map(|(signature, (span, body))| {
+            decoder.source = span.function_source(&sources, entry, signature.is_main())?;
+            decoder.function(signature, span, body)
+        })
         .collect::<Result<_, _>>()?;
+    decoder.source = entry;
     let Entry::TopLevel(body) = image.entry;
     if signatures.iter().any(Signature::is_main) && !body.is_empty() {
         return Err("ambiguous entry");

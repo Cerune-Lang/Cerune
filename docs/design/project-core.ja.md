@@ -170,7 +170,11 @@ cerune project graph packet-store --manifest examples/sqlite/Cerune.toml --allow
 ```sh
 cerune project check --manifest Cerune.toml --allow-read .
 cerune project run weather --manifest Cerune.toml --allow-read .
+cerune project build ir weather --manifest Cerune.toml --allow-read . --include-sources -o weather.ir.json
+cerune run-image ir weather.ir.json
 ```
+
+開発版の後半2行は、アプリの IR と両ファイルの本文を保存し、保存した IR を実行します。出力は同じ `68` です。[VM で試す例と保存できる範囲](owned-routes.ja.md#保存したアプリの停止位置をたどる)も確認できます。
 
 ### 別プロジェクトの公開関数を使う
 

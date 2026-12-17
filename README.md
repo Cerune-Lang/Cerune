@@ -209,7 +209,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 **失敗を値で受け取る**　`import "std:runtime" as rt;` で使える `rt::attempt` は[整数演算・シフト](examples/runtime_arithmetic.ceru)、[除算](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)・[スライス](examples/runtime_slice.ceru)の失敗理由と位置を返します。数値や[真偽値](examples/runtime_boolean.ceru)を返す式で使えます。
 
-実行ファイルの作成には `build native`、配布用の梱包には `release native` を使います。IR・VM 向けの両コマンドは[開発計画](docs/design/owned-routes.ja.md)にあります。
+実行ファイルの作成には `build native`、配布用の梱包には `release native` を使います。開発版では [IR や VM 命令を保存](docs/design/owned-routes.ja.md#保存したアプリの停止位置をたどる)し、`run-image` で実行できます。
 
 ## サンプルと開発
 
