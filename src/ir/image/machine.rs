@@ -6,7 +6,7 @@ use super::{
     Read, Scalar, SourceFile, VM_NESTED, VM_WIDE, ValueType, check_limits, functions::SourceRange,
     read_bounded, validate_name,
 };
-use super::{generics, records};
+use super::{constants, element::Leaf, generics, records};
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
     ir::{ExprKind, LogicalOp, NodeId, StatementKind},
@@ -30,6 +30,8 @@ struct VmImage {
     records: Vec<records::Record>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     generic_origins: Vec<generics::Origin>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    constants: Vec<constants::Declaration>,
     string_heap_limit: u64,
     array_heap_limit: u64,
     call_depth_limit: NonZeroU32,
@@ -200,12 +202,35 @@ impl VmImage {
             .any(|f| f.helper == Some(Helper::Display))
     }
 
+    // Lowering can discard unused defaults. Select and verify the format
+    // from the types that actually remain in the bytecode, including
+    // instructions unreachable from the entry point.
+    fn operand_types(&self) -> impl Iterator<Item = ValueType> + '_ {
+        let fields = self.records.iter().flat_map(records::Record::field_types);
+        let results = self.functions.iter().filter_map(|f| f.result);
+        let bodies = std::iter::once(&self.entry).chain(self.functions.iter().map(|f| &f.body));
+        fields.chain(results).chain(bodies.flat_map(|body| {
+            let slots = body.slots.iter().map(|s| s.ty);
+            slots.chain(body.instructions.iter().filter_map(|step| match step.op {
+                Op::Array(a) | Op::Length(a) | Op::Index(a) => Some(ValueType::Array(a)),
+                Op::Allocate(dynamic)
+                | Op::DynamicLength(dynamic)
+                | Op::DynamicIndex(dynamic)
+                | Op::Capacity(dynamic) => Some(ValueType::Dynamic { dynamic }),
+                _ => None,
+            }))
+        }))
+    }
+
     fn has_nested(&self) -> bool {
-        self.entry.has_nested()
-            || self
-                .functions
-                .iter()
-                .any(|f| f.result.is_some_and(ValueType::nested) || f.body.has_nested())
+        self.operand_types().any(ValueType::nested)
+            || std::iter::once(&self.entry)
+                .chain(self.functions.iter().map(|f| &f.body))
+                .any(|b| {
+                    b.instructions
+                        .iter()
+                        .any(|s| matches!(s.op, Op::CheckPath { .. } | Op::SetPath { .. }))
+                })
     }
 
     fn displays_record(&self) -> bool {
@@ -219,6 +244,13 @@ impl VmImage {
     }
 
     fn writer_version(&self) -> u16 {
+        if !self.constants.is_empty()
+            || self
+                .operand_types()
+                .any(|ty| ty.element().is_ok_and(|e| e.record().is_some()))
+        {
+            return super::VM_STATIC_DATA;
+        }
         if !self.generic_origins.is_empty() {
             return super::VM_GENERICS;
         }
@@ -306,7 +338,10 @@ impl Element {
                     dims.push(None);
                     ty = element;
                 }
-                _ => return Self::new(Scalar::from_machine(ty)?, &dims),
+                bc::Type::Named(record) => {
+                    return Self::new(Leaf::Record { record: *record }, &dims);
+                }
+                _ => return Self::new(Leaf::Scalar(Scalar::from_machine(ty)?), &dims),
             }
         }
     }
@@ -447,7 +482,7 @@ impl Step {
                 element_width,
             } => {
                 let ty = Element::from_machine(element)?;
-                if *element_width != ty.width() {
+                if *element_width != ty.width()? {
                     return Err("wrong VM element width");
                 }
                 Op::Allocate(ty)
@@ -609,7 +644,7 @@ impl Step {
             Op::RangeCheck => I::ArrayRangeCheck,
             Op::Allocate(element) => I::ArrayAllocate {
                 element: element.machine(),
-                element_width: element.width(),
+                element_width: element.width()?,
             },
             Op::Reserve(element_width) => I::ArrayReserve { element_width },
             Op::Capacity(element) => I::ArrayCapacity {
@@ -730,18 +765,6 @@ impl Step {
 }
 
 impl Body {
-    fn has_nested(&self) -> bool {
-        self.slots.iter().any(|s| s.ty.nested())
-            || self.instructions.iter().any(|s| match s.op {
-                Op::CheckPath { .. } | Op::SetPath { .. } => true,
-                Op::Allocate(e) | Op::Capacity(e) | Op::DynamicIndex(e) | Op::DynamicLength(e) => {
-                    e.nested()
-                }
-                Op::Array(a) | Op::Index(a) | Op::Length(a) => a.element.nested(),
-                _ => false,
-            })
-    }
-
     fn required_version(&self) -> u16 {
         let slots = self.slots.iter().map(|s| s.ty.vm_version());
         let ops = self.instructions.iter().map(|step| match step.op {
@@ -873,6 +896,7 @@ fn save_vm_from(
         imports: inputs.imports,
         records: records::encode(program)?,
         generic_origins: generics::encode(program)?,
+        constants: constants::encode(program)?,
         array_heap_limit: vm.array_heap_limit,
         string_heap_limit: vm.string_heap_limit,
         call_depth_limit: limit,
@@ -921,6 +945,17 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         modular,
     )?;
     let entry = sources.files().next().ok_or("missing image source")?;
+    let mut ids = std::collections::HashSet::new();
+    if !image.constants.is_empty() {
+        for body in std::iter::once(&image.entry).chain(image.functions.iter().map(|f| &f.body)) {
+            ids.extend(
+                body.instructions
+                    .iter()
+                    .filter_map(|s| s.origin.as_ref().map(|(id, _)| NodeId(*id))),
+            );
+        }
+    }
+    let vm_constants = constants::restore(image.constants, &sources, &mut ids)?;
     let mut functions = Vec::new();
     for f in image.functions {
         let source = f
@@ -942,9 +977,11 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
     }
     let (slots, instructions) = image.entry.decode(&sources)?;
     let definitions = records::restore(&image.records, &sources)?;
+    let generic = image.vm_format_version == super::VM_GENERICS
+        || (image.vm_format_version == super::VM_STATIC_DATA && !image.generic_origins.is_empty());
     let vm_origins = generics::restore(
         image.generic_origins,
-        image.vm_format_version == super::VM_GENERICS,
+        generic,
         &sources,
         &definitions,
         functions
@@ -962,12 +999,18 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
     Ok(Loaded {
         program: program.into(),
         vm_origins,
+        vm_constants,
         sources,
         call_depth_limit: image.call_depth_limit,
     })
 }
 
 impl Loaded<BytecodeProgram> {
+    /// Inspect declarations and length uses retained alongside the lowered instructions.
+    pub fn constants(&self) -> &[crate::ir::ConstantDefinition] {
+        &self.vm_constants
+    }
+
     /// Look up the template and use sites of a concrete type or function.
     /// Keep the loaded image alongside the executable to inspect these spans.
     pub fn generic_origin(&self, name: &str) -> Option<&crate::ast::GenericOrigin> {

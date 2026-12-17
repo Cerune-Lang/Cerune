@@ -128,7 +128,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Booleans | `bool` supports negation `!` and comparisons `==` and `!=`. |
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len` and byte indexing. |
-| Fixed arrays | Each fixed dimension has 1 to 64 entries. Elements can be numbers, booleans or strings including concatenation results. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
+| Fixed arrays | Each fixed dimension has 1 to 64 entries. Elements can be numbers, booleans, strings including concatenation results, or records. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
 | Dynamic arrays | Arrays of numbers, booleans or strings. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
@@ -136,7 +136,8 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
 | Storage and execution limits | Up to 64 files including the entry, 16 KiB of source in total and 128 KiB of JSON. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
-| Current limits | The [type and length example](../../examples/generic_functions.ceru) uses a named constant `const PAIR` and an array of `Label` records. Both need further support, as does whole-record equality. |
+| Constants | A named integer initialized with an integer literal. The image retains the declaration and uses in array types. |
+| Current limits | Constant initializers with operators such as `-1` or `1 + 1`, dynamic arrays of records and whole-record equality need further support. |
 | Future work | Standard modules and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Where did the type and length come from?
@@ -148,9 +149,21 @@ In the [inference example](../../examples/generic_inference.ceru), `packet` has 
 | `count(packet)` | Both arguments point to the expression `packet` |
 | `count::<u8, 3>(packet)` | The type points to `u8` and the length points to `3` |
 
-IR 25 and VM 20 store the declaration site, constraints, resolved arguments and uses of each specialization in `generic_origins`. Inspect `generic_origin` on the IR declaration or call `generic_origin(concrete_name)` on the loaded VM image. Use `program()` to borrow the bytecode while retaining this table. Calling `into_program()` consumes the VM image and drops the table.
+Starting with IR 25 and VM 20, images store the declaration site, constraints, resolved arguments and uses of each specialization in `generic_origins`. Inspect `generic_origin` on the IR declaration or call `generic_origin(concrete_name)` on the loaded VM image. Use `program()` to borrow the bytecode while retaining this table. Calling `into_program()` consumes the VM image and drops the table.
 
 The readers [check declaration names, constraints, argument counts, file IDs and UTF-8 offsets](../../src/ir/image/tests/generics.rs). They execute the saved operations. To verify that the recorded source produced those operations, rebuild from trusted source and compare.
+
+### Trace a length back to its constant
+
+In the [type and length example](../../examples/generic_functions.ceru), `const PAIR: u8 = 2;` supplies the length of `[string; PAIR]`. Later, `first::<Label, 2>` receives two records. The prints that read the first label produce `保存` and `true`.
+
+| What to inspect | Where to look |
+| --- | --- |
+| Declaration, initializer and frozen value | IR `program().constant_definitions` or VM `constants()` on the loaded image. Keep the VM image to inspect these locations. |
+| Use of `PAIR` in the array type | Pass each span in `array_length_uses` to `sources().slice(span)`. The [project test](../../tests/modules/project_images.rs) follows a length from the application back to an imported file. |
+| Size of an array of records | A point with two numeric fields counts as two items. 32 rows of 64 points use all 4,096 items. The [loader tests](../../src/ir/image/tests/static_data.rs) check the limit even on an unused function parameter. |
+
+The loader checks that the integer literal and the frozen value agree in type, value and source location. Each keeps its own node ID. The VM executes the saved instructions, which already contain the literal at each read.
 
 ### Copy a packet and update two fields
 
@@ -409,8 +422,9 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Declarations and uses of field defaults | 23 | 18 |
 | The IDs, instruction count or JSON size exceed the format selected above, or one VM function needs more than 64 slots | 24 | 19 |
 | Specialized declarations and the sites that supplied their types and lengths | 25 | 20 |
+| Integer literal constants or fixed arrays of records | 26 | 21 |
 
-The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format.
+The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
 [Bubble sort](../../examples/bubble_sort.ceru) uses IDs up to 69, so its images use IR 14 and VM 9. The [logistic map](../../examples/logistic_map.ceru) reaches 127. The writer preserves the original numbers even when lowering leaves gaps. The same ID identifies a failing expression in both source execution and replay.
 
@@ -425,7 +439,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 15 | 10 | 0–255 | 0–63 |
 | 16 | 11 | 0–511 | 0–63 |
 | 17–19 | 12–14 | 0–511 | 0–127 |
-| 20–25 | 15–20 | 0–1,023 | 0–255 |
+| 20–26 | 15–21 | 0–1,023 | 0–255 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
@@ -511,7 +525,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–25 and VM formats 1–20 | Check how each field retains and releases heap strings and arrays. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–26 and VM formats 1–21 | Check how each field retains and releases heap strings and arrays. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

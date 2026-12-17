@@ -10,17 +10,24 @@ pub(super) const MAX_FIXED_ITEMS: usize = MAX_ARRAY_LEN * MAX_ARRAY_LEN;
 #[derive(Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Wire {
-    Scalar(Scalar),
+    Item(Leaf),
     Row {
-        leaf: Scalar,
+        leaf: Leaf,
         dimensions: Vec<Option<usize>>,
     },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Leaf {
+    Scalar(Scalar),
+    Record { record: usize },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Wire", into = "Wire")]
 pub(super) struct Element {
-    leaf: Scalar,
+    leaf: Leaf,
     // None marks unused positions. Zero represents a dynamic dimension.
     dimensions: [Option<u8>; MAX_RANK - 1],
 }
@@ -29,7 +36,7 @@ impl TryFrom<Wire> for Element {
     type Error = &'static str;
     fn try_from(wire: Wire) -> Result<Self, Self::Error> {
         match wire {
-            Wire::Scalar(leaf) => Self::new(leaf, &[]),
+            Wire::Item(leaf) => Self::new(leaf, &[]),
             Wire::Row { leaf, dimensions } if !dimensions.is_empty() => {
                 Self::new(leaf, &dimensions)
             }
@@ -41,7 +48,7 @@ impl TryFrom<Wire> for Element {
 impl From<Element> for Wire {
     fn from(element: Element) -> Self {
         if !element.nested() {
-            return Self::Scalar(element.leaf);
+            return Self::Item(element.leaf);
         }
         let dimensions = element
             .dimensions
@@ -57,7 +64,10 @@ impl From<Element> for Wire {
 }
 
 impl Element {
-    pub(super) fn new(leaf: Scalar, dims: &[Option<usize>]) -> Result<Self, &'static str> {
+    pub(super) fn new(leaf: Leaf, dims: &[Option<usize>]) -> Result<Self, &'static str> {
+        if matches!(leaf, Leaf::Record { .. }) && dims.contains(&None) {
+            return Err("dynamic rows of records are not supported in images");
+        }
         let mut dimensions = [None; MAX_RANK - 1];
         if dims.len() > dimensions.len() {
             return Err("too many array dimensions");
@@ -113,7 +123,8 @@ impl Element {
                     dims.push(None);
                     ty = element;
                 }
-                _ => return Self::new(Scalar::from_ir(ty)?, &dims),
+                Type::Named(id) => return Self::new(Leaf::Record { record: id.0 }, &dims),
+                _ => return Self::new(Leaf::Scalar(Scalar::from_ir(ty)?), &dims),
             }
         }
     }
@@ -123,7 +134,21 @@ impl Element {
     }
 
     pub(super) fn managed(self) -> bool {
-        self.leaf == Scalar::String || self.dimensions.contains(&Some(0))
+        self.leaf == Leaf::Scalar(Scalar::String) || self.dimensions.contains(&Some(0))
+    }
+
+    pub(super) fn record(self) -> Option<usize> {
+        match self.leaf {
+            Leaf::Record { record } => Some(record),
+            Leaf::Scalar(_) => None,
+        }
+    }
+
+    fn item(self) -> ValueType {
+        match self.leaf {
+            Leaf::Record { record } => ValueType::Record { record },
+            Leaf::Scalar(ty) => ValueType::Scalar(ty),
+        }
     }
 
     pub(super) fn ir(self) -> Type {
@@ -131,7 +156,7 @@ impl Element {
             .into_iter()
             .rev()
             .flatten()
-            .fold(self.leaf.ir(), |ty, n| {
+            .fold(self.item().ir(), |ty, n| {
                 let element = Box::new(ty);
                 if n == 0 {
                     Type::DynamicArray { element }
@@ -144,15 +169,18 @@ impl Element {
             })
     }
 
-    pub(super) fn width(self) -> u64 {
-        crate::ir::element_width(&[], &self.ir())
+    pub(super) fn width(self) -> Result<u64, &'static str> {
+        if self.record().is_some() {
+            return Err("dynamic arrays of records are not supported in images");
+        }
+        Ok(crate::ir::element_width(&[], &self.ir()))
     }
 }
 
 impl From<Element> for ValueType {
     fn from(mut row: Element) -> Self {
         let Some(n) = row.dimensions[0] else {
-            return Self::Scalar(row.leaf);
+            return row.item();
         };
         row.dimensions.rotate_left(1);
         row.dimensions[MAX_RANK - 2] = None;

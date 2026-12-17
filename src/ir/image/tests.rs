@@ -17,6 +17,7 @@ mod origins;
 mod owned;
 mod records;
 mod sources;
+mod static_data;
 mod strings;
 mod variants;
 
