@@ -3,7 +3,7 @@ use cerune_lang::modules::{self, Compilation};
 use sha2::{Digest, Sha256};
 use std::io::{self, IsTerminal, Read};
 
-fn stream() -> Result<io::Stdin, String> {
+pub(super) fn stream() -> Result<io::Stdin, String> {
     let input = io::stdin();
     if input.is_terminal() {
         return Err("redirect a pipe or file to stdin".into());

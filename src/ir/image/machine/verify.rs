@@ -48,7 +48,7 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     let owned = image.vm_format_version == 8 || required >= 8;
     let mut nodes = HashSet::new();
     for (id, f) in image.functions.iter().enumerate() {
-        if owned {
+        if owned || f.helper == Some(Helper::Display) {
             let types = f.body.slots[..f.parameter_count]
                 .iter()
                 .map(|s| s.ty)
@@ -135,6 +135,11 @@ fn body(
     for s in &b.slots {
         validate_name(&s.name)?;
     }
+    let display = procedure.filter(|f| f.helper == Some(Helper::Display));
+    if display.is_some() && image.vm_format_version < 12 {
+        return Err("array display requires VM format 12");
+    }
+    let mut output = super::super::display::Sequence::new(display.map(|_| b.slots[0].ty))?;
     let logical = logical::inspect(steps)?;
     let loops = loops::inspect(steps, &logical)?;
     let params = procedure.map_or(0, |f| f.parameter_count);
@@ -142,6 +147,24 @@ fn body(
     let mut branches = std::collections::HashMap::new();
     let interior = strings::index_interiors(b, owned)?;
     for (pc, i) in steps.iter().enumerate() {
+        match i.op {
+            Op::Write { ty, quoted } => output.write(ty, quoted)?,
+            Op::Print(ty) => output.print(ty)?,
+            Op::Call { function, .. }
+                if display.is_some()
+                    && functions.get(function).and_then(|f| f.helper)
+                        != Some(Helper::Expression) =>
+            {
+                return Err("invalid call during VM display");
+            }
+            Op::Break(_) | Op::Continue(_) if display.is_some() => {
+                return Err("unexpected transfer during VM display");
+            }
+            Op::Return(_) if display.is_some() && pc + 1 != steps.len() => {
+                return Err("early return from VM display");
+            }
+            _ => {}
+        }
         match i.op {
             Op::Jump(to) | Op::JumpIfFalse(to) | Op::For(to) | Op::Break(to) | Op::Continue(to)
                 if !logical[pc].helper
@@ -216,6 +239,7 @@ fn body(
             return Err("duplicate VM slot declaration");
         }
     }
+    output.finish()?;
     if procedure.is_none() && !matches!(steps.last().map(|s| &s.op), Some(Op::Halt)) {
         return Err("missing VM halt");
     }
@@ -273,6 +297,7 @@ fn body(
                 | Op::Continue(_)
                 | Op::For(_)
                 | Op::Print(_)
+                | Op::Write { .. }
                 | Op::Return(_)
                 | Op::Halt => return Err("statement inside array assignment"),
                 _ => (),
@@ -478,7 +503,7 @@ fn body(
                 state.pop(Scalar::I64)?;
                 state.push(Scalar::Bool);
             }
-            Op::Print(ty) => state.pop(ty)?,
+            Op::Print(ty) | Op::Write { ty, .. } => state.pop(ty)?,
             Op::Call {
                 function,
                 arguments,

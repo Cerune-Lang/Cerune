@@ -1,0 +1,5 @@
+mut days: [string] = array_copy([concat("月", "曜"), "火曜"]);
+saved: = days;
+days[1] = "風\n雨";
+print(saved);
+print(days);
