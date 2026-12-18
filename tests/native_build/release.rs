@@ -36,6 +36,114 @@ fn fixture(scratch: &Scratch, clang: &Path) -> PathBuf {
     dir
 }
 #[test]
+fn release_streams_large_listings_and_checks_the_last_byte_of_the_origins() {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let Some(clang) = driver() else {
+        return;
+    };
+    let scratch = Scratch::new();
+    let built = fixture(&scratch, &clang);
+    let out = scratch.0.join("release");
+    let origins = built.join("program.origins.json");
+    let machine = built.join("program.machine.txt");
+    let mut json = fs::File::create(&origins).unwrap();
+    json.write_all(b"[").unwrap();
+    std::io::copy(&mut std::io::repeat(b' ').take(16 * 1024 * 1024), &mut json).unwrap();
+    json.write_all(b"}").unwrap();
+    let failed = output(&mut release(&built, &out), &scratch.0);
+    assert!(!failed.status.success());
+    let diagnostic = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        diagnostic.contains("program.origins.json") && diagnostic.contains("invalid build JSON"),
+        "{diagnostic}"
+    );
+    assert!(!out.exists());
+
+    json.seek(SeekFrom::End(-1)).unwrap();
+    json.write_all(b"]").unwrap();
+    drop(json);
+    let mut listing = fs::File::create(&machine).unwrap();
+    listing.seek(SeekFrom::Start(128 * 1024 * 1024)).unwrap();
+    listing.write_all(b"!").unwrap();
+    drop(listing);
+    success(&output(&mut release(&built, &out), &scratch.0));
+    let inventory = record(&out, "release.json");
+    for path in [machine, origins] {
+        let name = format!("build/{}", path.file_name().unwrap().to_str().unwrap());
+        let entry = inventory["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["path"] == name)
+            .unwrap();
+        let mut original = fs::File::open(&path).unwrap();
+        let mut copied = fs::File::open(out.join(&name)).unwrap();
+        let mut buffer = [0; 16384];
+        let mut actual = [0; 16384];
+        let mut digest = Sha256::new();
+        loop {
+            let n = original.read(&mut buffer).unwrap();
+            if n == 0 {
+                break;
+            }
+            copied.read_exact(&mut actual[..n]).unwrap();
+            assert_eq!(&actual[..n], &buffer[..n]);
+            digest.update(&buffer[..n]);
+        }
+        assert_eq!(copied.read(&mut actual).unwrap(), 0);
+        assert_eq!(entry["bytes"], original.metadata().unwrap().len());
+        let hash: String = digest
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(entry["sha256"], hash);
+        assert!(
+            text(&out, "SHA256SUMS")
+                .lines()
+                .any(|line| line == format!("{hash}  {name}"))
+        );
+    }
+}
+
+#[test]
+fn release_identifies_oversized_control_json_and_missing_or_empty_reports() {
+    let Some(clang) = driver() else {
+        return;
+    };
+    let scratch = Scratch::new();
+    let built = fixture(&scratch, &clang);
+    let out = scratch.0.join("release");
+    let runtime = built.join("runtime.json");
+    let before = fs::read(&runtime).unwrap();
+    fs::File::create(&runtime)
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+    let result = output(&mut release(&built, &out), &scratch.0);
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success() && !out.exists());
+    assert!(
+        error.contains("runtime.json")
+            && error.contains("16777217 bytes, file limit 16777216 bytes"),
+        "{error}"
+    );
+    fs::write(&runtime, before).unwrap();
+
+    let map = built.join("program.link.map");
+    let saved_map = fs::read(&map).unwrap();
+    fs::write(&map, b"").unwrap();
+    let result = output(&mut release(&built, &out), &scratch.0);
+    assert!(!result.status.success() && !out.exists());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("empty link map"));
+    fs::write(&map, saved_map).unwrap();
+    fs::remove_file(built.join("program.machine.txt")).unwrap();
+    let result = output(&mut release(&built, &out), &scratch.0);
+    assert!(!result.status.success() && !out.exists());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("program.machine.txt"));
+}
+
+#[test]
 fn release_preserves_build_bytes_and_runs_after_relocation_without_tools() {
     let Some(clang) = driver() else {
         return;

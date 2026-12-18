@@ -102,7 +102,14 @@ Windows x64、Ryzen 9 5950X、`cargo build --release --locked --bin cerune`。�
 cerune project build native ribune --manifest Cerune.toml --allow-read . --target x86_64-pc-windows-msvc --linker <clang> -o <out>
 ```
 
-各版で1回予行し、先に測る版を交互に変えました。時間は Cerune の起動から終了までで、リンクを含みます。メモリは Cerune プロセスの `PeakWorkingSet64` です。計測後に `manifest.json` の `artifacts` に並ぶ10件の名前と SHA-256 を照合し、全回で一致しました。この例の `release native` は両版とも入力サイズの上限で停止します（[#600](https://github.com/Cerune-Lang/Cerune/issues/600)）。
+各版で1回予行し、先に測る版を交互に変えました。時間は Cerune の起動から終了までで、リンクを含みます。メモリは Cerune プロセスの `PeakWorkingSet64` です。計測後に `manifest.json` の `artifacts` に並ぶ10件の名前と SHA-256 を照合し、全回で一致しました。計測時の両版では、`release native` が入力サイズの上限で停止しました（[#600](https://github.com/Cerune-Lang/Cerune/issues/600)）。
+
+[配布処理を変更](native-release.ja.md)した後、[Ribuné #12](https://github.com/Cerune-Lang/Ribune/tree/e9436ec682301d0f6a30a8c3b34103207be959dc) の Windows x86-64 版で、計 2,549,244,065 バイトの入力を梱包しました。`program.machine.txt` は 1,069,148,965 バイト、`program.object-map.txt` は 1,081,703,117 バイトです。両方とも元のバイト列を保持します。
+
+- `release native` は 29.04 秒、Cerune の最大ワーキングセットは約 48.2 MiB でした。元のビルドと配布先の全ファイルを SHA-256 で照合しました。
+- `project release package` で 116,149,630 バイトの `tar.gz` を作り、展開後の実行ファイルの SHA-256 と `--check` の結果（13命令）が検証記録に一致しました。
+
+これは開発版 [4283e8c5](https://github.com/Cerune-Lang/Cerune/tree/4283e8c560cbd7980352623ddd89c5e2b6d009ab) でビルドした同じ入力を使った各1回の動作確認です。梱包に使う Cerune には上記の変更を含めています。
 
 ### 未使用の加算を残す理由
 
@@ -138,7 +145,7 @@ v0.11.0  Cerune の数値計算 → GPU 向け命令を生成して並列実行 
 ## 並行できる研究
 
 - **[Lean と K による検証](lean-k-verification.ja.md)** — `choose` の短絡と `advance` 5 例の更新順・停止位置・入れ子の反復を K で検証しました。各例の全 256 入力で Lean の仕様と 8 通りの実行が一致しました。Lean の証明では `ceru8%` で入力範囲を検査できます。内側の `break` や `continue` が外側へ飛ぶ誤りを再現し、結果の差を確認しました。
-- **[Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249)** — [Ribuné #9](https://github.com/Cerune-Lang/Ribune/pull/9) で配布版と開発版の Cerune から第1世代を作り、[#10](https://github.com/Cerune-Lang/Ribune/pull/10) で自身の3モジュールから5関数を読み込んで再コンパイルしました。Windows と Linux の x86-64 で21件の実行結果と71件の診断を照合しました。Sashimi と Symnexa の Cerune 版を使った検査は、139命令に1件ずつ加えた1バイトの変更をすべて検出しました。次は型宣言とフィールドの読取りに進みます。
+- **[Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249)** — [Ribuné #9](https://github.com/Cerune-Lang/Ribune/pull/9) で配布版と開発版の Cerune から第1世代を作りました。[#10](https://github.com/Cerune-Lang/Ribune/pull/10) の関数、[#11](https://github.com/Cerune-Lang/Ribune/pull/11) の型とフィールド、[#12](https://github.com/Cerune-Lang/Ribune/pull/12) の列挙型と `match` を使い、自分の4モジュールにある7関数を再コンパイルできます。[Windows・Linux の試験](https://github.com/Cerune-Lang/Ribune/actions/runs/50268695067)は33件の実行結果と116件の診断を照合しました。Sashimi と Symnexa の Cerune 版で266命令を調べ、1命令ずつ1バイトを変えた試験で全件の変更を検出しました。次の世代を作るには、文字列・配列・ファイル入出力などの実装が残っています。
 - **Cranelift** — 研究候補です。他の外部向け生成と同じ HIR から CLIF を保存し、専用ツールで読み戻す案です。まず `choose` の結果と停止位置、ターゲット、ABI、ツール版を照合します。
 - **FPGA** — [#93](https://github.com/Cerune-Lang/Cerune/issues/93) では小さな仮想 CPU を使い、各クロックの入力、レジスタと出力をソフトウェアの計算と照合します。
 - **変換の自動化** — 候補を生成する側と採否を検査する側を独立させます。原本と候補、反例と再現手順を保存できたら、リンク前の最適化や自動修正の比較に使えます。

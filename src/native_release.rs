@@ -1,5 +1,6 @@
 //! Package an existing successful build; never compile, link, or execute it.
 mod dependencies;
+mod reports;
 use super::native_build::runtimes::Runtimes;
 use cerune_lang::codegen::x86_64::Target;
 use serde_json::{Value, json};
@@ -90,13 +91,21 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
         return Err("release output must be outside its input build directory".into());
     }
     let mut remaining = TOTAL_LIMIT;
+    let mut report_space = reports::TOTAL;
+    let mut reports = BTreeMap::new();
     let manifest_bytes = read(&input.join("manifest.json"), &mut remaining)?;
     let manifest = parse(&manifest_bytes)?;
     let (target, executable, expected) = validate_manifest(&manifest)?;
     let mut files = BTreeMap::new();
     files.insert("manifest.json".to_owned(), manifest_bytes);
     for name in &expected {
-        if name != "manifest.json" {
+        if let Some(limit) = reports::limit(name) {
+            let report = reports::Report::inspect(&input.join(name), limit, &mut report_space)?;
+            if name == "program.link.map" && report.size == 0 {
+                return Err("empty link map".into());
+            }
+            reports.insert(format!("build/{name}"), report);
+        } else if name != "manifest.json" {
             files.insert(name.clone(), read(&input.join(name), &mut remaining)?);
         }
     }
@@ -164,13 +173,22 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
         include_bytes!("../LICENSE-APACHE").to_vec(),
     );
     let entry_path = format!("build/{executable}");
-    let mut entries = Vec::with_capacity(payload.len());
+    // Merge the two inventories in the same path order as older packages.
+    let inventory: BTreeMap<_, _> = payload
+        .iter()
+        .map(|(name, bytes)| (name, (bytes.len() as u64, hash(bytes))))
+        .chain(
+            reports
+                .iter()
+                .map(|(name, report)| (name, (report.size, report.digest.clone()))),
+        )
+        .collect();
+    let mut entries = Vec::with_capacity(inventory.len());
     let mut sums = String::new();
-    for (name, bytes) in &payload {
-        let digest = hash(bytes);
+    for (name, (size, digest)) in inventory {
         sums.push_str(&format!("{digest}  {name}\n"));
         entries.push(json!({
-            "path": name, "bytes": bytes.len(), "sha256": digest,
+            "path": name, "bytes": size, "sha256": digest,
             "executable": name == &entry_path,
         }));
     }
@@ -196,22 +214,54 @@ pub(crate) fn package_directory(input: &Path, output: &Path) -> Result<(), Strin
     }
     let release = encoded(&release_record)?;
     sums.push_str(&format!("{}  release.json\n", hash(&release)));
-    // Validation and snapshotting finish before any output is created.
+    publish(output, &entry_path, &payload, &mut reports, &sums, &release)
+}
+
+// All input validation precedes directory creation. The last file is the
+// success record, so any failed copy leaves an incomplete package.
+fn publish(
+    output: &Path,
+    _entry_path: &str,
+    payload: &BTreeMap<String, Vec<u8>>,
+    reports: &mut BTreeMap<String, reports::Report>,
+    sums: &str,
+    release: &[u8],
+) -> Result<(), String> {
     fs::create_dir(output).map_err(|e| format!("cannot create release directory: {e}"))?;
     fs::create_dir(output.join("build")).map_err(|e| e.to_string())?;
-    for (name, bytes) in &payload {
+    for (name, bytes) in payload {
         write(&output.join(name), bytes)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = if name == &entry_path { 0o755 } else { 0o644 };
-            fs::set_permissions(output.join(name), fs::Permissions::from_mode(mode))
-                .map_err(|e| e.to_string())?;
-        }
+    }
+    for (name, report) in reports.iter_mut() {
+        let path = output.join(name);
+        fs::File::create_new(&path)
+            .and_then(|file| report.copy_to(file))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    #[cfg(unix)]
+    for name in payload.keys().chain(reports.keys()) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if name == _entry_path { 0o755 } else { 0o644 };
+        fs::set_permissions(output.join(name), fs::Permissions::from_mode(mode))
+            .map_err(|e| e.to_string())?;
     }
     write(&output.join("SHA256SUMS"), sums.as_bytes())?;
-    // Written last: no success marker for partial packaging failures.
-    write(&output.join("release.json"), &release)
+    // A short write must not leave a partial release.json at its final path.
+    let mut marker = tempfile::Builder::new();
+    marker.prefix(".cerune-release-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        marker.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut record = marker.tempfile_in(output).map_err(|e| e.to_string())?;
+    record
+        .write_all(release)
+        .map_err(|e| format!("release.json: {e}"))?;
+    record
+        .persist_noclobber(output.join("release.json"))
+        .map_err(|e| format!("release.json: {e}"))?;
+    Ok(())
 }
 pub(crate) fn is_link(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
@@ -223,7 +273,7 @@ pub(crate) fn is_link(metadata: &fs::Metadata) -> bool {
     }
     metadata.file_type().is_symlink()
 }
-pub(crate) fn read(path: &Path, remaining: &mut u64) -> Result<Vec<u8>, String> {
+fn open_input(path: &Path, limit: u64, remaining: u64) -> Result<(fs::File, u64), String> {
     let metadata = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !metadata.is_file() || is_link(&metadata) {
         return Err(format!(
@@ -231,20 +281,38 @@ pub(crate) fn read(path: &Path, remaining: &mut u64) -> Result<Vec<u8>, String> 
             path.display()
         ));
     }
-    let limit = FILE_LIMIT.min(*remaining);
-    if metadata.len() > limit {
-        return Err("release input size limit exceeded".into());
+    let file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let size = file.metadata().map_err(|e| e.to_string())?.len();
+    if size > limit {
+        return Err(format!(
+            "release input size limit exceeded: {} ({size} bytes, file limit {limit} bytes)",
+            path.display()
+        ));
     }
-    let mut bytes = Vec::new();
-    fs::File::open(path)
-        .map_err(|e| e.to_string())?
-        .take(limit + 1)
+    if size > remaining {
+        return Err(format!(
+            "release input size limit exceeded: {} ({size} bytes, {remaining} bytes remaining in total)",
+            path.display()
+        ));
+    }
+    Ok((file, size))
+}
+
+pub(crate) fn read(path: &Path, remaining: &mut u64) -> Result<Vec<u8>, String> {
+    let limit = if path.extension().is_some_and(|ext| ext == "json") {
+        JSON_LIMIT as u64
+    } else {
+        FILE_LIMIT
+    };
+    let (file, size) = open_input(path, limit, *remaining)?;
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(size + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > limit {
-        return Err("release input size limit exceeded".into());
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.len() as u64 != size {
+        return Err(format!("release input size changed: {}", path.display()));
     }
-    *remaining -= bytes.len() as u64;
+    *remaining -= size;
     Ok(bytes)
 }
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -274,17 +342,17 @@ pub(crate) fn hash_reader(mut reader: impl Read) -> std::io::Result<String> {
         }
         digest.update(&buffer[..n]);
     }
-    Ok(digest
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
+    Ok(hex_digest(&digest.finalize()))
 }
 
 pub(crate) fn hash(bytes: &[u8]) -> String {
+    hex_digest(&Sha256::digest(bytes))
+}
+
+fn hex_digest(digest: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
+    for &byte in digest {
         text.push(char::from(HEX[usize::from(byte >> 4)]));
         text.push(char::from(HEX[usize::from(byte & 15)]));
     }
@@ -436,9 +504,6 @@ fn validate_records(
     ] {
         require(&runtime, key, value)?;
     }
-    if files["program.link.map"].is_empty() {
-        return Err("empty link map".into());
-    }
     // Validate JSON syntax without interpreting observation formats as an executable Image.
     for (name, bytes) in files {
         if name.ends_with(".json") {
@@ -566,6 +631,31 @@ fn file_guide(target: Target, executable: &str, english: bool, contract: &Value)
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_report_changed_after_inspection_prevents_publication() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("program.machine.txt");
+        let out = dir.path().join("package");
+        std::fs::write(&input, b"old").unwrap();
+        let mut remaining = 3;
+        let report = super::reports::Report::inspect(&input, 3, &mut remaining).unwrap();
+        let mut reports = super::BTreeMap::from([("build/program.machine.txt".into(), report)]);
+        std::fs::write(&input, b"new").unwrap();
+        let error = super::publish(
+            &out,
+            "build/program",
+            &super::BTreeMap::new(),
+            &mut reports,
+            "",
+            b"{}",
+        )
+        .unwrap_err();
+        assert!(error.contains("changed after validation"));
+        assert!(out.join("build").is_dir());
+        assert!(!out.join("SHA256SUMS").exists());
+        assert!(!out.join("release.json").exists());
+    }
+
     #[test]
     fn sha256_records_keep_the_standard_lowercase_encoding() {
         assert_eq!(
