@@ -12,6 +12,8 @@
 
 [little_endian_fields.ceru](little_endian_fields.ceru) writes three values into a copy of `input.bin` and saves it as a new file, `fields.bin`. Counting from zero, it writes `0x1234` at offset 1, `0x89abcdef` at offset 4 and `0xfedcba9876543210` at offset 9. The least significant byte comes first, so the first value is stored as `34 12`.
 
+The development version of [`std:bytes`](../../src/standard/bytes.ceru) converts each integer to a fixed array. The example updates only the selected positions in memory and keeps the input file intact.
+
 Try an 18-byte input on Linux.
 
 ```sh
@@ -26,6 +28,8 @@ The program prints `wrote fields.bin`. The saved bytes are `00 34 12 0d ef cd ab
 ## Read an ELF64 header
 
 [elf_header.ceru](elf_header.ceru) uses `std:fs::bytes` to read `input.o`. It checks the minimum 64-byte header size, ELF magic, class and byte order, decodes 16-, 32- and 64-bit little-endian fields, and saves every byte to `copy.o`.
+
+`bytes::read_le(borrow data, 24, 8)?` reads eight bytes at offset 24. The example checks for 64 bytes first. Each `?` would return `None` from `header` if a field were unavailable.
 
 ```sh
 mkdir elf-sample

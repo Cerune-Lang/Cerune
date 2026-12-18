@@ -345,6 +345,8 @@ Range copies evaluate source, start, and end once from left to right, then check
 
 Import `"std:bytes" as scan` to search a borrowed byte range. `scan::find(borrow data, borrow needle)` returns the first offset relative to that range as `std:option`’s `Option<i64>`, or `None` for no match. `scan::starts_with(borrow data, borrow prefix)` returns `bool`. An empty pattern matches at offset zero even for empty input.
 
+`scan::read_le(borrow data, offset, width)` reads 1 to 8 bytes in little-endian order within the borrowed range. The offset and width are `i64`. An invalid width, negative offset or short input returns `None` in `Option<u64>`. See [conversions between integers and fixed arrays](../design/standard-modules.en.md).
+
 `--array-heap-limit <bytes>` limits logical element storage, defaulting to 64 MiB independently of strings. Copies require old and new storage simultaneously. Display, length, and equality do not copy solely to read. Use `array_reserve(a, n)` to reserve slots and `borrow a[start .. end]` to pass a range to a borrowed parameter. For a dynamic array field, pass [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) directly. Use `array_copy` to keep the elements after the call. Dynamic arrays in `const` remain unsupported. See [examples](../../examples/dynamic_arrays/README.en.md) and [ownership and generation design](../design/owned-arrays.en.md).
 
 ## Fixed arrays

@@ -264,6 +264,7 @@ fn lean_checks_correspondence_properties_execution_and_mutations() {
     check_image_slots(&directory, &run);
     check_image_fields(&directory, &run);
     check_slice_window(&directory, &run);
+    check_little_endian(&directory, &run);
     check_i64_arithmetic(&directory, &run);
     check_branch_proofs(&directory, &run);
     check_loop_proofs(&directory, &run);
@@ -306,6 +307,39 @@ fn check_model(
             "expected a proof error for {namespace}.{name}: {output:?}"
         );
     }
+}
+
+fn check_little_endian(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {
+    let axioms = "propext, Classical.choice, Quot.sound";
+    let inequality = "error: omega could not prove the goal";
+    let shift = "error: Tactic `rewrite` failed";
+    check_model(
+        directory,
+        run,
+        "LittleEndian",
+        include_str!("../experiments/lean/LittleEndian.lean"),
+        &[
+            ("positions", axioms),
+            ("selected_bits", axioms),
+            ("roundtrip", axioms),
+        ],
+        &[
+            (
+                "ZeroWidth",
+                "1 ≤ width ∧ width ≤ 8 ∧ 0 ≤ offset ∧ offset ≤",
+                "0 ≤ width ∧ width ≤ 8 ∧ 0 ≤ offset ∧ offset ≤",
+                inequality,
+            ),
+            (
+                "PastEnd",
+                "offset ≤ size - width",
+                "offset ≤ size - width + 1",
+                inequality,
+            ),
+            ("WrongStep", "x >>> 8", "x >>> 7", shift),
+            ("WrongShift", "read rest <<< 8", "read rest <<< 7", shift),
+        ],
+    );
 }
 
 fn check_slice_window(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {

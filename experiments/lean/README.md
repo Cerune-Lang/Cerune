@@ -30,6 +30,7 @@
 | [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
 | [ImageFields.lean](ImageFields.lean) | 固定長配列を含むレコードの要素数と上限の判定 |
 | [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
+| [LittleEndian.lean](LittleEndian.lean) | 整数を読む位置と、下位バイトから書いて読み戻したときの各ビットの値 |
 | [CheckedI64.lean](CheckedI64.lean) | `i64` の四則演算と符号反転で、計算結果と停止条件を証明する |
 | [main.rs](main.rs)・[lean-toolchain](lean-toolchain) | 開発ツールと固定Lean版 |
 
@@ -91,6 +92,12 @@
 [Lean のモデル](SliceWindow.lean)で、`same_bytes` は借りた範囲をいったんコピーしてから選ぶ場合と、元の配列から直接選ぶ場合で、読めるバイト列と範囲外になる条件が一致することを示します。`range_fits` は借りた範囲の終点が `i64` に収まるとき、選んだ範囲の両端も `i64` に収まり、長さが変わらないことを示します。
 
 証明の対象は添字の計算です。[実行試験](../../tests/support/utf8_cases.rs)では選んだバイト列の UTF-8 復号と、元の配列を書き換えた後の文字列を確認します。空の範囲は有効な UTF-8 ですが、[Git の例](../../examples/repolarium/README.md)では空のブランチ名を入力の欠落として報告します。
+
+## バイト列に書いた整数を読み戻す
+
+[LittleEndian.lean](LittleEndian.lean) では、`positions` が 1〜8 バイトの読取りで使う位置の判定と添字の範囲を証明します。`selected_bits` は 64 ビットの整数の下位から順に書いたバイトを逆順に読むと、書いた幅のビットが残り、それより上がゼロになることを示します。`roundtrip` は 8 バイトで元の値に戻ることを示します。
+
+このモデルの幅、終点、読書きのシフト量を変えると証明が失敗します。[実行試験](../../tests/dynamic_arrays.rs)は [Cerune の実装](../../src/standard/bytes.ceru)に 100 組の位置と幅を渡し、Rust の結果と照合します。
 
 ## 証明で `u8` の値を書く
 

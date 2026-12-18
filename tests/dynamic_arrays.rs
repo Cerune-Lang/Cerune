@@ -2061,3 +2061,50 @@ fn standard_byte_search_uses_slice_relative_offsets_and_reads_no_neighbouring_by
         "None{}\nSome{value: 1}\ntrue\n"
     );
 }
+
+#[test]
+fn standard_little_endian_fields_match_rust_without_heap_storage() {
+    use std::fmt::Write;
+
+    let source = r#"
+        import "std:bytes" as b;
+        fn scan(borrow field: [u8]) -> void {
+            for (mut at: i64 = -1; at <= 8; at = at + 1) {
+                for (mut size: i64 = 0; size <= 9; size = size + 1) {
+                    print(b::read_le(borrow field, at, size));
+                }
+            }
+        }
+        packet: [u8; 10] = [99, 16, 50, 84, 118, 152, 186, 220, 254, 77];
+        scan(borrow packet[1..9]);
+        print(b::read_le(borrow packet[2..2], 0, 1));
+        print(b::read_le(borrow packet, -9223372036854775808, 8));
+        print(b::read_le(borrow packet, 9223372036854775807, 8));
+        print(b::read_le(borrow packet, 1, -9223372036854775808));
+        print(b::read_le(borrow packet, 1, 9223372036854775807));
+        print(b::encode_u16_le(4660));
+        print(b::encode_u32_le(2309737967));
+        print(b::encode_u64_le(18364758544493064720u64));
+        full: = b::encode_u64_le(18446744073709551615u64);
+        print(b::read_le(borrow full, 0, 8));
+    "#;
+    let mut expected = String::new();
+    let bytes = 0xfedc_ba98_7654_3210u64.to_le_bytes();
+    for at in -1i32..=8 {
+        for size in 0..=9 {
+            if at >= 0 && size > 0 && at + size <= 8 {
+                let mut word = [0; 8];
+                word[..size as usize].copy_from_slice(&bytes[at as usize..(at + size) as usize]);
+                writeln!(expected, "Some{{value: {}}}", u64::from_le_bytes(word)).unwrap();
+            } else {
+                expected.push_str("None{}\n");
+            }
+        }
+    }
+    expected.push_str(&"None{}\n".repeat(5));
+    writeln!(expected, "{:?}", 0x1234u16.to_le_bytes()).unwrap();
+    writeln!(expected, "{:?}", 0x89ab_cdefu32.to_le_bytes()).unwrap();
+    writeln!(expected, "{bytes:?}").unwrap();
+    writeln!(expected, "Some{{value: {}}}", u64::MAX).unwrap();
+    assert_eq!(compare(source, 0).unwrap(), expected);
+}

@@ -1,22 +1,27 @@
 import "std:fs::bytes" as fs;
+import "std:bytes" as bytes;
+import "std:option" as opt;
 
-fn little_endian(data: [u8], offset: i64, width: i64) -> u64 {
-    mut value: u64 = 0;
-    mut i: i64 = width;
-    while i > 0 {
-        i = i - 1;
-        value = (value << 8) | u64(data[offset + i]);
+type Header { kind: u64, version: u64, entry: u64 }
+
+fn header(borrow data: [u8]) -> opt::Option<Header> {
+    ident: [u8; 6] = [127, 69, 76, 70, 2, 1];
+    if array_len(data) < 64 || !bytes::starts_with(borrow data, borrow ident) {
+        return opt::Option::<Header>::None {};
     }
-    return value;
+    kind: u64 = bytes::read_le(borrow data, 16, 2)?;
+    version: u64 = bytes::read_le(borrow data, 20, 4)?;
+    entry: u64 = bytes::read_le(borrow data, 24, 8)?;
+    return opt::Option::<Header>::Some { value: Header { kind: kind, version: version, entry: entry } };
 }
 
 object: [u8] = fs::read_bytes("input.o", 65536);
-if array_len(object) >= 64 && object[0] == 127 && object[1] == 69
-    && object[2] == 76 && object[3] == 70 && object[4] == 2 && object[5] == 1 {
-    print(little_endian(object, 16, 2)); // e_type
-    print(little_endian(object, 20, 4)); // e_version
-    print(little_endian(object, 24, 8)); // e_entry
-    fs::write_bytes_new("copy.o", object, 65536);
-} else {
-    print("expected a little-endian ELF64 header");
+match header(borrow object) {
+    opt::Option::<Header>::Some { value: h } => {
+        print(h.kind);
+        print(h.version);
+        print(h.entry);
+        fs::write_bytes_new("copy.o", object, 65536);
+    },
+    opt::Option::<Header>::None {} => { print("expected a little-endian ELF64 header"); },
 }

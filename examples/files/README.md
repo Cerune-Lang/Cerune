@@ -12,6 +12,8 @@
 
 [little_endian_fields.ceru](little_endian_fields.ceru) は `input.bin` のコピーに3つの値を書き、`fields.bin` として新規保存します。先頭を0バイト目として、1バイト目に `0x1234`、4バイト目に `0x89abcdef`、9バイト目に `0xfedcba9876543210` を書きます。各値の下位バイトから順に並べるため、最初の値は `34 12` と保存されます。
 
+開発版の [`std:bytes`](../../src/standard/bytes.ceru) では、整数を固定長配列に変換してから入力バッファの指定位置だけを更新します。元のファイルはそのまま残ります。
+
 Linuxでは次の手順で18バイトの入力を試せます。
 
 ```sh
@@ -26,6 +28,8 @@ od -An -tx1 -w18 "$field_dir/fields.bin"
 ## ELF64 ヘッダを読む
 
 [elf_header.ceru](elf_header.ceru) は `std:fs::bytes` で `input.o` を読み、先頭64バイトが揃っていることと ELF の識別子・ビット幅・バイト順を確認します。次に16・32・64ビットのリトルエンディアンのフィールドを整数に変換し、`copy.o` に全バイトを保存します。
+
+`bytes::read_le(borrow data, 24, 8)?` は 24 バイト目から 8 バイトを読みます。この例では最初に 64 バイトを確認します。各読取りの `?` は、結果が `None` ならその値を `header` の呼出し側に返します。
 
 ```sh
 mkdir elf-sample

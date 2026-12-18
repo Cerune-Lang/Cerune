@@ -345,6 +345,8 @@ if enabled(Flags { enabled: true }) {
 
 `import "std:bytes" as scan;` で借りたバイト列を検索できます。`scan::find(borrow data, borrow needle)` は範囲の先頭を0として最初に一致した位置を `std:option` の `Option<i64>` で返し、一致がなければ `None` です。`scan::starts_with(borrow data, borrow prefix)` は先頭の一致を `bool` で返します。空の検索語は空の入力でも位置0で一致します。
 
+`scan::read_le(borrow data, offset, width)` は借りた範囲から下位バイト順に 1〜8 バイトを読みます。位置と幅は `i64` です。幅が不正、位置が負、または入力が足りないときは `Option<u64>` の `None` が返ります。[整数と固定長配列の変換例](../design/standard-modules.ja.md)で書込みも確認できます。
+
 `--array-heap-limit <bytes>`は配列要素領域の予算で、既定64 MiB、文字列予算とは独立です。コピーは新旧の領域が同時に必要になります。表示・長さ・比較のためだけにコピーはしません。`array_reserve(a, n)` で容量を予約できます。関数には `borrow a[start .. end]` で範囲を貸します。動的配列のフィールドも [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) と直接書けます。呼出し後も値を保持する場合は `array_copy` でコピーします。`const` 内の動的配列は未対応です。[実行例](../../examples/dynamic_arrays/README.md)と[所有・生成過程の設計](../design/owned-arrays.ja.md)を参照してください。
 
 ## 固定長配列
