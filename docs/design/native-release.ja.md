@@ -61,6 +61,8 @@ build manifestの形式・成功状態・target・選択オプションと規定
 | manifest・実行時設定・ソース一覧など、ほかの JSON | 16 MiB | その他の入力 512 MiB |
 | 実行ファイル、リンク前の Object、静的アーカイブ、ログなど | 128 MiB | 同じ 512 MiB |
 
+SSA の一覧と位置表には、最適化の前後とも同じ上限を適用します。例えば[定数畳み込み](ssa-constant-folding.ja.md)で出力する `program.folded.ssa.txt` と `program.folded.ssa-map.txt` はそれぞれ 2 GiB、変換理由を記録する `program.fold.json` は 16 MiB までです。
+
 [生成記録](../../src/native_release/reports.rs)はファイルを開いたまま次の順に処理します。出自の JSON は各値を読み終えるたびに破棄し、最後の文字まで検査します。
 
 ```text

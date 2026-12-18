@@ -61,6 +61,8 @@ Check build schema, successful status, target, selected options, prescribed inve
 | All other JSON, including the manifest, runtime settings and source index | 16 MiB | 512 MiB of other inputs |
 | Executable, pre-link object, static archives, logs and remaining inputs | 128 MiB | Same 512 MiB |
 
+The same limits apply to SSA listings and maps before and after optimization. For example, after [constant folding](ssa-constant-folding.en.md), the packager accepts up to 2 GiB each for `program.folded.ssa.txt` and `program.folded.ssa-map.txt`. The record of replacements, `program.fold.json`, has a 16 MiB limit.
+
 [Report handling](../../src/native_release/reports.rs) keeps the file handles open across both passes. The origins parser checks the entire JSON document and discards each value after reading it.
 
 ```text
