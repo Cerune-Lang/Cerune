@@ -30,7 +30,14 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 
 ## 責務と観測
 
-`native_build::generate`は共通frontend→HIR→MIR→LIR→型付きNativeProgram→Objectと観測資料を構築し、外部ツールを起動しません。ASM表示とObjectは同じNativeProgramから生成します。`native_build::link::Request`は入力Object・target・driver・引数・作業ディレクトリ・時間上限を保持し、Clang呼出しと結果確認を担当します。将来の別adapterや自作リンカでObject生成を置き換える必要はありません。汎用plugin ABIは設けません。
+同じ命令から注釈付きアセンブリとオブジェクトを作ります。たとえば計算結果が予想と違うときは、下の表の `program.origins.json` で命令に対応するソース位置を調べられます。
+
+```text
+HIR → MIR → LIR → NativeProgram ┬→ program.origins.s
+                               └→ program.o → Clang → 実行ファイル
+```
+
+`native_build::generate` が `program.o` までを作ります。`native_build::link::Request` は、入力ファイル、ターゲット、ドライバ、引数、作業ディレクトリ、制限時間を受け取り、Clang を起動して結果を確認します。
 
 | 保存物 | 内容 |
 | --- | --- |
@@ -47,7 +54,9 @@ cerune build native app.ceru --target x86_64-unknown-linux-gnu --linker /usr/bin
 | `version.*`・`link.*` | stdout/stderrの生ログと終了コード／終了理由・経過時間。Clangの`-v`で実際の下位リンカ選択・引数も記録 |
 | `program.link.map`・`link-result.json` | 下位リンカのmapとリンク全体の結果 |
 
-Objectの位置はセクション内offsetであり、リンク後アドレスとは区別します。Object側の出自symbolと下位リンカのmapを残しますが、統一されたリンク後アドレス照会APIやデバッガ情報を提供するものではありません。機械命令・Object mapのテキストは観測形式であり、安定した再入力形式ではありません。
+セクション先頭からのバイト数は `program.object-map.txt` で確認します。リンク後のアドレスを調べるときは、オブジェクトの出自シンボルを `program.link.map` で探します。機械命令と位置表は人が確認するためのテキストで、版によって書式が変わることがあります。
+
+オブジェクトと注釈付きアセンブリの生成に成功すると、出力先を新規作成します。`program.machine.txt`、`program.object-map.txt`、`program.origins.json` は順に、1ファイルずつ 64 KiB のバッファを通して書きます。最後にバッファに残った分まで書けたことを確認してからリンクに進みます。書込みに失敗すると、途中までのファイルが出力先に残ることがあります。[Ribuné での測定結果](compiler-roadmap.ja.md) を参照してください。
 
 ## リンクと実行条件
 

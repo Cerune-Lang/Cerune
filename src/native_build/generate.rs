@@ -6,13 +6,112 @@ use cerune_lang::{
     modules::Compilation,
     runtime::arguments::Limits,
 };
-use sashimi_assembler::program::Linkage;
+use sashimi_assembler::program::{Artifact, Linkage};
+use std::{
+    fs::File,
+    io::{self, BufWriter, Write},
+    path::Path,
+};
 
 pub(super) struct Generated {
-    pub files: Vec<(&'static str, Vec<u8>)>,
+    pub files: Files,
     pub clock: bool,
     pub file_connection: serde_json::Value,
 }
+
+// Keep the typed instructions and object until we can open the destination.
+// Rendering both as complete strings would cost over 1 GiB for Ribuné.
+pub(super) struct Files {
+    stages: Vec<(&'static str, Vec<u8>)>,
+    program: native::NativeProgram,
+    artifact: Artifact,
+    pub(super) runtime: Vec<u8>,
+    index: String,
+    sources: Option<String>,
+}
+
+impl Files {
+    pub(super) fn write(
+        self,
+        output: &Path,
+        archives: Vec<(&'static str, Vec<u8>)>,
+    ) -> io::Result<Vec<&'static str>> {
+        let mut names = Vec::new();
+        let mut create = |name: &'static str| {
+            names.push(name);
+            File::create_new(output.join(name))
+        };
+        for (name, bytes) in self.stages {
+            create(name)?.write_all(&bytes)?;
+        }
+        buffered(create("program.machine.txt")?, |out| {
+            writeln!(out, "{:#?}", self.program.program())
+        })?;
+        buffered(create("program.object-map.txt")?, |out| {
+            // Object offsets are not linked virtual addresses.
+            writeln!(
+                out,
+                "cerune-object-map-v1\npositions: object-section-offsets\nentries: {:#?}\nsymbols: {:#?}\nreferences: {:#?}",
+                self.artifact.entries, self.artifact.symbols, self.artifact.references
+            )
+        })?;
+        buffered(create("program.origins.json")?, |out| {
+            write_origins(out, self.program.origins())
+        })?;
+        create("runtime.json")?.write_all(&self.runtime)?;
+        create("source-index.json")?.write_all(self.index.as_bytes())?;
+        if let Some(sources) = self.sources {
+            create("sources.json")?.write_all(sources.as_bytes())?;
+        }
+        create("program.o")?.write_all(&self.artifact.object)?;
+        for (name, bytes) in archives {
+            create(name)?.write_all(&bytes)?;
+        }
+        Ok(names)
+    }
+}
+
+fn buffered<W: Write>(
+    sink: W,
+    emit: impl FnOnce(&mut BufWriter<W>) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut out = BufWriter::with_capacity(64 * 1024, sink);
+    emit(&mut out)?;
+    out.flush()
+}
+
+fn write_origins(out: &mut impl Write, origins: &[native::NativeOrigin]) -> io::Result<()> {
+    out.write_all(br#"{"schema":"cerune-native-origins-v1","origins":["#)?;
+    for (id, origin) in origins.iter().enumerate() {
+        if id > 0 {
+            out.write_all(b",")?;
+        }
+        write!(out, "{{\"id\":{id},\"source\":")?;
+        match origin.source {
+            native::ir::Origin::Synthetic => out.write_all(b"null")?,
+            native::ir::Origin::Source { node_id, span } => write!(
+                out,
+                "{{\"node\":{},\"file\":{},\"start\":{},\"end\":{}}}",
+                node_id.0,
+                span.source_id().index(),
+                span.start(),
+                span.end()
+            )?,
+        }
+        write!(
+            out,
+            ",\"mir\":{},\"function\":",
+            json(&format!("{:?}", origin.mir))
+        )?;
+        match origin.function {
+            Some(index) => write!(out, "{index}")?,
+            None => out.write_all(b"null")?,
+        }
+        write!(out, ",\"lir_instruction\":{}}}", origin.instruction)?;
+    }
+    out.write_all(b"]}\n")
+}
+
 pub(super) fn prepare(
     source: &Compilation,
     hir: &ir::Program,
@@ -22,8 +121,8 @@ pub(super) fn prepare(
     limits: Limits,
     call_depth_limit: std::num::NonZeroU32,
 ) -> Result<Generated, String> {
-    let mut files = Vec::new();
-    let mut text = |name, value: String| files.push((name, value.into_bytes()));
+    let mut stages = Vec::new();
+    let mut text = |name, value: String| stages.push((name, value.into_bytes()));
     text("program.ceir", ir::text::emit(hir));
     let baseline = mir::lower(hir).map_err(|e| source.render(&e.diagnostic()))?;
     text("program.mir.txt", mir::text::emit(&baseline));
@@ -75,27 +174,7 @@ pub(super) fn prepare(
         "program.origins.s",
         program.render_asm().map_err(|e| source.render(&e))?,
     );
-    text("program.machine.txt", format!("{:#?}\n", program.program()));
     let artifact = program.assemble().map_err(|e| source.render(&e))?;
-    // Object offsets are explicitly not linked virtual addresses.
-    text(
-        "program.object-map.txt",
-        format!(
-            "cerune-object-map-v1\npositions: object-section-offsets\nentries: {:#?}\nsymbols: {:#?}\nreferences: {:#?}\n",
-            artifact.entries, artifact.symbols, artifact.references
-        ),
-    );
-    let origins = program.origins().iter().enumerate().map(|(id, origin)| {
-        let source = match origin.source {
-            native::ir::Origin::Synthetic => "null".into(),
-            native::ir::Origin::Source { node_id, span } => format!("{{\"node\":{},\"file\":{},\"start\":{},\"end\":{}}}", node_id.0, span.source_id().index(), span.start(), span.end()),
-        };
-        format!("{{\"id\":{id},\"source\":{source},\"mir\":{},\"function\":{},\"lir_instruction\":{}}}", json(&format!("{:?}", origin.mir)), origin.function.map(|f| f.to_string()).unwrap_or("null".into()), origin.instruction)
-    }).collect::<Vec<_>>().join(",");
-    text(
-        "program.origins.json",
-        format!("{{\"schema\":\"cerune-native-origins-v1\",\"origins\":[{origins}]}}\n"),
-    );
     let externals = program
         .program()
         .symbols
@@ -104,20 +183,17 @@ pub(super) fn prepare(
         .map(|s| json(&s.name))
         .collect::<Vec<_>>()
         .join(",");
-    text(
-        "runtime.json",
-        format!(
-            "{{\"schema\":\"cerune-native-runtime-v1\",\"policy\":\"target-system-runtime\",\"target\":{},\"external_symbols\":[{externals}],\"cerune_runtime\":\"in-object\",\"system_libraries_bundled\":false,\"requirements\":{},\"file_connection\":{}}}\n",
-            json(target.triple()),
-            json(match target {
-                Target::X86_64UnknownLinuxGnu =>
-                    "x86-64 Linux with the glibc, libm and ELF loader required by the selected Clang toolchain; no minimum glibc version or cross-system portability is promised",
-                Target::X86_64PcWindowsMsvc =>
-                    "x64 Windows with Win32 APIs and the MSVC/UCRT runtime selected by the Clang toolchain; no runtime redistributables are bundled",
-            }),
-            file_connection
-        ),
-    );
+    let runtime = format!(
+        "{{\"schema\":\"cerune-native-runtime-v1\",\"policy\":\"target-system-runtime\",\"target\":{},\"external_symbols\":[{externals}],\"cerune_runtime\":\"in-object\",\"system_libraries_bundled\":false,\"requirements\":{},\"file_connection\":{}}}\n",
+        json(target.triple()),
+        json(match target {
+            Target::X86_64UnknownLinuxGnu =>
+                "x86-64 Linux with the glibc, libm and ELF loader required by the selected Clang toolchain; no minimum glibc version or cross-system portability is promised",
+            Target::X86_64PcWindowsMsvc =>
+                "x64 Windows with Win32 APIs and the MSVC/UCRT runtime selected by the Clang toolchain; no runtime redistributables are bundled",
+        }),
+        file_connection
+    ).into_bytes();
     let index = source
         .sources
         .files()
@@ -138,14 +214,8 @@ pub(super) fn prepare(
         })
         .collect::<Vec<_>>()
         .join(",");
-    text(
-        "source-index.json",
-        format!("{{\"schema\":\"cerune-source-index-v1\",\"files\":[{index}]}}\n"),
-    );
-    if sources {
-        text("sources.json", source.source_manifest());
-    }
-    files.push(("program.o", artifact.object));
+    let index = format!("{{\"schema\":\"cerune-source-index-v1\",\"files\":[{index}]}}\n");
+    let sources = sources.then(|| source.source_manifest());
     let clock = program
         .program()
         .symbols
@@ -153,7 +223,68 @@ pub(super) fn prepare(
         .any(|s| s.linkage == Linkage::External && s.name == "cerune_clock_v1_read");
     Ok(Generated {
         clock,
-        files,
+        files: Files {
+            stages,
+            program,
+            artifact,
+            runtime,
+            index,
+            sources,
+        },
         file_connection,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origin_records_preserve_source_fields_nulls_and_separators() {
+        let mut bytes = Vec::new();
+        write_origins(&mut bytes, &[]).unwrap();
+        assert_eq!(
+            bytes,
+            b"{\"schema\":\"cerune-native-origins-v1\",\"origins\":[]}\n"
+        );
+        bytes.clear();
+        let origins = [
+            native::NativeOrigin {
+                source: native::ir::Origin::Synthetic,
+                mir: None,
+                function: None,
+                instruction: 0,
+            },
+            native::NativeOrigin {
+                source: native::ir::Origin::Source {
+                    node_id: ir::NodeId(7),
+                    span: cerune_lang::source::Span::in_source(
+                        cerune_lang::source::SourceId::from_index(2),
+                        51,
+                        54,
+                    ),
+                },
+                mir: None,
+                function: Some(3),
+                instruction: 11,
+            },
+        ];
+        buffered(&mut bytes, |out| write_origins(out, &origins)).unwrap();
+        let expected = concat!(
+            r#"{"schema":"cerune-native-origins-v1","origins":["#,
+            r#"{"id":0,"source":null,"mir":"None","function":null,"lir_instruction":0},"#,
+            r#"{"id":1,"source":{"node":7,"file":2,"start":51,"end":54},"mir":"None","function":3,"lir_instruction":11}]}"#,
+            "\n"
+        );
+        assert_eq!(bytes, expected.as_bytes());
+    }
+
+    #[test]
+    fn final_buffer_write_failure_is_reported() {
+        // The record fits in the buffer, but only four bytes fit in the destination.
+        let mut short = [0; 4];
+        let err = buffered(&mut short[..], |out| write_origins(out, &[])).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::WriteZero);
+        assert_eq!(&short, b"{\"sc");
+    }
 }

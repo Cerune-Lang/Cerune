@@ -87,6 +87,23 @@ Start with `mut total:i64=0;`. Repeat `if total < 1 { total=total+1; } else { to
 
 Windows x64, Ryzen 9 5950X, `cargo build --release --locked --bin cerune`. Alternate which compiler runs `cerune emit-mir <file> --ssa` first, comparing `868ee4ec` with the updated build. After three warmups each, take the mean launch-to-exit time and the median peak working set over ten runs. Poll the peak every 2 ms. All runs produced identical text.
 
+### Recording instructions and origins during a Native build (#268)
+
+The machine listing and object map for [Ribuné](https://github.com/Cerune-Lang/Ribune/tree/79af48343fadec50a2d3c0214a9cf721762607d8) together exceed 1 GiB. [Writing three reports incrementally](native-build.en.md) saved about 1.2 GiB at peak compared with holding all the lines in memory.
+
+| Windows x64, four runs each | Before [d1878e07](https://github.com/Cerune-Lang/Cerune/tree/d1878e0710b6f2d6ca9b507ff7f7d16224e78568) | After | Reduction |
+| --- | ---: | ---: | ---: |
+| Mean build time | 28.820 s | 22.305 s | 22.6% |
+| Median peak memory for Cerune | 1,850 MiB | 626 MiB | 66.2% |
+
+Build each compiler with `cargo build --release --locked --bin cerune`. In the Ribuné root, supply the Clang path for `<clang>` and a fresh output directory for `<out>` each time.
+
+```text
+cerune project build native ribune --manifest Cerune.toml --allow-read . --target x86_64-pc-windows-msvc --linker <clang> -o <out>
+```
+
+After one warm-up per version, we alternated which version ran first in each pair. Elapsed time covers Cerune launch through exit, including linking. Memory is the Cerune process's `PeakWorkingSet64`. After timing, we compared the names and SHA-256 digests of the ten files listed in `manifest.json` under `artifacts`. All runs matched. For this example, `release native` reaches the input size limit in both versions ([#600](https://github.com/Cerune-Lang/Cerune/issues/600)).
+
 ### Why an unused addition matters
 
 ```cerune
@@ -121,7 +138,7 @@ v0.11.0  Numeric program → emit GPU instructions and run in parallel → compa
 ## Research that can proceed independently
 
 - **[Verification with Lean and K](lean-k-verification.en.md)** — K checked short circuits in `choose` and update order, stop sites and nested loops in five versions of `advance`. The Lean specification and eight execution variants agreed on all 256 inputs per fixture. Lean authors can use `ceru8%` to check input ranges. Deliberately targeting the outer loop with an inner `break` or `continue` changed the result in both tests.
-- **[Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249)** — [Ribuné](https://github.com/Cerune-Lang/Ribune/pull/6) recompiled five of its own functions for stack layout, character classification and decimal digit counts. Results matched on x86-64 Windows and Linux. Checks with the Cerune libraries in Sashimi and Symnexa detected one-byte mutations in all 139 operations tested, including jumps in branches and loops. Next, support type declarations and modules and record which compiler built each generation.
+- **[Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249)** — [Ribuné #9](https://github.com/Cerune-Lang/Ribune/pull/9) built stage 1 with both release and development versions of Cerune. In [#10](https://github.com/Cerune-Lang/Ribune/pull/10), Ribuné imported five of its own functions from three modules and recompiled them. Checks covered 21 programs and 71 diagnostics on x86-64 Windows and Linux. The Cerune libraries in Sashimi and Symnexa detected all 139 single-byte mutations, one per instruction. Next come type declarations and field access.
 - **Cranelift** — A proposed experiment would emit CLIF from the same HIR used by other external emitters and read it in a dedicated tool. Start with `choose` results and stop locations. Record the target, ABI and tool version.
 - **FPGA** — [#93](https://github.com/Cerune-Lang/Cerune/issues/93) uses a small virtual CPU as a reference for comparing inputs, registers and outputs at each clock tick.
 - **Automating transformations** — Use an independent checker for generated candidates. Retain the original, candidate, counterexample and reproduction steps to evaluate pre-link optimization or automated fixes.

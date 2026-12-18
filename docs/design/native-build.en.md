@@ -30,7 +30,14 @@ Create the parent directory beforehand. Reject existing output files, directorie
 
 ## Responsibilities and observation
 
-`native_build::generate` constructs common frontend→HIR→MIR→LIR→typed NativeProgram→Object and observations, without launching tools. ASM and Object come from the same NativeProgram. `native_build::link::Request` holds the Object input, target, driver, arguments, working directory and timeout; it invokes Clang and checks the result. Future adapters or a custom linker need not replace Object generation. No general plugin ABI is introduced.
+The annotated assembly and object file come from the same instructions. If a calculation gives an unexpected result, use `program.origins.json` in the table below to locate the source expression for the instruction.
+
+```text
+HIR → MIR → LIR → NativeProgram ┬→ program.origins.s
+                               └→ program.o → Clang → executable
+```
+
+`native_build::generate` produces the files through `program.o`. `native_build::link::Request` takes the input files, target, driver, arguments, working directory and timeout, runs Clang and checks the result.
 
 | Files | Contents |
 | --- | --- |
@@ -47,7 +54,9 @@ Create the parent directory beforehand. Reject existing output files, directorie
 | `version.*`, `link.*` | Raw stdout/stderr and exit code/termination reason/duration. Clang `-v` also records downstream linker selection and arguments |
 | `program.link.map`, `link-result.json` | Downstream linker map and overall link result |
 
-Object positions are section offsets, not linked addresses. Retain Object origin symbols and the downstream linker map, without claiming a unified linked-address lookup API or debugger information. Machine/Object-map text is for observation, not stable re-input.
+Use `program.object-map.txt` for byte offsets from the start of each section. To find a linked address, look up the object's origin symbol in `program.link.map`. The machine listing and object map are human-readable reports whose format may change between versions.
+
+Once object and annotated assembly generation succeed, the compiler creates the output directory. It writes `program.machine.txt`, `program.object-map.txt` and `program.origins.json` in sequence, using a 64 KiB buffer for one file at a time. Linking waits for the final flush to succeed. A write error may leave partial files in the directory. See the [Ribuné measurements](compiler-roadmap.en.md).
 
 ## Linking and execution requirements
 
