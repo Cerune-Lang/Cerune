@@ -325,8 +325,23 @@ pub struct Expr {
     pub span: Span,
 }
 
+impl Expr {
+    fn indexed_path(&self) -> bool {
+        let mut part = self;
+        while let ExprKind::FieldAccess { base, .. } = &part.kind {
+            part = base;
+        }
+        matches!(part.kind, ExprKind::Index { .. })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
+    /// The adjacent slice window needs the length of an already evaluated
+    /// argument. Replaced by ArrayLength on its read binding before execution.
+    BorrowedLength {
+        source: NodeId,
+    },
     /// 所有展開前の反復生成。値と個数を一度評価してから各要素をコピーします。
     ArrayRepeat {
         value: Box<Expr>,

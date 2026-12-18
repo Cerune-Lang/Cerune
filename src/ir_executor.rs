@@ -738,6 +738,7 @@ impl Executor<'_, '_> {
     ) -> Result<Value> {
         Ok(match &e.kind {
             E::ArrayCopy { .. }
+            | E::BorrowedLength { .. }
             | E::ArrayRepeat { .. }
             | E::ArrayTryPush { .. }
             | E::ArrayAppend { .. } => {

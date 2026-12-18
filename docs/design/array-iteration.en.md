@@ -55,7 +55,7 @@ An empty [dynamic array](owned-arrays.en.md) runs the body zero times. Return ch
 
 ## Read-only iteration over an array range
 
-`for (i: i64, value: infer in borrow readings[1..3])` reads `readings[1]` and `readings[2]` with indices 0 and 1. Use `in borrow readings` to visit every element. The subject names a local variable or parameter holding a fixed or dynamic array. Assigning to the source or its elements inside the loop is a compile-time error. Each element binding holds an independent value that can be changed with `mut value`.
+`for (i: i64, value: infer in borrow readings[1..3])` reads `readings[1]` and `readings[2]` with indices 0 and 1. Use `in borrow readings` to visit every element. The source can be a fixed or dynamic array held by a variable or parameter. With [`in borrow rows[i].values`](../../examples/dynamic_arrays/indexed_slice.ceru), the loop evaluates the subscript once before iteration. Assigning to the source or its elements inside the loop is a compile-time error. Each element binding holds an independent value that can be changed with `mut value`.
 
 The start and end expressions have type `i64`. Evaluate each once, from left to right. Check `0 <= start <= end <= array_len(readings)` before entering the body. Equal bounds give an empty range. Invalid bounds stop at the loop header with `array-range-out-of-bounds`.
 

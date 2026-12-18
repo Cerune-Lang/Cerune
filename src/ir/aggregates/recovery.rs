@@ -295,8 +295,19 @@ impl Lowerer {
             .get(&function_id)
             .ok_or_else(|| Diagnostic::new("missing protected callee", span))?;
         let mut values = Vec::with_capacity(arguments.len() + 1);
-        for arg in arguments {
+        let mut args = arguments.into_iter().peekable();
+        while let Some(arg) = args.next() {
             if matches!(arg.ty, Type::DynamicArray { .. }) {
+                if arg.indexed_path() {
+                    let id = arg.id;
+                    let selected = self.protected_array(arg, capture, body)?;
+                    let slot = self.bind_operand(selected, true, body);
+                    if let Some(window) = args.peek_mut() {
+                        bind_borrowed_length(window, id, || self.var(&slot, slot.span));
+                    }
+                    values.push(self.var(&slot, slot.span));
+                    continue;
+                }
                 if !arrays::named_backing(&arg) {
                     return Err(Diagnostic::new("expected a named slice backing", arg.span));
                 }

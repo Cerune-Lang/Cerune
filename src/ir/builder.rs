@@ -1246,7 +1246,9 @@ impl<'a> Builder<'a> {
         for (argument, parameter) in arguments.iter().zip(&function.parameters) {
             if let ast::ExprKind::BorrowSlice(slice) = &argument.kind {
                 let mut source = self.build_expr(&slice.source, None, bindings)?;
-                source.span = argument.span;
+                if !source.indexed_path() {
+                    source.span = argument.span;
+                }
                 let window =
                     self.borrow_window(&source, slice.bounds.as_deref(), argument.span, bindings)?;
                 if let Type::Array { element, length } = source.ty {

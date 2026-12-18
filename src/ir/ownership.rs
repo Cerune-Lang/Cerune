@@ -1,5 +1,5 @@
 //! 所有の処理を通常の束縛・関数・分岐に展開し、生成先ごとの差を防ぎます。
-use super::aggregates::{visit_expr, visit_program};
+use super::aggregates::{bind_borrowed_length, visit_expr, visit_program};
 use super::*;
 mod arrays;
 
@@ -595,6 +595,27 @@ impl Lowerer {
             owned,
         }
     }
+    // A borrowed argument precedes its window. Resolve the length after
+    // reading the selected array and before evaluating either bound.
+    fn call_arguments(
+        &mut self,
+        arguments: &mut [Expr],
+        callee: Option<FunctionId>,
+        mut evaluate: impl FnMut(&mut Self, &mut Expr, bool),
+    ) {
+        let mut args = arguments.iter_mut().enumerate().peekable();
+        while let Some((i, arg)) = args.next() {
+            let borrowed = callee.is_none_or(|id| self.arguments[id.0].borrows(i));
+            let selected = (borrowed && arg.indexed_path()).then_some(arg.id);
+            evaluate(self, arg, borrowed);
+            if let Some(source) = selected
+                && let Some((_, window)) = args.peek_mut()
+            {
+                bind_borrowed_length(window, source, || self.copy(arg));
+            }
+        }
+    }
+
     fn owned(&mut self, mut value: Expr, body: &mut Vec<Statement>) -> Expr {
         let span = value.span;
         if matches!(
@@ -770,26 +791,22 @@ impl Lowerer {
                     child(v, Transfer, self, body);
                 }
             }
-            ExprKind::FfiCall { arguments, .. }
-            | ExprKind::Task { arguments, .. }
-            | ExprKind::Tcp { arguments, .. } => {
+            ExprKind::Task { arguments, .. } | ExprKind::Tcp { arguments, .. } => {
                 for v in arguments {
                     child(v, Read, self, body);
                 }
+            }
+            ExprKind::FfiCall { arguments, .. } => {
+                self.call_arguments(arguments, None, |this, v, _| child(v, Read, this, body));
             }
             ExprKind::Call {
                 function_id,
                 arguments,
                 ..
             } => {
-                for (i, v) in arguments.iter_mut().enumerate() {
-                    let usage = if self.arguments[function_id.0].borrows(i) {
-                        Read
-                    } else {
-                        Transfer
-                    };
-                    child(v, usage, self, body);
-                }
+                self.call_arguments(arguments, Some(*function_id), |this, v, borrowed| {
+                    child(v, if borrowed { Read } else { Transfer }, this, body);
+                });
             }
             ExprKind::Let { .. } | ExprKind::Conditional { .. } => {
                 unreachable!("aggregate lowering precedes ownership")
@@ -864,9 +881,18 @@ impl Lowerer {
                 unreachable!("array storage statements are generated after ownership expansion")
             }
             // A lexical array loan reads an existing owner. Only the owner's scope releases it.
-            StatementKind::Binding { borrowed: true, .. }
-            | StatementKind::ArrayIndexCheck { .. }
-            | StatementKind::ArrayRangeCheck { .. } => {}
+            StatementKind::Binding {
+                borrowed: true,
+                value,
+                ..
+            } => {
+                if value.indexed_path() {
+                    let selected = self.read(value.clone(), out);
+                    debug_assert!(!selected.owned);
+                    *value = selected.value;
+                }
+            }
+            StatementKind::ArrayIndexCheck { .. } | StatementKind::ArrayRangeCheck { .. } => {}
             StatementKind::Binding {
                 id,
                 name,
@@ -973,19 +999,19 @@ impl Lowerer {
                 ..
             } => {
                 let mut owners = vec![];
-                for (i, a) in arguments.iter_mut().enumerate() {
-                    *a = if !self.arguments[function_id.0].borrows(i) {
-                        let evaluated = self.wrap(a.clone());
-                        let p = self.bind(evaluated, false, out);
-                        self.var(&p)
-                    } else {
-                        let read = self.read(a.clone(), out);
+                self.call_arguments(arguments, Some(*function_id), |this, a, borrowed| {
+                    *a = if borrowed {
+                        let read = this.read(a.clone(), out);
                         if read.owned {
-                            owners.push(self.copy(&read.value));
+                            owners.push(this.copy(&read.value));
                         }
                         read.value
+                    } else {
+                        let evaluated = this.wrap(a.clone());
+                        let p = this.bind(evaluated, false, out);
+                        this.var(&p)
                     };
-                }
+                });
                 out.push(s);
                 for value in owners.into_iter().rev() {
                     self.manage(value, false, out);

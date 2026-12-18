@@ -34,20 +34,27 @@ print(saved);                             // [20, 30]
 
 ### 配列から選んだ行の値を読む
 
-`borrow rows[index()].values` と書くと、診断は `[index()]` を指します。`borrow` に続く角括弧には `[開始 .. 終了]` と範囲を書きます。1行だけを選ぶときは、先にその行の配列を変数に取り出します。
+[行を選ぶ例](../../examples/dynamic_arrays/indexed_slice.ceru) の `Row` は、動的配列 `values` を持ちます。`index()` は `7` を表示して行番号 `0` を返し、`count` は借りた配列の長さを返します。
 
 ```cerune
-type Row { values: [i64] }
-fn index() -> i64 { print(7); return 0; }
-fn count(borrow values: [i64]) -> i64 { return array_len(values); }
-
-rows: = array_copy([Row { values: array_copy([2, 3]) }]);
-selected: = rows[index()].values;
-print(count(borrow selected));
-for (v: infer in borrow selected[0 .. 1]) { print(v); }
+rows: = [Row { values: array_copy([2, 3]) }];
+print(count(borrow rows[index()].values));
+for (v: infer in borrow rows[0].values[0 .. 1]) { print(v); }
 ```
 
-最初の出力は `index()` が1回だけ表示する `7` です。次に要素数の `2`、先頭の値の `2` が続きます。`selected` への束縛で配列をコピーするため、その分のメモリが必要です。関数とループはどちらも `selected` を借りて読みます。
+```text
+rows[index()].values[lo() .. hi()]
+     ① 行を選ぶ      ② 開始   ③ 終了
+```
+
+添字を一度だけ評価し、行があればその配列から長さを読みます。次に開始と終了を順に一度ずつ求め、範囲を確かめてから次の引数へ進みます。添字が範囲外なら、その添字式で止まります。親の `rows` は添字の評価開始から関数またはループが終わるまで読取り専用です。
+
+| 書き方 | 配列用の領域 | 操作 |
+| --- | ---: | --- |
+| `count(borrow rows[index()].values)` | 16バイト | 元の2要素を読む |
+| `selected: = rows[index()].values;` | 32バイト | 元の2要素とコピーを保持する |
+
+`cerune run examples/dynamic_arrays/indexed_slice.ceru --array-heap-limit 16` の出力は、行を選んだ印の `7`、要素数の `2`、先頭の値の `2` です。`emit-ir` で `index` への呼出し、選んだ配列の読取り、同じ配列の `array_len` を追えます。`borrow cells[i]` で動的配列の要素そのものも借りられます。固定長配列のフィールドや要素を関数へ渡すときは、先に変数に取り出します。
 
 ### 実行経路の照合項目
 

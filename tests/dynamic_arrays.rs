@@ -1893,6 +1893,110 @@ fn borrowed_range_reads_and_copies_only_selected_elements() {
 }
 
 #[test]
+fn indexed_borrow_nests_calls_and_uses_relative_indices() {
+    let src = r#"
+        type Row { values:[i64] }
+        fn mark(i:i64)->i64 { print(i); return i; }
+        fn first<T>(borrow x:[T])->T { return x[0]; }
+        fn offset(borrow rows:[Row])->i64 {
+            return first::<i64>(borrow rows[mark(0)].values[mark(1)..mark(2)]);
+        }
+        fn size(borrow x:[i64])->i64 { return array_len(x); }
+        rows: = [Row{values:array_copy([0])}, Row{values:array_copy([3,4])}];
+        print(offset(borrow rows[1..2]));
+        print(size(borrow rows[mark(1)].values[
+            first::<i64>(borrow rows[mark(0)].values)..mark(2)]));
+        cells: = [array_copy([6,7])];
+        print(first::<i64>(borrow cells[mark(0)][1..2]));
+        print(false && size(borrow cells[mark(9)]) > 0);
+    "#;
+    assert_eq!(
+        compare(src, 40).unwrap(),
+        "0\n1\n2\n4\n1\n0\n2\n2\n0\n7\nfalse\n"
+    );
+}
+
+#[test]
+fn indexed_borrow_in_attempt_returns_the_first_failure_and_releases_the_loan() {
+    let src = r#"
+        import "std:runtime" as rt;
+        type Row { values:[i64] }
+        fn mark(i:i64)->i64 { print(i); return i; }
+        fn first(borrow x:[i64])->i64 { return x[0]; }
+        fn show(r:rt::result::Result<i64,rt::Stop>)->void {
+            match r {
+                rt::result::Result::<i64,rt::Stop>::Ok {value:v} => { print(v); },
+                rt::result::Result::<i64,rt::Stop>::Err {error:e} => { print(e.code); },
+            }
+        }
+        rows: = [Row{values:array_copy([2,3])}];
+        show(rt::attempt::<i64>(first(borrow rows[mark(1)].values[0..mark(2)])));
+        show(rt::attempt::<i64>(first(borrow rows[mark(0)].values[0..mark(3)])));
+        show(rt::attempt::<i64>(first(borrow rows[mark(0)].values[1..2])));
+        print(first(borrow rows[0].values));
+    "#;
+    assert_eq!(
+        compare(src, 16).unwrap(),
+        "1\narray-index-out-of-bounds\n0\n3\narray-range-out-of-bounds\n0\n3\n2\n"
+    );
+}
+
+#[test]
+fn indexed_borrow_reads_the_original_array_once() {
+    let source = include_str!("../examples/dynamic_arrays/indexed_slice.ceru");
+    let hir = ir::text::emit(&compile_to_ir(source).unwrap());
+    assert!(!hir.contains("array.borrowed-length"));
+    assert_eq!(hir.matches("call %index@").count(), 1);
+    assert_eq!(hir.matches("array.allocate-elements").count(), 1);
+    assert_eq!(compare(source, 16).unwrap(), "7\n2\n2\n");
+    let copy = source.replace(
+        "print(count(borrow rows[index()].values));",
+        "selected: = rows[index()].values; print(count(borrow selected));",
+    );
+    failure(&copy, 31, "allocation-limit-exceeded", "7\n");
+    assert_eq!(compare(&copy, 32).unwrap(), "7\n2\n2\n");
+}
+
+#[test]
+fn indexed_borrow_preserves_evaluation_order_and_stops_at_the_first_error() {
+    let prefix = "type Row { values:[i64] }
+        fn mark(n:i64)->i64{print(n);return n;}
+        fn pair(i:i64,borrow a:[i64],borrow b:[i64],j:i64)->i64{return a[0]+b[0];}
+        fn show(borrow a:[i64])->void{print(array_len(a));}
+        mut rows: = array_copy([Row{values:array_copy([2,3])}]);";
+    let call = "print(pair(mark(8), borrow rows[mark(0)].values[mark(1) .. mark(2)],
+        borrow rows[mark(0)].values, mark(9)));";
+    let src = format!(
+        "{prefix}{call}
+        show(borrow rows[mark(0)].values[2 .. 2]);
+        for (v:infer in borrow rows[mark(0)].values) {{print(v);}}
+        array_reserve(rows, 2);"
+    );
+    success(&src, "8\n0\n1\n2\n0\n9\n5\n0\n0\n0\n2\n3\n");
+    for (bad, code, printed, excerpt) in [
+        (
+            call.replacen("mark(0)", "mark(-1)", 1),
+            "array-index-out-of-bounds",
+            "8\n-1\n",
+            "rows[mark(-1)]",
+        ),
+        (
+            call.replace("mark(2)", "mark(3)"),
+            "array-range-out-of-bounds",
+            "8\n0\n1\n3\n",
+            "borrow rows[mark(0)].values[mark(1) .. mark(3)]",
+        ),
+    ] {
+        let bad = format!("{prefix}{bad}");
+        let stop = compare(&bad, 48).unwrap_err();
+        let error = stop.runtime_failure().unwrap();
+        assert_eq!(error.code.name(), code);
+        assert_eq!(stop.output(), printed);
+        assert_eq!(&bad[error.span.start()..error.span.end()], excerpt);
+    }
+}
+
+#[test]
 fn borrowed_range_checks_relative_bounds_before_later_effects() {
     let base = "fn bound(i:i64)->i64{print(i);return i;} fn read(borrow x:[i64],i:i64)->i64{return x[i];} a:[i64]=array_copy([10,20,30]);";
     for (call, code, output, excerpt) in [

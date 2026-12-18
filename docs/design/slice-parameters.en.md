@@ -34,20 +34,22 @@ The borrow starts when the caller selects the source and lasts through the call.
 
 ### Read values from a selected row
 
-For `borrow rows[index()].values`, the diagnostic points to `[index()]`. Brackets in a borrow specify a range such as `[start .. end]`. To select one row, bind its array field to a local first.
+In the [row example](../../examples/dynamic_arrays/indexed_slice.ceru), each `Row` holds a dynamic array named `values`. The function `index()` prints `7` and returns row number `0`. The function `count` returns the length of the borrowed array.
 
 ```cerune
-type Row { values: [i64] }
-fn index() -> i64 { print(7); return 0; }
-fn count(borrow values: [i64]) -> i64 { return array_len(values); }
-
-rows: = array_copy([Row { values: array_copy([2, 3]) }]);
-selected: = rows[index()].values;
-print(count(borrow selected));
-for (v: infer in borrow selected[0 .. 1]) { print(v); }
+rows: = [Row { values: array_copy([2, 3]) }];
+print(count(borrow rows[index()].values));
+for (v: infer in borrow rows[0].values[0 .. 1]) { print(v); }
 ```
 
-The single call to `index()` prints `7`. The next two lines show the element count (`2`) and the first value (`2`). Binding `selected` copies the array and needs memory for the copy. Both the function and the loop borrow that local.
+For `borrow rows[index()].values[lo() .. hi()]`, the caller evaluates the subscript once, checks it, and reads the length from the selected array. An invalid index stops at that subscript. Otherwise the caller evaluates `lo()` and `hi()` once each, in order, and checks the range before the next argument. The owner `rows` stays read-only from the first subscript through the call or loop.
+
+| Source | Array storage | Operation |
+| --- | ---: | --- |
+| `count(borrow rows[index()].values)` | 16 bytes | Read the original two elements |
+| `selected: = rows[index()].values;` | 32 bytes | Keep the original and a copy |
+
+Run `cerune run examples/dynamic_arrays/indexed_slice.ceru --array-heap-limit 16`. It prints `7` from the subscript, `2` for the length and `2` for the first element. In `emit-ir`, follow the call to `index`, the read of the selected array and its `array_len`. You can also borrow a dynamic array element directly as `borrow cells[i]`. Bind a fixed array field or element to a local before passing it to a function.
 
 ### Execution checks
 

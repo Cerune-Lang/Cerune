@@ -1703,6 +1703,19 @@ impl Parser {
         Ok(expr)
     }
 
+    fn finish_index(&mut self, base: Expr, index: Expr) -> ParseResult<Expr> {
+        let end = self.expect_simple(TokenKind::RightBracket)?.end();
+        let expr = Expr {
+            span: self.span(base.span.start(), end),
+            kind: ExprKind::Index {
+                base: Box::new(base),
+                index: Box::new(index),
+            },
+        };
+        limits::expression(&expr, self.block_nesting)?;
+        Ok(expr)
+    }
+
     fn parse_postfix(&mut self) -> ParseResult<Expr> {
         let mut expr = self.parse_primary()?;
 
@@ -1712,16 +1725,7 @@ impl Parser {
             } else if matches!(&self.peek().kind, TokenKind::LeftBracket) {
                 self.advance();
                 let index = self.parse_expression()?;
-                let end = self.expect_simple(TokenKind::RightBracket)?.end();
-                let span = self.span(expr.span.start(), end);
-                expr = Expr {
-                    kind: ExprKind::Index {
-                        base: Box::new(expr),
-                        index: Box::new(index),
-                    },
-                    span,
-                };
-                limits::expression(&expr, self.block_nesting)?;
+                expr = self.finish_index(expr, index)?;
             } else {
                 break;
             }
@@ -1921,30 +1925,22 @@ impl Parser {
             kind: ExprKind::Variable(name),
             span,
         };
-        while matches!(self.peek().kind, TokenKind::Dot) {
-            source = self.parse_field_access(source)?;
-        }
-        let mut end = source.span.end();
-        let bounds = if matches!(self.peek().kind, TokenKind::LeftBracket) {
-            let open = self.advance().span;
-            let first = self.parse_expression()?;
-            if matches!(self.peek().kind, TokenKind::RightBracket) {
-                let message = if matches!(self.peek_next().kind, TokenKind::Dot) {
-                    "after indexing, bind the array field to a local, then borrow that local"
-                } else {
-                    "borrow expects a range `[start .. end]`. For an array at a single index, bind it to a local first"
-                };
-                return Err(Diagnostic::new(
-                    message,
-                    self.span(open.start(), self.peek().span.end()),
-                ));
+        let (bounds, end) = loop {
+            if matches!(self.peek().kind, TokenKind::Dot) {
+                source = self.parse_field_access(source)?;
+            } else if matches!(self.peek().kind, TokenKind::LeftBracket) {
+                self.advance();
+                let first = self.parse_expression()?;
+                if matches!(self.peek().kind, TokenKind::DotDot) {
+                    self.advance();
+                    let last = self.parse_expression()?;
+                    let end = self.expect_simple(TokenKind::RightBracket)?.end();
+                    break (Some(Box::new([first, last])), end);
+                }
+                source = self.finish_index(source, first)?;
+            } else {
+                break (None, source.span.end());
             }
-            self.expect_simple(TokenKind::DotDot)?;
-            let last = self.parse_expression()?;
-            end = self.expect_simple(TokenKind::RightBracket)?.end();
-            Some(Box::new([first, last]))
-        } else {
-            None
         };
         Ok((
             crate::ast::BorrowedSlice { source, bounds },

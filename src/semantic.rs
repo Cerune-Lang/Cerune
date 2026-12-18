@@ -904,10 +904,12 @@ fn check_statements(
                 header_span,
                 ..
             } => {
-                let ty = if matches!(mode, ast::IterationMode::Snapshot) {
-                    model.expr_type(value, bindings)?
+                let mut active = LocalBindings::new(bindings);
+                let (ty, owner) = if matches!(mode, ast::IterationMode::Snapshot) {
+                    (model.expr_type(value, bindings)?, None)
                 } else {
-                    model.read_array_type(value, bindings)?
+                    let (ty, source) = borrow_array(model, &mut active, value, *header_span)?;
+                    (ty, Some(source))
                 };
                 if !matches!(ty, Type::Array { .. } | Type::DynamicArray { .. }) {
                     return Err(Diagnostic::new(
@@ -927,15 +929,9 @@ fn check_statements(
                     ));
                 }
                 let expanded = crate::iteration::expand(statement);
-                let mut scope = HashMap::new();
+                let mut scope = active.local;
                 let mut setup = expanded.setup.as_slice();
-                if !matches!(mode, ast::IterationMode::Snapshot) {
-                    let name = borrow_root(value)?;
-                    let mut source = bindings.lookup(name).cloned().ok_or_else(|| {
-                        Diagnostic::new("borrow requires a named array binding", value.span)
-                    })?;
-                    source.borrowed_at = Some(*header_span);
-                    scope.insert(name.to_owned(), source.clone());
+                if let Some(mut source) = owner {
                     // The loop reads through the captured binding for the lifetime of this scope.
                     let Some((
                         Stmt {
@@ -2388,14 +2384,35 @@ fn check_call(
     Ok(function.return_type.clone())
 }
 
-fn borrow_root(source: &Expr) -> SemanticResult<&str> {
-    match &source.field_root().kind {
-        ExprKind::Variable(name) => Ok(name),
-        _ => Err(Diagnostic::new(
+// Protect the owner from the first subscript through the bounds and later arguments.
+fn borrow_array(
+    model: &SemanticModel,
+    bindings: &mut LocalBindings<'_>,
+    source: &Expr,
+    span: Span,
+) -> SemanticResult<(Type, BindingInfo)> {
+    let ExprKind::Variable(name) = &source.borrow_root().kind else {
+        return Err(Diagnostic::new(
             "borrow requires a named array binding",
             source.span,
-        )),
+        ));
+    };
+    let mut owner = bindings
+        .lookup(name)
+        .cloned()
+        .ok_or_else(|| Diagnostic::new("borrow requires a named array binding", source.span))?;
+    owner.borrowed_at = Some(span);
+    bindings.insert(name.clone(), owner.clone());
+    let ty = model.read_array_type(source, bindings)?;
+    if !matches!(ty, Type::DynamicArray { .. } | Type::Array { .. })
+        && let ExprKind::Index { base, .. } = &source.kind
+    {
+        return Err(Diagnostic::new(
+            "this element is not an array. A slice borrow expects a range `[start .. end]`",
+            Span::in_source(source.span.source_id(), base.span.end(), source.span.end()),
+        ));
     }
+    Ok((ty, owner))
 }
 
 fn check_slice_argument(
@@ -2411,22 +2428,13 @@ fn check_slice_argument(
         ));
     };
     let ast::BorrowedSlice { source, bounds } = slice.as_ref();
-    let name = borrow_root(source)?;
-    let array_type = model.read_array_type(source, bindings)?;
-    if matches!(source.kind, ExprKind::FieldAccess { .. })
-        && matches!(array_type, Type::Array { .. })
-    {
+    let (array_type, _) = borrow_array(model, bindings, source, argument.span)?;
+    if !matches!(source.kind, ExprKind::Variable(_)) && matches!(array_type, Type::Array { .. }) {
         return Err(Diagnostic::new(
-            "bind the fixed array field to a local before borrowing it as a slice",
+            "bind the fixed array field or element to a local before borrowing it as a slice",
             source.span,
         ));
     }
-    let Some(mut binding) = bindings.lookup(name).cloned() else {
-        return Err(Diagnostic::new(
-            "borrow requires a named array binding",
-            source.span,
-        ));
-    };
     let Type::DynamicArray { element: expected } = &parameter.ty else {
         return Err(Diagnostic::new(
             "borrowed slice parameters use [T]",
@@ -2445,8 +2453,6 @@ fn check_slice_argument(
             source.span,
         ));
     }
-    binding.borrowed_at = Some(argument.span);
-    bindings.insert(name.to_owned(), binding);
     if let Some(bounds) = bounds {
         let i64_type = Type::Integer(IntegerType::I64);
         for bound in bounds.iter() {
