@@ -651,6 +651,8 @@ cerune project release package --receipt candidate.json --build built --archive 
 2. It creates a tar.gz, extracts it into a fresh temporary directory, and checks every file against the original `SHA256SUMS`. It also compares the extracted executable and build manifest with the candidate SHA-256 digests.
 3. It runs the extracted executable with the recorded arguments and stdin. Matching stdout, stderr and exit code publish the archive at the new path `line-size.tar.gz`.
 
+Packaging the same build again with the same Cerune binary produces the same `tar.gz` SHA-256, even at a different archive path. The tar entries use a fixed modification time and zero user and group IDs. On Linux the executable has mode `0755` and other files have mode `0644`. A fresh build from source can differ because of linker timestamps or paths in the build records.
+
 The JSON on stdout identifies the input receipt and archive by SHA-256. It also records the extracted entry, executable and manifest digests, arguments, input and observed result. A mismatch is reported on stderr. For the counter, run the same command with `--archive count.tar.gz`.
 
 ### Verify a counter release candidate

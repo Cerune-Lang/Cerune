@@ -165,6 +165,8 @@ fn archive_round_trip(
     extracted: &Path,
 ) -> io::Result<()> {
     let mut tar = tar::Builder::new(GzEncoder::new(output.as_file_mut(), Compression::fast()));
+    // Packaging recreates every file. Ignore the temporary copy's time and owner.
+    tar.mode(tar::HeaderMode::Deterministic);
     // The checksum inventory describes file bytes. Some filesystems report zero
     // allocated blocks for short files that still contain inline data.
     tar.sparse(false);
@@ -181,6 +183,48 @@ fn archive_round_trip(
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn repacking_ignores_file_times_and_preserves_the_executable_bit() {
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let scratch = tempfile::tempdir().unwrap();
+        let packed = scratch.path().join("packed");
+        fs::create_dir(&packed).unwrap();
+        let entry = packed.join("program");
+        fs::write(&entry, b"same program").unwrap();
+        fs::write(packed.join("SHA256SUMS"), b"checksums\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&entry, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let pack = |seconds| {
+            fs::File::options()
+                .write(true)
+                .open(&entry)
+                .unwrap()
+                .set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
+                .unwrap();
+            let mut archive = NamedTempFile::new_in(scratch.path()).unwrap();
+            let extracted = scratch.path().join(seconds.to_string());
+            archive_round_trip(&packed, &[("", "program")], &mut archive, &extracted).unwrap();
+            assert_eq!(
+                fs::read(extracted.join("program")).unwrap(),
+                b"same program"
+            );
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                for (name, mode) in [("program", 0o755), ("SHA256SUMS", 0o644)] {
+                    let permissions = fs::metadata(extracted.join(name)).unwrap().permissions();
+                    assert_eq!(permissions.mode() & 0o777, mode, "{name}");
+                }
+            }
+            fs::read(archive.path()).unwrap()
+        };
+        assert_eq!(pack(1_600_000_000), pack(1_700_000_000));
+    }
 
     #[test]
     fn archive_preserves_small_files_and_zero_filled_ranges_as_ordinary_entries() {
