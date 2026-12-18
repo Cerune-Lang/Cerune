@@ -555,6 +555,25 @@ Jobs run sequentially in fresh processes. A matrix holds up to 128 jobs, with 10
 
 Add `--json` for each job’s arguments, standard input, expectation, verdict, the source SHA-256 and the dependency lock SHA-256 when present. The `omitted` list identifies registered pairs outside this matrix. The required distribution tests are declared in `Cerune.release.toml`.
 
+## Test array and string allocation limits
+
+[This example](../../examples/project_limits/src/main.ceru) prints `1`, copies two `i64` values into a dynamic array and prints it, then prints the concatenation of `"ab"` and `"c"`. The array uses 2 × 8 = 16 bytes. The new string uses 3 UTF-8 bytes.
+
+| [Case](../../examples/project_limits/Cerune.test.toml) | `array_heap_limit` | `string_heap_limit` | Lines printed | Outcome |
+| --- | ---: | ---: | --- | --- |
+| `exact` | 16 | 3 | `1`, `[2, 3]`, `abc` | Normal exit |
+| `short-array` | 15 | Default | `1` | Stop at `array_copy`, line 3, column 21 |
+| `short-string` | Default | 2 | `1`, `[2, 3]` | Stop at `concat`, line 5, column 11 |
+
+```sh
+cd examples/project_limits
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --json
+```
+
+Each field accepts an integer from 0 through 67,108,864 bytes. An omitted field keeps its 64 MiB default. Zero catches the first operation that needs a positive number of bytes from that heap. Exceeding either limit stops the run with `allocation-limit-exceeded`. The JSON report shows the specified values for each case, the location of the failing expression and the number of bytes printed before the stop. Changing a limit changes the SHA-256 of the [matrix plan](../../examples/project_limits/Cerune.matrix.toml).
+
+The [release candidate test](../../examples/project_limits/Cerune.release.toml) is `exact`. Add `--array-heap-limit 16 --string-heap-limit 3` to the Native build command. Verification and packaging check each limit specified by the candidate case against the build manifest. The other required cases run on their selected routes with their own limits. If any required case specifies a limit, the release plan, verification receipt and distribution record use v6.
+
 ## Replay the same readings before and after optimization
 
 The [sample program](../../examples/project_timing/src/main.ceru) adds 6 to each value from 0 through 99 and sums them to get `4950 + 600 = 5550`. It reads the monotonic clock before and after the loop. Pass `elapsed` to print the difference in nanoseconds.
@@ -577,7 +596,7 @@ The [test manifest](../../examples/project_timing/Cerune.test.toml) accepts `hir
 
 Set `clock_samples_ns` to a comma-separated string of 1 to 10,000 nondecreasing decimal `u64` values starting at zero. Omitting it selects the live clock. Changing the samples or pass name changes the SHA-256 of the [matrix plan](../../examples/project_timing/Cerune.matrix.toml).
 
-The [release plan](../../examples/project_timing/Cerune.release.toml) uses `elapsed` to check the candidate. When a required case specifies readings, the plan, verification receipt and distribution record use v5. Both the candidate and the extracted executable receive the same readings. Packaging checks their executable hashes and output. Plans without readings retain v1 through v4.
+The [release plan](../../examples/project_timing/Cerune.release.toml) uses `elapsed` to check the candidate. When the required cases omit heap limits and at least one specifies readings, the plan, verification receipt and distribution record use v5. Both the candidate and the extracted executable receive the same readings. Packaging checks their executable hashes and output. Plans with neither setting retain v1 through v4.
 
 ## Read a native application release plan
 

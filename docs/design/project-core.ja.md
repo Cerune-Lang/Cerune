@@ -555,6 +555,25 @@ cerune project matrix run --manifest Cerune.toml --tests Cerune.test.toml --matr
 
 `--json` で、各ジョブの引数・標準入力・期待値、実行の判定、ソースの SHA-256、依存ロックを使った場合はその SHA-256 を取得できます。試験表で省いた経路は `omitted` に残ります。配布に必須の試験は `Cerune.release.toml` で指定します。
 
+## 配列と文字列の上限を試す
+
+[この例](../../examples/project_limits/src/main.ceru)は `1` を表示し、2個の `i64` を動的配列にコピーして表示し、最後に `"ab"` と `"c"` を連結して表示します。配列には 2 × 8 = 16 バイト、連結した文字列には UTF-8 で 3 バイトを使います。
+
+| [ケース](../../examples/project_limits/Cerune.test.toml) | `array_heap_limit` | `string_heap_limit` | 表示した行 | 結果 |
+| --- | ---: | ---: | --- | --- |
+| `exact` | 16 | 3 | `1`、`[2, 3]`、`abc` | 正常終了 |
+| `short-array` | 15 | 既定値 | `1` | 3行21列の `array_copy` で停止 |
+| `short-string` | 既定値 | 2 | `1`、`[2, 3]` | 5行11列の `concat` で停止 |
+
+```sh
+cd examples/project_limits
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --json
+```
+
+両方ともバイト数を整数で指定します。テストから指定できる範囲は 0〜67,108,864 です。省略した項目には各 64 MiB の既定値が使われます。0 はその種類の領域を1バイトでも必要とする操作を試すときに使えます。上限を超えると `allocation-limit-exceeded` で停止します。結果の JSON でケースごとの指定値、停止した式の位置、それまでの出力バイト数を確認できます。値を変更すると[実行計画](../../examples/project_limits/Cerune.matrix.toml)の SHA-256 も変わります。
+
+[配布候補の試験](../../examples/project_limits/Cerune.release.toml)は `exact` です。Native ビルドの引数に `--array-heap-limit 16 --string-heap-limit 3` を加えます。候補ケースが指定した値は実行ファイルのビルド記録と照合します。他の必須ケースでは、各経路にそのケースの上限を適用します。必須ケースのどれかで上限を明示すると、配布計画・検証記録・展開後の記録は v6 です。
+
 ## 最適化の前後で同じ時刻を読む
 
 [0から99までの各値に6を足して合計する例](../../examples/project_timing/src/main.ceru)の結果は `4950 + 600 = 5550` です。計算の前後で単調時計を読み、引数 `elapsed` を指定すると差をナノ秒で表示します。
@@ -577,7 +596,7 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 `clock_samples_ns` は0から始まる十進数をコンマでつないだ文字列です。各値は直前以上の `u64` で、1〜10,000個を指定できます。値を省略したケースには実時計を使います。[実行順の設定](../../examples/project_timing/Cerune.matrix.toml)では、時刻列や変換名を変えると計画の SHA-256 が変わります。
 
-[配布計画](../../examples/project_timing/Cerune.release.toml)では `elapsed` を候補の動作確認に使います。必須ケースに時刻列があると、計画・検証結果・展開後の記録には v5 を使います。候補と展開後の実行ファイルには同じ列を渡し、実行ファイルの SHA-256 と出力を照合します。時刻列のない計画は従来どおり v1〜v4 です。
+[配布計画](../../examples/project_timing/Cerune.release.toml)では `elapsed` を候補の動作確認に使います。必須ケースで配列・文字列の上限を省略し、時刻列を指定すると、計画・検証結果・展開後の記録には v5 を使います。候補と展開後の実行ファイルには同じ列を渡し、実行ファイルの SHA-256 と出力を照合します。上限と時刻列の両方を省略した計画は従来どおり v1〜v4 です。
 
 ## Nativeアプリの配布計画を読む
 

@@ -32,6 +32,12 @@ impl Candidate {
     }
 }
 
+fn same_heap_limits(a: &Value, b: &Value) -> bool {
+    super::super::HEAP_KEYS
+        .iter()
+        .all(|key| a.get(*key) == b.get(*key))
+}
+
 pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
     let plan = &receipt["plan"];
     let required = plan["required_tests"]
@@ -71,6 +77,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
         || invocation["stdin"] != c.stdin
         || c.observed.exit_code != 0
         || !c.observed.stderr.is_empty()
+        || !same_heap_limits(invocation, &receipt["candidate"])
         || invocation.get("clock_samples_ns") != receipt["candidate"].get("clock_samples_ns")
         || invocation["tcp"] != receipt["candidate"]["tcp"]
         || invocation["sqlite"] != receipt["candidate"]["sqlite"]
@@ -99,6 +106,19 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
             fixture.validate()?;
         }
         let expected_rows = json!(sqlite.as_ref().and_then(|f| f.expected_hash()));
+        let limit = |key: &str| {
+            case.get(key)
+                .map(|v| {
+                    v.as_u64()
+                        .ok_or_else(|| format!("invalid {key} for {name}"))
+                })
+                .transpose()
+        };
+        crate::project::testing::validate_heap_limits(
+            limit("array_heap_limit")?,
+            limit("string_heap_limit")?,
+        )
+        .map_err(|e| format!("test {name}: {e}"))?;
         if let Some(samples) = case.get("clock_samples_ns") {
             let values = samples
                 .as_str()
@@ -129,6 +149,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
         if name == c.case
             && (case["target"] != c.application
                 || case["entry"] != plan["entry"]
+                || !same_heap_limits(case, invocation)
                 || case.get("clock_samples_ns") != invocation.get("clock_samples_ns")
                 || case["tcp"] != invocation["tcp"]
                 || case["sqlite"] != invocation["sqlite"]
@@ -178,6 +199,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
                 return Err(format!("inconsistent stop origin for {name} on {route}"));
             }
             if run["case"] != name
+                || !same_heap_limits(run, case)
                 || run.get("clock_samples_ns") != case.get("clock_samples_ns")
                 || run["tcp"] != case["tcp"]
                 || run["sqlite"] != case["sqlite"]

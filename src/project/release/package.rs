@@ -65,7 +65,7 @@ pub fn run(receipt_path: &Path, build: &Path, output: &Path) -> Result<Value, St
     let manifest_path = Path::new("build/manifest.json");
     let manifest_bytes = fs::read(packed.join(manifest_path)).map_err(|e| e.to_string())?;
     let manifest: Value = serde_json::from_slice(&manifest_bytes).map_err(|e| e.to_string())?;
-    super::check_profile(&verification["plan"], &manifest)?;
+    super::check_build_settings(&verification["plan"], &manifest)?;
     let build_record = &manifest["project"];
     if hash(&manifest_bytes) != candidate.build_manifest_sha256
         || build_record["executable_sha256"] != candidate.sha256
@@ -147,7 +147,10 @@ pub fn run(receipt_path: &Path, build: &Path, output: &Path) -> Result<Value, St
         "extracted":{"entry":entry,"executable_sha256":executable_hash,"build_manifest_sha256":manifest_hash,
         "case":candidate.case,"args":candidate.args,"stdin":candidate.stdin,"observed":observed}
     });
-    for key in ["sqlite", "tcp", "clock_samples_ns", "permissions_sha256"] {
+    for key in ["sqlite", "tcp", "clock_samples_ns", "permissions_sha256"]
+        .into_iter()
+        .chain(super::HEAP_KEYS)
+    {
         if let Some(value) = verification["candidate"].get(key) {
             distribution["extracted"][key] = value.clone();
         }

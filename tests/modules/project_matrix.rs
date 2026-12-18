@@ -213,3 +213,106 @@ fn matrix_pins_the_clock_and_the_selected_ssa_pass_before_launch() {
         jobs[3]["result"]["stop_origin"]
     );
 }
+
+#[test]
+fn matrix_pins_test_heap_limits_and_records_allocation_stops() {
+    let w = Workspace::new();
+    w.put(
+        "project.toml",
+        include_str!("../../examples/project_limits/Cerune.toml"),
+    );
+    w.put(
+        "jobs.toml",
+        include_str!("../../examples/project_limits/Cerune.matrix.toml"),
+    );
+    let cases = include_str!("../../examples/project_limits/Cerune.test.toml");
+    for key in ["array_heap_limit", "string_heap_limit"] {
+        let original = if key == "array_heap_limit" { 16 } else { 3 };
+        for value in ["-1", "1.5", "\"3\"", "67108865", "9223372036854775807"] {
+            w.put(
+                "cases.toml",
+                &cases.replace(&format!("{key} = {original}"), &format!("{key} = {value}")),
+            );
+            assert!(!invoke(&w, "plan", &[]).status.success(), "{key} = {value}");
+        }
+    }
+    w.put("cases.toml", cases);
+    let preview = report(invoke(&w, "plan", &[]), true);
+    let pin = preview["plan_sha256"].as_str().unwrap();
+    let jobs = &preview["plan"]["jobs"];
+    assert_eq!(jobs[0]["array_heap_limit"], 15);
+    assert!(jobs[0].get("string_heap_limit").is_none());
+    assert_eq!(jobs[1]["array_heap_limit"], 16);
+    assert_eq!(jobs[1]["string_heap_limit"], 3);
+    assert_eq!(jobs[2]["string_heap_limit"], 2);
+    let flags = ["--allow-read", ".", "--plan-sha256", pin];
+    for (key, from, to) in [
+        ("array_heap_limit", 16, 0),
+        ("string_heap_limit", 3, 67108864),
+    ] {
+        w.put(
+            "cases.toml",
+            &cases.replace(&format!("{key} = {from}"), &format!("{key} = {to}")),
+        );
+        let changed = report(invoke(&w, "plan", &[]), true);
+        assert_eq!(changed["plan"]["jobs"][1][key], to);
+        assert_ne!(
+            changed["plan"]["test_plan_sha256"],
+            preview["plan"]["test_plan_sha256"]
+        );
+        rejected(invoke(&w, "run", &flags), "differs from");
+    }
+    w.put("cases.toml", cases);
+    w.put(
+        "src/main.ceru",
+        include_str!("../../examples/project_limits/src/main.ceru"),
+    );
+    let ran = report(invoke(&w, "run", &flags), true);
+    assert_eq!(ran["plan"], preview["plan"]);
+    assert_eq!(ran["jobs"][0]["result"]["stop"]["column"], 21);
+    assert_eq!(ran["jobs"][2]["result"]["stop"]["column"], 11);
+    let tests = report(
+        w.cli(
+            "project",
+            Path::new("test"),
+            &[
+                "--manifest",
+                "project.toml",
+                "--tests",
+                "cases.toml",
+                "--allow-read",
+                ".",
+                "--json",
+            ],
+        ),
+        true,
+    );
+    assert_eq!(tests["plan_sha256"], preview["plan"]["test_plan_sha256"]);
+    for (name, field, value) in [
+        ("short-array", "array_heap_limit", 15),
+        ("short-string", "string_heap_limit", 2),
+    ] {
+        let test = &tests["tests"][name];
+        assert_eq!(test[field], value);
+        let runs = test["runs"].as_array().unwrap();
+        assert_eq!(runs.len(), 8);
+        let origin = &runs[0]["result"]["stop_origin"];
+        assert!(origin.is_object());
+        assert!(runs.iter().all(|r| r["result"]["stop_origin"] == *origin));
+    }
+
+    // An explicit zero stops the operation. Omitting the same field lets it run.
+    let zero = cases
+        .replace("\r\n", "\n")
+        .replace("array_heap_limit = 15", "array_heap_limit = 0")
+        .replace("string_heap_limit = 2", "string_heap_limit = 0")
+        .replace("array_heap_limit = 16\n", "")
+        .replace("string_heap_limit = 3\n", "");
+    w.put("cases.toml", &zero);
+    let rerun = report(invoke(&w, "run", &["--allow-read", "."]), true);
+    let jobs = &rerun["plan"]["jobs"];
+    assert_eq!(jobs[0]["array_heap_limit"], 0);
+    assert_eq!(jobs[2]["string_heap_limit"], 0);
+    assert!(jobs[1].get("array_heap_limit").is_none());
+    assert!(jobs[1].get("string_heap_limit").is_none());
+}

@@ -1,0 +1,6 @@
+fn main() -> void {
+    print(1);
+    values: [i64] = array_copy([2, 3]);
+    print(values);
+    print(concat("ab", "c"));
+}

@@ -32,6 +32,10 @@ struct PlannedJob<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     clock_samples_ns: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    array_heap_limit: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    string_heap_limit: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     sqlite: Option<&'a super::testing::SqliteFixture>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tcp: Option<&'a super::tcp_fixture::TcpFixture>,
@@ -173,6 +177,8 @@ fn resolve<'a>(
             args: &test.case.args,
             stdin: &test.case.stdin,
             clock_samples_ns: test.case.clock_samples_ns.as_deref(),
+            array_heap_limit: test.case.array_heap_limit,
+            string_heap_limit: test.case.string_heap_limit,
             sqlite: test.case.sqlite.as_ref(),
             tcp: test.case.tcp.as_ref(),
             permissions_sha256: test.permissions_sha256.as_deref(),

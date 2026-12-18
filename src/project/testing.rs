@@ -29,10 +29,28 @@ pub struct Case {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clock_samples_ns: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub array_heap_limit: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub string_heap_limit: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sqlite: Option<SqliteFixture>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tcp: Option<super::tcp_fixture::TcpFixture>,
     pub expect: Expectation,
+}
+
+// A test may exercise a smaller allocation limit without raising the worker's defaults.
+pub(super) fn validate_heap_limits(array: Option<u64>, string: Option<u64>) -> Result<(), String> {
+    use cerune_lang::ir::{DEFAULT_ARRAY_HEAP_LIMIT, DEFAULT_STRING_HEAP_LIMIT};
+    for (key, requested, max) in [
+        ("array_heap_limit", array, DEFAULT_ARRAY_HEAP_LIMIT),
+        ("string_heap_limit", string, DEFAULT_STRING_HEAP_LIMIT),
+    ] {
+        if requested.is_some_and(|bytes| bytes > max) {
+            return Err(format!("{key} expects 0 through {max} bytes"));
+        }
+    }
+    Ok(())
 }
 
 impl Case {
@@ -192,6 +210,12 @@ pub struct PlannedCase {
 
 impl PlannedCase {
     pub(super) fn record_fixture(&self, record: &mut serde_json::Value) {
+        if let Some(bytes) = self.case.array_heap_limit {
+            record["array_heap_limit"] = bytes.into();
+        }
+        if let Some(bytes) = self.case.string_heap_limit {
+            record["string_heap_limit"] = bytes.into();
+        }
         if let Some(samples) = &self.case.clock_samples_ns {
             record["clock_samples_ns"] = samples.as_str().into();
         }
@@ -282,6 +306,8 @@ pub(super) fn plan_for(
         } else {
             None
         };
+        validate_heap_limits(case.array_heap_limit, case.string_heap_limit)
+            .map_err(|e| format!("test {name}: {e}"))?;
         if let Some(samples) = &case.clock_samples_ns {
             cerune_lang::runtime::clock::Clock::parse_replay(samples)
                 .map_err(|e| format!("test {name}: clock_samples_ns: {e}"))?;

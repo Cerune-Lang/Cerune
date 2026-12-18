@@ -14,13 +14,13 @@
 | --- | --- | --- |
 | 結果を調べる | `option`, `result`, `runtime` | [対応する式の失敗](runtime-diagnostics.ja.md)を理由と位置で調べる。停止までの出力や確定済みの更新は残る。 |
 | 描く | `draw`, `draw::space`, `draw::batch`, `gui`, `gui::drag` | [画面と入力](gui.ja.md)を再生し、同じ表示先で画素を照合する。 |
-| バイト列を検索する | `bytes` | 借りた範囲の先頭・末尾と一致するか、最初の位置はどこかを調べる。 |
+| バイト列を読む・書く | `bytes` | 借りた範囲で先頭や末尾の一致と、最初に一致する位置を調べる。[整数を下位バイトから読み書きする](../../examples/files/little_endian_fields.ceru)。 |
 | 数値を処理する | `math`, `collections`, `random` | [測定値の一部](../../examples/sample_window.ceru)を集計し、同じ乱数列を再現する。 |
 | 名前を調べる | `path` | [文字列とパスの例](../../examples/path_record.ceru)でファイル名と拡張子を読む。 |
 | 時間を測る | `time` | [反復計測](../../experiments/timing/README.md)で所要時間を読み、同じ時刻列で実行を再現する。 |
 | 計算結果を検査する | `test` | [中点の例](../../examples/modules/checks.ceru)で誤差を調べ、許容差を超えた理由を返す。 |
 | C 関数を呼ぶ | `ffi` | [登録先](c-ffi.ja.md)を名前で選び、成否、処理数、解放結果を読む。 |
-| 値を読む | `string`, `num`, `num::float` | UTF-8 のバイトと Unicode スカラー値を数え、整数と浮動小数点数を読む。 |
+| 値を読む | `string`, `num`, `num::float` | [借りたバイト列を UTF-8 として検査](strings.ja.md)し、最初の誤りの位置を調べる。バイト数や Unicode スカラー値の個数を求め、整数と浮動小数点数を読む。 |
 | 入力を指定する | `io`, `env` | [行と EOF](line-input.ja.md)を判別し、引数を取得する。Windows の直接コンソール入力は未対応。 |
 | 保存・起動する | `fs`, `fs::bytes`, `process`, `process::run` | [指定したディレクトリ](file-io.ja.md)で読み、新規に保存する。[登録済みの子プロセス](subprocesses.ja.md)の結果を調べる。 |
 | 行を更新する | `db`, `db::run` | [SQLite](sqlite.ja.md) で値をバインドし、コミットとロールバックを試す。 |
