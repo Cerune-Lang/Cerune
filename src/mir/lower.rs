@@ -730,7 +730,8 @@ impl<'a> Builder<'a> {
                 element_width: *element_width,
             },
             E::ArrayReleaseOwner { value } => Operation::ArrayReleaseOwner(self.expr(value)?),
-            E::ArrayRepeat { .. }
+            E::BorrowedLength { .. }
+            | E::ArrayRepeat { .. }
             | E::ArrayTryPush { .. }
             | E::ArrayAppend { .. }
             | E::ArrayCopy { .. }

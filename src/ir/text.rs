@@ -515,6 +515,9 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
     write!(output, "#{} ", expr.id.0).unwrap();
 
     match &expr.kind {
+        ExprKind::BorrowedLength { source } => {
+            write!(output, "array.borrowed-length(#{})", source.0).unwrap();
+        }
         ExprKind::ArrayRepeat { value, count } => {
             output.push_str("array.repeat(");
             emit_expr(value, program, output);

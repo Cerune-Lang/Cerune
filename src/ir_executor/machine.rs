@@ -777,6 +777,7 @@ fn expression_operand(e: &Expr, index: usize) -> Option<&Expr> {
         | E::Variable { .. }
         | E::MonotonicNs
         | E::ArgumentCount
+        | E::BorrowedLength { .. }
         | E::ArrayRepeat { .. }
         | E::ArrayTryPush { .. }
         | E::ArrayAppend { .. }

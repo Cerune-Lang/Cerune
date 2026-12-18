@@ -1,0 +1,16 @@
+type Row { values: [i64] }
+
+fn index() -> i64 {
+    print(7);
+    return 0;
+}
+
+fn count(borrow values: [i64]) -> i64 {
+    return array_len(values);
+}
+
+rows: = [Row { values: array_copy([2, 3]) }];
+print(count(borrow rows[index()].values));
+for (v: infer in borrow rows[0].values[0 .. 1]) {
+    print(v);
+}

@@ -921,6 +921,7 @@ impl Compiler {
     fn emit_expr(&mut self, expr: &Expr) {
         match &expr.kind {
             ExprKind::ArrayCopy { .. }
+            | ExprKind::BorrowedLength { .. }
             | ExprKind::ArrayRepeat { .. }
             | ExprKind::ArrayTryPush { .. }
             | ExprKind::ArrayAppend { .. } => {

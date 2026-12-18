@@ -895,6 +895,7 @@ impl LoweringContext<'_> {
                 Value::Scalar(Type::String)
             }
             cerune_ir::ExprKind::ArrayCopy { .. }
+            | cerune_ir::ExprKind::BorrowedLength { .. }
             | cerune_ir::ExprKind::ArrayRepeat { .. }
             | cerune_ir::ExprKind::ArrayTryPush { .. }
             | cerune_ir::ExprKind::ArrayAppend { .. } => {

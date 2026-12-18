@@ -55,7 +55,7 @@ Cerune IRでは`$for_in_snapshot_*`・`$for_in_length_*`・`$for_in_cursor_*`が
 
 ## 読み取り専用の範囲反復
 
-`for (i: i64, value: infer in borrow readings[1..3])` は、`readings[1]` と `readings[2]` を順に読み、`i` に 0、1 を入れます。`in borrow readings` は全要素を読みます。対象には固定長配列または動的配列を持つ変数・引数の名前を書きます。ループ中はその変数と要素への代入をコンパイル時に診断します。`mut value` に取り出した要素は独立した値なので更新できます。
+`for (i: i64, value: infer in borrow readings[1..3])` は、`readings[1]` と `readings[2]` を順に読み、`i` に 0、1 を入れます。`in borrow readings` は全要素を読みます。変数・引数の固定長配列や動的配列を読めます。[`in borrow rows[i].values`](../../examples/dynamic_arrays/indexed_slice.ceru) では、ループに入る前に添字を一度評価して配列を選びます。ループ中はその変数と要素への代入をコンパイル時に診断します。`mut value` に取り出した要素は独立した値なので更新できます。
 
 開始と終了の式は `i64` で、左から一度ずつ評価します。`0 <= start <= end <= array_len(readings)` を確認してから本文に入ります。`start == end` なら本文を飛ばし、範囲が不正ならヘッダーの位置を示す `array-range-out-of-bounds` で停止します。
 

@@ -197,6 +197,22 @@ pub(super) fn visit_body(
         s(stmt);
     }
 }
+// Both ordinary calls and attempt evaluate the selected array before its
+// window. Nested calls in a bound refer to their own argument NodeIds.
+pub(super) fn bind_borrowed_length(
+    window: &mut Expr,
+    source: NodeId,
+    mut read: impl FnMut() -> Expr,
+) {
+    visit_expr(window, &mut |expr| {
+        if matches!(expr.kind, ExprKind::BorrowedLength { source: id } if id == source) {
+            expr.kind = ExprKind::ArrayLength {
+                value: Box::new(read()),
+            };
+        }
+    });
+}
+
 pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
     match &mut expr.kind {
         ExprKind::Let { value, body, .. } => {

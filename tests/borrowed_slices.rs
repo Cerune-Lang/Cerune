@@ -213,36 +213,38 @@ fn field_borrow_validates_the_field_and_keeps_the_owner_live() {
 }
 
 #[test]
-fn indexed_borrow_identifies_the_subscript_and_suggests_a_valid_form() {
-    let prefix = "type Row { values: [i64] }
-        fn index() -> i64 { print(7); return 0; }
-        fn count(borrow values: [i64]) -> i64 { return array_len(values); }
-        rows: = array_copy([Row { values: array_copy([2, 3]) }]);";
-    for use_site in [
-        "print(count(borrow rows[index()].values));",
-        "for (v: infer in borrow rows[index()].values[0 .. 1]) { print(v); }",
+fn indexed_borrow_keeps_the_owner_live_and_checks_the_selected_type() {
+    let prefix = "type Row { values: [i64], fixed: [i64;1] }
+        fn count(borrow values: [i64], b:bool) -> i64 { return array_len(values); }
+        fn choose(b:bool) -> i64 { return 0; }
+        row: = Row { values: array_copy([2, 3]), fixed: [4] };
+        mut rows: = array_copy([row]);";
+    for expr in [
+        "print(count(borrow rows[0].values, array_try_push(rows, row)));",
+        "print(count(borrow rows[0].values[0 .. choose(array_try_push(rows, row))], true));",
+        "print(count(borrow rows[choose(array_try_push(rows, row))].values, true));",
+        "for (v: infer in borrow rows[0].values) { rows[0] = row; }",
+        "for (v: infer in borrow rows[choose(array_try_push(rows, row))].values) { print(v); }",
+    ] {
+        rejects(&format!("{prefix}{expr}"), "borrowed array", "rows");
+    }
+    for (source, message, at) in [
+        ("rows[true].values", "index must be i64", "true"),
+        ("rows[0].missing", "has no field", "missing"),
+        ("rows[0].fixed", "fixed array field", "rows[0].fixed"),
+        ("rows[0]", "borrow expects a range", "[0]"),
     ] {
         rejects(
-            &format!("{prefix}{use_site}"),
-            "bind the array field to a local",
-            "[index()]",
+            &format!("{prefix}print(count(borrow {source}, true));"),
+            message,
+            at,
         );
     }
-    rejects(
-        &format!("{prefix}print(count(borrow rows[0]));"),
-        "borrow expects a range",
-        "[0]",
-    );
 
-    let valid = format!(
-        "{prefix}
-        selected: = rows[index()].values;
-        print(count(borrow selected));
-        for (v: infer in borrow selected[0 .. 1]) {{ print(v); }}"
-    );
-    let formatted = format(&valid, LetStyle::Preserve).unwrap();
-    assert_eq!(cerune_lang::run_ir(&formatted).unwrap(), "7\n2\n2\n");
-    assert_eq!(cerune_lang::run_vm(&formatted).unwrap(), "7\n2\n2\n");
+    let src = format!("{prefix}print(count(borrow rows[0].values[1 .. 2], true));rows[0] = row;");
+    let formatted = format(&src, LetStyle::Preserve).unwrap();
+    assert!(formatted.contains("borrow rows[0].values[1 .. 2]"));
+    assert_eq!(cerune_lang::run_vm(&formatted).unwrap(), "1\n");
 }
 
 #[test]

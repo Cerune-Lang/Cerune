@@ -442,6 +442,7 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
             index: Box::new(lower_expr(index)),
         },
         cerune_ir::ExprKind::ArrayCopy { .. }
+        | cerune_ir::ExprKind::BorrowedLength { .. }
         | cerune_ir::ExprKind::ArrayRepeat { .. }
         | cerune_ir::ExprKind::ArrayTryPush { .. }
         | cerune_ir::ExprKind::ArrayAppend { .. } => {
@@ -714,6 +715,7 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
         add(&expr.ty, types);
         match &expr.kind {
             cerune_ir::ExprKind::ArrayCopy { .. }
+            | cerune_ir::ExprKind::BorrowedLength { .. }
             | cerune_ir::ExprKind::ArrayRepeat { .. }
             | cerune_ir::ExprKind::ArrayTryPush { .. }
             | cerune_ir::ExprKind::ArrayAppend { .. } => {

@@ -103,6 +103,9 @@ impl Lowerer {
             ExprKind::Constant { .. } => {}
             ExprKind::Call { .. } => return self.protected_call(array, capture, body),
             ExprKind::Index { .. } => return self.protected_index(array, capture, body),
+            ExprKind::FieldAccess { base, .. } if base.indexed_path() => {
+                **base = self.protected_array((**base).clone(), capture, body)?;
+            }
             ExprKind::Array(items) if scalar_or_fixed_array(&array.ty) => {
                 for item in items {
                     self.lower_statement_value(item, capture, body)?;
@@ -138,10 +141,8 @@ impl Lowerer {
         // Existing storage stays live through the read. A temporary such as array_copy
         // instead needs its own owner, including when the index returns an error.
         let borrowed = named_backing(&base)
-            || matches!(
-                base.kind,
-                ExprKind::Constant { .. } | ExprKind::Index { .. }
-            );
+            || base.indexed_path()
+            || matches!(base.kind, ExprKind::Constant { .. });
         let source = self.bind_operand(base, borrowed, body);
         let index = self.protected_number(*index, capture, body)?;
         let position = self.capture_operand(index, body);

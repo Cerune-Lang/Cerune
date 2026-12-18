@@ -200,6 +200,11 @@ impl Builder<'_> {
                     Type::Array { length, .. } => {
                         self.slice_expr(integer_type(), ExprKind::Integer(*length as i128), span)
                     }
+                    _ if backing.indexed_path() => self.slice_expr(
+                        integer_type(),
+                        ExprKind::BorrowedLength { source: backing.id },
+                        span,
+                    ),
                     _ => {
                         // A field path also contains nodes for its parent bindings.
                         let mut source = backing.clone();

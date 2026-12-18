@@ -118,10 +118,13 @@ pub fn compare(program: &ir::Program, direct: &Result<String, ir_executor::Execu
     let mut text = codegen::emit_c(program).unwrap();
     // 正常終了時の予算残存を検出します。ゼロ幅領域の漏れはASan/LSanでも検査します。
     if text.contains("static uint64_t cerune_array_live_bytes;") {
-        text = text.replace(
-            "    return 0;\n}",
-            "    assert(cerune_array_live_bytes == 0);\n    return 0;\n}",
-        );
+        // User functions may return 0 while the caller still owns arrays.
+        let main = text.rfind("\nint main(").expect("generated main");
+        let exit = text
+            .rfind("    return 0;\n}")
+            .filter(|i| *i > main)
+            .expect("main exit");
+        text.insert_str(exit, "    assert(cerune_array_live_bytes == 0);\n");
     }
     for optimization in ["-O0", "-O2"] {
         let Some(actual) = execute(&text, optimization) else {

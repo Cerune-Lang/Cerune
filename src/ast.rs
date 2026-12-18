@@ -375,10 +375,10 @@ pub struct Expr {
 }
 
 impl Expr {
-    /// The owner of a field path such as `packet.body.bytes`.
-    pub(crate) fn field_root(&self) -> &Self {
+    /// The binding kept live while reading a path such as `rows[i].values`.
+    pub(crate) fn borrow_root(&self) -> &Self {
         let mut root = self;
-        while let ExprKind::FieldAccess { base, .. } = &root.kind {
+        while let ExprKind::FieldAccess { base, .. } | ExprKind::Index { base, .. } = &root.kind {
             root = base;
         }
         root
