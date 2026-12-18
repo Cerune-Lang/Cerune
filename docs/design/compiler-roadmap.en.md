@@ -102,7 +102,14 @@ Build each compiler with `cargo build --release --locked --bin cerune`. In the R
 cerune project build native ribune --manifest Cerune.toml --allow-read . --target x86_64-pc-windows-msvc --linker <clang> -o <out>
 ```
 
-After one warm-up per version, we alternated which version ran first in each pair. Elapsed time covers Cerune launch through exit, including linking. Memory is the Cerune process's `PeakWorkingSet64`. After timing, we compared the names and SHA-256 digests of the ten files listed in `manifest.json` under `artifacts`. All runs matched. For this example, `release native` reaches the input size limit in both versions ([#600](https://github.com/Cerune-Lang/Cerune/issues/600)).
+After one warm-up per version, we alternated which version ran first in each pair. Elapsed time covers Cerune launch through exit, including linking. Memory is the Cerune process's `PeakWorkingSet64`. After timing, we compared the names and SHA-256 digests of the ten files listed in `manifest.json` under `artifacts`. All runs matched. Both measured versions stopped at the release input size limit ([#600](https://github.com/Cerune-Lang/Cerune/issues/600)).
+
+With [streaming report checks](native-release.en.md), the x86-64 Windows build of [Ribuné #12](https://github.com/Cerune-Lang/Ribune/tree/e9436ec682301d0f6a30a8c3b34103207be959dc) packaged successfully. The 2,549,244,065 bytes of input included a 1,069,148,965-byte machine listing and a 1,081,703,117-byte object map. The package retained both in full.
+
+- `release native` took 29.04 seconds with a peak Cerune working set of about 48.2 MiB. Every packaged build file matched its original SHA-256.
+- `project release package` produced a 116,149,630-byte `tar.gz`. The extracted executable matched the verification receipt by SHA-256 and reported the expected 13 instructions for `--check`.
+
+We ran each check once on the same input, built by the [4283e8c5 development compiler](https://github.com/Cerune-Lang/Cerune/tree/4283e8c560cbd7980352623ddd89c5e2b6d009ab). The packaging compiler included the changes described above.
 
 ### Why an unused addition matters
 
@@ -138,7 +145,7 @@ v0.11.0  Numeric program → emit GPU instructions and run in parallel → compa
 ## Research that can proceed independently
 
 - **[Verification with Lean and K](lean-k-verification.en.md)** — K checked short circuits in `choose` and update order, stop sites and nested loops in five versions of `advance`. The Lean specification and eight execution variants agreed on all 256 inputs per fixture. Lean authors can use `ceru8%` to check input ranges. Deliberately targeting the outer loop with an inner `break` or `continue` changed the result in both tests.
-- **[Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249)** — [Ribuné #9](https://github.com/Cerune-Lang/Ribune/pull/9) built stage 1 with both release and development versions of Cerune. In [#10](https://github.com/Cerune-Lang/Ribune/pull/10), Ribuné imported five of its own functions from three modules and recompiled them. Checks covered 21 programs and 71 diagnostics on x86-64 Windows and Linux. The Cerune libraries in Sashimi and Symnexa detected all 139 single-byte mutations, one per instruction. Next come type declarations and field access.
+- **[Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249)** — [Ribuné #9](https://github.com/Cerune-Lang/Ribune/pull/9) built stage 1 with release and development versions of Cerune. Using [functions](https://github.com/Cerune-Lang/Ribune/pull/10), [types and fields](https://github.com/Cerune-Lang/Ribune/pull/11), [enums and `match`](https://github.com/Cerune-Lang/Ribune/pull/12), it now recompiles seven functions from four of its own modules. [Windows and Linux checks](https://github.com/Cerune-Lang/Ribune/actions/runs/50268695067) compared 33 program results and 116 diagnostics. The Cerune libraries in Sashimi and Symnexa detected all 266 single-byte mutations, one per instruction. Building the next generation still requires strings, arrays and file I/O, among other features.
 - **Cranelift** — A proposed experiment would emit CLIF from the same HIR used by other external emitters and read it in a dedicated tool. Start with `choose` results and stop locations. Record the target, ABI and tool version.
 - **FPGA** — [#93](https://github.com/Cerune-Lang/Cerune/issues/93) uses a small virtual CPU as a reference for comparing inputs, registers and outputs at each clock tick.
 - **Automating transformations** — Use an independent checker for generated candidates. Retain the original, candidate, counterexample and reproduction steps to evaluate pre-link optimization or automated fixes.

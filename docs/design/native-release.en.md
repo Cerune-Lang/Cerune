@@ -50,9 +50,30 @@ The list does not check installed libraries. Transitive dependencies, dynamic lo
 
 Check build schema, successful status, target, selected options, prescribed inventory, link results/exit codes/target and runtime policy. Reject unknown artifact names, missing/extra files, symlinks/reparse points, malformed JSON and invalid executable formats. Manifest paths are not arbitrary copy instructions.
 
-Input limits are 128 MiB per file, 512 MiB total and 16 MiB per JSON record. Snapshot and validate inputs before creating output. Invalid input creates no output directory; later I/O failures may leave partial output. Packaging is complete only with a valid successful release.json, every file and matching hashes. Retry into a new directory.
+### File sizes and reads
 
-Do not concurrently modify inputs. This does not isolate hostile concurrent writers. Hashes describe distribution-time contents, not signatures or proof of the original build's authenticity or semantic correspondence. No loadable IR format or general arbitrary-executable verifier is introduced.
+[Packaging](../../src/native_release.rs) uses the following inclusive limits. The two groups each have a running total.
+
+| Input | Per file | Counts towards |
+| --- | ---: | --- |
+| Machine listing, object map, annotated assembly, CEIR, MIR, SSA and LIR listings and maps, linker map | 2 GiB | 4 GiB of reports |
+| `program.origins.json` | 256 MiB | Same 4 GiB |
+| All other JSON, including the manifest, runtime settings and source index | 16 MiB | 512 MiB of other inputs |
+| Executable, pre-link object, static archives, logs and remaining inputs | 128 MiB | Same 512 MiB |
+
+[Report handling](../../src/native_release/reports.rs) keeps the file handles open across both passes. The origins parser checks the entire JSON document and discards each value after reading it.
+
+```text
+Open input → Check size, SHA-256 and JSON → All inputs pass
+                                                 ↓
+Rewind the same handle → Copy and recheck size and SHA-256
+                                                 ↓
+                              SHA256SUMS → release.json
+```
+
+A size error identifies the file, byte count and applicable file limit or remaining bytes. The output directory is created once validation succeeds. A change during the copy or a write failure may leave partial files. Retry in a new directory.
+
+Keep the inputs fixed during packaging. Check the `success` status in `release.json` and every file digest before distributing the result. Authenticating the original build requires a separate mechanism such as a signature.
 
 ## Verification and next stage
 
