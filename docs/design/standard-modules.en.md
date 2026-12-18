@@ -72,6 +72,23 @@ For a `borrow` argument the compiler uses the original element type. Index evalu
 
 [`random::next_u31(state: u32) -> u32`](../../src/standard/random.ceru) computes `(state × 48271) % 2147483647` using `u64`. Pass the last result into the next call. The [argument example](../../examples/arguments/seed.ceru) with `-- 1337 3` yields `64538327 → 1478294467 → 18110394`. Choose a seed from 1 through 2147483646 for a varying sequence. Zero and multiples of the modulus give a stream of zeros. Use this generator for reproducible experiments and test data.
 
+## Read integers stored low byte first
+
+Check the byte order before reading an [ELF header](../../examples/files/elf_header.ceru) or [relocation](../../examples/files/elf_relocation.ceru). In little-endian order the two bytes `34 12` represent `0x1234`, or 4660.
+
+```cerune
+import "std:bytes" as b;
+
+packet: [u8; 4] = [99, 52, 18, 77];
+print(b::read_le(borrow packet[1..3], 0, 2)); // Some{value: 4660}
+print(b::read_le(borrow packet[1..3], 1, 2)); // None{}
+print(b::encode_u16_le(4660));                // [52, 18]
+```
+
+`read_le` takes an `i64` offset from the start of the borrowed range and an `i64` width, both in bytes. It returns `Some` in `Option<u64>` when the width is 1 through 8 and all requested bytes are present. A negative offset, a short range or an invalid width yields `None`. Checking the width before testing `offset ≤ length − width` avoids addition overflow even at the maximum `i64` offset.
+
+In the [write example](../../examples/files/little_endian_fields.ceru), `encode_u16_le`, `encode_u32_le` and `encode_u64_le` take a `u16`, `u32` and `u64` respectively. They return fixed arrays of 2, 4 and 8 bytes. Conversion uses zero dynamic array capacity. The caller chooses where to store the result.
+
 ## Inspect text and paths
 
 In the [record example](../../examples/path_record.ceru), NUL follows `src/星.ceru`. The first NUL is at byte offset 12, so `string::find` returns `Some(12)`. UTF-8 offsets start at zero.

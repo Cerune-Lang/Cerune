@@ -72,6 +72,23 @@ borrow samples[1 .. 5]      10   12   12   25       → sum = 59
 
 [`random::next_u31(state: u32) -> u32`](../../src/standard/random.ceru) は `(state × 48271) % 2147483647` を `u64` で計算します。次の入力は直前の戻り値です。[引数から始める例](../../examples/arguments/seed.ceru)で `-- 1337 3` を指定すると `64538327 → 1478294467 → 18110394` を得ます。変化する数列には 1〜2147483646 の初期値を選びます。0 と法の倍数からは 0 が続きます。用途は実験の再現やテストデータの作成です。
 
+## 下位バイトから並んだ整数を読む
+
+[ELF ヘッダー](../../examples/files/elf_header.ceru)や[再配置表](../../examples/files/elf_relocation.ceru)にある整数は、入力のバイト順を確かめてから読みます。たとえば `34 12` の 2 バイトを下位から読むと、`0x1234`、つまり 4660 です。
+
+```cerune
+import "std:bytes" as b;
+
+packet: [u8; 4] = [99, 52, 18, 77];
+print(b::read_le(borrow packet[1..3], 0, 2)); // Some{value: 4660}
+print(b::read_le(borrow packet[1..3], 1, 2)); // None{}
+print(b::encode_u16_le(4660));                // [52, 18]
+```
+
+`read_le` は借りた範囲の先頭を 0 とし、位置と幅を `i64` のバイト数で受け取ります。幅が 1〜8 で、指定した全バイトを読める場合に `Option<u64>` の `Some` を返します。負の位置、範囲外、幅の誤りは `None` です。幅を確かめてから「位置 ≤ 長さ − 幅」を調べるので、位置が `i64` の最大値でも足し算で桁あふれする前に判定できます。
+
+[書込み例](../../examples/files/little_endian_fields.ceru)では、`encode_u16_le`、`encode_u32_le`、`encode_u64_le` にそれぞれ `u16`、`u32`、`u64` を渡します。戻り値は 2、4、8 バイトの固定長配列です。変換に使う動的配列の容量は 0 バイトで、呼出し側が保存先と位置を選べます。
+
 ## 文字列とパスを調べる
 
 [レコードの例](../../examples/path_record.ceru)では `src/星.ceru` に NUL が続きます。`string::find` は NUL の位置を `Some(12)` として返します。位置は先頭が 0 の UTF-8 バイト数です。

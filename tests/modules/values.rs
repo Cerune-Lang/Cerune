@@ -118,6 +118,29 @@ fn integer_square_roots_and_seeded_steps_match_independent_values() {
 }
 
 #[test]
+fn byte_field_failure_keeps_the_next_read_and_original_array() {
+    check(
+        r#"
+        import "std:bytes" as b;
+        import "std:option" as opt;
+        fn read(borrow data: [u8], width: i64) -> opt::Option<u64> {
+            value: u64 = b::read_le(borrow data, 0, width)?;
+            print("decoded");
+            return opt::Option::<u64>::Some { value: value };
+        }
+        mut data: [u8] = array_copy([0u8, 255u8, 255u8, 0u8]);
+        print(read(borrow data[1..3], 3));
+        saved: = read(borrow data[1..3], 2);
+        data[1] = 1u8;
+        print(saved);
+        print(data);
+        "#,
+        "None{}\ndecoded\nSome{value: 65535}\n[0, 1, 255, 0]\n",
+        &["--array-heap-limit", "32"],
+    );
+}
+
+#[test]
 fn utf8_limits_empty_substrings_nul_and_lexical_separators() {
     check(
         r#"

@@ -1,20 +1,14 @@
 import "std:fs::bytes" as fs;
+import "std:bytes" as bytes;
 
-fn with_field(bytes: [u8], offset: i64, width: i64, value: u64) -> [u8] {
-    mut result: [u8] = bytes;
-    mut remaining: u64 = value;
-    for (mut i: i64 = 0; i < width; i = i + 1) {
-        result[offset + i] = u8(remaining & 255);
-        remaining = remaining >> 8;
-    }
-    return result;
-}
-
-input: [u8] = fs::read_bytes("input.bin", 64);
-if array_len(input) >= 17 {
-    mut fields: [u8] = with_field(input, 1, 2, 4660); // 0x1234
-    fields = with_field(fields, 4, 4, 2309737967); // 0x89abcdef
-    fields = with_field(fields, 9, 8, 18364758544493064720u64); // 0xfedcba9876543210
+mut fields: [u8] = fs::read_bytes("input.bin", 64);
+if array_len(fields) >= 17 {
+    short: = bytes::encode_u16_le(4660); // 0x1234
+    word: = bytes::encode_u32_le(2309737967); // 0x89abcdef
+    wide: = bytes::encode_u64_le(18364758544493064720u64); // 0xfedcba9876543210
+    for (i: i64, byte: u8 in borrow short) { fields[1 + i] = byte; }
+    for (i: i64, byte: u8 in borrow word) { fields[4 + i] = byte; }
+    for (i: i64, byte: u8 in borrow wide) { fields[9 + i] = byte; }
     fs::write_bytes_new("fields.bin", fields, 64);
     print("wrote fields.bin");
 } else {

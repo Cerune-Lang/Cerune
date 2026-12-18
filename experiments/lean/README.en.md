@@ -30,6 +30,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [ImageSlots.lean](ImageSlots.lean) | Which variables a saved VM program can read after a branch |
 | [ImageFields.lean](ImageFields.lean) | Count the items in a record that contains fixed arrays |
 | [SliceWindow.lean](SliceWindow.lean) | Indices, lengths and invalid requests when slicing a borrowed range |
+| [LittleEndian.lean](LittleEndian.lean) | Valid read positions and the bits preserved by a little-endian round trip |
 | [CheckedI64.lean](CheckedI64.lean) | Prove results and stop conditions for signed `i64` arithmetic |
 | [main.rs](main.rs) · [lean-toolchain](lean-toolchain) | Development tool and pinned checker |
 
@@ -91,6 +92,12 @@ Suppose a function borrows five bytes at `[2..7]` in a nine-byte array. [The gen
 In the [Lean model](SliceWindow.lean), `same_bytes` proves that selecting directly from the original array agrees with slicing a copy of the borrowed bytes, including which requests fail. If the end of the borrowed range fits in `i64`, `range_fits` proves that both computed indices fit and that the length stays the same.
 
 The proof covers index arithmetic. [Execution tests](../../tests/support/utf8_cases.rs) check UTF-8 decoding and the saved string after a change to the array. An empty range is valid UTF-8. The [Git example](../../examples/repolarium/README.en.md) treats an empty branch name as missing input.
+
+## Read back an integer written low byte first
+
+In [LittleEndian.lean](LittleEndian.lean), `positions` proves the range test and index bounds for reads of 1 to 8 bytes. For a 64-bit word, `selected_bits` shows that writing low bytes first and reading in reverse preserves the selected bits and clears the higher bits. With eight bytes, `roundtrip` recovers the original word.
+
+Changing the width check, the end position or either shift in the model breaks a proof. [Execution tests](../../tests/dynamic_arrays.rs) exercise the [Cerune implementation](../../src/standard/bytes.ceru) at 100 offset and width combinations and compare the results with Rust.
 
 ## Writing a `u8` value in a proof
 

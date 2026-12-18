@@ -42,3 +42,33 @@ pub fn ends_with(borrow bytes: [u8], borrow suffix: [u8]) -> bool {
     }
     return true;
 }
+
+// Check the width before subtracting it, and the offset before adding it.
+pub fn read_le(borrow bytes: [u8], offset: i64, width: i64) -> opt::Option<u64> {
+    if width < 1 || width > 8 || offset < 0 || offset > array_len(bytes) - width {
+        return opt::Option::<u64>::None {};
+    }
+    mut value: u64 = 0;
+    for (mut i: i64 = offset + width; i > offset; i = i - 1) {
+        value = (value << 8) | u64(bytes[i - 1]);
+    }
+    return opt::Option::<u64>::Some { value: value };
+}
+
+pub fn encode_u16_le(value: u16) -> [u8; 2] {
+    return [u8(value & 255), u8(value >> 8)];
+}
+
+pub fn encode_u32_le(value: u32) -> [u8; 4] {
+    return [u8(value & 255), u8((value >> 8) & 255), u8((value >> 16) & 255), u8(value >> 24)];
+}
+
+pub fn encode_u64_le(value: u64) -> [u8; 8] {
+    mut result: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+    mut bits: u64 = value;
+    for (mut i: i64 = 0; i < 8; i = i + 1) {
+        result[i] = u8(bits & 255);
+        bits = bits >> 8;
+    }
+    return result;
+}
