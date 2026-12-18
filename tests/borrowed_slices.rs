@@ -213,6 +213,39 @@ fn field_borrow_validates_the_field_and_keeps_the_owner_live() {
 }
 
 #[test]
+fn indexed_borrow_identifies_the_subscript_and_suggests_a_valid_form() {
+    let prefix = "type Row { values: [i64] }
+        fn index() -> i64 { print(7); return 0; }
+        fn count(borrow values: [i64]) -> i64 { return array_len(values); }
+        rows: = array_copy([Row { values: array_copy([2, 3]) }]);";
+    for use_site in [
+        "print(count(borrow rows[index()].values));",
+        "for (v: infer in borrow rows[index()].values[0 .. 1]) { print(v); }",
+    ] {
+        rejects(
+            &format!("{prefix}{use_site}"),
+            "bind the array field to a local",
+            "[index()]",
+        );
+    }
+    rejects(
+        &format!("{prefix}print(count(borrow rows[0]));"),
+        "borrow expects a range",
+        "[0]",
+    );
+
+    let valid = format!(
+        "{prefix}
+        selected: = rows[index()].values;
+        print(count(borrow selected));
+        for (v: infer in borrow selected[0 .. 1]) {{ print(v); }}"
+    );
+    let formatted = format(&valid, LetStyle::Preserve).unwrap();
+    assert_eq!(cerune_lang::run_ir(&formatted).unwrap(), "7\n2\n2\n");
+    assert_eq!(cerune_lang::run_vm(&formatted).unwrap(), "7\n2\n2\n");
+}
+
+#[test]
 fn shadowed_borrow_and_match_bindings_end_at_their_innermost_scope() {
     let src = r#"
         enum Count { Found { n: i64 }, Missing }

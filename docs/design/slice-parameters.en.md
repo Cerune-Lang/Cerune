@@ -32,6 +32,23 @@ Run the [range example](../../examples/dynamic_arrays/slice_argument.ceru) to se
 
 The borrow starts when the caller selects the source and lasts through the call. The type checker identifies a write to that array in a bound or a later argument. Several arguments may read the same array. Earlier arguments retain their side effects, and the caller can reassign the array after the function returns.
 
+### Read values from a selected row
+
+For `borrow rows[index()].values`, the diagnostic points to `[index()]`. Brackets in a borrow specify a range such as `[start .. end]`. To select one row, bind its array field to a local first.
+
+```cerune
+type Row { values: [i64] }
+fn index() -> i64 { print(7); return 0; }
+fn count(borrow values: [i64]) -> i64 { return array_len(values); }
+
+rows: = array_copy([Row { values: array_copy([2, 3]) }]);
+selected: = rows[index()].values;
+print(count(borrow selected));
+for (v: infer in borrow selected[0 .. 1]) { print(v); }
+```
+
+The single call to `index()` prints `7`. The next two lines show the element count (`2`) and the first value (`2`). Binding `selected` copies the array and needs memory for the copy. Both the function and the loop borrow that local.
+
 ### Execution checks
 
 - With only the 24 bytes used by the three input elements, `sum` must return 50. The independent two-element copy in `keep` requires another 16 bytes.
