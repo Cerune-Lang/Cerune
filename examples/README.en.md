@@ -14,6 +14,7 @@ Normal examples are the `.ceru` files in this directory.
 | [Temperature library](project_library/Cerune.toml) | Check the `degrees` library and run `weather` to convert 20 °C to 68 °F. |
 | [Test routes and run order](project/Cerune.matrix.toml) | Check counter overflow on SSA and HIR and the argument `-2` on the VM. |
 | [Line byte count and release plan](project_line_size/Cerune.release.toml) | Feed `桜\r\n` to `line-size` and count five bytes including the line ending. [Read the plan](../docs/design/project-core.en.md) |
+| [Array and string limits](project_limits/Cerune.test.toml) | Give [an array copy or a string concatenation](project_limits/src/main.ceru) one byte less than it needs. Compare the failing expression and prior output. [Run the tests](../docs/design/project-core.en.md#test-array-and-string-allocation-limits) |
 | [Replay across SSA passes](project_timing/Cerune.test.toml) | [Sum values](project_timing/src/main.ceru) with clock samples `0,77` and `0`. Compare the result and failure site. [Run the tests](../docs/design/project-core.en.md#replay-the-same-readings-before-and-after-optimization) |
 | [recursion](recursion/README.en.md) | Direct/mutual recursion, generic reuse, owned values and depth limits |
 | [call_frames](call_frames/README.en.md) | Nested calls, independent copies, early returns, and observable WAT invocation storage |

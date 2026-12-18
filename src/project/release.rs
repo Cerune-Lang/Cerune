@@ -26,8 +26,15 @@ struct Native {
     candidate_test: String,
 }
 
+const HEAP_KEYS: [&str; 2] = ["array_heap_limit", "string_heap_limit"];
+
 fn fixture_version(cases: &[Value]) -> u8 {
     if cases
+        .iter()
+        .any(|case| HEAP_KEYS.iter().any(|key| case.get(*key).is_some()))
+    {
+        6
+    } else if cases
         .iter()
         .any(|case| case.get("clock_samples_ns").is_some())
     {
@@ -121,7 +128,17 @@ fn resolve(
 }
 
 #[cfg(any(unix, windows))]
-fn check_profile(plan: &Value, manifest: &Value) -> Result<(), String> {
+fn check_build_settings(plan: &Value, manifest: &Value) -> Result<(), String> {
+    // The candidate and its extracted copy use the limits compiled into the executable.
+    for key in HEAP_KEYS {
+        if let Some(expected) = plan["candidate"].get(key)
+            && manifest.get(key) != Some(expected)
+        {
+            return Err(format!(
+                "native build {key} differs from the candidate test"
+            ));
+        }
+    }
     let built = &manifest["project"]["plan"];
     if built["profile"] != plan["profile"] {
         return Err("build profile differs from the release plan".into());

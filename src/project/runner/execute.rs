@@ -137,7 +137,13 @@ macro_rules! stop_record {
 }
 
 pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Outcome, String> {
-    let ir = source.to_ir().map_err(|e| source.render(&e))?;
+    let mut ir = source.to_ir().map_err(|e| source.render(&e))?;
+    if let Some(limit) = case.array_heap_limit {
+        ir.array_heap_limit = limit;
+    }
+    if let Some(limit) = case.string_heap_limit {
+        ir.string_heap_limit = limit;
+    }
     let args: Vec<_> = case.args.iter().map(String::as_bytes).collect();
     let args = Arguments::capture(&args, Limits::default()).map_err(|e| e.to_string())?;
     let mut input = Input::new(case.stdin.as_bytes());

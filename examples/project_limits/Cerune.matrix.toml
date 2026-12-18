@@ -1,0 +1,13 @@
+schema = 1
+
+[[jobs]]
+case = "short-array"
+route = "hir"
+
+[[jobs]]
+case = "exact"
+route = "ssa"
+
+[[jobs]]
+case = "short-string"
+route = "vm"

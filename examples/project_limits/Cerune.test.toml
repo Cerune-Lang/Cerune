@@ -1,0 +1,28 @@
+schema = 1
+
+[tests.exact]
+target = "limits"
+array_heap_limit = 16
+string_heap_limit = 3
+routes = ["hir", "mir", "ssa", "ssa-const-fold-v1", "ssa-copy-elim-v1", "ssa-sccp-v1", "ssa-licm-v1", "vm"]
+[tests.exact.expect]
+termination = "normal"
+stdout = "1\n[2, 3]\nabc\n"
+
+[tests.short-array]
+target = "limits"
+array_heap_limit = 15
+routes = ["hir", "mir", "ssa", "ssa-const-fold-v1", "ssa-copy-elim-v1", "ssa-sccp-v1", "ssa-licm-v1", "vm"]
+[tests.short-array.expect]
+termination = "runtime-stop"
+stdout = "1\n"
+stop = { family = "runtime-v1", code = "allocation-limit-exceeded", source = "src/main.ceru", line = 3, column = 21 }
+
+[tests.short-string]
+target = "limits"
+string_heap_limit = 2
+routes = ["hir", "mir", "ssa", "ssa-const-fold-v1", "ssa-copy-elim-v1", "ssa-sccp-v1", "ssa-licm-v1", "vm"]
+[tests.short-string.expect]
+termination = "runtime-stop"
+stdout = "1\n[2, 3]\n"
+stop = { family = "runtime-v1", code = "allocation-limit-exceeded", source = "src/main.ceru", line = 5, column = 11 }

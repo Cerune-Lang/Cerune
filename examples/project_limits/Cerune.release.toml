@@ -1,0 +1,6 @@
+schema = 1
+
+[native]
+application = "limits"
+required-tests = ["exact", "short-array", "short-string"]
+candidate-test = "exact"

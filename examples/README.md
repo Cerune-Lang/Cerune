@@ -14,6 +14,7 @@
 | [温度変換ライブラリ](project_library/Cerune.toml) | `degrees` を検査し、アプリ `weather` から呼び出して摂氏20度を華氏68度に換算する。 |
 | [テストする経路と順番](project/Cerune.matrix.toml) | カウンタの桁あふれを SSA と HIR で、引数 `-2` を VM で試す。 |
 | [行のバイト数と配布計画](project_line_size/Cerune.release.toml) | `line-size` に `桜\r\n` を渡し、改行を含む5バイトを数える。[計画の読み方](../docs/design/project-core.ja.md) |
+| [配列と文字列の上限](project_limits/Cerune.test.toml) | [配列のコピーと文字列の連結](project_limits/src/main.ceru)に必要な量から1バイト減らし、止まる式とそれまでの出力を比べる。[手順](../docs/design/project-core.ja.md#配列と文字列の上限を試す) |
 | [最適化と時計の再生](project_timing/Cerune.test.toml) | [合計を求めるアプリ](project_timing/src/main.ceru)を時刻列 `0,77` と `0` で試し、計算結果と停止位置を比べる。[手順](../docs/design/project-core.ja.md#最適化の前後で同じ時刻を読む) |
 | [recursion](recursion/README.md) | 直接・相互再帰、genericの再利用、所有値と深さ上限 |
 | [call_frames](call_frames/README.md) | 入れ子呼出し、コピーの独立性、早期return、WATの呼出し領域を観測 |

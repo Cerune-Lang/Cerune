@@ -14,13 +14,13 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | --- | --- | --- |
 | Inspect a result | `option`, `result`, `runtime` | Inspect the reason and location of [supported expression failures](runtime-diagnostics.en.md). Prior output and committed updates remain visible. |
 | Draw | `draw`, `draw::space`, `draw::batch`, `gui`, `gui::drag` | Replay [frames and input](gui.en.md) and compare pixels on one display. |
-| Search bytes | `bytes` | Check either end of a borrowed range or find the first match. |
+| Read and write bytes | `bytes` | Find the first match or check either end of a borrowed range. [Read and encode little-endian integers](../../examples/files/little_endian_fields.ceru). |
 | Work with numbers | `math`, `collections`, `random` | Sum a [sample window](../../examples/sample_window.ceru) and replay a sequence. |
 | Inspect names | `path` | Read a file name and extension from [a text record](../../examples/path_record.ceru). |
 | Measure time | `time` | [Time a batch](../../experiments/timing/README.en.md) or replay a sequence of readings. |
 | Check a value | `test` | [Check a midpoint](../../examples/modules/checks.ceru) and report a missed tolerance. |
 | Call C functions | `ffi` | Select a [registration](c-ffi.en.md) by name and inspect status, progress and cleanup. |
-| Read values | `string`, `num`, `num::float` | Count UTF-8 bytes and Unicode scalars, parse integers and floating-point values. |
+| Read values | `string`, `num`, `num::float` | [Validate a borrowed UTF-8 range](strings.en.md) and locate the first error. Count bytes and Unicode scalars, parse integers and floating-point values. |
 | Supply inputs | `io`, `env` | Distinguish [a line from EOF](line-input.en.md) and retrieve arguments. Direct Windows console input is unsupported. |
 | Save or launch | `fs`, `fs::bytes`, `process`, `process::run` | Read and create files in a [selected directory](file-io.en.md). Inspect a [registered child process](subprocesses.en.md) result. |
 | Update rows | `db`, `db::run` | Bind values and test commit and rollback with [SQLite](sqlite.en.md). |

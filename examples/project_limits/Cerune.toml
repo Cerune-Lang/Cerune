@@ -1,0 +1,11 @@
+schema = 1
+
+[project]
+name = "limits"
+
+[sources]
+roots = ["src"]
+
+[targets.limits]
+kind = "application"
+entry = "src/main.ceru"
