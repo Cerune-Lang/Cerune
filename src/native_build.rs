@@ -247,7 +247,7 @@ pub(super) fn run(
         }
         _ => {}
     }
-    let (mut runtimes, archives) = runtimes::Runtimes::snapshot(
+    let (mut runtimes, mut archives) = runtimes::Runtimes::snapshot(
         process,
         options.db_runtime.as_deref(),
         options.tcp_runtime.as_deref(),
@@ -266,39 +266,32 @@ pub(super) fn run(
     if generated.clock {
         let clock = cerune_lang::codegen::clock::runtime_c(false).into_bytes();
         runtimes.clock = Some(runtimes::clock_record(&clock));
-        generated.files.push((runtimes::CLOCK, clock));
+        archives.insert(0, (runtimes::CLOCK, clock));
     }
     if runtimes.linked() {
-        let runtime = generated
-            .files
-            .iter_mut()
-            .find(|(n, _)| *n == "runtime.json")
-            .unwrap();
+        let runtime = &mut generated.files.runtime;
         let mut record: serde_json::Value =
-            serde_json::from_slice(&runtime.1).map_err(|e| e.to_string())?;
+            serde_json::from_slice(runtime).map_err(|e| e.to_string())?;
         if let Some(tcp) = &mut runtimes.tcp {
             runtimes::select_tcp_config(tcp, &record);
         }
         runtimes.write(&mut record, "cerune-native-runtime", "policy");
         record["cerune_runtime"] = runtimes.description().into();
-        runtime.1 = serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?;
-        generated.files.extend(archives);
+        *runtime = serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?;
     }
     fs::create_dir(&options.output)
         .map_err(|e| format!("cannot create native build directory: {e}"))?;
     let output = fs::canonicalize(&options.output).map_err(|e| e.to_string())?;
+    let artifacts = generated
+        .files
+        .write(&output, archives)
+        .map_err(|e| format!("cannot write native build artifacts: {e}"))?;
     let write = |name: &str, bytes: &[u8]| -> Result<(), String> {
         use std::io::Write;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(output.join(name))
-            .map_err(|e| e.to_string())?;
-        file.write_all(bytes).map_err(|e| e.to_string())
+        fs::File::create_new(output.join(name))
+            .and_then(|mut file| file.write_all(bytes))
+            .map_err(|e| e.to_string())
     };
-    for (name, bytes) in &generated.files {
-        write(name, bytes)?;
-    }
     let request = link::Request::clang(
         options.linker,
         options.target,
@@ -321,10 +314,9 @@ pub(super) fn run(
             call_depth_limit,
             limits.max_bytes,
             options.sources,
-            generated
-                .files
+            artifacts
                 .iter()
-                .map(|(name, _)| json(name))
+                .map(|name| json(name))
                 .collect::<Vec<_>>()
                 .join(","),
             generated.file_connection,

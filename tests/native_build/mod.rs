@@ -96,6 +96,48 @@ fn exe(dir: &Path) -> PathBuf {
     })
 }
 
+// Compare the two streamed debug listings with the in-memory renderings
+// for a small program. Include references to an external output routine.
+#[test]
+fn native_listings_retain_the_complete_instruction_and_object_records() {
+    use cerune_lang::{codegen::x86_64 as native, mir, modules};
+    let Some(clang) = driver() else {
+        return;
+    };
+    let scratch = Scratch::new();
+    let source = scratch.0.join("input.ceru");
+    fs::write(
+        &source,
+        "fn twice(n:i64)->i64 {return n+n;} print(twice(7));",
+    )
+    .unwrap();
+    let dir = scratch.0.join("records");
+    let mut cmd = build(&source, &dir, &clang, false);
+    cmd.args(["--call-depth-limit", "16"]);
+    success(&output(&mut cmd, &scratch.0));
+
+    let hir = modules::load(&source).unwrap().to_ir().unwrap();
+    let mir = mir::lower(&hir).unwrap();
+    let lir = native::lower_mir_with_runtime_limits(
+        &mir,
+        native::Target::parse(target()).unwrap(),
+        Default::default(),
+        std::num::NonZeroU32::new(16).unwrap(),
+    )
+    .unwrap();
+    let program = native::build_program_from_lir(&lir, true).unwrap();
+    let object = program.assemble().unwrap();
+    assert_eq!(
+        text(&dir, "program.machine.txt"),
+        format!("{:#?}\n", program.program())
+    );
+    let expected = format!(
+        "cerune-object-map-v1\npositions: object-section-offsets\nentries: {:#?}\nsymbols: {:#?}\nreferences: {:#?}\n",
+        object.entries, object.symbols, object.references
+    );
+    assert_eq!(text(&dir, "program.object-map.txt"), expected);
+}
+
 #[test]
 fn builds_native_examples_and_preserves_the_exact_generation_stages() {
     let Some(clang) = driver() else {
