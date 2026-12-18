@@ -158,11 +158,10 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             _ => None,
         })
         .collect();
-    let mut type_templates = HashMap::new();
-    let mut declared_types = HashSet::new();
+    let mut declared_types = HashMap::new();
     for item in &program.items {
         if let Item::TypeDefinition(d) = item {
-            if !declared_types.insert(&d.name) {
+            if declared_types.insert(d.name.as_str(), d).is_some() {
                 return Err(Diagnostic::new(
                     format!("duplicate type `{}`", d.name),
                     d.name_span,
@@ -183,7 +182,6 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                         }
                     }
                 }
-                type_templates.insert(d.name.clone(), d);
             }
         }
         if let Item::FunctionDefinition(d) = item {
@@ -261,7 +259,7 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
         functions,
         evidence,
         source: program,
-        type_templates,
+        declared_types,
         type_keys: HashMap::new(),
         type_pending: VecDeque::new(),
         type_origins: Vec::new(),
@@ -376,7 +374,7 @@ struct Expander<'a> {
     functions: HashMap<&'a str, &'a FunctionDefinition>,
     evidence: infer::Evidence,
     source: &'a Program,
-    type_templates: HashMap<String, &'a TypeDefinition>,
+    declared_types: HashMap<&'a str, &'a TypeDefinition>,
     type_keys: HashMap<(String, Vec<String>), usize>,
     type_pending: VecDeque<Pending<TypeDefinition>>,
     type_origins: Vec<(String, GenericOrigin)>,
@@ -446,7 +444,7 @@ impl Expander<'_> {
                 let name = self.instantiate_type(&applied.name, &mut applied.arguments, ty.span)?;
                 ty.kind = TypeRefKind::Named(name);
             }
-            TypeRefKind::Named(n) if self.type_templates.contains_key(n) => {
+            TypeRefKind::Named(n) if self.generic_type(n).is_some() => {
                 return Err(Diagnostic::new(
                     format!("generic type {n} requires explicit type arguments"),
                     ty.span,
@@ -627,11 +625,7 @@ impl Expander<'_> {
                 if Type::from_name(n).is_some()
                     || self.callables.has(n)
                     || self.type_origins.iter().any(|(name, _)| name == n)
-                    || self
-                        .source
-                        .items
-                        .iter()
-                        .any(|i| matches!(i, Item::TypeDefinition(d) if &d.name == n)) =>
+                    || self.declared_types.contains_key(n.as_str()) =>
             {
                 Ok(())
             }
@@ -917,8 +911,7 @@ impl Expander<'_> {
             } => {
                 if type_name.contains("::") {
                     self.variant(type_name, type_arguments, *type_name_span)?;
-                } else if !type_arguments.is_empty() || self.type_templates.contains_key(type_name)
-                {
+                } else if !type_arguments.is_empty() || self.generic_type(type_name).is_some() {
                     *type_name =
                         self.instantiate_type(type_name, type_arguments, *type_name_span)?;
                     type_arguments.clear();

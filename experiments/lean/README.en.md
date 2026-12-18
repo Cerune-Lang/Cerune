@@ -89,7 +89,7 @@ Suppose a function borrows five bytes at `[2..7]` in a nine-byte array. [The gen
 | `[5..5]` | `[7..7]` | Empty range |
 | `[1..6]` | End past 7 | Out of bounds |
 
-In the [Lean model](SliceWindow.lean), `same_bytes` proves that selecting directly from the original array agrees with slicing a copy of the borrowed bytes, including which requests fail. If the end of the borrowed range fits in `i64`, `range_fits` proves that both computed indices fit and that the length stays the same.
+The [Lean model](SliceWindow.lean) covers any element type. In a function that receives `rows[2 .. 5]`, index `0` selects the original `rows[2]`. The theorem `same_row` proves that reading directly selects the same row as indexing a copy, including rejection of negative indices and the end index. The theorem `same_elements` proves that selecting a subrange also gives the same elements or the same failure. If the end of the borrowed range fits in `i64`, `range_fits` proves that both computed indices fit and that the length stays the same.
 
 The proof covers index arithmetic. [Execution tests](../../tests/support/utf8_cases.rs) check UTF-8 decoding and the saved string after a change to the array. An empty range is valid UTF-8. The [Git example](../../examples/repolarium/README.en.md) treats an empty branch name as missing input.
 

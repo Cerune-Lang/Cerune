@@ -39,6 +39,38 @@ impl Evidence {
 }
 
 impl Expander<'_> {
+    // Use the owner's declaration even if it occurs later in the file. Substitutions
+    // belong to that type (e.g. Cell<u8>), not the function reading its field.
+    fn field_evidence(&self, owner: &str, field: &str) -> Option<TypeRefKind> {
+        use TypeRefKind as K;
+        let (name, args) = match self.evidence.applications.get(owner) {
+            Some((name, args)) => (name.as_str(), args.as_slice()),
+            None => (owner, &[][..]),
+        };
+        let decl = self.declared_types.get(name)?;
+        let mut ty = decl
+            .fields
+            .iter()
+            .find(|f| f.name == field)?
+            .type_ref
+            .clone();
+        let mut leaf = &mut ty.kind;
+        while let K::Array { element, .. }
+        | K::ArrayConstant { element, .. }
+        | K::DynamicArray { element } = leaf
+        {
+            leaf = &mut element.kind;
+        }
+        // Only expansion can assign an identity to a function or applied type.
+        let K::Named(n) = leaf else {
+            return None;
+        };
+        if let Some(i) = decl.generic_parameters.iter().position(|p| p.name == *n) {
+            *leaf = args.get(i)?.kind.clone();
+        }
+        Some(ty.kind)
+    }
+
     pub(super) fn evidence(&self, e: &Expr) -> Option<TypeRef> {
         use ExprKind as E;
         let kind = match &e.kind {
@@ -97,6 +129,14 @@ impl Expander<'_> {
                 | TypeRefKind::DynamicArray { element } => TypeRefKind::DynamicArray { element },
                 _ => return None,
             },
+            E::FieldAccess {
+                base, field_name, ..
+            } => {
+                let TypeRefKind::Named(owner) = self.evidence(base)?.kind else {
+                    return None;
+                };
+                self.field_evidence(&owner, field_name)?
+            }
             E::Index { base, .. } => match self.evidence(base)?.kind {
                 TypeRefKind::Array { element, .. }
                 | TypeRefKind::DynamicArray { element }

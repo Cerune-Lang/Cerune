@@ -675,7 +675,7 @@ fn first<T, const N: i64>(values: [T; N]) -> T { return values[0]; }
 print(first::<string, 2>(["日本語", "予備"]));
 ```
 
-`T` is a type parameter and `const N: i64` is a positive length parameter. In `first(["日本語", "予備"])`, the elements give `T = string` and their count gives `N = 2`. When the values leave a parameter unresolved, supply every argument in declaration order using `::<...>`. Types are existing concrete types; lengths are positive integer literals, integer constant names, or enclosing length parameters. A length parameter is also an i64 body value. Convert to a type parameter with `convert<T>(value)`. `pub fn` and `alias::first::<string, COUNT>(values)` are supported.
+`T` is a type parameter and `const N: i64` is a positive length parameter. In `first(["日本語", "予備"])`, the elements give `T = string` and their count gives `N = 2`. Field access can also supply the declared type and array length. When the values leave a parameter unresolved, supply every argument in declaration order using `::<...>`. Types are existing concrete types; lengths are positive integer literals, integer constant names, or enclosing length parameters. A length parameter is also an i64 body value. Convert to a type parameter with `convert<T>(value)`. `pub fn` and `alias::first::<string, COUNT>(values)` are supported.
 
 A type parameter on a function, record or enum can specify `T: Integer` (eight integer types), `T: Float` (`f32` and `f64`), or `T: Number` (all ten). The same compile-time check applies to explicit and inferred types. See the [numeric constraints example](../../examples/generic_constraints.ceru).
 

@@ -350,7 +350,11 @@ fn check_slice_window(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
         run,
         "SliceWindow",
         include_str!("../experiments/lean/SliceWindow.lean"),
-        &[("same_bytes", axioms), ("range_fits", axioms)],
+        &[
+            ("same_row", axioms),
+            ("same_elements", axioms),
+            ("range_fits", axioms),
+        ],
         &[
             ("WrongEnd", "lo + last.toNat", "last.toNat", inequality),
             (
@@ -359,7 +363,19 @@ fn check_slice_window(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
                 "first < last ∧ last ≤ (hi",
                 inequality,
             ),
-            ("PastParent", "- lo then", "- lo + 1 then", inequality),
+            (
+                "PastParent",
+                "last ≤ (hi : Int) - lo then",
+                "last ≤ (hi : Int) - lo + 1 then",
+                inequality,
+            ),
+            ("PastRow", "i < (hi : Int)", "i ≤ (hi : Int)", inequality),
+            (
+                "LostOrigin",
+                "lo + i.toNat",
+                "i.toNat",
+                "error: unsolved goals",
+            ),
         ],
     );
 }

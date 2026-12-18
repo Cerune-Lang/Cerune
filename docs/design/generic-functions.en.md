@@ -33,12 +33,13 @@ packet: [u8; 3] ──→ count(packet) ──→ match [T; N] ──→ T = u8,
 | Call | How Cerune finds the type |
 | --- | --- |
 | `keep(7u8)`, `keep(packet[2])` | The suffix and the element type both give `u8` |
+| [`count(borrow rows[i].values)`](../../examples/dynamic_arrays/indexed_slice.ceru) | For a `Row` with `values: [i64]`, the parameter `borrow values: [T]` gives `T = i64`. The index runs once at runtime. |
 | `first(names)` | Matching `Pair<string>` against `Pair<T>` gives `T = string` |
 | `keep(first(names))` | The inner call resolves to `string` before Cerune checks the outer one |
 | `keep(7)` | The number alone needs a type. Write e.g. `keep::<u8>(7)` |
 | `same(1u8, 2i64)` | If both parameters require the same `T`, the error points at the second argument and shows both types |
 
-Cerune first collects available types and lengths from the arguments. It can use strings, booleans, numeric suffixes, conversions, typed names, arrays, instantiated types and calls returning a single resolved type name. For example, passing `[7, 8]` to `[u8; N]` determines `N = 2`. Supply all arguments in declaration order with `::<...>` when inference would require the destination type, a field lookup or an arithmetic expression.
+Cerune first collects available types and lengths from the arguments. It can use strings, booleans, numeric suffixes, conversions, typed names, arrays, instantiated types and calls returning a single resolved type name. For example, passing `[7, 8]` to `[u8; N]` determines `N = 2`. Given `type Cell<T> { values: [T] }`, Cerune reads the `values` field of `Cell<u8>` as `[u8]`. If the only clue is the destination type, an arithmetic expression, or a field declared directly with a type like `Pair<T>` or a function type, supply all arguments in declaration order with `::<...>`.
 
 Run `cerune emit-ir examples/generic_inference.ceru`. For each inferred type or length, the `inferred` line gives the file and byte range of the first contributing argument. Rust callers constructing `ast::GenericUse` set its new `inferred` field to `true` for inference and `false` for explicit arguments. The corresponding `argument_spans` refer to the value arguments or to the explicitly supplied types and lengths.
 

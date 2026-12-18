@@ -31,6 +31,46 @@ fn explicit_and_inferred_calls_share_one_body_and_keep_value_spans() {
 }
 
 #[test]
+fn declared_fields_supply_evidence_without_evaluating_the_index() {
+    let src = r#"
+        fn first<T>(borrow a:[T])->T { return a[0]; }
+        fn mark()->i64 { print(7); return 0; }
+        fn keep<T>(a:T)->T { return a; }
+        fn end<T,const N:i64>(a:[T;N])->T { return a[N-1]; }
+        fn read(r:Row)->i64 { return first(borrow r.values); }
+        fn element<T>(r:Cell<u8>, other:T)->u8 { return first(borrow r.values); }
+        type Row { values:[i64] }
+        const SIZE:i64 = 2;
+        type Cell<T> { item:T, numbers:[T;SIZE], values:[T] }
+        rows: = [Row { values:array_copy([12]) }];
+        cell: = Cell::<i64> { item:5, numbers:[6,7], values:array_copy([9]) };
+        print(first(borrow rows[mark()].values));
+        print(first::<i64>(borrow rows[0].values));
+        print(read(rows[0]));
+        print(first(borrow cell.values));
+        print(keep(cell.item));
+        print(end(cell.numbers));
+        bytes: = Cell::<u8> { item:1, numbers:[2,3], values:array_copy([8u8]) };
+        print(element(bytes, 1i64));
+    "#;
+    let ir = compile_to_ir(src).unwrap();
+    assert_eq!(run_vm(src).unwrap(), "7\n12\n12\n12\n9\n5\n7\n8\n");
+    let mut first = ir
+        .function_definitions
+        .iter()
+        .filter_map(|f| f.generic_origin.as_ref())
+        .filter(|o| o.template == "first" && o.arguments == ["i64"]);
+    let uses = &first.next().unwrap().calls;
+    assert!(first.next().is_none());
+    assert_eq!(uses.len(), 4);
+    assert_eq!(uses.iter().filter(|u| u.inferred).count(), 3);
+    assert!(uses.iter().any(|u| {
+        let s = u.argument_spans[0];
+        u.inferred && &src[s.start()..s.end()] == "borrow rows[mark()].values"
+    }));
+}
+
+#[test]
 fn shared_argument_and_fixed_length_are_checked_at_the_conflicting_value() {
     for (expr, culprit, expected) in [
         (
@@ -44,6 +84,11 @@ fn shared_argument_and_fixed_length_are_checked_at_the_conflicting_value() {
             "conflicting arguments for N: 2 and 1",
         ),
         ("same(1, 2)", "same", "cannot infer T"),
+        (
+            "same(row.left, row.right)",
+            "row.right",
+            "conflicting arguments for T: u8 and i64",
+        ),
         ("same(1.0, 2.0)", "same", "cannot infer T"),
         ("make()", "make", "cannot infer T"),
         ("size([1u8])", "size", "requires 2 arguments"),
@@ -52,6 +97,8 @@ fn shared_argument_and_fixed_length_are_checked_at_the_conflicting_value() {
             "fn same<T>(a:T,b:T)->T{{return a;}}
         fn make<T>()->T{{return 1;}}
         fn size<T,const N:i64>(a:[T;N],b:[T;N])->i64{{return N;}}
+        type Row {{ left:u8, right:i64 }}
+        row: = Row {{ left:1, right:2 }};
         print({expr});"
         );
         for error in [compile(&src).unwrap_err(), compile_to_ir(&src).unwrap_err()] {
