@@ -514,6 +514,7 @@ fn integer_ssa_passes_are_recorded_and_run_after_packaging() {
     for (pass, evidence) in [
         (cerune_lang::mir::ssa::copy::PASS, "program.copies.json"),
         (cerune_lang::mir::ssa::sccp::PASS, "program.sccp.json"),
+        (cerune_lang::mir::ssa::licm::PASS, "program.licm.json"),
     ] {
         let Some(clang) = driver() else { return };
         let scratch = Scratch::new();

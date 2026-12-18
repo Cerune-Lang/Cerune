@@ -14,6 +14,13 @@ pub(super) const TOTAL: u64 = 4 * 1024 * 1024 * 1024;
 const LISTING: u64 = 2 * 1024 * 1024 * 1024;
 const ORIGINS: u64 = 256 * 1024 * 1024;
 
+fn is_optimized_listing(name: &str) -> bool {
+    cerune_lang::mir::ssa::Pass::ALL.into_iter().any(|pass| {
+        let [listing, map, _] = crate::ssa_cli::files(pass);
+        name == listing || name == map
+    })
+}
+
 pub(super) fn limit(name: &str) -> Option<u64> {
     match name {
         "program.origins.json" => Some(ORIGINS),
@@ -24,7 +31,7 @@ pub(super) fn limit(name: &str) -> Option<u64> {
         | "program.machine.txt"
         | "program.object-map.txt"
         | "program.link.map" => Some(LISTING),
-        _ if SSA.contains(&name) => Some(LISTING),
+        _ if SSA.contains(&name) || is_optimized_listing(name) => Some(LISTING),
         _ => None,
     }
 }
@@ -176,6 +183,18 @@ mod tests {
         assert_eq!(limit("runtime.json"), None);
         assert_eq!(limit("program.ssa-map.txt"), Some(LISTING));
         assert_eq!(limit("program.origins.json"), Some(ORIGINS));
+    }
+
+    #[test]
+    fn each_optimization_streams_its_ssa_and_map_but_keeps_the_json_limit() {
+        for pass in cerune_lang::mir::ssa::Pass::ALL {
+            let [listing, map, evidence] = crate::ssa_cli::files(pass);
+            assert_eq!(limit(listing), Some(LISTING), "{listing}");
+            assert_eq!(limit(map), Some(LISTING), "{map}");
+            assert_eq!(limit(evidence), None, "{evidence}");
+        }
+        assert_eq!(limit("program.unknown.ssa.txt"), None);
+        assert_eq!(limit("program.unknown.ssa-map.txt"), None);
     }
 
     #[test]
