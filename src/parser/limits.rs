@@ -10,7 +10,7 @@ pub const MAX_EXPRESSION_DEPTH: usize = 32;
 
 pub(super) fn delimiters(tokens: &[Token]) -> Result<(), Diagnostic> {
     let mut stack = Vec::new();
-    // Both ? and binding-else place the rest of the block inside a match arm.
+    // Only binding-else nests the remaining statements in a success arm.
     // Count those two implicit braces with the explicit delimiters.
     let mut implied = 0;
     for (i, token) in tokens.iter().enumerate() {
@@ -28,21 +28,16 @@ pub(super) fn delimiters(tokens: &[Token]) -> Result<(), Diagnostic> {
                 ));
             }
             stack.push((closing, implied));
-        } else if token.kind == TokenKind::Question
-            // A closing pattern followed by a single equals sign introduces
-            // binding-else with or without a prefix. Equality uses its own token.
-            || (token.kind == TokenKind::Equal && i > 0 && tokens[i-1].kind == TokenKind::RightBrace)
+        } else if token.kind == TokenKind::Equal
+            && i > 0
+            && tokens[i - 1].kind == TokenKind::RightBrace
         {
+            // A pattern followed by = introduces binding-else. Equality has its own token.
             implied += 2;
             if stack.len() + implied > MAX_SYNTAX_NESTING {
                 return Err(Diagnostic::new(
                     format!(
-                        "syntax nesting exceeds {MAX_SYNTAX_NESTING} delimiters after expanding {}",
-                        if token.kind == TokenKind::Question {
-                            "?"
-                        } else {
-                            "binding-else"
-                        }
+                        "syntax nesting exceeds {MAX_SYNTAX_NESTING} delimiters after expanding binding-else"
                     ),
                     token.span,
                 ));

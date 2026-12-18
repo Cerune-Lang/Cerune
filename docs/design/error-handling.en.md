@@ -31,7 +31,7 @@ fn port(text: string) -> result::Result<u16, PortError> {
 }
 ```
 
-The compiler expands the declaration into a `match` that evaluates `decimal(text)` once. The success arm continues through the end of the surrounding block.
+The compiler evaluates `decimal(text)` once. On `Err`, `port` returns immediately. On `Ok`, execution continues with the next statement in the same block.
 
 ```text
 decimal(text) ─┬─ Err  → return Err from port with the same PortError
@@ -45,7 +45,9 @@ decimal(text) ─┬─ Err  → return Err from port with the same PortError
 
 Write the success type explicitly in a declaration such as `n: i64 = decimal(text)?;`. Both `let` and `mut` work here. Assignments, arguments and `for` initializers take ordinary expressions. Use explicit `match` arms to change the error type or handle a failure within the same function.
 
-The declarations in `std:option` and `std:result` determine type identity, including when imported under different aliases. The success arm copies the pattern binding into the declared variable. Array updates, allocation limits and cleanup at block exit follow the same rules as writing this branch and declaration by hand. For the remaining statements in the block, each `?` counts two levels toward the [nesting limit](frontend-limits.en.md) for the generated `match` and its success arm.
+The declarations in `std:option` and `std:result` determine type identity, including when imported under different aliases. On success, the compiler copies the pattern value into the declared variable. Array updates, allocation limits and cleanup order at block exit follow the same rules as writing the equivalent `match` and declaration by hand.
+
+In the [eight consecutive reads](../../tests/support/generic_cases.rs), a three-byte input returns `None` on the fourth read and skips the final four reads. Each `?` checks for failure in place, so the [nesting depth](frontend-limits.en.md) stays the same throughout the eight declarations.
 
 ## Sum numeric rows with binding-else
 

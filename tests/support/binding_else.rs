@@ -153,7 +153,7 @@ fn an_evaluation_stop_does_not_enter_the_fallback() {
 }
 
 #[test]
-fn mixed_forms_share_the_same_scope_and_nesting_limit() {
+fn mixed_forms_share_names_and_only_binding_else_nests_the_tail() {
     let src = r#"import "std:option" as o;
         fn f(x:o::Option<i64>)->o::Option<i64>{
             i:i64=x?;
@@ -168,9 +168,19 @@ fn mixed_forms_share_the_same_scope_and_nesting_limit() {
         let err = compile_to_ir(&bad).unwrap_err();
         assert_eq!(err.message(), format!("duplicate binding `{name}`"));
     }
-    let bad = src.replace(
-        "i:i64=x?;",
-        &(0..6).map(|k| format!("v{k}:i64=x?;")).collect::<String>(),
+    let steps = |prefix: &str| {
+        (0..8)
+            .map(|k| format!("{prefix}{k}:i64=x?;"))
+            .collect::<String>()
+    };
+    let chain = src
+        .replace("i:i64=x?;", &steps("a"))
+        .replace("j:i64=x?;", &steps("b"))
+        .replace("i+n+j", "a0+a7+n+b0+b7");
+    assert_eq!(run_vm(&chain).unwrap(), "Some{value: 10}\n");
+    let bad = chain.replace(
+        "a0+a7+n+b0+b7",
+        &format!("{}n{}", "(".repeat(13), ")".repeat(13)),
     );
     let err = compile_to_ir(&bad).unwrap_err();
     assert!(err.message().contains("syntax nesting"));
