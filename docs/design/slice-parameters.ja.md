@@ -32,6 +32,23 @@ print(saved);                             // [20, 30]
 
 借用は呼出し元が `borrow` の対象を選んだ時点から、関数が戻るまで続きます。両端の式や後続引数がその配列に追加しようとすると、型検査で該当箇所を示します。同じ配列を複数の引数から読むことはできます。呼出し前に評価済みの引数の副作用と、関数から戻った後の再代入は従来どおりです。
 
+### 配列から選んだ行の値を読む
+
+`borrow rows[index()].values` と書くと、診断は `[index()]` を指します。`borrow` に続く角括弧には `[開始 .. 終了]` と範囲を書きます。1行だけを選ぶときは、先にその行の配列を変数に取り出します。
+
+```cerune
+type Row { values: [i64] }
+fn index() -> i64 { print(7); return 0; }
+fn count(borrow values: [i64]) -> i64 { return array_len(values); }
+
+rows: = array_copy([Row { values: array_copy([2, 3]) }]);
+selected: = rows[index()].values;
+print(count(borrow selected));
+for (v: infer in borrow selected[0 .. 1]) { print(v); }
+```
+
+最初の出力は `index()` が1回だけ表示する `7` です。次に要素数の `2`、先頭の値の `2` が続きます。`selected` への束縛で配列をコピーするため、その分のメモリが必要です。関数とループはどちらも `selected` を借りて読みます。
+
 ### 実行経路の照合項目
 
 - 配列3要素に使う24バイトだけで `sum` が50を返すことを確認する。`keep` は2要素の独立コピーを作るので、さらに16バイトが必要になる。

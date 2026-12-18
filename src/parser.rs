@@ -1926,8 +1926,19 @@ impl Parser {
         }
         let mut end = source.span.end();
         let bounds = if matches!(self.peek().kind, TokenKind::LeftBracket) {
-            self.advance();
+            let open = self.advance().span;
             let first = self.parse_expression()?;
+            if matches!(self.peek().kind, TokenKind::RightBracket) {
+                let message = if matches!(self.peek_next().kind, TokenKind::Dot) {
+                    "after indexing, bind the array field to a local, then borrow that local"
+                } else {
+                    "borrow expects a range `[start .. end]`. For an array at a single index, bind it to a local first"
+                };
+                return Err(Diagnostic::new(
+                    message,
+                    self.span(open.start(), self.peek().span.end()),
+                ));
+            }
             self.expect_simple(TokenKind::DotDot)?;
             let last = self.parse_expression()?;
             end = self.expect_simple(TokenKind::RightBracket)?.end();
