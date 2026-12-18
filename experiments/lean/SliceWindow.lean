@@ -2,11 +2,11 @@ import Std
 
 namespace SliceWindow
 
--- A caller lends bytes[lo .. hi]. Its callee requests [first .. last].
+-- A caller lends xs[lo .. hi]. Its callee requests [first .. last].
 -- Both indices are signed, as in Cerune. Check them before converting to Nat.
-def relative (bytes : List UInt8) (first last : Int) : Option (List UInt8) :=
-  if 0 ≤ first ∧ first ≤ last ∧ last ≤ bytes.length then
-    some (bytes.extract first.toNat last.toNat)
+def relative {α : Type} (xs : List α) (first last : Int) : Option (List α) :=
+  if 0 ≤ first ∧ first ≤ last ∧ last ≤ xs.length then
+    some (xs.extract first.toNat last.toNat)
   else none
 
 -- Model the range check and absolute indices in src/ir/builder/slices.rs.
@@ -15,12 +15,28 @@ def absolute (lo hi : Nat) (first last : Int) : Option (Nat × Nat) :=
     some (lo + first.toNat, lo + last.toNat)
   else none
 
--- The decoder receives the same sequence as a copy of the requested field.
--- A parent may have more bytes beyond hi, so checking only bytes.length would be wrong.
-theorem same_bytes (bytes : List UInt8) (lo hi : Nat) (first last : Int)
-    (ordered : lo ≤ hi) (fits : hi ≤ bytes.length) :
-    (absolute lo hi first last).map (fun p => bytes.extract p.1 p.2) =
-      relative (bytes.extract lo hi) first last := by
+-- Compare the selected row with indexing a copy of the borrowed rows.
+-- The signed check precedes conversion: (-1 : Int).toNat would select row 0.
+def indexed {α : Type} (xs : List α) (lo hi : Nat) (i : Int) : Option α :=
+  if 0 ≤ i ∧ i < (hi : Int) - lo then xs[lo + i.toNat]? else none
+
+theorem same_row {α : Type} (xs : List α) (lo hi : Nat) (i : Int) :
+    indexed xs lo hi i =
+      if i < 0 then none else (xs.extract lo hi)[i.toNat]? := by
+  unfold indexed
+  rw [List.extract_eq_take_drop, List.getElem?_take, List.getElem?_drop]
+  split
+  · rw [ite_eq_right (by omega), ite_eq_left (by omega)]
+  · split
+    · rfl
+    · rw [ite_eq_right (by omega)]
+
+-- The selected row may itself hold a borrowed array. Compare the requested
+-- subrange with a copy, including when the parent has more elements past hi.
+theorem same_elements {α : Type} (xs : List α) (lo hi : Nat) (first last : Int)
+    (ordered : lo ≤ hi) (fits : hi ≤ xs.length) :
+    (absolute lo hi first last).map (fun p => xs.extract p.1 p.2) =
+      relative (xs.extract lo hi) first last := by
   unfold absolute relative
   simp only [List.extract_eq_take_drop, List.length_take, List.length_drop]
   split
@@ -44,5 +60,6 @@ theorem range_fits (lo hi : Nat) (first last : Int) (a b : Nat)
 
 end SliceWindow
 
-#print axioms SliceWindow.same_bytes
+#print axioms SliceWindow.same_row
+#print axioms SliceWindow.same_elements
 #print axioms SliceWindow.range_fits

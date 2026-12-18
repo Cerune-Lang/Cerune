@@ -5,7 +5,7 @@ fn index() -> i64 {
     return 0;
 }
 
-fn count(borrow values: [i64]) -> i64 {
+fn count<T>(borrow values: [T]) -> i64 {
     return array_len(values);
 }
 

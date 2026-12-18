@@ -1,6 +1,13 @@
 use super::*;
 
-impl Expander<'_> {
+impl<'a> Expander<'a> {
+    pub(super) fn generic_type(&self, name: &str) -> Option<&'a TypeDefinition> {
+        self.declared_types
+            .get(name)
+            .copied()
+            .filter(|d| !d.generic_parameters.is_empty())
+    }
+
     pub(super) fn variant(
         &mut self,
         path: &mut String,
@@ -10,7 +17,7 @@ impl Expander<'_> {
         let Some((template, variant)) = path.rsplit_once("::") else {
             return Ok(());
         };
-        if arguments.is_empty() && !self.type_templates.contains_key(template) {
+        if arguments.is_empty() && self.generic_type(template).is_none() {
             return Ok(());
         }
         let concrete = self.instantiate_type(template, arguments, span)?;
@@ -25,9 +32,8 @@ impl Expander<'_> {
         arguments: &mut [TypeRef],
         span: Span,
     ) -> Result<String, Diagnostic> {
-        let definition = *self
-            .type_templates
-            .get(name)
+        let definition = self
+            .generic_type(name)
             .ok_or_else(|| Diagnostic::new(format!("{name} is not a generic type"), span))?;
         if arguments.len() != definition.generic_parameters.len() {
             return Err(Diagnostic::new(

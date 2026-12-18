@@ -1899,7 +1899,7 @@ fn indexed_borrow_nests_calls_and_uses_relative_indices() {
         fn mark(i:i64)->i64 { print(i); return i; }
         fn first<T>(borrow x:[T])->T { return x[0]; }
         fn offset(borrow rows:[Row])->i64 {
-            return first::<i64>(borrow rows[mark(0)].values[mark(1)..mark(2)]);
+            return first(borrow rows[mark(0)].values[mark(1)..mark(2)]);
         }
         fn size(borrow x:[i64])->i64 { return array_len(x); }
         rows: = [Row{values:array_copy([0])}, Row{values:array_copy([3,4])}];
