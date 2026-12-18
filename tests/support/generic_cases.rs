@@ -65,6 +65,32 @@ invoke(fn display, out);"#,
         "types\n-128\n255\n-32768\n65535\n-2147483648\n4294967295\n-9223372036854775808\n18446744073709551615\n1.5\n2.5\ntrue\n42\n",
     ),
     (
+        r#"import "std:bytes" as bytes;
+import "std:option" as opt;
+
+fn read(borrow data: [u8], at: i64) -> opt::Option<u64> {
+    print(at);
+    return bytes::read_le(borrow data, at, 1);
+}
+
+fn sum(borrow data: [u8]) -> opt::Option<u64> {
+    b0: u64 = read(borrow data, 0)?;
+    b1: u64 = read(borrow data, 1)?;
+    b2: u64 = read(borrow data, 2)?;
+    b3: u64 = read(borrow data, 3)?;
+    b4: u64 = read(borrow data, 4)?;
+    b5: u64 = read(borrow data, 5)?;
+    b6: u64 = read(borrow data, 6)?;
+    b7: u64 = read(borrow data, 7)?;
+    return opt::Option::<u64>::Some { value: b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7 };
+}
+
+packet: [u8] = array_copy([1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8]);
+print(sum(borrow packet));
+print(sum(borrow packet[0..3]));"#,
+        "0\n1\n2\n3\n4\n5\n6\n7\nSome{value: 36}\n0\n1\n2\n3\nNone{}\n",
+    ),
+    (
         include_str!("../../examples/modules/port.ceru"),
         "8080\ninvalid decimal\noutside 1..65535\noutside 1..65535\n443\n",
     ),

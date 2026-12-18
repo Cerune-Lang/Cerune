@@ -108,8 +108,11 @@ pub(super) fn resolve(
                     ("std:result", "Result") => Some(propagate::Family::Result),
                     _ => None,
                 };
-                if let Some(family) = family {
-                    families.insert(symbol.name.clone(), family);
+                if let Some(family) = family
+                    && let Item::TypeDefinition(definition) = item
+                    && let Some(variants) = definition.variants.as_deref()
+                {
+                    families.insert(symbol.name.clone(), (family, variants));
                 }
             }
             if table.insert(name.clone(), symbol).is_some() {

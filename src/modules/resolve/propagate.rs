@@ -1,23 +1,33 @@
-//! A binding ending in ? continues in the success arm of an ordinary match.
-//! Names have already been resolved here. Only the compiler-supplied sums
-//! can supply the return type, even through an import alias.
+//! Resolve each typed ? into a single evaluation and a failure branch.
+//! The following statements stay in their original scope.
 use super::*;
+use crate::sums::{match_binding, payload_access, tag_equals};
 
 #[derive(Clone, Copy)]
 pub(super) enum Family {
-    Result,
     Option,
+    Result,
+}
+
+impl Family {
+    fn variants(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Option => ("Some", "None"),
+            Self::Result => ("Ok", "Err"),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Target<'a> {
     family: Family,
     output: &'a AppliedType,
+    failure_tag: usize,
 }
 
 pub(super) fn target<'a>(
     ty: &'a ReturnTypeRef,
-    families: &HashMap<String, Family>,
+    families: &HashMap<String, (Family, &[VariantDefinition])>,
 ) -> Option<Target<'a>> {
     let ReturnTypeRef::Value(TypeRef {
         kind: TypeRefKind::Applied(output),
@@ -26,23 +36,29 @@ pub(super) fn target<'a>(
     else {
         return None;
     };
-    let family = *families.get(&output.name)?;
+    let &(family, variants) = families.get(&output.name)?;
     let arity = match family {
         Family::Result => 2,
         Family::Option => 1,
     };
-    (output.arguments.len() == arity).then_some(Target { family, output })
+    let (_, failure) = family.variants();
+    let failure_tag = variants.iter().position(|v| v.name == failure)?;
+    (output.arguments.len() == arity).then_some(Target {
+        family,
+        output,
+        failure_tag,
+    })
 }
 
 pub(super) fn expand(body: &mut Vec<Stmt>, target: Target<'_>) {
-    // Move the suffix once for each success branch. A failed branch returns
-    // immediately and never evaluates a later initializer or repeats an effect.
-    while let Some(i) = body
+    if !body
         .iter()
-        .rposition(|s| matches!(s.kind, StmtKind::Propagate { .. }))
+        .any(|s| matches!(s.kind, StmtKind::Propagate { .. }))
     {
-        let mut tail = body.split_off(i + 1);
-        let stmt = body.pop().unwrap();
+        return;
+    }
+    let (success, failure) = target.family.variants();
+    for stmt in std::mem::take(body) {
         let StmtKind::Propagate {
             mutable,
             name,
@@ -51,91 +67,82 @@ pub(super) fn expand(body: &mut Vec<Stmt>, target: Target<'_>) {
             operator,
         } = stmt.kind
         else {
-            unreachable!()
+            body.push(stmt);
+            continue;
         };
-        let mut input = target.output.arguments.clone();
-        input[0] = ty.clone();
-        let name_of = |variant: &str| format!("{}::{variant}", target.output.name);
-        let pattern = |field: &str, binding: &str| PatternField {
-            name: field.into(),
-            name_span: operator,
-            binding: binding.into(),
-            binding_span: operator,
+        let capture = format!("$match_{name}");
+        let mut input = target.output.clone();
+        input.arguments[0] = ty.clone();
+        let input_ty = TypeRef {
+            kind: TypeRefKind::Applied(Box::new(input)),
+            span: operator,
         };
-        let (yes, no, fields, error) = match target.family {
-            Family::Option => ("Some", "None", vec![], vec![]),
-            Family::Result => {
-                let hidden = format!("$error_{name}");
-                let field = FieldValue {
-                    name: "error".into(),
-                    name_span: operator,
-                    value: Expr {
-                        kind: ExprKind::Variable(hidden.clone()),
-                        span: operator,
-                    },
+        body.push(match_binding(capture.clone(), input_ty, value));
+
+        let mut failed = Vec::new();
+        let mut fields = Vec::new();
+        if let Family::Result = target.family {
+            let error = format!("$error_{name}");
+            failed.push(match_binding(
+                error.clone(),
+                target.output.arguments[1].clone(),
+                payload_access(&capture, failure, "error", operator),
+            ));
+            fields.push(FieldValue {
+                name: "error".into(),
+                name_span: operator,
+                value: Expr {
+                    kind: ExprKind::Variable(error),
                     span: operator,
-                    generated: false,
-                };
-                ("Ok", "Err", vec![pattern("error", &hidden)], vec![field])
-            }
-        };
+                },
+                span: operator,
+                generated: false,
+            });
+        }
         let returned = Expr {
             kind: ExprKind::Construct {
-                type_name: name_of(no),
+                type_name: format!("{}::{failure}", target.output.name),
                 type_name_span: operator,
                 type_arguments: target.output.arguments.clone(),
                 base: None,
-                fields: error,
+                fields,
             },
             span: operator,
         };
-        let fail = MatchArm {
-            variant: name_of(no),
-            variant_span: operator,
-            type_arguments: input.clone(),
-            fields,
-            body: vec![Stmt {
-                kind: StmtKind::Return {
-                    value: Some(returned),
-                },
-                span: operator,
-            }],
-            guard: None,
-            result: None,
-            span: operator,
-        };
-        let hidden = format!("$success_{name}");
-        tail.insert(
-            0,
-            Stmt {
-                kind: StmtKind::Binding {
-                    mutable,
-                    name,
-                    type_spec: TypeSpec::Explicit(ty),
-                    value: Expr {
-                        kind: ExprKind::Variable(hidden.clone()),
-                        span: operator,
-                    },
-                },
-                span: stmt.span,
+        failed.push(Stmt {
+            kind: StmtKind::Return {
+                value: Some(returned),
             },
-        );
-        let success = MatchArm {
-            variant: name_of(yes),
-            variant_span: operator,
-            type_arguments: input,
-            fields: vec![pattern("value", &hidden)],
-            body: tail,
-            guard: None,
-            result: None,
             span: operator,
-        };
+        });
         body.push(Stmt {
-            kind: StmtKind::Match {
-                value,
-                arms: vec![fail, success],
+            kind: StmtKind::If {
+                condition: tag_equals(&capture, target.failure_tag, operator),
+                then_body: failed,
+                else_body: vec![],
             },
             span: operator,
+        });
+
+        // Keep both the immutable pattern value and the user's (possibly
+        // mutable) copy alive to block exit, as in the explicit match.
+        let hidden = format!("$success_{name}");
+        body.push(match_binding(
+            hidden.clone(),
+            ty.clone(),
+            payload_access(&capture, success, "value", operator),
+        ));
+        body.push(Stmt {
+            kind: StmtKind::Binding {
+                mutable,
+                name,
+                type_spec: TypeSpec::Explicit(ty),
+                value: Expr {
+                    kind: ExprKind::Variable(hidden),
+                    span: operator,
+                },
+            },
+            span: stmt.span,
         });
     }
 }

@@ -128,28 +128,133 @@ fn checks_the_actual_standard_type_caller_and_explicit_success_type() {
 }
 
 #[test]
-fn questions_count_their_success_blocks_only_until_the_enclosing_brace() {
-    let make = |count: usize| {
-        let steps = (0..count)
-            .map(|i| format!("x{i}:i64=a?;"))
-            .collect::<String>();
-        format!(
-            r#"import "std:option" as o;
-            fn f(a:o::Option<i64>)->o::Option<i64>{{
-                if true {{{steps}}}
-                if true {{{steps}}}
-                return a;
-            }}
-            print(f(o::Option::<i64>::None{{}}));"#
+fn question_bindings_keep_array_copies_until_return_and_release_them_between_calls() {
+    let src = r#"import "std:result" as r;
+fn fetch(i:i64) -> r::Result<[u8],i64> {
+    print(i);
+    return r::Result::<[u8],i64>::Ok{value:array_copy([u8(i),9u8])};
+}
+fn sum() -> r::Result<i64,i64> {
+    mut a:[u8]=fetch(1)?;
+    b:[u8]=fetch(2)?;
+    a[1]=55;
+    return r::Result::<i64,i64>::Ok{value:i64(a[1])+i64(b[1])};
+}
+print(sum());
+print(sum());"#;
+    let mut ir = compile_to_ir(src).unwrap();
+    // Two reads × (subject + pattern + variable) × two eight-byte slots.
+    ir.array_heap_limit = 96;
+    let expected = "1\n2\nOk{value: 64}\n1\n2\nOk{value: 64}\n";
+    assert_eq!(ir_executor::run(&ir).unwrap(), expected);
+    assert_eq!(
+        run_bytecode(&bytecode::lower(&ir).unwrap()).unwrap(),
+        expected
+    );
+    ir.array_heap_limit = 95;
+    let err = ir_executor::run(&ir).unwrap_err();
+    let reason = err.runtime_failure().unwrap();
+    assert_eq!(reason.code.name(), "allocation-limit-exceeded");
+    assert_eq!(err.origin().unwrap().span.start(), src.rfind('?').unwrap());
+    assert_eq!(err.output(), "1\n2\n");
+    let m = mir::lower(&ir).unwrap();
+    let s = mir::ssa::construct(&m).unwrap();
+    let me = mir_executor::run(&m).unwrap_err();
+    assert_eq!(me.runtime_failure(), Some(reason));
+    assert_eq!(me.output(), err.output());
+    let se = ssa_executor::run(&s).unwrap_err();
+    assert_eq!(se.runtime_failure(), Some(reason));
+    assert_eq!(se.output(), err.output());
+    let vm = run_bytecode(&bytecode::lower(&ir).unwrap()).unwrap_err();
+    assert_eq!(vm.runtime_failure(), Some(reason));
+    assert_eq!(vm.vm_error().output(), err.output());
+}
+
+#[test]
+fn sequential_questions_keep_their_own_branch_and_stop_at_the_first_error() {
+    use cerune_lang::runtime::trace::Event;
+    let steps = (0..32)
+        .map(|i| format!("v{i}:i64=get({i},stop)?;\n"))
+        .collect::<String>();
+    let src = format!(
+        r#"import "std:result" as r;
+        fn get(n:i64,stop:i64)->r::Result<i64,i64>{{
+            if n==stop {{return r::Result::<i64,i64>::Err{{error:n}};}}
+            return r::Result::<i64,i64>::Ok{{value:n}};
+        }}
+        fn all(stop:i64)->r::Result<i64,i64>{{
+            {steps}
+            return r::Result::<i64,i64>::Ok{{value:v0+v31}};
+        }}
+        print(all(8));
+        print(all(32));"#
+    );
+    let expected = "Err{error: 8}\nOk{value: 31}\n";
+    let ir = compile_to_ir(&src).unwrap();
+    let offsets = src.match_indices('?').map(|(i, _)| i).collect::<Vec<_>>();
+    let (result, trace) = ir_executor::run_with_trace(&ir, 4096);
+    assert_eq!(result.unwrap(), expected);
+    let branches = trace
+        .events()
+        .iter()
+        .filter_map(|event| {
+            if let Event::Branch { site, taken } = event
+                && offsets.contains(&site.span.start())
+            {
+                assert!(site.node.is_some());
+                assert_eq!(site.span.end(), site.span.start() + 1);
+                Some((site.span.start(), *taken))
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>();
+    let expected_branches = offsets[..=8]
+        .iter()
+        .map(|&i| (i, i == offsets[8]))
+        .chain(offsets.iter().map(|&i| (i, false)))
+        .collect::<Vec<_>>();
+    assert_eq!(branches, expected_branches);
+    assert_eq!(ir_executor::run(&ir).unwrap(), expected);
+    let m = mir::lower(&ir).unwrap();
+    assert_eq!(mir_executor::run(&m).unwrap(), expected);
+    let s = mir::ssa::construct(&m).unwrap();
+    assert_eq!(ssa_executor::run(&s).unwrap(), expected);
+    for pass in mir::ssa::Pass::ALL {
+        assert_eq!(
+            ssa_executor::run(pass.apply(&s).unwrap().program()).unwrap(),
+            expected
+        );
+    }
+    assert_eq!(
+        run_bytecode(&bytecode::lower(&ir).unwrap()).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn explicit_delimiters_after_a_question_still_obey_the_nesting_limit() {
+    let src = r#"import "std:option" as o;
+        fn f(a:o::Option<i64>)->o::Option<i64>{
+            n:i64=a?;
+            print(n);
+            return a;
+        }
+        print(f(o::Option::<i64>::Some{value:3}));"#;
+    let depth = cerune_lang::parser::MAX_SYNTAX_NESTING;
+    let nested = |n| {
+        src.replace(
+            "print(n)",
+            &format!("print{}n{}", "(".repeat(n), ")".repeat(n)),
         )
     };
-    assert_eq!(run_vm(&make(7)).unwrap(), "None{}\n");
-    let src = make(8);
-    let err = compile_to_ir(&src).unwrap_err();
+    assert_eq!(run_vm(&nested(depth - 1)).unwrap(), "3\nSome{value: 3}\n");
+    let too_deep = nested(depth);
+    let err = compile_to_ir(&too_deep).unwrap_err();
     assert!(err.message().contains("syntax nesting"));
     assert_eq!(
         err.primary_span().unwrap().start(),
-        src.match_indices('?').nth(7).unwrap().0
+        too_deep.find("print(").unwrap() + 5 + depth - 1
     );
 }
 

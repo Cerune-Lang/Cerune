@@ -118,6 +118,34 @@ fn access(name: &str, field: &str, span: Span) -> Expr {
         span,
     }
 }
+// Ordinary match arms and early returns from ? use the same tag,
+// field names, and typed copies of the subject and payload.
+pub(crate) fn match_binding(name: String, ty: TypeRef, value: Expr) -> Stmt {
+    Stmt {
+        span: value.span,
+        kind: StmtKind::Binding {
+            mutable: false,
+            name,
+            type_spec: TypeSpec::Explicit(ty),
+            value,
+        },
+    }
+}
+
+pub(crate) fn payload_access(capture: &str, variant: &str, field: &str, span: Span) -> Expr {
+    access(capture, &payload(variant, field), span)
+}
+
+pub(crate) fn tag_equals(capture: &str, index: usize, span: Span) -> Expr {
+    Expr {
+        kind: ExprKind::Binary {
+            op: BinaryOp::Equal,
+            left: Box::new(access(capture, "$tag", span)),
+            right: Box::new(integer(index, span)),
+        },
+        span,
+    }
+}
 fn field_value(name: String, value: Expr, span: Span) -> FieldValue {
     FieldValue {
         generated: true,
@@ -218,19 +246,11 @@ impl Lowerer {
                             field.binding_span,
                         ));
                     }
-                    body.push(Stmt {
-                        kind: StmtKind::Binding {
-                            mutable: false,
-                            name: field.binding.clone(),
-                            type_spec: TypeSpec::Explicit(declared.type_ref.clone()),
-                            value: access(
-                                &capture,
-                                &payload(&variant.name, &field.name),
-                                field.binding_span,
-                            ),
-                        },
-                        span: field.binding_span,
-                    });
+                    body.push(match_binding(
+                        field.binding.clone(),
+                        declared.type_ref.clone(),
+                        payload_access(&capture, &variant.name, &field.name, field.binding_span),
+                    ));
                 }
             }
             if let Some(field) = variant.fields.iter().find(|f| !fields.contains(&f.name)) {
@@ -285,14 +305,7 @@ impl Lowerer {
             span: last_span,
         }];
         for (index, body, guard, span) in branches.into_iter().rev() {
-            let condition = Expr {
-                kind: ExprKind::Binary {
-                    op: BinaryOp::Equal,
-                    left: Box::new(access(&capture, "$tag", span)),
-                    right: Box::new(integer(index, span)),
-                },
-                span,
-            };
+            let condition = tag_equals(&capture, index, span);
             let condition = if let Some(guard) = guard {
                 Expr {
                     kind: ExprKind::Logical {
@@ -314,15 +327,11 @@ impl Lowerer {
                 span,
             }];
         }
-        let mut body = vec![Stmt {
-            kind: StmtKind::Binding {
-                mutable: false,
-                name: capture,
-                type_spec: TypeSpec::Explicit(named(&definition.name, value.span)),
-                value: value.clone(),
-            },
-            span: value.span,
-        }];
+        let mut body = vec![match_binding(
+            capture,
+            named(&definition.name, value.span),
+            value.clone(),
+        )];
         body.extend(tail);
 
         Ok(StmtKind::Block(body))
