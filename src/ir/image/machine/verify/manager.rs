@@ -48,6 +48,17 @@ pub(super) fn check(
                 }),
             );
     }
+    if kind == Helper::Retain && matches!(b.slots[0].ty, ValueType::Dynamic { .. }) {
+        return if b.slots.len() == 1
+            && matches!(
+                ops.as_slice(),
+                [Op::Load(0), Op::RetainArray, Op::Return(false)]
+            ) {
+            Ok(())
+        } else {
+            Err("invalid VM array retain")
+        };
+    }
     if b.slots.len() != 2 {
         return Err("invalid manager slots");
     }

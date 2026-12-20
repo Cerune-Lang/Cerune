@@ -36,7 +36,15 @@ pub(super) fn check(
     }
     let (cycle, length, element) = match &p.ty {
         Type::Array { length, element } => (action, Some(*length), element.as_ref()),
-        Type::DynamicArray { element } if !retain => {
+        Type::DynamicArray { .. } if retain => {
+            return if matches!(&action.kind, S::ArrayRetain { value } if variable(value) == Some(p.id.0))
+            {
+                Ok(())
+            } else {
+                Err("invalid array retain")
+            };
+        }
+        Type::DynamicArray { element } => {
             let S::If {
                 condition,
                 then_body,

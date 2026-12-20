@@ -88,6 +88,21 @@ theorem first_dynamic (dims : List Nat) (rest : List (Option Nat)) (bytes : Nat)
   | nil => simp [entryWidth]
   | cons n ds ih => simp [entryWidth, ih, Nat.mul_assoc]
 
+-- Model Element.fixed_items followed by the field multiplier in records::validate.
+-- A dynamic field contributes one descriptor per fixed outer index. The inner
+-- row is checked separately by leafCopies, even if the field is never read.
+def inlineItems (outer items : Nat) : List (Option Nat) → Nat
+  | [] => outer * items
+  | some n :: ds => inlineItems (outer * n) items ds
+  | none :: _ => outer
+
+theorem descriptor_count (prefixDims : List Nat) (rest : List (Option Nat))
+    (outer items : Nat) :
+    inlineItems outer items (prefixDims.map some ++ none :: rest) = outer * prefixDims.prod := by
+  induction prefixDims generalizing outer with
+  | nil => simp [inlineItems]
+  | cons n ds ih => simp [inlineItems, ih, Nat.mul_assoc]
+
 -- One flag per field in declaration order. A nested value is handled by
 -- its own manager, so the parent visits its field only once.
 def managedFrom (start : Nat) : List Bool → List Nat
@@ -128,4 +143,5 @@ end ImageFields
 #print axioms ImageFields.last_dynamic
 #print axioms ImageFields.fixed_width
 #print axioms ImageFields.first_dynamic
+#print axioms ImageFields.descriptor_count
 #print axioms ImageFields.visits_once

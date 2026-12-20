@@ -125,7 +125,7 @@ pub(super) fn verify(
                     (ValueType::Scalar(t), Some(Op::Write { ty, quoted }))
                         if t == *ty && *quoted == (t == Scalar::String) => {}
                     (
-                        ValueType::Array(_) | ValueType::Record { .. },
+                        ValueType::Array(_) | ValueType::Dynamic { .. } | ValueType::Record { .. },
                         Some(Op::Call {
                             function,
                             arguments: 1,

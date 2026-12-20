@@ -1,0 +1,9 @@
+type Series { hour: i64, readings: [i64] }
+
+mut today: = Series { hour: 8, readings: array_copy([11, 14]) };
+morning: = Series { ..today, hour: 9 };
+print(morning.hour);
+print(morning.readings[1]);
+today = Series { hour: 15, readings: array_copy([17, 19]) };
+print(today.readings[1]);
+print(morning.readings[1]);

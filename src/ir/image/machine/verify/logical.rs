@@ -115,6 +115,7 @@ pub(super) fn inspect(steps: &[Step], records: &[Record]) -> Result<Vec<Position
                         | Op::SetPath { .. }
                         | Op::RangeCheck
                         | Op::Initialize
+                        | Op::RetainArray
                         | Op::FreeArray
                         | Op::SetElement(_)
                         | Op::Store(_)

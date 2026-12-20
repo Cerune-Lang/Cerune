@@ -107,7 +107,11 @@ pub(super) fn step(
                             .instructions
                             .iter()
                             .any(|i| matches!(i.op, Op::Load(slot) if slot == s));
-                    state.bind(s, matches!(op, Op::Borrow(_)) || check_only)?;
+                    state.bind(
+                        s,
+                        matches!(op, Op::Borrow(_)) || check_only,
+                        slot.ty.contains_dynamic(layouts),
+                    )?;
                 }
             }
         }

@@ -95,8 +95,10 @@ const IR_RECORD_ROWS: u16 = 28;
 const VM_RECORD_ROWS: u16 = 23;
 const IR_OWNED_FIELDS: u16 = 29;
 const VM_OWNED_FIELDS: u16 = 24;
-const MAX_IR_FORMAT: u16 = IR_OWNED_FIELDS;
-const MAX_VM_FORMAT: u16 = VM_OWNED_FIELDS;
+const IR_ARRAY_FIELDS: u16 = 30;
+const VM_ARRAY_FIELDS: u16 = 25;
+const MAX_IR_FORMAT: u16 = IR_ARRAY_FIELDS;
+const MAX_VM_FORMAT: u16 = VM_ARRAY_FIELDS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -148,6 +150,7 @@ enum Operation {
     RangeCheck(Box<[Node<Value>; 3]>),
     OpenSlot(Node<Value>),
     Initialize(Box<[Node<Value>; 2]>),
+    RetainArray(Node<Value>),
     FreeArray(Node<Value>),
     If {
         condition: Node<Value>,
@@ -458,6 +461,7 @@ fn operation_version(program: &Program) -> (u16, bool) {
                 s.kind,
                 StatementKind::ArrayRangeCheck { .. }
                     | StatementKind::ArrayInitialize { .. }
+                    | StatementKind::ArrayRetain { .. }
                     | StatementKind::ArrayFree { .. }
             ) {
                 statement_version = statement_version.max(16);
@@ -775,6 +779,7 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
         StatementKind::ArrayInitialize { array, value } => {
             Operation::Initialize(Box::new([encode_value(array)?, encode_value(value)?]))
         }
+        StatementKind::ArrayRetain { value } => Operation::RetainArray(encode_value(value)?),
         StatementKind::ArrayFree { value } => Operation::FreeArray(encode_value(value)?),
         StatementKind::For {
             initializer,
@@ -1475,6 +1480,14 @@ impl<'a> Decoder<'a> {
                 let value = self.typed_value(v, ValueType::from_ir(&array.ty)?.element()?)?;
                 StatementKind::ArrayInitialize { array, value }
             }
+            Operation::RetainArray(arg) => {
+                if self.format_version < IR_ARRAY_FIELDS {
+                    return Err("array retain requires dynamic record fields");
+                }
+                StatementKind::ArrayRetain {
+                    value: self.dynamic(arg)?,
+                }
+            }
             Operation::FreeArray(arg) => StatementKind::ArrayFree {
                 value: self.dynamic(arg)?,
             },
@@ -1929,7 +1942,11 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     }
     // A larger node number alone does not create a dynamic string.
     // Also check split indexes when the image omits all ownership markers.
-    if image.format_version == 13 || split_index || required >= 13 {
+    if image.format_version == 13
+        || image.format_version == IR_ARRAY_FIELDS
+        || split_index
+        || required >= 13
+    {
         if image.format_version < 13 {
             return Err("string ownership requires format 13");
         }

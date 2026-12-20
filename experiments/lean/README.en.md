@@ -86,6 +86,7 @@ For a point `P` with two coordinates, consider `[[[P; 64]]; 3]`. The outer array
 
 | Quantity | Calculation | Lean theorems |
 | --- | --- | --- |
+| Dynamic array descriptors inside a record | 3, the outer length. Each row accounts for its own points. | `descriptor_count` |
 | References and lengths stored by the outer value | 3 pairs × 16 bytes = 48 bytes | `first_dynamic`, `fixed_width` |
 | Coordinates in one row of a dynamic array | 64 points × 2 coordinates = 128 items | `last_dynamic`, `fixed_copies` |
 

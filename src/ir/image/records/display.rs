@@ -177,7 +177,7 @@ pub(in crate::ir::image) fn check_display(
                         value
                     }
                     (
-                        ValueType::Record { .. } | ValueType::Array(_),
+                        ValueType::Record { .. } | ValueType::Array(_) | ValueType::Dynamic { .. },
                         S::Call {
                             function_id,
                             arguments,

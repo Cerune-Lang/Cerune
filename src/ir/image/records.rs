@@ -96,6 +96,19 @@ pub(super) fn get(records: &[Record], id: usize) -> Result<&Record, &'static str
 }
 
 impl ValueType {
+    fn dynamic_field(self) -> bool {
+        matches!(self, Self::Dynamic { .. })
+            || matches!(self, Self::Array(a) if a.element.dynamic_row())
+    }
+
+    pub(super) fn contains_dynamic(self, layouts: &[Layout]) -> bool {
+        self.dynamic_field()
+            || self
+                .record_id()
+                .and_then(|id| layouts.get(id))
+                .is_some_and(|layout| layout.contains_dynamic)
+    }
+
     fn record_id(self) -> Option<usize> {
         match self {
             Self::Record { record } => Some(record),
@@ -137,6 +150,7 @@ pub(super) fn formats(records: &[Record], display: bool) -> (u16, u16) {
 pub(super) struct Layout {
     items: usize,
     pub(super) bytes: u64,
+    pub(super) contains_dynamic: bool,
     // Direct fields whose values need a retain/release, including child records.
     pub(super) managed_fields: Vec<usize>,
 }
@@ -214,12 +228,12 @@ pub(super) fn validate(
                     managed_fields.push(id);
                 }
                 let copies = match f.ty {
-                    ValueType::Array(a) => a.element.fixed_items(a.length)?,
-                    ValueType::Dynamic { .. } => return Err("dynamic array in record"),
+                    ValueType::Array(a) => a.element.fixed_items(a.length),
                     _ => 1,
                 };
                 let count = match f.ty.record_id() {
                     Some(record) if previous[record].items == 0 => continue 'record,
+                    Some(_) if f.ty.dynamic_field() => 1,
                     Some(record) => previous[record].items,
                     None => 1,
                 };
@@ -233,6 +247,7 @@ pub(super) fn validate(
             sizes[i] = Layout {
                 items: size.max(1),
                 bytes,
+                contains_dynamic: def.field_types().any(|ty| ty.contains_dynamic(&previous)),
                 managed_fields,
             };
         }
@@ -304,6 +319,13 @@ impl Data {
         records: &[Record],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
+        if records
+            .iter()
+            .flat_map(Record::field_types)
+            .any(ValueType::dynamic_field)
+        {
+            return Some((IR_ARRAY_FIELDS, VM_ARRAY_FIELDS));
+        }
         // A nested field ultimately reaches a directly managed field in this
         // same declaration table. Literal-only programs keep their old version.
         if records
@@ -370,12 +392,6 @@ pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<
     for (def, layout) in records.iter().zip(layouts) {
         if def.variants.is_some() && !layout.managed_fields.is_empty() {
             return Err("owned enum payloads require tag-dependent cleanup");
-        }
-        if def
-            .field_types()
-            .any(|ty| matches!(ty, ValueType::Array(a) if a.element.dynamic_row()))
-        {
-            return Err("dynamic array in record");
         }
     }
     Ok(())
@@ -597,7 +613,11 @@ impl Decoder<'_> {
                 origin,
             });
         }
-        let fact = def.check_fields(base.is_some(), &inputs)?;
+        let fact = def.check_fields(
+            base.is_some(),
+            &inputs,
+            self.layouts[record].contains_dynamic,
+        )?;
         self.construct_values.insert(id, fact);
         if fact == Fact::Fill && !allow_fill {
             return Err("generated record outside inactive storage");

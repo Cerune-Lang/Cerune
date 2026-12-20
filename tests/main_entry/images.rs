@@ -22,6 +22,52 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     let wide_output = "1\n".repeat(65);
     let cases = [
         (
+            "type P { s:[[i64];2] } p: = P{s:[array_copy([2]),array_copy([3])]}; print(p.s[0][0]);",
+            true,
+            "2\n",
+        ),
+        (
+            "type P { s:[[i64]] } p: = P{s:array_copy([array_copy([2])])}; q: = p; print(q.s[0][0]);",
+            true,
+            "2\n",
+        ),
+        (
+            "type T{s:[[i64;2]]} t: = T{s:array_copy([[2,3]])}; b:=t; print(b.s[0][1]);",
+            true,
+            "3\n",
+        ),
+        (
+            include_str!("../../experiments/images/series.ceru"),
+            true,
+            "9\n14\n19\n14\n",
+        ),
+        (
+            r#"type Row { s:string, vs:[i64] }
+               type Pack { row:Row }
+               fn keep(x:Pack)->Pack { return x; }
+               p: = Pack{row:Row{s:concat("a","b"),vs:array_copy([3,4])}};
+               q: = keep(p); print(p.row.vs[0]); print(q);"#,
+            true,
+            "3\n{row: {s: \"ab\", vs: [3, 4]}}\n",
+        ),
+        (
+            "type Box { row:[i64] }
+             mut list: = array_copy([Box{row:array_copy([2,7])}]);
+             old: = list;
+             list[0] = Box{row:array_copy([8,9])};
+             print(list); print(old);",
+            true,
+            "[{row: [8, 9]}]\n[{row: [2, 7]}]\n",
+        ),
+        (
+            "type Data { values:[i64], n:i64 }
+             a: = Data{n:0, values:array_copy([1,2])};
+             b: = Data{..a, values:array_copy([3,4])};
+             print(a.values[0]); print(b.values[0]);",
+            true,
+            "1\n3\n",
+        ),
+        (
             include_str!("../../experiments/images/forecast.ceru"),
             true,
             "青空\n夕焼け\n青空\n",
@@ -810,6 +856,18 @@ fn saved_forecast_counts_string_payloads_and_the_two_arrays() {
     compare_heap(src, "--array-heap-limit", "31", false, "");
 }
 
+#[test]
+fn saved_series_copies_fields_before_replacement() {
+    let src = include_str!("../../experiments/images/series.ceru");
+    // Two readings occupy 16 bytes. The old value stays live until the
+    // replacement is ready, so the final allocation needs a third block.
+    for bytes in ["15", "31"] {
+        compare_heap(src, "--array-heap-limit", bytes, false, "");
+    }
+    compare_heap(src, "--array-heap-limit", "47", false, "9\n14\n");
+    compare_heap(src, "--array-heap-limit", "48", true, "9\n14\n19\n14\n");
+}
+
 fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -875,17 +933,22 @@ fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
 }
 
 #[test]
-fn unsupported_record_cleanup_stops_before_writing_an_image() {
+fn unsupported_record_copies_stop_before_writing_an_image() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
+    let reason = "owned enum payloads require tag-dependent cleanup";
     for (src, reason) in [
         (
             r#"enum E{A{x:string},B} v:=E::A{x:concat("s","ky")};print(v);"#,
-            "owned enum payloads require tag-dependent cleanup",
+            reason,
         ),
         (
-            "type P{values:[i64]} p:=P{values:array_copy([1,2])};print(p.values[0]);",
-            "dynamic array in record",
+            "enum E{A{v:[i64]},B} v:=E::A{v:array_copy([1,2])};print(v);",
+            reason,
+        ),
+        (
+            "type P { s:[[i64];2] } p: = P{s:[array_copy([2]),array_copy([3])]}; q: = p; print(q.s[0][0]);",
+            "copying fixed arrays with dynamic elements is unsupported",
         ),
     ] {
         fs::write(dir.join("record.ceru"), src).unwrap();

@@ -350,23 +350,15 @@ impl Lowerer {
             Type::Named(id) => {
                 let definition = self.types[id.0].clone();
                 let input = self.bind_read(value, out);
-                let result = self.param(Type::Named(id), span);
-                // enumは選択中のペイロードだけをコピーします。非選択の空値はそのままです。
-                let variants = definition
-                    .variants
-                    .clone()
-                    .unwrap_or_else(|| vec![String::new()]);
-                let mut branches = vec![];
-                for (tag, variant) in variants.iter().enumerate() {
-                    let mut body = vec![];
+                let copy = |this: &mut Self, variant: Option<&str>, body: &mut Vec<Statement>| {
                     let mut fields = vec![];
                     for f in &definition.fields {
-                        let base = self.var(&input);
-                        let value = self.field(base, id, f);
-                        let active = definition.variants.is_none()
-                            || f.name.starts_with(&format!("{}{}{}", "$", variant, "$"));
+                        let base = this.var(&input);
+                        let value = this.field(base, id, f);
+                        let active =
+                            variant.is_none_or(|name| f.name.starts_with(&format!("${name}$")));
                         let value = if active {
-                            self.copy_owned(value, &mut body)
+                            this.copy_owned(value, body)
                         } else {
                             value
                         };
@@ -377,7 +369,7 @@ impl Lowerer {
                             origin: FieldValueOrigin::Generated { span },
                         });
                     }
-                    let value = self.expr(
+                    this.expr(
                         Type::Named(id),
                         ExprKind::Construct {
                             type_id: id,
@@ -386,7 +378,21 @@ impl Lowerer {
                             fields,
                         },
                         span,
-                    );
+                    )
+                };
+                // All fields are active in a record. Bind the result only once,
+                // after its arrays have been copied into independent storage.
+                let Some(variants) = &definition.variants else {
+                    let value = copy(self, None, out);
+                    let result = self.bind(value, false, out);
+                    return self.var(&result);
+                };
+                // Only the selected enum payload owns storage.
+                let result = self.param(Type::Named(id), span);
+                let mut branches = vec![];
+                for (tag, variant) in variants.iter().enumerate() {
+                    let mut body = vec![];
+                    let value = copy(self, Some(variant), &mut body);
                     body.push(self.stmt(
                         StatementKind::Assignment {
                             target: Self::target(&result),
@@ -394,23 +400,19 @@ impl Lowerer {
                         },
                         span,
                     ));
-                    if definition.variants.is_some() {
-                        let base = self.var(&input);
-                        let tag_value = self.field(base, id, &definition.fields[0]);
-                        let expected = self.int(tag, span);
-                        let condition =
-                            self.binary(Type::Bool, BinaryOp::Equal, tag_value, expected, span);
-                        branches.push(self.stmt(
-                            StatementKind::If {
-                                condition,
-                                then_body: body,
-                                else_body: vec![],
-                            },
-                            span,
-                        ));
-                    } else {
-                        branches.extend(body);
-                    }
+                    let base = self.var(&input);
+                    let tag_value = self.field(base, id, &definition.fields[0]);
+                    let expected = self.int(tag, span);
+                    let condition =
+                        self.binary(Type::Bool, BinaryOp::Equal, tag_value, expected, span);
+                    branches.push(self.stmt(
+                        StatementKind::If {
+                            condition,
+                            then_body: body,
+                            else_body: vec![],
+                        },
+                        span,
+                    ));
                 }
                 let initial = self.var(&input);
                 out.push(self.stmt(

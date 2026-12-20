@@ -150,6 +150,7 @@ impl Record {
         &self,
         base: bool,
         inputs: &[Input],
+        copies_arrays: bool,
     ) -> Result<Fact, &'static str> {
         let mut seen = HashSet::new();
         // A copy inherits omitted fields. A fresh value evaluates explicit
@@ -183,6 +184,17 @@ impl Record {
         let Some(names) = &self.variants else {
             if zero_fill {
                 return Ok(Fact::Fill);
+            }
+            // Deep copies rebuild every field in declaration order. Ownership
+            // verification separately requires a transfer for each managed input.
+            if copies_arrays
+                && !base
+                && inputs
+                    .iter()
+                    .enumerate()
+                    .all(|(i, x)| x.id == i && x.generated && !x.default && x.fact != Fact::Fill)
+            {
+                return Ok(Fact::Unknown);
             }
             if inputs.iter().any(|i| i.generated || i.fact == Fact::Fill) {
                 return Err("unexpected generated product field");

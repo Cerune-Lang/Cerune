@@ -94,18 +94,14 @@ impl Element {
         Ok(())
     }
 
-    pub(super) fn fixed_items(self, outer: usize) -> Result<usize, &'static str> {
-        // check_extent validated the product when the array was decoded.
+    // Only the descriptor of a dynamic row lives inside the record.
+    // check_extent bounds each block, and Data::include checks the leaf type.
+    pub(super) fn fixed_items(self, outer: usize) -> usize {
         self.dimensions
             .into_iter()
             .flatten()
-            .try_fold(outer, |count, length| {
-                if length == 0 {
-                    Err("dynamic row in record")
-                } else {
-                    Ok(count * length as usize)
-                }
-            })
+            .take_while(|&length| length != 0)
+            .fold(outer, |count, length| count * length as usize)
     }
 
     pub(super) fn from_ir(mut ty: &Type) -> Result<Self, &'static str> {
