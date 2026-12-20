@@ -1,15 +1,17 @@
 //! Follow string and array operands in lockstep with the existing typed stack verifier.
 use super::super::{Body, Helper, Op, Owners, Procedure, Scalar, ValueType};
+use super::records::Layout;
 
 pub(super) fn initial(
     b: &Body,
     function: Option<&Procedure>,
     functions: &[Procedure],
+    layouts: &[Layout],
 ) -> Result<Owners, &'static str> {
     let mut state = Owners::default();
     if let Some(f) = function {
         for (i, slot) in b.slots[..f.parameter_count].iter().enumerate() {
-            if slot.ty.managed() {
+            if slot.ty.managed(layouts) {
                 state.parameter(i, f.helper.is_some_and(Helper::borrows));
             }
         }
@@ -70,6 +72,7 @@ pub(super) fn step(
     pc: usize,
     b: &Body,
     functions: &[Procedure],
+    layouts: &[Layout],
     result: Option<ValueType>,
 ) -> Result<(), &'static str> {
     let op = &b.instructions[pc].op;
@@ -90,7 +93,7 @@ pub(super) fn step(
             if matches!(op, Op::Borrow(_)) && slot.mutable {
                 return Err("mutable VM read binding");
             }
-            if slot.ty.managed() {
+            if slot.ty.managed(layouts) {
                 if matches!(op, Op::Load(_)) {
                     state.read(s)?;
                 } else {
@@ -120,15 +123,15 @@ pub(super) fn step(
         }
         | Op::ByteLength
         | Op::ByteAt => state.inspect()?,
-        Op::Array(a) if a.element.managed() => state.construct(a.length)?,
-        Op::Length(a) if a.element.managed() => state.inspect()?,
+        Op::Array(a) if a.element.managed(layouts) => state.construct(a.length)?,
+        Op::Length(a) if a.element.managed(layouts) => state.inspect()?,
         Op::Allocate(_) => state.construct(0)?,
         Op::Initialize => {
             // The allocation check has proved the two immediate loads.
             let Op::Load(s) = b.instructions[pc - 1].op else {
                 return Err("missing element");
             };
-            state.initialize(b.slots[s].ty.managed())?;
+            state.initialize(b.slots[s].ty.managed(layouts))?;
         }
         Op::Reserve(_) => {
             let Some(Op::Assign(dst)) = b.instructions.get(pc + 1).map(|i| &i.op) else {
@@ -138,19 +141,21 @@ pub(super) fn step(
         }
         Op::OpenSlot => state.open_slot()?,
         Op::DynamicLength(_) | Op::Capacity(_) => state.inspect()?,
-        Op::DynamicIndex(t) if !t.managed() => state.inspect()?,
-        Op::Index(super::super::Fixed { element: t, .. }) | Op::DynamicIndex(t) if t.managed() => {
+        Op::DynamicIndex(t) if !t.managed(layouts) => state.inspect()?,
+        Op::Index(super::super::Fixed { element: t, .. }) | Op::DynamicIndex(t)
+            if t.managed(layouts) =>
+        {
             if let Some(base) = old_element(b, checked, pc) {
                 state.inspect()?;
                 state.begin_update(base)?;
             } else {
-                state.index()?;
+                state.project(true)?;
             }
         }
         Op::SetElement(s) | Op::SetPath { slot: s, .. }
-            if b.slots.get(s).is_some_and(|slot| slot.ty.managed_array()) =>
+            if b.slots.get(s).is_some_and(|slot| slot.ty.managed(layouts)) =>
         {
-            if b.slots[s].ty.at_depth(checked.len())?.managed() {
+            if b.slots[s].ty.at_depth(checked.len())?.managed(layouts) {
                 state.end_update(s)?;
             } else {
                 state.writable(s)?;
@@ -161,11 +166,15 @@ pub(super) fn step(
             let f = functions.get(function).ok_or("unknown VM function")?;
             let count = f.body.slots[..f.parameter_count]
                 .iter()
-                .filter(|s| s.ty.managed())
+                .filter(|s| s.ty.managed(layouts))
                 .count();
-            state.call(f.helper, count, f.result.is_some_and(ValueType::managed))?;
+            state.call(
+                f.helper,
+                count,
+                f.result.is_some_and(|t| t.managed(layouts)),
+            )?;
         }
-        Op::Return(_) | Op::Halt => state.finish(result.is_some_and(ValueType::managed))?,
+        Op::Return(_) | Op::Halt => state.finish(result.is_some_and(|t| t.managed(layouts)))?,
         _ => {}
     }
     Ok(())

@@ -91,7 +91,7 @@ pub(super) fn verify(program: &Program, version: u16, records: &[super::records:
                 return Err("invalid display return type");
             }
             let ty = ValueType::from_ir(&p.ty)?;
-            Helper::check(f.id.0, &f.name, Some(Helper::Display), None, &[ty])?;
+            Helper::check(f.id.0, &f.name, Some(Helper::Display), None, &[ty], &[])?;
             if let ValueType::Record { record } = ty {
                 super::records::check_display(
                     program,

@@ -133,10 +133,32 @@ pub(super) fn formats(records: &[Record], display: bool) -> (u16, u16) {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(super) struct Layout {
     items: usize,
     pub(super) bytes: u64,
+    // Direct fields whose values need a retain/release, including child records.
+    pub(super) managed_fields: Vec<usize>,
+}
+
+impl Layout {
+    // Copies retain in declaration order. Destruction unwinds in reverse.
+    pub(super) fn check_visits(
+        &self,
+        retain: bool,
+        actual: impl Iterator<Item = Option<usize>>,
+    ) -> Result<(), &'static str> {
+        let fields = self.managed_fields.iter().copied().map(Some);
+        let valid = if retain {
+            actual.eq(fields)
+        } else {
+            actual.eq(fields.rev())
+        };
+        if !valid {
+            return Err("record manager must visit every owned field once in order");
+        }
+        Ok(())
+    }
 }
 
 // Resolve leaves first so forward references work. Counting a shared type
@@ -186,7 +208,11 @@ pub(super) fn validate(
             }
             let mut size = 0;
             let mut bytes = 0;
-            for f in &def.fields {
+            let mut managed_fields = Vec::new();
+            for (id, f) in def.fields.iter().enumerate() {
+                if f.ty.managed(&previous) {
+                    managed_fields.push(id);
+                }
                 let copies = match f.ty {
                     ValueType::Array(a) => a.element.fixed_items(a.length)?,
                     ValueType::Dynamic { .. } => return Err("dynamic array in record"),
@@ -207,6 +233,7 @@ pub(super) fn validate(
             sizes[i] = Layout {
                 items: size.max(1),
                 bytes,
+                managed_fields,
             };
         }
         if sizes.iter().all(|s| s.items != 0) {
@@ -272,7 +299,21 @@ impl Data {
         }
     }
 
-    pub(super) fn formats(self) -> Option<(u16, u16)> {
+    pub(super) fn formats(
+        self,
+        records: &[Record],
+        owned: impl FnOnce() -> bool,
+    ) -> Option<(u16, u16)> {
+        // A nested field ultimately reaches a directly managed field in this
+        // same declaration table. Literal-only programs keep their old version.
+        if records
+            .iter()
+            .flat_map(Record::field_types)
+            .any(|ty| ty.managed(&[]))
+            && owned()
+        {
+            return Some((IR_OWNED_FIELDS, VM_OWNED_FIELDS));
+        }
         match self {
             Self::RecordRows => Some((IR_RECORD_ROWS, VM_RECORD_ROWS)),
             Self::Expressions => Some((IR_CONSTANT_EXPRESSIONS, VM_CONSTANT_EXPRESSIONS)),
@@ -325,16 +366,17 @@ pub(super) fn program_arrays(
     Ok(data)
 }
 
-// Strings stored in records can only be literals or copies of literals.
-// Once the program can create owned strings, every field would need to
-// participate in the retain/release checks.
-pub(super) fn check_ownership(records: &[Record]) -> Result<(), &'static str> {
-    if records
-        .iter()
-        .flat_map(|r| &r.fields)
-        .any(|f| f.ty.managed())
-    {
-        return Err("owned record fields are not supported in images");
+pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<(), &'static str> {
+    for (def, layout) in records.iter().zip(layouts) {
+        if def.variants.is_some() && !layout.managed_fields.is_empty() {
+            return Err("owned enum payloads require tag-dependent cleanup");
+        }
+        if def
+            .field_types()
+            .any(|ty| matches!(ty, ValueType::Array(a) if a.element.dynamic_row()))
+        {
+            return Err("dynamic array in record");
+        }
     }
     Ok(())
 }

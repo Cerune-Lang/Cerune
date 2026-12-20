@@ -134,8 +134,12 @@ impl Element {
         self.dimensions.contains(&Some(0))
     }
 
-    pub(super) fn managed(self) -> bool {
-        self.leaf == Leaf::Scalar(Scalar::String) || self.dynamic_row()
+    pub(super) fn managed(self, layouts: &[super::records::Layout]) -> bool {
+        self.leaf == Leaf::Scalar(Scalar::String)
+            || self.dynamic_row()
+            || self
+                .record()
+                .is_some_and(|record| super::ValueType::Record { record }.managed(layouts))
     }
 
     // The innermost block holds the records themselves. Outer dynamic

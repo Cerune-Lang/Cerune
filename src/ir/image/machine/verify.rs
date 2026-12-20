@@ -71,7 +71,7 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
     }
     let owned = image.vm_format_version == 8 || required >= 8;
     if owned {
-        records::check_ownership(&image.records)?;
+        records::check_ownership(&image.records, &sizes)?;
     }
     let rows: HashSet<_> = image
         .functions
@@ -117,7 +117,7 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
                 .iter()
                 .map(|s| s.ty)
                 .collect::<Vec<_>>();
-            Helper::check(id, &f.name, f.helper, f.result, &types)?;
+            Helper::check(id, &f.name, f.helper, f.result, &types, &sizes)?;
         }
         body(&f.body, Some(id), image, owned, &sizes, &mut nodes, &rows)?;
     }
@@ -447,11 +447,11 @@ fn body(
     let mut queue = VecDeque::new();
     let initial = State {
         strings: if let Some(kind) = procedure.and_then(|p| p.helper).filter(|h| h.manager()) {
-            manager::check(b, kind, functions)?;
+            manager::check(b, kind, functions, layouts)?;
             None
         } else if owned {
             dynamic::check(b, functions)?;
-            Some(strings::initial(b, procedure, functions)?)
+            Some(strings::initial(b, procedure, functions, layouts)?)
         } else {
             None
         },
@@ -513,6 +513,7 @@ fn body(
                 pc,
                 b,
                 functions,
+                layouts,
                 procedure.and_then(|p| p.result),
             )?;
         }
@@ -523,6 +524,7 @@ fn body(
                 ref fields,
             } => {
                 let def = records::get(&image.records, record)?;
+                let mut managed_fields = 0;
                 let mut inputs = Vec::new();
                 // The last initializer is on top. Restore evaluation order before checking the tag.
                 for slot in fields.iter().rev() {
@@ -531,11 +533,13 @@ fn body(
                         return Err("generated field requires VM format 17");
                     }
                     let id = slot.id();
+                    let ty = def.field(id)?;
+                    managed_fields += usize::from(ty.managed(layouts));
                     inputs.push(Input {
                         id,
                         generated,
                         default: matches!(slot, super::FieldSlot::Default { .. }),
-                        fact: state.take(def.field(id)?)?,
+                        fact: state.take(ty)?,
                     });
                 }
                 inputs.reverse();
@@ -546,10 +550,21 @@ fn body(
                     ValueType::Record { record },
                     def.check_fields(has_base, &inputs)?,
                 );
+                if let Some(owners) = &mut state.strings
+                    && !layouts[record].managed_fields.is_empty()
+                {
+                    owners.record(has_base, managed_fields)?;
+                }
             }
             Op::Field { record, field } => {
                 state.pop(ValueType::Record { record })?;
-                state.push(records::get(&image.records, record)?.field(field)?);
+                let ty = records::get(&image.records, record)?.field(field)?;
+                state.push(ty);
+                if let Some(owners) = &mut state.strings
+                    && !layouts[record].managed_fields.is_empty()
+                {
+                    owners.project(ty.managed(layouts))?;
+                }
             }
             Op::Concat => {
                 state.pop(Scalar::String)?;

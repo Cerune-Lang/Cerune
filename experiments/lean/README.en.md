@@ -28,7 +28,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [for_control.ceru](for_control.ceru) · [ForProperties.lean](ForProperties.lean) | Initialization, continue through update, break skipping update |
 | [for_update_failure.ceru](for_update_failure.ceru) · [ForFailureProperties.lean](ForFailureProperties.lean) | Expected failure distinguishing update and body overflow |
 | [ImageSlots.lean](ImageSlots.lean) | Which variables a saved VM program can read after a branch |
-| [ImageFields.lean](ImageFields.lean) | Count fields and compute the width of arrays with dynamic rows |
+| [ImageFields.lean](ImageFields.lean) | Count record elements, compute row widths and check field visits during retain and release |
 | [SliceWindow.lean](SliceWindow.lean) | Indices, lengths and invalid requests when slicing a borrowed range |
 | [FileRead.lean](FileRead.lean) | Native read sizes, the EOF probe at the limit and the destination of each byte |
 | [FileWrite.lean](FileWrite.lean) | Where a short write resumes and why an invalid count leaves the saved length uncertain |
@@ -79,6 +79,8 @@ Suppose a point has two coordinates and a record stores 64 points and one label.
 [The reader](../../src/ir/image/records.rs) multiplies the two counts for each field and adds the product to the total. It stops above 4,096 items. An empty record counts as one item.
 
 [ImageFields](ImageFields.lean) models this step after the reader has resolved the field types. `count_expanded` proves that the result, including rejection, agrees with listing each copy and summing its size. `step_fits` shows that the addition before the check fits in 32 unsigned bits when each operand is at most 4,096.
+
+In the [forecast example](../images/forecast.ceru) the copy retains the string in `sky`. Given a flag per field, `visits_once` proves that the declaration-order list and its reverse contain each marked field exactly once and omit every other field. [Loader tests](../../src/ir/image/tests/records.rs) check the order of the actual IR and VM operations.
 
 For a point `P` with two coordinates, consider `[[[P; 64]]; 3]`. The outer array holds three dynamic arrays, each made of rows of 64 points.
 
