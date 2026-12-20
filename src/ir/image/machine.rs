@@ -61,6 +61,8 @@ struct Body {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Slot {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    borrowed: bool,
     name: String,
     ty: ValueType,
     mutable: bool,
@@ -104,6 +106,11 @@ enum Op {
         record: usize,
         field: usize,
     },
+    BorrowFixed {
+        slot: usize,
+        array: Fixed,
+    },
+    IndexCheck,
     RangeCheck,
     Allocate(Element),
     Capacity(Element),
@@ -235,7 +242,9 @@ impl VmImage {
         fields.chain(results).chain(bodies.flat_map(|body| {
             let slots = body.slots.iter().map(|s| s.ty);
             slots.chain(body.instructions.iter().filter_map(|step| match step.op {
-                Op::Array(a) | Op::Length(a) | Op::Index(a) => Some(ValueType::Array(a)),
+                Op::Array(a) | Op::Length(a) | Op::Index(a) | Op::BorrowFixed { array: a, .. } => {
+                    Some(ValueType::Array(a))
+                }
                 Op::Allocate(dynamic)
                 | Op::DynamicLength(dynamic)
                 | Op::DynamicIndex(dynamic)
@@ -282,6 +291,10 @@ impl VmImage {
         {
             data = data.max(records::Data::Extended);
         }
+        let required = self.operation_version();
+        if required >= super::VM_SLICES {
+            data = records::Data::Slices;
+        }
         for ty in self.operand_types() {
             data.include(ty, layouts)?;
         }
@@ -293,7 +306,7 @@ impl VmImage {
             }
         }
         Ok(data
-            .formats(&self.records, || self.operation_version() >= 8)
+            .formats(&self.records, || required >= 8)
             .map(|(_, vm)| vm))
     }
 
@@ -356,6 +369,7 @@ impl VmImage {
             .fold(self.entry.required_version(), |v, f| {
                 v.max(match f.helper {
                     Some(Helper::Display | Helper::MatchBinding | Helper::MatchSelect) => 7,
+                    Some(Helper::SliceView) => super::VM_SLICES,
                     Some(h) if h.manager() => 10,
                     Some(_) => 8,
                     None => 1,
@@ -535,6 +549,15 @@ impl Step {
                 record: *type_id,
                 field: *field_id,
             },
+            I::BorrowFixed {
+                slot,
+                element,
+                length,
+            } => Op::BorrowFixed {
+                slot: *slot,
+                array: Fixed::from_machine(element, *length)?,
+            },
+            I::ArrayIndexCheck => Op::IndexCheck,
             I::ArrayRangeCheck => Op::RangeCheck,
             I::ArrayAllocate {
                 element,
@@ -707,6 +730,12 @@ impl Step {
                 type_id: record,
                 field_id: field,
             },
+            Op::BorrowFixed { slot, array } => I::BorrowFixed {
+                slot,
+                element: array.element.machine(),
+                length: array.length,
+            },
+            Op::IndexCheck => I::ArrayIndexCheck,
             Op::RangeCheck => I::ArrayRangeCheck,
             Op::Allocate(element) => I::ArrayAllocate {
                 element: element.machine(),
@@ -837,8 +866,15 @@ impl Step {
 
 impl Body {
     fn required_version(&self) -> u16 {
-        let slots = self.slots.iter().map(|s| s.ty.vm_version());
+        let slots = self.slots.iter().map(|s| {
+            if s.borrowed {
+                super::VM_SLICES
+            } else {
+                s.ty.vm_version()
+            }
+        });
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::IndexCheck | Op::BorrowFixed { .. } => super::VM_SLICES,
             Op::RetainArray => super::VM_ARRAY_FIELDS,
             Op::Reserve(_) | Op::Capacity(_) | Op::OpenSlot => 13,
             Op::RangeCheck
@@ -874,6 +910,7 @@ impl Body {
 
     fn encode(
         slots: Vec<bc::Slot>,
+        parameters: &[crate::ir::Parameter],
         instructions: &[bc::Instruction],
         branches: &Branches,
         types: &[crate::ir::TypeDefinition],
@@ -881,8 +918,10 @@ impl Body {
         Ok(Self {
             slots: slots
                 .into_iter()
-                .map(|s| {
+                .enumerate()
+                .map(|(i, s)| {
                     Ok(Slot {
+                        borrowed: parameters.get(i).is_some_and(|p| p.borrow.is_some()),
                         name: s.name,
                         ty: ValueType::from_machine(&s.ty)?,
                         mutable: s.mutable,
@@ -947,7 +986,15 @@ fn save_vm_from(
     let vm = bc::lower(program).map_err(|_| "could not lower to VM")?;
     let branches = Branches::collect(program);
     let mut functions = Vec::new();
-    for f in vm.functions {
+    // Lowering keeps function and parameter order. Runtime slots carry no
+    // borrow marker, so copy it from the checked IR for the image verifier.
+    if vm.functions.len() != program.function_definitions.len() {
+        return Err("VM function count does not match IR");
+    }
+    for (f, source_function) in vm.functions.into_iter().zip(&program.function_definitions) {
+        if f.name != source_function.name || f.parameter_count != source_function.parameters.len() {
+            return Err("VM function does not match IR");
+        }
         let result = match &f.return_type {
             bc::ReturnType::Value(ty) => Some(ValueType::from_machine(ty)?),
             bc::ReturnType::Void => None,
@@ -960,6 +1007,7 @@ fn save_vm_from(
             result,
             body: Body::encode(
                 f.slots,
+                &source_function.parameters,
                 &f.instructions,
                 &branches,
                 &program.type_definitions,
@@ -982,6 +1030,7 @@ fn save_vm_from(
         functions,
         entry: Body::encode(
             vm.slots,
+            &[],
             &vm.instructions,
             &branches,
             &program.type_definitions,

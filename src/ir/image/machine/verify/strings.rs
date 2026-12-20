@@ -12,7 +12,7 @@ pub(super) fn initial(
     if let Some(f) = function {
         for (i, slot) in b.slots[..f.parameter_count].iter().enumerate() {
             if slot.ty.managed(layouts) {
-                state.parameter(i, f.helper.is_some_and(Helper::borrows));
+                state.parameter(i, slot.borrowed || f.helper.is_some_and(Helper::borrows));
             }
         }
         if f.helper == Some(Helper::Replace) {
@@ -87,6 +87,9 @@ pub(super) fn step(
         return Err("missing VM retain for string or array");
     }
     match *op {
+        Op::BorrowFixed { slot, array } => {
+            state.borrow_fixed(slot, ValueType::Array(array).managed(layouts))?
+        }
         Op::String(_) => state.literal(),
         Op::Load(s) | Op::Borrow(s) | Op::Store(s) | Op::Assign(s) => {
             let slot = b.slots.get(s).ok_or("invalid VM slot")?;
@@ -168,13 +171,13 @@ pub(super) fn step(
 
         Op::Call { function, .. } => {
             let f = functions.get(function).ok_or("unknown VM function")?;
-            let count = f.body.slots[..f.parameter_count]
+            let borrowed = f.body.slots[..f.parameter_count]
                 .iter()
                 .filter(|s| s.ty.managed(layouts))
-                .count();
+                .map(|s| s.borrowed);
             state.call(
                 f.helper,
-                count,
+                borrowed,
                 f.result.is_some_and(|t| t.managed(layouts)),
             )?;
         }

@@ -268,6 +268,7 @@ pub(super) enum Data {
     RecordRows,
     Extended,
     StandardSources,
+    Slices,
 }
 
 impl Data {
@@ -331,6 +332,7 @@ impl Data {
     ) -> Option<(u16, u16)> {
         // More recent encodings also carry the fields of older versions.
         match self {
+            Self::Slices => Some((IR_SLICES, VM_SLICES)),
             Self::StandardSources => Some((IR_STANDARD_SOURCES, VM_STANDARD_SOURCES)),
             Self::Extended => Some((IR_CONVERSIONS, VM_CONVERSIONS)),
             _ if has_array_fields(records) => Some((IR_ARRAY_FIELDS, VM_ARRAY_FIELDS)),
@@ -387,10 +389,15 @@ pub(super) fn program_arrays(
         }
     }
     let mut result = Ok(());
+    let mut slices = program.function_definitions.iter().any(|f| {
+        f.lowering == Some(crate::ir::LoweringKind::SliceView)
+            || f.parameters.iter().any(|p| p.borrow.is_some())
+    });
     let mut conversion = false;
     crate::ir::visit_program(
         program,
         &mut |e| {
+            slices |= matches!(e.kind, ExprKind::BorrowFixed { .. });
             conversion |= matches!(
                 e.kind,
                 ExprKind::ConvertInteger {
@@ -405,7 +412,9 @@ pub(super) fn program_arrays(
         &mut |_| {},
     );
     result?;
-    Ok(if conversion {
+    Ok(if slices {
+        Data::Slices
+    } else if conversion {
         data.max(Data::Extended)
     } else {
         data

@@ -1,0 +1,19 @@
+fn first(borrow values: [i64]) -> i64 {
+    return values[0];
+}
+
+fn second(borrow values: [i64]) -> i64 {
+    return first(borrow values[1..2]);
+}
+
+fn keep(borrow values: [i64]) -> [i64] {
+    return array_copy(values);
+}
+
+fixed: [i64; 4] = [10, 20, 30, 40];
+print(second(borrow fixed[1..4]));
+mut readings: [i64] = array_copy(fixed);
+snapshot: [i64] = keep(borrow readings[1..3]);
+readings[1] = 99;
+print(snapshot);
+print(readings);

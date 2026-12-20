@@ -17,6 +17,7 @@ mod operators;
 mod origins;
 mod owned;
 mod records;
+mod slices;
 mod sources;
 mod static_data;
 mod strings;

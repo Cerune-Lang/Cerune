@@ -32,6 +32,8 @@ pub(super) struct Signature {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SavedParameter {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    borrow: Option<SourceRange>,
     binding: Binding,
     span: SourceRange,
 }
@@ -138,6 +140,7 @@ impl SavedFunction {
         let mut parameters = Vec::new();
         for p in &f.parameters {
             parameters.push(SavedParameter {
+                borrow: p.borrow.map(SourceRange::encode).transpose()?,
                 binding: Binding::encode(p.id, &p.name, &p.ty)?,
                 span: SourceRange::encode(p.span)?,
             });
@@ -220,9 +223,28 @@ impl Decoder<'_> {
         }
         let span = range.decode(self.source)?;
         let mut parameters = Vec::new();
-        for p in &signature.parameters {
+        for (i, p) in signature.parameters.iter().enumerate() {
+            let borrow = p
+                .borrow
+                .as_ref()
+                .map(|range| range.decode(self.source))
+                .transpose()?;
+            if let Some(marker) = borrow
+                && (marker.start() != p.span.start as usize
+                    || marker.end() >= p.span.end as usize
+                    || self.source.text().get(marker.start()..marker.end()) != Some("borrow"))
+            {
+                return Err("invalid borrow marker");
+            }
+            if borrow.is_some()
+                && signature.parameters.get(i + 1).is_none_or(|next| {
+                    next.span != p.span || next.binding.name != format!("$window_{}", p.binding.id)
+                })
+            {
+                return Err("slice window does not match its parameter");
+            }
             parameters.push(Parameter {
-                borrow: None,
+                borrow,
                 id: self.register(p.binding.clone(), false)?,
                 name: p.binding.name.clone(),
                 ty: p.binding.ty.ir(),

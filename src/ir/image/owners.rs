@@ -12,6 +12,7 @@ pub(super) enum Helper {
     Expression,
     MatchBinding,
     MatchSelect,
+    SliceView,
     Display,
     Replace,
     Retain,
@@ -22,7 +23,11 @@ impl Helper {
     pub fn borrows(self) -> bool {
         matches!(
             self,
-            Self::Display | Self::Expression | Self::MatchBinding | Self::MatchSelect
+            Self::Display
+                | Self::Expression
+                | Self::MatchBinding
+                | Self::MatchSelect
+                | Self::SliceView
         )
     }
 
@@ -40,7 +45,7 @@ impl Helper {
             Some(LoweringKind::OwnershipReplace) => Some(Self::Replace),
             Some(LoweringKind::OwnershipRetain) => Some(Self::Retain),
             Some(LoweringKind::OwnershipRelease) => Some(Self::Release),
-            Some(LoweringKind::SliceView) => return Err("images do not support borrowed slices"),
+            Some(LoweringKind::SliceView) => Some(Self::SliceView),
             Some(LoweringKind::FunctionDispatch) => {
                 return Err("images do not support function dispatch");
             }
@@ -53,6 +58,7 @@ impl Helper {
 
     pub fn kind(self) -> LoweringKind {
         match self {
+            Self::SliceView => LoweringKind::SliceView,
             Self::Display => LoweringKind::AggregateDisplay,
             Self::MatchBinding => LoweringKind::MatchBinding,
             Self::MatchSelect => LoweringKind::MatchSelect,
@@ -91,6 +97,22 @@ impl Helper {
             }
             return Ok(());
         }
+        if kind == Self::SliceView {
+            let int = ValueType::Scalar(Scalar::I64);
+            let operation = match (params, result) {
+                ([w, i], Some(r)) if w.is_window() && *i == int && r == int => "index",
+                ([w, a, b], Some(r)) if w.is_window() && *a == int && *b == int && r == *w => {
+                    "range"
+                }
+                ([a @ ValueType::Dynamic { .. }, w], Some(r)) if w.is_window() && r == *a => "copy",
+                _ => return Err("invalid slice signature"),
+            };
+            return if name == format!("$slice_{operation}_{id}") {
+                Ok(())
+            } else {
+                Err("invalid slice helper name")
+            };
+        }
         if kind == Self::Display {
             if name != format!("$display{id}")
                 || result.is_some()
@@ -120,7 +142,33 @@ impl Helper {
     }
 }
 
+// A borrowed source parameter always travels with its half-open window.
+// Both readers check the pair before interpreting any calls.
+pub(super) fn check_windows<'a>(
+    helper: Option<Helper>,
+    parameters: impl IntoIterator<Item = (&'a str, ValueType, bool)>,
+) -> Result<(), &'static str> {
+    let mut need_window = false;
+    for (name, ty, borrowed) in parameters {
+        if name.starts_with("$window_") != need_window
+            || (need_window && !ty.is_window())
+            || (borrowed && (helper.is_some() || !matches!(ty, ValueType::Dynamic { .. })))
+        {
+            return Err("invalid borrowed slice parameter");
+        }
+        need_window = borrowed;
+    }
+    if need_window {
+        return Err("missing slice window");
+    }
+    Ok(())
+}
+
 impl ValueType {
+    fn is_window(self) -> bool {
+        matches!(self, Self::Array(a) if a.length == 2 && Self::from(a.element) == Self::Scalar(Scalar::I64))
+    }
+
     pub(super) fn managed(self, layouts: &[records::Layout]) -> bool {
         match self {
             Self::Dynamic { .. } => true,
@@ -169,6 +217,17 @@ impl Owners {
 
     pub fn literal(&mut self) {
         self.stack.push(Operand::Literal);
+    }
+
+    pub fn borrow_fixed(&mut self, slot: usize, managed: bool) -> Result<(), &'static str> {
+        if managed {
+            self.read(slot)?;
+            self.project(true)
+        } else {
+            // The fixed local lives in the caller, without a heap owner.
+            self.literal();
+            Ok(())
+        }
     }
 
     pub fn read(&mut self, slot: usize) -> Result<(), &'static str> {
@@ -313,12 +372,15 @@ impl Owners {
                 return Ok(());
             }
             Operand::Copy if borrowed => return Err("record copy needs a retain"),
-            Operand::Copy | Operand::Literal => None,
+            Operand::Copy => None,
             // A base update retains its rebuilt record. Reading an existing
             // array or field needs a borrow or a fresh deep copy.
-            Operand::Local(_) | Operand::Element(_) if !borrowed && contains_dynamic => {
+            Operand::Local(_) | Operand::Element(_) | Operand::Literal
+                if !borrowed && contains_dynamic =>
+            {
                 return Err("shallow copy of dynamic storage");
             }
+            Operand::Literal => None,
             Operand::Local(s) | Operand::Element(s) if self.owned.contains(&s) => Some(s),
             Operand::Local(s) | Operand::Element(s) => *self.loans.get(&s).ok_or("invalid loan")?,
             _ => return Err("unfinished array replacement"),
@@ -386,7 +448,7 @@ impl Owners {
     pub fn call(
         &mut self,
         helper: Option<Helper>,
-        managed_args: usize,
+        borrowed_args: impl DoubleEndedIterator<Item = bool>,
         result: bool,
     ) -> Result<(), &'static str> {
         // The two manager bodies are verified separately and cannot recurse.
@@ -403,12 +465,25 @@ impl Owners {
             self.stack[0] = Operand::Replaced(slot);
             return Ok(());
         }
-        for _ in 0..managed_args {
-            if helper.is_some_and(Helper::borrows) {
+        // A later argument can borrow an earlier one. Keep those loans live
+        // until we have checked every transfer, even after popping them.
+        let mut loans = Vec::new();
+        for borrowed in borrowed_args.rev() {
+            if borrowed || helper.is_some_and(Helper::borrows) {
+                if borrowed && let Some(Operand::Local(s) | Operand::Element(s)) = self.stack.last()
+                {
+                    loans.push(*s);
+                }
                 self.inspect()?;
             } else {
                 self.transfer()?;
             }
+        }
+        if loans
+            .iter()
+            .any(|s| !self.owned.contains(s) && !self.loans.contains_key(s))
+        {
+            return Err("argument expired during transfer");
         }
         if result {
             self.stack.push(Operand::Fresh);
