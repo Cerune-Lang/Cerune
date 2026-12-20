@@ -31,6 +31,7 @@
 | [ImageFields.lean](ImageFields.lean) | 固定長配列を含むレコードの要素数と上限の判定 |
 | [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
 | [FileRead.lean](FileRead.lean) | Native が一度に要求するバイト数、上限での EOF 確認、配列への書込み位置 |
+| [FileWrite.lean](FileWrite.lean) | 短い書込みの後に続ける位置と、不正な応答から保存量が確定できない理由 |
 | [LittleEndian.lean](LittleEndian.lean) | 読取り位置と保持されるビット、相対分岐の飛び先 |
 | [ObjectTables.lean](ObjectTables.lean) | ELF64 の行番号、COFF の行と文字列の配置 |
 | [CheckedI64.lean](CheckedI64.lean) | `i64` の四則演算と符号反転で、計算結果と停止条件を証明する |
@@ -100,6 +101,14 @@
 [FileRead.lean](FileRead.lean) は [Native のバイナリ読取り](../../docs/design/file-io.ja.md)の計算を扱います。`buffer_fits` は通常の要求が作業領域と残量に収まること、`probe` は上限で確認する1バイトが配列に入らないこと、`slot_fits` は受け取ったバイトの読取り元と書込み先が範囲内にあることを示します。
 
 既に5バイトを読み、今回3バイト届いた場合、累計は8バイトです。`same_address` は `(3 − 8) × 8` による先頭からの移動で、添字5の位置から順に書けることを任意の受理数について64ビット演算で証明します。実際の命令選択は [Native の実行試験](../../src/codegen/x86_64/files/tests.rs)で検査します。
+
+## 短い書込みの続きをどこから送るか
+
+[FileWrite.lean](FileWrite.lean) は [書込みループ](../../src/runtime/files.rs)のうち、接続先がバイト数を返す1回分の計算を扱います。`accepted` は、要求した範囲が入力に収まり、接続先がその範囲内で正の受理数を返すとき、受理した部分を追記すると先頭から新しい位置までのバイト列になることを示します。
+
+`unconfirmed` は、要求数より大きな応答を受けた場合の記録と、今回の範囲を全く保存しなかった場合とすべて保存した場合でファイルの内容が異なることを示します。[WAT の試験](../../tests/file_io/wat.rs)では同じ記録に対して1バイトと3バイトのファイルが実際に残ります。証明する対象は位置とバイト列の関係です。OS の動作は[実ファイルの試験](../../tests/file_io/partial_write.rs)で調べます。
+
+[検証プログラム](../../tests/lean_verification.rs)では、続きの先頭を1バイト飛ばす変更と、不正な受理数を確認済みと扱う変更をそれぞれ加え、証明が通らなくなることも確かめます。
 
 ## バイト列に書いた整数を読み戻す
 

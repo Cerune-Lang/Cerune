@@ -3,6 +3,7 @@ use cerune_lang::runtime::files::*;
 use cerune_lang::{bytecode, ir, ir_executor, mir, mir_executor, modules, ssa_executor, vm};
 use std::io::{self, Write};
 mod binary;
+mod count_report;
 mod partial_write;
 mod support;
 mod wat;

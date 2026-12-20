@@ -76,15 +76,39 @@ sum = sum + n;
 
 ## 呼出し元が判断できること
 
-| 操作 | 次に起きること |
-| --- | --- |
-| `std:io` の行入力 | 行と EOF を値で判定。読取り異常や上限超過は入力命令で停止 |
-| `std:fs` と `std:fs::bytes` の新規保存 | 失敗すると停止。[診断](file-io.ja.md)の `created` と `transferred` から、ファイルを作ったか、何バイト受理したかを確認する。同じ名前で再実行すると既存の内容が残る。 |
-| `std:process::run` | `Outcome` から終了状態、失敗した段階、受け取った出力、回収状況を読む |
-| 整数のゼロ除算、不正な添字、資源不足 | 該当する操作で停止。直前までの出力と発生位置を記録 |
-| `std:runtime` の `attempt` | 対応する計算に明示して使うと、停止理由と位置を持つ値が返る |
+[件数を保存して平均を出す例](../../examples/files/count_report.ceru)では、入力を読み、処理件数を保存し、合計120ミリ秒を件数で割ります。どこで失敗したかによって、その後の表示とファイルの内容が変わります。
 
-`?` は既に返された値を調べます。先に表示した文字やファイルへ書いたデータは残ります。再試行は実行者が処理内容を確かめ、プログラムに明記します。
+| 入力と保存先 | 判断する場所 | 実行結果 |
+| --- | --- | --- |
+| `x` または `i64` に収まらない整数 | `parse_i64` の結果を `binding-else` で調べる | 保存前に関数から戻り、呼出し元が `continued` と表示する |
+| `0`、新規 | 保存後に `rt::attempt::<i64>(120 / count)` を評価する | `division-by-zero` を受け取って続行する。ファイルには `0` が残る |
+| `4`、前の `0` が残っている | `write_new` が `already-exists` で停止する | `saving` まで表示。ファイルには `0` が残る |
+| `4`、新規 | 同じ計算の `Ok` から値を取り出す | `30` と `continued` を表示する |
+
+[実行手順](../../examples/files/README.md)では、入力と保存先を自分で変えて試せます。`?` は式が返した値を調べます。`attempt` には[対応する計算](runtime-diagnostics.ja.md)を渡します。現行版では、`write_new` と割り算を含む関数の呼出しを `attempt` に渡すと、コンパイラが保存の行を指摘します。例では保存を先に実行し、計算の結果だけを受け取ります。
+
+### 入力と計算
+
+| 操作 | 値を使って続けられる場合 | 停止する場合 |
+| --- | --- | --- |
+| [起動引数](../../tests/program_arguments/mod.rs) `env::arg` | 引数の個数以上の添字は `Missing` | 負の添字は `invalid-index` |
+| [行入力](line-input.ja.md) `io::read_line` | 行と EOF を `Line` と `End` で判定 | 読取り失敗、不正な UTF-8、上限超過。読取り済みのバイトは消費済み |
+| [時計](../../tests/modules/time.rs) `time::monotonic_ns` | 同じ時刻が連続しても各値を順に使える | 再生用の列を使い切り、次の値を要求すると `clock-samples-exhausted` |
+| [整数演算と添字](runtime-diagnostics.ja.md) | `attempt` で対象の失敗を `Err` として受け取り、理由と位置を調べる | 通常のゼロ除算や範囲外の添字はその式で停止。呼出し深さの上限に達すると `attempt` の中でも停止 |
+
+### 外部の状態が変わる操作
+
+再試行する前に、最初の操作で何が完了したかを確認します。表ではモジュール名の先頭の `std:` を省いています。
+
+| 操作 | 次の処理を選ぶための情報 |
+| --- | --- |
+| [ファイル](file-io.ja.md) `fs`、`fs::bytes` | 読取りや新規保存に失敗すると停止。診断の `created` で作成の有無を、`transferred` で確認済みの量を読む。`progress=unknown` なら実際の内容を調べる。 |
+| [子プロセス](subprocess-execution.ja.md) `process::run` | `Outcome.report` の `started`、`exit`、`failure`、`cleanup` と、手元に残った `stdout`・`stderr` を確認する。終了コードが 0 以外でも結果を読める。 |
+| [TCP](tcp-client.ja.md) `net::tcp` | `receive_exact` が途中で EOF に達しても、受け取った `bytes`、`transferred`、`eof` を調べられる。送信先が処理を終えたかどうかは相手の応答で確かめる。 |
+| [HTTPS](secure-clients.ja.md) `net::https::get` | `status`、HTTP の `code`、本文の `complete` を順に調べる。404 を最後まで受信した場合も通信は `Ok`。配列の使用量上限を超える場合は接続前に停止する。 |
+| [非同期処理](async-io.ja.md) `process::task`、`net::tcp::task` | 受付番号が 0 なら開始時の `state` を読む。受付後は取消を要求しても `poll` で結果を回収し、`Cancelled` の値から処理済みの量を確認する。 |
+| [SQLite](sqlite.ja.md) `db::run` | `transaction`、`failure`、`rollback_failure` を調べる。行を Cerune の値に変換する際にヒープ上限を超えると更新を取り消して停止する。 |
+| [C 関数](c-ffi.ja.md) `ffi` | 動的な `call` と `call_bytes` は権限不足を `PermissionDenied` で返す。後者は `called`、`processed`、`release_called`、`release_code` も返す。同じ権限不足で静的な `extern "C"` 呼出しは停止する。 |
 
 ## 同じ NUL 検索を2つのアプリで試す
 

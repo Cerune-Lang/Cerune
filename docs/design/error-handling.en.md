@@ -76,15 +76,39 @@ Run `cerune run examples/modules/total.ceru --trace total.jsonl`. The total is `
 
 ## What the caller can decide
 
-| Operation | What happens next |
-| --- | --- |
-| Read a line with `std:io` | Match the line or EOF. A read error or exceeded limit stops at the input instruction. |
-| Create a file with `std:fs` or `std:fs::bytes` | Failure stops execution. Check `created` and `transferred` in the [diagnostic](file-io.en.md) for file creation and the accepted byte count. Running again preserves the existing file. |
-| `std:process::run` | Read the exit status, failed phase, captured output and cleanup details from `Outcome`. |
-| Integer division by zero, invalid index or exhausted resources | Execution stops at the operation. Diagnostics identify the source location and earlier output remains visible. |
-| Explicit `attempt` from `std:runtime` | Supported computations can return a value carrying the stop reason and source location. |
+The [count report](../../examples/files/count_report.ceru) reads a job count, saves it and divides 120 milliseconds by that count. The step that fails determines what the caller sees and which bytes remain on disk.
 
-`?` examines the returned value. Earlier output and writes to files remain in effect. Check what completed before explicitly retrying an operation.
+| Input and destination | Where the program decides | Result |
+| --- | --- | --- |
+| `x` or an integer outside the `i64` range | A binding-else checks the result of `parse_i64` | The function returns before saving. Its caller prints `continued`. |
+| `0`, new file | Evaluate `rt::attempt::<i64>(120 / count)` after saving | The caller receives `division-by-zero` and continues. The file contains `0`. |
+| `4`, file still contains the previous `0` | `write_new` stops with `already-exists` | Output ends at `saving`. The file still contains `0`. |
+| `4`, new file | Extract the value from `Ok` for the same expression | The program prints `30` and `continued`. |
+
+Follow the [instructions](../../examples/files/README.en.md) to change the input and destination. The `?` operator examines a value returned by an expression. Use `attempt` for a [supported computation](runtime-diagnostics.en.md). The current compiler reports a diagnostic at `write_new` if the function called inside `attempt` saves the file before it divides. The example saves first and applies `attempt` to the division.
+
+### Input and calculations
+
+| Operation | When execution can continue | When execution stops |
+| --- | --- | --- |
+| [Arguments](../../tests/program_arguments/mod.rs) with `env::arg` | An index at or above the argument count returns `Missing`. | A negative index triggers `invalid-index`. |
+| [Line input](line-input.en.md) with `io::read_line` | Match a line or EOF as `Line` or `End`. | A read error, invalid UTF-8 or an exceeded limit stops the read. Bytes already read stay consumed. |
+| [Clock](../../tests/modules/time.rs) with `time::monotonic_ns` | Repeated timestamps are valid samples. | Asking for another sample after exhausting the replay sequence triggers `clock-samples-exhausted`. |
+| [Integer arithmetic and indexing](runtime-diagnostics.en.md) | Use `attempt` to receive a supported failure in `Err` with its reason and location. | Ordinary division by zero or an invalid index stops at the expression. Reaching the call depth limit stops execution even inside `attempt`. |
+
+### Operations that affect external state
+
+Before retrying, check what the first operation completed. Module names below omit the `std:` prefix.
+
+| Operation | What to check before continuing |
+| --- | --- |
+| [Files](file-io.en.md) with `fs` and `fs::bytes` | A failed read or create stops execution. Check `created` for file creation and `transferred` for confirmed bytes. Inspect the contents if `progress=unknown`. |
+| [Child processes](subprocess-execution.en.md) with `process::run` | Check `started`, `exit`, `failure` and `cleanup` in `Outcome.report` alongside the retained `stdout` and `stderr`. A nonzero exit code still yields a result. |
+| [TCP](tcp-client.en.md) with `net::tcp` | If EOF arrives during `receive_exact`, inspect `bytes`, `transferred` and `eof`. Check the peer's reply to confirm what it processed. |
+| [HTTPS](secure-clients.en.md) with `net::https::get` | Inspect transport `status`, HTTP `code` and body `complete`. Receiving a complete 404 response gives transport status `Ok`. Exceeding the array memory limit stops execution before connecting. |
+| [Tasks](async-io.en.md) with `process::task` and `net::tcp::task` | For ticket 0, read the initial `state`. After admission, collect the result with `poll` even after requesting cancellation. Inspect the value in `Cancelled` for completed work. |
+| [SQLite](sqlite.en.md) with `db::run` | Check `transaction`, `failure` and `rollback_failure`. Exceeding the heap limit while converting rows to Cerune values rolls back the update and stops execution. |
+| [C functions](c-ffi.en.md) with `ffi` | Dynamic `call` and `call_bytes` return `PermissionDenied` for a denied target. The latter also returns `called`, `processed`, `release_called` and `release_code`. A static `extern "C"` call stops on the same denial. |
 
 ## Use the same NUL search in two applications
 

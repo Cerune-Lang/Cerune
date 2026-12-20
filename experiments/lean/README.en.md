@@ -31,6 +31,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [ImageFields.lean](ImageFields.lean) | Count the items in a record that contains fixed arrays |
 | [SliceWindow.lean](SliceWindow.lean) | Indices, lengths and invalid requests when slicing a borrowed range |
 | [FileRead.lean](FileRead.lean) | Native read sizes, the EOF probe at the limit and the destination of each byte |
+| [FileWrite.lean](FileWrite.lean) | Where a short write resumes and why an invalid count leaves the saved length uncertain |
 | [LittleEndian.lean](LittleEndian.lean) | Valid read positions, preserved bits and relative branch destinations |
 | [ObjectTables.lean](ObjectTables.lean) | ELF64 row numbers, COFF rows and string offsets |
 | [CheckedI64.lean](CheckedI64.lean) | Prove results and stop conditions for signed `i64` arithmetic |
@@ -100,6 +101,14 @@ The proof covers index arithmetic. [Execution tests](../../tests/support/utf8_ca
 [FileRead.lean](FileRead.lean) models the arithmetic of [Native binary reads](../../docs/design/file-io.en.md). `buffer_fits` bounds each regular request by the buffer size and remaining capacity. `probe` excludes the EOF probe from array writes. `slot_fits` bounds the source and destination index of each accepted byte.
 
 After five bytes, a read of three raises the total to eight. Moving `(3 − 8) × 8` bytes from the first element selects slot 5. `same_address` proves the address calculation for arbitrary counts using 64-bit arithmetic. The [Native tests](../../src/codegen/x86_64/files/tests.rs) exercise instruction selection.
+
+## Where to resume a short write
+
+[FileWrite.lean](FileWrite.lean) models one count returned to the [write loop](../../src/runtime/files.rs). When the request fits the input and the reply is positive and within the request, `accepted` proves that appending the accepted bytes gives the prefix ending at the new position.
+
+For a reply larger than the request, `unconfirmed` proves what the record contains and that saving none or all of the requested bytes produces different files. The [WAT test](../../tests/file_io/wat.rs) leaves one or three bytes for the same diagnostic. The proof covers byte sequences and positions. [Real file tests](../../tests/file_io/partial_write.rs) exercise the OS.
+
+The [verification suite](../../tests/lean_verification.rs) checks that the proofs fail after skipping the first byte of the next chunk or treating an impossible count as confirmed.
 
 ## Read back an integer written low byte first
 

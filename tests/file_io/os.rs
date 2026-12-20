@@ -65,6 +65,16 @@ fn cli_partial_write_and_restart() {
 }
 
 #[test]
+fn count_report() {
+    for route in ROUTES {
+        let temp = Temp::new();
+        super::count_report::on_disk(&temp.0, |root| {
+            run(&temp, super::count_report::SOURCE, route, Some(root))
+        });
+    }
+}
+
+#[test]
 fn little_endian_fields() {
     for route in ROUTES {
         let temp = Temp::new();

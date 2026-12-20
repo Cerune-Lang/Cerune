@@ -112,6 +112,16 @@ readelf -W -S -s -r elf-sample/input.o
 
 The example reads little-endian x86-64 `ET_REL` files up to 64 KiB with ordinary section indices and `SHT_SYMTAB`. Indices and names depend on the input. A table outside the file or a missing name terminator produces a message identifying the affected field.
 
+## Save a count and compute an average
+
+[count_report.ceru](count_report.ceru) reads the number of jobs completed in 120 milliseconds from `count.txt`, creates `count.saved` and computes the integer number of milliseconds per job.
+
+1. In a new directory, create `count.txt` containing `0` without a trailing newline.
+2. From the repository root, run `cerune run examples/files/count_report.ceru --file-root <directory>`. It prints `saving`, `division-by-zero` and `continued`. The saved file contains `0`.
+3. Change the input to `4` and run again. The existing file causes `already-exists` after `saving`. Copy just `count.txt` to a fresh directory and use that directory for the next run. The output is `saving`, `30` and `continued`.
+
+See [how the caller decides when to continue](../../docs/design/error-handling.en.md) for invalid numeric input as well.
+
 ## Save and read back text
 
 [roundtrip.ceru](roundtrip.ceru) saves Japanese text, NUL, CR/LF, and combining characters, then prints readback equality and byte length. Expected output is true followed by 16.
