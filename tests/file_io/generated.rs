@@ -533,8 +533,31 @@ fn short_read_capacity(route: Route) {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(target_os = "linux")]
+fn partial_write_and_restart(route: Route) {
+    for (source, data) in super::partial_write::CASES {
+        let program = hir(source);
+        let text = route.emit(&program, Default::default());
+        let Some((dir, exe)) = route.build(&text, "-O2", &[]) else {
+            return;
+        };
+        super::partial_write::on_disk(&program, data, &dir, |cmd, root| {
+            cmd.arg(&exe)
+                .args(["--cerune-runtime-v1", "--file-root"])
+                .arg(root)
+                .arg("--");
+        });
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
 macro_rules! cases {
     ($route:expr) => {
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn partial_write_and_restart() {
+            super::partial_write_and_restart($route);
+        }
         #[test]
         fn push_into_file_reservation() {
             super::push_into_file_reservation($route);

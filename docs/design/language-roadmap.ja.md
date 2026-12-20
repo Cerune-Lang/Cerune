@@ -13,8 +13,8 @@
 | [v0.9.2](../distribution/v0.9.2-notes.ja.md) 公開済み | CPU 描画の再現性と GUI 操作 | コマを指定したときと順に再生したときの命令と画素を照合する。[操作の取消](gui-interaction.ja.md)と映像入力が途切れたコマの診断を確認する。 |
 | [v0.10.0](../distribution/v0.10.0-notes.ja.md) | GPU 描画・非同期処理・通信 | 同じ命令列を CPU と GPU で描く。通信中も画面を操作し、許可、完了順、取消、時間切れを追う。 |
 | [v0.11.0](../distribution/v0.11.0-notes.ja.md) | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
-| [v0.12.0](../distribution/v0.12.0-notes.ja.md) 公開済み | 開発ツール・標準ライブラリ・言語機能 | 公開キットで[7プロジェクトの9項目](ecosystem.ja.md)が Windows と Linux で通った。[CI の所要時間](ci.ja.md)を導入前後で比較する。 |
-| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | まず Git の記録と ELF ファイルを途中で切り、読めた範囲と処理を続けられる条件を確かめる。[操作ごとの対応表](v1-readiness.ja.md)に沿って各経路と旧版からの移行を試す。 |
+| [v0.12.0](../distribution/v0.12.0-notes.ja.md) 公開済み | 開発ツール・標準ライブラリ・言語機能 | 公開キットで[7プロジェクトの9項目](ecosystem.ja.md)が Windows と Linux で通った。[CI の所要時間](ci.ja.md)も導入前後で比較した。 |
+| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [Git と ELF の読取り](error-handling.ja.md)と[保存後の再実行](file-io.ja.md)を検証した。次は失敗後も処理を続けられる条件を操作ごとにまとめ、[実アプリのビルド・配布と旧版からの移行](v1-readiness.ja.md)を各経路で試す。 |
 | v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | [全 Issue の判断](issue-triage.ja.md)と実機試験を揃え、互換性を約束する範囲を公開する。正式タグと公開にはプロジェクト責任者の明示的な承認が必要。 |
 
 v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。v0.11.0 では[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。

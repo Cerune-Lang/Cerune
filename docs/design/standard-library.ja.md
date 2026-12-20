@@ -41,7 +41,7 @@ cargo test --locked --lib modules::compatibility
 | `num`、`num::float`、`option`、`result`、`runtime`、`test` | 数値の形式と範囲、値の不在、計算の誤差を戻り値で調べます。[失敗の扱い](error-handling.ja.md)に従って呼出し元へ返せます。[attempt](runtime-diagnostics.ja.md) の対象式で停止前に確定した変更は残ります。 |
 | `random`、`time` | `next_u31` には前の結果を渡します。[経過時間の比較](../../experiments/timing/README.md)では `monotonic_ns` に同じナノ秒列を用意します。 |
 | `env`、`io`、`draw`、`draw::space`、`draw::batch`、`gui`、`gui::drag` | 引数は起動時に固定します。[行入力](line-input.ja.md)は改行を含むバイト数を指定します。[画面の試験](gui.ja.md)では同じイベント列を渡し、出力した描画命令の順を照合します。 |
-| `fs`、`fs::bytes` | [ファイル](file-io.ja.md)は許可した場所で読み、新規に書きます。書込みが途中で止まると作成済みのファイルが残り得ます。 |
+| `fs`、`fs::bytes` | 許可した場所で読み、新規に書きます。[作成後に書込みが止まった例](file-io.ja.md)では、空ファイルが残った場合も再実行時に `already-exists` で停止します。 |
 | `process`、`process::run`、`db`、`db::run` | [子プロセス](subprocess-execution.ja.md)は登録名で起動し、終了と回収を調べます。[SQLite](sqlite.ja.md) は同じ初期状態から毎回独立した DB を用意し、行とトランザクションの結果を比べます。 |
 | `net::tcp`、`net::tcp::server`、`net::https` | 接続先と待受け先を登録します。[TCP](tcp-client.ja.md) では残った受信データと転送量を確認します。[TLS と HTTPS](secure-clients.ja.md) は `tls` を有効にし、テスト用応答で照合します。 |
 | `task` と、実行器のみの `process::task`、`net::tcp::task` | `task` は受付番号と状態の型を提供します。[非同期呼出し](async-io.ja.md)では取消を要求した後も結果を回収し、完了した送受信量を確認します。 |

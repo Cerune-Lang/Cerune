@@ -43,6 +43,27 @@ const ROUTES: &[&[&str]] = &[
     &["run-mir", "--ssa"],
     &["run-vm"],
 ];
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_partial_write_and_restart() {
+    for (source, data) in super::partial_write::CASES {
+        let program = super::hir(source);
+        for route in ROUTES {
+            let temp = Temp::new();
+            let path = temp.0.join("program.ceru");
+            fs::write(&path, source).unwrap();
+            super::partial_write::on_disk(&program, data, &temp.0, |cmd, root| {
+                cmd.arg(env!("CARGO_BIN_EXE_cerune"))
+                    .arg(route[0])
+                    .arg(&path)
+                    .args(&route[1..])
+                    .args(["--diagnostic-format", "runtime-v1", "--file-root"])
+                    .arg(root);
+            });
+        }
+    }
+}
+
 #[test]
 fn little_endian_fields() {
     for route in ROUTES {

@@ -156,6 +156,64 @@ fn compare(program: &ir::Program, config: Value) {
     }
 }
 #[test]
+fn wat_partial_write_unknown_progress_only_counts_confirmed_bytes() {
+    for (source, data) in super::partial_write::CASES {
+        let program = hir(source);
+        let Some((dir, mut cmd)) = build(&generated(&program)) else {
+            return;
+        };
+        let config = json!({"inspect":["a.txt"], "writes":[1, "invalid"]});
+        let mut files = Files::new(memory(&config));
+        let (failure, _) = execute(0, &program, &mut files).unwrap_err();
+        assert_eq!(
+            failure.code,
+            cerune_lang::runtime::files::Code::InvalidResponse
+        );
+        assert_eq!(failure.details.transferred, 1);
+        assert!(!failure.details.progress_known);
+
+        // Both hosts report three bytes for a two-byte request. Only one saved the suffix.
+        for (response, saved) in [("invalid", &data[..1]), ("invalid-after-write", &data[..])] {
+            let mut settings = config.clone();
+            settings["writes"][1] = json!(response);
+            let (out, trace) = run(&dir, &mut cmd, &settings);
+            super::partial_write::check_output(out, Some(failure));
+            assert_eq!(trace["handles"], 0);
+            assert_eq!(trace["contents"]["a.txt"], json!(saved));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn wat_partial_write_and_restart() {
+    for (source, data) in super::partial_write::CASES {
+        let program = hir(source);
+        let Some((dir, mut cmd)) = build(&generated(&program)) else {
+            return;
+        };
+        for n in 0..=data.len() {
+            let writes = if n == 0 {
+                json!([-1])
+            } else if n < data.len() {
+                json!([n, -1])
+            } else {
+                json!([n])
+            };
+            let mut config = json!({"inspect":["a.txt"], "writes":writes});
+            super::partial_write::compare(&program, &data[..n], || {
+                let (output, trace) = run(&dir, &mut cmd, &config);
+                assert_eq!(trace["handles"], 0);
+                // Seed a new host from the bytes actually left by the previous instance.
+                let saved = &trace["contents"]["a.txt"];
+                config = json!({"inspect":["a.txt"], "files":[["a.txt",saved]]});
+                (output, serde_json::from_value(saved.clone()).unwrap())
+            });
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+#[test]
 fn wat_example_transfers_and_failures_match_four_executors() {
     for trace in [0, 1, 1000] {
         // Keep full close records for differential comparison; the ABI test covers truncation.
