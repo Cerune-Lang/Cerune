@@ -259,7 +259,9 @@ impl VmImage {
                 data.include_display(parameter.ty);
             }
         }
-        Ok(data.formats().map(|(_, vm)| vm))
+        Ok(data
+            .formats(&self.records, || self.operation_version() >= 8)
+            .map(|(_, vm)| vm))
     }
 
     fn base_version(&self) -> u16 {

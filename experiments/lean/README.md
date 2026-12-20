@@ -28,7 +28,7 @@
 | [for_control.ceru](for_control.ceru)・[ForProperties.lean](ForProperties.lean) | 初期化、continueの更新、breakでの更新省略 |
 | [for_update_failure.ceru](for_update_failure.ceru)・[ForFailureProperties.lean](ForFailureProperties.lean) | 更新と本文のoverflowを区別する異常停止例 |
 | [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
-| [ImageFields.lean](ImageFields.lean) | レコード内の要素数と、動的な行を含む配列のバイト数 |
+| [ImageFields.lean](ImageFields.lean) | レコード内の要素数、動的な行のバイト数、保持・解放するフィールドの訪問回数 |
 | [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
 | [FileRead.lean](FileRead.lean) | Native が一度に要求するバイト数、上限での EOF 確認、配列への書込み位置 |
 | [FileWrite.lean](FileWrite.lean) | 短い書込みの後に続ける位置と、不正な応答から保存量が確定できない理由 |
@@ -79,6 +79,8 @@
 [読込み処理](../../src/ir/image/records.rs)はフィールドごとに個数と要素数を掛け、合計が4,096を超えた時点で止まります。空のレコードも1要素と数えます。
 
 [ImageFields](ImageFields.lean) の証明は、各フィールドの型と大きさが決まった後の計算を扱います。`count_expanded` は、点を一つずつ並べて数えた場合と、掛け算でまとめて数えた場合に、合計と上限超過の判定が一致することを示します。`step_fits` は、足す前の合計、個数、1個あたりの要素数がそれぞれ4,096以下なら、判定直前の計算結果が符号なし32ビットに収まることを示します。
+
+[予報の例](../images/forecast.ceru)では、`sky` の文字列をコピー先でも保持します。`visits_once` は、保持が必要なフィールドを指定すると、宣言順の列とその逆順の列で各対象が一度ずつ現れ、対象外のフィールドはどちらにも現れないことを示します。実際の IR と VM の命令がその順序に従うかは[読込み試験](../../src/ir/image/tests/records.rs)で確認します。
 
 次に、座標を二つ持つ点 `P` を使い、`[[[P; 64]]; 3]` を考えます。外側には動的配列が3本あり、その各要素が64点の行です。
 

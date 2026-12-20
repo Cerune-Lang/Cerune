@@ -14,16 +14,17 @@
 | [v0.10.0](../distribution/v0.10.0-notes.ja.md) | GPU 描画・非同期処理・通信 | 同じ命令列を CPU と GPU で描く。通信中も画面を操作し、許可、完了順、取消、時間切れを追う。 |
 | [v0.11.0](../distribution/v0.11.0-notes.ja.md) | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
 | [v0.12.0](../distribution/v0.12.0-notes.ja.md) 公開済み | 開発ツール・標準ライブラリ・言語機能 | 公開キットで[7プロジェクトの9項目](ecosystem.ja.md)が Windows と Linux で通った。[CI の所要時間](ci.ja.md)も導入前後で比較した。 |
-| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [失敗後も続けられる条件](error-handling.ja.md)と[保存後の再実行](file-io.ja.md)を確認した。開発版では[配列長を決める整数の式](owned-routes.ja.md)と[気温を記録する動的配列](../../experiments/images/readings.ceru)を IR・VM に保存できる。次は[実アプリのビルド・配布と旧版からの移行](v1-readiness.ja.md)を各経路で試す。 |
+| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [失敗後も続けられる条件](error-handling.ja.md)と[保存後の再実行](file-io.ja.md)を確認した。開発版では[配列長を決める整数の式](owned-routes.ja.md)、[気温を記録する配列](../../experiments/images/readings.ceru)、[文字列を持つ予報のコピーと更新](../../experiments/images/forecast.ceru)を IR・VM に保存できる。次は[実アプリのビルド・配布と旧版からの移行](v1-readiness.ja.md)を各経路で試す。 |
 | v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | [全 Issue の判断](issue-triage.ja.md)と実機試験を揃え、互換性を約束する範囲を公開する。正式タグと公開にはプロジェクト責任者の明示的な承認が必要。 |
 
 v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。v0.11.0 では[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。
 
 ## 次の配布版で何を揃えるか
 
-1. **開発版で実例を動かす。** [型引数付きの宣言](../../examples/generic_pairs.ceru)と[関数値](../../examples/thresholds.ceru)を試す。Sashimi が書いた Object を Symnexa で読み、Ribuné が生成した命令から元の式をたどる。Paletta と Luve で同じ実行記録を確かめる。
-2. **同じ候補を各プロジェクトで試す。** [配布版と開発版の比較](v1-readiness.ja.md)を更新する。失敗した入力を小さくし、本体の回帰試験に加える。[コンパイル時間とメモリ](compiler-roadmap.ja.md)も同じ入力で測る。
-3. **0.x を配布し、利用側を更新する。** 候補の CI、CodeQL、展開後の実行、旧版からの移行を確認する。公開後は [setup-cerune](https://github.com/Cerune-Lang/setup-cerune) で版を指定して通常の試験を実行する。開発中の機能やコンパイラ自体を比べる試験には、使ったコミットと理由を残す。
+1. **周辺プロジェクトで必要な操作を確かめる。** [型引数付きの宣言](../../examples/generic_pairs.ceru)や[関数値](../../examples/thresholds.ceru)を試す。Sashimi が書いた Object を Symnexa で読み、Ribuné が生成した命令から元の式をたどる。Paletta と Luve で同じ実行記録を確認する。
+2. **本体を修正し、元の例を再実行する。** 不具合を再現する短い例を残す。Parallax で経路間の差、Fracta で停止位置を検査する。命令や条件を意図的に変え、試験が誤りを検出できるか確かめる。[Lean と K で調べた規則](lean-k-verification.ja.md)には、証明や比較が及ぶ範囲を添える。
+3. **同じ候補で旧版からの移行を試す。** [公開版と開発版](v1-readiness.ja.md)で同じ入力を使い、実行結果と[コンパイル時間・メモリ](compiler-roadmap.ja.md)を比べる。関連するコードを整理し、日英の説明と Issue に再現手順、結果、残件を記録する。
+4. **検証した 0.x を配布する。** 候補の CI、CodeQL、展開後の実行、旧版からの移行を確認する。公開後は [setup-cerune](https://github.com/Cerune-Lang/setup-cerune) で版を指定して通常の試験を実行する。開発版が必要な試験には、使ったコミットと理由を残す。
 
 [親 Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) に候補ごとの結果と残件を集めます。次の 0.x の内容は、実アプリで必要になった操作と回帰試験の結果から決めます。
 

@@ -22,6 +22,26 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     let wide_output = "1\n".repeat(65);
     let cases = [
         (
+            include_str!("../../experiments/images/forecast.ceru"),
+            true,
+            "青空\n夕焼け\n青空\n",
+        ),
+        (
+            r#"type Pair<T>{a:T,b:T}
+               p:=Pair::<string>{a:concat("s","ky"),b:"cloud"};
+               q:=Pair::<string>{..p,a:"mist"};
+               print(p.a);print(q.a);print(q.b);"#,
+            true,
+            "sky\nmist\ncloud\n",
+        ),
+        (
+            r#"type P{x:string} type Row{a:[P;2],b:string}
+               r:=Row{a:[P{x:"a"},P{x:concat("b","c")}],b:"d"};
+               copy:=r;print(copy.a[1].x);print(r.b);"#,
+            true,
+            "bc\nd\n",
+        ),
+        (
             include_str!("../../experiments/images/labels.ceru"),
             true,
             "雲\n青空!\n",
@@ -780,6 +800,16 @@ fn saved_record_arrays_keep_allocation_copy_and_reservation_sites() {
     compare_heap(nested, "--array-heap-limit", "80", true, "8\n2\n");
 }
 
+#[test]
+fn saved_forecast_counts_string_payloads_and_the_two_arrays() {
+    let src = include_str!("../../experiments/images/forecast.ceru");
+    let expected = "青空\n夕焼け\n青空\n";
+    compare_heap(src, "--string-heap-limit", "15", true, expected);
+    compare_heap(src, "--string-heap-limit", "14", false, "青空\n");
+    compare_heap(src, "--array-heap-limit", "32", true, expected);
+    compare_heap(src, "--array-heap-limit", "31", false, "");
+}
+
 fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -841,6 +871,47 @@ fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
             fs::read(dir.join(trace)).unwrap(),
             fs::read(dir.join("source")).unwrap()
         );
+    }
+}
+
+#[test]
+fn unsupported_record_cleanup_stops_before_writing_an_image() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    for (src, reason) in [
+        (
+            r#"enum E{A{x:string},B} v:=E::A{x:concat("s","ky")};print(v);"#,
+            "owned enum payloads require tag-dependent cleanup",
+        ),
+        (
+            "type P{values:[i64]} p:=P{values:array_copy([1,2])};print(p.values[0]);",
+            "dynamic array in record",
+        ),
+    ] {
+        fs::write(dir.join("record.ceru"), src).unwrap();
+        assert!(cli(dir, &["run", "record.ceru"]).status.success());
+        for route in ["ir", "vm"] {
+            let built = cli(
+                dir,
+                &[
+                    "build",
+                    route,
+                    "record.ceru",
+                    "--include-sources",
+                    "-o",
+                    "image",
+                ],
+            );
+            assert!(
+                !built.status.success() && built.stdout.is_empty(),
+                "{built:?}"
+            );
+            assert!(
+                String::from_utf8_lossy(&built.stderr).contains(reason),
+                "{built:?}"
+            );
+            assert!(!dir.join("image").exists());
+        }
     }
 }
 

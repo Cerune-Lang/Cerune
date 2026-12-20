@@ -1,6 +1,7 @@
-//! Only these loops may retain or release an element through an array parameter.
+//! Check every field or array element visited by a retain/release helper.
 //! The typed verifier still checks all slots, stack entries, jumps and origins.
 use super::super::{Body, Element, Helper, Op, Procedure, Scalar, ValueType};
+use super::records::Layout;
 use crate::ir::BinaryOp::{Greater, Subtract};
 
 // The operand verifier checks the row type against the helper signature.
@@ -18,13 +19,40 @@ fn action(op: &Op, kind: Helper, functions: &[Procedure]) -> bool {
     }
 }
 
-pub(super) fn check(b: &Body, kind: Helper, functions: &[Procedure]) -> Result<(), &'static str> {
+pub(super) fn check(
+    b: &Body,
+    kind: Helper,
+    functions: &[Procedure],
+    layouts: &[Layout],
+) -> Result<(), &'static str> {
     let ops = b.instructions.iter().map(|i| &i.op).collect::<Vec<_>>();
+    if let ValueType::Record { record } = b.slots[0].ty {
+        let [actions @ .., Op::Return(false)] = ops.as_slice() else {
+            return Err("invalid VM record manager return");
+        };
+        if b.slots.len() != 1 {
+            return Err("invalid VM record manager slots");
+        }
+        return layouts
+            .get(record)
+            .ok_or("unknown manager record")?
+            .check_visits(
+                kind == Helper::Retain,
+                actions.chunks(3).map(|step| match step {
+                    [Op::Load(0), Op::Field { record: id, field }, visit]
+                        if *id == record && action(visit, kind, functions) =>
+                    {
+                        Some(*field)
+                    }
+                    _ => None,
+                }),
+            );
+    }
     if b.slots.len() != 2 {
         return Err("invalid manager slots");
     }
     if let ValueType::Dynamic { dynamic } = b.slots[0].ty {
-        return dynamic_manager(&ops, dynamic, kind, functions);
+        return dynamic_manager(&ops, dynamic, kind, functions, layouts);
     }
     let array = b.slots[0].ty.array()?;
     let n = array.length as i64;
@@ -57,6 +85,7 @@ fn dynamic_manager(
     element: Element,
     kind: Helper,
     functions: &[Procedure],
+    layouts: &[Layout],
 ) -> Result<(), &'static str> {
     let [
         Op::Load(0),
@@ -88,7 +117,7 @@ fn dynamic_manager(
     else {
         return Err("invalid VM array cleanup");
     };
-    let valid_item = if element.managed() {
+    let valid_item = if element.managed(layouts) {
         matches!(
             item,
             [

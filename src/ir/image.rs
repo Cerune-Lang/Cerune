@@ -93,8 +93,10 @@ const IR_CONSTANT_EXPRESSIONS: u16 = 27;
 const VM_CONSTANT_EXPRESSIONS: u16 = 22;
 const IR_RECORD_ROWS: u16 = 28;
 const VM_RECORD_ROWS: u16 = 23;
-const MAX_IR_FORMAT: u16 = IR_RECORD_ROWS;
-const MAX_VM_FORMAT: u16 = VM_RECORD_ROWS;
+const IR_OWNED_FIELDS: u16 = 29;
+const VM_OWNED_FIELDS: u16 = 24;
+const MAX_IR_FORMAT: u16 = IR_OWNED_FIELDS;
+const MAX_VM_FORMAT: u16 = VM_OWNED_FIELDS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -892,7 +894,9 @@ fn encode(
     let constants = constants::encode(program)?;
     let data = records::program_arrays(program, None, records::Data::new(&constants))?;
     Ok(Image {
-        format_version: if let Some((ir, _)) = data.formats() {
+        format_version: if let Some((ir, _)) =
+            data.formats(&records, || operation_version(program).0 >= 13)
+        {
             ir
         } else if generic_origins.is_empty() {
             ir_version(program, &records, !inputs.imports.is_empty())
@@ -1874,7 +1878,10 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         statements,
     };
     let data = records::program_arrays(&program, Some(&sizes), data)?;
-    if data.formats().map(|(ir, _)| ir)
+    let (required, nested) = operation_version(&program);
+    if data
+        .formats(&image.records, || split_index || required >= 13)
+        .map(|(ir, _)| ir)
         != (image.format_version >= IR_STATIC_DATA).then_some(image.format_version)
     {
         return Err("constants or record arrays do not match IR format");
@@ -1899,7 +1906,6 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     }
     functions::check_helpers(&program, image.format_version)?;
     display::verify(&program, image.format_version, &image.records)?;
-    let (required, nested) = operation_version(&program);
     if bytes.len()
         > byte_limit(
             required >= 16,
@@ -1927,8 +1933,8 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         if image.format_version < 13 {
             return Err("string ownership requires format 13");
         }
-        records::check_ownership(&image.records)?;
-        owners::verify(&program)?;
+        records::check_ownership(&image.records, &sizes)?;
+        owners::verify(&program, &sizes)?;
     }
     Ok((program, sources, image.call_depth_limit))
 }

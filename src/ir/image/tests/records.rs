@@ -127,8 +127,90 @@ fn even_unused_definitions_have_bounded_finite_values() {
     }
 }
 
+const OWNED_PAIR: &str = r#"
+    type Pair { name: string, tag: string }
+    p: = Pair { name: concat("a", "b"), tag: "C" };
+    b: = p;
+    print(b.name);
+    print(p.tag);
+"#;
+
 #[test]
-fn records_cannot_hide_owned_strings_or_dynamic_rows() {
+fn record_managers_visit_each_owned_field_in_order() {
+    let (ir, vm) = images(OWNED_PAIR);
+    assert_eq!(ir["format_version"], 29);
+    assert_eq!(vm["vm_format_version"], 24);
+    // Both fields have the same type. The type checker alone would accept
+    // a second retain of name or a second release of tag.
+    reject_edits(
+        &ir,
+        &[
+            ("/format_version", json!(28)),
+            ("/functions/2/body/1/op/retain/op/field/field", json!(0)),
+            ("/functions/3/body/1/op/release/op/field/field", json!(1)),
+        ],
+    );
+    reject_edits(
+        &vm,
+        &[
+            ("/vm_format_version", json!(23)),
+            ("/functions/2/body/instructions/4/op/field/field", json!(0)),
+            ("/functions/3/body/instructions/4/op/field/field", json!(1)),
+        ],
+    );
+    for (image, path, width) in [
+        (&ir, "/functions/3/body", 1),
+        (&vm, "/functions/3/body/instructions", 3),
+    ] {
+        let mut reversed = image.pointer(path).unwrap().clone();
+        let mut missing = reversed.clone();
+        reversed.as_array_mut().unwrap()[..2 * width].rotate_left(width);
+        missing.as_array_mut().unwrap().drain(..width);
+        reject_edits(image, &[(path, reversed), (path, missing)]);
+    }
+}
+
+#[test]
+fn reading_a_field_needs_its_parent_until_the_last_read() {
+    let (ir, vm) = images(OWNED_PAIR);
+    // Move the release of b before print(b.name), keeping the borrowed
+    // field in its original temporary.
+    let mut body = ir["entry"]["top_level"].clone();
+    let steps = body.as_array_mut().unwrap();
+    assert!(steps[8]["op"].get("call").is_some());
+    steps[4..=8].rotate_right(1);
+    reject_edits(&ir, &[("/entry/top_level", body)]);
+    let mut instructions = vm["entry"]["instructions"].clone();
+    let steps = instructions.as_array_mut().unwrap();
+    assert!(steps[20]["op"].get("call").is_some());
+    steps[10..=20].rotate_right(2);
+    reject_edits(&vm, &[("/entry/instructions", instructions)]);
+}
+
+#[test]
+fn a_base_copy_keeps_its_inputs_until_the_new_value_is_retained() {
+    let (ir, vm) = images(
+        r#"type P{name:string,val:i64}
+        p:=P{name:concat("a","b"),val:8};
+        b:=P{..p,val:2}; print(b.name);print(p.val);"#,
+    );
+    let mut body = ir["functions"][1]["body"].clone();
+    assert!(
+        body.as_array_mut().unwrap().remove(5)["op"]
+            .get("call")
+            .is_some()
+    );
+    reject_edits(&ir, &[("/functions/1/body", body)]);
+    let mut instructions = vm["functions"][1]["body"]["instructions"].clone();
+    instructions.as_array_mut().unwrap().drain(12..14);
+    reject_edits(&vm, &[("/functions/1/body/instructions", instructions)]);
+    let (ir, vm) = images(r#"type P{text:string} p:=P{text:"x"};print(p.text);"#);
+    assert_eq!(ir["format_version"], 21);
+    assert_eq!(vm["vm_format_version"], 16);
+}
+
+#[test]
+fn an_older_record_format_cannot_hide_owned_fields() {
     let (ir, vm) = images(r#"type Point { x:i64 } print(concat("a","b"));"#);
     for image in [ir, vm] {
         reject_edits(

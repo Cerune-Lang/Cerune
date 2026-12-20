@@ -129,7 +129,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len` and byte indexing. |
 | Fixed arrays | Each fixed dimension has 1 to 64 entries. Elements can be numbers, booleans, strings including concatenation results, or records. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
-| Dynamic arrays | Arrays of numbers, booleans, strings or records. Record fields can contain numbers, booleans and fixed arrays or records of these values. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
+| Dynamic arrays | Arrays of numbers, booleans, strings or records. Record fields can contain numbers, booleans, strings and fixed arrays or records of these values. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
@@ -137,7 +137,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Storage and execution limits | Up to 64 files including the entry, 16 KiB of source in total and 128 KiB of JSON. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
-| Current limits | Constant initializers that compute string or array lengths, records containing dynamic arrays or heap strings and whole-record equality need further support. |
+| Current limits | Constant initializers that compute string or array lengths, records containing dynamic arrays, enum payloads requiring ownership checks and whole-record equality need further support. |
 | Future work | Standard modules and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Where did the type and length come from?
@@ -187,7 +187,7 @@ cerune run-image vm packet.vm.json
 
 The `records` table lists types and fields in declaration order. A `construct` evaluates the base copy first, then each initializer in source order. If the declaration lists `x, y` and the initializer reads `y: f(), x: g()`, replay calls `f()` first. [Both loaders](../../src/ir/image/tests/records.rs) detect cyclic types, duplicate or missing fields and type mismatches before execution.
 
-Fields can hold numbers, booleans, fixed arrays, records and enums. The [matrix example](../../examples/matrix_composition.ceru) stores a two-dimensional array. The element count expands each nested record and array. Records containing strings are supported when the program uses only string literals and their copies and requires no ownership checks. Storing heap strings or dynamic arrays requires further checks on how each field is retained and released.
+Fields can hold numbers, booleans, strings, fixed arrays, records and enums. The [matrix example](../../examples/matrix_composition.ceru) stores a two-dimensional array. The element count expands each nested record and array. A string field in a `type` can hold a `concat` result. Programs that need only string literals and copies without ownership checks keep their earlier formats.
 
 ### When does a field default run?
 
@@ -252,6 +252,22 @@ Both fields in `Reading` are `i64`. Each entry counts as 16 bytes towards the ar
 | 48 bytes | Append the reading and display the updated array and the morning copy. |
 
 The [CLI tests](../../tests/main_entry/images.rs) compare the failing expression's NodeId and Span, prior output and execution trace with the source run. The loaders compute the bytes per entry from type declarations. The VM loader also checks the width stored in the reservation instruction.
+
+### Read the morning forecast after an update
+
+The [forecast example](../../experiments/images/forecast.ceru) copies `today` into `morning`, then changes the sky from 青空 (blue sky) to 夕焼け (sunset). It prints 青空 before the update, 夕焼け afterwards and 青空 from the morning copy.
+
+```sh
+cerune build ir experiments/images/forecast.ceru --string-heap-limit 15 --array-heap-limit 32 --include-sources -o forecast.ir.json
+cerune run-image ir forecast.ir.json --diagnostic-format runtime-v1
+```
+
+| Change one limit | Where execution stops |
+| --- | --- |
+| Set the string limit to 14 bytes | Prints 青空 once and stops at `concat("夕", "焼け")`. The 6 bytes of 青空 and 9 bytes of 夕焼け must coexist. |
+| Set the array limit to 31 bytes | Stops at `morning: = today;` before printing. Each array uses 16 bytes while the two records share the string contents. |
+
+Both loaders derive the fields to retain from type declarations. A copy retains each field once in declaration order. Release visits them in reverse. The [loader tests](../../src/ir/image/tests/records.rs) catch swapped fields of the same type, missing releases and reads after the parent has been released.
 
 ### Locate an error in a saved application
 
@@ -456,6 +472,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Integer literal constants or fixed arrays of records | 26 | 21 |
 | Integer constant initialized with an operation or a reference to another constant | 27 | 22 |
 | Dynamic arrays of records or `print` of a whole array of records | 28 | 23 |
+| A record declaration containing strings together with operations requiring runtime ownership checks | 29 | 24 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -472,7 +489,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 15 | 10 | 0–255 | 0–63 |
 | 16 | 11 | 0–511 | 0–63 |
 | 17–19 | 12–14 | 0–511 | 0–127 |
-| 20–28 | 15–23 | 0–1,023 | 0–255 |
+| 20–29 | 15–24 | 0–1,023 | 0–255 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
@@ -558,7 +575,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–28 and VM formats 1–23 | Check how each field retains and releases heap strings and arrays. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–29 and VM formats 1–24 | Check cleanup of the active enum variant and copies of dynamic arrays inside records. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

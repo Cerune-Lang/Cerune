@@ -351,6 +351,7 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
                 owners::Helper::encode(f.lowering)?,
                 result,
                 &[],
+                &[],
             )?;
         } else if f.lowering.is_none() && f.name.starts_with("$match_") {
             return Err("unmarked match helper");

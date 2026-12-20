@@ -5,8 +5,29 @@ pub(super) fn check(
     f: &FunctionDefinition,
     retain: bool,
     functions: &[FunctionDefinition],
+    layouts: &[records::Layout],
 ) -> Check {
     let p = &f.parameters[0];
+    if let Type::Named(id) = p.ty {
+        let Some((last, actions)) = f.body.split_last() else {
+            return Err("empty record manager");
+        };
+        if !matches!(last.kind, S::Return { value: None }) {
+            return Err("invalid record manager return");
+        }
+        return layouts[id.0].check_visits(
+            retain,
+            actions.iter().map(|s| {
+                let value = visit(s, f, retain, functions).ok()?;
+                match &value.kind {
+                    E::FieldAccess { base, field_id, .. } if variable(base) == Some(p.id.0) => {
+                        Some(field_id.0)
+                    }
+                    _ => None,
+                }
+            }),
+        );
+    }
     let [action, ret] = f.body.as_slice() else {
         return Err("invalid array manager");
     };
@@ -70,27 +91,13 @@ pub(super) fn check(
     if !valid_start || !arithmetic(condition, cmp, *id, limit) || !cursor_step(update, *id, step) {
         return Err("invalid array manager traversal");
     }
-    if !managed(element) && body.is_empty() {
+    if !ValueType::from_ir(element)?.managed(layouts) && body.is_empty() {
         return Ok(());
     }
     let [item] = body.as_slice() else {
         return Err("invalid manager loop body");
     };
-    let value = match &item.kind {
-        S::StringManage {
-            value,
-            retain: action,
-        } if *action == retain => value,
-        // The checked call signature makes the child one dimension smaller.
-        S::Call {
-            function_id,
-            arguments,
-            ..
-        } if functions[function_id.0].lowering == f.lowering && arguments.len() == 1 => {
-            &arguments[0]
-        }
-        _ => return Err("expected element management"),
-    };
+    let value = visit(item, f, retain, functions)?;
     let E::Index { base, index } = &value.kind else {
         return Err("invalid element");
     };
@@ -103,4 +110,28 @@ pub(super) fn check(
         return Err("array manager must visit every element exactly once");
     }
     Ok(())
+}
+
+fn visit<'a>(
+    item: &'a Statement,
+    f: &FunctionDefinition,
+    retain: bool,
+    functions: &[FunctionDefinition],
+) -> Check<&'a Expr> {
+    let value = match &item.kind {
+        S::StringManage {
+            value,
+            retain: action,
+        } if *action == retain => value,
+        // The typed call must visit a child with the same operation.
+        S::Call {
+            function_id,
+            arguments,
+            ..
+        } if functions[function_id.0].lowering == f.lowering && arguments.len() == 1 => {
+            &arguments[0]
+        }
+        _ => return Err("expected element management"),
+    };
+    Ok(value)
 }

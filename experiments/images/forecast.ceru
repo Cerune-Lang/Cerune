@@ -1,0 +1,9 @@
+type Forecast { sky: string }
+
+mut today: [Forecast] = array_copy([Forecast { sky: concat("青", "空") }]);
+morning: = today;
+print(morning[0].sky);
+
+today[0] = Forecast { sky: concat("夕", "焼け") };
+print(today[0].sky);
+print(morning[0].sky);

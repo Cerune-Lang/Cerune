@@ -88,6 +88,38 @@ theorem first_dynamic (dims : List Nat) (rest : List (Option Nat)) (bytes : Nat)
   | nil => simp [entryWidth]
   | cons n ds ih => simp [entryWidth, ih, Nat.mul_assoc]
 
+-- One flag per field in declaration order. A nested value is handled by
+-- its own manager, so the parent visits its field only once.
+def managedFrom (start : Nat) : List Bool → List Nat
+  | [] => []
+  | b :: bs => (if b then [start] else []) ++ managedFrom (start + 1) bs
+
+private theorem visits_from (bs : List Bool) (start i : Nat) :
+    (managedFrom start bs).count i =
+      if start ≤ i ∧ bs[i - start]? = some true then 1 else 0 := by
+  induction bs generalizing start with
+  | nil => simp [managedFrom]
+  | cons b bs ih =>
+    rw [managedFrom, List.count_append, ih]
+    rcases Nat.lt_trichotomy i start with h | h | h
+    · have h₁ : ¬start ≤ i := by omega
+      have h₂ : ¬start + 1 ≤ i := by omega
+      cases b <;> simp [h₁, h₂, Ne.symm (Nat.ne_of_lt h)]
+    · subst i
+      have later : ¬start + 1 ≤ start := by omega
+      cases b <;> simp [later]
+    · have diff : i - start = (i - (start + 1)) + 1 := by omega
+      have h₁ : start + 1 ≤ i := by omega
+      cases b <;> simp [diff, h₁, Nat.le_of_lt h, Nat.ne_of_lt h]
+
+-- Model the sequence compared by Layout.check_visits in both loaders.
+theorem visits_once (bs : List Bool) (i : Nat) :
+    let retain := managedFrom 0 bs
+    let release := retain.reverse
+    let expected := if bs[i]? = some true then 1 else 0
+    retain.count i = expected ∧ release.count i = expected := by
+  simp [visits_from]
+
 end ImageFields
 
 #print axioms ImageFields.count_expanded
@@ -96,3 +128,4 @@ end ImageFields
 #print axioms ImageFields.last_dynamic
 #print axioms ImageFields.fixed_width
 #print axioms ImageFields.first_dynamic
+#print axioms ImageFields.visits_once

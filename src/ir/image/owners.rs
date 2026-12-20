@@ -62,6 +62,7 @@ impl Helper {
         helper: Option<Self>,
         result: Option<ValueType>,
         params: &[ValueType],
+        layouts: &[records::Layout],
     ) -> Result<(), &'static str> {
         let Some(kind) = helper else {
             // Concrete source functions still count towards the call limit.
@@ -98,24 +99,30 @@ impl Helper {
         match (kind, params, result) {
             (Self::Expression, _, Some(_)) => Ok(()),
             (Self::Replace, [old, new], Some(result))
-                if old == new && *new == result && result.managed() =>
+                if old == new && *new == result && result.managed(layouts) =>
             {
                 Ok(())
             }
-            (Self::Retain | Self::Release, [ty], None) if ty.managed_array() => Ok(()),
+            (Self::Retain | Self::Release, [ty], None)
+                if ty.managed(layouts) && *ty != Scalar::String.into() =>
+            {
+                Ok(())
+            }
             _ => Err("invalid ownership signature"),
         }
     }
 }
 
 impl ValueType {
-    pub(super) fn managed_array(self) -> bool {
-        matches!(self, Self::Dynamic { .. })
-            || matches!(self, Self::Array(a) if a.element.managed())
-    }
-
-    pub(super) fn managed(self) -> bool {
-        self == Scalar::String.into() || self.managed_array()
+    pub(super) fn managed(self, layouts: &[records::Layout]) -> bool {
+        match self {
+            Self::Dynamic { .. } => true,
+            Self::Scalar(t) => t == Scalar::String,
+            Self::Record { record } => layouts
+                .get(record)
+                .is_some_and(|l| !l.managed_fields.is_empty()),
+            Self::Array(a) => a.element.managed(layouts),
+        }
     }
 }
 
@@ -123,8 +130,10 @@ impl ValueType {
 enum Operand {
     Literal,
     Local(usize),
-    // Indexing borrows one element. Only a checked update can consume it.
+    // Field access and indexing borrow from the same root.
     Element(usize),
+    // A base copy may borrow from several owners until its immediate retain.
+    Copy,
     Opening(usize),
     Replacing(usize),
     Replaced(usize),
@@ -172,6 +181,21 @@ impl Owners {
             Operand::Literal | Operand::Local(_) | Operand::Element(_) => Ok(()),
             _ => Err("discarded owned value"),
         }
+    }
+
+    pub fn record(&mut self, base: bool, fields: usize) -> Result<(), &'static str> {
+        if !base {
+            return self.construct(fields);
+        }
+        // A base copy leaves both the original and the overrides live.
+        for _ in 0..=fields {
+            self.inspect()?;
+        }
+        if !self.stack.is_empty() {
+            return Err("expected a standalone record copy");
+        }
+        self.stack.push(Operand::Copy);
+        Ok(())
     }
 
     pub fn construct(&mut self, count: usize) -> Result<(), &'static str> {
@@ -227,9 +251,12 @@ impl Owners {
         }
     }
 
-    pub fn index(&mut self) -> Result<(), &'static str> {
+    pub fn project(&mut self, managed: bool) -> Result<(), &'static str> {
+        if !managed {
+            return self.inspect();
+        }
         let (Operand::Local(base) | Operand::Element(base)) = self.pop()? else {
-            return Err("missing array binding");
+            return Err("missing parent binding");
         };
         self.stack.push(Operand::Element(base));
         Ok(())
@@ -273,7 +300,8 @@ impl Owners {
                 self.owned.insert(slot);
                 return Ok(());
             }
-            Operand::Literal => None,
+            Operand::Copy if borrowed => return Err("record copy needs a retain"),
+            Operand::Copy | Operand::Literal => None,
             Operand::Local(s) | Operand::Element(s) if self.owned.contains(&s) => Some(s),
             Operand::Local(s) | Operand::Element(s) => *self.loans.get(&s).ok_or("invalid loan")?,
             _ => return Err("unfinished array replacement"),
@@ -313,6 +341,7 @@ impl Owners {
                 !self.owned.contains(s) && !self.loans.contains_key(s)
             }
             Operand::Replacing(s) | Operand::Replaced(s) => !self.owned.contains(s),
+            Operand::Copy => true, // No input may expire before the copy is bound.
             Operand::Literal | Operand::Fresh => false,
         })
     }

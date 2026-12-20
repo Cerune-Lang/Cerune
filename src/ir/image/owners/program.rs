@@ -8,7 +8,7 @@ use crate::ir::{
 
 type Check<T = ()> = Result<T, &'static str>;
 
-pub(in crate::ir::image) fn verify(program: &Program) -> Check {
+pub(in crate::ir::image) fn verify(program: &Program, layouts: &[records::Layout]) -> Check {
     let functions = &program.function_definitions;
     let mut reads = HashMap::new();
     let mut push = false;
@@ -21,6 +21,11 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
         },
         &mut |s| push |= matches!(s.kind, S::ArrayOpenSlot { .. }),
     );
+    let frame = Frame {
+        reads: &reads,
+        functions,
+        layouts,
+    };
     for f in functions {
         let helper = Helper::encode(f.lowering)?;
         let types = f
@@ -32,11 +37,11 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
             ReturnType::Void => None,
             ReturnType::Value(ty) => Some(ValueType::from_ir(ty)?),
         };
-        Helper::check(f.id.0, &f.name, helper, result, &types)?;
+        Helper::check(f.id.0, &f.name, helper, result, &types, layouts)?;
         if let Some(kind) = helper
             && kind.manager()
         {
-            manager::check(f, kind == Helper::Retain, functions)?;
+            manager::check(f, kind == Helper::Retain, functions, layouts)?;
             continue;
         }
         dynamic::check(&f.body, functions)?;
@@ -68,34 +73,22 @@ pub(in crate::ir::image) fn verify(program: &Program) -> Check {
         }
         let mut state = Owners::default();
         for p in &f.parameters {
-            if managed(&p.ty) {
+            if frame.managed(&p.ty) {
                 state.parameter(p.id.0, helper.is_some_and(Helper::borrows));
             }
         }
-        let frame = Frame {
-            reads: &reads,
-            functions,
-        };
         if frame.block(&mut state, &f.body, None)? {
             state.finish(false)?;
         }
     }
     let mut state = Owners::default();
     dynamic::check(&program.statements, functions)?;
-    Frame {
-        reads: &reads,
-        functions,
-    }
-    .block(&mut state, &program.statements, None)?;
+    frame.block(&mut state, &program.statements, None)?;
     state.finish(false)?;
     if push {
         dynamic::check_captures(program)?;
     }
     Ok(())
-}
-
-fn managed(ty: &Type) -> bool {
-    ValueType::from_ir(ty).is_ok_and(ValueType::managed)
 }
 
 fn variable(e: &Expr) -> Option<usize> {
@@ -116,11 +109,16 @@ fn cursor_step(s: &Statement, cursor: BindingId, op: BinaryOp) -> bool {
 }
 
 struct Frame<'a> {
+    layouts: &'a [records::Layout],
     reads: &'a HashMap<usize, usize>,
     functions: &'a [FunctionDefinition],
 }
 
 impl Frame<'_> {
+    fn managed(&self, ty: &Type) -> bool {
+        ValueType::from_ir(ty).is_ok_and(|t| t.managed(self.layouts))
+    }
+
     fn call(&self, state: &mut Owners, id: usize, args: &[Expr]) -> Check {
         let f = &self.functions[id]; // The decoder already checked arity and types.
         for arg in args {
@@ -128,8 +126,8 @@ impl Frame<'_> {
         }
         state.call(
             Helper::encode(f.lowering)?,
-            args.iter().filter(|a| managed(&a.ty)).count(),
-            matches!(&f.return_type, ReturnType::Value(t) if managed(t)),
+            args.iter().filter(|a| self.managed(&a.ty)).count(),
+            matches!(&f.return_type, ReturnType::Value(t) if self.managed(t)),
         )
     }
 
@@ -142,10 +140,22 @@ impl Frame<'_> {
                 for field in fields {
                     self.expr(state, &field.value)?;
                 }
+                if self.managed(&e.ty) {
+                    let count = fields.iter().filter(|f| self.managed(&f.value.ty)).count();
+                    state.record(base.is_some(), count)?;
+                }
             }
-            E::FieldAccess { base, .. } => self.expr(state, base)?,
+            E::FieldAccess { base, .. } | E::Index { base, .. } => {
+                self.expr(state, base)?;
+                if let E::Index { index, .. } = &e.kind {
+                    self.expr(state, index)?;
+                }
+                if self.managed(&base.ty) {
+                    state.project(self.managed(&e.ty))?;
+                }
+            }
             E::String(_) => state.literal(),
-            E::Variable { id, .. } if managed(&e.ty) => state.read(id.0)?,
+            E::Variable { id, .. } if self.managed(&e.ty) => state.read(id.0)?,
             E::Constant { value, .. } => self.expr(state, value)?,
             E::Variable { .. } | E::Boolean(_) | E::Integer(_) | E::Float { .. } => {}
             E::Call {
@@ -173,28 +183,17 @@ impl Frame<'_> {
                 for item in items {
                     self.expr(state, item)?;
                 }
-                if managed(&e.ty) {
+                if self.managed(&e.ty) {
                     state.construct(items.len())?;
                 }
             }
             E::ArrayLength { value } | E::ArrayCapacity { value } => {
                 self.expr(state, value)?;
-                if managed(&value.ty) {
+                if self.managed(&value.ty) {
                     state.inspect()?;
                 }
             }
             E::Unary { value, .. } => self.expr(state, value)?,
-            E::Index { base, index } => {
-                self.expr(state, base)?;
-                self.expr(state, index)?;
-                if managed(&base.ty) {
-                    if managed(&e.ty) {
-                        state.index()?;
-                    } else {
-                        state.inspect()?;
-                    }
-                }
-            }
             E::Binary { left, right, .. } => {
                 self.expr(state, left)?;
                 self.expr(state, right)?;
@@ -378,7 +377,7 @@ impl Frame<'_> {
                         continue;
                     }
                     self.expr(state, value)?;
-                    if managed(&value.ty) {
+                    if self.managed(&value.ty) {
                         // A read used solely for a bounds check before assignment
                         // has no consumer. An escaping element needs a retain.
                         let check_only = matches!(value.kind, E::Index { .. })
@@ -398,7 +397,7 @@ impl Frame<'_> {
                 S::ArrayInitialize { array, value } => {
                     self.expr(state, array)?;
                     self.expr(state, value)?;
-                    state.initialize(managed(&value.ty))?;
+                    state.initialize(self.managed(&value.ty))?;
                 }
                 S::Assignment { target, value } => {
                     if let E::ArrayReserve { array, total, .. } = &value.kind {
@@ -416,13 +415,13 @@ impl Frame<'_> {
                         | AssignmentProjection::DynamicIndex { index, .. }) = part;
                         self.expr(state, index)?;
                     }
-                    if !target.projections.is_empty() && managed(&value.ty) {
+                    if !target.projections.is_empty() && self.managed(&value.ty) {
                         self.update(state, target.id.0, &target.projections, value)?;
                     } else {
                         self.expr(state, value)?;
-                        if managed(&value.ty) {
+                        if self.managed(&value.ty) {
                             state.bind(target.id.0, false)?;
-                        } else if managed(&target.root_ty) {
+                        } else if self.managed(&target.root_ty) {
                             state.writable(target.id.0)?;
                         }
                     }
@@ -446,7 +445,7 @@ impl Frame<'_> {
                     if let Some(e) = value {
                         self.expr(state, e)?;
                     }
-                    state.finish(value.as_ref().is_some_and(|v| managed(&v.ty)))?;
+                    state.finish(value.as_ref().is_some_and(|v| self.managed(&v.ty)))?;
                     live = false;
                 }
                 S::If {
