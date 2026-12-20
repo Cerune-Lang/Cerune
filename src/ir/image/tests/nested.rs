@@ -187,7 +187,7 @@ fn array_size_limits_apply_to_the_operations_even_with_a_new_version_number() {
     vm["vm_format_version"] = json!(15);
     for image in [ir, vm] {
         let mut bytes = serde_json::to_vec(&image).unwrap();
-        bytes.resize(MAX_SOURCE_BYTES + 1, b' ');
+        bytes.resize(LEGACY_BYTES + 1, b' ');
         if image.get("vm_format_version").is_some() {
             assert_eq!(load_vm(&bytes[..]).err(), Some("image too large"));
         } else {

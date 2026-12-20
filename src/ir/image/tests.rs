@@ -4,6 +4,7 @@ use serde_json::Value as Json;
 mod arrays;
 mod branches;
 mod capacity;
+mod conversions;
 mod display;
 mod fixed;
 mod functions;

@@ -116,10 +116,12 @@ pub(super) fn inspect(
     functions: &[Procedure],
 ) -> Result<Vec<Position>, &'static str> {
     let mut positions = vec![Position::default(); steps.len()];
-    if !steps
-        .iter()
-        .any(|s| matches!(s.op, Op::For(_) | Op::Break(_) | Op::Continue(_)))
-    {
+    if !steps.iter().any(|s| {
+        matches!(s.op, Op::For(_) | Op::Break(_) | Op::Continue(_))
+            // A conditional jump without an if origin must form a while loop,
+            // including in bodies that have no explicit loop transfers.
+            || matches!(s.op, Op::JumpIfFalse(_)) && s.if_condition.is_none()
+    }) {
         return Ok(positions);
     }
     let mut owners: Vec<Option<Targets>> = vec![None; steps.len()];

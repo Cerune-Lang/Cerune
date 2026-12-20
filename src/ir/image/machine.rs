@@ -6,7 +6,7 @@ use super::{
     Read, Scalar, SourceFile, VM_NESTED, VM_WIDE, ValueType, check_limits, functions::SourceRange,
     read_bounded, validate_name,
 };
-use super::{constants, element::Leaf, generics, records};
+use super::{ConversionSyntax, constants, element::Leaf, generics, records};
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
     ir::{ExprKind, LogicalOp, NodeId, StatementKind},
@@ -66,12 +66,30 @@ struct Slot {
     mutable: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Step {
     origin: Option<(usize, SourceRange)>,
     if_condition: Option<usize>,
     op: Op,
+    #[serde(skip)]
+    compact: bool,
+}
+
+// Older writers included a null condition on every non-branch instruction.
+// Keep their bytes stable, including the field order.
+impl Serialize for Step {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let condition = !self.compact || self.if_condition.is_some();
+        let mut step = serializer.serialize_struct("Step", 2 + usize::from(condition))?;
+        step.serialize_field("origin", &self.origin)?;
+        if condition {
+            step.serialize_field("if_condition", &self.if_condition)?;
+        }
+        step.serialize_field("op", &self.op)?;
+        step.end()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -125,6 +143,10 @@ enum Op {
     ByteLength,
     ByteAt,
     StringIndex,
+    ConvertInteger {
+        from: Scalar,
+        to: Scalar,
+    },
     StringEqual,
     StringNotEqual,
     I64(i64),
@@ -249,7 +271,17 @@ impl VmImage {
         &self,
         layouts: Option<&[records::Layout]>,
     ) -> Result<Option<u16>, &'static str> {
-        let mut data = records::Data::new(&self.constants);
+        let mut data = records::Data::new(&self.constants, &self.source_text, &self.imports);
+        if std::iter::once(&self.entry)
+            .chain(self.functions.iter().map(|f| &f.body))
+            .any(|body| {
+                body.instructions
+                    .iter()
+                    .any(|s| matches!(s.op, Op::ConvertInteger { .. }))
+            })
+        {
+            data = records::Data::Extended;
+        }
         for ty in self.operand_types() {
             data.include(ty, layouts)?;
         }
@@ -420,6 +452,7 @@ impl Scalar {
 // parsing the source or lowering the program again.
 #[derive(Default)]
 struct Branches {
+    string_indices: std::collections::HashSet<NodeId>,
     logical: HashMap<NodeId, LogicalOp>,
     loops: HashMap<NodeId, LoopJump>,
     borrowed: std::collections::HashSet<NodeId>,
@@ -437,6 +470,13 @@ impl Branches {
         crate::ir::visit_program(
             program,
             &mut |e| {
+                if let ExprKind::ConvertInteger {
+                    syntax: ConversionSyntax::StringIndex,
+                    ..
+                } = &e.kind
+                {
+                    branches.string_indices.insert(e.id);
+                }
                 if let ExprKind::Logical { op, .. } = &e.kind {
                     branches.logical.insert(e.id, *op);
                 }
@@ -549,7 +589,11 @@ impl Step {
             I::ConvertInteger {
                 from: IntegerType::I64,
                 to: IntegerType::U8,
-            } => Op::StringIndex,
+            } if node.is_some_and(|n| branches.string_indices.contains(&n)) => Op::StringIndex,
+            I::ConvertInteger { from, to } => Op::ConvertInteger {
+                from: Scalar::Integer(*from),
+                to: Scalar::Integer(*to),
+            },
             I::Equal(bc::Type::String) => Op::StringEqual,
             I::NotEqual(bc::Type::String) => Op::StringNotEqual,
             I::Load(s) => Op::Load(*s),
@@ -616,6 +660,7 @@ impl Step {
             op,
             origin,
             if_condition: i.if_condition.map(|id| id.0),
+            compact: false,
         })
     }
     fn decode(
@@ -740,6 +785,10 @@ impl Step {
             Op::String(text) => I::PushString(text),
             Op::ByteLength => I::StringByteLength,
             Op::ByteAt => I::StringByteAt,
+            Op::ConvertInteger { from, to } => I::ConvertInteger {
+                from: from.integer()?,
+                to: to.integer()?,
+            },
             Op::StringIndex => I::ConvertInteger {
                 from: IntegerType::I64,
                 to: IntegerType::U8,
@@ -941,6 +990,15 @@ fn save_vm_from(
     image.vm_format_version = image
         .data_version(None)?
         .unwrap_or_else(|| image.base_version());
+    if image.vm_format_version >= super::VM_CONVERSIONS {
+        for body in
+            std::iter::once(&mut image.entry).chain(image.functions.iter_mut().map(|f| &mut f.body))
+        {
+            for step in &mut body.instructions {
+                step.compact = true;
+            }
+        }
+    }
     let serialize =
         |image: &VmImage| serde_json::to_vec(image).map_err(|_| "could not encode VM image");
     let mut bytes = serialize(&image)?;

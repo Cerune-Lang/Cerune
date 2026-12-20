@@ -504,6 +504,17 @@ fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
     check_model(
         directory,
         run,
+        "Instruction",
+        include_str!("../experiments/lean/Instruction.lean"),
+        &[("extract", axioms)],
+        &[
+            ("Shift", "<<< 24", "<<< 23", "error: unsolved goals"),
+            ("Mask", "&&& 65535", "&&& 32767", "error: unsolved goals"),
+        ],
+    );
+    check_model(
+        directory,
+        run,
         "ImageFields",
         include_str!("../experiments/lean/ImageFields.lean"),
         &[

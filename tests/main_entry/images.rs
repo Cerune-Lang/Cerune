@@ -565,6 +565,23 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
         ),
         (SUM, true, "0\n55\n"),
         (
+            include_str!("../../experiments/images/instruction.ceru"),
+            true,
+            "16777729\n1\n513\n",
+        ),
+        (
+            r#"print(u32(concat("A","B")[0]));print(u8(65));print("AB"[2]);"#,
+            false,
+            "65\n65\n",
+        ),
+        (
+            "print(false && u8(256) == 0u8);print(3);print(convert<u8>(256));",
+            false,
+            "false\n3\n",
+        ),
+        ("print(127);print(i8(128u64));", false, "127\n"),
+        ("print(i64(18446744073709551615u64));", false, ""),
+        (
             "fn f(n:i64)->i64{return n+1;} fn main()->void{print(7);print(f(9223372036854775807));}",
             false,
             "7\n",

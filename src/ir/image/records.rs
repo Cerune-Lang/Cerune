@@ -266,11 +266,18 @@ pub(super) enum Data {
     Static,
     Expressions,
     RecordRows,
+    Extended,
 }
 
 impl Data {
-    pub(super) fn new(constants: &[constants::Declaration]) -> Self {
-        if constants::has_expressions(constants) {
+    pub(super) fn new(
+        constants: &[constants::Declaration],
+        entry: &str,
+        imports: &[sources::ImportedFile],
+    ) -> Self {
+        if sources::needs_more_space(entry, imports) {
+            Self::Extended
+        } else if constants::has_expressions(constants) {
             Self::Expressions
         } else if constants.is_empty() {
             Self::Basic
@@ -299,7 +306,7 @@ impl Data {
             }
         }
         *self = if outer.is_none() || element.dynamic_row() {
-            Self::RecordRows
+            (*self).max(Self::RecordRows)
         } else {
             (*self).max(Self::Static)
         };
@@ -310,7 +317,7 @@ impl Data {
     // a record display helper for each element.
     pub(super) fn include_display(&mut self, ty: ValueType) {
         if matches!(ty, ValueType::Array(a) if a.element.record().is_some()) {
-            *self = Self::RecordRows;
+            *self = (*self).max(Self::RecordRows);
         }
     }
 
@@ -319,30 +326,31 @@ impl Data {
         records: &[Record],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
-        if records
-            .iter()
-            .flat_map(Record::field_types)
-            .any(ValueType::dynamic_field)
-        {
-            return Some((IR_ARRAY_FIELDS, VM_ARRAY_FIELDS));
-        }
-        // A nested field ultimately reaches a directly managed field in this
-        // same declaration table. Literal-only programs keep their old version.
-        if records
-            .iter()
-            .flat_map(Record::field_types)
-            .any(|ty| ty.managed(&[]))
-            && owned()
-        {
-            return Some((IR_OWNED_FIELDS, VM_OWNED_FIELDS));
-        }
+        // More recent encodings also carry the fields of older versions.
         match self {
+            Self::Extended => Some((IR_CONVERSIONS, VM_CONVERSIONS)),
+            _ if has_array_fields(records) => Some((IR_ARRAY_FIELDS, VM_ARRAY_FIELDS)),
+            _ if records
+                .iter()
+                .flat_map(Record::field_types)
+                .any(|ty| ty.managed(&[]))
+                && owned() =>
+            {
+                Some((IR_OWNED_FIELDS, VM_OWNED_FIELDS))
+            }
             Self::RecordRows => Some((IR_RECORD_ROWS, VM_RECORD_ROWS)),
             Self::Expressions => Some((IR_CONSTANT_EXPRESSIONS, VM_CONSTANT_EXPRESSIONS)),
             Self::Static => Some((IR_STATIC_DATA, VM_STATIC_DATA)),
             Self::Basic => None,
         }
     }
+}
+
+pub(super) fn has_array_fields(records: &[Record]) -> bool {
+    records
+        .iter()
+        .flat_map(Record::field_types)
+        .any(ValueType::dynamic_field)
 }
 
 pub(super) fn program_arrays(
@@ -375,9 +383,17 @@ pub(super) fn program_arrays(
         }
     }
     let mut result = Ok(());
+    let mut conversion = false;
     crate::ir::visit_program(
         program,
         &mut |e| {
+            conversion |= matches!(
+                e.kind,
+                ExprKind::ConvertInteger {
+                    syntax: ConversionSyntax::Compact | ConversionSyntax::Explicit,
+                    ..
+                }
+            );
             if result.is_ok() {
                 result = check(&e.ty, false);
             }
@@ -385,7 +401,7 @@ pub(super) fn program_arrays(
         &mut |_| {},
     );
     result?;
-    Ok(data)
+    Ok(if conversion { Data::Extended } else { data })
 }
 
 pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<(), &'static str> {
