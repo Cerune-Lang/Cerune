@@ -250,6 +250,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [count_matching.ceru](count_matching.ceru) | 数え方を選ぶ関数を渡し、同じ配列で偶数と正の数を数える |
 | [thresholds.ceru](thresholds.ceru) | 二つの基準値をクロージャに保存し、測定値を数える |
 | [packet_counter.ceru](packet_counter.ceru) | u64の最上位ビット、u8のフラグ、不変の文字列を構造体で渡し、自前エンコーダで実行する |
+| [packet_fields.ceru](packet_fields.ceru) | 先頭の4バイトから名前の長さを読み、UTF-8 の文字の途中で切れる場合とヘッダーが短い場合を見分ける |
 | [native_values.ceru](native_values.ceru) | u64・整数・小数・文字列・構造体を混在する4引数で渡し、Windows/Linuxの実行と機械語までを辿る |
 
 ## 数値計算

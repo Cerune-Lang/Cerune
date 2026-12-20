@@ -30,11 +30,11 @@ Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコ�
 
 ## インストール
 
-Windows・Linux・macOS 向けの[最新の公開版](https://github.com/Cerune-Lang/Cerune/releases/latest)をインストールできます。 [v0.11.0 の変更点](docs/distribution/v0.11.0-notes.ja.md)
+Windows・Linux・macOS 向けの[最新の公開版](https://github.com/Cerune-Lang/Cerune/releases/latest)をインストールできます。 [v0.12.0 の変更点](docs/distribution/v0.12.0-notes.ja.md)
 
 ### GUI と一緒に導入する
 
-v0.11.0 の `cerune-kit` にはコンパイラ、GUI、作品集が入ります。[OS ごとの導入、`cerune doctor` での確認、ソースからのビルド](docs/distribution/compiler/README.md)を参照してください。
+`cerune-kit` にはコンパイラ、GUI、作品集が入ります。[OS ごとの導入、`cerune doctor` での確認、ソースからのビルド](docs/distribution/compiler/README.md)を参照してください。
 
 ### コンパイラだけを導入する
 
@@ -199,7 +199,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 標準操作 | `std:io`の行入力、`std:env`の引数取得、`std:num` の全8整数型と `std:num::float` の `f32`・`f64` の10進読取り、`std:fs`の読取り・新規保存（Windows/Linux、明示した作業ディレクトリ） |
 | バイト列と C 関数（v0.8.0） | 配列のフィールドを借りて `std:bytes` で検索。`extern "C"` と `std:ffi` で登録した関数を呼び、処理数と解放結果を確認。[実行例](docs/distribution/v0.8.0-notes.ja.md) |
 | 外部接続（v0.7.0） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPは登録名で接続・待受け・送受信。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
-| [TLS 接続と HTTPS GET](docs/design/secure-clients.ja.md) | 実行者が IP・証明書の名前・上限を設定。接続結果と転送量を呼出し位置から確認。開発版の `tls` 機能が必要。 |
+| [TLS 接続と HTTPS GET](docs/design/secure-clients.ja.md) | 実行者が IP・証明書の名前・上限を設定。接続結果と転送量を呼出し位置から確認。`tls` を有効にしてソースからビルド。 |
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
 | [並列計算](docs/design/compute.ja.md) | [色の合成・熱拡散](examples/compute/cells.ceru)を CPU と GPU で計算。元の式から WGSL をたどり、数値と失敗位置を照合 |
 | [描画と GUI](examples/gui/README.md) | 2D・3D 描画と入力。ネイティブ版で [CPU と GPU の画素を照合](docs/design/gpu-rendering.ja.md)し、[RGB を連続出力](docs/distribution/v0.9.2-notes.ja.md) |
@@ -209,7 +209,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 **失敗を値で受け取る**　`import "std:runtime" as rt;` で使える `rt::attempt` は[整数演算・シフト](examples/runtime_arithmetic.ceru)、[除算](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)・[スライス](examples/runtime_slice.ceru)の失敗理由と位置を返します。数値や[真偽値](examples/runtime_boolean.ceru)を返す式で使えます。
 
-実行ファイルの作成には `build native`、配布用の梱包には `release native` を使います。開発版では [IR や VM 命令を保存](docs/design/owned-routes.ja.md#保存したアプリの停止位置をたどる)し、`run-image` で実行できます。
+実行ファイルの作成には `build native`、配布用の梱包には `release native` を使います。v0.12.0 では [IR や VM 命令を保存](docs/design/owned-routes.ja.md#保存したアプリの停止位置をたどる)し、`run-image` で実行できます。
 
 ## サンプルと開発
 

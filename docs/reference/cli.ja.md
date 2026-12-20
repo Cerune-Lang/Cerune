@@ -4,7 +4,7 @@
 
 この文書はリポジトリのソースに対応する CLI の使い方を説明します。`cerune --version` で手元の版を確認できます。
 
-[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。開発版は [IR と VM の保存・実行](../design/owned-routes.ja.md) に対応しています。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
+[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。v0.12.0 は [IR と VM の保存・実行](../design/owned-routes.ja.md) に対応しています。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
 
 `emit-lir`はNative生成のLIRを表示します。targetを明示し、`--ssa`でSSA経由も選べます。[LIRの観測・検証](../design/lir-observation.ja.md)を参照してください。`run-lir`は保留で、独立実行はHIR・MIR・SSA・Bytecodeです。
 

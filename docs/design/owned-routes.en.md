@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Development builds can save and reload small programs using numbers, booleans, strings, arrays of up to eight dimensions, records and enums as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
+[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Cerune v0.12.0 can save and reload small programs using numbers, booleans, strings, arrays of up to eight dimensions, records and enums as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -102,7 +102,7 @@ Development tests record known expectations, comparisons with IR and VM, and Nat
 
 ## Save a program and run it later (#81)
 
-The [sum example](../../experiments/images/triangular.ceru) prints 0 for an empty loop and 55 for the sum from 1 to 10. Use a development build and fresh output paths.
+The [sum example](../../experiments/images/triangular.ceru) prints 0 for an empty loop and 55 for the sum from 1 to 10. Choose fresh output paths.
 
 ```sh
 cerune build ir experiments/images/triangular.ceru --include-sources -o sum.ir.json
@@ -120,7 +120,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 
 ### Supported programs
 
-| Item | Development build |
+| Item | v0.12.0 |
 | --- | --- |
 | Entry | One file with top-level statements or a parameterless `fn main() -> void`. Registered applications start at `main`. Rust callers can also load a file containing only functions. |
 | Numbers | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32` and `f64`. Same-type operands support arithmetic and comparison. Signed integers and floats support unary `-`. |

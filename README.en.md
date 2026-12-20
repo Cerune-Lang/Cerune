@@ -30,11 +30,11 @@ These are release targets and task-specific recommendations, not guarantees abou
 
 ## Installation
 
-Install the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) for Windows, Linux or macOS. [Changes in v0.11.0](docs/distribution/v0.11.0-notes.en.md)
+Install the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) for Windows, Linux or macOS. [Changes in v0.12.0](docs/distribution/v0.12.0-notes.en.md)
 
 ### Install with the GUI
 
-The v0.11.0 `cerune-kit` includes the compiler, GUI and gallery. See [installation by OS, `cerune doctor` and building from source](docs/distribution/compiler/README.en.md).
+The `cerune-kit` includes the compiler, GUI and gallery. See [installation by OS, `cerune doctor` and building from source](docs/distribution/compiler/README.en.md).
 
 ### Install just the compiler
 
@@ -198,7 +198,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Modules | Explicit imports, namespaces, `pub` visibility and `pub import` re-exports |
 | Bytes and C functions (v0.8.0) | Borrow array fields and search with `std:bytes`. Call registered functions with `extern "C"` or `std:ffi` and inspect progress and release results. [Examples](docs/distribution/v0.8.0-notes.en.md) |
 | External connections (v0.7.0) | Bind values to SQL and run SQLite transactions. Connect to a named TCP endpoint or listen and accept a peer. Select connections and permissions at startup. [SQLite](docs/design/sqlite.en.md) · [TCP](docs/design/tcp-client.en.md) |
-| [TLS clients and HTTPS GET](docs/design/secure-clients.en.md) | Register an IP, certificate name and limits. Inspect outcomes and counts at the call site. Requires a development build with `tls`. |
+| [TLS clients and HTTPS GET](docs/design/secure-clients.en.md) | Register an IP, certificate name and limits. Inspect outcomes and counts at the call site. Build from source with `tls`. |
 | Standard operations | Line input in `std:io`, arguments in `std:env`, decimal parsing for all eight integer types in `std:num` and `f32`/`f64` in `std:num::float`, reads/new-file creation in `std:fs` (Windows/Linux, explicitly selected directory) |
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
 | [Parallel computation](docs/design/compute.en.md) | Compute [color averages and heat transfer](examples/compute/cells.ceru) on CPU and GPU. Trace expressions to WGSL and compare results and failure positions. |
@@ -209,7 +209,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 **Handling failures** Import `std:runtime` as `rt`. The `rt::attempt` operation takes a numeric or [boolean expression](examples/runtime_boolean.ceru) and reports the reason and location of failures in [integer arithmetic and shifts](examples/runtime_arithmetic.ceru), [division](examples/runtime_capture.ceru), [integer](examples/runtime_conversion.ceru) and [floating-point conversions](examples/runtime_float.ceru), and array [reads](examples/runtime_index.ceru), [writes](examples/runtime_assignment.ceru) and [slices](examples/runtime_slice.ceru).
 
-Use `build native` to create an executable and `release native` to package it. The development build can [save IR or VM instructions](docs/design/owned-routes.en.md#locate-an-error-in-a-saved-application) for execution with `run-image`.
+Use `build native` to create an executable and `release native` to package it. With v0.12.0 you can [save IR or VM instructions](docs/design/owned-routes.en.md#locate-an-error-in-a-saved-application) for execution with `run-image`.
 
 ## Examples and Development
 

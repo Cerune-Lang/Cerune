@@ -27,6 +27,7 @@ Select a version to read its release notes.
 
 | Version | Highlights and verification |
 | --- | --- |
+| [v0.12.0](distribution/v0.12.0-notes.en.md) | [Byte fields and UTF-8](../examples/packet_fields.ceru), [save and run IR and VM instructions](design/owned-routes.en.md) |
 | [v0.11.0](distribution/v0.11.0-notes.en.md) | [Parallel CPU and GPU computation](design/compute.en.md) and [SSA constant folding](design/ssa-constant-folding.en.md) |
 | [v0.10.0](distribution/v0.10.0-notes.en.md) | [CPU and GPU pixel comparison](design/gpu-rendering.en.md), [asynchronous child processes and TCP](design/async-io.en.md) |
 | [v0.9.2](distribution/v0.9.2-notes.en.md) | Drag cancellation, timeline selection, offline rendering and frame diagnostics |

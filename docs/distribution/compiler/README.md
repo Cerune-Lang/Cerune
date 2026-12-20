@@ -6,7 +6,7 @@ GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成しま�
 
 ## 統合パッケージを使う
 
-[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.11.0-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。開発中の版を検証するときは、同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
+[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.12.0-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。開発中の版を検証するときは、同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
 
 | OS | x64 | ARM64 |
 | --- | --- | --- |
@@ -14,32 +14,32 @@ GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成しま�
 | Linux | `x86_64-unknown-linux-gnu` | `aarch64-unknown-linux-gnu` |
 | macOS | — | `aarch64-apple-darwin` |
 
-次の版から macOS は Apple Silicon が対象です。Intel Mac では [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) の `x86_64-apple-darwin` 用キットを使えます。
+v0.12.0 から macOS は Apple Silicon が対象です。Intel Mac では [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) の `x86_64-apple-darwin` 用キットを使えます。
 
 Windows の PowerShell では次のように実行します。
 
 ```powershell
-$file = 'cerune-kit-0.11.0-x86_64-pc-windows-msvc.tar.gz'
+$file = 'cerune-kit-0.12.0-x86_64-pc-windows-msvc.tar.gz'
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (Get-Content "$file.sha256" -Raw).Split(' ')[0]) { throw 'SHA-256 mismatch' }
 tar -xzf $file
 if ($LASTEXITCODE) { throw 'Extraction failed' }
-.\cerune-kit\cerune.exe install .\cerune-0.11.0
+.\cerune-kit\cerune.exe install .\cerune-0.12.0
 if ($LASTEXITCODE) { throw 'Installation failed' }
-.\cerune-0.11.0\cerune.exe doctor
+.\cerune-0.12.0\cerune.exe doctor
 ```
 
 Linux と macOS では `target` を表から選んで実行します。
 
 ```sh
 target=x86_64-unknown-linux-gnu
-file="cerune-kit-0.11.0-$target.tar.gz"
+file="cerune-kit-0.12.0-$target.tar.gz"
 if [ "$(uname -s)" = Darwin ]; then
   shasum -a 256 -c "$file.sha256"
 else
   sha256sum -c "$file.sha256"
 fi && tar -xzf "$file" &&
-  ./cerune-kit/cerune install ./cerune-0.11.0 &&
-  ./cerune-0.11.0/cerune doctor
+  ./cerune-kit/cerune install ./cerune-0.12.0 &&
+  ./cerune-0.12.0/cerune doctor
 ```
 
 `install` は空いている名前のディレクトリを作ります。`--without-gui` で GUI と作例を、`--without-process-runtime` で子プロセス用の静的ライブラリなどを省けます。`doctor` は隣の `cerune-kit.json` に載る各ファイルの SHA-256 を再計算します。コンパイラ単体には記録がないため、照合できない旨を表示します。
@@ -106,6 +106,16 @@ flowchart LR
 
 展開したコンパイラは絶対パスで起動します。通常はPATHを空にし、NativeビルドのときだけClangとシステムリンカが動作する環境を渡します。各コマンドには60秒の上限を設け、アーカイブ名・SHA-256・実行コマンド・終了状態・標準出力・標準エラーを `observations.json` に保存します。欠落や破損を検出したら、その理由を記録して失敗します。
 
+## 展開したコンパイラで確かめること
+
+[起動試験](../../../scripts/compiler-archive-smoke.cjs)は、配布する4対象で `cerune --version` と配布計画の版を照合し、次の例を実行します。
+
+| 入力 | 確認する結果 |
+| --- | --- |
+| [名前の長さを読む](../../../examples/packet_fields.ceru) | HIR・MIR・SSA・VM で「港」、不正な文字の切れ目、短いヘッダーの順に表示する。 |
+| [パケットのコピー](../../../examples/packet_counter.ceru) | IR と VM 命令を保存してから元のファイル名を変更する。読み戻したときに `u64` の桁、日本語、NUL、CR/LF まで一致する。 |
+| [配列と文字列の上限](../../../examples/project_limits/Cerune.test.toml) | 最適化を選んだ SSA を含む8通りで、ちょうど収まる場合の出力、1バイト足りない場合の停止理由・位置・直前までの出力を照合する。 |
+
 ## v0.11.0 のプロジェクトを新しい版で試す
 
 [カウンターの移行試験](../../../tests/modules/upgrade_v011.rs)では、[v0.11.0 の6ファイル](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/examples/project)の内容を SHA-256 で確認し、LF 版と CRLF 版を一時領域に作ります。
@@ -171,7 +181,7 @@ Releaseワークフローを変更するときは、cargo-distの設定を編集
 
 [配布試験](../../../scripts/package-gui.ps1)では追加の ZIP を展開し、同じ実行で作ったコンパイラと組み合わせます。Studio を観測あり・なしで再生して2枚ずつ比較し、静止画用プログラムで96×54の PNG を作ります。[操作方法](../../../examples/gallery/README.md)
 
-## v0.11.0 の GUI 配布物
+## v0.12.0 の GUI 配布物
 
 GUI は CPU で起動します。GPU を指定するには[比較手順](../../design/gpu-rendering.ja.md)を参照してください。インストールしたコンパイラで[同期版と非同期版の TCP](../../../examples/network/README.md)を各4経路で実行します。
 

@@ -7,7 +7,7 @@ fn run_both(source: &str) -> Result<String, cerune_lang::RunError> {
 #[test]
 fn else_if_example_runs_on_four_executors() {
     assert_eq!(
-        run_else_if_routes(include_str!("../examples/else_if.ceru")),
+        run_four_routes(include_str!("../examples/else_if.ceru")),
         "negative\nzero\nsmall\nlarge\nmatched\n"
     );
 }
@@ -45,7 +45,7 @@ fn else_if_preserves_short_circuit_scopes_and_loop_control() {
             print("never");
         }
     "#;
-    assert_eq!(run_else_if_routes(source), "first\ntwo\n7\n");
+    assert_eq!(run_four_routes(source), "first\ntwo\n7\n");
     assert!(
         cerune_lang::compile("if false {} else if true { scoped: i64 = 1; } print(scoped);")
             .is_err()
@@ -92,6 +92,14 @@ fn function_arguments_keep_order_nested_calls_and_copies() {
     assert_eq!(
         run_both(include_str!("../examples/function_arguments.ceru")).unwrap(),
         "引数の評価順\n1\n2\n3\n4\n5\n6\n7\n28\ntrue\n10\n9223372036854775808\n18446744073709551615\n元\n18446744073709551615\n観測\0\r\n\n"
+    );
+}
+
+#[test]
+fn packet_fields_distinguishes_a_short_header_from_a_split_character() {
+    assert_eq!(
+        run_four_routes(include_str!("../examples/packet_fields.ceru")),
+        "港\ninvalid name length\nshort header\n"
     );
 }
 
@@ -550,7 +558,7 @@ fn deterministic_seed_has_known_results_across_executors() {
     assert_eq!(ir::text::emit(&hir), before);
 }
 
-fn run_else_if_routes(source: &str) -> String {
+fn run_four_routes(source: &str) -> String {
     let expected = run_both(source).unwrap();
     let hir = cerune_lang::compile_to_ir(source).unwrap();
     let mir = cerune_lang::mir::lower(&hir).unwrap();
