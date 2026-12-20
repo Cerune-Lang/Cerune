@@ -66,10 +66,8 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
         }
     }
     let uses_frames = entry_frame_size > 0 || functions.iter().any(|f| f.frame_size > 0);
-    if crate::codegen::support::string_heap_limit(program).is_some()
-        || program.first_dynamic_array_span().is_some()
-        || uses_frames
-    {
+    let string_heap_limit = crate::codegen::support::string_heap_limit(program);
+    if string_heap_limit.is_some() || program.first_dynamic_array_span().is_some() || uses_frames {
         static_address = static_address.div_ceil(8) * 8 + 8;
     }
     let uses_tcp = crate::codegen::support::first_tcp(program).is_some();
@@ -101,7 +99,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
             .first_dynamic_array_span()
             .map(|_| program.array_heap_limit),
         string_heap_start: static_address,
-        string_heap_limit: crate::codegen::support::string_heap_limit(program)
+        string_heap_limit: string_heap_limit
             .or_else(|| uses_database.then_some(program.string_heap_limit)),
         uses_input: program.first_input_span().is_some(),
         uses_files: program.first_file_span().is_some(),

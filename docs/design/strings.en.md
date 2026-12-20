@@ -72,7 +72,7 @@ Static strings originate from source literals or compile-time evaluation. Their 
 
 Assignment copies the pointer and byte count. Sharing the data preserves immutable value semantics because Cerune exposes no operation to change those contents. Equality compares contents, not sharing or addresses. Static strings need no ownership management; `concat` results use `malloc`, `free`, and reference counting.
 
-Runtime concatenation, budgets, retain, and release are implemented as described in the [dynamic-data design](dynamic-data.en.md). Common IR determines lifetime; each target manages storage.
+For example, `byte_len(concat("A", "B"))` counts the two bytes of the temporary string and releases them. Look for `string-heap-limit`, `string.concat.allocate-copy` and `string.release` in `emit-ir`. The next concatenation can use those two bytes again. A concatenation evaluated in a constant initializer supplies static data at run time. See the [dynamic data examples](dynamic-data.en.md) for details on retaining and releasing values.
 
 Read UTF-8 strings from [standard input](line-input.en.md) with `std:io` or from [a whole file](file-io.en.md) with `std:fs`. Generated C uses an internal string representation. See the [C byte API](c-ffi-bytes.en.md) for exchanging data with external functions.
 

@@ -5,6 +5,32 @@ use crate::{
     source::Span,
 };
 
+/// A temporary such as byte_len(concat(a, b)) can be allocated and freed
+/// in the caller. Only scan executable bodies, since constant initializers
+/// retain their original expressions for inspection after folding.
+pub(crate) fn string_heap_limit(program: &Program) -> Option<u64> {
+    fn uses_heap(body: &[Statement]) -> bool {
+        let mut allocates = false;
+        let mut manages = false;
+        super::visit_body(
+            body,
+            &mut |e| {
+                allocates |= matches!(
+                    e.kind,
+                    ExprKind::StringConcat { .. } | ExprKind::StringFromUtf8Bytes { .. }
+                );
+            },
+            &mut |s| manages |= matches!(s.kind, StatementKind::StringManage { .. }),
+        );
+        allocates || manages
+    }
+
+    let needed = program.function_definitions.iter().any(|f| {
+        matches!(f.lowering, Some(super::LoweringKind::OwnershipExpression)) || uses_heap(&f.body)
+    }) || uses_heap(&program.statements);
+    needed.then_some(program.string_heap_limit)
+}
+
 /// 未使用の型や関数も含めて、文字列を必要とする最初の位置を返します。
 pub(crate) fn first_string_span(program: &Program) -> Option<Span> {
     // 定数化で文字列式が消えても、ターゲットとバイト出力の契約を保ちます。

@@ -98,6 +98,8 @@ for (mut i: i64 = 0; i < 17; i = i + 1) {
 print(s::validate_utf8_offset(block));"#, 64, Some("水\0A\r\n\n\n01234567A\0BCDEF水🚀\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n-1\n")),
         (concat_cases::BORROWED_READS.0, 30, Some(concat_cases::BORROWED_READS.1)),
         (concat_cases::BORROWED_READS.0, 29, None),
+        (concat_cases::INLINE_READS.0, 2, Some(concat_cases::INLINE_READS.1)),
+        (concat_cases::INLINE_READS.0, 1, None),
         (concat_cases::PROJECTED_TEMPORARIES, 6, Some("true\n")),
         (concat_cases::PROJECTED_TEMPORARIES, 5, None),
         (concat_cases::OWNED_ARGUMENTS.0, 22, Some(concat_cases::OWNED_ARGUMENTS.1)),

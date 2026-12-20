@@ -1,17 +1,4 @@
-pub(super) use crate::ir::string_usage::first_string_span;
-
-pub(super) fn string_heap_limit(program: &crate::ir::Program) -> Option<u64> {
-    program
-        .function_definitions
-        .iter()
-        .any(|f| {
-            matches!(
-                f.lowering,
-                Some(crate::ir::LoweringKind::OwnershipExpression)
-            )
-        })
-        .then_some(program.string_heap_limit)
-}
+pub(super) use crate::ir::string_usage::{first_string_span, string_heap_limit};
 
 pub(super) fn first_flush_span(program: &crate::ir::Program) -> Option<crate::source::Span> {
     fn body(ss: &[crate::ir::Statement]) -> Option<crate::source::Span> {
