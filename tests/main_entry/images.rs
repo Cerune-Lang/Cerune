@@ -755,6 +755,31 @@ fn saved_push_keeps_the_copy_and_reports_the_reservation_site() {
     compare_heap(strings, "--string-heap-limit", "5", false, "8\n");
 }
 
+#[test]
+fn saved_record_arrays_keep_allocation_copy_and_reservation_sites() {
+    // Each Reading occupies 16 bytes. Keep the first copy while growing
+    // the other from one to two elements.
+    let readings = include_str!("../../experiments/images/readings.ceru");
+    compare_heap(readings, "--array-heap-limit", "15", false, "");
+    compare_heap(readings, "--array-heap-limit", "31", false, "");
+    compare_heap(readings, "--array-heap-limit", "47", false, "14\n");
+    compare_heap(
+        readings,
+        "--array-heap-limit",
+        "48",
+        true,
+        "14\ntrue\n[{hour: 8, degrees: 15}, {hour: 12, degrees: 19}]\n[{hour: 8, degrees: 14}]\n",
+    );
+
+    // Four i64 fields and one u8 occupy five eight-byte slots.
+    let nested = "type P{x:i64,y:i64} type Row{d:[P;2], id:u8}
+        mut rows:[Row]=array_copy([Row{d:[P{x:4,y:7},P{x:8,y:5}],id:3u8}]);
+        print(rows[0].d[1].x);array_reserve(rows,2);print(array_capacity(rows));";
+    compare_heap(nested, "--array-heap-limit", "39", false, "");
+    compare_heap(nested, "--array-heap-limit", "79", false, "8\n");
+    compare_heap(nested, "--array-heap-limit", "80", true, "8\n2\n");
+}
+
 fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

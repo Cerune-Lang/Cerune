@@ -91,8 +91,10 @@ const IR_STATIC_DATA: u16 = 26;
 const VM_STATIC_DATA: u16 = 21;
 const IR_CONSTANT_EXPRESSIONS: u16 = 27;
 const VM_CONSTANT_EXPRESSIONS: u16 = 22;
-const MAX_IR_FORMAT: u16 = IR_CONSTANT_EXPRESSIONS;
-const MAX_VM_FORMAT: u16 = VM_CONSTANT_EXPRESSIONS;
+const IR_RECORD_ROWS: u16 = 28;
+const VM_RECORD_ROWS: u16 = 23;
+const MAX_IR_FORMAT: u16 = IR_RECORD_ROWS;
+const MAX_VM_FORMAT: u16 = VM_RECORD_ROWS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -888,11 +890,10 @@ fn encode(
     let records = records::encode(program)?;
     let generic_origins = generics::encode(program)?;
     let constants = constants::encode(program)?;
+    let data = records::program_arrays(program, None, records::Data::new(&constants))?;
     Ok(Image {
-        format_version: if constants::has_expressions(&constants) {
-            IR_CONSTANT_EXPRESSIONS
-        } else if !constants.is_empty() || records::program_arrays(program, None)? {
-            IR_STATIC_DATA
+        format_version: if let Some((ir, _)) = data.formats() {
+            ir
         } else if generic_origins.is_empty() {
             ir_version(program, &records, !inputs.imports.is_empty())
         } else {
@@ -937,6 +938,7 @@ struct Decoder<'a> {
     split_index: bool,
     signatures: &'a [Signature],
     records: &'a [records::Record],
+    layouts: &'a [records::Layout],
     constants: &'a [crate::ir::ConstantDefinition],
     in_function: bool,
     temporary_values: HashMap<BindingId, records::Fact>,
@@ -956,6 +958,7 @@ impl<'a> Decoder<'a> {
     ) -> Self {
         Self {
             records: &[],
+            layouts: &[],
             signatures: &[],
             constants,
             format_version,
@@ -1154,7 +1157,7 @@ impl<'a> Decoder<'a> {
                     ty.ir(),
                     ExprKind::ArrayAllocate {
                         length,
-                        element_width: element.width()?,
+                        element_width: element.width(self.layouts)?,
                     },
                 )
             }
@@ -1165,7 +1168,9 @@ impl<'a> Decoder<'a> {
             Value::Reserve(args) => {
                 let [array, total] = *args;
                 let array = Box::new(self.dynamic(array)?);
-                let element_width = ValueType::from_ir(&array.ty)?.element()?.width()?;
+                let element_width = ValueType::from_ir(&array.ty)?
+                    .element()?
+                    .width(self.layouts)?;
                 let total = Box::new(self.typed_value(total, Scalar::I64)?);
                 (
                     array.ty.clone(),
@@ -1825,11 +1830,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || has_records)?;
     let mut ids = HashSet::new();
-    if constants::has_expressions(&image.constants)
-        != (image.format_version == IR_CONSTANT_EXPRESSIONS)
-    {
-        return Err("constant expressions do not match IR format");
-    }
+    let data = records::Data::new(&image.constants);
     let constant_definitions = constants::restore(image.constants, &sources, &mut ids)?;
     let mut type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder::new(
@@ -1840,6 +1841,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         ids,
     );
     decoder.records = &image.records;
+    decoder.layouts = &sizes;
     decoder.signatures = &signatures;
     decoder.restore_defaults(&mut type_definitions, image.defaults)?;
     let function_definitions = signatures
@@ -1871,9 +1873,9 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         function_definitions,
         statements,
     };
-    let arrays = records::program_arrays(&program, Some(&sizes))?;
-    if (image.format_version >= IR_STATIC_DATA)
-        != (arrays || !program.constant_definitions.is_empty())
+    let data = records::program_arrays(&program, Some(&sizes), data)?;
+    if data.formats().map(|(ir, _)| ir)
+        != (image.format_version >= IR_STATIC_DATA).then_some(image.format_version)
     {
         return Err("constants or record arrays do not match IR format");
     }

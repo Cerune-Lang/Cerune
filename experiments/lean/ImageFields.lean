@@ -48,7 +48,51 @@ theorem step_fits (used copies items : Nat) (u : used ≤ 4096)
   have h := Nat.mul_le_mul c i
   omega
 
+-- A fixed dimension contains its elements inline. A dynamic dimension
+-- stores a 16-byte descriptor and allocates the next row separately.
+-- The dimensions below are ordered from outermost to innermost.
+def leafCopies (outer : Nat) : List (Option Nat) → Nat
+  | [] => outer
+  | some n :: ds => leafCopies (outer * n) ds
+  | none :: ds => leafCopies 1 ds
+
+def entryWidth (bytes : Nat) : List (Option Nat) → Nat
+  | [] => bytes
+  | some n :: ds => n * entryWidth bytes ds
+  | none :: _ => 16
+
+theorem fixed_copies (dims : List Nat) (outer : Nat) :
+    leafCopies outer (dims.map some) = outer * dims.prod := by
+  induction dims generalizing outer with
+  | nil => simp [leafCopies]
+  | cons n ds ih => simp [leafCopies, ih, Nat.mul_assoc]
+
+-- The item limit for a record applies inside the last allocated row.
+theorem last_dynamic (previous : List (Option Nat)) (dims : List Nat) (outer : Nat) :
+    leafCopies outer (previous ++ none :: dims.map some) = dims.prod := by
+  induction previous generalizing outer with
+  | nil => simp [leafCopies, fixed_copies]
+  | cons d ds ih =>
+    cases d <;> simp [leafCopies, ih]
+
+theorem fixed_width (dims : List Nat) (bytes : Nat) :
+    entryWidth bytes (dims.map some) = dims.prod * bytes := by
+  induction dims with
+  | nil => simp [entryWidth]
+  | cons n ds ih => simp [entryWidth, ih, Nat.mul_assoc]
+
+-- The parent array pays only for descriptors at the first dynamic dimension.
+theorem first_dynamic (dims : List Nat) (rest : List (Option Nat)) (bytes : Nat) :
+    entryWidth bytes (dims.map some ++ none :: rest) = dims.prod * 16 := by
+  induction dims with
+  | nil => simp [entryWidth]
+  | cons n ds ih => simp [entryWidth, ih, Nat.mul_assoc]
+
 end ImageFields
 
 #print axioms ImageFields.count_expanded
 #print axioms ImageFields.step_fits
+#print axioms ImageFields.fixed_copies
+#print axioms ImageFields.last_dynamic
+#print axioms ImageFields.fixed_width
+#print axioms ImageFields.first_dynamic

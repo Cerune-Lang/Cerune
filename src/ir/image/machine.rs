@@ -243,17 +243,26 @@ impl VmImage {
         })
     }
 
-    fn writer_version(&self) -> u16 {
-        if constants::has_expressions(&self.constants) {
-            return super::VM_CONSTANT_EXPRESSIONS;
+    // Scan every type operand, including unreachable instructions.
+    fn data_version(
+        &self,
+        layouts: Option<&[records::Layout]>,
+    ) -> Result<Option<u16>, &'static str> {
+        let mut data = records::Data::new(&self.constants);
+        for ty in self.operand_types() {
+            data.include(ty, layouts)?;
         }
-        if !self.constants.is_empty()
-            || self
-                .operand_types()
-                .any(|ty| ty.element().is_ok_and(|e| e.record().is_some()))
-        {
-            return super::VM_STATIC_DATA;
+        for f in &self.functions {
+            if f.helper == Some(Helper::Display)
+                && let Some(parameter) = f.body.slots.first()
+            {
+                data.include_display(parameter.ty);
+            }
         }
+        Ok(data.formats().map(|(_, vm)| vm))
+    }
+
+    fn base_version(&self) -> u16 {
         if !self.generic_origins.is_empty() {
             return super::VM_GENERICS;
         }
@@ -447,7 +456,11 @@ impl Branches {
 }
 
 impl Step {
-    fn encode(i: &bc::Instruction, branches: &Branches) -> Result<Self, &'static str> {
+    fn encode(
+        i: &bc::Instruction,
+        branches: &Branches,
+        types: &[crate::ir::TypeDefinition],
+    ) -> Result<Self, &'static str> {
         let node = match i.origin {
             InstructionOrigin::Synthetic => None,
             InstructionOrigin::Source { node_id, .. } => Some(node_id),
@@ -485,7 +498,7 @@ impl Step {
                 element_width,
             } => {
                 let ty = Element::from_machine(element)?;
-                if *element_width != ty.width()? {
+                if *element_width != crate::ir::element_width(types, &ty.ir()) {
                     return Err("wrong VM element width");
                 }
                 Op::Allocate(ty)
@@ -605,6 +618,7 @@ impl Step {
         self,
         sources: &super::SourceMap,
         slots: &[bc::Slot],
+        layouts: &[records::Layout],
     ) -> Result<bc::Instruction, &'static str> {
         // The slot already carries the checked element type and length.
         let path = |slot: usize, depth: usize| {
@@ -647,7 +661,7 @@ impl Step {
             Op::RangeCheck => I::ArrayRangeCheck,
             Op::Allocate(element) => I::ArrayAllocate {
                 element: element.machine(),
-                element_width: element.width()?,
+                element_width: element.width(layouts)?,
             },
             Op::Reserve(element_width) => I::ArrayReserve { element_width },
             Op::Capacity(element) => I::ArrayCapacity {
@@ -807,6 +821,7 @@ impl Body {
         slots: Vec<bc::Slot>,
         instructions: &[bc::Instruction],
         branches: &Branches,
+        types: &[crate::ir::TypeDefinition],
     ) -> Result<Self, &'static str> {
         Ok(Self {
             slots: slots
@@ -821,13 +836,14 @@ impl Body {
                 .collect::<Result<_, &'static str>>()?,
             instructions: instructions
                 .iter()
-                .map(|i| Step::encode(i, branches))
+                .map(|i| Step::encode(i, branches, types))
                 .collect::<Result<_, _>>()?,
         })
     }
     fn decode(
         self,
         sources: &super::SourceMap,
+        layouts: &[records::Layout],
     ) -> Result<(Vec<bc::Slot>, Vec<bc::Instruction>), &'static str> {
         let slots: Vec<_> = self
             .slots
@@ -841,7 +857,7 @@ impl Body {
         let instructions = self
             .instructions
             .into_iter()
-            .map(|i| i.decode(sources, &slots))
+            .map(|i| i.decode(sources, &slots, layouts))
             .collect::<Result<_, _>>()?;
         Ok((slots, instructions))
     }
@@ -887,7 +903,12 @@ fn save_vm_from(
             declaration: SourceRange::encode(f.declaration)?,
             parameter_count: f.parameter_count,
             result,
-            body: Body::encode(f.slots, &f.instructions, &branches)?,
+            body: Body::encode(
+                f.slots,
+                &f.instructions,
+                &branches,
+                &program.type_definitions,
+            )?,
         });
     }
     let mut image = VmImage {
@@ -904,9 +925,16 @@ fn save_vm_from(
         string_heap_limit: vm.string_heap_limit,
         call_depth_limit: limit,
         functions,
-        entry: Body::encode(vm.slots, &vm.instructions, &branches)?,
+        entry: Body::encode(
+            vm.slots,
+            &vm.instructions,
+            &branches,
+            &program.type_definitions,
+        )?,
     };
-    image.vm_format_version = image.writer_version();
+    image.vm_format_version = image
+        .data_version(None)?
+        .unwrap_or_else(|| image.base_version());
     let serialize =
         |image: &VmImage| serde_json::to_vec(image).map_err(|_| "could not encode VM image");
     let mut bytes = serialize(&image)?;
@@ -937,7 +965,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         image.array_heap_limit,
         image.call_depth_limit,
     )?;
-    verify::program(&image)?;
+    let layouts = verify::program(&image)?;
     let modular = image.vm_format_version == super::VM_MODULES
         || (image.vm_format_version > super::VM_MODULES && !image.imports.is_empty());
     let sources = super::sources::restore(
@@ -964,7 +992,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         let source = f
             .declaration
             .function_source(&sources, entry, f.name == "main")?;
-        let (slots, instructions) = f.body.decode(&sources)?;
+        let (slots, instructions) = f.body.decode(&sources, &layouts)?;
         functions.push(bc::BytecodeFunction {
             slots,
             instructions,
@@ -978,7 +1006,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
             declaration: f.declaration.decode(source)?,
         });
     }
-    let (slots, instructions) = image.entry.decode(&sources)?;
+    let (slots, instructions) = image.entry.decode(&sources, &layouts)?;
     let definitions = records::restore(&image.records, &sources)?;
     let generic = image.vm_format_version == super::VM_GENERICS
         || (image.vm_format_version >= super::VM_STATIC_DATA && !image.generic_origins.is_empty());

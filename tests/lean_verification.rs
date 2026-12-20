@@ -506,7 +506,14 @@ fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
         run,
         "ImageFields",
         include_str!("../experiments/lean/ImageFields.lean"),
-        &[("count_expanded", axioms), ("step_fits", axioms)],
+        &[
+            ("count_expanded", axioms),
+            ("step_fits", axioms),
+            ("fixed_copies", "propext"),
+            ("last_dynamic", "propext"),
+            ("fixed_width", "propext"),
+            ("first_dynamic", "propext"),
+        ],
         &[
             (
                 "IgnoreItemSize",
@@ -519,6 +526,18 @@ fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
                 "ZeroForEmpty",
                 "some (max 1 used)",
                 "some used",
+                "error: unsolved goals",
+            ),
+            (
+                "CarryOuterCount",
+                "none :: ds => leafCopies 1 ds",
+                "none :: ds => leafCopies outer ds",
+                "error: unsolved goals",
+            ),
+            (
+                "InlineDynamicRow",
+                "none :: _ => 16",
+                "none :: _ => bytes",
                 "error: unsolved goals",
             ),
         ],

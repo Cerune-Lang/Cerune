@@ -259,6 +259,123 @@ fn unused_default_needs_a_record_array_only_in_ir() {
 }
 
 #[test]
+fn dynamic_rows_replay_with_copy_update_display_and_inference() {
+    for (code, expected) in [
+        (
+            include_str!("../../../../experiments/images/readings.ceru"),
+            "14\ntrue\n[{hour: 8, degrees: 15}, {hour: 12, degrees: 19}]\n[{hour: 8, degrees: 14}]\n",
+        ),
+        (
+            "type P{x:i64,y:i64}
+          mut rows:[[P]]=array_copy([array_copy([P{x:3,y:4}])]);
+          saved:=rows; rows[0][0]=P{x:5,y:6};
+          print(saved[0][0].x); print(rows[0][0].x);",
+            "3\n5\n",
+        ),
+        (
+            "type P{x:i64,y:i64} const N:i64=1+2;
+          fn first<T>(a:[T])->T{return a[0];}
+          rows:[P]=array_copy([P{x:N,y:4}]); print(first(rows).x);",
+            "3\n",
+        ),
+        (
+            "enum E{A{x:i64},B} rows:[E]=array_copy([E::A{x:5}]);
+          print(rows);print(match rows[0]{E::A{x:n}=>n,E::B{}=>0});",
+            "[A{x: 5}]\n5\n",
+        ),
+    ] {
+        let (ir, vm) = replay_versions(code, expected, 28, 23);
+        reject_edits(&ir, &[("/format_version", json!(27))]);
+        reject_edits(&vm, &[("/vm_format_version", json!(22))]);
+    }
+}
+
+#[test]
+fn fixed_record_rows_only_upgrade_when_printed_as_a_whole() {
+    let prefix = "type P{x:i64,y:i64} a:[P;1]=[P{x:3,y:4}];";
+    let (ir, vm) = replay(&format!("{prefix}print(a[0]);"), "{x: 3, y: 4}\n");
+    reject_edits(&ir, &[("/format_version", json!(28))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(23))]);
+    let (ir, vm) = replay_versions(&format!("{prefix}print(a);"), "[{x: 3, y: 4}]\n", 28, 23);
+    reject_edits(&ir, &[("/format_version", json!(26))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(21))]);
+}
+
+#[test]
+fn reserve_uses_the_declared_record_and_its_full_width() {
+    let (ir, vm) = replay_versions(
+        "type P{x:i64,y:i64} type Q{x:i64,y:i64}
+         mut rows:[P]=array_copy([P{x:3,y:4}]);
+         print(rows[0].x);array_reserve(rows,2);
+         print(array_try_push(rows,P{x:6,y:7}));print(rows[1].y);",
+        "3\ntrue\n7\n",
+        28,
+        23,
+    );
+    let reserve = "/entry/instructions/17/op/reserve";
+    assert_eq!(vm.pointer(reserve), Some(&json!(16)));
+    reject_edits(
+        &vm,
+        &[
+            (reserve, json!(8)),
+            (reserve, json!(0)),
+            (reserve, json!(u64::MAX)),
+        ],
+    );
+    for (image, allocation) in [
+        (
+            &ir,
+            "/functions/0/body/6/op/bind/value/op/allocate/element/record",
+        ),
+        (&vm, "/functions/0/body/instructions/20/op/allocate/record"),
+    ] {
+        reject_edits(
+            image,
+            &[(allocation, json!(1)), (allocation, json!(usize::MAX))],
+        );
+        reject_edits(image, &[("/records/0/fields/0/ty", json!("string"))]);
+    }
+}
+
+#[test]
+fn fixed_fields_count_again_after_each_dynamic_dimension() {
+    // The 64 outer references do not multiply the size of each allocated row.
+    replay_versions(
+        "type P{x:i64,y:i64} fn unused(rows:[[[P;64]];64])->i64{return 1;} print(1);",
+        "1\n",
+        28,
+        23,
+    );
+    let (ir, vm) = replay_versions(
+        "type P{x:i64,y:i64} fn unused(rows:[[[P;64];32]])->i64{return 1;} print(1);",
+        "1\n",
+        28,
+        23,
+    );
+    for (image, ty) in [
+        (
+            &ir,
+            "/functions/0/signature/parameters/0/binding/ty/dynamic",
+        ),
+        (&vm, "/functions/0/body/slots/0/ty/dynamic"),
+    ] {
+        reject_edits(
+            image,
+            &[
+                // Keep all uses of P consistent. Only the expanded count
+                // changes, from 32 * 64 * 2 fields to 32 * 64 * 3.
+                (
+                    "/records/0/fields/0/ty",
+                    json!({"element": "i64", "length": 2}),
+                ),
+                (&format!("{ty}/dimensions/0"), json!(33)),
+                (&format!("{ty}/leaf/record"), json!(usize::MAX)),
+            ],
+        );
+    }
+}
+
+#[test]
 fn allocation_requires_a_supported_element_width() {
     let (ir, vm) = images("type P{x:i64} a:[i64]=array_copy([1,2]);print(array_len(a));");
     reject_edits(

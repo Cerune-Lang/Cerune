@@ -129,7 +129,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len` and byte indexing. |
 | Fixed arrays | Each fixed dimension has 1 to 64 entries. Elements can be numbers, booleans, strings including concatenation results, or records. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
-| Dynamic arrays | Arrays of numbers, booleans or strings. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
+| Dynamic arrays | Arrays of numbers, booleans, strings or records. Record fields can contain numbers, booleans and fixed arrays or records of these values. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
@@ -137,7 +137,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Storage and execution limits | Up to 64 files including the entry, 16 KiB of source in total and 128 KiB of JSON. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
-| Current limits | Constant initializers that compute string or array lengths, dynamic arrays of records and whole-record equality need further support. |
+| Current limits | Constant initializers that compute string or array lengths, records containing dynamic arrays or heap strings and whole-record equality need further support. |
 | Future work | Standard modules and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Where did the type and length come from?
@@ -232,6 +232,26 @@ With `concat` or `array_copy`, the compiler introduces temporaries to track reta
 Even 257 variants without payloads need just one tag per value. The [round-trip test](../../src/ir/image/tests/variants.rs) reads back the last tag, 256, and rejects 257 as out of range. The variant names count towards the source and JSON byte limits.
 
 If a program declares 65 types with one integer each and reads the last one, its value holds one element. A single record with 65 integer fields holds 65 elements. The [format selection test](../../src/ir/image/tests/records.rs) saves both examples as IR 22 and VM 17. Reducing the count to 64 in either example keeps the previous IR 21 and VM 16 formats.
+
+### Update a saved list of temperature readings
+
+The [readings example](../../experiments/images/readings.ceru) copies the 8 a.m. reading, adds a noon reading to the original array and corrects the morning temperature. The updated array holds 15 and 19 degrees. The morning copy still holds 14. Replace both `vm` arguments with `ir` to try the IR route.
+
+```sh
+cerune build vm experiments/images/readings.ceru --array-heap-limit 48 --include-sources -o readings.vm.json
+cerune run-image vm readings.vm.json --diagnostic-format runtime-v1
+```
+
+Both fields in `Reading` are `i64`. Each entry counts as 16 bytes towards the array limit. Two updated entries and the morning copy need 48 bytes.
+
+| Array limit | Last observable action |
+| --- | --- |
+| 15 bytes | Stop at the first `array_copy`. |
+| 31 bytes | Stop while copying the reading into `morning`. |
+| 47 bytes | Print `14`, then stop at `array_reserve`. |
+| 48 bytes | Append the reading and display the updated array and the morning copy. |
+
+The [CLI tests](../../tests/main_entry/images.rs) compare the failing expression's NodeId and Span, prior output and execution trace with the source run. The loaders compute the bytes per entry from type declarations. The VM loader also checks the width stored in the reservation instruction.
 
 ### Locate an error in a saved application
 
@@ -435,6 +455,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Specialized declarations and the sites that supplied their types and lengths | 25 | 20 |
 | Integer literal constants or fixed arrays of records | 26 | 21 |
 | Integer constant initialized with an operation or a reference to another constant | 27 | 22 |
+| Dynamic arrays of records or `print` of a whole array of records | 28 | 23 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -451,7 +472,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 15 | 10 | 0–255 | 0–63 |
 | 16 | 11 | 0–511 | 0–63 |
 | 17–19 | 12–14 | 0–511 | 0–127 |
-| 20–27 | 15–22 | 0–1,023 | 0–255 |
+| 20–28 | 15–23 | 0–1,023 | 0–255 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
@@ -537,7 +558,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–27 and VM formats 1–22 | Check how each field retains and releases heap strings and arrays. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–28 and VM formats 1–23 | Check how each field retains and releases heap strings and arrays. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 
