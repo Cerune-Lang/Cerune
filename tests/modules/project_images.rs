@@ -53,6 +53,57 @@ fn replay_without_sources(w: Workspace, route: &str, bytes: &[u8], original: &Ou
 }
 
 #[test]
+fn project_and_import_use_one_bundled_type_and_replay_the_same_stop() {
+    for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
+        let w = project();
+        w.put(
+            "src/main.ceru",
+            r#"import "counter.ceru" as c;
+import "std:option" as o;
+fn main() -> void {
+    print(c::inc(o::Option::<i64>::Some { value: 3 }));
+    print(c::inc(o::Option::<i64>::None {}));
+    print(c::divide(0));
+}"#,
+        );
+        w.put(
+            "src/counter.ceru",
+            r#"import "std:option" as opt;
+pub fn inc(v: opt::Option<i64>) -> opt::Option<i64> {
+    n: i64 = v?;
+    return opt::Option::<i64>::Some { value: n + 1 };
+}
+pub fn divide(x: i64) -> i64 { return 1 / x; }"#,
+        );
+        let flags = ["--diagnostic-format", "runtime-v1", "--trace", "original"];
+        let original = run(&w, direct, &flags);
+        assert!(!original.status.success());
+        let diagnostic = String::from_utf8_lossy(&original.stderr);
+        assert!(
+            diagnostic.contains("code=division-by-zero") && diagnostic.contains("file=2"),
+            "{diagnostic}"
+        );
+        let output = String::from_utf8_lossy(&original.stdout);
+        assert!(
+            output.contains("Some") && output.contains("4") && output.contains("None"),
+            "{output}"
+        );
+        let result = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+        assert!(result.status.success(), "{result:?}");
+        let bytes = fs::read(w.0.join(route)).unwrap();
+        let image: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let imports = image["imports"].as_array().unwrap();
+        assert_eq!(imports.len(), 2);
+        assert_eq!(imports[0]["name"], "src/counter.ceru");
+        assert!(imports[0].get("standard_version").is_none());
+        assert_eq!(imports[1]["name"], "std:option");
+        assert_eq!(imports[1]["id"], 3);
+        assert_eq!(imports[1]["standard_version"], 1);
+        replay_without_sources(w, route, &bytes, &original);
+    }
+}
+
+#[test]
 fn generic_project_remembers_inference_and_the_failure_in_the_import() {
     for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
         let w = project();

@@ -22,6 +22,17 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     let wide_output = "1\n".repeat(65);
     let cases = [
         (
+            include_str!("../../experiments/images/optional_byte.ceru"),
+            true,
+            "0\n255\n-1\n",
+        ),
+        (
+            r#"import "std:random" as r; import "std:math" as m;
+            print(r::next_u31(1337u32)); print(m::min(4i64,6i64));"#,
+            true,
+            "64538327\n4\n",
+        ),
+        (
             "type P { s:[[i64];2] } p: = P{s:[array_copy([2]),array_copy([3])]}; print(p.s[0][0]);",
             true,
             "2\n",
@@ -628,17 +639,15 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             assert!(built.status.success(), "{built:?}");
             assert!(built.stdout.is_empty() && built.stderr.is_empty());
             let original = fs::read(dir.join(route)).unwrap();
-            let sources = cerune_lang::source::SourceMap::with_anonymous("demo.ceru", src);
-            let source = sources
-                .get(cerune_lang::source::SourceId::ANONYMOUS)
-                .unwrap();
-            let program = cerune_lang::compile_source_to_ir(source).unwrap();
+            let (ast, sources) =
+                cerune_lang::modules::parse_inline_with_sources("demo.ceru", src).unwrap();
+            let program = cerune_lang::ir::builder::build(&ast).unwrap();
             let limit = std::num::NonZeroU32::new(3).unwrap();
             let api = if route == "ir" {
                 let loaded = cerune_lang::ir::image::load_ir(&original[..]).unwrap();
                 assert_eq!(loaded.program(), &program);
                 assert_eq!(loaded.call_depth_limit(), limit);
-                cerune_lang::ir::image::save_ir(&program, source, limit)
+                cerune_lang::ir::image::save_ir_with_sources(&program, &sources, limit)
             } else {
                 let loaded = cerune_lang::ir::image::load_vm(&original[..]).unwrap();
                 assert_eq!(loaded.call_depth_limit(), limit);
@@ -648,7 +657,7 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
                         &cerune_lang::bytecode::lower(&program).unwrap()
                     )
                 );
-                cerune_lang::ir::image::save_vm(&program, source, limit)
+                cerune_lang::ir::image::save_vm_with_sources(&program, &sources, limit)
             }
             .unwrap();
             assert_eq!(original, api);
@@ -991,6 +1000,50 @@ fn unsupported_record_copies_stop_before_writing_an_image() {
                 "{built:?}"
             );
             assert!(!dir.join("image").exists());
+        }
+    }
+}
+
+#[test]
+fn standalone_images_keep_file_diagnostics_and_resolve_only_bundled_imports() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(root.join("local.ceru"), "pub fn x() -> i64 { return 1; }").unwrap();
+    for (src, reason) in [
+        ("print(missing);", "at in.ceru:1:7 (file=0)"),
+        ("print(;", "at in.ceru:1:7 (file=0)"),
+        (r#"import "std:time" as t; print(1);"#, "monotonic clock"),
+        (r#"import "std:env" as e; print(1);"#, "program arguments"),
+        (r#"import "std:fs::bytes" as f; print(1);"#, "writing files"),
+        (r#"import "std:bytes" as b; print(1);"#, "borrowed slices"),
+        (
+            "pub fn x() -> i64 { return 1; }",
+            "public declarations require",
+        ),
+        (
+            r#"import "local.ceru" as c; print(c::x());"#,
+            "relative imports require",
+        ),
+        (
+            r#"import "std:unknown" as c; print(1);"#,
+            "unknown standard module",
+        ),
+    ] {
+        fs::write(root.join("in.ceru"), src).unwrap();
+        for route in ["ir", "vm"] {
+            let result = cli(
+                root,
+                &["build", route, "in.ceru", "--include-sources", "-o", "out"],
+            );
+            assert!(!root.join("out").exists());
+            assert!(
+                !result.status.success() && result.stdout.is_empty(),
+                "{result:?}"
+            );
+            assert!(
+                String::from_utf8_lossy(&result.stderr).contains(reason),
+                "{result:?}"
+            );
         }
     }
 }

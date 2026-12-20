@@ -24,6 +24,10 @@ fn pass_images_between_processes_without_files() {
     for (src, ok) in [
         (include_str!("../../experiments/images/display.ceru"), true),
         (
+            include_str!("../../experiments/images/optional_byte.ceru"),
+            true,
+        ),
+        (
             "a: [string] = array_copy([concat(\"青\", \"空\")]);\nprint(a);\nprint(a[1]);\n",
             false,
         ),

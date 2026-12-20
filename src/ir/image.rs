@@ -44,7 +44,7 @@ const DYNAMIC_BYTES: usize = 32 * 1024;
 const DISPLAY_BINDINGS: usize = 128;
 // Formats through IR 30 and VM 25 also cap the total source text at 16 KiB.
 const LEGACY_BYTES: usize = 16 * 1024;
-/// Maximum combined UTF-8 length of the entry and imported user sources.
+/// Maximum combined UTF-8 length of the entry and all imported sources.
 pub const MAX_SOURCE_BYTES: usize = 32 * 1024;
 
 // Older formats derive their byte allowance from the operations present.
@@ -101,8 +101,10 @@ const IR_ARRAY_FIELDS: u16 = 30;
 const VM_ARRAY_FIELDS: u16 = 25;
 const IR_CONVERSIONS: u16 = 31;
 const VM_CONVERSIONS: u16 = 26;
-const MAX_IR_FORMAT: u16 = IR_CONVERSIONS;
-const MAX_VM_FORMAT: u16 = VM_CONVERSIONS;
+const IR_STANDARD_SOURCES: u16 = 32;
+const VM_STANDARD_SOURCES: u16 = 27;
+const MAX_IR_FORMAT: u16 = IR_STANDARD_SOURCES;
+const MAX_VM_FORMAT: u16 = VM_STANDARD_SOURCES;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -781,6 +783,26 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
             ty: Scalar::from_ir(&value.ty)?,
             value: Box::new(encode_value(value)?),
         },
+        ExprKind::BorrowFixed { .. } => return Err("images do not support borrowing fixed arrays"),
+        ExprKind::ConvertNumeric { .. } => {
+            return Err("images do not support floating-point conversions");
+        }
+        ExprKind::StringFromUtf8Bytes { .. } => {
+            return Err("images do not support decoding UTF-8 byte arrays");
+        }
+        ExprKind::MonotonicNs => return Err("images do not support the monotonic clock"),
+        ExprKind::ArgumentCount | ExprKind::ArgumentGet { .. } => {
+            return Err("images do not support program arguments");
+        }
+        ExprKind::FileReadText { .. } | ExprKind::FileReadBytes { .. } => {
+            return Err("images do not support reading files");
+        }
+        ExprKind::ReadLine { .. } => return Err("images do not support reading lines"),
+        ExprKind::DatabaseRun { .. } => return Err("images do not support database operations"),
+        ExprKind::FfiCall { .. } => return Err("images do not support foreign calls"),
+        ExprKind::Task { .. } => return Err("images do not support tasks"),
+        ExprKind::Tcp { .. } => return Err("images do not support TCP"),
+        ExprKind::ProcessRun { .. } => return Err("images do not support child processes"),
         _ => return Err("unsupported expression"),
     };
     node(expr.id, expr.span, op)
@@ -902,6 +924,10 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
                 value: encode_value(value)?,
             }
         }
+        StatementKind::FileWriteNew { .. } | StatementKind::FileWriteBytesNew { .. } => {
+            return Err("images do not support writing files");
+        }
+        StatementKind::Flush => return Err("images do not support explicit flush"),
         _ => return Err("unsupported statement"),
     };
     node(statement.id, statement.span, op)
@@ -1751,7 +1777,7 @@ pub fn save_ir(
     save_ir_from(program, sources::Inputs::one(source)?, limit)
 }
 
-/// Include every user file in the supplied compilation map, in SourceId order.
+/// Include user files and bundled modules from the compilation in SourceId order.
 /// Use relative project names and pass only the selected application's sources.
 pub fn save_ir_with_sources(
     program: &Program,
@@ -1944,7 +1970,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .map(|(ir, _)| ir)
         != (image.format_version >= IR_STATIC_DATA).then_some(image.format_version)
     {
-        return Err("constants or record arrays do not match IR format");
+        return Err("data or source table does not match IR format");
     }
     let generic = image.format_version == IR_GENERICS
         || (image.format_version >= IR_STATIC_DATA && !image.generic_origins.is_empty());

@@ -1,0 +1,19 @@
+import "std:option" as opt;
+
+fn byte(value: i64) -> opt::Option<u8> {
+    if value < 0 || value > 255 {
+        return opt::Option::<u8>::None {};
+    }
+    return opt::Option::<u8>::Some { value: u8(value) };
+}
+
+fn show(value: i64) -> void {
+    print(match byte(value) {
+        opt::Option::<u8>::Some { value: n } => i64(n),
+        opt::Option::<u8>::None {} => -1,
+    });
+}
+
+show(0);
+show(255);
+show(256);

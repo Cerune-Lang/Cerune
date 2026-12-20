@@ -40,7 +40,14 @@ impl Helper {
             Some(LoweringKind::OwnershipReplace) => Some(Self::Replace),
             Some(LoweringKind::OwnershipRetain) => Some(Self::Retain),
             Some(LoweringKind::OwnershipRelease) => Some(Self::Release),
-            _ => return Err("unsupported generated function"),
+            Some(LoweringKind::SliceView) => return Err("images do not support borrowed slices"),
+            Some(LoweringKind::FunctionDispatch) => {
+                return Err("images do not support function dispatch");
+            }
+            Some(LoweringKind::StopCapture) => return Err("images do not support stop capture"),
+            Some(LoweringKind::AggregateEquality) => {
+                return Err("images do not support aggregate equality");
+            }
         })
     }
 

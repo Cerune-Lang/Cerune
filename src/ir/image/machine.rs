@@ -280,7 +280,7 @@ impl VmImage {
                     .any(|s| matches!(s.op, Op::ConvertInteger { .. }))
             })
         {
-            data = records::Data::Extended;
+            data = data.max(records::Data::Extended);
         }
         for ty in self.operand_types() {
             data.include(ty, layouts)?;

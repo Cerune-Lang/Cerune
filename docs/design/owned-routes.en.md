@@ -135,11 +135,11 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Storage and execution limits | Up to 64 files including the entry, 128 KiB of JSON and 32 KiB of UTF-8 source in total for IR 31 and VM 26. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
+| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules, 128 KiB of JSON and 32 KiB of UTF-8 source in total for IR 31 and VM 26 onward. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
 | Current limits | Conversions involving floats, constant initializers that compute string or array lengths, whole copies of fixed arrays containing dynamic rows, enum payloads requiring ownership checks and whole-record equality need further support. |
-| Future work | Standard modules and external operations. Add operations as their retain and release rules become verifiable. |
+| Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Where did the type and length come from?
 
@@ -289,6 +289,21 @@ Two `i64` readings take 16 bytes. The original array, the morning copy and the r
 
 A field with a fixed outer length such as `[[i64]; 2]` stores two row descriptors in the record. Each row gets its own storage at runtime. The [Lean model](../../experiments/lean/ImageFields.lean) verifies the descriptor count. The development compiler can save construction and reads of this field type.
 
+### Trace a type to a bundled module
+
+The [byte range example](../../experiments/images/optional_byte.ceru) imports `std:option`. It prints the value inside `Some` for 0 and 255, then prints `-1` for 256 because the conversion returns `None`. Replace both occurrences of `ir` with `vm` to try the VM.
+
+```sh
+cerune build ir experiments/images/optional_byte.ceru --include-sources -o byte.ir.json
+cerune run-image ir byte.ir.json
+```
+
+Expressions that use `Option<u8>` refer to file 1. The declaration of `Option<T>` refers to file 2. Its record in `imports` holds `id`, `name` (`std:option`), `standard_version` (1) and `text` (the full source). A module counts once even when [two files import it under different aliases](../../tests/modules/project_images.rs).
+
+The loader checks the name, version and text against the [compiler's bundled sources](../../src/modules.rs) before restoring the module's origin. A mismatch stops loading before execution. If an update changes the bundled text, rebuild the image from the original program with the compiler you intend to use.
+
+Both file input and `--source-stdin` can resolve bundled imports. For relative imports use `project build` below. The builder checks every loaded function, including unused ones. For example, importing `std:time` alone stops the build because it includes a clock read.
+
 ### Locate an error in a saved application
 
 The [temperature example](../../examples/project_dependencies/Cerune.toml) calls a dependency to convert 20 degrees Celsius to Fahrenheit. Run these commands from the repository root. The saved VM instructions print `68`. Replace `vm` with `ir` in both commands to try IR.
@@ -304,7 +319,7 @@ cerune run-image vm report.vm.json
 | 2 | `packages/temperature/src/degrees.ceru` | `fahrenheit` |
 | 3 | `packages/temperature/src/scale.ceru` | `to_fahrenheit` |
 
-The builder uses the directory granted with `--allow-read` and the same checks as `project run`. **The image includes the full text of every file loaded for this application, including dependencies.** The entry has ID 1. Each record in `imports` carries a consecutive ID starting at 2, a relative name and the text. The read grant applies only during the build.
+The builder uses the directory granted with `--allow-read` and the same checks as `project run`. **The image includes the full text of every file loaded for this application, including dependencies.** In this example the entry has ID 1. Each record in `imports` carries a consecutive ID starting at 2, a relative path or bundled module name and the text. The read grant applies only during the build.
 
 If a diagnostic says `file=3`, look up its `bytes` range in the third file. The loader checks that the declaration, parameters and body of each function refer to the same file and that each range covers whole UTF-8 characters. The [failure test](../../tests/modules/project_images.rs) removes the project and compares prior output, overflow reason, expression ID, source location and trace.
 
@@ -321,7 +336,7 @@ let output = cerune_lang::vm::run_with_call_limit(image.program(), image.call_de
 assert_eq!(output, "0\n55\n");
 ```
 
-Use `sources()` to resolve a failure location. Use `SourceMap::with_anonymous` for the standalone CLI's source ID 0, or `add` on an empty `SourceMap` for ID 1. Loading preserves the chosen ID.
+Use `sources()` to resolve a failure location. For the same file IDs as CLI file or stdin input, use `modules::parse_inline_with_sources(name, text)`. Plain input has ID 0. With bundled imports the entry has ID 1. Loading preserves these IDs.
 
 ### Repeated calls from a host
 
@@ -436,7 +451,7 @@ cerune run-image vm instruction.vm.json --trace instruction.trace
 
 IR preserves the spellings `u32(opcode)` and `convert<u32>(operand)`. The VM uses `convert_integer` for both and records the source and target types, node ID and span. A byte lookup such as `"AB"[0]` uses the dedicated `string_index` check. The [loader tests](../../src/ir/image/tests/conversions.rs) reject a file that replaces this check with an ordinary conversion.
 
-VM 26 writes `if_condition` only for instructions with a condition ID. Writers for earlier formats keep the original `null` for instructions without one.
+From VM 26 onward, the writer records `if_condition` only for instructions with a condition ID. Writers for earlier formats keep the original `null` for instructions without one.
 
 ### When does a saved condition evaluate the right operand?
 
@@ -508,6 +523,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | A record declaration containing strings together with operations requiring runtime ownership checks | 29 | 24 |
 | A type declaration containing dynamic array fields, including nested records, copies and retaining an array during an update | 30 | 25 |
 | Integer-to-integer conversions or more than 16 KiB of source text in total | 31 | 26 |
+| An import from the compiler's bundled modules | 32 | 27 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -524,7 +540,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 15 | 10 | 0–255 | 0–63 |
 | 16 | 11 | 0–511 | 0–63 |
 | 17–19 | 12–14 | 0–511 | 0–127 |
-| 20–31 | 15–26 | 0–1,023 | 0–255 |
+| 20–32 | 15–27 | 0–1,023 | 0–255 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
@@ -610,7 +626,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–31 and VM formats 1–26 | Check cleanup of the active enum variant and row-by-row copies of fixed arrays containing dynamic rows. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–32 and VM formats 1–27 | Check cleanup of the active enum variant and row-by-row copies of fixed arrays containing dynamic rows. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 
