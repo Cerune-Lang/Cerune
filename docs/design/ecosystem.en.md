@@ -2,7 +2,7 @@
 
 [日本語](ecosystem.ja.md) · [Core roadmap](language-roadmap.en.md) · [Issue triage](issue-triage.en.md)
 
-This inventory covers the [organization's](https://github.com/Cerune-Lang) 19 public repositories on 2026-12-15. The examples suggest checks when updating Cerune.
+The [organization](https://github.com/Cerune-Lang) had 20 public repositories on 2026-12-20. Use the table to choose an application or tool to test a change to Cerune.
 
 | Repository | Purpose and example check |
 | --- | --- |
@@ -12,7 +12,8 @@ This inventory covers the [organization's](https://github.com/Cerune-Lang) 19 pu
 | [Luve](https://github.com/Cerune-Lang/Luve) | Search local manuals and select a Paletta case by name over MCP. [Example and limits](dogfooding-inputs.en.md) |
 | [Repolarium](https://github.com/Cerune-Lang/Repolarium) | Read Git status across repositories. Compare Git CLI and libgit2, including failures and cleanup. [Compare HEAD at startup with the commit tested by CI](https://github.com/Cerune-Lang/Repolarium/blob/ad7cc4d87604bc5b52e2a267aa4dc48aa1c0878e/docs/ci.en.md). |
 | [Sashimi](https://github.com/Cerune-Lang/Sashimi) | Produces ASM, ELF64 and COFF from typed x86-64 instructions. Check instructions and byte ranges by origin. |
-| [Symnexa](https://github.com/Cerune-Lang/Symnexa) | Experimental Rust ELF64 linker. Compare one relocation applied in Cerune against Rust. |
+| [Symnexa](https://github.com/Cerune-Lang/Symnexa) | ELF64 linker. Calculate relative addresses in Cerune and check instructions and their origins after linking. |
+| [Ribuné](https://github.com/Cerune-Lang/Ribune) | Native compiler written in Cerune. Recompile its own functions and compare instructions, source expressions and stop reasons. |
 | [LiseOS](https://github.com/Cerune-Lang/LiseOS) | Uses ld.lld by default. Compare x86-64 kernel boot results in Symnexa tests. |
 | [Cisa](https://github.com/Cerune-Lang/Cisa) | Virtual CPU in Cerune. Use fixed-width 32-bit instructions to exercise memory, stack and I/O. |
 | [Tint-St](https://github.com/Cerune-Lang/Tint-St) | Tint* uses the CLI on desktop and Wasm in browsers. Inspect compiler output and diagnostics. |
@@ -26,7 +27,40 @@ This inventory covers the [organization's](https://github.com/Cerune-Lang) 19 pu
 | [website](https://github.com/Cerune-Lang/website) | Guides for users. Check examples and commands against the indicated release. |
 | [.github](https://github.com/Cerune-Lang/.github) | Organization profile. Maintain links to projects. |
 
-## Testing v0.9.1 with applications
+## Which projects need the development compiler?
+
+We tested [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) and [development commit `1cf49dad`](https://github.com/Cerune-Lang/Cerune/commit/1cf49dad7ed7fd65decccac6416f10ef6f3fcb0f) on Windows x64 with the same inputs. Tests run the registered HIR, MIR, SSA and VM cases. Checks use `project check` to validate sources and dependencies.
+
+| Project revision | Operation | v0.11.0 result or first obstacle | Development |
+| --- | --- | --- | --- |
+| [Sashimi `0f2a7a30`](https://github.com/Cerune-Lang/Sashimi/tree/0f2a7a300064c806c3586d908e3c3c76dd23c541) | Tests | Pass | Pass |
+| [Sashimi `0f2a7a30`](https://github.com/Cerune-Lang/Sashimi/tree/0f2a7a300064c806c3586d908e3c3c76dd23c541) | Tests with `Cerune.object.test.toml` | binding-else | Pass |
+| [Symnexa `671a23c7`](https://github.com/Cerune-Lang/Symnexa/tree/671a23c7cce8fbde841a1343f18150cc5bb68fa4) | Tests | `array_heap_limit` | Pass |
+| [Ribuné `24cebf23`](https://github.com/Cerune-Lang/Ribune/tree/24cebf23519e6997a0996f670bde360e1e439454) | Tests | Pass | Pass |
+| [Ribuné `24cebf23`](https://github.com/Cerune-Lang/Ribune/tree/24cebf23519e6997a0996f670bde360e1e439454) | Check `Cerune.bytes.toml` | `bytes::encode_u32_le` | Pass |
+| [Paletta `6f74ba2c`](https://github.com/Cerune-Lang/Paletta/tree/6f74ba2caf956fc060acca9f0d680ab7381b27cf) | Tests | `str::slice` | Pass |
+| [Luve `c9a09564`](https://github.com/Cerune-Lang/Luve/tree/c9a0956491688d4a6b7669f66c881442ecf35121) | Tests | `str::slice` in the pinned Paletta | Pass |
+| [Cisa `b624f002`](https://github.com/Cerune-Lang/Cisa/tree/b624f002a3229208f3ebb070af30500493f828ec) | Tests | Pass | Pass |
+| [LiseOS `63922ec2`](https://github.com/Cerune-Lang/LiseOS/tree/63922ec2eedc7366c790da0e1c22a2eecc9a049e) | Check | Pass | Pass |
+
+Check out each linked commit and run the corresponding command from its root. Substitute the manifest or test file where indicated. Initialize the Git submodule for Luve. For the Ribuné byte check, prepare the Sashimi and Symnexa sources pinned by [its workflow](https://github.com/Cerune-Lang/Ribune/blob/24cebf23519e6997a0996f670bde360e1e439454/.github/workflows/native.yml).
+
+```text
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+cerune project check --manifest Cerune.toml --allow-read .
+```
+
+The published kit passed four of nine checks and the development build passed nine. Repeat the rows with the unpacked candidate and rerun the [previous release’s projects](v1-readiness.en.md). Use the project suites for OS-specific I/O, linking and interactive behavior.
+
+The [Windows kit from PR #614](https://github.com/Cerune-Lang/Cerune/actions/runs/50612600365) also passed all nine checks after extraction. Both this test kit and the published release report `0.11.0` with `--version`. The SHA-256 of the test archive (`.tar.gz`) is `29e0b70e5cea15ea17444b02d4ae2ae589c998d7239f2ff494f10c90c78bb2ae`.
+
+### Test object generation and linking with one compiler
+
+1. Use an empty directory per route. Run Sashimi’s [`object-pair`](https://github.com/Cerune-Lang/Sashimi/blob/0f2a7a300064c806c3586d908e3c3c76dd23c541/cerune/object_pair.ceru) to write caller and callee objects in ELF and COFF.
+2. Give the two ELF objects to Symnexa’s [`pair-exec`](https://github.com/Cerune-Lang/Symnexa/blob/671a23c7cce8fbde841a1343f18150cc5bb68fa4/examples/pc32/README.en.md) in the same directory. Each of the four objects and `pair.elf` matched byte for byte across the four routes.
+3. For the LiseOS image, the entry and load address `0xffffffff80001000`, alignment and 42 relocated bytes matched the Rust Symnexa output. On Linux we linked the same `first.o` and `second.o` with Clang. Each program exited with 37. A LiseOS boot test also needs data for the bootloader.
+
+## GUI checks in applications
 
 The [Repolarium board](https://github.com/Cerune-Lang/Repolarium/blob/main/docs/board.md) exercises Git in temporary working trees. The [six rendering experiments](../../experiments/gui/README.en.md) use code or data from individual projects in small test views.
 

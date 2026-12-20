@@ -181,13 +181,16 @@ v0.11.0  Numeric program → emit GPU instructions and run in parallel → compa
 
 ### [Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249) and Ribuné
 
-We [build stage 1 of Ribuné](https://github.com/Cerune-Lang/Ribune/pull/9) with both released and development Cerune compilers. We also [package, extract and run](https://github.com/Cerune-Lang/Ribune/pull/13) the development build. Stage 1 can recompile twelve functions from six of its own modules.
+We [build stage 1 of Ribuné](https://github.com/Cerune-Lang/Ribune/pull/9) with both released and development Cerune compilers. We also [package, extract and run](https://github.com/Cerune-Lang/Ribune/pull/13) the development build. [This stage 1 revision](https://github.com/Cerune-Lang/Ribune/tree/24cebf23519e6997a0996f670bde360e1e439454) can recompile seventeen functions from seven of its own modules.
 
 | Features used in recompilation | Behavior checked |
 | --- | --- |
 | [Functions](https://github.com/Cerune-Lang/Ribune/pull/10), [types and fields](https://github.com/Cerune-Lang/Ribune/pull/11), [enums and `match`](https://github.com/Cerune-Lang/Ribune/pull/12) | Inspect an instruction and return the callee number for a function call. |
 | [Strings](https://github.com/Cerune-Lang/Ribune/pull/14), [indexing and `u8` arithmetic](https://github.com/Cerune-Lang/Ribune/pull/15) | Find operator precedence, read source bytes, and skip whitespace and nested comments. |
+| [String concatenation](https://github.com/Cerune-Lang/Ribune/pull/17), [byte arrays](https://github.com/Cerune-Lang/Ribune/pull/18), [remainder and range copies](https://github.com/Cerune-Lang/Ribune/pull/20) | `directive_bytes` turns `"港\0A"` into `230,184,175,0,65,10` for assembly. The final 10 adds a line feed when printing. |
 
-[Windows and Linux tests](https://github.com/Cerune-Lang/Ribune/actions/runs/50566209669) compared output and exit status for 55 programs and the reasons and positions for 146 rejected inputs. Of those 55 programs, 23 pass when the reason, source location and output before the expected stop all match. Checks using the Cerune libraries in Sashimi and Symnexa detected every one-byte change across 266 instructions, 92 bytes of string data and 41 bytes of indexing code.
+On Windows x64 we gave the same sources to two Native builds made with the released and development compilers and to HIR, MIR, SSA and VM from the released kit. All 81 assembly outputs and 178 rejection reasons and locations agreed. The [execution tests](https://github.com/Cerune-Lang/Ribune/actions/runs/50612832824) compare 44 normal exits and 37 expected stops. Each stop must match its reason, expression location and prior output.
 
-Recompiling all Ribuné sources to build the next generation still requires arrays, file I/O and work on [recording origins for larger programs](https://github.com/Cerune-Lang/Cerune/issues/610), among other tasks.
+Checks using the Cerune implementations in Sashimi and Symnexa detected all 161 single-byte changes across seven arithmetic operations. The [project comparison](ecosystem.en.md) follows object generation through linking with one development compiler.
+
+Building the next generation still requires the remaining array operations and file I/O used by Ribuné, followed by recompiling the whole compiler. Ouroboros tracks inputs, outputs, routes compared and launch counts across generations.

@@ -13,13 +13,19 @@
 | [v0.9.2](../distribution/v0.9.2-notes.ja.md) 公開済み | CPU 描画の再現性と GUI 操作 | コマを指定したときと順に再生したときの命令と画素を照合する。[操作の取消](gui-interaction.ja.md)と映像入力が途切れたコマの診断を確認する。 |
 | [v0.10.0](../distribution/v0.10.0-notes.ja.md) | GPU 描画・非同期処理・通信 | 同じ命令列を CPU と GPU で描く。通信中も画面を操作し、許可、完了順、取消、時間切れを追う。 |
 | [v0.11.0](../distribution/v0.11.0-notes.ja.md) | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
-| v0.12.0 計画 | 開発ツール・標準ライブラリ・言語機能 | 実際のプロジェクトで編集、診断、テスト、配布を一巡し、複数のアプリで必要な操作を標準化する。 |
-| 以降の候補 | 型と標準 API、実行環境、配布の安定化 | [優先順位と経路別の対応表](v1-readiness.ja.md)を更新し、実アプリの結果を基に次の版を決める。 |
-| v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | 対応を約束する範囲と移行手順を公開し、旧版のプロジェクトを継続して試験する。 |
+| v0.12.0 計画 | 開発ツール・標準ライブラリ・言語機能 | 周辺プロジェクトを同じ候補で試す。配布キットだけで動く操作を増やし、旧版の例も動かす。 |
+| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [操作ごとの対応表](v1-readiness.ja.md)から残件を選び、使える経路と移行手順を確かめる。 |
+| v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | [全 Issue の判断](issue-triage.ja.md)と実機試験を揃え、互換性を約束する範囲を公開する。正式タグと公開にはプロジェクト責任者の明示的な承認が必要。 |
 
 v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。v0.11.0 では[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。
 
-[親 Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) で v1.0.0 の判断材料を集めます。開発版では[型引数を持つ `type` 宣言](../../examples/generic_pairs.ceru)と[関数値](../../examples/thresholds.ceru)を試せます。[最適化前後の計測](compiler-roadmap.ja.md)と[旧版からの移行試験](v1-readiness.ja.md)を続け、停止位置や記録の違いを確認します。
+## 次の配布版で何を揃えるか
+
+1. **開発版で実例を動かす。** [型引数付きの宣言](../../examples/generic_pairs.ceru)と[関数値](../../examples/thresholds.ceru)を試す。Sashimi が書いた Object を Symnexa で読み、Ribuné が生成した命令から元の式をたどる。Paletta と Luve で同じ実行記録を確かめる。
+2. **同じ候補を各プロジェクトで試す。** [配布版と開発版の比較](v1-readiness.ja.md)を更新する。失敗した入力を小さくし、本体の回帰試験に加える。[コンパイル時間とメモリ](compiler-roadmap.ja.md)も同じ入力で測る。
+3. **0.x を配布し、利用側を更新する。** 候補の CI、CodeQL、展開後の実行、旧版からの移行を確認する。公開後は [setup-cerune](https://github.com/Cerune-Lang/setup-cerune) で版を指定して通常の試験を実行する。開発中の機能やコンパイラ自体を比べる試験には、使ったコミットと理由を残す。
+
+[親 Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) に候補ごとの結果と残件を集めます。次の 0.x の内容は、実アプリで必要になった操作と回帰試験の結果から決めます。
 
 ## [v0.9.2 の配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49126421252)
 

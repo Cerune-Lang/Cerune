@@ -1,15 +1,16 @@
-# Issue inventory and next steps, 2026-12-18
+# Issue inventory and next steps, 2026-12-20
 
 [日本語](issue-triage.ja.md) · [Roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-The table lists 30 issues to follow after this update. See [priorities and route coverage for v1.0.0](v1-readiness.en.md). The first rows cover immediate work, followed by application checks and research.
+The table covers all 31 issues open at the start of the 2026-12-20 review. Use the [priorities and route table](v1-readiness.en.md) to select tests for each 0.x candidate. For completed work, link the PR, commit, tests and user documentation.
 
 | Issue | Status | Suggested update |
 | --- | --- | --- |
-| [#498](https://github.com/Cerune-Lang/Cerune/issues/498) | v1.0.0 tracker | Update the tables for each release. Record compatibility promises, unverified environments and problems blocking publication. |
+| [#498](https://github.com/Cerune-Lang/Cerune/issues/498) | Release decision | Repeat the [nine project checks](ecosystem.en.md) with one 0.x candidate. Record fixes, proposal decisions and research impact for every issue and count pending reviews. |
+| [#610](https://github.com/Cerune-Lang/Cerune/issues/610) | Native origins | [Generated objects with 1,000,001 symbols](compiler-roadmap.en.md) and ran the harbour example after linking on Windows and Linux. See the [compiler change](https://github.com/Cerune-Lang/Cerune/pull/614) and [origin comparison](https://github.com/Cerune-Lang/Cerune/issues/610#issuecomment-7882987505). |
 | [#103](https://github.com/Cerune-Lang/Cerune/issues/103) [#133](https://github.com/Cerune-Lang/Cerune/issues/133) [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | Implementation and measurement | [Measurements on 2,000 declarations and SSA checks](compiler-roadmap.en.md) include time and memory. Time [array updates and string operations](../../experiments/timing/README.en.md) in applications and compare failure sites and output. |
 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60) [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | Transformation records | Select one of [four SSA passes](compiler-roadmap.en.md). Check original instructions and reasons in the [observation bundle](observation-bundle.en.md) for each new pass. |
-| [#131](https://github.com/Cerune-Lang/Cerune/issues/131) | Differential tests | [Parallax #18](https://github.com/Cerune-Lang/Parallax/pull/18) checks the first stop site and prior output in generated nested arithmetic and short circuits across eight variants. [Reduction](https://github.com/Cerune-Lang/Parallax/blob/5a04b7ba/docs/seeded-testing.md) tracks relative span errors as variable names change. Next, test that expressions following an out-of-bounds array index produce no output. |
+| [#131](https://github.com/Cerune-Lang/Cerune/issues/131) | Differential tests | [Parallax #19](https://github.com/Cerune-Lang/Parallax/pull/19) checked output after an invalid index. [#36](https://github.com/Cerune-Lang/Parallax/pull/36) added binary read positions. Replay the conversion failures from [Fracta #4](https://github.com/Cerune-Lang/Fracta/pull/4) with the next candidate. |
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Partial. Standard APIs and failures | See [examples of `?` and binding-else](error-handling.en.md) and [standard APIs](standard-library.en.md). Check when callers can continue and which updates persist. |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Partial. Projects, tests and CLI | [Locks, permissions, test matrices and distribution plans](project-core.en.md) are available. The [upgrade checks](v1-readiness.en.md) also verify that an old approval expires when the app requests a C function. |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | Continue. Effects and records | Compare [TLS and HTTPS](secure-clients.en.md) with local fixtures. Keep checking collection after cancellation and the exclusion of payloads from traces. |
@@ -19,9 +20,15 @@ The table lists 30 issues to follow after this update. See [priorities and route
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | Partial. Web and Native | Start with WAT i32/f64 exports. Test additional types, CLI support and Tarot reproductions independently. |
 | [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | Proposals. Arithmetic and syntax | [Wrapping addition, subtraction and multiplication](../../examples/wrapping.ceru) work. Saturation and carry reporting remain proposals. Ordinary infer omission and else if work. Review the syntax, formatting and diagnostic locations for iteration, conditional expressions and braces. |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | Upstream check. QBE | Retest [Windows arguments](qbe-windows.en.md) with a minimal example. Record the upstream release and commit. |
-| [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | Research. Self-hosting | Try rebuilding from Rust and selecting a small set of comparisons per PR. |
+| [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | Self-hosting research | Recompile functions from [Ribuné](compiler-roadmap.en.md) itself. Track generations, selected routes, launch counts and elapsed time in Ouroboros. |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | Design. CPU and OS | RV64 depends on Sashimi encoding. Start LiseOS I/O with device, permissions and observation requirements. |
 | [#93](https://github.com/Cerune-Lang/Cerune/issues/93) [#325](https://github.com/Cerune-Lang/Cerune/issues/325) | Research. Circuits and pre-link transforms | Compare circuits with CPU results. Check object transformations against original instructions and origins. |
+
+## Order of checks for 0.x
+
+1. Check typing, failures, standard APIs and existing test settings with one candidate. See [which operations need a development build](ecosystem.en.md).
+2. Build the projects and run the unpacked apps with inputs from the previous release. Reduce regressions in Cerune and rerun the original examples in the projects using each fix.
+3. Record decisions and reasons for proposals, versions and examples for external tool limits, and the experiments and impact of research on everyday routes. Review every item in the [parent issue](https://github.com/Cerune-Lang/Cerune/issues/498) before publication.
 
 ## Completed in this review
 
