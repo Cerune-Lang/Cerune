@@ -1,5 +1,6 @@
 //! Walk typed IR directly. The executor never needs bytecode to load an image.
 use super::*;
+use crate::source::ConversionSyntax;
 mod dynamic;
 mod manager;
 use crate::ir::{
@@ -172,9 +173,11 @@ impl Frame<'_> {
                 self.expr(state, value)?;
                 state.inspect()?;
             }
-            E::ConvertInteger { value, .. } if matches!(value.kind, E::StringByteAt { .. }) => {
-                self.lookup(state, value)?
-            }
+            E::ConvertInteger {
+                syntax: ConversionSyntax::StringIndex,
+                value,
+                ..
+            } if matches!(value.kind, E::StringByteAt { .. }) => self.lookup(state, value)?,
             E::ArrayAllocate { length, .. } => {
                 self.expr(state, length)?;
                 state.construct(0)?;
@@ -193,7 +196,12 @@ impl Frame<'_> {
                     state.inspect()?;
                 }
             }
-            E::Unary { value, .. } => self.expr(state, value)?,
+            E::ConvertInteger {
+                value,
+                syntax: ConversionSyntax::Explicit | ConversionSyntax::Compact,
+                ..
+            }
+            | E::Unary { value, .. } => self.expr(state, value)?,
             E::Binary { left, right, .. } => {
                 self.expr(state, left)?;
                 self.expr(state, right)?;
@@ -334,7 +342,12 @@ impl Frame<'_> {
                 else {
                     return Err("missing byte check");
                 };
-                let E::ConvertInteger { value: raw, .. } = &value.kind else {
+                let E::ConvertInteger {
+                    syntax: ConversionSyntax::StringIndex,
+                    value: raw,
+                    ..
+                } = &value.kind
+                else {
                     return Err("invalid byte check");
                 };
                 if lookup.take()

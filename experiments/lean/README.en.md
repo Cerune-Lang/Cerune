@@ -28,6 +28,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [for_control.ceru](for_control.ceru) · [ForProperties.lean](ForProperties.lean) | Initialization, continue through update, break skipping update |
 | [for_update_failure.ceru](for_update_failure.ceru) · [ForFailureProperties.lean](ForFailureProperties.lean) | Expected failure distinguishing update and body overflow |
 | [ImageSlots.lean](ImageSlots.lean) | Which variables a saved VM program can read after a branch |
+| [Instruction.lean](Instruction.lean) | Recover the opcode and operand from a 32-bit instruction |
 | [ImageFields.lean](ImageFields.lean) | Count record elements, compute row widths and check field visits during retain and release |
 | [SliceWindow.lean](SliceWindow.lean) | Indices, lengths and invalid requests when slicing a borrowed range |
 | [FileRead.lean](FileRead.lean) | Native read sizes, the EOF probe at the limit and the destination of each byte |
@@ -66,6 +67,10 @@ The [VM image verifier](../../src/ir/image/machine/verify.rs) tracks slots 0–2
 | `read_join` | Slots initialized on both paths |
 
 The proof covers the four-word model. A Rust test checks the bit positions, writes, reads, and joins in the implementation across all 65,536 slot pairs. The [Lean test](../../tests/lean_verification.rs) also checks that four mutations break the proof, including accepting a write from just one path.
+
+## Packing and reading instructions
+
+The [instruction example](../images/instruction.ceru) converts the results of a shift and a mask to `u8` and `u16`. For every opcode and operand, [extract](Instruction.lean) proves equality with the original values while both results still have 32 bits. The [Rust tests](../../tests/main_entry/images.rs) check types and stop sites after loading.
 
 ## How many items does a record occupy?
 

@@ -28,6 +28,7 @@
 | [for_control.ceru](for_control.ceru)・[ForProperties.lean](ForProperties.lean) | 初期化、continueの更新、breakでの更新省略 |
 | [for_update_failure.ceru](for_update_failure.ceru)・[ForFailureProperties.lean](ForFailureProperties.lean) | 更新と本文のoverflowを区別する異常停止例 |
 | [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
+| [Instruction.lean](Instruction.lean) | 32ビットの命令に格納した命令番号と値を取り出す |
 | [ImageFields.lean](ImageFields.lean) | レコード内の要素数、動的な行のバイト数、保持・解放するフィールドの訪問回数 |
 | [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
 | [FileRead.lean](FileRead.lean) | Native が一度に要求するバイト数、上限での EOF 確認、配列への書込み位置 |
@@ -66,6 +67,10 @@
 | `read_join` | 両方の経路で値が入っていた変数 |
 
 証明の対象は 4 語のモデルです。Rust のテストでは 65,536 通りの変数の組を使い、記録位置、書込み、読出し、合流を検査します。[Lean のテスト](../../tests/lean_verification.rs)では、片方の経路だけで書き込んだ変数を合流後に認めるなど、4 通りの誤りを入れると証明が失敗することも確かめます。
+
+## 命令の組立てと読取り
+
+[命令の例](../images/instruction.ceru)では、シフトとマスクの結果を `u8` と `u16` に変換します。[extract](Instruction.lean) はすべての命令番号と値について、変換前の32ビットの時点で元の値と一致することを示します。読込み時の型と停止位置は [Rust の試験](../../tests/main_entry/images.rs) で照合します。
 
 ## レコード一つを何要素と数えるか
 

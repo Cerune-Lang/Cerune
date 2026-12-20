@@ -39,7 +39,7 @@ impl<'a> Inputs<'a> {
         for file in files {
             check_user(file)?;
             size = add_size(size, file.text())?;
-            if file.id().index() > MAX_FILES || file.name().len() > MAX_SOURCE_BYTES {
+            if file.id().index() > MAX_FILES || file.name().len() > super::LEGACY_BYTES {
                 return Err("image source table too large");
             }
             inputs.imports.push(ImportedFile {
@@ -64,6 +64,10 @@ fn add_size(total: usize, text: &str) -> Result<usize, &'static str> {
         return Err("source too large");
     }
     Ok(total + text.len())
+}
+
+pub(super) fn needs_more_space(entry: &str, imports: &[ImportedFile]) -> bool {
+    entry.len() + imports.iter().map(|f| f.text.len()).sum::<usize>() > super::LEGACY_BYTES
 }
 
 pub(super) fn restore(

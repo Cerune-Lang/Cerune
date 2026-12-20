@@ -117,7 +117,7 @@ fn wide_origins_preserve_the_checks_on_lifetime_and_byte_lookup() {
 
 #[test]
 fn a_large_source_comment_changes_only_the_saved_byte_allowance() {
-    let source = format!("//{}\nprint(1);", "a".repeat(MAX_SOURCE_BYTES - 14));
+    let source = format!("//{}\nprint(1);", "a".repeat(LEGACY_BYTES - 14));
     let (a, b) = images(&source);
     assert_eq!(a["format_version"], IR_WIDE);
     assert_eq!(b["vm_format_version"], VM_WIDE);
@@ -126,7 +126,7 @@ fn a_large_source_comment_changes_only_the_saved_byte_allowance() {
         &[
             ("/format_version", json!(6)),
             ("/format_version", json!(IR_DEFAULTS)),
-            ("/source_text", json!("a".repeat(MAX_SOURCE_BYTES + 1))),
+            ("/source_text", json!("a".repeat(LEGACY_BYTES + 1))),
         ],
     );
     reject_edits(
@@ -134,7 +134,7 @@ fn a_large_source_comment_changes_only_the_saved_byte_allowance() {
         &[
             ("/vm_format_version", json!(1)),
             ("/vm_format_version", json!(VM_DEFAULTS)),
-            ("/source_text", json!("a".repeat(MAX_SOURCE_BYTES + 1))),
+            ("/source_text", json!("a".repeat(LEGACY_BYTES + 1))),
         ],
     );
 }

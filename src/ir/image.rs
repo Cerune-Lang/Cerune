@@ -23,7 +23,7 @@ use super::{
     StatementKind, Type,
 };
 use crate::{
-    source::{SourceFile, SourceMap, Span},
+    source::{ConversionSyntax, SourceFile, SourceMap, Span},
     types::IntegerType,
 };
 use functions::{Call, SavedFunction, Signature, checked_span};
@@ -42,8 +42,10 @@ const DYNAMIC_BYTES: usize = 32 * 1024;
 // IR assigns IDs across all functions, including both generated display
 // loops in a copy-and-print example.
 const DISPLAY_BINDINGS: usize = 128;
-/// Source text and earlier formats keep their original bound.
-pub const MAX_SOURCE_BYTES: usize = 16 * 1024;
+// Formats through IR 30 and VM 25 also cap the total source text at 16 KiB.
+const LEGACY_BYTES: usize = 16 * 1024;
+/// Maximum combined UTF-8 length of the entry and imported user sources.
+pub const MAX_SOURCE_BYTES: usize = 32 * 1024;
 
 // Older formats derive their byte allowance from the operations present.
 // A wide image has the same overall ceiling as a record or nested array.
@@ -55,7 +57,7 @@ fn byte_limit(dynamic: bool, display: bool, wide: bool) -> usize {
     } else if dynamic {
         DYNAMIC_BYTES
     } else {
-        MAX_SOURCE_BYTES
+        LEGACY_BYTES
     }
 }
 // Lowering may leave gaps in the original IDs. Never renumber them:
@@ -97,8 +99,10 @@ const IR_OWNED_FIELDS: u16 = 29;
 const VM_OWNED_FIELDS: u16 = 24;
 const IR_ARRAY_FIELDS: u16 = 30;
 const VM_ARRAY_FIELDS: u16 = 25;
-const MAX_IR_FORMAT: u16 = IR_ARRAY_FIELDS;
-const MAX_VM_FORMAT: u16 = VM_ARRAY_FIELDS;
+const IR_CONVERSIONS: u16 = 31;
+const VM_CONVERSIONS: u16 = 26;
+const MAX_IR_FORMAT: u16 = IR_CONVERSIONS;
+const MAX_VM_FORMAT: u16 = VM_CONVERSIONS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -540,6 +544,13 @@ enum Value {
     ByteLength(Box<Node<Value>>),
     Lookup(Box<[Node<Value>; 2]>),
     CheckedByte(Box<Node<Value>>),
+    ConvertInteger {
+        from: Scalar,
+        to: Scalar,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        explicit: bool,
+        value: Box<Node<Value>>,
+    },
     // Keep both the checked conversion and the signed lookup's origin.
     StringIndex(Box<Node<[Node<Value>; 2]>>),
     StringEqual(Box<[Node<Value>; 2]>),
@@ -677,6 +688,17 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
                 [encode_value(value)?, encode_value(index)?],
             )?))
         }
+        ExprKind::ConvertInteger {
+            syntax,
+            from,
+            to,
+            value,
+        } if !matches!(syntax, ConversionSyntax::StringIndex) => Value::ConvertInteger {
+            from: Scalar::Integer(*from),
+            to: Scalar::Integer(*to),
+            explicit: matches!(syntax, ConversionSyntax::Explicit),
+            value: Box::new(encode_value(value)?),
+        },
         ExprKind::Binary {
             op: BinaryOp::Equal,
             left,
@@ -897,7 +919,11 @@ fn encode(
     let records = records::encode(program)?;
     let generic_origins = generics::encode(program)?;
     let constants = constants::encode(program)?;
-    let data = records::program_arrays(program, None, records::Data::new(&constants))?;
+    let data = records::program_arrays(
+        program,
+        None,
+        records::Data::new(&constants, source.text(), &inputs.imports),
+    )?;
     Ok(Image {
         format_version: if let Some((ir, _)) =
             data.formats(&records, || operation_version(program).0 >= 13)
@@ -1278,6 +1304,27 @@ impl<'a> Decoder<'a> {
                     ExprKind::StringByteAt {
                         value: Box::new(self.typed_value(text, Scalar::String)?),
                         index: Box::new(self.typed_value(index, Scalar::I64)?),
+                    },
+                )
+            }
+            Value::ConvertInteger {
+                from,
+                to,
+                explicit,
+                value,
+            } => {
+                let syntax = if explicit {
+                    ConversionSyntax::Explicit
+                } else {
+                    ConversionSyntax::Compact
+                };
+                (
+                    Type::Integer(to.integer()?),
+                    ExprKind::ConvertInteger {
+                        syntax,
+                        from: from.integer()?,
+                        to: to.integer()?,
+                        value: Box::new(self.typed_value(*value, from)?),
                     },
                 )
             }
@@ -1722,7 +1769,7 @@ fn save_ir_from(
     let mut image = encode(program, inputs, limit)?;
     let serialize = |image: &Image| serde_json::to_vec(image).map_err(|_| "could not encode IR");
     let mut bytes = serialize(&image)?;
-    if bytes.len() > MAX_SOURCE_BYTES
+    if bytes.len() > LEGACY_BYTES
         && image.format_version < IR_NESTED
         && bytes.len()
             > byte_limit(
@@ -1822,6 +1869,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     }
     let modular = image.format_version == IR_MODULES
         || (image.format_version > IR_MODULES && !image.imports.is_empty());
+    let data = records::Data::new(&image.constants, &image.source_text, &image.imports);
     let sources = sources::restore(
         image.source_id,
         image.source_name,
@@ -1847,7 +1895,6 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || has_records)?;
     let mut ids = HashSet::new();
-    let data = records::Data::new(&image.constants);
     let constant_definitions = constants::restore(image.constants, &sources, &mut ids)?;
     let mut type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder::new(
@@ -1943,7 +1990,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     // A larger node number alone does not create a dynamic string.
     // Also check split indexes when the image omits all ownership markers.
     if image.format_version == 13
-        || image.format_version == IR_ARRAY_FIELDS
+        || records::has_array_fields(&image.records)
         || split_index
         || required >= 13
     {

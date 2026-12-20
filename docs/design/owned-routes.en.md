@@ -125,6 +125,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Entry | One file with top-level statements or a parameterless `fn main() -> void`. Registered applications start at `main`. Rust callers can also load a file containing only functions. |
 | Numbers | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32` and `f64`. Same-type operands support arithmetic and comparison. Signed integers and floats support unary `-`. |
 | Integer operations | Remainder `%`, bitwise `~`, `&`, `\|`, `^`, shifts `<<` and `>>`, `wrapping_add`, `wrapping_sub` and `wrapping_mul`. |
+| Integer conversions | `u32(x)` and `convert<u32>(x)` stop at the conversion with `integer-conversion-out-of-range` if the value exceeds the target range. |
 | Booleans | `bool` supports negation `!` and comparisons `==` and `!=`. |
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len` and byte indexing. |
@@ -134,10 +135,10 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Storage and execution limits | Up to 64 files including the entry, 16 KiB of source in total and 128 KiB of JSON. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
+| Storage and execution limits | Up to 64 files including the entry, 128 KiB of JSON and 32 KiB of UTF-8 source in total for IR 31 and VM 26. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
-| Current limits | Constant initializers that compute string or array lengths, whole copies of fixed arrays containing dynamic rows, enum payloads requiring ownership checks and whole-record equality need further support. |
+| Current limits | Conversions involving floats, constant initializers that compute string or array lengths, whole copies of fixed arrays containing dynamic rows, enum payloads requiring ownership checks and whole-record equality need further support. |
 | Future work | Standard modules and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Where did the type and length come from?
@@ -424,6 +425,19 @@ Build to a new file with a 31-byte limit. Replay prints the first `false` and st
 
 `array_try_push` evaluates the item once before checking the remaining space. The [loader checks](../../src/ir/image/tests/capacity.rs) follow generated helpers back to a mutable variable in the caller. The capacity check, slot opening and write must all refer to the same array.
 
+### Recover two values from a 32-bit instruction
+
+The [instruction example](../../experiments/images/instruction.ceru) places an 8-bit opcode in the high byte and a 16-bit operand in the low two bytes. It prints the word `16777729`, then recovers the opcode `1` and the operand `513`.
+
+```sh
+cerune build vm experiments/images/instruction.ceru --include-sources -o instruction.vm.json
+cerune run-image vm instruction.vm.json --trace instruction.trace
+```
+
+IR preserves the spellings `u32(opcode)` and `convert<u32>(operand)`. The VM uses `convert_integer` for both and records the source and target types, node ID and span. A byte lookup such as `"AB"[0]` uses the dedicated `string_index` check. The [loader tests](../../src/ir/image/tests/conversions.rs) reject a file that replaces this check with an ordinary conversion.
+
+VM 26 writes `if_condition` only for instructions with a condition ID. Writers for earlier formats keep the original `null` for instructions without one.
+
 ### When does a saved condition evaluate the right operand?
 
 The [choose example](../../experiments/lean/branch.ceru) tests `value < 128 && value + 128 < 255` on a `u8`. For `choose(128)` the left comparison is false. The function skips the overflowing `128 + 128` and returns 130 through `128 + 2` in the `else` arm.
@@ -493,6 +507,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Dynamic arrays of records or `print` of a whole array of records | 28 | 23 |
 | A record declaration containing strings together with operations requiring runtime ownership checks | 29 | 24 |
 | A type declaration containing dynamic array fields, including nested records, copies and retaining an array during an update | 30 | 25 |
+| Integer-to-integer conversions or more than 16 KiB of source text in total | 31 | 26 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -509,7 +524,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 15 | 10 | 0–255 | 0–63 |
 | 16 | 11 | 0–511 | 0–63 |
 | 17–19 | 12–14 | 0–511 | 0–127 |
-| 20–29 | 15–24 | 0–1,023 | 0–255 |
+| 20–31 | 15–26 | 0–1,023 | 0–255 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
@@ -595,7 +610,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–30 and VM formats 1–25 | Check cleanup of the active enum variant and row-by-row copies of fixed arrays containing dynamic rows. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–31 and VM formats 1–26 | Check cleanup of the active enum variant and row-by-row copies of fixed arrays containing dynamic rows. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

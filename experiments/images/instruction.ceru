@@ -1,0 +1,9 @@
+// Store an opcode in the high byte and the operand in the low 16 bits.
+fn instruction(opcode: u8, operand: u16) -> u32 {
+    return (u32(opcode) << 24) | convert<u32>(operand);
+}
+
+word: = instruction(1u8, 513u16);
+print(word);
+print(u8(word >> 24));
+print(u16(word & 65535u32));

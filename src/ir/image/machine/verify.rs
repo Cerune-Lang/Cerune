@@ -69,9 +69,8 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
             return Err("invalid main entry");
         }
     }
-    let owned = image.vm_format_version == 8
-        || image.vm_format_version == super::super::VM_ARRAY_FIELDS
-        || required >= 8;
+    let owned =
+        image.vm_format_version == 8 || records::has_array_fields(&image.records) || required >= 8;
     if owned {
         records::check_ownership(&image.records, &sizes)?;
     }
@@ -715,6 +714,12 @@ fn body(
                 state.pop(Scalar::I64)?;
                 state.pop(Scalar::String)?;
                 state.push(Scalar::I64);
+            }
+            Op::ConvertInteger { from, to } => {
+                from.integer()?;
+                to.integer()?;
+                state.pop(from)?;
+                state.push(to);
             }
             Op::StringIndex => {
                 state.pop(Scalar::I64)?;
