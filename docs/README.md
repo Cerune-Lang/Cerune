@@ -27,6 +27,7 @@
 
 | 版 | 主な内容・検証記録 |
 | --- | --- |
+| [v0.12.0](distribution/v0.12.0-notes.ja.md) | [バイト列と UTF-8](../examples/packet_fields.ceru)、[IR・VM 命令の保存と実行](design/owned-routes.ja.md) |
 | [v0.11.0](distribution/v0.11.0-notes.ja.md) | [CPU と GPU での並列計算](design/compute.ja.md)、[SSA の定数畳み込み](design/ssa-constant-folding.ja.md) |
 | [v0.10.0](distribution/v0.10.0-notes.ja.md) | [CPU と GPU の画素比較](design/gpu-rendering.ja.md)、[子プロセスと TCP の非同期実行](design/async-io.ja.md) |
 | [v0.9.2](distribution/v0.9.2-notes.ja.md) | ドラッグの取消、時間軸の選択、連続描画とコマごとの診断 |

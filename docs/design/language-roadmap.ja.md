@@ -2,7 +2,7 @@
 
 [English](language-roadmap.en.md) · [言語仕様](../reference/language.ja.md) · [Issue 一覧](issue-triage.ja.md) · [周辺プロジェクト](ecosystem.ja.md)
 
-**[v0.11.0 を入手する](https://github.com/Cerune-Lang/Cerune/releases/latest)** · **[実機での確認項目（#472）](https://github.com/Cerune-Lang/Cerune/issues/472)**
+**[公開版を入手する](https://github.com/Cerune-Lang/Cerune/releases/latest)** · **[実機での確認項目（#472）](https://github.com/Cerune-Lang/Cerune/issues/472)**
 
 ## 公開版と開発計画
 
@@ -13,7 +13,7 @@
 | [v0.9.2](../distribution/v0.9.2-notes.ja.md) 公開済み | CPU 描画の再現性と GUI 操作 | コマを指定したときと順に再生したときの命令と画素を照合する。[操作の取消](gui-interaction.ja.md)と映像入力が途切れたコマの診断を確認する。 |
 | [v0.10.0](../distribution/v0.10.0-notes.ja.md) | GPU 描画・非同期処理・通信 | 同じ命令列を CPU と GPU で描く。通信中も画面を操作し、許可、完了順、取消、時間切れを追う。 |
 | [v0.11.0](../distribution/v0.11.0-notes.ja.md) | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
-| v0.12.0 計画 | 開発ツール・標準ライブラリ・言語機能 | 周辺プロジェクトを同じ候補で試す。配布キットだけで動く操作を増やし、旧版の例も動かす。 |
+| [v0.12.0](../distribution/v0.12.0-notes.ja.md) | 開発ツール・標準ライブラリ・言語機能 | 周辺プロジェクトを同じ候補で試す。配布キットだけで動く操作を増やし、旧版の例も動かす。 |
 | 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [操作ごとの対応表](v1-readiness.ja.md)から残件を選び、使える経路と移行手順を確かめる。 |
 | v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | [全 Issue の判断](issue-triage.ja.md)と実機試験を揃え、互換性を約束する範囲を公開する。正式タグと公開にはプロジェクト責任者の明示的な承認が必要。 |
 

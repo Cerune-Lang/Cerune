@@ -9,7 +9,7 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 実行方式や暗黙の最適化を選ぶ操作ではありません。
 
 現行実装には`run`／`run-ir`、`run-mir`、`run-vm`、各`emit-*`と、[観測bundleを保存する`observe`](observation-bundle.ja.md)があります。
-[Native build](native-build.ja.md) と [Native release](native-release.ja.md) を利用できます。開発版では数値・真偽値・文字列・配列（最大8次元）・`type`・`enum`を扱う小さなプログラムを IR または VM 命令で保存し、読み戻して実行できます。IR・VM の配布は今後の課題です。[Lean と K への出力](lean-k-verification.ja.md)は研究段階です。
+[Native build](native-build.ja.md) と [Native release](native-release.ja.md) を利用できます。v0.12.0 では数値・真偽値・文字列・配列（最大8次元）・`type`・`enum`を扱う小さなプログラムを IR または VM 命令で保存し、読み戻して実行できます。IR・VM の配布は今後の課題です。[Lean と K への出力](lean-k-verification.ja.md)は研究段階です。
 以下の図の破線は計画を示します。言語機能の対応状況は経路ごとに別途管理します。
 動的配列はIR・MIR・VM・C・LLVM・QBE・WAT・Windows/Linux ASM・自前Objectで対応済みです。[IR段階設計](ir-stages.ja.md)のMIR生成・独立実行は実装済みです。これは新しいbuild／releaseの配布routeを確定するものではありません。
 
@@ -102,7 +102,7 @@ Nativeは外部リンカを使ってもCerune-ownedです。Ceruneが明示し�
 
 ## 計算したいプログラムをファイルに保存する（#81）
 
-[合計を求める例](../../experiments/images/triangular.ceru) は、0 回の反復で 0、1 から 10 までの和で 55 を表示します。次の手順で 2 つのファイルを作ります。開発版の CLI で、出力先に新しいファイル名を指定してください。
+[合計を求める例](../../experiments/images/triangular.ceru) は、0 回の反復で 0、1 から 10 までの和で 55 を表示します。次の手順で 2 つのファイルを作ります。出力先に新しいファイル名を指定してください。
 
 ```sh
 cerune build ir experiments/images/triangular.ceru --include-sources -o sum.ir.json
@@ -120,7 +120,7 @@ triangular.ceru → 型を確認した HIR ┬→ sum.ir.json → 宣言と式�
 
 ### 現在保存できる計算
 
-| 項目 | 開発版の対応範囲 |
+| 項目 | v0.12.0 の対応範囲 |
 | --- | --- |
 | 入口 | 単一ファイルのトップレベル文、または引数のない `fn main() -> void`。登録アプリの入口は `main`。関数だけを保存して Rust から呼ぶことも可能 |
 | 数値 | 符号付き・符号なしの 8・16・32・64 ビット整数、`f32`・`f64`。同じ型の値で四則演算と比較が可能。符号付き整数と浮動小数点数には単項 `-` も使える |

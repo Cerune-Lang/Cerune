@@ -6,7 +6,7 @@ Compiler archives for GitHub Releases are built with cargo-dist 0.32.0. Pull req
 
 ## Install the offline kit
 
-In an empty working directory, save `cerune-kit-0.11.0-<target>.tar.gz` and its matching `.sha256` file from [Releases](https://github.com/Cerune-Lang/Cerune/releases). For a development build, both files are in `artifacts-kit-<target>` from the same distribution run. Select a trusted source and check for corruption before extracting.
+In an empty working directory, save `cerune-kit-0.12.0-<target>.tar.gz` and its matching `.sha256` file from [Releases](https://github.com/Cerune-Lang/Cerune/releases). For a development build, both files are in `artifacts-kit-<target>` from the same distribution run. Select a trusted source and check for corruption before extracting.
 
 | OS | x64 | ARM64 |
 | --- | --- | --- |
@@ -14,32 +14,32 @@ In an empty working directory, save `cerune-kit-0.11.0-<target>.tar.gz` and its 
 | Linux | `x86_64-unknown-linux-gnu` | `aarch64-unknown-linux-gnu` |
 | macOS | — | `aarch64-apple-darwin` |
 
-Starting with the next release, macOS packages target Apple Silicon. Intel Mac users can download the `x86_64-apple-darwin` kit from [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0).
+Starting with v0.12.0, macOS packages target Apple Silicon. Intel Mac users can download the `x86_64-apple-darwin` kit from [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0).
 
 Run these commands in PowerShell on Windows.
 
 ```powershell
-$file = 'cerune-kit-0.11.0-x86_64-pc-windows-msvc.tar.gz'
+$file = 'cerune-kit-0.12.0-x86_64-pc-windows-msvc.tar.gz'
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (Get-Content "$file.sha256" -Raw).Split(' ')[0]) { throw 'SHA-256 mismatch' }
 tar -xzf $file
 if ($LASTEXITCODE) { throw 'Extraction failed' }
-.\cerune-kit\cerune.exe install .\cerune-0.11.0
+.\cerune-kit\cerune.exe install .\cerune-0.12.0
 if ($LASTEXITCODE) { throw 'Installation failed' }
-.\cerune-0.11.0\cerune.exe doctor
+.\cerune-0.12.0\cerune.exe doctor
 ```
 
 On Linux and macOS, set `target` to the value in the table.
 
 ```sh
 target=x86_64-unknown-linux-gnu
-file="cerune-kit-0.11.0-$target.tar.gz"
+file="cerune-kit-0.12.0-$target.tar.gz"
 if [ "$(uname -s)" = Darwin ]; then
   shasum -a 256 -c "$file.sha256"
 else
   sha256sum -c "$file.sha256"
 fi && tar -xzf "$file" &&
-  ./cerune-kit/cerune install ./cerune-0.11.0 &&
-  ./cerune-0.11.0/cerune doctor
+  ./cerune-kit/cerune install ./cerune-0.12.0 &&
+  ./cerune-0.12.0/cerune doctor
 ```
 
 `install` creates a new directory. Use `--without-gui` to omit the GUI and gallery or `--without-process-runtime` to omit the subprocess package. `doctor` recalculates SHA-256 for every file listed in the adjacent `cerune-kit.json`. A standalone compiler reports that no record is available for verification.
@@ -106,6 +106,16 @@ The script requires all four targets in the plan and checks their runner mapping
 
 The smoke test uses the absolute path of the extracted compiler. Its PATH is empty except during the native build, when Clang may invoke the system linker. Each command has a 60-second timeout. `observations.json` records the archive name, SHA-256, commands, status, stdout and stderr. Missing or damaged artifacts produce a recorded failure.
 
+## Check the extracted compiler
+
+On all four targets the [archive test](../../../scripts/compiler-archive-smoke.cjs) checks `cerune --version` against the release plan and runs these examples.
+
+| Input | Expected result |
+| --- | --- |
+| [Read a name length](../../../examples/packet_fields.ceru) | HIR, MIR, SSA and VM print 港, then report a split character and a short header, in that order. |
+| [Copy a packet](../../../examples/packet_counter.ceru) | Save IR and VM instructions and rename the source. Both images reproduce the full `u64` values, Japanese text, NUL and CR/LF. |
+| [Array and string limits](../../../examples/project_limits/Cerune.test.toml) | Eight runs per case, including optimized SSA, check output at the exact limit. With one byte less, they check the reason, source location and output before the stop. |
+
 ## Run the v0.11.0 counter with a newer compiler
 
 The [migration test](../../../tests/modules/upgrade_v011.rs) pins six inputs from the [v0.11.0 counter](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/examples/project) by SHA-256. It creates temporary copies with LF and CRLF endings.
@@ -171,7 +181,7 @@ To change the Release workflow, edit cargo-dist configuration and run `dist gene
 
 The [archive check](../../../scripts/package-gui.ps1) extracts a companion ZIP and uses the compiler built in the same workflow. It compares two Studio frames with observation on and off, then renders a 96×54 PNG with the offline program. [Instructions](../../../examples/gallery/README.en.md)
 
-## GUI packages for v0.11.0
+## GUI packages for v0.12.0
 
 The GUI starts on the CPU. Follow the [comparison guide](../../design/gpu-rendering.en.md) to select a GPU. The installed compiler runs both [TCP examples](../../../examples/network/README.en.md) on four routes each.
 

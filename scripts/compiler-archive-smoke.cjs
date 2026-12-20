@@ -58,6 +58,40 @@ function files(dir) {
         return [file];
     });
 }
+function testPackagedExamples(run, exe, env, out) {
+    const copy = name => fs.cpSync(path.join(__dirname, '../examples', name), path.join(out, name), {recursive: true});
+    const cli = (args, cwd = out) => {
+        const r = run(exe, args, env, cwd);
+        assert.equal(r.stderr, '', args.join(' ') + ' diagnostics');
+        return r.stdout;
+    };
+    copy('packet_fields.ceru');
+    for (const route of [['run'], ['run-mir'], ['run-mir', '--ssa'], ['run-vm']]) {
+        const [cmd, ...flags] = route;
+        assert.equal(cli([cmd, 'packet_fields.ceru', ...flags]), '港\ninvalid name length\nshort header\n', route.join(' '));
+    }
+
+    // Replay the saved instructions away from the source, including NUL and CR/LF.
+    const source = 'packet_counter.ceru';
+    copy(source);
+    for (const kind of ['ir', 'vm']) {
+        cli(['build', kind, source, '--include-sources', '-o', 'packet.' + kind + '.json']);
+    }
+    fs.renameSync(path.join(out, source), path.join(out, source + '.saved'));
+    for (const kind of ['ir', 'vm']) {
+        assert.equal(cli(['run-image', kind, 'packet.' + kind + '.json']),
+            'packet counter\n9223372036854775808\n9223372036854775809\n1\n3\ntrue\n9\ntrue\n受信\0\r\n\n', kind + ' replay');
+    }
+
+    copy('project_limits');
+    const {tests} = JSON.parse(cli(['project', 'test', '--manifest', 'Cerune.toml', '--tests',
+        'Cerune.test.toml', '--allow-read', '.', '--json'], path.join(out, 'project_limits')));
+    for (const name of ['exact', 'short-array', 'short-string']) {
+        assert.equal(tests[name].passed, true, name);
+        assert.deepEqual(tests[name].runs.map(r => r.route),
+            ['hir', 'mir', 'ssa', 'ssa-const-fold-v1', 'ssa-copy-elim-v1', 'ssa-sccp-v1', 'ssa-licm-v1', 'vm'], name);
+    }
+}
 function testPackagedSqlite(run, exe, env, out) {
     const project = path.join(out, 'sqlite-example');
     fs.cpSync(path.join(__dirname, '../examples/sqlite'), project, {recursive: true});
@@ -164,12 +198,16 @@ function smoke(plan, target, inputDir, outputDir) {
             observation.glibc = glibcReport(versions.stdout, host.stdout);
             save();
         }
+        const version = run(exe, ['--version'], env);
+        assert.equal(version.stdout, `cerune ${selected.version}\n`, 'packaged compiler version');
+        assert.equal(version.stderr, '', 'version diagnostics');
         const help = run(exe, ['--help'], env);
         assert(help.stdout.includes(`Cerune ${selected.version}`), 'packaged compiler version/help mismatch');
         fs.writeFileSync(path.join(out, 'minimal.ceru'), 'print(7);\n');
         const execution = run(exe, ['run', path.join(out, 'minimal.ceru')], env);
         assert.equal(execution.stdout, '7\n', 'minimal source output');
         assert.equal(execution.stderr, '', 'minimal source diagnostics');
+        testPackagedExamples(run, exe, env, out);
         const projectDir = path.join(out, 'counter');
         run(exe, ['project', 'init', 'counter'], env);
         const suite = run(exe, ['project', 'test', '--manifest', 'Cerune.toml', '--tests', 'Cerune.test.toml', '--allow-read', '.', '--json'], env, projectDir);
@@ -206,7 +244,7 @@ if (require.main === module) {
         assert(planFile && target && !extra.length, 'usage: node compiler-archive-smoke.cjs <plan.json> <validate-plan|target> [artifacts new-output]');
         const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
         if (target === 'validate-plan') { assert(!input && !output); validatePlan(plan); console.log(Object.keys(hosts).length, 'native compiler archive targets planned'); }
-        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, print(7), project commands, SQLite and FFI examples passed`); }
+        else { assert(input && output); const r = smoke(plan, target, input, output); console.log(`${r.target}: packaged compiler, UTF-8, saved images, project limits and commands, SQLite and FFI examples passed`); }
     } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 module.exports = {selectArchive, validatePlan, smoke, hosts, glibcReport};

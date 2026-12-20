@@ -4,7 +4,7 @@
 
 This guide describes the CLI in this source tree. Run `cerune --version` to identify your installed version.
 
-[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. The development build can [save and run IR and VM images](../design/owned-routes.en.md). [Lean output](../design/lean-verification.en.md) remains experimental.
+[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run IR and VM images](../design/owned-routes.en.md). [Lean output](../design/lean-verification.en.md) remains experimental.
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 

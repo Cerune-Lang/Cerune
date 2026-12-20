@@ -250,6 +250,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [count_matching.ceru](count_matching.ceru) | Pass a predicate to count even and positive values in the same array |
 | [thresholds.ceru](thresholds.ceru) | Save two thresholds in closures and count readings above each |
 | [packet_counter.ceru](packet_counter.ceru) | Pass a high-bit u64 sequence, u8 flags, and immutable text in a product; run with the Cerune encoder |
+| [packet_fields.ceru](packet_fields.ceru) | Read a four-byte name length and distinguish a cut through a UTF-8 character from a truncated header |
 | [native_values.ceru](native_values.ceru) | Pass u64, integers, floats, strings, and structures through four mixed arguments; follow execution and machine code on Windows/Linux |
 
 ## Numerical computation

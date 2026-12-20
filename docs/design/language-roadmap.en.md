@@ -2,7 +2,7 @@
 
 [日本語](language-roadmap.ja.md) · [Language reference](../reference/language.en.md) · [Issue inventory](issue-triage.en.md) · [Related projects](ecosystem.en.md)
 
-**[Get v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/latest)** · **[Hardware checks in #472](https://github.com/Cerune-Lang/Cerune/issues/472)**
+**[Get the latest release](https://github.com/Cerune-Lang/Cerune/releases/latest)** · **[Hardware checks in #472](https://github.com/Cerune-Lang/Cerune/issues/472)**
 
 ## Releases and plans
 
@@ -13,7 +13,7 @@
 | [v0.9.2](../distribution/v0.9.2-notes.en.md) released | Reproducible CPU drawing and GUI input | Compare commands and pixels when seeking or replaying. Check [cancellation](gui-interaction.en.md) and identify which frame failed in a truncated stream. |
 | [v0.10.0](../distribution/v0.10.0-notes.en.md) | GPU rendering, asynchronous work and networking | Render the same commands on CPU and GPU. Keep the UI responsive during a request and trace permissions, completion order, cancellation and timeouts. |
 | [v0.11.0](../distribution/v0.11.0-notes.en.md) | GPU code generation, parallel computing and optimization | Follow an expression to the generated GPU instructions. Compare results with CPU and unoptimized runs and report numerical error. |
-| v0.12.0 planned | Developer tools, standard library and language features | Try one candidate across projects. Run more operations with the distributed kit and rerun examples from the previous release. |
+| [v0.12.0](../distribution/v0.12.0-notes.en.md) | Developer tools, standard library and language features | Try one candidate across projects. Run more operations with the distributed kit and rerun examples from the previous release. |
 | Subsequent 0.x | Types, standard APIs, runtime and distribution | Select gaps from the [operation table](v1-readiness.en.md), verify the routes that support each operation and test migration steps. |
 | v1.0.0 target | Language specification, public APIs, compatibility and reliability | Record decisions for [all open issues](issue-triage.en.md) and hardware checks. Publish the compatibility commitments. The official tag and release require explicit approval from the project owner. |
 

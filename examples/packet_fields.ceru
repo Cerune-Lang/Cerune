@@ -1,0 +1,22 @@
+// The first four bytes give the UTF-8 byte length of a name.
+import "std:bytes" as bytes;
+import "std:option" as opt;
+import "std:string" as str;
+
+fn print_name(borrow header: [u8], text: string) -> void {
+    opt::Option::<u64>::Some { value: size } = bytes::read_le(borrow header, 0, 4) else {
+        print("short header");
+        return;
+    };
+    opt::Option::<string>::Some { value: name } = str::slice(text, 0, i64(size)) else {
+        print("invalid name length");
+        return;
+    };
+    print(name);
+}
+
+header: [u8; 4] = bytes::encode_u32_le(3);
+partial: [u8; 4] = bytes::encode_u32_le(2);
+print_name(borrow header, "港町");
+print_name(borrow partial, "港町");
+print_name(borrow header[0 .. 3], "港町");
