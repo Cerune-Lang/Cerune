@@ -360,6 +360,7 @@ fn check_little_endian(directory: &Path, run: &impl Fn(&Path, bool) -> std::proc
             ("positions", axioms),
             ("selected_bits", axioms),
             ("roundtrip", axioms),
+            ("relative_target", axioms),
         ],
         &[
             (
@@ -376,6 +377,24 @@ fn check_little_endian(directory: &Path, run: &impl Fn(&Path, bool) -> std::proc
             ),
             ("WrongStep", "x >>> 8", "x >>> 7", shift),
             ("WrongShift", "read rest <<< 8", "read rest <<< 7", shift),
+            (
+                "FieldStart",
+                "((target - field) + (-(width : Int)))",
+                "(target - field)",
+                inequality,
+            ),
+            (
+                "OnePastSignedMax",
+                "target - field - width < (2^",
+                "target - field - width ≤ (2^",
+                inequality,
+            ),
+            (
+                "NegativeDisplacement",
+                "then d + 2^32 else d",
+                "then d + 2^32 - 1 else d",
+                inequality,
+            ),
         ],
     );
 }

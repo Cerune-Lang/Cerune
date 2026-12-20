@@ -52,8 +52,36 @@ theorem roundtrip (x : Word) : read (encode 8 x) = x := by
   rw [selected_bits 8 x i hi]
   simp [hi]
 
+-- Sashimi first represents a signed displacement as an unsigned 32-bit
+-- value. A short branch uses only its low byte.
+def displacement (bytes : Nat) (d : Int) : Int :=
+  let word := BitVec.ofNat 64 (if d < 0 then d + 2^32 else d).toNat
+  ((read (encode bytes word)).truncate (bytes * 8)).toInt
+
+private theorem lowBits (bytes : Nat) (x : Word) (h : bytes * 8 ≤ 64) :
+    (read (encode bytes x)).truncate (bytes * 8) = x.truncate (bytes * 8) := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have within : i < 64 := by omega
+  simp [BitVec.truncate, hi, selected_bits bytes x i within]
+
+-- The displacement field starts at P. Symnexa adds the negative field
+-- width to S - P, and the processor adds the decoded value at the next PC.
+theorem relative_target (field target : Int) (width : Nat)
+    (form : width = 1 ∨ width = 4)
+    (fits : -(2^(width * 8 - 1) : Int) ≤ target - field - width ∧
+             target - field - width < (2^(width * 8 - 1) : Int)) :
+    field + width + displacement width ((target - field) + (-(width : Int))) = target := by
+  unfold displacement
+  dsimp only
+  rw [lowBits _ _ (by omega), BitVec.toInt_eq_toNat_cond]
+  rcases form with rfl | rfl <;>
+    simp [BitVec.truncate] at fits ⊢ <;>
+    split <;> split <;> omega
+
 end LittleEndian
 
 #print axioms LittleEndian.positions
 #print axioms LittleEndian.selected_bits
 #print axioms LittleEndian.roundtrip
+#print axioms LittleEndian.relative_target

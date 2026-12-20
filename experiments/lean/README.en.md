@@ -31,7 +31,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [ImageFields.lean](ImageFields.lean) | Count the items in a record that contains fixed arrays |
 | [SliceWindow.lean](SliceWindow.lean) | Indices, lengths and invalid requests when slicing a borrowed range |
 | [FileRead.lean](FileRead.lean) | Native read sizes, the EOF probe at the limit and the destination of each byte |
-| [LittleEndian.lean](LittleEndian.lean) | Valid read positions and the bits preserved by a little-endian round trip |
+| [LittleEndian.lean](LittleEndian.lean) | Valid read positions, preserved bits and relative branch destinations |
 | [CheckedI64.lean](CheckedI64.lean) | Prove results and stop conditions for signed `i64` arithmetic |
 | [main.rs](main.rs) · [lean-toolchain](lean-toolchain) | Development tool and pinned checker |
 
@@ -105,6 +105,12 @@ After five bytes, a read of three raises the total to eight. Moving `(3 − 8) �
 In [LittleEndian.lean](LittleEndian.lean), `positions` proves the range test and index bounds for reads of 1 to 8 bytes. For a 64-bit word, `selected_bits` shows that writing low bytes first and reading in reverse preserves the selected bits and clears the higher bits. With eight bytes, `roundtrip` recovers the original word.
 
 Changing the width check, the end position or either shift in the model breaks a proof. [Execution tests](../../tests/dynamic_arrays.rs) exercise the [Cerune implementation](../../src/standard/bytes.ceru) at 100 offset and width combinations and compare the results with Rust.
+
+### Finding the target of a relative branch
+
+A two-byte jump starts at offset 100. Its displacement occupies byte 101. The processor adds the signed displacement to 102, the start of the next instruction. To reach 90, the assembler writes `90 − 102 = −12` as `0xf4`. Reading it back gives `102 − 12 = 90`.
+
+`relative_target` proves this calculation for any displacement that fits in one or four signed bytes. It covers the arithmetic and byte order used for branches in [Sashimi](https://github.com/Cerune-Lang/Sashimi/blob/6dfe177c6374b3011549725d7341f332566ead16/cerune/x64.ceru) and for a four-byte PC-relative field with an addend of −4 in [Symnexa](https://github.com/Cerune-Lang/Symnexa/blob/8815585fb10ef1ca5f86157c80e7dbe21a3ba0ec/examples/pc32/lib/pc32.ceru). The tests change the base address, admit one past the signed maximum and misencode negative values. Each change breaks the proof. [Ribuné](https://github.com/Cerune-Lang/Ribune/pull/19) checks the actual instruction bytes against Clang output.
 
 ## Writing a `u8` value in a proof
 
