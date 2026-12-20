@@ -111,6 +111,23 @@ With [streaming report checks](native-release.en.md), the x86-64 Windows build o
 
 We ran each check once on the same input, built by the [4283e8c5 development compiler](https://github.com/Cerune-Lang/Cerune/tree/4283e8c560cbd7980352623ddd89c5e2b6d009ab). The packaging compiler included the changes described above.
 
+### Time to emit an object with origins (#268)
+
+Building a Windows object from [Ribuné](https://github.com/Cerune-Lang/Ribune/tree/3b9a23a4f70f63f8e90a6fef39f9a09c105a96f9) produces 951,208 symbols and 17,868 relocations. [Sashimi #16](https://github.com/Cerune-Lang/Sashimi/pull/16) uses binary search on sorted symbol names to find the index for each relocation.
+
+| Target | Before | After | Object bytes |
+| --- | ---: | ---: | ---: |
+| Windows x86-64 (COFF) | 22.661 s | 4.411 s | 55,942,771 |
+| Linux x86-64 (ELF) | 22.780 s | 4.423 s | 61,859,888 |
+
+We used [one Cerune revision](https://github.com/Cerune-Lang/Cerune/tree/a3860d60edfd74d2aa16657e3ec248f61acf3fac) and changed the Sashimi revision from [06b9737](https://github.com/Cerune-Lang/Sashimi/tree/06b9737451d9492e59d498f5b1d290461dc12e43) to [3cf82f1](https://github.com/Cerune-Lang/Sashimi/tree/3cf82f19b8a81baa4177f54b92e546303011e640). Both compilers were built with `cargo build --release --locked --bin cerune`. Times are medians of three runs per compiler and target on a Windows x64 host, from process startup through file output and exit. We checked SHA-256 after timing each run. Every object for the same target matched.
+
+Run from the Ribuné root with `x86_64-pc-windows-msvc` or `x86_64-unknown-linux-gnu` for `<target>`.
+
+```text
+cerune emit-obj src/main.ceru --annotate-origins --target <target> -o <output.o>
+```
+
 ### Why an unused addition matters
 
 ```cerune
@@ -145,7 +162,19 @@ v0.11.0  Numeric program → emit GPU instructions and run in parallel → compa
 ## Research that can proceed independently
 
 - **[Verification with Lean and K](lean-k-verification.en.md)** — K checked short circuits in `choose` and update order, stop sites and nested loops in five versions of `advance`. The Lean specification and eight execution variants agreed on all 256 inputs per fixture. Lean authors can use `ceru8%` to check input ranges. Deliberately targeting the outer loop with an inner `break` or `continue` changed the result in both tests.
-- **[Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249)** — [Ribuné #9](https://github.com/Cerune-Lang/Ribune/pull/9) built stage 1 with release and development versions of Cerune. Using [functions](https://github.com/Cerune-Lang/Ribune/pull/10), [types and fields](https://github.com/Cerune-Lang/Ribune/pull/11), [enums and `match`](https://github.com/Cerune-Lang/Ribune/pull/12), it now recompiles seven functions from four of its own modules. [Windows and Linux checks](https://github.com/Cerune-Lang/Ribune/actions/runs/50268695067) compared 33 program results and 116 diagnostics. The Cerune libraries in Sashimi and Symnexa detected all 266 single-byte mutations, one per instruction. Building the next generation still requires strings, arrays and file I/O, among other features.
 - **Cranelift** — A proposed experiment would emit CLIF from the same HIR used by other external emitters and read it in a dedicated tool. Start with `choose` results and stop locations. Record the target, ABI and tool version.
 - **FPGA** — [#93](https://github.com/Cerune-Lang/Cerune/issues/93) uses a small virtual CPU as a reference for comparing inputs, registers and outputs at each clock tick.
 - **Automating transformations** — Use an independent checker for generated candidates. Retain the original, candidate, counterexample and reproduction steps to evaluate pre-link optimization or automated fixes.
+
+### [Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249) and Ribuné
+
+We [build stage 1 of Ribuné](https://github.com/Cerune-Lang/Ribune/pull/9) with both released and development Cerune compilers. We also [package, extract and run](https://github.com/Cerune-Lang/Ribune/pull/13) the development build. Stage 1 can recompile twelve functions from six of its own modules.
+
+| Features used in recompilation | Behavior checked |
+| --- | --- |
+| [Functions](https://github.com/Cerune-Lang/Ribune/pull/10), [types and fields](https://github.com/Cerune-Lang/Ribune/pull/11), [enums and `match`](https://github.com/Cerune-Lang/Ribune/pull/12) | Inspect an instruction and return the callee number for a function call. |
+| [Strings](https://github.com/Cerune-Lang/Ribune/pull/14), [indexing and `u8` arithmetic](https://github.com/Cerune-Lang/Ribune/pull/15) | Find operator precedence, read source bytes, and skip whitespace and nested comments. |
+
+[Windows and Linux tests](https://github.com/Cerune-Lang/Ribune/actions/runs/50566209669) compared output and exit status for 55 programs and the reasons and positions for 146 rejected inputs. Of those 55 programs, 23 pass when the reason, source location and output before the expected stop all match. Checks using the Cerune libraries in Sashimi and Symnexa detected every one-byte change across 266 instructions, 92 bytes of string data and 41 bytes of indexing code.
+
+Recompiling all Ribuné sources to build the next generation still requires arrays, file I/O and work on [recording origins for larger programs](https://github.com/Cerune-Lang/Cerune/issues/610), among other tasks.

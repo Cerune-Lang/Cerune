@@ -111,6 +111,23 @@ cerune project build native ribune --manifest Cerune.toml --allow-read . --targe
 
 これは開発版 [4283e8c5](https://github.com/Cerune-Lang/Cerune/tree/4283e8c560cbd7980352623ddd89c5e2b6d009ab) でビルドした同じ入力を使った各1回の動作確認です。梱包に使う Cerune には上記の変更を含めています。
 
+### 出自を付けた Object を生成する時間（#268）
+
+[Ribuné のソース](https://github.com/Cerune-Lang/Ribune/tree/3b9a23a4f70f63f8e90a6fef39f9a09c105a96f9)から Windows 向けの Object を作ると、951,208個のシンボルと17,868件の再配置が入ります。[Sashimi #16](https://github.com/Cerune-Lang/Sashimi/pull/16) では、再配置に必要な番号を、名前順に並べたシンボル表から二分探索で求めます。
+
+| 生成先 | 更新前 | 更新後 | Object のバイト数 |
+| --- | ---: | ---: | ---: |
+| Windows x86-64（COFF） | 22.661秒 | 4.411秒 | 55,942,771 |
+| Linux x86-64（ELF） | 22.780秒 | 4.423秒 | 61,859,888 |
+
+[同じ Cerune](https://github.com/Cerune-Lang/Cerune/tree/a3860d60edfd74d2aa16657e3ec248f61acf3fac) で Sashimi の参照先を [06b9737](https://github.com/Cerune-Lang/Sashimi/tree/06b9737451d9492e59d498f5b1d290461dc12e43) から [3cf82f1](https://github.com/Cerune-Lang/Sashimi/tree/3cf82f19b8a81baa4177f54b92e546303011e640) に変更しました。両版を `cargo build --release --locked --bin cerune` で作り、Windows x64 から各3回ずつ実行した中央値です。計測は起動からファイル出力を終えて終了するまでです。各回の終了後に SHA-256 を照合し、同じ生成先で全回一致しました。
+
+Ribuné のルートで `<target>` に `x86_64-pc-windows-msvc` または `x86_64-unknown-linux-gnu` を指定して再現できます。
+
+```text
+cerune emit-obj src/main.ceru --annotate-origins --target <target> -o <output.o>
+```
+
 ### 未使用の加算を残す理由
 
 ```cerune
@@ -145,7 +162,19 @@ v0.11.0  Cerune の数値計算 → GPU 向け命令を生成して並列実行 
 ## 並行できる研究
 
 - **[Lean と K による検証](lean-k-verification.ja.md)** — `choose` の短絡と `advance` 5 例の更新順・停止位置・入れ子の反復を K で検証しました。各例の全 256 入力で Lean の仕様と 8 通りの実行が一致しました。Lean の証明では `ceru8%` で入力範囲を検査できます。内側の `break` や `continue` が外側へ飛ぶ誤りを再現し、結果の差を確認しました。
-- **[Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249)** — [Ribuné #9](https://github.com/Cerune-Lang/Ribune/pull/9) で配布版と開発版の Cerune から第1世代を作りました。[#10](https://github.com/Cerune-Lang/Ribune/pull/10) の関数、[#11](https://github.com/Cerune-Lang/Ribune/pull/11) の型とフィールド、[#12](https://github.com/Cerune-Lang/Ribune/pull/12) の列挙型と `match` を使い、自分の4モジュールにある7関数を再コンパイルできます。[Windows・Linux の試験](https://github.com/Cerune-Lang/Ribune/actions/runs/50268695067)は33件の実行結果と116件の診断を照合しました。Sashimi と Symnexa の Cerune 版で266命令を調べ、1命令ずつ1バイトを変えた試験で全件の変更を検出しました。次の世代を作るには、文字列・配列・ファイル入出力などの実装が残っています。
 - **Cranelift** — 研究候補です。他の外部向け生成と同じ HIR から CLIF を保存し、専用ツールで読み戻す案です。まず `choose` の結果と停止位置、ターゲット、ABI、ツール版を照合します。
 - **FPGA** — [#93](https://github.com/Cerune-Lang/Cerune/issues/93) では小さな仮想 CPU を使い、各クロックの入力、レジスタと出力をソフトウェアの計算と照合します。
 - **変換の自動化** — 候補を生成する側と採否を検査する側を独立させます。原本と候補、反例と再現手順を保存できたら、リンク前の最適化や自動修正の比較に使えます。
+
+### [Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249) と Ribuné
+
+配布版と開発版の [Cerune で Ribuné の第1世代を作り](https://github.com/Cerune-Lang/Ribune/pull/9)、[梱包と展開を経た実行ファイル](https://github.com/Cerune-Lang/Ribune/pull/13)でも動作を確かめています。第1世代は、自分の6モジュールにある12関数をコンパイルできます。
+
+| 再コンパイルに使う機能 | 確認できる動作 |
+| --- | --- |
+| [関数](https://github.com/Cerune-Lang/Ribune/pull/10)、[型とフィールド](https://github.com/Cerune-Lang/Ribune/pull/11)、[列挙型と `match`](https://github.com/Cerune-Lang/Ribune/pull/12) | 命令を調べ、関数呼出しなら呼出し先の番号を返す。 |
+| [文字列](https://github.com/Cerune-Lang/Ribune/pull/14)、[添字と `u8` 演算](https://github.com/Cerune-Lang/Ribune/pull/15) | 演算子の優先順位を求め、ソースをバイト単位で読み、空白や入れ子のコメントを飛ばす。 |
+
+[Windows と Linux の試験](https://github.com/Cerune-Lang/Ribune/actions/runs/50566209669)では55本の出力・終了状態と146件の拒否理由・位置を照合しました。55本のうち23本は、想定した位置と理由で止まり、直前までの出力が一致すると合格です。Sashimi と Symnexa の Cerune 版を使う試験では、266命令の各1バイト、文字列データ92バイト、添字の処理41バイトを個別に変え、すべての変更を検出しました。
+
+Ribuné が自身の全ソースを読み、次の世代を作るには、配列、ファイル入出力、[大きなプログラムの出自記録](https://github.com/Cerune-Lang/Cerune/issues/610)などの作業が残っています。

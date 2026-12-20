@@ -61,23 +61,34 @@ Ryzen 9 5950X で両版を交互に実行し、各2回の予熱後に12回ずつ
 | Linux x64 (WSL 2), ELF | 99.352 | 74.910 |
 | Linux x64 (WSL 2), ASM | 100.136 | 74.965 |
 
-## SASHIMIへの接続（2026-10-23）
+## Cerune が Sashimi に渡すもの
 
-Object生成は[SASHIMI](https://github.com/Cerune-Lang/SASHIMI/tree/06b9737451d9492e59d498f5b1d290461dc12e43)のRustライブラリへ接続しました。Cargo.tomlの完全なコミットIDとCargo.lockで版を固定します。隣のSASHIMI cloneは調査・開発用で、Ceruneのビルドにローカルpath依存はありません。初回ビルドには依存ソースの取得が必要ですが、生成した実行ファイルにSASHIMIの別プロセスや動的ライブラリは不要です。
+Cerune は [Sashimi の Rust ライブラリ](https://github.com/Cerune-Lang/Sashimi/tree/3cf82f19b8a81baa4177f54b92e546303011e640)をコンパイラに組み込みます。Cargo は初回ビルド時に `Cargo.toml` と `Cargo.lock` で指定したコミットを取得します。生成した実行ファイルは Sashimi を単独でインストールせずに使えます。
 
-| 担当 | 責務 |
+```text
+Cerune の MIR → LIR → x86-64 命令、データ、ラベル
+                                 ↓
+                       Sashimi の Program
+                        ├─ ASM で表示
+                        └─ ELF または COFF を生成
+                            └─ 命令の位置からソースへ戻る
+```
+
+Cerune が対象 OS の API と呼出規約を選び、[起動処理、関数、入出力、メモリ管理、失敗時の診断](native-typed-runtime.ja.md)を命令にします。Sashimi は命令を検査して、ラベルの位置を確定し、リンカが解決する参照を記録します。
+
+### 命令の位置からソースへ戻る
+
+| 調べたいこと | 読む場所 |
 | --- | --- |
-| Cerune | MIR→LIR、命令選択、ABI、起動・runtime、出自ラベル、CLI・観測bundle、リンク後の言語動作の検証 |
-| SASHIMI | 型付きProgramの検証、ASM表示、命令符号化、ラベル解決、再配置、ELF64/COFFと位置対応の出力 |
-| 接続コード | 明示Target、OriginIdとCeruneの出自、符号化診断のSpanを対応付ける |
+| 命令を文字で確認したい | `render_asm()` で同じ `Program` を表示します。 |
+| 何バイト目に命令があるか | `assemble()` が返す位置は、Object 内の該当セクションの先頭から数えます。1つの `OriginId` に複数の範囲や長さ0の項目が対応することもあります。 |
+| どの式から生まれたか | `NativeProgram::origins()` で LIR、MIR、`NodeId`、`SourceId`、`Span` をたどります。コンパイラが補った命令も識別できます。 |
 
-[SASHIMI PR #5](https://github.com/Cerune-Lang/SASHIMI/pull/5)で、同じ型付きProgramからASM・Object・OriginIdの出自対応表を生成するAPIを実装しました。[SASHIMI PR #6](https://github.com/Cerune-Lang/SASHIMI/pull/6)でData32/Data64を追加し、[SASHIMI PR #7](https://github.com/Cerune-Lang/SASHIMI/pull/7)で読める終端付き文字列に対応しました。現在は[#9の間接call対応](https://github.com/Cerune-Lang/SASHIMI/pull/9)へ固定し、既存経路の互換性を検証しています。Windowsのファイル接続はこれを利用します。OS APIとABIの選択はCeruneの責務です。本番接続は[プログラム全体の型付き構築](native-typed-runtime.ja.md)へ移行しました。起動・関数ABI・入力・引数・出力・flush・確保管理・全LIR命令と失敗診断が対象です。内部／外部シンボルは明示宣言し、同じProgramからASMとObjectを生成します。安定した公開ABIは別の将来作業です。
+[Program API](https://github.com/Cerune-Lang/Sashimi/blob/3cf82f19b8a81baa4177f54b92e546303011e640/docs/design/typed-program.ja.md) は [#5](https://github.com/Cerune-Lang/Sashimi/pull/5) で導入され、[幅を指定したデータ](https://github.com/Cerune-Lang/Sashimi/pull/6)、[終端付き文字列](https://github.com/Cerune-Lang/Sashimi/pull/7)、[Windows のファイル操作で使う間接呼出し](https://github.com/Cerune-Lang/Sashimi/pull/9) が加わりました。[#16](https://github.com/Cerune-Lang/Sashimi/pull/16) からは、再配置に使うシンボル番号を名前順の表から二分探索します。
 
-[旧エンコーダ](../../tests/support/native_object_reference/README.md)は移行比較用にテスト専用へ移し、本番ビルドには含めません。新機能の追加先にはしません。[接続テスト](../../tests/support/sashimi_connection.rs)は移行完了時の135個の実行用exampleを固定し、両ターゲット・通常MIR/SSA・出自注釈の有無を組み合わせ、Object全体と失敗診断を旧実装に照合します。この一致は切替前後の同等性であり、双方に共通する不具合を否定する証明ではありません。外部アセンブラとの比較・既知の期待値・リンク後実行も維持します。
+ELF で外部の関数へ飛ぶ `call`、`jmp`、`jcc` は PLT32 を使い、ASM には `@PLT` を付けます。比較試験用の旧テキスト入力では外部 `jmp` に PC32 を使います。
 
-SASHIMIはOriginIdに複数範囲・0バイトの操作・合成命令を対応させます。位置はObjectのセクション内オフセットであり、リンク後アドレスではありません。Ceruneの `NativeProgram::origins()` がNodeId／SourceId／Span・MIR・LIRの対応を保持します。`assemble()` はObjectと位置対応を返し、`render_asm()` は同じProgramを表示します。[Cerune言語へのSASHIMI移植](https://github.com/Cerune-Lang/SASHIMI/issues/2)は別段階です。
-
-契約と実行例は[SASHIMIのProgram API](https://github.com/Cerune-Lang/SASHIMI/blob/06b9737451d9492e59d498f5b1d290461dc12e43/docs/design/typed-program.ja.md)を参照してください。新APIはELFの外部call・jmp・jccにPLT32を使用し、ASM表示にも@PLTを付け、Windows/LinuxのASM/Object実行比較を行います。旧テキスト入口の外部jmpは互換性のためPC32のままです。現在のCerune生成と失敗注入用ObjectはABIに従うcallを使います。
+[接続試験](../../tests/support/sashimi_connection.rs)では移行時の135例を使い、Windows と Linux、通常の MIR と SSA 経由、出自注釈の有無を組み合わせます。[移行時のエンコーダ](../../tests/support/native_object_reference/README.md)と Object 全体や診断を照合し、外部アセンブラを使う試験とリンク後の実行でも確かめます。[Sashimi の Cerune 移植](https://github.com/Cerune-Lang/Sashimi/issues/2)と公開 ABI の安定化は今後の作業です。
 
 ## 符号化と再配置
 
