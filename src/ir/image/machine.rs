@@ -2,9 +2,9 @@
 use super::owners::{Helper, Owners};
 use super::{
     ARRAY_NODES, BinaryOp, DYNAMIC_NODES, Element, Fixed, Integer, LEGACY_NODES, LEGACY_SLOTS,
-    Loaded, MAX_BINDINGS, MAX_FUNCTIONS, MAX_NODES, NESTED_NODES, NonZeroU32, Operator, Program,
-    Read, Scalar, SourceFile, VM_NESTED, VM_WIDE, ValueType, check_limits, functions::SourceRange,
-    read_bounded, validate_name,
+    Loaded, MAX_NODES, MAX_SLOTS, NESTED_NODES, NonZeroU32, Operator, Program, Read, Scalar,
+    SourceFile, VM_NESTED, VM_WIDE, ValueType, check_limits, functions::SourceRange, read_bounded,
+    validate_name,
 };
 use super::{ConversionSyntax, constants, element::Leaf, generics, records};
 use crate::{
@@ -217,6 +217,7 @@ impl FieldSlot {
 
 fn node_limit(version: u16) -> usize {
     match version {
+        super::VM_LARGE.. => super::LARGE_NODES,
         VM_NESTED.. => NESTED_NODES,
         11.. => DYNAMIC_NODES,
         10 => ARRAY_NODES,
@@ -355,7 +356,22 @@ impl VmImage {
         }
     }
 
+    fn needs_large_body(&self) -> bool {
+        self.functions.len() > super::WIDE_FUNCTIONS
+            || std::iter::once(&self.entry)
+                .chain(self.functions.iter().map(|f| &f.body))
+                .flat_map(|body| &body.instructions)
+                .any(|step| {
+                    step.origin
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id >= NESTED_NODES)
+                })
+    }
+
     fn byte_limit(&self) -> usize {
+        if self.vm_format_version == super::VM_LARGE {
+            return super::MAX_BYTES;
+        }
         super::byte_limit(
             self.operation_version() >= 11,
             self.has_display(),
@@ -976,6 +992,15 @@ pub fn save_vm_with_sources(
     save_vm_from(program, super::sources::Inputs::from_map(sources)?, limit)
 }
 
+// Constant expressions have their own source nodes outside the bytecode.
+fn needs_large_constants(constants: &[crate::ir::ConstantDefinition]) -> bool {
+    constants.iter().any(|c| {
+        let mut high = c.value.id.0 >= NESTED_NODES;
+        crate::ir::input::visit_expr(&c.initializer, &mut |e| high |= e.id.0 >= NESTED_NODES);
+        high
+    })
+}
+
 fn save_vm_from(
     program: &Program,
     inputs: super::sources::Inputs<'_>,
@@ -1036,9 +1061,13 @@ fn save_vm_from(
             &program.type_definitions,
         )?,
     };
-    image.vm_format_version = image
-        .data_version(None)?
-        .unwrap_or_else(|| image.base_version());
+    let data = image.data_version(None)?;
+    image.vm_format_version =
+        if image.needs_large_body() || needs_large_constants(&program.constant_definitions) {
+            super::VM_LARGE
+        } else {
+            data.unwrap_or_else(|| image.base_version())
+        };
     if image.vm_format_version >= super::VM_CONVERSIONS {
         for body in
             std::iter::once(&mut image.entry).chain(image.functions.iter_mut().map(|f| &mut f.body))
@@ -1051,7 +1080,10 @@ fn save_vm_from(
     let serialize =
         |image: &VmImage| serde_json::to_vec(image).map_err(|_| "could not encode VM image");
     let mut bytes = serialize(&image)?;
-    if bytes.len() > image.byte_limit() && image.vm_format_version < VM_NESTED {
+    if bytes.len() > super::WIDE_BYTES && image.vm_format_version < super::VM_LARGE {
+        image.vm_format_version = super::VM_LARGE;
+        bytes = serialize(&image)?;
+    } else if bytes.len() > image.byte_limit() && image.vm_format_version < VM_NESTED {
         image.vm_format_version = VM_WIDE;
         bytes = serialize(&image)?;
     }
@@ -1079,6 +1111,8 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
         image.call_depth_limit,
     )?;
     let layouts = verify::program(&image)?;
+    let large = image.vm_format_version == super::VM_LARGE;
+    let check_constants = large && bytes.len() <= super::WIDE_BYTES && !image.needs_large_body();
     let modular = image.vm_format_version == super::VM_MODULES
         || (image.vm_format_version > super::VM_MODULES && !image.imports.is_empty());
     let sources = super::sources::restore(
@@ -1099,7 +1133,10 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
             );
         }
     }
-    let vm_constants = constants::restore(image.constants, &sources, &mut ids)?;
+    let vm_constants = constants::restore(image.constants, &sources, &mut ids, large)?;
+    if check_constants && !needs_large_constants(&vm_constants) {
+        return Err("VM format exceeds the required capacity");
+    }
     let mut functions = Vec::new();
     for f in image.functions {
         let source = f

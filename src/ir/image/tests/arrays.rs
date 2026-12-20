@@ -230,8 +230,8 @@ fn each_image_size_limit_requires_the_matching_operations() {
         ("print(1);", LEGACY_BYTES),
         ("a:[bool]=array_copy([true]);print(a[0]);", DYNAMIC_BYTES),
         ("print([true]);", DISPLAY_BYTES),
-        ("print([[true]]);", MAX_BYTES),
-        ("print(u8(0));", MAX_BYTES),
+        ("print([[true]]);", WIDE_BYTES),
+        ("print(u8(0));", WIDE_BYTES),
     ] {
         let (a, b) = images(src);
         for image in [a, b] {

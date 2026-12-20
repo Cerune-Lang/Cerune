@@ -182,7 +182,7 @@ fn vm_tracks_each_slot_above_63_even_with_a_record_table() {
         slots
             .as_array_mut()
             .unwrap()
-            .resize(MAX_BINDINGS + 1, vm["entry"]["slots"][0].clone());
+            .resize(MAX_SLOTS + 1, vm["entry"]["slots"][0].clone());
         reject_edits(
             &vm,
             &[

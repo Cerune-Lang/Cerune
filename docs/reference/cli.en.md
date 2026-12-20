@@ -173,7 +173,7 @@ Build the [sum example](../../experiments/images/triangular.ceru) with `cerune b
 
 File and stdin builds can also save the [bundled `std:option` example](../../experiments/images/optional_byte.ceru). Loading checks the bundled name, version and text. For relative paths follow the [registered application example](../design/owned-routes.en.md#locate-an-error-in-a-saved-application). The limits are 64 files and 32 KiB of source in total, including the entry, dependencies and bundled modules.
 
-In a POSIX shell, try the [array example](../../experiments/images/display.ceru) with the pipeline below. The source limit counts UTF-8 bytes. Its output includes the full source, so redirect `--stdout` to a file or pipe. Verification tools should check the build exit status and stderr before forwarding a successful image ([up to 128 KiB depending on the format](../design/owned-routes.en.md#which-format-stores-65-print-statements)) to the next process. The loaded program has no stdin connection.
+In a POSIX shell, try the [array example](../../experiments/images/display.ceru) with the pipeline below. The source limit counts UTF-8 bytes. Its output includes the full source, so redirect `--stdout` to a file or pipe. Verification tools should check the build exit status and stderr before forwarding a successful image ([up to 512 KiB depending on the format](../design/owned-routes.en.md#which-format-stores-65-print-statements)) to the next process. The loaded program has no stdin connection.
 
 ```sh
 cerune build vm --source-stdin --include-sources --stdout < experiments/images/display.ceru |

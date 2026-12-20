@@ -173,7 +173,7 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 単一ファイルや標準入力から [同梱の `std:option` を使う例](../../experiments/images/optional_byte.ceru)も保存できます。読込み時に同梱モジュールの名前、版、本文を照合します。相対パスで他のファイルを読むときは [登録アプリの例](../design/owned-routes.ja.md#保存したアプリの停止位置をたどる) を参照してください。入口・依存先・標準モジュールを含めて最大64件、本文は合計 32 KiB までです。
 
-POSIX シェルでは [配列を表示する例](../../experiments/images/display.ceru) を次のように実行できます。上限は UTF-8 のバイト数で数えます。保存データにはソース全文が含まれるため、`--stdout` の出力先にはパイプかファイルを指定します。検証ツールでは最初のコマンドの終了コードと標準エラーを確認し、成功したときだけ[保存形式ごとの上限](../design/owned-routes.ja.md#同じ表示を65回書くとどの形式になるか)に収まるデータ（最大128 KiB）を次のプロセスへ渡します。実行するプログラムの標準入力は未接続です。
+POSIX シェルでは [配列を表示する例](../../experiments/images/display.ceru) を次のように実行できます。上限は UTF-8 のバイト数で数えます。保存データにはソース全文が含まれるため、`--stdout` の出力先にはパイプかファイルを指定します。検証ツールでは最初のコマンドの終了コードと標準エラーを確認し、成功したときだけ[保存形式ごとの上限](../design/owned-routes.ja.md#同じ表示を65回書くとどの形式になるか)に収まるデータ（最大512 KiB）を次のプロセスへ渡します。実行するプログラムの標準入力は未接続です。
 
 ```sh
 cerune build vm --source-stdin --include-sources --stdout < experiments/images/display.ceru |
