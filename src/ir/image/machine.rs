@@ -143,6 +143,7 @@ enum Op {
     Not,
     BitNot(Scalar),
     String(String),
+    DecodeUtf8,
     Concat,
     Retain,
     Release,
@@ -215,9 +216,18 @@ impl FieldSlot {
     }
 }
 
+// Shared limits for the source table, functions and constant declarations.
+fn ir_capacity(version: u16) -> u16 {
+    match version {
+        super::VM_UTF8.. => super::IR_UTF8,
+        super::VM_LARGE => super::IR_LARGE,
+        _ => super::IR_CONSTANT_EXPRESSIONS,
+    }
+}
+
 fn node_limit(version: u16) -> usize {
     match version {
-        super::VM_LARGE.. => super::LARGE_NODES,
+        super::VM_LARGE.. => super::ir_node_limit(ir_capacity(version)),
         VM_NESTED.. => NESTED_NODES,
         11.. => DYNAMIC_NODES,
         10 => ARRAY_NODES,
@@ -293,7 +303,9 @@ impl VmImage {
             data = data.max(records::Data::Extended);
         }
         let required = self.operation_version();
-        if required >= super::VM_SLICES {
+        if required >= super::VM_UTF8 {
+            data = records::Data::Utf8;
+        } else if required >= super::VM_SLICES {
             data = records::Data::Slices;
         }
         for ty in self.operand_types() {
@@ -369,8 +381,11 @@ impl VmImage {
     }
 
     fn byte_limit(&self) -> usize {
-        if self.vm_format_version == super::VM_LARGE {
+        if self.vm_format_version == super::VM_UTF8 {
             return super::MAX_BYTES;
+        }
+        if self.vm_format_version == super::VM_LARGE {
+            return super::LARGE_BYTES;
         }
         super::byte_limit(
             self.operation_version() >= 11,
@@ -638,6 +653,7 @@ impl Step {
             I::Load(s) => Op::Load(*s),
             I::Store(s) if node.is_some_and(|id| branches.borrowed.contains(&id)) => Op::Borrow(*s),
             I::Store(s) => Op::Store(*s),
+            I::StringFromUtf8Bytes => Op::DecodeUtf8,
             I::StringConcat => Op::Concat,
             I::StringManage { retain: true } => Op::Retain,
             I::StringManage { retain: false } => Op::Release,
@@ -842,6 +858,7 @@ impl Step {
             Op::StringNotEqual => I::NotEqual(bc::Type::String),
             Op::Load(s) => I::Load(s),
             Op::Borrow(s) | Op::Store(s) => I::Store(s),
+            Op::DecodeUtf8 => I::StringFromUtf8Bytes,
             Op::Concat => I::StringConcat,
             Op::Retain => I::StringManage { retain: true },
             Op::Release => I::StringManage { retain: false },
@@ -890,6 +907,7 @@ impl Body {
             }
         });
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::DecodeUtf8 => super::VM_UTF8,
             Op::IndexCheck | Op::BorrowFixed { .. } => super::VM_SLICES,
             Op::RetainArray => super::VM_ARRAY_FIELDS,
             Op::Reserve(_) | Op::Capacity(_) | Op::OpenSlot => 13,
@@ -1062,12 +1080,13 @@ fn save_vm_from(
         )?,
     };
     let data = image.data_version(None)?;
-    image.vm_format_version =
-        if image.needs_large_body() || needs_large_constants(&program.constant_definitions) {
-            super::VM_LARGE
-        } else {
-            data.unwrap_or_else(|| image.base_version())
-        };
+    image.vm_format_version = if data == Some(super::VM_UTF8) {
+        super::VM_UTF8
+    } else if image.needs_large_body() || needs_large_constants(&program.constant_definitions) {
+        super::VM_LARGE
+    } else {
+        data.unwrap_or_else(|| image.base_version())
+    };
     if image.vm_format_version >= super::VM_CONVERSIONS {
         for body in
             std::iter::once(&mut image.entry).chain(image.functions.iter_mut().map(|f| &mut f.body))
@@ -1087,7 +1106,7 @@ fn save_vm_from(
         image.vm_format_version = VM_WIDE;
         bytes = serialize(&image)?;
     }
-    if bytes.len() > super::MAX_BYTES {
+    if bytes.len() > image.byte_limit() {
         return Err("image too large");
     }
     verify::program(&image)?;
@@ -1133,7 +1152,12 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
             );
         }
     }
-    let vm_constants = constants::restore(image.constants, &sources, &mut ids, large)?;
+    let vm_constants = constants::restore(
+        image.constants,
+        &sources,
+        &mut ids,
+        ir_capacity(image.vm_format_version),
+    )?;
     if check_constants && !needs_large_constants(&vm_constants) {
         return Err("VM format exceeds the required capacity");
     }

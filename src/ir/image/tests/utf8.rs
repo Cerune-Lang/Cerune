@@ -1,0 +1,148 @@
+use super::*;
+use serde_json::json;
+
+const SAMPLE: &str = include_str!("../../../../experiments/images/utf8_slice.ceru");
+
+#[test]
+fn utf8_ranges_and_module_origins_are_checked_before_execution() {
+    let app = crate::modules::from_source(SAMPLE).unwrap();
+    let program = app.to_ir().unwrap();
+    let depth = NonZeroU32::new(3).unwrap();
+    let ir = save_ir_with_sources(&program, &app.sources, depth).unwrap();
+    let vm = save_vm_with_sources(&program, &app.sources, depth).unwrap();
+    assert_eq!(load_ir(&ir[..]).unwrap().program(), &program);
+    for (mut bytes, machine) in [(ir, false), (vm, true)] {
+        assert!(bytes.len() > LARGE_BYTES);
+        let check = |data: &[u8]| {
+            if machine {
+                load_vm(data).err()
+            } else {
+                load_ir(data).err()
+            }
+        };
+        let image: Json = serde_json::from_slice(&bytes).unwrap();
+        let (key, version) = if machine {
+            ("vm_format_version", 30)
+        } else {
+            ("format_version", 35)
+        };
+        assert_eq!(image[key], version);
+        reject_edits(&image, &[(&format!("/{key}"), json!(version - 1))]);
+        // Locate both forms by their operations. Helper IDs change with std:string.
+        let mut checked = 0;
+        for (id, f) in image["functions"].as_array().unwrap().iter().enumerate() {
+            let path = format!("/functions/{id}/body");
+            if machine {
+                let steps = f["body"]["instructions"].as_array().unwrap();
+                let Some(pc) = steps.iter().position(|s| s["op"] == "decode_utf8") else {
+                    continue;
+                };
+                let start = &steps[pc - 2]["op"];
+                reject_edits(
+                    &image,
+                    &[
+                        (&format!("{path}/instructions/{}/op", pc - 1), start.clone()),
+                        (
+                            &format!("{path}/instructions/{pc}/origin/1/start"),
+                            json!(0),
+                        ),
+                    ],
+                );
+            } else {
+                let ops = f["body"].as_array().unwrap();
+                let Some(pc) = ops
+                    .iter()
+                    .position(|s| s.pointer("/op/bind/value/op/decode_utf8").is_some())
+                else {
+                    continue;
+                };
+                let value = format!("{path}/{pc}/op/bind/value");
+                let args = format!("{value}/op/decode_utf8");
+                let mut reversed = image.pointer(&args).unwrap().clone();
+                reversed.as_array_mut().unwrap().swap(1, 2);
+                reject_edits(
+                    &image,
+                    &[(&args, reversed), (&format!("{value}/start"), json!(0))],
+                );
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 4);
+        // Each table also has a limit independent of the serialized byte count.
+        let mut extra = image.clone();
+        let functions = extra["functions"].as_array_mut().unwrap();
+        let index = functions.len();
+        let mut helper = functions
+            .iter()
+            .min_by_key(|f| serde_json::to_vec(f).unwrap().len())
+            .unwrap()
+            .clone();
+        for id in index..=512 {
+            if machine {
+                helper["name"] = json!(format!("extra{id}"));
+            } else {
+                helper["signature"]["name"] = json!(format!("extra{id}"));
+                helper["signature"]["id"] = json!(id);
+            }
+            functions.push(helper.clone());
+        }
+        let oversized = serde_json::to_vec(&extra).unwrap();
+        assert!(oversized.len() < MAX_BYTES);
+        assert_eq!(
+            check(&oversized),
+            Some(if machine {
+                "too many functions"
+            } else {
+                "invalid function id"
+            })
+        );
+        bytes.resize(MAX_BYTES, b' ');
+        assert_eq!(check(&bytes), None);
+        bytes.push(b' ');
+        assert_eq!(check(&bytes), Some("image too large"));
+    }
+}
+
+#[test]
+fn enum_managers_check_tag_order_jump_and_every_string_field() {
+    let (ir, vm) =
+        images(r#"enum E{A{x:string,y:string},B} v:=E::A{x:concat("s","ky"),y:"!"}; print(v);"#);
+    let ir_id = ir["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|f| f["signature"]["helper"] == "release")
+        .unwrap();
+    let vm_id = vm["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|f| f["helper"] == "release")
+        .unwrap();
+    let branch = format!("/functions/{ir_id}/body/0/op/if");
+    let steps = format!("/functions/{vm_id}/body/instructions");
+    let then_body = format!("{branch}/then_body");
+    let mut fields = ir.pointer(&then_body).unwrap().clone();
+    fields.as_array_mut().unwrap().reverse();
+    reject_edits(
+        &ir,
+        &[
+            ("/format_version", json!(34)),
+            (
+                &format!("{branch}/condition/op/binary/operands/1/op/i64"),
+                json!(1),
+            ),
+            (&then_body, fields),
+        ],
+    );
+    reject_edits(
+        &vm,
+        &[
+            ("/vm_format_version", json!(29)),
+            (&format!("{steps}/2/op/i64"), json!(1)),
+            (&format!("{steps}/4/op/jump_if_false"), json!(8)),
+            (&format!("{steps}/6/op/field/field"), json!(1)),
+            (&format!("{steps}/7/op"), json!("retain")),
+        ],
+    );
+}

@@ -26,7 +26,7 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
     let sizes = records::validate(&image.records, record_format || wide_records)?;
     let data = image.data_version(Some(&sizes))?;
     let large = image.vm_format_version == super::super::VM_LARGE;
-    if !large
+    if (!large || data == Some(super::super::VM_UTF8))
         && data
             != (image.vm_format_version >= super::super::VM_STATIC_DATA)
                 .then_some(image.vm_format_version)
@@ -41,7 +41,9 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
         return Err("operation requires a newer VM format");
     }
     let mut names = HashSet::new();
-    if image.functions.len() > super::super::function_limit(large) {
+    if image.functions.len()
+        > super::super::function_limit(super::ir_capacity(image.vm_format_version))
+    {
         return Err("too many functions");
     }
     for f in &image.functions {
@@ -197,6 +199,28 @@ fn check_match(f: &super::Procedure, image: &VmImage) -> Result<(), &'static str
     let mut branches = 0;
     let mut temps = 0;
     let steps = &f.body.instructions;
+    let returns_temp = |mut pc: usize, slot: usize| {
+        // The VM omits the unreachable cleanup after a match return.
+        if binding
+            && image.vm_format_version >= super::super::VM_UTF8
+            && matches!(steps.get(pc).map(|s| &s.op),Some(Op::Load(id)) if *id == f.parameter_count)
+            && steps.get(pc + 1).is_some_and(|s| match s.op {
+                Op::Release => true,
+                Op::Call {
+                    function,
+                    arguments: 1,
+                } => image
+                    .functions
+                    .get(function)
+                    .is_some_and(|p| p.helper == Some(Helper::Release)),
+                _ => false,
+            })
+        {
+            pc += 2;
+        }
+        matches!(steps.get(pc).map(|s|&s.op), Some(Op::Load(id)) if *id == slot)
+            && matches!(steps.get(pc + 1).map(|s| &s.op), Some(Op::Return(true)))
+    };
     for (pc, s) in steps.iter().enumerate() {
         match s.op {
             Op::Store(i) if binding && i == f.parameter_count => stores += 1,
@@ -204,8 +228,7 @@ fn check_match(f: &super::Procedure, image: &VmImage) -> Result<(), &'static str
                 if pc > 0
                     && matches!(steps[pc-1].op, Op::Call { function, .. }
                     if image.functions.get(function).is_some_and(|p|p.helper==Some(Helper::Expression)))
-                    && matches!(steps.get(pc+1).map(|s|&s.op), Some(Op::Load(slot)) if *slot == i)
-                    && matches!(steps.get(pc + 2).map(|s| &s.op), Some(Op::Return(true))) =>
+                    && returns_temp(pc + 1, i) =>
             {
                 temps += 1
             }
@@ -402,7 +425,7 @@ fn body(
     }
     let mut stores = HashSet::new();
     let mut branches = std::collections::HashMap::new();
-    let interior = strings::index_interiors(b, owned)?;
+    let interior = strings::index_interiors(b, owned, image, procedure)?;
     for (pc, i) in steps.iter().enumerate() {
         match i.op {
             _ if record_display => {}
@@ -519,7 +542,7 @@ fn body(
     let mut queue = VecDeque::new();
     let initial = State {
         strings: if let Some(kind) = procedure.and_then(|p| p.helper).filter(|h| h.manager()) {
-            manager::check(b, kind, functions, layouts)?;
+            manager::check(b, kind, functions, layouts, &image.records)?;
             None
         } else if owned {
             dynamic::check(b, functions)?;
@@ -639,6 +662,12 @@ fn body(
                 {
                     owners.project(ty.managed(layouts))?;
                 }
+            }
+            Op::DecodeUtf8 => {
+                state.pop(Scalar::I64)?;
+                state.pop(Scalar::I64)?;
+                state.pop(super::super::byte_array()?)?;
+                state.push(Scalar::String);
             }
             Op::Concat => {
                 state.pop(Scalar::String)?;

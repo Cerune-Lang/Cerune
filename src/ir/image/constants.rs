@@ -102,10 +102,10 @@ pub(super) fn restore(
     declarations: Vec<Declaration>,
     sources: &SourceMap,
     ids: &mut HashSet<NodeId>,
-    large: bool,
+    version: u16,
 ) -> Result<Vec<ConstantDefinition>, &'static str> {
-    let version = if large {
-        IR_LARGE
+    let version = if version >= IR_LARGE {
+        version
     } else {
         IR_CONSTANT_EXPRESSIONS
     };

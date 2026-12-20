@@ -1,7 +1,7 @@
 //! Check every field or array element visited by a retain/release helper.
 //! The typed verifier still checks all slots, stack entries, jumps and origins.
 use super::super::{Body, Element, Helper, Op, Procedure, Scalar, ValueType};
-use super::records::Layout;
+use super::records::{Layout, Record};
 use crate::ir::BinaryOp::{Greater, Subtract};
 
 // The operand verifier checks the row type against the helper signature.
@@ -24,6 +24,7 @@ pub(super) fn check(
     kind: Helper,
     functions: &[Procedure],
     layouts: &[Layout],
+    records: &[Record],
 ) -> Result<(), &'static str> {
     let ops = b.instructions.iter().map(|i| &i.op).collect::<Vec<_>>();
     if let ValueType::Record { record } = b.slots[0].ty {
@@ -33,12 +34,13 @@ pub(super) fn check(
         if b.slots.len() != 1 {
             return Err("invalid VM record manager slots");
         }
-        return layouts
-            .get(record)
-            .ok_or("unknown manager record")?
-            .check_visits(
+        let layout = layouts.get(record).ok_or("unknown manager record")?;
+        let def = &records[record];
+        let check = |body: &[&Op], variant| {
+            layout.check_visits(
                 kind == Helper::Retain,
-                actions.chunks(3).map(|step| match step {
+                variant,
+                body.chunks(3).map(|step| match step {
                     [Op::Load(0), Op::Field { record: id, field }, visit]
                         if *id == record && action(visit, kind, functions) =>
                     {
@@ -46,7 +48,31 @@ pub(super) fn check(
                     }
                     _ => None,
                 }),
-            );
+            )
+        };
+        let Some(names) = &def.variants else {
+            return check(actions, None);
+        };
+        let mut pc = 0;
+        for (tag, name) in names.iter().enumerate() {
+            let Some(Op::JumpIfFalse(end)) = actions.get(pc + 4) else {
+                return Err("missing VM enum manager branch");
+            };
+            if super::logical::tag_test(&b.instructions[pc..pc + 4], records)
+                != Some((0, record, tag))
+            {
+                return Err("invalid VM enum manager tag");
+            }
+            let body = actions
+                .get(pc + 5..*end)
+                .ok_or("invalid VM enum manager jump")?;
+            check(body, Some((def, name)))?;
+            pc = *end;
+        }
+        if pc != actions.len() {
+            return Err("unexpected VM enum manager instructions");
+        }
+        return Ok(());
     }
     if kind == Helper::Retain && matches!(b.slots[0].ty, ValueType::Dynamic { .. }) {
         return if b.slots.len() == 1

@@ -38,6 +38,44 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             "true\nSome{value: 2}\nNone{}\nNone{}\n",
         ),
         (
+            include_str!("../../experiments/images/utf8_slice.ceru"),
+            true,
+            "Ok{text: \"海\\0\"}\nInvalid{offset: 0}\nOk{text: \"\"}\n",
+        ),
+        (
+            r#"import "std:string" as t;
+            print(t::try_byte_at("ab",2)); print(t::byte_at("ab",2));"#,
+            false,
+            "OutOfBounds{}\n",
+        ),
+        (
+            r#"import "std:string" as text;
+            fn decode(borrow row:[u8])->string {
+                return match text::try_from_utf8_slice(borrow row) {
+                    text::FromUtf8::Ok{text:s} => s,
+                    text::FromUtf8::Invalid{offset:_} => "invalid",
+                };
+            }
+            mut b:[u8;3]=[255,65,255]; s:=decode(borrow b[1..2]);
+            b[1]=66; print(s); print(decode(borrow b));"#,
+            true,
+            "A\ninvalid\n",
+        ),
+        (
+            r#"import "std:string" as t;
+            mut data:[u8]=array_copy([65u8,13u8,10u8]);
+            s:=t::try_from_utf8(data); data[0]=66; print(s); print(t::from_utf8(data));"#,
+            true,
+            "Ok{text: \"A\\r\\n\"}\nB\r\n\n",
+        ),
+        (
+            r#"enum E{A{x:string,y:string},B{z:string},C}
+            mut v:=E::A{x:concat("s","ky"),y:concat("bl","ue")}; w:=v;
+            v=E::B{z:concat("mo","on")}; print(w); print(v); v=E::C{};print(v);"#,
+            true,
+            "A{x: \"sky\", y: \"blue\"}\nB{z: \"moon\"}\nC{}\n",
+        ),
+        (
             r#"import "std:bytes" as bytes;
 header: [u8; 6] = [127, 69, 76, 70, 2, 1];
 print(bytes::read_le(borrow header, 0, 4));
@@ -966,7 +1004,36 @@ fn saved_series_copies_fields_before_replacement() {
     compare_heap(src, "--array-heap-limit", "48", true, "9\n14\n19\n14\n");
 }
 
+#[test]
+fn saved_decoding_charges_only_the_selected_bytes_and_releases_them() {
+    let src = r#"import "std:string" as t;
+        b:[u8;6]=[255,230,181,183,0,255];
+        print(t::try_from_utf8_slice(borrow b[1..3]));
+        print(t::try_from_utf8_slice(borrow b[1..5]));
+        print(t::try_from_utf8_slice(borrow b[1..5]));"#;
+    compare_saved_heap(
+        src,
+        "--string-heap-limit",
+        "3",
+        false,
+        "Invalid{offset: 0}\n",
+        "3",
+    );
+    compare_saved_heap(
+        src,
+        "--string-heap-limit",
+        "4",
+        true,
+        "Invalid{offset: 0}\nOk{text: \"海\\0\"}\nOk{text: \"海\\0\"}\n",
+        "3",
+    );
+}
+
 fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
+    compare_saved_heap(src, limit, bytes, ok, expected, "1");
+}
+
+fn compare_saved_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str, depth: &str) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     fs::write(dir.join("text.ceru"), src).unwrap();
@@ -976,7 +1043,7 @@ fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
             "run",
             "text.ceru",
             "--call-depth-limit",
-            "1",
+            depth,
             limit,
             bytes,
             "--trace",
@@ -998,7 +1065,7 @@ fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
                 route,
                 "text.ceru",
                 "--call-depth-limit",
-                "1",
+                depth,
                 limit,
                 bytes,
                 "--include-sources",
@@ -1034,15 +1101,10 @@ fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
 fn unsupported_record_copies_stop_before_writing_an_image() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    let reason = "owned enum payloads require tag-dependent cleanup";
     for (src, reason) in [
         (
-            r#"enum E{A{x:string},B} v:=E::A{x:concat("s","ky")};print(v);"#,
-            reason,
-        ),
-        (
             "enum E{A{v:[i64]},B} v:=E::A{v:array_copy([1,2])};print(v);",
-            reason,
+            "only strings are supported as owned enum payloads",
         ),
         (
             "type P { s:[[i64];2] } p: = P{s:[array_copy([2]),array_copy([3])]}; q: = p; print(q.s[0][0]);",

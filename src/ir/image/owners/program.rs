@@ -9,7 +9,12 @@ use crate::ir::{
 
 type Check<T = ()> = Result<T, &'static str>;
 
-pub(in crate::ir::image) fn verify(program: &Program, layouts: &[records::Layout]) -> Check {
+pub(in crate::ir::image) fn verify(
+    program: &Program,
+    layouts: &[records::Layout],
+    records: &[records::Record],
+    sources: Option<&SourceMap>,
+) -> Check {
     let functions = &program.function_definitions;
     let mut reads = HashMap::new();
     let mut push = false;
@@ -28,11 +33,17 @@ pub(in crate::ir::image) fn verify(program: &Program, layouts: &[records::Layout
         },
     );
     let frame = Frame {
+        function: None,
+        sources,
         reads: &reads,
         functions,
         layouts,
     };
     for f in functions {
+        let frame = Frame {
+            function: Some(f),
+            ..frame
+        };
         let helper = Helper::encode(f.lowering)?;
         let types = f
             .parameters
@@ -60,7 +71,7 @@ pub(in crate::ir::image) fn verify(program: &Program, layouts: &[records::Layout
         if let Some(kind) = helper
             && kind.manager()
         {
-            manager::check(f, kind == Helper::Retain, functions, layouts)?;
+            manager::check(f, kind == Helper::Retain, functions, layouts, records)?;
             continue;
         }
         dynamic::check(&f.body, functions)?;
@@ -189,7 +200,77 @@ fn cursor_step(s: &Statement, cursor: BindingId, op: BinaryOp) -> bool {
         if target.id==cursor && target.projections.is_empty() && arithmetic(value,op,cursor,1))
 }
 
+// Ownership lowering names each input before decoding. Both offsets have
+// type i64. Check their producers too, so a swapped pair cannot be loaded.
+fn decode_range(
+    f: &FunctionDefinition,
+    prior: &[Statement],
+    bytes: &Expr,
+    start: &Expr,
+    end: &Expr,
+) -> Option<()> {
+    if f.lowering != Some(LoweringKind::OwnershipExpression) {
+        return None;
+    }
+    fn bound(s: &Statement) -> Option<(usize, &Expr)> {
+        if let S::Binding {
+            id,
+            mutable: false,
+            value,
+            ..
+        } = &s.kind
+        {
+            return Some((id.0, value));
+        }
+        None
+    }
+    let read = |s: &Statement, arg: &Expr, source: usize| {
+        bound(s).is_some_and(|(id, v)| variable(arg) == Some(id) && variable(v) == Some(source))
+    };
+    match f.parameters.as_slice() {
+        [p] => {
+            let [.., array, zero, copy, len] = prior else {
+                return None;
+            };
+            let (first, from) = bound(zero)?;
+            let (last, to) = bound(len)?;
+            let E::ArrayLength { value } = &to.kind else {
+                return None;
+            };
+            (read(array, bytes, p.id.0)
+                && read(copy, value, p.id.0)
+                && from.kind == E::Integer(0)
+                && variable(start) == Some(first)
+                && variable(end) == Some(last))
+            .then_some(())
+        }
+        [p, window] => {
+            let [.., array, left, zero, first, right, one, last] = prior else {
+                return None;
+            };
+            let endpoint = |base, n, result, arg, expected| {
+                let (id, v) = bound(result)?;
+                let E::Index { base: view, index } = &v.kind else {
+                    return None;
+                };
+                let (at, literal) = bound(n)?;
+                (read(base, view, window.id.0)
+                    && variable(index) == Some(at)
+                    && literal.kind == E::Integer(expected)
+                    && variable(arg) == Some(id))
+                .then_some(())
+            };
+            read(array, bytes, p.id.0).then_some(())?;
+            endpoint(left, zero, first, start, 0)?;
+            endpoint(right, one, last, end, 1)
+        }
+        _ => None,
+    }
+}
+
 struct Frame<'a> {
+    function: Option<&'a FunctionDefinition>,
+    sources: Option<&'a SourceMap>,
     layouts: &'a [records::Layout],
     reads: &'a HashMap<usize, usize>,
     functions: &'a [FunctionDefinition],
@@ -255,6 +336,14 @@ impl Frame<'_> {
                 self.expr(state, left)?;
                 self.expr(state, right)?;
                 state.concat()?;
+            }
+            E::StringByteAt { .. }
+                if self
+                    .sources
+                    .and_then(|map| sources::string_origin(map, e.span))
+                    == Some("__cerune_string_byte_at") =>
+            {
+                self.lookup(state, e)?
             }
             E::StringByteLength { value } => {
                 self.expr(state, value)?;
@@ -416,7 +505,7 @@ impl Frame<'_> {
     ) -> Check<bool> {
         let mut live = true;
         let mut lookup = None;
-        for s in body {
+        for (pc, s) in body.iter().enumerate() {
             // A negative lookup is an internal sentinel. Its only consumer is
             // the checked conversion, possibly after releasing the input text.
             if lookup.is_some() && !matches!(s.kind, S::StringManage { retain: false, .. }) {
@@ -468,7 +557,12 @@ impl Frame<'_> {
                     if *borrowed && *mutable {
                         return Err("mutable read binding");
                     }
-                    if matches!(value.kind, E::StringByteAt { .. }) {
+                    if matches!(value.kind, E::StringByteAt { .. })
+                        && self
+                            .sources
+                            .and_then(|map| sources::string_origin(map, value.span))
+                            != Some("__cerune_string_byte_at")
+                    {
                         if *borrowed || *mutable || self.reads.get(&id.0) != Some(&1) {
                             return Err("invalid byte temporary");
                         }
@@ -476,7 +570,15 @@ impl Frame<'_> {
                         lookup = Some((id.0, value.span));
                         continue;
                     }
-                    self.expr(state, value)?;
+                    if let E::StringFromUtf8Bytes { bytes, start, end } = &value.kind {
+                        self.function
+                            .and_then(|f| decode_range(f, &body[..pc], bytes, start, end))
+                            .ok_or("invalid UTF-8 range")?;
+                        self.expr(state, bytes)?;
+                        state.decode_utf8()?;
+                    } else {
+                        self.expr(state, value)?;
+                    }
                     if self.managed(&value.ty) {
                         // A read used solely for a bounds check before assignment
                         // has no consumer. An escaping element needs a retain.

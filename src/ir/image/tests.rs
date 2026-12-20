@@ -22,6 +22,7 @@ mod slices;
 mod sources;
 mod static_data;
 mod strings;
+mod utf8;
 mod variants;
 
 fn images(code: &str) -> (Json, Json) {

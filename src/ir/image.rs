@@ -36,7 +36,8 @@ use std::{
 };
 
 /// Maximum byte size for a single serialized image.
-pub const MAX_BYTES: usize = 512 * 1024;
+pub const MAX_BYTES: usize = 1024 * 1024;
+const LARGE_BYTES: usize = 512 * 1024;
 const WIDE_BYTES: usize = 128 * 1024;
 const DISPLAY_BYTES: usize = 64 * 1024;
 const DYNAMIC_BYTES: usize = 32 * 1024;
@@ -114,8 +115,10 @@ const IR_SLICES: u16 = 33;
 const VM_SLICES: u16 = 28;
 const IR_LARGE: u16 = 34;
 const VM_LARGE: u16 = 29;
-const MAX_IR_FORMAT: u16 = IR_LARGE;
-const MAX_VM_FORMAT: u16 = VM_LARGE;
+const IR_UTF8: u16 = 35;
+const VM_UTF8: u16 = 30;
+const MAX_IR_FORMAT: u16 = IR_UTF8;
+const MAX_VM_FORMAT: u16 = VM_UTF8;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -331,6 +334,7 @@ fn has_display(program: &Program) -> bool {
 
 fn ir_node_limit(version: u16) -> usize {
     match version {
+        IR_UTF8.. => 16384,
         IR_LARGE.. => LARGE_NODES,
         IR_NESTED.. => NESTED_NODES,
         16.. => DYNAMIC_NODES,
@@ -342,6 +346,7 @@ fn ir_node_limit(version: u16) -> usize {
 
 fn ir_binding_limit(version: u16) -> usize {
     match version {
+        IR_UTF8.. => 4096,
         IR_LARGE.. => LARGE_BINDINGS,
         IR_NESTED.. => WIDE_BINDINGS,
         17.. => DISPLAY_BINDINGS,
@@ -349,12 +354,18 @@ fn ir_binding_limit(version: u16) -> usize {
     }
 }
 
-fn function_limit(large: bool) -> usize {
-    if large {
-        LARGE_FUNCTIONS
-    } else {
-        WIDE_FUNCTIONS
+fn function_limit(version: u16) -> usize {
+    match version {
+        IR_UTF8.. => 512,
+        IR_LARGE => LARGE_FUNCTIONS,
+        _ => WIDE_FUNCTIONS,
     }
+}
+
+fn byte_array() -> Result<ValueType, &'static str> {
+    ValueType::from_ir(&Type::DynamicArray {
+        element: Box::new(Type::Integer(IntegerType::U8)),
+    })
 }
 
 // Keep the earlier encoding whenever the operations and IDs still fit.
@@ -578,6 +589,7 @@ enum Value {
     AndThen(Box<[Node<Value>; 2]>),
     OrElse(Box<[Node<Value>; 2]>),
     String(String),
+    DecodeUtf8(Box<[Node<Value>; 3]>),
     Concat(Box<[Node<Value>; 2]>),
     ByteLength(Box<Node<Value>>),
     Lookup(Box<[Node<Value>; 2]>),
@@ -833,9 +845,11 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
         ExprKind::ConvertNumeric { .. } => {
             return Err("images do not support floating-point conversions");
         }
-        ExprKind::StringFromUtf8Bytes { .. } => {
-            return Err("images do not support decoding UTF-8 byte arrays");
-        }
+        ExprKind::StringFromUtf8Bytes { bytes, start, end } => Value::DecodeUtf8(Box::new([
+            encode_value(bytes)?,
+            encode_value(start)?,
+            encode_value(end)?,
+        ])),
         ExprKind::MonotonicNs => return Err("images do not support the monotonic clock"),
         ExprKind::ArgumentCount | ExprKind::ArgumentGet { .. } => {
             return Err("images do not support program arguments");
@@ -999,11 +1013,13 @@ fn encode(
         records::Data::new(&constants, source.text(), &inputs.imports),
     )?;
     let ids = largest_ids(program);
+    let format = data.formats(&records, || operation_version(program).0 >= 13);
     Ok(Image {
-        format_version: if needs_large_ir(program, ids) {
+        format_version: if format.is_some_and(|(ir, _)| ir == IR_UTF8) {
+            IR_UTF8
+        } else if needs_large_ir(program, ids) {
             IR_LARGE
-        } else if let Some((ir, _)) = data.formats(&records, || operation_version(program).0 >= 13)
-        {
+        } else if let Some((ir, _)) = format {
             ir
         } else if generic_origins.is_empty() {
             ir_version(program, &records, !inputs.imports.is_empty(), ids)
@@ -1349,6 +1365,23 @@ impl<'a> Decoder<'a> {
             Value::String(text) => {
                 self.require_type(Scalar::String)?;
                 (Type::String, ExprKind::String(text))
+            }
+            Value::DecodeUtf8(inputs) => {
+                if self.format_version < IR_UTF8
+                    || sources::string_origin(self.sources, span)
+                        != Some("__cerune_string_from_utf8_bytes")
+                {
+                    return Err("invalid UTF-8 decoder origin");
+                }
+                let [bytes, start, end] = *inputs;
+                (
+                    Type::String,
+                    ExprKind::StringFromUtf8Bytes {
+                        bytes: Box::new(self.typed_value(bytes, byte_array()?)?),
+                        start: Box::new(self.typed_value(start, Scalar::I64)?),
+                        end: Box::new(self.typed_value(end, Scalar::I64)?),
+                    },
+                )
             }
             Value::Concat(pair) => {
                 let [left, right] = *pair;
@@ -1973,7 +2006,9 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         image.array_heap_limit,
         image.call_depth_limit,
     )?;
-    if image.format_version < IR_LARGE && bytes.len() > WIDE_BYTES {
+    if (image.format_version < IR_LARGE && bytes.len() > WIDE_BYTES)
+        || (image.format_version == IR_LARGE && bytes.len() > LARGE_BYTES)
+    {
         return Err("image too large");
     }
     if image.format_version < 6 && image.source_id != 1 {
@@ -1998,7 +2033,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .into_iter()
         .map(|f| (f.signature, (f.span, f.body)))
         .unzip();
-    functions::check_signatures(&signatures, image.format_version == IR_LARGE)?;
+    functions::check_signatures(&signatures, image.format_version)?;
     let display = signatures.iter().any(Signature::displays_record);
     let record_format = (IR_RECORDS..=IR_DEFAULTS).contains(&image.format_version);
     if record_format && image.format_version != records::formats(&image.records, display).0 {
@@ -2007,12 +2042,8 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || has_records)?;
     let mut ids = HashSet::new();
-    let constant_definitions = constants::restore(
-        image.constants,
-        &sources,
-        &mut ids,
-        image.format_version == IR_LARGE,
-    )?;
+    let constant_definitions =
+        constants::restore(image.constants, &sources, &mut ids, image.format_version)?;
     let mut type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder::new(
         image.format_version,
@@ -2056,13 +2087,16 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     };
     let data = records::program_arrays(&program, Some(&sizes), data)?;
     let (required, nested) = operation_version(&program);
-    let required_format =
-        if bytes.len() > WIDE_BYTES || needs_large_ir(&program, largest_ids(&program)) {
-            Some(IR_LARGE)
-        } else {
-            data.formats(&image.records, || split_index || required >= 13)
-                .map(|(ir, _)| ir)
-        };
+    let format = data
+        .formats(&image.records, || split_index || required >= 13)
+        .map(|(ir, _)| ir);
+    let required_format = if format != Some(IR_UTF8)
+        && (bytes.len() > WIDE_BYTES || needs_large_ir(&program, largest_ids(&program)))
+    {
+        Some(IR_LARGE)
+    } else {
+        format
+    };
     if required_format != (image.format_version >= IR_STATIC_DATA).then_some(image.format_version) {
         return Err("data or source table does not match IR format");
     }
@@ -2119,7 +2153,12 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
             return Err("string ownership requires format 13");
         }
         records::check_ownership(&image.records, &sizes)?;
-        owners::verify(&program, &sizes)?;
+        owners::verify(
+            &program,
+            &sizes,
+            &image.records,
+            (image.format_version >= IR_UTF8).then_some(&sources),
+        )?;
     }
     Ok((program, sources, image.call_depth_limit))
 }
