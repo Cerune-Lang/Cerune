@@ -42,7 +42,7 @@ impl Sequence {
     }
 
     pub(super) fn row(&mut self, ty: ValueType) -> Check {
-        if self.next != 2 || self.element != Some(ty) || ty.element().is_err() {
+        if self.next != 2 || self.element != Some(ty) || matches!(ty, ValueType::Scalar(_)) {
             return Err("invalid row display");
         }
         self.next += 1;

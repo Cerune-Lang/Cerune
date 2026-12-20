@@ -14,24 +14,7 @@ mod loops;
 mod manager;
 mod strings;
 
-// Check all type operands, including those in unreachable instructions.
-fn check_static_data(image: &VmImage, sizes: &[usize]) -> Result<(), &'static str> {
-    let mut found = !image.constants.is_empty();
-    for ty in image.operand_types() {
-        found |= records::check_array(ty, sizes)?;
-    }
-    if super::constants::has_expressions(&image.constants)
-        != (image.vm_format_version == super::super::VM_CONSTANT_EXPRESSIONS)
-    {
-        return Err("constant expressions do not match VM format");
-    }
-    if found != (image.vm_format_version >= super::super::VM_STATIC_DATA) {
-        return Err("constants or record arrays do not match VM format");
-    }
-    Ok(())
-}
-
-pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
+pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static str> {
     let record_format =
         (super::super::VM_RECORDS..=super::super::VM_DEFAULTS).contains(&image.vm_format_version);
     if record_format
@@ -41,7 +24,12 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
     }
     let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || wide_records)?;
-    check_static_data(image, &sizes)?;
+    if image.data_version(Some(&sizes))?
+        != (image.vm_format_version >= super::super::VM_STATIC_DATA)
+            .then_some(image.vm_format_version)
+    {
+        return Err("constants or record arrays do not match VM format");
+    }
     let required = image.operation_version();
     if image.vm_format_version < VM_NESTED && image.has_nested() {
         return Err("nested arrays require VM format 15");
@@ -131,14 +119,14 @@ pub(super) fn program(image: &VmImage) -> Result<(), &'static str> {
                 .collect::<Vec<_>>();
             Helper::check(id, &f.name, f.helper, f.result, &types)?;
         }
-        body(&f.body, Some(id), image, owned, main, &mut nodes, &rows)?;
+        body(&f.body, Some(id), image, owned, &sizes, &mut nodes, &rows)?;
     }
     super::super::functions::check_helper_calls(&calls)?;
-    body(&image.entry, None, image, owned, main, &mut nodes, &rows)?;
+    body(&image.entry, None, image, owned, &sizes, &mut nodes, &rows)?;
     if required >= 13 {
         dynamic::check_captures(image)?;
     }
-    Ok(())
+    Ok(sizes)
 }
 
 fn check_match(f: &super::Procedure, image: &VmImage) -> Result<(), &'static str> {
@@ -304,7 +292,7 @@ fn body(
     function_id: Option<usize>,
     image: &VmImage,
     owned: bool,
-    main: Option<usize>,
+    layouts: &[records::Layout],
     nodes: &mut HashSet<usize>,
     rows: &HashSet<usize>,
 ) -> Result<(), &'static str> {
@@ -428,7 +416,9 @@ fn body(
                 Op::Return(false)
                     if procedure.is_some_and(|f| f.result.is_none()) && pc + 1 == steps.len() => {}
                 Op::Call { function, .. }
-                    if procedure.is_none() && Some(function) == main && pc == 0 => {}
+                    if procedure.is_none()
+                        && pc == 0
+                        && functions.get(function).is_some_and(|f| f.name == "main") => {}
                 _ => return Err("unexpected synthetic VM instruction"),
             },
         }
@@ -596,7 +586,7 @@ fn body(
                 let [(ValueType::Dynamic { dynamic }, _)] = state.stack.as_slice() else {
                     return Err("expected a dynamic array to reserve");
                 };
-                if width != dynamic.width()? {
+                if width != dynamic.width(layouts)? {
                     return Err("wrong VM reservation element width");
                 }
             }

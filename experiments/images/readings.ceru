@@ -1,0 +1,12 @@
+type Reading { hour: i64, degrees: i64 }
+
+mut readings: [Reading] = array_copy([Reading { hour: 8, degrees: 14 }]);
+morning: = readings;
+print(morning[0].degrees);
+
+array_reserve(readings, 2);
+print(array_try_push(readings, Reading { hour: 12, degrees: 19 }));
+readings[0] = Reading { hour: 8, degrees: 15 };
+
+print(readings);
+print(morning);

@@ -65,9 +65,6 @@ impl From<Element> for Wire {
 
 impl Element {
     pub(super) fn new(leaf: Leaf, dims: &[Option<usize>]) -> Result<Self, &'static str> {
-        if matches!(leaf, Leaf::Record { .. }) && dims.contains(&None) {
-            return Err("dynamic rows of records are not supported in images");
-        }
         let mut dimensions = [None; MAX_RANK - 1];
         if dims.len() > dimensions.len() {
             return Err("too many array dimensions");
@@ -133,8 +130,21 @@ impl Element {
         self.dimensions[0].is_some()
     }
 
+    pub(super) fn dynamic_row(self) -> bool {
+        self.dimensions.contains(&Some(0))
+    }
+
     pub(super) fn managed(self) -> bool {
-        self.leaf == Leaf::Scalar(Scalar::String) || self.dimensions.contains(&Some(0))
+        self.leaf == Leaf::Scalar(Scalar::String) || self.dynamic_row()
+    }
+
+    // The innermost block holds the records themselves. Outer dynamic
+    // dimensions store a reference and have their own allocation limits.
+    pub(super) fn leaf_count(self, outer: usize) -> usize {
+        self.dimensions
+            .into_iter()
+            .flatten()
+            .fold(outer, |n, len| if len == 0 { 1 } else { n * len as usize })
     }
 
     pub(super) fn record(self) -> Option<usize> {
@@ -169,11 +179,13 @@ impl Element {
             })
     }
 
-    pub(super) fn width(self) -> Result<u64, &'static str> {
-        if self.record().is_some() {
-            return Err("dynamic arrays of records are not supported in images");
+    pub(super) fn width(self, layouts: &[super::records::Layout]) -> Result<u64, &'static str> {
+        if self.record().is_some_and(|id| id >= layouts.len()) {
+            return Err("unknown array record");
         }
-        Ok(crate::ir::element_width(&[], &self.ir()))
+        Ok(crate::ir::element_width_by(&self.ir(), |id| {
+            layouts[id.0].bytes
+        }))
     }
 }
 

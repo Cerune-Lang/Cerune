@@ -773,14 +773,22 @@ impl Program {
 }
 
 pub(crate) fn element_width(types: &[TypeDefinition], ty: &Type) -> u64 {
-    match ty {
-        Type::DynamicArray { .. } | Type::String => 16,
-        Type::Array { element, length } => element_width(types, element) * *length as u64,
-        Type::Named(id) => types[id.0]
+    element_width_by(ty, |id| {
+        types[id.0]
             .fields
             .iter()
             .map(|f| element_width(types, &f.ty))
-            .sum(),
+            .sum()
+    })
+}
+
+// Saved programs have already checked and measured the fields of each type.
+// Use the same element sizes for those tables and for lowering from source.
+fn element_width_by(ty: &Type, record: impl Fn(TypeId) -> u64 + Copy) -> u64 {
+    match ty {
+        Type::DynamicArray { .. } | Type::String => 16,
+        Type::Array { element, length } => element_width_by(element, record) * *length as u64,
+        Type::Named(id) => record(*id),
         _ => 8,
     }
 }
