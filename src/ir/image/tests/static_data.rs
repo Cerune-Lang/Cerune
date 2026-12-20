@@ -362,6 +362,12 @@ fn fixed_fields_count_again_after_each_dynamic_dimension() {
         reject_edits(
             image,
             &[
+                // Keep all uses of P consistent. Only the expanded count
+                // changes, from 32 * 64 * 2 fields to 32 * 64 * 3.
+                (
+                    "/records/0/fields/0/ty",
+                    json!({"element": "i64", "length": 2}),
+                ),
                 (&format!("{ty}/dimensions/0"), json!(33)),
                 (&format!("{ty}/leaf/record"), json!(usize::MAX)),
             ],

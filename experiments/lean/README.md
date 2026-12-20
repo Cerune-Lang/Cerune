@@ -28,7 +28,7 @@
 | [for_control.ceru](for_control.ceru)・[ForProperties.lean](ForProperties.lean) | 初期化、continueの更新、breakでの更新省略 |
 | [for_update_failure.ceru](for_update_failure.ceru)・[ForFailureProperties.lean](ForFailureProperties.lean) | 更新と本文のoverflowを区別する異常停止例 |
 | [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
-| [ImageFields.lean](ImageFields.lean) | 固定長配列を含むレコードの要素数と上限の判定 |
+| [ImageFields.lean](ImageFields.lean) | レコード内の要素数と、動的な行を含む配列のバイト数 |
 | [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
 | [FileRead.lean](FileRead.lean) | Native が一度に要求するバイト数、上限での EOF 確認、配列への書込み位置 |
 | [FileWrite.lean](FileWrite.lean) | 短い書込みの後に続ける位置と、不正な応答から保存量が確定できない理由 |
@@ -80,7 +80,14 @@
 
 [ImageFields](ImageFields.lean) の証明は、各フィールドの型と大きさが決まった後の計算を扱います。`count_expanded` は、点を一つずつ並べて数えた場合と、掛け算でまとめて数えた場合に、合計と上限超過の判定が一致することを示します。`step_fits` は、足す前の合計、個数、1個あたりの要素数がそれぞれ4,096以下なら、判定直前の計算結果が符号なし32ビットに収まることを示します。
 
-[Lean の試験](../../tests/lean_verification.rs)では、掛け算を省く、4,096ちょうどで止める、空のレコードを0要素と数える、という変更を一つずつ加え、どれも証明が通らなくなることを確かめます。[Rust の試験](../../src/ir/image/tests/static_data.rs)では保存した IR と VM を使い、配列の大きさや型の参照先を調べます。
+次に、座標を二つ持つ点 `P` を使い、`[[[P; 64]]; 3]` を考えます。外側には動的配列が3本あり、その各要素が64点の行です。
+
+| 何を数えるか | 計算 | 対応する Lean の定理 |
+| --- | --- | --- |
+| 外側の値が持つ参照と長さ | 3組 × 16バイト = 48バイト | `first_dynamic`、`fixed_width` |
+| 動的配列の1行に含まれる座標 | 64点 × 2個 = 128個 | `last_dynamic`、`fixed_copies` |
+
+[Lean の試験](../../tests/lean_verification.rs)では、フィールドの掛け算を省く、4,096ちょうどで止める、空のレコードを0要素と数える、外側の個数を内側まで掛ける、参照と長さの代わりに点の幅を使う、という変更を一つずつ加え、証明が失敗することを確かめます。[Rust の試験](../../src/ir/image/tests/static_data.rs)では実際の保存ファイルで型と個数を、[CLI の試験](../../tests/main_entry/images.rs)では配列の上限と停止位置を照合します。
 
 ## 借りた範囲の何バイト目を読むか
 

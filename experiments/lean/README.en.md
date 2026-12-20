@@ -28,7 +28,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [for_control.ceru](for_control.ceru) · [ForProperties.lean](ForProperties.lean) | Initialization, continue through update, break skipping update |
 | [for_update_failure.ceru](for_update_failure.ceru) · [ForFailureProperties.lean](ForFailureProperties.lean) | Expected failure distinguishing update and body overflow |
 | [ImageSlots.lean](ImageSlots.lean) | Which variables a saved VM program can read after a branch |
-| [ImageFields.lean](ImageFields.lean) | Count the items in a record that contains fixed arrays |
+| [ImageFields.lean](ImageFields.lean) | Count fields and compute the width of arrays with dynamic rows |
 | [SliceWindow.lean](SliceWindow.lean) | Indices, lengths and invalid requests when slicing a borrowed range |
 | [FileRead.lean](FileRead.lean) | Native read sizes, the EOF probe at the limit and the destination of each byte |
 | [FileWrite.lean](FileWrite.lean) | Where a short write resumes and why an invalid count leaves the saved length uncertain |
@@ -80,7 +80,14 @@ Suppose a point has two coordinates and a record stores 64 points and one label.
 
 [ImageFields](ImageFields.lean) models this step after the reader has resolved the field types. `count_expanded` proves that the result, including rejection, agrees with listing each copy and summing its size. `step_fits` shows that the addition before the check fits in 32 unsigned bits when each operand is at most 4,096.
 
-[The Lean tests](../../tests/lean_verification.rs) change the formula, reject exactly 4,096 or count an empty record as zero. All three changes break the proof. [The Rust tests](../../src/ir/image/tests/static_data.rs) exercise the IR and VM readers with saved arrays and invalid type references.
+For a point `P` with two coordinates, consider `[[[P; 64]]; 3]`. The outer array holds three dynamic arrays, each made of rows of 64 points.
+
+| Quantity | Calculation | Lean theorems |
+| --- | --- | --- |
+| References and lengths stored by the outer value | 3 pairs × 16 bytes = 48 bytes | `first_dynamic`, `fixed_width` |
+| Coordinates in one row of a dynamic array | 64 points × 2 coordinates = 128 items | `last_dynamic`, `fixed_copies` |
+
+[The Lean tests](../../tests/lean_verification.rs) omit a field multiplier, reject exactly 4,096 items, count an empty record as zero, carry the outer count into the inner row, or use the point width for a reference and length. Each change breaks a proof. [Rust tests](../../src/ir/image/tests/static_data.rs) check types and counts in saved files. [CLI tests](../../tests/main_entry/images.rs) compare allocation limits and stop sites.
 
 ## Reading part of a borrowed range
 
