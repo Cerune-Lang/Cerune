@@ -53,7 +53,13 @@ In Cerune source, `import "std:fs::bytes" as fs;` exposes `fs::read_bytes(name, 
 
 Before opening the file, the reader reserves a dynamic array for the maximum element count. Each `u8` occupies eight bytes of the array allowance. Reading one byte with a limit of four returns a length of one and keeps 32 bytes reserved until the array is freed. Insufficient allowance stops at `phase=reserve code=budget-exceeded`. Saving validates the length and packs the bytes before exclusive creation.
 
-The [ELF header example](../../examples/files/README.en.md) runs on HIR, MIR, SSA, VM, generated C, LLVM, QBE, WAT and Native. Generated code reserves the array before reading. After a successful close it widens the bytes into eight-byte slots, starting from the end. A write packs the slots into contiguous bytes before creating the file. LLVM, QBE and Native take an explicit Windows or Linux x86-64 target. The [WAT file host](wat-file-host.en.md) transfers up to eight bytes per call.
+The [ELF header example](../../examples/files/README.en.md) runs on HIR, MIR, SSA, VM, generated C, LLVM, QBE, WAT and Native. LLVM, QBE and Native take an explicit Windows or Linux x86-64 target. The [WAT file host](wat-file-host.en.md) transfers up to eight bytes per call.
+
+### Reading a large file on Native
+
+On x86-64 the reader reserves the array and reuses a scratch buffer of at most 4,096 bytes. It copies each accepted chunk into the array. If the first request returns only five bytes, the next read reuses the same buffer and fills the array starting at index 5. A dedicated one-byte slot probes for EOF at the limit. An extra byte counts towards the reported transfer and triggers a limit error.
+
+The caller receives the array after a successful `close`. A failure releases the array and the scratch buffer. The [Lean model](../../experiments/lean/FileRead.lean) checks the offsets. [ASM and Object tests](../../src/codegen/x86_64/files/tests.rs) compare request order, every returned byte and diagnostics.
 
 ### What the binary I/O tests check
 

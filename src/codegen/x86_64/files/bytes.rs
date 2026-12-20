@@ -1,5 +1,5 @@
 //! OSには連続するバイトを渡し、Ceruneの配列には末尾アドレスから8バイト刻みで格納します。
-use super::super::machine::r8;
+use super::super::machine::{Scale, r8};
 use super::*;
 
 pub(super) fn if_binary(o: &mut NativeProgram, target: &str) {
@@ -16,6 +16,9 @@ pub(super) fn append(o: &mut NativeProgram) {
     branch(o, Opcode::JumpNe, "allocation");
     mov(o, r64(0), slot(ARRAY));
     mov(o, slot(LIMIT), r64(0));
+    compare(o, r64(0), READ_CHUNK);
+    branch(o, Opcode::JumpBe, "bytes_buffer");
+    mov(o, imm(READ_CHUNK), r64(0));
     branch(o, Opcode::Jump, "bytes_buffer");
 
     label(o, "bytes_pack");
@@ -46,16 +49,17 @@ pub(super) fn append(o: &mut NativeProgram) {
     branch(o, Opcode::JumpNe, "bytes_pack_loop");
     branch(o, Opcode::Jump, "open");
 
-    label(o, "bytes_finish");
+    // 検査済みの受理数は rax、今回分を含む累計は TRANSFER。
+    // 今回分の先頭は「配列の先頭要素 − 直前の累計 × 8」です。
+    label(o, "bytes_unpack");
+    mov(o, r64(0), r64(1));
+    o.emit(Opcode::Sub64, [slot(TRANSFER), r64(0)]);
     mov(o, slot(ARRAY), r64(10));
-    compare(o, r64(10), 0);
-    branch(o, Opcode::JumpE, "bytes_return");
-    mov(o, slot(TRANSFER), r64(1));
-    mov(o, r64(1), address(10, None, 8)); // 公開する要素数
-    mov(o, r64(1), address(10, None, 32)); // 初期化済み要素数。予約時の使用量は解放まで保持。
-    compare(o, r64(1), 0);
-    branch(o, Opcode::JumpE, "bytes_return");
     mov(o, address(10, None, 0), r64(10));
+    o.emit(
+        Opcode::Lea64,
+        [address(10, Some((0, Scale::Eight)), 0), r64(10)],
+    );
     mov(o, slot(DATA), r64(11));
     label(o, "bytes_unpack_loop");
     o.emit(Opcode::ZeroExtend8To32, [address(11, None, 0), r32(0)]);
@@ -64,6 +68,16 @@ pub(super) fn append(o: &mut NativeProgram) {
     o.emit(Opcode::Add64, [imm(1), r64(11)]);
     o.emit(Opcode::Sub64, [imm(1), r64(1)]);
     branch(o, Opcode::JumpNe, "bytes_unpack_loop");
+    branch(o, Opcode::Jump, "read_loop");
+
+    // close が成功したら読取り済みの長さを公開します。予約量は解放まで保ちます。
+    label(o, "bytes_finish");
+    mov(o, slot(ARRAY), r64(10));
+    compare(o, r64(10), 0);
+    branch(o, Opcode::JumpE, "bytes_return");
+    mov(o, slot(TRANSFER), r64(1));
+    mov(o, r64(1), address(10, None, 8));
+    mov(o, r64(1), address(10, None, 32));
 
     label(o, "bytes_return");
     call(o, "free", &[slot(OWNER)]);

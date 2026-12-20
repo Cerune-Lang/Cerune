@@ -16,6 +16,7 @@ pub(super) fn used(m: &Module) -> bool {
 // 入口: rax=上限、r10=名前、r9=本文、r11=出自。戻り値: rax=文字列またはunit。
 // 呼出し前RSPを16byte整列し、先頭128byteを両ABIの外部引数に使います。
 const FRAME: i128 = 856;
+const READ_CHUNK: i128 = 4096;
 const NAME: i128 = 128;
 const TEXT: i128 = 136;
 const LIMIT: i128 = 144;
@@ -278,13 +279,20 @@ pub(super) fn append(o: &mut NativeProgram, binary: bool) {
     o.emit(Opcode::Sub64, [slot(TRANSFER), r64(0)]);
     o.emit(Opcode::Test64, [r64(0), r64(0)]);
     branch(o, Opcode::JumpE, "probe");
-    compare(o, r64(0), 4096);
+    compare(o, r64(0), READ_CHUNK);
     branch(o, Opcode::JumpBe, "read_size");
-    mov(o, imm(4096), r64(0));
+    mov(o, imm(READ_CHUNK), r64(0));
     label(o, "read_size");
     mov(o, r64(0), slot(REQUEST));
     mov(o, slot(DATA), r64(0));
+    if binary {
+        // バイナリは毎回バッファの先頭に読み、テキストは既読分の後ろに足します。
+        bytes::if_binary(o, "read_pointer");
+    }
     o.emit(Opcode::Add64, [slot(TRANSFER), r64(0)]);
+    if binary {
+        label(o, "read_pointer");
+    }
     mov(o, r64(0), slot(POINTER));
     branch(o, Opcode::Jump, "read_call");
     label(o, "probe");
@@ -306,9 +314,12 @@ pub(super) fn append(o: &mut NativeProgram, binary: bool) {
     o.emit(Opcode::Test64, [r64(0), r64(0)]);
     branch(o, Opcode::JumpE, "eof");
     o.emit(Opcode::Add64, [r64(0), slot(TRANSFER)]);
-    mov(o, slot(TRANSFER), r64(0));
-    o.emit(Opcode::Cmp64, [slot(LIMIT), r64(0)]);
+    mov(o, slot(TRANSFER), r64(1));
+    o.emit(Opcode::Cmp64, [slot(LIMIT), r64(1)]);
     branch(o, Opcode::JumpA, "read_limit");
+    if binary {
+        bytes::if_binary(o, "bytes_unpack");
+    }
     branch(o, Opcode::Jump, "read_loop");
     label(o, "eof");
     mov(o, slot(TRANSFER), r64(0));

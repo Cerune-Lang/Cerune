@@ -264,6 +264,7 @@ fn lean_checks_correspondence_properties_execution_and_mutations() {
     check_image_slots(&directory, &run);
     check_image_fields(&directory, &run);
     check_slice_window(&directory, &run);
+    check_file_read(&directory, &run);
     check_little_endian(&directory, &run);
     check_i64_arithmetic(&directory, &run);
     check_branch_proofs(&directory, &run);
@@ -307,6 +308,43 @@ fn check_model(
             "expected a proof error for {namespace}.{name}: {output:?}"
         );
     }
+}
+
+fn check_file_read(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {
+    let axioms = "propext, Classical.choice, Quot.sound";
+    let inequality = "error: omega could not prove the goal";
+    check_model(
+        directory,
+        run,
+        "FileRead",
+        include_str!("../experiments/lean/FileRead.lean"),
+        &[
+            ("buffer_fits", axioms),
+            ("probe", "propext, Quot.sound"),
+            ("slot_fits", axioms),
+            ("same_address", axioms),
+        ],
+        &[
+            (
+                "Request",
+                "min (limit - done) 4096",
+                "min (limit - done) 4097",
+                inequality,
+            ),
+            (
+                "Probe",
+                "done + count ≤ limit",
+                "done + count ≤ limit + 1",
+                inequality,
+            ),
+            (
+                "Unpack",
+                "(count - total) * 8",
+                "(count - total) * 4",
+                "error: `grind` failed",
+            ),
+        ],
+    );
 }
 
 fn check_little_endian(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {
