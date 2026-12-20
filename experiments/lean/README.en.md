@@ -30,6 +30,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [ImageSlots.lean](ImageSlots.lean) | Which variables a saved VM program can read after a branch |
 | [ImageFields.lean](ImageFields.lean) | Count the items in a record that contains fixed arrays |
 | [SliceWindow.lean](SliceWindow.lean) | Indices, lengths and invalid requests when slicing a borrowed range |
+| [FileRead.lean](FileRead.lean) | Native read sizes, the EOF probe at the limit and the destination of each byte |
 | [LittleEndian.lean](LittleEndian.lean) | Valid read positions and the bits preserved by a little-endian round trip |
 | [CheckedI64.lean](CheckedI64.lean) | Prove results and stop conditions for signed `i64` arithmetic |
 | [main.rs](main.rs) · [lean-toolchain](lean-toolchain) | Development tool and pinned checker |
@@ -92,6 +93,12 @@ Suppose a function borrows five bytes at `[2..7]` in a nine-byte array. [The gen
 The [Lean model](SliceWindow.lean) covers any element type. In a function that receives `rows[2 .. 5]`, index `0` selects the original `rows[2]`. The theorem `same_row` proves that reading directly selects the same row as indexing a copy, including rejection of negative indices and the end index. The theorem `same_elements` proves that selecting a subrange also gives the same elements or the same failure. If the end of the borrowed range fits in `i64`, `range_fits` proves that both computed indices fit and that the length stays the same.
 
 The proof covers index arithmetic. [Execution tests](../../tests/support/utf8_cases.rs) check UTF-8 decoding and the saved string after a change to the array. An empty range is valid UTF-8. The [Git example](../../examples/repolarium/README.en.md) treats an empty branch name as missing input.
+
+## Where to resume after a short read
+
+[FileRead.lean](FileRead.lean) models the arithmetic of [Native binary reads](../../docs/design/file-io.en.md). `buffer_fits` bounds each regular request by the buffer size and remaining capacity. `probe` excludes the EOF probe from array writes. `slot_fits` bounds the source and destination index of each accepted byte.
+
+After five bytes, a read of three raises the total to eight. Moving `(3 − 8) × 8` bytes from the first element selects slot 5. `same_address` proves the address calculation for arbitrary counts using 64-bit arithmetic. The [Native tests](../../src/codegen/x86_64/files/tests.rs) exercise instruction selection.
 
 ## Read back an integer written low byte first
 

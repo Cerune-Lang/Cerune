@@ -110,7 +110,18 @@ fn compare(source: &str, name: &str, case: &Case, route: &str, heap_limit: Optio
     let before = p.clone();
     let native = artifact(&p, target());
     assert_eq!(p, before);
-    let Some((dir, exe)) = build(&native, &case.host(), route) else {
+    compare_host(&p, &native, name, case, route, &case.host())
+}
+
+fn compare_host(
+    p: &crate::ir::Program,
+    native: &NativeProgram,
+    name: &str,
+    case: &Case,
+    route: &str,
+    host: &str,
+) -> bool {
+    let Some((dir, exe)) = build(native, host, route) else {
         return false;
     };
     let actual = process::bounded_output(
@@ -127,7 +138,7 @@ fn compare(source: &str, name: &str, case: &Case, route: &str, heap_limit: Optio
         } else {
             Files::unconfigured()
         };
-        check_result(&actual, execute(route, &p, &mut files));
+        check_result(&actual, execute(route, p, &mut files));
         let state = memory.0.borrow();
         let trace = fs::read_to_string(dir.join("host-trace.txt")).unwrap_or_default();
         assert_eq!(
@@ -397,6 +408,55 @@ fn native_files_evaluation_short_circuit_recursion_and_owned_copies() {
         );
         let loop_source = r#"import "std:fs" as fs; mut i:i64=0; while i<20 { text:string=fs::read_text("x",3); print(text); i=i+1; }"#;
         compare(loop_source, "x", &Case::read(b"abc"), opt, Some(3));
+    }
+}
+
+#[test]
+fn binary_reads_reuse_one_chunk_across_short_reads_and_the_eof_probe() {
+    // The test host permits the reserved array but rejects a second file-sized buffer.
+    let source = r#"import "std:fs::bytes" as fs;
+        print(7);
+        data: [u8] = fs::read_bytes("x", 8193);
+        print(array_capacity(data));
+        print(data);
+        print(8);"#;
+    let p = hir(source);
+    let mut native = artifact(&p, target());
+    for s in &mut native.program.symbols {
+        if s.name == "malloc" {
+            s.name = "cerune_test_malloc".into();
+        }
+    }
+    let bytes: Vec<_> = (0..8194).map(|i| (i ^ (i >> 8)) as u8).collect();
+    for (size, steps, close_error) in [
+        (
+            8193,
+            vec![Step::Count(5), Step::Interrupted, Step::Count(4096)],
+            false,
+        ),
+        (4097, vec![], false),
+        (8194, vec![], false),
+        (8193, vec![Step::Count(4096), Step::Fail], false),
+        (8193, vec![Step::Count(4096), Step::Invalid], false),
+        (8193, vec![], true),
+    ] {
+        let case = Case {
+            steps,
+            close_error,
+            ..Case::read(&bytes[..size])
+        };
+        let host = case.host()
+            + r#"
+void *cerune_test_malloc(uint64_t n) {
+    if (n > 4096 && n < 8193 * 8) return NULL;
+    return malloc((size_t)n);
+}
+"#;
+        for route in ["asm", "object"] {
+            if !compare_host(&p, &native, "x", &case, route, &host) {
+                return;
+            }
+        }
     }
 }
 

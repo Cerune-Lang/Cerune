@@ -53,7 +53,13 @@ Cerune ソースでは `import "std:fs::bytes" as fs;` と書き、`fs::read_byt
 
 読取りはファイルを開く前に、上限の要素数だけ動的配列を予約します。各 `u8` が配列の使用量に占めるのは8バイトです。たとえば上限4で1バイトを読んだ場合、配列長は1、予約した使用量は32バイトで、配列の解放時に戻ります。残量不足なら `phase=reserve code=budget-exceeded` で停止します。保存時は長さと上限を検査し、バイト列を用意してから新規作成します。
 
-[ELFヘッダの例](../../examples/files/README.md)はHIR・MIR・SSA・VM、生成C・LLVM・QBE・WAT・Nativeで実行できます。生成コードは読取り前に配列を予約し、close が成功した後、末尾から順に各バイトを8バイト幅の要素に格納します。保存時は配列を連続したバイトに詰めてからファイルを新規作成します。LLVM・QBE・NativeではWindowsまたはLinuxのx86-64を指定します。WATでは[ファイルホスト](wat-file-host.ja.md)が1回に最大8バイトを受け渡します。
+[ELFヘッダの例](../../examples/files/README.md)は HIR・MIR・SSA・VM、生成 C・LLVM・QBE・WAT・Native で実行できます。LLVM・QBE・Native では Windows または Linux の x86-64 を指定します。[WAT のファイルホスト](wat-file-host.ja.md)は1回に最大8バイトを受け渡します。
+
+### Native で長いファイルを読む
+
+x86-64 では、配列に加えて最大4,096バイトの作業領域を用意し、受け取った分を毎回配列に移します。例えば最初の要求で5バイトだけ届いたら、次の読取りでも同じ作業領域を使い、配列の添字5から続きを書きます。上限に達したら専用の1バイトで EOF を確かめます。余分に読めた場合は、その1バイトを転送量に含めて上限超過を報告します。
+
+呼出し元が配列を受け取るのは `close` が成功した後です。途中で失敗したら配列と作業領域を解放します。[Lean の検査](../../experiments/lean/FileRead.lean)で位置の計算を、[ASM・Object の実行試験](../../src/codegen/x86_64/files/tests.rs)で要求順・全バイト・診断を確かめます。
 
 ### バイナリ入出力の試験で確かめること
 

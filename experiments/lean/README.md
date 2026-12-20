@@ -30,6 +30,7 @@
 | [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
 | [ImageFields.lean](ImageFields.lean) | 固定長配列を含むレコードの要素数と上限の判定 |
 | [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
+| [FileRead.lean](FileRead.lean) | Native が一度に要求するバイト数、上限での EOF 確認、配列への書込み位置 |
 | [LittleEndian.lean](LittleEndian.lean) | 整数を読む位置と、下位バイトから書いて読み戻したときの各ビットの値 |
 | [CheckedI64.lean](CheckedI64.lean) | `i64` の四則演算と符号反転で、計算結果と停止条件を証明する |
 | [main.rs](main.rs)・[lean-toolchain](lean-toolchain) | 開発ツールと固定Lean版 |
@@ -92,6 +93,12 @@
 [Lean のモデル](SliceWindow.lean) は任意の要素型を扱います。例えば `rows[2 .. 5]` を受け取った関数で添字 `0` を指定すると、元の配列の `rows[2]` を読みます。`same_row` は、元の配列を直接読む場合と、借りた範囲をコピーしてから読む場合で、選ぶ行と範囲外の判定が一致することを示します。`same_elements` は、その範囲からさらに一部を選ぶときも、得られる要素列と範囲外の判定が一致することを示します。`range_fits` は借りた範囲の終点が `i64` に収まるとき、選んだ範囲の両端も `i64` に収まり、長さが変わらないことを示します。
 
 証明の対象は添字の計算です。[実行試験](../../tests/support/utf8_cases.rs)では選んだバイト列の UTF-8 復号と、元の配列を書き換えた後の文字列を確認します。空の範囲は有効な UTF-8 ですが、[Git の例](../../examples/repolarium/README.md)では空のブランチ名を入力の欠落として報告します。
+
+## 短い読取りの後にどこから書き足すか
+
+[FileRead.lean](FileRead.lean) は [Native のバイナリ読取り](../../docs/design/file-io.ja.md)の計算を扱います。`buffer_fits` は通常の要求が作業領域と残量に収まること、`probe` は上限で確認する1バイトが配列に入らないこと、`slot_fits` は受け取ったバイトの読取り元と書込み先が範囲内にあることを示します。
+
+既に5バイトを読み、今回3バイト届いた場合、累計は8バイトです。`same_address` は `(3 − 8) × 8` による先頭からの移動で、添字5の位置から順に書けることを任意の受理数について64ビット演算で証明します。実際の命令選択は [Native の実行試験](../../src/codegen/x86_64/files/tests.rs)で検査します。
 
 ## バイト列に書いた整数を読み戻す
 
