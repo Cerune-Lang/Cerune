@@ -31,7 +31,7 @@
 | [ImageFields.lean](ImageFields.lean) | 固定長配列を含むレコードの要素数と上限の判定 |
 | [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
 | [FileRead.lean](FileRead.lean) | Native が一度に要求するバイト数、上限での EOF 確認、配列への書込み位置 |
-| [LittleEndian.lean](LittleEndian.lean) | 整数を読む位置と、下位バイトから書いて読み戻したときの各ビットの値 |
+| [LittleEndian.lean](LittleEndian.lean) | 読取り位置と保持されるビット、相対分岐の飛び先 |
 | [CheckedI64.lean](CheckedI64.lean) | `i64` の四則演算と符号反転で、計算結果と停止条件を証明する |
 | [main.rs](main.rs)・[lean-toolchain](lean-toolchain) | 開発ツールと固定Lean版 |
 
@@ -105,6 +105,12 @@
 [LittleEndian.lean](LittleEndian.lean) では、`positions` が 1〜8 バイトの読取りで使う位置の判定と添字の範囲を証明します。`selected_bits` は 64 ビットの整数の下位から順に書いたバイトを逆順に読むと、書いた幅のビットが残り、それより上がゼロになることを示します。`roundtrip` は 8 バイトで元の値に戻ることを示します。
 
 このモデルの幅、終点、読書きのシフト量を変えると証明が失敗します。[実行試験](../../tests/dynamic_arrays.rs)は [Cerune の実装](../../src/standard/bytes.ceru)に 100 組の位置と幅を渡し、Rust の結果と照合します。
+
+### 相対分岐の飛び先を求める
+
+位置 100 から始まる 2 バイトのジャンプ命令を考えます。位置 101 に書くのは、次の命令が始まる位置 102 から飛び先までの差です。位置 90 に戻るなら、`90 − 102 = −12` を `0xf4` と書きます。これを符号付きで読み戻すと、飛び先は `102 − 12 = 90` になります。
+
+`relative_target` は、差が符号付き 1 バイトまたは 4 バイトに収まるとき、書いて読み戻すと指定した位置に着くことを示します。証明の対象は [Sashimi](https://github.com/Cerune-Lang/Sashimi/blob/6dfe177c6374b3011549725d7341f332566ead16/cerune/x64.ceru) の分岐命令と [Symnexa](https://github.com/Cerune-Lang/Symnexa/blob/8815585fb10ef1ca5f86157c80e7dbe21a3ba0ec/examples/pc32/lib/pc32.ceru) の 4 バイトの相対参照（加数 −4）で使う計算とバイトの並びです。基準位置をずらす、上限より 1 大きい値を許す、負数の変換を 1 ずらす、という変更を一つずつ加えると、いずれも証明が失敗します。実際の命令列は [Ribuné](https://github.com/Cerune-Lang/Ribune/pull/19) で Clang の出力と照合します。
 
 ## 証明で `u8` の値を書く
 
