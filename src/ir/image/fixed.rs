@@ -145,6 +145,14 @@ impl Decoder<'_> {
         if !mutable {
             return Err("assignment to immutable array");
         }
+        // A generated loop replaces borrowed rows of a fixed temporary
+        // one at a time. Its partially copied state needs a dedicated check.
+        if matches!(target.ty, ValueType::Array(_))
+            && target.ty.contains_dynamic(self.layouts)
+            && records::temporary(&target.name)
+        {
+            return Err("copying fixed arrays with dynamic elements is unsupported");
+        }
         let statement = SourceRange::encode(statement)?;
         let mut ty = target.ty;
         let mut projections = Vec::new();

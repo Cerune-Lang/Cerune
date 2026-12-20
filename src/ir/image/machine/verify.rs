@@ -69,7 +69,9 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
             return Err("invalid main entry");
         }
     }
-    let owned = image.vm_format_version == 8 || required >= 8;
+    let owned = image.vm_format_version == 8
+        || image.vm_format_version == super::super::VM_ARRAY_FIELDS
+        || required >= 8;
     if owned {
         records::check_ownership(&image.records, &sizes)?;
     }
@@ -492,6 +494,7 @@ fn body(
                 | Op::Reserve(_)
                 | Op::OpenSlot
                 | Op::Initialize
+                | Op::RetainArray
                 | Op::FreeArray
                 | Op::CheckElement(_)
                 | Op::Jump(_)
@@ -548,7 +551,7 @@ fn body(
                 }
                 state.push_fact(
                     ValueType::Record { record },
-                    def.check_fields(has_base, &inputs)?,
+                    def.check_fields(has_base, &inputs, layouts[record].contains_dynamic)?,
                 );
                 if let Some(owners) = &mut state.strings
                     && !layouts[record].managed_fields.is_empty()
@@ -620,9 +623,9 @@ fn body(
                 state.pop(ValueType::Dynamic { dynamic })?;
                 state.push(dynamic);
             }
-            Op::LastOwner | Op::FreeArray => {
+            Op::RetainArray | Op::LastOwner | Op::FreeArray => {
                 if !matches!(state.stack.as_slice(), [(ValueType::Dynamic { .. }, _)]) {
-                    return Err("expected array to release");
+                    return Err("expected a single dynamic array");
                 }
                 state.stack.clear();
                 if matches!(op, Op::LastOwner) {

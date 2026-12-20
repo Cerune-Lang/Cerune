@@ -95,6 +95,7 @@ enum Op {
     DynamicIndex(Element),
     DynamicLength(Element),
     LastOwner,
+    RetainArray,
     FreeArray,
     Array(Fixed),
     Length(Fixed),
@@ -513,6 +514,7 @@ impl Step {
             I::DynamicArrayLength { element } => Op::DynamicLength(Element::from_machine(element)?),
             I::ArrayReleaseOwner => Op::LastOwner,
             I::ArrayFree => Op::FreeArray,
+            I::ArrayRetain => Op::RetainArray,
             I::ConstructArray { element, length } => {
                 Op::Array(Fixed::from_machine(element, *length)?)
             }
@@ -679,6 +681,7 @@ impl Step {
             },
             Op::LastOwner => I::ArrayReleaseOwner,
             Op::FreeArray => I::ArrayFree,
+            Op::RetainArray => I::ArrayRetain,
             Op::Array(a) => I::ConstructArray {
                 element: a.element.machine(),
                 length: a.length,
@@ -787,6 +790,7 @@ impl Body {
     fn required_version(&self) -> u16 {
         let slots = self.slots.iter().map(|s| s.ty.vm_version());
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::RetainArray => super::VM_ARRAY_FIELDS,
             Op::Reserve(_) | Op::Capacity(_) | Op::OpenSlot => 13,
             Op::RangeCheck
             | Op::Allocate(_)

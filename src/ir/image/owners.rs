@@ -288,7 +288,12 @@ impl Owners {
         Ok(())
     }
 
-    pub fn bind(&mut self, slot: usize, borrowed: bool) -> Result<(), &'static str> {
+    pub fn bind(
+        &mut self,
+        slot: usize,
+        borrowed: bool,
+        contains_dynamic: bool,
+    ) -> Result<(), &'static str> {
         let operand = self.pop()?;
         if !self.stack.is_empty() || self.owned.contains(&slot) || self.pending.is_some() {
             return Err("overwrite of live string or array");
@@ -302,6 +307,11 @@ impl Owners {
             }
             Operand::Copy if borrowed => return Err("record copy needs a retain"),
             Operand::Copy | Operand::Literal => None,
+            // A base update retains its rebuilt record. Reading an existing
+            // array or field needs a borrow or a fresh deep copy.
+            Operand::Local(_) | Operand::Element(_) if !borrowed && contains_dynamic => {
+                return Err("shallow copy of dynamic storage");
+            }
             Operand::Local(s) | Operand::Element(s) if self.owned.contains(&s) => Some(s),
             Operand::Local(s) | Operand::Element(s) => *self.loans.get(&s).ok_or("invalid loan")?,
             _ => return Err("unfinished array replacement"),

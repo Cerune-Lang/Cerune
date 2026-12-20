@@ -382,7 +382,11 @@ impl Frame<'_> {
                         // has no consumer. An escaping element needs a retain.
                         let check_only = matches!(value.kind, E::Index { .. })
                             && !self.reads.contains_key(&id.0);
-                        state.bind(id.0, *borrowed || check_only)?;
+                        state.bind(
+                            id.0,
+                            *borrowed || check_only,
+                            ValueType::from_ir(&value.ty)?.contains_dynamic(self.layouts),
+                        )?;
                     }
                 }
                 S::ArrayRangeCheck { length, start, end } => {
@@ -407,7 +411,7 @@ impl Frame<'_> {
                         self.expr(state, array)?;
                         self.expr(state, total)?;
                         state.reserve(target.id.0)?;
-                        state.bind(target.id.0, false)?;
+                        state.bind(target.id.0, false, true)?;
                         continue;
                     }
                     for part in &target.projections {
@@ -420,7 +424,11 @@ impl Frame<'_> {
                     } else {
                         self.expr(state, value)?;
                         if self.managed(&value.ty) {
-                            state.bind(target.id.0, false)?;
+                            state.bind(
+                                target.id.0,
+                                false,
+                                ValueType::from_ir(&value.ty)?.contains_dynamic(self.layouts),
+                            )?;
                         } else if self.managed(&target.root_ty) {
                             state.writable(target.id.0)?;
                         }

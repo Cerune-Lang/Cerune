@@ -513,6 +513,7 @@ fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
             ("last_dynamic", "propext"),
             ("fixed_width", "propext"),
             ("first_dynamic", "propext"),
+            ("descriptor_count", "propext"),
             ("visits_once", axioms),
         ],
         &[
@@ -539,6 +540,12 @@ fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
                 "InlineDynamicRow",
                 "none :: _ => 16",
                 "none :: _ => bytes",
+                "error: unsolved goals",
+            ),
+            (
+                "CountDynamicContents",
+                "none :: _ => outer",
+                "none :: _ => outer * items",
                 "error: unsolved goals",
             ),
             (

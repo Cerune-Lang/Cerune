@@ -24,7 +24,9 @@ pub(super) fn check(b: &Body, functions: &[Procedure]) -> Result<(), &'static st
     let mut ends = vec![None; ops.len()];
     for (pc, op) in ops.iter().enumerate().rev() {
         match op {
-            Op::LastOwner | Op::FreeArray => return Err("array cleanup outside manager"),
+            Op::LastOwner | Op::RetainArray | Op::FreeArray => {
+                return Err("array management outside manager");
+            }
             Op::Initialize => writes += 1,
             Op::OpenSlot => writes -= 1,
             Op::Allocate(_) => {
@@ -278,6 +280,10 @@ fn item(
             | Op::I64(_)
             | Op::Store(_)
             | Op::Borrow(_)
+            | Op::Field { .. }
+            | Op::Construct {
+                has_base: false, ..
+            }
             | Op::Index(_)
             | Op::DynamicIndex(_)
             | Op::DynamicLength(_)

@@ -82,6 +82,7 @@ fn expression_start(
             | Op::SetPath { .. }
             | Op::RangeCheck
             | Op::Initialize
+            | Op::RetainArray
             | Op::FreeArray
             | Op::SetElement(_)
             | Op::Store(_)

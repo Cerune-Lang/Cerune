@@ -210,6 +210,87 @@ fn a_base_copy_keeps_its_inputs_until_the_new_value_is_retained() {
 }
 
 #[test]
+fn a_copied_array_field_needs_its_own_storage_and_a_checked_retain() {
+    let (ir, vm) = images(
+        "type P{values:[i64], n:i64}
+         p:=P{n:0,values:array_copy([1,2])};
+         b:=P{..p, n:2}; print(b.n);",
+    );
+    assert_eq!(ir["format_version"], 30);
+    assert_eq!(vm["vm_format_version"], 25);
+    // Redirect a generated field to the borrowed source of the same type,
+    // mix generated and explicit fields, or free the storage instead of retaining it.
+    let original = ir["functions"][1]["body"][2]["op"]["bind"]["declaration"].clone();
+    let array = ir["functions"][3]["body"][0]["op"]["retain_array"].clone();
+    assert!(array.is_object());
+    reject_edits(
+        &ir,
+        &[
+            ("/format_version", json!(29)),
+            (
+                "/functions/1/body/8/op/bind/value/op/construct/fields/0/value/op/read",
+                original,
+            ),
+            (
+                "/functions/1/body/8/op/bind/value/op/construct/fields/0/generated",
+                json!(false),
+            ),
+            ("/functions/3/body/0/op", json!({"free_array":array})),
+        ],
+    );
+    let code = &vm["functions"][1]["body"]["instructions"];
+    assert_eq!(code[6]["op"], json!({"borrow":3}));
+    assert_eq!(code[54]["op"], json!({"load":5}));
+    reject_edits(
+        &vm,
+        &[
+            ("/vm_format_version", json!(24)),
+            ("/functions/1/body/instructions/54/op/load", json!(3)),
+            (
+                "/functions/1/body/instructions/56/op/construct/fields/0",
+                json!(0),
+            ),
+            ("/functions/3/body/instructions/1/op", json!("free_array")),
+        ],
+    );
+}
+
+#[test]
+fn array_storage_cannot_be_claimed_by_a_shallow_binding() {
+    // Test the common ownership check in isolation. A later exit check
+    // could otherwise mask an invalid transfer by reporting a leaked owner.
+    for field in [false, true] {
+        let mut state = owners::Owners::default();
+        state.parameter(0, false);
+        state.read(0).unwrap();
+        if field {
+            state.project(true).unwrap();
+        }
+        let mut loan = state.clone();
+        loan.bind(1, true, true).unwrap();
+        assert_eq!(
+            state.bind(1, false, true),
+            Err("shallow copy of dynamic storage")
+        );
+    }
+}
+
+#[test]
+fn array_fields_check_types_and_sizes_even_in_unused_records() {
+    let (ir, vm) = images("type P{values:[[Row;2]]} type Row{x:[[i64;32];64]} print(1);");
+    for image in [ir, vm] {
+        reject_edits(
+            &image,
+            &[
+                ("/records/0/fields/0/ty", json!({"dynamic":{"record":0}})),
+                ("/records/0/fields/0/ty", json!({"dynamic":{"record":2}})),
+                ("/records/1/fields/0/ty/element/dimensions/0", json!(33)),
+            ],
+        );
+    }
+}
+
+#[test]
 fn an_older_record_format_cannot_hide_owned_fields() {
     let (ir, vm) = images(r#"type Point { x:i64 } print(concat("a","b"));"#);
     for image in [ir, vm] {
