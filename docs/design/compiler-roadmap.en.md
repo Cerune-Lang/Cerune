@@ -128,6 +128,19 @@ Run from the Ribuné root with `x86_64-pc-windows-msvc` or `x86_64-unknown-linux
 cerune emit-obj src/main.ceru --annotate-origins --target <target> -o <output.o>
 ```
 
+### Keeping more than a million origin symbols
+
+The [Ribuné reproduction](https://github.com/Cerune-Lang/Cerune/issues/610) adds 5,421 statements for Windows or 5,425 for Linux. Each input produces 1,000,001 symbols. The previous encoder stopped at one million. With [Sashimi #20](https://github.com/Cerune-Lang/Sashimi/pull/20), both inputs produced objects.
+
+| Output | Bytes | Startup to exit | Observed peak working set |
+| --- | ---: | ---: | ---: |
+| Windows x64 COFF | 59,126,530 | 4.677 s | 1,302 MiB |
+| Linux x64 ELF | 65,415,024 | 4.629 s | 1,305 MiB |
+
+We ran the command above once per target with a Windows x64 release build, sampling the process peak working set every 30 ms. The ELF count excludes the reserved first row. We linked each object on its target OS and used the resulting Ribuné to compile `examples/harbour.ceru`. Both programs printed `17` followed by `-3`.
+
+The [Lean checks](../../experiments/lean/ObjectTables.lean) cover the space for the first ELF row and the terminator of each long COFF name. Available memory, section sizes and the COFF relocation count also affect how large a program can be.
+
 ### Why an unused addition matters
 
 ```cerune

@@ -63,7 +63,7 @@ Ryzen 9 5950X で両版を交互に実行し、各2回の予熱後に12回ずつ
 
 ## Cerune が Sashimi に渡すもの
 
-Cerune は [Sashimi の Rust ライブラリ](https://github.com/Cerune-Lang/Sashimi/tree/3cf82f19b8a81baa4177f54b92e546303011e640)をコンパイラに組み込みます。Cargo は初回ビルド時に `Cargo.toml` と `Cargo.lock` で指定したコミットを取得します。生成した実行ファイルは Sashimi を単独でインストールせずに使えます。
+Cerune は [Sashimi の Rust ライブラリ](https://github.com/Cerune-Lang/Sashimi/tree/a91e3f73513a4cf335ea7f3ee19f957d0ba4015b)をコンパイラに組み込みます。Cargo は初回ビルド時に `Cargo.toml` と `Cargo.lock` で指定したコミットを取得します。生成した実行ファイルは Sashimi を単独でインストールせずに使えます。
 
 ```text
 Cerune の MIR → LIR → x86-64 命令、データ、ラベル
@@ -84,7 +84,9 @@ Cerune が対象 OS の API と呼出規約を選び、[起動処理、関数、
 | 何バイト目に命令があるか | `assemble()` が返す位置は、Object 内の該当セクションの先頭から数えます。1つの `OriginId` に複数の範囲や長さ0の項目が対応することもあります。 |
 | どの式から生まれたか | `NativeProgram::origins()` で LIR、MIR、`NodeId`、`SourceId`、`Span` をたどります。コンパイラが補った命令も識別できます。 |
 
-[Program API](https://github.com/Cerune-Lang/Sashimi/blob/3cf82f19b8a81baa4177f54b92e546303011e640/docs/design/typed-program.ja.md) は [#5](https://github.com/Cerune-Lang/Sashimi/pull/5) で導入され、[幅を指定したデータ](https://github.com/Cerune-Lang/Sashimi/pull/6)、[終端付き文字列](https://github.com/Cerune-Lang/Sashimi/pull/7)、[Windows のファイル操作で使う間接呼出し](https://github.com/Cerune-Lang/Sashimi/pull/9) が加わりました。[#16](https://github.com/Cerune-Lang/Sashimi/pull/16) からは、再配置に使うシンボル番号を名前順の表から二分探索します。
+[Program API](https://github.com/Cerune-Lang/Sashimi/blob/a91e3f73513a4cf335ea7f3ee19f957d0ba4015b/docs/design/typed-program.ja.md) は [#5](https://github.com/Cerune-Lang/Sashimi/pull/5) で導入され、[幅を指定したデータ](https://github.com/Cerune-Lang/Sashimi/pull/6)、[終端付き文字列](https://github.com/Cerune-Lang/Sashimi/pull/7)、[Windows のファイル操作で使う間接呼出し](https://github.com/Cerune-Lang/Sashimi/pull/9) が加わりました。[#16](https://github.com/Cerune-Lang/Sashimi/pull/16) からは、再配置に使うシンボル番号を名前順の表から二分探索します。
+
+[#18](https://github.com/Cerune-Lang/Sashimi/pull/18) でシンボル表を作る際の一時メモリを減らしました。[#20](https://github.com/Cerune-Lang/Sashimi/pull/20) 以降は ELF64 の行番号と COFF の表のサイズを形式ごとに調べます。[Ribuné での計測](compiler-roadmap.ja.md) に、出自の名前をすべて残した場合の例があります。
 
 ELF で外部の関数へ飛ぶ `call`、`jmp`、`jcc` は PLT32 を使い、ASM には `@PLT` を付けます。比較試験用の旧テキスト入力では外部 `jmp` に PC32 を使います。
 
