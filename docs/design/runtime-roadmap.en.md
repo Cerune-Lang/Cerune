@@ -8,6 +8,8 @@
 
 ## Standard modules available in development
 
+In the [project comparison](ecosystem.en.md), Symnexa uses `bytes::encode_u32_le` to write four bytes of a relative address. Sashimi uses `bytes::read_le` to read lengths and positions. Paletta and Luve use [`str::slice`](../../src/standard/string.ceru), which returns `None` when an offset falls inside a UTF-8 scalar.
+
 Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and each operation's design for route coverage.
 
 | Task | Modules | What to check |

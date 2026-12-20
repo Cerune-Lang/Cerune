@@ -2,7 +2,7 @@
 
 [English](ecosystem.en.md) · [本体のロードマップ](language-roadmap.ja.md) · [Issue 整理案](issue-triage.ja.md)
 
-2026-12-15 に [Organization](https://github.com/Cerune-Lang) の公開リポジトリ 19 件を確認しました。表は各プロジェクトの用途と、Cerune を更新したときに試せる例です。
+2026-12-20 に [Organization](https://github.com/Cerune-Lang) の公開リポジトリ20件を確認しました。下表から、Cerune の変更を試すアプリや比較に使うツールを選べます。
 
 | リポジトリ | 用途と確認例 |
 | --- | --- |
@@ -12,7 +12,8 @@
 | [Luve](https://github.com/Cerune-Lang/Luve) | MCP クライアントで手元の仕様書を引き、Paletta の作例を名前で選ぶ。[実行例と制限](dogfooding-inputs.ja.md) |
 | [Repolarium](https://github.com/Cerune-Lang/Repolarium) | 複数リポジトリの Git 状態を読む。Git CLI と libgit2 の結果、失敗、解放を照合する。[起動時の HEAD と CI が確認したコミット](https://github.com/Cerune-Lang/Repolarium/blob/ad7cc4d87604bc5b52e2a267aa4dc48aa1c0878e/docs/ci.md)も比べる。 |
 | [Sashimi](https://github.com/Cerune-Lang/Sashimi) | 型付きの x86-64 命令から ASM・ELF64・COFF を生成。出自ごとに命令とバイト範囲を照合する。 |
-| [Symnexa](https://github.com/Cerune-Lang/Symnexa) | Rust の実験用 ELF64 リンカ。Cerune で再配置を 1 件適用する例を Rust と照合する。 |
+| [Symnexa](https://github.com/Cerune-Lang/Symnexa) | ELF64 リンカ。Cerune で相対アドレスを計算し、リンク後の命令と出自を照合する。 |
+| [Ribuné](https://github.com/Cerune-Lang/Ribune) | Cerune 製の Native コンパイラ。自身の関数を再コンパイルし、命令と元の式、停止理由を比較する。 |
 | [LiseOS](https://github.com/Cerune-Lang/LiseOS) | 通常のリンクは ld.lld。Symnexa の試験で x86-64 カーネルの起動を比較する。 |
 | [Cisa](https://github.com/Cerune-Lang/Cisa) | Cerune 製仮想 CPU。32 ビット固定長命令からメモリ、スタック、I/O の例を得る。 |
 | [Tint-St](https://github.com/Cerune-Lang/Tint-St) | Tint* はデスクトップの CLI とブラウザの Wasm を使う。画面から変換結果と診断をたどる。 |
@@ -26,7 +27,40 @@
 | [website](https://github.com/Cerune-Lang/website) | 利用者向けの解説。例の対象版とコマンドを公開版で照合する。 |
 | [.github](https://github.com/Cerune-Lang/.github) | Organization の案内。各プロジェクトの入口を更新する。 |
 
-## v0.9.1 でアプリを使って確かめること
+## どのプロジェクトが開発版を必要とするか
+
+Windows x64 で [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) と [開発版 `1cf49dad`](https://github.com/Cerune-Lang/Cerune/commit/1cf49dad7ed7fd65decccac6416f10ef6f3fcb0f) を同じ入力で試しました。表の「テスト」は登録した HIR・MIR・SSA・VM の実行、「検査」は `project check` によるソースと依存の確認です。
+
+| プロジェクトと版 | 操作 | v0.11.0 での結果または最初に止まる箇所 | 開発版 |
+| --- | --- | --- | --- |
+| [Sashimi `0f2a7a30`](https://github.com/Cerune-Lang/Sashimi/tree/0f2a7a300064c806c3586d908e3c3c76dd23c541) | テスト | 合格 | 合格 |
+| [Sashimi `0f2a7a30`](https://github.com/Cerune-Lang/Sashimi/tree/0f2a7a300064c806c3586d908e3c3c76dd23c541) | テスト `Cerune.object.test.toml` | binding-else | 合格 |
+| [Symnexa `671a23c7`](https://github.com/Cerune-Lang/Symnexa/tree/671a23c7cce8fbde841a1343f18150cc5bb68fa4) | テスト | `array_heap_limit` | 合格 |
+| [Ribuné `24cebf23`](https://github.com/Cerune-Lang/Ribune/tree/24cebf23519e6997a0996f670bde360e1e439454) | テスト | 合格 | 合格 |
+| [Ribuné `24cebf23`](https://github.com/Cerune-Lang/Ribune/tree/24cebf23519e6997a0996f670bde360e1e439454) | 検査 `Cerune.bytes.toml` | `bytes::encode_u32_le` | 合格 |
+| [Paletta `6f74ba2c`](https://github.com/Cerune-Lang/Paletta/tree/6f74ba2caf956fc060acca9f0d680ab7381b27cf) | テスト | `str::slice` | 合格 |
+| [Luve `c9a09564`](https://github.com/Cerune-Lang/Luve/tree/c9a0956491688d4a6b7669f66c881442ecf35121) | テスト | 同梱の Paletta が使う `str::slice` | 合格 |
+| [Cisa `b624f002`](https://github.com/Cerune-Lang/Cisa/tree/b624f002a3229208f3ebb070af30500493f828ec) | テスト | 合格 | 合格 |
+| [LiseOS `63922ec2`](https://github.com/Cerune-Lang/LiseOS/tree/63922ec2eedc7366c790da0e1c22a2eecc9a049e) | 検査 | 合格 | 合格 |
+
+各行のコミットを開き、プロジェクトのルートで該当するコマンドを実行します。表にファイル名がある行は該当する引数を置き換えます。Luve は Git のサブモジュール、Ribuné の機械語検査は [CI 手順](https://github.com/Cerune-Lang/Ribune/blob/24cebf23519e6997a0996f670bde360e1e439454/.github/workflows/native.yml)で指定する Sashimi と Symnexa のソースが必要です。
+
+```text
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+cerune project check --manifest Cerune.toml --allow-read .
+```
+
+9項目のうち、配布版では4項目、開発版では9項目が通りました。次の候補では配布キットを展開して同じ行を試し、[旧版のプロジェクト](v1-readiness.ja.md)も再実行します。OS 固有の入出力、実行ファイルのリンク、対話操作には各リポジトリの試験も使います。
+
+[PR #614 の Windows キット](https://github.com/Cerune-Lang/Cerune/actions/runs/50612600365) を展開しても9項目が通りました。この試験用キットと公開版の `--version` はどちらも `0.11.0` です。試験用アーカイブ（`.tar.gz`）は SHA-256 `29e0b70e5cea15ea17444b02d4ae2ae589c998d7239f2ff494f10c90c78bb2ae` で特定できます。
+
+### 同じコンパイラで生成からリンクまで試す
+
+1. 経路ごとに空のフォルダを作り、Sashimi の [`object-pair`](https://github.com/Cerune-Lang/Sashimi/blob/0f2a7a300064c806c3586d908e3c3c76dd23c541/cerune/object_pair.ceru) で呼出し元と呼出し先を ELF と COFF に書き出します。
+2. 同じフォルダで Symnexa の [`pair-exec`](https://github.com/Cerune-Lang/Symnexa/blob/671a23c7cce8fbde841a1343f18150cc5bb68fa4/examples/pc32/README.md) に ELF 2個を渡します。4経路で、計4個の Object と `pair.elf` の内容がそれぞれ一致しました。
+3. LiseOS 向けの `pair.elf` は、Rust 版 Symnexa が出力した入口とロード先 `0xffffffff80001000`、整列、再配置後の42バイトと一致しました。Linux では同じ `first.o` と `second.o` を Clang でリンクして起動し、4経路で終了値 37 を確認しました。LiseOS での起動確認には、ブートローダーが読むデータも必要です。
+
+## GUI をアプリで試す
 
 [Repolarium の画面](https://github.com/Cerune-Lang/Repolarium/blob/main/docs/board.md)では実際の Git 操作をテスト用の作業ツリーで試します。[6つの描画実験](../../experiments/gui/README.md)は、各プロジェクトのコードやデータを小さな画面で試すところまで進んでいます。
 

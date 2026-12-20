@@ -2,7 +2,7 @@
 
 [English](v1-readiness.en.md) · [親 Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) · [作業一覧](issue-triage.ja.md) · [ロードマップ](language-roadmap.ja.md)
 
-公開版 [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) の基準は [c990908c](https://github.com/Cerune-Lang/Cerune/commit/c990908ca41e5ac36dc3c7b22b0d602f7f4548e0) です。[前の版からの変更](https://github.com/Cerune-Lang/Cerune/compare/v0.10.0...v0.11.0)には SSA の定数畳み込みと並列計算が含まれます。下表は [公開後の開発版](https://github.com/Cerune-Lang/Cerune/compare/v0.11.0...master) も含みます。配布版は `cerune --version`、ソースからビルドした場合はビルド時の `git rev-parse HEAD` で照合します。
+公開版 [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) の基準は [c990908c](https://github.com/Cerune-Lang/Cerune/commit/c990908ca41e5ac36dc3c7b22b0d602f7f4548e0) です。[前の版からの変更](https://github.com/Cerune-Lang/Cerune/compare/v0.10.0...v0.11.0)には SSA の定数畳み込みと並列計算が含まれます。下表は [公開後の開発版](https://github.com/Cerune-Lang/Cerune/compare/v0.11.0...master) も含みます。公開版は `cerune --version` と配布ファイルの SHA-256、開発版はビルドに使ったコミットで照合します。
 
 **v1.0.0 の判断は保留です。** 例えば、非同期で Git を照会するアプリは `run` で動きますが、現在の `build native` は非同期操作を検出すると生成を止めます。利用者が選べる配布方法、対応する API、更新後も動く例をそろえてから、どこまで互換性を約束するか決めます。
 
@@ -22,6 +22,18 @@
 | 4. 安定化 | 旧版のソース、設定、観測記録、配布物を使う試験を継続する。 | 下の判定表に対象版と結果を記入し、未解決の必須項目を 0 件にする。 |
 
 段階ごとに必要な版数を見直します。型を省いた呼出しは明示指定した関数と同じ実装を使うことを確かめます。既存のアプリでの計測と回帰試験は最初から続けます。
+
+## 一つの候補で周辺プロジェクトを試す
+
+同じテストが昨日と違う理由をたどれるよう、[試験したアプリと版](ecosystem.ja.md)、コンパイラのコミット、対象 OS を一緒に記録します。v0.11.0 でも、Ribuné のパーサーの試験は通ります。一方、生成した命令を検査するプログラムは、Symnexa が呼び出す `bytes::encode_u32_le` を必要とします。この操作が使える候補で次の順に試します。
+
+| いつ | 確認すること |
+| --- | --- |
+| 開発中 | 例を固定して [9項目](ecosystem.ja.md)を同じ開発コミットで再実行する。原因を調べるときはコンパイラか依存ライブラリのどちらか一方だけを更新する。 |
+| 0.x の候補を作ったとき | [配布キット](../distribution/compiler/README.md)と従来のコンパイラで同じプロジェクトを試す。新機能が必要な例には、使い始められる版と診断を添える。以前から動く例は出力、停止位置、出自を比べる。 |
+| 公開後 | 通常の CI を検証済みのキットに切り替え、コンパイラをビルドしていた回数と所要時間を前後で比べる。経路の差分検証には、比較する版を明記して両方を使う。 |
+
+[Issue 一覧](issue-triage.ja.md)の各項目について、安定版に必要な修正は実装と回帰試験まで、提案は採否と理由まで、研究は対象となる実験と互換性への影響まで確認します。次の候補を試すときは新たに報告された問題も加えます。
 
 ## 実装状況と優先度の案
 
@@ -108,8 +120,10 @@ v0.11.0 では TCP の診断位置が `std:net::tcp::task:5:12` でした。開�
 
 1. **仕様と互換性**　安定対象の言語機能・標準 API・CLI・成果物形式ごとに、契約版、対象 OS、廃止の予告方法、旧版からの移行例を日英で公開する。
 2. **実装と試験**　操作ごとにコミット、実行例、独立に求めた期待値、試験結果を対応表からたどれるようにする。正常時、上限の前後、異常時の停止理由・位置・先行出力、観測の有無を照合する。
+   [Parallax](https://github.com/Cerune-Lang/Parallax/tree/c33e43501f94774395a1e2cccbf8dee0319eb32f) で通常の実行・SSA 変換・保存後の結果を照合し、[Fracta](https://github.com/Cerune-Lang/Fracta/tree/284b03da80232c0d242d2bc4a7bd290c1a4af062) で異常停止を試す。意図的な命令や条件の変更を検出できるか、[Lean と K](lean-k-verification.ja.md) でどの規則を確かめたかも添える。
 3. **権限と安全性**　比較には経路ごとに隔離したデータか記録の再生を使う。実サービスへの書込みは 1 回に限る。取消後の回収、秘密値を含む記録の扱い、入力上限を検査する。
 4. **実用例**　複数のアプリで編集から展開後の実行まで確認する。例えば stelle の操作順、Repolarium の照会取消、Symnexa の不正な入力を再現し、不一致の最小例を本体に残す。
-5. **候補と配布物**　対象コミットごとに [CI](https://github.com/Cerune-Lang/Cerune/actions/runs/49166522372)・[CodeQL](https://github.com/Cerune-Lang/Cerune/actions/runs/49166522068)・配布試験を確認する。検証した候補と公開物の一覧・SHA-256 を照合し、残件と担当 Issue を公開判断に添える。
+5. **候補と配布物**　対象コミットごとに [CI](https://github.com/Cerune-Lang/Cerune/actions/workflows/ci.yml)・CodeQL・配布試験を確認する。検証した候補と公開物の一覧・SHA-256 を照合し、残件と担当 Issue を公開判断に添える。
+6. **全件の確認と公開判断**　[#498](https://github.com/Cerune-Lang/Cerune/issues/498) に候補のコミット、対応表の変更、未確認項目、各 Issue の判断を記録する。必須項目の未解決件数と判断待ちの件数がともに 0 になったら、対象コミットの承認を求める。
 
-この表は初回の調査です。各リリース候補で [#498](https://github.com/Cerune-Lang/Cerune/issues/498) から対象コミットと表の差分をたどれるようにし、未確認の操作と必須項目を見直します。
+v1.0.0 の正式タグ作成と公開には、対象コミットと配布試験の結果を提示し、プロジェクト責任者から明示的な承認を得ます。それまでは、検証を終えた機能を 0.x で順次届けます。

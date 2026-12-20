@@ -8,6 +8,8 @@
 
 ## 開発版で使える標準モジュール
 
+[周辺プロジェクトでの比較](ecosystem.ja.md)では、Symnexa が `bytes::encode_u32_le` で相対アドレスの下位4バイトを書き、Sashimi が `bytes::read_le` で長さや位置を読みます。Paletta と Luve が使う [`str::slice`](../../src/standard/string.ceru) は、UTF-8 の1文字を途中で切る指定に `None` を返します。
+
 表では `std:` を省略しています。[仮想ソースの解決規則](standard-modules.ja.md)と各操作の設計書で、利用できる実行経路を確認できます。
 
 | 使い方 | モジュール | 確認できること |

@@ -181,13 +181,16 @@ v0.11.0  Cerune の数値計算 → GPU 向け命令を生成して並列実行 
 
 ### [Ouroboros #249](https://github.com/Cerune-Lang/Cerune/issues/249) と Ribuné
 
-配布版と開発版の [Cerune で Ribuné の第1世代を作り](https://github.com/Cerune-Lang/Ribune/pull/9)、[梱包と展開を経た実行ファイル](https://github.com/Cerune-Lang/Ribune/pull/13)でも動作を確かめています。第1世代は、自分の6モジュールにある12関数をコンパイルできます。
+配布版と開発版の [Cerune で Ribuné の第1世代を作り](https://github.com/Cerune-Lang/Ribune/pull/9)、[梱包と展開を経た実行ファイル](https://github.com/Cerune-Lang/Ribune/pull/13)でも動作を確かめています。[今回試した第1世代](https://github.com/Cerune-Lang/Ribune/tree/24cebf23519e6997a0996f670bde360e1e439454)は、自身の7モジュールにある17関数をコンパイルできます。
 
 | 再コンパイルに使う機能 | 確認できる動作 |
 | --- | --- |
 | [関数](https://github.com/Cerune-Lang/Ribune/pull/10)、[型とフィールド](https://github.com/Cerune-Lang/Ribune/pull/11)、[列挙型と `match`](https://github.com/Cerune-Lang/Ribune/pull/12) | 命令を調べ、関数呼出しなら呼出し先の番号を返す。 |
 | [文字列](https://github.com/Cerune-Lang/Ribune/pull/14)、[添字と `u8` 演算](https://github.com/Cerune-Lang/Ribune/pull/15) | 演算子の優先順位を求め、ソースをバイト単位で読み、空白や入れ子のコメントを飛ばす。 |
+| [文字列の連結](https://github.com/Cerune-Lang/Ribune/pull/17)、[バイト配列](https://github.com/Cerune-Lang/Ribune/pull/18)、[剰余と範囲コピー](https://github.com/Cerune-Lang/Ribune/pull/20) | `directive_bytes` が `"港\0A"` をアセンブリ用の `230,184,175,0,65,10` に変換する。最後の 10 は表示用の改行。 |
 
-[Windows と Linux の試験](https://github.com/Cerune-Lang/Ribune/actions/runs/50566209669)では55本の出力・終了状態と146件の拒否理由・位置を照合しました。55本のうち23本は、想定した位置と理由で止まり、直前までの出力が一致すると合格です。Sashimi と Symnexa の Cerune 版を使う試験では、266命令の各1バイト、文字列データ92バイト、添字の処理41バイトを個別に変え、すべての変更を検出しました。
+Windows x64 で配布版・開発版から作った Native 版2本と、配布版の HIR・MIR・SSA・VM に同じソースを渡しました。生成した81本のアセンブリと178件の拒否理由・位置が一致しました。[実行試験](https://github.com/Cerune-Lang/Ribune/actions/runs/50612832824)では正常終了する44本と、指定した理由・式の位置で停止する37本の出力を照合します。異常時には停止直前までの出力も必要です。
 
-Ribuné が自身の全ソースを読み、次の世代を作るには、配列、ファイル入出力、[大きなプログラムの出自記録](https://github.com/Cerune-Lang/Cerune/issues/610)などの作業が残っています。
+Sashimi と Symnexa の Cerune 実装を使い、算術7か所の機械語を1バイトずつ変えると、161件すべてを検出できました。[周辺プロジェクトの検証例](ecosystem.ja.md)では、同じ開発版で Object の生成からリンクまでを試しています。
+
+次の世代を作るには、Ribuné 自身が使う配列操作の残りとファイル入出力を順に扱い、コンパイラ全体を再コンパイルする必要があります。Ouroboros では、各世代の入力と生成物、比較した実行経路、起動回数を記録します。

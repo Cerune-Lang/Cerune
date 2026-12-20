@@ -2,7 +2,7 @@
 
 [日本語](v1-readiness.ja.md) · [Tracking issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) · [Work list](issue-triage.en.md) · [Roadmap](language-roadmap.en.md)
 
-The reference for [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) is [c990908c](https://github.com/Cerune-Lang/Cerune/commit/c990908ca41e5ac36dc3c7b22b0d602f7f4548e0). [Changes since v0.10.0](https://github.com/Cerune-Lang/Cerune/compare/v0.10.0...v0.11.0) include SSA constant folding and parallel computation. The tables also cover [development since v0.11.0](https://github.com/Cerune-Lang/Cerune/compare/v0.11.0...master). Use `cerune --version` for a release and record `git rev-parse HEAD` when building from source.
+The reference for [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) is [c990908c](https://github.com/Cerune-Lang/Cerune/commit/c990908ca41e5ac36dc3c7b22b0d602f7f4548e0). [Changes since v0.10.0](https://github.com/Cerune-Lang/Cerune/compare/v0.10.0...v0.11.0) include SSA constant folding and parallel computation. The tables also cover [development since v0.11.0](https://github.com/Cerune-Lang/Cerune/compare/v0.11.0...master). Identify a published release by `cerune --version` and its archive SHA-256. Record the commit used for a development build.
 
 **The v1.0.0 decision is pending.** An app that queries Git asynchronously can run with `run`, but `build native` currently stops at an asynchronous operation. Identify working distribution options, the APIs they support and projects that survive upgrades before committing to compatibility.
 
@@ -22,6 +22,18 @@ Measure a baseline → Improve compilation and execution → Recheck outputs, st
 | 4. Stabilization | Keep testing older sources, settings, observation records and packages. | Record versions and results against the criteria below. Resolve every confirmed requirement. |
 
 Reconsider the number of releases at each stage. Check that inferred types and lengths reuse the same instance as explicit arguments. Keep measuring and testing existing applications throughout.
+
+## Try one candidate across projects
+
+Record the [application revisions](ecosystem.en.md), compiler commit and OS so that a change in results is traceable. Ribuné’s parser tests pass with v0.11.0. Checking the instructions it generates also needs Symnexa’s call to `bytes::encode_u32_le`. Use a candidate with that operation to run the following checks.
+
+| When | What to check |
+| --- | --- |
+| During development | Repeat the [nine checks](ecosystem.en.md) with the same compiler commit and fixed examples. When investigating a change, update only the compiler or only a library. |
+| For a 0.x candidate | Try the same projects with the [unpacked kit](../distribution/compiler/README.en.md) and the previous compiler. For examples using new features, record the first supported version and the earlier diagnostic. For existing examples, compare output, stop sites and origins. |
+| After publication | Switch routine CI to the verified kit. Compare compiler build counts and elapsed time before and after. Keep both versions identified in differential tests. |
+
+Review every entry in the [issue inventory](issue-triage.en.md). Required fixes need an implementation and regression tests. Proposals need a decision and rationale. Research needs an experiment and an assessment of compatibility impact. Include new reports at the next review.
 
 ## Implementation and proposed priority
 
@@ -108,8 +120,10 @@ Keep the old input and expected result so others can repeat the comparison. For 
 
 1. **Specification and compatibility**. Publish contract versions, supported systems, deprecation notices and migration examples in both languages for stable language features, standard APIs, CLI and artifact formats.
 2. **Implementation and tests**. Link each operation to commits, examples, independent expected values and results. Compare success, inputs around limits, failure reasons, locations and prior output with observation on and off.
+   Compare execution, SSA passes and saved programs with [Parallax](https://github.com/Cerune-Lang/Parallax/tree/c33e43501f94774395a1e2cccbf8dee0319eb32f) and check failures with [Fracta](https://github.com/Cerune-Lang/Fracta/tree/284b03da80232c0d242d2bc4a7bd290c1a4af062). Report which deliberate instruction or condition changes the tests detect and which rules [Lean and K](lean-k-verification.en.md) cover.
 3. **Permissions and safety**. Isolate data per route or replay recorded events. Perform each live write once. Verify cleanup, handling of secrets in records and input limits.
 4. **Applications**. Test multiple apps from editing to running an unpacked build. Reproduce stelle event order, Repolarium cancellation and malformed Symnexa inputs. Save small regressions in Cerune.
-5. **Candidate and packages**. Check [CI](https://github.com/Cerune-Lang/Cerune/actions/runs/49166522372), [CodeQL](https://github.com/Cerune-Lang/Cerune/actions/runs/49166522068) and package tests for each commit under consideration. Compare the published inventory and SHA-256 values with the tested candidate. Include remaining issues in the decision.
+5. **Candidate and packages**. Check [CI](https://github.com/Cerune-Lang/Cerune/actions/workflows/ci.yml), CodeQL and package tests for each commit under consideration. Compare the published inventory and SHA-256 values with the tested candidate. Include remaining issues in the decision.
+6. **Review and approval**. Record the candidate commit, changes to coverage, outstanding checks and the decision for each issue in [#498](https://github.com/Cerune-Lang/Cerune/issues/498). When both unresolved requirements and pending decisions reach zero, request approval.
 
-This is the initial inventory. For each candidate, link the commit and changes to the tables from [#498](https://github.com/Cerune-Lang/Cerune/issues/498) and review unverified operations and requirements.
+Creating the official v1.0.0 tag and publishing the release require the project owner’s explicit approval of the commit and package test results. In the meantime, ship verified improvements in 0.x releases.
