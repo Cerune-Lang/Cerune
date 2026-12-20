@@ -249,6 +249,13 @@ impl Owners {
         }
     }
 
+    // Only the byte array is managed. Decode borrows it and returns a new string.
+    pub fn decode_utf8(&mut self) -> Result<(), &'static str> {
+        self.inspect()?;
+        self.stack.push(Operand::Fresh);
+        Ok(())
+    }
+
     pub fn record(&mut self, base: bool, fields: usize) -> Result<(), &'static str> {
         if !base {
             return self.construct(fields);

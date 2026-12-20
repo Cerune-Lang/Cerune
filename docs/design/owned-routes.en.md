@@ -128,7 +128,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Integer conversions | `u32(x)` and `convert<u32>(x)` stop at the conversion with `integer-conversion-out-of-range` if the value exceeds the target range. |
 | Booleans | `bool` supports negation `!` and comparisons `==` and `!=`. |
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
-| Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len` and byte indexing. |
+| Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len`, byte indexing and UTF-8 decoding through `std:string`. |
 | Fixed arrays | Each fixed dimension has 1 to 64 entries. Elements can be numbers, booleans, strings including concatenation results, or records. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
 | Dynamic arrays | Arrays of numbers, booleans, strings or records. A record can itself contain dynamic arrays. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Read-only slices | Pass all or part of an array with `borrow`. Keep selected elements with `array_copy`. |
@@ -136,10 +136,10 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. IR 34 and VM 29 allow 512 KiB of JSON, earlier formats up to 128 KiB. IR 31 and VM 26 onward allow 32 KiB of UTF-8 source in total. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
+| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. IR 35 and VM 30 allow 1 MiB of JSON. IR 34 and VM 29 allow 512 KiB and earlier formats allow up to 128 KiB. IR 31 and VM 26 onward allow 32 KiB of UTF-8 source in total. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
-| Current limits | Conversions involving floats, constant initializers that compute string or array lengths, whole copies of fixed arrays containing dynamic rows, enum payloads requiring ownership checks and whole-record equality need further support. |
+| Current limits | Conversions involving floats, constant initializers that compute string or array lengths, whole copies of fixed arrays containing dynamic rows, enum payloads that own arrays or records containing strings and whole-record equality need further support. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Where did the type and length come from?
@@ -554,6 +554,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | An import from the compiler's bundled modules | 32 | 27 |
 | Read-only slice parameters and their range checks | 33 | 28 |
 | At least 65 functions, a NodeId of 1,024 or higher, a binding ID of 256 or higher in IR, or JSON over 128 KiB | 34 | 29 |
+| UTF-8 decoding in `std:string` or retaining and releasing strings by enum tag | 35 | 30 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -572,6 +573,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 17–19 | 12–14 | 0–511 | 0–127 |
 | 20–33 | 15–28 | 0–1,023 | 0–255 |
 | 34 | 29 | 0–4,095 | 0–1,023 |
+| 35 | 30 | 0–16,383 | 0–4,095 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
@@ -580,6 +582,18 @@ The [binding tests](../../src/ir/image/tests/origins.rs) spread 65 parameters ac
 Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
 
 The [sample window](../../examples/sample_window.ceru) has 57 functions including bundled modules and generated helpers. Its node IDs exceed 1,023, so it uses IR 34 and VM 29. The [capacity tests](../../src/ir/image/tests/large.rs) cover the increase from 64 to 128 functions and up to 512 KiB of JSON. Each VM body, including the entry, still fits within 2,050 instructions and 256 slots.
+
+### Decode a selected range of bytes
+
+The [UTF-8 example](../../experiments/images/utf8_slice.ceru) puts `255` at both ends of an array and reads the bytes for 海 and NUL between them. IR 35 and VM 30 allow up to 512 functions including standard modules and generated helpers, and up to 1 MiB of JSON.
+
+| Argument | Result of `try_from_utf8_slice` | Meaning |
+| --- | --- | --- |
+| `field[1..5]` | `Ok{text: "海\0"}` | The three bytes of 海 and one NUL byte |
+| `field[1..3]` | `Invalid{offset: 0}` | The truncated character starts at byte zero of the selected range |
+| `field[5..5]` | `Ok{text: ""}` | Equal endpoints give an empty string |
+
+The reader checks the decoder's location in the bundled `std:string` and verifies that both endpoints describe one array or one borrowed range. `Ok` holds a string to release. `Invalid` holds only an integer. The [loader tests](../../src/ir/image/tests/utf8.rs) check that swapping the endpoints or changing which tag releases a string fails before execution.
 
 The [matrix update](../../examples/runtime_failures/array_update.ceru) prints `4` before reaching `matrix[1][2] = replacement();`.
 
@@ -659,7 +673,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–34 and VM formats 1–29 | Check cleanup of the active enum variant and row-by-row copies of fixed arrays containing dynamic rows. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–35 and VM formats 1–30 | Check cleanup of dynamic arrays in enum payloads and row-by-row copies of fixed arrays containing dynamic rows. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

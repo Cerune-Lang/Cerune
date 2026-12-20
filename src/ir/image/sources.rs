@@ -25,7 +25,34 @@ fn read_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D
     u32::deserialize(d).map(Some)
 }
 
+// Only a bundled call site may consume the raw -1 from a byte lookup.
+// The module text and version are checked against the compiler in restore().
+pub(super) fn string_call(text: &str, range: std::ops::Range<usize>) -> Option<&str> {
+    let call = text.get(range)?.strip_suffix(')')?;
+    let (name, args) = call.split_once('(')?;
+    (!args.contains(['(', ')'])).then_some(name)
+}
+
+pub(super) fn string_origin(sources: &SourceMap, span: super::Span) -> Option<&str> {
+    let file = sources.get(span.source_id())?;
+    if matches!(
+        file.kind(),
+        SourceKind::Standard {
+            identifier: "std:string",
+            ..
+        }
+    ) {
+        string_call(file.text(), span.start()..span.end())
+    } else {
+        None
+    }
+}
+
 impl ImportedFile {
+    pub(super) fn string_source(&self, id: usize) -> Option<&str> {
+        (self.id == id && self.is_standard() && self.name == "std:string").then_some(&self.text)
+    }
+
     pub(super) fn is_standard(&self) -> bool {
         self.standard_version.is_some()
     }

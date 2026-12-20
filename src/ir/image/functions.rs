@@ -47,6 +47,13 @@ pub(super) struct SourceRange {
 }
 
 impl SourceRange {
+    pub(super) fn string_call<'a>(&self, imports: &'a [sources::ImportedFile]) -> Option<&'a str> {
+        let text = imports
+            .iter()
+            .find_map(|f| f.string_source(self.file_id()))?;
+        sources::string_call(text, self.start as usize..self.end as usize)
+    }
+
     pub(super) fn precedes(&self, other: &Self) -> bool {
         self.file == other.file && self.end <= other.start
     }
@@ -159,11 +166,11 @@ impl SavedFunction {
     }
 }
 
-pub(super) fn check_signatures(signatures: &[Signature], large: bool) -> Result<(), &'static str> {
+pub(super) fn check_signatures(signatures: &[Signature], version: u16) -> Result<(), &'static str> {
     let mut names = HashSet::new();
     for (index, f) in signatures.iter().enumerate() {
         validate_name(&f.name)?;
-        if index >= function_limit(large) || f.id as usize != index {
+        if index >= function_limit(version) || f.id as usize != index {
             return Err("invalid function id");
         }
         if !names.insert(&f.name) {
@@ -317,10 +324,7 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
                 return Err("match helper requires format 22");
             }
             // A managed expression first binds its result, then returns that slot.
-            let returns_value = |arm: &[Statement]| {
-                let Some((last, prefix)) = arm.split_last() else {
-                    return false;
-                };
+            let returns_value = |prefix: &[Statement], last: &Statement| {
                 let StatementKind::Return { value: Some(value) } = &last.kind else {
                     return false;
                 };
@@ -343,10 +347,48 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
                     _ => false,
                 }
             };
+            let arm_returns = |arm: &[Statement]| {
+                arm.split_last()
+                    .is_some_and(|(last, prefix)| returns_value(prefix, last))
+            };
             let shape = match (f.lowering, f.body.as_slice()) {
                 (Some(MatchBinding), [binding, ret @ ..]) => {
-                    matches!(binding.kind, StatementKind::Binding { mutable: false, .. })
-                        && returns_value(ret)
+                    let StatementKind::Binding {
+                        id, mutable: false, ..
+                    } = binding.kind
+                    else {
+                        return Err("invalid match binding");
+                    };
+                    // The selected string can outlive its match input. The IR
+                    // also keeps the lexical cleanup after the return.
+                    let releases_bound = |s: &Statement| {
+                        let value = match &s.kind {
+                            StatementKind::StringManage {
+                                value,
+                                retain: false,
+                            } => value,
+                            StatementKind::Call {
+                                function_id,
+                                arguments,
+                                ..
+                            } if arguments.len() == 1
+                                && program.function_definitions[function_id.0].lowering
+                                    == Some(crate::ir::LoweringKind::OwnershipRelease) =>
+                            {
+                                &arguments[0]
+                            }
+                            _ => return false,
+                        };
+                        matches!(value.kind, ExprKind::Variable {id: read,..} if read == id)
+                    };
+                    match ret {
+                        [temp, release, last, cleanup] if version >= IR_UTF8 => {
+                            releases_bound(release)
+                                && releases_bound(cleanup)
+                                && returns_value(std::slice::from_ref(temp), last)
+                        }
+                        _ => arm_returns(ret),
+                    }
                 }
                 (Some(MatchSelect), [branch]) => match &branch.kind {
                     StatementKind::If {
@@ -355,7 +397,7 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
                         ..
                     } => [then_body, else_body]
                         .into_iter()
-                        .all(|arm| returns_value(arm)),
+                        .all(|arm| arm_returns(arm)),
                     _ => false,
                 },
                 _ => false,

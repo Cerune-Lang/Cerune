@@ -6,6 +6,7 @@ pub(super) fn check(
     retain: bool,
     functions: &[FunctionDefinition],
     layouts: &[records::Layout],
+    records: &[records::Record],
 ) -> Check {
     let p = &f.parameters[0];
     if let Type::Named(id) = p.ty {
@@ -15,18 +16,45 @@ pub(super) fn check(
         if !matches!(last.kind, S::Return { value: None }) {
             return Err("invalid record manager return");
         }
-        return layouts[id.0].check_visits(
-            retain,
-            actions.iter().map(|s| {
-                let value = visit(s, f, retain, functions).ok()?;
-                match &value.kind {
-                    E::FieldAccess { base, field_id, .. } if variable(base) == Some(p.id.0) => {
-                        Some(field_id.0)
+        let def = &records[id.0];
+        let check = |body: &[Statement], variant| {
+            layouts[id.0].check_visits(
+                retain,
+                variant,
+                body.iter().map(|s| {
+                    let value = visit(s, f, retain, functions).ok()?;
+                    match &value.kind {
+                        E::FieldAccess { base, field_id, .. } if variable(base) == Some(p.id.0) => {
+                            Some(field_id.0)
+                        }
+                        _ => None,
                     }
-                    _ => None,
-                }
-            }),
-        );
+                }),
+            )
+        };
+        let Some(names) = &def.variants else {
+            return check(actions, None);
+        };
+        if actions.len() != names.len() {
+            return Err("expected one manager branch per variant");
+        }
+        for (tag, (s, name)) in actions.iter().zip(names).enumerate() {
+            let S::If {
+                condition,
+                then_body,
+                else_body,
+            } = &s.kind
+            else {
+                return Err("expected a tag test in enum manager");
+            };
+            if !else_body.is_empty()
+                || records::tag_test(condition, records) != Some((p.id, id.0, tag))
+            {
+                return Err("invalid enum manager tag");
+            }
+            check(then_body, Some((def, name)))?;
+        }
+        return Ok(());
     }
     let [action, ret] = f.body.as_slice() else {
         return Err("invalid array manager");

@@ -118,6 +118,7 @@ pub(super) fn step(
                 }
             }
         }
+        Op::DecodeUtf8 => state.decode_utf8()?,
         Op::Concat => state.concat()?,
         Op::Release | Op::Retain => state.manage(matches!(op, Op::Retain))?,
         Op::StringEqual | Op::StringNotEqual => {
@@ -187,16 +188,96 @@ pub(super) fn step(
     Ok(())
 }
 
+// Check the full-array and borrowed-window forms emitted by byte_range.
+// The typed stack checks the element and offset types independently.
+fn decode_range(
+    body: &Body,
+    pc: usize,
+    function: Option<&Procedure>,
+) -> Result<usize, &'static str> {
+    let Some(f) = function.filter(|f| f.helper == Some(Helper::Expression)) else {
+        return Err("expected VM UTF-8 expression helper");
+    };
+    let count = match f.parameter_count {
+        1 => 12,
+        2 => 21,
+        _ => return Err("invalid VM UTF-8 parameters"),
+    };
+    let first = pc.checked_sub(count).ok_or("incomplete VM UTF-8 range")?;
+    let ops = body.instructions[first..pc]
+        .iter()
+        .map(|s| &s.op)
+        .collect::<Vec<_>>();
+    let [
+        Op::Load(0),
+        Op::Borrow(data),
+        range @ ..,
+        Op::Load(input),
+        Op::Load(start),
+        Op::Load(end),
+    ] = ops.as_slice()
+    else {
+        return Err("invalid VM UTF-8 operands");
+    };
+    let valid = match range {
+        [
+            Op::I64(0),
+            Op::Borrow(a),
+            Op::Load(0),
+            Op::Borrow(b),
+            Op::Load(c),
+            Op::DynamicLength(_),
+            Op::Store(d),
+        ] => a == start && b == c && d == end,
+        pair if pair.len() == 16 => {
+            let endpoint = |ops: &[&Op], index, result| {
+                matches!(ops,[Op::Load(1),Op::Borrow(a),Op::I64(n),Op::Store(b),
+                    Op::Load(c),Op::Load(d),Op::Index(array),Op::Borrow(slot)]
+                    if a==c && b==d && *n==index && array.length==2 && *slot==result)
+            };
+            let (lo, hi) = pair.split_at(8);
+            endpoint(lo, 0, *start) && endpoint(hi, 1, *end)
+        }
+        _ => false,
+    };
+    if data != input || !valid {
+        return Err("invalid VM UTF-8 range");
+    }
+    Ok(first)
+}
+
 // Mark the interior of each lookup so a jump cannot bypass its checked
 // conversion. A lowered temporary may survive the release of its input.
-pub(super) fn index_interiors(body: &Body, owned: bool) -> Result<Vec<bool>, &'static str> {
+pub(super) fn index_interiors(
+    body: &Body,
+    owned: bool,
+    image: &super::super::VmImage,
+    function: Option<&Procedure>,
+) -> Result<Vec<bool>, &'static str> {
     let steps = &body.instructions;
     let mut interior = vec![false; steps.len()];
     for (pc, s) in steps.iter().enumerate() {
         if matches!(s.op, Op::StringIndex) && !interior[pc] {
             return Err("missing string lookup");
         }
-        if !matches!(s.op, Op::ByteAt) {
+        if !matches!(s.op, Op::ByteAt | Op::DecodeUtf8) {
+            continue;
+        }
+        let call = s
+            .origin
+            .as_ref()
+            .and_then(|(_, span)| span.string_call(&image.imports));
+        if matches!(s.op, Op::DecodeUtf8) {
+            if call != Some("__cerune_string_from_utf8_bytes") {
+                return Err("invalid VM UTF-8 decoder origin");
+            }
+            let first = decode_range(body, pc, function)?;
+            interior[first + 1..=pc].fill(true);
+            continue;
+        }
+        if image.vm_format_version >= crate::ir::image::VM_UTF8
+            && call == Some("__cerune_string_byte_at")
+        {
             continue;
         }
         let mut end = pc + 1;

@@ -160,9 +160,19 @@ impl Layout {
     pub(super) fn check_visits(
         &self,
         retain: bool,
+        variant: Option<(&Record, &str)>,
         actual: impl Iterator<Item = Option<usize>>,
     ) -> Result<(), &'static str> {
-        let fields = self.managed_fields.iter().copied().map(Some);
+        let fields = self
+            .managed_fields
+            .iter()
+            .copied()
+            .filter(|&id| {
+                variant.is_none_or(|(record, name)| {
+                    record.fields[id].name.split('$').nth(1) == Some(name)
+                })
+            })
+            .map(Some);
         let valid = if retain {
             actual.eq(fields)
         } else {
@@ -269,6 +279,7 @@ pub(super) enum Data {
     Extended,
     StandardSources,
     Slices,
+    Utf8,
 }
 
 impl Data {
@@ -330,20 +341,26 @@ impl Data {
         records: &[Record],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
-        // More recent encodings also carry the fields of older versions.
+        // A string in one variant requires retain/release guarded by its tag.
+        let owned = records
+            .iter()
+            .flat_map(Record::field_types)
+            .any(|ty| ty.managed(&[]))
+            && owned();
+        if records
+            .iter()
+            .any(|r| r.variants.is_some() && r.field_types().any(|t| t == Scalar::String.into()))
+            && owned
+        {
+            return Some((IR_UTF8, VM_UTF8));
+        }
         match self {
             Self::Slices => Some((IR_SLICES, VM_SLICES)),
+            Self::Utf8 => Some((IR_UTF8, VM_UTF8)),
             Self::StandardSources => Some((IR_STANDARD_SOURCES, VM_STANDARD_SOURCES)),
             Self::Extended => Some((IR_CONVERSIONS, VM_CONVERSIONS)),
             _ if has_array_fields(records) => Some((IR_ARRAY_FIELDS, VM_ARRAY_FIELDS)),
-            _ if records
-                .iter()
-                .flat_map(Record::field_types)
-                .any(|ty| ty.managed(&[]))
-                && owned() =>
-            {
-                Some((IR_OWNED_FIELDS, VM_OWNED_FIELDS))
-            }
+            _ if owned => Some((IR_OWNED_FIELDS, VM_OWNED_FIELDS)),
             Self::RecordRows => Some((IR_RECORD_ROWS, VM_RECORD_ROWS)),
             Self::Expressions => Some((IR_CONSTANT_EXPRESSIONS, VM_CONSTANT_EXPRESSIONS)),
             Self::Static => Some((IR_STATIC_DATA, VM_STATIC_DATA)),
@@ -394,10 +411,12 @@ pub(super) fn program_arrays(
             || f.parameters.iter().any(|p| p.borrow.is_some())
     });
     let mut conversion = false;
+    let mut utf8 = false;
     crate::ir::visit_program(
         program,
         &mut |e| {
             slices |= matches!(e.kind, ExprKind::BorrowFixed { .. });
+            utf8 |= matches!(e.kind, ExprKind::StringFromUtf8Bytes { .. });
             conversion |= matches!(
                 e.kind,
                 ExprKind::ConvertInteger {
@@ -412,7 +431,9 @@ pub(super) fn program_arrays(
         &mut |_| {},
     );
     result?;
-    Ok(if slices {
+    Ok(if utf8 {
+        Data::Utf8
+    } else if slices {
         Data::Slices
     } else if conversion {
         data.max(Data::Extended)
@@ -423,8 +444,13 @@ pub(super) fn program_arrays(
 
 pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<(), &'static str> {
     for (def, layout) in records.iter().zip(layouts) {
-        if def.variants.is_some() && !layout.managed_fields.is_empty() {
-            return Err("owned enum payloads require tag-dependent cleanup");
+        if def.variants.is_some()
+            && layout
+                .managed_fields
+                .iter()
+                .any(|&i| def.fields[i].ty != Scalar::String.into())
+        {
+            return Err("only strings are supported as owned enum payloads");
         }
     }
     Ok(())
