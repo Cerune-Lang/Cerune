@@ -34,10 +34,7 @@ pub fn emit(program: &Program) -> String {
         )
         .unwrap();
     }
-    let ownership_lowered = program
-        .function_definitions
-        .iter()
-        .any(|f| matches!(f.lowering, Some(super::LoweringKind::OwnershipExpression)));
+    let ownership_lowered = super::string_usage::string_heap_limit(program).is_some();
     if ownership_lowered {
         writeln!(
             output,

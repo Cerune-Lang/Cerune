@@ -63,6 +63,32 @@ fn failure_preserves_output_original_span_and_skips_right_operand() {
     assert_eq!(&source[span.start()..span.end()], r#"concat("a","b")"#);
 }
 #[test]
+fn heap_limit_tracks_inline_temporaries_and_excludes_folded_constants() {
+    let err = run(cases::INLINE_READS.0, 1).unwrap_err();
+    assert_eq!(err.output(), "before\n");
+    assert_eq!(err.kind(), vm::VmErrorKind::AllocationLimitExceeded);
+    assert_eq!(
+        run(cases::INLINE_READS.0, 2).unwrap(),
+        cases::INLINE_READS.1
+    );
+    for source in [
+        cases::INLINE_READS.0,
+        r#"fn size() -> i64 { return byte_len(concat("x", "y")); } print(size());"#,
+    ] {
+        let text = compile_to_ir_text(source).unwrap();
+        assert!(text.contains("string-heap-limit="), "{text}");
+        assert!(text.contains("string.release"), "{text}");
+    }
+    for source in [
+        r#"print("ab"[0]);"#,
+        r#"const S: string = concat("a", "b"); print(S);"#,
+    ] {
+        let text = compile_to_ir_text(source).unwrap();
+        assert!(!text.contains("string-heap-limit="), "{text}");
+    }
+}
+
+#[test]
 fn constant_result_is_static_and_ir_exposes_ownership() {
     assert_eq!(
         run(r#"const S:string=concat("日","本"); print(S);"#, 0).unwrap(),

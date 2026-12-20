@@ -10,7 +10,15 @@ pub const BORROWED_READS: (&str, &str) = (
 );
 pub const PROJECTED_TEMPORARIES: &str = "type Pair { value: string, other: string }\nfn make() -> Pair { return Pair { value: concat(\"a\", \"b\"), other: concat(\"c\", \"d\") }; }\nprint(make().value == make().value);\n";
 
+pub const INLINE_READS: (&str, &str) = (
+    r#"print("before");
+       print(u32(concat("A", "B")[0]));
+       print(byte_len(concat("C", "D")));"#,
+    "before\n65\n2\n",
+);
+
 pub const CASES: &[(&str, &str)] = &[
+    INLINE_READS,
     (
         include_str!("../../examples/string_concat.ceru"),
         "こんにちは、世界\nこんにちは、世界！\n[\"こんにちは、世界\", \"こんにちは、世界！\"]\n[\"新しい挨拶\", \"こんにちは、世界！\"]\n9\ntrue\ntrue\n反復中\n反復中\n",
