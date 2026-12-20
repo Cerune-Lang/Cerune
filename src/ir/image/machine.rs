@@ -244,6 +244,9 @@ impl VmImage {
     }
 
     fn writer_version(&self) -> u16 {
+        if constants::has_expressions(&self.constants) {
+            return super::VM_CONSTANT_EXPRESSIONS;
+        }
         if !self.constants.is_empty()
             || self
                 .operand_types()
@@ -978,7 +981,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
     let (slots, instructions) = image.entry.decode(&sources)?;
     let definitions = records::restore(&image.records, &sources)?;
     let generic = image.vm_format_version == super::VM_GENERICS
-        || (image.vm_format_version == super::VM_STATIC_DATA && !image.generic_origins.is_empty());
+        || (image.vm_format_version >= super::VM_STATIC_DATA && !image.generic_origins.is_empty());
     let vm_origins = generics::restore(
         image.generic_origins,
         generic,

@@ -89,8 +89,10 @@ const IR_GENERICS: u16 = 25;
 const VM_GENERICS: u16 = 20;
 const IR_STATIC_DATA: u16 = 26;
 const VM_STATIC_DATA: u16 = 21;
-const MAX_IR_FORMAT: u16 = IR_STATIC_DATA;
-const MAX_VM_FORMAT: u16 = VM_STATIC_DATA;
+const IR_CONSTANT_EXPRESSIONS: u16 = 27;
+const VM_CONSTANT_EXPRESSIONS: u16 = 22;
+const MAX_IR_FORMAT: u16 = IR_CONSTANT_EXPRESSIONS;
+const MAX_VM_FORMAT: u16 = VM_CONSTANT_EXPRESSIONS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -885,17 +887,18 @@ fn encode(
     }
     let records = records::encode(program)?;
     let generic_origins = generics::encode(program)?;
+    let constants = constants::encode(program)?;
     Ok(Image {
-        constants: constants::encode(program)?,
-        format_version: if !program.constant_definitions.is_empty()
-            || records::program_arrays(program, None)?
-        {
+        format_version: if constants::has_expressions(&constants) {
+            IR_CONSTANT_EXPRESSIONS
+        } else if !constants.is_empty() || records::program_arrays(program, None)? {
             IR_STATIC_DATA
         } else if generic_origins.is_empty() {
             ir_version(program, &records, !inputs.imports.is_empty())
         } else {
             IR_GENERICS
         },
+        constants,
         generic_origins,
         semantics_version: 1,
         source_id: source.id().index(),
@@ -943,7 +946,34 @@ struct Decoder<'a> {
     bindings: HashMap<BindingId, (Binding, bool)>,
 }
 
-impl Decoder<'_> {
+impl<'a> Decoder<'a> {
+    fn new(
+        format_version: u16,
+        sources: &'a SourceMap,
+        source: &'a SourceFile,
+        constants: &'a [super::ConstantDefinition],
+        ids: HashSet<NodeId>,
+    ) -> Self {
+        Self {
+            records: &[],
+            signatures: &[],
+            constants,
+            format_version,
+            source,
+            sources,
+            ids,
+            in_function: false,
+            temporary_values: HashMap::new(),
+            construct_values: HashMap::new(),
+            in_loop: false,
+            binding_ids: HashSet::new(),
+            default_scope: None,
+            imported_temps: HashMap::new(),
+            split_index: false,
+            bindings: HashMap::new(),
+        }
+    }
+
     fn check<T>(&mut self, node: &Node<T>) -> Result<(NodeId, Span), &'static str> {
         let id = NodeId(node.id as usize);
         if id.0 >= ir_node_limit(self.format_version) {
@@ -1795,26 +1825,22 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || has_records)?;
     let mut ids = HashSet::new();
+    if constants::has_expressions(&image.constants)
+        != (image.format_version == IR_CONSTANT_EXPRESSIONS)
+    {
+        return Err("constant expressions do not match IR format");
+    }
     let constant_definitions = constants::restore(image.constants, &sources, &mut ids)?;
     let mut type_definitions = records::restore(&image.records, &sources)?;
-    let mut decoder = Decoder {
-        records: &image.records,
-        constants: &constant_definitions,
-        signatures: &signatures,
-        in_function: false,
-        temporary_values: HashMap::new(),
-        construct_values: HashMap::new(),
-        in_loop: false,
-        binding_ids: HashSet::new(),
-        format_version: image.format_version,
-        source: entry,
-        sources: &sources,
-        default_scope: None,
-        imported_temps: HashMap::new(),
+    let mut decoder = Decoder::new(
+        image.format_version,
+        &sources,
+        entry,
+        &constant_definitions,
         ids,
-        split_index: false,
-        bindings: HashMap::new(),
-    };
+    );
+    decoder.records = &image.records;
+    decoder.signatures = &signatures;
     decoder.restore_defaults(&mut type_definitions, image.defaults)?;
     let function_definitions = signatures
         .iter()
@@ -1846,13 +1872,13 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         statements,
     };
     let arrays = records::program_arrays(&program, Some(&sizes))?;
-    if (image.format_version == IR_STATIC_DATA)
+    if (image.format_version >= IR_STATIC_DATA)
         != (arrays || !program.constant_definitions.is_empty())
     {
         return Err("constants or record arrays do not match IR format");
     }
     let generic = image.format_version == IR_GENERICS
-        || (image.format_version == IR_STATIC_DATA && !image.generic_origins.is_empty());
+        || (image.format_version >= IR_STATIC_DATA && !image.generic_origins.is_empty());
     let mut origins = generics::restore(
         image.generic_origins,
         generic,

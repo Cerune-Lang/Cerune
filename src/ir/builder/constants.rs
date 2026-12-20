@@ -107,46 +107,7 @@ impl Builder<'_> {
             }
             dependencies.push(references);
         }
-        // ホストの呼出しスタックを使わず、参照順に循環と深さを検査します。
-        let mut states = vec![0; dependencies.len()];
-        let mut order = Vec::new();
-        for root in 0..dependencies.len() {
-            if states[root] != 0 {
-                continue;
-            }
-            states[root] = 1;
-            let mut stack = vec![(root, 0)];
-            while let Some(&(id, next)) = stack.last() {
-                if next == dependencies[id].len() {
-                    stack.pop();
-                    states[id] = 2;
-                    order.push(id);
-                    continue;
-                }
-                stack.last_mut().unwrap().1 += 1;
-                let (dependency, span) = dependencies[id][next];
-                if states[dependency] == 1 {
-                    return Err(Diagnostic::new(
-                        format!(
-                            "cyclic constant reference to {}",
-                            self.constant_sources[dependency].name
-                        ),
-                        span,
-                    ));
-                }
-                if states[dependency] == 2 {
-                    continue;
-                }
-                if stack.len() >= 128 {
-                    return Err(Diagnostic::new(
-                        "constant dependency depth exceeds 128",
-                        span,
-                    ));
-                }
-                states[dependency] = 1;
-                stack.push((dependency, 0));
-            }
-        }
+        let order = constant_order(&dependencies, |id| &self.constant_sources[id].name)?;
         for id in order {
             self.build_constant(id, self.constant_sources[id].name_span)?;
         }
@@ -317,6 +278,52 @@ impl Builder<'_> {
             span,
         }
     }
+}
+
+// The source builder and image loader both resolve forward references.
+// Each caller has already checked the declaration index at every use.
+pub(in crate::ir) fn constant_order<'a>(
+    dependencies: &[Vec<(usize, Span)>],
+    name: impl Fn(usize) -> &'a str,
+) -> Result<Vec<usize>, Diagnostic> {
+    // ホストの呼出しスタックを使わず、参照順に循環と深さを検査します。
+    let mut states = vec![0; dependencies.len()];
+    let mut order = Vec::new();
+    for root in 0..dependencies.len() {
+        if states[root] != 0 {
+            continue;
+        }
+        states[root] = 1;
+        let mut stack = vec![(root, 0)];
+        while let Some(&(id, next)) = stack.last() {
+            if next == dependencies[id].len() {
+                stack.pop();
+                states[id] = 2;
+                order.push(id);
+                continue;
+            }
+            stack.last_mut().unwrap().1 += 1;
+            let (dependency, span) = dependencies[id][next];
+            if states[dependency] == 1 {
+                return Err(Diagnostic::new(
+                    format!("cyclic constant reference to {}", name(dependency)),
+                    span,
+                ));
+            }
+            if states[dependency] == 2 {
+                continue;
+            }
+            if stack.len() >= 128 {
+                return Err(Diagnostic::new(
+                    "constant dependency depth exceeds 128",
+                    span,
+                ));
+            }
+            states[dependency] = 1;
+            stack.push((dependency, 0));
+        }
+    }
+    Ok(order)
 }
 
 fn float_text(value: f64) -> String {

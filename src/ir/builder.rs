@@ -4,6 +4,7 @@ use std::{
 };
 
 mod constants;
+pub(super) use constants::constant_order;
 mod slices;
 
 use crate::{
