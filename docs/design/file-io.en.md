@@ -38,6 +38,27 @@ phase is validate/reserve/open/read/write/close/decode; created is no/yes/unknow
 cargo test --lib runtime::files
 ```
 
+### When a write stops partway through
+
+`fs::write_new("a.txt", "港", 3)` writes the UTF-8 bytes `E6 B8 AF`. The argument `3` is the program's byte limit. Each row starts in an empty directory and changes only the maximum file size allowed by the OS.
+
+| OS limit in bytes | First run | Bytes left on disk (hex) |
+| ---: | --- | --- |
+| 0 | `write-failed`, `transferred=0` | Empty file |
+| 1 | `write-failed`, `transferred=1` | `E6` |
+| 2 | `write-failed`, `transferred=2` | `E6 B8` |
+| 3 | Success | `E6 B8 AF` |
+
+In every row, starting the program again in the same directory stops at `phase=open code=already-exists` and preserves the file. One or two bytes leave the character incomplete. Use `read_bytes` from `std:fs::bytes` to inspect them. Changing the program's argument to `2` causes `limit-exceeded` before file creation.
+
+**Reading `progress=unknown`**  Suppose a host accepts one byte, then reports accepting three of the remaining two. The WAT test returns this response both before and after saving the last two bytes. Both runs stop with `invalid-response` and report `transferred=1`. The actual file contains either one or three bytes. Inspect its contents before choosing a position to resume from.
+
+The [regression test](../../tests/file_io/partial_write.rs) repeats the operation with the binary bytes `00 FF 0A`. It runs the four executors with and without event recording. The [WAT test](../../tests/file_io/wat.rs) passes the bytes left by the first host to a fresh host. On Linux, the [CLI](../../tests/file_io/os.rs) and [generated programs](../../tests/file_io/generated.rs) run as children. GNU coreutils (`timeout` and `env`) and util-linux (`prlimit`) apply the size limit only to the child. Generated routes also need their [toolchains](ci.en.md).
+
+```sh
+cargo test --locked --test standard_input partial_write
+```
+
 ## Reading and creating binary files
 
 Rust callers can copy an ELF object by passing the bytes returned by `Files<B>::read_bytes` directly to `write_bytes_new`. Every byte keeps its original position, including NUL, `FF`, CR and LF.

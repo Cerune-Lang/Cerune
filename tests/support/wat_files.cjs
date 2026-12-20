@@ -77,6 +77,13 @@ function createFiles(config = {}) {
     file_write_v1(id, bits, requested) {
       const bytes = unpack(bits, requested), h = handle(id, 1);
       const response = writes.length ? writes.shift() : null;
+      // A broken host may report an impossible count even after saving the bytes.
+      if (response === 'invalid-after-write') {
+        files.set(h.key, Buffer.concat([files.get(h.key), bytes]));
+        h.offset += requested;
+        record('write', requested, requested + 1);
+        return requested + 1;
+      }
       const answer = response === 'invalid' ? requested + 1 : response === null ? requested : response;
       record('write', requested, answer);
       if (answer > 0 && answer <= requested) {

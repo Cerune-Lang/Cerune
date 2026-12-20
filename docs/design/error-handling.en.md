@@ -79,7 +79,7 @@ Run `cerune run examples/modules/total.ceru --trace total.jsonl`. The total is `
 | Operation | What happens next |
 | --- | --- |
 | Read a line with `std:io` | Match the line or EOF. A read error or exceeded limit stops at the input instruction. |
-| Create a file with `std:fs` | A write failure stops execution. Check the accepted byte count in the [diagnostic](file-io.en.md) and inspect the destination before retrying. |
+| Create a file with `std:fs` or `std:fs::bytes` | Failure stops execution. Check `created` and `transferred` in the [diagnostic](file-io.en.md) for file creation and the accepted byte count. Running again preserves the existing file. |
 | `std:process::run` | Read the exit status, failed phase, captured output and cleanup details from `Outcome`. |
 | Integer division by zero, invalid index or exhausted resources | Execution stops at the operation. Diagnostics identify the source location and earlier output remains visible. |
 | Explicit `attempt` from `std:runtime` | Supported computations can return a value carrying the stop reason and source location. |

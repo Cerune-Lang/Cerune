@@ -38,6 +38,27 @@ phaseはvalidate／reserve／open／read／write／close／decode、createdはno
 cargo test --lib runtime::files
 ```
 
+### 保存が途中で止まったとき
+
+`fs::write_new("a.txt", "港", 3)` は「港」の UTF-8 表現 `E6 B8 AF` を書きます。引数の `3` はプログラムが許すバイト数です。次の例では毎回空のディレクトリから始め、OS がファイルに書き込めるバイト数だけを変えます。
+
+| OS の上限 | 初回の結果 | 残るバイト（16進） |
+| ---: | --- | --- |
+| 0 | `write-failed`、`transferred=0` | 空ファイル |
+| 1 | `write-failed`、`transferred=1` | `E6` |
+| 2 | `write-failed`、`transferred=2` | `E6 B8` |
+| 3 | 成功 | `E6 B8 AF` |
+
+どの行でも、同じ場所でもう一度起動すると `phase=open code=already-exists` で止まり、初回の内容が残ります。1〜2バイトでは文字が途中で切れているため、確認には `std:fs::bytes` の `read_bytes` を使えます。一方、引数を `2` にすると作成前に `limit-exceeded` で止まります。
+
+**`progress=unknown` の読み方**　初めの1バイトを受理した後、残り2バイトに対して接続先が「3バイト受理した」と答えたとします。WAT の試験では、残りを保存するホストと保存しないホストの両方からこの応答を返します。どちらも `invalid-response` で停止し、`transferred=1` を記録します。実際のファイルは1バイトまたは3バイトです。保存を再開する位置は、ファイルの中身を調べて判断します。
+
+[回帰試験](../../tests/file_io/partial_write.rs)では `00 FF 0A` のバイナリでも同じ操作を繰り返します。4実行器では記録の有無を変え、[WAT](../../tests/file_io/wat.rs) では最初のホストに残ったバイトを次のホストに渡します。Linux では [CLI](../../tests/file_io/os.rs) と[生成プログラム](../../tests/file_io/generated.rs)を子プロセスで実行します。GNU coreutils の `timeout` と `env`、util-linux の `prlimit` を使い、子にだけファイルサイズの上限を設定します。生成経路には[各ツール](ci.ja.md)も必要です。
+
+```sh
+cargo test --locked --test standard_input partial_write
+```
+
 ## バイナリファイルの読取りと新規保存
 
 Rust の `Files<B>` で ELF オブジェクトを複製するには、`read_bytes` の戻り値をそのまま `write_bytes_new` に渡します。NUL、`FF`、CR/LF を含む全バイトが元の順序で保存されます。
