@@ -20,7 +20,12 @@ fn check_static_data(image: &VmImage, sizes: &[usize]) -> Result<(), &'static st
     for ty in image.operand_types() {
         found |= records::check_array(ty, sizes)?;
     }
-    if found != (image.vm_format_version == super::super::VM_STATIC_DATA) {
+    if super::constants::has_expressions(&image.constants)
+        != (image.vm_format_version == super::super::VM_CONSTANT_EXPRESSIONS)
+    {
+        return Err("constant expressions do not match VM format");
+    }
+    if found != (image.vm_format_version >= super::super::VM_STATIC_DATA) {
         return Err("constants or record arrays do not match VM format");
     }
     Ok(())

@@ -136,8 +136,8 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
 | Storage and execution limits | Up to 64 files including the entry, 16 KiB of source in total and 128 KiB of JSON. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
-| Constants | A named integer initialized with an integer literal. The image retains the declaration and uses in array types. |
-| Current limits | Constant initializers with operators such as `-1` or `1 + 1`, dynamic arrays of records and whole-record equality need further support. |
+| Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
+| Current limits | Constant initializers that compute string or array lengths, dynamic arrays of records and whole-record equality need further support. |
 | Future work | Standard modules and external operations. Add operations as their retain and release rules become verifiable. |
 
 ### Where did the type and length come from?
@@ -163,7 +163,18 @@ In the [type and length example](../../examples/generic_functions.ceru), `const 
 | Use of `PAIR` in the array type | Pass each span in `array_length_uses` to `sources().slice(span)`. The [project test](../../tests/modules/project_images.rs) follows a length from the application back to an imported file. |
 | Size of an array of records | A point with two numeric fields counts as two items. 32 rows of 64 points use all 4,096 items. The [loader tests](../../src/ir/image/tests/static_data.rs) check the limit even on an unused function parameter. [Lean checks the counting rule](../../experiments/lean/ImageFields.lean). |
 
-The loader checks that the integer literal and the frozen value agree in type, value and source location. Each keeps its own node ID. The VM executes the saved instructions, which already contain the literal at each read.
+Here `COUNT` refers to `BASE` before its declaration.
+
+```cerune
+const COUNT: u64 = BASE + 1u64;
+const BASE: u64 = 1;
+values: [i64; COUNT] = [7, 8];
+print(values[1]);
+```
+
+In the Rust API, inspect the `initializer` of `COUNT` to find the addition and the reference to `BASE`. Its `value` holds the computed integer `2`. The JSON file stores a single literal under `initializer` and an operation or reference under `expression`. Each expression retains its node ID and source location. The VM uses the values embedded in the saved instructions and prints `8`.
+
+The loader recomputes the saved expression using the same integer operations as the executor and checks its type, value and location. It also follows references to [catch cycles before execution](../../src/ir/image/tests/static_data.rs), even when all the constants in a cycle have the same value. The loader uses the saved expression for this check and the source text to look up locations.
 
 ### Copy a packet and update two fields
 
@@ -423,6 +434,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | The IDs, instruction count or JSON size exceed the format selected above, or one VM function needs more than 64 slots | 24 | 19 |
 | Specialized declarations and the sites that supplied their types and lengths | 25 | 20 |
 | Integer literal constants or fixed arrays of records | 26 | 21 |
+| Integer constant initialized with an operation or a reference to another constant | 27 | 22 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -439,7 +451,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 15 | 10 | 0–255 | 0–63 |
 | 16 | 11 | 0–511 | 0–63 |
 | 17–19 | 12–14 | 0–511 | 0–127 |
-| 20–26 | 15–21 | 0–1,023 | 0–255 |
+| 20–27 | 15–22 | 0–1,023 | 0–255 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
@@ -525,7 +537,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–26 and VM formats 1–21 | Check how each field retains and releases heap strings and arrays. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–27 and VM formats 1–22 | Check how each field retains and releases heap strings and arrays. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

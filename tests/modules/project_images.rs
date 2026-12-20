@@ -109,6 +109,12 @@ pub fn divide<T:Integer>(x:T,y:T)->T{return x / y;}"#,
 
 #[test]
 fn imported_lengths_and_labels_survive_removing_the_project() {
+    for initializer in ["2", "1u64 + 1u64"] {
+        replay_imported_length(initializer);
+    }
+}
+
+fn replay_imported_length(initializer: &str) {
     for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
         let w = project();
         w.put(
@@ -125,7 +131,8 @@ fn main() -> void {
         );
         w.put(
             "src/generic_arrays.ceru",
-            include_str!("../../examples/modules/generic_arrays.ceru"),
+            &include_str!("../../examples/modules/generic_arrays.ceru")
+                .replace("COUNT: u64 = 2;", &format!("COUNT: u64 = {initializer};")),
         );
         let flags = ["--diagnostic-format", "runtime-v1", "--trace", "original"];
         let original = run(&w, direct, &flags);
@@ -144,6 +151,10 @@ fn main() -> void {
                 .find(|c| c.name.ends_with("COUNT"))
                 .unwrap();
             assert_eq!(count.span.source_id().index(), 2);
+            assert_eq!(
+                vm.sources().slice(count.initializer.span),
+                Some(initializer)
+            );
             let [site] = &count.array_length_uses[..] else {
                 panic!("expected one array length use")
             };

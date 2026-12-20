@@ -2,9 +2,13 @@ use super::*;
 use serde_json::json;
 
 fn replay(code: &str, expected: &str) -> (Json, Json) {
+    replay_versions(code, expected, 26, 21)
+}
+
+fn replay_versions(code: &str, expected: &str, ir_version: u16, vm_version: u16) -> (Json, Json) {
     let (ir, vm) = images(code);
-    assert_eq!(ir["format_version"], 26);
-    assert_eq!(vm["vm_format_version"], 21);
+    assert_eq!(ir["format_version"], ir_version);
+    assert_eq!(vm["vm_format_version"], vm_version);
     assert_eq!(ir["constants"], vm["constants"]);
     let source = load_ir(serde_json::to_vec(&ir).unwrap().as_slice()).unwrap();
     let bytecode = load_vm(serde_json::to_vec(&vm).unwrap().as_slice()).unwrap();
@@ -80,6 +84,114 @@ fn literal_constants_keep_their_definitions_and_copy_sites() {
     replay(
         "const TOP:u64=18446744073709551615;print(TOP);",
         "18446744073709551615\n",
+    );
+}
+
+#[test]
+fn computed_integers_keep_forward_references_and_array_length_sites() {
+    let (ir, vm) = replay_versions(
+        "const N:u64=BASE+1u64; const BASE:u64=1; xs:[i64;N]=[7,8]; print(xs[1]); print(N);",
+        "8\n2\n",
+        27,
+        22,
+    );
+    assert_eq!(
+        ir["constants"][0]["array_length_uses"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    reject_edits(&ir, &[("/format_version", json!(26))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(21))]);
+    for image in [&ir, &vm] {
+        let pair = "/constants/0/expression/op/add/operands";
+        reject_edits(
+            image,
+            &[
+                ("/constants/0/value/op/value", json!(1)),
+                ("/constants/1/value/op/value", json!(2)),
+                (&format!("{pair}/0/op/constant/constant"), json!(99)),
+                (
+                    &format!("{pair}/0/op/constant/value_id"),
+                    image["constants"][0]["value"]["id"].clone(),
+                ),
+                (&format!("{pair}/0/file"), json!(100)),
+                (&format!("{pair}/0/start"), json!(0)),
+                (
+                    &format!("{pair}/1/start"),
+                    image.pointer(&format!("{pair}/0/start")).unwrap().clone(),
+                ),
+                (&format!("{pair}/1/op/integer/ty"), json!("i64")),
+                (&format!("{pair}/1/op/integer/value"), json!(u64::MAX)),
+                (&format!("{pair}/1/op/integer/value"), json!(3)),
+            ],
+        );
+    }
+    let (ir, vm) = images("const N:u8=1;print(N);");
+    reject_edits(&ir, &[("/format_version", json!(27))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(22))]);
+}
+
+#[test]
+fn matching_frozen_values_cannot_hide_a_cycle_or_invalid_arithmetic() {
+    let (ir, vm) = replay_versions(
+        "const A:i64=B; const B:i64=C; const C:i64=5; const D:i64=A/1; print(D);",
+        "5\n",
+        27,
+        22,
+    );
+    for image in [&ir, &vm] {
+        reject_edits(
+            image,
+            &[
+                ("/constants/1/expression/op/constant/constant", json!(0)),
+                ("/constants/0/expression/op/constant/constant", json!(0)),
+                (
+                    "/constants/3/expression/op/binary/operands/1/op/i64",
+                    json!(0),
+                ),
+            ],
+        );
+    }
+}
+
+#[test]
+fn each_initializer_has_one_encoding_and_only_integer_operations() {
+    let (ir, vm) = images("const N:i64=1+1;print(N);");
+    for image in [&ir, &vm] {
+        let mut missing = image["constants"][0].clone();
+        missing.as_object_mut().unwrap().remove("expression");
+        let mut both = image["constants"][0].clone();
+        both["initializer"] = both["value"].clone();
+        let mut null = image["constants"][0].clone();
+        null["initializer"] = Json::Null;
+        let mut length = image["constants"][0]["expression"]["op"]["add_i64"][0].clone();
+        length["op"] = json!({"string":"ab"});
+        reject_edits(
+            image,
+            &[
+                ("/constants/0", missing),
+                ("/constants/0", both),
+                ("/constants/0", null),
+                ("/constants/0/expression/op", json!({"byte_length": length})),
+                ("/constants/0/expression/op", json!({"i64": 2})),
+            ],
+        );
+    }
+}
+
+#[test]
+fn integer_initializers_share_checked_bitwise_and_wrapping_arithmetic() {
+    replay_versions("const N:i64=-1; print(N);", "-1\n", 27, 22);
+    replay_versions(
+        "const MIN:i8=-127i8-1i8; const LAST:u8=wrapping_sub(0u8,1u8);
+         const TOP:u64=18446744073709551615u64-1u64;
+         const MASK:u8=(~1u8 & LAST) >> 1u8;
+         print(MIN); print(LAST); print(TOP); print(MASK);",
+        "-128\n255\n18446744073709551614\n127\n",
+        27,
+        22,
     );
 }
 
