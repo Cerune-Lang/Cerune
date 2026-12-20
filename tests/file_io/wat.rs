@@ -270,6 +270,26 @@ fn wat_push_into_file_reservation() {
 }
 
 #[test]
+fn wat_count_report() {
+    let program = hir(super::count_report::SOURCE);
+    let Some((dir, mut cmd)) = build(&generated(&program)) else {
+        return;
+    };
+    super::count_report::check(|input, previous| {
+        let mut files = vec![json!(["count.txt", input.as_bytes()])];
+        if let Some(old) = previous {
+            files.push(json!(["count.saved", old.as_bytes()]));
+        }
+        let config = json!({"files":files, "inspect":["count.saved"]});
+        let (out, trace) = run(&dir, &mut cmd, &config);
+        assert_eq!(trace["handles"], 0);
+        let saved = serde_json::from_value(trace["contents"]["count.saved"].clone()).unwrap();
+        (out, saved)
+    });
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn wat_short_read_capacity() {
     let mut p = hir(super::GROW_AFTER_SHORT_READ);
     p.array_heap_limit = 56;

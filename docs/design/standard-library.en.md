@@ -31,7 +31,7 @@ cargo test --locked --lib modules::compatibility
 
 ## Inputs, failures and checks
 
-Prefix the names in this table with `std:`. The linked guides describe OS, linker and host requirements.
+Prefix the names in this table with `std:`. The linked guides describe OS, linker and host requirements. Use the [failure guide](error-handling.en.md) to see when the caller can continue and which files or transfer counts to inspect.
 
 | Modules and operations | What to supply and what to check |
 | --- | --- |

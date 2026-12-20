@@ -1,0 +1,29 @@
+import "std:fs" as fs;
+import "std:num" as num;
+import "std:runtime" as rt;
+
+fn report() -> void {
+    text: = fs::read_text("count.txt", 20);
+    num::ParseI64::Value { value: count } = num::parse_i64(text) else {
+        print("invalid count");
+        return;
+    };
+    if count < 0 {
+        print("invalid count");
+        return;
+    }
+
+    print("saving");
+    fs::write_new("count.saved", text, 20);
+    match rt::attempt::<i64>(120 / count) {
+        rt::result::Result::<i64, rt::Stop>::Ok { value: average } => {
+            print(average);
+        },
+        rt::result::Result::<i64, rt::Stop>::Err { error: stop } => {
+            print(stop.code);
+        },
+    }
+}
+
+report();
+print("continued");

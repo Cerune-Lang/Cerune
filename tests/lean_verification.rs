@@ -265,6 +265,7 @@ fn lean_checks_correspondence_properties_execution_and_mutations() {
     check_image_fields(&directory, &run);
     check_slice_window(&directory, &run);
     check_file_read(&directory, &run);
+    check_file_write(&directory, &run);
     check_little_endian(&directory, &run);
     check_object_tables(&directory, &run);
     check_i64_arithmetic(&directory, &run);
@@ -343,6 +344,33 @@ fn check_file_read(directory: &Path, run: &impl Fn(&Path, bool) -> std::process:
                 "(count - total) * 8",
                 "(count - total) * 4",
                 "error: `grind` failed",
+            ),
+        ],
+    );
+}
+
+fn check_file_write(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {
+    check_model(
+        directory,
+        run,
+        "FileWrite",
+        include_str!("../experiments/lean/FileWrite.lean"),
+        &[
+            ("accepted", "propext, Classical.choice, Quot.sound"),
+            ("unconfirmed", "propext, Quot.sound"),
+        ],
+        &[
+            (
+                "Skip",
+                "payload.drop done",
+                "payload.drop (done + 1)",
+                "error: Type mismatch",
+            ),
+            (
+                "Known",
+                "else (done, false)",
+                "else (done, true)",
+                "error: unsolved goals",
             ),
         ],
     );

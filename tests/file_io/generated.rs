@@ -474,6 +474,15 @@ fn llvm_target() -> llvm::Target {
         llvm::Target::X86_64UnknownLinuxGnu
     }
 }
+fn count_report(route: Route) {
+    let program = hir(super::count_report::SOURCE);
+    let text = route.emit(&program, Default::default());
+    let Some((dir, exe)) = route.build(&text, "-O2", &[]) else {
+        return;
+    };
+    super::count_report::on_disk(&dir, |root| connected(&dir, &exe, root));
+    fs::remove_dir_all(dir).unwrap();
+}
 fn little_endian_fields(route: Route) {
     let p = hir(super::field_example::SOURCE);
     let emitted = route.emit(&p, Default::default());
@@ -565,6 +574,10 @@ macro_rules! cases {
         #[test]
         fn short_read_capacity() {
             super::short_read_capacity($route);
+        }
+        #[test]
+        fn count_report() {
+            super::count_report($route);
         }
         #[test]
         fn little_endian_fields() {

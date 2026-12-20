@@ -112,6 +112,16 @@ readelf -W -S -s -r elf-sample/input.o
 
 対象は64 KiBまでのリトルエンディアンx86-64 `ET_REL` で、通常のセクション番号と `SHT_SYMTAB` を使うものです。入力によって番号や名前は変わります。表がファイルの外を指した場合や名前の終端が欠けた場合は、該当箇所を示すメッセージを表示します。
 
+## 件数を保存して平均を出す
+
+[count_report.ceru](count_report.ceru) は、120 ミリ秒間に処理した件数を `count.txt` から読み、`count.saved` に新規保存してから1件あたりのミリ秒数を整数で求めます。
+
+1. 空のディレクトリを作り、直下の `count.txt` に改行を付けずに `0` と書きます。
+2. リポジトリのルートから `cerune run examples/files/count_report.ceru --file-root <ディレクトリ>` を実行します。`saving`、`division-by-zero`、`continued` と表示され、保存した `0` を確認できます。
+3. 入力を `4` に変更して再実行すると、既に保存先があるため `saving` の後に `already-exists` で停止します。新しいディレクトリに `count.txt` だけをコピーして試すと、`saving`、`30`、`continued` と表示されます。
+
+[どの処理で続行を判断するか](../../docs/design/error-handling.ja.md)では、入力が数値として読めない場合も試せます。
+
 ## テキストを保存して読み戻す
 
 [roundtrip.ceru](roundtrip.ceru)は日本語・NUL・CR/LF・結合文字を保存し、読戻し結果の一致とバイト数を表示します。期待する出力はtrue、16です。
