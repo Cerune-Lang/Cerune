@@ -2,8 +2,8 @@
 //! retain only slots initialized on all incoming paths and require identical stacks.
 use super::records::{self, Fact, Input};
 use super::{
-    Body, Helper, LEGACY_SLOTS, MAX_BINDINGS, MAX_FUNCTIONS, Op, Owners, Scalar, VM_NESTED,
-    VM_WIDE, ValueType, VmImage, validate_name,
+    Body, Helper, LEGACY_SLOTS, MAX_SLOTS, Op, Owners, Scalar, VM_NESTED, VM_WIDE, ValueType,
+    VmImage, validate_name,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 mod defaults;
@@ -24,9 +24,12 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
     }
     let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || wide_records)?;
-    if image.data_version(Some(&sizes))?
-        != (image.vm_format_version >= super::super::VM_STATIC_DATA)
-            .then_some(image.vm_format_version)
+    let data = image.data_version(Some(&sizes))?;
+    let large = image.vm_format_version == super::super::VM_LARGE;
+    if !large
+        && data
+            != (image.vm_format_version >= super::super::VM_STATIC_DATA)
+                .then_some(image.vm_format_version)
     {
         return Err("data or source table does not match VM format");
     }
@@ -38,7 +41,7 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
         return Err("operation requires a newer VM format");
     }
     let mut names = HashSet::new();
-    if image.functions.len() > MAX_FUNCTIONS {
+    if image.functions.len() > super::super::function_limit(large) {
         return Err("too many functions");
     }
     for f in &image.functions {
@@ -234,7 +237,7 @@ fn check_match(f: &super::Procedure, image: &VmImage) -> Result<(), &'static str
 // Slots are local to a function. The body check bounds every slot index
 // before any shift, including parameters and verifier-generated facts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Initialized([u64; MAX_BINDINGS.div_ceil(64)]);
+struct Initialized([u64; MAX_SLOTS.div_ceil(64)]);
 
 impl Initialized {
     fn from_slots(slots: impl IntoIterator<Item = usize>) -> Self {
@@ -359,11 +362,14 @@ fn body(
     let steps = &b.instructions;
     let limit = super::node_limit(image.vm_format_version);
     let slot_limit = if image.vm_format_version >= VM_WIDE {
-        MAX_BINDINGS
+        MAX_SLOTS
     } else {
         LEGACY_SLOTS
     };
-    if b.slots.len() > slot_limit || steps.is_empty() || steps.len() > 2 * limit + 2 {
+    if b.slots.len() > slot_limit
+        || steps.is_empty()
+        || steps.len() > 2 * limit.min(super::NESTED_NODES) + 2
+    {
         return Err("invalid VM body size");
     }
     for s in &b.slots {
@@ -969,17 +975,17 @@ mod tests {
 
     #[test]
     fn initialized_slots_match_the_four_word_model_for_every_pair() {
-        assert_eq!(MAX_BINDINGS, 256, "keep ImageSlots.lean in sync");
+        assert_eq!(MAX_SLOTS, 256, "keep ImageSlots.lean in sync");
         let empty = Initialized::default();
-        let full = Initialized::from_slots(0..MAX_BINDINGS);
-        for i in 0..MAX_BINDINGS {
+        let full = Initialized::from_slots(0..MAX_SLOTS);
+        for i in 0..MAX_SLOTS {
             assert!(!empty.contains(i));
             assert!(full.contains(i));
             let one = Initialized::from_slots([i, i]);
             let mut expected = [0u64; 4];
             expected[i / 64] = 1 << (i % 64);
             assert_eq!(one.0, expected);
-            for j in 0..MAX_BINDINGS {
+            for j in 0..MAX_SLOTS {
                 assert_eq!(one.contains(j), i == j, "wrote {i}, read {j}");
                 let other = Initialized::from_slots([j]);
                 let both = Initialized::from_slots([i, j]);

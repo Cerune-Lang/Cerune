@@ -1,0 +1,8 @@
+import "std:bytes" as scan;
+bytes: [u8; 6] = [255, 97, 98, 0, 120, 0];
+prefix: [u8; 2] = [97, 98];
+nul: [u8; 1] = [0];
+print(scan::starts_with(borrow bytes[1..4], borrow prefix));
+print(scan::find(borrow bytes[1..4], borrow nul));
+print(scan::find(borrow bytes[1..3], borrow nul));
+print(scan::find(borrow bytes[3..3], borrow nul));

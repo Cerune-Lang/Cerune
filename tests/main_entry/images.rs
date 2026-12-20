@@ -28,6 +28,30 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             "Some{value: 3}\n",
         ),
         (
+            include_str!("../../examples/sample_window.ceru"),
+            true,
+            "59\n80\n0\n4294967295\n2\n12\n1\n64538327\n1478294467\n",
+        ),
+        (
+            include_str!("../../experiments/images/byte_search.ceru"),
+            true,
+            "true\nSome{value: 2}\nNone{}\nNone{}\n",
+        ),
+        (
+            r#"import "std:bytes" as bytes;
+header: [u8; 6] = [127, 69, 76, 70, 2, 1];
+print(bytes::read_le(borrow header, 0, 4));
+print(bytes::read_le(borrow header[1..3], 0, 4));"#,
+            true,
+            "Some{value: 1179403647}\nNone{}\n",
+        ),
+        (
+            r#"import "std:bytes" as b; a:[u8;1]=[3]; print(7);print(b::find(borrow a[0..2],borrow a));"#,
+            false,
+            "7\n",
+        ),
+        (r#"import "std:bytes" as b; print(1);"#, true, "1\n"),
+        (
             include_str!("../../experiments/images/borrowed_slice.ceru"),
             true,
             "30\n[20, 30]\n[10, 99, 30, 40]\n",
@@ -1063,7 +1087,6 @@ fn standalone_images_keep_file_diagnostics_and_resolve_only_bundled_imports() {
         (r#"import "std:time" as t; print(1);"#, "monotonic clock"),
         (r#"import "std:env" as e; print(1);"#, "program arguments"),
         (r#"import "std:fs::bytes" as f; print(1);"#, "writing files"),
-        (r#"import "std:bytes" as b; print(1);"#, "image too large"),
         (
             "pub fn x() -> i64 { return 1; }",
             "public declarations require",

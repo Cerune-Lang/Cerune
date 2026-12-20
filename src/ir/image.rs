@@ -36,7 +36,8 @@ use std::{
 };
 
 /// Maximum byte size for a single serialized image.
-pub const MAX_BYTES: usize = 128 * 1024;
+pub const MAX_BYTES: usize = 512 * 1024;
+const WIDE_BYTES: usize = 128 * 1024;
 const DISPLAY_BYTES: usize = 64 * 1024;
 const DYNAMIC_BYTES: usize = 32 * 1024;
 // IR assigns IDs across all functions, including both generated display
@@ -51,7 +52,7 @@ pub const MAX_SOURCE_BYTES: usize = 32 * 1024;
 // A wide image has the same overall ceiling as a record or nested array.
 fn byte_limit(dynamic: bool, display: bool, wide: bool) -> usize {
     if wide {
-        MAX_BYTES
+        WIDE_BYTES
     } else if display {
         DISPLAY_BYTES
     } else if dynamic {
@@ -70,9 +71,15 @@ const ARRAY_NODES: usize = 256;
 const DYNAMIC_NODES: usize = 512;
 // A copied matrix needs separate allocation and cleanup loops for the rows.
 const NESTED_NODES: usize = 1024;
-const MAX_BINDINGS: usize = 256;
+const WIDE_BINDINGS: usize = 256;
 const LEGACY_SLOTS: usize = 64;
-const MAX_FUNCTIONS: usize = 64;
+const MAX_SLOTS: usize = 256;
+const WIDE_FUNCTIONS: usize = 64;
+// IDs span the entire program. The VM starts numbering slots at zero in
+// each function, so a larger program does not need a larger stack frame.
+const LARGE_NODES: usize = 4096;
+const LARGE_BINDINGS: usize = 1024;
+const LARGE_FUNCTIONS: usize = 128;
 const MAX_ARRAY_LEN: usize = 64;
 const I64: Type = Type::Integer(IntegerType::I64);
 const IR_MODULES: u16 = 19;
@@ -105,8 +112,10 @@ const IR_STANDARD_SOURCES: u16 = 32;
 const VM_STANDARD_SOURCES: u16 = 27;
 const IR_SLICES: u16 = 33;
 const VM_SLICES: u16 = 28;
-const MAX_IR_FORMAT: u16 = IR_SLICES;
-const MAX_VM_FORMAT: u16 = VM_SLICES;
+const IR_LARGE: u16 = 34;
+const VM_LARGE: u16 = 29;
+const MAX_IR_FORMAT: u16 = IR_LARGE;
+const MAX_VM_FORMAT: u16 = VM_LARGE;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -322,6 +331,7 @@ fn has_display(program: &Program) -> bool {
 
 fn ir_node_limit(version: u16) -> usize {
     match version {
+        IR_LARGE.. => LARGE_NODES,
         IR_NESTED.. => NESTED_NODES,
         16.. => DYNAMIC_NODES,
         15 => ARRAY_NODES,
@@ -332,14 +342,28 @@ fn ir_node_limit(version: u16) -> usize {
 
 fn ir_binding_limit(version: u16) -> usize {
     match version {
-        IR_NESTED.. => MAX_BINDINGS,
+        IR_LARGE.. => LARGE_BINDINGS,
+        IR_NESTED.. => WIDE_BINDINGS,
         17.. => DISPLAY_BINDINGS,
         _ => LEGACY_SLOTS,
     }
 }
 
+fn function_limit(large: bool) -> usize {
+    if large {
+        LARGE_FUNCTIONS
+    } else {
+        WIDE_FUNCTIONS
+    }
+}
+
 // Keep the earlier encoding whenever the operations and IDs still fit.
-fn ir_version(program: &Program, records: &[records::Record], imports: bool) -> u16 {
+fn ir_version(
+    program: &Program,
+    records: &[records::Record],
+    imports: bool,
+    (node, binding): (usize, usize),
+) -> u16 {
     if !records.is_empty() {
         let display = program.function_definitions.iter().any(|f| {
             f.lowering == Some(super::LoweringKind::AggregateDisplay)
@@ -358,6 +382,17 @@ fn ir_version(program: &Program, records: &[records::Record], imports: bool) -> 
     } else if has_display(program) {
         version = version.max(17);
     }
+    if node >= LEGACY_NODES {
+        version = version.max(14);
+    }
+    if node >= ir_node_limit(version) || binding >= ir_binding_limit(version) {
+        IR_WIDE
+    } else {
+        version
+    }
+}
+
+fn largest_ids(program: &Program) -> (usize, usize) {
     let mut expr = 0;
     let mut stmt = 0;
     let mut binding = program
@@ -373,15 +408,13 @@ fn ir_version(program: &Program, records: &[records::Record], imports: bool) -> 
             binding = binding.max(id.0);
         }
     });
-    let node = expr.max(stmt);
-    if node >= LEGACY_NODES {
-        version = version.max(14);
-    }
-    if node >= ir_node_limit(version) || binding >= ir_binding_limit(version) {
-        IR_WIDE
-    } else {
-        version
-    }
+    (expr.max(stmt), binding)
+}
+
+fn needs_large_ir(program: &Program, (node, binding): (usize, usize)) -> bool {
+    program.function_definitions.len() > WIDE_FUNCTIONS
+        || node >= NESTED_NODES
+        || binding >= WIDE_BINDINGS
 }
 
 fn operation_version(program: &Program) -> (u16, bool) {
@@ -965,13 +998,15 @@ fn encode(
         None,
         records::Data::new(&constants, source.text(), &inputs.imports),
     )?;
+    let ids = largest_ids(program);
     Ok(Image {
-        format_version: if let Some((ir, _)) =
-            data.formats(&records, || operation_version(program).0 >= 13)
+        format_version: if needs_large_ir(program, ids) {
+            IR_LARGE
+        } else if let Some((ir, _)) = data.formats(&records, || operation_version(program).0 >= 13)
         {
             ir
         } else if generic_origins.is_empty() {
-            ir_version(program, &records, !inputs.imports.is_empty())
+            ir_version(program, &records, !inputs.imports.is_empty(), ids)
         } else {
             IR_GENERICS
         },
@@ -1840,7 +1875,10 @@ fn save_ir_from(
     let mut image = encode(program, inputs, limit)?;
     let serialize = |image: &Image| serde_json::to_vec(image).map_err(|_| "could not encode IR");
     let mut bytes = serialize(&image)?;
-    if bytes.len() > LEGACY_BYTES
+    if bytes.len() > WIDE_BYTES && image.format_version < IR_LARGE {
+        image.format_version = IR_LARGE;
+        bytes = serialize(&image)?;
+    } else if bytes.len() > LEGACY_BYTES
         && image.format_version < IR_NESTED
         && bytes.len()
             > byte_limit(
@@ -1902,7 +1940,7 @@ fn first_registered() -> usize {
 }
 
 fn image_source(id: usize, name: String, text: String) -> Result<SourceMap, &'static str> {
-    if text.len() > MAX_SOURCE_BYTES {
+    if text.len() > MAX_SOURCE_BYTES || name.len() > WIDE_BYTES {
         return Err("source too large");
     }
     validate_name(&name)?;
@@ -1935,6 +1973,9 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         image.array_heap_limit,
         image.call_depth_limit,
     )?;
+    if image.format_version < IR_LARGE && bytes.len() > WIDE_BYTES {
+        return Err("image too large");
+    }
     if image.format_version < 6 && image.source_id != 1 {
         return Err("invalid legacy source id");
     }
@@ -1957,7 +1998,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .into_iter()
         .map(|f| (f.signature, (f.span, f.body)))
         .unzip();
-    functions::check_signatures(&signatures)?;
+    functions::check_signatures(&signatures, image.format_version == IR_LARGE)?;
     let display = signatures.iter().any(Signature::displays_record);
     let record_format = (IR_RECORDS..=IR_DEFAULTS).contains(&image.format_version);
     if record_format && image.format_version != records::formats(&image.records, display).0 {
@@ -1966,7 +2007,12 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || has_records)?;
     let mut ids = HashSet::new();
-    let constant_definitions = constants::restore(image.constants, &sources, &mut ids)?;
+    let constant_definitions = constants::restore(
+        image.constants,
+        &sources,
+        &mut ids,
+        image.format_version == IR_LARGE,
+    )?;
     let mut type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder::new(
         image.format_version,
@@ -2010,11 +2056,14 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     };
     let data = records::program_arrays(&program, Some(&sizes), data)?;
     let (required, nested) = operation_version(&program);
-    if data
-        .formats(&image.records, || split_index || required >= 13)
-        .map(|(ir, _)| ir)
-        != (image.format_version >= IR_STATIC_DATA).then_some(image.format_version)
-    {
+    let required_format =
+        if bytes.len() > WIDE_BYTES || needs_large_ir(&program, largest_ids(&program)) {
+            Some(IR_LARGE)
+        } else {
+            data.formats(&image.records, || split_index || required >= 13)
+                .map(|(ir, _)| ir)
+        };
+    if required_format != (image.format_version >= IR_STATIC_DATA).then_some(image.format_version) {
         return Err("data or source table does not match IR format");
     }
     let generic = image.format_version == IR_GENERICS
@@ -2037,12 +2086,13 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     }
     functions::check_helpers(&program, image.format_version)?;
     display::verify(&program, image.format_version, &image.records)?;
-    if bytes.len()
-        > byte_limit(
-            required >= 16,
-            has_display(&program),
-            nested || record_format || image.format_version >= IR_WIDE,
-        )
+    if image.format_version < IR_LARGE
+        && bytes.len()
+            > byte_limit(
+                required >= 16,
+                has_display(&program),
+                nested || record_format || image.format_version >= IR_WIDE,
+            )
     {
         return Err("image too large");
     }

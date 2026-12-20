@@ -159,11 +159,11 @@ impl SavedFunction {
     }
 }
 
-pub(super) fn check_signatures(signatures: &[Signature]) -> Result<(), &'static str> {
+pub(super) fn check_signatures(signatures: &[Signature], large: bool) -> Result<(), &'static str> {
     let mut names = HashSet::new();
     for (index, f) in signatures.iter().enumerate() {
         validate_name(&f.name)?;
-        if index >= MAX_FUNCTIONS || f.id as usize != index {
+        if index >= function_limit(large) || f.id as usize != index {
             return Err("invalid function id");
         }
         if !names.insert(&f.name) {

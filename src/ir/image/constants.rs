@@ -83,10 +83,11 @@ fn decode_literal(
     node: Node<Integer>,
     source: &SourceFile,
     ids: &mut HashSet<NodeId>,
+    version: u16,
 ) -> Result<Expr, &'static str> {
     let id = NodeId(node.id as usize);
     let span = checked_span(source, node.file, node.start, node.end)?;
-    if id.0 >= NESTED_NODES || !ids.insert(id) || node.start >= node.end {
+    if id.0 >= ir_node_limit(version) || !ids.insert(id) || node.start >= node.end {
         return Err("invalid constant node");
     }
     Ok(Expr {
@@ -101,7 +102,13 @@ pub(super) fn restore(
     declarations: Vec<Declaration>,
     sources: &SourceMap,
     ids: &mut HashSet<NodeId>,
+    large: bool,
 ) -> Result<Vec<ConstantDefinition>, &'static str> {
+    let version = if large {
+        IR_LARGE
+    } else {
+        IR_CONSTANT_EXPRESSIONS
+    };
     let mut constants = Vec::new();
     let mut expressions = Vec::new();
     let mut names = HashSet::new();
@@ -112,14 +119,14 @@ pub(super) fn restore(
         }
         let source = c.span.source(sources)?;
         let span = c.span.decode(source)?;
-        let value = decode_literal(c.value, source, ids)?;
+        let value = decode_literal(c.value, source, ids, version)?;
         if !c.span.contains(&SourceRange::encode(value.span)?) {
             return Err("constant value outside declaration");
         }
         // A use can precede its declaration. First register all frozen
         // integers, then resolve the expressions against that complete table.
         let initializer = match (c.initializer, c.expression) {
-            (Some(n), None) => decode_literal(n, source, ids)?,
+            (Some(n), None) => decode_literal(n, source, ids, version)?,
             (None, Some(n)) => {
                 expressions.push((constants.len(), source, *n));
                 value.clone()
@@ -146,13 +153,7 @@ pub(super) fn restore(
         });
     }
     if let Some(&(_, first, _)) = expressions.first() {
-        let mut decoder = Decoder::new(
-            IR_CONSTANT_EXPRESSIONS,
-            sources,
-            first,
-            &constants,
-            std::mem::take(ids),
-        );
+        let mut decoder = Decoder::new(version, sources, first, &constants, std::mem::take(ids));
         let mut decoded = Vec::new();
         for (index, source, node) in expressions {
             decoder.source = source;

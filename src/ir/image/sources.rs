@@ -42,7 +42,7 @@ impl<'a> Inputs<'a> {
         if entry.kind() != SourceKind::User {
             return Err("expected a user entry source");
         }
-        if entry.text().len() > MAX_SOURCE_BYTES || entry.name().len() > super::MAX_BYTES {
+        if entry.text().len() > MAX_SOURCE_BYTES || entry.name().len() > super::WIDE_BYTES {
             return Err("source too large");
         }
         Ok(Self {
