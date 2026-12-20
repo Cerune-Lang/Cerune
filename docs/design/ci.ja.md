@@ -4,9 +4,21 @@
 
 ## 公開版でアプリを試す
 
-[setup-cerune](https://github.com/Cerune-Lang/setup-cerune) でキットと実行ファイルを検査し、`cerune` を PATH に加えます。[Luve の CI](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/.github/workflows/check.yml) は v0.11.0 で登録一覧と加算の作例を確認します。MCP の検証では、公開後に加わった `--source-stdin` などを使うため、指定コミットのコンパイラと監督用プログラムを OS ごとに一度ビルドし、`Cerune.lock` を照合して4経路を比較します。
+[setup-cerune](https://github.com/Cerune-Lang/setup-cerune/tree/24c96657c764d3f2a61749d9f3815464ad10cae2) に版を指定すると、[キットのサイズと SHA-256](https://github.com/Cerune-Lang/setup-cerune/blob/24c96657c764d3f2a61749d9f3815464ad10cae2/kits.json) を照合し、`cerune` を PATH に加えます。[Luve](https://github.com/Cerune-Lang/Luve/blob/604557e2fcc17d518df8e78e7a99ec311310df1d/.github/workflows/check.yml) と Paletta は v0.12.0 のコンパイラと Linux 用の監督プログラムで4経路を比較します。[Ribuné](https://github.com/Cerune-Lang/Ribune/pull/21) は同じソースを v0.11.0 と v0.12.0 の両方でビルドします。[Action の試験](https://github.com/Cerune-Lang/setup-cerune/actions/runs/50625197002)には Linux arm64 と macOS Apple Silicon も含みます。
 
-[公開版 v0.11.0 の導入試験](https://github.com/Cerune-Lang/setup-cerune/actions/runs/49424101310)で、Action のステップは Windows x64 と Linux x64・arm64 で各1秒、macOS arm64 で2秒でした。[Parallax の試験](https://github.com/Cerune-Lang/Parallax/actions/runs/49421715150)にはソースからのビルドに51秒かかった例があります。どちらも1回の記録で、対象のコミットとジョブが異なります。
+各リポジトリの直前の PR とキット切替えの PR で、同じ名前のジョブを各1回比較しました。時間はジョブの開始から終了までです。上から5プロジェクトの9ジョブでは、Cerune 本体のビルドが9回から0回になり、合計が 2,751 秒から 2,011 秒へ約27%短縮しました。並列ジョブの合計なので、利用者が待つ時間は実行順や空き状況でも変わります。
+
+| プロジェクトと実行記録 | Windows x64（秒） | Linux x64（秒） |
+| --- | ---: | ---: |
+| Luve [前](https://github.com/Cerune-Lang/Luve/actions/runs/49974082170)・[後](https://github.com/Cerune-Lang/Luve/actions/runs/50625529756) | 192 → 54 | 127 → 28 |
+| Paletta [前](https://github.com/Cerune-Lang/Paletta/actions/runs/49973324566)・[後](https://github.com/Cerune-Lang/Paletta/actions/runs/50625510723) | 174 → 46 | 109 → 38 |
+| Sashimi `objects` [前](https://github.com/Cerune-Lang/Sashimi/actions/runs/50608037341)・[後](https://github.com/Cerune-Lang/Sashimi/actions/runs/50625488414) | 123 → 50 | 58 → 14 |
+| Symnexa `cerune-pc32` [前](https://github.com/Cerune-Lang/Symnexa/actions/runs/50608923368)・[後](https://github.com/Cerune-Lang/Symnexa/actions/runs/50625464680) | — | 160 → 43 |
+| Ribuné [前](https://github.com/Cerune-Lang/Ribune/actions/runs/50612832824)・[後](https://github.com/Cerune-Lang/Ribune/actions/runs/50625418634) | 1068 → 1029 | 740 → 709 |
+| Cisa [前](https://github.com/Cerune-Lang/Cisa/actions/runs/50012816849)・[後](https://github.com/Cerune-Lang/Cisa/actions/runs/50625551783) | — | 13 → 10 |
+| LiseOS [前](https://github.com/Cerune-Lang/LiseOS/actions/runs/49448452568)・[後](https://github.com/Cerune-Lang/LiseOS/actions/runs/50625764246) | — | 84 → 86 |
+
+Symnexa は以前、リンカとコンパイラを同じステップでビルドしていました。残る8ジョブでコンパイラと監督プログラムの準備時間を足すと、799秒から10秒になりました。Cisa、LiseOS と Sashimi の通常の `test` は従来からキットを使っています。例えば Sashimi の `test` は Windows で71秒から80秒、Linux で18秒から43秒に増えました。実行機やキャッシュの影響を含むため、次の更新でも同じジョブを比較します。
 
 ## テストを追加する
 

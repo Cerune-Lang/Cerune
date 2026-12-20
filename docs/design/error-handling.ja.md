@@ -86,6 +86,17 @@ sum = sum + n;
 
 `?` は既に返された値を調べます。先に表示した文字やファイルへ書いたデータは残ります。再試行は実行者が処理内容を確かめ、プログラムに明記します。
 
+## 同じ NUL 検索を2つのアプリで試す
+
+`std:bytes` の `find` は、借りた範囲の先頭を 0 として最初に一致したバイト位置を返します。範囲の先頭が NUL なら `Some { value: 0 }`、範囲内に NUL がなければ `None` です。呼出し側が、その結果をどう扱うか決めます。
+
+| 入力 | 期待する結果 |
+| --- | --- |
+| [Repolarium の Git 出力](https://github.com/Cerune-Lang/Repolarium/blob/df7f7d16c54fe6ddf1bde91251acf688393c0446/tests/status_records.ceru) | 正常な変更の後にパスが空の `? ` と NUL が続くと、件数表示と一覧はどちらも `incomplete path` を返します。途中の集計は破棄し、次のリポジトリを調べられます。 |
+| [Symnexa の ELF 文字列表](https://github.com/Cerune-Lang/Symnexa/blob/53936490f18b32b0954ea613238f8b55f9c866a9/examples/pc32/name_test.ceru) | 文字列表から終端の NUL を除くと、ファイルの次のバイトが NUL でも `main` の検索は `None` です。その後も表の先頭の空の名前を読めます。 |
+
+各リポジトリで `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` を実行します。HIR・MIR・SSA・VM で同じ入力を使います。Repolarium の `short-branch` は配列の割当て上限を 848 バイトから 847 バイトに下げた例で、停止前の2行と `std:string` の停止位置まで照合します。
+
 ## 生成過程を追う
 
 `cerune emit-ir examples/modules/port.ceru` で分岐と早期の `return` を探します。生成した分岐と失敗時の `return` は `?` の位置を指し、右辺の計算で起きた停止は元の演算を指します。[試験](../../tests/support/propagate.rs)では手で展開した関数と比較し、計算中のゼロ除算では理由・位置・停止前の出力まで照合します。

@@ -27,32 +27,32 @@
 | [website](https://github.com/Cerune-Lang/website) | 利用者向けの解説。例の対象版とコマンドを公開版で照合する。 |
 | [.github](https://github.com/Cerune-Lang/.github) | Organization の案内。各プロジェクトの入口を更新する。 |
 
-## どのプロジェクトが開発版を必要とするか
+## 公開キットで何が動くか
 
-Windows x64 で [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) と [開発版 `1cf49dad`](https://github.com/Cerune-Lang/Cerune/commit/1cf49dad7ed7fd65decccac6416f10ef6f3fcb0f) を同じ入力で試しました。表の「テスト」は登録した HIR・MIR・SSA・VM の実行、「検査」は `project check` によるソースと依存の確認です。
+同じ入力で [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0)（Windows x64）と [v0.12.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.12.0)（Windows x64 と WSL 上の Ubuntu 24.04 x64）を試しました。表の「テスト」は登録した HIR・MIR・SSA・VM の実行、「検査」は `project check` によるソースと依存の確認です。
 
-| プロジェクトと版 | 操作 | v0.11.0 での結果または最初に止まる箇所 | 開発版 |
+| プロジェクトと版 | 操作 | v0.11.0 での結果または最初に止まる箇所 | v0.12.0 両 OS |
 | --- | --- | --- | --- |
 | [Sashimi `0f2a7a30`](https://github.com/Cerune-Lang/Sashimi/tree/0f2a7a300064c806c3586d908e3c3c76dd23c541) | テスト | 合格 | 合格 |
 | [Sashimi `0f2a7a30`](https://github.com/Cerune-Lang/Sashimi/tree/0f2a7a300064c806c3586d908e3c3c76dd23c541) | テスト `Cerune.object.test.toml` | binding-else | 合格 |
 | [Symnexa `671a23c7`](https://github.com/Cerune-Lang/Symnexa/tree/671a23c7cce8fbde841a1343f18150cc5bb68fa4) | テスト | `array_heap_limit` | 合格 |
-| [Ribuné `24cebf23`](https://github.com/Cerune-Lang/Ribune/tree/24cebf23519e6997a0996f670bde360e1e439454) | テスト | 合格 | 合格 |
-| [Ribuné `24cebf23`](https://github.com/Cerune-Lang/Ribune/tree/24cebf23519e6997a0996f670bde360e1e439454) | 検査 `Cerune.bytes.toml` | `bytes::encode_u32_le` | 合格 |
+| [Ribuné `e5d406b0`](https://github.com/Cerune-Lang/Ribune/tree/e5d406b079ad1bddea30b27856381da31a48a09c) | テスト | 合格 | 合格 |
+| [Ribuné `e5d406b0`](https://github.com/Cerune-Lang/Ribune/tree/e5d406b079ad1bddea30b27856381da31a48a09c) | 検査 `Cerune.bytes.toml` | `bytes::encode_u32_le` | 合格 |
 | [Paletta `6f74ba2c`](https://github.com/Cerune-Lang/Paletta/tree/6f74ba2caf956fc060acca9f0d680ab7381b27cf) | テスト | `str::slice` | 合格 |
 | [Luve `c9a09564`](https://github.com/Cerune-Lang/Luve/tree/c9a0956491688d4a6b7669f66c881442ecf35121) | テスト | 同梱の Paletta が使う `str::slice` | 合格 |
 | [Cisa `b624f002`](https://github.com/Cerune-Lang/Cisa/tree/b624f002a3229208f3ebb070af30500493f828ec) | テスト | 合格 | 合格 |
 | [LiseOS `63922ec2`](https://github.com/Cerune-Lang/LiseOS/tree/63922ec2eedc7366c790da0e1c22a2eecc9a049e) | 検査 | 合格 | 合格 |
 
-各行のコミットを開き、プロジェクトのルートで該当するコマンドを実行します。表にファイル名がある行は該当する引数を置き換えます。Luve は Git のサブモジュール、Ribuné の機械語検査は [CI 手順](https://github.com/Cerune-Lang/Ribune/blob/24cebf23519e6997a0996f670bde360e1e439454/.github/workflows/native.yml)で指定する Sashimi と Symnexa のソースが必要です。
+各行のコミットを開き、プロジェクトのルートで該当するコマンドを実行します。表にファイル名がある行は該当する引数を置き換えます。Luve は Git のサブモジュール、Ribuné の機械語検査は [CI 手順](https://github.com/Cerune-Lang/Ribune/blob/e5d406b079ad1bddea30b27856381da31a48a09c/.github/workflows/native.yml)で指定する Sashimi と Symnexa のソースが必要です。
 
 ```text
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
 cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-9項目のうち、配布版では4項目、開発版では9項目が通りました。次の候補では配布キットを展開して同じ行を試し、[旧版のプロジェクト](v1-readiness.ja.md)も再実行します。OS 固有の入出力、実行ファイルのリンク、対話操作には各リポジトリの試験も使います。
+v0.11.0 では4項目、v0.12.0 では両 OS で各9項目が通りました。Ribuné は v0.11.0 で試した `24cebf23` と統合後の `e5d406b0` で全ファイルが一致します。[キットのサイズと SHA-256](https://github.com/Cerune-Lang/setup-cerune/blob/24c96657c764d3f2a61749d9f3815464ad10cae2/kits.json)、[各プロジェクトの CI の所要時間](ci.ja.md)、[次の候補での確認手順](v1-readiness.ja.md)を参照してください。リンクや対話操作は各プロジェクトの試験で確かめます。
 
-[PR #614 の Windows キット](https://github.com/Cerune-Lang/Cerune/actions/runs/50612600365) を展開しても9項目が通りました。この試験用キットと公開版の `--version` はどちらも `0.11.0` です。試験用アーカイブ（`.tar.gz`）は SHA-256 `29e0b70e5cea15ea17444b02d4ae2ae589c998d7239f2ff494f10c90c78bb2ae` で特定できます。
+Windows では開発版 [`1cf49dad`](https://github.com/Cerune-Lang/Cerune/commit/1cf49dad7ed7fd65decccac6416f10ef6f3fcb0f) でも9項目が通りました。[PR #614 の Windows キット](https://github.com/Cerune-Lang/Cerune/actions/runs/50612600365) を展開しても9項目が通りました。この試験用キットと公開版 v0.11.0 の `--version` はどちらも `0.11.0` です。試験用アーカイブ（`.tar.gz`）は SHA-256 `29e0b70e5cea15ea17444b02d4ae2ae589c998d7239f2ff494f10c90c78bb2ae` で特定できます。
 
 ### 同じコンパイラで生成からリンクまで試す
 
