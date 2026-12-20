@@ -32,6 +32,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [SliceWindow.lean](SliceWindow.lean) | Indices, lengths and invalid requests when slicing a borrowed range |
 | [FileRead.lean](FileRead.lean) | Native read sizes, the EOF probe at the limit and the destination of each byte |
 | [LittleEndian.lean](LittleEndian.lean) | Valid read positions, preserved bits and relative branch destinations |
+| [ObjectTables.lean](ObjectTables.lean) | ELF64 row numbers, COFF rows and string offsets |
 | [CheckedI64.lean](CheckedI64.lean) | Prove results and stop conditions for signed `i64` arithmetic |
 | [main.rs](main.rs) · [lean-toolchain](lean-toolchain) | Development tool and pinned checker |
 
@@ -101,6 +102,8 @@ The proof covers index arithmetic. [Execution tests](../../tests/support/utf8_ca
 After five bytes, a read of three raises the total to eight. Moving `(3 − 8) × 8` bytes from the first element selects slot 5. `same_address` proves the address calculation for arbitrary counts using 64-bit arithmetic. The [Native tests](../../src/codegen/x86_64/files/tests.rs) exercise instruction selection.
 
 ## Read back an integer written low byte first
+
+[ObjectTables.lean](ObjectTables.lean) checks ELF64 relocation indices and the first non-local row after reserving row zero. For COFF it counts 18 bytes per row and the trailing zero in each long name. Four tests check that the proofs fail if we relax the first non-local index limit, omit the reserved row, read one byte past a row or omit the terminator.
 
 In [LittleEndian.lean](LittleEndian.lean), `positions` proves the range test and index bounds for reads of 1 to 8 bytes. For a 64-bit word, `selected_bits` shows that writing low bytes first and reading in reverse preserves the selected bits and clears the higher bits. With eight bytes, `roundtrip` recovers the original word.
 

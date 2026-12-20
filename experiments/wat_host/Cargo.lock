@@ -777,7 +777,7 @@ dependencies = [
 [[package]]
 name = "sashimi-assembler"
 version = "0.1.0"
-source = "git+https://github.com/Cerune-Lang/SASHIMI.git?rev=3cf82f19b8a81baa4177f54b92e546303011e640#3cf82f19b8a81baa4177f54b92e546303011e640"
+source = "git+https://github.com/Cerune-Lang/SASHIMI.git?rev=a91e3f73513a4cf335ea7f3ee19f957d0ba4015b#a91e3f73513a4cf335ea7f3ee19f957d0ba4015b"
 
 [[package]]
 name = "scroll"

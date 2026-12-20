@@ -128,6 +128,19 @@ Ribuné のルートで `<target>` に `x86_64-pc-windows-msvc` または `x86_6
 cerune emit-obj src/main.ceru --annotate-origins --target <target> -o <output.o>
 ```
 
+### 出自を残したまま100万件を超える
+
+[Ribuné の再現手順](https://github.com/Cerune-Lang/Cerune/issues/610) で、元のプログラムに Windows 用は5,421文、Linux 用は5,425文を加えると、どちらもシンボルが1,000,001件になります。以前は100万件で打ち切っていました。[Sashimi #20](https://github.com/Cerune-Lang/Sashimi/pull/20) を組み込むと、次の両方で Object を生成できました。
+
+| 出力 | バイト数 | 起動から終了まで | 最大ワーキングセットの観測値 |
+| --- | ---: | ---: | ---: |
+| Windows x64 COFF | 59,126,530 | 4.677 秒 | 1,302 MiB |
+| Linux x64 ELF | 65,415,024 | 4.629 秒 | 1,305 MiB |
+
+Windows x64 の release ビルドで上のコマンドを各1回実行し、30ミリ秒ごとにプロセスの最大ワーキングセットを読みました。ELF の件数は先頭の空行を除きます。各 Object を Windows と Linux でそれぞれリンクし、生成した Ribuné で `examples/harbour.ceru` をコンパイルしました。両方で出力は順に `17`、`-3` でした。
+
+[Lean の検査](../../experiments/lean/ObjectTables.lean) は ELF の先頭行と COFF の長い名前の終端を含めて表に収まる条件を扱います。利用できるメモリ、各セクションのサイズ、COFF の再配置件数も、実際に扱える入力の大きさに影響します。
+
 ### 未使用の加算を残す理由
 
 ```cerune

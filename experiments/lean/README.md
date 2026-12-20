@@ -32,6 +32,7 @@
 | [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
 | [FileRead.lean](FileRead.lean) | Native が一度に要求するバイト数、上限での EOF 確認、配列への書込み位置 |
 | [LittleEndian.lean](LittleEndian.lean) | 読取り位置と保持されるビット、相対分岐の飛び先 |
+| [ObjectTables.lean](ObjectTables.lean) | ELF64 の行番号、COFF の行と文字列の配置 |
 | [CheckedI64.lean](CheckedI64.lean) | `i64` の四則演算と符号反転で、計算結果と停止条件を証明する |
 | [main.rs](main.rs)・[lean-toolchain](lean-toolchain) | 開発ツールと固定Lean版 |
 
@@ -101,6 +102,8 @@
 既に5バイトを読み、今回3バイト届いた場合、累計は8バイトです。`same_address` は `(3 − 8) × 8` による先頭からの移動で、添字5の位置から順に書けることを任意の受理数について64ビット演算で証明します。実際の命令選択は [Native の実行試験](../../src/codegen/x86_64/files/tests.rs)で検査します。
 
 ## バイト列に書いた整数を読み戻す
+
+[ObjectTables.lean](ObjectTables.lean) は ELF64 で行番号 0 を予約したときの再配置先と最初の非ローカル行を調べます。COFF では1行18バイトと、名前に必要な末尾のゼロを数えます。試験では最初の非ローカル行の上限を緩める、予約行を落とす、行を1バイト長く読む、名前の終端を除くという4つの変更を加え、それぞれで証明が失敗することを確認します。
 
 [LittleEndian.lean](LittleEndian.lean) では、`positions` が 1〜8 バイトの読取りで使う位置の判定と添字の範囲を証明します。`selected_bits` は 64 ビットの整数の下位から順に書いたバイトを逆順に読むと、書いた幅のビットが残り、それより上がゼロになることを示します。`roundtrip` は 8 バイトで元の値に戻ることを示します。
 

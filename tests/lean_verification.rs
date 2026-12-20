@@ -266,6 +266,7 @@ fn lean_checks_correspondence_properties_execution_and_mutations() {
     check_slice_window(&directory, &run);
     check_file_read(&directory, &run);
     check_little_endian(&directory, &run);
+    check_object_tables(&directory, &run);
     check_i64_arithmetic(&directory, &run);
     check_branch_proofs(&directory, &run);
     check_loop_proofs(&directory, &run);
@@ -342,6 +343,38 @@ fn check_file_read(directory: &Path, run: &impl Fn(&Path, bool) -> std::process:
                 "(count - total) * 8",
                 "(count - total) * 4",
                 "error: `grind` failed",
+            ),
+        ],
+    );
+}
+
+fn check_object_tables(directory: &Path, run: &impl Fn(&Path, bool) -> std::process::Output) {
+    let axioms = "propext, Classical.choice, Quot.sound";
+    let inequality = "error: omega could not prove the goal";
+    check_model(
+        directory,
+        run,
+        "ObjectTables",
+        include_str!("../experiments/lean/ObjectTables.lean"),
+        &[
+            ("elfRows", axioms),
+            ("coffRows", axioms),
+            ("longName", axioms),
+        ],
+        &[
+            (
+                "FirstGlobal",
+                "locals < 4294967295",
+                "locals ≤ 4294967295",
+                inequality,
+            ),
+            ("ReservedRow", "(count + 1) * 24", "count * 24", inequality),
+            ("ShortRecord", "18 * i + 18", "18 * i + 19", inequality),
+            (
+                "Terminator",
+                "used + n + 1 ≤ strings",
+                "used + n ≤ strings",
+                inequality,
             ),
         ],
     );

@@ -91,7 +91,7 @@ serde = { version = "1.0", features = ["derive"] }
 semver = { version = "1", features = ["serde"] }
 sha2 = "0.11"
 goblin = { version = "0.10.7", default-features = false, features = ["std", "elf32", "elf64", "pe64", "endian_fd"] }
-sashimi-assembler = { git = "https://github.com/Cerune-Lang/SASHIMI.git", rev = "3cf82f19b8a81baa4177f54b92e546303011e640" }
+sashimi-assembler = { git = "https://github.com/Cerune-Lang/SASHIMI.git", rev = "a91e3f73513a4cf335ea7f3ee19f957d0ba4015b" }
 
 # Native packaging tests checksum large runtime archives repeatedly.
 # Keep Cerune and the other crates on the usual test settings.
