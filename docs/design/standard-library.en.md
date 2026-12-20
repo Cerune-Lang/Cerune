@@ -36,7 +36,7 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | Modules and operations | What to supply and what to check |
 | --- | --- |
 | `math`, `collections` | `sum` adds in order using the element type and stops on integer overflow. An out-of-range `get` returns `None`. Pass ascending integers to `lower_bound`. [Example](../../examples/sample_window.ceru) |
-| `bytes`, `string`, `path` | `find` returns a byte offset. Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
+| `bytes`, `string`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
 | `bytes::read_le`, `encode_u16_le`, `encode_u32_le`, `encode_u64_le` | Short reads return `None`. Encoders return fixed arrays. [Read ELF fields and write a file](../../examples/files/README.en.md) |
 | `num`, `num::float`, `option`, `result`, `runtime`, `test` | Inspect return values for invalid syntax, range errors, missing values and numerical error. [Propagate a failure](error-handling.en.md) to the caller. Updates completed before a failure in an expression supported by [attempt](runtime-diagnostics.en.md) remain visible. |
 | `random`, `time` | Feed the previous result to `next_u31`. For [repeatable timing tests](../../experiments/timing/README.md), supply the same sequence of nanoseconds to `monotonic_ns`. |

@@ -36,7 +36,7 @@ cargo test --locked --lib modules::compatibility
 | モジュールと操作 | 入力、失敗時に残るもの、試験方法 |
 | --- | --- |
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
-| `bytes`、`string`、`path` | `find` の位置はバイト単位。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
+| `bytes`、`string`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
 | `num`、`num::float`、`option`、`result`、`runtime`、`test` | 数値の形式と範囲、値の不在、計算の誤差を戻り値で調べます。[失敗の扱い](error-handling.ja.md)に従って呼出し元へ返せます。[attempt](runtime-diagnostics.ja.md) の対象式で停止前に確定した変更は残ります。 |
 | `random`、`time` | `next_u31` には前の結果を渡します。[経過時間の比較](../../experiments/timing/README.md)では `monotonic_ns` に同じナノ秒列を用意します。 |

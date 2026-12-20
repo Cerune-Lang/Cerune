@@ -4,9 +4,21 @@
 
 ## Test an application with a published compiler
 
-[setup-cerune](https://github.com/Cerune-Lang/setup-cerune) checks the kit and executable before adding `cerune` to PATH. [Luve CI](https://github.com/Cerune-Lang/Luve/blob/d014db161c0d36eb68945c9128d094ea2cfdb135/.github/workflows/check.yml) uses v0.11.0 to list targets and run the addition sample. The MCP checks need features added after that release, including `--source-stdin`. They build one pinned compiler and supervisor per OS, verify `Cerune.lock` and compare four routes.
+Select a version with [setup-cerune](https://github.com/Cerune-Lang/setup-cerune/tree/24c96657c764d3f2a61749d9f3815464ad10cae2). It checks [the kit size and SHA-256](https://github.com/Cerune-Lang/setup-cerune/blob/24c96657c764d3f2a61749d9f3815464ad10cae2/kits.json) and adds `cerune` to PATH. [Luve](https://github.com/Cerune-Lang/Luve/blob/604557e2fcc17d518df8e78e7a99ec311310df1d/.github/workflows/check.yml) and Paletta compare four routes using the v0.12.0 compiler and, on Linux, the packaged supervisor. [Ribuné](https://github.com/Cerune-Lang/Ribune/pull/21) builds the same sources with v0.11.0 and v0.12.0. [Action tests](https://github.com/Cerune-Lang/setup-cerune/actions/runs/50625197002) also cover Linux arm64 and macOS on Apple Silicon.
 
-In [one v0.11.0 run](https://github.com/Cerune-Lang/setup-cerune/actions/runs/49424101310) the setup step took one second each on Windows x64, Linux x64 and Linux arm64, and two seconds on macOS arm64. A source build took 51 seconds in [one Parallax run](https://github.com/Cerune-Lang/Parallax/actions/runs/49421715150). These measurements come from different jobs and commits.
+We compared one run per job on the preceding PR and the kit update PR in each repository. Durations run from job start to finish. Across the nine jobs in the first five projects, compiler builds fell from nine to zero. Total job time fell about 27%, from 2,751 to 2,011 seconds. Jobs run in parallel, so scheduling and runner availability also affect elapsed time.
+
+| Project and runs | Windows x64 (s) | Linux x64 (s) |
+| --- | ---: | ---: |
+| Luve [before](https://github.com/Cerune-Lang/Luve/actions/runs/49974082170) · [after](https://github.com/Cerune-Lang/Luve/actions/runs/50625529756) | 192 → 54 | 127 → 28 |
+| Paletta [before](https://github.com/Cerune-Lang/Paletta/actions/runs/49973324566) · [after](https://github.com/Cerune-Lang/Paletta/actions/runs/50625510723) | 174 → 46 | 109 → 38 |
+| Sashimi `objects` [before](https://github.com/Cerune-Lang/Sashimi/actions/runs/50608037341) · [after](https://github.com/Cerune-Lang/Sashimi/actions/runs/50625488414) | 123 → 50 | 58 → 14 |
+| Symnexa `cerune-pc32` [before](https://github.com/Cerune-Lang/Symnexa/actions/runs/50608923368) · [after](https://github.com/Cerune-Lang/Symnexa/actions/runs/50625464680) | — | 160 → 43 |
+| Ribuné [before](https://github.com/Cerune-Lang/Ribune/actions/runs/50612832824) · [after](https://github.com/Cerune-Lang/Ribune/actions/runs/50625418634) | 1068 → 1029 | 740 → 709 |
+| Cisa [before](https://github.com/Cerune-Lang/Cisa/actions/runs/50012816849) · [after](https://github.com/Cerune-Lang/Cisa/actions/runs/50625551783) | — | 13 → 10 |
+| LiseOS [before](https://github.com/Cerune-Lang/LiseOS/actions/runs/49448452568) · [after](https://github.com/Cerune-Lang/LiseOS/actions/runs/50625764246) | — | 84 → 86 |
+
+Symnexa previously built the linker and compiler in one step. Across the other eight jobs, compiler and supervisor preparation took 799 seconds before the change and 10 seconds after it. Cisa, LiseOS and Sashimi’s regular `test` jobs already used kits. The latter increased from 71 to 80 seconds on Windows and 18 to 43 on Linux. Runner and cache variation can affect these samples. Compare the same jobs again on the next upgrade.
 
 ## Add a test
 

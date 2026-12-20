@@ -27,32 +27,32 @@ The [organization](https://github.com/Cerune-Lang) had 20 public repositories on
 | [website](https://github.com/Cerune-Lang/website) | Guides for users. Check examples and commands against the indicated release. |
 | [.github](https://github.com/Cerune-Lang/.github) | Organization profile. Maintain links to projects. |
 
-## Which projects need the development compiler?
+## What runs with the published kits?
 
-We tested [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) and [development commit `1cf49dad`](https://github.com/Cerune-Lang/Cerune/commit/1cf49dad7ed7fd65decccac6416f10ef6f3fcb0f) on Windows x64 with the same inputs. Tests run the registered HIR, MIR, SSA and VM cases. Checks use `project check` to validate sources and dependencies.
+We used the same inputs with [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) on Windows x64 and [v0.12.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.12.0) on Windows x64 and Ubuntu 24.04 x64 under WSL. Tests run registered HIR, MIR, SSA and VM cases. Checks use `project check` to validate sources and dependencies.
 
-| Project revision | Operation | v0.11.0 result or first obstacle | Development |
+| Project revision | Operation | v0.11.0 result or first obstacle | v0.12.0 on both systems |
 | --- | --- | --- | --- |
 | [Sashimi `0f2a7a30`](https://github.com/Cerune-Lang/Sashimi/tree/0f2a7a300064c806c3586d908e3c3c76dd23c541) | Tests | Pass | Pass |
 | [Sashimi `0f2a7a30`](https://github.com/Cerune-Lang/Sashimi/tree/0f2a7a300064c806c3586d908e3c3c76dd23c541) | Tests with `Cerune.object.test.toml` | binding-else | Pass |
 | [Symnexa `671a23c7`](https://github.com/Cerune-Lang/Symnexa/tree/671a23c7cce8fbde841a1343f18150cc5bb68fa4) | Tests | `array_heap_limit` | Pass |
-| [Ribuné `24cebf23`](https://github.com/Cerune-Lang/Ribune/tree/24cebf23519e6997a0996f670bde360e1e439454) | Tests | Pass | Pass |
-| [Ribuné `24cebf23`](https://github.com/Cerune-Lang/Ribune/tree/24cebf23519e6997a0996f670bde360e1e439454) | Check `Cerune.bytes.toml` | `bytes::encode_u32_le` | Pass |
+| [Ribuné `e5d406b0`](https://github.com/Cerune-Lang/Ribune/tree/e5d406b079ad1bddea30b27856381da31a48a09c) | Tests | Pass | Pass |
+| [Ribuné `e5d406b0`](https://github.com/Cerune-Lang/Ribune/tree/e5d406b079ad1bddea30b27856381da31a48a09c) | Check `Cerune.bytes.toml` | `bytes::encode_u32_le` | Pass |
 | [Paletta `6f74ba2c`](https://github.com/Cerune-Lang/Paletta/tree/6f74ba2caf956fc060acca9f0d680ab7381b27cf) | Tests | `str::slice` | Pass |
 | [Luve `c9a09564`](https://github.com/Cerune-Lang/Luve/tree/c9a0956491688d4a6b7669f66c881442ecf35121) | Tests | `str::slice` in the pinned Paletta | Pass |
 | [Cisa `b624f002`](https://github.com/Cerune-Lang/Cisa/tree/b624f002a3229208f3ebb070af30500493f828ec) | Tests | Pass | Pass |
 | [LiseOS `63922ec2`](https://github.com/Cerune-Lang/LiseOS/tree/63922ec2eedc7366c790da0e1c22a2eecc9a049e) | Check | Pass | Pass |
 
-Check out each linked commit and run the corresponding command from its root. Substitute the manifest or test file where indicated. Initialize the Git submodule for Luve. For the Ribuné byte check, prepare the Sashimi and Symnexa sources pinned by [its workflow](https://github.com/Cerune-Lang/Ribune/blob/24cebf23519e6997a0996f670bde360e1e439454/.github/workflows/native.yml).
+Check out each linked commit and run the corresponding command from its root. Substitute the manifest or test file where indicated. Initialize the Git submodule for Luve. For the Ribuné byte check, prepare the Sashimi and Symnexa sources pinned by [its workflow](https://github.com/Cerune-Lang/Ribune/blob/e5d406b079ad1bddea30b27856381da31a48a09c/.github/workflows/native.yml).
 
 ```text
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
 cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-The published kit passed four of nine checks and the development build passed nine. Repeat the rows with the unpacked candidate and rerun the [previous release’s projects](v1-readiness.en.md). Use the project suites for OS-specific I/O, linking and interactive behavior.
+Four checks passed on v0.11.0. All nine passed on each OS with v0.12.0. The Ribuné revision tested on v0.11.0 (`24cebf23`) and its merge (`e5d406b0`) have identical files. See [kit sizes and SHA-256 values](https://github.com/Cerune-Lang/setup-cerune/blob/24c96657c764d3f2a61749d9f3815464ad10cae2/kits.json), [CI timings](ci.en.md) and [how to check the next candidate](v1-readiness.en.md). Use project suites for linking and interactive behavior.
 
-The [Windows kit from PR #614](https://github.com/Cerune-Lang/Cerune/actions/runs/50612600365) also passed all nine checks after extraction. Both this test kit and the published release report `0.11.0` with `--version`. The SHA-256 of the test archive (`.tar.gz`) is `29e0b70e5cea15ea17444b02d4ae2ae589c998d7239f2ff494f10c90c78bb2ae`.
+Development commit [`1cf49dad`](https://github.com/Cerune-Lang/Cerune/commit/1cf49dad7ed7fd65decccac6416f10ef6f3fcb0f) passed all nine checks on Windows. The [Windows kit from PR #614](https://github.com/Cerune-Lang/Cerune/actions/runs/50612600365) also passed all nine checks after extraction. Both this test kit and the v0.11.0 release report `0.11.0` with `--version`. The SHA-256 of the test archive (`.tar.gz`) is `29e0b70e5cea15ea17444b02d4ae2ae589c998d7239f2ff494f10c90c78bb2ae`.
 
 ### Test object generation and linking with one compiler
 

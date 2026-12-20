@@ -86,6 +86,17 @@ Run `cerune run examples/modules/total.ceru --trace total.jsonl`. The total is `
 
 `?` examines the returned value. Earlier output and writes to files remain in effect. Check what completed before explicitly retrying an operation.
 
+## Use the same NUL search in two applications
+
+The `find` function in `std:bytes` counts byte offsets from the start of the borrowed slice. Searching for NUL gives `Some { value: 0 }` if the first byte is NUL and `None` if the slice contains no NUL. Each caller decides how to use that result.
+
+| Input | Expected result |
+| --- | --- |
+| [Git output in Repolarium](https://github.com/Cerune-Lang/Repolarium/blob/df7f7d16c54fe6ddf1bde91251acf688393c0446/tests/status_records.ceru) | A valid change followed by `? ` and a NUL has an empty path. Both the count and list views return `incomplete path` and discard the partial result. The caller can check the next repository. |
+| [ELF string table in Symnexa](https://github.com/Cerune-Lang/Symnexa/blob/53936490f18b32b0954ea613238f8b55f9c866a9/examples/pc32/name_test.ceru) | Excluding the terminator from the table makes the lookup of `main` return `None` even when the next byte in the file is NUL. The empty name at the start remains readable. |
+
+Run `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` in each repository. HIR, MIR, SSA and the VM use the same inputs. Repolarium’s `short-branch` lowers the array allocation limit from 848 to 847 bytes and checks the two lines printed before the stop and the failing expression in `std:string`.
+
 ## Inspect the transformation
 
 Run `cerune emit-ir examples/modules/port.ceru` and find the branch and early return in `port`. Both point to the `?` token. A failure while evaluating the initializer still points to the original operation. The [tests](../../tests/support/propagate.rs) compare the explicit and abbreviated functions and check the reason, location and preceding output when an operation divides by zero.

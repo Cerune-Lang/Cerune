@@ -2,16 +2,16 @@
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-2026-12-20 の調査時点で開いていた31件を以下にまとめます。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
+2026-12-20 の時点で30件が進行中です。今回完了した #610 も検証結果をたどれるように残しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
 
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
-| [#498](https://github.com/Cerune-Lang/Cerune/issues/498) | 公開判断 | [周辺プロジェクトの9項目](ecosystem.ja.md)を同じ 0.x 候補で再検証する。各 Issue で必要な修正、提案の採否、研究の影響を記録し、未確認分を数える。 |
-| [#610](https://github.com/Cerune-Lang/Cerune/issues/610) | 出自付き Native 生成 | [100万1シンボルの検証](compiler-roadmap.ja.md)で Windows と Linux 両方の Object を生成し、リンク後に港の例を実行した。[本体への導入](https://github.com/Cerune-Lang/Cerune/pull/614)と[出自の照合](https://github.com/Cerune-Lang/Cerune/issues/610#issuecomment-7882987505)を参照。 |
+| [#498](https://github.com/Cerune-Lang/Cerune/issues/498) | 公開判断 | [周辺プロジェクトの9項目](ecosystem.ja.md)が v0.12.0 の Windows・Linux キットで通った。各 Issue で必要な修正、提案の採否、研究の影響を記録し、未確認分を数える。 |
+| [#610](https://github.com/Cerune-Lang/Cerune/issues/610) | 完了。出自付き Native 生成 | [100万1シンボルの検証](compiler-roadmap.ja.md)で Windows と Linux 両方の Object を生成し、リンク後に港の例を実行した。[本体への導入](https://github.com/Cerune-Lang/Cerune/pull/614)と[出自の照合](https://github.com/Cerune-Lang/Cerune/issues/610#issuecomment-7882987505)を参照。 |
 | [#103](https://github.com/Cerune-Lang/Cerune/issues/103) [#133](https://github.com/Cerune-Lang/Cerune/issues/133) [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | 実装と測定 | [2,000 件の宣言と SSA の検査](compiler-roadmap.ja.md)で時間とメモリを計測した。[配列更新と文字列処理](../../experiments/timing/README.md)を実アプリでも計測し、停止位置と出力を比べる。 |
 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60) [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | 変換の観測 | [4種類の SSA 変換](compiler-roadmap.ja.md)を一つずつ指定できる。[観測結果](observation-bundle.ja.md)に残す元の命令と変更理由を新しい変換でも検査する。 |
-| [#131](https://github.com/Cerune-Lang/Cerune/issues/131) | 差分試験 | [Parallax #19](https://github.com/Cerune-Lang/Parallax/pull/19) で添字エラー後の出力を検査し、[#36](https://github.com/Cerune-Lang/Parallax/pull/36) でバイナリ読取りの位置まで拡張した。[Fracta #4](https://github.com/Cerune-Lang/Fracta/pull/4) の変換失敗も次の候補で再生する。 |
-| [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 一部実装。標準 API と失敗 | [`?` と binding-else の例](error-handling.ja.md)と[標準 API の一覧](standard-library.ja.md)を参照。各操作で続行できる条件と残る更新を照合する。 |
+| [#131](https://github.com/Cerune-Lang/Cerune/issues/131) | 差分試験 | [Parallax #19](https://github.com/Cerune-Lang/Parallax/pull/19) で添字エラー後の出力を検査し、[#36](https://github.com/Cerune-Lang/Parallax/pull/36) でバイナリ読取りの位置まで拡張した。[Fracta #4](https://github.com/Cerune-Lang/Fracta/pull/4) の変換失敗を含め、v0.12.0 の Windows・Linux で [Fracta](https://github.com/Cerune-Lang/Fracta/tree/284b03da80232c0d242d2bc4a7bd290c1a4af062) 7件と [Parallax](https://github.com/Cerune-Lang/Parallax/tree/c33e43501f94774395a1e2cccbf8dee0319eb32f) 29件がそれぞれ通った。 |
+| [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 一部実装。標準 API と失敗 | [Git と ELF の読取り](error-handling.ja.md)で、途中の集計を破棄する例と検索を続けられる例を確認した。次は[標準 API](standard-library.ja.md)で部分書込み後の受理数と、再試行時に残るデータを照合する。 |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 一部実装。プロジェクト、テスト、CLI | [依存固定・権限・テスト行列・配布計画](project-core.ja.md)を使える。[更新試験](v1-readiness.ja.md)では C 関数を追加した後に古い承認値での起動を拒むことも検査する。 |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | 継続。外部操作と記録 | [TLS と HTTPS](secure-clients.ja.md)は手元のテスト応答で照合する。取消後の回収と、受信した本文が記録に混じらないことを継続して検査する。 |
 | [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | 一部実装。保存と再実行 | CLI と Rust で同じ [IR・VM ファイル](owned-routes.ja.md)を読み込める。[配列をコピーする例](../../experiments/images/sky.ceru)では、元の値を「雲」に変えてもコピーに「青空」が残る。[型推論の例](../../examples/generic_inference.ceru)では、型と配列長を決めた式までたどれる。[別ファイルの定数](../../tests/modules/project_images.rs)も、宣言元と配列の長さに使った位置を確認できる。次は配布時に含めるソースを検討する。 |
@@ -26,7 +26,7 @@
 
 ## 0.x で確かめる順序
 
-1. 型と失敗の規則、標準 API、既存のテスト設定を同じ候補で確かめる。開発版が必要な例は[依存する操作](ecosystem.ja.md)からたどれる。
+1. 型と失敗の規則、標準 API、既存のテスト設定を同じ候補で確かめる。[公開版ごとの比較](ecosystem.ja.md)で各操作を使える版を確認する。
 2. プロジェクトをビルドし、展開したアプリで旧版と同じ入力を試す。回帰は本体へ戻し、修正を使うプロジェクトで再現例を実行する。
 3. 仕様案は採否と理由、外部ツールの制約は対象版と再現例、研究は検証方法と普段使う経路への影響を記録する。公開前に[親 Issue](https://github.com/Cerune-Lang/Cerune/issues/498)から全件を再確認する。
 

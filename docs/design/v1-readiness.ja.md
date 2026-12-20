@@ -2,7 +2,7 @@
 
 [English](v1-readiness.en.md) · [親 Issue #498](https://github.com/Cerune-Lang/Cerune/issues/498) · [作業一覧](issue-triage.ja.md) · [ロードマップ](language-roadmap.ja.md)
 
-公開版 [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) の基準は [c990908c](https://github.com/Cerune-Lang/Cerune/commit/c990908ca41e5ac36dc3c7b22b0d602f7f4548e0) です。[前の版からの変更](https://github.com/Cerune-Lang/Cerune/compare/v0.10.0...v0.11.0)には SSA の定数畳み込みと並列計算が含まれます。下表は [公開後の開発版](https://github.com/Cerune-Lang/Cerune/compare/v0.11.0...master) も含みます。公開版は `cerune --version` と配布ファイルの SHA-256、開発版はビルドに使ったコミットで照合します。
+公開版 [v0.12.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.12.0) は [1cd4dd3a](https://github.com/Cerune-Lang/Cerune/commit/1cd4dd3aac3d781ace4eca598f0d480428bad7ce) から作成しました。[v0.11.0 からの変更](https://github.com/Cerune-Lang/Cerune/compare/v0.11.0...v0.12.0)には、バイト列の読取りと書込み、失敗を処理する binding-else があります。公開版は `cerune --version` と配布ファイルの SHA-256、[開発版](https://github.com/Cerune-Lang/Cerune/compare/v0.12.0...master)はビルドに使ったコミットで照合します。
 
 **v1.0.0 の判断は保留です。** 例えば、非同期で Git を照会するアプリは `run` で動きますが、現在の `build native` は非同期操作を検出すると生成を止めます。利用者が選べる配布方法、対応する API、更新後も動く例をそろえてから、どこまで互換性を約束するか決めます。
 
@@ -25,7 +25,7 @@
 
 ## 一つの候補で周辺プロジェクトを試す
 
-同じテストが昨日と違う理由をたどれるよう、[試験したアプリと版](ecosystem.ja.md)、コンパイラのコミット、対象 OS を一緒に記録します。v0.11.0 でも、Ribuné のパーサーの試験は通ります。一方、生成した命令を検査するプログラムは、Symnexa が呼び出す `bytes::encode_u32_le` を必要とします。この操作が使える候補で次の順に試します。
+[アプリの版](ecosystem.ja.md)、コンパイラのコミット、対象 OS を一緒に記録します。例えば Ribuné のパーサーの試験は v0.11.0 で通ります。生成した命令を検査するプログラムは Symnexa が `bytes::encode_u32_le` を使うため、v0.12.0 のキットで検査できます。次の候補も同じ手順で比較します。
 
 | いつ | 確認すること |
 | --- | --- |
@@ -39,13 +39,13 @@
 
 「必須」は v1.0.0 で保証したい振る舞い、「目標」は実例を基に採否を決める追加機能、「研究」は独立に検証する課題です。右端に次の確認作業を示します。
 
-| 分野 | v0.11.0 の機能と公開後の実装 | 優先度 | 確認作業と担当候補 |
+| 分野 | v0.12.0 の機能と公開後の実装 | 優先度 | 確認作業と担当候補 |
 | --- | --- | --- | --- |
 | 型・所有 | [型引数付き関数](generic-functions.ja.md)と [enum](sum-types.ja.md)、[読取り専用の引数](slice-parameters.ja.md)、[再帰呼出し](recursion.ja.md)は実装済み | 必須 | 評価順、コピー、借用終了後の値、呼出し深さ、容量不足を照合する。 |
 | 型引数 | [`type Pair<T>`](../../examples/generic_pairs.ceru)、[型と長さの推論](../../examples/generic_inference.ceru)、[数値の型制約](../../examples/generic_constraints.ceru)に対応。 | 目標 | 型引数を省いた呼出しで、明示した場合と同じ関数が選ばれることを確かめる。 |
 | 関数値とパターン | [判定関数の受渡し](../../examples/count_matching.ceru)、値を取り込む[無名関数](../../examples/thresholds.ceru)、`invoke`、`match` のガードと網羅性検査に対応。 | 目標 | 利用者が定義する型制約、入れ子のパターン、再帰的な値の格納と解放は検討中。記法は #105・#306。 |
 | 演算と失敗 | 検査付き整数演算、`Option`・`Result`、[対応する式の attempt](runtime-diagnostics.ja.md) は実装済み | 必須 | #341 で停止、呼出し側に返せる失敗、途中までの更新を例示。v0.11.0 以降の変更で [明示的な加減乗算](../../examples/wrapping.ceru) に対応。[型を書いた宣言の末尾の `?`](error-handling.ja.md) で `Err` や `None` を呼出し元に返せる。 |
-| 標準ライブラリ | [開発版の標準モジュール一覧](runtime-roadmap.ja.md)。文字列・バイト列、数値読取り、ファイル入出力などを提供。 | 必須 | #342 で公開する関数ごとに型・上限・失敗・対応経路・変更時の移行例を記録する。 |
+| 標準ライブラリ | [標準モジュール一覧](runtime-roadmap.ja.md)。文字列・バイト列、数値読取り、ファイル入出力などを提供。 | 必須 | #342 で公開する関数ごとに型・上限・失敗・対応経路・変更時の移行例を記録する。 |
 | 追加ライブラリ | [集計・数値計算・時刻・疑似乱数・パス操作](standard-modules.ja.md)に対応。`std:test` で真偽・等値・不等・誤差を検査できる。汎用の辞書・集合は検討中。 | 目標 | 数値整形・エンコーディングも含めて複数の利用例を集める。時刻と乱数は入力を固定して再生。JSON は外部パッケージ案と比較。 |
 | 外部操作 | 同期 I/O は下表の範囲で実装。[非同期](async-io.ja.md)は子プロセスと TCP 各 1 件。[FFI](c-ffi.ja.md) はファイル指定と登録アプリに対応。 | 必須 | 対応を公表する操作で許可、時間切れ、部分送信、取消後の回収を検査。#89・#104・#153。 |
 | 接続先の拡張 | [TLS 接続と HTTPS GET](secure-clients.ja.md) は `tls` が必要。Rust ホストは [C から届いた通知](c-ffi.ja.md)を受付順に取り出せる。 | 目標 | 通知の終了順、取消後の接続、証明書エラーを実例で確認する。再入と生成経路での非同期処理は検討中。 |
@@ -80,18 +80,25 @@
 | [レジスタの再利用](native-encoder.ja.md) | ― | ― | ― | ― | ― | ― | ― | ― | ○ | `emit-asm`・`emit-obj` で `--reuse-registers` を指定。`observe` で元の命令と省いた読込みを照合。 |
 | [呼出し深さの記録](observability.ja.md) | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | [深さ 1 と 3 の比較](../../tests/execution_output_cli/trace.rs)。上限に達した呼出し元の位置に `call`・`depth-limit` を残す。 |
 
-- **配布と OS**　[次回の配布対象](../distribution/compiler/README.md)は Windows x64、Linux x64・ARM64、macOS Apple Silicon。[v0.11.0 の試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107)には Intel Mac も含まれます。Native と子プロセス用ランタイムの検証対象は Windows x64 MSVC・Linux x86-64 GNU。[QBE の Windows 制限](qbe-windows.ja.md)を確認してください。
+- **配布と OS**　[v0.12.0 の配布対象](../distribution/compiler/README.md)は Windows x64、Linux x64・ARM64、macOS Apple Silicon。[v0.11.0 の試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49169383107)には Intel Mac も含まれます。Native と子プロセス用ランタイムの検証対象は Windows x64 MSVC・Linux x86-64 GNU。[QBE の Windows 制限](qbe-windows.ja.md)を確認してください。
 - **描画と計算**　GUI ホストは描画命令とイベントを扱います。`compute` は選んだ関数の SSA から各要素を計算します。呼出し、ループ、I/O は対象外で、`f32` は CPU または比較で使用します。[計算試験](../../tests/compute.rs)と機器別の記録を参照してください。
 
 ### 配布先を選ぶときに分かること
 
-v0.11.0 で [TCP](../../examples/network/async_echo.ceru)、[子プロセス](../../examples/process_execution/async_registered.ceru)、[静的な C 関数](../../examples/ffi/hypot.ceru)、[動的な呼出し](../../examples/ffi/dynamic.ceru) の 4 例はすべて `check` を通りました。各例を `emit-c`、`emit-llvm`、`emit-qbe`、`emit-wat`、`emit-asm` に渡すと、20 件すべてで未対応の操作と位置が報告されました。WAT 以外の対象は `x86_64-pc-windows-msvc` です。
+[v0.11.0](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/examples) と [v0.12.0](https://github.com/Cerune-Lang/Cerune/tree/v0.12.0/examples) は、それぞれのタグの例で試します。例えば v0.12.0 の TCP 例は新しく加わった `jobs::wait` を使います。Windows x64 で各版とも4例すべてが `check` を通りました。各例を `emit-c`、`emit-llvm`、`emit-qbe`、`emit-wat`、`emit-asm` に渡すと、どの経路も未対応の操作と位置を報告して生成前に停止しました。WAT 以外の対象は `x86_64-pc-windows-msvc` です。
 
-v0.11.0 では TCP の診断位置が `std:net::tcp::task:5:12` でした。開発版では [同じ例の10行目](async-io.ja.md)にある `jobs::wait` を示します。静的な C 関数と `std:ffi` でも呼出し位置を[生成前に検査](../../tests/modules/executor_sites.rs)します。配布計画の表示では設定ファイルだけを読みます。
+| 例 | v0.11.0 | v0.12.0 |
+| --- | --- | --- |
+| [TCP](../../examples/network/async_echo.ceru) | `std:net::tcp::task:5:12` | `async_echo.ceru:10:9` |
+| [子プロセス](../../examples/process_execution/async_registered.ceru) | `std:process::task:5:12` | `async_registered.ceru:8:15` |
+| [静的な C 関数](../../examples/ffi/hypot.ceru) | `1:1` | `4:11` |
+| [動的な呼出し](../../examples/ffi/dynamic.ceru) | `std:ffi:18:12` | `dynamic.ceru:5:11` |
+
+位置は行と列で示します。v0.12.0 では[利用者が書いた呼出し](../../tests/modules/executor_sites.rs)を指します。配布計画の表示では設定ファイルだけを読みます。
 
 ## 更新前のプログラムを試す
 
-公開した v0.11.0 と、公開後に追加した保存形式にはそれぞれ次の試験があります。
+v0.11.0 の公開 API と、各版で作った実行記録や保存ファイルを次のように試します。
 
 | 比較するもの | 試験で確かめること |
 | --- | --- |
@@ -108,7 +115,7 @@ v0.11.0 では TCP の診断位置が `std:net::tcp::task:5:12` でした。開�
 
 | いま使っているもの | 更新するときに確かめること |
 | --- | --- |
-| Intel Mac 用の統合キット | [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) が最終版です。次の版を Mac で使う場合は Apple Silicon 上で `uname -m` が `arm64` と表示されることを確認し、`aarch64-apple-darwin` を選びます。 |
+| Intel Mac 用の統合キット | [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) が最終版です。v0.12.0 を Mac で使う場合は Apple Silicon 上で `uname -m` が `arm64` と表示されることを確認し、`aarch64-apple-darwin` を選びます。 |
 | `project test --json` の結果を読むツール | [カウンタの試験](../../tests/modules/upgrade_v011.rs)と同じ入力を両方の版で試します。`cerune-project-test-result-v2` の各項目と終了コードを比較します。 |
 | ファイルのコピーを許可したアプリ | C 関数を追加する場合は先にコンパイラを更新します。v0.11.0 は `ffi-targets` の位置で停止します。申告を変更したら [`project plan` で内容を確認](project-core.ja.md)し、新しい `permissions-sha256` を指定します。 |
 | 平文 TCP の設定ファイル | 通信先は v1、待受を含む場合は v2 の設定を引き続き使えます。TLS を追加するときは [v3 の例](secure-clients.ja.md)に沿って実行環境、許可先、呼出しを変更します。 |
