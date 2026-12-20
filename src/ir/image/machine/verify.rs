@@ -119,6 +119,15 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
                 .map(|s| s.ty)
                 .collect::<Vec<_>>();
             Helper::check(id, &f.name, f.helper, f.result, &types, &sizes)?;
+            super::super::owners::check_windows(
+                f.helper,
+                f.body.slots[..f.parameter_count]
+                    .iter()
+                    .map(|s| (s.name.as_str(), s.ty, s.borrowed)),
+            )?;
+        }
+        if f.helper == Some(Helper::SliceView) {
+            check_slice(f, image)?;
         }
         body(&f.body, Some(id), image, owned, &sizes, &mut nodes, &rows)?;
     }
@@ -128,6 +137,54 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
         dynamic::check_captures(image)?;
     }
     Ok(sizes)
+}
+
+// Match the checked window and the forwarding call before following the CFG.
+// Helper::check has already fixed the role of each parameter.
+fn check_slice(f: &super::Procedure, image: &VmImage) -> Result<(), &'static str> {
+    let n = f.parameter_count;
+    let mut ops = f.body.instructions.iter().map(|s| &s.op);
+    if !matches!(f.result, Some(ValueType::Dynamic { .. })) {
+        for endpoint in [1, 0] {
+            if !matches!((ops.next(), ops.next(), ops.next()),
+                (Some(Op::Load(0)),Some(Op::I64(i)),Some(Op::Index(_))) if *i == endpoint)
+            {
+                return Err("invalid VM slice endpoint");
+            }
+        }
+        if !matches!(
+            ops.next(),
+            Some(Op::Binary {
+                operator: super::BinaryOp::Subtract,
+                ..
+            })
+        ) || !(1..n).all(|i| matches!(ops.next(),Some(Op::Load(s)) if *s == i))
+            || !matches!(
+                (n, ops.next()),
+                (2, Some(Op::IndexCheck)) | (3, Some(Op::RangeCheck))
+            )
+        {
+            return Err("invalid VM slice check");
+        }
+    }
+    if (0..n).all(|i| matches!(ops.next(),Some(Op::Load(s)) if *s == i))
+        && let Some(Op::Call {
+            function,
+            arguments,
+        }) = ops.next()
+        && *arguments == n
+        && image
+            .functions
+            .get(*function)
+            .is_some_and(|callee| callee.helper == Some(Helper::Expression))
+        && matches!(ops.next(), Some(Op::Store(s)) if *s == n)
+        && matches!(ops.next(), Some(Op::Load(s)) if *s == n)
+        && matches!(ops.next(), Some(Op::Return(true)))
+        && ops.next().is_none()
+    {
+        return Ok(());
+    }
+    Err("invalid VM slice arguments or return")
 }
 
 fn check_match(f: &super::Procedure, image: &VmImage) -> Result<(), &'static str> {
@@ -313,6 +370,11 @@ fn body(
         validate_name(&s.name)?;
         s.ty.check_record(&image.records)?;
     }
+    if procedure.is_none_or(|f| f.helper != Some(Helper::SliceView))
+        && steps.iter().any(|step| matches!(step.op, Op::IndexCheck))
+    {
+        return Err("VM slice index check outside its helper");
+    }
     let display = procedure.filter(|f| f.helper == Some(Helper::Display));
     if display.is_some() && image.vm_format_version < 12 {
         return Err("array display requires VM format 12");
@@ -329,6 +391,9 @@ fn body(
     let logical = logical::inspect(steps, &image.records)?;
     let loops = loops::inspect(steps, &logical, functions)?;
     let params = procedure.map_or(0, |f| f.parameter_count);
+    if b.slots[params..].iter().any(|s| s.borrowed) {
+        return Err("borrow marker on a local slot");
+    }
     let mut stores = HashSet::new();
     let mut branches = std::collections::HashMap::new();
     let interior = strings::index_interiors(b, owned)?;
@@ -489,6 +554,7 @@ fn body(
                 | Op::Retain
                 | Op::Release
                 | Op::Assign(_)
+                | Op::IndexCheck
                 | Op::RangeCheck
                 | Op::Reserve(_)
                 | Op::OpenSlot
@@ -579,8 +645,19 @@ fn body(
                 }
                 state.pop(Scalar::String)?;
             }
-            Op::RangeCheck => {
-                for _ in 0..3 {
+            Op::BorrowFixed { slot, array } => {
+                if !state.initialized.contains(slot)
+                    || b.slots.get(slot).map(|s| s.ty) != Some(ValueType::Array(array))
+                {
+                    return Err("expected an initialized fixed array slot");
+                }
+                state.push(ValueType::Dynamic {
+                    dynamic: array.element,
+                });
+            }
+            Op::IndexCheck | Op::RangeCheck => {
+                let operands = if matches!(op, Op::IndexCheck) { 2 } else { 3 };
+                for _ in 0..operands {
                     state.pop(Scalar::I64)?;
                 }
             }

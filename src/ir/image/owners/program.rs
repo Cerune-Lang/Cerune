@@ -13,6 +13,7 @@ pub(in crate::ir::image) fn verify(program: &Program, layouts: &[records::Layout
     let functions = &program.function_definitions;
     let mut reads = HashMap::new();
     let mut push = false;
+    let mut index_checks = 0;
     crate::ir::visit_program(
         program,
         &mut |expr| {
@@ -20,7 +21,11 @@ pub(in crate::ir::image) fn verify(program: &Program, layouts: &[records::Layout
                 *reads.entry(id).or_insert(0usize) += 1;
             }
         },
-        &mut |s| push |= matches!(s.kind, S::ArrayOpenSlot { .. }),
+        &mut |s| match s.kind {
+            S::ArrayOpenSlot { .. } => push = true,
+            S::ArrayIndexCheck { .. } => index_checks += 1,
+            _ => (),
+        },
     );
     let frame = Frame {
         reads: &reads,
@@ -39,6 +44,19 @@ pub(in crate::ir::image) fn verify(program: &Program, layouts: &[records::Layout
             ReturnType::Value(ty) => Some(ValueType::from_ir(ty)?),
         };
         Helper::check(f.id.0, &f.name, helper, result, &types, layouts)?;
+        check_windows(
+            helper,
+            f.parameters
+                .iter()
+                .zip(types)
+                .map(|(p, ty)| (p.name.as_str(), ty, p.borrow.is_some())),
+        )?;
+        if helper == Some(Helper::SliceView) {
+            check_slice(f, functions)?;
+            if matches!(f.body[0].kind, S::ArrayIndexCheck { .. }) {
+                index_checks -= 1;
+            }
+        }
         if let Some(kind) = helper
             && kind.manager()
         {
@@ -75,7 +93,10 @@ pub(in crate::ir::image) fn verify(program: &Program, layouts: &[records::Layout
         let mut state = Owners::default();
         for p in &f.parameters {
             if frame.managed(&p.ty) {
-                state.parameter(p.id.0, helper.is_some_and(Helper::borrows));
+                state.parameter(
+                    p.id.0,
+                    p.borrow.is_some() || helper.is_some_and(Helper::borrows),
+                );
             }
         }
         if frame.block(&mut state, &f.body, None)? {
@@ -83,6 +104,9 @@ pub(in crate::ir::image) fn verify(program: &Program, layouts: &[records::Layout
         }
     }
     let mut state = Owners::default();
+    if index_checks != 0 {
+        return Err("slice index check outside its helper");
+    }
     dynamic::check(&program.statements, functions)?;
     frame.block(&mut state, &program.statements, None)?;
     state.finish(false)?;
@@ -90,6 +114,62 @@ pub(in crate::ir::image) fn verify(program: &Program, layouts: &[records::Layout
         dynamic::check_captures(program)?;
     }
     Ok(())
+}
+
+// Only the checked helper can turn a relative index or range into absolute
+// positions. The copy helper receives an already selected window.
+fn check_slice(f: &FunctionDefinition, functions: &[FunctionDefinition]) -> Check {
+    let params = &f.parameters;
+    let window = params[0].id.0; // Helper::check validated the signature.
+    let endpoint = |e: &Expr, n| {
+        matches!(&e.kind, E::Index {base,index}
+        if variable(base)==Some(window) && matches!(index.kind,E::Integer(i) if i==n))
+    };
+    let length = |e: &Expr| {
+        matches!(&e.kind, E::Binary {op: BinaryOp::Subtract, left, right}
+        if endpoint(left,1) && endpoint(right,0))
+    };
+    let body = match (&f.return_type, f.body.split_first()) {
+        (ReturnType::Value(Type::DynamicArray { .. }), _) => &f.body[..],
+        (ReturnType::Value(Type::Array { .. }), Some((s, tail)))
+            if matches!(&s.kind, S::ArrayRangeCheck { length: len, start, end }
+                if length(len) && variable(start)==Some(params[1].id.0) && variable(end)==Some(params[2].id.0)) =>
+        {
+            tail
+        }
+        (ReturnType::Value(Type::Integer(_)), Some((s, tail)))
+            if matches!(&s.kind, S::ArrayIndexCheck {length: len,index}
+                if length(len) && variable(index)==Some(params[1].id.0)) =>
+        {
+            tail
+        }
+        _ => return Err("invalid slice check"),
+    };
+    let [binding, ret] = body else {
+        return Err("invalid slice body");
+    };
+    if let S::Binding {
+        id,
+        value,
+        mutable: false,
+        borrowed: false,
+        ..
+    } = &binding.kind
+        && let E::Call {
+            function_id,
+            arguments,
+            ..
+        } = &value.kind
+        && functions[function_id.0].lowering == Some(LoweringKind::OwnershipExpression)
+        && arguments
+            .iter()
+            .map(variable)
+            .eq(params.iter().map(|p| Some(p.id.0)))
+        && matches!(&ret.kind, S::Return {value:Some(result)} if variable(result)==Some(id.0))
+    {
+        return Ok(());
+    }
+    Err("invalid slice arguments or return")
 }
 
 fn variable(e: &Expr) -> Option<usize> {
@@ -127,7 +207,10 @@ impl Frame<'_> {
         }
         state.call(
             Helper::encode(f.lowering)?,
-            args.iter().filter(|a| self.managed(&a.ty)).count(),
+            f.parameters
+                .iter()
+                .filter(|p| self.managed(&p.ty))
+                .map(|p| p.borrow.is_some()),
             matches!(&f.return_type, ReturnType::Value(t) if self.managed(t)),
         )
     }
@@ -154,6 +237,10 @@ impl Frame<'_> {
                 if self.managed(&base.ty) {
                     state.project(self.managed(&e.ty))?;
                 }
+            }
+            E::BorrowFixed { id, length, .. } => {
+                let fixed = Fixed::new(ValueType::from_ir(&e.ty)?.element()?, *length)?;
+                state.borrow_fixed(id.0, ValueType::Array(fixed).managed(self.layouts))?;
             }
             E::String(_) => state.literal(),
             E::Variable { id, .. } if self.managed(&e.ty) => state.read(id.0)?,
@@ -295,7 +382,7 @@ impl Frame<'_> {
         }
         state.begin_update(base)?;
         self.expr(state, new)?;
-        state.call(Some(Helper::Replace), 2, true)?;
+        state.call(Some(Helper::Replace), [false; 2].into_iter(), true)?;
         state.end_update(base)
     }
 
@@ -401,6 +488,10 @@ impl Frame<'_> {
                             ValueType::from_ir(&value.ty)?.contains_dynamic(self.layouts),
                         )?;
                     }
+                }
+                S::ArrayIndexCheck { length, index } => {
+                    self.expr(state, length)?;
+                    self.expr(state, index)?;
                 }
                 S::ArrayRangeCheck { length, start, end } => {
                     for e in [length, start, end] {

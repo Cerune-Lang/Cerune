@@ -131,6 +131,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len` and byte indexing. |
 | Fixed arrays | Each fixed dimension has 1 to 64 entries. Elements can be numbers, booleans, strings including concatenation results, or records. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
 | Dynamic arrays | Arrays of numbers, booleans, strings or records. A record can itself contain dynamic arrays. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
+| Read-only slices | Pass all or part of an array with `borrow`. Keep selected elements with `array_copy`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
@@ -302,7 +303,25 @@ Expressions that use `Option<u8>` refer to file 1. The declaration of `Option<T>
 
 The loader checks the name, version and text against the [compiler's bundled sources](../../src/modules.rs) before restoring the module's origin. A mismatch stops loading before execution. If an update changes the bundled text, rebuild the image from the original program with the compiler you intend to use.
 
-Both file input and `--source-stdin` can resolve bundled imports. For relative imports use `project build` below. The builder checks every loaded function, including unused ones. For example, importing `std:time` alone stops the build because it includes a clock read.
+Both file input and `--source-stdin` can resolve bundled imports. For relative imports use `project build` below. The builder checks every loaded function, including unused ones. For example, importing `std:time` alone stops the build because it includes a clock read. Importing the current `std:bytes` alone exceeds the 128 KiB JSON limit.
+
+### Read part of an array in a function
+
+The [nested slice example](../../experiments/images/borrowed_slice.ceru) passes `[1..4]` of `[10, 20, 30, 40]` to `second`. Its first element is `20`. Passing `[1..2]` of that slice to `first` selects `30` at index 2 in the original array. Each range excludes its end.
+
+```sh
+cerune build ir experiments/images/borrowed_slice.ceru --include-sources -o window.ir.json
+cerune run-image ir window.ir.json
+```
+
+Replace `ir` with `vm` in both commands to try the VM. The second part prints the snapshot `[20, 30]` saved by `array_copy` and the original dynamic array `[10, 99, 30, 40]` after the caller updates it.
+
+IR keeps the source span of `borrow`. The VM marks the borrowed parameter slot. Both pass the backing array and a pair of start and end positions. [Loader tests](../../src/ir/image/tests/slices.rs) check the fixed length, the pairing of each borrowed argument with its range, and the order of the checks and their operands.
+
+| Try changing the call | Where execution stops and why |
+|---|---|
+| `first(borrow fixed[1..1])` | An empty range is valid. Reading `values[0]` in the function stops with `array-index-out-of-bounds`. |
+| `first(borrow fixed[1..5])` | The end exceeds the array length of 4. The caller stops with `array-range-out-of-bounds`. |
 
 ### Locate an error in a saved application
 
@@ -524,6 +543,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | A type declaration containing dynamic array fields, including nested records, copies and retaining an array during an update | 30 | 25 |
 | Integer-to-integer conversions or more than 16 KiB of source text in total | 31 | 26 |
 | An import from the compiler's bundled modules | 32 | 27 |
+| Read-only slice parameters and their range checks | 33 | 28 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -540,7 +560,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 15 | 10 | 0–255 | 0–63 |
 | 16 | 11 | 0–511 | 0–63 |
 | 17–19 | 12–14 | 0–511 | 0–127 |
-| 20–32 | 15–27 | 0–1,023 | 0–255 |
+| 20–33 | 15–28 | 0–1,023 | 0–255 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
@@ -626,7 +646,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–32 and VM formats 1–27 | Check cleanup of the active enum variant and row-by-row copies of fixed arrays containing dynamic rows. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–33 and VM formats 1–28 | Check cleanup of the active enum variant and row-by-row copies of fixed arrays containing dynamic rows. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

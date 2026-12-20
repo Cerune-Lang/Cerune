@@ -103,8 +103,10 @@ const IR_CONVERSIONS: u16 = 31;
 const VM_CONVERSIONS: u16 = 26;
 const IR_STANDARD_SOURCES: u16 = 32;
 const VM_STANDARD_SOURCES: u16 = 27;
-const MAX_IR_FORMAT: u16 = IR_STANDARD_SOURCES;
-const MAX_VM_FORMAT: u16 = VM_STANDARD_SOURCES;
+const IR_SLICES: u16 = 33;
+const VM_SLICES: u16 = 28;
+const MAX_IR_FORMAT: u16 = IR_SLICES;
+const MAX_VM_FORMAT: u16 = VM_SLICES;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -153,6 +155,7 @@ struct Node<T> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
+    IndexCheck(Box<[Node<Value>; 2]>),
     RangeCheck(Box<[Node<Value>; 3]>),
     OpenSlot(Node<Value>),
     Initialize(Box<[Node<Value>; 2]>),
@@ -578,6 +581,7 @@ enum Value {
     LessI64(Box<[Node<Value>; 2]>),
     AddI64(Box<[Node<Value>; 2]>),
     Bool(bool),
+    BorrowFixed(Binding),
     Read(Binding),
 }
 
@@ -783,7 +787,16 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
             ty: Scalar::from_ir(&value.ty)?,
             value: Box::new(encode_value(value)?),
         },
-        ExprKind::BorrowFixed { .. } => return Err("images do not support borrowing fixed arrays"),
+        ExprKind::BorrowFixed { id, name, length } => {
+            let Type::DynamicArray { element } = &expr.ty else {
+                return Err("expected a slice of a fixed array");
+            };
+            let ty = Type::Array {
+                element: element.clone(),
+                length: *length,
+            };
+            Value::BorrowFixed(Binding::encode(*id, name, &ty)?)
+        }
         ExprKind::ConvertNumeric { .. } => {
             return Err("images do not support floating-point conversions");
         }
@@ -814,6 +827,9 @@ fn encode_body(body: &[Statement]) -> Result<Vec<Node<Operation>>, &'static str>
 
 fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static str> {
     let op = match &statement.kind {
+        StatementKind::ArrayIndexCheck { length, index } => {
+            Operation::IndexCheck(Box::new([encode_value(length)?, encode_value(index)?]))
+        }
         StatementKind::ArrayRangeCheck { length, start, end } => Operation::RangeCheck(Box::new([
             encode_value(length)?,
             encode_value(start)?,
@@ -928,7 +944,6 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
             return Err("images do not support writing files");
         }
         StatementKind::Flush => return Err("images do not support explicit flush"),
-        _ => return Err("unsupported statement"),
     };
     node(statement.id, statement.span, op)
 }
@@ -1468,6 +1483,26 @@ impl<'a> Decoder<'a> {
             }
             Value::I64(n) => (I64, ExprKind::Integer(n.into())),
             Value::Bool(b) => (Type::Bool, ExprKind::Boolean(b)),
+            Value::BorrowFixed(reference) => {
+                let (id, _) = self.resolve(&reference)?;
+                let ValueType::Array(array) = reference.ty else {
+                    return Err("expected a fixed array binding");
+                };
+                if self.default_scope.is_some() {
+                    return Err("slice of a local binding in a field default");
+                }
+                (
+                    ValueType::Dynamic {
+                        dynamic: array.element,
+                    }
+                    .ir(),
+                    ExprKind::BorrowFixed {
+                        id,
+                        name: reference.name,
+                        length: array.length,
+                    },
+                )
+            }
             Value::Read(reference) => {
                 let (binding, _) = self.resolve(&reference)?;
                 if self.default_scope.is_some() && !self.temporary_values.contains_key(&binding) {
@@ -1536,6 +1571,16 @@ impl<'a> Decoder<'a> {
             return Err("loop control requires format 10");
         }
         let kind = match node.op {
+            Operation::IndexCheck(_) if self.format_version < IR_SLICES => {
+                return Err("slice index requires IR format 33");
+            }
+            Operation::IndexCheck(args) => {
+                let [length, index] = *args;
+                StatementKind::ArrayIndexCheck {
+                    length: self.typed_value(length, Scalar::I64)?,
+                    index: self.typed_value(index, Scalar::I64)?,
+                }
+            }
             Operation::RangeCheck(args) => {
                 let [length, start, end] = *args;
                 StatementKind::ArrayRangeCheck {

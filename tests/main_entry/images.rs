@@ -22,6 +22,54 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     let wide_output = "1\n".repeat(65);
     let cases = [
         (
+            r#"import "std:collections" as c;
+            a:[i64;3]=[1,2,3]; print(c::get(borrow a[1..3],1));"#,
+            true,
+            "Some{value: 3}\n",
+        ),
+        (
+            include_str!("../../experiments/images/borrowed_slice.ceru"),
+            true,
+            "30\n[20, 30]\n[10, 99, 30, 40]\n",
+        ),
+        (
+            include_str!("../../examples/dynamic_arrays/borrowed_parameter.ceru"),
+            true,
+            "60\n[10, 20, 30]\n[99, 20, 30]\n",
+        ),
+        (
+            r#"fn head(borrow xs: [string]) -> string { return xs[0]; }
+            a: [string;2] = [concat("a","b"),"c"]; print(head(borrow a));"#,
+            true,
+            "ab\n",
+        ),
+        (
+            "fn combine(borrow xs: [i64], ys: [i64], borrow zs: [i64]) -> i64 {
+                return xs[0]+ys[0]+zs[0];
+            }
+            a: [i64] = array_copy([5]); print(combine(borrow a, a, borrow a));",
+            true,
+            "15\n",
+        ),
+        (
+            "fn size(borrow xs: [i64]) -> i64 { return array_len(xs); }
+            a: [i64;2] = [1,2]; print(size(borrow a[2..2]));",
+            true,
+            "0\n",
+        ),
+        (
+            "fn first(borrow xs: [i64]) -> i64 { return xs[0]; }
+            a: [i64;3] = [10,20,30]; print(7); print(first(borrow a[1..1]));",
+            false,
+            "7\n",
+        ),
+        (
+            "fn first(borrow xs: [i64]) -> i64 { return xs[0]; }
+            a: [i64] = array_copy([10,20,30]); print(7); print(first(borrow a[1..4]));",
+            false,
+            "7\n",
+        ),
+        (
             include_str!("../../experiments/images/optional_byte.ceru"),
             true,
             "0\n255\n-1\n",
@@ -1015,7 +1063,7 @@ fn standalone_images_keep_file_diagnostics_and_resolve_only_bundled_imports() {
         (r#"import "std:time" as t; print(1);"#, "monotonic clock"),
         (r#"import "std:env" as e; print(1);"#, "program arguments"),
         (r#"import "std:fs::bytes" as f; print(1);"#, "writing files"),
-        (r#"import "std:bytes" as b; print(1);"#, "borrowed slices"),
+        (r#"import "std:bytes" as b; print(1);"#, "image too large"),
         (
             "pub fn x() -> i64 { return 1; }",
             "public declarations require",
