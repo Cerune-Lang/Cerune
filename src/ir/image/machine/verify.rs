@@ -28,7 +28,7 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
         != (image.vm_format_version >= super::super::VM_STATIC_DATA)
             .then_some(image.vm_format_version)
     {
-        return Err("constants or record arrays do not match VM format");
+        return Err("data or source table does not match VM format");
     }
     let required = image.operation_version();
     if image.vm_format_version < VM_NESTED && image.has_nested() {

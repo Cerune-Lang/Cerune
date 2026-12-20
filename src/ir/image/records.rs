@@ -267,6 +267,7 @@ pub(super) enum Data {
     Expressions,
     RecordRows,
     Extended,
+    StandardSources,
 }
 
 impl Data {
@@ -275,7 +276,9 @@ impl Data {
         entry: &str,
         imports: &[sources::ImportedFile],
     ) -> Self {
-        if sources::needs_more_space(entry, imports) {
+        if imports.iter().any(sources::ImportedFile::is_standard) {
+            Self::StandardSources
+        } else if sources::needs_more_space(entry, imports) {
             Self::Extended
         } else if constants::has_expressions(constants) {
             Self::Expressions
@@ -328,6 +331,7 @@ impl Data {
     ) -> Option<(u16, u16)> {
         // More recent encodings also carry the fields of older versions.
         match self {
+            Self::StandardSources => Some((IR_STANDARD_SOURCES, VM_STANDARD_SOURCES)),
             Self::Extended => Some((IR_CONVERSIONS, VM_CONVERSIONS)),
             _ if has_array_fields(records) => Some((IR_ARRAY_FIELDS, VM_ARRAY_FIELDS)),
             _ if records
@@ -401,7 +405,11 @@ pub(super) fn program_arrays(
         &mut |_| {},
     );
     result?;
-    Ok(if conversion { Data::Extended } else { data })
+    Ok(if conversion {
+        data.max(Data::Extended)
+    } else {
+        data
+    })
 }
 
 pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<(), &'static str> {

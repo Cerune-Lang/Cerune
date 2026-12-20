@@ -12,6 +12,23 @@ pub(super) struct ImportedFile {
     id: usize,
     name: String,
     text: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_version"
+    )]
+    standard_version: Option<u32>,
+}
+
+// A missing field denotes a user file. If present, the value must be a number.
+fn read_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    u32::deserialize(d).map(Some)
+}
+
+impl ImportedFile {
+    pub(super) fn is_standard(&self) -> bool {
+        self.standard_version.is_some()
+    }
 }
 
 #[derive(Clone)]
@@ -22,7 +39,9 @@ pub(super) struct Inputs<'a> {
 
 impl<'a> Inputs<'a> {
     pub(super) fn one(entry: &'a SourceFile) -> Result<Self, &'static str> {
-        check_user(entry)?;
+        if entry.kind() != SourceKind::User {
+            return Err("expected a user entry source");
+        }
         if entry.text().len() > MAX_SOURCE_BYTES || entry.name().len() > super::MAX_BYTES {
             return Err("source too large");
         }
@@ -37,7 +56,6 @@ impl<'a> Inputs<'a> {
         let mut inputs = Self::one(files.next().ok_or("missing entry source")?)?;
         let mut size = inputs.entry.text().len();
         for file in files {
-            check_user(file)?;
             size = add_size(size, file.text())?;
             if file.id().index() > MAX_FILES || file.name().len() > super::LEGACY_BYTES {
                 return Err("image source table too large");
@@ -46,17 +64,14 @@ impl<'a> Inputs<'a> {
                 id: file.id().index(),
                 name: file.name().to_owned(),
                 text: file.text().to_owned(),
+                standard_version: match file.kind() {
+                    SourceKind::User => None,
+                    SourceKind::Standard { version, .. } => Some(version),
+                },
             });
         }
         Ok(inputs)
     }
-}
-
-fn check_user(file: &SourceFile) -> Result<(), &'static str> {
-    if file.kind() != SourceKind::User {
-        return Err("standard module sources are not supported in images");
-    }
-    Ok(())
 }
 
 fn add_size(total: usize, text: &str) -> Result<usize, &'static str> {
@@ -89,12 +104,31 @@ pub(super) fn restore(
     let mut map = SourceMap::new();
     let mut names = HashSet::new();
     let mut size = 0;
-    for file in std::iter::once(ImportedFile { id, name, text }).chain(imports) {
+    let entry = ImportedFile {
+        id,
+        name,
+        text,
+        standard_version: None,
+    };
+    for file in std::iter::once(entry).chain(imports) {
         size = add_size(size, &file.text)?;
-        if !portable_relative(&file.name) || !names.insert(file.name.clone()) {
-            return Err("invalid or duplicate image source name");
+        if !names.insert(file.name.clone()) {
+            return Err("duplicate image source name");
         }
-        if map.add(file.name, file.text).index() != file.id {
+        let restored = if let Some(version) = file.standard_version {
+            let (identifier, bundled_version, text) = crate::modules::standard_source(&file.name)
+                .ok_or("unknown standard module in image")?;
+            if version != bundled_version || file.text != text {
+                return Err("standard module version or text differs from this compiler");
+            }
+            map.add_standard(identifier, version, text)
+        } else {
+            if !portable_relative(&file.name) {
+                return Err("invalid image source name");
+            }
+            map.add(file.name, file.text)
+        };
+        if restored.index() != file.id {
             return Err("invalid image source id");
         }
     }
@@ -112,6 +146,7 @@ mod tests {
                 .map(|id| ImportedFile {
                     id,
                     name: format!("lib/{id}.ceru"),
+                    standard_version: None,
                     text: if id == 2 { "月".into() } else { String::new() },
                 })
                 .collect()

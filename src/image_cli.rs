@@ -119,10 +119,9 @@ fn compile_single(
     if text.len() > image::MAX_SOURCE_BYTES {
         return Err("source too large for an image".into());
     }
-    let sources = SourceMap::with_anonymous(name, text);
-    let id = cerune_lang::source::SourceId::ANONYMOUS;
-    let source = sources.get(id).ok_or("missing source")?;
-    let ir = cerune_lang::compile_source_to_ir(source)
+    let (program, sources) =
+        cerune_lang::modules::parse_inline_with_sources(name, &text).map_err(|e| e.render())?;
+    let ir = cerune_lang::ir::builder::build(&program)
         .map_err(|d| render::render_compact_with_sources(&d, &sources))?;
     Ok((ir, sources))
 }

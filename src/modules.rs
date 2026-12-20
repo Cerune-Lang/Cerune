@@ -137,9 +137,10 @@ impl LoadError {
 }
 
 fn render_diagnostic(error: &Diagnostic, sources: &SourceMap, entry: SourceId) -> String {
-    if error
-        .primary_span()
-        .is_some_and(|span| span.source_id() != SourceId::ANONYMOUS)
+    if entry == SourceId::ANONYMOUS
+        || error
+            .primary_span()
+            .is_some_and(|span| span.source_id() != SourceId::ANONYMOUS)
     {
         render::render_compact_with_sources(error, sources)
     } else {
@@ -343,6 +344,14 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:time", include_str!("standard/time.ceru")),
 ];
 
+/// Resolve a bundled name to the identifier, version and source used by this compiler.
+pub(crate) fn standard_source(name: &str) -> Option<(&'static str, u32, &'static str)> {
+    STANDARD_SOURCES
+        .iter()
+        .find(|(id, _)| *id == name)
+        .map(|&(id, text)| (id, 1, text))
+}
+
 fn visit(
     index: usize,
     units: &mut Vec<Unit>,
@@ -386,10 +395,7 @@ fn visit(
             ));
         }
         if import.path.starts_with("std:") {
-            let Some(&(identifier, text)) = STANDARD_SOURCES
-                .iter()
-                .find(|(name, _)| *name == import.path)
-            else {
+            let Some((identifier, version, text)) = standard_source(&import.path) else {
                 return Err(Diagnostic::new(
                     format!("unknown standard module `{}`", import.path),
                     import.span,
@@ -410,7 +416,7 @@ fn visit(
                 }
                 target
             } else {
-                let id = sources.add_standard(identifier, 1, text);
+                let id = sources.add_standard(identifier, version, text);
                 let mut tokens = lexer::lex_source(sources.get(id).unwrap())?;
                 for token in &mut tokens {
                     if let lexer::TokenKind::Identifier(name) = &mut token.kind {
@@ -641,10 +647,18 @@ pub(crate) fn json(text: &str) -> String {
 
 /// メモリ中の入口と同梱標準モジュールだけを解決し、ファイルI/Oを行いません。
 pub fn from_source(text: &str) -> Result<Compilation, LoadError> {
+    from_tokens("<memory>", text, lexer::lex(text))
+}
+
+fn from_tokens(
+    name: &str,
+    text: &str,
+    tokens: Result<Vec<lexer::Token>, Diagnostic>,
+) -> Result<Compilation, LoadError> {
     let mut sources = SourceMap::new();
-    let id = sources.add("<memory>", text);
+    let id = sources.add(name, text);
     let result = (|| {
-        let mut tokens = lexer::lex(text)?;
+        let mut tokens = tokens?;
         let modular = tokens
             .iter()
             .any(|t| matches!(t.kind, lexer::TokenKind::Import | lexer::TokenKind::Pub));
@@ -695,16 +709,40 @@ pub fn from_source(text: &str) -> Result<Compilation, LoadError> {
 }
 
 pub(crate) fn parse_inline(text: &str) -> Result<Program, Diagnostic> {
-    let tokens = lexer::lex(text)?;
+    parse_inline_at("<memory>", text)
+        .map(|(program, _)| program)
+        .map_err(|e| e.diagnostic)
+}
+
+/// Parse one in-memory entry and its bundled imports. The name is for display only.
+/// Plain input keeps anonymous spans. An import assigns file 1 to the entry.
+pub fn parse_inline_with_sources(
+    name: &str,
+    text: &str,
+) -> Result<(Program, SourceMap), LoadError> {
+    let (program, sources) = parse_inline_at(name, text)?;
+    Ok((
+        program,
+        sources.unwrap_or_else(|| SourceMap::with_anonymous(name, text)),
+    ))
+}
+
+// Plain compile() callers need only the program, so keep the source copy lazy.
+fn parse_inline_at(name: &str, text: &str) -> Result<(Program, Option<SourceMap>), LoadError> {
+    let error = |diagnostic| LoadError {
+        diagnostic,
+        sources: SourceMap::with_anonymous(name, text),
+        entry: Some(SourceId::ANONYMOUS),
+    };
+    let tokens = lexer::lex(text).map_err(error)?;
     if tokens
         .iter()
         .any(|t| matches!(t.kind, lexer::TokenKind::Import))
     {
-        from_source(text)
-            .map(|c| c.program)
-            .map_err(|e| e.diagnostic)
+        let app = from_tokens(name, text, Ok(tokens))?;
+        Ok((app.program, Some(app.sources)))
     } else {
-        parser::parse(tokens)
+        Ok((parser::parse(tokens).map_err(error)?, None))
     }
 }
 
