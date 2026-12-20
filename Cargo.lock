@@ -1324,7 +1324,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 [[package]]
 name = "sashimi-assembler"
 version = "0.1.0"
-source = "git+https://github.com/Cerune-Lang/SASHIMI.git?rev=06b9737451d9492e59d498f5b1d290461dc12e43#06b9737451d9492e59d498f5b1d290461dc12e43"
+source = "git+https://github.com/Cerune-Lang/SASHIMI.git?rev=3cf82f19b8a81baa4177f54b92e546303011e640#3cf82f19b8a81baa4177f54b92e546303011e640"
 
 [[package]]
 name = "scopeguard"

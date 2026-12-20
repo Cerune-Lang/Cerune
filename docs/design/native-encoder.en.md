@@ -61,23 +61,34 @@ Medians on a Ryzen 9 5950X over 12 runs per version after two warm-ups each. Alt
 | Linux x64 (WSL 2), ELF | 99.352 | 74.910 |
 | Linux x64 (WSL 2), ASM | 100.136 | 74.965 |
 
-## SASHIMI connection (2026-10-23)
+## What Cerune passes to Sashimi
 
-Object generation now calls the [SASHIMI](https://github.com/Cerune-Lang/SASHIMI/tree/06b9737451d9492e59d498f5b1d290461dc12e43) Rust library. Cargo.toml pins the full commit, and Cargo.lock records it. A neighboring SASHIMI clone is for development/review; building Cerune has no local path dependency. The initial build needs dependency sources, but generated executables require no separate SASHIMI process or dynamic library.
+Cerune includes the [Sashimi Rust library](https://github.com/Cerune-Lang/Sashimi/tree/3cf82f19b8a81baa4177f54b92e546303011e640) in the compiler. On the first build, Cargo fetches the commit pinned in `Cargo.toml` and `Cargo.lock`. Generated executables run without a separate Sashimi installation.
 
-| Owner | Responsibility |
+```text
+Cerune MIR → LIR → x86-64 instructions, data and labels
+                                 ↓
+                         Sashimi Program
+                          ├─ Render ASM
+                          └─ Write ELF or COFF
+                              └─ Trace instructions back to source
+```
+
+Cerune selects the target OS APIs and calling convention. It emits instructions for [startup, functions, I/O, memory management and failure diagnostics](native-typed-runtime.en.md). Sashimi checks the instructions, assigns label positions and records references for the linker to resolve.
+
+### Tracing an instruction to source
+
+| Question | Where to look |
 | --- | --- |
-| Cerune | MIR→LIR, instruction selection, ABI, startup/runtime, origin labels, CLI/observation bundles, and linked language-behavior tests |
-| SASHIMI | Typed Program validation, ASM rendering, encoding, symbol resolution, relocations, ELF64/COFF and position mappings |
-| Adapter | Explicit Target, OriginId-to-Cerune mappings and source Spans for encoding diagnostics |
+| What does the instruction look like? | `render_asm()` displays the same `Program` as assembly. |
+| Which bytes encode it? | Positions returned by `assemble()` count from the start of the corresponding object section. One `OriginId` can map to several ranges or zero-length entries. |
+| Which expression produced it? | Follow LIR, MIR, `NodeId`, `SourceId` and `Span` in `NativeProgram::origins()`. Compiler-generated instructions are also identifiable. |
 
-[SASHIMI PR #5](https://github.com/Cerune-Lang/SASHIMI/pull/5) implements ASM, Object and OriginId provenance mappings from one typed Program. [SASHIMI PR #6](https://github.com/Cerune-Lang/SASHIMI/pull/6) adds Data32/Data64; [#7](https://github.com/Cerune-Lang/SASHIMI/pull/7) adds readable terminated strings. Cerune now pins [#9 indirect calls](https://github.com/Cerune-Lang/SASHIMI/pull/9), used by Windows file connections, and verifies compatibility with the existing route. OS API and ABI selection remain Cerune responsibilities. Production now uses [whole-program typed construction](native-typed-runtime.en.md), including startup, function ABI, input, arguments, output, flush, allocation bookkeeping, all LIR operations and failure diagnostics. Internal/external symbols are explicit; ASM and Object share Program. A stable public ABI remains separate future work.
+The [Program API](https://github.com/Cerune-Lang/Sashimi/blob/3cf82f19b8a81baa4177f54b92e546303011e640/docs/design/typed-program.en.md) arrived in [#5](https://github.com/Cerune-Lang/Sashimi/pull/5). Later changes added [fixed-width data](https://github.com/Cerune-Lang/Sashimi/pull/6), [terminated strings](https://github.com/Cerune-Lang/Sashimi/pull/7) and [indirect calls used for Windows file operations](https://github.com/Cerune-Lang/Sashimi/pull/9). Since [#16](https://github.com/Cerune-Lang/Sashimi/pull/16), the encoder uses binary search on sorted names to find symbol indices for relocations.
 
-The [old encoder](../../tests/support/native_object_reference/README.en.md) is a frozen test-only migration reference, excluded from production builds and not a place to add features. [Connection tests](../../tests/support/sashimi_connection.rs) compare complete objects and diagnostics against it, using the frozen list of 135 runnable examples at migration completion, both targets, baseline MIR/SSA and origins on/off. Equivalence demonstrates preservation during the switch, not absence of shared defects. Retain external-assembler comparisons, independent expectations and linked execution tests.
+For external `call`, `jmp` and `jcc` instructions, ELF uses PLT32 and ASM shows `@PLT`. The legacy text input used in comparison tests uses PC32 for external jumps.
 
-SASHIMI maps OriginId to multiple ranges, zero-byte operations and synthetic instructions. Positions are object section offsets, distinct from linked addresses. Cerune `NativeProgram::origins()` retains NodeId/SourceId/Span and MIR/LIR identity. `assemble()` returns Object and position mappings; `render_asm()` displays the same Program. [Porting SASHIMI to Cerune](https://github.com/Cerune-Lang/SASHIMI/issues/2) is a separate stage.
-
-See the [SASHIMI Program API](https://github.com/Cerune-Lang/SASHIMI/blob/06b9737451d9492e59d498f5b1d290461dc12e43/docs/design/typed-program.en.md) for contracts and examples. The new API uses ELF PLT32 for external call/jmp/jcc, renders @PLT in assembly, and compares ASM/Object execution on Windows/Linux. The legacy text API retains PC32 external jumps for compatibility. Current Cerune output and failure-injection objects use ABI-compliant calls.
+[Connection tests](../../tests/support/sashimi_connection.rs) cover 135 examples from the migration across Windows and Linux, baseline MIR and SSA, and origins on and off. They compare complete objects and diagnostics against the [encoder saved at migration](../../tests/support/native_object_reference/README.en.md). External assembly and linked execution provide further checks. [Porting Sashimi to Cerune](https://github.com/Cerune-Lang/Sashimi/issues/2) and stabilizing the public ABI remain future work.
 
 ## Encoding and relocations
 
