@@ -664,6 +664,16 @@ fn body(
                 }
             }
             Op::ArgumentCount => state.push(Scalar::I64),
+            Op::FileRead(kind) => {
+                state.pop(Scalar::I64)?;
+                state.pop(Scalar::String)?;
+                state.push(kind.ty()?);
+            }
+            Op::FileWriteNew(kind) => {
+                state.pop(Scalar::I64)?;
+                state.pop(kind.ty()?)?;
+                state.pop(Scalar::String)?;
+            }
             Op::ArgumentGet | Op::ReadLine => {
                 state.pop(Scalar::I64)?;
                 state.push(Scalar::String);

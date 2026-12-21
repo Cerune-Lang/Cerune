@@ -2,16 +2,6 @@ use super::*;
 use crate::runtime::arguments::{Arguments, Limits};
 use serde_json::json;
 
-fn save(source: &str) -> (Vec<u8>, Vec<u8>) {
-    let app = crate::modules::from_source(source).unwrap();
-    let program = app.to_ir().unwrap();
-    let depth = NonZeroU32::new(128).unwrap();
-    let ir = save_ir_with_sources(&program, &app.sources, depth).unwrap();
-    let vm = save_vm_with_sources(&program, &app.sources, depth).unwrap();
-    assert_eq!(load_ir(&ir[..]).unwrap().program(), &program);
-    (ir, vm)
-}
-
 #[test]
 fn validate_argument_sources_and_index_before_execution() {
     let (ir, vm) = save("import \"std:env\" as env; print(7);");

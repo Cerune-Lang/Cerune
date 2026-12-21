@@ -28,8 +28,13 @@ fn read_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D
 // The module text and version are checked against the compiler in restore().
 // Check the complete call span before accepting a bundled operation.
 pub(super) fn intrinsic(text: &str, range: std::ops::Range<usize>) -> Option<&str> {
-    let call = text.get(range)?.strip_suffix(')')?;
-    let (name, args) = call.split_once('(')?;
+    let (name, args) = text.get(range)?.split_once('(')?;
+    // The parser includes the semicolon in a write statement's span.
+    let end = match name {
+        "__cerune_file_write_new" | "__cerune_file_write_bytes_new" => ");",
+        _ => ")",
+    };
+    let args = args.strip_suffix(end)?;
     (!args.contains(['(', ')'])).then_some(name)
 }
 

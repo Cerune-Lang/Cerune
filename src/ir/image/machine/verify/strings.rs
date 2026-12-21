@@ -119,6 +119,14 @@ pub(super) fn step(
             }
         }
         Op::ArgumentGet | Op::ReadLine => state.construct(0)?,
+        Op::FileRead(_) => {
+            state.inspect()?;
+            state.construct(0)?;
+        }
+        Op::FileWriteNew(_) => {
+            state.inspect()?;
+            state.inspect()?;
+        }
         Op::DecodeUtf8 => state.decode_utf8()?,
         Op::Concat => state.concat()?,
         Op::Release | Op::Retain => state.manage(matches!(op, Op::Retain))?,
@@ -315,6 +323,66 @@ fn line_helper(body: &Body, function: Option<&Procedure>) -> bool {
         && matches!(ret.op, Op::Return(true))
 }
 
+// Only the bundled wrappers may perform file I/O. Check both argument
+// order and the cleanup after the operation, even for unused functions.
+fn file_helper(body: &Body, f: &Procedure, image: &super::VmImage) -> bool {
+    if body.slots.iter().any(|s| s.mutable) || body.instructions.len() > 15 {
+        return false;
+    }
+    let ops = body.instructions.iter().map(|s| &s.op).collect::<Vec<_>>();
+    match ops.as_slice() {
+        [
+            Op::Load(0),
+            Op::Borrow(2),
+            Op::Load(1),
+            Op::Borrow(3),
+            Op::Load(2),
+            Op::Load(3),
+            Op::FileRead(_),
+            Op::Store(4),
+            Op::Load(4),
+            Op::Return(true),
+        ] => {
+            f.helper == Some(Helper::Expression)
+                && f.parameter_count == 2
+                && body.slots.len() == 5
+                && body.instructions[6]
+                    .origin
+                    .as_ref()
+                    .is_some_and(|(_, span)| *span == f.declaration)
+        }
+        [
+            Op::Load(0),
+            Op::Borrow(3),
+            Op::Load(1),
+            Op::Borrow(4),
+            Op::Load(2),
+            Op::Borrow(5),
+            Op::Load(3),
+            Op::Load(4),
+            Op::Load(5),
+            Op::FileWriteNew(_),
+            Op::Load(1),
+            cleanup,
+            Op::Load(0),
+            Op::Release,
+            Op::Return(false),
+        ] => {
+            f.helper.is_none()
+                && f.parameter_count == 3
+                && body.slots.len() == 6
+                && body.instructions[9]
+                    .origin
+                    .as_ref()
+                    .is_some_and(|(_, span)| f.declaration.contains(span))
+                && (matches!(cleanup, Op::Release)
+                    || matches!(cleanup, Op::Call { function, arguments: 1 }
+                        if image.functions.get(*function).is_some_and(|p| p.helper == Some(Helper::Release))))
+        }
+        _ => false,
+    }
+}
+
 // Mark the interior of each lookup so a jump cannot bypass its checked
 // conversion. A lowered temporary may survive the release of its input.
 pub(super) fn index_interiors(
@@ -344,6 +412,20 @@ pub(super) fn index_interiors(
             }
             if matches!(s.op, Op::ArgumentGet) && !argument_helper(body, function) {
                 return Err("invalid VM argument lookup helper");
+            }
+            continue;
+        }
+        if let Op::FileRead(kind) | Op::FileWriteNew(kind) = s.op {
+            let (module, expected) = kind.origin(matches!(s.op, Op::FileWriteNew(_)));
+            let call = s
+                .origin
+                .as_ref()
+                .and_then(|(_, span)| span.standard_call(&image.imports, module));
+            if call != Some(expected) {
+                return Err("invalid VM file origin");
+            }
+            if !function.is_some_and(|f| file_helper(body, f, image)) {
+                return Err("invalid VM file helper");
             }
             continue;
         }

@@ -1,3 +1,7 @@
+#[cfg(any(windows, target_os = "linux"))]
+#[path = "project_image_files.rs"]
+mod image_files;
+
 use super::Workspace;
 use std::{path::Path, process::Output};
 const MANIFEST: &str = include_str!("../../examples/project_permissions/Cerune.toml");

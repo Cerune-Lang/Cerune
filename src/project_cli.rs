@@ -21,7 +21,11 @@ pub(crate) fn valid_digest(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn set_digest(slot: &mut Option<String>, flag: &str, value: String) -> Result<(), String> {
+pub(super) fn set_digest(
+    slot: &mut Option<String>,
+    flag: &str,
+    value: String,
+) -> Result<(), String> {
     if !valid_digest(&value) {
         let command = if matches!(flag, "--source-sha256" | "--dependency-lock-sha256") {
             "check --sources"
@@ -34,6 +38,16 @@ fn set_digest(slot: &mut Option<String>, flag: &str, value: String) -> Result<()
     }
     if slot.replace(value).is_some() {
         return Err(format!("duplicate {flag}"));
+    }
+    Ok(())
+}
+
+pub(super) fn check_permissions(
+    policy: Option<&cerune_lang::project::permissions::Plan>,
+    expected: &str,
+) -> Result<(), String> {
+    if policy.map(|p| p.sha256.as_str()) != Some(expected) {
+        return Err("project run permissions differ from the approved SHA-256".into());
     }
     Ok(())
 }
@@ -160,9 +174,7 @@ impl Application {
             let expected = self.permissions_sha256.as_deref().ok_or(
                 "pass --permissions-sha256 from project plan before connecting runtime resources",
             )?;
-            if policy.as_ref().map(|p| p.sha256.as_str()) != Some(expected) {
-                return Err("project run permissions differ from the approved SHA-256".into());
-            }
+            check_permissions(policy.as_ref(), expected)?;
         }
         let requests = policy.map(|p| p.requests);
         if let Some(request) = &requests {

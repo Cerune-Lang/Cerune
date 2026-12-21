@@ -11,7 +11,7 @@ use std::{
 
 const BUILD: &str = "usage: cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
 pub(super) const PROJECT_BUILD: &str = "usage: cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] --allow-read <project-directory> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
-const RUN: &str = "usage: cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]";
+const RUN: &str = "usage: cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> --file-root <directory>]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]";
 
 pub(super) fn build(
     args: Vec<String>,
@@ -126,6 +126,71 @@ fn compile_single(
     Ok((ir, sources))
 }
 
+// Only the operator supplies a policy. Source names in the image help catch
+// a mismatched project entry, but cannot authenticate the image.
+struct FileGrant<'a> {
+    manifest: &'a Path,
+    target: &'a str,
+    digest: String,
+    root: &'a Path,
+}
+
+impl<'a> FileGrant<'a> {
+    fn parse(args: &'a [String]) -> Result<(Option<Self>, bool), String> {
+        let (mut manifest, mut target, mut digest, mut root) = (None, None, None, None);
+        let mut machine = false;
+        let mut args = args.iter();
+        while let Some(flag) = args.next() {
+            let value = args
+                .next()
+                .filter(|v| !v.is_empty() && !v.starts_with("--"))
+                .ok_or(RUN)?;
+            match flag.as_str() {
+                "--manifest" if manifest.is_none() => manifest = Some(Path::new(value)),
+                "--target" if target.is_none() => target = Some(value.as_str()),
+                "--permissions-sha256" => {
+                    super::project_cli::set_digest(&mut digest, flag, value.clone())?
+                }
+                "--file-root" if root.is_none() => root = Some(Path::new(value)),
+                "--diagnostic-format" if !machine && value == "runtime-v1" => machine = true,
+                _ => return Err(RUN.into()),
+            }
+        }
+        let grant = match (manifest, target, digest, root) {
+            (None, None, None, None) => None,
+            (Some(manifest), Some(target), Some(digest), Some(root)) => Some(Self {
+                manifest,
+                target,
+                digest,
+                root,
+            }),
+            _ => return Err(RUN.into()),
+        };
+        Ok((grant, machine))
+    }
+
+    fn connect(
+        self,
+        sources: &SourceMap,
+    ) -> Result<runtime::files::Files<runtime::files::Directory>, String> {
+        let list = super::project::read_targets(self.manifest)?;
+        let entry = &list.application(self.target)?.entry;
+        if sources.files().next().map(|f| f.name()) != Some(entry.as_str()) {
+            return Err("image entry differs from the selected project application".into());
+        }
+        let plan = list
+            .run_permissions(self.manifest, self.target)?
+            .ok_or("run-image requires a project with run-permissions enabled")?;
+        super::project_cli::check_permissions(Some(&plan), &self.digest)?;
+        let request = plan.requests;
+        if request.file_read.is_empty() && request.file_create.is_empty() {
+            return Err("application requests no runtime files".into());
+        }
+        Ok(super::file_cli::connect(Some(self.root.into()))?
+            .restrict_names(request.file_read, request.file_create))
+    }
+}
+
 enum Code {
     Ir(image::Loaded<cerune_lang::ir::Program>),
     Vm(image::Loaded<cerune_lang::bytecode::BytecodeProgram>),
@@ -145,11 +210,10 @@ pub(super) fn run(
     if allow_stdin && file == "--image-stdin" {
         return Err("--image-stdin and --allow-stdin would use the same input".into());
     }
-    let machine = match rest.as_slice() {
-        [] => false,
-        [flag, value] if flag == "--diagnostic-format" && value == "runtime-v1" => true,
-        _ => return Err(RUN.into()),
-    };
+    let (grant, machine) = FileGrant::parse(&rest)?;
+    if grant.is_some() && file == "--image-stdin" {
+        return Err(RUN.into());
+    }
     let open = || -> Result<Box<dyn Read>, String> {
         match file.as_str() {
             "--image-stdin" => Ok(Box::new(super::pipe_cli::stream()?.lock())),
@@ -176,7 +240,13 @@ pub(super) fn run(
         runtime::input::Input::unconfigured()
     };
     let mut output = runtime::output::Output::new(super::program_output::stdout());
-    let mut files = runtime::files::Files::<runtime::files::Directory>::unconfigured();
+    let mut files = match grant {
+        Some(grant) => grant.connect(match &code {
+            Code::Ir(i) => i.sources(),
+            Code::Vm(i) => i.sources(),
+        })?,
+        None => runtime::files::Files::unconfigured(),
+    };
     let resources =
         runtime::RunResources::<_, super::process_cli::OsBackend>::new(&mut files, arguments, None);
     let (mut result, events) = match &code {
@@ -238,6 +308,9 @@ pub(super) fn run(
             )
         }
     };
+    if machine && let Some(failure) = files.failure() {
+        result = Err(failure.record());
+    }
     if machine && let Some(failure) = input.failure() {
         result = Err(failure.record());
     }
