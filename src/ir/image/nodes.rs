@@ -1,6 +1,6 @@
 //! IR 40 records each node's fields in a fixed order. A map and an array
 //! carry the same values. Check the actual shape against the file version.
-use super::{IR_COMPACT, Node};
+use super::{Binding, IR_BUNDLED, IR_COMPACT, MAX_SOURCE_BYTES, Node, ValueType, records, sources};
 use serde::{
     Deserialize, Serialize,
     de::{MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer},
@@ -14,6 +14,8 @@ pub(super) enum NodeLayout {
     Named,
     #[serde(rename = "id,file,start,end,op")]
     Ordered,
+    #[serde(rename = "id,file,start,end,op;read=id,name,ty")]
+    OrderedReads,
 }
 
 impl NodeLayout {
@@ -21,11 +23,67 @@ impl NodeLayout {
         *self == Self::Named
     }
 
+    pub(super) fn for_program(
+        self,
+        inputs: &sources::Inputs<'_>,
+        records: &[records::Record],
+    ) -> Self {
+        if sources::total_bytes(inputs.entry.text(), &inputs.imports) > MAX_SOURCE_BYTES {
+            Self::OrderedReads
+        } else if records::has_enum_arrays(records) {
+            Self::Ordered
+        } else {
+            self
+        }
+    }
+
+    pub(super) fn check_header(self, version: u16) -> Result<(), &'static str> {
+        if (self == Self::OrderedReads) != (version >= IR_BUNDLED) {
+            return Err("read fields do not match IR format");
+        }
+        self.check(version)
+    }
+
     pub(super) fn check(self, version: u16) -> Result<(), &'static str> {
-        if (self == Self::Ordered) != (version >= IR_COMPACT) {
+        if self.named() != (version < IR_COMPACT) {
             return Err("node fields do not match IR format");
         }
         Ok(())
+    }
+}
+
+// Only variable reads use the compact row. Assignment targets, declarations
+// and fixed borrows retain their named fields. Try the tuple first because
+// serde's derived struct reader can also consume a sequence.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+pub(super) enum Read {
+    Row(u32, String, ValueType),
+    Named(Binding),
+}
+
+impl Read {
+    pub(super) fn encode(layout: NodeLayout, binding: Binding) -> Self {
+        if layout == NodeLayout::OrderedReads {
+            Self::Row(binding.id, binding.name, binding.ty)
+        } else {
+            Self::Named(binding)
+        }
+    }
+
+    pub(super) fn id(&self) -> u32 {
+        match self {
+            Self::Row(id, ..) => *id,
+            Self::Named(binding) => binding.id,
+        }
+    }
+
+    pub(super) fn binding(self, version: u16) -> Result<Binding, &'static str> {
+        match self {
+            Self::Row(id, name, ty) if version >= IR_BUNDLED => Ok(Binding { id, name, ty }),
+            Self::Named(binding) if version < IR_BUNDLED => Ok(binding),
+            _ => Err("variable read does not match IR format"),
+        }
     }
 }
 
@@ -35,7 +93,7 @@ impl<T: Serialize> Serialize for Node<T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.layout {
             NodeLayout::Named => Node::serialize(self, serializer),
-            NodeLayout::Ordered => {
+            NodeLayout::Ordered | NodeLayout::OrderedReads => {
                 (self.id, self.file, self.start, self.end, &self.op).serialize(serializer)
             }
         }

@@ -284,6 +284,7 @@ pub(super) enum Data {
     Arguments,
     Files,
     Equality,
+    BundledAllowance,
 }
 
 impl Data {
@@ -292,13 +293,17 @@ impl Data {
         entry: &str,
         imports: &[sources::ImportedFile],
     ) -> Self {
+        let bytes = sources::total_bytes(entry, imports);
+        if bytes > MAX_SOURCE_BYTES {
+            return Self::BundledAllowance;
+        }
         // std:num reads decimal digits with the bundled byte lookup. Earlier
         // readers only accept that operation inside std:string.
         if imports.iter().any(sources::ImportedFile::is_number_module) {
             Self::Arguments
         } else if imports.iter().any(sources::ImportedFile::is_standard) {
             Self::StandardSources
-        } else if sources::needs_more_space(entry, imports) {
+        } else if bytes > LEGACY_BYTES {
             Self::Extended
         } else if constants::has_expressions(constants) {
             Self::Expressions
@@ -349,7 +354,7 @@ impl Data {
         records: &[Record],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
-        if has_enum_arrays(records) {
+        if self != Self::BundledAllowance && has_enum_arrays(records) {
             return Some((IR_ENUM_ARRAYS, VM_ENUM_ARRAYS));
         }
         // A string in one variant requires retain/release guarded by its tag.
@@ -368,6 +373,7 @@ impl Data {
             self
         };
         match required {
+            Self::BundledAllowance => Some((IR_BUNDLED, VM_BUNDLED)),
             Self::Equality => Some((IR_EQUALITY, VM_EQUALITY)),
             Self::Files => Some((IR_FILES, VM_FILES)),
             Self::Arguments => Some((IR_ARGUMENTS, VM_ARGUMENTS)),
@@ -567,7 +573,7 @@ impl Decoder<'_> {
                 let Value::Read(b) = &value.op else {
                     return Err("invalid default cleanup");
                 };
-                if self.imported_temps.get(&BindingId(b.id as usize)) != Some(&(span, true)) {
+                if self.imported_temps.get(&BindingId(b.id() as usize)) != Some(&(span, true)) {
                     return Err("invalid imported default cleanup");
                 }
                 None

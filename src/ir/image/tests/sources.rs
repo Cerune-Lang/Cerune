@@ -70,7 +70,7 @@ fn bundled_import_keeps_its_definition_and_the_callers_source() {
 }
 
 #[test]
-fn bundled_text_is_counted_once_in_the_total_source_limit() {
+fn bundled_text_uses_the_old_format_until_the_combined_limit_is_exceeded() {
     let code = r#"import "std:option" as a; import "std:option" as b; print(1);"#;
     let app = crate::modules::from_source(code).unwrap();
     assert_eq!(app.sources.files().count(), 2);
@@ -80,16 +80,100 @@ fn bundled_text_is_counted_once_in_the_total_source_limit() {
     let app = crate::modules::from_source(&exact).unwrap();
     let program = app.to_ir().unwrap();
     let excess = format!("{exact} ");
-    for save in [save_ir_with_sources, save_vm_with_sources] {
+    let extended = crate::modules::from_source(&excess).unwrap();
+    let extended_ir = extended.to_ir().unwrap();
+    assert_eq!(extended.sources.files().count(), 2);
+    for (index, save) in [save_ir_with_sources, save_vm_with_sources]
+        .into_iter()
+        .enumerate()
+    {
+        let (key, old, new) = [("format_version", 32, 42), ("vm_format_version", 27, 36)][index];
         let bytes = save(&program, &app.sources, limit).unwrap();
         let image: Json = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(image[key], old);
+        reject_edits(
+            &image,
+            &[
+                ("/source_text", json!(excess)),
+                (&format!("/{key}"), json!(new)),
+            ],
+        );
+        let bytes = save(&extended_ir, &extended.sources, limit).unwrap();
+        let image: Json = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(image[key], new);
+        assert_eq!(image["imports"].as_array().unwrap().len(), 1);
+        let text = image["imports"][0]["text"].as_str().unwrap();
+        reject_edits(
+            &image,
+            &[
+                ("/source_text", json!(exact)),
+                (&format!("/{key}"), json!(old)),
+                ("/imports/0/standard_version", json!(2)),
+                ("/imports/0/text", json!(text.replace("Some", "Else"))),
+            ],
+        );
+    }
+}
+
+#[test]
+fn user_files_keep_their_limit_and_bundled_reads_keep_their_identity() {
+    let code = r#"import "std:option" as opt; const N:i64=1+2; sea:=N; print(sea);"#;
+    let exact = format!("{code}{}", " ".repeat(MAX_SOURCE_BYTES - code.len()));
+    let excess = format!("{exact} ");
+    let (ir, vm) = save(&exact);
+    let a = load_ir(&ir[..]).unwrap();
+    let b = load_vm(&vm[..]).unwrap();
+    for map in [a.sources(), b.sources()] {
+        assert_eq!(map.files().next().unwrap().text(), exact);
+        assert_eq!(map.files().count(), 2);
+    }
+    assert_eq!(ir_executor::run(a.program()).unwrap(), "3\n");
+    assert_eq!(crate::run_bytecode(b.program()).unwrap(), "3\n");
+    for bytes in [&ir, &vm] {
+        let image: Json = serde_json::from_slice(bytes).unwrap();
         reject_edits(&image, &[("/source_text", json!(excess))]);
-        let too_large = crate::modules::from_source(&excess).unwrap();
+    }
+    let too_large = crate::modules::from_source(&excess).unwrap();
+    for save in [save_ir_with_sources, save_vm_with_sources] {
         assert_eq!(
-            save(&program, &too_large.sources, limit).unwrap_err(),
+            save(a.program(), &too_large.sources, NonZeroU32::new(4).unwrap()).unwrap_err(),
             "source too large"
         );
     }
+    let image: Json = serde_json::from_slice(&ir).unwrap();
+    assert_eq!(image["node_fields"], "id,file,start,end,op;read=id,name,ty");
+    let path = "/entry/top_level/1/4/print_i64/4/read";
+    let row = image.pointer(path).unwrap();
+    assert_eq!(row[1], "sea");
+    let named = json!({"id":row[0],"name":row[1],"ty":row[2]});
+    // The same keys and colons counted by ImageNodes.lean.
+    assert_eq!(
+        serde_json::to_vec(&named).unwrap().len(),
+        serde_json::to_vec(row).unwrap().len() + 17
+    );
+    reject_edits(
+        &image,
+        &[
+            ("/node_fields", json!("id,file,start,end,op")),
+            (
+                "/node_fields",
+                json!("id,file,start,end,op;read=name,id,ty"),
+            ),
+            (path, named),
+            (path, json!([row[0], row[1]])),
+            (path, json!([row[0], row[1], row[2], 0])),
+            (path, json!([row[1], row[0], row[2]])),
+            (path, json!([999, row[1], row[2]])),
+            (path, json!([row[0], "sky", row[2]])),
+            (path, json!([row[0], row[1], "bool"])),
+        ],
+    );
+    let (legacy, _) = save(code);
+    let legacy: Json = serde_json::from_slice(&legacy).unwrap();
+    reject_edits(
+        &legacy,
+        &[("/entry/top_level/1/op/print_i64/op/read", row.clone())],
+    );
 }
 
 fn package_images() -> (Json, Json) {

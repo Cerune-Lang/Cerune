@@ -49,7 +49,8 @@ const DYNAMIC_BYTES: usize = 32 * 1024;
 const DISPLAY_BINDINGS: usize = 128;
 // Formats through IR 30 and VM 25 also cap the total source text at 16 KiB.
 const LEGACY_BYTES: usize = 16 * 1024;
-/// Maximum combined UTF-8 length of the entry and all imported sources.
+/// Maximum UTF-8 length for user files together. IR 42 and VM 36 allow
+/// this much again for verified standard modules. Earlier formats cap the sum.
 pub const MAX_SOURCE_BYTES: usize = 32 * 1024;
 
 // Older formats derive their byte allowance from the operations present.
@@ -131,8 +132,10 @@ const VM_EQUALITY: u16 = 34;
 const IR_COMPACT: u16 = 40;
 const IR_ENUM_ARRAYS: u16 = 41;
 const VM_ENUM_ARRAYS: u16 = 35;
-const MAX_IR_FORMAT: u16 = IR_ENUM_ARRAYS;
-const MAX_VM_FORMAT: u16 = VM_ENUM_ARRAYS;
+const IR_BUNDLED: u16 = 42;
+const VM_BUNDLED: u16 = 36;
+const MAX_IR_FORMAT: u16 = IR_BUNDLED;
+const MAX_VM_FORMAT: u16 = VM_BUNDLED;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -693,7 +696,7 @@ enum Value {
     AddI64(Box<[Node<Value>; 2]>),
     Bool(bool),
     BorrowFixed(Binding),
-    Read(Binding),
+    Read(nodes::Read),
 }
 
 fn node<T>(layout: NodeLayout, id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
@@ -775,7 +778,10 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
                 .map(encode_value)
                 .collect::<Result<_, _>>()?,
         }),
-        ExprKind::Variable { id, name } => Value::Read(Binding::encode(*id, name, &expr.ty)?),
+        ExprKind::Variable { id, name } => Value::Read(nodes::Read::encode(
+            layout,
+            Binding::encode(*id, name, &expr.ty)?,
+        )),
         ExprKind::String(text) => Value::String(text.clone()),
         ExprKind::StringConcat { left, right } => {
             Value::Concat(Box::new([encode_value(left)?, encode_value(right)?]))
@@ -1110,11 +1116,7 @@ fn encode(
         return Err("expected an entry source");
     }
     let records = records::encode(program)?;
-    let layout = if records::has_enum_arrays(&records) {
-        NodeLayout::Ordered
-    } else {
-        layout
-    };
+    let layout = layout.for_program(&inputs, &records);
     let generic_origins = generics::encode(program)?;
     let constants = constants::encode(layout, program)?;
     let data = records::program_arrays(
@@ -1749,6 +1751,7 @@ impl<'a> Decoder<'a> {
                 )
             }
             Value::Read(reference) => {
+                let reference = reference.binding(self.format_version)?;
                 let (binding, _) = self.resolve(&reference)?;
                 if self.default_scope.is_some() && !self.temporary_values.contains_key(&binding) {
                     return Err("field default reads a local binding");
@@ -2250,7 +2253,7 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     if !matches!(image.format_version, 1..=MAX_IR_FORMAT) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
-    image.node_fields.check(image.format_version)?;
+    image.node_fields.check_header(image.format_version)?;
     check_limits(
         image.string_heap_limit,
         image.array_heap_limit,

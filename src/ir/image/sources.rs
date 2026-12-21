@@ -74,6 +74,29 @@ impl ImportedFile {
     }
 }
 
+// Count the bytes in each file once, including the entry. Only the
+// compiler's bundled modules can use the additional allowance.
+#[derive(Default)]
+struct SourceBytes {
+    user: usize,
+    standard: usize,
+}
+
+impl SourceBytes {
+    fn add(&mut self, bytes: usize, standard: bool) -> Result<(), &'static str> {
+        let total = if standard {
+            &mut self.standard
+        } else {
+            &mut self.user
+        };
+        if bytes > MAX_SOURCE_BYTES - *total {
+            return Err("source too large");
+        }
+        *total += bytes;
+        Ok(())
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Inputs<'a> {
     pub entry: &'a SourceFile,
@@ -97,9 +120,13 @@ impl<'a> Inputs<'a> {
     pub(super) fn from_map(map: &'a SourceMap) -> Result<Self, &'static str> {
         let mut files = map.files();
         let mut inputs = Self::one(files.next().ok_or("missing entry source")?)?;
-        let mut size = inputs.entry.text().len();
+        let mut size = SourceBytes::default();
+        size.add(inputs.entry.text().len(), false)?;
         for file in files {
-            size = add_size(size, file.text())?;
+            size.add(
+                file.text().len(),
+                matches!(file.kind(), SourceKind::Standard { .. }),
+            )?;
             if file.id().index() > MAX_FILES || file.name().len() > super::LEGACY_BYTES {
                 return Err("image source table too large");
             }
@@ -117,15 +144,8 @@ impl<'a> Inputs<'a> {
     }
 }
 
-fn add_size(total: usize, text: &str) -> Result<usize, &'static str> {
-    if text.len() > MAX_SOURCE_BYTES - total {
-        return Err("source too large");
-    }
-    Ok(total + text.len())
-}
-
-pub(super) fn needs_more_space(entry: &str, imports: &[ImportedFile]) -> bool {
-    entry.len() + imports.iter().map(|f| f.text.len()).sum::<usize>() > super::LEGACY_BYTES
+pub(super) fn total_bytes(entry: &str, imports: &[ImportedFile]) -> usize {
+    entry.len() + imports.iter().map(|f| f.text.len()).sum::<usize>()
 }
 
 pub(super) fn restore(
@@ -146,7 +166,7 @@ pub(super) fn restore(
     }
     let mut map = SourceMap::new();
     let mut names = HashSet::new();
-    let mut size = 0;
+    let mut size = SourceBytes::default();
     let entry = ImportedFile {
         id,
         name,
@@ -154,7 +174,7 @@ pub(super) fn restore(
         standard_version: None,
     };
     for file in std::iter::once(entry).chain(imports) {
-        size = add_size(size, &file.text)?;
+        size.add(file.text.len(), file.is_standard())?;
         if !names.insert(file.name.clone()) {
             return Err("duplicate image source name");
         }
@@ -181,6 +201,16 @@ pub(super) fn restore(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn charge_each_kind_of_source_for_its_own_utf8_bytes() {
+        let mut counts = SourceBytes::default();
+        for standard in [true, false] {
+            counts.add(MAX_SOURCE_BYTES - 3, standard).unwrap();
+            counts.add("月".len(), standard).unwrap();
+            assert_eq!(counts.add(1, standard), Err("source too large"));
+        }
+    }
 
     #[test]
     fn count_the_entry_once_and_budget_utf8_bytes_across_files() {
