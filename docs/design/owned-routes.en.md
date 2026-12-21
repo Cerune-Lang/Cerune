@@ -137,7 +137,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. IR 36–39 and VM 31–34 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats allow up to 128 KiB. IR 31 and VM 26 onward allow 32 KiB of UTF-8 source in total. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
+| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. IR 36–40 and VM 31–34 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats allow up to 128 KiB. IR 31 and VM 26 onward allow 32 KiB of UTF-8 source in total. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
 | Current limits | Conversions involving floats, constant initializers that compute string or array lengths, whole copies of fixed arrays containing dynamic rows, enum payloads that own arrays or records containing strings and whole-record equality need further support. |
@@ -636,10 +636,26 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Argument operations in `std:env` or decimal parsing with `std:num` | 37 | 32 |
 | Reading and creating files with `std:fs` or `std:fs::bytes` | 38 | 33 |
 | Runtime equality for arrays, records and enums | 39 | 34 |
+| IR 36–39 exceeds 2 MiB and fits when the file lists node field names once | 40 | 31–34 according to the instructions |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
 [Bubble sort](../../examples/bubble_sort.ceru) uses IDs up to 69, so its images use IR 14 and VM 9. The [logistic map](../../examples/logistic_map.ceru) reaches 127. The writer preserves the original numbers even when lowering leaves gaps. The same ID identifies a failing expression in both source execution and replay.
+
+### Saving large IR programs
+
+When the JSON for IR 36–39 exceeds 2 MiB, the development compiler retries with IR 40. This format writes `"node_fields":"id,file,start,end,op"` once near the start of the file and stores five values in that order for each expression and statement. The limit stays at 2 MiB.
+
+For example, if the source starts with `print(7);`, the literal `7` has the following representations.
+
+| Format | Literal |
+| --- | --- |
+| Field names on every node | `{"id":1,"file":0,"start":6,"end":7,"op":{"i64":7}}` |
+| Field names in the header | `[1,0,6,7,{"i64":7}]` |
+
+Both representations identify expression 1 in file 0 at UTF-8 byte offsets 6 through 7, exclusive of 7. The reader checks [field count, format, duplicate IDs and source positions](../../src/ir/image/tests/compact.rs). The writer reloads the instructions and compares them and their origins with the original program.
+
+For [Symnexa’s `apply`](https://github.com/Cerune-Lang/Symnexa/blob/671a23c7cce8fbde841a1343f18150cc5bb68fa4/examples/pc32/apply.ceru), IR size fell from 2,556,078 to 1,955,583 bytes. Use a reader that supports format 40 to run that IR file. The `build vm` command checks the same IR first and writes 2,007,758 bytes in the existing VM 34 format for this example.
 
 ### Which format stores 65 print statements?
 
@@ -655,7 +671,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 20–33 | 15–28 | 0–1,023 | 0–255 |
 | 34 | 29 | 0–4,095 | 0–1,023 |
 | 35 | 30 | 0–16,383 | 0–4,095 |
-| 36–39 | 31–34 | 0–32,767 | 0–8,191 |
+| 36–40 | 31–34 | 0–32,767 | 0–8,191 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 

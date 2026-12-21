@@ -10,6 +10,8 @@ use fixed::{Fixed, ValueType};
 mod functions;
 mod generics;
 mod machine;
+mod nodes;
+use nodes::NodeLayout;
 mod operators;
 mod owners;
 mod records;
@@ -126,7 +128,8 @@ const IR_FILES: u16 = 38;
 const VM_FILES: u16 = 33;
 const IR_EQUALITY: u16 = 39;
 const VM_EQUALITY: u16 = 34;
-const MAX_IR_FORMAT: u16 = IR_EQUALITY;
+const IR_COMPACT: u16 = 40;
+const MAX_IR_FORMAT: u16 = IR_COMPACT;
 const MAX_VM_FORMAT: u16 = VM_EQUALITY;
 
 #[derive(Serialize, Deserialize)]
@@ -134,6 +137,8 @@ const MAX_VM_FORMAT: u16 = VM_EQUALITY;
 struct Image {
     format_version: u16,
     semantics_version: u16,
+    #[serde(default, skip_serializing_if = "NodeLayout::named")]
+    node_fields: NodeLayout,
     #[serde(default = "first_registered")]
     source_id: usize,
     source_name: String,
@@ -164,8 +169,10 @@ enum Entry {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 struct Node<T> {
+    #[serde(skip)]
+    layout: NodeLayout,
     id: u32,
     file: u32,
     start: u32,
@@ -687,9 +694,10 @@ enum Value {
     Read(Binding),
 }
 
-fn node<T>(id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
+fn node<T>(layout: NodeLayout, id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
     let field = |n: usize| u32::try_from(n).map_err(|_| "origin exceeds u32");
     Ok(Node {
+        layout,
         id: field(id.0)?,
         file: field(span.source_id().index())?,
         start: field(span.start())?,
@@ -698,7 +706,8 @@ fn node<T>(id: NodeId, span: Span, op: T) -> Result<Node<T>, &'static str> {
     })
 }
 
-fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
+fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static str> {
+    let encode_value = |e: &Expr| encode_expr(layout, e);
     let op = match &expr.kind {
         ExprKind::Constant { id, value } => Value::Constant {
             constant: *id,
@@ -714,7 +723,7 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
             base: base.as_deref().map(encode_value).transpose()?.map(Box::new),
             fields: fields
                 .iter()
-                .map(records::Initializer::encode)
+                .map(|field| records::Initializer::encode(layout, field))
                 .collect::<Result<_, _>>()?,
         },
         ExprKind::FieldAccess {
@@ -791,6 +800,7 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
                 return Err("missing string lookup");
             };
             Value::StringIndex(Box::new(node(
+                layout,
                 lookup.id,
                 lookup.span,
                 [encode_value(value)?, encode_value(index)?],
@@ -926,14 +936,21 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
         ExprKind::ProcessRun { .. } => return Err("images do not support child processes"),
         _ => return Err("unsupported expression"),
     };
-    node(expr.id, expr.span, op)
+    node(layout, expr.id, expr.span, op)
 }
 
-fn encode_body(body: &[Statement]) -> Result<Vec<Node<Operation>>, &'static str> {
-    body.iter().map(encode_statement).collect()
+fn encode_body(
+    layout: NodeLayout,
+    body: &[Statement],
+) -> Result<Vec<Node<Operation>>, &'static str> {
+    body.iter().map(|s| encode_statement(layout, s)).collect()
 }
 
-fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static str> {
+fn encode_statement(
+    layout: NodeLayout,
+    statement: &Statement,
+) -> Result<Node<Operation>, &'static str> {
+    let encode_value = |e: &Expr| encode_expr(layout, e);
     let op = match &statement.kind {
         StatementKind::ArrayIndexCheck { length, index } => {
             Operation::IndexCheck(Box::new([encode_value(length)?, encode_value(index)?]))
@@ -955,16 +972,16 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
             update,
             body,
         } => Operation::For {
-            initializer: Box::new(encode_statement(initializer)?),
+            initializer: Box::new(encode_statement(layout, initializer)?),
             condition: encode_value(condition)?,
-            update: Box::new(encode_statement(update)?),
-            body: encode_body(body)?,
+            update: Box::new(encode_statement(layout, update)?),
+            body: encode_body(layout, body)?,
         },
         StatementKind::Break => Operation::Break,
         StatementKind::Continue => Operation::Continue,
         StatementKind::While { condition, body } => Operation::While {
             condition: encode_value(condition)?,
-            body: encode_body(body)?,
+            body: encode_body(layout, body)?,
         },
         StatementKind::Return { value: None } => Operation::ReturnVoid,
         StatementKind::Call {
@@ -989,8 +1006,8 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
             else_body,
         } => Operation::If {
             condition: encode_value(condition)?,
-            then_body: encode_body(then_body)?,
-            else_body: encode_body(else_body)?,
+            then_body: encode_body(layout, then_body)?,
+            else_body: encode_body(layout, else_body)?,
         },
         StatementKind::Return { value: Some(value) } => Operation::Return(encode_value(value)?),
         StatementKind::Write { value, quoted } => Operation::Write {
@@ -1037,7 +1054,10 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
             }
         }
         StatementKind::Assignment { target, value } => {
-            let mut indices = target.projections.iter().map(fixed::Subscript::encode);
+            let mut indices = target
+                .projections
+                .iter()
+                .map(|p| fixed::Subscript::encode(layout, p));
             let fixed::Subscript { range, index } =
                 indices.next().ok_or("missing array index")??;
             Operation::SetElement {
@@ -1074,10 +1094,11 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
         },
         StatementKind::Flush => return Err("images do not support explicit flush"),
     };
-    node(statement.id, statement.span, op)
+    node(layout, statement.id, statement.span, op)
 }
 
 fn encode(
+    layout: NodeLayout,
     program: &Program,
     inputs: sources::Inputs<'_>,
     limit: NonZeroU32,
@@ -1088,7 +1109,7 @@ fn encode(
     }
     let records = records::encode(program)?;
     let generic_origins = generics::encode(program)?;
-    let constants = constants::encode(program)?;
+    let constants = constants::encode(layout, program)?;
     let data = records::program_arrays(
         program,
         None,
@@ -1097,7 +1118,10 @@ fn encode(
     let ids = largest_ids(program);
     let format = data.formats(&records, || operation_version(program).0 >= 13);
     Ok(Image {
-        format_version: if let Some((ir @ IR_UTF8.., _)) = format {
+        node_fields: layout,
+        format_version: if layout == NodeLayout::Ordered {
+            IR_COMPACT
+        } else if let Some((ir @ IR_UTF8.., _)) = format {
             ir
         } else if needs_large_ir(program, ids) {
             IR_LARGE
@@ -1121,7 +1145,7 @@ fn encode(
             .iter()
             .flat_map(|d| &d.fields)
             .filter_map(|f| f.default.as_ref())
-            .map(encode_value)
+            .map(|e| encode_expr(layout, e))
             .collect::<Result<_, _>>()?,
         string_heap_limit: program.string_heap_limit,
         array_heap_limit: program.array_heap_limit,
@@ -1129,9 +1153,9 @@ fn encode(
         functions: program
             .function_definitions
             .iter()
-            .map(SavedFunction::encode)
+            .map(|f| SavedFunction::encode(layout, f))
             .collect::<Result<_, _>>()?,
-        entry: Entry::TopLevel(encode_body(&program.statements)?),
+        entry: Entry::TopLevel(encode_body(layout, &program.statements)?),
     })
 }
 
@@ -1187,6 +1211,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn check<T>(&mut self, node: &Node<T>) -> Result<(NodeId, Span), &'static str> {
+        node.layout.check(self.format_version)?;
         let id = NodeId(node.id as usize);
         if id.0 >= ir_node_limit(self.format_version) {
             return Err("NodeId exceeds image format limit");
@@ -2070,10 +2095,30 @@ fn save_ir_from(
     inputs: sources::Inputs<'_>,
     limit: NonZeroU32,
 ) -> Result<Vec<u8>, &'static str> {
-    let mut image = encode(program, inputs, limit)?;
+    with_image_stack(|| encode_checked(program, inputs, limit))
+}
+
+fn encode_checked(
+    program: &Program,
+    inputs: sources::Inputs<'_>,
+    limit: NonZeroU32,
+) -> Result<Vec<u8>, &'static str> {
+    let entry = inputs.entry;
+    let mut image = encode(NodeLayout::Named, program, inputs, limit)?;
     let serialize = |image: &Image| serde_json::to_vec(image).map_err(|_| "could not encode IR");
     let mut bytes = serialize(&image)?;
-    if bytes.len() > WIDE_BYTES && image.format_version < IR_LARGE {
+    if bytes.len() > MAX_BYTES && matches!(image.format_version, IR_STDIN..=IR_EQUALITY) {
+        // Only programs that already qualify for the 2 MiB limit can use
+        // compact nodes. Preserve every previously writable byte sequence.
+        let inputs = sources::Inputs {
+            entry,
+            imports: std::mem::take(&mut image.imports),
+        };
+        drop(image);
+        drop(bytes);
+        image = encode(NodeLayout::Ordered, program, inputs, limit)?;
+        bytes = serialize(&image)?;
+    } else if bytes.len() > WIDE_BYTES && image.format_version < IR_LARGE {
         image.format_version = IR_LARGE;
         bytes = serialize(&image)?;
     } else if bytes.len() > LEGACY_BYTES
@@ -2088,8 +2133,9 @@ fn save_ir_from(
         image.format_version = IR_WIDE;
         bytes = serialize(&image)?;
     }
-    let checked = load_ir(&bytes[..])?;
-    if checked.program() != program {
+    drop(image);
+    let (checked, _, _) = decode_ir(&bytes)?;
+    if &checked != program {
         return Err("IR changed during round trip");
     }
     Ok(bytes)
@@ -2107,16 +2153,37 @@ pub fn load_ir(reader: impl Read) -> Result<Loaded<Program>, &'static str> {
     })
 }
 
-fn read_bounded(reader: impl Read) -> Result<Vec<u8>, &'static str> {
+fn decode_bounded<T: Send>(
+    reader: impl Read,
+    decode: fn(&[u8]) -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
     let mut bytes = Vec::new();
     reader
         .take(MAX_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| "read failed")?;
-    if bytes.len() > MAX_BYTES {
-        return Err("image too large");
+    with_image_stack(|| decode(&bytes))
+}
+
+fn with_image_stack<T: Send>(
+    work: impl FnOnce() -> Result<T, &'static str> + Send,
+) -> Result<T, &'static str> {
+    // In debug builds, restoring a single nested binary expression takes
+    // about 39 KiB per level on Windows. Keep the reader on its caller and
+    // give encoding and decoding room for the full JSON nesting limit.
+    #[cfg(all(debug_assertions, any(unix, windows)))]
+    {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(8 * 1024 * 1024)
+                .spawn_scoped(scope, work)
+                .map_err(|_| "could not start image worker")?
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })
     }
-    Ok(bytes)
+    #[cfg(not(all(debug_assertions, any(unix, windows))))]
+    work()
 }
 
 fn check_limits(
@@ -2161,11 +2228,18 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 }
 
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
-    let bytes = read_bounded(reader)?;
-    let image: Image = serde_json::from_slice(&bytes).map_err(|_| "invalid image")?;
+    decode_bounded(reader, decode_ir)
+}
+
+fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
+    if bytes.len() > MAX_BYTES {
+        return Err("image too large");
+    }
+    let image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
     if !matches!(image.format_version, 1..=MAX_IR_FORMAT) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
+    image.node_fields.check(image.format_version)?;
     check_limits(
         image.string_heap_limit,
         image.array_heap_limit,
@@ -2256,13 +2330,16 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     let format = data
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
-    let required_format = if format < Some(IR_UTF8)
-        && (bytes.len() > WIDE_BYTES || needs_large_ir(&program, largest_ids(&program)))
-    {
-        Some(IR_LARGE)
-    } else {
-        format
-    };
+    let required_format =
+        if image.format_version == IR_COMPACT && matches!(format, Some(IR_STDIN..=IR_EQUALITY)) {
+            Some(IR_COMPACT)
+        } else if format < Some(IR_UTF8)
+            && (bytes.len() > WIDE_BYTES || needs_large_ir(&program, largest_ids(&program)))
+        {
+            Some(IR_LARGE)
+        } else {
+            format
+        };
     if required_format != (image.format_version >= IR_STATIC_DATA).then_some(image.format_version) {
         return Err("data or source table does not match IR format");
     }

@@ -29,6 +29,7 @@
 | [for_update_failure.ceru](for_update_failure.ceru)・[ForFailureProperties.lean](ForFailureProperties.lean) | 更新と本文のoverflowを区別する異常停止例 |
 | [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
 | [Instruction.lean](Instruction.lean) | 32ビットの命令に格納した命令番号と値を取り出す |
+| [ImageNodes.lean](ImageNodes.lean) | 式・文の番号、ソース位置、命令の並びを復元し、IR 40 の容量を計算する |
 | [ImageFields.lean](ImageFields.lean) | レコード内の要素数、動的な行のバイト数、保持・解放するフィールドの訪問回数 |
 | [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
 | [FileRead.lean](FileRead.lean) | Native が一度に要求するバイト数、上限での EOF 確認、配列への書込み位置 |
@@ -82,6 +83,8 @@
 | ラベル | 1 | 1 | 129 |
 
 [読込み処理](../../src/ir/image/records.rs)はフィールドごとに個数と要素数を掛け、合計が4,096を超えた時点で止まります。空のレコードも1要素と数えます。
+
+[ImageNodes](ImageNodes.lean) の `restore` は、5項目を順に記録して読み戻すと、元の番号、位置、命令とその順序が復元されることを示します。`fits` は、各項目の値と区切りに同じバイト数を使うとき、1件につき31バイト減り、冒頭の項目名で37バイト増えることを使って上限を判定します。JSON の実際の長さ、形式の混在、停止位置に使う情報は [Rust のテスト](../../src/ir/image/tests/compact.rs)で確認します。
 
 [ImageFields](ImageFields.lean) の証明は、各フィールドの型と大きさが決まった後の計算を扱います。`count_expanded` は、点を一つずつ並べて数えた場合と、掛け算でまとめて数えた場合に、合計と上限超過の判定が一致することを示します。`step_fits` は、足す前の合計、個数、1個あたりの要素数がそれぞれ4,096以下なら、判定直前の計算結果が符号なし32ビットに収まることを示します。
 

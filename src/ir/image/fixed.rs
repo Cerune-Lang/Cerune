@@ -122,12 +122,15 @@ pub(super) struct Subscript {
 }
 
 impl Subscript {
-    pub(super) fn encode(part: &AssignmentProjection) -> Result<Self, &'static str> {
+    pub(super) fn encode(
+        layout: NodeLayout,
+        part: &AssignmentProjection,
+    ) -> Result<Self, &'static str> {
         let (AssignmentProjection::Index { index, span, .. }
         | AssignmentProjection::DynamicIndex { index, span, .. }) = part;
         Ok(Self {
             range: functions::SourceRange::encode(*span)?,
-            index: encode_value(index)?,
+            index: encode_expr(layout, index)?,
         })
     }
 }

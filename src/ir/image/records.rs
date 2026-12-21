@@ -510,7 +510,7 @@ pub(super) fn restore(
 }
 
 impl Initializer {
-    pub(super) fn encode(field: &FieldValue) -> Result<Self, &'static str> {
+    pub(super) fn encode(layout: NodeLayout, field: &FieldValue) -> Result<Self, &'static str> {
         let (span, generated, default) = match field.origin {
             FieldValueOrigin::Explicit { span } => (span, false, false),
             FieldValueOrigin::Generated { span } => (span, true, false),
@@ -521,7 +521,7 @@ impl Initializer {
             generated,
             default,
             span: SourceRange::encode(span)?,
-            value: encode_value(&field.value)?,
+            value: encode_expr(layout, &field.value)?,
         })
     }
 }
