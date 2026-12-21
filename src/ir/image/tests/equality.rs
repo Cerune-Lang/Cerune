@@ -91,6 +91,9 @@ fn comparison_loop_resumes_at_the_update_only_for_equal_elements() {
     reject_edits(
         &vm,
         &[
+            // Jumping to the false result leaves the stack well typed but
+            // rejects even matching elements. Jumping to 18 skips a load.
+            (&format!("{path}/14/op/jump_if_false"), json!(15)),
             (&format!("{path}/14/op/jump_if_false"), json!(18)),
             (&format!("{path}/15/op/bool"), json!(true)),
             (&format!("{path}/16/op/return"), json!(false)),
