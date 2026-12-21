@@ -663,7 +663,8 @@ fn body(
                     owners.project(ty.managed(layouts))?;
                 }
             }
-            Op::ReadLine => {
+            Op::ArgumentCount => state.push(Scalar::I64),
+            Op::ArgumentGet | Op::ReadLine => {
                 state.pop(Scalar::I64)?;
                 state.push(Scalar::String);
             }

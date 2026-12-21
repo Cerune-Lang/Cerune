@@ -200,6 +200,46 @@ fn cursor_step(s: &Statement, cursor: BindingId, op: BinaryOp) -> bool {
         if target.id==cursor && target.projections.is_empty() && arithmetic(value,op,cursor,1))
 }
 
+// std:env wraps the single owned string in Argument::Value. The index and
+// the generated variant tag are both i64, so a type check cannot detect a swap.
+fn argument_helper(f: &FunctionDefinition, index: &Expr, result: BindingId) -> bool {
+    let ([param], [tag, read, _, wrap, ret]) = (f.parameters.as_slice(), f.body.as_slice()) else {
+        return false;
+    };
+    let S::Binding {
+        id: tag_id,
+        mutable: false,
+        value: tag_value,
+        ..
+    } = &tag.kind
+    else {
+        return false;
+    };
+    let S::Binding {
+        id: wrapped,
+        mutable: false,
+        borrowed: false,
+        value,
+        ..
+    } = &wrap.kind
+    else {
+        return false;
+    };
+    let E::Construct {
+        base: None, fields, ..
+    } = &value.kind
+    else {
+        return false;
+    };
+    f.lowering == Some(LoweringKind::OwnershipExpression)
+        && tag_value.kind == E::Integer(0)
+        && matches!(&read.kind, S::Binding { id, mutable: false, borrowed: true, value, .. }
+            if variable(value) == Some(param.id.0) && variable(index) == Some(id.0))
+        && matches!(fields.as_slice(), [tag, text]
+            if variable(&tag.value) == Some(tag_id.0) && variable(&text.value) == Some(result.0))
+        && matches!(&ret.kind, S::Return { value: Some(v) } if variable(v) == Some(wrapped.0))
+}
+
 // std:io v1 passes its i64 limit through one immutable read, then transfers
 // the returned string to the caller. Reject a substituted limit or extra read.
 fn line_helper(f: &FunctionDefinition, limit: &Expr, result: BindingId) -> bool {
@@ -308,6 +348,11 @@ impl Frame<'_> {
         )
     }
 
+    fn bundled_lookup(&self, e: &Expr) -> bool {
+        self.sources
+            .is_some_and(|map| sources::bundled_lookup(map, e.span))
+    }
+
     fn expr(&self, state: &mut Owners, e: &Expr) -> Check {
         match &e.kind {
             E::Construct { base, fields, .. } => {
@@ -338,7 +383,11 @@ impl Frame<'_> {
             E::String(_) => state.literal(),
             E::Variable { id, .. } if self.managed(&e.ty) => state.read(id.0)?,
             E::Constant { value, .. } => self.expr(state, value)?,
-            E::Variable { .. } | E::Boolean(_) | E::Integer(_) | E::Float { .. } => {}
+            E::Variable { .. }
+            | E::Boolean(_)
+            | E::Integer(_)
+            | E::Float { .. }
+            | E::ArgumentCount => {}
             E::Call {
                 function_id,
                 arguments,
@@ -349,14 +398,7 @@ impl Frame<'_> {
                 self.expr(state, right)?;
                 state.concat()?;
             }
-            E::StringByteAt { .. }
-                if self
-                    .sources
-                    .and_then(|map| sources::standard_origin(map, e.span, "std:string"))
-                    == Some("__cerune_string_byte_at") =>
-            {
-                self.lookup(state, e)?
-            }
+            E::StringByteAt { .. } if self.bundled_lookup(e) => self.lookup(state, e)?,
             E::StringByteLength { value } => {
                 self.expr(state, value)?;
                 state.inspect()?;
@@ -569,12 +611,7 @@ impl Frame<'_> {
                     if *borrowed && *mutable {
                         return Err("mutable read binding");
                     }
-                    if matches!(value.kind, E::StringByteAt { .. })
-                        && self
-                            .sources
-                            .and_then(|map| sources::standard_origin(map, value.span, "std:string"))
-                            != Some("__cerune_string_byte_at")
-                    {
+                    if matches!(value.kind, E::StringByteAt { .. }) && !self.bundled_lookup(value) {
                         if *borrowed || *mutable || self.reads.get(&id.0) != Some(&1) {
                             return Err("invalid byte temporary");
                         }
@@ -582,7 +619,17 @@ impl Frame<'_> {
                         lookup = Some((id.0, value.span));
                         continue;
                     }
-                    if let E::ReadLine { max_bytes } = &value.kind {
+                    if let E::ArgumentGet { index } = &value.kind {
+                        if *borrowed
+                            || *mutable
+                            || !self
+                                .function
+                                .is_some_and(|f| argument_helper(f, index, *id))
+                        {
+                            return Err("invalid argument lookup helper");
+                        }
+                        state.construct(0)?;
+                    } else if let E::ReadLine { max_bytes } = &value.kind {
                         if *borrowed
                             || *mutable
                             || !self.function.is_some_and(|f| {

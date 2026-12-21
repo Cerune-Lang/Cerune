@@ -281,6 +281,7 @@ pub(super) enum Data {
     Slices,
     Utf8,
     Stdin,
+    Arguments,
 }
 
 impl Data {
@@ -289,7 +290,11 @@ impl Data {
         entry: &str,
         imports: &[sources::ImportedFile],
     ) -> Self {
-        if imports.iter().any(sources::ImportedFile::is_standard) {
+        // std:num reads decimal digits with the bundled byte lookup. Earlier
+        // readers only accept that operation inside std:string.
+        if imports.iter().any(sources::ImportedFile::is_number_module) {
+            Self::Arguments
+        } else if imports.iter().any(sources::ImportedFile::is_standard) {
             Self::StandardSources
         } else if sources::needs_more_space(entry, imports) {
             Self::Extended
@@ -358,6 +363,7 @@ impl Data {
             self
         };
         match required {
+            Self::Arguments => Some((IR_ARGUMENTS, VM_ARGUMENTS)),
             Self::Stdin => Some((IR_STDIN, VM_STDIN)),
             Self::Slices => Some((IR_SLICES, VM_SLICES)),
             Self::Utf8 => Some((IR_UTF8, VM_UTF8)),
@@ -422,6 +428,7 @@ pub(super) fn program_arrays(
         program,
         &mut |e| {
             required = required.max(match e.kind {
+                ExprKind::ArgumentCount | ExprKind::ArgumentGet { .. } => Data::Arguments,
                 ExprKind::ReadLine { .. } => Data::Stdin,
                 ExprKind::StringFromUtf8Bytes { .. } => Data::Utf8,
                 ExprKind::BorrowFixed { .. } => Data::Slices,

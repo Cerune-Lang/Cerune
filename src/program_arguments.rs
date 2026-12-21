@@ -2,11 +2,18 @@
 use cerune_lang::runtime::arguments::{Arguments, Limits};
 use std::ffi::OsString;
 
+pub(super) fn accepts_arguments(command: &str) -> bool {
+    matches!(
+        command,
+        "run" | "run-ir" | "run-mir" | "run-vm" | "run-image"
+    )
+}
+
 pub fn split(
     command: &str,
     values: impl IntoIterator<Item = OsString>,
 ) -> Result<(Vec<String>, Vec<String>), String> {
-    let executable = matches!(command, "run" | "run-ir" | "run-mir" | "run-vm");
+    let executable = accepts_arguments(command);
     let mut compiler = Vec::new();
     let mut program = Vec::new();
     let mut separated = false;
@@ -37,7 +44,7 @@ pub fn capture(
     compiler: Vec<String>,
     program: Vec<String>,
 ) -> Result<(Vec<String>, Arguments, Limits), String> {
-    let executable = matches!(command, "run" | "run-ir" | "run-mir" | "run-vm");
+    let executable = accepts_arguments(command);
     if !executable
         && !matches!(
             command,

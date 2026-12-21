@@ -125,7 +125,7 @@ cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
-cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1]
+cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 ```
@@ -179,6 +179,8 @@ In a POSIX shell, try the [array example](../../experiments/images/display.ceru)
 cerune build vm --source-stdin --include-sources --stdout < experiments/images/display.ceru |
   cerune run-image vm --image-stdin
 ```
+
+With the development compiler, `cerune run-image ir seed.ir.json -- 1337 3` passes two arguments to the [saved number sequence](../design/owned-routes.en.md#pass-arguments-to-a-saved-program). Use `--argument-count-limit` and `--argument-byte-limit` before `--` to set limits for this run.
 
 To let the program read lines, load the image from a file with `cerune run-image vm lines.vm.json --allow-stdin`. Try the [two-line example](../design/owned-routes.en.md#pass-lines-to-a-saved-program) with and without the flag.
 

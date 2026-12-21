@@ -139,6 +139,171 @@ print(io::read_line(6));
 }
 
 #[test]
+fn saved_arguments_preserve_values_limits_and_stdin_permissions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let list = include_str!("../../examples/arguments/list.ceru");
+    std::fs::write(dir.join("list.ceru"), list).unwrap();
+    let build = |route: &str, file: &str, name: &str| {
+        let out = pipe(
+            dir,
+            &["build", route, file, "--include-sources", "-o", name],
+            b"",
+        );
+        assert!(out.status.success(), "{out:?}");
+        std::fs::read(dir.join(name)).unwrap()
+    };
+    let mixed = r#"import "std:env" as env;
+import "std:io" as io;
+print(env::arg_count());
+print(io::read_line(4));
+print(env::arg(0));"#;
+    std::fs::write(dir.join("mixed.ceru"), mixed).unwrap();
+    for route in ["ir", "vm"] {
+        let image = build(route, "list.ceru", route);
+        for (args, expected, code) in [
+            (&[][..], "0\nend\n", ""),
+            (&["--", ""], "1\n[\"\"]\n0\nend\n", ""),
+            (
+                &["--argument-byte-limit", "3", "--", "海"],
+                "1\n[\"海\"]\n3\nend\n",
+                "",
+            ),
+            (
+                &["--", "--allow-stdin", "--", "--trace"],
+                "3\n[\"--allow-stdin\"]\n13\n[\"--\"]\n2\n[\"--trace\"]\n7\nend\n",
+                "",
+            ),
+            (
+                &["--argument-count-limit", "1", "--", "a", "secret"],
+                "",
+                "count-limit-exceeded",
+            ),
+            (
+                &["--argument-byte-limit", "2", "--", "海"],
+                "",
+                "byte-limit-exceeded",
+            ),
+        ] {
+            let baseline = pipe(dir, &[&["run", "list.ceru"][..], args].concat(), b"");
+            assert_eq!(baseline.status.success(), code.is_empty());
+            assert_eq!(baseline.stdout, expected.as_bytes());
+            assert!(String::from_utf8_lossy(&baseline.stderr).contains(code));
+            let run = pipe(dir, &[&["run-image", route, route][..], args].concat(), b"");
+            assert_eq!(run.status, baseline.status);
+            assert_eq!(run.stdout, baseline.stdout);
+            assert_eq!(run.stderr, baseline.stderr);
+            if code.is_empty() {
+                let piped = pipe(
+                    dir,
+                    &[&["run-image", route, "--image-stdin"][..], args].concat(),
+                    &image,
+                );
+                assert!(piped.status.success() && piped.stderr.is_empty());
+                assert_eq!(piped.stdout, baseline.stdout);
+            }
+        }
+        assert_eq!(std::fs::read(dir.join(route)).unwrap(), image);
+        let name = format!("mixed.{route}");
+        build(route, "mixed.ceru", &name);
+        let denied = pipe(
+            dir,
+            &[
+                "run-image",
+                route,
+                &name,
+                "--diagnostic-format",
+                "runtime-v1",
+                "--",
+                "--allow-stdin",
+            ],
+            b"",
+        );
+        assert!(!denied.status.success());
+        assert_eq!(denied.stdout, b"1\n");
+        assert!(String::from_utf8_lossy(&denied.stderr).contains("code=unconfigured"));
+        let connected = pipe(
+            dir,
+            &[
+                "run-image",
+                route,
+                &name,
+                "--allow-stdin",
+                "--",
+                "--allow-stdin",
+            ],
+            b"a\n",
+        );
+        assert!(connected.status.success() && connected.stderr.is_empty());
+        assert_eq!(
+            connected.stdout,
+            b"1\nLine{text: \"a\\n\"}\nValue{text: \"--allow-stdin\"}\n"
+        );
+    }
+}
+
+#[test]
+fn saved_argument_failures_keep_prior_output_location_and_trace() {
+    for (index, code) in [(-1, "invalid-index"), (0, "budget-exceeded")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let source = format!(
+            r#"import "std:env" as env; print("before"); print(env::arg({index})); print("after");"#
+        );
+        std::fs::write(dir.join("read.ceru"), source).unwrap();
+        let run = |args: &[&str], trace: bool| {
+            let mut args = args.to_vec();
+            if trace {
+                args.extend(["--trace", "events"]);
+            }
+            args.extend(["--diagnostic-format", "runtime-v1", "--", "SECRET"]);
+            let out = pipe(dir, &args, b"");
+            assert!(!out.status.success());
+            assert_eq!(out.stdout, b"before\n");
+            let error = String::from_utf8(out.stderr).unwrap();
+            assert!(
+                error.contains(code) && error.contains("node=") && error.contains("bytes="),
+                "{error}"
+            );
+            assert!(!error.contains("SECRET"));
+            let log = trace.then(|| {
+                let file = dir.join("events");
+                let log = std::fs::read_to_string(&file).unwrap();
+                std::fs::remove_file(file).unwrap();
+                assert!(!log.contains("SECRET"));
+                log
+            });
+            (out.status, error, log)
+        };
+        let baseline = run(&["run", "read.ceru", "--string-heap-limit", "5"], true);
+        for route in ["ir", "vm"] {
+            let build = pipe(
+                dir,
+                &[
+                    "build",
+                    route,
+                    "read.ceru",
+                    "--include-sources",
+                    "--string-heap-limit",
+                    "5",
+                    "-o",
+                    route,
+                ],
+                b"",
+            );
+            assert!(build.status.success(), "{build:?}");
+        }
+        std::fs::remove_file(dir.join("read.ceru")).unwrap();
+        for route in ["ir", "vm"] {
+            let args = ["run-image", route, route];
+            assert_eq!(run(&args, true), baseline);
+            let plain = run(&args, false);
+            assert_eq!((plain.0, &plain.1), (baseline.0, &baseline.1));
+        }
+    }
+}
+
+#[test]
 fn pass_images_between_processes_without_files() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

@@ -143,6 +143,8 @@ enum Op {
     Not,
     BitNot(Scalar),
     String(String),
+    ArgumentCount,
+    ArgumentGet,
     ReadLine,
     DecodeUtf8,
     Concat,
@@ -220,7 +222,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_STDIN.. => super::IR_STDIN,
+        super::VM_ARGUMENTS.. => super::IR_ARGUMENTS,
+        super::VM_STDIN => super::IR_STDIN,
         super::VM_UTF8 => super::IR_UTF8,
         super::VM_LARGE => super::IR_LARGE,
         _ => super::IR_CONSTANT_EXPRESSIONS,
@@ -305,13 +308,13 @@ impl VmImage {
             data = data.max(records::Data::Extended);
         }
         let required = self.operation_version();
-        if required >= super::VM_STDIN {
-            data = records::Data::Stdin;
-        } else if required >= super::VM_UTF8 {
-            data = records::Data::Utf8;
-        } else if required >= super::VM_SLICES {
-            data = records::Data::Slices;
-        }
+        data = data.max(match required {
+            super::VM_ARGUMENTS.. => records::Data::Arguments,
+            super::VM_STDIN => records::Data::Stdin,
+            super::VM_UTF8 => records::Data::Utf8,
+            super::VM_SLICES => records::Data::Slices,
+            _ => records::Data::Basic,
+        });
         for ty in self.operand_types() {
             data.include(ty, layouts)?;
         }
@@ -385,7 +388,7 @@ impl VmImage {
     }
 
     fn byte_limit(&self) -> usize {
-        if self.vm_format_version == super::VM_STDIN {
+        if self.vm_format_version >= super::VM_STDIN {
             return super::MAX_BYTES;
         }
         if self.vm_format_version == super::VM_UTF8 {
@@ -660,6 +663,8 @@ impl Step {
             I::Load(s) => Op::Load(*s),
             I::Store(s) if node.is_some_and(|id| branches.borrowed.contains(&id)) => Op::Borrow(*s),
             I::Store(s) => Op::Store(*s),
+            I::ArgumentCount => Op::ArgumentCount,
+            I::ArgumentGet => Op::ArgumentGet,
             I::ReadLine => Op::ReadLine,
             I::StringFromUtf8Bytes => Op::DecodeUtf8,
             I::StringConcat => Op::Concat,
@@ -866,6 +871,8 @@ impl Step {
             Op::StringNotEqual => I::NotEqual(bc::Type::String),
             Op::Load(s) => I::Load(s),
             Op::Borrow(s) | Op::Store(s) => I::Store(s),
+            Op::ArgumentCount => I::ArgumentCount,
+            Op::ArgumentGet => I::ArgumentGet,
             Op::ReadLine => I::ReadLine,
             Op::DecodeUtf8 => I::StringFromUtf8Bytes,
             Op::Concat => I::StringConcat,
@@ -916,6 +923,7 @@ impl Body {
             }
         });
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::ArgumentCount | Op::ArgumentGet => super::VM_ARGUMENTS,
             Op::ReadLine => super::VM_STDIN,
             Op::DecodeUtf8 => super::VM_UTF8,
             Op::IndexCheck | Op::BorrowFixed { .. } => super::VM_SLICES,

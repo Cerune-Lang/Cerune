@@ -23,6 +23,18 @@ end
 
 引数なしでは `0` と `end`、空文字を1個渡すと `1`・`[""]`・`0`・`end` です。空文字の渡し方は利用するshellの規則に従います。
 
+### 保存したプログラムを引数を変えて実行する
+
+[開発版](../../docs/design/owned-routes.ja.md#保存したプログラムに引数を渡す)で、ソースを含む JSON を新しいファイルに保存します。1回目は上と同じ一覧、2回目は `0` と `end` が表示されます。
+
+```sh
+cargo run -- build vm examples/arguments/list.ceru --include-sources -o args.vm.json
+cargo run -- run-image vm args.vm.json -- hello --ssa
+cargo run -- run-image vm args.vm.json
+```
+
+### 実行経路ごとの結果を比べる
+
 HIR・MIR・SSA・VM・CLI・生成C・LLVM・QBE・WAT・Nativeで実行できます。整数の読取りには `std:num::parse_i64` を使えます（下記のseed例）。[契約・上限・未対応範囲](../../docs/design/dogfooding-inputs.ja.md)を参照してください。
 
 生成Cでも同じ出力を確認できます。Linux/macOSでは次のように実行します。
