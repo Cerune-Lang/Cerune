@@ -211,7 +211,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_ENUM_ARRAYS.. => super::IR_ENUM_ARRAYS,
+        super::VM_BUNDLED.. => super::IR_BUNDLED,
+        super::VM_ENUM_ARRAYS => super::IR_ENUM_ARRAYS,
         super::VM_EQUALITY => super::IR_EQUALITY,
         super::VM_FILES => super::IR_FILES,
         super::VM_ARGUMENTS => super::IR_ARGUMENTS,
@@ -1087,11 +1088,7 @@ fn save_vm_from(
     }
     let records = records::encode(program)?;
     // Constant expressions use the IR node layout expected by ir_capacity.
-    let layout = if records::has_enum_arrays(&records) {
-        super::NodeLayout::Ordered
-    } else {
-        super::NodeLayout::Named
-    };
+    let layout = super::NodeLayout::Named.for_program(&inputs, &records);
     let mut image = VmImage {
         vm_format_version: 1,
         instruction_fields: steps::Layout::Named,

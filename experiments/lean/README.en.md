@@ -86,6 +86,8 @@ Suppose a point has two coordinates and a record stores 64 points and one label.
 
 In [ImageNodes](ImageNodes.lean), `restore` proves that a sequence of five-field rows preserves the IDs, ranges and operations in order. Given equal lengths for the values and delimiters, `fits` checks the byte limit using the 31 bytes saved per node and the 37 bytes added to the header. [Rust tests](../../src/ir/image/tests/compact.rs) check actual JSON sizes, mixed encodings and the origins used for diagnostics.
 
+For IR 42, `read_fits` checks the limit with 17 bytes saved per variable read and 16 added to the header. Given the class of the next file, `source_step` proves that checking its size against the remaining space is equivalent to checking both updated totals against their limits. [Rust tests](../../src/ir/image/tests/sources.rs) also check bundled names, versions and text.
+
 [ImageFields](ImageFields.lean) models this step after the reader has resolved the field types. `count_expanded` proves that the result, including rejection, agrees with listing each copy and summing its size. `step_fits` shows that the addition before the check fits in 32 unsigned bits when each operand is at most 4,096.
 
 In the [forecast example](../images/forecast.ceru) the copy retains the string in `sky`. Given a flag per field, `visits_once` proves that the declaration-order list and its reverse contain each marked field exactly once and omit every other field. [Loader tests](../../src/ir/image/tests/records.rs) check the order of the actual IR and VM operations.

@@ -520,6 +520,8 @@ fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
         &[
             ("restore", "propext"),
             ("fits", "propext, Classical.choice, Quot.sound"),
+            ("read_fits", "propext, Classical.choice, Quot.sound"),
+            ("source_step", "propext, Classical.choice, Quot.sound"),
         ],
         &[
             (
@@ -529,6 +531,13 @@ fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
                 "error: Type mismatch",
             ),
             ("OvercountKeys", "count * 31", "count * 32", inequality),
+            ("OvercountReadKeys", "reads * 17", "reads * 18", inequality),
+            (
+                "WrongSourceTotal",
+                "then bundled else user",
+                "then user else bundled",
+                inequality,
+            ),
         ],
     );
     check_model(

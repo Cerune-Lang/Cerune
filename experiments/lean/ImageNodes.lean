@@ -38,7 +38,31 @@ theorem fits (shared count limit : Nat) :
   rw [hk, hh]
   omega
 
+-- IR 42 keeps the ID, name and type in every read. Only the JSON
+-- key syntax moves out of the row and into the node_fields declaration.
+def readKeys := "\"id\":\"name\":\"ty\":".utf8ByteSize
+def readHeader := ";read=id,name,ty".utf8ByteSize
+
+theorem read_fits (same reads limit : Nat) :
+    same + readHeader ≤ limit ↔
+      same + reads * readKeys + 16 ≤ limit + reads * 17 := by
+  have hk : readKeys = 17 := by decide
+  have hh : readHeader = 16 := by decide
+  rw [hk, hh]
+  omega
+
+-- Given the class of the next file, checking its size against the
+-- remaining space is equivalent to checking both resulting totals.
+theorem source_step (user bundled next limit : Nat) (standard : Bool)
+    (hu : user ≤ limit) (hb : bundled ≤ limit) :
+    next ≤ limit - (if standard then bundled else user) ↔
+      user + (if standard then 0 else next) ≤ limit ∧
+      bundled + (if standard then next else 0) ≤ limit := by
+  cases standard <;> simp <;> omega
+
 end ImageNodes
 
 #print axioms ImageNodes.restore
 #print axioms ImageNodes.fits
+#print axioms ImageNodes.read_fits
+#print axioms ImageNodes.source_step

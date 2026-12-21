@@ -20,7 +20,15 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     let prior_output = "1\n".repeat(32);
     let wide_stop = format!("{}print(1 / 0);", "print(1);".repeat(65));
     let wide_output = "1\n".repeat(65);
+    // The entry fits the user allowance. The bundled module takes the total
+    // above 32 KiB even when this enum already requires ordered nodes.
+    let source = r#"import "std:option" as opt;
+        enum E { Data { items: [u8] }, Missing }
+        x:=E::Data{items:array_copy_range([0u8],0,0)};
+        print(7);print(match x{E::Data{items:b}=>b[0],E::Missing{}=>1u8});"#;
+    let extended = format!("{source}{}", " ".repeat(32 * 1024 - source.len()));
     let cases = [
+        (extended.as_str(), false, "7\n"),
         (
             r#"import "std:collections" as c;
             a:[i64;3]=[1,2,3]; print(c::get(borrow a[1..3],1));"#,
