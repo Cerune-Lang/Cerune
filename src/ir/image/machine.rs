@@ -14,12 +14,15 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+mod steps;
 mod verify;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VmImage {
     vm_format_version: u16,
+    #[serde(default, skip_serializing_if = "steps::Layout::named")]
+    instruction_fields: steps::Layout,
     semantics_version: u16,
     source_id: usize,
     source_name: String,
@@ -69,29 +72,13 @@ struct Slot {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 struct Step {
     origin: Option<(usize, SourceRange)>,
     if_condition: Option<usize>,
     op: Op,
     #[serde(skip)]
-    compact: bool,
-}
-
-// Older writers included a null condition on every non-branch instruction.
-// Keep their bytes stable, including the field order.
-impl Serialize for Step {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct;
-        let condition = !self.compact || self.if_condition.is_some();
-        let mut step = serializer.serialize_struct("Step", 2 + usize::from(condition))?;
-        step.serialize_field("origin", &self.origin)?;
-        if condition {
-            step.serialize_field("if_condition", &self.if_condition)?;
-        }
-        step.serialize_field("op", &self.op)?;
-        step.end()
-    }
+    layout: steps::Layout,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -224,7 +211,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_EQUALITY.. => super::IR_EQUALITY,
+        super::VM_ENUM_ARRAYS.. => super::IR_ENUM_ARRAYS,
+        super::VM_EQUALITY => super::IR_EQUALITY,
         super::VM_FILES => super::IR_FILES,
         super::VM_ARGUMENTS => super::IR_ARGUMENTS,
         super::VM_STDIN => super::IR_STDIN,
@@ -745,7 +733,7 @@ impl Step {
             op,
             origin,
             if_condition: i.if_condition.map(|id| id.0),
-            compact: false,
+            layout: steps::Layout::Named,
         })
     }
     fn decode(
@@ -1097,16 +1085,24 @@ fn save_vm_from(
             )?,
         });
     }
+    let records = records::encode(program)?;
+    // Constant expressions use the IR node layout expected by ir_capacity.
+    let layout = if records::has_enum_arrays(&records) {
+        super::NodeLayout::Ordered
+    } else {
+        super::NodeLayout::Named
+    };
     let mut image = VmImage {
         vm_format_version: 1,
+        instruction_fields: steps::Layout::Named,
         semantics_version: 1,
         source_id: source.id().index(),
         source_name: source.name().into(),
         source_text: source.text().into(),
         imports: inputs.imports,
-        records: records::encode(program)?,
+        records,
         generic_origins: generics::encode(program)?,
-        constants: constants::encode(super::NodeLayout::Named, program)?,
+        constants: constants::encode(layout, program)?,
         array_heap_limit: vm.array_heap_limit,
         string_heap_limit: vm.string_heap_limit,
         call_depth_limit: limit,
@@ -1128,11 +1124,16 @@ fn save_vm_from(
         data.unwrap_or_else(|| image.base_version())
     };
     if image.vm_format_version >= super::VM_CONVERSIONS {
+        image.instruction_fields = if image.vm_format_version >= super::VM_ENUM_ARRAYS {
+            steps::Layout::Ordered
+        } else {
+            steps::Layout::OmitNullCondition
+        };
         for body in
             std::iter::once(&mut image.entry).chain(image.functions.iter_mut().map(|f| &mut f.body))
         {
             for step in &mut body.instructions {
-                step.compact = true;
+                step.layout = image.instruction_fields;
             }
         }
     }

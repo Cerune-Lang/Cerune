@@ -281,6 +281,28 @@ impl Owners {
         Ok(())
     }
 
+    // The destination is inaccessible until all tag tests have passed.
+    // Each path replaces the placeholder exactly once.
+    pub fn copy_seed(&mut self, slot: usize) -> Result<(), &'static str> {
+        self.inspect()?;
+        self.construct(0)?;
+        self.bind(slot, false, true)
+    }
+
+    pub fn copy_fields(&mut self, transfers: &[bool]) -> Result<(), &'static str> {
+        for &active in transfers.iter().rev() {
+            if active {
+                self.transfer()?;
+            } else if !matches!(self.pop()?, Operand::Element(_)) {
+                return Err("expected inactive field from enum copy source");
+            }
+        }
+        if !self.stack.is_empty() {
+            return Err("unexpected operand during enum copy");
+        }
+        Ok(())
+    }
+
     pub fn construct(&mut self, count: usize) -> Result<(), &'static str> {
         for _ in 0..count {
             self.transfer()?;

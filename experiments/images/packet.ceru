@@ -1,0 +1,20 @@
+enum Packet {
+    Data { bytes: [u8] },
+    Missing,
+}
+
+fn first(packet: Packet) -> u8 {
+    return match packet {
+        Packet::Data { bytes: values } => values[0],
+        Packet::Missing {} => 0u8,
+    };
+}
+
+const START: i64 = 1 + 1;
+mut current: Packet = Packet::Data {
+    bytes: array_copy_range([0u8, 0u8, 6u8, 8u8], START, 4),
+};
+saved: = current;
+current = Packet::Missing {};
+print(first(current));
+print(first(saved));

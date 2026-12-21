@@ -6,6 +6,9 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::ir::image) enum Fact {
     Unknown,
+    // A checked difference used as a length, never as a variant tag.
+    ZeroLength,
+    EmptyArray,
     // Only a literal i64 can be a tag. For other types zero denotes a
     // literal false, empty string, positive zero or all-zero fixed array.
     Literal(usize),
@@ -14,6 +17,20 @@ pub(in crate::ir::image) enum Fact {
 }
 
 impl Fact {
+    pub(in crate::ir::image) fn difference(left: Self, right: Self) -> Self {
+        match (left, right) {
+            (Self::Literal(a), Self::Literal(b)) if a == b => Self::ZeroLength,
+            _ => Self::Unknown,
+        }
+    }
+
+    pub(in crate::ir::image) fn allocation(count: Self) -> Self {
+        match count {
+            Self::Literal(0) | Self::ZeroLength => Self::EmptyArray,
+            _ => Self::Unknown,
+        }
+    }
+
     pub(in crate::ir::image) fn integer(n: i128) -> Self {
         usize::try_from(n).map_or(Self::Unknown, Self::Literal)
     }
@@ -28,6 +45,12 @@ impl Decoder<'_> {
     pub(in crate::ir::image) fn fact(&self, e: &Expr) -> Fact {
         match &e.kind {
             ExprKind::Integer(n) => Fact::integer(*n),
+            ExprKind::Binary {
+                op: BinaryOp::Subtract,
+                left,
+                right,
+            } if e.ty == I64 => Fact::difference(self.fact(left), self.fact(right)),
+            ExprKind::ArrayAllocate { length, .. } => Fact::allocation(self.fact(length)),
             ExprKind::Float { text } => Fact::zero(text.parse::<f64>() == Ok(0.0)),
             ExprKind::Boolean(b) => Fact::zero(!b),
             ExprKind::String(s) => Fact::zero(s.is_empty()),
@@ -108,6 +131,44 @@ pub(super) fn resolve_tag<'a>(
 }
 
 impl Record {
+    pub(in crate::ir::image) fn has_array_payload(&self) -> bool {
+        self.variants.is_some()
+            && self
+                .field_types()
+                .any(|ty| matches!(ty, ValueType::Dynamic { .. }))
+    }
+
+    // In declaration order the tag and inactive fields come straight from
+    // the guarded input. Each active field comes from a separate local.
+    pub(in crate::ir::image) fn copy_transfers(
+        &self,
+        tag: usize,
+        fields: &[(usize, bool)],
+    ) -> Result<Vec<bool>, &'static str> {
+        let name = self
+            .variants
+            .as_ref()
+            .and_then(|names| names.get(tag))
+            .ok_or("unknown enum copy tag")?;
+        if fields.len() != self.fields.len() {
+            return Err("incomplete enum copy");
+        }
+        let mut transfers = Vec::new();
+        for (i, (f, &(index, direct))) in self.fields.iter().zip(fields).enumerate() {
+            let active = i != 0 && f.name.split('$').nth(1) == Some(name);
+            if index != i || direct == active {
+                return Err("wrong field in enum copy");
+            }
+            if matches!(
+                f.ty,
+                ValueType::Scalar(Scalar::String) | ValueType::Dynamic { .. }
+            ) {
+                transfers.push(active);
+            }
+        }
+        Ok(transfers)
+    }
+
     pub(super) fn check_variants(&self) -> Result<(), &'static str> {
         let Some(names) = &self.variants else {
             if self.fields.iter().any(|f| f.name.starts_with('$')) {
@@ -179,7 +240,9 @@ impl Record {
         let zero_fill = !base
             && !inputs.is_empty()
             && inputs.iter().enumerate().all(|(i, x)| {
-                x.id == i && x.generated && matches!(x.fact, Fact::Literal(0) | Fact::Fill)
+                x.id == i
+                    && x.generated
+                    && matches!(x.fact, Fact::Literal(0) | Fact::EmptyArray | Fact::Fill)
             });
         let Some(names) = &self.variants else {
             if zero_fill {
@@ -229,7 +292,7 @@ impl Record {
                 }
             } else {
                 if !input.generated
-                    || !matches!(input.fact, Fact::Literal(0) | Fact::Fill)
+                    || !matches!(input.fact, Fact::Literal(0) | Fact::EmptyArray | Fact::Fill)
                     || input.id <= last_inactive
                 {
                     return Err("invalid inactive enum field");

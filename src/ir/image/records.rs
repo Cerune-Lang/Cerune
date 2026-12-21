@@ -349,6 +349,9 @@ impl Data {
         records: &[Record],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
+        if has_enum_arrays(records) {
+            return Some((IR_ENUM_ARRAYS, VM_ENUM_ARRAYS));
+        }
         // A string in one variant requires retain/release guarded by its tag.
         let owned = records
             .iter()
@@ -381,6 +384,10 @@ impl Data {
             Self::Basic => None,
         }
     }
+}
+
+pub(super) fn has_enum_arrays(records: &[Record]) -> bool {
+    records.iter().any(Record::has_array_payload)
 }
 
 pub(super) fn has_array_fields(records: &[Record]) -> bool {
@@ -466,12 +473,14 @@ pub(super) fn program_arrays(
 pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<(), &'static str> {
     for (def, layout) in records.iter().zip(layouts) {
         if def.variants.is_some()
-            && layout
-                .managed_fields
-                .iter()
-                .any(|&i| def.fields[i].ty != Scalar::String.into())
+            && layout.managed_fields.iter().any(|&i| {
+                !matches!(
+                    def.fields[i].ty,
+                    ValueType::Scalar(Scalar::String) | ValueType::Dynamic { .. }
+                )
+            })
         {
-            return Err("only strings are supported as owned enum payloads");
+            return Err("unsupported managed field in enum payload");
         }
     }
     Ok(())
@@ -693,11 +702,24 @@ impl Decoder<'_> {
                 origin,
             });
         }
-        let fact = def.check_fields(
-            base.is_some(),
-            &inputs,
-            self.layouts[record].contains_dynamic,
-        )?;
+        let fact = if def.has_array_payload()
+            && base.is_none()
+            && values
+                .first()
+                .is_some_and(|f| matches!(f.value.kind, ExprKind::FieldAccess { .. }))
+        {
+            // Only the final assignment of a checked copy branch can use
+            // a tag read from another value. The ownership pass consumes
+            // every pending node before the program can be loaded.
+            self.enum_copies.insert(id);
+            Fact::Unknown
+        } else {
+            def.check_fields(
+                base.is_some(),
+                &inputs,
+                self.layouts[record].contains_dynamic,
+            )?
+        };
         self.construct_values.insert(id, fact);
         if fact == Fact::Fill && !allow_fill {
             return Err("generated record outside inactive storage");

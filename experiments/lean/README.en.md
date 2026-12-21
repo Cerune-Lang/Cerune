@@ -90,6 +90,8 @@ In [ImageNodes](ImageNodes.lean), `restore` proves that a sequence of five-field
 
 In the [forecast example](../images/forecast.ceru) the copy retains the string in `sky`. Given a flag per field, `visits_once` proves that the declaration-order list and its reverse contain each marked field exactly once and omit every other field. [Loader tests](../../src/ir/image/tests/records.rs) check the order of the actual IR and VM operations.
 
+The [packet example](../images/packet.ceru) copies bytes only when the packet carries data. For an ordered test of every variant, `dispatch_count` proves that a valid tag selects exactly one write. Given the variant of each managed field, `copy_transfers` shows that a reverse traversal transfers each selected field once and skips the others. [IR and VM loader tests](../../src/ir/image/tests/enum_arrays.rs) exercise the actual tag tests and destinations.
+
 For a point `P` with two coordinates, consider `[[[P; 64]]; 3]`. The outer array holds three dynamic arrays, each made of rows of 64 points.
 
 | Quantity | Calculation | Lean theorems |

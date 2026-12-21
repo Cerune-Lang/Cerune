@@ -8,6 +8,7 @@ mod capacity;
 mod compact;
 mod conversions;
 mod display;
+mod enum_arrays;
 mod equality;
 mod files;
 mod fixed;

@@ -129,8 +129,10 @@ const VM_FILES: u16 = 33;
 const IR_EQUALITY: u16 = 39;
 const VM_EQUALITY: u16 = 34;
 const IR_COMPACT: u16 = 40;
-const MAX_IR_FORMAT: u16 = IR_COMPACT;
-const MAX_VM_FORMAT: u16 = VM_EQUALITY;
+const IR_ENUM_ARRAYS: u16 = 41;
+const VM_ENUM_ARRAYS: u16 = 35;
+const MAX_IR_FORMAT: u16 = IR_ENUM_ARRAYS;
+const MAX_VM_FORMAT: u16 = VM_ENUM_ARRAYS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1108,6 +1110,11 @@ fn encode(
         return Err("expected an entry source");
     }
     let records = records::encode(program)?;
+    let layout = if records::has_enum_arrays(&records) {
+        NodeLayout::Ordered
+    } else {
+        layout
+    };
     let generic_origins = generics::encode(program)?;
     let constants = constants::encode(layout, program)?;
     let data = records::program_arrays(
@@ -1119,7 +1126,9 @@ fn encode(
     let format = data.formats(&records, || operation_version(program).0 >= 13);
     Ok(Image {
         node_fields: layout,
-        format_version: if layout == NodeLayout::Ordered {
+        format_version: if layout == NodeLayout::Ordered
+            && format.is_none_or(|(ir, _)| ir < IR_COMPACT)
+        {
             IR_COMPACT
         } else if let Some((ir @ IR_UTF8.., _)) = format {
             ir
@@ -1176,6 +1185,7 @@ struct Decoder<'a> {
     in_function: bool,
     temporary_values: HashMap<BindingId, records::Fact>,
     construct_values: HashMap<NodeId, records::Fact>,
+    enum_copies: HashSet<NodeId>,
     in_loop: bool,
     binding_ids: HashSet<BindingId>,
     bindings: HashMap<BindingId, (Binding, bool)>,
@@ -1201,6 +1211,7 @@ impl<'a> Decoder<'a> {
             in_function: false,
             temporary_values: HashMap::new(),
             construct_values: HashMap::new(),
+            enum_copies: HashSet::new(),
             in_loop: false,
             binding_ids: HashSet::new(),
             default_scope: None,
@@ -2317,6 +2328,7 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         return Err("unused temporary from imported default");
     }
     let split_index = decoder.split_index;
+    let enum_copies = decoder.enum_copies;
     let mut program = Program {
         string_heap_limit: image.string_heap_limit,
         array_heap_limit: image.array_heap_limit,
@@ -2401,6 +2413,7 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
             &sizes,
             &image.records,
             (image.format_version >= IR_UTF8).then_some(&sources),
+            enum_copies,
         )?;
     }
     Ok((program, sources, image.call_depth_limit))

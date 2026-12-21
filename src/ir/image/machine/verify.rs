@@ -6,6 +6,7 @@ use super::{
     VmImage, validate_name,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
+mod copies;
 mod defaults;
 mod display;
 mod dynamic;
@@ -15,6 +16,10 @@ mod manager;
 mod strings;
 
 pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static str> {
+    if image.instruction_fields.named() != (image.vm_format_version < super::super::VM_ENUM_ARRAYS)
+    {
+        return Err("instruction fields do not match VM format");
+    }
     let record_format =
         (super::super::VM_RECORDS..=super::super::VM_DEFAULTS).contains(&image.vm_format_version);
     if record_format
@@ -430,6 +435,9 @@ fn body(
     let mut branches = std::collections::HashMap::new();
     let interior = strings::index_interiors(b, owned, image, procedure)?;
     for (pc, i) in steps.iter().enumerate() {
+        if i.layout.named() != image.instruction_fields.named() {
+            return Err("instruction does not match VM format");
+        }
         match i.op {
             _ if record_display => {}
             Op::Write { ty, quoted } => output.write(ty, quoted)?,
@@ -559,6 +567,7 @@ fn body(
         floor: 0,
         initialized: Initialized::from_slots(0..params),
     };
+    let copies = copies::inspect(b, &image.records)?;
     initial.edge(0, &mut states, &mut queue)?;
     while let Some(pc) = queue.pop_front() {
         let mut state = states[pc].clone().expect("enqueued state");
@@ -607,15 +616,21 @@ fn body(
             }
         }
         if let Some(owners) = &mut state.strings {
-            strings::step(
-                owners,
-                &state.checked,
-                pc,
-                b,
-                functions,
-                layouts,
-                procedure.and_then(|p| p.result),
-            )?;
+            if let Op::Store(slot) = *op
+                && copies.seeds.contains(&pc)
+            {
+                owners.copy_seed(slot)?;
+            } else if !matches!(op, Op::Assign(_) if pc>0 && copies.writes.contains_key(&(pc-1))) {
+                strings::step(
+                    owners,
+                    &state.checked,
+                    pc,
+                    b,
+                    functions,
+                    layouts,
+                    procedure.and_then(|p| p.result),
+                )?;
+            }
         }
         match *op {
             Op::Construct {
@@ -646,14 +661,26 @@ fn body(
                 if has_base {
                     state.pop(ValueType::Record { record })?;
                 }
-                state.push_fact(
-                    ValueType::Record { record },
-                    def.check_fields(has_base, &inputs, layouts[record].contains_dynamic)?,
-                );
-                if let Some(owners) = &mut state.strings
-                    && !layouts[record].managed_fields.is_empty()
-                {
-                    owners.record(has_base, managed_fields)?;
+                if let Some(transfers) = copies.writes.get(&pc) {
+                    if inputs.iter().any(|f| f.fact == Fact::Fill) {
+                        return Err("invalid fill in VM enum copy");
+                    }
+                    state
+                        .strings
+                        .as_mut()
+                        .ok_or("missing VM enum owner")?
+                        .copy_fields(transfers)?;
+                    state.push(ValueType::Record { record });
+                } else {
+                    state.push_fact(
+                        ValueType::Record { record },
+                        def.check_fields(has_base, &inputs, layouts[record].contains_dynamic)?,
+                    );
+                    if let Some(owners) = &mut state.strings
+                        && !layouts[record].managed_fields.is_empty()
+                    {
+                        owners.record(has_base, managed_fields)?;
+                    }
                 }
             }
             Op::Field { record, field } => {
@@ -715,8 +742,8 @@ fn body(
                 }
             }
             Op::Allocate(dynamic) => {
-                state.pop(Scalar::I64)?;
-                state.push(ValueType::Dynamic { dynamic });
+                let count = state.take(Scalar::I64)?;
+                state.push_fact(ValueType::Dynamic { dynamic }, Fact::allocation(count));
             }
             Op::Initialize => {
                 let [(ValueType::Dynamic { dynamic }, _), (element, _)] = state.stack.as_slice()
@@ -920,6 +947,14 @@ fn body(
                     state.pop(slot.ty)?;
                     state.initialized.insert(s);
                 }
+            }
+            Op::Binary {
+                operator: crate::ir::BinaryOp::Subtract,
+                ty: Scalar::I64,
+            } => {
+                let right = state.take(Scalar::I64)?;
+                let left = state.take(Scalar::I64)?;
+                state.push_fact(Scalar::I64, Fact::difference(left, right));
             }
             Op::Binary { operator, ty } => {
                 let result = ty.binary_result(operator)?;

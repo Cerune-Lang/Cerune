@@ -33,6 +33,16 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             "59\n80\n0\n4294967295\n2\n12\n1\n64538327\n1478294467\n",
         ),
         (
+            include_str!("../../experiments/images/packet.ceru"),
+            true,
+            "0\n6\n",
+        ),
+        (
+            "enum E{Data{items:[u8]},Missing} x:=E::Data{items:array_copy_range([0u8],0,0)};print(7);print(match x{E::Data{items:b}=>b[0],E::Missing{}=>1u8});",
+            false,
+            "7\n",
+        ),
+        (
             include_str!("../../experiments/images/section.ceru"),
             true,
             "true\nfalse\ntrue\n",
@@ -1138,8 +1148,8 @@ fn unsupported_record_copies_stop_before_writing_an_image() {
     let dir = temp.path();
     for (src, reason) in [
         (
-            "enum E{A{v:[i64]},B} v:=E::A{v:array_copy([1,2])};print(v);",
-            "only strings are supported as owned enum payloads",
+            r#"type Child{s:string} enum E{A{v:Child},B} x:=E::A{v:Child{s:concat("a","b")}};print(x);"#,
+            "unsupported managed field in enum payload",
         ),
         (
             "type P { s:[[i64];2] } p: = P{s:[array_copy([2]),array_copy([3])]}; q: = p; print(q.s[0][0]);",
