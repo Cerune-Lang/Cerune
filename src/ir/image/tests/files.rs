@@ -44,6 +44,16 @@ fn check_file_origins_and_operands_even_when_unused() {
                         &image,
                         &[
                             (&format!("{steps}/9/origin/1/start"), json!(0)),
+                            // Still inside the wrapper, but omits the statement terminator.
+                            (
+                                &format!("{steps}/9/origin/1/end"),
+                                json!(
+                                    f["body"]["instructions"][9]["origin"][1]["end"]
+                                        .as_u64()
+                                        .unwrap()
+                                        - 1
+                                ),
+                            ),
                             (&format!("{steps}/6/op/load"), json!(4)),
                             (&format!("{steps}/7/op/load"), json!(3)),
                             (&format!("{steps}/10/op/load"), json!(0)),
