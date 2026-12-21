@@ -1033,6 +1033,31 @@ fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
     compare_saved_heap(src, limit, bytes, ok, expected, "1");
 }
 
+#[test]
+fn saved_array_copies_in_nested_blocks_match_source() {
+    let source = r#"
+mut i: i64 = 0;
+while i < 2 {
+    if i == 0 {
+        print(array_copy(["x","y"]));
+    } else {
+        for (mut j: i64 = 0; j < 1; j = j + 1) {
+            print(array_copy(["a","b"]));
+        }
+    }
+    i = i + 1;
+}"#;
+    compare_saved_heap(
+        source,
+        "--array-heap-limit",
+        "32",
+        true,
+        "[\"x\", \"y\"]\n[\"a\", \"b\"]\n",
+        "3",
+    );
+    compare_saved_heap(source, "--array-heap-limit", "31", false, "", "3");
+}
+
 fn compare_saved_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str, depth: &str) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

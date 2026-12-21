@@ -280,6 +280,7 @@ pub(super) enum Data {
     StandardSources,
     Slices,
     Utf8,
+    Stdin,
 }
 
 impl Data {
@@ -347,14 +348,17 @@ impl Data {
             .flat_map(Record::field_types)
             .any(|ty| ty.managed(&[]))
             && owned();
-        if records
+        let required = if records
             .iter()
             .any(|r| r.variants.is_some() && r.field_types().any(|t| t == Scalar::String.into()))
             && owned
         {
-            return Some((IR_UTF8, VM_UTF8));
-        }
-        match self {
+            self.max(Self::Utf8)
+        } else {
+            self
+        };
+        match required {
+            Self::Stdin => Some((IR_STDIN, VM_STDIN)),
             Self::Slices => Some((IR_SLICES, VM_SLICES)),
             Self::Utf8 => Some((IR_UTF8, VM_UTF8)),
             Self::StandardSources => Some((IR_STANDARD_SOURCES, VM_STANDARD_SOURCES)),
@@ -406,24 +410,27 @@ pub(super) fn program_arrays(
         }
     }
     let mut result = Ok(());
-    let mut slices = program.function_definitions.iter().any(|f| {
+    let mut required = if program.function_definitions.iter().any(|f| {
         f.lowering == Some(crate::ir::LoweringKind::SliceView)
             || f.parameters.iter().any(|p| p.borrow.is_some())
-    });
-    let mut conversion = false;
-    let mut utf8 = false;
+    }) {
+        Data::Slices
+    } else {
+        Data::Basic
+    };
     crate::ir::visit_program(
         program,
         &mut |e| {
-            slices |= matches!(e.kind, ExprKind::BorrowFixed { .. });
-            utf8 |= matches!(e.kind, ExprKind::StringFromUtf8Bytes { .. });
-            conversion |= matches!(
-                e.kind,
+            required = required.max(match e.kind {
+                ExprKind::ReadLine { .. } => Data::Stdin,
+                ExprKind::StringFromUtf8Bytes { .. } => Data::Utf8,
+                ExprKind::BorrowFixed { .. } => Data::Slices,
                 ExprKind::ConvertInteger {
                     syntax: ConversionSyntax::Compact | ConversionSyntax::Explicit,
                     ..
-                }
-            );
+                } => Data::Extended,
+                _ => Data::Basic,
+            });
             if result.is_ok() {
                 result = check(&e.ty, false);
             }
@@ -431,15 +438,7 @@ pub(super) fn program_arrays(
         &mut |_| {},
     );
     result?;
-    Ok(if utf8 {
-        Data::Utf8
-    } else if slices {
-        Data::Slices
-    } else if conversion {
-        data.max(Data::Extended)
-    } else {
-        data
-    })
+    Ok(data.max(required))
 }
 
 pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<(), &'static str> {

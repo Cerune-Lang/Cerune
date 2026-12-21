@@ -143,6 +143,7 @@ enum Op {
     Not,
     BitNot(Scalar),
     String(String),
+    ReadLine,
     DecodeUtf8,
     Concat,
     Retain,
@@ -219,7 +220,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_UTF8.. => super::IR_UTF8,
+        super::VM_STDIN.. => super::IR_STDIN,
+        super::VM_UTF8 => super::IR_UTF8,
         super::VM_LARGE => super::IR_LARGE,
         _ => super::IR_CONSTANT_EXPRESSIONS,
     }
@@ -303,7 +305,9 @@ impl VmImage {
             data = data.max(records::Data::Extended);
         }
         let required = self.operation_version();
-        if required >= super::VM_UTF8 {
+        if required >= super::VM_STDIN {
+            data = records::Data::Stdin;
+        } else if required >= super::VM_UTF8 {
             data = records::Data::Utf8;
         } else if required >= super::VM_SLICES {
             data = records::Data::Slices;
@@ -381,8 +385,11 @@ impl VmImage {
     }
 
     fn byte_limit(&self) -> usize {
-        if self.vm_format_version == super::VM_UTF8 {
+        if self.vm_format_version == super::VM_STDIN {
             return super::MAX_BYTES;
+        }
+        if self.vm_format_version == super::VM_UTF8 {
+            return super::UTF8_BYTES;
         }
         if self.vm_format_version == super::VM_LARGE {
             return super::LARGE_BYTES;
@@ -653,6 +660,7 @@ impl Step {
             I::Load(s) => Op::Load(*s),
             I::Store(s) if node.is_some_and(|id| branches.borrowed.contains(&id)) => Op::Borrow(*s),
             I::Store(s) => Op::Store(*s),
+            I::ReadLine => Op::ReadLine,
             I::StringFromUtf8Bytes => Op::DecodeUtf8,
             I::StringConcat => Op::Concat,
             I::StringManage { retain: true } => Op::Retain,
@@ -858,6 +866,7 @@ impl Step {
             Op::StringNotEqual => I::NotEqual(bc::Type::String),
             Op::Load(s) => I::Load(s),
             Op::Borrow(s) | Op::Store(s) => I::Store(s),
+            Op::ReadLine => I::ReadLine,
             Op::DecodeUtf8 => I::StringFromUtf8Bytes,
             Op::Concat => I::StringConcat,
             Op::Retain => I::StringManage { retain: true },
@@ -907,6 +916,7 @@ impl Body {
             }
         });
         let ops = self.instructions.iter().map(|step| match step.op {
+            Op::ReadLine => super::VM_STDIN,
             Op::DecodeUtf8 => super::VM_UTF8,
             Op::IndexCheck | Op::BorrowFixed { .. } => super::VM_SLICES,
             Op::RetainArray => super::VM_ARRAY_FIELDS,
@@ -1080,8 +1090,8 @@ fn save_vm_from(
         )?,
     };
     let data = image.data_version(None)?;
-    image.vm_format_version = if data == Some(super::VM_UTF8) {
-        super::VM_UTF8
+    image.vm_format_version = if let Some(version @ super::VM_UTF8..) = data {
+        version
     } else if image.needs_large_body() || needs_large_constants(&program.constant_definitions) {
         super::VM_LARGE
     } else {

@@ -47,11 +47,15 @@ pub(super) struct SourceRange {
 }
 
 impl SourceRange {
-    pub(super) fn string_call<'a>(&self, imports: &'a [sources::ImportedFile]) -> Option<&'a str> {
+    pub(super) fn standard_call<'a>(
+        &self,
+        imports: &'a [sources::ImportedFile],
+        module: &str,
+    ) -> Option<&'a str> {
         let text = imports
             .iter()
-            .find_map(|f| f.string_source(self.file_id()))?;
-        sources::string_call(text, self.start as usize..self.end as usize)
+            .find_map(|f| f.standard_source(self.file_id(), module))?;
+        sources::intrinsic(text, self.start as usize..self.end as usize)
     }
 
     pub(super) fn precedes(&self, other: &Self) -> bool {

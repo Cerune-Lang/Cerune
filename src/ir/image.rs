@@ -36,7 +36,8 @@ use std::{
 };
 
 /// Maximum byte size for a single serialized image.
-pub const MAX_BYTES: usize = 1024 * 1024;
+pub const MAX_BYTES: usize = 2 * 1024 * 1024;
+const UTF8_BYTES: usize = 1024 * 1024;
 const LARGE_BYTES: usize = 512 * 1024;
 const WIDE_BYTES: usize = 128 * 1024;
 const DISPLAY_BYTES: usize = 64 * 1024;
@@ -117,8 +118,10 @@ const IR_LARGE: u16 = 34;
 const VM_LARGE: u16 = 29;
 const IR_UTF8: u16 = 35;
 const VM_UTF8: u16 = 30;
-const MAX_IR_FORMAT: u16 = IR_UTF8;
-const MAX_VM_FORMAT: u16 = VM_UTF8;
+const IR_STDIN: u16 = 36;
+const VM_STDIN: u16 = 31;
+const MAX_IR_FORMAT: u16 = IR_STDIN;
+const MAX_VM_FORMAT: u16 = VM_STDIN;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -334,7 +337,8 @@ fn has_display(program: &Program) -> bool {
 
 fn ir_node_limit(version: u16) -> usize {
     match version {
-        IR_UTF8.. => 16384,
+        IR_STDIN.. => 32768,
+        IR_UTF8 => 16384,
         IR_LARGE.. => LARGE_NODES,
         IR_NESTED.. => NESTED_NODES,
         16.. => DYNAMIC_NODES,
@@ -346,7 +350,8 @@ fn ir_node_limit(version: u16) -> usize {
 
 fn ir_binding_limit(version: u16) -> usize {
     match version {
-        IR_UTF8.. => 4096,
+        IR_STDIN.. => 8192,
+        IR_UTF8 => 4096,
         IR_LARGE.. => LARGE_BINDINGS,
         IR_NESTED.. => WIDE_BINDINGS,
         17.. => DISPLAY_BINDINGS,
@@ -356,7 +361,8 @@ fn ir_binding_limit(version: u16) -> usize {
 
 fn function_limit(version: u16) -> usize {
     match version {
-        IR_UTF8.. => 512,
+        IR_STDIN.. => 1024,
+        IR_UTF8 => 512,
         IR_LARGE => LARGE_FUNCTIONS,
         _ => WIDE_FUNCTIONS,
     }
@@ -589,6 +595,7 @@ enum Value {
     AndThen(Box<[Node<Value>; 2]>),
     OrElse(Box<[Node<Value>; 2]>),
     String(String),
+    ReadLine(Box<Node<Value>>),
     DecodeUtf8(Box<[Node<Value>; 3]>),
     Concat(Box<[Node<Value>; 2]>),
     ByteLength(Box<Node<Value>>),
@@ -857,7 +864,7 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
         ExprKind::FileReadText { .. } | ExprKind::FileReadBytes { .. } => {
             return Err("images do not support reading files");
         }
-        ExprKind::ReadLine { .. } => return Err("images do not support reading lines"),
+        ExprKind::ReadLine { max_bytes } => Value::ReadLine(Box::new(encode_value(max_bytes)?)),
         ExprKind::DatabaseRun { .. } => return Err("images do not support database operations"),
         ExprKind::FfiCall { .. } => return Err("images do not support foreign calls"),
         ExprKind::Task { .. } => return Err("images do not support tasks"),
@@ -1015,8 +1022,8 @@ fn encode(
     let ids = largest_ids(program);
     let format = data.formats(&records, || operation_version(program).0 >= 13);
     Ok(Image {
-        format_version: if format.is_some_and(|(ir, _)| ir == IR_UTF8) {
-            IR_UTF8
+        format_version: if let Some((ir @ IR_UTF8.., _)) = format {
+            ir
         } else if needs_large_ir(program, ids) {
             IR_LARGE
         } else if let Some((ir, _)) = format {
@@ -1366,9 +1373,23 @@ impl<'a> Decoder<'a> {
                 self.require_type(Scalar::String)?;
                 (Type::String, ExprKind::String(text))
             }
+            Value::ReadLine(limit) => {
+                if self.format_version < IR_STDIN
+                    || sources::standard_origin(self.sources, span, "std:io")
+                        != Some("__cerune_read_line_utf8")
+                {
+                    return Err("invalid line input origin");
+                }
+                (
+                    Type::String,
+                    ExprKind::ReadLine {
+                        max_bytes: Box::new(self.typed_value(*limit, Scalar::I64)?),
+                    },
+                )
+            }
             Value::DecodeUtf8(inputs) => {
                 if self.format_version < IR_UTF8
-                    || sources::string_origin(self.sources, span)
+                    || sources::standard_origin(self.sources, span, "std:string")
                         != Some("__cerune_string_from_utf8_bytes")
                 {
                     return Err("invalid UTF-8 decoder origin");
@@ -2008,6 +2029,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     )?;
     if (image.format_version < IR_LARGE && bytes.len() > WIDE_BYTES)
         || (image.format_version == IR_LARGE && bytes.len() > LARGE_BYTES)
+        || (image.format_version == IR_UTF8 && bytes.len() > UTF8_BYTES)
     {
         return Err("image too large");
     }
@@ -2090,7 +2112,7 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     let format = data
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
-    let required_format = if format != Some(IR_UTF8)
+    let required_format = if format < Some(IR_UTF8)
         && (bytes.len() > WIDE_BYTES || needs_large_ir(&program, largest_ids(&program)))
     {
         Some(IR_LARGE)

@@ -125,7 +125,7 @@ cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
-cerune run-image (ir|vm) (<file>|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1]
+cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 ```
@@ -173,12 +173,14 @@ Build the [sum example](../../experiments/images/triangular.ceru) with `cerune b
 
 File and stdin builds can also save the [bundled `std:option` example](../../experiments/images/optional_byte.ceru). Loading checks the bundled name, version and text. For relative paths follow the [registered application example](../design/owned-routes.en.md#locate-an-error-in-a-saved-application). The limits are 64 files and 32 KiB of source in total, including the entry, dependencies and bundled modules.
 
-In a POSIX shell, try the [array example](../../experiments/images/display.ceru) with the pipeline below. The source limit counts UTF-8 bytes. Its output includes the full source, so redirect `--stdout` to a file or pipe. Verification tools should check the build exit status and stderr before forwarding a successful image ([up to 512 KiB depending on the format](../design/owned-routes.en.md#which-format-stores-65-print-statements)) to the next process. The loaded program has no stdin connection.
+In a POSIX shell, try the [array example](../../experiments/images/display.ceru) with the pipeline below. The source limit counts UTF-8 bytes. Its output includes the full source, so redirect `--stdout` to a file or pipe. Verification tools should check the build exit status and stderr before forwarding a successful image ([up to 2 MiB depending on the format](../design/owned-routes.en.md#which-format-stores-65-print-statements)) to the next process. The loaded program has no stdin connection.
 
 ```sh
 cerune build vm --source-stdin --include-sources --stdout < experiments/images/display.ceru |
   cerune run-image vm --image-stdin
 ```
+
+To let the program read lines, load the image from a file with `cerune run-image vm lines.vm.json --allow-stdin`. Try the [two-line example](../design/owned-routes.en.md#pass-lines-to-a-saved-program) with and without the flag.
 
 ## Run source from standard input
 

@@ -118,6 +118,7 @@ pub(super) fn step(
                 }
             }
         }
+        Op::ReadLine => state.construct(0)?,
         Op::DecodeUtf8 => state.decode_utf8()?,
         Op::Concat => state.concat()?,
         Op::Release | Op::Retain => state.manage(matches!(op, Op::Retain))?,
@@ -246,6 +247,31 @@ fn decode_range(
     Ok(first)
 }
 
+// Match the compiler's std:io helper before allowing a read. Its only
+// argument supplies the limit and the returned string has a single owner.
+fn line_helper(body: &Body, function: Option<&Procedure>) -> bool {
+    let (Some(f), [arg, borrow, limit, read, store, result, ret]) =
+        (function, body.instructions.as_slice())
+    else {
+        return false;
+    };
+    f.helper == Some(Helper::Expression)
+        && f.parameter_count == 1
+        && body.slots.len() == 3
+        && body.slots.iter().all(|slot| !slot.mutable)
+        && read
+            .origin
+            .as_ref()
+            .is_some_and(|(_, span)| *span == f.declaration)
+        && matches!(arg.op, Op::Load(0))
+        && matches!(borrow.op, Op::Borrow(1))
+        && matches!(limit.op, Op::Load(1))
+        && matches!(read.op, Op::ReadLine)
+        && matches!(store.op, Op::Store(2))
+        && matches!(result.op, Op::Load(2))
+        && matches!(ret.op, Op::Return(true))
+}
+
 // Mark the interior of each lookup so a jump cannot bypass its checked
 // conversion. A lowered temporary may survive the release of its input.
 pub(super) fn index_interiors(
@@ -260,13 +286,26 @@ pub(super) fn index_interiors(
         if matches!(s.op, Op::StringIndex) && !interior[pc] {
             return Err("missing string lookup");
         }
+        if matches!(s.op, Op::ReadLine) {
+            let call = s
+                .origin
+                .as_ref()
+                .and_then(|(_, span)| span.standard_call(&image.imports, "std:io"));
+            if call != Some("__cerune_read_line_utf8") {
+                return Err("invalid VM line input origin");
+            }
+            if !line_helper(body, function) {
+                return Err("invalid VM line input helper");
+            }
+            continue;
+        }
         if !matches!(s.op, Op::ByteAt | Op::DecodeUtf8) {
             continue;
         }
         let call = s
             .origin
             .as_ref()
-            .and_then(|(_, span)| span.string_call(&image.imports));
+            .and_then(|(_, span)| span.standard_call(&image.imports, "std:string"));
         if matches!(s.op, Op::DecodeUtf8) {
             if call != Some("__cerune_string_from_utf8_bytes") {
                 return Err("invalid VM UTF-8 decoder origin");

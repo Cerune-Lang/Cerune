@@ -26,7 +26,7 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
     let sizes = records::validate(&image.records, record_format || wide_records)?;
     let data = image.data_version(Some(&sizes))?;
     let large = image.vm_format_version == super::super::VM_LARGE;
-    if (!large || data == Some(super::super::VM_UTF8))
+    if (!large || data >= Some(super::super::VM_UTF8))
         && data
             != (image.vm_format_version >= super::super::VM_STATIC_DATA)
                 .then_some(image.vm_format_version)
@@ -662,6 +662,10 @@ fn body(
                 {
                     owners.project(ty.managed(layouts))?;
                 }
+            }
+            Op::ReadLine => {
+                state.pop(Scalar::I64)?;
+                state.push(Scalar::String);
             }
             Op::DecodeUtf8 => {
                 state.pop(Scalar::I64)?;

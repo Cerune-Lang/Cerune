@@ -11,7 +11,7 @@ use std::{
 
 const BUILD: &str = "usage: cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
 pub(super) const PROJECT_BUILD: &str = "usage: cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] --allow-read <project-directory> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
-const RUN: &str = "usage: cerune run-image (ir|vm) (<file>|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>]";
+const RUN: &str = "usage: cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>]";
 
 pub(super) fn build(
     args: Vec<String>,
@@ -138,7 +138,11 @@ pub(super) fn run(args: Vec<String>) -> Result<(), String> {
     let [route, file, rest @ ..] = args.as_slice() else {
         return Err(RUN.into());
     };
-    let machine = match rest {
+    let (rest, allow_stdin) = super::parse_flag(rest.to_vec(), "--allow-stdin")?;
+    if allow_stdin && file == "--image-stdin" {
+        return Err("--image-stdin and --allow-stdin would use the same input".into());
+    }
+    let machine = match rest.as_slice() {
         [] => false,
         [flag, value] if flag == "--diagnostic-format" && value == "runtime-v1" => true,
         _ => return Err(RUN.into()),
@@ -163,7 +167,11 @@ pub(super) fn run(args: Vec<String>) -> Result<(), String> {
         },
         trace_event_limit: trace.as_ref().map(|c| c.events),
     };
-    let mut input = runtime::input::Input::<std::io::Empty>::unconfigured();
+    let mut input = if allow_stdin {
+        runtime::input::stdin()
+    } else {
+        runtime::input::Input::unconfigured()
+    };
     let mut output = runtime::output::Output::new(super::program_output::stdout());
     let mut files = runtime::files::Files::<runtime::files::Directory>::unconfigured();
     let arguments = runtime::arguments::Arguments::unconfigured();
@@ -223,6 +231,9 @@ pub(super) fn run(args: Vec<String>) -> Result<(), String> {
             )
         }
     };
+    if machine && let Some(failure) = input.failure() {
+        result = Err(failure.record());
+    }
     if let Some(failure) = output.failure() {
         if machine {
             result = Err(failure.record());

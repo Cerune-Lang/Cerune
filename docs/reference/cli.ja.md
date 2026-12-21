@@ -125,7 +125,7 @@ cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
-cerune run-image (ir|vm) (<file>|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1]
+cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 ```
@@ -173,12 +173,14 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 単一ファイルや標準入力から [同梱の `std:option` を使う例](../../experiments/images/optional_byte.ceru)も保存できます。読込み時に同梱モジュールの名前、版、本文を照合します。相対パスで他のファイルを読むときは [登録アプリの例](../design/owned-routes.ja.md#保存したアプリの停止位置をたどる) を参照してください。入口・依存先・標準モジュールを含めて最大64件、本文は合計 32 KiB までです。
 
-POSIX シェルでは [配列を表示する例](../../experiments/images/display.ceru) を次のように実行できます。上限は UTF-8 のバイト数で数えます。保存データにはソース全文が含まれるため、`--stdout` の出力先にはパイプかファイルを指定します。検証ツールでは最初のコマンドの終了コードと標準エラーを確認し、成功したときだけ[保存形式ごとの上限](../design/owned-routes.ja.md#同じ表示を65回書くとどの形式になるか)に収まるデータ（最大512 KiB）を次のプロセスへ渡します。実行するプログラムの標準入力は未接続です。
+POSIX シェルでは [配列を表示する例](../../experiments/images/display.ceru) を次のように実行できます。上限は UTF-8 のバイト数で数えます。保存データにはソース全文が含まれるため、`--stdout` の出力先にはパイプかファイルを指定します。検証ツールでは最初のコマンドの終了コードと標準エラーを確認し、成功したときだけ[保存形式ごとの上限](../design/owned-routes.ja.md#同じ表示を65回書くとどの形式になるか)に収まるデータ（最大2 MiB）を次のプロセスへ渡します。実行するプログラムの標準入力は未接続です。
 
 ```sh
 cerune build vm --source-stdin --include-sources --stdout < experiments/images/display.ceru |
   cerune run-image vm --image-stdin
 ```
+
+保存したプログラムで行を読むときは、JSON をファイルで渡し、`cerune run-image vm lines.vm.json --allow-stdin` と指定します。[2行を読み取る例](../design/owned-routes.ja.md#保存したプログラムに行を渡す)で、入力を許可した場合と省略した場合を試せます。
 
 ## 標準入力からソースを実行する
 
