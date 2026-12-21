@@ -135,6 +135,34 @@ theorem visits_once (bs : List Bool) (i : Nat) :
     retain.count i = expected ∧ release.count i = expected := by
   simp [visits_from]
 
+-- Each checked branch compares the same source tag with its own index.
+-- Collect the writes in declaration order, including any repeated writes.
+def dispatch (tag : Nat) (write : Nat → α) : Nat → List α
+  | 0 => []
+  | n + 1 => dispatch tag write n ++ (if tag = n then [write n] else [])
+
+theorem dispatch_count (tag : Nat) (write : Nat → α) (size : Nat) :
+    dispatch tag write size = if tag < size then [write tag] else [] := by
+  induction size with
+  | zero => simp [dispatch]
+  | succ n ih =>
+    rcases Nat.lt_trichotomy tag n with h | h | h
+    · simp [dispatch, ih, h, Nat.ne_of_lt h, Nat.lt_succ_of_lt h]
+    · subst tag
+      simp [dispatch, ih]
+    · have outside : ¬ tag < n + 1 := by omega
+      simp [dispatch, ih, outside, Nat.not_lt_of_ge (Nat.le_of_lt h), Ne.symm (Nat.ne_of_lt h)]
+
+-- For each field that needs ownership management, record the variant it
+-- belongs to. Count transfers on the stack, which visits fields in reverse.
+theorem copy_transfers (fields : List Nat) (tag size i : Nat) (valid : tag < size) :
+    let transfer := fun t => (managedFrom 0 (fields.map (· == t))).reverse
+    let writes := dispatch tag transfer size
+    writes.length = 1 ∧
+      writes.flatten.count i = if fields[i]? = some tag then 1 else 0 := by
+  simp only [dispatch_count, valid, ite_true]
+  simp [visits_from, List.getElem?_map]
+
 end ImageFields
 
 #print axioms ImageFields.count_expanded
@@ -145,3 +173,5 @@ end ImageFields
 #print axioms ImageFields.first_dynamic
 #print axioms ImageFields.descriptor_count
 #print axioms ImageFields.visits_once
+#print axioms ImageFields.dispatch_count
+#print axioms ImageFields.copy_transfers

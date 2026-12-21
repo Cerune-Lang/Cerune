@@ -14,7 +14,7 @@
 | [v0.10.0](../distribution/v0.10.0-notes.ja.md) | GPU 描画・非同期処理・通信 | 同じ命令列を CPU と GPU で描く。通信中も画面を操作し、許可、完了順、取消、時間切れを追う。 |
 | [v0.11.0](../distribution/v0.11.0-notes.ja.md) | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
 | [v0.12.0](../distribution/v0.12.0-notes.ja.md) 公開済み | 開発ツール・標準ライブラリ・言語機能 | 公開キットで[7プロジェクトの9項目](ecosystem.ja.md)が Windows と Linux で通った。[CI の所要時間](ci.ja.md)も導入前後で比較した。 |
-| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [保存した IR・VM](owned-routes.ja.md) で行入力、引数の取得、[ファイルの読取りと新規保存](owned-routes.ja.md#保存したアプリにファイル操作を許可する)を試せる。[複合値の比較](../../experiments/images/section.ceru)も再生できる。Symnexa の `apply` を[上限の 2 MiB 以内で保存](owned-routes.ja.md#大きな-ir-を保存する仕組み)できた。次は Sashimi の[空配列の確認と解放](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7901608177)、[旧版からの移行](v1-readiness.ja.md)を検証する。 |
+| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [保存した IR・VM](owned-routes.ja.md) で行入力、引数の取得、[ファイルの読取りと新規保存](owned-routes.ja.md#保存したアプリにファイル操作を許可する)を試せる。[複合値の比較](../../experiments/images/section.ceru)も再生できる。Symnexa の `apply` を[上限の 2 MiB 以内で保存](owned-routes.ja.md#大きな-ir-を保存する仕組み)できた。Sashimi の [`object-pair`](owned-routes.ja.md#列挙値の中の配列をコピーする) でも4個の Object が一致した。次はソース合計が 32 KiB を超えるアプリと[旧版からの移行](v1-readiness.ja.md)を検証する。 |
 | v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | [全 Issue の判断](issue-triage.ja.md)と実機試験を揃え、互換性を約束する範囲を公開する。正式タグと公開にはプロジェクト責任者の明示的な承認が必要。 |
 
 v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。v0.11.0 では[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。

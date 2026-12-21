@@ -1,6 +1,7 @@
 //! Walk typed IR directly. The executor never needs bytecode to load an image.
 use super::*;
 use crate::source::ConversionSyntax;
+mod copies;
 mod dynamic;
 mod manager;
 use crate::ir::{
@@ -14,6 +15,7 @@ pub(in crate::ir::image) fn verify(
     layouts: &[records::Layout],
     records: &[records::Record],
     sources: Option<&SourceMap>,
+    pending: HashSet<NodeId>,
 ) -> Check {
     let functions = &program.function_definitions;
     let mut reads = HashMap::new();
@@ -32,7 +34,9 @@ pub(in crate::ir::image) fn verify(
             _ => (),
         },
     );
+    let copies = copies::Copies::inspect(program, records, pending)?;
     let frame = Frame {
+        copies: &copies,
         function: None,
         sources,
         reads: &reads,
@@ -336,6 +340,7 @@ fn decode_range(
 }
 
 struct Frame<'a> {
+    copies: &'a copies::Copies,
     function: Option<&'a FunctionDefinition>,
     sources: Option<&'a SourceMap>,
     layouts: &'a [records::Layout],
@@ -623,6 +628,11 @@ impl Frame<'_> {
                     value,
                     ..
                 } => {
+                    if self.copies.seeds.contains(&s.id) {
+                        self.expr(state, value)?;
+                        state.copy_seed(id.0)?;
+                        continue;
+                    }
                     if *borrowed && *mutable {
                         return Err("mutable read binding");
                     }
@@ -709,6 +719,16 @@ impl Frame<'_> {
                     state.initialize(self.managed(&value.ty))?;
                 }
                 S::Assignment { target, value } => {
+                    if let Some(transfers) = self.copies.writes.get(&value.id) {
+                        let E::Construct { fields, .. } = &value.kind else {
+                            return Err("missing enum copy");
+                        };
+                        for field in fields {
+                            self.expr(state, &field.value)?;
+                        }
+                        state.copy_fields(transfers)?;
+                        continue;
+                    }
                     if let E::ArrayReserve { array, total, .. } = &value.kind {
                         if !target.projections.is_empty() {
                             return Err("reservation requires a whole array");

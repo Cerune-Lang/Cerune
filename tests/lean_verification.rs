@@ -545,8 +545,22 @@ fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
             ("first_dynamic", "propext"),
             ("descriptor_count", "propext"),
             ("visits_once", axioms),
+            ("dispatch_count", axioms),
+            ("copy_transfers", axioms),
         ],
         &[
+            (
+                "DuplicateWrite",
+                "if tag = n then [write n]",
+                "if tag = n then [write n, write n]",
+                "error: unsolved goals",
+            ),
+            (
+                "TransferInactive",
+                "fields.map (· == t)",
+                "fields.map (· != t)",
+                "error: unsolved goals",
+            ),
             (
                 "IgnoreItemSize",
                 "used + f.copies * f.items",

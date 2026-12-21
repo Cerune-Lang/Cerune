@@ -41,9 +41,9 @@ struct SavedParameter {
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SourceRange {
-    file: u32,
-    start: u32,
-    end: u32,
+    pub(super) file: u32,
+    pub(super) start: u32,
+    pub(super) end: u32,
 }
 
 impl SourceRange {

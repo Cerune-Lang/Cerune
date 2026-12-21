@@ -22,7 +22,7 @@ impl NodeLayout {
     }
 
     pub(super) fn check(self, version: u16) -> Result<(), &'static str> {
-        if (self == Self::Ordered) != (version == IR_COMPACT) {
+        if (self == Self::Ordered) != (version >= IR_COMPACT) {
             return Err("node fields do not match IR format");
         }
         Ok(())
