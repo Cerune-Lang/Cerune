@@ -97,6 +97,11 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             "Ok{text: \"A\\r\\n\"}\nB\r\n\n",
         ),
         (
+            r#"type Child{s:string} enum E{A{v:Child},B} x:=E::A{v:Child{s:concat("a","b")}};print(x);"#,
+            true,
+            "A{v: {s: \"ab\"}}\n",
+        ),
+        (
             r#"enum E{A{x:string,y:string},B{z:string},C}
             mut v:=E::A{x:concat("s","ky"),y:concat("bl","ue")}; w:=v;
             v=E::B{z:concat("mo","on")}; print(w); print(v); v=E::C{};print(v);"#,
@@ -1156,7 +1161,7 @@ fn unsupported_record_copies_stop_before_writing_an_image() {
     let dir = temp.path();
     for (src, reason) in [
         (
-            r#"type Child{s:string} enum E{A{v:Child},B} x:=E::A{v:Child{s:concat("a","b")}};print(x);"#,
+            r#"enum E{A{v:[string;1]},B} x:=E::A{v:[concat("a","b")]};print(x);"#,
             "unsupported managed field in enum payload",
         ),
         (
