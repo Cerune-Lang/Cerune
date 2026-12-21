@@ -35,6 +35,14 @@ Record [application revisions](ecosystem.en.md), compiler commit and OS together
 
 Review every entry in the [issue inventory](issue-triage.en.md). Required fixes need an implementation and regression tests. Proposals need a decision and rationale. Research needs an experiment and an assessment of compatibility impact. Include new reports at the next review.
 
+### Check a saved application
+
+Use [Paletta configuration](https://github.com/Cerune-Lang/Paletta/blob/04659c29d52734bf7b2c46269787a452bddc55aa/src/configure.ceru) to compare a candidate with the [development measurements](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7901171225).
+
+1. Run identical sources and arguments through HIR, MIR, SSA and VM, then replay saved IR and VM images. Review [file permissions](owned-routes.en.md#grant-file-access-to-a-saved-application) each time and give each run a directory with the same initial contents.
+2. Compare created bytes, pre-existing files, prior output, stop reason and location. Repeat from the same input with tracing enabled and compare outcomes and traces.
+3. Measure total source bytes and serialized JSON bytes. A VM build checks the IR first, so record which step stopped. For successful builds compare startup-to-exit time and peak resident memory.
+
 ## Implementation and proposed priority
 
 Required covers behavior proposed for a compatibility promise. Targets need evidence from applications before adoption. Research proceeds independently. The final column identifies the next check.
