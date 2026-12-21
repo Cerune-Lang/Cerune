@@ -393,6 +393,16 @@ impl Owners {
         Ok(())
     }
 
+    // A temporary such as make_plan().cases can transfer its field if
+    // the next two operations retain that field and release its parent.
+    // A borrowed parameter cannot give up its caller's ownership.
+    pub fn projected_owner(&self) -> Option<usize> {
+        match self.stack.as_slice() {
+            [Operand::Element(parent)] if self.owned.contains(parent) => Some(*parent),
+            _ => None,
+        }
+    }
+
     pub fn bind(
         &mut self,
         slot: usize,

@@ -14,14 +14,14 @@
 | [v0.10.0](../distribution/v0.10.0-notes.ja.md) | GPU 描画・非同期処理・通信 | 同じ命令列を CPU と GPU で描く。通信中も画面を操作し、許可、完了順、取消、時間切れを追う。 |
 | [v0.11.0](../distribution/v0.11.0-notes.ja.md) | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
 | [v0.12.0](../distribution/v0.12.0-notes.ja.md) 公開済み | 開発ツール・標準ライブラリ・言語機能 | 公開キットで[7プロジェクトの9項目](ecosystem.ja.md)が Windows と Linux で通った。[CI の所要時間](ci.ja.md)も導入前後で比較した。 |
-| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [保存した IR・VM](owned-routes.ja.md) で行入力、引数の取得、[ファイルの読取りと新規保存](owned-routes.ja.md#保存したアプリにファイル操作を許可する)を試せる。[複合値の比較](../../experiments/images/section.ceru)も再生できる。Symnexa の `apply` を[上限の 2 MiB 以内で保存](owned-routes.ja.md#大きな-ir-を保存する仕組み)できた。Sashimi の [Object](owned-routes.ja.md#列挙値の中の配列をコピーする) を読み、[Symnexa で再配置した命令と ELF](owned-routes.ja.md#標準モジュールを含めて32-kibを超える場合) を再現できた。[機械語と式の対応](owned-routes.ja.md#機械語から元の式をたどるアプリを保存する)を1,141関数のアプリでも再現できた。次はソースの容量、子プロセスの実行権限、[旧版からの移行](v1-readiness.ja.md)を検証する。 |
+| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [保存した IR・VM](owned-routes.ja.md) で行入力、引数の取得、[ファイルの読取りと新規保存](owned-routes.ja.md#保存したアプリにファイル操作を許可する)を試せる。[複合値の比較](../../experiments/images/section.ceru)も再生できる。Symnexa の `apply` を[上限の 2 MiB 以内で保存](owned-routes.ja.md#大きな-ir-を保存する仕組み)できた。Sashimi の [Object](owned-routes.ja.md#列挙値の中の配列をコピーする) を読み、[Symnexa で再配置した命令と ELF](owned-routes.ja.md#標準モジュールを含めて32-kibを超える場合) を再現できた。[機械語と式の対応](owned-routes.ja.md#機械語から元の式をたどるアプリを保存する)を1,141関数のアプリでも再現できた。Paletta の検証アプリ3本を保存し、許可したコンパイラで検証を再実行できた。次は Luve の返信時の `flush()`、ソースの容量、[旧版からの移行](v1-readiness.ja.md)を検証する。 |
 | v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | [全 Issue の判断](issue-triage.ja.md)と実機試験を揃え、互換性を約束する範囲を公開する。正式タグと公開にはプロジェクト責任者の明示的な承認が必要。 |
 
 v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。v0.11.0 では[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。
 
 ## 次の配布版で何を揃えるか
 
-1. **周辺プロジェクトで必要な操作を確かめる。** [型引数付きの宣言](../../examples/generic_pairs.ceru)や[関数値](../../examples/thresholds.ceru)を試す。Sashimi が書いた Object を Symnexa で読み、Ribuné が生成した命令から元の式をたどる。Paletta と Luve で同じ実行記録を確認する。
+1. **周辺プロジェクトで必要な操作を確かめる。** [型引数付きの宣言](../../examples/generic_pairs.ceru)や[関数値](../../examples/thresholds.ceru)を試す。Sashimi が書いた Object を Symnexa で読み、Ribuné が生成した命令から元の式をたどる。[Paletta の保存例](owned-routes.ja.md#保存したアプリで子プロセスを実行する)で起動を許可した対象と実行結果を確かめ、Luve で同じ記録を読む。
 2. **本体を修正し、元の例を再実行する。** 不具合を再現する短い例を残す。Parallax で経路間の差、Fracta で停止位置を検査する。命令や条件を意図的に変え、試験が誤りを検出できるか確かめる。[Lean と K で調べた規則](lean-k-verification.ja.md)には、証明や比較が及ぶ範囲を添える。
 3. **同じ候補で旧版からの移行を試す。** [公開版と開発版](v1-readiness.ja.md)で同じ入力を使い、実行結果と[コンパイル時間・メモリ](compiler-roadmap.ja.md)を比べる。関連するコードを整理し、日英の説明と Issue に再現手順、結果、残件を記録する。
 4. **検証した 0.x を配布する。** 候補の CI、CodeQL、展開後の実行、旧版からの移行を確認する。公開後は [setup-cerune](https://github.com/Cerune-Lang/setup-cerune) で版を指定して通常の試験を実行する。開発版が必要な試験には、使ったコミットと理由を残す。

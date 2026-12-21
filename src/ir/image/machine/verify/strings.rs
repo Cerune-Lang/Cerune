@@ -66,6 +66,34 @@ fn old_element(b: &Body, checked: &[usize], pc: usize) -> Option<usize> {
     Some(base)
 }
 
+// A field of a temporary survives its parent only if lowering retains
+// the field and releases that exact parent, with no intervening jump.
+fn transfers_field(
+    b: &Body,
+    pc: usize,
+    functions: &[Procedure],
+    field: usize,
+    parent: usize,
+) -> bool {
+    let mut ops = b.instructions[pc + 1..].iter().map(|step| &step.op);
+    for (slot, kind) in [(field, Helper::Retain), (parent, Helper::Release)] {
+        if !matches!(ops.next(), Some(Op::Load(id)) if *id == slot) {
+            return false;
+        }
+        let Some(Op::Call {
+            function,
+            arguments: 1,
+        }) = ops.next()
+        else {
+            return false;
+        };
+        if functions.get(*function).and_then(|f| f.helper) != Some(kind) {
+            return false;
+        }
+    }
+    true
+}
+
 pub(super) fn step(
     state: &mut Owners,
     checked: &[usize],
@@ -110,16 +138,21 @@ pub(super) fn step(
                             .instructions
                             .iter()
                             .any(|i| matches!(i.op, Op::Load(slot) if slot == s));
+                    let transfer = pc > 0
+                        && matches!(b.instructions[pc - 1].op, Op::Field { .. })
+                        && state
+                            .projected_owner()
+                            .is_some_and(|parent| transfers_field(b, pc, functions, s, parent));
                     state.bind(
                         s,
                         matches!(op, Op::Borrow(_)) || check_only,
-                        slot.ty.contains_dynamic(layouts),
+                        !transfer && slot.ty.contains_dynamic(layouts),
                     )?;
                 }
             }
         }
         Op::ArgumentGet | Op::ReadLine => state.construct(0)?,
-        Op::FileRead(_) => {
+        Op::FileRead(_) | Op::ProcessRun { .. } => {
             state.inspect()?;
             state.construct(0)?;
         }
@@ -298,9 +331,8 @@ fn argument_helper(body: &Body, function: Option<&Procedure>) -> bool {
         && matches!(ret.op, Op::Return(true))
 }
 
-// Match the compiler's std:io helper before allowing a read. Its only
-// argument supplies the limit and the returned string has a single owner.
-fn line_helper(body: &Body, function: Option<&Procedure>) -> bool {
+// Both wrappers borrow their one argument and return the owned result.
+fn unary_helper(body: &Body, function: Option<&Procedure>) -> bool {
     let (Some(f), [arg, borrow, limit, read, store, result, ret]) =
         (function, body.instructions.as_slice())
     else {
@@ -317,7 +349,7 @@ fn line_helper(body: &Body, function: Option<&Procedure>) -> bool {
         && matches!(arg.op, Op::Load(0))
         && matches!(borrow.op, Op::Borrow(1))
         && matches!(limit.op, Op::Load(1))
-        && matches!(read.op, Op::ReadLine)
+        && matches!(read.op, Op::ReadLine | Op::ProcessRun { .. })
         && matches!(store.op, Op::Store(2))
         && matches!(result.op, Op::Load(2))
         && matches!(ret.op, Op::Return(true))
@@ -429,16 +461,21 @@ pub(super) fn index_interiors(
             }
             continue;
         }
-        if matches!(s.op, Op::ReadLine) {
+        if matches!(s.op, Op::ReadLine | Op::ProcessRun { .. }) {
+            let (module, expected) = if matches!(s.op, Op::ReadLine) {
+                ("std:io", "__cerune_read_line_utf8")
+            } else {
+                ("std:process::run", "__cerune_process_run")
+            };
             let call = s
                 .origin
                 .as_ref()
-                .and_then(|(_, span)| span.standard_call(&image.imports, "std:io"));
-            if call != Some("__cerune_read_line_utf8") {
-                return Err("invalid VM line input origin");
+                .and_then(|(_, span)| span.standard_call(&image.imports, module));
+            if call != Some(expected) {
+                return Err("invalid VM input or process origin");
             }
-            if !line_helper(body, function) {
-                return Err("invalid VM line input helper");
+            if !unary_helper(body, function) {
+                return Err("invalid VM input or process helper");
             }
             continue;
         }

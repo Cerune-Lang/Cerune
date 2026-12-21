@@ -11,6 +11,34 @@ pub(crate) struct PreparedRequest {
     stderr: usize,
     timeout: Duration,
 }
+pub(crate) fn validate_layout(
+    definitions: &[ir::TypeDefinition],
+    id: ir::TypeId,
+) -> Result<(), Error> {
+    let def = definition(
+        definitions,
+        id,
+        &[
+            "target",
+            "arguments",
+            "stdin",
+            "stdout_limit",
+            "stderr_limit",
+            "timeout_ms",
+        ],
+    )?;
+    if def.fields[0].ty != ir::Type::String
+        || !matches!(&def.fields[1].ty,ir::Type::DynamicArray{element} if **element==ir::Type::String)
+        || !matches!(&def.fields[2].ty,ir::Type::DynamicArray{element} if **element==ir::Type::Integer(IntegerType::U8))
+        || def.fields[3..]
+            .iter()
+            .any(|f| f.ty != ir::Type::Integer(IntegerType::U64))
+    {
+        return Err(Error::InvalidLayout);
+    }
+    Ok(())
+}
+
 impl PreparedRequest {
     pub(crate) fn new<V: Value>(
         definitions: &[ir::TypeDefinition],
@@ -25,27 +53,7 @@ impl PreparedRequest {
         value: &V,
         before_allocation: &mut impl FnMut() -> Result<(), Error>,
     ) -> Result<Self, Error> {
-        let def = definition(
-            definitions,
-            id,
-            &[
-                "target",
-                "arguments",
-                "stdin",
-                "stdout_limit",
-                "stderr_limit",
-                "timeout_ms",
-            ],
-        )?;
-        if def.fields[0].ty != ir::Type::String
-            || !matches!(&def.fields[1].ty,ir::Type::DynamicArray{element} if **element==ir::Type::String)
-            || !matches!(&def.fields[2].ty,ir::Type::DynamicArray{element} if **element==ir::Type::Integer(IntegerType::U8))
-            || def.fields[3..]
-                .iter()
-                .any(|f| f.ty != ir::Type::Integer(IntegerType::U64))
-        {
-            return Err(Error::InvalidLayout);
-        }
+        validate_layout(definitions, id)?;
         let f = value
             .fields(id)
             .filter(|f| f.len() == 6)

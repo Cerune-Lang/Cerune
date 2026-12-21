@@ -11,7 +11,7 @@ use std::{
 
 const BUILD: &str = "usage: cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
 pub(super) const PROJECT_BUILD: &str = "usage: cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] --allow-read <project-directory> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
-const RUN: &str = "usage: cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> --file-root <directory>]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]";
+const RUN: &str = "usage: cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]";
 
 pub(super) fn build(
     args: Vec<String>,
@@ -126,18 +126,25 @@ fn compile_single(
     Ok((ir, sources))
 }
 
+type Connections = (
+    runtime::files::Files<runtime::files::Directory>,
+    super::process_cli::Connection,
+);
+
 // Only the operator supplies a policy. Source names in the image help catch
 // a mismatched project entry, but cannot authenticate the image.
-struct FileGrant<'a> {
+struct ProjectGrant<'a> {
     manifest: &'a Path,
     target: &'a str,
     digest: String,
-    root: &'a Path,
+    root: Option<&'a Path>,
+    processes: Option<&'a Path>,
 }
 
-impl<'a> FileGrant<'a> {
+impl<'a> ProjectGrant<'a> {
     fn parse(args: &'a [String]) -> Result<(Option<Self>, bool), String> {
         let (mut manifest, mut target, mut digest, mut root) = (None, None, None, None);
+        let mut processes = None;
         let mut machine = false;
         let mut args = args.iter();
         while let Some(flag) = args.next() {
@@ -152,27 +159,30 @@ impl<'a> FileGrant<'a> {
                     super::project_cli::set_digest(&mut digest, flag, value.clone())?
                 }
                 "--file-root" if root.is_none() => root = Some(Path::new(value)),
+                "--process-config" if processes.is_none() => processes = Some(Path::new(value)),
                 "--diagnostic-format" if !machine && value == "runtime-v1" => machine = true,
                 _ => return Err(RUN.into()),
             }
         }
-        let grant = match (manifest, target, digest, root) {
-            (None, None, None, None) => None,
-            (Some(manifest), Some(target), Some(digest), Some(root)) => Some(Self {
-                manifest,
-                target,
-                digest,
-                root,
-            }),
+        let grant = match (manifest, target, digest) {
+            (None, None, None) if root.is_none() && processes.is_none() => None,
+            (Some(manifest), Some(target), Some(digest))
+                if root.is_some() || processes.is_some() =>
+            {
+                Some(Self {
+                    manifest,
+                    target,
+                    digest,
+                    root,
+                    processes,
+                })
+            }
             _ => return Err(RUN.into()),
         };
         Ok((grant, machine))
     }
 
-    fn connect(
-        self,
-        sources: &SourceMap,
-    ) -> Result<runtime::files::Files<runtime::files::Directory>, String> {
+    fn connect(self, sources: &SourceMap) -> Result<Connections, String> {
         let list = super::project::read_targets(self.manifest)?;
         let entry = &list.application(self.target)?.entry;
         if sources.files().next().map(|f| f.name()) != Some(entry.as_str()) {
@@ -183,11 +193,23 @@ impl<'a> FileGrant<'a> {
             .ok_or("run-image requires a project with run-permissions enabled")?;
         super::project_cli::check_permissions(Some(&plan), &self.digest)?;
         let request = plan.requests;
-        if request.file_read.is_empty() && request.file_create.is_empty() {
-            return Err("application requests no runtime files".into());
+        if self.processes.is_some() && request.process_targets.is_empty() {
+            return Err("application requests no process targets".into());
         }
-        Ok(super::file_cli::connect(Some(self.root.into()))?
-            .restrict_names(request.file_read, request.file_create))
+        let files = if let Some(root) = self.root {
+            if request.file_read.is_empty() && request.file_create.is_empty() {
+                return Err("application requests no runtime files".into());
+            }
+            super::file_cli::connect(Some(root.into()))?
+                .restrict_names(request.file_read, request.file_create)
+        } else {
+            runtime::files::Files::unconfigured()
+        };
+        let processes = super::process_cli::connect(
+            self.processes.map(Path::to_owned),
+            Some(&request.process_targets),
+        )?;
+        Ok((files, processes))
     }
 }
 
@@ -210,7 +232,7 @@ pub(super) fn run(
     if allow_stdin && file == "--image-stdin" {
         return Err("--image-stdin and --allow-stdin would use the same input".into());
     }
-    let (grant, machine) = FileGrant::parse(&rest)?;
+    let (grant, machine) = ProjectGrant::parse(&rest)?;
     if grant.is_some() && file == "--image-stdin" {
         return Err(RUN.into());
     }
@@ -240,15 +262,18 @@ pub(super) fn run(
         runtime::input::Input::unconfigured()
     };
     let mut output = runtime::output::Output::new(super::program_output::stdout());
-    let mut files = match grant {
+    let (mut files, mut processes) = match grant {
         Some(grant) => grant.connect(match &code {
             Code::Ir(i) => i.sources(),
             Code::Vm(i) => i.sources(),
         })?,
-        None => runtime::files::Files::unconfigured(),
+        None => (runtime::files::Files::unconfigured(), None),
     };
-    let resources =
-        runtime::RunResources::<_, super::process_cli::OsBackend>::new(&mut files, arguments, None);
+    let resources = runtime::RunResources::new(
+        &mut files,
+        arguments,
+        processes.as_mut().map(|(p, n)| (p, *n)),
+    );
     let (mut result, events) = match &code {
         Code::Ir(i) => {
             let (outcome, events) = ir_executor::run_with_resources(

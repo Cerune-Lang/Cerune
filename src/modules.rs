@@ -31,6 +31,10 @@ mod resolve;
 pub use limits::LoadLimits;
 use limits::SourceBudget;
 
+pub(crate) fn qualified_name(module: SourceId, name: &str) -> String {
+    format!("module_{}_{name}", module.index())
+}
+
 #[derive(Debug)]
 pub struct Compilation {
     pub sources: SourceMap,

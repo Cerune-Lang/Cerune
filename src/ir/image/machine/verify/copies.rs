@@ -17,9 +17,17 @@ enum Region {
     Payload(usize),
 }
 
-pub(super) fn inspect(b: &Body, records: &[records::Record]) -> Result<Copies, &'static str> {
+pub(super) fn inspect(
+    b: &Body,
+    records: &[records::Record],
+    layouts: &[records::Layout],
+) -> Result<Copies, &'static str> {
     let mut plan = Copies::default();
-    if !records::has_enum_arrays(records) {
+    if !records
+        .iter()
+        .zip(layouts)
+        .any(|(r, l)| r.variants.is_some() && l.contains_dynamic)
+    {
         return Ok(plan);
     }
     let steps = &b.instructions;
@@ -37,7 +45,7 @@ pub(super) fn inspect(b: &Body, records: &[records::Record]) -> Result<Copies, &
             continue;
         };
         let def = records::get(records, record)?;
-        if !slot.mutable || !def.has_array_payload() {
+        if !slot.mutable || def.variants.is_none() || !layouts[record].contains_dynamic {
             continue;
         }
         if src != input
@@ -100,8 +108,10 @@ pub(super) fn inspect(b: &Body, records: &[records::Record]) -> Result<Copies, &
                 operands.push((id, direct));
             }
             operands.reverse();
-            plan.writes
-                .insert(next - 2, def.copy_transfers(tag, &operands)?);
+            plan.writes.insert(
+                next - 2,
+                def.copy_transfers(tag, &operands, &layouts[record])?,
+            );
             if payload.iter().any(|s| match s.op {
                 Op::Load(slot) | Op::Assign(slot) => slot == *dst,
                 Op::Halt | Op::Return(_) | Op::Break(_) | Op::Continue(_) => true,

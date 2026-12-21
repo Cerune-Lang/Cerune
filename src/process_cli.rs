@@ -9,7 +9,7 @@ pub(crate) use cerune_lang::runtime::process::configuration::OsBackend;
 pub(crate) use cerune_lang::runtime::process::linux::Linux as OsBackend;
 #[cfg(windows)]
 pub(crate) use cerune_lang::runtime::process::windows::Windows as OsBackend;
-type Connection = Option<(Processes<OsBackend>, usize)>;
+pub(super) type Connection = Option<(Processes<OsBackend>, usize)>;
 
 pub fn connect(
     path: Option<PathBuf>,

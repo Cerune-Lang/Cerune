@@ -34,7 +34,7 @@ pub(in crate::ir::image) fn verify(
             _ => (),
         },
     );
-    let copies = copies::Copies::inspect(program, records, pending)?;
+    let copies = copies::Copies::inspect(program, records, layouts, pending)?;
     let frame = Frame {
         copies: &copies,
         function: None,
@@ -244,8 +244,6 @@ fn argument_helper(f: &FunctionDefinition, index: &Expr, result: BindingId) -> b
         && matches!(&ret.kind, S::Return { value: Some(v) } if variable(v) == Some(wrapped.0))
 }
 
-// std:io v1 passes its i64 limit through one immutable read, then transfers
-// the returned string to the caller. Reject a substituted limit or extra read.
 // File calls borrow each parameter in declaration order. Checking types
 // alone would let two strings exchange the filename and contents.
 fn file_arguments(f: &FunctionDefinition, args: &[&Expr]) -> bool {
@@ -261,13 +259,15 @@ fn file_arguments(f: &FunctionDefinition, args: &[&Expr]) -> bool {
             })
 }
 
-fn line_helper(f: &FunctionDefinition, limit: &Expr, result: BindingId) -> bool {
+// read_line and process.run both pass their sole argument through
+// one immutable read and return the newly owned result.
+fn unary_helper(f: &FunctionDefinition, input: &Expr, result: BindingId) -> bool {
     let ([p], [read, _, ret]) = (f.parameters.as_slice(), f.body.as_slice()) else {
         return false;
     };
     f.lowering == Some(LoweringKind::OwnershipExpression)
         && matches!(&read.kind, S::Binding { id, mutable: false, borrowed: true, value, .. }
-            if variable(value) == Some(p.id.0) && variable(limit) == Some(id.0))
+            if variable(value) == Some(p.id.0) && variable(input) == Some(id.0))
         && matches!(&ret.kind, S::Return { value: Some(v) } if variable(v) == Some(result.0))
 }
 
@@ -669,14 +669,20 @@ impl Frame<'_> {
                         self.expr(state, name)?;
                         state.inspect()?;
                         state.construct(0)?;
-                    } else if let E::ReadLine { max_bytes } = &value.kind {
+                    } else if let E::ReadLine { max_bytes: input }
+                    | E::ProcessRun { request: input } = &value.kind
+                    {
                         if *borrowed
                             || *mutable
                             || !self.function.is_some_and(|f| {
-                                f.span == value.span && line_helper(f, max_bytes, *id)
+                                f.span == value.span && unary_helper(f, input, *id)
                             })
                         {
-                            return Err("invalid line input helper");
+                            return Err("invalid input or process helper");
+                        }
+                        if matches!(value.kind, E::ProcessRun { .. }) {
+                            self.expr(state, input)?;
+                            state.inspect()?;
                         }
                         state.construct(0)?;
                     } else if let E::StringFromUtf8Bytes { bytes, start, end } = &value.kind {
@@ -693,10 +699,17 @@ impl Frame<'_> {
                         // has no consumer. An escaping element needs a retain.
                         let check_only = matches!(value.kind, E::Index { .. })
                             && !self.reads.contains_key(&id.0);
+                        let transfer = matches!(value.kind, E::FieldAccess { .. })
+                            && state.projected_owner().is_some_and(|parent| {
+                                matches!(&body[pc + 1..], [retain, release, ..]
+                                    if self.manages(retain, true, Some(id.0))
+                                        && self.manages(release, false, Some(parent)))
+                            });
                         state.bind(
                             id.0,
                             *borrowed || check_only,
-                            ValueType::from_ir(&value.ty)?.contains_dynamic(self.layouts),
+                            !transfer
+                                && ValueType::from_ir(&value.ty)?.contains_dynamic(self.layouts),
                         )?;
                     }
                 }

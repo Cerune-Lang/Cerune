@@ -66,6 +66,54 @@ fn inactive_array_must_be_empty_even_for_an_in_bounds_range() {
     );
 }
 
+// A plan contains the array one level below the enum, as in Paletta.
+const PLAN: &str = r#"type Row { text: string, n: i64 }
+type Plan { name: string, rows: [Row] }
+enum Load { Ready { book: Plan }, Invalid }
+fn empty() -> Plan { return Plan { name: "", rows: array_repeat::<Row>(Row { text:"", n:0 }, 0) }; }
+fn get() -> Load { return Load::Invalid {}; }
+mut rows: [Row] = empty().rows;
+print(array_len(rows));
+a:= get(); print(a);"#;
+
+#[test]
+fn take_array_from_temporary_and_copy_nested_enum() {
+    for (program, expected) in [
+        (format!("{PLAN} b:=a; print(b);"), "0\nInvalid{}\nInvalid{}\n"),
+        (PLAN.replace("Load::Invalid {}", r#"Load::Ready { book: Plan { name:"sample", rows: array_copy([Row { text:"ok", n:7 }]) } }"#)
+            .replace("print(a);", "b:=a; print(b==a);"), "0\ntrue\n"),
+    ] {
+        let (ir, vm) = save(&program);
+        assert_eq!(ir_executor::run(load_ir(&ir[..]).unwrap().program()).unwrap(),expected);
+        assert_eq!(crate::run_bytecode(load_vm(&vm[..]).unwrap().program()).unwrap(),expected);
+    }
+}
+
+#[test]
+fn check_the_zero_seed_empty_range_and_retain_before_parent_release() {
+    let (ir, vm) = images(PLAN);
+    let mut body = ir["functions"][17]["body"].clone();
+    body.as_array_mut().unwrap().swap(2, 3);
+    reject_edits(
+        &ir,
+        &[
+            ("/functions/9/body/5/op/bind/value/op/i64", json!(1)),
+            ("/functions/9/body/9/op/bind/value/op/i64", json!(1)),
+            ("/functions/17/body", body),
+        ],
+    );
+    let mut steps = vm["functions"][17]["body"]["instructions"].clone();
+    steps.as_array_mut().unwrap()[5..9].rotate_left(2);
+    reject_edits(
+        &vm,
+        &[
+            ("/functions/9/body/instructions/10/op/i64", json!(1)),
+            ("/functions/9/body/instructions/21/op/i64", json!(1)),
+            ("/functions/17/body/instructions", steps),
+        ],
+    );
+}
+
 #[test]
 fn every_copy_branch_must_test_and_replace_the_same_value() {
     let (ir, vm) = images(COPY);

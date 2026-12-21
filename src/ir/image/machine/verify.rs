@@ -31,7 +31,9 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
     let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || wide_records)?;
     let data = match image.data_version(Some(&sizes))? {
-        Some(VM_STDIN..) if image.vm_format_version == VM_EXTENDED_IDS => Some(VM_EXTENDED_IDS),
+        Some(VM_STDIN..=VM_EXTENDED_IDS) if image.vm_format_version == VM_EXTENDED_IDS => {
+            Some(VM_EXTENDED_IDS)
+        }
         original => original,
     };
     let large = image.vm_format_version == super::super::VM_LARGE;
@@ -571,7 +573,7 @@ fn body(
         floor: 0,
         initialized: Initialized::from_slots(0..params),
     };
-    let copies = copies::inspect(b, &image.records)?;
+    let copies = copies::inspect(b, &image.records, layouts)?;
     initial.edge(0, &mut states, &mut queue)?;
     while let Some(pc) = queue.pop_front() {
         let mut state = states[pc].clone().expect("enqueued state");
@@ -708,6 +710,12 @@ fn body(
                 state.pop(kind.ty()?)?;
                 state.pop(Scalar::String)?;
             }
+            Op::ProcessRun { request, outcome } => {
+                records::get(&image.records, request)?;
+                records::get(&image.records, outcome)?;
+                state.pop(ValueType::Record { record: request })?;
+                state.push(ValueType::Record { record: outcome });
+            }
             Op::ArgumentGet | Op::ReadLine => {
                 state.pop(Scalar::I64)?;
                 state.push(Scalar::String);
@@ -795,7 +803,22 @@ fn body(
             Op::Array(a) => {
                 let mut zero = true;
                 for _ in 0..a.length {
-                    zero &= state.take(a.element)? == Fact::Literal(0);
+                    let fact = state.take(a.element)?;
+                    if fact == Fact::Fill {
+                        let Some(Op::Store(s)) = b.instructions.get(pc + 1).map(|step| &step.op)
+                        else {
+                            return Err("missing record seed temporary");
+                        };
+                        if !records::permits_record_seed(a, &image.records)
+                            || !b
+                                .slots
+                                .get(*s)
+                                .is_some_and(|v| !v.mutable && records::temporary(&v.name))
+                        {
+                            return Err("invalid record array seed");
+                        }
+                    }
+                    zero &= fact == Fact::Literal(0);
                 }
                 state.push_fact(ValueType::Array(a), Fact::zero(zero));
             }

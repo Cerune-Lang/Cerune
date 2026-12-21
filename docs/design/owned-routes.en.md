@@ -133,14 +133,14 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Dynamic arrays | Arrays of numbers, booleans, strings or records. A record can itself contain dynamic arrays. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Read-only slices | Pass all or part of an array with `borrow`. Keep selected elements with `array_copy`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
-| I/O | Read lines and arguments. Read and create files with `std:fs` for text or `std:fs::bytes` for bytes. Supply connections and arguments at run time. |
+| I/O | Read lines and arguments. Read and create files with `std:fs` for text or `std:fs::bytes` for bytes. Run a child synchronously with `std:process::run`. Supply connections and arguments at run time. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. [UTF-8 source limits](#when-bundled-modules-take-the-total-over-32-kib) in IR 42–43 and VM 36–37 allow 32 KiB each for user files and bundled modules. IR 31–41 and VM 26–35 allow 32 KiB combined, earlier versions 16 KiB combined. IR 36–43 and VM 31–37 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats up to 128 KiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
+| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. [UTF-8 source limits](#when-bundled-modules-take-the-total-over-32-kib) in IR 42–44 and VM 36–38 allow 32 KiB each for user files and bundled modules. IR 31–41 and VM 26–35 allow 32 KiB combined, earlier versions 16 KiB combined. IR 36–44 and VM 31–38 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats up to 128 KiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
-| Current limits | Conversions involving floats, constant expressions that compute string or array lengths, copying fixed arrays containing dynamic rows, enum payloads that own records with managed strings, and copying arrays of enum values that own dynamic arrays. |
+| Current limits | Conversions involving floats, constant expressions that compute string or array lengths, copying fixed arrays containing dynamic rows, and copying arrays of enum values that own dynamic arrays. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Compare aggregate values in a saved program
@@ -178,11 +178,35 @@ The builder reads sources under `--allow-read`. At run time you need the image, 
 
 | Run options | When and how they take effect |
 | --- | --- |
-| Omit all four file options. This also applies to images supplied via `--image-stdin` | The first file operation stops with `unconfigured` and preserves earlier output |
+| Omit `--file-root`. This also applies to images supplied via `--image-stdin` | The first file operation stops with `unconfigured` and preserves earlier output |
 | Supply an incomplete set of options, a different entry or a changed permissions file | The command stops before it runs the app |
 | Supply all four options with matching entry and permissions | Each operation checks `file-read` or `file-create` in the selected directory. An unlisted name or operation stops with `permission-denied` |
 
 `std:fs` handles UTF-8 and `std:fs::bytes` handles arbitrary bytes. [Loader tests](../../src/ir/image/tests/files.rs) check instruction locations and operand order. [Execution tests](../../tests/modules/project_image_files.rs) compare output, `file-v1` stop reasons and locations, traces and file contents with source execution, including empty files, invalid UTF-8 and size limits.
+
+### Run a child process from a saved application
+
+The development compiler saves programs that import `std:process::run` in IR 44 and VM 38. For example, [Paletta](https://github.com/Cerune-Lang/Paletta) calls a compiler registered as `compiler` to compare test results. On Windows or Linux, follow Paletta’s instructions to prepare `process.json` and the inputs in `examples`. Review the operations in `project plan` and replace `<digest>` with the SHA-256 of the permissions file.
+
+```text
+cerune project build ir paletta --manifest Cerune.toml --allow-read . --include-sources -o paletta.ir.json
+cerune project plan paletta --manifest Cerune.toml --json
+cerune run-image ir paletta.ir.json --manifest Cerune.toml --target paletta --permissions-sha256 <digest> --file-root examples --process-config process.json -- list plan.json
+```
+
+Choose a trusted image and executable. `--permissions-sha256` detects changes to the permissions file. The image includes instructions and source text, including any literals in the program. The runtime reads executable paths, environment variables and process limits from the configuration supplied at launch.
+
+| Launch options | Result of `run` |
+| --- | --- |
+| Omit `--process-config` | The caller receives `Unconfigured` and can continue |
+| The application’s `process-targets` omit the registered name | The caller receives `Unregistered` |
+| Both the policy and configuration list the name | Run within the configured limits and return exit status, stdout, stderr, byte counts and cleanup results |
+
+A mismatched entry or permissions file stops execution before the configuration opens. Add `--file-root` for file access. `--image-stdin` runs without either connection.
+
+Each connected run can launch the child again. The [six-route tests](../../src/runtime/process/tests/execution.rs) supply identical scripted replies and compare output, call sites, order and behavior after a timeout. The [loader tests](../../src/ir/image/tests/process.rs) change the bundled source, call site, request and outcome types and borrow flags to check rejection.
+
+The [nested enum tests](../../src/ir/image/tests/enum_arrays.rs) copy the rows only when the plan loads successfully. The inactive array must have length zero. For a field such as `empty().rows`, the loader also checks that the program retains the array before releasing its parent.
 
 ### Pass arguments to a saved program
 
@@ -217,7 +241,7 @@ cerune run-image vm lines.vm.json --diagnostic-format runtime-v1
 
 The image stores instructions, sources and limits. The caller supplies the input at each run. In Rust, pass the loaded program and an [`Input`](standard-io.en.md) to `ir_executor::run_with_resources` or `run_bytecode_with_resources`.
 
-The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43 and VM 37 allow 2,048. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
+The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–44 and VM 37–38 allow 2,048. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
 
 ### Where did the type and length come from?
 
@@ -640,6 +664,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | An enum variant directly holds a dynamic array (development compiler) | 41 | 35 |
 | Source including bundled modules exceeds 32 KiB (development compiler) | 42 | 36 |
 | Compact declarations to fit in 2 MiB or larger IDs (development compiler) | 43 | 37 for larger function counts or node IDs |
+| Synchronous `std:process::run` (development compiler) | 44 | 38 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -717,7 +742,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 34 | 29 | 0–4,095 | 0–1,023 |
 | 35 | 30 | 0–16,383 | 0–4,095 |
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
-| 43 | 37 | 0–65,535 | 0–16,383 |
+| 43–44 | 37–38 | 0–65,535 | 0–16,383 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 

@@ -283,6 +283,24 @@ fn os_connections_preserve_results_and_other_execution_resources() {
         "src/copy.ceru",
         &format!("{imports}fn main() -> void {{ request:{body} }}"),
     );
+    for route in ["ir", "vm"] {
+        let build = w.cli(
+            "project",
+            std::path::Path::new("build"),
+            &[
+                route,
+                "copy",
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "--include-sources",
+                "-o",
+                route,
+            ],
+        );
+        assert!(build.status.success(), "{build:?}");
+    }
     for name in ["tool", "other"] {
         w.put(
             "Cerune.permissions.toml",
@@ -296,20 +314,35 @@ fn os_connections_preserve_results_and_other_execution_resources() {
         assert!(plan.status.success(), "{plan:?}");
         let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
         let pin = plan["run_permissions"]["sha256"].as_str().unwrap();
-        for route in ["hir", "mir", "ssa", "vm"] {
+        for route in ["hir", "mir", "ssa", "vm", "saved-ir", "saved-vm"] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_cerune"));
+            command.current_dir(&w.0);
+            if let Some(image) = route.strip_prefix("saved-") {
+                command.args([
+                    "run-image",
+                    image,
+                    image,
+                    "--manifest",
+                    "Cerune.toml",
+                    "--target",
+                    "copy",
+                ]);
+            } else {
+                command.args([
+                    "project",
+                    "run",
+                    "copy",
+                    "--manifest",
+                    "Cerune.toml",
+                    "--allow-read",
+                    ".",
+                    "--route",
+                    route,
+                ]);
+            }
             let output = process::bounded_output(
-                Command::new(env!("CARGO_BIN_EXE_cerune"))
-                    .current_dir(&w.0)
+                command
                     .args([
-                        "project",
-                        "run",
-                        "copy",
-                        "--manifest",
-                        "Cerune.toml",
-                        "--allow-read",
-                        ".",
-                        "--route",
-                        route,
                         "--permissions-sha256",
                         pin,
                         "--process-config",

@@ -1,5 +1,8 @@
 use super::*;
-use crate::{bytecode, ir_executor, mir, mir_executor, ssa_executor, vm};
+use crate::{bytecode, ir::image, ir_executor, mir, mir_executor, ssa_executor, vm};
+use std::num::NonZeroU32;
+
+const ROUTES: std::ops::Range<usize> = 0..6;
 
 const REQUEST: &str = r#"
 import "std:process" as p;
@@ -30,7 +33,9 @@ print(invoke());
 print("continued");
 "#;
 fn execute(route: usize, source: &str, p: &mut Processes<Script>, available: usize) -> String {
-    let ir = crate::compile_to_ir(source).unwrap();
+    let (ast, sources) = crate::modules::parse_inline_with_sources("<memory>", source).unwrap();
+    let ir = crate::ir::builder::build(&ast).unwrap();
+    let depth = NonZeroU32::new(128).unwrap();
     match route {
         0 => ir_executor::run_with_processes(&ir, p, available).unwrap(),
         1 => mir_executor::run_with_processes(&mir::lower(&ir).unwrap(), p, available).unwrap(),
@@ -41,6 +46,16 @@ fn execute(route: usize, source: &str, p: &mut Processes<Script>, available: usi
         )
         .unwrap(),
         3 => vm::run_with_processes(&bytecode::lower(&ir).unwrap(), p, available).unwrap(),
+        4 => {
+            let bytes = image::save_ir_with_sources(&ir, &sources, depth).unwrap();
+            let saved = image::load_ir(&bytes[..]).unwrap();
+            ir_executor::run_with_processes(saved.program(), p, available).unwrap()
+        }
+        5 => {
+            let bytes = image::save_vm_with_sources(&ir, &sources, depth).unwrap();
+            let saved = image::load_vm(&bytes[..]).unwrap();
+            vm::run_with_processes(saved.program(), p, available).unwrap()
+        }
         _ => unreachable!(),
     }
 }
@@ -66,10 +81,10 @@ fn binary_plan() -> Plan {
     ])
 }
 #[test]
-fn four_executors_preserve_order_bytes_origin_and_independent_copies() {
+fn executors_and_images_preserve_order_bytes_origin_and_independent_copies() {
     let source = format!("{REQUEST}{BODY}");
     let mut baseline = None;
-    for route in 0..4 {
+    for route in ROUTES {
         let mut p = Processes::new(Script::new(vec![binary_plan()]), limits());
         let text = execute(route, &source, &mut p, 32768);
         assert!(text.starts_with("false\ntrue\nrequest\n"), "{text}");
@@ -95,7 +110,7 @@ fn four_executors_preserve_order_bytes_origin_and_independent_copies() {
 fn failed_launch_then_explicit_retry_continues_in_all_executors() {
     let source = format!("{REQUEST}{}{}", BODY, "print(invoke());");
     let mut baseline = None;
-    for route in 0..4 {
+    for route in ROUTES {
         let mut failed = plan(vec![]);
         failed.launch = Launch::NotStarted(StartError::NotFound);
         let mut p = Processes::new(Script::new(vec![failed, binary_plan()]), limits());
@@ -114,7 +129,7 @@ fn failed_launch_then_explicit_retry_continues_in_all_executors() {
 #[test]
 fn transfer_budget_failure_precedes_clock_and_launch() {
     let source = format!("{REQUEST}{BODY}");
-    for route in 0..4 {
+    for route in ROUTES {
         let mut p = Processes::new(Script::default(), limits());
         let text = execute(route, &source, &mut p, 0);
         assert!(text.contains("OutputBudget"), "{text}");
@@ -146,7 +161,7 @@ fn default_execution_is_unconfigured_in_all_executors() {
 fn partial_output_timeout_and_disabled_connection_are_values() {
     let source = format!("{REQUEST}{}{}", BODY, "print(invoke());");
     let mut baseline = None;
-    for route in 0..4 {
+    for route in ROUTES {
         let mut partial = plan(vec![step(1, vec![done(1, &[255, 0], 2, Completion::Done)])]);
         let mut cleanup = step(111, vec![]);
         cleanup.cleanup = Some(Cleanup::Incomplete {
@@ -175,7 +190,7 @@ fn partial_output_timeout_and_disabled_connection_are_values() {
 #[test]
 fn observation_capacity_does_not_change_execution() {
     let source = format!("{REQUEST}{BODY}");
-    for route in 0..4 {
+    for route in ROUTES {
         let mut a = Processes::with_trace_limit(Script::new(vec![binary_plan()]), limits(), 0);
         let mut b = Processes::with_trace_limit(Script::new(vec![binary_plan()]), limits(), 128);
         assert_eq!(
