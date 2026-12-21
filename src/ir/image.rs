@@ -120,8 +120,10 @@ const IR_UTF8: u16 = 35;
 const VM_UTF8: u16 = 30;
 const IR_STDIN: u16 = 36;
 const VM_STDIN: u16 = 31;
-const MAX_IR_FORMAT: u16 = IR_STDIN;
-const MAX_VM_FORMAT: u16 = VM_STDIN;
+const IR_ARGUMENTS: u16 = 37;
+const VM_ARGUMENTS: u16 = 32;
+const MAX_IR_FORMAT: u16 = IR_ARGUMENTS;
+const MAX_VM_FORMAT: u16 = VM_ARGUMENTS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -472,7 +474,10 @@ fn operation_version(program: &Program) -> (u16, bool) {
             version = version.max(for_type(&e.ty));
             let required = match &e.kind {
                 ExprKind::ArrayReserve { .. } | ExprKind::ArrayCapacity { .. } => 18,
-                ExprKind::StringConcat { .. } => 13,
+                ExprKind::StringConcat { .. }
+                | ExprKind::ArgumentGet { .. }
+                | ExprKind::ReadLine { .. }
+                | ExprKind::StringFromUtf8Bytes { .. } => 13,
                 ExprKind::Logical { .. } => 9,
                 ExprKind::Unary {
                     op: super::UnaryOp::Negate,
@@ -595,6 +600,8 @@ enum Value {
     AndThen(Box<[Node<Value>; 2]>),
     OrElse(Box<[Node<Value>; 2]>),
     String(String),
+    ArgumentCount,
+    ArgumentGet(Box<Node<Value>>),
     ReadLine(Box<Node<Value>>),
     DecodeUtf8(Box<[Node<Value>; 3]>),
     Concat(Box<[Node<Value>; 2]>),
@@ -858,9 +865,8 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
             encode_value(end)?,
         ])),
         ExprKind::MonotonicNs => return Err("images do not support the monotonic clock"),
-        ExprKind::ArgumentCount | ExprKind::ArgumentGet { .. } => {
-            return Err("images do not support program arguments");
-        }
+        ExprKind::ArgumentCount => Value::ArgumentCount,
+        ExprKind::ArgumentGet { index } => Value::ArgumentGet(Box::new(encode_value(index)?)),
         ExprKind::FileReadText { .. } | ExprKind::FileReadBytes { .. } => {
             return Err("images do not support reading files");
         }
@@ -1373,6 +1379,29 @@ impl<'a> Decoder<'a> {
                 self.require_type(Scalar::String)?;
                 (Type::String, ExprKind::String(text))
             }
+            Value::ArgumentCount => {
+                if self.format_version < IR_ARGUMENTS
+                    || sources::standard_origin(self.sources, span, "std:env")
+                        != Some("__cerune_arg_count")
+                {
+                    return Err("invalid argument count origin");
+                }
+                (Scalar::I64.ir(), ExprKind::ArgumentCount)
+            }
+            Value::ArgumentGet(index) => {
+                if self.format_version < IR_ARGUMENTS
+                    || sources::standard_origin(self.sources, span, "std:env")
+                        != Some("__cerune_arg_get")
+                {
+                    return Err("invalid argument lookup origin");
+                }
+                (
+                    Type::String,
+                    ExprKind::ArgumentGet {
+                        index: Box::new(self.typed_value(*index, Scalar::I64)?),
+                    },
+                )
+            }
             Value::ReadLine(limit) => {
                 if self.format_version < IR_STDIN
                     || sources::standard_origin(self.sources, span, "std:io")
@@ -1427,7 +1456,11 @@ impl<'a> Decoder<'a> {
                 return Err("string temporary requires format 13");
             }
             Value::Lookup(pair) => {
-                self.split_index = true;
+                // std:num can parse a literal without creating any heap owners.
+                // Its byte lookup feeds decimal arithmetic directly. User string
+                // indexing still needs the checked conversion in the same block.
+                self.split_index |=
+                    self.format_version < IR_UTF8 || !sources::bundled_lookup(self.sources, span);
                 let [text, index] = *pair;
                 (
                     I64,

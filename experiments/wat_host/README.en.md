@@ -62,7 +62,7 @@ Supported hosts are x86-64 Windows MSVC / Linux GNU. Other host builds explicitl
 
 | Component | Responsibility |
 | --- | --- |
-| Wasmi 2.0.5 | Wasm validation and execution |
+| [Wasmi version used by the host](Cargo.toml) | Wasm validation and execution |
 | src/main.rs | Versioned imports, argument snapshot, standard I/O, and one main invocation |
 | src/process.rs | Versioned subprocess transport and request/result ownership; execution, failures and cleanup use the shared runtime |
 | src/files.rs | Transfers of at most eight bytes and instance-local handles |

@@ -136,11 +136,29 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. IR 36 and VM 31 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats allow up to 128 KiB. IR 31 and VM 26 onward allow 32 KiB of UTF-8 source in total. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
+| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. IR 36–37 and VM 31–32 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats allow up to 128 KiB. IR 31 and VM 26 onward allow 32 KiB of UTF-8 source in total. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
 | Current limits | Conversions involving floats, constant initializers that compute string or array lengths, whole copies of fixed arrays containing dynamic rows, enum payloads that own arrays or records containing strings and whole-record equality need further support. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
+
+### Pass arguments to a saved program
+
+Build the [number sequence](../../examples/arguments/seed.ceru) once with the development compiler. The two runs start with the same seed and request different numbers of values. Use `vm` in both commands and file names to try the VM.
+
+```sh
+cerune build ir examples/arguments/seed.ceru --include-sources -o seed.ir.json
+cerune run-image ir seed.ir.json -- 1337 3
+cerune run-image ir seed.ir.json -- 1337 1
+```
+
+The first run prints `64538327`, `1478294467` and `18110394` on successive lines. The second prints only `64538327`. The image contains the instructions for reading and parsing arguments. Each run receives its own values and limits.
+
+- Everything after the first `--` is a program argument, including another `--` or `--allow-stdin`. With no arguments, `arg_count()` returns zero. One empty string counts as one argument. This also works with `--image-stdin`.
+- Set `--argument-count-limit` and `--argument-byte-limit` before `--`. Defaults are 4,096 arguments and 1,048,576 UTF-8 bytes in total. Exceeding either stops execution before the first instruction. A negative index or insufficient string storage stops at the lookup, preserving earlier output.
+- In Rust, pass [`Arguments::capture`](../../src/runtime/arguments.rs) and the loaded program to `ir_executor::run_with_arguments` or `vm::run_with_arguments`. An unconfigured resource stops on first use. Pass an empty slice to capture zero arguments.
+
+[Loader tests](../../src/ir/image/tests/arguments.rs) check the bundled source and call site, the index passed through the helper and the string returned inside `Argument::Value`. [CLI tests](../../tests/main_entry/image_pipe.rs) compare output, diagnostics and traces with source execution.
 
 ### Pass lines to a saved program
 
@@ -157,7 +175,7 @@ cerune run-image vm lines.vm.json --diagnostic-format runtime-v1
 
 The image stores instructions, sources and limits. The caller supplies the input at each run. In Rust, pass the loaded program and an [`Input`](standard-io.en.md) to `ir_executor::run_with_resources` or `run_bytecode_with_resources`.
 
-Importing `std:io` selects IR 36 or VM 31 because the builder keeps unused functions. The limit is 1,024 functions including bundled modules and generated helpers. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
+The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` selects IR 37 or VM 32. The limit is 1,024 functions including bundled modules and generated helpers. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
 
 ### Where did the type and length come from?
 
@@ -573,6 +591,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | At least 65 functions, a NodeId of 1,024 or higher, a binding ID of 256 or higher in IR, or JSON over 128 KiB | 34 | 29 |
 | UTF-8 decoding in `std:string` or retaining and releasing strings by enum tag | 35 | 30 |
 | Program containing the line input operation from `std:io` | 36 | 31 |
+| Argument operations in `std:env` or decimal parsing with `std:num` | 37 | 32 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -592,7 +611,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 20–33 | 15–28 | 0–1,023 | 0–255 |
 | 34 | 29 | 0–4,095 | 0–1,023 |
 | 35 | 30 | 0–16,383 | 0–4,095 |
-| 36 | 31 | 0–32,767 | 0–8,191 |
+| 36–37 | 31–32 | 0–32,767 | 0–8,191 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 

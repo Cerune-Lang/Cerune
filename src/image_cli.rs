@@ -11,7 +11,7 @@ use std::{
 
 const BUILD: &str = "usage: cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
 pub(super) const PROJECT_BUILD: &str = "usage: cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] --allow-read <project-directory> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
-const RUN: &str = "usage: cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>]";
+const RUN: &str = "usage: cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]";
 
 pub(super) fn build(
     args: Vec<String>,
@@ -130,8 +130,11 @@ enum Code {
     Ir(image::Loaded<cerune_lang::ir::Program>),
     Vm(image::Loaded<cerune_lang::bytecode::BytecodeProgram>),
 }
-pub(super) fn run(args: Vec<String>) -> Result<(), String> {
-    let (args, trace) = super::trace_cli::parse(args)?;
+pub(super) fn run(
+    args: Vec<String>,
+    arguments: &runtime::arguments::Arguments,
+    trace: Option<runtime::trace::file::Config>,
+) -> Result<(), String> {
     if trace.as_ref().is_some_and(|t| t.database || t.tcp) {
         return Err(RUN.into());
     }
@@ -174,10 +177,8 @@ pub(super) fn run(args: Vec<String>) -> Result<(), String> {
     };
     let mut output = runtime::output::Output::new(super::program_output::stdout());
     let mut files = runtime::files::Files::<runtime::files::Directory>::unconfigured();
-    let arguments = runtime::arguments::Arguments::unconfigured();
-    let resources = runtime::RunResources::<_, super::process_cli::OsBackend>::new(
-        &mut files, &arguments, None,
-    );
+    let resources =
+        runtime::RunResources::<_, super::process_cli::OsBackend>::new(&mut files, arguments, None);
     let (mut result, events) = match &code {
         Code::Ir(i) => {
             let (outcome, events) = ir_executor::run_with_resources(
@@ -189,6 +190,9 @@ pub(super) fn run(args: Vec<String>) -> Result<(), String> {
             );
             (
                 outcome.map_err(|err| {
+                    if machine && let ir_executor::ErrorKind::Arguments(f) = err.kind() {
+                        return f.record();
+                    }
                     if machine && let Some(f) = err.call_failure() {
                         return f.record();
                     }
@@ -210,6 +214,9 @@ pub(super) fn run(args: Vec<String>) -> Result<(), String> {
             );
             (
                 outcome.map_err(|err| {
+                    if machine && let vm::VmErrorKind::Arguments(f) = err.vm_error().kind() {
+                        return f.record();
+                    }
                     if machine && let Some(f) = err.vm_error().call_failure() {
                         return f.record();
                     }

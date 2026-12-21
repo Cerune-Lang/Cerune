@@ -120,9 +120,6 @@ fn run() -> Result<(), String> {
         return project_cli::run(args);
     };
     let (compiler_args, user_args) = program_arguments::split(&command, args)?;
-    if command == "run-image" {
-        return image_cli::run(compiler_args);
-    }
     if command == "build" {
         let route = project_build
             .as_ref()
@@ -132,14 +129,16 @@ fn run() -> Result<(), String> {
             return image_cli::build(compiler_args, project_build);
         }
     }
-    let (compiler_args, trace_config) =
-        if matches!(command.as_str(), "run" | "run-ir" | "run-mir" | "run-vm") {
-            trace_cli::parse(compiler_args)?
-        } else {
-            (compiler_args, None)
-        };
+    let (compiler_args, trace_config) = if program_arguments::accepts_arguments(&command) {
+        trace_cli::parse(compiler_args)?
+    } else {
+        (compiler_args, None)
+    };
     let (compiler_args, program_arguments, argument_limits) =
         program_arguments::capture(&command, compiler_args, user_args)?;
+    if command == "run-image" {
+        return image_cli::run(compiler_args, &program_arguments, trace_config);
+    }
     let (rest, string_heap_limit, array_heap_limit) = parse_heap_limits(compiler_args, &command)?;
     let (rest, call_depth_limit) = call_depth_cli::parse(rest, &command)?;
     let mut args = rest.into_iter();
@@ -1101,7 +1100,7 @@ fn print_help() {
            cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
          Build and format:\n\
            cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>]\n\
-           cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>]\n\
+           cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\

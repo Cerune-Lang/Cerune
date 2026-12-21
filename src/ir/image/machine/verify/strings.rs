@@ -118,7 +118,7 @@ pub(super) fn step(
                 }
             }
         }
-        Op::ReadLine => state.construct(0)?,
+        Op::ArgumentGet | Op::ReadLine => state.construct(0)?,
         Op::DecodeUtf8 => state.decode_utf8()?,
         Op::Concat => state.concat()?,
         Op::Release | Op::Retain => state.manage(matches!(op, Op::Retain))?,
@@ -247,6 +247,49 @@ fn decode_range(
     Ok(first)
 }
 
+// std:env builds Argument::Value from the generated tag and the text
+// retrieved at the caller's index. A swapped load would read argument zero.
+fn argument_helper(body: &Body, function: Option<&Procedure>) -> bool {
+    let Some(f) = function else {
+        return false;
+    };
+    let [
+        tag,
+        save_tag,
+        arg,
+        borrow,
+        index,
+        get,
+        store,
+        load_tag,
+        text,
+        wrap,
+        save,
+        result,
+        ret,
+    ] = body.instructions.as_slice()
+    else {
+        return false;
+    };
+    f.helper == Some(Helper::Expression)
+        && f.parameter_count == 1
+        && body.slots.len() == 5
+        && body.slots.iter().all(|slot| !slot.mutable)
+        && matches!(tag.op, Op::I64(0))
+        && matches!(save_tag.op, Op::Store(1))
+        && matches!(arg.op, Op::Load(0))
+        && matches!(borrow.op, Op::Borrow(2))
+        && matches!(index.op, Op::Load(2))
+        && matches!(get.op, Op::ArgumentGet)
+        && matches!(store.op, Op::Store(3))
+        && matches!(load_tag.op, Op::Load(1))
+        && matches!(text.op, Op::Load(3))
+        && matches!(&wrap.op, Op::Construct { has_base: false, fields, .. } if fields.len() == 2)
+        && matches!(save.op, Op::Store(4))
+        && matches!(result.op, Op::Load(4))
+        && matches!(ret.op, Op::Return(true))
+}
+
 // Match the compiler's std:io helper before allowing a read. Its only
 // argument supplies the limit and the returned string has a single owner.
 fn line_helper(body: &Body, function: Option<&Procedure>) -> bool {
@@ -286,6 +329,24 @@ pub(super) fn index_interiors(
         if matches!(s.op, Op::StringIndex) && !interior[pc] {
             return Err("missing string lookup");
         }
+        if matches!(s.op, Op::ArgumentCount | Op::ArgumentGet) {
+            let expected = if matches!(s.op, Op::ArgumentCount) {
+                "__cerune_arg_count"
+            } else {
+                "__cerune_arg_get"
+            };
+            let call = s
+                .origin
+                .as_ref()
+                .and_then(|(_, span)| span.standard_call(&image.imports, "std:env"));
+            if call != Some(expected) {
+                return Err("invalid VM argument origin");
+            }
+            if matches!(s.op, Op::ArgumentGet) && !argument_helper(body, function) {
+                return Err("invalid VM argument lookup helper");
+            }
+            continue;
+        }
         if matches!(s.op, Op::ReadLine) {
             let call = s
                 .origin
@@ -315,7 +376,11 @@ pub(super) fn index_interiors(
             continue;
         }
         if image.vm_format_version >= crate::ir::image::VM_UTF8
-            && call == Some("__cerune_string_byte_at")
+            && (call == Some("__cerune_string_byte_at")
+                || s.origin
+                    .as_ref()
+                    .and_then(|(_, span)| span.standard_call(&image.imports, "std:num"))
+                    == Some("__cerune_string_byte_at"))
         {
             continue;
         }

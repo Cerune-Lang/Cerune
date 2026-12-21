@@ -23,6 +23,18 @@ end
 
 No arguments print `0` and `end`. One empty argument prints `1`, `[""]`, `0`, and `end`. Follow your shell's rules for passing empty arguments.
 
+### Replay with different arguments
+
+Using the [development compiler](../../docs/design/owned-routes.en.md#pass-arguments-to-a-saved-program), build once and try both commands. The first prints the same list as above. The second prints `0` and `end`. The JSON includes the source text. Choose a new output path.
+
+```sh
+cargo run -- build vm examples/arguments/list.ceru --include-sources -o args.vm.json
+cargo run -- run-image vm args.vm.json -- hello --ssa
+cargo run -- run-image vm args.vm.json
+```
+
+### Compare execution routes
+
 HIR/MIR/SSA/VM, CLI and generated C/LLVM/QBE/WAT/Native execution are supported. Integer parsing is available through `std:num::parse_i64` (see the seed example below). See [contracts, limits and remaining work](../../docs/design/dogfooding-inputs.en.md).
 
 Compare the same output through generated C. On Linux/macOS:

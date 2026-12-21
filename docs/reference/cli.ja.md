@@ -125,7 +125,7 @@ cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
-cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1]
+cerune run-image (ir|vm) (<file> [--allow-stdin]|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 ```
@@ -179,6 +179,8 @@ POSIX シェルでは [配列を表示する例](../../experiments/images/displa
 cerune build vm --source-stdin --include-sources --stdout < experiments/images/display.ceru |
   cerune run-image vm --image-stdin
 ```
+
+開発版の `cerune run-image ir seed.ir.json -- 1337 3` は、[保存した数列の例](../design/owned-routes.ja.md#保存したプログラムに引数を渡す)に2個の引数を渡します。個数と合計バイト数の上限は `--` の前に `--argument-count-limit` と `--argument-byte-limit` で指定できます。
 
 保存したプログラムで行を読むときは、JSON をファイルで渡し、`cerune run-image vm lines.vm.json --allow-stdin` と指定します。[2行を読み取る例](../design/owned-routes.ja.md#保存したプログラムに行を渡す)で、入力を許可した場合と省略した場合を試せます。
 

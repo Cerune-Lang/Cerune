@@ -62,7 +62,7 @@ cargo run --manifest-path experiments/wat_host/Cargo.toml --locked --target-dir 
 
 | 部分 | 担当 |
 | --- | --- |
-| Wasmi 2.0.5 | Wasmの検証・実行 |
+| [ホストが使う Wasmi の版](Cargo.toml) | Wasmの検証・実行 |
 | src/main.rs | 版付きimport、引数snapshot、標準入出力、mainを一度だけ呼ぶ起動処理 |
 | src/process.rs | 版付きの子プロセス転送、要求・結果の保持。実行・失敗選択・回収は共通runtimeへ委任 |
 | src/files.rs | 最大8バイトの転送とinstance内handleの管理 |
