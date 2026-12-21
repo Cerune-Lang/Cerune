@@ -134,8 +134,10 @@ const IR_ENUM_ARRAYS: u16 = 41;
 const VM_ENUM_ARRAYS: u16 = 35;
 const IR_BUNDLED: u16 = 42;
 const VM_BUNDLED: u16 = 36;
-const MAX_IR_FORMAT: u16 = IR_BUNDLED;
-const MAX_VM_FORMAT: u16 = VM_BUNDLED;
+const IR_ORDERED_BINDINGS: u16 = 43;
+const VM_EXTENDED_IDS: u16 = 37;
+const MAX_IR_FORMAT: u16 = IR_ORDERED_BINDINGS;
+const MAX_VM_FORMAT: u16 = VM_EXTENDED_IDS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -244,13 +246,7 @@ enum Operation {
     },
     PrintI64(Node<Value>),
     PrintBool(Node<Value>),
-    Bind {
-        declaration: Binding,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        borrowed: bool,
-        mutable: bool,
-        value: Node<Value>,
-    },
+    Bind(nodes::Bind),
 }
 
 // Use the language's type names in both file formats. The old strings
@@ -359,6 +355,7 @@ fn has_display(program: &Program) -> bool {
 
 fn ir_node_limit(version: u16) -> usize {
     match version {
+        IR_ORDERED_BINDINGS.. => 65536,
         IR_STDIN.. => 32768,
         IR_UTF8 => 16384,
         IR_LARGE.. => LARGE_NODES,
@@ -372,6 +369,7 @@ fn ir_node_limit(version: u16) -> usize {
 
 fn ir_binding_limit(version: u16) -> usize {
     match version {
+        IR_ORDERED_BINDINGS.. => 16384,
         IR_STDIN.. => 8192,
         IR_UTF8 => 4096,
         IR_LARGE.. => LARGE_BINDINGS,
@@ -383,6 +381,7 @@ fn ir_binding_limit(version: u16) -> usize {
 
 fn function_limit(version: u16) -> usize {
     match version {
+        IR_ORDERED_BINDINGS.. => 2048,
         IR_STDIN.. => 1024,
         IR_UTF8 => 512,
         IR_LARGE => LARGE_FUNCTIONS,
@@ -1047,12 +1046,13 @@ fn encode_statement(
             name,
             ty,
             value,
-        } => Operation::Bind {
+        } => Operation::Bind(nodes::Bind {
+            ordered: layout == NodeLayout::OrderedBindings,
             declaration: Binding::encode(*id, name, ty)?,
             borrowed: *borrowed,
             mutable: *mutable,
             value: encode_value(value)?,
-        },
+        }),
         StatementKind::Assignment { target, value }
             if target.projections.is_empty() && target.root_ty == target.ty =>
         {
@@ -1118,7 +1118,7 @@ fn encode(
     let records = records::encode(program)?;
     let layout = layout.for_program(&inputs, &records);
     let generic_origins = generics::encode(program)?;
-    let constants = constants::encode(layout, program)?;
+    let mut constants = constants::encode(layout, program)?;
     let data = records::program_arrays(
         program,
         None,
@@ -1126,11 +1126,24 @@ fn encode(
     )?;
     let ids = largest_ids(program);
     let format = data.formats(&records, || operation_version(program).0 >= 13);
+    // Keep every source and helper ID. A large ID can require ordered
+    // declarations even when the named encoding fits the byte limit.
+    let layout = if matches!(format, Some((IR_STDIN.., _)))
+        && layout != NodeLayout::OrderedBindings
+        && (program.function_definitions.len() > function_limit(IR_BUNDLED)
+            || ids.0 >= ir_node_limit(IR_BUNDLED)
+            || ids.1 >= ir_binding_limit(IR_BUNDLED))
+    {
+        constants = constants::encode(NodeLayout::OrderedBindings, program)?;
+        NodeLayout::OrderedBindings
+    } else {
+        layout
+    };
     Ok(Image {
         node_fields: layout,
-        format_version: if layout == NodeLayout::Ordered
-            && format.is_none_or(|(ir, _)| ir < IR_COMPACT)
-        {
+        format_version: if layout == NodeLayout::OrderedBindings {
+            IR_ORDERED_BINDINGS
+        } else if layout == NodeLayout::Ordered && format.is_none_or(|(ir, _)| ir < IR_COMPACT) {
             IR_COMPACT
         } else if let Some((ir @ IR_UTF8.., _)) = format {
             ir
@@ -1998,12 +2011,16 @@ impl<'a> Decoder<'a> {
                 value: self.typed_value(value, Scalar::String)?,
                 retain: false,
             },
-            Operation::Bind {
+            Operation::Bind(nodes::Bind {
+                ordered,
                 declaration,
                 borrowed,
                 mutable,
                 value,
-            } => {
+            }) => {
+                if ordered != (self.format_version >= IR_ORDERED_BINDINGS) {
+                    return Err("binding fields do not match IR format");
+                }
                 let temporary = self.format_version >= IR_VARIANTS
                     && !mutable
                     && records::temporary(&declaration.name);
@@ -2121,18 +2138,24 @@ fn encode_checked(
     let mut image = encode(NodeLayout::Named, program, inputs, limit)?;
     let serialize = |image: &Image| serde_json::to_vec(image).map_err(|_| "could not encode IR");
     let mut bytes = serialize(&image)?;
-    if bytes.len() > MAX_BYTES && matches!(image.format_version, IR_STDIN..=IR_EQUALITY) {
-        // Only programs that already qualify for the 2 MiB limit can use
-        // compact nodes. Preserve every previously writable byte sequence.
+    // Try each more compact representation only if the previous one
+    // exceeded 2 MiB. Earlier versions retain their original byte limits.
+    while bytes.len() > MAX_BYTES {
+        let next = match image.format_version {
+            IR_STDIN..=IR_EQUALITY => NodeLayout::Ordered,
+            IR_COMPACT..=IR_BUNDLED => NodeLayout::OrderedBindings,
+            _ => return Err("image too large"),
+        };
         let inputs = sources::Inputs {
             entry,
             imports: std::mem::take(&mut image.imports),
         };
         drop(image);
         drop(bytes);
-        image = encode(NodeLayout::Ordered, program, inputs, limit)?;
+        image = encode(next, program, inputs, limit)?;
         bytes = serialize(&image)?;
-    } else if bytes.len() > WIDE_BYTES && image.format_version < IR_LARGE {
+    }
+    if bytes.len() > WIDE_BYTES && image.format_version < IR_LARGE {
         image.format_version = IR_LARGE;
         bytes = serialize(&image)?;
     } else if bytes.len() > LEGACY_BYTES
@@ -2345,16 +2368,19 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     let format = data
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
-    let required_format =
-        if image.format_version == IR_COMPACT && matches!(format, Some(IR_STDIN..=IR_EQUALITY)) {
-            Some(IR_COMPACT)
-        } else if format < Some(IR_UTF8)
-            && (bytes.len() > WIDE_BYTES || needs_large_ir(&program, largest_ids(&program)))
-        {
-            Some(IR_LARGE)
-        } else {
-            format
-        };
+    let required_format = if image.format_version == IR_ORDERED_BINDINGS
+        && matches!(format, Some(IR_STDIN..))
+    {
+        Some(IR_ORDERED_BINDINGS)
+    } else if image.format_version == IR_COMPACT && matches!(format, Some(IR_STDIN..=IR_EQUALITY)) {
+        Some(IR_COMPACT)
+    } else if format < Some(IR_UTF8)
+        && (bytes.len() > WIDE_BYTES || needs_large_ir(&program, largest_ids(&program)))
+    {
+        Some(IR_LARGE)
+    } else {
+        format
+    };
     if required_format != (image.format_version >= IR_STATIC_DATA).then_some(image.format_version) {
         return Err("data or source table does not match IR format");
     }

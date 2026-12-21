@@ -29,7 +29,7 @@
 | [for_update_failure.ceru](for_update_failure.ceru)・[ForFailureProperties.lean](ForFailureProperties.lean) | 更新と本文のoverflowを区別する異常停止例 |
 | [ImageSlots.lean](ImageSlots.lean) | 保存済みの VM 命令を読み込むときに、どの変数を読み出せるか調べる |
 | [Instruction.lean](Instruction.lean) | 32ビットの命令に格納した命令番号と値を取り出す |
-| [ImageNodes.lean](ImageNodes.lean) | 式・文の番号、ソース位置、命令の並びを復元し、IR 40 の容量を計算する |
+| [ImageNodes.lean](ImageNodes.lean) | 式・文の番号、ソース位置、命令の並びを復元し、IR 40・42・43 の容量を計算する |
 | [ImageFields.lean](ImageFields.lean) | レコード内の要素数、動的な行のバイト数、保持・解放するフィールドの訪問回数 |
 | [SliceWindow.lean](SliceWindow.lean) | 借りた範囲の一部を読むときの位置、長さ、範囲外の判定 |
 | [FileRead.lean](FileRead.lean) | Native が一度に要求するバイト数、上限での EOF 確認、配列への書込み位置 |
@@ -87,6 +87,8 @@
 [ImageNodes](ImageNodes.lean) の `restore` は、5項目を順に記録して読み戻すと、元の番号、位置、命令とその順序が復元されることを示します。`fits` は、各項目の値と区切りに同じバイト数を使うとき、1件につき31バイト減り、冒頭の項目名で37バイト増えることを使って上限を判定します。JSON の実際の長さ、形式の混在、停止位置に使う情報は [Rust のテスト](../../src/ir/image/tests/compact.rs)で確認します。
 
 IR 42 の `read_fits` は変数の読取り1回あたり17バイト減り、項目順の宣言で16バイト増える場合の判定を扱います。`source_step` は、ファイルの種類が決まった後で、追加する本文が残りの容量に収まることと、追加後の両方の合計がそれぞれ上限以内であることの同値性を示します。[Rust のテスト](../../src/ir/image/tests/sources.rs)で標準モジュールの識別名、版、本文も照合します。
+
+IR 43 の `bind_fits` は、借用する変数とそれ以外の宣言数から、保存結果が指定バイト数以内に収まる条件を求めます。従来は借用がないときに省いた `false,` の6バイトも数えます。[宣言の試験](../../src/ir/image/tests/bindings.rs)で実際の JSON の長さと照合します。
 
 [ImageFields](ImageFields.lean) の証明は、各フィールドの型と大きさが決まった後の計算を扱います。`count_expanded` は、点を一つずつ並べて数えた場合と、掛け算でまとめて数えた場合に、合計と上限超過の判定が一致することを示します。`step_fits` は、足す前の合計、個数、1個あたりの要素数がそれぞれ4,096以下なら、判定直前の計算結果が符号なし32ビットに収まることを示します。
 

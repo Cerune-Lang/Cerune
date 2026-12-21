@@ -22,7 +22,7 @@ impl Decoder<'_> {
     ) -> Result<StatementKind, &'static str> {
         if !matches!(
             initializer.op,
-            Operation::Bind { .. } | Operation::Assign { .. }
+            Operation::Bind(_) | Operation::Assign { .. }
         ) || !matches!(update.op, Operation::Assign { .. })
         {
             return Err("invalid for clause");

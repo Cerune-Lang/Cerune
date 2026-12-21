@@ -211,7 +211,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_BUNDLED.. => super::IR_BUNDLED,
+        super::VM_EXTENDED_IDS.. => super::IR_ORDERED_BINDINGS,
+        super::VM_BUNDLED => super::IR_BUNDLED,
         super::VM_ENUM_ARRAYS => super::IR_ENUM_ARRAYS,
         super::VM_EQUALITY => super::IR_EQUALITY,
         super::VM_FILES => super::IR_FILES,
@@ -372,16 +373,12 @@ impl VmImage {
         }
     }
 
-    fn needs_large_body(&self) -> bool {
-        self.functions.len() > super::WIDE_FUNCTIONS
+    fn body_exceeds(&self, functions: usize, nodes: usize) -> bool {
+        self.functions.len() > functions
             || std::iter::once(&self.entry)
                 .chain(self.functions.iter().map(|f| &f.body))
                 .flat_map(|body| &body.instructions)
-                .any(|step| {
-                    step.origin
-                        .as_ref()
-                        .is_some_and(|(id, _)| *id >= NESTED_NODES)
-                })
+                .any(|step| step.origin.as_ref().is_some_and(|(id, _)| *id >= nodes))
     }
 
     fn byte_limit(&self) -> usize {
@@ -1040,10 +1037,10 @@ pub fn save_vm_with_sources(
 }
 
 // Constant expressions have their own source nodes outside the bytecode.
-fn needs_large_constants(constants: &[crate::ir::ConstantDefinition]) -> bool {
+fn constants_reach(constants: &[crate::ir::ConstantDefinition], nodes: usize) -> bool {
     constants.iter().any(|c| {
-        let mut high = c.value.id.0 >= NESTED_NODES;
-        crate::ir::input::visit_expr(&c.initializer, &mut |e| high |= e.id.0 >= NESTED_NODES);
+        let mut high = c.value.id.0 >= nodes;
+        crate::ir::input::visit_expr(&c.initializer, &mut |e| high |= e.id.0 >= nodes);
         high
     })
 }
@@ -1113,9 +1110,20 @@ fn save_vm_from(
         )?,
     };
     let data = image.data_version(None)?;
-    image.vm_format_version = if let Some(version @ super::VM_UTF8..) = data {
+    let old_nodes = node_limit(super::VM_BUNDLED);
+    image.vm_format_version = if matches!(data, Some(super::VM_STDIN..))
+        && (image.body_exceeds(super::function_limit(super::IR_BUNDLED), old_nodes)
+            || constants_reach(&program.constant_definitions, old_nodes))
+    {
+        // IR declarations do not appear in bytecode. Only function and
+        // origin IDs (including constants) can require the larger VM limits.
+        image.constants = constants::encode(super::NodeLayout::OrderedBindings, program)?;
+        super::VM_EXTENDED_IDS
+    } else if let Some(version @ super::VM_UTF8..) = data {
         version
-    } else if image.needs_large_body() || needs_large_constants(&program.constant_definitions) {
+    } else if image.body_exceeds(super::WIDE_FUNCTIONS, NESTED_NODES)
+        || constants_reach(&program.constant_definitions, NESTED_NODES)
+    {
         super::VM_LARGE
     } else {
         data.unwrap_or_else(|| image.base_version())
@@ -1174,8 +1182,23 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         image.call_depth_limit,
     )?;
     let layouts = verify::program(&image)?;
-    let large = image.vm_format_version == super::VM_LARGE;
-    let check_constants = large && bytes.len() <= super::WIDE_BYTES && !image.needs_large_body();
+    let check_constants = match image.vm_format_version {
+        super::VM_LARGE
+            if bytes.len() <= super::WIDE_BYTES
+                && !image.body_exceeds(super::WIDE_FUNCTIONS, NESTED_NODES) =>
+        {
+            Some(NESTED_NODES)
+        }
+        super::VM_EXTENDED_IDS
+            if !image.body_exceeds(
+                super::function_limit(super::IR_BUNDLED),
+                node_limit(super::VM_BUNDLED),
+            ) =>
+        {
+            Some(node_limit(super::VM_BUNDLED))
+        }
+        _ => None,
+    };
     let modular = image.vm_format_version == super::VM_MODULES
         || (image.vm_format_version > super::VM_MODULES && !image.imports.is_empty());
     let sources = super::sources::restore(
@@ -1202,7 +1225,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         &mut ids,
         ir_capacity(image.vm_format_version),
     )?;
-    if check_constants && !needs_large_constants(&vm_constants) {
+    if check_constants.is_some_and(|limit| !constants_reach(&vm_constants, limit)) {
         return Err("VM format exceeds the required capacity");
     }
     let mut functions = Vec::new();

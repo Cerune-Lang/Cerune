@@ -564,11 +564,11 @@ impl Decoder<'_> {
             return Err("statement outside function source");
         }
         let binding = match &node.op {
-            Operation::Bind {
+            Operation::Bind(nodes::Bind {
                 declaration,
                 mutable: false,
                 ..
-            } if temporary(&declaration.name) => Some(BindingId(declaration.id as usize)),
+            }) if temporary(&declaration.name) => Some(BindingId(declaration.id as usize)),
             Operation::Release(value) | Operation::Retain(value) => {
                 let Value::Read(b) = &value.op else {
                     return Err("invalid default cleanup");
