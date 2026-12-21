@@ -283,6 +283,7 @@ pub(super) enum Data {
     Stdin,
     Arguments,
     Files,
+    Equality,
 }
 
 impl Data {
@@ -364,6 +365,7 @@ impl Data {
             self
         };
         match required {
+            Self::Equality => Some((IR_EQUALITY, VM_EQUALITY)),
             Self::Files => Some((IR_FILES, VM_FILES)),
             Self::Arguments => Some((IR_ARGUMENTS, VM_ARGUMENTS)),
             Self::Stdin => Some((IR_STDIN, VM_STDIN)),
@@ -408,8 +410,17 @@ pub(super) fn program_arrays(
             check(&f.ty, false)?;
         }
     }
+    use crate::ir::LoweringKind;
+    let mut required = Data::Basic;
     for f in &program.function_definitions {
-        let display = f.lowering == Some(crate::ir::LoweringKind::AggregateDisplay);
+        if f.lowering == Some(LoweringKind::AggregateEquality) {
+            required = required.max(Data::Equality);
+        } else if f.lowering == Some(LoweringKind::SliceView)
+            || f.parameters.iter().any(|p| p.borrow.is_some())
+        {
+            required = required.max(Data::Slices);
+        }
+        let display = f.lowering == Some(LoweringKind::AggregateDisplay);
         for p in &f.parameters {
             check(&p.ty, display)?;
         }
@@ -419,14 +430,6 @@ pub(super) fn program_arrays(
     }
     let mut result = Ok(());
     let mut writes_files = false;
-    let mut required = if program.function_definitions.iter().any(|f| {
-        f.lowering == Some(crate::ir::LoweringKind::SliceView)
-            || f.parameters.iter().any(|p| p.borrow.is_some())
-    }) {
-        Data::Slices
-    } else {
-        Data::Basic
-    };
     crate::ir::visit_program(
         program,
         &mut |e| {
@@ -454,11 +457,10 @@ pub(super) fn program_arrays(
         },
     );
     result?;
-    Ok(if writes_files {
-        Data::Files
-    } else {
-        data.max(required)
-    })
+    if writes_files {
+        required = required.max(Data::Files);
+    }
+    Ok(data.max(required))
 }
 
 pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<(), &'static str> {

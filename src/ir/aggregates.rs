@@ -629,7 +629,9 @@ impl Lowerer {
             span,
         });
         let mut body = Vec::new();
-        match ty {
+        // Array and product checks return early on a mismatch. Each enum arm
+        // returns its own result, so only an unknown tag reaches the fallback.
+        let fallback = match ty {
             Type::Array { element, .. } | Type::DynamicArray { element } => {
                 if matches!(a.ty, Type::DynamicArray { .. }) {
                     let al = self.length(&a, span);
@@ -700,6 +702,7 @@ impl Lowerer {
                     },
                     span,
                 ));
+                true
             }
             Type::Named(type_id) => {
                 let definition = self.types[type_id.0].clone();
@@ -735,16 +738,16 @@ impl Lowerer {
                             span,
                         ));
                     }
-                    let no = self.bool(false, span);
-                    body.push(self.ret(no, span));
+                    false
                 } else {
                     body.extend(self.fields_equal(type_id, &definition.fields, &a, &b, span));
+                    true
                 }
             }
             _ => unreachable!(),
-        }
-        let yes = self.bool(true, span);
-        body.push(self.ret(yes, span));
+        };
+        let result = self.bool(fallback, span);
+        body.push(self.ret(result, span));
         self.functions[id.0 - self.base].body = body;
         self.expr(
             Type::Bool,

@@ -14,6 +14,7 @@ pub(super) enum Helper {
     MatchSelect,
     SliceView,
     Display,
+    Equality,
     Replace,
     Retain,
     Release,
@@ -23,7 +24,8 @@ impl Helper {
     pub fn borrows(self) -> bool {
         matches!(
             self,
-            Self::Display
+            Self::Equality
+                | Self::Display
                 | Self::Expression
                 | Self::MatchBinding
                 | Self::MatchSelect
@@ -50,15 +52,14 @@ impl Helper {
                 return Err("images do not support function dispatch");
             }
             Some(LoweringKind::StopCapture) => return Err("images do not support stop capture"),
-            Some(LoweringKind::AggregateEquality) => {
-                return Err("images do not support aggregate equality");
-            }
+            Some(LoweringKind::AggregateEquality) => Some(Self::Equality),
         })
     }
 
     pub fn kind(self) -> LoweringKind {
         match self {
             Self::SliceView => LoweringKind::SliceView,
+            Self::Equality => LoweringKind::AggregateEquality,
             Self::Display => LoweringKind::AggregateDisplay,
             Self::MatchBinding => LoweringKind::MatchBinding,
             Self::MatchSelect => LoweringKind::MatchSelect,
@@ -112,6 +113,15 @@ impl Helper {
             } else {
                 Err("invalid slice helper name")
             };
+        }
+        if kind == Self::Equality {
+            if name != format!("$equal{id}")
+                || result != Some(Scalar::Bool.into())
+                || !matches!(params, [left, right] if left == right && !matches!(left, ValueType::Scalar(_)))
+            {
+                return Err("invalid aggregate equality signature");
+            }
+            return Ok(());
         }
         if kind == Self::Display {
             if name != format!("$display{id}")

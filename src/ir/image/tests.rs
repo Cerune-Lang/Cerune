@@ -7,6 +7,7 @@ mod branches;
 mod capacity;
 mod conversions;
 mod display;
+mod equality;
 mod files;
 mod fixed;
 mod functions;
@@ -29,11 +30,12 @@ mod utf8;
 mod variants;
 
 fn save(source: &str) -> (Vec<u8>, Vec<u8>) {
-    let app = crate::modules::from_source(source).unwrap();
-    let program = app.to_ir().unwrap();
+    // Match the CLI's source IDs for both single-file input and bundled imports.
+    let (ast, sources) = crate::modules::parse_inline_with_sources("<memory>", source).unwrap();
+    let program = crate::ir::builder::build(&ast).unwrap();
     let depth = NonZeroU32::new(128).unwrap();
-    let ir = save_ir_with_sources(&program, &app.sources, depth).unwrap();
-    let vm = save_vm_with_sources(&program, &app.sources, depth).unwrap();
+    let ir = save_ir_with_sources(&program, &sources, depth).unwrap();
+    let vm = save_vm_with_sources(&program, &sources, depth).unwrap();
     assert_eq!(load_ir(&ir[..]).unwrap().program(), &program);
     (ir, vm)
 }

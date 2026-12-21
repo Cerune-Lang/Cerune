@@ -124,8 +124,10 @@ const IR_ARGUMENTS: u16 = 37;
 const VM_ARGUMENTS: u16 = 32;
 const IR_FILES: u16 = 38;
 const VM_FILES: u16 = 33;
-const MAX_IR_FORMAT: u16 = IR_FILES;
-const MAX_VM_FORMAT: u16 = VM_FILES;
+const IR_EQUALITY: u16 = 39;
+const VM_EQUALITY: u16 = 34;
+const MAX_IR_FORMAT: u16 = IR_EQUALITY;
+const MAX_VM_FORMAT: u16 = VM_EQUALITY;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -486,6 +488,7 @@ fn operation_version(program: &Program) -> (u16, bool) {
             // helpers without any heap operations.
             Some(
                 super::LoweringKind::AggregateDisplay
+                | super::LoweringKind::AggregateEquality
                 | super::LoweringKind::MatchBinding
                 | super::LoweringKind::MatchSelect,
             ) => 12,

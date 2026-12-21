@@ -137,11 +137,26 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. IR 36–38 and VM 31–33 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats allow up to 128 KiB. IR 31 and VM 26 onward allow 32 KiB of UTF-8 source in total. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
+| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. IR 36–39 and VM 31–34 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats allow up to 128 KiB. IR 31 and VM 26 onward allow 32 KiB of UTF-8 source in total. Earlier versions allow 16 KiB of source. The reader checks IDs and sizes by format as shown below. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
 | Current limits | Conversions involving floats, constant initializers that compute string or array lengths, whole copies of fixed arrays containing dynamic rows, enum payloads that own arrays or records containing strings and whole-record equality need further support. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
+
+### Compare aggregate values in a saved program
+
+The development build can run [section.ceru](../../experiments/images/section.ceru), which compares `Option<Section>` values. A section records an offset and a size. From the repository root, run the commands below. Each route prints `true`, `false`, then `true`. The example compares identical sections, changes the offset, then checks that `Some` differs from `None`.
+
+```sh
+cerune build ir experiments/images/section.ceru --include-sources -o section.ir.json
+cerune build vm experiments/images/section.ceru --include-sources -o section.vm.json
+cerune run-image ir section.ir.json
+cerune run-image vm section.vm.json
+```
+
+Search for `aggregate-equality` in `emit-ir` to follow each `==` or `!=` from its source span to the generated function. The program evaluates the left operand once, then the right operand once. It compares array lengths and elements, record fields, or enum tags and the selected payload. The first mismatch ends the comparison.
+
+[Loader tests](../../src/ir/image/tests/equality.rs) check that both parameters have the same type, the result is `bool`, and the array loop resumes at the correct instruction. This support covers runtime comparisons. Saving comparisons in constant initializers such as `const SAME` in [the aggregate example](../../examples/aggregate_comparison.ceru) remains future work.
 
 ### Grant file access to a saved application
 
@@ -620,6 +635,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Program containing the line input operation from `std:io` | 36 | 31 |
 | Argument operations in `std:env` or decimal parsing with `std:num` | 37 | 32 |
 | Reading and creating files with `std:fs` or `std:fs::bytes` | 38 | 33 |
+| Runtime equality for arrays, records and enums | 39 | 34 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -639,7 +655,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 20–33 | 15–28 | 0–1,023 | 0–255 |
 | 34 | 29 | 0–4,095 | 0–1,023 |
 | 35 | 30 | 0–16,383 | 0–4,095 |
-| 36–38 | 31–33 | 0–32,767 | 0–8,191 |
+| 36–39 | 31–34 | 0–32,767 | 0–8,191 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
@@ -739,7 +755,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–35 and VM formats 1–30 | Check cleanup of dynamic arrays in enum payloads and row-by-row copies of fixed arrays containing dynamic rows. |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–39 and VM formats 1–34 | Check cleanup of dynamic arrays in enum payloads and row-by-row copies of fixed arrays containing dynamic rows. |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

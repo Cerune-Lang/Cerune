@@ -224,7 +224,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_FILES.. => super::IR_FILES,
+        super::VM_EQUALITY.. => super::IR_EQUALITY,
+        super::VM_FILES => super::IR_FILES,
         super::VM_ARGUMENTS => super::IR_ARGUMENTS,
         super::VM_STDIN => super::IR_STDIN,
         super::VM_UTF8 => super::IR_UTF8,
@@ -323,6 +324,9 @@ impl VmImage {
             data.include(ty, layouts)?;
         }
         for f in &self.functions {
+            if f.helper == Some(Helper::Equality) {
+                data = data.max(records::Data::Equality);
+            }
             if f.helper == Some(Helper::Display)
                 && let Some(parameter) = f.body.slots.first()
             {
@@ -413,7 +417,12 @@ impl VmImage {
             .iter()
             .fold(self.entry.required_version(), |v, f| {
                 v.max(match f.helper {
-                    Some(Helper::Display | Helper::MatchBinding | Helper::MatchSelect) => 7,
+                    Some(
+                        Helper::Display
+                        | Helper::Equality
+                        | Helper::MatchBinding
+                        | Helper::MatchSelect,
+                    ) => 7,
                     Some(Helper::SliceView) => super::VM_SLICES,
                     Some(h) if h.manager() => 10,
                     Some(_) => 8,
