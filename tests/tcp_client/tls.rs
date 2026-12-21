@@ -526,7 +526,7 @@ pub(super) fn packaged_get(program: &mut Command) {
     assert_eq!(out, "Ok{}\n200\ntrue\n6\nreceived\n");
 }
 
-pub(super) fn generated(emit: impl Fn(&Path, &[&str]), run: impl Fn() -> Command) {
+pub(super) fn generated<F: Fn() -> Command>(mut build: impl FnMut(&Path, &[&str]) -> F) {
     let fixture = Fixture::new();
     let dir = tempfile::tempdir().unwrap();
     // Check the entire synthetic body without writing it to the trace or stdout.
@@ -542,7 +542,7 @@ print(array_len(reply.bytes) == 6 && reply.bytes[0] == 83u8 && reply.bytes[1] ==
 "#).unwrap();
     for flags in [&[][..], &["--with-trace"]] {
         let traced = !flags.is_empty();
-        emit(&get, flags);
+        let run = build(&get, flags);
         let (out, rows) = fixture.exchange(&mut run(), traced, register_get, |s| reply(s, OK));
         assert_eq!(out, "Ok{}\n200\ntrue\n6\ntrue\n");
         assert_eq!(rows.len(), usize::from(traced));
@@ -569,7 +569,7 @@ print(array_len(reply.bytes) == 6 && reply.bytes[0] == 83u8 && reply.bytes[1] ==
             assert_eq!(rows[0]["transferred"], 0);
         }
 
-        emit(Path::new(SAMPLE), flags);
+        let run = build(Path::new(SAMPLE), flags);
         let (out, rows) = fixture.exchange(&mut run(), traced, |_| {}, |s| probe(s, false));
         assert_eq!(out, "1\nTransport{}\n6\nfalse\nNotConnected{}\n");
         if traced {
