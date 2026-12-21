@@ -29,6 +29,7 @@ Proofs, inputs, and generation tools live here; `examples/` remains the Cerune p
 | [for_update_failure.ceru](for_update_failure.ceru) · [ForFailureProperties.lean](ForFailureProperties.lean) | Expected failure distinguishing update and body overflow |
 | [ImageSlots.lean](ImageSlots.lean) | Which variables a saved VM program can read after a branch |
 | [Instruction.lean](Instruction.lean) | Recover the opcode and operand from a 32-bit instruction |
+| [ImageNodes.lean](ImageNodes.lean) | Recover IDs, source ranges and operations in order and check the IR 40 byte limit |
 | [ImageFields.lean](ImageFields.lean) | Count record elements, compute row widths and check field visits during retain and release |
 | [SliceWindow.lean](SliceWindow.lean) | Indices, lengths and invalid requests when slicing a borrowed range |
 | [FileRead.lean](FileRead.lean) | Native read sizes, the EOF probe at the limit and the destination of each byte |
@@ -82,6 +83,8 @@ Suppose a point has two coordinates and a record stores 64 points and one label.
 | Label | 1 | 1 | 129 |
 
 [The reader](../../src/ir/image/records.rs) multiplies the two counts for each field and adds the product to the total. It stops above 4,096 items. An empty record counts as one item.
+
+In [ImageNodes](ImageNodes.lean), `restore` proves that a sequence of five-field rows preserves the IDs, ranges and operations in order. Given equal lengths for the values and delimiters, `fits` checks the byte limit using the 31 bytes saved per node and the 37 bytes added to the header. [Rust tests](../../src/ir/image/tests/compact.rs) check actual JSON sizes, mixed encodings and the origins used for diagnostics.
 
 [ImageFields](ImageFields.lean) models this step after the reader has resolved the field types. `count_expanded` proves that the result, including rejection, agrees with listing each copy and summing its size. `step_fits` shows that the addition before the check fits in 32 unsigned bits when each operand is at most 4,096.
 

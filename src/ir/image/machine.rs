@@ -3,8 +3,8 @@ use super::owners::{Helper, Owners};
 use super::{
     ARRAY_NODES, BinaryOp, DYNAMIC_NODES, Element, Fixed, Integer, LEGACY_NODES, LEGACY_SLOTS,
     Loaded, MAX_NODES, MAX_SLOTS, NESTED_NODES, NonZeroU32, Operator, Program, Read, Scalar,
-    SourceFile, VM_NESTED, VM_WIDE, ValueType, check_limits, functions::SourceRange, read_bounded,
-    validate_name,
+    SourceFile, VM_NESTED, VM_WIDE, ValueType, check_limits, decode_bounded,
+    functions::SourceRange, validate_name,
 };
 use super::{ConversionSyntax, FileData, constants, element::Leaf, generics, records};
 use crate::{
@@ -1106,7 +1106,7 @@ fn save_vm_from(
         imports: inputs.imports,
         records: records::encode(program)?,
         generic_origins: generics::encode(program)?,
-        constants: constants::encode(program)?,
+        constants: constants::encode(super::NodeLayout::Named, program)?,
         array_heap_limit: vm.array_heap_limit,
         string_heap_limit: vm.string_heap_limit,
         call_depth_limit: limit,
@@ -1155,8 +1155,14 @@ fn save_vm_from(
 
 /// Validate the stack and all control-flow edges before exposing any instructions.
 pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static str> {
-    let bytes = read_bounded(reader)?;
-    let image: VmImage = serde_json::from_slice(&bytes).map_err(|_| "invalid VM image")?;
+    decode_bounded(reader, decode_vm)
+}
+
+fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
+    if bytes.len() > super::MAX_BYTES {
+        return Err("image too large");
+    }
+    let image: VmImage = serde_json::from_slice(bytes).map_err(|_| "invalid VM image")?;
     if bytes.len() > image.byte_limit() {
         return Err("image too large");
     }

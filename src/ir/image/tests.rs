@@ -5,6 +5,7 @@ mod arguments;
 mod arrays;
 mod branches;
 mod capacity;
+mod compact;
 mod conversions;
 mod display;
 mod equality;
@@ -90,6 +91,7 @@ fn compiled(text: &str) -> (Image, Program) {
     program.string_heap_limit = 31;
     program.array_heap_limit = 47;
     let image = encode(
+        NodeLayout::Named,
         &program,
         super::sources::Inputs::one(file).unwrap(),
         NonZeroU32::new(3).unwrap(),

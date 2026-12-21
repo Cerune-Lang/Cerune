@@ -37,11 +37,12 @@ pub(super) struct Declaration {
     array_length_uses: Vec<SourceRange>,
 }
 
-fn literal(expr: &Expr) -> Result<Node<Integer>, &'static str> {
+fn literal(layout: NodeLayout, expr: &Expr) -> Result<Node<Integer>, &'static str> {
     let ExprKind::Integer(value) = expr.kind else {
         return Err("expected an integer literal in a constant declaration");
     };
     node(
+        layout,
         expr.id,
         expr.span,
         Integer {
@@ -51,23 +52,26 @@ fn literal(expr: &Expr) -> Result<Node<Integer>, &'static str> {
     )
 }
 
-pub(super) fn encode(program: &Program) -> Result<Vec<Declaration>, &'static str> {
+pub(super) fn encode(
+    layout: NodeLayout,
+    program: &Program,
+) -> Result<Vec<Declaration>, &'static str> {
     let mut declarations = Vec::new();
     for c in &program.constant_definitions {
         if c.id != declarations.len() || c.ty != c.value.ty {
             return Err("invalid constant id or type");
         }
         let (initializer, expression) = if matches!(c.initializer.kind, ExprKind::Integer(_)) {
-            (Some(literal(&c.initializer)?), None)
+            (Some(literal(layout, &c.initializer)?), None)
         } else {
-            (None, Some(Box::new(encode_value(&c.initializer)?)))
+            (None, Some(Box::new(encode_expr(layout, &c.initializer)?)))
         };
         declarations.push(Declaration {
             name: c.name.clone(),
             span: SourceRange::encode(c.span)?,
             initializer,
             expression,
-            value: literal(&c.value)?,
+            value: literal(layout, &c.value)?,
             array_length_uses: c
                 .array_length_uses
                 .iter()
@@ -85,6 +89,7 @@ fn decode_literal(
     ids: &mut HashSet<NodeId>,
     version: u16,
 ) -> Result<Expr, &'static str> {
+    node.layout.check(version)?;
     let id = NodeId(node.id as usize);
     let span = checked_span(source, node.file, node.start, node.end)?;
     if id.0 >= ir_node_limit(version) || !ids.insert(id) || node.start >= node.end {

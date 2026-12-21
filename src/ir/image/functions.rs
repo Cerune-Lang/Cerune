@@ -140,7 +140,7 @@ impl Signature {
     }
 }
 impl SavedFunction {
-    pub(super) fn encode(f: &FunctionDefinition) -> Result<Self, &'static str> {
+    pub(super) fn encode(layout: NodeLayout, f: &FunctionDefinition) -> Result<Self, &'static str> {
         if f.external.is_some() {
             return Err("expected a source function");
         }
@@ -165,7 +165,7 @@ impl SavedFunction {
                 result,
             },
             span: SourceRange::encode(f.span)?,
-            body: encode_body(&f.body)?,
+            body: encode_body(layout, &f.body)?,
         })
     }
 }

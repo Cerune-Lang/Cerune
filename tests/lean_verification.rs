@@ -515,6 +515,25 @@ fn check_image_fields(directory: &Path, run: &impl Fn(&Path, bool) -> std::proce
     check_model(
         directory,
         run,
+        "ImageNodes",
+        include_str!("../experiments/lean/ImageNodes.lean"),
+        &[
+            ("restore", "propext"),
+            ("fits", "propext, Classical.choice, Quot.sound"),
+        ],
+        &[
+            (
+                "ReverseOffsets",
+                "n.start, n.stop",
+                "n.stop, n.start",
+                "error: Type mismatch",
+            ),
+            ("OvercountKeys", "count * 31", "count * 32", inequality),
+        ],
+    );
+    check_model(
+        directory,
+        run,
         "ImageFields",
         include_str!("../experiments/lean/ImageFields.lean"),
         &[
