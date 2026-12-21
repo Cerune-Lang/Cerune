@@ -1172,7 +1172,6 @@ fn standalone_images_keep_file_diagnostics_and_resolve_only_bundled_imports() {
         ("print(missing);", "at in.ceru:1:7 (file=0)"),
         ("print(;", "at in.ceru:1:7 (file=0)"),
         (r#"import "std:time" as t; print(1);"#, "monotonic clock"),
-        (r#"import "std:fs::bytes" as f; print(1);"#, "writing files"),
         (
             "pub fn x() -> i64 { return 1; }",
             "public declarations require",

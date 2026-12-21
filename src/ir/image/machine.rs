@@ -6,7 +6,7 @@ use super::{
     SourceFile, VM_NESTED, VM_WIDE, ValueType, check_limits, functions::SourceRange, read_bounded,
     validate_name,
 };
-use super::{ConversionSyntax, constants, element::Leaf, generics, records};
+use super::{ConversionSyntax, FileData, constants, element::Leaf, generics, records};
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
     ir::{ExprKind, LogicalOp, NodeId, StatementKind},
@@ -145,6 +145,8 @@ enum Op {
     String(String),
     ArgumentCount,
     ArgumentGet,
+    FileRead(FileData),
+    FileWriteNew(FileData),
     ReadLine,
     DecodeUtf8,
     Concat,
@@ -222,7 +224,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_ARGUMENTS.. => super::IR_ARGUMENTS,
+        super::VM_FILES.. => super::IR_FILES,
+        super::VM_ARGUMENTS => super::IR_ARGUMENTS,
         super::VM_STDIN => super::IR_STDIN,
         super::VM_UTF8 => super::IR_UTF8,
         super::VM_LARGE => super::IR_LARGE,
@@ -309,7 +312,8 @@ impl VmImage {
         }
         let required = self.operation_version();
         data = data.max(match required {
-            super::VM_ARGUMENTS.. => records::Data::Arguments,
+            super::VM_FILES.. => records::Data::Files,
+            super::VM_ARGUMENTS => records::Data::Arguments,
             super::VM_STDIN => records::Data::Stdin,
             super::VM_UTF8 => records::Data::Utf8,
             super::VM_SLICES => records::Data::Slices,
@@ -665,6 +669,10 @@ impl Step {
             I::Store(s) => Op::Store(*s),
             I::ArgumentCount => Op::ArgumentCount,
             I::ArgumentGet => Op::ArgumentGet,
+            I::FileReadText => Op::FileRead(FileData::Text),
+            I::FileReadBytes => Op::FileRead(FileData::Bytes),
+            I::FileWriteNew => Op::FileWriteNew(FileData::Text),
+            I::FileWriteBytesNew => Op::FileWriteNew(FileData::Bytes),
             I::ReadLine => Op::ReadLine,
             I::StringFromUtf8Bytes => Op::DecodeUtf8,
             I::StringConcat => Op::Concat,
@@ -873,6 +881,10 @@ impl Step {
             Op::Borrow(s) | Op::Store(s) => I::Store(s),
             Op::ArgumentCount => I::ArgumentCount,
             Op::ArgumentGet => I::ArgumentGet,
+            Op::FileRead(FileData::Text) => I::FileReadText,
+            Op::FileRead(FileData::Bytes) => I::FileReadBytes,
+            Op::FileWriteNew(FileData::Text) => I::FileWriteNew,
+            Op::FileWriteNew(FileData::Bytes) => I::FileWriteBytesNew,
             Op::ReadLine => I::ReadLine,
             Op::DecodeUtf8 => I::StringFromUtf8Bytes,
             Op::Concat => I::StringConcat,
@@ -924,6 +936,7 @@ impl Body {
         });
         let ops = self.instructions.iter().map(|step| match step.op {
             Op::ArgumentCount | Op::ArgumentGet => super::VM_ARGUMENTS,
+            Op::FileRead(_) | Op::FileWriteNew(_) => super::VM_FILES,
             Op::ReadLine => super::VM_STDIN,
             Op::DecodeUtf8 => super::VM_UTF8,
             Op::IndexCheck | Op::BorrowFixed { .. } => super::VM_SLICES,

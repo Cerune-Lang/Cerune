@@ -1,0 +1,196 @@
+use super::*;
+use std::fs;
+
+fn build_image(w: &Workspace, route: &str) {
+    let out = w.cli(
+        "project",
+        Path::new("build"),
+        &[
+            route,
+            "copy",
+            "--manifest",
+            "Cerune.toml",
+            "--allow-read",
+            ".",
+            "--include-sources",
+            "-o",
+            route,
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+}
+
+fn replay(w: &Workspace, route: &str, digest: &str, extra: &[&str]) -> Output {
+    let mut args = vec![
+        route,
+        "--manifest",
+        "Cerune.toml",
+        "--target",
+        "copy",
+        "--permissions-sha256",
+        digest,
+        "--file-root",
+        "data",
+        "--diagnostic-format",
+        "runtime-v1",
+    ];
+    args.extend_from_slice(extra);
+    w.cli("run-image", Path::new(route), &args)
+}
+
+#[test]
+fn image_files_require_an_explicit_matching_project_and_policy() {
+    let w = project();
+    w.put("src/copy.ceru", SOURCE);
+    let digest = pin(&w);
+    for route in ["ir", "vm"] {
+        build_image(&w, route);
+        let exec = |args: &[&str]| w.cli("run-image", Path::new(route), args);
+        failure(
+            exec(&[route, "--diagnostic-format", "runtime-v1"]),
+            "code=unconfigured",
+        );
+        failure(exec(&[route, "--file-root", "data"]), "usage:");
+        failure(
+            exec(&[
+                "--image-stdin",
+                "--manifest",
+                "Cerune.toml",
+                "--target",
+                "copy",
+                "--permissions-sha256",
+                &digest,
+                "--file-root",
+                "data",
+            ]),
+            "usage:",
+        );
+        failure(
+            exec(&[
+                route,
+                "--manifest",
+                "Cerune.toml",
+                "--target",
+                "copy",
+                "--file-root",
+                "data",
+            ]),
+            "usage:",
+        );
+        failure(
+            replay(&w, route, &digest, &["--file-root", "data"]),
+            "usage:",
+        );
+        failure(
+            replay(&w, route, &"0".repeat(64), &[]),
+            "differ from the approved",
+        );
+        w.put("Cerune.permissions.toml", &format!("{POLICY}\n# revised"));
+        failure(replay(&w, route, &digest, &[]), "differ from the approved");
+        w.put("Cerune.permissions.toml", POLICY);
+        w.put(
+            "Cerune.toml",
+            &MANIFEST.replace("src/copy.ceru", "src/other.ceru"),
+        );
+        failure(replay(&w, route, &digest, &[]), "image entry differs");
+        w.put(
+            "Cerune.toml",
+            &MANIFEST.replace("run-permissions = true", ""),
+        );
+        failure(replay(&w, route, &digest, &[]), "run-permissions enabled");
+        w.put("Cerune.toml", MANIFEST);
+        assert!(!w.0.join("data").exists());
+    }
+}
+
+#[test]
+fn images_match_project_files_and_stop_locations_without_source_access() {
+    let text = "桜\0\r\n".as_bytes();
+    let binary = &[0, 255, 13, 10];
+    let source = SOURCE
+        .replace("4096", "6")
+        .replace("text: string", "print(7);\n    text: string");
+    let bytes = r#"import "std:fs::bytes" as fs;
+fn main() -> void {
+    print(7);
+    data: [u8] = fs::read_bytes("note.txt", 4);
+    fs::write_bytes_new("copy.txt", data, 4);
+    print(4);
+}"#;
+    for (program, input, error) in [
+        (source.as_str(), text, ""),
+        (bytes, binary, ""),
+        (bytes, &[][..], ""),
+        (source.as_str(), binary, "invalid-utf8"),
+        (source.as_str(), b"1234567", "limit-exceeded"),
+        (bytes, binary, "already-exists"),
+        (
+            &source.replace("note.txt", "copy.txt"),
+            text,
+            "permission-denied",
+        ),
+        (
+            &bytes.replace("copy.txt", "other.bin"),
+            binary,
+            "permission-denied",
+        ),
+    ] {
+        let w = project();
+        w.put("src/copy.ceru", program);
+        let digest = pin(&w);
+        let prepare = |w: &Workspace| {
+            let note = w.put("data/note.txt", "");
+            fs::write(note, input).unwrap();
+            if error == "already-exists" {
+                w.put("data/copy.txt", "keep");
+            }
+        };
+        prepare(&w);
+        let original = run(
+            &w,
+            Some(&digest),
+            &[
+                "--file-root",
+                "data",
+                "--diagnostic-format",
+                "runtime-v1",
+                "--trace",
+                "trace",
+            ],
+        );
+        let expected = if error == "already-exists" {
+            Some(b"keep".to_vec())
+        } else if error.is_empty() {
+            Some(input.to_vec())
+        } else {
+            None
+        };
+        assert_eq!(original.status.success(), error.is_empty(), "{original:?}");
+        if !error.is_empty() {
+            assert_eq!(original.stdout, b"7\n");
+            let record = String::from_utf8_lossy(&original.stderr);
+            assert!(
+                record.contains(&format!("code={error}"))
+                    && record.contains("node=")
+                    && record.contains("bytes="),
+                "{record}"
+            );
+        }
+        assert_eq!(fs::read(w.0.join("data/copy.txt")).ok(), expected);
+        for route in ["ir", "vm"] {
+            build_image(&w, route);
+            let isolated = project();
+            prepare(&isolated);
+            fs::copy(w.0.join(route), isolated.0.join(route)).unwrap();
+            let result = replay(&isolated, route, &digest, &["--trace", "trace"]);
+            assert_eq!(result, original, "{route} {error}");
+            assert_eq!(
+                fs::read(isolated.0.join("trace")).unwrap(),
+                fs::read(w.0.join("trace")).unwrap()
+            );
+            assert_eq!(fs::read(isolated.0.join("data/copy.txt")).ok(), expected);
+            assert_eq!(fs::read(isolated.0.join("data/note.txt")).unwrap(), input);
+            assert!(!isolated.0.join("data/other.bin").exists());
+        }
+    }
+}

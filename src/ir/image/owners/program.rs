@@ -242,6 +242,21 @@ fn argument_helper(f: &FunctionDefinition, index: &Expr, result: BindingId) -> b
 
 // std:io v1 passes its i64 limit through one immutable read, then transfers
 // the returned string to the caller. Reject a substituted limit or extra read.
+// File calls borrow each parameter in declaration order. Checking types
+// alone would let two strings exchange the filename and contents.
+fn file_arguments(f: &FunctionDefinition, args: &[&Expr]) -> bool {
+    f.parameters.len() == args.len()
+        && f.body.len() >= args.len()
+        && f.parameters
+            .iter()
+            .zip(&f.body)
+            .zip(args)
+            .all(|((p, s), arg)| {
+                matches!(&s.kind, S::Binding { id, mutable: false, borrowed: true, value, .. }
+                if variable(value) == Some(p.id.0) && variable(arg) == Some(id.0))
+            })
+}
+
 fn line_helper(f: &FunctionDefinition, limit: &Expr, result: BindingId) -> bool {
     let ([p], [read, _, ret]) = (f.parameters.as_slice(), f.body.as_slice()) else {
         return false;
@@ -629,6 +644,21 @@ impl Frame<'_> {
                             return Err("invalid argument lookup helper");
                         }
                         state.construct(0)?;
+                    } else if let E::FileReadText { name, max_bytes }
+                    | E::FileReadBytes { name, max_bytes } = &value.kind
+                    {
+                        if *borrowed || *mutable || !self.function.is_some_and(|f| {
+                            f.lowering == Some(LoweringKind::OwnershipExpression)
+                                && f.span == value.span
+                                && file_arguments(f, &[name, max_bytes])
+                                && matches!(f.body.as_slice(), [_, _, read, ret] if read.id == s.id
+                                    && matches!(&ret.kind, S::Return { value: Some(v) } if variable(v) == Some(id.0)))
+                        }) {
+                            return Err("invalid file read helper");
+                        }
+                        self.expr(state, name)?;
+                        state.inspect()?;
+                        state.construct(0)?;
                     } else if let E::ReadLine { max_bytes } = &value.kind {
                         if *borrowed
                             || *mutable
@@ -712,6 +742,33 @@ impl Frame<'_> {
                 S::StringManage { retain, value } => {
                     state.read(variable(value).ok_or("expected a string variable")?)?;
                     state.manage(*retain)?;
+                }
+                S::FileWriteNew {
+                    name,
+                    text: data,
+                    max_bytes,
+                }
+                | S::FileWriteBytesNew {
+                    name,
+                    bytes: data,
+                    max_bytes,
+                } => {
+                    if !self.function.is_some_and(|f| {
+                        f.lowering.is_none()
+                            && f.span.source_id() == s.span.source_id()
+                            && f.span.start() <= s.span.start() && s.span.end() <= f.span.end()
+                            && file_arguments(f, &[name, data, max_bytes])
+                            && matches!(f.body.as_slice(), [_, _, _, write, release_data, release_name]
+                                if write.id == s.id
+                                && self.manages(release_data, false, Some(f.parameters[1].id.0))
+                                && self.manages(release_name, false, Some(f.parameters[0].id.0)))
+                    }) {
+                        return Err("invalid file write helper");
+                    }
+                    self.expr(state, name)?;
+                    self.expr(state, data)?;
+                    state.inspect()?;
+                    state.inspect()?;
                 }
                 S::Print { value } | S::Write { value, .. } => {
                     self.expr(state, value)?;

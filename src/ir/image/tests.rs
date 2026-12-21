@@ -7,6 +7,7 @@ mod branches;
 mod capacity;
 mod conversions;
 mod display;
+mod files;
 mod fixed;
 mod functions;
 mod generics;
@@ -26,6 +27,16 @@ mod static_data;
 mod strings;
 mod utf8;
 mod variants;
+
+fn save(source: &str) -> (Vec<u8>, Vec<u8>) {
+    let app = crate::modules::from_source(source).unwrap();
+    let program = app.to_ir().unwrap();
+    let depth = NonZeroU32::new(128).unwrap();
+    let ir = save_ir_with_sources(&program, &app.sources, depth).unwrap();
+    let vm = save_vm_with_sources(&program, &app.sources, depth).unwrap();
+    assert_eq!(load_ir(&ir[..]).unwrap().program(), &program);
+    (ir, vm)
+}
 
 fn images(code: &str) -> (Json, Json) {
     let map = SourceMap::with_anonymous("sample.ceru", code);

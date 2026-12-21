@@ -122,8 +122,10 @@ const IR_STDIN: u16 = 36;
 const VM_STDIN: u16 = 31;
 const IR_ARGUMENTS: u16 = 37;
 const VM_ARGUMENTS: u16 = 32;
-const MAX_IR_FORMAT: u16 = IR_ARGUMENTS;
-const MAX_VM_FORMAT: u16 = VM_ARGUMENTS;
+const IR_FILES: u16 = 38;
+const VM_FILES: u16 = 33;
+const MAX_IR_FORMAT: u16 = IR_FILES;
+const MAX_VM_FORMAT: u16 = VM_FILES;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -201,6 +203,10 @@ enum Operation {
     PrintNumber {
         ty: Scalar,
         value: Node<Value>,
+    },
+    FileWriteNew {
+        kind: FileData,
+        args: Box<[Node<Value>; 3]>,
     },
     PrintString(Node<Value>),
     Write {
@@ -370,6 +376,31 @@ fn function_limit(version: u16) -> usize {
     }
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum FileData {
+    Text,
+    Bytes,
+}
+
+impl FileData {
+    fn ty(self) -> Result<ValueType, &'static str> {
+        match self {
+            Self::Text => Ok(Scalar::String.into()),
+            Self::Bytes => byte_array(),
+        }
+    }
+
+    fn origin(self, write: bool) -> (&'static str, &'static str) {
+        match (self, write) {
+            (Self::Text, false) => ("std:fs", "__cerune_file_read_text"),
+            (Self::Text, true) => ("std:fs", "__cerune_file_write_new"),
+            (Self::Bytes, false) => ("std:fs::bytes", "__cerune_file_read_bytes"),
+            (Self::Bytes, true) => ("std:fs::bytes", "__cerune_file_write_bytes_new"),
+        }
+    }
+}
+
 fn byte_array() -> Result<ValueType, &'static str> {
     ValueType::from_ir(&Type::DynamicArray {
         element: Box::new(Type::Integer(IntegerType::U8)),
@@ -476,6 +507,8 @@ fn operation_version(program: &Program) -> (u16, bool) {
                 ExprKind::ArrayReserve { .. } | ExprKind::ArrayCapacity { .. } => 18,
                 ExprKind::StringConcat { .. }
                 | ExprKind::ArgumentGet { .. }
+                | ExprKind::FileReadText { .. }
+                | ExprKind::FileReadBytes { .. }
                 | ExprKind::ReadLine { .. }
                 | ExprKind::StringFromUtf8Bytes { .. } => 13,
                 ExprKind::Logical { .. } => 9,
@@ -517,7 +550,10 @@ fn operation_version(program: &Program) -> (u16, bool) {
             }
             if matches!(
                 s.kind,
-                StatementKind::StringManage { .. } | StatementKind::Binding { borrowed: true, .. }
+                StatementKind::StringManage { .. }
+                    | StatementKind::Binding { borrowed: true, .. }
+                    | StatementKind::FileWriteNew { .. }
+                    | StatementKind::FileWriteBytesNew { .. }
             ) {
                 statement_version = statement_version.max(13);
             }
@@ -602,6 +638,10 @@ enum Value {
     String(String),
     ArgumentCount,
     ArgumentGet(Box<Node<Value>>),
+    FileRead {
+        kind: FileData,
+        args: Box<[Node<Value>; 2]>,
+    },
     ReadLine(Box<Node<Value>>),
     DecodeUtf8(Box<[Node<Value>; 3]>),
     Concat(Box<[Node<Value>; 2]>),
@@ -867,9 +907,14 @@ fn encode_value(expr: &Expr) -> Result<Node<Value>, &'static str> {
         ExprKind::MonotonicNs => return Err("images do not support the monotonic clock"),
         ExprKind::ArgumentCount => Value::ArgumentCount,
         ExprKind::ArgumentGet { index } => Value::ArgumentGet(Box::new(encode_value(index)?)),
-        ExprKind::FileReadText { .. } | ExprKind::FileReadBytes { .. } => {
-            return Err("images do not support reading files");
-        }
+        ExprKind::FileReadText { name, max_bytes } => Value::FileRead {
+            kind: FileData::Text,
+            args: Box::new([encode_value(name)?, encode_value(max_bytes)?]),
+        },
+        ExprKind::FileReadBytes { name, max_bytes } => Value::FileRead {
+            kind: FileData::Bytes,
+            args: Box::new([encode_value(name)?, encode_value(max_bytes)?]),
+        },
         ExprKind::ReadLine { max_bytes } => Value::ReadLine(Box::new(encode_value(max_bytes)?)),
         ExprKind::DatabaseRun { .. } => return Err("images do not support database operations"),
         ExprKind::FfiCall { .. } => return Err("images do not support foreign calls"),
@@ -1000,9 +1045,30 @@ fn encode_statement(statement: &Statement) -> Result<Node<Operation>, &'static s
                 value: encode_value(value)?,
             }
         }
-        StatementKind::FileWriteNew { .. } | StatementKind::FileWriteBytesNew { .. } => {
-            return Err("images do not support writing files");
-        }
+        StatementKind::FileWriteNew {
+            name,
+            text,
+            max_bytes,
+        } => Operation::FileWriteNew {
+            kind: FileData::Text,
+            args: Box::new([
+                encode_value(name)?,
+                encode_value(text)?,
+                encode_value(max_bytes)?,
+            ]),
+        },
+        StatementKind::FileWriteBytesNew {
+            name,
+            bytes,
+            max_bytes,
+        } => Operation::FileWriteNew {
+            kind: FileData::Bytes,
+            args: Box::new([
+                encode_value(name)?,
+                encode_value(bytes)?,
+                encode_value(max_bytes)?,
+            ]),
+        },
         StatementKind::Flush => return Err("images do not support explicit flush"),
     };
     node(statement.id, statement.span, op)
@@ -1402,6 +1468,24 @@ impl<'a> Decoder<'a> {
                     },
                 )
             }
+            Value::FileRead { kind, args } => {
+                let (module, call) = kind.origin(false);
+                if self.format_version < IR_FILES
+                    || sources::standard_origin(self.sources, span, module) != Some(call)
+                {
+                    return Err("invalid file read origin");
+                }
+                let [name, limit] = *args;
+                let name = Box::new(self.typed_value(name, Scalar::String)?);
+                let max_bytes = Box::new(self.typed_value(limit, Scalar::I64)?);
+                (
+                    kind.ty()?.ir(),
+                    match kind {
+                        FileData::Text => ExprKind::FileReadText { name, max_bytes },
+                        FileData::Bytes => ExprKind::FileReadBytes { name, max_bytes },
+                    },
+                )
+            }
             Value::ReadLine(limit) => {
                 if self.format_version < IR_STDIN
                     || sources::standard_origin(self.sources, span, "std:io")
@@ -1775,6 +1859,30 @@ impl<'a> Decoder<'a> {
                 let value = self.value(value)?;
                 Scalar::from_ir(&value.ty)?;
                 StatementKind::Write { value, quoted }
+            }
+            Operation::FileWriteNew { kind, args } => {
+                let (module, call) = kind.origin(true);
+                if self.format_version < IR_FILES
+                    || sources::standard_origin(self.sources, span, module) != Some(call)
+                {
+                    return Err("invalid file write origin");
+                }
+                let [name, contents, limit] = *args;
+                let name = self.typed_value(name, Scalar::String)?;
+                let contents = self.typed_value(contents, kind.ty()?)?;
+                let max_bytes = self.typed_value(limit, Scalar::I64)?;
+                match kind {
+                    FileData::Text => StatementKind::FileWriteNew {
+                        name,
+                        text: contents,
+                        max_bytes,
+                    },
+                    FileData::Bytes => StatementKind::FileWriteBytesNew {
+                        name,
+                        bytes: contents,
+                        max_bytes,
+                    },
+                }
             }
             Operation::PrintString(value) => {
                 self.require_type(Scalar::String)?;

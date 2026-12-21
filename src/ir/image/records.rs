@@ -282,6 +282,7 @@ pub(super) enum Data {
     Utf8,
     Stdin,
     Arguments,
+    Files,
 }
 
 impl Data {
@@ -363,6 +364,7 @@ impl Data {
             self
         };
         match required {
+            Self::Files => Some((IR_FILES, VM_FILES)),
             Self::Arguments => Some((IR_ARGUMENTS, VM_ARGUMENTS)),
             Self::Stdin => Some((IR_STDIN, VM_STDIN)),
             Self::Slices => Some((IR_SLICES, VM_SLICES)),
@@ -416,6 +418,7 @@ pub(super) fn program_arrays(
         }
     }
     let mut result = Ok(());
+    let mut writes_files = false;
     let mut required = if program.function_definitions.iter().any(|f| {
         f.lowering == Some(crate::ir::LoweringKind::SliceView)
             || f.parameters.iter().any(|p| p.borrow.is_some())
@@ -430,6 +433,7 @@ pub(super) fn program_arrays(
             required = required.max(match e.kind {
                 ExprKind::ArgumentCount | ExprKind::ArgumentGet { .. } => Data::Arguments,
                 ExprKind::ReadLine { .. } => Data::Stdin,
+                ExprKind::FileReadText { .. } | ExprKind::FileReadBytes { .. } => Data::Files,
                 ExprKind::StringFromUtf8Bytes { .. } => Data::Utf8,
                 ExprKind::BorrowFixed { .. } => Data::Slices,
                 ExprKind::ConvertInteger {
@@ -442,10 +446,19 @@ pub(super) fn program_arrays(
                 result = check(&e.ty, false);
             }
         },
-        &mut |_| {},
+        &mut |s| {
+            writes_files |= matches!(
+                s.kind,
+                StatementKind::FileWriteNew { .. } | StatementKind::FileWriteBytesNew { .. }
+            );
+        },
     );
     result?;
-    Ok(data.max(required))
+    Ok(if writes_files {
+        Data::Files
+    } else {
+        data.max(required)
+    })
 }
 
 pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<(), &'static str> {

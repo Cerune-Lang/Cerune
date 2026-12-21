@@ -133,14 +133,41 @@ triangular.ceru → 型を確認した HIR ┬→ sum.ir.json → 宣言と式�
 | 動的配列 | 数値、真偽値、文字列、レコードの配列。レコードにも動的配列を格納できる。要素の読取り・代入、関数への引渡しと返却、`array_len`、`array_copy`、`array_copy_range`、`array_append`、`array_capacity`、`array_reserve`、`array_try_push` |
 | 読み取り専用スライス | `borrow` で配列全体や一部を関数へ渡し、`array_copy` で必要な要素を手元に残す |
 | 文 | 宣言、再代入、`print`、`if`、`while`、初期化・条件・更新を持つ `for`、`break`、`continue`、関数呼出し、`return`。関数の戻り値は上記の値または `void` |
+| 入出力 | 行入力、引数、`std:fs` のテキストと `std:fs::bytes` のバイト列の読取り・新規保存。接続と引数は実行時に指定 |
 | 多次元配列 | 固定長と動的を組み合わせて最大8次元。固定長が連続する部分は長さの積が4,096まで。動的な行には実行時の配列用メモリ上限が適用される |
 | `type` で宣言した型 | 値の作成、既定値の評価、`..元の値` によるコピーと更新、フィールドの読取り、引数と戻り値。入れ子は8段、展開後の値は4,096要素まで |
 | `enum` と `match` | 値の大きさには選択肢番号と全選択肢のフィールドを含め、展開後の合計は4,096要素まで。条件付きの分岐、値を返す `match` 式、binding-else、`type` と `enum` の表示 |
-| 保存と実行の上限 | ソースは入口・依存先・標準モジュールを含めて最大64件。UTF-8 の合計は IR 31・VM 26 以降で32 KiB、それ以前は16 KiB。JSON は IR 36〜37・VM 31〜32 で最大2 MiB、IR 35・VM 30 で最大1 MiB、IR 34・VM 29 で最大512 KiB、それ以前は最大128 KiB。番号とバイト数は下表の形式ごとに検査。呼出し深さは1〜128。ファイル名・本文・資源の上限も保存 |
+| 保存と実行の上限 | ソースは入口・依存先・標準モジュールを含めて最大64件。UTF-8 の合計は IR 31・VM 26 以降で32 KiB、それ以前は16 KiB。JSON は IR 36〜38・VM 31〜33 で最大2 MiB、IR 35・VM 30 で最大1 MiB、IR 34・VM 29 で最大512 KiB、それ以前は最大128 KiB。番号とバイト数は下表の形式ごとに検査。呼出し深さは1〜128。ファイル名・本文・資源の上限も保存 |
 | 型引数と配列長 | 対応済みの型と命令に展開した `type`・`enum`・関数。明示した引数と推論に使った式の位置を保存 |
 | 定数 | 整数リテラル、整数定数の参照、符号反転、四則演算、剰余、ビット演算、シフト、ラップ演算。宣言と配列の型で使った位置を保存 |
 | 未対応の例 | 浮動小数点数との型変換、文字列や配列から長さを求める定数式、動的配列を要素に含む固定長配列の一括コピー、動的配列や文字列を含むレコードの保持・解放が必要な `enum`、レコード全体の等値比較 |
 | 標準モジュール | [`std:option` の例](../../experiments/images/optional_byte.ceru)で型の宣言と利用箇所をたどれる。保存できる範囲は読み込んだ全関数の命令で決まる |
+
+### 保存したアプリにファイル操作を許可する
+
+Windows と Linux で [`copy`](../../examples/project_permissions/src/copy.ceru) を試します。アプリは `note.txt` を読み、`copy.txt` を新規作成して、コピーしたバイト数を表示します。
+
+1. `examples/project_permissions` に移動し、空のディレクトリ `data-ir` と `data-vm` を用意します。両方に同じ UTF-8 の `note.txt` を置きます。例えば改行なしの `桜` は3バイトです。
+2. 最初のコマンドで [許可一覧](../../examples/project_permissions/Cerune.permissions.toml)を確認します。読取りが `note.txt`、新規作成が `copy.txt` であることを確かめ、下の `<SHA-256>` を表示された `permissions-sha256` の値に置き換えます。
+3. 保存後にそれぞれのアプリを起動します。両方とも `3` と表示し、それぞれのディレクトリに `桜` を保存します。同じ場所で再実行すると `already-exists` で止まり、先に作ったファイルが残ります。
+
+```console
+cerune project plan copy --manifest Cerune.toml
+cerune project build ir copy --manifest Cerune.toml --allow-read . --include-sources -o copy.ir.json
+cerune project build vm copy --manifest Cerune.toml --allow-read . --include-sources -o copy.vm.json
+cerune run-image ir copy.ir.json --manifest Cerune.toml --target copy --permissions-sha256 <SHA-256> --file-root data-ir --diagnostic-format runtime-v1
+cerune run-image vm copy.vm.json --manifest Cerune.toml --target copy --permissions-sha256 <SHA-256> --file-root data-vm --diagnostic-format runtime-v1
+```
+
+`--allow-read` はビルド時にソースを読むために使います。起動時には保存ファイルと `Cerune.toml`、`Cerune.permissions.toml` を使います。実行者は信頼できる保存ファイルを選んでください。SHA-256 で照合するのは許可一覧の全文です。入口のパスはアプリの指定間違いを見つけるために照合します。
+
+| 実行時の指定 | いつ何が起きるか |
+| --- | --- |
+| ファイル操作の指定をすべて省略。標準入力から保存データを渡す `--image-stdin` もこの形 | 最初のファイル操作で `unconfigured`。その前の出力を保持 |
+| 指定の一部が欠ける、入口や許可一覧が変わる | アプリの実行前に停止 |
+| 4項目が揃い、入口と許可一覧が一致 | 指定したディレクトリ内で `file-read` と `file-create` を操作ごとに照合。対象外の名前や操作は `permission-denied` |
+
+`std:fs` は UTF-8、`std:fs::bytes` は任意のバイト列を扱います。[読込み試験](../../src/ir/image/tests/files.rs)では命令の位置と引数の順番を検査します。[実行試験](../../tests/modules/project_image_files.rs)では、空ファイル、不正な UTF-8、上限超過も含め、出力、`file-v1` の停止理由と位置、実行記録、作成後のバイト列をソース実行と照合します。
 
 ### 保存したプログラムに引数を渡す
 
@@ -175,7 +202,7 @@ cerune run-image vm lines.vm.json --diagnostic-format runtime-v1
 
 保存するのは命令とソース、各種上限です。実行者が毎回、入力元を指定します。Rust では `ir_executor::run_with_resources` または `run_bytecode_with_resources` に、読み込んだプログラムと[行入力](standard-io.ja.md)に使う `Input` を渡します。
 
-未使用の関数も保存するため、`std:io` を使うと最低でも IR 36・VM 31 が必要です。`std:env` または `std:num` も読み込むと IR 37・VM 32 になります。標準モジュールと補助関数を含めて最大1,024関数です。[読込み試験](../../src/ir/image/tests/input.rs)は同梱モジュールの版・本文、読取り命令の位置、上限を渡す引数と戻り値を検査します。[実行試験](../../tests/main_entry/image_pipe.rs)は空行、EOF、CRLF、NUL、不正な UTF-8、上限超過で、出力・停止位置・消費バイト数・記録をソース実行と照合します。
+未使用の関数も保存します。必要な形式は `std:io` が IR 36・VM 31 以降、`std:env` と `std:num` が IR 37・VM 32 以降です。標準モジュールと補助関数を含めて最大1,024関数です。[読込み試験](../../src/ir/image/tests/input.rs)は同梱モジュールの版・本文、読取り命令の位置、上限を渡す引数と戻り値を検査します。[実行試験](../../tests/main_entry/image_pipe.rs)は空行、EOF、CRLF、NUL、不正な UTF-8、上限超過で、出力・停止位置・消費バイト数・記録をソース実行と照合します。
 
 ### 型と配列長をどこで決めたか調べる
 
@@ -592,6 +619,7 @@ cerune run-image vm levels.vm.json
 | `std:string` の UTF-8 復号、または `enum` の選択肢に応じた文字列の保持・解放 | 35 | 30 |
 | `std:io` の行入力命令を含むプログラム | 36 | 31 |
 | `std:env` の引数の取得、または `std:num` の10進整数の読取り | 37 | 32 |
+| `std:fs` と `std:fs::bytes` の読取り・新規保存 | 38 | 33 |
 
 複数の行に当てはまる場合は、一番下の該当行を使います。同じ `for` でも、更新式が `i = i + 1` なら IR 10・VM 5、`i = i - 1` なら IR 11・VM 6 が必要です。読み込む側にもその形式への対応が必要です。 形式は各ファイルに残る内容で決まります。たとえば、使われないフィールドの既定値だけがレコード配列を含む場合、IR は式を残すため 26、VM は既定値の宣言位置だけを残すため 18 です。
 
@@ -611,7 +639,7 @@ cerune run-image vm levels.vm.json
 | 20–33 | 15–28 | 0–1,023 | 0–255 |
 | 34 | 29 | 0–4,095 | 0–1,023 |
 | 35 | 30 | 0–16,383 | 0–4,095 |
-| 36–37 | 31–32 | 0–32,767 | 0–8,191 |
+| 36–38 | 31–33 | 0–32,767 | 0–8,191 |
 
 IR の BindingId はプログラム全体で数えます。VM は入口や関数ごとに、引数・ローカル変数・コンパイラが作る一時変数の置き場所を数えます。VM 18 までは各64個、VM 19 以降では各256個まで記録できます。
 
