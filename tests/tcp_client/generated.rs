@@ -51,7 +51,10 @@ fn wat_client_matches_the_interpreted_exchange() {
         cmd
     };
     #[cfg(feature = "tls")]
-    super::tls::generated(emit, run);
+    super::tls::generated(|source, flags| {
+        emit(source, flags);
+        run
+    });
     emit(Path::new(EXAMPLE), &[]);
     let module = fs::read_to_string(&artifact).unwrap();
     assert_eq!(module.matches("(export ").count(), 1);
@@ -345,10 +348,15 @@ fn check_client(emit: &str, extension: &str) {
         ]
     };
     let dir = tempfile::tempdir().unwrap();
-    let executable = dir.path().join(if windows { "echo.exe" } else { "echo" });
+    // A just-run executable may still be open on Windows. Give each link its own path.
+    let mut generation = 0;
     let artifact = dir.path().join(format!("echo.{extension}"));
     let probe_file = dir.path().join("probe.c");
-    let link = |source: &Path, exe: &Path, trace_runtime: Option<&Path>| {
+    let mut link = |source: &Path, trace_runtime: Option<&Path>| {
+        generation += 1;
+        let exe = dir
+            .path()
+            .join(format!("echo-{generation}{}", env::consts::EXE_SUFFIX));
         let assembly = dir.path().join("echo.s");
         let source = if extension == "ssa" {
             let qbe = env::var_os("CERUNE_TEST_QBE").expect("CERUNE_TEST_QBE must select QBE 1.3");
@@ -376,24 +384,32 @@ fn check_client(emit: &str, extension: &str) {
         if let Some(runtime) = trace_runtime {
             compiler.arg(runtime);
         }
-        checked(
-            compiler
-                .args([
-                    "-target",
-                    &target,
-                    "-std=c11",
-                    "-Werror",
-                    "-D_CRT_SECURE_NO_WARNINGS",
-                ])
-                .arg(source)
-                .arg(&probe_file)
-                .arg("-I")
-                .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/net/abi"))
-                .arg(&archive)
-                .args(libs)
-                .arg("-o")
-                .arg(exe),
+        let result = compiler
+            .args([
+                "-target",
+                &target,
+                "-std=c11",
+                "-Werror",
+                "-D_CRT_SECURE_NO_WARNINGS",
+            ])
+            .arg(source)
+            .arg(&probe_file)
+            .arg("-I")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/net/abi"))
+            .arg(&archive)
+            .args(libs)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{compiler:?} failed ({})\nstdout: {}\nstderr: {}",
+            result.status,
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr),
         );
+        exe
     };
     #[cfg(feature = "tls")]
     {
@@ -406,29 +422,26 @@ fn check_client(emit: &str, extension: &str) {
                     .arg(&runtime),
             );
         }
-        super::tls::generated(
-            |source, flags| {
-                checked(
-                    Command::new(env!("CARGO_BIN_EXE_cerune"))
-                        .arg(emit)
-                        .arg(source)
-                        .args(["--target", &target])
-                        .args(flags)
-                        .arg("-o")
-                        .arg(&artifact),
-                );
-                link(
-                    &artifact,
-                    &executable,
-                    (extension != "c" && !flags.is_empty()).then_some(runtime.as_path()),
-                );
-            },
-            || {
+        super::tls::generated(|source, flags| {
+            checked(
+                Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .arg(emit)
+                    .arg(source)
+                    .args(["--target", &target])
+                    .args(flags)
+                    .arg("-o")
+                    .arg(&artifact),
+            );
+            let executable = link(
+                &artifact,
+                (extension != "c" && !flags.is_empty()).then_some(runtime.as_path()),
+            );
+            move || {
                 let mut client = Command::new(&executable);
                 client.arg("--cerune-runtime-v1");
                 client
-            },
-        );
+            }
+        });
     }
     checked(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
@@ -510,7 +523,7 @@ void inspect_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, const void *config) 
         }
         fs::write(&artifact, observed).unwrap();
     }
-    link(&artifact, &executable, None);
+    let executable = link(&artifact, None);
     for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
         echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
     }
@@ -584,11 +597,7 @@ void inspect_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, const void *config) 
                 .arg(&runtime),
         );
     }
-    link(
-        &artifact,
-        &executable,
-        (extension != "c").then_some(runtime.as_path()),
-    );
+    let executable = link(&artifact, (extension != "c").then_some(runtime.as_path()));
     let trace = dir.path().join("events.jsonl");
     echo_exchange(
         Command::new(&executable)
@@ -633,7 +642,7 @@ print(inspect(1,2,3,4,5,6,7,8));
             .args(["--target", &target, "-o"])
             .arg(&artifact),
     );
-    link(&artifact, &executable, None);
+    let executable = link(&artifact, None);
     assert_eq!(
         checked(
             Command::new(&executable)
@@ -653,7 +662,7 @@ print(inspect(1,2,3,4,5,6,7,8));
                 .args([emit, EXAMPLE, "--ssa", "--target", &target, "-o"])
                 .arg(&artifact),
         );
-        link(&artifact, &executable, None);
+        let executable = link(&artifact, None);
         for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
             echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
         }
@@ -671,7 +680,7 @@ print(inspect(1,2,3,4,5,6,7,8));
                 .args(["--target", &target, "-o"])
                 .arg(&artifact),
         );
-        link(&artifact, &executable, None);
+        let executable = link(&artifact, None);
         super::server::exchange(Command::new(&executable).arg("--cerune-runtime-v1"));
     }
 
@@ -685,7 +694,7 @@ print(inspect(1,2,3,4,5,6,7,8));
             .args(["--target", &target, "--array-heap-limit", "15", "-o"])
             .arg(&artifact),
     );
-    link(&artifact, &executable, None);
+    let executable = link(&artifact, None);
     compare_budget(dir.path(), &entry, emit, || {
         let mut cmd = Command::new(&executable);
         cmd.arg("--cerune-runtime-v1");
