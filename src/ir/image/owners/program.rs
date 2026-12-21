@@ -200,6 +200,18 @@ fn cursor_step(s: &Statement, cursor: BindingId, op: BinaryOp) -> bool {
         if target.id==cursor && target.projections.is_empty() && arithmetic(value,op,cursor,1))
 }
 
+// std:io v1 passes its i64 limit through one immutable read, then transfers
+// the returned string to the caller. Reject a substituted limit or extra read.
+fn line_helper(f: &FunctionDefinition, limit: &Expr, result: BindingId) -> bool {
+    let ([p], [read, _, ret]) = (f.parameters.as_slice(), f.body.as_slice()) else {
+        return false;
+    };
+    f.lowering == Some(LoweringKind::OwnershipExpression)
+        && matches!(&read.kind, S::Binding { id, mutable: false, borrowed: true, value, .. }
+            if variable(value) == Some(p.id.0) && variable(limit) == Some(id.0))
+        && matches!(&ret.kind, S::Return { value: Some(v) } if variable(v) == Some(result.0))
+}
+
 // Ownership lowering names each input before decoding. Both offsets have
 // type i64. Check their producers too, so a swapped pair cannot be loaded.
 fn decode_range(
@@ -340,7 +352,7 @@ impl Frame<'_> {
             E::StringByteAt { .. }
                 if self
                     .sources
-                    .and_then(|map| sources::string_origin(map, e.span))
+                    .and_then(|map| sources::standard_origin(map, e.span, "std:string"))
                     == Some("__cerune_string_byte_at") =>
             {
                 self.lookup(state, e)?
@@ -560,7 +572,7 @@ impl Frame<'_> {
                     if matches!(value.kind, E::StringByteAt { .. })
                         && self
                             .sources
-                            .and_then(|map| sources::string_origin(map, value.span))
+                            .and_then(|map| sources::standard_origin(map, value.span, "std:string"))
                             != Some("__cerune_string_byte_at")
                     {
                         if *borrowed || *mutable || self.reads.get(&id.0) != Some(&1) {
@@ -570,7 +582,17 @@ impl Frame<'_> {
                         lookup = Some((id.0, value.span));
                         continue;
                     }
-                    if let E::StringFromUtf8Bytes { bytes, start, end } = &value.kind {
+                    if let E::ReadLine { max_bytes } = &value.kind {
+                        if *borrowed
+                            || *mutable
+                            || !self.function.is_some_and(|f| {
+                                f.span == value.span && line_helper(f, max_bytes, *id)
+                            })
+                        {
+                            return Err("invalid line input helper");
+                        }
+                        state.construct(0)?;
+                    } else if let E::StringFromUtf8Bytes { bytes, start, end } = &value.kind {
                         self.function
                             .and_then(|f| decode_range(f, &body[..pc], bytes, start, end))
                             .ok_or("invalid UTF-8 range")?;

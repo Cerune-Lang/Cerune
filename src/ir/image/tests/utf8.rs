@@ -87,7 +87,7 @@ fn utf8_ranges_and_module_origins_are_checked_before_execution() {
             functions.push(helper.clone());
         }
         let oversized = serde_json::to_vec(&extra).unwrap();
-        assert!(oversized.len() < MAX_BYTES);
+        assert!(oversized.len() < UTF8_BYTES);
         assert_eq!(
             check(&oversized),
             Some(if machine {
@@ -96,7 +96,7 @@ fn utf8_ranges_and_module_origins_are_checked_before_execution() {
                 "invalid function id"
             })
         );
-        bytes.resize(MAX_BYTES, b' ');
+        bytes.resize(UTF8_BYTES, b' ');
         assert_eq!(check(&bytes), None);
         bytes.push(b' ');
         assert_eq!(check(&bytes), Some("image too large"));

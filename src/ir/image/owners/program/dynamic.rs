@@ -48,7 +48,7 @@ pub(super) fn check(body: &[Statement], functions: &[FunctionDefinition]) -> Che
         writes: writes - opens,
         functions,
     };
-    if opens > 0 && guarded_pushes(body, &mut remaining)? != opens {
+    if opens > 0 && guarded_pushes(body, &remaining)? != opens {
         return Err("array push without capacity check");
     }
     sequences(body, &mut remaining)?;
@@ -63,6 +63,20 @@ fn sequences(body: &[Statement], remaining: &mut Remaining<'_>) -> Check {
     for (i, s) in body.iter().enumerate() {
         if i < covered {
             continue;
+        }
+        // A local allocation and its initialization must belong to the same
+        // block. Never pair a count or a store across two branches.
+        match &s.kind {
+            S::If {
+                then_body,
+                else_body,
+                ..
+            } => {
+                sequences(then_body, remaining)?;
+                sequences(else_body, remaining)?;
+            }
+            S::While { body, .. } | S::For { body, .. } => sequences(body, remaining)?,
+            _ => {}
         }
         let S::Binding {
             id,
@@ -124,6 +138,8 @@ fn sequences(body: &[Statement], remaining: &mut Remaining<'_>) -> Check {
             return Err("initialization must cover the allocated length");
         }
         item(items, *id, remaining)?;
+        // item already visited every nested allocation in this counted loop.
+        covered = i + 2;
         remaining.allocations -= 1;
         remaining.writes -= 1;
         if append {
@@ -172,7 +188,7 @@ fn item(body: &[Statement], target: BindingId, remaining: &mut Remaining<'_>) ->
 
 // A push can occur inside a source loop or branch. Match the adjacent
 // comparison and branch so no other call can consume the last free slot.
-fn guarded_pushes(body: &[Statement], remaining: &mut Remaining<'_>) -> Check<i32> {
+fn guarded_pushes(body: &[Statement], remaining: &Remaining<'_>) -> Check<i32> {
     let mut count = 0;
     for (i, stmt) in body.iter().enumerate() {
         match &stmt.kind {
@@ -247,7 +263,6 @@ fn guarded_pushes(body: &[Statement], remaining: &mut Remaining<'_>) -> Check<i3
                             {
                                 return Err("invalid push row");
                             }
-                            sequences(copy, remaining)?;
                             *id
                         }
                         _ => return Err("invalid push item"),

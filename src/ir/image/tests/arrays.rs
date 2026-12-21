@@ -89,6 +89,34 @@ fn escaping_element_requires_retain_before_releasing_the_array() {
 }
 
 #[test]
+fn nested_array_copy_must_initialize_every_element_in_the_same_block() {
+    let (ir, _) = images(r#"if true {print(array_copy(["x","y"]));}"#);
+    let block = "/entry/top_level/0/op/if/then_body";
+    let index = ir
+        .pointer(block)
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|s| s.pointer("/op/bind/value/op/allocate").is_some())
+        .unwrap();
+    let cycle = format!("{block}/{}/op/for", index + 1);
+    reject_edits(
+        &ir,
+        &[
+            (
+                &format!("{cycle}/initializer/op/bind/value/op/i64"),
+                json!(1),
+            ),
+            (
+                &format!("{cycle}/condition/op/less_i64/1/op"),
+                json!({"i64":1}),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn dynamic_array_must_be_filled_before_use_and_freed_by_the_last_owner() {
     let (a, b) = images("a:[i64]=array_copy([1,2]);print(a[1]);");
     assert_eq!(a["format_version"], 16);

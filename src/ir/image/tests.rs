@@ -9,6 +9,7 @@ mod display;
 mod fixed;
 mod functions;
 mod generics;
+mod input;
 mod large;
 mod logical;
 mod loops;
