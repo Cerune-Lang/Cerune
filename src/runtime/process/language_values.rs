@@ -52,16 +52,7 @@ impl<'d, 'h, V: Value> PreparedOutcome<'d, 'h, V> {
         type_id: ir::TypeId,
         outputs: ReservedByteOutputs<'h, V>,
     ) -> Result<Self, Error> {
-        let def = definition(definitions, type_id, &["report", "stdout", "stderr"])?;
-        let ir::Type::Named(report_id) = def.fields[0].ty else {
-            return Err(Error::InvalidLayout);
-        };
-        for field in &def.fields[1..] {
-            if !matches!(&field.ty,ir::Type::DynamicArray{element} if **element==ir::Type::Integer(IntegerType::U8))
-            {
-                return Err(Error::InvalidLayout);
-            }
-        }
+        let report_id = outcome_report(definitions, type_id)?;
         let report = PreparedReport::new(definitions, report_id)?;
         let mut fields = Vec::new();
         fields.try_reserve_exact(3).map_err(|_| Error::Allocation)?;
@@ -121,6 +112,33 @@ impl<'d, 'h, V: Value> PreparedOutcome<'d, 'h, V> {
         Ok(V::aggregate(self.type_id, self.fields))
     }
 }
+fn outcome_report(
+    definitions: &[ir::TypeDefinition],
+    type_id: ir::TypeId,
+) -> Result<ir::TypeId, Error> {
+    let def = definition(definitions, type_id, &["report", "stdout", "stderr"])?;
+    let ir::Type::Named(report_id) = def.fields[0].ty else {
+        return Err(Error::InvalidLayout);
+    };
+    for field in &def.fields[1..] {
+        if !matches!(&field.ty,ir::Type::DynamicArray{element} if **element==ir::Type::Integer(IntegerType::U8))
+        {
+            return Err(Error::InvalidLayout);
+        }
+    }
+    Ok(report_id)
+}
+
+pub(crate) fn validate_layouts(
+    definitions: &[ir::TypeDefinition],
+    request: ir::TypeId,
+    outcome: ir::TypeId,
+) -> Result<(), Error> {
+    request::validate_layout(definitions, request)?;
+    report_value::validate_layout(definitions, outcome_report(definitions, outcome)?)?;
+    Ok(())
+}
+
 fn definition<'a>(
     definitions: &'a [ir::TypeDefinition],
     id: ir::TypeId,

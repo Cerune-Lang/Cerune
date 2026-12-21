@@ -12,14 +12,15 @@ impl Copies {
     pub fn inspect(
         program: &Program,
         records: &[records::Record],
+        layouts: &[records::Layout],
         mut pending: HashSet<NodeId>,
     ) -> Check<Self> {
         let mut plan = Self::default();
         if !pending.is_empty() {
             for f in &program.function_definitions {
-                plan.block(&f.body, records, &mut pending)?;
+                plan.block(&f.body, records, layouts, &mut pending)?;
             }
-            plan.block(&program.statements, records, &mut pending)?;
+            plan.block(&program.statements, records, layouts, &mut pending)?;
             if !pending.is_empty() {
                 return Err("enum copy outside an exhaustive tag dispatch");
             }
@@ -31,6 +32,7 @@ impl Copies {
         &mut self,
         body: &[Statement],
         records: &[records::Record],
+        layouts: &[records::Layout],
         pending: &mut HashSet<NodeId>,
     ) -> Check {
         for (i, s) in body.iter().enumerate() {
@@ -40,11 +42,11 @@ impl Copies {
                     else_body,
                     ..
                 } => {
-                    self.block(then_body, records, pending)?;
-                    self.block(else_body, records, pending)?;
+                    self.block(then_body, records, layouts, pending)?;
+                    self.block(else_body, records, layouts, pending)?;
                 }
                 S::For { body, .. } | S::While { body, .. } => {
-                    self.block(body, records, pending)?
+                    self.block(body, records, layouts, pending)?
                 }
                 S::Binding {
                     id: dst,
@@ -53,7 +55,10 @@ impl Copies {
                     ty: Type::Named(id),
                     value,
                     ..
-                } if records[id.0].has_array_payload() && variable(value).is_some() => {
+                } if records[id.0].variants.is_some()
+                    && layouts[id.0].contains_dynamic
+                    && variable(value).is_some() =>
+                {
                     let Some(S::Binding {
                         id: src,
                         borrowed: true,
@@ -148,8 +153,10 @@ impl Copies {
                         if type_id != id {
                             return Err("wrong enum copy type");
                         }
-                        self.writes
-                            .insert(value.id, def.copy_transfers(tag, &source_fields)?);
+                        self.writes.insert(
+                            value.id,
+                            def.copy_transfers(tag, &source_fields, &layouts[id.0])?,
+                        );
                     }
                 }
                 _ => {}

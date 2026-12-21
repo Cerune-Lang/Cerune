@@ -285,6 +285,7 @@ pub(super) enum Data {
     Files,
     Equality,
     BundledAllowance,
+    Process,
 }
 
 impl Data {
@@ -354,7 +355,7 @@ impl Data {
         records: &[Record],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
-        if self != Self::BundledAllowance && has_enum_arrays(records) {
+        if self < Self::BundledAllowance && has_enum_arrays(records) {
             return Some((IR_ENUM_ARRAYS, VM_ENUM_ARRAYS));
         }
         // A string in one variant requires retain/release guarded by its tag.
@@ -373,6 +374,7 @@ impl Data {
             self
         };
         match required {
+            Self::Process => Some((IR_PROCESS, VM_PROCESS)),
             Self::BundledAllowance => Some((IR_BUNDLED, VM_BUNDLED)),
             Self::Equality => Some((IR_EQUALITY, VM_EQUALITY)),
             Self::Files => Some((IR_FILES, VM_FILES)),
@@ -448,6 +450,7 @@ pub(super) fn program_arrays(
         &mut |e| {
             required = required.max(match e.kind {
                 ExprKind::ArgumentCount | ExprKind::ArgumentGet { .. } => Data::Arguments,
+                ExprKind::ProcessRun { .. } => Data::Process,
                 ExprKind::ReadLine { .. } => Data::Stdin,
                 ExprKind::FileReadText { .. } | ExprKind::FileReadBytes { .. } => Data::Files,
                 ExprKind::StringFromUtf8Bytes { .. } => Data::Utf8,
@@ -476,13 +479,33 @@ pub(super) fn program_arrays(
     Ok(data.max(required))
 }
 
+// sums::zero builds an empty dynamic payload from a one-element
+// fixed array. A scalar-only product of literal zeros is a valid seed.
+// Nested arrays or enum payloads may contain inactive storage themselves.
+pub(super) fn permits_record_seed(array: Fixed, records: &[Record]) -> bool {
+    array.length == 1
+        && !array.element.nested()
+        && array
+            .element
+            .record()
+            .and_then(|i| records.get(i))
+            .is_some_and(|r| {
+                r.variants.is_none()
+                    && r.fields
+                        .iter()
+                        .all(|f| f.default.is_none() && matches!(f.ty, ValueType::Scalar(_)))
+            })
+}
+
 pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<(), &'static str> {
     for (def, layout) in records.iter().zip(layouts) {
         if def.variants.is_some()
             && layout.managed_fields.iter().any(|&i| {
                 !matches!(
                     def.fields[i].ty,
-                    ValueType::Scalar(Scalar::String) | ValueType::Dynamic { .. }
+                    ValueType::Scalar(Scalar::String)
+                        | ValueType::Dynamic { .. }
+                        | ValueType::Record { .. }
                 )
             })
         {
@@ -708,7 +731,8 @@ impl Decoder<'_> {
                 origin,
             });
         }
-        let fact = if def.has_array_payload()
+        let fact = if def.variants.is_some()
+            && self.layouts[record].contains_dynamic
             && base.is_none()
             && values
                 .first()

@@ -91,7 +91,7 @@ pub(super) fn resolve(
                 } else if index == 0 && kind == Kind::Function && name == "main" {
                     name.clone()
                 } else {
-                    format!("module_{}_{name}", unit.id.index())
+                    super::qualified_name(unit.id, name)
                 },
                 public: unit
                     .module

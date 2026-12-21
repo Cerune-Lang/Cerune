@@ -104,6 +104,48 @@ fn image_files_require_an_explicit_matching_project_and_policy() {
 }
 
 #[test]
+fn image_process_permissions_are_checked_before_opening_configuration() {
+    let w = project();
+    w.put("src/copy.ceru", SOURCE);
+    for route in ["ir", "vm"] {
+        build_image(&w, route);
+        let exec = |args: &[&str]| w.cli("run-image", Path::new(route), args);
+        let policy = "schema=1\n[run.copy]\nprocess-targets=['compiler']\n";
+        w.put("Cerune.permissions.toml", policy);
+        let hash = pin(&w);
+        let run = |file: &str, digest: &str, extra: &[&str]| {
+            let mut args = vec![
+                file,
+                "--manifest",
+                "Cerune.toml",
+                "--target",
+                "copy",
+                "--permissions-sha256",
+                digest,
+                "--process-config",
+                "missing.json",
+            ];
+            args.extend_from_slice(extra);
+            exec(&args)
+        };
+        failure(exec(&[route, "--process-config", "missing.json"]), "usage:");
+        failure(run("--image-stdin", &hash, &[]), "usage:");
+        failure(
+            run(route, &hash, &["--process-config", "other.json"]),
+            "usage:",
+        );
+        failure(run(route, &"0".repeat(64), &[]), "differ from the approved");
+        failure(
+            run(route, &hash, &["--file-root", "data"]),
+            "requests no runtime files",
+        );
+        w.put("Cerune.permissions.toml", POLICY);
+        failure(run(route, &pin(&w), &[]), "requests no process targets");
+        assert!(!w.0.join("data").exists());
+    }
+}
+
+#[test]
 fn images_match_project_files_and_stop_locations_without_source_access() {
     let text = "桜\0\r\n".as_bytes();
     let binary = &[0, 255, 13, 10];

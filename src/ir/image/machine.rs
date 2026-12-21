@@ -132,6 +132,10 @@ enum Op {
     String(String),
     ArgumentCount,
     ArgumentGet,
+    ProcessRun {
+        request: usize,
+        outcome: usize,
+    },
     FileRead(FileData),
     FileWriteNew(FileData),
     ReadLine,
@@ -303,6 +307,7 @@ impl VmImage {
         }
         let required = self.operation_version();
         data = data.max(match required {
+            super::VM_PROCESS => records::Data::Process,
             super::VM_FILES.. => records::Data::Files,
             super::VM_ARGUMENTS => records::Data::Arguments,
             super::VM_STDIN => records::Data::Stdin,
@@ -668,6 +673,13 @@ impl Step {
             I::FileReadBytes => Op::FileRead(FileData::Bytes),
             I::FileWriteNew => Op::FileWriteNew(FileData::Text),
             I::FileWriteBytesNew => Op::FileWriteNew(FileData::Bytes),
+            I::ProcessRun {
+                request_type,
+                outcome_type,
+            } => Op::ProcessRun {
+                request: *request_type,
+                outcome: *outcome_type,
+            },
             I::ReadLine => Op::ReadLine,
             I::StringFromUtf8Bytes => Op::DecodeUtf8,
             I::StringConcat => Op::Concat,
@@ -880,6 +892,10 @@ impl Step {
             Op::FileRead(FileData::Bytes) => I::FileReadBytes,
             Op::FileWriteNew(FileData::Text) => I::FileWriteNew,
             Op::FileWriteNew(FileData::Bytes) => I::FileWriteBytesNew,
+            Op::ProcessRun { request, outcome } => I::ProcessRun {
+                request_type: request,
+                outcome_type: outcome,
+            },
             Op::ReadLine => I::ReadLine,
             Op::DecodeUtf8 => I::StringFromUtf8Bytes,
             Op::Concat => I::StringConcat,
@@ -932,6 +948,7 @@ impl Body {
         let ops = self.instructions.iter().map(|step| match step.op {
             Op::ArgumentCount | Op::ArgumentGet => super::VM_ARGUMENTS,
             Op::FileRead(_) | Op::FileWriteNew(_) => super::VM_FILES,
+            Op::ProcessRun { .. } => super::VM_PROCESS,
             Op::ReadLine => super::VM_STDIN,
             Op::DecodeUtf8 => super::VM_UTF8,
             Op::IndexCheck | Op::BorrowFixed { .. } => super::VM_SLICES,
@@ -1111,14 +1128,15 @@ fn save_vm_from(
     };
     let data = image.data_version(None)?;
     let old_nodes = node_limit(super::VM_BUNDLED);
-    image.vm_format_version = if matches!(data, Some(super::VM_STDIN..))
-        && (image.body_exceeds(super::function_limit(super::IR_BUNDLED), old_nodes)
+    image.vm_format_version = if let Some(version @ super::VM_STDIN..) = data
+        && (data == Some(super::VM_PROCESS)
+            || image.body_exceeds(super::function_limit(super::IR_BUNDLED), old_nodes)
             || constants_reach(&program.constant_definitions, old_nodes))
     {
         // IR declarations do not appear in bytecode. Only function and
         // origin IDs (including constants) can require the larger VM limits.
         image.constants = constants::encode(super::NodeLayout::OrderedBindings, program)?;
-        super::VM_EXTENDED_IDS
+        version.max(super::VM_EXTENDED_IDS)
     } else if let Some(version @ super::VM_UTF8..) = data {
         version
     } else if image.body_exceeds(super::WIDE_FUNCTIONS, NESTED_NODES)
@@ -1249,6 +1267,22 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     }
     let (slots, instructions) = image.entry.decode(&sources, &layouts)?;
     let definitions = records::restore(&image.records, &sources)?;
+    if image.vm_format_version == super::VM_PROCESS {
+        let types = super::process::Types::restore(&definitions, &sources)?;
+        for step in instructions
+            .iter()
+            .chain(functions.iter().flat_map(|f| &f.instructions))
+        {
+            if let bc::InstructionKind::ProcessRun {
+                request_type,
+                outcome_type,
+            } = step.kind
+                && (request_type != types.request || outcome_type != types.outcome)
+            {
+                return Err("invalid process run types");
+            }
+        }
+    }
     let generic = image.vm_format_version == super::VM_GENERICS
         || (image.vm_format_version >= super::VM_STATIC_DATA && !image.generic_origins.is_empty());
     let vm_origins = generics::restore(

@@ -14,6 +14,7 @@ mod nodes;
 use nodes::NodeLayout;
 mod operators;
 mod owners;
+mod process;
 mod records;
 mod sources;
 pub use machine::{load_vm, save_vm, save_vm_with_sources};
@@ -136,8 +137,10 @@ const IR_BUNDLED: u16 = 42;
 const VM_BUNDLED: u16 = 36;
 const IR_ORDERED_BINDINGS: u16 = 43;
 const VM_EXTENDED_IDS: u16 = 37;
-const MAX_IR_FORMAT: u16 = IR_ORDERED_BINDINGS;
-const MAX_VM_FORMAT: u16 = VM_EXTENDED_IDS;
+const IR_PROCESS: u16 = 44;
+const VM_PROCESS: u16 = 38;
+const MAX_IR_FORMAT: u16 = IR_PROCESS;
+const MAX_VM_FORMAT: u16 = VM_PROCESS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -523,6 +526,7 @@ fn operation_version(program: &Program) -> (u16, bool) {
                 | ExprKind::ArgumentGet { .. }
                 | ExprKind::FileReadText { .. }
                 | ExprKind::FileReadBytes { .. }
+                | ExprKind::ProcessRun { .. }
                 | ExprKind::ReadLine { .. }
                 | ExprKind::StringFromUtf8Bytes { .. } => 13,
                 ExprKind::Logical { .. } => 9,
@@ -656,6 +660,7 @@ enum Value {
         kind: FileData,
         args: Box<[Node<Value>; 2]>,
     },
+    ProcessRun(Box<Node<Value>>),
     ReadLine(Box<Node<Value>>),
     DecodeUtf8(Box<[Node<Value>; 3]>),
     Concat(Box<[Node<Value>; 2]>),
@@ -940,7 +945,7 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
         ExprKind::FfiCall { .. } => return Err("images do not support foreign calls"),
         ExprKind::Task { .. } => return Err("images do not support tasks"),
         ExprKind::Tcp { .. } => return Err("images do not support TCP"),
-        ExprKind::ProcessRun { .. } => return Err("images do not support child processes"),
+        ExprKind::ProcessRun { request } => Value::ProcessRun(Box::new(encode_value(request)?)),
         _ => return Err("unsupported expression"),
     };
     node(layout, expr.id, expr.span, op)
@@ -1130,7 +1135,8 @@ fn encode(
     // declarations even when the named encoding fits the byte limit.
     let layout = if matches!(format, Some((IR_STDIN.., _)))
         && layout != NodeLayout::OrderedBindings
-        && (program.function_definitions.len() > function_limit(IR_BUNDLED)
+        && (data == records::Data::Process
+            || program.function_definitions.len() > function_limit(IR_BUNDLED)
             || ids.0 >= ir_node_limit(IR_BUNDLED)
             || ids.1 >= ir_binding_limit(IR_BUNDLED))
     {
@@ -1141,7 +1147,9 @@ fn encode(
     };
     Ok(Image {
         node_fields: layout,
-        format_version: if layout == NodeLayout::OrderedBindings {
+        format_version: if data == records::Data::Process {
+            IR_PROCESS
+        } else if layout == NodeLayout::OrderedBindings {
             IR_ORDERED_BINDINGS
         } else if layout == NodeLayout::Ordered && format.is_none_or(|(ir, _)| ir < IR_COMPACT) {
             IR_COMPACT
@@ -1192,6 +1200,7 @@ struct Decoder<'a> {
     // outside their enclosing function's file.
     imported_temps: HashMap<BindingId, (Span, bool)>,
     ids: HashSet<NodeId>,
+    process: Option<process::Types>,
     split_index: bool,
     signatures: &'a [Signature],
     records: &'a [records::Record],
@@ -1231,6 +1240,7 @@ impl<'a> Decoder<'a> {
             binding_ids: HashSet::new(),
             default_scope: None,
             imported_temps: HashMap::new(),
+            process: None,
             split_index: false,
             bindings: HashMap::new(),
         }
@@ -1402,10 +1412,18 @@ impl<'a> Decoder<'a> {
                 if !(1..=MAX_ARRAY_LEN).contains(&values.len()) {
                     return Err("invalid array literal length");
                 }
-                let ty = ValueType::Array(Fixed::new(element, values.len())?).ir();
+                let array = Fixed::new(element, values.len())?;
+                let ty = ValueType::Array(array).ir();
+                let seed = allow_fill && records::permits_record_seed(array, self.records);
                 let elements = values
                     .into_iter()
-                    .map(|v| self.typed_value(v, element))
+                    .map(|v| {
+                        let e = self.value_in_field(v, seed)?;
+                        if e.ty != element.ir() {
+                            return Err("expression type mismatch");
+                        }
+                        Ok(e)
+                    })
                     .collect::<Result<_, _>>()?;
                 (ty, ExprKind::Array(elements))
             }
@@ -1537,6 +1555,26 @@ impl<'a> Decoder<'a> {
                     match kind {
                         FileData::Text => ExprKind::FileReadText { name, max_bytes },
                         FileData::Bytes => ExprKind::FileReadBytes { name, max_bytes },
+                    },
+                )
+            }
+            Value::ProcessRun(request) => {
+                let types = self.process.ok_or("process run requires IR 44")?;
+                if sources::standard_origin(self.sources, span, "std:process::run")
+                    != Some("__cerune_process_run")
+                {
+                    return Err("invalid process run origin");
+                }
+                let request = self.typed_value(
+                    *request,
+                    ValueType::Record {
+                        record: types.request,
+                    },
+                )?;
+                (
+                    Type::Named(super::TypeId(types.outcome)),
+                    ExprKind::ProcessRun {
+                        request: Box::new(request),
                     },
                 )
             }
@@ -2329,6 +2367,9 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         &constant_definitions,
         ids,
     );
+    if image.format_version == IR_PROCESS {
+        decoder.process = Some(process::Types::restore(&type_definitions, &sources)?);
+    }
     decoder.records = &image.records;
     decoder.layouts = &sizes;
     decoder.signatures = &signatures;
@@ -2369,7 +2410,7 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
     let required_format = if image.format_version == IR_ORDERED_BINDINGS
-        && matches!(format, Some(IR_STDIN..))
+        && matches!(format, Some(IR_STDIN..=IR_BUNDLED))
     {
         Some(IR_ORDERED_BINDINGS)
     } else if image.format_version == IR_COMPACT && matches!(format, Some(IR_STDIN..=IR_EQUALITY)) {

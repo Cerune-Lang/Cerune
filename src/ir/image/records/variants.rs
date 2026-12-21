@@ -144,6 +144,7 @@ impl Record {
         &self,
         tag: usize,
         fields: &[(usize, bool)],
+        layout: &Layout,
     ) -> Result<Vec<bool>, &'static str> {
         let name = self
             .variants
@@ -159,10 +160,7 @@ impl Record {
             if index != i || direct == active {
                 return Err("wrong field in enum copy");
             }
-            if matches!(
-                f.ty,
-                ValueType::Scalar(Scalar::String) | ValueType::Dynamic { .. }
-            ) {
+            if layout.managed_fields.binary_search(&i).is_ok() {
                 transfers.push(active);
             }
         }
