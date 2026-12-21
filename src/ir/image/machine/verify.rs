@@ -115,6 +115,8 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
                 return Err("match helper requires VM format 17");
             }
             check_match(f, image)?;
+        } else if f.helper != Some(Helper::Equality) && f.name.starts_with("$equal") {
+            return Err("unmarked equality helper");
         } else if f.helper.is_none() && f.name.starts_with("$match_") {
             return Err("unmarked match helper");
         }
@@ -418,7 +420,8 @@ fn body(
     };
     let mut output = super::super::display::Sequence::new(parameter.filter(|_| !record_display))?;
     let logical = logical::inspect(steps, &image.records)?;
-    let loops = loops::inspect(steps, &logical, functions)?;
+    let equality = procedure.is_some_and(|f| f.helper == Some(Helper::Equality));
+    let loops = loops::inspect(steps, &logical, functions, equality)?;
     let params = procedure.map_or(0, |f| f.parameter_count);
     if b.slots[params..].iter().any(|s| s.borrowed) {
         return Err("borrow marker on a local slot");

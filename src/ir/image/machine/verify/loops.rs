@@ -9,6 +9,25 @@ struct Targets {
     exit: usize,
 }
 
+// Array equality exits on a length or element mismatch. The matching path
+// jumps over "return false" to the initializer or update at the same span.
+// Ownership lowering can bind the result of a generated expression first.
+fn comparison_branch(before_return: &[Step], functions: &[Procedure]) -> bool {
+    let branch = match before_return {
+        [.., branch, value] if matches!(value.op, Op::Bool(false)) => branch,
+        [.., branch, call, store, load]
+            if matches!(call.op, Op::Call { function, .. }
+                if functions.get(function).is_some_and(|f| f.helper == Some(super::Helper::Expression)))
+                && matches!((&store.op, &load.op), (Op::Store(a), Op::Load(b)) if a == b) =>
+        {
+            branch
+        }
+        _ => return false,
+    };
+    branch.if_condition.is_some()
+        && matches!(branch.op, Op::JumpIfFalse(to) if to == before_return.len() + 1)
+}
+
 // Lowering emits all operands immediately before the test or assignment.
 // Include the whole expression, including the branches of && and ||.
 fn expression_start(
@@ -16,6 +35,7 @@ fn expression_start(
     logical: &[logical::Position],
     functions: &[Procedure],
     end: usize,
+    equality: bool,
 ) -> Result<usize, &'static str> {
     let (_, span) = steps[end]
         .origin
@@ -53,7 +73,12 @@ fn expression_start(
                 .origin
                 .as_ref()
                 .is_some_and(|(_, range)| range == span);
-        let previous_statement = range_checked
+        let after_mismatch = equality
+            && matches!(steps[end].op, Op::Store(_) | Op::Assign(_))
+            && matches!(steps[start - 1].op, Op::Return(true))
+            && comparison_branch(&steps[..start - 1], functions);
+        let previous_statement = after_mismatch
+            || range_checked
             || matches!(
                 steps[start - 1].op,
                 Op::Store(_) | Op::Retain | Op::Release | Op::Initialize | Op::Write { .. }
@@ -114,6 +139,7 @@ pub(super) fn inspect(
     steps: &[Step],
     logical: &[logical::Position],
     functions: &[Procedure],
+    equality: bool,
 ) -> Result<Vec<Position>, &'static str> {
     let mut positions = vec![Position::default(); steps.len()];
     if !steps.iter().any(|s| {
@@ -134,7 +160,7 @@ pub(super) fn inspect(
         if exit <= test + 1 || exit >= steps.len() {
             return Err("invalid loop exit");
         }
-        let head = expression_start(steps, logical, functions, test)?;
+        let head = expression_start(steps, logical, functions, test, equality)?;
         let last = &steps[exit - 1];
         let back = matches!(last.op, Op::Jump(_));
         if back
@@ -159,8 +185,8 @@ pub(super) fn inspect(
             {
                 return Err("invalid for clauses");
             }
-            start = expression_start(steps, logical, functions, head - 1)?;
-            let update = expression_start(steps, logical, functions, exit - 2)?;
+            start = expression_start(steps, logical, functions, head - 1, equality)?;
+            let update = expression_start(steps, logical, functions, exit - 2, equality)?;
             if update <= test {
                 return Err("invalid for update");
             }

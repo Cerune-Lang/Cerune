@@ -33,6 +33,16 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             "59\n80\n0\n4294967295\n2\n12\n1\n64538327\n1478294467\n",
         ),
         (
+            include_str!("../../experiments/images/section.ceru"),
+            true,
+            "true\nfalse\ntrue\n",
+        ),
+        (
+            "fn row(n:i64)->[i64;1]{print(n);return [1/n];}print(row(1)==row(0));",
+            false,
+            "1\n0\n",
+        ),
+        (
             include_str!("../../experiments/images/byte_search.ceru"),
             true,
             "true\nSome{value: 2}\nNone{}\nNone{}\n",

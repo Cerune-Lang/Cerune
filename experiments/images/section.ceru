@@ -1,0 +1,15 @@
+import "std:option" as opt;
+
+type Section {
+    offset: u64,
+    size: u64,
+}
+
+fn section(at: u64) -> opt::Option<Section> {
+    return opt::Option::<Section>::Some { value: Section { offset: at, size: 4 } };
+}
+
+first: = section(16);
+print(first == section(16));
+print(first == section(20));
+print(first != opt::Option::<Section>::None {});

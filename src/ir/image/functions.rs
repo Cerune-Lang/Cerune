@@ -229,6 +229,26 @@ impl Decoder<'_> {
         if self.format_version < 6 && signature.result.is_none() {
             return Err("function requires format 6");
         }
+        // Literal-only programs have no ownership pass. Validate the borrowed
+        // comparison pair before decoding the body.
+        if signature.helper == Some(owners::Helper::Equality) {
+            let [left, right] = signature.parameters.as_slice() else {
+                return Err("expected two comparison parameters");
+            };
+            if left.borrow.is_some() || right.borrow.is_some() {
+                return Err("unexpected comparison window");
+            }
+            owners::Helper::check(
+                signature.id as usize,
+                &signature.name,
+                signature.helper,
+                signature.result,
+                &[left.binding.ty, right.binding.ty],
+                self.layouts,
+            )?;
+        } else if signature.name.starts_with("$equal") {
+            return Err("unmarked equality helper");
+        }
         if signature.is_main() && (!signature.parameters.is_empty() || signature.result.is_some()) {
             return Err("invalid main signature");
         }
