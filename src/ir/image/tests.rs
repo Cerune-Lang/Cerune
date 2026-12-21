@@ -3,6 +3,7 @@ use crate::ir_executor;
 use serde_json::Value as Json;
 mod arguments;
 mod arrays;
+mod bindings;
 mod branches;
 mod capacity;
 mod compact;

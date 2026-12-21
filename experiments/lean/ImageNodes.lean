@@ -60,9 +60,28 @@ theorem source_step (user bundled next limit : Nat) (standard : Bool)
       bundled + (if standard then next else 0) ≤ limit := by
   cases standard <;> simp <;> omega
 
+-- IR 43 flattens the declaration into the binding row. The previous
+-- representation omitted a false borrowed flag, including its comma.
+def bindKeys := "\"declaration\":{\"id\":\"name\":\"ty\":}\"mutable\":\"value\":".utf8ByteSize
+def borrowKey := "\"borrowed\":".utf8ByteSize
+def falseField := "false,".utf8ByteSize
+def bindHeader := ";bind=id,name,ty,borrowed,mutable,value".utf8ByteSize
+
+theorem bind_fits (same owned borrowed limit : Nat) :
+    same + owned * falseField + bindHeader ≤ limit ↔
+      same + (owned + borrowed) * bindKeys + borrowed * borrowKey + 39
+        ≤ limit + owned * 45 + borrowed * 62 := by
+  have hk : bindKeys = 51 := by decide
+  have hb : borrowKey = 11 := by decide
+  have hf : falseField = 6 := by decide
+  have hh : bindHeader = 39 := by decide
+  rw [hk, hb, hf, hh]
+  omega
+
 end ImageNodes
 
 #print axioms ImageNodes.restore
 #print axioms ImageNodes.fits
 #print axioms ImageNodes.read_fits
 #print axioms ImageNodes.source_step
+#print axioms ImageNodes.bind_fits

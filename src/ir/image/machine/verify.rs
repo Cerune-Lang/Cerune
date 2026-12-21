@@ -1,5 +1,6 @@
 //! Starting at instruction zero, follow every possible successor. At a join,
 //! retain only slots initialized on all incoming paths and require identical stacks.
+use super::super::{VM_EXTENDED_IDS, VM_STDIN};
 use super::records::{self, Fact, Input};
 use super::{
     Body, Helper, LEGACY_SLOTS, MAX_SLOTS, Op, Owners, Scalar, VM_NESTED, VM_WIDE, ValueType,
@@ -29,7 +30,10 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
     }
     let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || wide_records)?;
-    let data = image.data_version(Some(&sizes))?;
+    let data = match image.data_version(Some(&sizes))? {
+        Some(VM_STDIN..) if image.vm_format_version == VM_EXTENDED_IDS => Some(VM_EXTENDED_IDS),
+        original => original,
+    };
     let large = image.vm_format_version == super::super::VM_LARGE;
     if (!large || data >= Some(super::super::VM_UTF8))
         && data
