@@ -22,7 +22,11 @@ fn saved_line_input_requires_a_runtime_connection_and_matches_source() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let source = r#"import "std:io" as io;
-print("ready");
+fn send(message: string) -> void {
+    print(message);
+    flush();
+}
+send("ready");
 print(io::read_line(6));
 print(io::read_line(6));
 print(io::read_line(6));

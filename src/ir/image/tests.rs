@@ -13,6 +13,7 @@ mod enum_arrays;
 mod equality;
 mod files;
 mod fixed;
+mod flush;
 mod functions;
 mod generics;
 mod input;

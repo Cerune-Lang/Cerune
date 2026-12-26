@@ -803,6 +803,7 @@ impl Frame<'_> {
                     state.inspect()?;
                     state.inspect()?;
                 }
+                S::Flush => {}
                 S::Print { value } | S::Write { value, .. } => {
                     self.expr(state, value)?;
                     if value.ty == Type::String {

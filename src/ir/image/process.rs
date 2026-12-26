@@ -4,6 +4,18 @@ use crate::{
     source::{SourceKind, SourceMap},
 };
 
+pub(super) fn has_wrapper(sources: &SourceMap) -> bool {
+    sources.files().any(|file| {
+        matches!(
+            file.kind(),
+            SourceKind::Standard {
+                identifier: "std:process::run",
+                ..
+            }
+        )
+    })
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Types {
     pub request: usize,

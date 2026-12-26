@@ -184,6 +184,8 @@ With the development compiler, `cerune run-image ir seed.ir.json -- 1337 3` pass
 
 To let the program read lines, load the image from a file with `cerune run-image vm lines.vm.json --allow-stdin`. Try the [two-line example](../design/owned-routes.en.md#pass-lines-to-a-saved-program) with and without the flag.
 
+The development compiler also saves [programs containing `flush();`](../design/owned-routes.en.md#send-a-reply-before-waiting-for-input). Use it to send a reply before reading the next line.
+
 To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application) with the development compiler, choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.

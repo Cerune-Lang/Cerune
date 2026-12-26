@@ -166,6 +166,7 @@ enum Op {
     Add(Scalar),
     LessI64,
     Print(Scalar),
+    Flush,
     Write {
         ty: Scalar,
         quoted: bool,
@@ -307,6 +308,7 @@ impl VmImage {
         }
         let required = self.operation_version();
         data = data.max(match required {
+            super::VM_FLUSH => records::Data::Flush,
             super::VM_PROCESS => records::Data::Process,
             super::VM_FILES.. => records::Data::Files,
             super::VM_ARGUMENTS => records::Data::Arguments,
@@ -690,6 +692,7 @@ impl Step {
                 ty: Scalar::from_machine(ty)?,
                 quoted: *quoted,
             },
+            I::Flush => Op::Flush,
             I::Print(ty) => Op::Print(Scalar::from_machine(ty)?),
             I::Add(ty) => Op::Add(Scalar::from_machine(ty)?),
             I::Less(bc::Type::Integer(IntegerType::I64)) => Op::LessI64,
@@ -906,6 +909,7 @@ impl Step {
                 ty: ty.machine(),
                 quoted,
             },
+            Op::Flush => I::Flush,
             Op::Print(ty) => I::Print(ty.machine()),
             Op::Add(ty) => I::Add(ty.machine()),
             Op::LessI64 => I::Less(bc::Type::Integer(IntegerType::I64)),
@@ -948,6 +952,7 @@ impl Body {
         let ops = self.instructions.iter().map(|step| match step.op {
             Op::ArgumentCount | Op::ArgumentGet => super::VM_ARGUMENTS,
             Op::FileRead(_) | Op::FileWriteNew(_) => super::VM_FILES,
+            Op::Flush => super::VM_FLUSH,
             Op::ProcessRun { .. } => super::VM_PROCESS,
             Op::ReadLine => super::VM_STDIN,
             Op::DecodeUtf8 => super::VM_UTF8,
@@ -1129,7 +1134,7 @@ fn save_vm_from(
     let data = image.data_version(None)?;
     let old_nodes = node_limit(super::VM_BUNDLED);
     image.vm_format_version = if let Some(version @ super::VM_STDIN..) = data
-        && (data == Some(super::VM_PROCESS)
+        && (version >= super::VM_PROCESS
             || image.body_exceeds(super::function_limit(super::IR_BUNDLED), old_nodes)
             || constants_reach(&program.constant_definitions, old_nodes))
     {
@@ -1267,7 +1272,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     }
     let (slots, instructions) = image.entry.decode(&sources, &layouts)?;
     let definitions = records::restore(&image.records, &sources)?;
-    if image.vm_format_version == super::VM_PROCESS {
+    if image.vm_format_version >= super::VM_PROCESS && super::process::has_wrapper(&sources) {
         let types = super::process::Types::restore(&definitions, &sources)?;
         for step in instructions
             .iter()

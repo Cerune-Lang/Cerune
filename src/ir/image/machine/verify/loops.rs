@@ -113,6 +113,7 @@ fn expression_start(
             | Op::Store(_)
             | Op::Assign(_)
             | Op::Print(_)
+            | Op::Flush
             | Op::Write { .. }
             | Op::Retain
             | Op::Release

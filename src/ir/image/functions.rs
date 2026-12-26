@@ -448,6 +448,7 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
             continue;
         }
         let mut statements = Vec::new();
+        let mut flush = false;
         let targets = &mut calls[f.id.0];
         crate::ir::visit_body(
             &f.body,
@@ -457,11 +458,15 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
                 }
             },
             &mut |s| {
+                flush |= matches!(s.kind, StatementKind::Flush);
                 if let StatementKind::Call { function_id, .. } = s.kind {
                     statements.push(function_id.0);
                 }
             },
         );
+        if flush {
+            return Err("unexpected flush in generated helper");
+        }
         targets.extend(statements);
     }
     check_helper_calls(&calls)

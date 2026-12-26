@@ -139,8 +139,10 @@ const IR_ORDERED_BINDINGS: u16 = 43;
 const VM_EXTENDED_IDS: u16 = 37;
 const IR_PROCESS: u16 = 44;
 const VM_PROCESS: u16 = 38;
-const MAX_IR_FORMAT: u16 = IR_PROCESS;
-const MAX_VM_FORMAT: u16 = VM_PROCESS;
+const IR_FLUSH: u16 = 45;
+const VM_FLUSH: u16 = 39;
+const MAX_IR_FORMAT: u16 = IR_FLUSH;
+const MAX_VM_FORMAT: u16 = VM_FLUSH;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -228,6 +230,7 @@ enum Operation {
         args: Box<[Node<Value>; 3]>,
     },
     PrintString(Node<Value>),
+    Flush,
     Write {
         value: Node<Value>,
         quoted: bool,
@@ -1105,7 +1108,7 @@ fn encode_statement(
                 encode_value(max_bytes)?,
             ]),
         },
-        StatementKind::Flush => return Err("images do not support explicit flush"),
+        StatementKind::Flush => Operation::Flush,
     };
     node(layout, statement.id, statement.span, op)
 }
@@ -1135,7 +1138,7 @@ fn encode(
     // declarations even when the named encoding fits the byte limit.
     let layout = if matches!(format, Some((IR_STDIN.., _)))
         && layout != NodeLayout::OrderedBindings
-        && (data == records::Data::Process
+        && (data >= records::Data::Process
             || program.function_definitions.len() > function_limit(IR_BUNDLED)
             || ids.0 >= ir_node_limit(IR_BUNDLED)
             || ids.1 >= ir_binding_limit(IR_BUNDLED))
@@ -1147,8 +1150,8 @@ fn encode(
     };
     Ok(Image {
         node_fields: layout,
-        format_version: if data == records::Data::Process {
-            IR_PROCESS
+        format_version: if let Some((ir @ IR_PROCESS.., _)) = format {
+            ir
         } else if layout == NodeLayout::OrderedBindings {
             IR_ORDERED_BINDINGS
         } else if layout == NodeLayout::Ordered && format.is_none_or(|(ir, _)| ir < IR_COMPACT) {
@@ -1559,7 +1562,9 @@ impl<'a> Decoder<'a> {
                 )
             }
             Value::ProcessRun(request) => {
-                let types = self.process.ok_or("process run requires IR 44")?;
+                let types = self.process.ok_or(
+                    "process run requires the std:process::run wrapper and IR format 44 or later",
+                )?;
                 if sources::standard_origin(self.sources, span, "std:process::run")
                     != Some("__cerune_process_run")
                 {
@@ -1977,6 +1982,10 @@ impl<'a> Decoder<'a> {
                     },
                 }
             }
+            Operation::Flush if self.format_version < IR_FLUSH => {
+                return Err("explicit flush requires IR format 45");
+            }
+            Operation::Flush => StatementKind::Flush,
             Operation::PrintString(value) => {
                 self.require_type(Scalar::String)?;
                 StatementKind::Print {
@@ -2367,7 +2376,7 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         &constant_definitions,
         ids,
     );
-    if image.format_version == IR_PROCESS {
+    if image.format_version >= IR_PROCESS && process::has_wrapper(&sources) {
         decoder.process = Some(process::Types::restore(&type_definitions, &sources)?);
     }
     decoder.records = &image.records;

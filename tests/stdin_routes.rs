@@ -314,6 +314,42 @@ fn dialogue(cmd: &mut Command, dir: &Path) {
     assert!(status.success());
     assert!(fs::read(err).unwrap().is_empty());
 }
+
+#[test]
+fn saved_flush_replies_precede_the_next_request_and_eof() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let file = dir.join("main.ceru");
+    fs::write(&file, include_str!("fixtures/line_input.ceru")).unwrap();
+    for route in ["ir", "vm"] {
+        let build = process::bounded_output(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .current_dir(dir)
+                .args([
+                    "build",
+                    route,
+                    "main.ceru",
+                    "--include-sources",
+                    "--string-heap-limit",
+                    "64",
+                    "-o",
+                    route,
+                ]),
+            dir,
+            route,
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert!(build.status.success(), "{route}: {build:?}");
+        dialogue(
+            Command::new(env!("CARGO_BIN_EXE_cerune"))
+                .current_dir(dir)
+                .args(["run-image", route, route, "--allow-stdin"]),
+            dir,
+        );
+    }
+}
+
 #[test]
 fn prompts_precede_pipe_input_and_pipe_closure_is_eof() {
     let dir = directory("dialogue");

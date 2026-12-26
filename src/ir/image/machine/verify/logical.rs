@@ -121,6 +121,7 @@ pub(super) fn inspect(steps: &[Step], records: &[Record]) -> Result<Vec<Position
                         | Op::Store(_)
                         | Op::Assign(_)
                         | Op::Print(_)
+                        | Op::Flush
                         | Op::Write { .. }
                         | Op::Retain
                         | Op::Release

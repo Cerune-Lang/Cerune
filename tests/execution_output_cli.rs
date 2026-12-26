@@ -124,7 +124,7 @@ fn successful_and_failed_cli_runs_do_not_reprint_output() {
 #[test]
 fn read_only_stdout_stops_at_the_first_write_for_sources_and_images() {
     let dir = tempfile::tempdir().unwrap();
-    let program = "fn main() -> void { print(12345); print(9); }";
+    let program = "fn main() -> void { flush(); print(12345); flush(); print(9); }";
     let source = dir.path().join("main.ceru");
     fs::write(&source, program).unwrap();
     let cli = || {
