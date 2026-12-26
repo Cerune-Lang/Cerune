@@ -423,7 +423,9 @@ impl Backend for Linux {
             if hello.value != 0 {
                 return Err(wire::invalid());
             }
-            let remaining = deadline.saturating_sub(self.now()).as_millis();
+            // The supervisor watchdog covers the whole child lifetime. The
+            // handshake above may have a much shorter startup deadline.
+            let remaining = r.timeout.as_millis();
             if remaining == 0 || remaining > 86_400_000 {
                 return Err(io::Error::from_raw_os_error(libc::E2BIG));
             }

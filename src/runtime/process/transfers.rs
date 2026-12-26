@@ -145,6 +145,10 @@ pub struct Transfers {
     sequence: u64,
 }
 impl Transfers {
+    pub(super) fn stdout(&self) -> &[u8] {
+        &self.output[0]
+    }
+
     /// 起動前に出力領域と3個の転送bufferを確保します。
     /// available_bytesはバイトbufferの上限であり、言語側の配列領域とは別です。
     pub fn new(

@@ -23,7 +23,13 @@ use std::{sync::Arc, time::Duration};
 type Result<T> = std::result::Result<T, Error>;
 const INVALID: Error = Error::InvalidValue;
 
+struct Session<V> {
+    client: process::session::Client,
+    line: Option<ArrayValue<V>>,
+}
+
 pub(crate) struct Tasks<V> {
+    session: Option<Session<V>>,
     process: Slot<process::Outcome>,
     tcp: Slot<net::Outcome>,
     outputs: Option<[ArrayValue<V>; 2]>,
@@ -34,6 +40,7 @@ impl<V> Default for Tasks<V> {
         // Even and odd tickets keep a TCP id from cancelling a child process.
         Self {
             process: Slot::default(),
+            session: None,
             tcp: Slot { next: 1, job: None },
             outputs: None,
             received: None,
@@ -137,6 +144,7 @@ impl<V: IoValue> Tasks<V> {
                 trace.record(Event::Task(r));
             }
         }
+        self.discard_session(heap);
         if let Some(outputs) = self.outputs.take() {
             drop(ReservedByteOutputs::resume(heap, outputs));
         }
@@ -191,11 +199,11 @@ impl<V: IoValue> Tasks<V> {
         });
         let mut r = Report::new(op, origin);
         let result = match op {
-            Op::ProcessStart => {
+            Op::ProcessStart | Op::ProcessSessionStart => {
                 if self.process.busy() {
                     r.state = State::Busy
                 } else if let Some(c) = connection {
-                    self.start_process(c, defs, &args[0], heap, &mut r)?;
+                    self.start_process(c, defs, args, heap, &mut r)?;
                 }
                 registration(defs, ty, r)?
             }
@@ -207,18 +215,31 @@ impl<V: IoValue> Tasks<V> {
                 }
                 registration(defs, ty, r)?
             }
-            Op::ProcessCancel | Op::ProcessStatus | Op::ProcessWait => {
+            Op::ProcessWaitLine => {
+                r.ticket = args[0].unsigned(IntegerType::U64).ok_or(INVALID)?;
+                r.identify(self.process.origin(r.ticket));
+                self.wait_line(defs, ty, heap, &mut r)?
+            }
+            Op::ProcessCancel | Op::ProcessStatus | Op::ProcessWait | Op::ProcessCloseStdin => {
                 let id = args[0].unsigned(IntegerType::U64).ok_or(INVALID)?;
                 r.ticket = id;
                 r.identify(self.process.origin(id));
                 r.state = match op {
                     Op::ProcessCancel => self.process.cancel(id),
                     Op::ProcessWait => self.process.wait(id),
+                    Op::ProcessCloseStdin => match &self.session {
+                        Some(session) if self.process.origin(id).is_some() => {
+                            session.client.close_stdin();
+                            self.process.state(id)
+                        }
+                        _ => State::Unknown,
+                    },
                     _ => self.process.state(id),
                 };
                 // A failed worker has no value to take. Reclaim the reservations now.
                 if r.state == State::Unavailable {
                     let _ = self.process.take(id);
+                    self.discard_session(heap);
                     drop(ReservedByteOutputs::resume(
                         heap,
                         self.outputs.take().ok_or(INVALID)?,
@@ -247,6 +268,7 @@ impl<V: IoValue> Tasks<V> {
                 r.ticket = id;
                 r.identify(self.process.origin(id));
                 let (state, out) = self.process.take(id).map_err(|_| INVALID)?;
+                self.discard_session(heap);
 
                 r.state = state;
                 r.process_result(&out);
@@ -284,11 +306,61 @@ impl<V: IoValue> Tasks<V> {
         }
         Ok(result)
     }
+    fn discard_session(&mut self, heap: &mut ArrayHeap<V>) {
+        if let Some(session) = self.session.take()
+            && let Some(array) = session.line
+        {
+            heap.discard_unpublished(&array);
+        }
+    }
+
+    fn wait_line(
+        &mut self,
+        defs: &[TypeDefinition],
+        ty: TypeId,
+        heap: &mut ArrayHeap<V>,
+        r: &mut Report,
+    ) -> Result<V> {
+        let Type::Named(state) = defs
+            .get(ty.0)
+            .and_then(|d| d.fields.first())
+            .ok_or(INVALID)?
+            .ty
+        else {
+            return Err(INVALID);
+        };
+        let job = self.process.job.as_ref().filter(|job| job.id == r.ticket);
+        let array = if let Some(job) = job
+            && let Some(session) = &mut self.session
+            && let Some(array) = session.line.take()
+        {
+            // The worker is the sole sender. Every way out (including a failed
+            // launch or cancellation) either publishes a line or drops the sender.
+            match session.client.line.recv() {
+                Ok(bytes) => {
+                    heap.finish_byte_array(&array, &bytes, V::byte);
+                    r.received = bytes.len() as u64;
+                    r.state = State::Ready;
+                }
+                Err(_) if job.control.cancelled() => r.state = State::Cancelled,
+                Err(_) => r.state = State::Unavailable,
+            }
+            array
+        } else {
+            r.state = State::Unknown;
+            heap.reserve(None, 0, 8)?
+        };
+        Ok(V::aggregate(
+            ty,
+            vec![state_value(defs, state, r.state)?, V::byte_array(array)],
+        ))
+    }
+
     fn start_process(
         &mut self,
         c: &Connection<'_, V>,
         defs: &[TypeDefinition],
-        arg: &V,
+        args: &[V],
         heap: &mut ArrayHeap<V>,
         r: &mut Report,
     ) -> Result<()> {
@@ -296,27 +368,70 @@ impl<V: IoValue> Tasks<V> {
             r.state = State::Unavailable;
             return Ok(());
         };
+        let arg = &args[0];
         let ty = defs
             .iter()
             .find(|d| arg.fields(d.id).is_some())
             .ok_or(INVALID)?
             .id;
         let request = PreparedRequest::new(defs, ty, arg)?;
-        let (timeout, stdout, stderr) = request.with_request(|request| {
-            if c.access.accepts(&request) {
-                (request.timeout, request.stdout_limit, request.stderr_limit)
+        let (timeout, requested_stdout, stdout, stderr) = request.with_request(|request| {
+            // Keep host rejections observable through the ordinary Outcome.
+            let (stdout, stderr) = if c.access.accepts(&request) {
+                (request.stdout_limit, request.stderr_limit)
             } else {
-                (request.timeout, 0, 0)
-            }
+                (0, 0)
+            };
+            (request.timeout, request.stdout_limit, stdout, stderr)
         })?;
-        let outputs = heap.reserve_byte_outputs(stdout as u64, stderr as u64)?;
-        let (available, origin) = (c.available, r.origin);
+        let (mut available, origin) = (c.available, r.origin);
+        let mut worker = None;
+        let mut client = None;
+        if r.operation == Op::ProcessSessionStart {
+            let limit = args[1].unsigned(IntegerType::U64).ok_or(INVALID)?;
+            let startup = Duration::from_millis(args[2].unsigned(IntegerType::U64).ok_or(INVALID)?);
+            if limit == 0
+                || limit > requested_stdout as u64
+                || startup.is_zero()
+                || startup > timeout
+            {
+                r.state = State::Unavailable;
+                return Ok(());
+            }
+            // Account for the extra copy in flight before creating the process.
+            // The ordinary transfer reservation rejects an exhausted budget.
+            let bytes = (limit as usize).min(stdout).min(available);
+            available -= bytes;
+            let (rx, tx) = process::session::channel(bytes, startup)
+                .map_err(|_| ArrayError::AllocationFailed)?;
+            worker = Some(tx);
+            client = Some((rx, bytes));
+        }
+        let outputs = heap
+            .reserve_byte_outputs(stdout as u64, stderr as u64)?
+            .suspend();
+        if let Some((client, bytes)) = client {
+            let line = match heap.reserve(None, bytes as u64, 8) {
+                Ok(array) => array,
+                Err(error) => {
+                    drop(ReservedByteOutputs::resume(heap, outputs));
+                    return Err(error.into());
+                }
+            };
+            self.session = Some(Session {
+                client,
+                line: Some(line),
+            });
+        }
         r.submitted(self.process.start(origin, timeout, move |control| {
-            config.run_task(control, request, available, origin)
+            config.run_task(control, worker, request, available, origin)
         }));
         if r.state == State::Pending {
-            self.outputs = Some(outputs.suspend());
+            self.outputs = Some(outputs);
             r.identify(self.process.origin(r.ticket));
+        } else {
+            self.discard_session(heap);
+            drop(ReservedByteOutputs::resume(heap, outputs));
         }
         Ok(())
     }

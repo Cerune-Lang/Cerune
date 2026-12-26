@@ -20,7 +20,7 @@ The compiler recognizes these exact import names.
 | HTTPS | `std:net::https` |
 | C functions | `std:ffi` |
 | Drawing and GUI | `std:draw`, `std:draw::space`, `std:draw::batch`, `std:gui`, `std:gui::drag` |
-| Asynchronous operations | `std:task`, `std:process::task`, `std:net::tcp::task` |
+| Asynchronous operations | `std:task`, `std:process::task`, `std:process::session`, `std:net::tcp::task` |
 | Elapsed time | `std:time` |
 | Value checks | `std:test` |
 
@@ -187,7 +187,7 @@ The [GUI example](../../examples/gui/README.en.md) reads events with `std:io` an
 
 ## Handle input while waiting
 
-`std:process::task` and `std:net::tcp::task` use tickets from `std:task`. The [child process and TCP examples](async-io.en.md) show progress and results after cancellation.
+`std:process::task` and `std:net::tcp::task` use tickets from `std:task` to check progress and collect results after cancellation. With `std:process::session`, [read the first line from a running child](async-io.en.md#check-the-first-line-while-the-child-is-running), close stdin and use the same ticket to collect the final result with `poll` from `std:process::task`.
 
 ## Elapsed time with std:time
 

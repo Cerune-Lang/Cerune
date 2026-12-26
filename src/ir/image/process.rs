@@ -61,6 +61,9 @@ impl TryFrom<Operation> for Task {
             Operation::ProcessWait => Self::Wait,
             Operation::ProcessCancel => Self::Cancel,
             Operation::ProcessTake => Self::Take,
+            Operation::ProcessSessionStart
+            | Operation::ProcessWaitLine
+            | Operation::ProcessCloseStdin => return Err("images do not support process sessions"),
             _ => return Err("images do not support TCP tasks"),
         })
     }

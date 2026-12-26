@@ -205,6 +205,9 @@ impl<T: Send + 'static> Slot<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
     ProcessStart,
+    ProcessSessionStart,
+    ProcessWaitLine,
+    ProcessCloseStdin,
     ProcessStatus,
     ProcessWait,
     ProcessCancel,
@@ -221,6 +224,9 @@ impl Operation {
     pub(crate) fn from_intrinsic(name: &str) -> Option<Self> {
         Some(match name {
             "$process_task_start" => Self::ProcessStart,
+            "$process_session_start" => Self::ProcessSessionStart,
+            "$process_session_wait_line" => Self::ProcessWaitLine,
+            "$process_session_close_stdin" => Self::ProcessCloseStdin,
             "$process_task_status" => Self::ProcessStatus,
             "$process_task_wait" => Self::ProcessWait,
             "$process_task_cancel" => Self::ProcessCancel,
@@ -238,6 +244,9 @@ impl Operation {
     pub fn name(self) -> &'static str {
         match self {
             Self::ProcessStart => "process.start",
+            Self::ProcessSessionStart => "session.start",
+            Self::ProcessWaitLine => "session.wait_line",
+            Self::ProcessCloseStdin => "session.close_stdin",
             Self::ProcessStatus => "process.status",
             Self::ProcessWait => "process.wait",
             Self::ProcessCancel => "process.cancel",
@@ -253,6 +262,7 @@ impl Operation {
     }
     pub fn arity(self) -> usize {
         match self {
+            Self::ProcessSessionStart => 3,
             Self::TcpSend | Self::TcpReceive | Self::TcpExact => 2,
             _ => 1,
         }

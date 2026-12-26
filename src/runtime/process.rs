@@ -11,6 +11,7 @@ pub mod configuration;
 pub mod linux;
 mod preparation;
 mod records;
+pub(crate) mod session;
 pub use preparation::{Preparation, Prepared};
 pub mod report_codec;
 // 共通IR操作へ固定Reportの返却値を渡します。
@@ -34,6 +35,7 @@ pub struct Processes<B> {
     backend: Option<B>,
     registration: Option<std::sync::Arc<configuration::Config>>,
     task: Option<super::task::Control>,
+    session: Option<session::Worker>,
     limits: Limits,
     disabled: bool,
     events: Vec<Event>,
@@ -61,6 +63,7 @@ impl<B: Backend> Processes<B> {
             backend: None,
             registration: None,
             task: None,
+            session: None,
             limits,
             disabled: false,
             events: Vec::new(),
@@ -219,6 +222,16 @@ impl<B: Backend> Processes<B> {
         let deadline = previous
             .checked_add(remaining)
             .ok_or(failure(Code::InvalidRequest, Phase::Start))?;
+        let startup_deadline = match (&self.task, &self.session) {
+            (Some(task), Some(session)) => {
+                let left = task.remaining(session.startup);
+                if left.is_zero() {
+                    return Err(failure(Code::Timeout, Phase::Start));
+                }
+                previous.saturating_add(left).min(deadline)
+            }
+            _ => deadline,
+        };
         self.update(&transfers, out);
         self.record(Phase::Start, out);
         let launch = self.backend.as_mut().unwrap().start(
@@ -227,9 +240,14 @@ impl<B: Backend> Processes<B> {
                 call: NonZeroU64::new(self.sequence).unwrap(),
                 origin: out.report.origin,
             },
-            deadline,
+            startup_deadline,
         );
-        self.clock(deadline, &mut previous, &mut transfers, Phase::Start);
+        self.clock(
+            startup_deadline,
+            &mut previous,
+            &mut transfers,
+            Phase::Start,
+        );
         match launch {
             Launch::NotStarted(error) => {
                 transfers.stop(start_failure(error));
@@ -268,13 +286,25 @@ impl<B: Backend> Processes<B> {
             } else {
                 deadline
             };
+            let until = if self.session.as_ref().is_some_and(session::Worker::waiting) {
+                startup_deadline.min(until)
+            } else {
+                until
+            };
             let mut batch = self.backend.as_mut().unwrap().poll(until);
             if until < deadline && batch.wake == Wake::Deadline {
                 batch.wake = Wake::Interrupted;
             }
             let now = self.clock(deadline, &mut previous, &mut transfers, Phase::Wait);
             self.receive(batch, now, deadline, false, &mut transfers, out);
+            // A read may contain both a complete line and an over-limit tail.
+            // Publish retained bytes at receipt time, before testing final status.
+            if let (Some(session), Some(task)) = (&mut self.session, &self.task) {
+                session.update(&mut transfers, now, startup_deadline, task);
+            }
         }
+        // Release any pending wait before potentially slow OS cleanup.
+        self.session = None;
         self.cleanup(&mut transfers, &mut previous, out);
         let settlement = transfers.finish(out.report.cleanup.unwrap());
         self.disabled |= !settlement.reusable;
@@ -340,6 +370,11 @@ impl<B: Backend> Processes<B> {
             }
             let prepared = match i {
                 0 if snapshot.progress[0].confirmed == request.stdin.len() => {
+                    if out.report.exit.is_none()
+                        && self.session.as_ref().is_some_and(session::Worker::holding)
+                    {
+                        continue;
+                    }
                     transfers.prepare_close_stdin()
                 }
                 0 => transfers.prepare_write(&request.stdin[snapshot.progress[0].confirmed..]),

@@ -163,12 +163,14 @@ impl Config {
     pub(crate) fn run_task(
         &self,
         control: crate::runtime::task::Control,
+        session: Option<super::session::Worker>,
         request: super::language_values::PreparedRequest,
         available: usize,
         origin: super::Origin,
     ) -> Option<super::Outcome> {
         let mut worker = Processes::new(self.clone().backend().ok()?, self.limits().ok()?);
         worker.task = Some(control);
+        worker.session = session;
         let outcome = request
             .with_request(|req| worker.run(req, available, origin))
             .ok();

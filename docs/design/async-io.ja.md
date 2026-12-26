@@ -19,6 +19,7 @@
 | import するモジュール | 開始する操作 | poll が返す値 |
 | --- | --- | --- |
 | `std:process::task` | `start(request)` | `task::Poll<process::Outcome>` |
+| `std:process::session` | `start(request, line_limit, startup_ms)` | `std:process::task` の `poll` で `task::Poll<process::Outcome>` |
 | `std:net::tcp::task` | `send(name, bytes)`、`receive(name, max)`、`receive_exact(name, count)` | `task::Poll<tcp::Outcome>` |
 
 `std:task` に `Ticket`、`State`、`Poll<T>` があります。子プロセスには従来の実行登録と制限を使います。TCP は `std:net::tcp` の `connect` またはサーバーの `accept` で接続済みの相手に送受信します。接続と切断は同期操作です。
@@ -32,7 +33,7 @@
 
 ## すぐに次の操作がないとき
 
-[コマンド行の例](../../examples/network/async_echo.ceru)では、応答が届くまで入力を受け付ける必要がありません。ここで `poll` を繰り返すと、通信を待つ間にも CPU を使い、同じ `Pending` が何度も記録されます。開発版では両モジュールの `wait(id: u64) -> task::State` で処理の終了を待てます。
+[コマンド行の例](../../examples/network/async_echo.ceru)では、応答が届くまで入力を受け付ける必要がありません。ここで `poll` を繰り返すと、通信を待つ間にも CPU を使い、同じ `Pending` が何度も記録されます。開発版では `std:process::task` と `std:net::tcp::task` の `wait(id: u64) -> task::State` で処理の終了を待てます。
 
 ```text
 受付番号を取得 → wait(id) → Ready     → poll(id) → 結果を一度受け取る
@@ -45,6 +46,46 @@
 - 時間制限は開始時に指定した値が続きます。終了処理にも時間がかかることがあります。`Ready` には時間切れの結果も含まれるので、`poll` で受け取った内容を確認します。
 - 結果を受け取るまでは、同じ番号で繰り返し `wait` しても同じ状態が返ります。その間、次の同種の要求は `Busy` です。TCP 接続も使用中のままです。
 - `process.wait` と `tcp.wait` の記録から開始時の番号と式をたどれます。実際の転送量は `take` に記録されます。TCP の記録には `--trace-tcp` を指定します。
+
+## 子プロセスの起動を最初の1行で確認する
+
+[試験用の子プロセス](../../tests/support/process_child.rs)を [`tool` として登録](subprocess-cli.ja.md)します。子は `DEMO\n` を受け取ると `probe-id\r\nnext\n` を書き出し、標準入力の終わりを待ちます。親は最初の1行を読んでから標準入力を閉じます。
+
+```cerune
+import "std:process" as process;
+import "std:process::session" as session;
+import "std:process::task" as jobs;
+import "std:string" as text;
+
+request: = process::Request {
+    target: "tool", arguments: array_copy(["session"]), stdin: text::to_bytes("DEMO\n"),
+    stdout_limit: 32, stderr_limit: 32, timeout_ms: 10000,
+};
+ticket: = session::start(request, 10, 5000);
+if ticket.id == 0u64 { print(ticket.state); } else {
+    line: = session::wait_line(ticket.id);
+    print(line.state);
+    print(line.bytes);
+    print(session::close_stdin(ticket.id));
+    print(jobs::wait(ticket.id));
+    print(jobs::poll(ticket.id));
+}
+```
+
+`wait_line` が返す `session::Notification` の `state` は `Ready`、`bytes` は `probe-id\r\n` の10バイトです。この時点で子はまだ動いています。標準入力を閉じると子は `done\n` を書いて終了します。`jobs::wait` で終了を待ち、`jobs::poll` で先頭行を含む全3行、標準エラー、終了コード7、後始末の結果を受け取ります。
+
+- `session::start(request, line_limit, startup_ms)` と `jobs::start` は子プロセス1件分の枠を共有します。`line_limit` は1から `request.stdout_limit` バイト、`startup_ms` は1から `request.timeout_ms` ミリ秒の範囲です。範囲外なら受付番号は0、状態は `Unavailable` です。起動時に `transfer_bytes` から通知用に `line_limit` バイトを追加で確保し、Cerune の配列にも同じ容量を予約します。
+- `session::wait_line(id)` は最初の LF まで待ち、LF を含むバイト列を一度だけ返します。UTF-8 として解釈せず、CR と NUL もそのまま渡します。受取り済みの番号やセッション以外の番号は `Unknown` です。
+- `session::close_stdin(id)` は `request.stdin` を送り終えてから標準入力を閉じるよう依頼し、現在の `task::State` を返します。同じ番号で何度依頼しても閉じる操作は1回です。回収済みの番号やセッション以外の番号は `Unknown` です。
+
+| 起動通知を待つ間に起きたこと | 通知の状態 | 子プロセスの処理と最終結果 |
+| --- | --- | --- |
+| LF より前に標準出力が EOF に達した | `Unavailable` | 自動で標準入力を閉じ、途中までの出力を残す |
+| LF を含まずに `line_limit` バイトに達した | `Unavailable` | 標準出力の転送で `OutputLimit` |
+| 開始から `startup_ms` が経過した | `Unavailable` | `Timeout`。処理全体には開始時から `request.timeout_ms` が適用される |
+| 通知の準備が整う前に `jobs::cancel` で停止した | `Cancelled` | 子を強制終了し、途中までの結果を回収する |
+
+起動失敗などで1行がそろわない場合も `Unavailable` です。`Ready` 以外では `bytes` は空です。取消前に届いた1行は最終結果を回収するまで読み取れます。たとえば上限の10バイト目が LF で、同じ読取りで11バイト目も届くと、通知は `Ready`、標準出力の上限も10バイトなら最終結果は `OutputLimit` です。[試験例](../../tests/process_cli/session.ceru)と [#660](https://github.com/Cerune-Lang/Cerune/issues/660) も参照してください。
 
 ## 生成時に呼出し位置を確かめる
 
@@ -60,7 +101,7 @@ async_echo.ceru:10:9 → jobs::wait(ticket.id) → std:net::tcp::task → task.t
 
 C・LLVM・QBE・WAT・Native の診断は、標準モジュールの中にある処理から呼出し元をたどります。型だけを使う場合も import した関数が生成対象に残るので、呼出し元が見つからないときは標準モジュールの位置を示します。`build native` はこの検査をランタイムの読込みより先に行います。非同期処理を含むアプリは HIR・MIR・SSA・VM で実行できます。
 
-開発版では `std:process::task` を使うアプリを [IR 48・VM 42 で保存](owned-routes.ja.md#git-の読取り中に画面を操作する)できます。起動先と許可を実行時に指定し、毎回空の受付一覧から始めます。TCP の非同期操作を含む場合はソースから実行してください。
+開発版では `std:process::task` を使うアプリを [IR 48・VM 42 で保存](owned-routes.ja.md#git-の読取り中に画面を操作する)できます。起動先と許可を実行時に指定し、毎回空の受付一覧から始めます。`std:process::session` や `std:net::tcp::task` を含む場合は、保存時に未対応の操作が表示されます。ソースから HIR・MIR・SSA・VM で実行してください。
 
 ## 実行と記録
 
@@ -72,7 +113,7 @@ cerune project test --manifest examples/network/Cerune.toml --tests examples/net
 
 各経路にローカルの相手を用意し、送受信の内容と出力を照合します。実サービスに同じ要求を繰り返すと、その回数だけ副作用が生じます。
 
-`--trace <新規ファイル>` の `task` 行には、操作、番号、開始箇所の NodeId とバイト位置、状態、制限時間が入ります。結果を取得した `take` 行で処理済みバイト数と時間切れを確認できます。TCP の記録には `--trace-tcp` も指定します。要求本文、引数、応答本文は記録の対象外です。
+`--trace <新規ファイル>` の `task` 行には、操作、受付番号、呼出し箇所の NodeId とバイト位置、状態、制限時間が入ります。`session.start`、`session.wait_line`、`session.close_stdin` は同じ受付番号で追えます。`session.wait_line` で通知のバイト数、`take` で最終的な転送量と時間切れを確認できます。TCP の記録には `--trace-tcp` も指定します。要求本文、引数、通知を含む応答本文は記録の対象外です。
 
 Windows で読取りを取り消すと、OS が最終バイト数を返せない場合があります。子プロセスの `progress_known` が false のとき、記録のバイト数は確認済みの下限です。すべての転送が終了し、取消の応答と子プロセス・ハンドルの回収を確認できれば、次の要求は同じ登録から新しい接続を作ります。回収が不完全な場合や通知が不正な場合は登録を停止します。
 

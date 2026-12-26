@@ -28,6 +28,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Update rows | `db`, `db::run` | Bind values and test commit and rollback with [SQLite](sqlite.en.md). |
 | Communicate | `net::tcp`, `net::tcp::server` | [Connect or listen](tcp-client.en.md) by registered name. `receive` returns available data. `receive_exact` reads until the requested count, EOF or failure. |
 | Use encrypted connections | `net::https` | Read a registered path with [`https::get`](secure-clients.en.md) and check the HTTP code, byte count and completion. Use `tcp::connect_tls` to send and receive over TCP. Both need a runtime built with `tls`. |
+| Check child startup | `process::session` | Read the [first line of stdout](async-io.en.md#check-the-first-line-while-the-child-is-running), close stdin and collect the final result. |
 | Handle input while waiting | `task`, `process::task`, `net::tcp::task` | Check [asynchronous operations](async-io.en.md) by ticket and inspect transferred bytes after cancellation. |
 
 ## [Follow four bytes through a call and cleanup](c-ffi-bytes.en.md)
