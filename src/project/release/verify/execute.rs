@@ -149,10 +149,14 @@ pub(in crate::project::release) fn replay(
                 .map_err(|e| e.to_string())
         };
         let out = receive(stdout)?;
-        let expected = expected_stdout.as_bytes();
-        if out != expected {
-            let matched = out.iter().zip(expected).take_while(|(a, b)| a == b).count();
-            return Err(format!("candidate stdout differs at byte {matched}"));
+        let mut cmp = crate::project::stdout::Comparison::new(expected_stdout.as_bytes());
+        cmp.observe(&out);
+        if let Some(offset) = cmp.first_difference() {
+            let mut message = format!("candidate stdout differs at byte {offset}");
+            if let Some(ending) = cmp.line_ending {
+                message.push_str(&format!(" ({ending})"));
+            }
+            return Err(message);
         }
         if !receive(stderr)?.is_empty() {
             return Err("candidate wrote unexpected stderr".into());

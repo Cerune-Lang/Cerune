@@ -1,6 +1,7 @@
 use super::{Outcome, Status, StopOrigin};
 use crate::{
     call_depth_cli,
+    project::stdout::Comparison,
     project::testing::{Case, Family, Route, Stop, Termination},
 };
 use cerune_lang::{ir::NodeId, source::Span};
@@ -13,32 +14,6 @@ use cerune_lang::{
         output::Output,
     },
 };
-use std::io::{self, Write};
-
-struct Comparison<'a> {
-    expected: &'a [u8],
-    bytes: u64,
-    difference: Option<u64>,
-}
-
-impl Write for Comparison<'_> {
-    fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
-        if self.difference.is_none() {
-            let start = self.bytes as usize;
-            let rest = &self.expected[start..];
-            let matched = rest.iter().zip(chunk).take_while(|(a, b)| a == b).count();
-            if matched < chunk.len() {
-                self.difference = Some(self.bytes + matched as u64);
-            }
-        }
-        self.bytes += chunk.len() as u64;
-        Ok(chunk.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 struct Failure {
     family: Family,
     code: &'static str,
@@ -147,11 +122,7 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
     let args: Vec<_> = case.args.iter().map(String::as_bytes).collect();
     let args = Arguments::capture(&args, Limits::default()).map_err(|e| e.to_string())?;
     let mut input = Input::new(case.stdin.as_bytes());
-    let mut cmp = Comparison {
-        expected: case.expect.stdout.as_bytes(),
-        bytes: 0,
-        difference: None,
-    };
+    let mut cmp = Comparison::new(case.expect.stdout.as_bytes());
     let mut output = Output::new(&mut cmp);
     let mut files = Files::<Directory>::unconfigured();
     let resources = cerune_lang::runtime::RunResources::<_, crate::process_cli::OsBackend>::new(
@@ -306,9 +277,7 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
     };
     #[cfg(not(feature = "sqlite"))]
     let database_check: Result<Option<String>, String> = Ok(None);
-    if cmp.difference.is_none() && cmp.bytes < cmp.expected.len() as u64 {
-        cmp.difference = Some(cmp.bytes);
-    }
+    let first_difference = cmp.first_difference();
     let (diagnostic, stop, stop_origin) = match result {
         Some(failure) => {
             let (record, stop, origin) = failure.resolve(source);
@@ -322,7 +291,7 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
     };
     let stopped = diagnostic.is_some();
     let passed = termination_matches
-        && cmp.difference.is_none()
+        && first_difference.is_none()
         && peer_failure.is_none()
         && database_check.is_ok();
     let (sqlite_rows_sha256, database_failure) = match database_check {
@@ -338,7 +307,8 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         termination: Some(if !stopped { "normal" } else { "runtime-stop" }.into()),
         sqlite_rows_sha256,
         stdout_bytes: Some(cmp.bytes),
-        first_difference: cmp.difference,
+        first_difference,
+        stdout_line_ending: cmp.line_ending,
         diagnostic,
         stop,
         stop_origin,

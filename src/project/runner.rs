@@ -71,6 +71,8 @@ pub(super) struct Outcome {
     termination: Option<String>,
     stdout_bytes: Option<u64>,
     first_difference: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stdout_line_ending: Option<super::stdout::LineEndingDifference>,
     diagnostic: Option<String>,
     stop: Option<super::testing::Stop>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -91,6 +93,7 @@ impl Outcome {
             termination: None,
             stdout_bytes: None,
             first_difference: None,
+            stdout_line_ending: None,
             diagnostic: Some(reason.into()),
             stop: None,
             stop_origin: None,
@@ -256,6 +259,9 @@ pub(super) fn print_outcome(
     }
     if let Some(offset) = outcome.first_difference {
         println!("  stdout differs at byte {offset}");
+        if let Some(ending) = outcome.stdout_line_ending {
+            println!("  {ending}");
+        }
     }
 
     Ok(())
@@ -549,6 +555,7 @@ mod tests {
                 termination: Some("normal".into()),
                 stdout_bytes: Some(0),
                 first_difference: None,
+                stdout_line_ending: None,
                 diagnostic: None,
                 stop: None,
                 stop_origin: None,

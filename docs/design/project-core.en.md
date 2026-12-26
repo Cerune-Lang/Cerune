@@ -569,6 +569,14 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 
 For each route of each case, Cerune starts a fresh worker, checks the registered entry and its imports using the same source permissions as `project check`, and runs that compilation. The program receives the case’s arguments and UTF-8 stdin followed by EOF. Its file and subprocess connections are unconfigured. The worker compares stdout as bytes arrive. A mismatch records the first differing byte offset (counting from zero), including a missing or extra final LF.
 
+In development builds, when the first difference is LF versus CRLF, `project test` and `project matrix run` show the output line (starting at 1) and both line endings. For example, if `stdout differs at byte 34` is followed by `line 1, expected CRLF, got LF`, check the multiline expectation in the test manifest and Git’s line ending settings. Only this kind of mismatch adds `stdout_line_ending` to the JSON `result`.
+
+```json
+{"line":1,"expected":"CRLF","actual":"LF"}
+```
+
+The same hint appears when checking a candidate executable. The original bytes determine the verdict. For a missing newline or a lone trailing CR, use the byte offset as before.
+
 | Result | Meaning |
 | --- | --- |
 | PASS | Termination matched (including the specified reason and position for a stop), and every stdout byte matched. |

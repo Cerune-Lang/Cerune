@@ -142,6 +142,18 @@ fn matrix_executes_the_example_and_records_every_selected_case_even_after_a_fail
     assert_eq!(failed["jobs"][0]["result"]["first_difference"], 0);
     assert_eq!(failed["jobs"][1]["result"]["status"], "PASS");
     assert_eq!(failed["jobs"][2]["result"]["status"], "FAIL");
+
+    w.put(
+        "cases.toml",
+        &CASES.replace("counting\\n", "counting\\r\\n"),
+    );
+    let failed = report(invoke(&w, "run", &["--allow-read", "."]), false);
+    for i in [0, 2] {
+        let result = &failed["jobs"][i]["result"];
+        assert_eq!(result["first_difference"], 8);
+        assert_eq!(result["stdout_line_ending"]["expected"], "CRLF");
+        assert_eq!(result["stop"], jobs[i]["result"]["stop"]);
+    }
 }
 
 #[test]

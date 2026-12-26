@@ -868,6 +868,10 @@ fn check_package(root: &Path, app: &str, verification: &Value) {
         let mut partial = verification.clone();
         partial["required_runs"].as_array_mut().unwrap().pop();
         reject(&partial, "incomplete verification");
+        let mut inconsistent = verification.clone();
+        inconsistent["required_runs"][0]["result"]["stdout_line_ending"] =
+            serde_json::json!({"line":1,"expected":"CRLF","actual":"LF"});
+        reject(&inconsistent, "lacks matching results");
         let mut different_build = verification.clone();
         different_build["candidate"]["build_manifest_sha256"] = "other".into();
         reject(&different_build, "build manifest differs");
@@ -876,6 +880,20 @@ fn check_package(root: &Path, app: &str, verification: &Value) {
         different_output["plan"]["candidate"]["expect"]["stdout"] = "7\n".into();
         different_output["plan"]["required_tests"][0]["expect"]["stdout"] = "7\n".into();
         reject(&different_output, "stdout differs");
+
+        // The receipt is internally consistent, but the executable writes LF.
+        different_output["candidate"]["observed"]["stdout"] = "5\r\n".into();
+        different_output["plan"]["candidate"]["expect"]["stdout"] = "5\r\n".into();
+        different_output["plan"]["required_tests"][0]["expect"]["stdout"] = "5\r\n".into();
+        for run in different_output["required_runs"].as_array_mut().unwrap() {
+            if run["case"] == "utf8-line" {
+                run["result"]["stdout_bytes"] = 3.into();
+            }
+        }
+        reject(
+            &different_output,
+            "candidate stdout differs at byte 1 (line 1, expected CRLF, got LF)",
+        );
     }
 }
 
