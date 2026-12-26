@@ -777,7 +777,18 @@ IR 43 appends `;bind=id,name,ty,borrowed,mutable,value` to the IR 42 `node_field
 | IR 43 with 7,127 ordered declarations | 2,077,370 |
 | VM 37 for the same application | 1,859,274 |
 
-The builder keeps the earlier format whenever it fits. When IR 36–39 exceeds 2 MiB, the builder tries ordered nodes first and then IR 43 if needed. A function count or ID above the previous limits also selects IR 43. The VM selects format 37 for more than 1,024 functions or a node ID of 32,768 or higher, including constants. Instructions keep the VM 35 order. Saving bytecode includes an IR round trip, so each image must fit its own format limit. See the [format tests](../../src/ir/image/tests/bindings.rs).
+The development build first selects a format from the operations and source size. It then counts all functions, including bundled modules and generated helpers, and checks the IDs of expressions and statements (NodeId) and variables (BindingId).
+
+| Initial formats | When to use IR 43 or VM 37 | When only IR needs format 43 |
+| --- | --- | --- |
+| [IR 35 and VM 30](../../src/ir/image/tests/utf8.rs) | At least 513 functions or a NodeId of 16,384 or higher | BindingId of 4,096 or higher |
+| [IR 36–42 and VM 31–36](../../src/ir/image/tests/bindings.rs) | At least 1,025 functions or a NodeId of 32,768 or higher | BindingId of 8,192 or higher |
+
+The [UTF-8 test](../../src/ir/image/tests/utf8.rs) prints an enum with a string field. With 512 functions including helpers it uses IR 35 and VM 30. The 513th function moves it to IR 43 and VM 37. Both print `A{x: "sky"}`. Loading the latter requires a development build that supports this test.
+
+Each route checks the IDs it stores. The VM checks NodeIds in constants and instruction origins. It uses slots local to each function, so a high IR BindingId alone keeps the earlier VM format. VM 37 keeps the VM 35 instruction order.
+
+When the JSON for IR 36–39 exceeds 2 MiB, the builder tries ordered nodes first and then IR 43 if needed. Saving bytecode includes an IR round trip, so each image must fit its own format limit.
 
 ### Save a multi-file application
 

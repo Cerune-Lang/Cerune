@@ -516,6 +516,12 @@ fn needs_large_ir(program: &Program, (node, binding): (usize, usize)) -> bool {
         || binding >= WIDE_BINDINGS
 }
 
+fn exceeds_ir_ids(program: &Program, (node, binding): (usize, usize), version: u16) -> bool {
+    program.function_definitions.len() > function_limit(version)
+        || node >= ir_node_limit(version)
+        || binding >= ir_binding_limit(version)
+}
+
 fn operation_version(program: &Program) -> (u16, bool) {
     let mut version = 6;
     let mut statement_version = 6;
@@ -1185,12 +1191,9 @@ fn encode(
             // New operations may select an indexed format even for one small input.
             constants = constants::encode(NodeLayout::IndexedReads, program)?;
             NodeLayout::IndexedReads
-        } else if matches!(format, Some((IR_STDIN.., _)))
+        } else if let Some((version @ IR_UTF8.., _)) = format
             && !layout.ordered_bindings()
-            && (data >= records::Data::Process
-                || program.function_definitions.len() > function_limit(IR_BUNDLED)
-                || ids.0 >= ir_node_limit(IR_BUNDLED)
-                || ids.1 >= ir_binding_limit(IR_BUNDLED))
+            && (data >= records::Data::Process || exceeds_ir_ids(program, ids, version))
         {
             constants = constants::encode(NodeLayout::OrderedBindings, program)?;
             NodeLayout::OrderedBindings
@@ -2515,7 +2518,9 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
     let required_format = if image.format_version == IR_ORDERED_BINDINGS
-        && matches!(format, Some(IR_STDIN..=IR_BUNDLED))
+        && (matches!(format, Some(IR_STDIN..=IR_BUNDLED))
+            || (format == Some(IR_UTF8)
+                && exceeds_ir_ids(&program, largest_ids(&program), IR_UTF8)))
     {
         Some(IR_ORDERED_BINDINGS)
     } else if image.format_version == IR_COMPACT && matches!(format, Some(IR_STDIN..=IR_EQUALITY)) {

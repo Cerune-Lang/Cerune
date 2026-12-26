@@ -1,6 +1,6 @@
 //! Starting at instruction zero, follow every possible successor. At a join,
 //! retain only slots initialized on all incoming paths and require identical stacks.
-use super::super::{VM_EXTENDED_IDS, VM_STDIN};
+use super::super::{VM_EXTENDED_IDS, VM_UTF8};
 use super::records::{self, Fact, Input};
 use super::{
     Body, Helper, LEGACY_SLOTS, MAX_SLOTS, Op, Owners, Scalar, VM_NESTED, VM_WIDE, ValueType,
@@ -16,7 +16,9 @@ mod loops;
 mod manager;
 mod strings;
 
-pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static str> {
+pub(super) fn program(
+    image: &VmImage,
+) -> Result<(Vec<records::Layout>, Option<u16>), &'static str> {
     if image.instruction_fields.named() != (image.vm_format_version < super::super::VM_ENUM_ARRAYS)
     {
         return Err("instruction fields do not match VM format");
@@ -30,8 +32,9 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
     }
     let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || wide_records)?;
-    let data = match image.data_version(Some(&sizes))? {
-        Some(VM_STDIN..=VM_EXTENDED_IDS) if image.vm_format_version == VM_EXTENDED_IDS => {
+    let data_version = image.data_version(Some(&sizes))?;
+    let data = match data_version {
+        Some(VM_UTF8..=VM_EXTENDED_IDS) if image.vm_format_version == VM_EXTENDED_IDS => {
             Some(VM_EXTENDED_IDS)
         }
         original => original,
@@ -154,7 +157,7 @@ pub(super) fn program(image: &VmImage) -> Result<Vec<records::Layout>, &'static 
     if required >= 13 {
         dynamic::check_captures(image)?;
     }
-    Ok(sizes)
+    Ok((sizes, data_version))
 }
 
 // Match the checked window and the forwarding call before following the CFG.
