@@ -244,6 +244,10 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 - 依存先の相対 import は依存先のソースルート内で解決します。`pkg:` の名前は import を書いたプロジェクトの設定から引きます。別名で同じライブラリを参照しても、公開型は同じ型です。
 - 一度に読むプロジェクトはルートを含め128個まで、設定ファイルは各65,536バイトまでです。ソースには既存の読取り上限が適用されます。
 
+ライブラリをディレクトリごと渡すときは、`Cerune.toml`、`[sources].roots` の各ディレクトリ、`[targets.*].entry` の各ファイルとその依存先を入れてください。アプリから呼ぶのが公開関数一つでも、Cerune は読込み時にテストを含めて登録先を確認します。利用するライブラリのソースだけを配るには [`project pack`](#ライブラリを1ファイルで渡す) を使えます。
+
+開発版では、開けなかった場所をプロジェクト名と設定上の相対パスで示します。たとえば `project temperature, source root "tests"` なら、`temperature` の `tests` ディレクトリを確認します。`project temperature, target check, entry "tests/demo.ceru"` なら、`[targets.check]` の `entry` と実際のファイル名を照合してください。
+
 ### 依存の版と本文を固定する
 
 アプリの `[project]` に `lock-dependencies = true` を指定し、同じディレクトリに `Cerune.lock` を置きます。[温度変換の設定例](../../examples/project_dependencies/Cerune.locked.toml)と[付属のロックファイル](../../examples/project_dependencies/Cerune.lock)で試せます。

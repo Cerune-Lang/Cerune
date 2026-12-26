@@ -23,11 +23,8 @@ pub(super) struct ProjectFiles {
 
 impl ProjectFiles {
     /// The directory is supplied by the caller. Manifest roots can only narrow access.
-    pub fn new<'a>(
-        directory: Dir,
-        roots: &[String],
-        targets: impl Iterator<Item = (&'a String, &'a super::Target)>,
-    ) -> io::Result<Self> {
+    pub fn new(directory: Dir, list: &super::TargetList) -> io::Result<Self> {
+        let project = &list.project.name;
         let mut files = ProjectFiles {
             directory,
             roots: Vec::new(),
@@ -36,19 +33,33 @@ impl ProjectFiles {
             registered_paths: HashSet::new(),
         };
         let mut root_ids = HashSet::new();
-        for root in roots {
-            let path = files.directory.canonicalize(root)?;
-            let dir = files.directory.open_dir(&path)?;
-            let meta = dir.dir_metadata()?;
+        // Report the names supplied by the manifest. Resolved locations are
+        // private to the host, including any temporary checkout directories.
+        for root in &list.roots {
+            let describe = |error: io::Error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("project {project}, source root {root:?}: {error}"),
+                )
+            };
+            let path = files.directory.canonicalize(root).map_err(describe)?;
+            let dir = files.directory.open_dir(&path).map_err(describe)?;
+            let meta = dir.dir_metadata().map_err(describe)?;
             if !root_ids.insert((meta.dev(), meta.ino())) {
                 return Err(io::Error::other("duplicate physical source root"));
             }
             files.roots.push((path, dir));
         }
-        for (name, target) in targets {
+        for (name, target) in &list.targets {
             let entry = &target.entry;
-            let path = files.directory.canonicalize(entry)?;
-            let (_, id) = files.open_regular(&path)?;
+            let describe = |error: io::Error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("project {project}, target {name}, entry {entry:?}: {error}"),
+                )
+            };
+            let path = files.directory.canonicalize(entry).map_err(describe)?;
+            let (_, id) = files.open_regular(&path).map_err(describe)?;
             if target.kind == "library" {
                 files.libraries.insert(name.clone(), path.clone());
             }

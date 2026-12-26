@@ -256,7 +256,7 @@ impl ProjectSources {
         list: &TargetList,
         graph: &mut Discovery,
     ) -> io::Result<()> {
-        let mut files = ProjectFiles::new(dir, &list.roots, list.targets.iter())?;
+        let mut files = ProjectFiles::new(dir, list)?;
         let mut dependencies = BTreeMap::new();
         if !list.dependencies.is_empty() {
             let mut source_ancestors = HashSet::new();
