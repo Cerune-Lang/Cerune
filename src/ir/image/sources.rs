@@ -1,5 +1,5 @@
 //! Source records are display data. Loading never opens a recorded path.
-use super::{MAX_SOURCE_BYTES, SourceFile, SourceMap, image_source};
+use super::{MAX_PROJECT_SOURCE_BYTES, MAX_SOURCE_BYTES, SourceFile, SourceMap, image_source};
 use crate::{project::portable_relative, source::SourceKind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -74,8 +74,7 @@ impl ImportedFile {
     }
 }
 
-// Count the bytes in each file once, including the entry. Only the
-// compiler's bundled modules can use the additional allowance.
+// Count each file once. An imported file has the same maximum as the entry.
 #[derive(Default)]
 struct SourceBytes {
     user: usize,
@@ -84,12 +83,12 @@ struct SourceBytes {
 
 impl SourceBytes {
     fn add(&mut self, bytes: usize, standard: bool) -> Result<(), &'static str> {
-        let total = if standard {
-            &mut self.standard
+        let (total, limit) = if standard {
+            (&mut self.standard, MAX_SOURCE_BYTES)
         } else {
-            &mut self.user
+            (&mut self.user, MAX_PROJECT_SOURCE_BYTES)
         };
-        if bytes > MAX_SOURCE_BYTES - *total {
+        if bytes > MAX_SOURCE_BYTES || bytes > limit - *total {
             return Err("source too large");
         }
         *total += bytes;
@@ -142,6 +141,15 @@ impl<'a> Inputs<'a> {
         }
         Ok(inputs)
     }
+}
+
+pub(super) fn user_bytes(entry: &str, imports: &[ImportedFile]) -> usize {
+    entry.len()
+        + imports
+            .iter()
+            .filter(|f| !f.is_standard())
+            .map(|f| f.text.len())
+            .sum::<usize>()
 }
 
 pub(super) fn total_bytes(entry: &str, imports: &[ImportedFile]) -> usize {
@@ -205,6 +213,11 @@ mod tests {
     #[test]
     fn charge_each_kind_of_source_for_its_own_utf8_bytes() {
         let mut counts = SourceBytes::default();
+        assert_eq!(
+            counts.add(MAX_SOURCE_BYTES + 1, false),
+            Err("source too large")
+        );
+        counts.add(MAX_SOURCE_BYTES, false).unwrap();
         for standard in [true, false] {
             counts.add(MAX_SOURCE_BYTES - 3, standard).unwrap();
             counts.add("月".len(), standard).unwrap();
@@ -220,7 +233,11 @@ mod tests {
                     id,
                     name: format!("lib/{id}.ceru"),
                     standard_version: None,
-                    text: if id == 2 { "月".into() } else { String::new() },
+                    text: match id {
+                        2 => "月".into(),
+                        3 => " ".repeat(MAX_SOURCE_BYTES),
+                        _ => String::new(),
+                    },
                 })
                 .collect()
         };

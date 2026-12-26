@@ -176,6 +176,100 @@ fn user_files_keep_their_limit_and_bundled_reads_keep_their_identity() {
     );
 }
 
+#[test]
+fn multi_file_read_ids_restore_the_local_declaration_and_keep_old_formats_strict() {
+    let code = "flag := true; x: i64 = 7; print(x); flush();";
+    let make = |extra: usize| {
+        let mut sources = SourceMap::new();
+        let id = sources.add("main.ceru", code);
+        let file = sources.get(id).unwrap();
+        let program = crate::compile_source_to_ir(file).unwrap();
+        sources.add(
+            "lib.ceru",
+            " ".repeat(MAX_SOURCE_BYTES - code.len() + extra),
+        );
+        let limit = NonZeroU32::new(4).unwrap();
+        let ir = save_ir_with_sources(&program, &sources, limit).unwrap();
+        let vm = save_vm_with_sources(&program, &sources, limit).unwrap();
+        let loaded = load_ir(&ir[..]).unwrap();
+        assert_eq!(loaded.program(), &program);
+        assert_eq!(ir_executor::run(loaded.program()).unwrap(), "7\n");
+        assert_eq!(
+            crate::run_bytecode(load_vm(&vm[..]).unwrap().program()).unwrap(),
+            "7\n"
+        );
+        (
+            serde_json::from_slice::<Json>(&ir).unwrap(),
+            serde_json::from_slice::<Json>(&vm).unwrap(),
+        )
+    };
+    let (small, old_vm) = make(0);
+    let (large, vm) = make(1);
+    assert_eq!(small["format_version"], IR_FLUSH);
+    assert_eq!(old_vm["vm_format_version"], VM_FLUSH);
+    assert_eq!(large["format_version"], IR_MULTI_FILE);
+    assert_eq!(vm["vm_format_version"], VM_MULTI_FILE);
+    let read = "/entry/top_level/2/4/print_i64/4/read";
+    let flag = large.pointer("/entry/top_level/0/4/bind/0").unwrap();
+    let id = large.pointer(read).unwrap();
+    let old = small.pointer(read).unwrap();
+    assert_eq!(id.as_u64(), old[0].as_u64());
+    assert_ne!(flag, id);
+    assert_eq!(old[1], "x");
+    let file = "/imports/0/text";
+    reject_edits(
+        &small,
+        &[
+            (read, id.clone()),
+            (file, large.pointer(file).unwrap().clone()),
+        ],
+    );
+    reject_edits(
+        &large,
+        &[
+            (read, old.clone()),
+            (read, flag.clone()),
+            (read, json!(65535)),
+            ("/node_fields", small["node_fields"].clone()),
+            ("/format_version", json!(IR_FLUSH)),
+            (file, small.pointer(file).unwrap().clone()),
+        ],
+    );
+    reject_edits(&old_vm, &[(file, vm.pointer(file).unwrap().clone())]);
+    reject_edits(
+        &vm,
+        &[
+            ("/vm_format_version", json!(VM_FLUSH)),
+            (file, old_vm.pointer(file).unwrap().clone()),
+            (file, json!(" ".repeat(MAX_SOURCE_BYTES + 1))),
+        ],
+    );
+}
+
+#[test]
+fn indexed_reads_bound_the_total_size_of_restored_names() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("main.ceru", "x:=1; print(x);");
+    let program = crate::compile_source_to_ir(sources.get(file).unwrap()).unwrap();
+    sources.add("lib.ceru", " ".repeat(MAX_SOURCE_BYTES));
+    let bytes = save_ir_with_sources(&program, &sources, NonZeroU32::new(1).unwrap()).unwrap();
+    let mut image: Json = serde_json::from_slice(&bytes).unwrap();
+    let body = image["entry"]["top_level"].as_array_mut().unwrap();
+    let op = body[1].clone();
+    body[0][4]["bind"][1] = json!("x".repeat(MAX_SOURCE_BYTES));
+    for index in 1..=MAX_BYTES / MAX_SOURCE_BYTES {
+        let mut extra = op.clone();
+        extra[0] = json!(2 * index + 2);
+        extra[4]["print_i64"][0] = json!(2 * index + 3);
+        body.push(extra);
+    }
+    let edited = serde_json::to_vec(&image).unwrap();
+    assert_eq!(
+        load_ir(edited.as_slice()).err(),
+        Some("expanded binding names too large")
+    );
+}
+
 fn package_images() -> (Json, Json) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/project_dependencies");
     let manifest = root.join("Cerune.toml");

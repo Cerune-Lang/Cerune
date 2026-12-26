@@ -21,6 +21,8 @@ pub(super) enum NodeLayout {
     OrderedReads,
     #[serde(rename = "id,file,start,end,op;read=id,name,ty;bind=id,name,ty,borrowed,mutable,value")]
     OrderedBindings,
+    #[serde(rename = "id,file,start,end,op;read=id;bind=id,name,ty,borrowed,mutable,value")]
+    IndexedReads,
 }
 
 impl NodeLayout {
@@ -28,12 +30,18 @@ impl NodeLayout {
         *self == Self::Named
     }
 
+    pub(super) fn ordered_bindings(self) -> bool {
+        matches!(self, Self::OrderedBindings | Self::IndexedReads)
+    }
+
     pub(super) fn for_program(
         self,
         inputs: &sources::Inputs<'_>,
         records: &[records::Record],
     ) -> Self {
-        if self == Self::OrderedBindings {
+        if sources::user_bytes(inputs.entry.text(), &inputs.imports) > MAX_SOURCE_BYTES {
+            Self::IndexedReads
+        } else if self.ordered_bindings() {
             self
         } else if sources::total_bytes(inputs.entry.text(), &inputs.imports) > MAX_SOURCE_BYTES {
             Self::OrderedReads
@@ -45,7 +53,10 @@ impl NodeLayout {
     }
 
     pub(super) fn check_header(self, version: u16) -> Result<(), &'static str> {
-        if (self == Self::OrderedBindings) != (version >= IR_ORDERED_BINDINGS) {
+        if (self == Self::IndexedReads) != (version >= super::IR_MULTI_FILE) {
+            return Err("indexed reads do not match IR format");
+        }
+        if self.ordered_bindings() != (version >= IR_ORDERED_BINDINGS) {
             return Err("binding fields do not match IR format");
         }
         if (self == Self::OrderedReads) != (version == IR_BUNDLED) {
@@ -68,6 +79,7 @@ impl NodeLayout {
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 pub(super) enum Read {
+    Id(u32),
     Row(u32, String, ValueType),
     Named(Binding),
 }
@@ -86,17 +98,34 @@ impl Read {
 
     pub(super) fn id(&self) -> u32 {
         match self {
-            Self::Row(id, ..) => *id,
+            Self::Id(id) | Self::Row(id, ..) => *id,
             Self::Named(binding) => binding.id,
         }
     }
 
-    pub(super) fn binding(self, version: u16) -> Result<Binding, &'static str> {
-        match self {
-            Self::Row(id, name, ty) if version >= IR_BUNDLED => Ok(Binding { id, name, ty }),
-            Self::Named(binding) if version < IR_BUNDLED => Ok(binding),
-            _ => Err("variable read does not match IR format"),
-        }
+    pub(super) fn resolve(
+        self,
+        decoder: &mut super::Decoder<'_>,
+    ) -> Result<(super::BindingId, Binding), &'static str> {
+        let version = decoder.format_version;
+        let binding = match self {
+            Self::Id(id) if version >= super::IR_MULTI_FILE => {
+                let id = super::BindingId(id as usize);
+                let (declaration, _) = decoder.bindings.get(&id).ok_or("unknown binding id")?;
+                decoder.remaining_read_names = decoder
+                    .remaining_read_names
+                    .checked_sub(declaration.name.len())
+                    .ok_or("expanded binding names too large")?;
+                return Ok((id, declaration.clone()));
+            }
+            Self::Row(id, name, ty) if (IR_BUNDLED..super::IR_MULTI_FILE).contains(&version) => {
+                Binding { id, name, ty }
+            }
+            Self::Named(binding) if version < IR_BUNDLED => binding,
+            _ => return Err("variable read does not match IR format"),
+        };
+        let (id, _) = decoder.resolve(&binding)?;
+        Ok((id, binding))
     }
 }
 
@@ -106,7 +135,10 @@ impl<T: Serialize> Serialize for Node<T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.layout {
             NodeLayout::Named => Node::serialize(self, serializer),
-            NodeLayout::Ordered | NodeLayout::OrderedReads | NodeLayout::OrderedBindings => {
+            NodeLayout::Ordered
+            | NodeLayout::OrderedReads
+            | NodeLayout::OrderedBindings
+            | NodeLayout::IndexedReads => {
                 (self.id, self.file, self.start, self.end, &self.op).serialize(serializer)
             }
         }

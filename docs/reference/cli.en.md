@@ -186,6 +186,8 @@ To let the program read lines, load the image from a file with `cerune run-image
 
 The development compiler also saves [programs containing `flush();`](../design/owned-routes.en.md#send-a-reply-before-waiting-for-input). Use it to send a reply before reading the next line.
 
+For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), the development compiler’s `project build` allows 32 KiB per file, 64 KiB for the entry and dependencies together and 32 KiB for bundled modules together.
+
 To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application) with the development compiler, choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
