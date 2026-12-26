@@ -569,6 +569,14 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 
 Ceruneはケースと経路の組ごとに子プロセスを起動します。子プロセスは `project check` と同じ読取り許可で入口とimport先を検査し、そのソースから生成したプログラムを実行します。プログラムにはケースの引数とUTF-8の標準入力を渡し、入力が尽きるとEOFを返します。ファイル操作と外部プロセスの接続は未設定です。標準出力は届いた順にバイト単位で照合します。末尾の改行が足りない場合も、最初に異なる位置を先頭から0始まりで記録します。
 
+開発版では、最初の差が LF と CRLF のとき、`project test` と `project matrix run` は出力の行番号（1始まり）と双方の改行を示します。たとえば `stdout differs at byte 34` に続いて `line 1, expected CRLF, got LF` が出たら、テスト設定の複数行文字列や Git の改行設定を確認してください。JSON の `result` にはこのときだけ `stdout_line_ending` が加わります。
+
+```json
+{"line":1,"expected":"CRLF","actual":"LF"}
+```
+
+配布候補の実行ファイルを照合するときも、この差を報告します。判定には元のバイト列を使います。改行の不足や末尾の CR だけが異なる場合は、従来どおりバイト位置を確認してください。
+
 | 判定 | 読み方 |
 | --- | --- |
 | PASS | 終了のしかたと標準出力の全バイトが一致した。異常停止を指定したケースでは、停止理由とソース位置も一致した。 |

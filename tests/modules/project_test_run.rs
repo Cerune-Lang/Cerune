@@ -285,8 +285,91 @@ fn output_reports_first_changed_extra_or_missing_byte_and_continues() {
         let result = &report["tests"][n]["result"];
         assert_eq!(result["status"], "FAIL");
         assert_eq!(result["first_difference"], offset);
+        assert!(result.get("stdout_line_ending").is_none());
     }
     assert_eq!(report["tests"]["d"]["result"]["status"], "PASS");
+}
+
+#[test]
+fn output_identifies_the_first_line_ending_change_without_printing_the_text() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    w.put(
+        "src/main.ceru",
+        r#"fn main() -> void { print("桜\0"); print("private"); }"#,
+    );
+    let cases = case("line", "hir", r"桜\u0000\nprivate\r\n")
+        .replace("route=\"hir\"", r#"routes=["hir","mir","ssa","vm"]"#);
+    let out = run(&w, &cases, ".");
+    assert!(!out.status.success());
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("private"));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let runs = report["tests"]["line"]["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 4);
+    for run in runs {
+        let result = &run["result"];
+        assert_eq!(result["status"], "FAIL");
+        assert_eq!(result["termination"], "normal");
+        assert_eq!(result["stdout_bytes"], 13);
+        assert_eq!(result["first_difference"], 12);
+        assert_eq!(
+            result["stdout_line_ending"],
+            serde_json::json!({
+                "line": 2, "expected": "CRLF", "actual": "LF"
+            })
+        );
+        assert!(result["diagnostic"].is_null());
+    }
+    let text = w.cli(
+        "project",
+        Path::new("test"),
+        &[
+            "--manifest",
+            "Cerune.toml",
+            "--tests",
+            "tests.toml",
+            "--allow-read",
+            ".",
+            "--route",
+            "vm",
+        ],
+    );
+    assert!(!text.status.success());
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    assert!(stdout.contains("stdout differs at byte 12"), "{stdout}");
+    assert!(stdout.contains("line 2, expected CRLF, got LF"), "{stdout}");
+    assert!(!stdout.contains("private"));
+
+    w.put(
+        "src/main.ceru",
+        r#"import "math.ceru" as math;
+fn main() -> void { print("桜\0\r"); print(math::divide(0)); }"#,
+    );
+    w.put(
+        "src/math.ceru",
+        "pub fn divide(n: i64) -> i64 {\n    return 7 / n;\n}",
+    );
+    let good = stop_case("match", "vm").replace(r"\r\n\n", r"\r\n");
+    let bad = stop_case("wrong", "vm").replace(r"\r\n\n", r"\n");
+    let out = run(&w, &(good + &bad), ".");
+    assert!(!out.status.success());
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let matched = &report["tests"]["match"]["result"];
+    let failed = &report["tests"]["wrong"]["result"];
+    assert_eq!(matched["status"], "PASS");
+    assert!(matched.get("stdout_line_ending").is_none());
+    assert_eq!(failed["status"], "FAIL");
+    assert_eq!(failed["termination"], "runtime-stop");
+    assert_eq!(failed["first_difference"], 4);
+    assert_eq!(
+        failed["stdout_line_ending"],
+        serde_json::json!({
+            "line": 1, "expected": "LF", "actual": "CRLF"
+        })
+    );
+    for field in ["stop", "stop_origin", "diagnostic"] {
+        assert_eq!(failed[field], matched[field]);
+    }
 }
 
 #[test]

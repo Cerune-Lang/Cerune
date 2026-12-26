@@ -213,6 +213,7 @@ pub(super) fn validate(receipt: &Value) -> Result<Candidate, String> {
                 || result["stop"] != expected["stop"]
                 || result["stdout_bytes"] != bytes
                 || result.get("first_difference") != Some(&Value::Null)
+                || result.get("stdout_line_ending").is_some()
                 || result["dependency_lock_sha256"]
                     != receipt["candidate"]["dependency_lock_sha256"]
                 || (case["target"] == c.application && result["source_sha256"] != c.source_sha256)
