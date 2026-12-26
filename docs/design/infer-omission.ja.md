@@ -1,33 +1,42 @@
-# 束縛のinfer省略
+# 束縛で `infer` を省略する
 
 [English](infer-omission.en.md)
 
-## 実装した範囲
+## どこで省略できるか
 
-`value: = expression;`は`value: infer = expression;`の省略形です。`:`は宣言と代入を区別するため必須で、任意の`let`・`mut`と組み合わせられます。明示型と明示的な`infer`も維持します。
+`value: = 1;` と `value: infer = 1;` は、どちらも初期値の `1` から型を決めます。`:` が新しい名前の宣言を示します。すでに宣言した変数に値を代入するときは `value = 2;` と書きます。
 
-| 場所 | 表記と対応 |
-| --- | --- |
-| 通常の束縛（トップレベル・関数・ブロック） | `let mut value: = 1;`を受理 |
-| for初期化 | `for (mut i: = 0; i < 3; i = i + 1) {}`を受理 |
-| 配列反復 | 初期値の`=`がないため、従来の`value: infer in values`を維持。`value: in`・`value: = in`は受理しない |
-| 定数・引数・戻り値・フィールド | 型を必須とし、省略を広げない |
-| for更新節 | 従来どおり代入。宣言は受理しない |
+```cerune
+let mut value: = 1;
+value = 2;
+print(value);
+```
 
-通常の束縛とfor初期化はともに`name: type = expression`なので同じ省略規則を使います。配列反復の推論は反復対象から行われるため、今回の「初期値の前のinfer省略」とは分けています。else if・条件式はこの変更に含めません。
+[例を実行する](../../examples/formatting/infer.ceru)と、数値や配列の型、コピー後の代入、短絡評価の結果を確認できます。
 
-## 意味と観測
+| 場所 | 書き方 | 型を決める手掛かり |
+| --- | --- | --- |
+| 通常の束縛（トップレベル・関数・ブロック） | `let mut value: = 1;` | 初期値。先頭の `let` は任意で、再代入する変数に `mut` を付ける |
+| `for` の初期化 | `for (mut i: = 0; i < 3; i = i + 1) {}` | 初期値の `0`。更新節の `i = i + 1` は既存の変数への代入 |
+| [配列の反復](../../examples/array_iteration.ceru) | `for (value: infer in values) {}` | 配列の要素型。`in` の前には `infer` か型名を書く |
+| 定数・引数・戻り値・フィールド | `fn twice(value: i64) -> i64 { return value * 2; }` | 宣言に型を明記する |
 
-Parserは束縛の`:`に続く`=`を見て既存の`TypeSpec::Infer`を返します。`=`は初期値の解析に残し、存在しないinfer tokenやSpanは作りません。型解決・HIR・MIR・SSA・VM・各backendには省略形用の意味論を追加しません。
+通常の束縛と `for` の初期化は `name: 型 = 式` という共通の書き方です。`:` に続くトークンが `=` なら型を推論できます。配列の反復にはこの `=` がないため、`value: in` と `value: = in` は構文エラーになります。
 
-整数の既定型、数値suffix、複合値、評価順、短絡、コピー、可変性、既存の型エラーは明示的なinferと同じです。解決された型は従来どおり`emit-ir`等で確認できます。元の表記は`emit-sources`で観測でき、各ソースのNodeId/Spanと失敗位置を保持します。
+## 型とソース位置をたどる
 
-fmtは省略形と明示形をそれぞれ保持します。`--let`はlet接頭辞だけを切り替え、inferを挿入・削除しません。`--infer`等の切替、解決型をソースへ書き戻す操作は未実装です。
+パーサーは型を省略した位置で `TypeSpec::Infer` を返し、続く `=` から初期値を読みます。ソース位置は実際に書かれた文字から取得します。型の解決から HIR・MIR・SSA・VM・各コード生成先まで、明示した `infer` と同じ規則を使います。
 
-## 検証
+- `emit-sources` で元の表記を、`emit-ir` で解決後の型と式の番号を確認できます。整数の既定型、数値の接尾辞、複合値、評価順、短絡、コピー、再代入の可否、型エラーはどちらの表記でも同じです。
+- [`fmt --let`](formatting.ja.md) は束縛の先頭にある `let` の有無を調整し、`infer` の表記を保ちます。`--infer` と推論した型の書き戻しは未実装です。
+- 整形によって文字数が変わると、エラーが指すバイト位置も変わります。各ソースをコンパイルして得た NodeId と Span から、実際に停止した式を確認します。
 
-- 明示inferを同じ幅の空白へ置き換え、位置変化と意味の変化を分けてAST・IR全体の一致を検証。
-- [example](../../examples/formatting/infer.ceru)の省略形・明示形と各fmt方針をHIR・MIR・SSA・VM・C・LLVM・QBE・WAT・ASM・Objectで比較。
-- 不正な省略箇所、型エラー、失敗前の出力と停止理由、元／整形後の診断位置、コメント保持と整形冪等性を検証。
+## 検証方法
 
-[#105](https://github.com/Cerune-Lang/Cerune/issues/105)のinfer省略に対応します。同Issueのelse if・条件式等は残るため、Issue全体の完了ではありません。
+1. [整形テスト](../../src/format/tests.rs)では `infer` を同じ幅の空白に置き換え、位置を揃えて AST と IR 全体の一致を確認します。
+2. [実行例](../../examples/formatting/infer.ceru)で省略形、明示形、各整形方針を HIR・MIR・SSA・VM・C・LLVM・QBE・WAT・ASM・Object で比較します。
+3. 省略できない位置と型エラー、停止理由と直前までの出力、元のソースと整形後の診断位置、コメントの保持、同じ設定で2回整形した結果の一致を確かめます。
+
+## 関連する提案
+
+[#105](https://github.com/Cerune-Lang/Cerune/issues/105) で挙がった [`else if` 文](../../examples/else_if.ceru) は実装済みです。配列の反復で `infer` を省略する書き方と、条件によって値を選ぶ式は検討中です。

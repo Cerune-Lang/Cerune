@@ -1,8 +1,8 @@
-# Issue 一覧と次の作業（2026-12-21）
+# Issue 一覧と次の作業（2026-12-26）
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-2026-12-21 の時点で30件が進行中です。今回完了した #610 も検証結果をたどれるように残しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
+2026-12-26 の時点で31件が進行中です。完了した #610 も検証結果をたどれるように残しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
 
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
@@ -14,15 +14,38 @@
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 一部実装。標準 API と失敗 | [件数を保存する例](../../examples/files/count_report.ceru)で入力の不備、保存後のゼロ除算、既存ファイルへの保存を比較した。[操作ごとの判断表](error-handling.ja.md)を基に、部分書込みを値で知らせる API に必要な情報と利用例を検討する。 |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 一部実装。プロジェクト、テスト、CLI | [依存固定・権限・テスト行列・配布計画](project-core.ja.md)を使える。[更新試験](v1-readiness.ja.md)では C 関数を追加した後に古い承認値での起動を拒むことも検査する。 |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | 継続。外部操作と記録 | [TLS と HTTPS](secure-clients.ja.md)は手元のテスト応答で照合する。取消後の回収と、受信した本文が記録に混じらないことを継続して検査する。 |
-| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | 一部実装。保存と再実行 | CLI と Rust で同じ [IR・VM ファイル](owned-routes.ja.md)を使う。[配列のコピー](../../experiments/images/series.ceru)、[整数変換](../../experiments/images/instruction.ceru)、[標準モジュールの型と出自](../../experiments/images/optional_byte.ceru)、[関数に渡す読み取り専用スライス](../../experiments/images/borrowed_slice.ceru)を復元できる。[NUL 検索](../../experiments/images/byte_search.ceru)と[UTF-8 の復号](../../experiments/images/utf8_slice.ceru)を試せる。[行入力](owned-routes.ja.md#保存したプログラムに行を渡す)は実行時に `--allow-stdin` で許可し、[引数](owned-routes.ja.md#保存したプログラムに引数を渡す)は `--` の後に渡す。Paletta の設定作成で[新規保存の許可](owned-routes.ja.md#保存したアプリにファイル操作を許可する)を確認。[範囲の比較](../../experiments/images/section.ceru)を保存・再実行できる。Symnexa の `apply` は [IR 40 と VM 34](owned-routes.ja.md#大きな-ir-を保存する仕組み) で保存できる。Sashimi の [`object-pair`](owned-routes.ja.md#列挙値の中の配列をコピーする) は IR 41・VM 35 で再生できる。Symnexa の [`pair` と `pair-exec`](owned-routes.ja.md#標準モジュールを含めて32-kibを超える場合) は IR 42・VM 36、[`origins`](owned-routes.ja.md#機械語から元の式をたどるアプリを保存する) は IR 43・VM 37 で再生できる。[Paletta の検証アプリ](owned-routes.ja.md#保存したアプリで子プロセスを実行する) は IR 44・VM 38 で子プロセスを実行できる。IR 45・VM 39 は[入力を待つ前の返信](owned-routes.ja.md#次の入力を待つ前に返信する)に対応。[Luve の3本](owned-routes.ja.md#複数ファイルのアプリを保存する)は IR 46・VM 40 で保存できる。[登録アプリ](../../tests/modules/project_images.rs)で停止理由・位置・直前までの出力・実行記録を照合する。残る作業は[容量と未対応命令](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063)の検証、動的配列を含む固定長配列や列挙値の配列のコピー、配布時に含めるソースの選定。 |
+| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | 一部実装。保存と再実行 | 開発版で登録アプリ15本のうち14本を保存できた。[保存形式ごとの実行例と残る検証](#保存したアプリで確かめたこと)に、Ribuné の容量の測定結果を掲載。 |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 公開済み | [項目 4 の実機確認](language-roadmap.ja.md)が残る。IME の候補選択、複数画面、Retina、WSLg の結果を記録する。 |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | OS とのコピーと貼付け | [現在の入力処理](gui.ja.md)では、Native は同じウィンドウ内でコピーできる。#255 は貼付けの要求と失敗時の選択範囲、#256 は表示先ごとの権限と取消を調べる。 |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
 | [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 提案。演算と構文 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数は検討中。通常の infer 省略と else if は実装済み。配列反復、条件式、波括弧については、書き方、整形結果、診断が指す位置を検討する。 |
+| [#646](https://github.com/Cerune-Lang/Cerune/issues/646) | 提案。プロジェクトの記法 | [現在の整形](formatting.ja.md)はファイルごとに `let` の有無を選べる。[7プロジェクトの調査](https://github.com/Cerune-Lang/Cerune/issues/646#issuecomment-8085189596)をもとに、プロジェクトで許す表記と違反箇所の示し方を検討する。 |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | 上流確認。QBE | [Windows の引数制約](qbe-windows.ja.md)を最小例で再検証する。上流版と対象コミットを記録して判断する。 |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | 研究。セルフホスト | [Ribuné](compiler-roadmap.ja.md) で自身の関数をコンパイルする。Ouroboros では生成した世代、比較に選んだ経路、起動回数と時間を記録する。 |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | 設計。CPU と OS | RV64 は Sashimi の符号化が先。LiseOS の I/O は対象機器、許可と観測方法から決める。 |
 | [#93](https://github.com/Cerune-Lang/Cerune/issues/93) [#325](https://github.com/Cerune-Lang/Cerune/issues/325) | 研究。回路とリンク前の変換 | 回路には CPU の参照結果、Object の変換には元の命令と出自を用意し、個別に比較する。 |
+
+## 保存したアプリで確かめたこと
+
+CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使います。表の番号は開発版が扱う保存形式の版です。アプリを保存するときは、使った機能と容量に応じて形式が決まります。
+
+| IR / VM | 実行例と確認項目 |
+| --- | --- |
+| 40 / 34 | Symnexa の [`apply`](owned-routes.ja.md#大きな-ir-を保存する仕組み) で大きなプログラムを保存する |
+| 41 / 35 | Sashimi の [`object-pair`](owned-routes.ja.md#列挙値の中の配列をコピーする) で列挙値の中の配列をコピーする |
+| 42 / 36 | Symnexa の [`pair` と `pair-exec`](owned-routes.ja.md#標準モジュールを含めて32-kibを超える場合) で標準モジュールを含めて32 KiBを超えるプログラムを保存する |
+| 43 / 37 | Symnexa の [`origins`](owned-routes.ja.md#機械語から元の式をたどるアプリを保存する) で機械語から元の式をたどる |
+| 44 / 38 | [Paletta](owned-routes.ja.md#保存したアプリで子プロセスを実行する) で許可した子プロセスを起動する |
+| 45 / 39 | `flush();` で[次の入力を待つ前に返信する](owned-routes.ja.md#次の入力を待つ前に返信する) |
+| 46 / 40 | [Luve の3本](owned-routes.ja.md#複数ファイルのアプリを保存する) を保存する。利用者ソースの合計は64 KiBまで、1ファイルは32 KiBまで |
+
+[登録アプリの試験](../../tests/modules/project_images.rs)では停止理由、ソース位置、直前までの出力、実行記録を照合します。個々の機能は次の例で試せます。
+
+- **値と型**　[配列のコピー](../../experiments/images/series.ceru)、[整数変換](../../experiments/images/instruction.ceru)、[標準モジュールの型と出自](../../experiments/images/optional_byte.ceru)。
+- **区間の操作**　[関数に渡す読み取り専用スライス](../../experiments/images/borrowed_slice.ceru)、[NUL 検索](../../experiments/images/byte_search.ceru)、[UTF-8 の復号](../../experiments/images/utf8_slice.ceru)、[範囲の比較](../../experiments/images/section.ceru)。
+- **実行時の入力**　[行入力](owned-routes.ja.md#保存したプログラムに行を渡す)は `--allow-stdin` で許可し、[引数](owned-routes.ja.md#保存したプログラムに引数を渡す)は `--` の後に渡します。Paletta の設定作成で[新規ファイルへの保存許可](owned-routes.ja.md#保存したアプリにファイル操作を許可する)を試せます。
+
+**次に確かめること**　Ribuné は[ファイル単体と合計の両方で上限を超えます](https://github.com/Cerune-Lang/Cerune/pull/647#issuecomment-8085461370)。[一時的に上限を広げた実験](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-8085356635)をもとに、復元時に必要なメモリと検査時間を調べます。[容量と未対応命令](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063)、動的配列を含む固定長配列や列挙値の配列のコピー、配布時に含めるソースの選定も残っています。
 
 ## 0.x で確かめる順序
 
