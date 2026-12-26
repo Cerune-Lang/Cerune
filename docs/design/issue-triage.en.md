@@ -1,8 +1,8 @@
-# Issue inventory and next steps, 2026-12-21
+# Issue inventory and next steps, 2026-12-26
 
 [日本語](issue-triage.ja.md) · [Roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-The table covers the 30 issues open on 2026-12-21 and the results for the recently closed #610. Use the [priorities and route table](v1-readiness.en.md) to select tests for each 0.x candidate. For completed work, link the PR, commit, tests and user documentation.
+The table covers the 31 issues open on 2026-12-26 and the results for the closed issue #610. Use the [priorities and route table](v1-readiness.en.md) to select tests for each 0.x candidate. For completed work, link the PR, commit, tests and user documentation.
 
 | Issue | Status | Suggested update |
 | --- | --- | --- |
@@ -14,15 +14,38 @@ The table covers the 30 issues open on 2026-12-21 and the results for the recent
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Partial. Standard APIs and failures | The [count report](../../examples/files/count_report.ceru) compares rejected input, division by zero after saving and an existing destination. Use the [operation guide](error-handling.en.md) to evaluate use cases and information needed to return a partial write as a value. |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Partial. Projects, tests and CLI | [Locks, permissions, test matrices and distribution plans](project-core.en.md) are available. The [upgrade checks](v1-readiness.en.md) also verify that an old approval expires when the app requests a C function. |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | Continue. Effects and records | Compare [TLS and HTTPS](secure-clients.en.md) with local fixtures. Keep checking collection after cancellation and the exclusion of payloads from traces. |
-| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | Partial. Saving and replay | The CLI and Rust use the same [IR and VM images](owned-routes.en.md). They retain [array copies](../../experiments/images/series.ceru), [integer conversions](../../experiments/images/instruction.ceru), [borrowed slice arguments](../../experiments/images/borrowed_slice.ceru) and [types from bundled modules and their origins](../../experiments/images/optional_byte.ceru). Try a [NUL search](../../experiments/images/byte_search.ceru) or [UTF-8 decoding](../../experiments/images/utf8_slice.ceru). Enable [line input](owned-routes.en.md#pass-lines-to-a-saved-program) with `--allow-stdin` at run time. Pass [arguments](owned-routes.en.md#pass-arguments-to-a-saved-program) after `--`. Paletta now exercises [permission to create files](owned-routes.en.md#grant-file-access-to-a-saved-application). The [section comparison](../../experiments/images/section.ceru) runs after reloading. Symnexa’s `apply` fits in [IR 40 and VM 34](owned-routes.en.md#saving-large-ir-programs). Sashimi’s [`object-pair`](owned-routes.en.md#copying-an-array-inside-an-enum) runs from IR 41 and VM 35. Symnexa’s [`pair` and `pair-exec`](owned-routes.en.md#when-bundled-modules-take-the-total-over-32-kib) use IR 42 and VM 36. [`origins`](owned-routes.en.md#saving-an-application-that-traces-machine-code-to-the-source) uses IR 43 and VM 37. [Paletta’s verification apps](owned-routes.en.md#run-a-child-process-from-a-saved-application) can run child processes in IR 44 and VM 38. IR 45 and VM 39 can [send a reply before reading more input](owned-routes.en.md#send-a-reply-before-waiting-for-input). IR 46 and VM 40 can save [all three Luve servers](owned-routes.en.md#save-a-multi-file-application). [Project tests](../../tests/modules/project_images.rs) compare stop reasons, locations, prior output and traces. Remaining work covers [size limits and missing operations](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063), copying fixed arrays or arrays of enums containing dynamic arrays and choosing which sources to distribute. |
+| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | Partial. Saving and replay | The development compiler saved 14 of 15 registered applications tested. See [examples by format and next checks](#replaying-saved-applications), including the Ribuné measurements. |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 released | [Item 4 on physical devices](language-roadmap.en.md) remains open. Record IME candidate selection, multiple displays, Retina and WSLg. |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | System clipboard | [Native editing](gui.en.md) supports copying within one window. Track the paste request and selection after failure in #255, permissions and cancellation by host in #256. |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | Partial. Web and Native | Start with WAT i32/f64 exports. Test additional types, CLI support and Tarot reproductions independently. |
 | [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | Proposals. Arithmetic and syntax | [Wrapping addition, subtraction and multiplication](../../examples/wrapping.ceru) work. Saturation and carry reporting remain proposals. Ordinary infer omission and else if work. Review the syntax, formatting and diagnostic locations for iteration, conditional expressions and braces. |
+| [#646](https://github.com/Cerune-Lang/Cerune/issues/646) | Proposal. Project spelling rules | [The formatter](formatting.en.md) lets users choose how to write `let` per file. Use [results from seven projects](https://github.com/Cerune-Lang/Cerune/issues/646#issuecomment-8085189596) to design project settings and diagnostics for individual bindings. |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | Upstream check. QBE | Retest [Windows arguments](qbe-windows.en.md) with a minimal example. Record the upstream release and commit. |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | Self-hosting research | Recompile functions from [Ribuné](compiler-roadmap.en.md) itself. Track generations, selected routes, launch counts and elapsed time in Ouroboros. |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | Design. CPU and OS | RV64 depends on Sashimi encoding. Start LiseOS I/O with device, permissions and observation requirements. |
 | [#93](https://github.com/Cerune-Lang/Cerune/issues/93) [#325](https://github.com/Cerune-Lang/Cerune/issues/325) | Research. Circuits and pre-link transforms | Compare circuits with CPU results. Check object transformations against original instructions and origins. |
+
+## Replaying saved applications
+
+The CLI and Rust API read the same [IR and VM images](owned-routes.en.md). The numbers below identify image formats supported by the development compiler. The writer selects a format based on program features and size.
+
+| IR / VM | Application and check |
+| --- | --- |
+| 40 / 34 | Save a large program with Symnexa’s [`apply`](owned-routes.en.md#saving-large-ir-programs) |
+| 41 / 35 | Copy an array inside an enum with Sashimi’s [`object-pair`](owned-routes.en.md#copying-an-array-inside-an-enum) |
+| 42 / 36 | Save Symnexa’s [`pair` and `pair-exec`](owned-routes.en.md#when-bundled-modules-take-the-total-over-32-kib) when bundled modules take the total above 32 KiB |
+| 43 / 37 | Trace machine instructions back to the original expressions with Symnexa’s [`origins`](owned-routes.en.md#saving-an-application-that-traces-machine-code-to-the-source) |
+| 44 / 38 | Run an authorized child process with [Paletta](owned-routes.en.md#run-a-child-process-from-a-saved-application) |
+| 45 / 39 | Use `flush();` to [send a reply before waiting for input](owned-routes.en.md#send-a-reply-before-waiting-for-input) |
+| 46 / 40 | Save [all three Luve servers](owned-routes.en.md#save-a-multi-file-application) with up to 64 KiB of user sources and 32 KiB per file |
+
+[Project tests](../../tests/modules/project_images.rs) compare stop reasons, source locations, prior output and traces. Try the following examples to inspect individual operations.
+
+- **Values and types** include [array copies](../../experiments/images/series.ceru), [integer conversions](../../experiments/images/instruction.ceru) and [types from bundled modules and their origins](../../experiments/images/optional_byte.ceru).
+- **Slice operations** include [borrowed arguments](../../experiments/images/borrowed_slice.ceru), [NUL searches](../../experiments/images/byte_search.ceru), [UTF-8 decoding](../../experiments/images/utf8_slice.ceru) and [section comparisons](../../experiments/images/section.ceru).
+- **Runtime inputs** include [lines](owned-routes.en.md#pass-lines-to-a-saved-program) enabled by `--allow-stdin` and [arguments](owned-routes.en.md#pass-arguments-to-a-saved-program) passed after `--`. Use Paletta’s configuration example to test [permission to create files](owned-routes.en.md#grant-file-access-to-a-saved-application).
+
+**Next checks** include measuring memory use and verification time when loading Ribuné. It [exceeds both the individual and combined source limits](https://github.com/Cerune-Lang/Cerune/pull/647#issuecomment-8085461370). The [measurements with higher limits](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-8085356635) used an experimental build. Further work covers [size limits and missing operations](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063), copying fixed arrays or arrays of enums containing dynamic arrays, and choosing which sources to distribute.
 
 ## Order of checks for 0.x
 
