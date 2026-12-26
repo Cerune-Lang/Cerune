@@ -112,12 +112,15 @@ cerune project lock --manifest <path> --allow-read <project-directory> (--check 
 
 ### テスト、ビルド、配布を行う
 
-`project test` は登録済みのケースを実行します。開発版では `--case=-edge` のように、`-` で始まる名前を `=` の後に書けます。[テストの配置と登録](../design/project-core.ja.md#既存のプロジェクトにテストを置く)を参照してください。
+`project test` は登録済みのケースを実行します。v0.12.0 では `--case <名前>` と `--route <経路>` で絞り込めます。
+
+開発版では `project test preview` での事前確認、`--target` での登録名の指定、実行時の `--plan-sha256` による全件の登録内容の照合が加わります。`-` で始まる名前は `--case=-edge` や `--target=-demo` と書きます。[配置と登録](../design/project-core.ja.md#既存のプロジェクトにテストを置く)と[実行例](../design/project-core.ja.md#実行前に対象を確認する開発版)を参照してください。
 
 `project build native` の `[native build options]` には `build native` と同じライブラリ指定が使えます。子プロセス、SQLite、TCP を使うプログラムには、それぞれの操作を実装する静的ライブラリを指定します。
 
 ```text
-cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name> | --case=<name>] [--route <route>] [--json]
+cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--target <name> | --target=<name>] [--case <name> | --case=<name>] [--route <route>] [--plan-sha256 <digest>] [--json]
+cerune project test preview --manifest <path> --tests <path> [--target <name> | --target=<name>] [--case <name> | --case=<name>] [--route <route>] [--json]
 cerune project matrix <plan|run> --manifest <path> --tests <path> --matrix <path> [--allow-read <project-directory> [--plan-sha256 <digest>]] [--json]
 cerune project test <list|plan> --manifest <path> --tests <path> [--json]
 cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]

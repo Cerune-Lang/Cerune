@@ -15,6 +15,8 @@ use std::{
 };
 
 mod execute;
+mod selection;
+pub use selection::{Selection, preview};
 
 pub(super) const CASE_TIME: Duration = Duration::from_secs(10);
 pub(super) const SUITE_TIME: Duration = Duration::from_secs(120);
@@ -267,12 +269,6 @@ pub(super) fn print_outcome(
     Ok(())
 }
 
-#[derive(Default, Serialize)]
-pub struct Selection<'a> {
-    pub(crate) case: Option<&'a str>,
-    pub(crate) route: Option<&'a str>,
-}
-
 pub(super) struct Workers<'a> {
     manifest: &'a Path,
     tests: &'a Path,
@@ -413,40 +409,33 @@ pub fn suite(
     tests: &Path,
     grant: &Path,
     selection: Selection,
+    pin: Option<&str>,
     json: bool,
 ) -> Result<(), String> {
     let (list, plan, digest) = settings(manifest, tests)?;
-    if plan.tests.is_empty() {
-        return Err("no registered test cases".into());
+    if pin.is_some_and(|expected| expected != digest) {
+        return Err("test plan differs from --plan-sha256".into());
     }
+    let selection::Schedule {
+        tests: scheduled,
+        selected_runs,
+        registered_runs,
+    } = selection.resolve(&plan)?;
     let mut workers = Workers::new(manifest, tests, grant, &digest, &list)?;
     let mut results = BTreeMap::new();
     let mut passed = true;
-    let filtered = selection.case.is_some() || selection.route.is_some();
+    let filtered = selection.filtered();
     let expanded = filtered || plan.tests.values().any(|p| p.case.routes.is_some());
-    let registered_runs: usize = plan
-        .tests
-        .values()
-        .map(|p| p.case.planned_routes().len())
-        .sum();
-    let mut selected_runs = 0;
     if filtered && !json {
         println!("Selected project tests");
     }
-    for (name, planned) in &plan.tests {
-        if selection.case.is_some_and(|wanted| wanted != name) {
-            continue;
-        }
+    for (name, planned, routes) in scheduled {
         let mut case_passed = true;
         let mut runs = Vec::new();
         let mut report = serde_json::json!({"target":planned.case.target,"entry":planned.entry,
             "expected_stdout_bytes":planned.case.expect.stdout.len(),"expected_stop":planned.case.expect.stop});
         planned.record_fixture(&mut report);
-        for &route in planned.case.planned_routes() {
-            if selection.route.is_some_and(|wanted| wanted != route.name()) {
-                continue;
-            }
-            selected_runs += 1;
+        for &route in routes {
             let outcome = workers.run(name, route, &planned.case);
             case_passed &= outcome.status == Status::Pass;
             if !json {
@@ -459,18 +448,12 @@ pub fn suite(
                 report["result"] = serde_json::json!(outcome);
             }
         }
-        if expanded && runs.is_empty() {
-            continue;
-        }
         if expanded {
             report["runs"] = runs.into();
             report["passed"] = case_passed.into();
         }
         passed &= case_passed;
         results.insert(name, report);
-    }
-    if selected_runs == 0 {
-        return Err("no registered case and route match the selection".into());
     }
     if json {
         let mut report = serde_json::json!({

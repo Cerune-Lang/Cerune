@@ -207,7 +207,13 @@ fn inspection_accepts_either_file_first_and_never_starts_a_suite() {
         let selected = check(&["--case=--json"]);
         assert!(!selected.status.success());
         assert!(selected.stdout.is_empty());
-        for option in ["--allow-read", "--case", "--route"] {
+        for option in [
+            "--allow-read",
+            "--case",
+            "--route",
+            "--target",
+            "--plan-sha256",
+        ] {
             let out = check(&[option, "."]);
             assert!(!out.status.success());
             assert!(out.stdout.is_empty());
