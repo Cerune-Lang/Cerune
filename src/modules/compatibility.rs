@@ -97,7 +97,9 @@ fn bundled_imports_run_without_grants_and_report_required_executors() {
 
         let reason = match id {
             "std:ffi" => Some("registered C functions"),
-            "std:process::task" | "std:net::tcp::task" => Some("asynchronous tasks"),
+            "std:process::session" | "std:process::task" | "std:net::tcp::task" => {
+                Some("asynchronous tasks")
+            }
             _ => None,
         };
         let check =

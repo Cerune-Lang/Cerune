@@ -19,6 +19,7 @@ timer  → jobs::poll(id) ────────┴→ Cancelling  or Cancelle
 | Module | Start | Poll result |
 | --- | --- | --- |
 | `std:process::task` | `start(request)` | `task::Poll<process::Outcome>` |
+| `std:process::session` | `start(request, line_limit, startup_ms)` | `task::Poll<process::Outcome>` via `poll` from `std:process::task` |
 | `std:net::tcp::task` | `send(name, bytes)`, `receive(name, max)`, `receive_exact(name, count)` | `task::Poll<tcp::Outcome>` |
 
 Import `std:task` for `Ticket`, `State` and `Poll<T>`. A child uses the existing executable registrations and limits. Transfer data after `std:net::tcp` connects or the server accepts a connection. Opening and closing a connection are synchronous.
@@ -32,7 +33,7 @@ Keep the item and ticket from the time of submission. If the user changes select
 
 ## Wait when there is no other work
 
-The [command-line example](../../examples/network/async_echo.ceru) needs the next reply before it can continue. Repeating `poll` uses CPU time and records many identical `Pending` states. In development builds both modules provide `wait(id: u64) -> task::State`.
+The [command-line example](../../examples/network/async_echo.ceru) needs the next reply before it can continue. Repeating `poll` uses CPU time and records many identical `Pending` states. In development builds `std:process::task` and `std:net::tcp::task` provide `wait(id: u64) -> task::State`.
 
 ```text
 ticket → wait(id) → Ready     → poll(id) → collect the result once
@@ -45,6 +46,46 @@ ticket → wait(id) → Ready     → poll(id) → collect the result once
 - The original timeout continues to run. Cleanup can take additional time. A timed-out operation can be `Ready`, so check the result returned by `poll`.
 - Repeated waits return the same state while the result awaits collection. Another request of the same kind returns `Busy` and a leased TCP connection remains in use.
 - A `process.wait` or `tcp.wait` record refers to the original ticket and starting expression. Look for byte counts in `take`. Use `--trace-tcp` for TCP records.
+
+## Check the first line while the child is running
+
+[Register](subprocess-cli.en.md) the [test child](../../tests/support/process_child.rs) as `tool`. On receiving `DEMO\n`, it writes `probe-id\r\nnext\n` and waits for EOF on stdin. The parent reads the first line before closing stdin.
+
+```cerune
+import "std:process" as process;
+import "std:process::session" as session;
+import "std:process::task" as jobs;
+import "std:string" as text;
+
+request: = process::Request {
+    target: "tool", arguments: array_copy(["session"]), stdin: text::to_bytes("DEMO\n"),
+    stdout_limit: 32, stderr_limit: 32, timeout_ms: 10000,
+};
+ticket: = session::start(request, 10, 5000);
+if ticket.id == 0u64 { print(ticket.state); } else {
+    line: = session::wait_line(ticket.id);
+    print(line.state);
+    print(line.bytes);
+    print(session::close_stdin(ticket.id));
+    print(jobs::wait(ticket.id));
+    print(jobs::poll(ticket.id));
+}
+```
+
+The `session::Notification` returned by `wait_line` has `state` set to `Ready` and `bytes` containing the ten bytes of `probe-id\r\n`. The child is still running. Once stdin closes, it writes `done\n` and exits. Use `jobs::wait` to wait for completion and `jobs::poll` to collect all three lines including the first, stderr, exit code 7 and the cleanup report.
+
+- `session::start(request, line_limit, startup_ms)` shares the single child slot with `jobs::start`. Set `line_limit` to 1 through `request.stdout_limit` bytes and `startup_ms` to 1 through `request.timeout_ms` milliseconds. An out-of-range value returns ticket 0 with state `Unavailable`. Startup reserves an extra `line_limit` bytes from `transfer_bytes` and the same capacity in a Cerune byte array.
+- `session::wait_line(id)` blocks until the first LF and returns the raw bytes through that LF once. It preserves CR and NUL and skips UTF-8 decoding. Repeated reads and tickets outside this session return `Unknown`.
+- `session::close_stdin(id)` requests EOF after all of `request.stdin` has been sent and returns the current `task::State`. Repeated requests close stdin only once. Collected tickets and tickets for other operations return `Unknown`.
+
+| Event while awaiting the line | Notification state | Child handling and final result |
+| --- | --- | --- |
+| Stdout reaches EOF before LF | `Unavailable` | Request stdin closure automatically and retain partial output |
+| The first `line_limit` bytes contain no LF | `Unavailable` | `OutputLimit` during stdout transfer |
+| `startup_ms` elapses from submission | `Unavailable` | `Timeout`. The original `request.timeout_ms` covers the entire operation |
+| `jobs::cancel` stops the child before the line is available | `Cancelled` | Terminate the child and collect partial results |
+
+Other failures before a full line arrives, such as a launch failure, also yield `Unavailable`. Only `Ready` carries nonempty `bytes`. A line published before cancellation remains readable until final collection. For example, when both limits are ten bytes and the same read contains LF at byte ten and an eleventh byte, the notification is `Ready` and the final result reports `OutputLimit`. See the [test cases](../../tests/process_cli/session.ceru) and [#660](https://github.com/Cerune-Lang/Cerune/issues/660).
 
 ## Find the call that prevents code generation
 
@@ -60,7 +101,7 @@ async_echo.ceru:10:9 → jobs::wait(ticket.id) → std:net::tcp::task → task.t
 
 C, LLVM, QBE, WAT and Native trace the operation back to a call in the importing file. Imports retain functions even when you use only a type. When there is no caller, the diagnostic points inside the standard module. `build native` checks these calls before reading runtime archives. Applications using asynchronous tasks can run on HIR, MIR, SSA and VM.
 
-The development compiler can [save applications using `std:process::task`](owned-routes.en.md#keep-the-screen-responsive-while-git-runs) in IR 48 or VM 42. Each run uses the supplied process grants and starts with an empty ticket table. Run applications that use asynchronous TCP from source.
+The development compiler can [save applications using `std:process::task`](owned-routes.en.md#keep-the-screen-responsive-while-git-runs) in IR 48 or VM 42. Each run uses the supplied process grants and starts with an empty ticket table. Saving an application that imports `std:process::session` or `std:net::tcp::task` reports the unsupported operation. Run it from source on HIR, MIR, SSA or VM.
 
 ## Run and inspect
 
@@ -72,7 +113,7 @@ cerune project test --manifest examples/network/Cerune.toml --tests examples/net
 
 Each route gets an independent local peer. Compare bytes in both directions and program output. Repeating a request against a live service can repeat external effects.
 
-With `--trace <new-file>`, a `task` row identifies the operation, ticket, original NodeId and byte span, state and timeout. The `take` row includes confirmed byte counts and timeout status. Add `--trace-tcp` to include TCP events. Records omit arguments and payloads.
+With `--trace <new-file>`, a `task` row identifies the operation, ticket, call site NodeId and byte span, state and timeout. Follow `session.start`, `session.wait_line` and `session.close_stdin` by ticket. The `session.wait_line` row gives the line length in bytes. The `take` row includes final transfer counts and timeout status. Add `--trace-tcp` to include TCP events. Records omit arguments and payloads, including the startup line.
 
 Cancelling a Windows pipe read can leave its final byte count unknown. When a child result has `progress_known` set to false, counts are confirmed lower bounds. Once all transfers have ended, cancellation replies arrived and the child and handles were reclaimed, the next request can open a fresh connection from the same registration. Incomplete cleanup or an invalid notification disables the registration.
 

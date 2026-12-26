@@ -1,0 +1,19 @@
+import "std:task" as task;
+import "std:process" as process;
+
+pub type Notification {
+    state: task::State,
+    bytes: [u8],
+}
+
+pub fn start(request: process::Request, line_limit: u64, startup_ms: u64) -> task::Ticket {
+    return __cerune_process_session_start(request, line_limit, startup_ms);
+}
+
+pub fn wait_line(id: u64) -> Notification {
+    return __cerune_process_session_wait_line(id);
+}
+
+pub fn close_stdin(id: u64) -> task::State {
+    return __cerune_process_session_close_stdin(id);
+}

@@ -373,6 +373,15 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
                     "invalid task request",
                     o,
                 )?,
+                (A::ProcessSessionStart, [request, line_limit, startup_ms]) => {
+                    require(
+                        matches!(ty(*request)?, T::Named(_)),
+                        "invalid task request",
+                        o,
+                    )?;
+                    same(ty(*line_limit)?, &T::Integer(IntegerType::U64))?;
+                    same(ty(*startup_ms)?, &T::Integer(IntegerType::U64))?;
+                }
                 (A::TcpSend, [name, bytes]) => {
                     same(ty(*name)?, &T::String)?;
                     same(
@@ -389,6 +398,8 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
                 (
                     A::ProcessStatus
                     | A::ProcessWait
+                    | A::ProcessWaitLine
+                    | A::ProcessCloseStdin
                     | A::ProcessTake
                     | A::ProcessCancel
                     | A::TcpStatus

@@ -1,0 +1,117 @@
+import "std:env" as env;
+import "std:process" as p;
+import "std:process::session" as session;
+import "std:process::task" as jobs;
+import "std:string" as text;
+import "std:task" as task;
+
+fn request(mode: string) -> p::Request {
+    return limited(mode, 32, 32);
+}
+
+fn limited(mode: string, stdout: u64, stderr: u64) -> p::Request {
+    return p::Request {
+        target: "tool", arguments: array_copy([mode]), stdin: text::to_bytes("DEMO\n"),
+        stdout_limit: stdout, stderr_limit: stderr, timeout_ms: 10000,
+    };
+}
+
+fn line(id: u64) -> void {
+    notification: = session::wait_line(id);
+    print(notification.state);
+    print(notification.bytes);
+}
+
+fn close(id: u64) -> void {
+    state: = session::close_stdin(id);
+    print(state == task::State::Pending {} || state == task::State::Ready {});
+}
+
+fn collect(id: u64) -> void {
+    print(jobs::wait(id));
+    match jobs::poll(id) {
+        task::Poll::<p::Outcome>::Ready { value: result } => {
+            match result.report.failure {
+                p::Failure::None {} => {
+                    print(result.report.exit);
+                    print(result.stdout);
+                    if array_len(result.stderr) > 32 { print(array_len(result.stderr)); }
+                    else { print(result.stderr); }
+                    print(result.report.stdin_accepted);
+                },
+                p::Failure::Reason { code: code, phase: phase } => {
+                    print(code);
+                    if (code == p::FailureCode::OutputLimit {}) { print(phase); }
+                },
+            }
+        },
+        task::Poll::<p::Outcome>::Cancelled { value: partial } => { print("collected"); },
+        task::Poll::<p::Outcome>::Pending {} => {},
+        task::Poll::<p::Outcome>::Cancelling {} => {},
+        task::Poll::<p::Outcome>::Unknown {} => {},
+        task::Poll::<p::Outcome>::Unavailable {} => {},
+    }
+}
+
+fn missing(mode: string, limit: u64, deadline: u64) -> void {
+    ticket: = session::start(request(mode), limit, deadline);
+    line(ticket.id);
+    collect(ticket.id);
+}
+
+fn invalid(limit: u64, deadline: u64) -> void {
+    ticket: = session::start(request("session"), limit, deadline);
+    print(ticket.id == 0u64 && ticket.state == task::State::Unavailable {});
+}
+
+fn exercise() -> void {
+    child: = session::start(request("session"), 10, 5000);
+    line(child.id);
+    print(jobs::poll(child.id));
+    line(child.id);
+    close(child.id);
+    close(child.id);
+    collect(child.id);
+    print(session::close_stdin(child.id));
+    line(child.id);
+
+    ordinary: = jobs::start(request("session"));
+    line(ordinary.id);
+    print(session::close_stdin(ordinary.id));
+    collect(ordinary.id);
+
+    invalid(0, 5000);
+    invalid(33, 5000);
+    invalid(10, 0);
+    invalid(10, 10001);
+    missing("partial", 10, 5000);
+    missing("session", 11, 5000);
+
+    sleeping: = session::start(request("sleep"), 10, 5000);
+    print(jobs::cancel(sleeping.id) != task::State::Unknown {});
+    line(sleeping.id);
+    collect(sleeping.id);
+}
+
+match env::arg(0) {
+    env::Argument::Missing {} => { exercise(); },
+    env::Argument::Value { text: mode } => {
+        if mode == "abandon" {
+            child: = session::start(request("session"), 10, 5000);
+            line(child.id);
+        }
+        else if mode == "late" { missing(mode, 10, 300); }
+        else if mode == "tail" {
+            child: = session::start(limited("session", 10, 32), 10, 5000);
+            line(child.id);
+            collect(child.id);
+        }
+        else if mode == "pressure" {
+            child: = session::start(limited(mode, 32, 131072), 10, 5000);
+            line(child.id);
+            close(child.id);
+            collect(child.id);
+        }
+        else { missing(mode, 9, 5000); }
+    },
+}

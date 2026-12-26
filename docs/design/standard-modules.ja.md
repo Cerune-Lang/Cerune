@@ -20,7 +20,7 @@
 | HTTPS | `std:net::https` |
 | C 関数 | `std:ffi` |
 | 描画と GUI | `std:draw`・`std:draw::space`・`std:draw::batch`・`std:gui`・`std:gui::drag` |
-| 非同期操作 | `std:task`・`std:process::task`・`std:net::tcp::task` |
+| 非同期操作 | `std:task`・`std:process::task`・`std:process::session`・`std:net::tcp::task` |
 | 経過時間 | `std:time` |
 | 値の検査 | `std:test` |
 
@@ -187,7 +187,7 @@ arg_count／arg／Argumentの宣言を同梱し、同じSourceMap・名前解決
 
 ## 応答を待ちながら入力を受け取る
 
-`std:process::task` と `std:net::tcp::task` は `std:task` の受付番号を使います。[子プロセスと TCP の例](async-io.ja.md)で、進捗と取消後の結果を確認できます。
+`std:process::task` と `std:net::tcp::task` は `std:task` の受付番号で進捗と取消後の結果を調べます。`std:process::session` で[子プロセスの最初の1行を読む](async-io.ja.md#子プロセスの起動を最初の1行で確認する)と、同じ番号で標準入力を閉じ、`std:process::task` の `poll` で終了結果を受け取れます。
 
 ## 経過時間を読む std:time
 

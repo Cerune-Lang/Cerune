@@ -338,6 +338,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         include_str!("standard/process_run.ceru"),
     ),
     (
+        "std:process::session",
+        include_str!("standard/process_session.ceru"),
+    ),
+    (
         "std:process::task",
         include_str!("standard/process_task.ceru"),
     ),
@@ -441,6 +445,15 @@ fn visit(
                     if let lexer::TokenKind::Identifier(name) = &mut token.kind {
                         let internal = match (identifier, name.as_str()) {
                             ("std:db::run", "__cerune_db_run") => Some("$db_run"),
+                            ("std:process::session", "__cerune_process_session_start") => {
+                                Some("$process_session_start")
+                            }
+                            ("std:process::session", "__cerune_process_session_wait_line") => {
+                                Some("$process_session_wait_line")
+                            }
+                            ("std:process::session", "__cerune_process_session_close_stdin") => {
+                                Some("$process_session_close_stdin")
+                            }
                             ("std:process::task", "__cerune_process_task_start") => {
                                 Some("$process_task_start")
                             }

@@ -2,15 +2,41 @@
 use std::io::{Read, Write};
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args == ["session"] || args == ["partial"] || args == ["late"] || args == ["pressure"] {
+        let mut input = std::io::stdin().lock();
+        let mut command = [0; 5];
+        input.read_exact(&mut command).unwrap();
+        assert_eq!(&command, b"DEMO\n");
+        let mut output = std::io::stdout().lock();
+        if args == ["partial"] {
+            output.write_all(b"part").unwrap();
+            output.flush().unwrap();
+            return;
+        }
+        if args == ["late"] {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        if args == ["pressure"] {
+            std::io::stderr().write_all(&[b'e'; 131072]).unwrap();
+        } else {
+            std::io::stderr().write_all(b"test-err").unwrap();
+        }
+        output.write_all(b"probe-id\r\nnext\n").unwrap();
+        output.flush().unwrap();
+        assert_eq!(input.read(&mut [0]).unwrap(), 0);
+        output.write_all(b"done\n").unwrap();
+        output.flush().unwrap();
+        std::process::exit(7);
+    }
     if args == ["hold"] {
         std::fs::write("running-child", b"running").unwrap();
         std::thread::sleep(std::time::Duration::from_secs(20));
         return;
     }
     if args == ["wait-started"] {
-        let started=std::time::Instant::now();
-        while !std::path::Path::new("running-child").is_file(){
-            assert!(started.elapsed()<std::time::Duration::from_secs(5));
+        let started = std::time::Instant::now();
+        while !std::path::Path::new("running-child").is_file() {
+            assert!(started.elapsed() < std::time::Duration::from_secs(5));
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         return;
@@ -21,7 +47,11 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some("check-memory") {
         // The registered test limit is 512 MiB. No pages are written.
-        assert!(Vec::<u8>::new().try_reserve_exact(513 * 1024 * 1024).is_err());
+        assert!(
+            Vec::<u8>::new()
+                .try_reserve_exact(513 * 1024 * 1024)
+                .is_err()
+        );
     }
     let bulk = args == ["bulk"];
     let empty = args == ["empty"];

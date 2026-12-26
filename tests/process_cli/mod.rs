@@ -11,6 +11,8 @@ use std::{
 
 #[cfg(any(windows, target_os = "linux"))]
 mod repolarium;
+#[cfg(any(windows, target_os = "linux"))]
+mod session;
 
 const EXAMPLE: &str = include_str!("../../examples/process_execution/registered.ceru");
 const ROUTES: &[(&str, &[&str])] = &[

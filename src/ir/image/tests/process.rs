@@ -2,6 +2,26 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn saved_images_reject_session_operations_before_execution() {
+    let (ast, sources) = crate::modules::parse_inline_with_sources(
+        "<memory>",
+        r#"import "std:process::session" as session; print(7);"#,
+    )
+    .unwrap();
+    let program = crate::ir::builder::build(&ast).unwrap();
+    let depth = NonZeroU32::new(128).unwrap();
+    for result in [
+        save_ir_with_sources(&program, &sources, depth),
+        save_vm_with_sources(&program, &sources, depth),
+    ] {
+        assert_eq!(
+            result.unwrap_err(),
+            "images do not support process sessions"
+        );
+    }
+}
+
+#[test]
 fn validate_process_wrapper_even_when_unused() {
     for (tail, ir_version, vm_version) in [
         ("", IR_PROCESS, VM_PROCESS),
