@@ -3,6 +3,81 @@ use serde_json::json;
 
 const SAMPLE: &str = include_str!("../../../../experiments/images/utf8_slice.ceru");
 
+const MANAGED: &str = r#"enum E{A{x:string},B} v:=E::A{x:concat("s","ky")}; print(v);"#;
+
+#[test]
+fn utf8_counts_generated_functions_when_choosing_capacity() {
+    let helpers = crate::compile_to_ir(MANAGED)
+        .unwrap()
+        .function_definitions
+        .len();
+    for (count, versions) in [(512, (35, 30)), (513, (43, 37))] {
+        let mut source = String::new();
+        for n in helpers..count {
+            source.push_str(&format!("fn task{n}()->void{{}}"));
+        }
+        source.push_str(MANAGED);
+        let (ir, vm) = save(&source);
+        let decoded = load_vm(&vm[..]).unwrap();
+        assert_eq!(decoded.program().functions.len(), count);
+        let expected = "A{x: \"sky\"}\n";
+        let loaded = load_ir(&ir[..]).unwrap();
+        assert_eq!(ir_executor::run(loaded.program()).unwrap(), expected);
+        assert_eq!(crate::run_bytecode(decoded.program()).unwrap(), expected);
+        let ir: Json = serde_json::from_slice(&ir).unwrap();
+        let vm: Json = serde_json::from_slice(&vm).unwrap();
+        assert_eq!(ir["format_version"], versions.0);
+        assert_eq!(vm["vm_format_version"], versions.1);
+    }
+}
+
+#[test]
+fn utf8_capacity_follows_the_ids_saved_on_each_route() {
+    let map =
+        SourceMap::with_anonymous("high.ceru", format!("const N:i64=1+1; spare:=N; {MANAGED}"));
+    let file = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
+    let original = crate::compile_source_to_ir(file).unwrap();
+    let depth = NonZeroU32::new(4).unwrap();
+    for (binding, statement, constant, ir_version, vm_version) in [
+        (4095, 16383, 1000, 35, 30),
+        (4096, 16383, 1000, 43, 30),
+        (4095, 16384, 1000, 43, 37),
+        (4095, 1000, 16384, 43, 37),
+    ] {
+        let mut p = original.clone();
+        let StatementKind::Binding { id, .. } = &mut p.statements[0].kind else {
+            panic!()
+        };
+        *id = BindingId(binding);
+        p.statements[0].id = NodeId(statement);
+        p.constant_definitions[0].initializer.id = NodeId(constant);
+        let ir = save_ir(&p, file, depth).unwrap();
+        let vm = save_vm(&p, file, depth).unwrap();
+        assert_eq!(load_ir(&ir[..]).unwrap().program(), &p);
+        let loaded = load_vm(&vm[..]).unwrap();
+        assert_eq!(loaded.constants(), p.constant_definitions);
+        let ir: Json = serde_json::from_slice(&ir).unwrap();
+        let vm: Json = serde_json::from_slice(&vm).unwrap();
+        assert_eq!(ir["format_version"], ir_version);
+        assert_eq!(vm["vm_format_version"], vm_version);
+        if constant == 16384 {
+            // Lowering the only high ID removes the reason for the extended format.
+            let lower_id = |mut image: Json| {
+                *image.pointer_mut("/constants/0/expression/0").unwrap() = json!(1001);
+                serde_json::to_vec(&image).unwrap()
+            };
+            assert_eq!(
+                load_ir(&lower_id(ir)[..]).err(),
+                Some("data or source table does not match IR format")
+            );
+            assert_eq!(
+                load_vm(&lower_id(vm)[..]).err(),
+                Some("VM format exceeds the required capacity")
+            );
+        }
+    }
+}
+
 #[test]
 fn utf8_ranges_and_module_origins_are_checked_before_execution() {
     let app = crate::modules::from_source(SAMPLE).unwrap();

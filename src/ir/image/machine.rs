@@ -395,6 +395,12 @@ impl VmImage {
                 .any(|step| step.origin.as_ref().is_some_and(|(id, _)| *id >= nodes))
     }
 
+    // When the body fits, only a constant's origin can require VM 37.
+    fn constant_threshold(&self, version: u16) -> Option<usize> {
+        let nodes = node_limit(version);
+        (!self.body_exceeds(super::function_limit(ir_capacity(version)), nodes)).then_some(nodes)
+    }
+
     fn byte_limit(&self) -> usize {
         if self.vm_format_version >= super::VM_LARGE_PROJECT {
             return super::MAX_BYTES;
@@ -1153,11 +1159,11 @@ fn save_vm_from(
         )?,
     };
     let data = image.data_version(None)?;
-    let old_nodes = node_limit(super::VM_BUNDLED);
-    image.vm_format_version = if let Some(version @ super::VM_STDIN..) = data
+    image.vm_format_version = if let Some(version @ super::VM_UTF8..) = data
         && (version >= super::VM_PROCESS
-            || image.body_exceeds(super::function_limit(super::IR_BUNDLED), old_nodes)
-            || constants_reach(&program.constant_definitions, old_nodes))
+            || image
+                .constant_threshold(version)
+                .is_none_or(|limit| constants_reach(&program.constant_definitions, limit)))
     {
         // IR declarations do not appear in bytecode. Only function and
         // origin IDs (including constants) can require the larger VM limits.
@@ -1223,7 +1229,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         image.array_heap_limit,
         image.call_depth_limit,
     )?;
-    let layouts = verify::program(&image)?;
+    let (layouts, data_version) = verify::program(&image)?;
     let check_constants = match image.vm_format_version {
         super::VM_LARGE
             if bytes.len() <= super::WIDE_BYTES
@@ -1231,13 +1237,8 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         {
             Some(NESTED_NODES)
         }
-        super::VM_EXTENDED_IDS
-            if !image.body_exceeds(
-                super::function_limit(super::IR_BUNDLED),
-                node_limit(super::VM_BUNDLED),
-            ) =>
-        {
-            Some(node_limit(super::VM_BUNDLED))
+        super::VM_EXTENDED_IDS => {
+            data_version.and_then(|version| image.constant_threshold(version))
         }
         _ => None,
     };
