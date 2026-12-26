@@ -29,6 +29,8 @@ Choose a new directory under an existing parent. The CLI writes `src`, `tests`, 
 
 ## Choose a let spelling for a project
 
+A [Syntax Profile](syntax-profile.en.md) selects which valid spellings to accept in a project. Here we apply it to the counter’s declarations.
+
 With the development compiler, add these lines at the end of the `Cerune.toml` created above to agree on a spelling for declarations.
 
 ```toml

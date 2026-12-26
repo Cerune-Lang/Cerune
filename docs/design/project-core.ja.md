@@ -29,6 +29,8 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 ## プロジェクトで使う let の表記を選ぶ
 
+[構文プロファイル](syntax-profile.ja.md)で、言語の文法で使える書き方からプロジェクトで受け付けるものを選べます。ここではカウンタの変数宣言をそろえます。
+
 開発版では、チームで変数宣言の書き方をそろえたいときに、上で作った `Cerune.toml` の末尾へ次の2行を追加できます。
 
 ```toml

@@ -8,6 +8,8 @@ This document defines the syntax and semantics of Cerune.
 
 `let` is optional on ordinary bindings, for initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. A variable name requires a following colon. Constants, parameters, fields and for updates have their own syntax. At a binding position, `let` acts as a prefix when followed by an identifier or `mut`. Existing identifiers such as `let: i64 = 1;` remain valid. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
 
+In development builds a [Syntax Profile](../design/syntax-profile.en.md) selects the spellings a project accepts. Standalone files and projects with the setting omitted can mix valid spellings. All values of `[syntax].let` use the same rules for type inference, name resolution, scope, mutability, evaluation order and stop conditions.
+
 ```text
 program     := import_declaration* item* EOF
 import_declaration := "pub"? "import" STRING "as" IDENT ";"

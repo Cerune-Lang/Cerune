@@ -8,6 +8,8 @@
 
 `let`は通常の束縛・for初期化・配列反復の各束縛と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;`と`mut total: infer = 0;`は同じ意味です。変数名の後には `:` を書きます。定数・引数・フィールド・for更新節はそれぞれの文法に従います。束縛位置の `let` は、次が識別子または `mut` のときに接頭辞として働きます。既存の`let: i64 = 1;`等の識別子は維持します。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
 
+開発版の[構文プロファイル（Syntax Profile）](../design/syntax-profile.ja.md)は、プロジェクトで受け付ける表記を選びます。単独実行と設定を省いたプロジェクトでは、有効な表記を混ぜて使えます。`[syntax].let` を指定した場合も、型推論、名前の解決、変数の有効範囲、可変性、評価順、停止条件には同じ規則を使います。
+
 ```text
 program     := import_declaration* item* EOF
 import_declaration := "pub"? "import" STRING "as" IDENT ";"

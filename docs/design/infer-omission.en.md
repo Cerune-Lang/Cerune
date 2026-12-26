@@ -4,6 +4,8 @@
 
 ## Where you can omit the type
 
+The [Syntax Profile table](syntax-profile.en.md) shows all four combinations of `let` and `infer`. The development compiler’s `[syntax].let` checks only the leading `let`.
+
 Both `value: = 1;` and `value: infer = 1;` infer the type from the initial value `1`. The colon introduces a new binding. Use `value = 2;` to assign a new value to an existing mutable variable.
 
 ```cerune

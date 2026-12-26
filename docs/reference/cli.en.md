@@ -233,7 +233,15 @@ A failed link retains records with failed status. Generation failure creates no 
 
 Use four-space indentation and LF endings while retaining comments and literals. Keep the original presence/absence of `infer` on initialized bindings; `--let` does not change it. Input is limited to 8 MiB; syntax, UTF-8 and save errors also exit 1. Saving uses a temporary file and refuses replacement of links, directories and read-only files. Configuration files, import sorting and recursive formatting are unsupported.
 
-The development compiler checks binding spelling in `project check` and other project commands using the [`syntax.let` setting](../design/project-core.en.md#choose-a-let-spelling-for-a-project). Standalone `fmt` uses the command’s `--let` option. Choose `show` for `required` or `hide` for `forbidden`. `fmt --check` compares all formatting, including spaces and line endings.
+The development compiler’s [Syntax Profile](../design/syntax-profile.en.md) lets you choose how to write binding prefixes in [the `[syntax]` table of `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project).
+
+| Value of `let` | What `project check` checks | Matching option for `cerune fmt <file>` |
+| --- | --- | --- |
+| Omitted or `"optional"` | Accept either spelling | `--let preserve` |
+| `"required"` | Require the prefix and report the start of a binding that needs one | `--let show` |
+| `"forbidden"` | Point to the prefix to remove | `--let hide` |
+
+`project list --manifest Cerune.toml --json` reports `syntax.let` when the table is present. An empty `[syntax]` table selects `optional`. Standalone `fmt` follows its command-line options. `fmt --check` compares the formatted text with the original, including spaces and line endings. Use `--write` to apply changes to the input file.
 
 See the [example](../../examples/formatting/README.en.md) and [design](../design/formatting.en.md) for semantic and origin checks.
 

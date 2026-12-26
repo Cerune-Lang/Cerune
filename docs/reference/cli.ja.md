@@ -233,7 +233,15 @@ cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
 
 4空白、LF改行、コメント・リテラルの保持を基本とします。初期値を持つ束縛の`infer`有無は元のまま保持し、`--let`では切り替えません。読込み上限は8 MiBで、構文・UTF-8・保存エラーも終了1です。保存は一時ファイルを経由し、リンク・ディレクトリ・読取り専用ファイルへの置換を拒否します。設定ファイル・import整列・再帰的整形は未対応です。
 
-開発版の [`syntax.let` の設定](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ)は、`project check` などが束縛の表記を検査するときに使います。単体の `fmt` はコマンドで指定した `--let` を使います。`required` なら `show`、`forbidden` なら `hide` で修正できます。`fmt --check` は空白や改行も含めた整形結果と原文を比べます。
+開発版の[構文プロファイル](../design/syntax-profile.ja.md)では、[`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ)で束縛の接頭辞を指定できます。
+
+| `let` の値 | `project check` で検査する内容 | `cerune fmt <file>` で合わせる方法 |
+| --- | --- | --- |
+| 省略・`"optional"` | 両方を許可 | `--let preserve` |
+| `"required"` | 接頭辞が必要。欠けている束縛の先頭を示す | `--let show` |
+| `"forbidden"` | 接頭辞があればその範囲を示す | `--let hide` |
+
+`project list --manifest Cerune.toml --json` は表を指定した場合に `syntax.let` を返します。空の `[syntax]` の値は `optional` です。単体の `fmt` はコマンドの指定を使います。`fmt --check` は空白や改行を含む整形結果を原文と比べます。入力ファイルに反映するには `--write` を付けます。
 
 [実行例](../../examples/formatting/README.md)と[設計](../design/formatting.ja.md)に意味と出自の検証を記載しています。
 
