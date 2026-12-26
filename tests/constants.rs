@@ -1,6 +1,8 @@
 use cerune_lang::{compile, compile_to_ir, ir, run_vm};
 #[path = "support/constant_cases.rs"]
 mod constant_cases;
+#[path = "constants/standard.rs"]
+mod standard;
 
 #[test]
 fn examples_cover_types_copies_short_circuit_and_float_values() {

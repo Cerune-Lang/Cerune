@@ -1,0 +1,61 @@
+[std:bytes]
+pub fn ends_with(borrow bytes: [u8], borrow suffix: [u8]) -> bool
+pub fn read_le(borrow bytes: [u8], offset: i64, width: i64) -> opt::Option<u64>
+pub fn encode_u16_le(value: u16) -> [u8; 2]
+pub fn encode_u32_le(value: u32) -> [u8; 4]
+pub fn encode_u64_le(value: u64) -> [u8; 8]
+
+[std:collections]
+import "std:option" as opt;
+pub fn get<T>(borrow items: [T], index: i64) -> opt::Option<T>
+pub fn position<T>(borrow items: [T], needle: T) -> opt::Option<i64>
+pub fn lower_bound<T: Integer>(borrow items: [T], needle: T) -> i64
+
+[std:math]
+pub fn min<T: Number>(a: T, b: T) -> T
+pub fn max<T: Number>(a: T, b: T) -> T
+pub fn sum<T: Number>(borrow samples: [T]) -> T
+pub fn isqrt(value: u64) -> u64
+
+[std:net::https]
+import "std:net::tcp" as tcp;
+pub type Response { status: tcp::Status, code: u64, transferred: u64, complete: bool, bytes: [u8], }
+pub fn get(name: string, max: u64) -> Response
+
+[std:net::tcp]
+pub fn connect_tls(name: string) -> Outcome
+
+[std:net::tcp::task]
+pub fn wait(id: u64) -> task::State
+
+[std:path]
+import "std:option" as opt;
+pub enum Separators { Slash, SlashOrBackslash }
+pub fn file_name(path: string, separators: Separators) -> opt::Option<string>
+pub fn extension(path: string, separators: Separators) -> opt::Option<string>
+
+[std:process::task]
+pub fn wait(id: u64) -> task::State
+
+[std:random]
+pub fn next_u31(state: u32) -> u32
+
+[std:string]
+import "std:option" as opt;
+pub fn try_from_utf8_slice(borrow bytes: [u8]) -> FromUtf8
+pub fn starts_with(text: string, prefix: string) -> bool
+pub fn ends_with(text: string, suffix: string) -> bool
+pub fn find(text: string, needle: string) -> opt::Option<i64>
+pub fn slice(text: string, start: i64, end: i64) -> opt::Option<string>
+pub fn validate_utf8_slice(borrow bytes: [u8]) -> i64
+
+[std:test]
+import "std:result" as result;
+pub enum Failure { Condition, ExpectedEqual, ExpectedDifferent, InvalidTolerance, NonFinite, OutsideTolerance }
+pub fn check(condition: bool) -> result::Result<bool, Failure>
+pub fn equal<T>(actual: T, expected: T) -> result::Result<T, Failure>
+pub fn different<T>(actual: T, unexpected: T) -> result::Result<T, Failure>
+pub fn near<T: Float>(actual: T, expected: T, absolute: T, relative: T) -> result::Result<T, Failure>
+
+[std:time]
+pub fn monotonic_ns() -> u64

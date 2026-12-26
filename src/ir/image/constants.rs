@@ -4,8 +4,31 @@ use super::{functions::SourceRange, *};
 use crate::ir::{ConstantDefinition, builder::constant_order};
 use crate::runtime::{numeric::Number, value as runtime};
 
-pub(super) fn has_expressions(declarations: &[Declaration]) -> bool {
-    declarations.iter().any(|c| c.expression.is_some())
+pub(super) fn data_version(declarations: &[Declaration]) -> records::Data {
+    // The VM executes the frozen value, so the conversion can occur only
+    // in the shared declaration table and never in the instruction stream.
+    fn needs_conversion(node: &Node<Value>) -> bool {
+        match &node.op {
+            Value::ConvertInteger { .. } => true,
+            Value::Negate { value, .. } | Value::BitNot { value, .. } => needs_conversion(value),
+            Value::AddI64(pair)
+            | Value::Add { operands: pair, .. }
+            | Value::Binary { operands: pair, .. } => pair.iter().any(needs_conversion),
+            _ => false,
+        }
+    }
+
+    let mut data = records::Data::Basic;
+    for c in declarations {
+        data = data.max(records::Data::Static);
+        if let Some(expr) = &c.expression {
+            if needs_conversion(expr) {
+                return records::Data::Extended;
+            }
+            data = records::Data::Expressions;
+        }
+    }
+    data
 }
 
 // Only an absent field can select the other encoding. An explicit null
@@ -204,8 +227,8 @@ fn evaluate(expr: &Expr, references: &mut Vec<(usize, Span)>) -> Result<i128, &'
     if span.start() >= span.end() {
         return Err("empty constant expression");
     }
-    let operand = |child: &Expr, refs: &mut Vec<_>| {
-        if child.ty != expr.ty
+    let operand = |child: &Expr, expected: IntegerType, refs: &mut Vec<_>| {
+        if child.ty != Type::Integer(expected)
             || child.span.source_id() != span.source_id()
             || child.span.start() < span.start()
             || child.span.end() > span.end()
@@ -213,7 +236,7 @@ fn evaluate(expr: &Expr, references: &mut Vec<(usize, Span)>) -> Result<i128, &'
             return Err("invalid constant operand");
         }
         let n = evaluate(child, refs)?;
-        Ok(runtime::Value::Number(Number::Integer(n, ty)))
+        Ok(runtime::Value::Number(Number::Integer(n, expected)))
     };
     let result = match &expr.kind {
         ExprKind::Integer(n) if ty.contains(*n) => return Ok(*n),
@@ -226,12 +249,30 @@ fn evaluate(expr: &Expr, references: &mut Vec<(usize, Span)>) -> Result<i128, &'
             };
             return Ok(n);
         }
-        ExprKind::Unary { op, value } => runtime::unary(*op, operand(value, references)?),
+        ExprKind::ConvertInteger {
+            syntax: ConversionSyntax::Compact | ConversionSyntax::Explicit,
+            from,
+            to,
+            value,
+        } if *to == ty => {
+            let n = operand(value, *from, references)?
+                .integer(*from)
+                .map_err(|_| "invalid constant conversion")?;
+            return ty
+                .contains(n)
+                .then_some(n)
+                .ok_or("constant conversion out of range");
+        }
+        ExprKind::Unary { op, value } => runtime::unary(*op, operand(value, ty, references)?),
         ExprKind::Binary { op, left, right } => {
             if left.span.end() > right.span.start() {
                 return Err("misordered constant operands");
             }
-            runtime::binary(*op, operand(left, references)?, operand(right, references)?)
+            runtime::binary(
+                *op,
+                operand(left, ty, references)?,
+                operand(right, ty, references)?,
+            )
         }
         _ => return Err("unsupported integer constant expression"),
     };

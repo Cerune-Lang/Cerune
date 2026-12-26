@@ -182,6 +182,43 @@ fn each_initializer_has_one_encoding_and_only_integer_operations() {
 }
 
 #[test]
+fn integer_constant_conversions_recheck_operands_range_and_frozen_value() {
+    let (ir, vm) = replay_versions(
+        "const B:u8=u8(255i64); const C:u64=convert<u64>(B); print(C);",
+        "255\n",
+        31,
+        26,
+    );
+    reject_edits(&ir, &[("/format_version", json!(27))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(22))]);
+    replay_versions("const N:i64=1+i64(2u8); print(N);", "3\n", 31, 26);
+    for image in [&ir, &vm] {
+        reject_edits(
+            image,
+            &[
+                (
+                    "/constants/0/expression/op/convert_integer/value/op/i64",
+                    json!(511),
+                ),
+                (
+                    "/constants/0/expression/op/convert_integer/value/op/i64",
+                    json!(254),
+                ),
+                (
+                    "/constants/0/expression/op/convert_integer/value/start",
+                    json!(0),
+                ),
+                (
+                    "/constants/0/expression/op/convert_integer/from",
+                    json!("u8"),
+                ),
+                ("/constants/1/expression/op/convert_integer/to", json!("i8")),
+            ],
+        );
+    }
+}
+
+#[test]
 fn integer_initializers_share_checked_bitwise_and_wrapping_arithmetic() {
     replay_versions("const N:i64=-1; print(N);", "-1\n", 27, 22);
     replay_versions(

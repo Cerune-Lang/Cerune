@@ -1,4 +1,15 @@
 // std:num contract version 1. Decimal grammar and range checks are visible Cerune code.
+import "std:num::limits" as limits;
+import "std:ascii" as ascii;
+
+// The byte lookup returns i64. Keep the loop arithmetic in that type.
+const MINUS: i64 = i64(ascii::MINUS);
+const ZERO: i64 = i64(ascii::ZERO);
+const NINE: i64 = i64(ascii::NINE);
+const I64_CUTOFF: i64 = limits::I64_MIN / 10;
+const U64_CUTOFF: u64 = limits::U64_MAX / 10;
+const U64_LAST_DIGIT: u64 = limits::U64_MAX % 10;
+
 pub enum ParseI64 {
     Value { value: i64 },
     InvalidFormat,
@@ -8,22 +19,22 @@ pub enum ParseI64 {
 pub fn parse_i64(text: string) -> ParseI64 {
     length: i64 = byte_len(text);
     if length == 0 { return ParseI64::InvalidFormat {}; }
-    negative: bool = __cerune_string_byte_at(text, 0) == 45;
+    negative: bool = __cerune_string_byte_at(text, 0) == MINUS;
     mut start: i64 = 0;
     if negative { start = 1; }
     if start == length { return ParseI64::InvalidFormat {}; }
     // Validate the entire grammar before reporting range overflow.
     for (mut i: i64 = start; i < length; i = i + 1) {
         byte: i64 = __cerune_string_byte_at(text, i);
-        if byte < 48 || byte > 57 { return ParseI64::InvalidFormat {}; }
+        if byte < ZERO || byte > NINE { return ParseI64::InvalidFormat {}; }
     }
     // Accumulate negatively so i64::MIN never needs a positive magnitude.
-    mut limit: i64 = -9223372036854775807;
-    if negative { limit = -9223372036854775808; }
+    mut limit: i64 = -limits::I64_MAX;
+    if negative { limit = limits::I64_MIN; }
     mut value: i64 = 0;
     for (mut i: i64 = start; i < length; i = i + 1) {
-        digit: i64 = __cerune_string_byte_at(text, i) - 48;
-        if value < -922337203685477580 { return ParseI64::OutOfRange {}; }
+        digit: i64 = __cerune_string_byte_at(text, i) - ZERO;
+        if value < I64_CUTOFF { return ParseI64::OutOfRange {}; }
         value = value * 10;
         if value < limit + digit { return ParseI64::OutOfRange {}; }
         value = value - digit;
@@ -41,7 +52,7 @@ pub enum ParseU64 {
 pub fn parse_u64(text: string) -> ParseU64 {
     length: i64 = byte_len(text);
     if length == 0 { return ParseU64::InvalidFormat {}; }
-    negative: bool = __cerune_string_byte_at(text, 0) == 45;
+    negative: bool = __cerune_string_byte_at(text, 0) == MINUS;
     mut start: i64 = 0;
     if negative { start = 1; }
     if start == length { return ParseU64::InvalidFormat {}; }
@@ -50,12 +61,12 @@ pub fn parse_u64(text: string) -> ParseU64 {
     mut outside: bool = false;
     for (mut i: i64 = start; i < length; i = i + 1) {
         byte: i64 = __cerune_string_byte_at(text, i);
-        if byte < 48 || byte > 57 { return ParseU64::InvalidFormat {}; }
-        digit: u64 = u64(byte - 48);
+        if byte < ZERO || byte > NINE { return ParseU64::InvalidFormat {}; }
+        digit: u64 = u64(byte - ZERO);
         // Keep checking syntax after the first out-of-range digit.
         if !outside {
-            if (negative && digit != 0) || value > 1844674407370955161u64 ||
-                (value == 1844674407370955161u64 && digit > 5) {
+            if (negative && digit != 0) || value > U64_CUTOFF ||
+                (value == U64_CUTOFF && digit > U64_LAST_DIGIT) {
                 outside = true;
             } else {
                 value = value * 10 + digit;
@@ -75,7 +86,7 @@ pub enum ParseI8 {
 pub fn parse_i8(text: string) -> ParseI8 {
     match parse_i64(text) {
         ParseI64::Value { value: n } => {
-            if n < -128 || n > 127 { return ParseI8::OutOfRange {}; }
+            if n < i64(limits::I8_MIN) || n > i64(limits::I8_MAX) { return ParseI8::OutOfRange {}; }
             return ParseI8::Value { value: i8(n) };
         },
         ParseI64::InvalidFormat {} => { return ParseI8::InvalidFormat {}; },
@@ -92,7 +103,7 @@ pub enum ParseU8 {
 pub fn parse_u8(text: string) -> ParseU8 {
     match parse_i64(text) {
         ParseI64::Value { value: n } => {
-            if n < 0 || n > 255 { return ParseU8::OutOfRange {}; }
+            if n < i64(limits::U8_MIN) || n > i64(limits::U8_MAX) { return ParseU8::OutOfRange {}; }
             return ParseU8::Value { value: u8(n) };
         },
         ParseI64::InvalidFormat {} => { return ParseU8::InvalidFormat {}; },
@@ -109,7 +120,7 @@ pub enum ParseI16 {
 pub fn parse_i16(text: string) -> ParseI16 {
     match parse_i64(text) {
         ParseI64::Value { value: n } => {
-            if n < -32768 || n > 32767 { return ParseI16::OutOfRange {}; }
+            if n < i64(limits::I16_MIN) || n > i64(limits::I16_MAX) { return ParseI16::OutOfRange {}; }
             return ParseI16::Value { value: i16(n) };
         },
         ParseI64::InvalidFormat {} => { return ParseI16::InvalidFormat {}; },
@@ -126,7 +137,7 @@ pub enum ParseU16 {
 pub fn parse_u16(text: string) -> ParseU16 {
     match parse_i64(text) {
         ParseI64::Value { value: n } => {
-            if n < 0 || n > 65535 { return ParseU16::OutOfRange {}; }
+            if n < i64(limits::U16_MIN) || n > i64(limits::U16_MAX) { return ParseU16::OutOfRange {}; }
             return ParseU16::Value { value: u16(n) };
         },
         ParseI64::InvalidFormat {} => { return ParseU16::InvalidFormat {}; },
@@ -143,7 +154,7 @@ pub enum ParseI32 {
 pub fn parse_i32(text: string) -> ParseI32 {
     match parse_i64(text) {
         ParseI64::Value { value: n } => {
-            if n < -2147483648 || n > 2147483647 { return ParseI32::OutOfRange {}; }
+            if n < i64(limits::I32_MIN) || n > i64(limits::I32_MAX) { return ParseI32::OutOfRange {}; }
             return ParseI32::Value { value: i32(n) };
         },
         ParseI64::InvalidFormat {} => { return ParseI32::InvalidFormat {}; },
@@ -160,7 +171,7 @@ pub enum ParseU32 {
 pub fn parse_u32(text: string) -> ParseU32 {
     match parse_i64(text) {
         ParseI64::Value { value: n } => {
-            if n < 0 || n > 4294967295 { return ParseU32::OutOfRange {}; }
+            if n < i64(limits::U32_MIN) || n > i64(limits::U32_MAX) { return ParseU32::OutOfRange {}; }
             return ParseU32::Value { value: u32(n) };
         },
         ParseI64::InvalidFormat {} => { return ParseU32::InvalidFormat {}; },

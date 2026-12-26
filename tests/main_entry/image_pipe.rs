@@ -374,6 +374,47 @@ fn pass_images_between_processes_without_files() {
 }
 
 #[test]
+fn changed_standard_source_suggests_rebuilding_without_printing_image_data() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    for route in ["ir", "vm"] {
+        let built = pipe(
+            dir,
+            &[
+                "build",
+                route,
+                "--source-stdin",
+                "--include-sources",
+                "--stdout",
+            ],
+            br#"import "std:num" as num; print(num::parse_i64("33"));"#,
+        );
+        assert!(built.status.success(), "{:?}", built.stderr);
+        let mut image: serde_json::Value = serde_json::from_slice(&built.stdout).unwrap();
+        let module = &mut image["imports"][0];
+        assert_eq!(module["name"], "std:num");
+        // Keep every recorded call span valid so the VM checks the module text itself.
+        let original = module["text"].as_str().unwrap();
+        module["text"] = format!("{original}\n// PRIVATE_CONTENT").into();
+        let changed = serde_json::to_vec(&image).unwrap();
+        for command in ["run-image", "inspect-image"] {
+            let args = [command, route, "--image-stdin"];
+            let rejected = pipe(dir, &args, &changed);
+            assert!(!rejected.status.success() && rejected.stdout.is_empty());
+            let message = String::from_utf8(rejected.stderr).unwrap();
+            assert!(message.contains("standard module version or text differs"));
+            assert!(message.contains("Rebuild the image from trusted source files"));
+            assert!(!message.contains("PRIVATE_CONTENT"));
+            let valid = pipe(dir, &args, &built.stdout);
+            assert!(valid.status.success() && valid.stderr.is_empty());
+            if command == "run-image" {
+                assert_eq!(valid.stdout, b"Value{value: 33}\n");
+            }
+        }
+    }
+}
+
+#[test]
 fn image_source_limits_do_not_mistake_a_split_character_for_invalid_utf8() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

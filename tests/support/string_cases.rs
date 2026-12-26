@@ -104,6 +104,7 @@ pub const CASES: &[(&str, &str)] = &[
     sum_cases::CASES[4],
     constant_cases::CASES[0],
     constant_cases::CASES[1],
+    constant_cases::CASES[2],
     array_cases::CASES[0],
     array_cases::CASES[1],
     array_cases::CASES[2],

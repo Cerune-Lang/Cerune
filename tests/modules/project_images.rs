@@ -53,6 +53,28 @@ fn replay_without_sources(w: Workspace, route: &str, bytes: &[u8], original: &Ou
 }
 
 #[test]
+fn standard_time_constants_run_and_replay_without_a_clock() {
+    let source = r#"import "std:time::units" as units;
+const SLOT: i64 = units::MINUTES_PER_HOUR + 30;
+fn main() -> void { print(SLOT); }"#;
+    for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
+        let w = project();
+        w.put("src/main.ceru", source);
+        let original = run(
+            &w,
+            direct,
+            &["--diagnostic-format", "runtime-v1", "--trace", "original"],
+        );
+        assert!(original.status.success(), "{original:?}");
+        assert_eq!(original.stdout, b"90\n");
+        let result = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+        assert!(result.status.success(), "{result:?}");
+        let bytes = fs::read(w.0.join(route)).unwrap();
+        replay_without_sources(w, route, &bytes, &original);
+    }
+}
+
+#[test]
 fn inspect_matches_project_check_after_moving_the_images() {
     for single_file in [true, false] {
         let w = project();

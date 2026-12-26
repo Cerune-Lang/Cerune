@@ -35,6 +35,7 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 
 | Modules and operations | What to supply and what to check |
 | --- | --- |
+| `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | Check [constant types and values](../reference/language.en.md#standard-module-constants) and convert to the required units. |
 | `math`, `collections` | `sum` adds in order using the element type and stops on integer overflow. An out-of-range `get` returns `None`. Pass ascending integers to `lower_bound`. [Example](../../examples/sample_window.ceru) |
 | `bytes`, `string`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
 | `bytes::read_le`, `encode_u16_le`, `encode_u32_le`, `encode_u64_le` | Short reads return `None`. Encoders return fixed arrays. [Read ELF fields and write a file](../../examples/files/README.en.md) |
@@ -47,8 +48,20 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | `task`, plus `process::task` and `net::tcp::task` (the latter two are executors only) | `task` supplies ticket and state types. Collect [asynchronous results](async-io.en.md) even after requesting cancellation and check completed transfers. |
 | `ffi` (executors only) | Register [C functions](c-ffi.en.md) by name and signature. The operator supplies `--ffi-config`. [Registered applications](../../examples/ffi/README.en.md) also use `ffi-targets` with `--permissions-sha256`. |
 
+## Choosing shared constants
+
+Cordette schedules reminders in minutes. Whitebase displays nanosecond measurements in milliseconds or microseconds. Both need fixed ratios, so [`std:time::units`](../../src/standard/time_units.ceru) provides them without reading a clock. Each app chooses its own scheduling cutoff or display rules.
+
+The [standard constants](../reference/language.en.md#standard-module-constants) use ordinary `pub const` declarations. Both Quantelia's angle calculations and Nerune's random sampling can use [`F64_TAU`](../../src/standard/math_constants.ceru) for a turn of 2π radians. The random number algorithm specifies its own modulus of 2147483647, even though that value also happens to be the largest `i32`.
+
+[`std:num`](../../src/standard/num.ceru) uses [`std:ascii`](../../src/standard/ascii.ceru) to recognize digits and the minus sign and [`std:num::limits`](../../src/standard/num_limits.ceru) to check integer ranges. Use `emit-ir` to inspect the [defining expression and reference locations](constants.en.md).
+
+`std:num::limits` contains only integer constants so programs using integer limits can be saved as IR and VM images. To use [floating-point limits](../../src/standard/num_float_limits.ceru), import `std:num::float::limits`.
+
+Rebuild [saved IR and VM images](owned-routes.en.md) containing the previous `std:num` from source. The loader checks embedded modules against the bundled sources, and the earlier module body no longer matches.
+
 ## Deciding what to publish
 
 - The language specifies types, evaluation order, ownership and stop locations. Try reusable operations in ordinary Cerune first. For example, [searches in Git and ELF data](runtime-roadmap.en.md) led to `bytes::find`. Applications and external packages manage service-specific authentication and CI decisions.
 - Use `snake_case` for functions and `UpperCamelCase` for types. Place inputs before limits and tolerances. Specify units, ranges, borrow duration, copies and values available after failure. Test empty inputs and values on either side of a limit. For an external operation, document grants, partial success, cleanup after cancellation and which fields appear in traces.
-- When changing a [previously published declaration](../../tests/fixtures/standard-v0.11.0.txt), record how old programs behave, the replacement call and how long the old name will work. Check the ABI version for changes to the arguments and results exchanged by generated code and its runtime. Load old files to test [saved programs](owned-routes.en.md). The scope and duration of v1.0.0 support are under [review for #498](https://github.com/Cerune-Lang/Cerune/issues/498).
+- When changing a [previously published declaration](standard-modules.en.md#check-calls-and-types-from-previous-releases), record how old programs behave, the replacement call and how long the old name will work. Check the ABI version for changes to the arguments and results exchanged by generated code and its runtime. Load old files to test [saved programs](owned-routes.en.md). The scope and duration of v1.0.0 support are under [review for #498](https://github.com/Cerune-Lang/Cerune/issues/498).

@@ -58,6 +58,22 @@ function files(dir) {
         return [file];
     });
 }
+// Created by v0.12.0. A new writer and reader can agree with each other
+// even if neither can replay an application saved before the upgrade.
+function replayReleasedImages(run, exe, env, out) {
+    const fixtures = path.join(__dirname, '../tests/fixtures/images');
+    const expected = fs.readFileSync(path.join(fixtures, 'hours.jsonl'));
+    for (const [route, name] of [['ir', 'hours.ir26.json'], ['vm', 'hours.vm21.json']]) {
+        const trace = name + '.jsonl';
+        fs.copyFileSync(path.join(fixtures, name), path.join(out, name));
+        const result = run(exe, ['run-image', route, name, '--diagnostic-format', 'runtime-v1',
+            '--trace', trace], env, out, 1);
+        assert.equal(result.stdout, '朝\0\r\n\n8\n9\n', name + ' prior output');
+        assert.equal(result.stderr, 'cerune: runtime-v1 code=array-index-out-of-bounds node=4 bytes=84..97\n',
+            name + ' stop reason and source location');
+        assert.deepEqual(fs.readFileSync(path.join(out, trace)), expected, name + ' event sequence');
+    }
+}
 function testPackagedExamples(run, exe, env, out) {
     const copy = name => fs.cpSync(path.join(__dirname, '../examples', name), path.join(out, name), {recursive: true});
     const cli = (args, cwd = out) => {
@@ -160,11 +176,12 @@ function smoke(plan, target, inputDir, outputDir) {
     fs.mkdirSync(out);
     const observation = {schema: 'cerune-compiler-archive-smoke-v1', target, version: selected.version, commit: process.env.GITHUB_SHA, archive: selected.archive, commands: [], success: false};
     const save = () => fs.writeFileSync(path.join(out, 'observations.json'), JSON.stringify(observation, null, 2) + '\n');
-    function run(exe, args, env, cwd = out) {
+    function run(exe, args, env, cwd = out, expectedStatus = 0) {
         const r = spawnSync(exe, args, {cwd, env, encoding: 'utf8', timeout: 60000, maxBuffer: 4 * 1024 * 1024});
-        observation.commands.push({exe, args, cwd, status: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr, error: r.error?.message});
+        observation.commands.push({exe, args, cwd, expectedStatus, status: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr, error: r.error?.message});
         save();
-        assert(!r.error && r.status === 0, `${exe} failed: ${r.error?.message || r.stderr}`);
+        assert(!r.error && r.status === expectedStatus,
+            `${exe} expected status ${expectedStatus}, got ${r.status}: ${r.error?.message || r.stderr}`);
         return r;
     }
     try {
@@ -208,6 +225,7 @@ function smoke(plan, target, inputDir, outputDir) {
         assert.equal(execution.stdout, '7\n', 'minimal source output');
         assert.equal(execution.stderr, '', 'minimal source diagnostics');
         testPackagedExamples(run, exe, env, out);
+        replayReleasedImages(run, exe, env, out);
         const projectDir = path.join(out, 'counter');
         run(exe, ['project', 'init', 'counter'], env);
         const suite = run(exe, ['project', 'test', '--manifest', 'Cerune.toml', '--tests', 'Cerune.test.toml', '--allow-read', '.', '--json'], env, projectDir);

@@ -303,7 +303,12 @@ fn load_file(
 pub(crate) const RUNTIME_ATTEMPT: &str = "$runtime_attempt";
 
 const STANDARD_SOURCES: &[(&str, &str)] = &[
+    ("std:ascii", include_str!("standard/ascii.ceru")),
     ("std:bytes", include_str!("standard/bytes.ceru")),
+    (
+        "std:bytes::units",
+        include_str!("standard/bytes_units.ceru"),
+    ),
     ("std:collections", include_str!("standard/collections.ceru")),
     ("std:db", include_str!("standard/db.ceru")),
     ("std:db::run", include_str!("standard/db_run.ceru")),
@@ -318,6 +323,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:gui::drag", include_str!("standard/gui_drag.ceru")),
     ("std:io", include_str!("standard/io.ceru")),
     ("std:math", include_str!("standard/math.ceru")),
+    (
+        "std:math::constants",
+        include_str!("standard/math_constants.ceru"),
+    ),
     ("std:net::https", include_str!("standard/net_https.ceru")),
     ("std:net::tcp", include_str!("standard/net_tcp.ceru")),
     (
@@ -329,7 +338,12 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         include_str!("standard/net_tcp_task.ceru"),
     ),
     ("std:num", include_str!("standard/num.ceru")),
+    ("std:num::limits", include_str!("standard/num_limits.ceru")),
     ("std:num::float", include_str!("standard/num_float.ceru")),
+    (
+        "std:num::float::limits",
+        include_str!("standard/num_float_limits.ceru"),
+    ),
     ("std:option", include_str!("standard/option.ceru")),
     ("std:path", include_str!("standard/path.ceru")),
     ("std:process", include_str!("standard/process.ceru")),
@@ -365,6 +379,7 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:task", include_str!("standard/task.ceru")),
     ("std:test", include_str!("standard/test.ceru")),
     ("std:time", include_str!("standard/time.ceru")),
+    ("std:time::units", include_str!("standard/time_units.ceru")),
 ];
 
 /// Resolve a bundled name to the identifier, version and source used by this compiler.

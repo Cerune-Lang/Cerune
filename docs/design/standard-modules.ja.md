@@ -9,6 +9,7 @@
 | 用途 | モジュール |
 | --- | --- |
 | 行入力・起動引数 | `std:io`・`std:env` |
+| [数値の範囲・数学定数・固定単位・ASCII](../reference/language.ja.md#標準モジュールの定数) | `std:num::limits`・`std:num::float::limits`・`std:math::constants`・`std:time::units`・`std:bytes::units`・`std:ascii` |
 | 数値・文字列・バイト列 | `std:num`・`std:num::float`・`std:string`・`std:bytes` |
 | 配列・数値計算・疑似乱数 | `std:collections`・`std:math`・`std:random` |
 | パスの文字列操作 | `std:path` |
@@ -107,11 +108,18 @@ print(b::encode_u16_le(4660));                // [52, 18]
 
 子プロセスの実行モジュール名は `std:process::run` です。旧表記 `std:process/run` を使うソースは、import文字列を新表記へ置き換えてください。import文字列全体を予約名として照合し、型は `std:process`、実行関数は `std:process::run` から読み込みます。
 
-## v0.11.0 から使っている関数や型を確かめる
+## 以前の版から使っている関数や型を確かめる
 
 たとえば `std:net::tcp` の `receive(name: string, max: u64) -> Outcome` で、`max` を `u32` に変えると、従来の `u64` を渡すコードがコンパイルできなくなります。
 
-`cargo test --locked --lib modules::compatibility` は [v0.11.0](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/src/standard) に含まれる 26 個の名前で現在の標準モジュールを一つずつ読み込み、型を検査します。さらに[公開宣言 207 件と宣言で使う別名 10 件](../../tests/fixtures/standard-v0.11.0.txt)を現在のソースと照合します。関数の追加や本体の変更は自由です。引数の名前や型、`borrow`、列挙型の要素などが変わると、試験はモジュール名と旧版の宣言を表示します。実行結果や停止位置は各実行経路の試験で確かめます。
+[互換性の試験](../../src/modules/compatibility.rs)は、過去の版にあった名前で現在の標準モジュールを読み込み、型を検査します。`cargo test --locked --lib modules::compatibility` で実行できます。
+
+| 版 | モジュール数 | 公開宣言の数 | 宣言中の別名の数 |
+| --- | ---: | ---: | ---: |
+| [v0.11.0 の一覧](../../tests/fixtures/standard-v0.11.0.txt) | 26 | 207 | 10 |
+| [v0.12.0 の追加分](../../tests/fixtures/standard-v0.12.0-additions.txt)を含む合計 | 33 | 240 | 15 |
+
+引数の名前や型、型引数の制約、配列の長さ、`borrow`、列挙型の要素が変わると、該当モジュールと以前の宣言が表示されます。関数の実装を変更したときは、[実行結果と停止位置の試験](../../tests/modules/upgrade_v012.rs)も使います。
 
 ## SourceIdと観測
 

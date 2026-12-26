@@ -1,0 +1,7 @@
+{"schema":"trace-v1","seq":1,"event":"call","function":"read","node":19,"file":0,"start":192,"end":206}
+{"schema":"trace-v1","seq":2,"event":"return","function":"read","node":3,"file":0,"start":77,"end":98}
+{"schema":"trace-v1","seq":3,"event":"call","function":"read","node":23,"file":0,"start":215,"end":229}
+{"schema":"trace-v1","seq":4,"event":"return","function":"read","node":3,"file":0,"start":77,"end":98}
+{"schema":"trace-v1","seq":5,"event":"call","function":"read","node":27,"file":0,"start":238,"end":256}
+{"schema":"trace-v1","seq":6,"event":"stop","code":"array-index-out-of-bounds","node":4,"file":0,"start":84,"end":97}
+{"schema":"trace-v1","event":"end","status":"complete"}

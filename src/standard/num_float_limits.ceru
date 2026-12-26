@@ -1,0 +1,22 @@
+// MIN and MAX are finite. MIN_POSITIVE is the first positive normal value.
+pub const F32_BITS: i64 = 32;
+pub const F32_MANTISSA_DIGITS: i64 = 24;
+pub const F32_MAX: f32 = 3.4028234663852886e38f32;
+pub const F32_MIN: f32 = -F32_MAX;
+pub const F32_MIN_POSITIVE: f32 = 1.1754943508222875e-38f32;
+pub const F32_MIN_SUBNORMAL: f32 = 1.401298464324817e-45f32;
+pub const F32_EPSILON: f32 = 1.1920928955078125e-7f32;
+pub const F32_INFINITY: f32 = 1.0f32 / 0.0f32;
+pub const F32_NEG_INFINITY: f32 = -F32_INFINITY;
+pub const F32_NAN: f32 = 0.0f32 / 0.0f32;
+
+pub const F64_BITS: i64 = 64;
+pub const F64_MANTISSA_DIGITS: i64 = 53;
+pub const F64_MAX: f64 = 1.7976931348623157e308f64;
+pub const F64_MIN: f64 = -F64_MAX;
+pub const F64_MIN_POSITIVE: f64 = 2.2250738585072014e-308f64;
+pub const F64_MIN_SUBNORMAL: f64 = 4.9406564584124654e-324f64;
+pub const F64_EPSILON: f64 = 2.220446049250313e-16f64;
+pub const F64_INFINITY: f64 = 1.0f64 / 0.0f64;
+pub const F64_NEG_INFINITY: f64 = -F64_INFINITY;
+pub const F64_NAN: f64 = 0.0f64 / 0.0f64;

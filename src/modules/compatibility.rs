@@ -1,6 +1,7 @@
-//! Source compatibility with the standard modules shipped in v0.11.0.
+//! Check published standard module signatures against the current compiler.
 use super::{STANDARD_SOURCES, from_source};
 use crate::lexer::{TokenKind, lex};
+use std::collections::{HashMap, HashSet};
 
 fn tokens(source: &str) -> Vec<TokenKind> {
     let mut kinds: Vec<_> = lex(source).unwrap().into_iter().map(|t| t.kind).collect();
@@ -18,42 +19,56 @@ fn contains_declaration(module: &[TokenKind], declaration: &str) -> bool {
 }
 
 #[test]
-fn standard_declarations_from_v011_remain_available() {
-    // c990908c. Keep this fixture independent of the checkout and of Git.
-    let baseline = include_str!("../../tests/fixtures/standard-v0.11.0.txt");
-    let mut name = "";
-    let mut current = Vec::new();
-    let mut modules = 0;
-    let mut declarations = 0;
-    let mut aliases = 0;
-    for line in baseline.lines().filter(|s| !s.is_empty()) {
-        if let Some(id) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            name = id;
-            let (_, source) = STANDARD_SOURCES
-                .iter()
-                .find(|(n, _)| *n == id)
-                .unwrap_or_else(|| panic!("missing standard module {id}"));
-            current = tokens(source);
-            // Check name resolution and type checking even if no function is called.
-            from_source(&format!("import \"{id}\" as api;"))
-                .unwrap_or_else(|e| panic!("{id}: {}", e.render()))
-                .to_ir()
-                .unwrap_or_else(|e| panic!("{id}: {e:?}"));
-            modules += 1;
-        } else {
+fn standard_declarations_from_v011_and_v012_remain_available() {
+    // v0.12.0 retained every v0.11.0 declaration. Store only the additions,
+    // including the UTF-8 slice validator assembled in STANDARD_SOURCES.
+    let mut modules = HashMap::new();
+    let mut declarations = HashSet::new();
+    let mut aliases = HashSet::new();
+    for (version, baseline, expected) in [
+        (
+            "v0.11.0 (c990908c)",
+            include_str!("../../tests/fixtures/standard-v0.11.0.txt"),
+            (26, 207, 10),
+        ),
+        (
+            "v0.12.0 (1cd4dd3a)",
+            include_str!("../../tests/fixtures/standard-v0.12.0-additions.txt"),
+            (33, 240, 15),
+        ),
+    ] {
+        let mut name = "";
+        for line in baseline.lines().filter(|s| !s.is_empty()) {
+            if let Some(id) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                name = id;
+                modules.entry(id).or_insert_with(|| {
+                    let (_, source) = STANDARD_SOURCES
+                        .iter()
+                        .find(|(n, _)| *n == id)
+                        .unwrap_or_else(|| panic!("missing standard module {id}"));
+                    // Resolve names and check types even if no function is called.
+                    from_source(&format!("import \"{id}\" as api;"))
+                        .unwrap_or_else(|e| panic!("{id}: {}", e.render()))
+                        .to_ir()
+                        .unwrap_or_else(|e| panic!("{id}: {e:?}"));
+                    tokens(source)
+                });
+                continue;
+            }
             assert!(
-                contains_declaration(&current, line),
-                "review {name} against v0.11.0: {line}"
+                contains_declaration(&modules[name], line),
+                "review {name} against {version}: {line}"
             );
-            if line.starts_with("pub ") {
-                declarations += 1;
+            let seen = if line.starts_with("pub ") {
+                &mut declarations
             } else {
                 assert!(line.starts_with("import "));
-                aliases += 1;
-            }
+                &mut aliases
+            };
+            assert!(seen.insert((name, line)), "duplicate in {name}: {line}");
         }
+        assert_eq!((modules.len(), declarations.len(), aliases.len()), expected);
     }
-    assert_eq!((modules, declarations, aliases), (26, 207, 10));
 }
 
 #[test]
@@ -68,6 +83,25 @@ fn changes_to_bodies_and_spacing_pass_but_signature_changes_need_review() {
         "pub fn f(x: [u8]) -> u64",
         "pub fn f(borrow x: [u8]) -> u8",
         "pub const HIDDEN: i64 = 1;",
+    ] {
+        assert!(!contains_declaration(&module, old));
+    }
+}
+
+#[test]
+fn generic_bounds_and_fixed_result_lengths_are_part_of_the_signature() {
+    let module = tokens(
+        "pub fn f<T: Integer>(
+            borrow x: [T], index: i64
+        ) -> [u8; 2] { return [0u8, 1u8]; }",
+    );
+    assert!(contains_declaration(
+        &module,
+        "pub fn f<T: Integer>(borrow x: [T], index: i64) -> [u8; 2]"
+    ));
+    for old in [
+        "pub fn f<T: Number>(borrow x: [T], index: i64) -> [u8; 2]",
+        "pub fn f<T: Integer>(borrow x: [T], index: i64) -> [u8; 4]",
     ] {
         assert!(!contains_declaration(&module, old));
     }

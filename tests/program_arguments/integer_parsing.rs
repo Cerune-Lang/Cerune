@@ -285,7 +285,10 @@ fn integer_parsing_virtual_sources_types_and_observation() {
         .files()
         .filter(|s| matches!(s.kind(), cerune_lang::source::SourceKind::Standard { .. }))
         .collect();
-    assert_eq!(standards.len(), 1);
+    assert_eq!(
+        standards.iter().map(|file| file.name()).collect::<Vec<_>>(),
+        ["std:num", "std:num::limits", "std:ascii"]
+    );
     assert!(matches!(
         standards[0].kind(),
         cerune_lang::source::SourceKind::Standard {

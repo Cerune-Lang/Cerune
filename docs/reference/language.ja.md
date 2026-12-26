@@ -514,6 +514,37 @@ label: string = match value {
 
 定数への代入と同名のローカル束縛はできません。`pub const`で公開し、`alias::LIMIT`で使います。整数定数は配列型の長さにも使えます。ブロック内宣言は未対応です。[評価と観測の契約](../design/constants.ja.md)、[example](../../examples/constants.ceru)を参照してください。
 
+### 標準モジュールの定数
+
+たとえば、予約の時刻を分で扱うアプリでは、1 時間 30 分を 90 分として計算できます。
+
+```cerune
+import "std:time::units" as units;
+
+const SESSION_MINUTES: i64 = units::MINUTES_PER_HOUR + 30;
+print(SESSION_MINUTES);
+```
+
+単一ファイルでもプロジェクトでも同じ `pub const` を参照できます。表の値は対象 OS や CPU によらず、コンパイル時に決まります。定数の利用に時計や外部ホストへの接続は不要です。
+
+| import 名 | 公開名 | 型と値 |
+| --- | --- | --- |
+| `std:num::limits` | `I8_`, `U8_`, `I16_`, `U16_`, `I32_`, `U32_`, `I64_`, `U64_` に `MIN`, `MAX`, `BITS` を付ける | 幅 n ビットの符号付き整数は −2ⁿ⁻¹ から 2ⁿ⁻¹−1、符号なしは 0 から 2ⁿ−1。上下限はその整数型、幅は `i64`。例として `U8_MAX` は `255u8`、`U8_BITS` は `8i64` |
+| `std:num::float::limits` | `F32_`, `F64_` に `BITS`, `MANTISSA_DIGITS` を付ける | どちらも `i64`。ビット幅は順に 32、64、先頭の暗黙の 1 を含む仮数の精度は 24、53 ビット |
+| `std:num::float::limits` | `F32_`, `F64_` に `MIN`, `MAX`, `MIN_POSITIVE`, `MIN_SUBNORMAL`, `EPSILON`, `INFINITY`, `NEG_INFINITY`, `NAN` を付ける | それぞれ `f32`、`f64`。有限値の下限と上限、最小の正の正規数と非正規数、1 から次に大きな数までの差、正と負の無限大、NaN |
+| `std:math::constants` | `F32_`, `F64_` に `PI`, `TAU`, `E`, `SQRT_2` を付ける | π、2π、自然対数の底、√2。各十進リテラルを `f32` または `f64` に丸めた値 |
+| `std:time::units` | `SECONDS_PER_MINUTE`, `MINUTES_PER_HOUR`, `SECONDS_PER_HOUR`, `MILLISECONDS_PER_MINUTE` | `i64` で順に 60、60、3,600、60,000 |
+| `std:time::units` | `MILLISECONDS_PER_SECOND`, `MICROSECONDS_PER_SECOND`, `NANOSECONDS_PER_SECOND` | `i64` で順に 1,000、1,000,000、1,000,000,000 |
+| `std:time::units` | `MICROSECONDS_PER_MILLISECOND`, `NANOSECONDS_PER_MICROSECOND`, `NANOSECONDS_PER_MILLISECOND` | `i64` で順に 1,000、1,000、1,000,000 |
+| `std:bytes::units` | `BITS_PER_BYTE`, `BYTES_PER_KIB`, `BYTES_PER_MIB`, `BYTES_PER_GIB` | `i64` で順に 8、2¹⁰、2²⁰、2³⁰ |
+| `std:ascii` | `NUL`, `TAB`, `LF`, `CR`, `SPACE`, `ZERO`, `NINE`, `MINUS` | `u8` で順に 0、9、10、13、32、48、57、45。例えば `ZERO` は文字 `0` のバイト値 |
+
+`F32_EPSILON` は 2⁻²³、`F64_EPSILON` は 2⁻⁵² です。NaN の判定には `x != x` を使います。NaN のペイロードは保証の対象外です。
+
+時間の換算には負の差も扱える `i64` を使います。`monotonic_ns()` から求めた `u64` の差をミリ秒に直す例は `elapsed / u64(units::NANOSECONDS_PER_MILLISECOND)` です。日付や時差の扱いはアプリが決めます。
+
+[IR・VM ファイルに保存](../design/owned-routes.ja.md)する場合は、上の例のような整数定数を使えます。保存時は読み込んだ定数宣言をすべて検査します。`std:num::float::limits` と `std:math::constants` は浮動小数点数の宣言を含むため、通常の実行で利用できますが、現時点では保存の対象外です。
+
 ## モジュールと公開範囲
 
 ```cerune

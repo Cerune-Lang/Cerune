@@ -317,12 +317,8 @@ impl Data {
             Self::StandardSources
         } else if bytes > LEGACY_BYTES {
             Self::Extended
-        } else if constants::has_expressions(constants) {
-            Self::Expressions
-        } else if constants.is_empty() {
-            Self::Basic
         } else {
-            Self::Static
+            constants::data_version(constants)
         }
     }
 
