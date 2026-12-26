@@ -112,12 +112,15 @@ cerune project lock --manifest <path> --allow-read <project-directory> (--check 
 
 ### Test, build and distribute
 
-`project test` runs registered cases. The development build accepts names beginning with `-` after `=`, as in `--case=-edge`. See [adding tests to an existing project](../design/project-core.en.md#add-tests-to-an-existing-project).
+`project test` runs registered cases. In v0.12.0, use `--case <name>` and `--route <route>` to narrow the selection.
+
+Development builds add `project test preview`, `--target` for a registered target name and `--plan-sha256` to check the entire suite’s declarations before execution. For names beginning with `-`, use `--case=-edge` or `--target=-demo`. See [registering tests](../design/project-core.en.md#add-tests-to-an-existing-project) and [previewing a selection](../design/project-core.en.md#preview-a-selection-development-build).
 
 The `[native build options]` in `project build native` accept the same library options as `build native`. Supply the static libraries for the operations the program uses, such as subprocesses, SQLite or TCP.
 
 ```text
-cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name> | --case=<name>] [--route <route>] [--json]
+cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--target <name> | --target=<name>] [--case <name> | --case=<name>] [--route <route>] [--plan-sha256 <digest>] [--json]
+cerune project test preview --manifest <path> --tests <path> [--target <name> | --target=<name>] [--case <name> | --case=<name>] [--route <route>] [--json]
 cerune project matrix <plan|run> --manifest <path> --tests <path> --matrix <path> [--allow-read <project-directory> [--plan-sha256 <digest>]] [--json]
 cerune project test <list|plan> --manifest <path> --tests <path> [--json]
 cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]

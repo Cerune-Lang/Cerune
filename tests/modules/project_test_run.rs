@@ -521,6 +521,187 @@ fn selected_cases_and_routes_are_reported_as_partial_verification() {
     }
 }
 
+fn project_tests(w: &Workspace, action: &[&str], flags: &[&str]) -> std::process::Output {
+    let common = ["--manifest", "Cerune.toml", "--tests", "tests.toml"];
+    w.cli(
+        "project",
+        Path::new("test"),
+        &[action, &common[..], flags].concat(),
+    )
+}
+
+#[test]
+fn preview_matches_execution_by_target_and_keeps_test_values_private() {
+    let w = Workspace::new();
+    w.put(
+        "Cerune.toml",
+        &format!("{PROJECT}\n[targets.other]\nkind=\"test\"\nentry=\"src/other.ceru\"\n"),
+    );
+    let first = case("first", "hir", "private-text\\n")
+        .replace("route=\"hir\"", "routes=[\"vm\",\"mir\",\"hir\"]")
+        .replace("-2", "private-argument")
+        .replace("桜", "private-input");
+    let second = case("second", "vm", "private-text\\n").replace("route=\"vm\"", "");
+    let bad = case("bad", "vm", "wrong\\n").replace("product", "other");
+    let suite = format!("schema=1\n{second}{bad}{first}");
+    w.put("tests.toml", &suite);
+
+    // Neither entry exists yet. Inspection needs only the manifests.
+    let show = |args: &[&str]| project_tests(&w, &["preview"], args);
+    let filter = ["--target", "product", "--json"];
+    let preview = show(&filter);
+    assert!(preview.status.success(), "{preview:?}");
+    let shown: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(shown["schema"], "cerune-project-test-preview-v1");
+    assert_eq!(shown["selection"]["target"], "product");
+    assert_eq!(shown["registered_runs"], 5);
+    assert_eq!(shown["selected_runs"], 4);
+    assert_eq!(
+        shown["tests"],
+        serde_json::json!({
+            "first": {"target":"product","entry":"src/main.ceru","routes":["vm","mir","hir"]},
+            "second": {"target":"product","entry":"src/main.ceru","routes":["hir"]}
+        })
+    );
+    let text = show(&["--target=product"]);
+    assert!(text.status.success());
+    let lines = String::from_utf8(text.stdout).unwrap();
+    assert!(lines.contains("first\tproduct\tsrc/main.ceru\tvm,mir,hir"));
+    assert!(lines.contains("4 of 5 registered runs selected"));
+    assert!(!lines.contains("private-") && !shown.to_string().contains("private-"));
+    assert!(!lines.contains("PASS") && shown.get("passed").is_none());
+
+    w.put(
+        "src/main.ceru",
+        r#"fn main() -> void { print("private-text"); }"#,
+    );
+    w.put("src/other.ceru", "fn main() -> void { print(3); }");
+    let digest = shown["plan_sha256"].as_str().unwrap();
+    let run = |args: &[&str]| project_tests(&w, &["--allow-read", "."], args);
+    let result = run(&["--target=product", "--plan-sha256", digest, "--json"]);
+    assert!(result.status.success(), "{result:?}");
+    let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["schema"], "cerune-project-test-selection-v1");
+    for key in [
+        "plan_sha256",
+        "selection",
+        "selected_runs",
+        "registered_runs",
+    ] {
+        assert_eq!(report[key], shown[key]);
+    }
+    assert_eq!(report["tests"].as_object().unwrap().len(), 2);
+    for name in ["first", "second"] {
+        let routes: Vec<_> = report["tests"][name]["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| &r["route"])
+            .collect();
+        assert_eq!(serde_json::json!(routes), shown["tests"][name]["routes"]);
+    }
+    let selected = run(&[
+        "--case=first",
+        "--route",
+        "mir",
+        "--target",
+        "product",
+        "--json",
+    ]);
+    assert!(selected.status.success());
+    let one: Value = serde_json::from_slice(&selected.stdout).unwrap();
+    assert_eq!(one["selected_runs"], 1);
+    assert_eq!(one["tests"]["first"]["runs"][0]["route"], "mir");
+    assert_eq!(one["plan_sha256"], digest);
+    let all = run(&["--plan-sha256", digest, "--json"]);
+    assert!(!all.status.success());
+    let all: Value = serde_json::from_slice(&all.stdout).unwrap();
+    assert_eq!(all["tests"]["bad"]["runs"][0]["result"]["status"], "FAIL");
+    assert_eq!(all["plan_sha256"], digest);
+
+    // The plan identifies declarations. Executions also identify the sources they read.
+    w.put("src/main.ceru", "fn main() -> void { print(99); }");
+    let changed = run(&["--target", "product", "--plan-sha256", digest, "--json"]);
+    assert!(!changed.status.success());
+    let changed: Value = serde_json::from_slice(&changed.stdout).unwrap();
+    assert_eq!(changed["plan_sha256"], digest);
+    let failure = &changed["tests"]["first"]["runs"][0]["result"];
+    assert_eq!(failure["status"], "FAIL");
+    assert!(failure["source_sha256"].is_string());
+    assert_ne!(
+        failure["source_sha256"],
+        report["tests"]["first"]["runs"][0]["result"]["source_sha256"]
+    );
+
+    // A change to an omitted case still invalidates the full plan.
+    w.put("tests.toml", &suite.replace("wrong", "3"));
+    let stale = project_tests(
+        &w,
+        &["--allow-read", "missing-directory"],
+        &["--target", "product", "--plan-sha256", digest, "--json"],
+    );
+    assert!(!stale.status.success() && stale.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("differs from --plan-sha256"));
+}
+
+#[test]
+fn target_filters_handle_flag_names_missing_values_and_empty_intersections() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", &PROJECT.replace("product", "--json"));
+    w.put("src/main.ceru", "fn main() -> void { print(1); }");
+    let full = run(
+        &w,
+        &case("good", "vm", "1\\n").replace("product", "--json"),
+        ".",
+    );
+    assert!(full.status.success());
+    let full: Value = serde_json::from_slice(&full.stdout).unwrap();
+    assert_eq!(full["schema"], "cerune-project-test-result-v1");
+    let check = |args: &[&str]| project_tests(&w, &["--allow-read", "."], args);
+    let case_only = check(&["--case", "good", "--json"]);
+    let case_report: Value = serde_json::from_slice(&case_only.stdout).unwrap();
+    assert_eq!(
+        case_report["selection"],
+        serde_json::json!({"case":"good","route":null})
+    );
+    let selected = check(&["--target=--json", "--json"]);
+    assert!(selected.status.success());
+    let selected: Value = serde_json::from_slice(&selected.stdout).unwrap();
+    assert_eq!(selected["schema"], "cerune-project-test-selection-v1");
+    assert_eq!(selected["selection"]["target"], "--json");
+    assert_eq!(
+        selected["tests"]["good"]["runs"][0]["result"],
+        full["tests"]["good"]["result"]
+    );
+    for args in [
+        &["--target="][..],
+        &["--target"],
+        &["--target", "-x"],
+        &["--target=--json", "--target=x"],
+        &["--target", "unknown"],
+        &["--target=--json", "--route", "hir"],
+        &["--case", "good", "--target=other"],
+    ] {
+        for action in [&["preview"][..], &["--allow-read", "."]] {
+            let out = project_tests(&w, action, args);
+            assert!(
+                !out.status.success() && out.stdout.is_empty(),
+                "{args:?} {out:?}"
+            );
+        }
+    }
+    for args in [
+        &["--plan-sha256", "xyz"][..],
+        &["--plan-sha256"],
+        &["--plan-sha256", "xyz", "--plan-sha256", "xyz"],
+    ] {
+        assert!(!check(args).status.success());
+    }
+    for args in [&["--allow-read", "."][..], &["--plan-sha256", "xyz"]] {
+        assert!(!project_tests(&w, &["preview"], args).status.success());
+    }
+}
+
 #[test]
 fn a_shared_test_directory_executes_only_registered_cases_and_their_imports() {
     let w = Workspace::new();

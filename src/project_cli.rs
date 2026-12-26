@@ -779,7 +779,7 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
 }
 
 fn test(args: &[String], json: bool) -> Result<(), String> {
-    const USAGE: &str = "usage: cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name> | --case=<name>] [--route <route>] [--json] or cerune project test <list|plan> --manifest <path> --tests <path> [--json]";
+    const USAGE: &str = "usage: cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--target <name> | --target=<name>] [--case <name> | --case=<name>] [--route <route>] [--plan-sha256 <digest>] [--json] or cerune project test preview --manifest <path> --tests <path> [--target <name> | --target=<name>] [--case <name> | --case=<name>] [--route <route>] [--json] or cerune project test <list|plan> --manifest <path> --tests <path> [--json]";
     #[cfg(any(unix, windows))]
     if let [
         action,
@@ -808,25 +808,29 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
         );
     }
     let (action, options) = match args {
-        [name, rest @ ..] if matches!(name.as_str(), "list" | "plan") => {
+        [name, rest @ ..] if matches!(name.as_str(), "list" | "plan" | "preview") => {
             (Some(name.as_str()), rest)
         }
         _ => (None, args),
     };
-    let (mut manifest, mut tests, mut grant, mut case, mut route) = (None, None, None, None, None);
+    let selectable = matches!(action, None | Some("preview"));
+    let (mut manifest, mut tests, mut grant, mut pin) = (None, None, None, None);
+    let (mut target, mut case, mut route) = (None, None, None);
     let mut options = options.iter();
     while let Some(option) = options.next() {
         // Keep flag-shaped names such as --json in one argument.
-        let (option, attached) = match option.strip_prefix("--case=") {
-            Some(name) => ("--case", Some(name)),
-            None => (option.as_str(), None),
+        let (option, attached) = match option.split_once('=') {
+            Some((flag @ ("--case" | "--target"), name)) => (flag, Some(name)),
+            _ => (option.as_str(), None),
         };
         let slot = match option {
             "--manifest" => &mut manifest,
             "--tests" => &mut tests,
             "--allow-read" if action.is_none() => &mut grant,
-            "--case" if action.is_none() => &mut case,
-            "--route" if action.is_none() => &mut route,
+            "--plan-sha256" if action.is_none() => &mut pin,
+            "--target" if selectable => &mut target,
+            "--case" if selectable => &mut case,
+            "--route" if selectable => &mut route,
             _ => return Err(USAGE.into()),
         };
         let value = attached
@@ -835,7 +839,9 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
                     .next()
                     .map(String::as_str)
                     .filter(|s| !s.starts_with("--"))
-                    .filter(|s| !matches!(option, "--case" | "--route") || !s.starts_with('-'))
+                    .filter(|s| {
+                        !matches!(option, "--case" | "--target" | "--route") || !s.starts_with('-')
+                    })
             })
             .filter(|s| !s.is_empty())
             .ok_or_else(|| format!("{option} needs a value"))?;
@@ -845,21 +851,37 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
     }
     let manifest = Path::new(manifest.ok_or(USAGE)?);
     let tests = Path::new(tests.ok_or(USAGE)?);
-    let Some(action) = action else {
+    if selectable {
         #[cfg(any(unix, windows))]
-        return project::runner::suite(
-            manifest,
-            tests,
-            Path::new(grant.ok_or(USAGE)?),
-            project::runner::Selection { case, route },
-            json,
-        );
+        {
+            let selection = project::runner::Selection {
+                target,
+                case,
+                route,
+            };
+            if action == Some("preview") {
+                return project::runner::preview(manifest, tests, selection, json);
+            }
+            if pin.is_some_and(|value| !valid_digest(value)) {
+                return Err(
+                    "--plan-sha256 requires the lowercase SHA-256 from project test preview".into(),
+                );
+            }
+            return project::runner::suite(
+                manifest,
+                tests,
+                Path::new(grant.ok_or(USAGE)?),
+                selection,
+                pin,
+                json,
+            );
+        }
         #[cfg(not(any(unix, windows)))]
         return Err("project tests require a supported host filesystem".into());
-    };
+    }
     let plan = project::testing::plan(manifest, tests)?;
     if json {
-        if action == "plan" {
+        if action == Some("plan") {
             println!(
                 "{}",
                 serde_json::to_string(&plan).map_err(|e| e.to_string())?
@@ -884,7 +906,7 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
         println!("project\t{}", plan.project);
         for (name, t) in plan.tests {
             println!("{name}\t{}\t{}", t.case.target, t.entry);
-            if action == "plan" {
+            if action == Some("plan") {
                 println!(
                     "  {}",
                     serde_json::to_string(&t.case).map_err(|e| e.to_string())?

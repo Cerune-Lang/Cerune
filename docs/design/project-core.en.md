@@ -473,7 +473,7 @@ The profile selects transformations. Combining `--ssa` with `--profile` is an er
 
 ## Inspect declared test cases
 
-The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two supplied configuration files, up to 65,536 bytes each. An application case with a SQLite fixture also reads the project’s `Cerune.permissions.toml`. You can inspect a plan before creating the sources.
+The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two supplied configuration files, up to 65,536 bytes each. An application case with a SQLite or TCP fixture also reads the project’s `Cerune.permissions.toml`. You can inspect a plan before creating the sources.
 
 ```sh
 cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
@@ -498,7 +498,15 @@ The `project init` example uses `tests/`. To fit an existing project, follow the
 2. Register the `.ceru` entry under `[targets.<name>]`. Use the target name, input and expected result in the test manifest. [Cordette](https://github.com/Cerune-Lang/Cordette/blob/090f2a901818ddc9a3f5e197c80d7a4da3548b30/Cerune.toml) uses [one suite](https://github.com/Cerune-Lang/Cordette/blob/090f2a901818ddc9a3f5e197c80d7a4da3548b30/Cerune.test.toml) for a dedicated calendar test and cases that run the application.
 3. Use `project test list` to check case names and `plan` to check routes. Use `project check --sources` to inspect the sources reachable from each target.
 
-For example, `tests/total.ceru` can share a directory with `tests/total.test.mjs`. Register `total.ceru` as the entry for a test target. Cerune follows its imports, while `node --test` picks up `total.test.mjs` by name. At execution time Cerune checks that every registered entry exists, including targets outside the selection.
+Use each tool’s usual test command. The examples below can share a project with a Cerune entry registered at `tests/total.ceru`. At execution time, `cerune project test` checks that every registered entry exists, including those outside the selection, and follows imports from each selected entry.
+
+| Tool | Example and command | Discovery |
+|---|---|---|
+| [Node.js](https://nodejs.org/docs/latest-v24.x/api/test.html#running-tests-from-the-command-line) | `tests/total.test.mjs` · `node --test` | Node finds `*.test.mjs` by name. Under the singular `test/`, it also runs files such as `helper.mjs`. |
+| [Rust](https://doc.rust-lang.org/cargo/reference/cargo-targets.html#tests) | `tests/total.rs` · `cargo test` | By default Cargo builds each Rust file directly under `tests/` as an integration test. |
+| [Python](https://docs.python.org/3.14/library/unittest.html#test-discovery) | `tests/test_total.py` · `python -m unittest discover -s tests` | `unittest` looks for `test*.py` starting in the specified directory. [pytest](https://docs.pytest.org/en/stable/explanation/goodpractices.html#conventions-for-python-test-discovery) looks for `test_*.py` and `*_test.py`. |
+| [Go](https://pkg.go.dev/cmd/go#hdr-Test_packages) | `sum/total_test.go` · `go test ./...` | Go looks for `*_test.go` in each package, often alongside the implementation. |
+| [C#](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-test) | `tests/TotalTests.cs` · `dotnet test tests/Probe.csproj` | The [SDK](https://learn.microsoft.com/en-us/dotnet/core/project-sdk/overview#default-includes-and-excludes) compiles `.cs` files under a project by default. Put the app and test `.csproj` files in sibling directories such as `src/` and `tests/` to keep test code out of the app. |
 
 ### Test an application with an empty SQLite database
 
@@ -603,6 +611,22 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 With only `--case`, the runner executes every route registered for that case. With only `--route`, it executes each case that declares that route. An empty selection is an error. The report uses `cerune-project-test-selection-v1`. In this example, `selected_runs` is 1 and `registered_runs` is 6. The `plan_sha256` identifies the same declarations as a full run.
 
 The development build also accepts `--case=next-overflow`. Use `=` for names that start with `-`. For example, `--case=--json --json` selects the case named `--json` and prints the result as JSON.
+
+### Preview a selection (development build)
+
+Repeat the same filters when running the tests you previewed. Use `--target` with an [application or test target name](../../examples/project_line_size/Cerune.toml). Add `--case` or `--route` to keep only the combinations matching all filters.
+
+```sh
+cd examples/project_line_size
+cerune project test preview --manifest Cerune.toml --tests Cerune.test.toml --target line-size --route vm --json
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --target line-size --route vm --json
+```
+
+In [this suite](../../examples/project_line_size/Cerune.test.toml), `eof` runs on HIR and `utf8-line` runs on HIR and VM. Selecting VM keeps one of the three runs, `utf8-line` on VM. A filtered run reports `cerune-project-test-selection-v1` even when every run matches.
+
+`preview` reads the configuration files and shows case names, target names, entries, routes and counts. Its JSON schema is `cerune-project-test-preview-v1`. Use `plan` to inspect arguments, inputs and expected results.
+
+Pass the preview’s `plan_sha256` to `--plan-sha256` at execution time to check the project and all registered cases. Even a change to an expected result outside the selection stops the run before execution. The command line chooses the filters each time. Source contents and the dependency lock are checked at execution time.
 
 ## Run selected cases and routes in order
 

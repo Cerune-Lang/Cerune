@@ -473,7 +473,7 @@ cerune project release package --receipt inspect.json --build built --archive co
 
 ## 登録したテストの計画を読む
 
-[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらも指定した2個の設定ファイルを各65,536バイトまで読みます。SQLiteを使う登録アプリのケースでは、同じディレクトリの `Cerune.permissions.toml` も読みます。ソースが未作成でも計画を確認できます。
+[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらも指定した2個の設定ファイルを各65,536バイトまで読みます。SQLite または TCP のテストデータを使う登録アプリのケースでは、同じディレクトリの `Cerune.permissions.toml` も読みます。ソースが未作成でも計画を確認できます。
 
 ```sh
 cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
@@ -498,7 +498,15 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 2. `[targets.<名前>]` に入口の `.ceru` を登録し、テスト設定でその名前と入力、期待する結果を指定します。たとえば [Cordette](https://github.com/Cerune-Lang/Cordette/blob/090f2a901818ddc9a3f5e197c80d7a4da3548b30/Cerune.toml) は曜日計算を調べる専用の入口と、実際のアプリを使うケースを[同じ設定ファイル](https://github.com/Cerune-Lang/Cordette/blob/090f2a901818ddc9a3f5e197c80d7a4da3548b30/Cerune.test.toml)に登録しています。
 3. `project test list` でケース名、`plan` で経路を確認します。`project check --sources` では全ターゲットの入口と参照するソースを確認できます。
 
-同じ場所に `tests/total.ceru` と `tests/total.test.mjs` を置くこともできます。`total.ceru` を入口に登録すると、Cerune はそこから import をたどります。Node.js の `node --test` は `total.test.mjs` をファイル名から見つけます。Cerune は実行時に選択外のターゲットも含め、登録した全入口が存在することを確認します。
+各処理系の標準コマンドで、その言語のテストを実行できます。次の例では、Cerune の入口を `tests/total.ceru` に登録し、`cerune project test` で実行します。Cerune は入口から import をたどり、実行時には選択外を含む全入口の存在も確認します。
+
+| 処理系 | 配置例・コマンド | 探し方と注意点 |
+|---|---|---|
+| [Node.js](https://nodejs.org/docs/latest-v24.x/api/test.html#running-tests-from-the-command-line) | `tests/total.test.mjs` · `node --test` | `*.test.mjs` は名前で見つかります。単数形の `test/` 以下では `helper.mjs` も実行対象になります。 |
+| [Rust](https://doc.rust-lang.org/cargo/reference/cargo-targets.html#tests) | `tests/total.rs` · `cargo test` | Cargo は既定で `tests/` 直下の各 Rust ファイルを統合テストとしてビルドします。 |
+| [Python](https://docs.python.org/3.14/library/unittest.html#test-discovery) | `tests/test_total.py` · `python -m unittest discover -s tests` | `unittest` は指定先から `test*.py` を探します。[pytest](https://docs.pytest.org/en/stable/explanation/goodpractices.html#conventions-for-python-test-discovery) は `test_*.py` と `*_test.py` を探します。 |
+| [Go](https://pkg.go.dev/cmd/go#hdr-Test_packages) | `sum/total_test.go` · `go test ./...` | パッケージごとに `*_test.go` を探します。実装の隣に置けます。 |
+| [C#](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-test) | `tests/TotalTests.cs` · `dotnet test tests/Probe.csproj` | [SDK](https://learn.microsoft.com/en-us/dotnet/core/project-sdk/overview#default-includes-and-excludes) は既定でプロジェクト配下の `.cs` をコンパイルします。アプリ用とテスト用の `.csproj` を `src/` と `tests/` に並べて置くと、アプリへのテストコードの混入を防げます。 |
 
 ### 空のSQLiteデータベースでアプリを試す
 
@@ -603,6 +611,22 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 `--case` だけを指定すると、そのケースの全経路を実行します。`--route` だけなら、その経路を登録した全ケースを実行します。一致する組が0件ならエラーです。結果の形式は `cerune-project-test-selection-v1` です。上の例では `selected_runs` が1、`registered_runs` が6になり、`plan_sha256` で全件実行と同じ設定をたどれます。
 
 開発版では `--case=next-overflow` とも書けます。`-` で始まる名前には `=` を使います。たとえば `--case=--json --json` は、名前が `--json` のケースを実行し、結果を JSON で出力します。
+
+### 実行前に対象を確認する（開発版）
+
+確認した範囲を実行するには、実行時にも同じ絞り込み条件を指定します。`--target` は [プロジェクトに登録した名前](../../examples/project_line_size/Cerune.toml)で、アプリとテストのどちらも選べます。`--case` や `--route` を加えると、全条件に合う組だけが残ります。
+
+```sh
+cd examples/project_line_size
+cerune project test preview --manifest Cerune.toml --tests Cerune.test.toml --target line-size --route vm --json
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --target line-size --route vm --json
+```
+
+[この例](../../examples/project_line_size/Cerune.test.toml)では、`eof` は HIR のみ、`utf8-line` は HIR と VM に登録されています。VM を選ぶと全3件のうち `utf8-line` の1件が残ります。絞り込みを指定した実行では、全件が一致しても結果の形式は `cerune-project-test-selection-v1` です。
+
+`preview` は設定ファイルを読み、ケース名、ターゲット名、入口、経路、件数を表示します。JSON の形式は `cerune-project-test-preview-v1` です。引数、入力データ、期待値まで確認するときは `plan` を使います。
+
+実行時に `--plan-sha256` に続けてプレビューの `plan_sha256` を渡すと、プロジェクトと全ケースの登録内容を照合します。選択外の期待値などが変わった場合も実行前に停止します。絞り込み条件は毎回コマンドで選びます。ソースと依存ロックの内容は実行時に確認します。
 
 ## 指定したケースと経路を順番に試す
 
