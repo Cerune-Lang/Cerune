@@ -247,6 +247,83 @@ fn multi_file_read_ids_restore_the_local_declaration_and_keep_old_formats_strict
 }
 
 #[test]
+fn large_project_capacity_requires_a_wide_user_file_or_more_than_64_kib() {
+    let code = "const N:i64=1+1; x:=N; print(x);";
+    let mut sources = SourceMap::new();
+    let id = sources.add("main.ceru", code);
+    let mut program = crate::compile_source_to_ir(sources.get(id).unwrap()).unwrap();
+    let depth = NonZeroU32::new(4).unwrap();
+    sources.add("a.ceru", " ".repeat(MAX_SOURCE_BYTES));
+    sources.add("b.ceru", " ".repeat(MAX_SOURCE_BYTES - code.len()));
+    let mut wide = SourceMap::new();
+    wide.add("main.ceru", code);
+    wide.add("a.ceru", " ".repeat(MAX_SOURCE_BYTES + 1));
+    for (old, version, key) in [
+        (
+            save_ir_with_sources(&program, &sources, depth).unwrap(),
+            IR_LARGE_PROJECT,
+            "/format_version",
+        ),
+        (
+            save_vm_with_sources(&program, &sources, depth).unwrap(),
+            VM_LARGE_PROJECT,
+            "/vm_format_version",
+        ),
+    ] {
+        let legacy: Json = serde_json::from_slice(&old).unwrap();
+        assert_eq!(legacy.pointer(key).unwrap(), version - 1);
+        reject_edits(&legacy, &[(key, json!(version))]);
+    }
+    sources.add("c.ceru", " ");
+    program.constant_definitions[0].initializer.id = NodeId(131_071);
+    for (map, test_size) in [(&sources, false), (&wide, true)] {
+        let ir = save_ir_with_sources(&program, map, depth).unwrap();
+        let vm = save_vm_with_sources(&program, map, depth).unwrap();
+        assert_eq!(load_ir(ir.as_slice()).unwrap().program(), &program);
+        assert_eq!(
+            load_vm(vm.as_slice()).unwrap().constants(),
+            program.constant_definitions
+        );
+        for (bytes, version, key) in [
+            (ir, IR_LARGE_PROJECT, "/format_version"),
+            (vm, VM_LARGE_PROJECT, "/vm_format_version"),
+        ] {
+            let mut image: Json = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(image.pointer(key).unwrap(), version);
+            reject_edits(
+                &image,
+                &[
+                    (key, json!(version - 1)),
+                    ("/constants/0/expression/0", json!(131_072)),
+                    (
+                        "/imports/0/text",
+                        json!(" ".repeat(MAX_PROJECT_FILE_BYTES + 1)),
+                    ),
+                ],
+            );
+            if test_size {
+                let check = |bytes: &[u8]| {
+                    if version == IR_LARGE_PROJECT {
+                        load_ir(bytes).err()
+                    } else {
+                        load_vm(bytes).err()
+                    }
+                };
+                let mut padded = serde_json::to_vec(&image).unwrap();
+                padded.resize(MAX_BYTES, b' ');
+                assert_eq!(check(&padded), None);
+                padded.push(b' ');
+                assert_eq!(check(&padded), Some("image too large"));
+                *image.pointer_mut(key).unwrap() = json!(version - 1);
+                let mut forged = serde_json::to_vec(&image).unwrap();
+                forged.resize(COMPACT_BYTES + 1, b' ');
+                assert_eq!(check(&forged), Some("image too large"));
+            }
+        }
+    }
+}
+
+#[test]
 fn indexed_reads_bound_the_total_size_of_restored_names() {
     let mut sources = SourceMap::new();
     let file = sources.add("main.ceru", "x:=1; print(x);");
@@ -257,7 +334,7 @@ fn indexed_reads_bound_the_total_size_of_restored_names() {
     let body = image["entry"]["top_level"].as_array_mut().unwrap();
     let op = body[1].clone();
     body[0][4]["bind"][1] = json!("x".repeat(MAX_SOURCE_BYTES));
-    for index in 1..=MAX_BYTES / MAX_SOURCE_BYTES {
+    for index in 1..=MAX_READ_NAME_BYTES / MAX_SOURCE_BYTES {
         let mut extra = op.clone();
         extra[0] = json!(2 * index + 2);
         extra[4]["print_i64"][0] = json!(2 * index + 3);

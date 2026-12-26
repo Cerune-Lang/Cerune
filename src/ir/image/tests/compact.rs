@@ -13,7 +13,7 @@ fn only_oversized_images_switch_and_vm_keeps_its_own_format() {
     }
     assert!(source.len() <= MAX_SOURCE_BYTES);
     let (ir, vm) = save(&source);
-    assert!(ir.len() < MAX_BYTES);
+    assert!(ir.len() < COMPACT_BYTES);
     let image: Image = serde_json::from_slice(&ir).unwrap();
     assert_eq!(image.format_version, 40);
     assert!(!image.node_fields.named());
@@ -99,7 +99,7 @@ fn ordered_nodes_keep_every_origin_and_reject_mixed_fields() {
         &original,
         &[(path, positions.clone()), ("/format_version", json!(40))],
     );
-    bytes.resize(MAX_BYTES, b' ');
+    bytes.resize(COMPACT_BYTES, b' ');
     assert_eq!(load_ir(&bytes[..]).unwrap().program(), &program);
     bytes.push(b' ');
     assert_eq!(load_ir(&bytes[..]).err(), Some("image too large"));

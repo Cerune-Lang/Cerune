@@ -14,7 +14,7 @@ The table covers the 31 issues open on 2026-12-26 and the results for the closed
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Partial. Standard APIs and failures | The [count report](../../examples/files/count_report.ceru) compares rejected input, division by zero after saving and an existing destination. Use the [operation guide](error-handling.en.md) to evaluate use cases and information needed to return a partial write as a value. |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Partial. Projects, tests and CLI | [Locks, permissions, test matrices and distribution plans](project-core.en.md) are available. The [upgrade checks](v1-readiness.en.md) also verify that an old approval expires when the app requests a C function. |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | Continue. Effects and records | Compare [TLS and HTTPS](secure-clients.en.md) with local fixtures. Keep checking collection after cancellation and the exclusion of payloads from traces. |
-| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | Partial. Saving and replay | The development compiler saved 14 of 15 registered applications tested. See [examples by format and next checks](#replaying-saved-applications), including the Ribuné measurements. |
+| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | Partial. Saving and replay | The development compiler saved 20 of 21 registered applications tested. See [examples by format and next checks](#replaying-saved-applications), including the Ribuné measurements. |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 released | [Item 4 on physical devices](language-roadmap.en.md) remains open. Record IME candidate selection, multiple displays, Retina and WSLg. |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | System clipboard | [Native editing](gui.en.md) supports copying within one window. Track the paste request and selection after failure in #255, permissions and cancellation by host in #256. |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | Partial. Web and Native | Start with WAT i32/f64 exports. Test additional types, CLI support and Tarot reproductions independently. |
@@ -38,6 +38,7 @@ The CLI and Rust API read the same [IR and VM images](owned-routes.en.md). The n
 | 44 / 38 | Run an authorized child process with [Paletta](owned-routes.en.md#run-a-child-process-from-a-saved-application) |
 | 45 / 39 | Use `flush();` to [send a reply before waiting for input](owned-routes.en.md#send-a-reply-before-waiting-for-input) |
 | 46 / 40 | Save [all three Luve servers](owned-routes.en.md#save-a-multi-file-application) with up to 64 KiB of user sources and 32 KiB per file |
+| 47 / 41 | Save [3,625 functions from Ribuné](owned-routes.en.md#save-a-multi-file-application) and reproduce Windows and Linux assembly and diagnostics for invalid input |
 
 [Project tests](../../tests/modules/project_images.rs) compare stop reasons, source locations, prior output and traces. Try the following examples to inspect individual operations.
 
@@ -45,7 +46,7 @@ The CLI and Rust API read the same [IR and VM images](owned-routes.en.md). The n
 - **Slice operations** include [borrowed arguments](../../experiments/images/borrowed_slice.ceru), [NUL searches](../../experiments/images/byte_search.ceru), [UTF-8 decoding](../../experiments/images/utf8_slice.ceru) and [section comparisons](../../experiments/images/section.ceru).
 - **Runtime inputs** include [lines](owned-routes.en.md#pass-lines-to-a-saved-program) enabled by `--allow-stdin` and [arguments](owned-routes.en.md#pass-arguments-to-a-saved-program) passed after `--`. Use Paletta’s configuration example to test [permission to create files](owned-routes.en.md#grant-file-access-to-a-saved-application).
 
-**Next checks** include measuring memory use and verification time when loading Ribuné. It [exceeds both the individual and combined source limits](https://github.com/Cerune-Lang/Cerune/pull/647#issuecomment-8085461370). The [measurements with higher limits](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-8085356635) used an experimental build. Further work covers [size limits and missing operations](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063), copying fixed arrays or arrays of enums containing dynamic arrays, and choosing which sources to distribute.
+**Next checks** include tasks used by Repolarium’s `board`, which currently stop the build before an image is written. Further work covers [size limits and missing operations](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063), copying fixed arrays or arrays of enums containing dynamic arrays, and choosing which sources to distribute.
 
 ## Order of checks for 0.x
 

@@ -137,7 +137,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. [UTF-8 source limits](#when-bundled-modules-take-the-total-over-32-kib) in IR 46 and VM 40 allow 64 KiB of user files and 32 KiB of bundled modules. IR 42–45 and VM 36–39 allow 32 KiB each for user files and bundled modules. IR 31–41 and VM 26–35 allow 32 KiB combined, earlier versions 16 KiB combined. IR 36–46 and VM 31–40 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats up to 128 KiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
+| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The development compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and 32 KiB of bundled modules. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
 | Current limits | Conversions involving floats, constant expressions that compute string or array lengths, copying fixed arrays containing dynamic rows, enum variants with a direct fixed array of strings, and copying arrays of enum values that own dynamic arrays. |
@@ -241,7 +241,7 @@ cerune run-image vm lines.vm.json --diagnostic-format runtime-v1
 
 The image stores instructions, sources and limits. The caller supplies the input at each run. In Rust, pass the loaded program and an [`Input`](standard-io.en.md) to `ir_executor::run_with_resources` or `run_bytecode_with_resources`.
 
-The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–46 and VM 37–40 allow 2,048. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
+The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–46 and VM 37–40 allow 2,048. IR 47 and VM 41 allow 4,096. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
 
 ### Send a reply before waiting for input
 
@@ -679,7 +679,8 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Compact declarations to fit in 2 MiB or larger IDs (development compiler) | 43 | 37 for larger function counts or node IDs |
 | Synchronous `std:process::run` (development compiler) | 44 | 38 |
 | Explicit `flush();` (development compiler) | 45 | 39 |
-| Entry and dependencies over 32 KiB combined (development compiler) | 46 | 40 |
+| User sources over 32 KiB through 64 KiB in total, up to 32 KiB each (development compiler) | 46 | 40 |
+| At least two user files with one over 32 KiB or a total over 64 KiB (development compiler) | 47 | 41 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -721,7 +722,7 @@ IR 41 follows the same node order as IR 40. VM 35 declares the instruction order
 
 | Files counted | UTF-8 limit | What the reader checks |
 | --- | ---: | --- |
-| Entry, relative imports and packages | 32 KiB in IR 42–45 and VM 36–39, 64 KiB in IR 46 and VM 40 | File IDs, relative names and the start and end offsets of expressions |
+| Entry, relative imports and packages | 32 KiB in IR 42–45 and VM 36–39, 64 KiB in IR 46 and VM 40, 192 KiB in IR 47 and VM 41 | File IDs, relative names and the start and end offsets of expressions |
 | Bundled standard modules | 32 KiB combined | Identifier, version and text against the compiler’s own copy |
 
 Importing a module under several aliases adds its text only once. IR 42 declares `id,file,start,end,op;read=id,name,ty` in `node_fields`. The reader checks the ID, name and type of each variable read, such as `{"read":[0,"sea","i64"]}`, against its declaration. VM 36 uses the VM 35 instruction order.
@@ -740,13 +741,21 @@ IR 43 appends `;bind=id,name,ty,borrowed,mutable,value` to the IR 42 `node_field
 | IR 43 with 7,127 ordered declarations | 2,077,370 |
 | VM 37 for the same application | 1,859,274 |
 
-The builder keeps the earlier format whenever it fits. When an image eligible for the 2 MiB limit in IR 36 or later exceeds it, the builder tries ordered nodes first and then IR 43 if needed. A function count or ID above the previous limits also selects IR 43. The VM selects format 37 for more than 1,024 functions or a node ID of 32,768 or higher, including constants. Instructions keep the VM 35 order. Saving bytecode includes an IR round trip, so both images must fit in 2 MiB. See the [format tests](../../src/ir/image/tests/bindings.rs).
+The builder keeps the earlier format whenever it fits. When IR 36–39 exceeds 2 MiB, the builder tries ordered nodes first and then IR 43 if needed. A function count or ID above the previous limits also selects IR 43. The VM selects format 37 for more than 1,024 functions or a node ID of 32,768 or higher, including constants. Instructions keep the VM 35 order. Saving bytecode includes an IR round trip, so each image must fit its own format limit. See the [format tests](../../src/ir/image/tests/bindings.rs).
 
 ### Save a multi-file application
 
-The development compiler selects IR 46 and VM 40 when user sources, including dependencies, exceed 32 KiB in total. Each file may contain up to 32 KiB. User files together may contain 64 KiB and bundled modules together 32 KiB. The JSON limit stays at 2 MiB.
+The development compiler counts the UTF-8 bytes of the entry and its dependencies in `project build`. A single user file can contain 32 KiB. Bundled modules have a combined allowance of 32 KiB outside the counts below.
 
-IR 46 records a variable read as `{"read":3}`. The loader finds declaration 3, recovers its name and type, and checks how the expression uses it. Each node retains its ID, file and byte range. [Loader tests](../../src/ir/image/tests/sources.rs) reject unknown IDs, reads encoded for another version and inputs that would expand to more than 2 MiB of variable names. VM 40 keeps the VM 39 instruction layout.
+| Two or more user files | IR / VM | JSON limit |
+| --- | --- | ---: |
+| Up to 32 KiB total | [Depends on features used](#when-bundled-modules-take-the-total-over-32-kib) | Up to 2 MiB by format |
+| Over 32 KiB through 64 KiB total, up to 32 KiB each | 46 / 40 | 2 MiB |
+| One over 32 KiB or total over 64 KiB. Up to 64 KiB each and 192 KiB total | 47 / 41 | 8 MiB |
+
+For example, files of 40 KiB and 8 KiB use IR 47 and VM 41. Two files of 24 KiB each use IR 46 and VM 40. The loader checks the format against the stored source lengths.
+
+IR 46 and 47 record a variable read as `{"read":3}`. The loader finds declaration 3, recovers its name and type, and checks how the expression uses it. Each node retains its ID, file and byte range. [Loader tests](../../src/ir/image/tests/sources.rs) reject unknown IDs, reads encoded for another version and inputs that would expand to more than 2 MiB of variable names. VM 40 and 41 keep the VM 39 instruction layout.
 
 Each [Luve](https://github.com/Cerune-Lang/Luve/tree/4858a6791583f1689fdff4943eb6ddfe12db34fd) application uses seven user files and seven bundled modules (12,889 bytes). These sizes in bytes were measured with `project build` and `--include-sources` on Windows.
 
@@ -757,6 +766,8 @@ Each [Luve](https://github.com/Cerune-Lang/Luve/tree/4858a6791583f1689fdff4943eb
 | `luve-evidence` | 40,489 | 1,960,920 | 2,066,050 |
 
 In a comparison build, repeating the name and type at every read brought the IR for `luve-evidence` to 2,260,870 bytes. Referencing declarations saved 299,950 bytes.
+
+[Ribuné](https://github.com/Cerune-Lang/Ribune/tree/bedd5d17e3b82f3316b89f14ebe2eabb2c89a052) has 150,142 bytes in 21 user files and 10,901 bytes in five bundled modules. With 3,625 functions including generated helpers, IR 47 took 6,491,278 bytes and VM 41 took 6,556,408 bytes on Windows. The loader checks [helper calls](../../src/ir/image/functions.rs) by removing functions with no incoming calls from the graph. Any functions left at the end indicate a cycle, and loading stops before execution.
 
 ### Which format stores 65 print statements?
 
@@ -774,12 +785,13 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 35 | 30 | 0–16,383 | 0–4,095 |
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
 | 43–46 | 37–40 | 0–65,535 | 0–16,383 |
+| 47 | 41 | 0–131,071 | 0–32,767 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
 The [binding tests](../../src/ir/image/tests/origins.rs) spread 65 parameters across 17 functions taking at most four parameters each. This program uses IR 24 and VM 1. A single function with 65 slots requires VM 19. Where branches join, a read is valid only if every incoming path initialized that slot.
 
-Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
+JSON limits are 8 MiB for IR 47 and VM 41, 2 MiB for IR 36–46 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
 
 The [sample window](../../examples/sample_window.ceru) has 57 functions including bundled modules and generated helpers. Its node IDs exceed 1,023, so it uses IR 34 and VM 29. The [capacity tests](../../src/ir/image/tests/large.rs) cover the increase from 64 to 128 functions and up to 512 KiB of JSON. Each VM body, including the entry, still fits within 2,050 instructions and 256 slots.
 

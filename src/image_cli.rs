@@ -96,23 +96,30 @@ fn build_error(route: &str, error: &str, sources: &SourceMap) -> String {
     let mut user = 0;
     let mut bundled = 0;
     let mut oversized = None;
+    let user_limit = image::user_file_byte_limit(sources);
     for file in sources.files() {
         let bytes = file.text().len();
-        match file.kind() {
-            SourceKind::User => user += bytes,
-            SourceKind::Standard { .. } => bundled += bytes,
-        }
-        if bytes > image::MAX_SOURCE_BYTES && oversized.is_none() {
-            oversized = Some(file);
+        let limit = match file.kind() {
+            SourceKind::User => {
+                user += bytes;
+                user_limit
+            }
+            SourceKind::Standard { .. } => {
+                bundled += bytes;
+                image::MAX_SOURCE_BYTES
+            }
+        };
+        if bytes > limit && oversized.is_none() {
+            oversized = Some((file, limit));
         }
     }
-    if let Some(file) = oversized {
+    if let Some((file, limit)) = oversized {
         message.push_str(&format!(
             "; file {} {:?} has {} bytes (limit {})",
             file.id().index(),
             file.name(),
             file.text().len(),
-            image::MAX_SOURCE_BYTES,
+            limit,
         ));
     }
     for (kind, bytes, limit) in [

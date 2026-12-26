@@ -39,7 +39,10 @@ use std::{
 };
 
 /// Maximum byte size for a single serialized image.
-pub const MAX_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_BYTES: usize = 8 * 1024 * 1024;
+const COMPACT_BYTES: usize = 2 * 1024 * 1024;
+// A short binding ID may expand to a long name at every read.
+const MAX_READ_NAME_BYTES: usize = 2 * 1024 * 1024;
 const UTF8_BYTES: usize = 1024 * 1024;
 const LARGE_BYTES: usize = 512 * 1024;
 const WIDE_BYTES: usize = 128 * 1024;
@@ -50,11 +53,27 @@ const DYNAMIC_BYTES: usize = 32 * 1024;
 const DISPLAY_BINDINGS: usize = 128;
 // Formats through IR 30 and VM 25 also cap the total source text at 16 KiB.
 const LEGACY_BYTES: usize = 16 * 1024;
-/// Maximum UTF-8 bytes per source file, including the entry passed on stdin.
+/// Maximum UTF-8 bytes for a single user source or all bundled modules.
 pub const MAX_SOURCE_BYTES: usize = 32 * 1024;
+/// Maximum per file when at least two user files are present.
+pub const MAX_PROJECT_FILE_BYTES: usize = 64 * 1024;
+const MULTI_FILE_BYTES: usize = 64 * 1024;
 /// Combined UTF-8 bytes for user files in a multi-file program.
 /// Verified standard modules have their own 32 KiB allowance.
-pub const MAX_PROJECT_SOURCE_BYTES: usize = 64 * 1024;
+pub const MAX_PROJECT_SOURCE_BYTES: usize = 192 * 1024;
+
+/// Per-file limit used by the image writer and its diagnostics.
+pub fn user_file_byte_limit(sources: &SourceMap) -> usize {
+    if sources
+        .files()
+        .skip(1)
+        .any(|f| f.kind() == crate::source::SourceKind::User)
+    {
+        MAX_PROJECT_FILE_BYTES
+    } else {
+        MAX_SOURCE_BYTES
+    }
+}
 
 // Older formats derive their byte allowance from the operations present.
 // A wide image has the same overall ceiling as a record or nested array.
@@ -145,8 +164,10 @@ const IR_FLUSH: u16 = 45;
 const VM_FLUSH: u16 = 39;
 const IR_MULTI_FILE: u16 = 46;
 const VM_MULTI_FILE: u16 = 40;
-const MAX_IR_FORMAT: u16 = IR_MULTI_FILE;
-const MAX_VM_FORMAT: u16 = VM_MULTI_FILE;
+const IR_LARGE_PROJECT: u16 = 47;
+const VM_LARGE_PROJECT: u16 = 41;
+const MAX_IR_FORMAT: u16 = IR_LARGE_PROJECT;
+const MAX_VM_FORMAT: u16 = VM_LARGE_PROJECT;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -365,6 +386,7 @@ fn has_display(program: &Program) -> bool {
 
 fn ir_node_limit(version: u16) -> usize {
     match version {
+        IR_LARGE_PROJECT => 131_072,
         IR_ORDERED_BINDINGS.. => 65536,
         IR_STDIN.. => 32768,
         IR_UTF8 => 16384,
@@ -379,6 +401,7 @@ fn ir_node_limit(version: u16) -> usize {
 
 fn ir_binding_limit(version: u16) -> usize {
     match version {
+        IR_LARGE_PROJECT => 32_768,
         IR_ORDERED_BINDINGS.. => 16384,
         IR_STDIN.. => 8192,
         IR_UTF8 => 4096,
@@ -391,6 +414,7 @@ fn ir_binding_limit(version: u16) -> usize {
 
 fn function_limit(version: u16) -> usize {
     match version {
+        IR_LARGE_PROJECT => 4096,
         IR_ORDERED_BINDINGS.. => 2048,
         IR_STDIN.. => 1024,
         IR_UTF8 => 512,
@@ -1256,7 +1280,7 @@ impl<'a> Decoder<'a> {
             process: None,
             split_index: false,
             bindings: HashMap::new(),
-            remaining_read_names: MAX_BYTES,
+            remaining_read_names: MAX_READ_NAME_BYTES,
         }
     }
 
@@ -2197,7 +2221,7 @@ fn encode_checked(
     let mut bytes = serialize(&image)?;
     // Try each more compact representation only if the previous one
     // exceeded 2 MiB. Earlier versions retain their original byte limits.
-    while bytes.len() > MAX_BYTES {
+    while bytes.len() > COMPACT_BYTES && image.format_version != IR_LARGE_PROJECT {
         let next = match image.format_version {
             IR_STDIN..=IR_EQUALITY => NodeLayout::Ordered,
             IR_COMPACT..=IR_BUNDLED => NodeLayout::OrderedBindings,
@@ -2325,10 +2349,27 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     decode_bounded(reader, decode_ir)
 }
 
-fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
-    if bytes.len() > MAX_BYTES {
+// For large input, check the format before allocating functions and instructions.
+// Serde skips all other fields and accepts either field order.
+fn check_image_size(bytes: &[u8], large_version: u16) -> Result<(), &'static str> {
+    #[derive(Deserialize)]
+    struct Header {
+        #[serde(alias = "vm_format_version")]
+        format_version: u16,
+    }
+    if bytes.len() <= COMPACT_BYTES {
+        return Ok(());
+    }
+    if bytes.len() > MAX_BYTES
+        || !matches!(serde_json::from_slice::<Header>(bytes), Ok(header) if header.format_version == large_version)
+    {
         return Err("image too large");
     }
+    Ok(())
+}
+
+fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
+    check_image_size(bytes, IR_LARGE_PROJECT)?;
     let image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
     if !matches!(image.format_version, 1..=MAX_IR_FORMAT) || image.semantics_version != 1 {
         return Err("unsupported version");

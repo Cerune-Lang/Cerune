@@ -288,6 +288,7 @@ pub(super) enum Data {
     Process,
     Flush,
     MultiFile,
+    LargeProject,
 }
 
 impl Data {
@@ -298,7 +299,10 @@ impl Data {
     ) -> Self {
         let bytes = sources::total_bytes(entry, imports);
         if bytes > MAX_SOURCE_BYTES {
-            return if sources::user_bytes(entry, imports) > MAX_SOURCE_BYTES {
+            let user = sources::user_bytes(entry, imports);
+            return if user > MULTI_FILE_BYTES || sources::has_wide_user_file(entry, imports) {
+                Self::LargeProject
+            } else if user > MAX_SOURCE_BYTES {
                 Self::MultiFile
             } else {
                 Self::BundledAllowance
@@ -381,6 +385,7 @@ impl Data {
         };
         match required {
             Self::MultiFile => Some((IR_MULTI_FILE, VM_MULTI_FILE)),
+            Self::LargeProject => Some((IR_LARGE_PROJECT, VM_LARGE_PROJECT)),
             Self::Flush => Some((IR_FLUSH, VM_FLUSH)),
             Self::Process => Some((IR_PROCESS, VM_PROCESS)),
             Self::BundledAllowance => Some((IR_BUNDLED, VM_BUNDLED)),

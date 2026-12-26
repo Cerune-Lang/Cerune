@@ -320,20 +320,23 @@ impl Decoder<'_> {
 // ones. Check the actual calls rather than guessing the order from the ids.
 // Source functions have no outgoing edges here: they consume call depth.
 pub(super) fn check_helper_calls(calls: &[Vec<usize>]) -> Result<(), &'static str> {
-    let mut done = vec![false; calls.len()];
-    for _ in 0..calls.len() {
-        let mut changed = false;
-        for (id, targets) in calls.iter().enumerate() {
-            if !done[id] && targets.iter().all(|&t| done.get(t) == Some(&true)) {
-                done[id] = true;
-                changed = true;
+    // Remove each caller once, even for a long chain in increasing ID order.
+    let mut incoming = vec![0usize; calls.len()];
+    for &target in calls.iter().flatten() {
+        *incoming
+            .get_mut(target)
+            .ok_or("recursive or unknown helper call")? += 1;
+    }
+    let mut ready: Vec<_> = (0..calls.len()).filter(|&id| incoming[id] == 0).collect();
+    while let Some(id) = ready.pop() {
+        for &target in &calls[id] {
+            incoming[target] -= 1;
+            if incoming[target] == 0 {
+                ready.push(target);
             }
         }
-        if !changed {
-            break;
-        }
     }
-    if done.contains(&false) {
+    if incoming.iter().any(|&count| count != 0) {
         return Err("recursive or unknown helper call");
     }
     Ok(())
