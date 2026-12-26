@@ -98,7 +98,14 @@ fn reports_only_checked_files_in_source_order_after_all_targets_pass() {
     let sources = &report["sources"];
     assert_eq!(sources.as_object().unwrap().len(), 3);
     let files = sources["count"]["files"].as_array().unwrap();
-    assert_eq!(files.len(), 4);
+    assert_eq!(files.len(), 6);
+    assert_eq!(
+        files[2..]
+            .iter()
+            .map(|f| f["kind"]["module"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["std:env", "std:num", "std:num::limits", "std:ascii"]
+    );
     assert!(files.iter().all(|f| f.get("text").is_none()));
     assert_eq!(files[1]["id"], 2);
     assert_eq!(files[1]["kind"], "user");
@@ -115,7 +122,6 @@ fn reports_only_checked_files_in_source_order_after_all_targets_pass() {
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     );
-    assert_eq!(files[2]["kind"]["module"], "std:env");
     assert!(files[2]["kind"]["version"].is_number());
     w.put("tests/count.ceru", "fn main() -> void { print(unknown); }");
     let invalid = inventory(&w);
