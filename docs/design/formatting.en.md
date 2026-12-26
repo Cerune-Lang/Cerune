@@ -41,8 +41,6 @@ Formatting validates syntax only: it does not read imports, infer types or execu
 
 ## Semantics and origins
 
-Re-lex and re-parse the result before returning it, then compare token streams after excluding only actual binding prefixes. Preserve comments from the original gaps between tokens. Do not add another interpretation of the language or regenerate source from an AST that has lost original spelling.
+The formatter preserves comments from the gaps between tokens. It lexes and parses its output again and checks that the token streams match after excluding only binding prefixes.
 
-Never reuse original Spans for formatted text. Compile each source separately to observe its own SourceId/Span and generation. Annotated artifacts and locations need not be byte-identical; semantics, types, order, short circuiting, copies and failure reasons must agree. Formatting is an explicit transformation; observation APIs such as emit-sources remain read-only.
-
-Format existing examples under all three policies and check idempotence, comments/tokens, IR meaning, all execution/generated routes and failure positions in both sources. CLI tests cover explicit writes, check mode and preservation of existing files on errors.
+In the [Syntax Profile division example](syntax-profile.en.md#how-to-verify-equivalent-spellings), adding `let` shifts the error four columns. Compile both versions to trace the failing expression to the `SourceId` and `Span` in each file. The read-only `emit-sources` command shows the source as loaded.

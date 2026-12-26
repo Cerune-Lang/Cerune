@@ -102,7 +102,8 @@ fn formatted_failures_refer_to_their_own_source_positions() {
     let after = format(before, LetStyle::Hide).unwrap();
     let explicit = before.replace(": =", ": infer =");
     let mut spans = vec![];
-    for source in [before, &explicit, &after] {
+    let hidden_explicit = format(&explicit, LetStyle::Hide).unwrap();
+    for source in [before, &explicit, &after, &hidden_explicit] {
         let file = w.put("origin.ceru", source);
         let c = modules::load(&file).unwrap();
         let p = c.to_ir().unwrap();

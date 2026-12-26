@@ -27,6 +27,10 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
             &["--manifest", "Cerune.toml", "--json"],
         )
     };
+    w.put("Cerune.toml", MANIFEST);
+    let report: serde_json::Value = serde_json::from_slice(&list().stdout).unwrap();
+    assert!(report.get("syntax").is_none());
+
     for policy in ["optional", "required", "forbidden"] {
         w.put(
             "Cerune.toml",
@@ -58,6 +62,53 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
         "[syntax]\nlet = \"required\"\nlet = \"forbidden\"",
     ] {
         reject(&format!("{MANIFEST}\n{invalid}\n"));
+    }
+}
+
+#[test]
+fn project_let_checks_the_prefix_and_preserves_each_division_site() {
+    let w = project();
+    for policy in ["optional", "required", "forbidden"] {
+        w.put(
+            "Cerune.toml",
+            &format!("{MANIFEST}\n[syntax]\nlet = \"{policy}\"\n"),
+        );
+        for binding in [
+            "x: = 0;",
+            "x: infer = 0;",
+            "let x: = 0;",
+            "let x: infer = 0;",
+        ] {
+            let line = format!("    {binding} print(7); print(1 / x); print(99);");
+            let code = format!("fn main() -> void {{\n{line}\n}}\n");
+            let input = w.put("src/main.ceru", &code);
+            let out = run(&w, "count");
+            match (policy, binding.starts_with("let ")) {
+                ("required", false) => rejected(
+                    out,
+                    "project requires 'let'",
+                    "--let show",
+                    "src/main.ceru:2:5",
+                ),
+                ("forbidden", true) => rejected(
+                    out,
+                    "project forbids 'let'",
+                    "--let hide",
+                    "src/main.ceru:2:5",
+                ),
+                _ => {
+                    assert!(!out.status.success(), "{out:?}");
+                    assert_eq!(out.stdout, b"7\n");
+                    let column = line.find("1 / x").unwrap() + 1;
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    assert!(
+                        err.contains(&format!("division-by-zero at 2:{column}")),
+                        "{err}"
+                    );
+                }
+            }
+            assert_eq!(fs::read_to_string(input).unwrap(), code);
+        }
     }
 }
 

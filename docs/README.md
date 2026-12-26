@@ -60,6 +60,7 @@
 - [関数を値として渡す](reference/language.ja.md#関数を値として渡す)
 - [再帰の設計・呼出し領域](design/recursion.ja.md)
 - [束縛のinfer省略](design/infer-omission.ja.md)
+- [構文プロファイルでプロジェクトの表記をそろえる](design/syntax-profile.ja.md)
 - [optional letとソース整形](design/formatting.ja.md)
 - [コンパイル時定数](design/constants.ja.md)
 - [明示的な整数読取り](design/integer-parsing.ja.md)

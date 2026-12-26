@@ -60,6 +60,7 @@ Select a version to read its release notes.
 - [Passing functions as values](reference/language.en.md#passing-functions-as-values)
 - [Recursion design and invocation storage](design/recursion.en.md)
 - [Omitting infer in bindings](design/infer-omission.en.md)
+- [Choosing project spellings with a Syntax Profile](design/syntax-profile.en.md)
 - [Optional let and source formatting](design/formatting.en.md)
 - [Compile-time constants](design/constants.en.md)
 - [Explicit integer parsing](design/integer-parsing.en.md)
