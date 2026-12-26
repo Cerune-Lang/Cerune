@@ -1,4 +1,5 @@
-//! Build a new, self-contained image or run an explicitly selected image.
+//! Build, inspect or run a self-contained image.
+mod inspect;
 use cerune_lang::{
     bytecode::InstructionOrigin,
     diagnostic::render,
@@ -7,6 +8,7 @@ use cerune_lang::{
     source::{SourceKind, SourceMap},
     vm,
 };
+pub(super) use inspect::inspect;
 use std::{
     fs::File,
     io::{IsTerminal, Read, Write},
@@ -275,6 +277,30 @@ enum Code {
     Ir(image::Loaded<cerune_lang::ir::Program>),
     Vm(image::Loaded<cerune_lang::bytecode::BytecodeProgram>),
 }
+
+fn open_image(file: &str) -> Result<Box<dyn Read>, String> {
+    match file {
+        "--image-stdin" => Ok(Box::new(super::pipe_cli::stream()?.lock())),
+        _ => File::open(file)
+            .map(|f| Box::new(f) as Box<dyn Read>)
+            .map_err(|e| format!("cannot read image: {e}")),
+    }
+}
+
+impl Code {
+    fn load<R: Read>(
+        route: &str,
+        usage: &str,
+        open: impl FnOnce() -> Result<R, String>,
+    ) -> Result<Self, String> {
+        match route {
+            "ir" => Ok(Self::Ir(image::load_ir(open()?)?)),
+            "vm" => Ok(Self::Vm(image::load_vm(open()?)?)),
+            _ => Err(usage.into()),
+        }
+    }
+}
+
 pub(super) fn run(
     args: Vec<String>,
     arguments: &runtime::arguments::Arguments,
@@ -294,19 +320,7 @@ pub(super) fn run(
     if grant.is_some() && file == "--image-stdin" {
         return Err(RUN.into());
     }
-    let open = || -> Result<Box<dyn Read>, String> {
-        match file.as_str() {
-            "--image-stdin" => Ok(Box::new(super::pipe_cli::stream()?.lock())),
-            _ => File::open(file)
-                .map(|f| Box::new(f) as Box<dyn Read>)
-                .map_err(|e| format!("cannot read image: {e}")),
-        }
-    };
-    let code = match route.as_str() {
-        "ir" => Code::Ir(image::load_ir(open()?)?),
-        "vm" => Code::Vm(image::load_vm(open()?)?),
-        _ => return Err(RUN.into()),
-    };
+    let code = Code::load(route, RUN, || open_image(file))?;
     let options = runtime::RunOptions {
         call_depth_limit: match &code {
             Code::Ir(i) => i.call_depth_limit(),

@@ -25,7 +25,7 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 | `run --via` | 未実装の案。追加backendと外部ツールで実行。ツール欠落・生成失敗・build失敗・起動失敗・timeout・言語上の停止を区別 |
 | `build native` | 実装済み。明示target・Clangで実行ファイルと生成・リンク記録を構築 |
 | `release native` | 実装済み。成功済みbuildを直接runtime要求・SHA-256とともに配布ディレクトリへ保存 |
-| IR/VM の `build` と `run-image` | 単一ファイルと登録アプリで、数値・真偽値・文字列・配列（最大8次元）・`type`・`enum`に対応。配布用の `release` は検討中 |
+| IR/VM の `build`、`inspect-image`（開発版）、`run-image` | 単一ファイルと登録アプリで、数値・真偽値・文字列・配列（最大8次元）・`type`・`enum`に対応。配布用の `release` は検討中 |
 
 ownedかどうかは外部ツールの有無ではなく、成立条件・成果物・互換性・失敗・実行をCeruneがどこまで管理するかで判断します。**owned・実装済み・この環境で利用可能・指定targetへbuild可能・ここで実行可能は別の状態です。** routeと成果物種別も分けます。
 
@@ -117,6 +117,29 @@ triangular.ceru → 型を確認した HIR ┬→ sum.ir.json → 宣言と式�
 ```
 
 `build` は命令を保存するところまで進みます。`run-image` は保存された命令を実行します。ソースを移動してからも、実行結果と呼出し記録を照合できます。**両方のファイルにソース全文が入ります。** 診断の行と列を確かめるために使うので、作成時に `--include-sources` を明示します。実行するファイルは、作成者と内容を確認したものを選んでください。型検査に合格しても、反復が終わることや作者の身元までは保証できません。
+
+### 保存した命令とソースを実行前に調べる
+
+開発版では、先ほど保存したファイルに次のコマンドを使えます。
+
+```sh
+cerune inspect-image ir sum.ir.json
+cerune inspect-image vm sum.vm.json --json
+```
+
+`run-image` と同じ読込み検査が通ると、合計の例では `stdout.print` が一覧に一度だけ現れます。実行時に表示する 0 と 55 は `run-image` で確認できます。検査は保存ファイルだけで完結し、元のファイルを移動した後も使えます。
+
+| 知りたいこと | `--json` のどこを見るか |
+| --- | --- |
+| 手元のファイルが配布元の記録と同じか | `image_bytes` と `image_sha256`。末尾の空白を含むファイル全体で計算する |
+| どの実行器で読めるか | `route`、`format_version`、`semantics_version`。旧版を読んだときも保存された版を表示する |
+| 手元のプロジェクトと同じソースが入っているか | `sources.source_sha256` を `cerune project check --manifest Cerune.toml --allow-read . --sources --json` の `sources.<アプリ名>.source_sha256` と照合する。個々の ID、ファイル名、種類、UTF-8 バイト数、SHA-256 は `sources.files` に並ぶ。標準モジュールには名前と版が付く |
+| どこまで資源を使えるか | `limits` に関数呼出しの深さ、文字列と配列に使えるバイト数が入る |
+| どんな入出力の命令を含むか | `operations` に入口と全関数の操作名が重複なく並ぶ。呼び出さない関数や実行されない分岐も含む |
+
+例えば、[ファイルのコピー](../../examples/project_permissions/src/copy.ceru)で `file.read-text` が見つかったら、`examples/project_permissions` で `cerune project plan copy --manifest Cerune.toml` を実行して、読めるファイル名を確認します。ファイルや子プロセスの許可は実行者が起動時に指定します。標準入力を使うアプリでは `stdin.read-line` を確認し、ファイルから起動するときに `--allow-stdin` を指定します。
+
+ソースの一致で確認できるのは、同梱された名前と本文です。命令の差し替えを検出するには、信頼する配布元から入手した **ファイル全体の SHA-256** と照合してください。依存先のロックファイルは作成元のプロジェクトで確認します。[読込み試験](../../tests/main_entry/inspect_image.rs)では、検査中にプログラムが出力やファイルを作らないことも確かめています。
 
 ### 現在保存できる計算
 

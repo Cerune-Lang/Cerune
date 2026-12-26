@@ -25,7 +25,7 @@ The following records responsibilities and the implementation status of each ope
 | `run --via` | Unimplemented proposal: additional backend plus external tools. Distinguish missing tools, generation/build/launch failures, timeout, and language stops |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build` and `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Distribution with `release` is planned. |
+| IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Distribution with `release` is planned. |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -117,6 +117,29 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 ```
 
 `build` stops after writing the instructions. `run-image` executes the saved instructions even if the source has moved. Compare the two traces to check call order and locations. **Both files contain the full source text.** Specify `--include-sources` to include it for diagnostics. Run only images whose origin and contents you trust. Type checks cannot establish authorship or guarantee termination.
+
+### Inspect instructions and sources before running
+
+In the development build, try the files you just saved.
+
+```sh
+cerune inspect-image ir sum.ir.json
+cerune inspect-image vm sum.vm.json --json
+```
+
+The loader applies the same checks as `run-image`. For the sum example, the report lists `stdout.print` once. To see the actual values 0 and 55, run the image. Inspection needs only the saved file, even after you move the original sources.
+
+| Question | Fields in the JSON report |
+| --- | --- |
+| Does the file match the publisher's record? | `image_bytes` and `image_sha256` cover the entire input including trailing whitespace. |
+| Which runtime and versions does it use? | `route`, `format_version` and `semantics_version` identify the saved versions, including older formats. |
+| Does it include the sources I checked? | Compare `sources.source_sha256` with `sources.<app>.source_sha256` from `cerune project check --manifest Cerune.toml --allow-read . --sources --json`. Each entry in `sources.files` gives the ID, name, kind, UTF-8 byte count and SHA-256. Standard modules include their name and version. |
+| What limits did the builder choose? | `limits` holds the call depth and the byte limits for strings and arrays. |
+| Which I/O operations occur in the code? | `operations` lists distinct names from the entry point and every function, including uncalled functions and branches that may never run. |
+
+For example, when `file.read-text` appears in the [copy example](../../examples/project_permissions/src/copy.ceru), run `cerune project plan copy --manifest Cerune.toml` in `examples/project_permissions` to check the requested filenames. The operator grants file and child process access at launch. To provide input for `stdin.read-line`, start the image from a file and pass `--allow-stdin`.
+
+Matching source digests establish which names and source texts the image contains. To detect replaced instructions, compare the **entire image SHA-256** with a digest from a trusted publisher. Check the dependency lock in the original project. The [CLI tests](../../tests/main_entry/inspect_image.rs) also check that inspection leaves the program's output and files untouched.
 
 ### Supported programs
 

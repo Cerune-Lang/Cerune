@@ -12,6 +12,7 @@ mod generics;
 mod machine;
 mod nodes;
 use nodes::NodeLayout;
+mod operations;
 mod operators;
 mod owners;
 mod process;
@@ -2175,6 +2176,8 @@ impl<'a> Decoder<'a> {
 /// A checked program and the source positions and call limit recorded by the builder.
 #[derive(Debug)]
 pub struct Loaded<T> {
+    format_version: u16,
+    semantics_version: u16,
     program: Arc<T>,
     vm_origins: HashMap<String, crate::ast::GenericOrigin>,
     vm_constants: Vec<crate::ir::ConstantDefinition>,
@@ -2183,6 +2186,14 @@ pub struct Loaded<T> {
 }
 
 impl<T> Loaded<T> {
+    /// Format actually read from the IR or VM header, including older revisions.
+    pub fn format_version(&self) -> u16 {
+        self.format_version
+    }
+    /// Execution semantics declared by the checked image.
+    pub fn semantics_version(&self) -> u16 {
+        self.semantics_version
+    }
     pub fn program(&self) -> &T {
         &self.program
     }
@@ -2295,8 +2306,8 @@ fn encode_checked(
         bytes = serialize(&image)?;
     }
     drop(image);
-    let (checked, _, _) = decode_ir(&bytes)?;
-    if &checked != program {
+    let checked = decode_ir(&bytes)?;
+    if checked.program() != program {
         return Err("IR changed during round trip");
     }
     Ok(bytes)
@@ -2304,14 +2315,7 @@ fn encode_checked(
 
 /// Read the saved operations. Source text serves only to resolve positions.
 pub fn load_ir(reader: impl Read) -> Result<Loaded<Program>, &'static str> {
-    let (program, sources, call_depth_limit) = load(reader)?;
-    Ok(Loaded {
-        program: program.into(),
-        vm_origins: HashMap::new(),
-        vm_constants: Vec::new(),
-        sources,
-        call_depth_limit,
-    })
+    decode_bounded(reader, decode_ir)
 }
 
 fn decode_bounded<T: Send>(
@@ -2388,10 +2392,6 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
-    decode_bounded(reader, decode_ir)
-}
-
 // For large input, check the format before allocating functions and instructions.
 // Serde skips all other fields and accepts either field order.
 fn check_image_size(
@@ -2414,7 +2414,7 @@ fn check_image_size(
     Ok(())
 }
 
-fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
+fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     check_image_size(bytes, IR_LARGE_PROJECT..=MAX_IR_FORMAT)?;
     let image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
     if !matches!(image.format_version, 1..=MAX_IR_FORMAT) || image.semantics_version != 1 {
@@ -2598,5 +2598,13 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
             pending_copies,
         )?;
     }
-    Ok((program, sources, image.call_depth_limit))
+    Ok(Loaded {
+        format_version: image.format_version,
+        semantics_version: image.semantics_version,
+        program: program.into(),
+        vm_origins: HashMap::new(),
+        vm_constants: Vec::new(),
+        sources,
+        call_depth_limit: image.call_depth_limit,
+    })
 }

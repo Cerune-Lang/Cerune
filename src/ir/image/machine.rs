@@ -1341,6 +1341,8 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         array_heap_limit: image.array_heap_limit,
     };
     Ok(Loaded {
+        format_version: image.vm_format_version,
+        semantics_version: image.semantics_version,
         program: program.into(),
         vm_origins,
         vm_constants,

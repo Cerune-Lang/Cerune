@@ -53,6 +53,45 @@ fn replay_without_sources(w: Workspace, route: &str, bytes: &[u8], original: &Ou
 }
 
 #[test]
+fn inspect_matches_project_check_after_moving_the_images() {
+    for single_file in [true, false] {
+        let w = project();
+        if single_file {
+            w.put("src/main.ceru", "fn main() -> void { print(1); }");
+        }
+        let check = w.cli(
+            "project",
+            Path::new("check"),
+            &[
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "--sources",
+                "--json",
+            ],
+        );
+        assert!(check.status.success(), "{check:?}");
+        let checked: serde_json::Value = serde_json::from_slice(&check.stdout).unwrap();
+        let expected = &checked["sources"]["count"];
+        assert_eq!(expected["files"][0]["id"], if single_file { 0 } else { 1 });
+        let standalone = Workspace::new();
+        for route in ["ir", "vm"] {
+            let out = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+            assert!(out.status.success(), "{out:?}");
+            fs::copy(w.0.join(route), standalone.0.join(route)).unwrap();
+        }
+        drop(w);
+        for route in ["ir", "vm"] {
+            let out = standalone.cli("inspect-image", Path::new(route), &[route, "--json"]);
+            assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+            let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(&report["sources"], expected);
+        }
+    }
+}
+
+#[test]
 fn image_source_limits_report_the_file_and_project_bytes_without_the_text() {
     let file = image::MAX_PROJECT_FILE_BYTES;
     let pad = |s: &str, length: usize| format!("{s}{}", " ".repeat(length - s.len()));
