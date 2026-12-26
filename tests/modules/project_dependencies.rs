@@ -86,6 +86,64 @@ fn plans_need_only_the_root_manifest_and_imports_require_named_public_targets() 
 }
 
 #[test]
+fn missing_dependency_roots_and_entries_name_the_declaring_project() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", MANIFEST);
+    w.put(
+        "src/main.ceru",
+        include_str!("../../examples/project_dependencies/src/main.ceru"),
+    );
+    let library = LIBRARY.replace(r#"roots = ["src"]"#, r#"roots = ["src", "tests"]"#);
+    w.put(
+        "packages/temperature/Cerune.toml",
+        &format!("{library}\n[targets.check]\nkind = \"test\"\nentry = \"tests/demo.ceru\"\n"),
+    );
+    w.put(
+        "packages/temperature/src/degrees.ceru",
+        "pub fn fahrenheit(c: i64) -> i64 { return c * 9 / 5 + 32; } // private-source",
+    );
+
+    let missing = |expected: &str| {
+        let out = check(&w);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains(w.0.file_name().unwrap().to_str().unwrap()));
+        assert!(!error.contains("private-source"));
+    };
+    missing(r#"project temperature, source root "tests""#);
+    std::fs::create_dir(w.0.join("packages/temperature/tests")).unwrap();
+    missing(r#"project temperature, target check, entry "tests/demo.ceru""#);
+
+    // Registration requires the test file, but only the library is imported.
+    w.put(
+        "packages/temperature/tests/demo.ceru",
+        "fn main() -> void {}",
+    );
+    let out = w.cli(
+        "project",
+        Path::new("check"),
+        &[
+            "--manifest",
+            "Cerune.toml",
+            "--allow-read",
+            ".",
+            "--sources",
+            "--json",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let files = report["sources"]["report"]["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert!(files[1]["name"].as_str().unwrap().ends_with("degrees.ceru"));
+}
+
+#[test]
 fn transitive_imports_use_the_declaring_projects_aliases() {
     let w = Workspace::new();
     w.put("Cerune.toml", MANIFEST);

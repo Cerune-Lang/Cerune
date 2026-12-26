@@ -160,6 +160,10 @@ version = "1.0.0"
 
 Both `package` and `version` are optional. Each compares the declared text exactly. For example, `1.0` and `1.0.0` are different labels. `project plan` shows the requested values. When Cerune opens the projects it checks every alias, including those declared by dependencies. A missing or different required version stops compilation and lock creation. The lock records the resolved packages and source bytes.
 
+When copying a library directory, include `Cerune.toml`, each directory in `[sources].roots`, each `[targets.*].entry` file and its dependencies. Even if the app calls only one public function, Cerune checks the locations of all declared entries, including tests. To distribute just the library sources, use [`project pack`](#share-a-library-as-one-file).
+
+The development build identifies the project and the relative path from the manifest when a location cannot be opened. For example, `project temperature, source root "tests"` points to the `tests` directory in `temperature`. For `project temperature, target check, entry "tests/demo.ceru"`, compare the `entry` under `[targets.check]` with the actual filename.
+
 ### Pin local dependency versions and source bytes
 
 Set `lock-dependencies = true` in the application's `[project]` table and keep `Cerune.lock` beside its manifest. Try the [temperature manifest](../../examples/project_dependencies/Cerune.locked.toml) and [its lock file](../../examples/project_dependencies/Cerune.lock).
