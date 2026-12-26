@@ -439,6 +439,99 @@ fn selected_cases_and_routes_are_reported_as_partial_verification() {
 }
 
 #[test]
+fn a_shared_test_directory_executes_only_registered_cases_and_their_imports() {
+    let w = Workspace::new();
+    w.put(
+        "Cerune.toml",
+        &PROJECT
+            .replace("src", "tests")
+            .replace("application", "test"),
+    );
+    w.put("tests/helper.ceru", "pub fn count() -> i64 { return 1; }");
+    w.put(
+        "tests/main.ceru",
+        r#"import "helper.ceru" as helper;
+fn main() -> void { print(helper::count()); }"#,
+    );
+    let cases = case("count", "hir", "1\\n");
+    let before = run(&w, &cases, ".");
+    assert!(before.status.success(), "{before:?}");
+    w.put("tests/main.test.mjs", "throw new Error('Node only');");
+    w.put("tests/pending.ceru", "not valid Cerune");
+    let mixed = run(&w, &cases, ".");
+    assert!(mixed.status.success(), "{mixed:?}");
+    assert_eq!(before.stdout, mixed.stdout);
+    w.put("tests/helper.ceru", "pub fn count() -> i64 { return 2; }");
+    let changed = run(&w, &cases, ".");
+    assert!(!changed.status.success());
+    let report: Value = serde_json::from_slice(&changed.stdout).unwrap();
+    assert_eq!(report["tests"]["count"]["result"]["status"], "FAIL");
+}
+
+#[test]
+fn attached_case_names_select_registered_tests_even_when_they_look_like_flags() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    w.put("src/main.ceru", "fn main() -> void { print(1); }");
+    let names = [
+        "good",
+        "-edge",
+        "-",
+        "--",
+        "--json",
+        "--case-worker",
+        "--route",
+    ];
+    let suite: String = names.iter().map(|name| case(name, "vm", "1\\n")).collect();
+    let full = run(&w, &suite, ".");
+    assert!(full.status.success(), "{full:?}");
+    let full: Value = serde_json::from_slice(&full.stdout).unwrap();
+    let common = [
+        "--manifest",
+        "Cerune.toml",
+        "--tests",
+        "tests.toml",
+        "--allow-read",
+        ".",
+    ];
+    let invoke = |args: &[&str]| w.cli("project", Path::new("test"), &[&common[..], args].concat());
+    for name in names {
+        let arg = format!("--case={name}");
+        let out = invoke(&[&arg, "--route", "vm", "--json"]);
+        assert!(out.status.success(), "{name}: {out:?}");
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["plan_sha256"], full["plan_sha256"]);
+        assert_eq!(report["selection"]["case"], name);
+        assert_eq!(report["registered_runs"], names.len());
+        assert_eq!(report["selected_runs"], 1);
+        assert_eq!(report["tests"].as_object().unwrap().len(), 1);
+        assert_eq!(
+            report["tests"][name]["runs"][0]["result"],
+            full["tests"][name]["result"]
+        );
+    }
+    let text = invoke(&["--case=--json"]);
+    assert!(text.status.success(), "{text:?}");
+    assert!(String::from_utf8_lossy(&text.stdout).contains("1 of 7 registered runs selected"));
+    for (args, message) in [
+        (&["--case="][..], "--case needs a value"),
+        (&["--case", "--json"], "--case needs a value"),
+        (&["--case", "--route", "vm"], "--case needs a value"),
+        (&["--case=good", "--case", "good"], "duplicate --case"),
+        (&["--case", "good", "--case=-edge"], "duplicate --case"),
+        (&["--case=-edge", "--case=-edge"], "duplicate --case"),
+    ] {
+        let out = invoke(args);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(message),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
 fn shared_project_flags_work_in_either_order_and_still_require_the_grant() {
     let w = Workspace::new();
     w.put("Cerune.toml", PROJECT);

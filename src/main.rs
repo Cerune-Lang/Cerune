@@ -1086,7 +1086,7 @@ fn print_help() {
            cerune project lsp <name> --manifest <path> --allow-read <project-directory>\n\
            cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]\n\
            cerune project list --manifest <path> [--json]\n\
-           cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]\n\
+           cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name> | --case=<name>] [--route <route>] [--json]\n\
            cerune project matrix <plan|run> --manifest <path> --tests <path> --matrix <path> [--allow-read <project-directory> [--plan-sha256 <digest>]] [--json]\n\
            cerune project test <list|plan> --manifest <path> --tests <path> [--json]\n\
            cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]\n\

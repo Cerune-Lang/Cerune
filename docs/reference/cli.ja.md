@@ -112,10 +112,12 @@ cerune project lock --manifest <path> --allow-read <project-directory> (--check 
 
 ### テスト、ビルド、配布を行う
 
+`project test` は登録済みのケースを実行します。開発版では `--case=-edge` のように、`-` で始まる名前を `=` の後に書けます。[テストの配置と登録](../design/project-core.ja.md#既存のプロジェクトにテストを置く)を参照してください。
+
 `project build native` の `[native build options]` には `build native` と同じライブラリ指定が使えます。子プロセス、SQLite、TCP を使うプログラムには、それぞれの操作を実装する静的ライブラリを指定します。
 
 ```text
-cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json]
+cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name> | --case=<name>] [--route <route>] [--json]
 cerune project matrix <plan|run> --manifest <path> --tests <path> --matrix <path> [--allow-read <project-directory> [--plan-sha256 <digest>]] [--json]
 cerune project test <list|plan> --manifest <path> --tests <path> [--json]
 cerune project release plan --manifest <path> --tests <path> --release <path> --target <triple> [--json]
