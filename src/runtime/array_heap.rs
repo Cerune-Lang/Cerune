@@ -70,6 +70,28 @@ impl<T: Clone> ArrayValue<T> {
         Ok(())
     }
 }
+#[cfg(test)]
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct ArrayCounts {
+    pub allocations: usize,
+    pub retains: usize,
+    pub releases: usize,
+    pub frees: usize,
+}
+
+// Each executor runs on its caller's thread. Count successful operations on
+// allocated storage only, since empty enum payloads have no allocation ID.
+#[cfg(test)]
+thread_local! {
+    static COUNTS: RefCell<ArrayCounts> = RefCell::default();
+}
+
+#[cfg(test)]
+pub(crate) fn count_array_ops<T>(run: impl FnOnce() -> T) -> (T, ArrayCounts) {
+    COUNTS.take();
+    (run(), COUNTS.take())
+}
+
 pub(crate) struct ArrayHeap<T> {
     limit: u64,
     live: u64,
@@ -134,6 +156,8 @@ impl<T: Clone> ArrayHeap<T> {
             })),
         };
         self.allocations.insert(id, result.clone());
+        #[cfg(test)]
+        COUNTS.with_borrow_mut(|counts| counts.allocations += 1);
         self.live = live;
         Ok(result)
     }
@@ -272,6 +296,8 @@ impl<T: Clone> ArrayHeap<T> {
             .owners
             .checked_add(1)
             .ok_or(ArrayError::InvalidOwnership)?;
+        #[cfg(test)]
+        COUNTS.with_borrow_mut(|counts| counts.retains += 1);
         Ok(())
     }
     pub(crate) fn release_owner(&mut self, array: &ArrayValue<T>) -> Result<bool> {
@@ -284,6 +310,8 @@ impl<T: Clone> ArrayHeap<T> {
             return Err(ArrayError::InvalidOwnership);
         }
         s.owners -= 1;
+        #[cfg(test)]
+        COUNTS.with_borrow_mut(|counts| counts.releases += 1);
         Ok(s.owners == 0)
     }
     pub(crate) fn free(&mut self, array: &ArrayValue<T>) -> Result<()> {
@@ -299,6 +327,8 @@ impl<T: Clone> ArrayHeap<T> {
         s.alive = false;
         s.values.clear();
         self.allocations.remove(&id);
+        #[cfg(test)]
+        COUNTS.with_borrow_mut(|counts| counts.frees += 1);
         Ok(())
     }
     #[cfg(test)]

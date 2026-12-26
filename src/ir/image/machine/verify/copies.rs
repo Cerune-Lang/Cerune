@@ -1,11 +1,14 @@
 //! Verify a generated enum deep copy before accepting a temporary alias.
 //! Every tag has a branch ending in a complete replacement of the same slot.
 use super::super::{FieldSlot, Step};
-use super::{Body, HashMap, HashSet, Op, ValueType, logical, records};
+use super::{Body, HashMap, Op, ValueType, logical, records};
 
 #[derive(Default)]
 pub(super) struct Copies {
-    pub seeds: HashSet<usize>,
+    /// Temporary store PC and first instruction after the complete copy.
+    pub seeds: HashMap<usize, usize>,
+    /// Conditional jump PC and first instruction after its tag arm.
+    pub arm_ends: HashMap<usize, usize>,
     pub writes: HashMap<usize, Vec<bool>>,
 }
 
@@ -14,6 +17,7 @@ enum Region {
     Outside,
     Linear,
     Dispatch,
+    // The first constructor operand is a loop exit and identifies this arm.
     Payload(usize),
 }
 
@@ -56,11 +60,17 @@ pub(super) fn inspect(
             return Err("wrong VM enum copy source");
         }
         let variants = def.variants.as_ref().ok_or("expected enum variants")?;
-        if region[start] != Region::Outside {
+        // We visit each outer copy before its children. A child must finish
+        // inside one payload, before the parent reads its constructor operands.
+        let limit = match region[start] {
+            Region::Outside => steps.len(),
+            Region::Payload(exit) => exit,
+            Region::Linear | Region::Dispatch => return Err("overlapping VM enum copies"),
+        };
+        if start + 3 > limit {
             return Err("overlapping VM enum copies");
         }
         region[start + 1..start + 3].fill(Region::Linear);
-        plan.seeds.insert(start + 2);
         let mut test = start + 3;
         for tag in 0..variants.len() {
             let header = steps
@@ -71,7 +81,7 @@ pub(super) fn inspect(
             };
             if logical::tag_test(&header[..4], records) != Some((*src, record, tag))
                 || next < test + 7
-                || next > steps.len()
+                || next > limit
             {
                 return Err("invalid VM enum copy tag");
             }
@@ -121,10 +131,12 @@ pub(super) fn inspect(
             }
             region[test..next].fill(Region::Linear);
             region[test + 4] = Region::Dispatch;
-            // A generated copy loop exits at the first constructor operand.
-            region[test + 5..=test + 5 + payload.len()].fill(Region::Payload(test));
+            plan.arm_ends.insert(test + 4, next);
+            let exit = test + 5 + payload.len();
+            region[test + 5..=exit].fill(Region::Payload(exit));
             test = next;
         }
+        plan.seeds.insert(start + 2, test);
     }
     for (pc, step) in steps.iter().enumerate() {
         let (Op::Jump(to)

@@ -46,8 +46,9 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 - **値と型**　[配列のコピー](../../experiments/images/series.ceru)、[整数変換](../../experiments/images/instruction.ceru)、[標準モジュールの型と出自](../../experiments/images/optional_byte.ceru)。
 - **区間の操作**　[関数に渡す読み取り専用スライス](../../experiments/images/borrowed_slice.ceru)、[NUL 検索](../../experiments/images/byte_search.ceru)、[UTF-8 の復号](../../experiments/images/utf8_slice.ceru)、[範囲の比較](../../experiments/images/section.ceru)。
 - **実行時の入力**　[行入力](owned-routes.ja.md#保存したプログラムに行を渡す)は `--allow-stdin` で許可し、[引数](owned-routes.ja.md#保存したプログラムに引数を渡す)は `--` の後に渡します。Paletta の設定作成で[新規ファイルへの保存許可](owned-routes.ja.md#保存したアプリにファイル操作を許可する)を試せます。
+- **配列のコピー**　[受信データの例](../../experiments/images/packets.ceru)では、元の配列の先頭を `Missing` に置き換えても、コピー先の `Data` から 6 を読めます。[実行試験](../../src/ir/image/tests/enum_arrays.rs)で保存前後の値とメモリの確保・保持・解放の回数を照合します。
 
-**次に確かめること**　[容量と未対応命令](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063)、動的配列を含む固定長配列や列挙値の配列のコピー、配布時に含めるソースの選定も残っています。
+**次に確かめること**　[容量と未対応命令](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063)、動的配列を含む固定長配列の一括コピー、配布時に含めるソースを検討します。
 
 ## 0.x で確かめる順序
 

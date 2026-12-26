@@ -3,9 +3,34 @@ use serde_json::json;
 
 const COPY: &str = "enum Result{Bytes{data:[u8]},Missing} x: = Result::Bytes{data:array_copy([6u8,8u8])};y: = x;print(y);print(x);";
 
+const GROUP: &str = r#"enum Row { Bytes{xs:[u8]}, Empty }
+            enum Group { Rows{data:[Row]}, Empty }
+            g:=Group::Rows{data:array_copy([Row::Bytes{xs:array_copy([8u8])}])};
+            c:=g; print(c);"#;
+
 #[test]
 fn copy_keeps_only_the_selected_payload_alive() {
     for (source, output) in [
+        (
+            r#"enum Row { Bytes{xs:[u8]}, Text{xs:[string]}, Empty }
+            mut table := array_copy([array_copy([
+                Row::Bytes {xs:array_copy([3u8])},
+                Row::Text {xs:array_copy([concat("a","b")])}
+            ])]);
+            copy:=table;
+            table[0][1]=Row::Empty{};
+            print(copy); print(table);"#,
+            "[[Bytes{xs: [3]}, Text{xs: [\"ab\"]}]]\n[[Bytes{xs: [3]}, Empty{}]]\n",
+        ),
+        (GROUP, "Rows{data: [Bytes{xs: [8]}]}\n"),
+        (
+            r#"enum P { Data{xs:[u8]}, Empty }
+            row:=array_copy([P::Data{xs:array_copy([3u8])}]);
+            mut m:[[P]]=array_copy([row]);
+            array_reserve(m,2);
+            print(array_try_push(m,row));print(array_try_push(m,row));print(m);"#,
+            "true\nfalse\n[[Data{xs: [3]}], [Data{xs: [3]}]]\n",
+        ),
         (
             include_str!("../../../../experiments/images/packet.ceru"),
             "0\n6\n",
@@ -37,6 +62,147 @@ fn copy_keeps_only_the_selected_payload_alive() {
         assert_eq!(ir_executor::run(ir.program()).unwrap(), output);
         assert_eq!(crate::run_bytecode(vm.program()).unwrap(), output);
     }
+}
+
+#[test]
+fn copied_enum_rows_preserve_values_and_array_ownership() {
+    use crate::runtime::array_heap::{ArrayCounts, count_array_ops};
+
+    // The payload starts in a literal. Both the outer array and its copy
+    // each allocate one row and one new payload. Missing owns no storage.
+    let packets = include_str!("../../../../experiments/images/packets.ceru");
+    // Extracting a field keeps the array alive after its parent is dropped.
+    let field = r#"type Packet { bytes: [u8] }
+        fn get() -> Packet { return Packet { bytes:array_copy([6u8]) }; }
+        data:=get().bytes;
+        print(data);"#;
+    for (source, output, allocations, retains) in [
+        (field, "[6]\n", 1, 1),
+        (
+            packets,
+            "[Data{bytes: [6]}, Missing{}]\n[Missing{}, Missing{}]\n",
+            5,
+            0,
+        ),
+    ] {
+        let original = crate::compile_to_ir(source).unwrap();
+        let bytecode = crate::bytecode::lower(&original).unwrap();
+        let expected = count_array_ops(|| ir_executor::run(&original).unwrap());
+        assert_eq!(expected.0, output);
+        assert_eq!(
+            expected.1,
+            ArrayCounts {
+                allocations,
+                retains,
+                releases: allocations + retains,
+                frees: allocations,
+            }
+        );
+        assert_eq!(
+            count_array_ops(|| crate::run_bytecode(&bytecode).unwrap()),
+            expected
+        );
+
+        let (ir, vm) = save(source);
+        let ir = load_ir(&ir[..]).unwrap();
+        let vm = load_vm(&vm[..]).unwrap();
+        assert_eq!(
+            count_array_ops(|| ir_executor::run(ir.program()).unwrap()),
+            expected
+        );
+        assert_eq!(
+            count_array_ops(|| crate::run_bytecode(vm.program()).unwrap()),
+            expected
+        );
+    }
+}
+
+#[test]
+fn enum_rows_only_branch_to_copy_the_selected_payload() {
+    let (ir, vm) = images(include_str!("../../../../experiments/images/packets.ceru"));
+    let copy = &ir["entry"]["top_level"][1][4]["bind"]["value"][4]["call"]["id"];
+    let body = format!("/functions/{copy}/body");
+    let steps = format!("{body}/5/4/for/body");
+    let dst = ir.pointer(&format!("{body}/4/4/bind/declaration")).unwrap();
+    // Reading the new array as the source would expose an unfinished row.
+    let read = json!({"read":{"id":dst["id"],"name":dst["name"],"ty":dst["ty"]}});
+    reject_edits(
+        &ir,
+        &[
+            (&format!("{steps}/0/4/bind/value/4"), read),
+            (
+                &format!("{steps}/7/4/if/condition/4/binary/operands/1/4/i64"),
+                json!(1),
+            ),
+            (&format!("{steps}/8/4/if/then_body"), json!([])),
+        ],
+    );
+
+    // PC 24 reads the source. The tag checks at 46 and 103 may skip only
+    // their own arm, and both arms must write the same temporary (slot 12).
+    let steps = format!("{body}/instructions");
+    reject_edits(
+        &vm,
+        &[
+            (&format!("{steps}/24/2/load"), json!(4)),
+            (&format!("{steps}/46/2/jump_if_false"), json!(110)),
+            (&format!("{steps}/98/2/assign"), json!(11)),
+            (&format!("{steps}/103/2/jump_if_false"), json!(113)),
+            (&format!("{steps}/117/2/jump"), json!(42)),
+        ],
+    );
+}
+
+#[test]
+fn push_transfers_only_the_completed_enum_after_checking_capacity() {
+    let (ir, vm) = images(
+        r#"fn count() -> i64 {print(9); return 1;}
+        enum P { Data{xs:[u8]}, Empty }
+        mut m:[P]=array_repeat::<P>(P::Empty{},0);
+        array_reserve(m,1);
+        print(array_try_push(m,P::Data{xs:array_copy([3u8])}));"#,
+    );
+    // The borrowed input and the finished copy have the same type.
+    // Only the finished copy can become a new element.
+    let arm = "/entry/top_level/12/4/if/then_body";
+    let borrowed = ir.pointer(&format!("{arm}/0/4/bind/declaration")).unwrap();
+    reject_edits(
+        &ir,
+        &[
+            (&format!("{arm}/5/4/initialize/1/4/read"), borrowed.clone()),
+            (&format!("{arm}/3/4/if/then_body"), json!([])),
+            // The replacement has the expected type and length, but would
+            // print during a copy between the capacity check and the write.
+            (
+                &format!("{arm}/2/4/if/then_body/2/4/bind/value/4"),
+                json!({"call":{"id":0,"name":"count","arguments":[],"result":"i64"}}),
+            ),
+        ],
+    );
+    reject_edits(
+        &vm,
+        &[
+            ("/entry/instructions/67/2/jump_if_false", json!(140)),
+            ("/entry/instructions/76/2/jump_if_false", json!(145)),
+            ("/entry/instructions/143/2/load", json!(16)),
+        ],
+    );
+}
+
+#[test]
+fn child_copy_cannot_jump_into_the_parent_constructor() {
+    let (ir, vm) = images(GROUP);
+    let copy = &ir["entry"]["top_level"][1][4]["bind"]["value"][4]["call"]["id"];
+    let steps = format!("/functions/{copy}/body/instructions");
+    // The inner loop ends at 104 and the last inner tag ends at 120.
+    // The outer constructor starts reading its fields at 128.
+    reject_edits(
+        &vm,
+        &[
+            (&format!("{steps}/79/2/for"), json!(128)),
+            (&format!("{steps}/113/2/jump_if_false"), json!(129)),
+        ],
+    );
 }
 
 #[test]
