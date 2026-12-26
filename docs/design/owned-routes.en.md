@@ -162,7 +162,7 @@ Matching source digests establish which names and source texts the image contain
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
 | Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The development compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and 32 KiB of bundled modules. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
-| Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
+| Constants | Integer literals, references to integer constants, conversions between integers, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
 | Current limits | Conversions involving floats, constant expressions that compute string or array lengths, copying dynamic rows inside two fixed dimensions such as `[[[i64]; 1]; 1]`, and enum variants with a direct fixed array of strings. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
@@ -337,7 +337,7 @@ print(values[1]);
 
 In the Rust API, inspect the `initializer` of `COUNT` to find the addition and the reference to `BASE`. Its `value` holds the computed integer `2`. The JSON file stores a single literal under `initializer` and an operation or reference under `expression`. Each expression retains its node ID and source location. The VM uses the values embedded in the saved instructions and prints `8`.
 
-The loader recomputes the saved expression using the same integer operations as the executor and checks its type, value and location. It also follows references to [catch cycles before execution](../../src/ir/image/tests/static_data.rs), even when all the constants in a cycle have the same value. The loader uses the saved expression for this check and the source text to look up locations.
+The loader recomputes the saved expression using the same integer operations as the executor and checks its type, value and location. For both `u8(n)` and `convert<u8>(n)`, the loader evaluates `n` in its original type and checks that the result lies between 0 and 255 inclusive. It also follows references to [catch cycles before execution](../../src/ir/image/tests/static_data.rs), even when all the constants in a cycle have the same value. The loader uses the saved expression for this check and the source text to look up locations.
 
 ### Copy a packet and update two fields
 
