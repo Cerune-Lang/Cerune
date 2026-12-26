@@ -132,6 +132,10 @@ enum Op {
     String(String),
     ArgumentCount,
     ArgumentGet,
+    ProcessTask {
+        operation: super::process::Task,
+        outcome: usize,
+    },
     ProcessRun {
         request: usize,
         outcome: usize,
@@ -216,7 +220,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_LARGE_PROJECT => super::IR_LARGE_PROJECT,
+        super::VM_LARGE_PROJECT.. => super::IR_LARGE_PROJECT,
         super::VM_EXTENDED_IDS.. => super::IR_ORDERED_BINDINGS,
         super::VM_BUNDLED => super::IR_BUNDLED,
         super::VM_ENUM_ARRAYS => super::IR_ENUM_ARRAYS,
@@ -311,6 +315,7 @@ impl VmImage {
         }
         let required = self.operation_version();
         data = data.max(match required {
+            super::VM_PROCESS_TASKS => records::Data::ProcessTasks,
             super::VM_PROCESS => records::Data::Process,
             super::VM_FILES.. => records::Data::Files,
             super::VM_ARGUMENTS => records::Data::Arguments,
@@ -391,7 +396,7 @@ impl VmImage {
     }
 
     fn byte_limit(&self) -> usize {
-        if self.vm_format_version == super::VM_LARGE_PROJECT {
+        if self.vm_format_version >= super::VM_LARGE_PROJECT {
             return super::MAX_BYTES;
         }
         if self.vm_format_version >= super::VM_STDIN {
@@ -687,6 +692,13 @@ impl Step {
                 request: *request_type,
                 outcome: *outcome_type,
             },
+            I::Task {
+                operation,
+                outcome_type,
+            } => Op::ProcessTask {
+                operation: super::process::Task::try_from(*operation)?,
+                outcome: *outcome_type,
+            },
             I::ReadLine => Op::ReadLine,
             I::StringFromUtf8Bytes => Op::DecodeUtf8,
             I::StringConcat => Op::Concat,
@@ -904,6 +916,10 @@ impl Step {
                 request_type: request,
                 outcome_type: outcome,
             },
+            Op::ProcessTask { operation, outcome } => I::Task {
+                operation: operation.operation(),
+                outcome_type: outcome,
+            },
             Op::ReadLine => I::ReadLine,
             Op::DecodeUtf8 => I::StringFromUtf8Bytes,
             Op::Concat => I::StringConcat,
@@ -958,6 +974,7 @@ impl Body {
             Op::ArgumentCount | Op::ArgumentGet => super::VM_ARGUMENTS,
             Op::FileRead(_) | Op::FileWriteNew(_) => super::VM_FILES,
             Op::ProcessRun { .. } => super::VM_PROCESS,
+            Op::ProcessTask { .. } => super::VM_PROCESS_TASKS,
             Op::ReadLine => super::VM_STDIN,
             Op::DecodeUtf8 => super::VM_UTF8,
             Op::IndexCheck | Op::BorrowFixed { .. } => super::VM_SLICES,
@@ -1192,7 +1209,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
 }
 
 fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
-    super::check_image_size(bytes, super::VM_LARGE_PROJECT)?;
+    super::check_image_size(bytes, super::VM_LARGE_PROJECT..=super::MAX_VM_FORMAT)?;
     let image: VmImage = serde_json::from_slice(bytes).map_err(|_| "invalid VM image")?;
     if bytes.len() > image.byte_limit() {
         return Err("image too large");
@@ -1253,6 +1270,20 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     if check_constants.is_some_and(|limit| !constants_reach(&vm_constants, limit)) {
         return Err("VM format exceeds the required capacity");
     }
+    let definitions = records::restore(&image.records, &sources)?;
+    if image.vm_format_version >= super::VM_PROCESS_TASKS {
+        let types = super::process::TaskTypes::restore(&definitions, &sources)?;
+        for f in &image.functions {
+            for step in &f.body.instructions {
+                if let Op::ProcessTask { operation, outcome } = step.op {
+                    let (argument, result) = types.signature(operation);
+                    if f.body.slots.first().map(|s| s.ty) != Some(argument) || outcome != result {
+                        return Err("invalid VM process task types");
+                    }
+                }
+            }
+        }
+    }
     let mut functions = Vec::new();
     for f in image.functions {
         let source = f
@@ -1273,7 +1304,6 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         });
     }
     let (slots, instructions) = image.entry.decode(&sources, &layouts)?;
-    let definitions = records::restore(&image.records, &sources)?;
     if image.vm_format_version >= super::VM_PROCESS && super::process::has_wrapper(&sources) {
         let types = super::process::Types::restore(&definitions, &sources)?;
         for step in instructions

@@ -717,6 +717,11 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             true,
             "subject\nlimit\npacket\ndefault\n99\n10\n18446744073709551615\ndata\nchanged\nempty\n",
         ),
+        (
+            include_str!("../../examples/process_execution/async_registered.ceru"),
+            true,
+            "before\nUnconfigured{}\n",
+        ),
         (SUM, true, "0\n55\n"),
         (
             include_str!("../../experiments/images/instruction.ceru"),

@@ -186,13 +186,13 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 開発版では [`flush();` を含むプログラム](../design/owned-routes.ja.md#次の入力を待つ前に返信する)も保存できます。次の行を読む前に相手へ返信を送るときに使います。
 
-開発版の `project build` で[複数のファイル](../design/owned-routes.ja.md#複数ファイルのアプリを保存する)を保存するときは、同梱モジュールを含めて最大64件です。入口と依存先が計2件以上なら、1件64 KiB、合計192 KiBまでです。入口のみの場合と同梱モジュールの合計はそれぞれ32 KiBまでです。新しい IR 47・VM 41 は最大8 MiBで、再実行には対応する開発版を使います。
+開発版の `project build` で[複数のファイル](../design/owned-routes.ja.md#複数ファイルのアプリを保存する)を保存するときは、同梱モジュールを含めて最大64件です。入口と依存先が計2件以上なら、1件64 KiB、合計192 KiBまでです。入口のみの場合と同梱モジュールの合計はそれぞれ32 KiBまでです。IR 47〜48・VM 41〜42 は最大8 MiBで、再実行には対応する開発版を使います。
 
 `source too large` の後に、上限を超えた最初のファイルの番号、相対名、実際のバイト数と上限が表示されます。合計が上限を超えたときは、該当する合計も表示されます。例えば `user sources total 65537 bytes (limit 65536)` は、入口と依存先の本文を合わせて1バイト超えたことを示します。
 
 開発版で[保存したアプリにファイル操作を許可する](../design/owned-routes.ja.md#保存したアプリにファイル操作を許可する)ときは、信頼できる JSON ファイルを選びます。`--manifest` と `--target` でアプリを指定し、`--permissions-sha256` に `project plan` で確認した許可一覧の SHA-256、`--file-root` に操作先を渡します。4項目をすべて省くと最初のファイル操作で `unconfigured` になります。
 
-[子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。
+[子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。開発版の IR 48・VM 42 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` に受付番号と状態遷移が残ります。
 
 ## 標準入力からソースを実行する
 

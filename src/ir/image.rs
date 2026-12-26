@@ -166,8 +166,10 @@ const IR_MULTI_FILE: u16 = 46;
 const VM_MULTI_FILE: u16 = 40;
 const IR_LARGE_PROJECT: u16 = 47;
 const VM_LARGE_PROJECT: u16 = 41;
-const MAX_IR_FORMAT: u16 = IR_LARGE_PROJECT;
-const MAX_VM_FORMAT: u16 = VM_LARGE_PROJECT;
+const IR_PROCESS_TASKS: u16 = 48;
+const VM_PROCESS_TASKS: u16 = 42;
+const MAX_IR_FORMAT: u16 = IR_PROCESS_TASKS;
+const MAX_VM_FORMAT: u16 = VM_PROCESS_TASKS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -386,7 +388,7 @@ fn has_display(program: &Program) -> bool {
 
 fn ir_node_limit(version: u16) -> usize {
     match version {
-        IR_LARGE_PROJECT => 131_072,
+        IR_LARGE_PROJECT.. => 131_072,
         IR_ORDERED_BINDINGS.. => 65536,
         IR_STDIN.. => 32768,
         IR_UTF8 => 16384,
@@ -401,7 +403,7 @@ fn ir_node_limit(version: u16) -> usize {
 
 fn ir_binding_limit(version: u16) -> usize {
     match version {
-        IR_LARGE_PROJECT => 32_768,
+        IR_LARGE_PROJECT.. => 32_768,
         IR_ORDERED_BINDINGS.. => 16384,
         IR_STDIN.. => 8192,
         IR_UTF8 => 4096,
@@ -414,7 +416,7 @@ fn ir_binding_limit(version: u16) -> usize {
 
 fn function_limit(version: u16) -> usize {
     match version {
-        IR_LARGE_PROJECT => 4096,
+        IR_LARGE_PROJECT.. => 4096,
         IR_ORDERED_BINDINGS.. => 2048,
         IR_STDIN.. => 1024,
         IR_UTF8 => 512,
@@ -558,6 +560,7 @@ fn operation_version(program: &Program) -> (u16, bool) {
                 | ExprKind::FileReadText { .. }
                 | ExprKind::FileReadBytes { .. }
                 | ExprKind::ProcessRun { .. }
+                | ExprKind::Task { .. }
                 | ExprKind::ReadLine { .. }
                 | ExprKind::StringFromUtf8Bytes { .. } => 13,
                 ExprKind::Logical { .. } => 9,
@@ -692,6 +695,7 @@ enum Value {
         args: Box<[Node<Value>; 2]>,
     },
     ProcessRun(Box<Node<Value>>),
+    ProcessTask(process::Task, Box<Node<Value>>),
     ReadLine(Box<Node<Value>>),
     DecodeUtf8(Box<[Node<Value>; 3]>),
     Concat(Box<[Node<Value>; 2]>),
@@ -977,7 +981,16 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
         ExprKind::ReadLine { max_bytes } => Value::ReadLine(Box::new(encode_value(max_bytes)?)),
         ExprKind::DatabaseRun { .. } => return Err("images do not support database operations"),
         ExprKind::FfiCall { .. } => return Err("images do not support foreign calls"),
-        ExprKind::Task { .. } => return Err("images do not support tasks"),
+        ExprKind::Task {
+            operation,
+            arguments,
+        } => {
+            let task = process::Task::try_from(*operation)?;
+            let [input] = arguments.as_slice() else {
+                return Err("invalid process task arguments");
+            };
+            Value::ProcessTask(task, Box::new(encode_value(input)?))
+        }
         ExprKind::Tcp { .. } => return Err("images do not support TCP"),
         ExprKind::ProcessRun { request } => Value::ProcessRun(Box::new(encode_value(request)?)),
         _ => return Err("unsupported expression"),
@@ -1167,18 +1180,23 @@ fn encode(
     let format = data.formats(&records, || operation_version(program).0 >= 13);
     // Keep every source and helper ID. A large ID can require ordered
     // declarations even when the named encoding fits the byte limit.
-    let layout = if matches!(format, Some((IR_STDIN.., _)))
-        && !layout.ordered_bindings()
-        && (data >= records::Data::Process
-            || program.function_definitions.len() > function_limit(IR_BUNDLED)
-            || ids.0 >= ir_node_limit(IR_BUNDLED)
-            || ids.1 >= ir_binding_limit(IR_BUNDLED))
-    {
-        constants = constants::encode(NodeLayout::OrderedBindings, program)?;
-        NodeLayout::OrderedBindings
-    } else {
-        layout
-    };
+    let layout =
+        if matches!(format, Some((IR_MULTI_FILE.., _))) && layout != NodeLayout::IndexedReads {
+            // New operations may select an indexed format even for one small input.
+            constants = constants::encode(NodeLayout::IndexedReads, program)?;
+            NodeLayout::IndexedReads
+        } else if matches!(format, Some((IR_STDIN.., _)))
+            && !layout.ordered_bindings()
+            && (data >= records::Data::Process
+                || program.function_definitions.len() > function_limit(IR_BUNDLED)
+                || ids.0 >= ir_node_limit(IR_BUNDLED)
+                || ids.1 >= ir_binding_limit(IR_BUNDLED))
+        {
+            constants = constants::encode(NodeLayout::OrderedBindings, program)?;
+            NodeLayout::OrderedBindings
+        } else {
+            layout
+        };
     Ok(Image {
         node_fields: layout,
         format_version: if let Some((ir @ IR_PROCESS.., _)) = format {
@@ -1235,6 +1253,7 @@ struct Decoder<'a> {
     imported_temps: HashMap<BindingId, (Span, bool)>,
     ids: HashSet<NodeId>,
     process: Option<process::Types>,
+    tasks: Option<process::TaskTypes>,
     split_index: bool,
     signatures: &'a [Signature],
     records: &'a [records::Record],
@@ -1278,6 +1297,7 @@ impl<'a> Decoder<'a> {
             default_scope: None,
             imported_temps: HashMap::new(),
             process: None,
+            tasks: None,
             split_index: false,
             bindings: HashMap::new(),
             remaining_read_names: MAX_READ_NAME_BYTES,
@@ -1593,6 +1613,25 @@ impl<'a> Decoder<'a> {
                     match kind {
                         FileData::Text => ExprKind::FileReadText { name, max_bytes },
                         FileData::Bytes => ExprKind::FileReadBytes { name, max_bytes },
+                    },
+                )
+            }
+            Value::ProcessTask(task, input) => {
+                let types = self
+                    .tasks
+                    .ok_or("process task requires IR format 48 or later")?;
+                if sources::standard_origin(self.sources, span, process::TASK_MODULE)
+                    != Some(task.intrinsic())
+                {
+                    return Err("invalid process task origin");
+                }
+                let (argument, result) = types.signature(task);
+                let input = self.typed_value(*input, argument)?;
+                (
+                    Type::Named(super::TypeId(result)),
+                    ExprKind::Task {
+                        operation: task.operation(),
+                        arguments: vec![input],
                     },
                 )
             }
@@ -2221,7 +2260,7 @@ fn encode_checked(
     let mut bytes = serialize(&image)?;
     // Try each more compact representation only if the previous one
     // exceeded 2 MiB. Earlier versions retain their original byte limits.
-    while bytes.len() > COMPACT_BYTES && image.format_version != IR_LARGE_PROJECT {
+    while bytes.len() > COMPACT_BYTES && image.format_version < IR_LARGE_PROJECT {
         let next = match image.format_version {
             IR_STDIN..=IR_EQUALITY => NodeLayout::Ordered,
             IR_COMPACT..=IR_BUNDLED => NodeLayout::OrderedBindings,
@@ -2351,7 +2390,10 @@ fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static 
 
 // For large input, check the format before allocating functions and instructions.
 // Serde skips all other fields and accepts either field order.
-fn check_image_size(bytes: &[u8], large_version: u16) -> Result<(), &'static str> {
+fn check_image_size(
+    bytes: &[u8],
+    large_versions: std::ops::RangeInclusive<u16>,
+) -> Result<(), &'static str> {
     #[derive(Deserialize)]
     struct Header {
         #[serde(alias = "vm_format_version")]
@@ -2361,7 +2403,7 @@ fn check_image_size(bytes: &[u8], large_version: u16) -> Result<(), &'static str
         return Ok(());
     }
     if bytes.len() > MAX_BYTES
-        || !matches!(serde_json::from_slice::<Header>(bytes), Ok(header) if header.format_version == large_version)
+        || !matches!(serde_json::from_slice::<Header>(bytes), Ok(header) if large_versions.contains(&header.format_version))
     {
         return Err("image too large");
     }
@@ -2369,7 +2411,7 @@ fn check_image_size(bytes: &[u8], large_version: u16) -> Result<(), &'static str
 }
 
 fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
-    check_image_size(bytes, IR_LARGE_PROJECT)?;
+    check_image_size(bytes, IR_LARGE_PROJECT..=MAX_IR_FORMAT)?;
     let image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
     if !matches!(image.format_version, 1..=MAX_IR_FORMAT) || image.semantics_version != 1 {
         return Err("unsupported version");
@@ -2429,6 +2471,9 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     );
     if image.format_version >= IR_PROCESS && process::has_wrapper(&sources) {
         decoder.process = Some(process::Types::restore(&type_definitions, &sources)?);
+    }
+    if image.format_version >= IR_PROCESS_TASKS {
+        decoder.tasks = Some(process::TaskTypes::restore(&type_definitions, &sources)?);
     }
     decoder.records = &image.records;
     decoder.layouts = &sizes;

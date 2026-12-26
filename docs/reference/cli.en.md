@@ -186,13 +186,13 @@ To let the program read lines, load the image from a file with `cerune run-image
 
 The development compiler also saves [programs containing `flush();`](../design/owned-routes.en.md#send-a-reply-before-waiting-for-input). Use it to send a reply before reading the next line.
 
-For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), the development compiler’s `project build` accepts up to 64 files including bundled modules. With at least two user files, each may contain 64 KiB and their total can reach 192 KiB. A single user file and all bundled modules each have a 32 KiB allowance. IR 47 and VM 41 allow up to 8 MiB of JSON and require a development compiler that reads these formats.
+For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), the development compiler’s `project build` accepts up to 64 files including bundled modules. With at least two user files, each may contain 64 KiB and their total can reach 192 KiB. A single user file and all bundled modules each have a 32 KiB allowance. IR 47–48 and VM 41–42 allow up to 8 MiB of JSON and require a development compiler that reads these formats.
 
 After `source too large`, the CLI reports the first oversized file’s ID, relative name, byte count and limit. It also shows any totals over their limits. For example, `user sources total 65537 bytes (limit 65536)` means that the entry and dependencies together exceed the limit by one byte.
 
 To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application) with the development compiler, choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.
 
-To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
+To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both. Development formats IR 48 and VM 42 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). Use `--trace` to record ticket IDs and state changes.
 
 ## Run source from standard input
 

@@ -78,3 +78,79 @@ fn check_process_wrapper(tail: &str, ir_version: u16, vm_version: u16) {
         }
     }
 }
+
+#[test]
+fn process_tasks_require_their_own_types_inputs_and_source_operations() {
+    // The wrappers are saved even when only the import appears in user code.
+    let (ir, vm) = save(r#"import "std:process::task" as jobs; print(1);"#);
+    load_vm(&vm[..]).unwrap();
+    for (bytes, machine) in [(ir, false), (vm, true)] {
+        let image: Json = serde_json::from_slice(&bytes).unwrap();
+        let (key, version, operation) = if machine {
+            (
+                "vm_format_version",
+                VM_PROCESS_TASKS,
+                "/body/instructions/3/2/process_task/operation",
+            )
+        } else {
+            (
+                "format_version",
+                IR_PROCESS_TASKS,
+                "/body/1/4/bind/5/4/process_task/0",
+            )
+        };
+        assert_eq!(image[key], version);
+        let wrapper = |name: &str| {
+            let id = image["functions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|f| f.pointer(operation).and_then(Json::as_str) == Some(name))
+                .unwrap();
+            format!("/functions/{id}")
+        };
+        let start = wrapper("start");
+        let wait = wrapper("wait");
+        // Wait and cancel share their argument and result types. Their origins differ.
+        reject_edits(
+            &image,
+            &[
+                (&format!("/{key}"), json!(version - 1)),
+                ("/imports/0/text", json!("")),
+                ("/records/0/variants/0", json!("Different")),
+                ("/records/1/fields/0/name", json!("other_id")),
+                ("/records/1/fields/1/ty/record", json!(2)),
+                ("/records/2/name", json!("OtherRequest")),
+                (&format!("{wait}{operation}"), json!("cancel")),
+                (&format!("{start}{operation}"), json!("tcp_send")),
+            ],
+        );
+        if machine {
+            let ops = format!("{start}/body/instructions");
+            reject_edits(
+                &image,
+                &[
+                    (&format!("{ops}/1/2"), json!({"store":1})),
+                    (&format!("{ops}/2/2/load"), json!(0)),
+                    (&format!("{ops}/3/2/process_task/outcome"), json!(0)),
+                    (&format!("{start}/body/slots/2/mutable"), json!(true)),
+                ],
+            );
+        } else {
+            let parameter = image
+                .pointer(&format!("{start}/body/0/4/bind/5/4/read"))
+                .unwrap();
+            reject_edits(
+                &image,
+                &[
+                    (&format!("{start}/body/0/4/bind/3"), json!(false)),
+                    (
+                        &format!("{start}/body/1/4/bind/5/4/process_task/1/4/read"),
+                        parameter.clone(),
+                    ),
+                    (&format!("{start}/body/1/4/bind/4"), json!(true)),
+                ],
+            );
+        }
+    }
+}

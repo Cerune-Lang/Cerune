@@ -213,14 +213,8 @@ fn unsupported_host_is_explicit_and_missing_connection_still_works() {
             .contains("Unconfigured{}")
     );
 }
-#[test]
 #[cfg(any(windows, target_os = "linux"))]
-#[cfg_attr(
-    target_os = "linux",
-    ignore = "requires CERUNE_TEST_PROCESS_SUPERVISOR; run explicitly in subprocess OS CI"
-)]
-fn os_connections_preserve_results_and_other_execution_resources() {
-    let w = Workspace::new();
+pub(super) fn registered_child(w: &Workspace) -> Value {
     let child_source = w.put("child.rs", include_str!("../support/process_child.rs"));
     let child = w.0.join(if cfg!(windows) { "child.exe" } else { "child" });
     let compiled = process::bounded_output(
@@ -235,7 +229,7 @@ fn os_connections_preserve_results_and_other_execution_resources() {
     )
     .unwrap();
     assert!(compiled.status.success(), "{compiled:?}");
-    let mut cfg = config(&w);
+    let mut cfg = config(w);
     cfg["limits"]["memory_bytes"] = json!(536870912);
     cfg["targets"][0]["executable"] = json!(child);
     cfg["targets"][0]["environment"] = json!([["CERUNE_CHILD_VALUE", "日本語\r\n"]]);
@@ -246,6 +240,18 @@ fn os_connections_preserve_results_and_other_execution_resources() {
         );
     }
     w.put("child-directory-marker", "registered cwd");
+    cfg
+}
+
+#[test]
+#[cfg(any(windows, target_os = "linux"))]
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "requires CERUNE_TEST_PROCESS_SUPERVISOR; run explicitly in subprocess OS CI"
+)]
+fn os_connections_preserve_results_and_other_execution_resources() {
+    let w = Workspace::new();
+    let cfg = registered_child(&w);
     let config_path = w.put("config.json", &cfg.to_string());
     let entry = w.put(
         "example.ceru",
@@ -465,6 +471,10 @@ flush();
 }
 
 #[cfg(any(windows, target_os = "linux"))]
+pub(super) const AFTER_CANCEL: &[u8] =
+    b"before\nBusy{}\nCode{value: 0}\nfalse\nYes{}\ncancelled\nUnknown{}\nCode{value: 7}\ncontinued\n";
+
+#[cfg(any(windows, target_os = "linux"))]
 fn check_tasks(w: &Workspace, config: &std::path::Path) {
     let source = include_str!("../../examples/process_execution/async_registered.ceru");
     let example = w.put("task.ceru", source);
@@ -538,10 +548,7 @@ print(jobs::start(request).state);
             invoke(&example),
             include_bytes!("../../examples/process_execution/registered.stdout")
         );
-        assert_eq!(
-            invoke(&cancel),
-            b"before\nBusy{}\nCode{value: 0}\nfalse\nYes{}\ncancelled\nUnknown{}\nCode{value: 7}\ncontinued\n"
-        );
+        assert_eq!(invoke(&cancel), AFTER_CANCEL);
         fs::remove_file(w.0.join("running-child")).unwrap();
     }
 }

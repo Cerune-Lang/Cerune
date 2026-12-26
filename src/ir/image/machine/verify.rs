@@ -714,6 +714,14 @@ fn body(
                 state.pop(kind.ty()?)?;
                 state.pop(Scalar::String)?;
             }
+            Op::ProcessTask { outcome, .. } => {
+                // unary_helper fixes the operand to a read of parameter 0.
+                // Once the standard sources are restored, check both type IDs.
+                let param = b.slots.first().ok_or("missing task parameter")?;
+                records::get(&image.records, outcome)?;
+                state.pop(param.ty)?;
+                state.push(ValueType::Record { record: outcome });
+            }
             Op::ProcessRun { request, outcome } => {
                 records::get(&image.records, request)?;
                 records::get(&image.records, outcome)?;

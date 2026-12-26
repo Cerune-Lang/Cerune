@@ -289,6 +289,7 @@ pub(super) enum Data {
     Flush,
     MultiFile,
     LargeProject,
+    ProcessTasks,
 }
 
 impl Data {
@@ -387,6 +388,7 @@ impl Data {
             Self::MultiFile => Some((IR_MULTI_FILE, VM_MULTI_FILE)),
             Self::LargeProject => Some((IR_LARGE_PROJECT, VM_LARGE_PROJECT)),
             Self::Flush => Some((IR_FLUSH, VM_FLUSH)),
+            Self::ProcessTasks => Some((IR_PROCESS_TASKS, VM_PROCESS_TASKS)),
             Self::Process => Some((IR_PROCESS, VM_PROCESS)),
             Self::BundledAllowance => Some((IR_BUNDLED, VM_BUNDLED)),
             Self::Equality => Some((IR_EQUALITY, VM_EQUALITY)),
@@ -464,6 +466,7 @@ pub(super) fn program_arrays(
             required = required.max(match e.kind {
                 ExprKind::ArgumentCount | ExprKind::ArgumentGet { .. } => Data::Arguments,
                 ExprKind::ProcessRun { .. } => Data::Process,
+                ExprKind::Task { .. } => Data::ProcessTasks,
                 ExprKind::ReadLine { .. } => Data::Stdin,
                 ExprKind::FileReadText { .. } | ExprKind::FileReadBytes { .. } => Data::Files,
                 ExprKind::StringFromUtf8Bytes { .. } => Data::Utf8,
