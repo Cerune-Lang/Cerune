@@ -1,7 +1,7 @@
 //! Recover each loop's condition and update from the instruction origins.
 //! A continue must start that exact expression, even inside nested loops.
 use super::super::{Op, Procedure, Step};
-use super::logical;
+use super::{HashSet, logical};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Targets {
@@ -36,6 +36,7 @@ fn expression_start(
     functions: &[Procedure],
     end: usize,
     equality: bool,
+    row_writes: &HashSet<usize>,
 ) -> Result<usize, &'static str> {
     let (_, span) = steps[end]
         .origin
@@ -79,6 +80,7 @@ fn expression_start(
             && comparison_branch(&steps[..start - 1], functions);
         let previous_statement = after_mismatch
             || range_checked
+            || row_writes.contains(&(start - 1))
             || matches!(
                 steps[start - 1].op,
                 Op::Store(_) | Op::Retain | Op::Release | Op::Initialize | Op::Write { .. }
@@ -141,6 +143,7 @@ pub(super) fn inspect(
     logical: &[logical::Position],
     functions: &[Procedure],
     equality: bool,
+    row_writes: &HashSet<usize>,
 ) -> Result<Vec<Position>, &'static str> {
     let mut positions = vec![Position::default(); steps.len()];
     if !steps.iter().any(|s| {
@@ -161,7 +164,7 @@ pub(super) fn inspect(
         if exit <= test + 1 || exit >= steps.len() {
             return Err("invalid loop exit");
         }
-        let head = expression_start(steps, logical, functions, test, equality)?;
+        let head = expression_start(steps, logical, functions, test, equality, row_writes)?;
         let last = &steps[exit - 1];
         let back = matches!(last.op, Op::Jump(_));
         if back
@@ -186,8 +189,9 @@ pub(super) fn inspect(
             {
                 return Err("invalid for clauses");
             }
-            start = expression_start(steps, logical, functions, head - 1, equality)?;
-            let update = expression_start(steps, logical, functions, exit - 2, equality)?;
+            start = expression_start(steps, logical, functions, head - 1, equality, row_writes)?;
+            let update =
+                expression_start(steps, logical, functions, exit - 2, equality, row_writes)?;
             if update <= test {
                 return Err("invalid for update");
             }

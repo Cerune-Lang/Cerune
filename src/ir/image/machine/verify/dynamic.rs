@@ -2,6 +2,7 @@
 //! loop edges and enum copy branches may jump within a construction.
 use super::super::{BinaryOp, Body, Helper, Op, Procedure, Scalar, VmImage};
 use super::copies::Copies;
+use super::{ValueType, records};
 use std::collections::HashSet;
 
 fn retains(op: &Op, functions: &[Procedure]) -> bool {
@@ -20,7 +21,7 @@ fn retains(op: &Op, functions: &[Procedure]) -> bool {
 pub(super) fn check(
     b: &Body,
     functions: &[Procedure],
-    copies: &Copies,
+    copies: &mut Copies,
 ) -> Result<(), &'static str> {
     let mut writes = 0;
     let ops = b.instructions.iter().map(|s| &s.op).collect::<Vec<_>>();
@@ -45,6 +46,8 @@ pub(super) fn check(
     for (pc, op) in ops.iter().enumerate() {
         if matches!(op, Op::OpenSlot) {
             push(b, &ops, pc, &ends, functions, copies)?;
+        } else if matches!(op, Op::Store(_)) {
+            fixed_rows(b, &ops, pc, &ends, copies)?;
         }
     }
     if writes != 0 {
@@ -135,6 +138,237 @@ fn allocation(
     Ok((end, if append { 2 } else { 1 }))
 }
 
+// Copy the whole borrowed row, with start = 0 and end = its own length.
+// The allocation pass already checked the counted loop and its element writes.
+fn row_copy(
+    copy: &[&Op],
+    end: usize,
+    ends: &[Option<usize>],
+    copies: &Copies,
+    allowed: &mut Vec<usize>,
+) -> Result<usize, &'static str> {
+    let [
+        Op::Borrow(row),
+        Op::Load(x),
+        Op::DynamicLength(_),
+        Op::I64(0),
+        Op::Load(y),
+        Op::DynamicLength(_),
+        Op::RangeCheck,
+        Op::Load(z),
+        Op::DynamicLength(_),
+        Op::I64(0),
+        Op::Binary {
+            operator: BinaryOp::Subtract,
+            ty: Scalar::I64,
+        },
+        Op::Store(count),
+        Op::Load(limit),
+        Op::Allocate(_),
+        Op::Store(output),
+        body @ ..,
+    ] = copy
+    else {
+        return Err("missing VM row copy");
+    };
+    let allocation = end - body.len() - 2;
+    if row != x || row != y || row != z || count != limit || ends[allocation] != Some(end) {
+        return Err("incomplete VM row copy");
+    }
+    // The checked loop has six instructions for initialization and the
+    // condition after Store(output), then its body, then the five-step update.
+    let [_, Op::Store(cursor), _, _, _, _, item @ .., _, _, _, _, _] = body else {
+        return Err("incomplete VM row loop");
+    };
+    row_element(item, *row, *cursor)?;
+    row_branches(body, allocation + 2, copies, allowed);
+    Ok(*output)
+}
+
+// The lowered subscript is row[cursor + 0]. Check both the evaluation
+// temporaries and their uses: the length and cursor have the same type.
+fn row_element(item: &[&Op], row: usize, cursor: usize) -> Result<(), &'static str> {
+    let [
+        Op::Load(base),
+        Op::Borrow(source),
+        Op::Load(index),
+        Op::Borrow(left),
+        Op::I64(0),
+        Op::Borrow(right),
+        Op::Load(a),
+        Op::Load(b),
+        Op::Add(Scalar::I64),
+        Op::Store(offset),
+        Op::Load(input),
+        Op::Load(at),
+        Op::DynamicIndex(ty),
+        Op::Borrow(element),
+        Op::Load(read),
+        copy @ ..,
+        Op::Load(_),
+        Op::Load(value),
+        Op::Initialize,
+    ] = item
+    else {
+        return Err("missing VM row subscript");
+    };
+    if *base != row
+        || *index != cursor
+        || source != input
+        || left != a
+        || right != b
+        || offset != at
+        || element != read
+    {
+        return Err("invalid VM row subscript");
+    }
+
+    if matches!(ValueType::from(*ty), ValueType::Scalar(s) if s != Scalar::String) {
+        return match copy {
+            [Op::Store(out)] if out == value => Ok(()),
+            _ => Err("wrong VM scalar row value"),
+        };
+    }
+
+    // Once the element has been selected, only its own copy temporaries
+    // may be read. This rules out the partial destination and unrelated rows.
+    let mut locals = HashSet::new();
+    for op in copy {
+        match op {
+            Op::Store(s) | Op::Borrow(s) => {
+                locals.insert(*s);
+            }
+            Op::Load(s) | Op::Assign(s) if !locals.contains(s) => {
+                return Err("external slot in VM row copy");
+            }
+            _ => {}
+        }
+    }
+    if !locals.contains(value) {
+        return Err("wrong VM copied element");
+    }
+    Ok(())
+}
+
+// A record may copy earlier fields first. Trace only consecutive projections
+// of the same borrowed record. The typed stack verifies each field's type.
+fn fixed_source(b: &Body, prefix: &[&Op], array: ValueType) -> Result<usize, &'static str> {
+    let (before, src, ty) = match prefix {
+        [before @ .., Op::Load(src)] => (before, src, array),
+        [before @ .., Op::Load(src), Op::Field { record, .. }] => {
+            let mut rest = before;
+            while let [
+                prev @ ..,
+                Op::Load(s),
+                Op::Field { record: r, .. },
+                Op::Store(out),
+            ] = rest
+            {
+                if s != src
+                    || r != record
+                    || b.slots
+                        .get(*out)
+                        .is_none_or(|v| v.mutable || !records::temporary(&v.name))
+                {
+                    return Err("invalid VM field before row copy");
+                }
+                rest = prev;
+            }
+            (rest, src, ValueType::Record { record: *record })
+        }
+        _ => return Err("missing VM fixed row source"),
+    };
+    let [prior @ .., Op::Borrow(input)] = before else {
+        return Err("missing VM fixed row borrow");
+    };
+    if input != src || b.slots.get(*src).is_none_or(|v| v.mutable || v.ty != ty) {
+        return Err("wrong VM fixed row source");
+    }
+    Ok(prior.len())
+}
+
+// A shallow seed contains borrowed rows until this exact loop replaces
+// each position once. The only read of the seed must select the current row.
+fn fixed_rows(
+    b: &Body,
+    ops: &[&Op],
+    seed: usize,
+    ends: &[Option<usize>],
+    copies: &mut Copies,
+) -> Result<(), &'static str> {
+    let [Op::Store(dst), tail @ ..] = &ops[seed..] else {
+        return Ok(());
+    };
+    let Some(slot) = b.slots.get(*dst) else {
+        return Ok(());
+    };
+    let ValueType::Array(array) = slot.ty else {
+        return Ok(());
+    };
+    if !slot.mutable
+        || !records::temporary(&slot.name)
+        || !matches!(ValueType::from(array.element), ValueType::Dynamic { .. })
+    {
+        return Ok(());
+    }
+    let start = fixed_source(b, &ops[..seed], slot.ty)?;
+    let [
+        Op::I64(0),
+        Op::Store(cursor),
+        Op::Load(index),
+        Op::I64(length),
+        Op::LessI64,
+        Op::For(exit),
+        Op::Load(base),
+        Op::Load(at),
+        Op::Index(ty),
+        rest @ ..,
+    ] = tail
+    else {
+        return Err("missing VM fixed row loop");
+    };
+    let row_start = ops.len() - rest.len();
+    let Some(
+        [
+            copy @ ..,
+            Op::Load(position),
+            Op::CheckElement(check),
+            Op::Load(value),
+            Op::SetElement(target),
+            Op::Load(i),
+            Op::I64(1),
+            Op::Add(Scalar::I64),
+            Op::Assign(j),
+            Op::Jump(head),
+        ],
+    ) = ops.get(row_start..*exit)
+    else {
+        return Err("missing VM fixed row write");
+    };
+    let span = |pc: usize| b.instructions[pc].origin.as_ref().map(|(_, range)| range);
+    let end = row_start + copy.len();
+    if span(seed) != span(seed + 6)
+        || span(end) != span(seed)
+        || *length != array.length as i64
+        || *ty != array
+        || [index, at, position, i, j].iter().any(|&s| s != cursor)
+        || base != dst
+        || check != dst
+        || target != dst
+        || *head != seed + 3
+    {
+        return Err("invalid VM fixed row loop");
+    }
+    let mut allowed = vec![seed + 6, *exit - 1];
+    if row_copy(copy, end, ends, copies, &mut allowed)? != *value {
+        return Err("wrong VM row replacement");
+    }
+    reject_incoming(ops, start..*exit, &allowed)?;
+    copies.seeds.insert(seed, *exit);
+    copies.row_writes.insert(end + 3);
+    Ok(())
+}
+
 // Match the entire push, including the copy (and string retain) made
 // only when the length check succeeds. No jump may skip the check.
 fn push(
@@ -183,47 +417,18 @@ fn push(
     let copied = match copy {
         [Op::Load(_), Op::Borrow(_), Op::Load(_), Op::Store(s), ..] if enum_copy => {
             initializer_steps(copy, guard + 1, ends, functions, copies, &mut allowed)?;
-            s
+            *s
         }
-        [Op::Load(_), Op::Store(s)] => s,
-        [Op::Load(_), Op::Store(s), Op::Load(t), op] if s == t && retains(op, functions) => s,
-        [
-            Op::Load(_),
-            Op::Borrow(row),
-            Op::Load(x),
-            Op::DynamicLength(_),
-            Op::I64(0),
-            Op::Load(y),
-            Op::DynamicLength(_),
-            Op::RangeCheck,
-            Op::Load(z),
-            Op::DynamicLength(_),
-            Op::I64(0),
-            Op::Binary {
-                operator: BinaryOp::Subtract,
-                ty: Scalar::I64,
-            },
-            Op::Store(_),
-            Op::Load(_),
-            Op::Allocate(_),
-            Op::Store(s),
-            loop_body @ ..,
-        ] if row == x && row == y && row == z => {
-            let allocation = before.len() - loop_body.len() - 2;
-            if ends[allocation] != Some(before.len()) {
-                return Err("incomplete VM push row");
-            }
-            // Only the previously validated row copy may branch inside a push.
-            row_branches(&before[allocation..], allocation, copies, &mut allowed);
-            s
-        }
+        [Op::Load(_), Op::Store(s)] => *s,
+        [Op::Load(_), Op::Store(s), Op::Load(t), op] if s == t && retains(op, functions) => *s,
+        [Op::Load(_), row @ ..] => row_copy(row, before.len(), ends, copies, &mut allowed)?,
         _ => return Err("invalid VM push copy"),
     };
     let span = |at: usize| b.instructions[at].origin.as_ref().map(|(_, range)| range);
     if a != array
         || c != array
         || dst != array
-        || copied != item
+        || copied != *item
         || test != flag
         || *end != pc + 4
         || b.slots.get(*test).is_none_or(|s| s.mutable)
