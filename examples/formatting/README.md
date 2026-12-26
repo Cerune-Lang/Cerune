@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-[bindings.ceru](bindings.ceru)は、通常の宣言・for初期化・配列反復に`let`を付けた例です。型・`mut`・評価順・短絡・配列コピーの意味は従来と同じです。`:`は必須です。初期値を持つ束縛では、下の例のように`infer`だけ省略できます。
+[bindings.ceru](bindings.ceru)は、通常の宣言・for初期化・配列反復に`let`を付けた例です。型・`mut`・評価順・短絡・配列コピーの意味は従来と同じです。`:`は必須です。
 
 リポジトリのルートから試します。
 
@@ -43,7 +43,7 @@ cargo run --quiet -- fmt examples/formatting/comments.ceru
 cargo run --quiet -- run examples/formatting/comments.ceru
 ```
 
-[infer.ceru](infer.ceru)は、`value: = expression;`で型推論を使う例です。通常の束縛とfor初期化、u8配列のコピー、u64・小数・文字列・短絡を確認します。
+[infer.ceru](infer.ceru) は、通常の束縛と `for` の初期化に `value: = expression;` を使います。開発版では `for (let i:, let mut value: in saved)` と書くと、添字は `i64`、この例の要素は `u8` になります。コピーした要素に 1 を足しても、次のループで `borrow saved[1..2]` から読む値は元の `4` です。後半では `u64`、小数、文字列、短絡評価も試します。
 
 ```sh
 cargo run --quiet -- run examples/formatting/infer.ceru
@@ -58,10 +58,15 @@ cargo run --quiet -- emit-ir target/infer.ceru
 6
 [9, 4]
 [2, 4]
+0
+3
+1
+5
+4
 18446744073709551615
 1.5
 日本語
 false
 ```
 
-`infer`を明示しても同じ推論になります。fmtはその有無を保持し、`--let`だけを切り替えます。配列反復は`value: infer in values`のままで、関数引数・戻り値・定数・フィールドへ省略を広げません。[設計](../../docs/design/infer-omission.ja.md)に範囲と出自の扱いをまとめています。
+v0.12.0 で試す場合は、添字と要素に `let i: infer, let mut value: infer in saved`、次のループでは `value: infer in borrow saved[1..2]` と書きます。`fmt --let` は先頭の `let` を整え、`infer` の表記を保ちます。[設計](../../docs/design/infer-omission.ja.md)で、省略できる場所と出力から元の式をたどる方法を確認できます。

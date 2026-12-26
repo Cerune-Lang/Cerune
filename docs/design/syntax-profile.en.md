@@ -11,7 +11,7 @@ Here are four ways to declare the same variable. Each infers `i64` from the init
 | `let x: = 0;` | Accepted | Accepted | Remove prefix |
 | `let x: infer = 0;` | Accepted | Accepted | Remove prefix |
 
-A **Syntax Profile** selects the spellings a project accepts from the [language grammar](../reference/language.en.md#grammar). The development compiler supports [`[syntax].let` in `Cerune.toml`](project-core.en.md#choose-a-let-spelling-for-a-project). Both ways to write an inferred type follow the same inference rules. Every project requires a type specification in [positions such as the binding before `in` in array iteration](infer-omission.en.md).
+A **Syntax Profile** selects the spellings a project accepts from the [language grammar](../reference/language.en.md#grammar). The development compiler supports [`[syntax].let` in `Cerune.toml`](project-core.en.md#choose-a-let-spelling-for-a-project). For example, `let = "required"` accepts `for (let i:, let v: in a)`. Both bindings use `let` and each can [specify or infer its type](infer-omission.en.md).
 
 ## Which files does the setting cover?
 

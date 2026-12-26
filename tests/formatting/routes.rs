@@ -39,8 +39,12 @@ const CONDITIONS: &str = r#"
 
 pub(super) fn cases() -> Vec<(ir::Program, &'static str)> {
     let inferred = include_str!("../../examples/formatting/infer.ceru");
-    let explicit = inferred.replace(": =", ": infer =");
-    let inferred_output = "6\n[9, 4]\n[2, 4]\n18446744073709551615\n1.5\n日本語\nfalse\n";
+    let explicit = inferred
+        .replace(": =", ": infer =")
+        .replace(":,", ": infer,")
+        .replace(": in ", ": infer in ");
+    let inferred_output =
+        "6\n[9, 4]\n[2, 4]\n0\n3\n1\n5\n4\n18446744073709551615\n1.5\n日本語\nfalse\n";
     let mut programs = Vec::new();
     for (input, expected) in [
         (

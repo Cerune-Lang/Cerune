@@ -15,6 +15,11 @@ fn examples_preserve_values_snapshots_and_control_flow() {
 #[test]
 fn headers_require_arrays_compatible_types_and_local_bindings() {
     for (source, reason) in [
+        ("for (v: in 1) {}", "expects a fixed or dynamic array"),
+        ("for (mut i:, v: in [1]) {}", "must be immutable"),
+        ("for (i:, v: u8 in [1]) {}", "type mismatch"),
+        ("for (i: i64, v: in [1]) { v = 2; }", "immutable"),
+        ("for (v:, v: in [1]) {}", "duplicate binding"),
         ("for (v: infer in 1) {}", "expects a fixed or dynamic array"),
         (
             "for (v: infer in \"text\") {}",
@@ -63,7 +68,13 @@ fn invalid_headers_and_reserved_in_are_rejected() {
 
 #[test]
 fn generated_control_retains_original_operand_and_body_origins() {
-    let source = "// 日本語\r\nfor (i: infer, v: infer in [2, 0]) { print(10 / v); }";
+    for header in ["i: infer, v: infer", "i:, v:", "i: i64, v:", "i:, v: infer"] {
+        let source = format!("// 日本語\r\nfor ({header} in [2, 0]) {{ print(10 / v); }}");
+        check_iteration_origins(&source);
+    }
+}
+
+fn check_iteration_origins(source: &str) {
     let mut sources = SourceMap::new();
     let file = sources.add("iteration.ceru", source);
     let program = cerune_lang::compile_source_to_ir(sources.get(file).unwrap()).unwrap();
@@ -98,6 +109,31 @@ fn operand_and_body_failures_keep_prior_output_and_original_expressions() {
             &source[failure.span.start()..failure.span.end()],
             expression
         );
+    }
+}
+
+#[test]
+fn omitted_types_leave_separators_and_comments_outside_the_binding_spans() {
+    use cerune_lang::{
+        ast::{Item, StmtKind, TypeSpec},
+        lexer, parser,
+    };
+    let source = "for (i: /* index */, mut v: /* element */ in [1]) {}";
+    let ast = parser::parse(lexer::lex(source).unwrap()).unwrap();
+    let Item::Statement(stmt) = &ast.items[0] else {
+        panic!()
+    };
+    let StmtKind::ForEach {
+        index: Some(index),
+        element,
+        ..
+    } = &stmt.kind
+    else {
+        panic!()
+    };
+    for (binding, expected) in [(index, "i:"), (element, "mut v:")] {
+        assert_eq!(binding.type_spec, TypeSpec::Infer);
+        assert_eq!(&source[binding.span.start()..binding.span.end()], expected);
     }
 }
 

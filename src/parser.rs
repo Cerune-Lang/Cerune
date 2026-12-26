@@ -954,8 +954,7 @@ impl Parser {
     }
 
     fn parse_type_spec(&mut self) -> ParseResult<TypeSpec> {
-        // Only binding positions call this: an initializer may omit `infer`.
-        // Leave `=` for the caller; iteration without an initializer still needs a type.
+        // Leave the initializer's `=` for the binding parser.
         if matches!(self.peek().kind, TokenKind::Equal) {
             return Ok(TypeSpec::Infer);
         }
@@ -1360,7 +1359,12 @@ impl Parser {
         }
         let (name, _) = self.expect_identifier()?;
         self.expect_simple(TokenKind::Colon)?;
-        let type_spec = self.parse_type_spec()?;
+        // A comma ends the index binding and 'in' ends the element binding.
+        // Both tokens belong to the enclosing loop, outside this binding's span.
+        let type_spec = match self.peek().kind {
+            TokenKind::Comma | TokenKind::In => TypeSpec::Infer,
+            _ => self.parse_type_spec()?,
+        };
         let span = self.span(start, self.tokens[self.current - 1].span.end());
         Ok(IterationBinding {
             mutable,

@@ -2,7 +2,7 @@
 
 [日本語](README.md)
 
-[bindings.ceru](bindings.ceru) uses `let` for ordinary declarations, for initializers and array iteration. Types, `mut`, evaluation order, short circuiting and array-copy semantics are unchanged. The colon remains required. Initialized bindings may omit `infer`, as shown below.
+[bindings.ceru](bindings.ceru) uses `let` for ordinary declarations, for initializers and array iteration. Types, `mut`, evaluation order, short circuiting and array-copy semantics are unchanged. The colon remains required.
 
 Run from the repository root.
 
@@ -43,7 +43,7 @@ cargo run --quiet -- fmt examples/formatting/comments.ceru
 cargo run --quiet -- run examples/formatting/comments.ceru
 ```
 
-[infer.ceru](infer.ceru) uses inference through `value: = expression;`. It covers ordinary bindings, for initializers, u8 array copying, u64, floating point, strings and short circuiting.
+[infer.ceru](infer.ceru) uses `value: = expression;` in ordinary declarations and `for` initializers. With the development compiler, `for (let i:, let mut value: in saved)` gives `i` type `i64` and `value` type `u8` in this example. Adding one to each copy leaves the original `4` for the next loop over `borrow saved[1..2]`. The example also exercises `u64`, floats, strings and short-circuit evaluation.
 
 ```sh
 cargo run --quiet -- run examples/formatting/infer.ceru
@@ -58,10 +58,15 @@ Both executions produce the following output. IR displays the same resolved type
 6
 [9, 4]
 [2, 4]
+0
+3
+1
+5
+4
 18446744073709551615
 1.5
 日本語
 false
 ```
 
-Explicit `infer` uses the same inference. Formatting retains its presence/absence; `--let` changes only let prefixes. Array iteration remains `value: infer in values`; omission does not extend to parameters, results, constants or fields. See the [design](../../docs/design/infer-omission.en.md) for scope and origins.
+For v0.12.0, use `let i: infer, let mut value: infer in saved` and `value: infer in borrow saved[1..2]` for the two loops. `fmt --let` preserves the choice to write or omit `infer`. See [where inference applies and how to trace a value to its source](../../docs/design/infer-omission.en.md).

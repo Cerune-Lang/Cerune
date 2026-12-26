@@ -412,6 +412,32 @@ fn omitted_infer_keeps_the_same_ast_and_ir_when_offsets_are_held_constant() {
 }
 
 #[test]
+fn iteration_inference_preserves_types_control_flow_and_binding_spans() {
+    let source = "a: [i64] = array_copy([1,2,3]); for (let i: infer, mut v: infer in borrow a[1..3]) { v = v + i; print(v); }";
+    // An inferred binding ends at the colon. Pad before it so that both
+    // spellings have the same start and end, including the loop body.
+    let aligned = source.replace(": infer", "      :");
+    assert_eq!(
+        parser::parse(lexer::lex(source).unwrap()).unwrap(),
+        parser::parse(lexer::lex(&aligned).unwrap()).unwrap()
+    );
+    assert_eq!(
+        crate::compile_to_ir(source).unwrap(),
+        crate::compile_to_ir(&aligned).unwrap()
+    );
+
+    let input = "for(let i:,mut v: // element\r\nin [3,4]){print(i+v);}";
+    for style in STYLES {
+        let text = format(input, style).unwrap();
+        assert!(text.contains("i:,"));
+        assert!(text.contains("v: // element\n"));
+        assert_eq!(format(&text, style).unwrap(), text);
+        let program = crate::compile_to_ir(&text).unwrap();
+        assert_eq!(crate::ir_executor::run(&program).unwrap(), "3\n5\n");
+    }
+}
+
+#[test]
 fn omitted_infer_keeps_declaration_rules_and_inference_errors() {
     for input in [
         "let mut value: = 1; value = true;",
@@ -442,7 +468,13 @@ fn omitted_infer_keeps_declaration_rules_and_inference_errors() {
         "fn f() -> {return 1;}",
         "type T { x: = }",
         "enum E{V{x: =}}",
-        "for(value: in [1]){}",
+        "for(value in [1]){}",
+        "for(i, value: in [1]){}",
+        "for(i:, value in [1]){}",
+        "for(i:, value:, extra: in [1]){}",
+        "for(i:, in [1]){}",
+        "for(i:; i<1; i=i+1){}",
+        "fn f(a:, b:i64) -> i64 {return b;}",
         "for(value: = in [1]){}",
         "for(i: =, value: infer in [1]){}",
         "for(i: i64, value: = in [1]){}",

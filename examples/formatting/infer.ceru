@@ -17,6 +17,16 @@ values[0] = 9u8;
 print(values);
 print(saved);
 
+// Each iteration gets a new copy. The borrowed range still contains 4.
+for (let i:, let mut value: in saved) {
+    value = value + 1u8;
+    print(i);
+    print(value);
+}
+for (value: in borrow saved[1..2]) {
+    print(value);
+}
+
 wide: = 18446744073709551615u64;
 fraction: = 1.5;
 word: = "日本語";

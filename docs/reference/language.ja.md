@@ -81,8 +81,8 @@ for_statement :=
     expression ";" binding_assignment_clause ")" block
 
 for_each_statement :=
-    "for" "(" ("let"? IDENT ":" type_spec ",")?
-    "let"? "mut"? IDENT ":" type_spec "in" (expression | borrowed_slice) ")" block
+    "for" "(" ("let"? IDENT ":" type_spec? ",")?
+    "let"? "mut"? IDENT ":" type_spec? "in" (expression | borrowed_slice) ")" block
 
 block       := "{" (statement | binding_else)* "}"
 
@@ -175,7 +175,7 @@ doubled: = count * 2;
 
 `infer`は型推論を明示的に要求します。`infer`自体が実行時の型になることはありません。
 
-通常の束縛とfor初期化では`value: = expression;`と省略しても同じ推論を使います。`mut`・任意の`let`とも組み合わせられ、宣言を表す`:`は必須です。配列反復は引き続き`value: infer in values`等の型指定が必要です。定数・引数・戻り値・フィールドへ省略を広げません。fmtは推論表記を保持します。[契約と検証](../design/infer-omission.ja.md)を参照してください。
+`value: = expression;` は初期値から型を決めます。開発版では配列の反復でも `for (value: in values)` と書けます。どちらも `:` が新しい名前の宣言を示します。`let` と `mut` の扱いは `infer` を書いた場合と同じです。定数・関数の引数と戻り値・フィールドには型を明記します。[型の決め方とソース位置](../design/infer-omission.ja.md)も参照してください。
 
 ## コメント
 
@@ -459,7 +459,9 @@ for (index: i64, mut value: infer in values) {
 print(values[1]); // 7
 ```
 
-`for (要素: 型 in 対象)`、または`for (添字: 型, 要素: 型 in 対象)`で固定長配列・動的配列を先頭から走査します。各束縛に明示型か`infer`が必要です。添字は不変な`i64`で、要素型は対象から決まります。`for (v: u8 in [1])`は型エラーで、対象を`[1u8]`などと指定します。`in`は予約語です。
+固定長配列・動的配列を先頭から走査します。`in` は予約語です。開発版では `for (i:, value: in values)` のように添字と要素の `infer` をそれぞれ省略できます。`for (i: i64, value: in values)` と片方にだけ型を書くこともできます。v0.12.0 では上の例のように各 `:` の後に型名か `infer` を書きます。
+
+添字は再代入できない `i64` です。要素の型は対象の配列から決まります。例えば `for (v: u8 in [1])` は `i64` の要素を `u8` と宣言したため型エラーになります。`u8` を使う場合は `[1u8]` と書きます。
 
 対象式は開始時に一度、外側のスコープで評価してコピーします。本文内で元の配列を変更しても走査中の値は変わりません。要素も毎回コピーし、`mut`を付けた場合はその回のコピーだけを変更できます。束縛は本文だけで有効で、同じ本文の重複宣言、定数・import別名の隠蔽は診断します。
 

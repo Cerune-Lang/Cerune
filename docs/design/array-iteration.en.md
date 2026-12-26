@@ -20,8 +20,8 @@ print(values[1]); // 7: changing an element binding does not write back
 | `in borrow name` | Read the named array in order. Append `[start..end]` to select a range |
 | Order | Ascending indices from zero to length minus one |
 | Element | Fresh value copy per iteration; immutable by default, optionally `mut` |
-| Index | Optional first binding; `i64` or `infer`, always immutable |
-| Types | Every binding requires an explicit type or `infer`; the subject determines the element type, without implicit numeric conversion |
+| Index | Optional first binding. The index is an immutable `i64` |
+| Types | Keep the colon for each binding. Write a type, `infer`, or in development builds [omit `infer`](infer-omission.en.md). The array determines the element type and each explicit type must match |
 | Scope | Index and element exist only in the body; duplicate declarations in the same body are diagnosed |
 | Control | `continue` advances to the next element; `break` exits the innermost loop; `return` exits the function |
 
