@@ -743,6 +743,14 @@ impl Frame<'_> {
                     state.initialize(self.managed(&value.ty))?;
                 }
                 S::Assignment { target, value } => {
+                    if self.copies.row_writes.contains(&value.id) {
+                        // The original row still belongs to the source. Transfer only
+                        // the new allocation, without releasing the borrowed row.
+                        state.read(target.id.0)?;
+                        self.expr(state, value)?;
+                        state.initialize(true)?;
+                        continue;
+                    }
                     if let Some(transfers) = self.copies.writes.get(&value.id) {
                         let E::Construct { fields, .. } = &value.kind else {
                             return Err("missing enum copy");

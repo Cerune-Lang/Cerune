@@ -148,14 +148,7 @@ impl Decoder<'_> {
         if !mutable {
             return Err("assignment to immutable array");
         }
-        // A generated loop replaces borrowed rows of a fixed temporary
-        // one at a time. Its partially copied state needs a dedicated check.
-        if matches!(target.ty, ValueType::Array(_))
-            && target.ty.contains_dynamic(self.layouts)
-            && records::temporary(&target.name)
-        {
-            return Err("copying fixed arrays with dynamic elements is unsupported");
-        }
+        let statement_span = statement;
         let statement = SourceRange::encode(statement)?;
         let mut ty = target.ty;
         let mut projections = Vec::new();
@@ -188,10 +181,18 @@ impl Decoder<'_> {
             previous = Some(range);
         }
         let value = self.typed_value(value, ty)?;
-        if !previous
-            .ok_or("missing array index")?
-            .precedes(&SourceRange::encode(value.span)?)
+        let last = previous.ok_or("missing array index")?;
+        if matches!(target.ty, ValueType::Array(_))
+            && target.ty.contains_dynamic(self.layouts)
+            && records::temporary(&target.name)
         {
+            // A generated row copy keeps the same origin for index and value.
+            // Owners::verify must match this write to the whole counted loop.
+            if projections.len() != 1 || last != statement || value.span != statement_span {
+                return Err("invalid fixed row copy position");
+            }
+            self.pending_copies.insert(value.id);
+        } else if !last.precedes(&SourceRange::encode(value.span)?) {
             return Err("invalid array assignment positions");
         }
         Ok(StatementKind::Assignment {

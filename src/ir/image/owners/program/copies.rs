@@ -1,10 +1,11 @@
-//! A generated deep copy starts with a placeholder, then assigns it once
-//! for each possible tag. A reader can use the result only after all tests.
+//! A deep copy starts with a temporary holding references to the source.
+//! Prove that every active enum field or fixed row is replaced before use.
 use super::*;
 
 #[derive(Default)]
 pub(super) struct Copies {
     pub seeds: HashSet<NodeId>,
+    pub row_writes: HashSet<NodeId>,
     pub writes: HashMap<NodeId, Vec<bool>>,
 }
 
@@ -22,7 +23,7 @@ impl Copies {
             }
             plan.block(&program.statements, records, layouts, &mut pending)?;
             if !pending.is_empty() {
-                return Err("enum copy outside an exhaustive tag dispatch");
+                return Err("write outside a complete array or enum copy");
             }
         }
         Ok(plan)
@@ -45,9 +46,21 @@ impl Copies {
                     self.block(then_body, records, layouts, pending)?;
                     self.block(else_body, records, layouts, pending)?;
                 }
-                S::For { body, .. } | S::While { body, .. } => {
-                    self.block(body, records, layouts, pending)?
+                S::For { body: items, .. } => {
+                    if let Some(S::Assignment { target, value }) = items.last().map(|s| &s.kind)
+                        && !target.projections.is_empty()
+                        && pending.remove(&value.id)
+                    {
+                        let (seed, prior) = body[..i]
+                            .split_last()
+                            .ok_or("missing fixed row copy source")?;
+                        fixed_rows(prior, seed, s)?;
+                        self.seeds.insert(seed.id);
+                        self.row_writes.insert(value.id);
+                    }
+                    self.block(items, records, layouts, pending)?;
                 }
+                S::While { body, .. } => self.block(body, records, layouts, pending)?,
                 S::Binding {
                     id: dst,
                     borrowed: false,
@@ -164,4 +177,209 @@ impl Copies {
         }
         Ok(())
     }
+}
+
+// The outer loop copies each row once, in order. The inner allocation and
+// its complete fill loop are checked independently by dynamic::sequences.
+fn fixed_rows(prior: &[Statement], seed: &Statement, cycle: &Statement) -> Check {
+    let S::Binding {
+        id: dst,
+        name,
+        mutable: true,
+        borrowed: false,
+        ty: Type::Array { length, element },
+        value,
+        ..
+    } = &seed.kind
+    else {
+        return Err("missing fixed row copy destination");
+    };
+    let source = match &value.kind {
+        E::FieldAccess { base, .. } => variable(base),
+        _ => variable(value),
+    };
+    // Earlier fields in a record may already have been fetched.
+    let borrowed = prior
+        .iter()
+        .rev()
+        .find(|s| !matches!(value.kind, E::FieldAccess { .. }) || !same_record_field(s, source));
+    if !records::temporary(name)
+        || !matches!(borrowed.map(|s| &s.kind),
+            Some(S::Binding { id, borrowed: true, mutable: false, .. }) if Some(id.0) == source)
+        || !matches!(element.as_ref(), Type::DynamicArray { .. })
+        || seed.span != cycle.span
+    {
+        return Err("invalid fixed row copy source");
+    }
+    let S::For {
+        initializer,
+        condition,
+        update,
+        body,
+    } = &cycle.kind
+    else {
+        return Err("missing fixed row copy loop");
+    };
+    let S::Binding {
+        id: cursor,
+        borrowed: false,
+        mutable: true,
+        value: zero,
+        ..
+    } = &initializer.kind
+    else {
+        return Err("invalid fixed row copy cursor");
+    };
+    if zero.kind != E::Integer(0)
+        || !arithmetic(condition, BinaryOp::Less, *cursor, *length as i128)
+        || !cursor_step(update, *cursor, BinaryOp::Add)
+    {
+        return Err("fixed row copy must cover the full length");
+    }
+    let [read, range, count, alloc, fill, write] = body.as_slice() else {
+        return Err("incomplete fixed row copy");
+    };
+    let (row, item) = binding(read, true)?;
+    if !matches!(&item.kind, E::Index { base, index }
+        if variable(base) == Some(dst.0) && variable(index) == Some(cursor.0))
+    {
+        return Err("wrong fixed row read");
+    }
+    let result = row_copy(row, range, count, alloc, fill)?;
+    if !matches!(&write.kind, S::Assignment { target, value }
+            if target.id == *dst && variable(value) == Some(result.0)
+                && matches!(target.projections.as_slice(), [AssignmentProjection::Index { index, .. }]
+                    if variable(index) == Some(cursor.0) && index.span == cycle.span))
+    {
+        return Err("wrong fixed row destination");
+    }
+    Ok(())
+}
+
+fn same_record_field(s: &Statement, src: Option<usize>) -> bool {
+    matches!(&s.kind, S::Binding { value, borrowed: false, mutable: false, name, .. }
+        if records::temporary(name)
+            && matches!(&value.kind, E::FieldAccess { base, .. } if variable(base) == src))
+}
+
+fn binding(s: &Statement, borrow: bool) -> Check<(BindingId, &Expr)> {
+    match &s.kind {
+        S::Binding {
+            id,
+            value,
+            mutable: false,
+            borrowed,
+            ..
+        } if *borrowed == borrow => Ok((*id, value)),
+        _ => Err("missing row copy binding"),
+    }
+}
+
+// Both fixed rows and successful pushes copy the full selected row.
+// dynamic::sequences checks the counted loop and its destination.
+pub(super) fn row_copy(
+    row: BindingId,
+    range: &Statement,
+    count: &Statement,
+    alloc: &Statement,
+    fill: &Statement,
+) -> Check<BindingId> {
+    let row_len =
+        |e: &Expr| matches!(&e.kind, E::ArrayLength { value } if variable(value) == Some(row.0));
+    let (size, n) = binding(count, false)?;
+    let (result, allocation) = binding(alloc, false)?;
+    if !matches!(&range.kind, S::ArrayRangeCheck { length, start, end }
+        if row_len(length) && start.kind == E::Integer(0) && row_len(end))
+        || !matches!(&n.kind, E::Binary { op: BinaryOp::Subtract, left, right }
+            if row_len(left) && right.kind == E::Integer(0))
+        || !matches!(&allocation.kind, E::ArrayAllocate { length, .. } if variable(length) == Some(size.0))
+    {
+        return Err("row copy must use the full row");
+    }
+
+    let S::For {
+        initializer, body, ..
+    } = &fill.kind
+    else {
+        return Err("missing row copy loop");
+    };
+    let S::Binding { id: cursor, .. } = &initializer.kind else {
+        return Err("missing row cursor");
+    };
+    // The generated subscript evaluates row[cursor + 0] in these temporaries.
+    let [base, index, zero, sum, read, copy @ .., write] = body.as_slice() else {
+        return Err("missing row subscript");
+    };
+    let (base, input) = binding(base, true)?;
+    let (left, i) = binding(index, true)?;
+    let (right, offset) = binding(zero, true)?;
+    let (at, add) = binding(sum, false)?;
+    let (item, subscript) = binding(read, true)?;
+    if variable(input) != Some(row.0)
+        || variable(i) != Some(cursor.0)
+        || offset.kind != E::Integer(0)
+        || !matches!(&add.kind, E::Binary { op: BinaryOp::Add, left: a, right: b }
+            if variable(a) == Some(left.0) && variable(b) == Some(right.0))
+        || !matches!(&subscript.kind, E::Index { base: a, index: b }
+            if variable(a) == Some(base.0) && variable(b) == Some(at.0))
+    {
+        return Err("wrong row subscript");
+    }
+    if matches!(
+        subscript.ty,
+        Type::Bool | Type::Integer(_) | Type::F32 | Type::F64
+    ) {
+        let [store] = copy else {
+            return Err("expected one scalar row copy");
+        };
+        let (out, source) = binding(store, false)?;
+        if variable(source) != Some(item.0)
+            || !matches!(&write.kind, S::ArrayInitialize { value, .. } if variable(value) == Some(out.0))
+        {
+            return Err("wrong scalar row value");
+        }
+        return Ok(result);
+    }
+
+    // Further copies may only inspect this element and their own temporaries.
+    let mut locals = HashSet::from([item]);
+    crate::ir::visit_body(copy, &mut |_| {}, &mut |s| {
+        if let S::Binding { id, .. } = &s.kind {
+            locals.insert(*id);
+        }
+    });
+    if !copy_expressions(copy, |id| locals.contains(&id))
+        || !matches!(&write.kind, S::ArrayInitialize { value, .. }
+            if matches!(&value.kind, E::Variable { id, .. } if *id != item && locals.contains(id)))
+    {
+        return Err("unexpected input during row copy");
+    }
+    Ok(result)
+}
+
+// A copy initializer may inspect its input and create new storage. Arbitrary
+// calls would let the initializer observe values before the copy is complete.
+pub(super) fn copy_expressions(body: &[Statement], allow: impl Fn(BindingId) -> bool) -> bool {
+    let mut valid = true;
+    crate::ir::visit_body(
+        body,
+        &mut |e| {
+            valid &= match &e.kind {
+                E::Variable { id, .. } => allow(*id),
+                E::Integer(_)
+                | E::FieldAccess { .. }
+                | E::Index { .. }
+                | E::ArrayLength { .. }
+                | E::ArrayAllocate { .. }
+                | E::Construct { base: None, .. }
+                | E::Binary {
+                    op: BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Less | BinaryOp::Equal,
+                    ..
+                } => true,
+                _ => false,
+            };
+        },
+        &mut |_| {},
+    );
+    valid
 }

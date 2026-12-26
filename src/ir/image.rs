@@ -1265,7 +1265,8 @@ struct Decoder<'a> {
     in_function: bool,
     temporary_values: HashMap<BindingId, records::Fact>,
     construct_values: HashMap<NodeId, records::Fact>,
-    enum_copies: HashSet<NodeId>,
+    // Each generated write must belong to an exhaustive copy before execution.
+    pending_copies: HashSet<NodeId>,
     in_loop: bool,
     binding_ids: HashSet<BindingId>,
     bindings: HashMap<BindingId, (Binding, bool)>,
@@ -1294,7 +1295,7 @@ impl<'a> Decoder<'a> {
             in_function: false,
             temporary_values: HashMap::new(),
             construct_values: HashMap::new(),
-            enum_copies: HashSet::new(),
+            pending_copies: HashSet::new(),
             in_loop: false,
             binding_ids: HashSet::new(),
             default_scope: None,
@@ -2503,7 +2504,7 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
         return Err("unused temporary from imported default");
     }
     let split_index = decoder.split_index;
-    let enum_copies = decoder.enum_copies;
+    let pending_copies = decoder.pending_copies;
     let mut program = Program {
         string_heap_limit: image.string_heap_limit,
         array_heap_limit: image.array_heap_limit,
@@ -2582,6 +2583,7 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
     if image.format_version == 13
         || records::has_array_fields(&image.records)
         || split_index
+        || !pending_copies.is_empty()
         || required >= 13
     {
         if image.format_version < 13 {
@@ -2593,7 +2595,7 @@ fn decode_ir(bytes: &[u8]) -> Result<(Program, SourceMap, NonZeroU32), &'static 
             &sizes,
             &image.records,
             (image.format_version >= IR_UTF8).then_some(&sources),
-            enum_copies,
+            pending_copies,
         )?;
     }
     Ok((program, sources, image.call_depth_limit))

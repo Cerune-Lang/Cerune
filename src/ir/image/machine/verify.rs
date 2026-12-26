@@ -435,7 +435,6 @@ fn body(
     let mut output = super::super::display::Sequence::new(parameter.filter(|_| !record_display))?;
     let logical = logical::inspect(steps, &image.records)?;
     let equality = procedure.is_some_and(|f| f.helper == Some(Helper::Equality));
-    let loops = loops::inspect(steps, &logical, functions, equality)?;
     let params = procedure.map_or(0, |f| f.parameter_count);
     if b.slots[params..].iter().any(|s| s.borrowed) {
         return Err("borrow marker on a local slot");
@@ -563,13 +562,13 @@ fn body(
     }
     let mut states = vec![None; steps.len()];
     let mut queue = VecDeque::new();
-    let copies = copies::inspect(b, &image.records, layouts)?;
+    let mut copies = copies::inspect(b, &image.records, layouts)?;
     let initial = State {
         strings: if let Some(kind) = procedure.and_then(|p| p.helper).filter(|h| h.manager()) {
             manager::check(b, kind, functions, layouts, &image.records)?;
             None
         } else if owned {
-            dynamic::check(b, functions, &copies)?;
+            dynamic::check(b, functions, &mut copies)?;
             Some(strings::initial(b, procedure, functions, layouts)?)
         } else {
             None
@@ -580,6 +579,7 @@ fn body(
         floor: 0,
         initialized: Initialized::from_slots(0..params),
     };
+    let loops = loops::inspect(steps, &logical, functions, equality, &copies.row_writes)?;
     initial.edge(0, &mut states, &mut queue)?;
     while let Some(pc) = queue.pop_front() {
         let mut state = states[pc].clone().expect("enqueued state");
@@ -633,6 +633,12 @@ fn body(
                 && copies.seeds.contains_key(&pc)
             {
                 owners.copy_seed(slot)?;
+            } else if let Op::CheckElement(slot) = *op
+                && copies.row_writes.contains(&(pc + 2))
+            {
+                owners.read(slot)?;
+            } else if copies.row_writes.contains(&pc) {
+                owners.initialize(true)?;
             } else if !matches!(op, Op::Assign(_) if pc>0 && copies.writes.contains_key(&(pc-1))) {
                 strings::step(
                     owners,

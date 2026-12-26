@@ -31,33 +31,7 @@ impl Remaining<'_> {
         if !self.copies.writes.contains_key(&value.id) {
             return false;
         }
-        // Bindings can contain arbitrary expressions in source programs. A
-        // generated copy only reads fields and copies their array elements.
-        let mut valid = true;
-        crate::ir::visit_body(
-            prefix,
-            &mut |expr| {
-                valid &= matches!(
-                    expr.kind,
-                    E::Variable { .. }
-                        | E::Integer(_)
-                        | E::FieldAccess { .. }
-                        | E::Index { .. }
-                        | E::ArrayLength { .. }
-                        | E::ArrayAllocate { .. }
-                        | E::Construct { base: None, .. }
-                        | E::Binary {
-                            op: BinaryOp::Add
-                                | BinaryOp::Subtract
-                                | BinaryOp::Less
-                                | BinaryOp::Equal,
-                            ..
-                        }
-                );
-            },
-            &mut |_| {},
-        );
-        valid && self.initializer_steps(prefix)
+        copies::copy_expressions(prefix, |_| true) && self.initializer_steps(prefix)
     }
 
     fn initializer_steps(&self, steps: &[Statement]) -> bool {
@@ -310,6 +284,7 @@ fn guarded_pushes(body: &[Statement], remaining: &Remaining<'_>) -> Check<i32> {
                                 && matches!(cycle.kind, S::For { .. }) =>
                         {
                             let S::Binding {
+                                id,
                                 value: src,
                                 borrowed: true,
                                 mutable: false,
@@ -318,22 +293,10 @@ fn guarded_pushes(body: &[Statement], remaining: &Remaining<'_>) -> Check<i32> {
                             else {
                                 return Err("invalid push row source");
                             };
-                            let S::Binding {
-                                id,
-                                value,
-                                borrowed: false,
-                                mutable: false,
-                                ..
-                            } = &alloc.kind
-                            else {
-                                return Err("invalid push row target");
-                            };
-                            if variable(src).is_none()
-                                || !matches!(value.kind, E::ArrayAllocate { .. })
-                            {
+                            if variable(src).is_none() {
                                 return Err("invalid push row");
                             }
-                            *id
+                            copies::row_copy(*id, range, count, alloc, cycle)?
                         }
                         _ => return Err("invalid push item"),
                     };

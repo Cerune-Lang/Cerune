@@ -1,7 +1,7 @@
-//! Verify a generated enum deep copy before accepting a temporary alias.
-//! Every tag has a branch ending in a complete replacement of the same slot.
+//! Verify a generated deep copy before accepting a temporary alias.
+//! Enum arms replace the whole slot. The array pass checks each row write.
 use super::super::{FieldSlot, Step};
-use super::{Body, HashMap, Op, ValueType, logical, records};
+use super::{Body, HashMap, HashSet, Op, ValueType, logical, records};
 
 #[derive(Default)]
 pub(super) struct Copies {
@@ -10,6 +10,8 @@ pub(super) struct Copies {
     /// Conditional jump PC and first instruction after its tag arm.
     pub arm_ends: HashMap<usize, usize>,
     pub writes: HashMap<usize, Vec<bool>>,
+    /// SetElement PCs that install a fresh row over a borrowed placeholder.
+    pub row_writes: HashSet<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

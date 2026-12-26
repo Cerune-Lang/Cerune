@@ -181,6 +181,38 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             "2\n",
         ),
         (
+            "type P { s:[[i64];2] } p: = P{s:[array_copy([2]),array_copy([3])]}; q: = p; print(q.s[0][0]);",
+            true,
+            "2\n",
+        ),
+        (
+            "type P { n:i64, s:[[i64];2] }
+            p:=P{n:8,s:[array_copy([2]),array_copy([3])]}; q:=p;
+            print(q.n); print(q.s[1][0]);",
+            true,
+            "8\n3\n",
+        ),
+        (
+            "fn save(rows:[[i64];2])->[[i64];2]{ return rows; }
+            mut rows:[[i64];2]=[array_copy([1,2]),array_copy_range([3],0,0)];
+            saved:=save(rows); rows[0][0]=7; print(saved); print(rows);",
+            true,
+            "[[1, 2], []]\n[[7, 2], []]\n",
+        ),
+        (
+            r#"mut rows:[[string];2]=[array_copy([concat("a","b")]),array_copy(["c"])];
+            saved:=rows; rows[0][0]="d"; print(saved); print(rows);"#,
+            true,
+            "[[\"ab\"], [\"c\"]]\n[[\"d\"], [\"c\"]]\n",
+        ),
+        (
+            r#"mut a:[[string]]=array_copy([array_copy(["b"])]);
+            item:=array_copy([concat("r","t")]);array_reserve(a,2);
+            print(array_try_push(a,item)); print(array_try_push(a,item));print(a);"#,
+            true,
+            "true\nfalse\n[[\"b\"], [\"rt\"]]\n",
+        ),
+        (
             "type P { s:[[i64]] } p: = P{s:array_copy([array_copy([2])])}; q: = p; print(q.s[0][0]);",
             true,
             "2\n",
@@ -1031,6 +1063,19 @@ fn saved_forecast_counts_string_payloads_and_the_two_arrays() {
 }
 
 #[test]
+fn saved_fixed_rows_copy_each_row_before_the_source_changes() {
+    let src = include_str!("../../experiments/images/rows.ceru");
+    compare_heap(src, "--array-heap-limit", "31", false, "[[2], [3]]\n");
+    compare_heap(
+        src,
+        "--array-heap-limit",
+        "32",
+        true,
+        "[[2], [3]]\n[[2], [3]]\n[[9], [3]]\n",
+    );
+}
+
+#[test]
 fn saved_packet_rows_copy_only_the_selected_payload() {
     let src = include_str!("../../experiments/images/packets.ceru");
     // Each live array holds two 24-byte packets and one 8-byte element.
@@ -1198,7 +1243,7 @@ fn compare_saved_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &
 }
 
 #[test]
-fn unsupported_record_copies_stop_before_writing_an_image() {
+fn unsupported_aggregate_copies_stop_before_writing_an_image() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     for (src, reason) in [
@@ -1207,8 +1252,18 @@ fn unsupported_record_copies_stop_before_writing_an_image() {
             "unsupported managed field in enum payload",
         ),
         (
-            "type P { s:[[i64];2] } p: = P{s:[array_copy([2]),array_copy([3])]}; q: = p; print(q.s[0][0]);",
-            "copying fixed arrays with dynamic elements is unsupported",
+            r#"type P { title:string, s:[[i64];1] }
+            p:=P{title:concat("x","y"),s:[array_copy([2])]}; q:=p; print(q.s);"#,
+            "invalid fixed row copy source",
+        ),
+        (
+            "type P { t:[[i64];1], s:[[i64];1] }
+            p:=P{t:[array_copy([3])],s:[array_copy([2])]}; q:=p;print(q.s);",
+            "invalid fixed row copy source",
+        ),
+        (
+            "mut a:[[[i64];1];1]=[[array_copy([2])]]; b:=a; print(b);",
+            "invalid fixed row copy source",
         ),
     ] {
         fs::write(dir.join("record.ceru"), src).unwrap();

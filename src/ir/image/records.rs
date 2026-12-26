@@ -757,7 +757,7 @@ impl Decoder<'_> {
             // Only the final assignment of a checked copy branch can use
             // a tag read from another value. The ownership pass consumes
             // every pending node before the program can be loaded.
-            self.enum_copies.insert(id);
+            self.pending_copies.insert(id);
             Fact::Unknown
         } else {
             def.check_fields(

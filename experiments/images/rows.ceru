@@ -1,0 +1,6 @@
+mut rows: [[i64]; 2] = [array_copy([2]), array_copy([3])];
+print(rows);
+saved: = rows;
+rows[0][0] = 9;
+print(saved);
+print(rows);

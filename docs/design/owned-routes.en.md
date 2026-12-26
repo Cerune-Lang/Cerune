@@ -140,7 +140,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The development compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and 32 KiB of bundled modules. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
-| Current limits | Conversions involving floats, constant expressions that compute string or array lengths, copying fixed arrays containing dynamic rows, and enum variants with a direct fixed array of strings. |
+| Current limits | Conversions involving floats, constant expressions that compute string or array lengths, copying dynamic rows inside two fixed dimensions such as `[[[i64]; 1]; 1]`, and enum variants with a direct fixed array of strings. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Compare aggregate values in a saved program
@@ -752,6 +752,26 @@ The [CLI test](../../tests/main_entry/images.rs) checks the point when both arra
 
 IR 41 follows the same node order as IR 40. VM 35 declares the instruction order once in `instruction_fields`. Each row contains `[[node ID, file ID, start byte, end byte], condition ID, operation]`. A missing origin or condition uses `null`. Sashimi’s `object-pair` took 2,034,285 bytes as IR and 1,461,887 bytes as VM instructions.
 
+### Copy rows whose lengths can vary
+
+Try [rows.ceru](../../experiments/images/rows.ceru) with a development build. The type `[[i64]; 2]` fixes the number of rows at two. Each row can have its own length at run time. The binding `saved: = rows;` copies one row at a time. Writing 9 into the original leaves 2 in the first element of `saved`.
+
+```sh
+cerune build ir experiments/images/rows.ceru --include-sources --array-heap-limit 32 -o rows.ir.json
+cerune build vm experiments/images/rows.ceru --include-sources --array-heap-limit 32 -o rows.vm.json
+cerune run-image ir rows.ir.json --trace rows.ir.jsonl
+cerune run-image vm rows.vm.json --trace rows.vm.jsonl
+```
+
+| Array heap limit in bytes | Result |
+| --- | --- |
+| 32 | Each of the two original rows and two copies uses eight bytes. The program prints `[[2], [3]]`, `[[2], [3]]`, then `[[9], [3]]`. |
+| 31 | After printing `[[2], [3]]` once, the program runs out of room for the second copied row. It reports `allocation-limit-exceeded` at the right-hand side of `saved: = rows;`. |
+
+The example uses IR 20 and VM 15 instructions. Each loader checks that a copy reads the entire row into a fresh array and writes it back at the same index before advancing. The [loading and execution tests](../../src/ir/image/tests/nested.rs) reject instructions that expose unfinished rows or change the index. They compare stop sites and output before and after saving, and check release counts in both executors.
+
+In a record the array can come first or follow consecutive field reads from the same record, such as reading an integer. The current checks stop the build if copying earlier fields requires retaining a string or copying other rows.
+
 ### When bundled modules take the total over 32 KiB
 
 [Symnexa’s `pair`](https://github.com/Cerune-Lang/Symnexa/blob/671a23c7cce8fbde841a1343f18150cc5bb68fa4/examples/pc32/pair.ceru) uses 20,413 bytes for the application and its libraries and 12,435 bytes for bundled modules. The total exceeds the previous limit by 80 bytes. The development compiler selects IR 42 and VM 36 for this example.
@@ -932,7 +952,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–48 and VM formats 1–42 | Check copies of fixed arrays with dynamic rows |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–48 and VM formats 1–42 | Check copies through multiple fixed dimensions and review which sources to distribute |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

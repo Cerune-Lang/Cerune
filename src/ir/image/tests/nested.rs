@@ -135,6 +135,137 @@ fn a_partial_row_must_not_escape_or_skip_its_counted_loop() {
 }
 
 #[test]
+fn copying_fixed_rows_preserves_each_allocation_and_failure_site() {
+    use crate::runtime::array_heap::{ArrayCounts, count_array_ops};
+
+    let depth = NonZeroU32::new(128).unwrap();
+    // Each nonempty row needs eight bytes. Replacing a row allocates the
+    // new one before releasing the old one, while editing an item does not.
+    for (write, limit, stop) in [
+        ("row[0][0]=9;", 31, Some((3, 7, "row"))),
+        ("row[0][0]=9;", 32, None),
+        (
+            "row[0]=array_copy([9]);",
+            39,
+            Some((4, 8, "array_copy([9])")),
+        ),
+        ("row[0]=array_copy([9]);", 40, None),
+    ] {
+        let code = format!(
+            "mut row:[[i64];2]=[array_copy([2]),array_copy([3])];\nprint(row);\ncopy:=row;\n{write}\nprint(copy);print(row);"
+        );
+        let map = SourceMap::with_anonymous("rows.ceru", code);
+        let file = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
+        let mut original = crate::compile_source_to_ir(file).unwrap();
+        original.array_heap_limit = limit;
+        let bytecode = crate::bytecode::lower(&original).unwrap();
+        let ir = save_ir(&original, file, depth).unwrap();
+        let vm = save_vm(&original, file, depth).unwrap();
+        let ir = load_ir(&ir[..]).unwrap();
+        let vm = load_vm(&vm[..]).unwrap();
+        let (result, counts) = count_array_ops(|| ir_executor::run(ir.program()));
+        let (machine, vm_counts) = count_array_ops(|| crate::run_bytecode(vm.program()));
+        assert_eq!(result, ir_executor::run(&original));
+        assert_eq!(machine, crate::run_bytecode(&bytecode));
+        assert_eq!(counts, vm_counts);
+        if let Some((line, column, expression)) = stop {
+            let error = result.unwrap_err();
+            let vm_error = machine.unwrap_err();
+            assert_eq!(error.output(), "[[2], [3]]\n");
+            assert_eq!(vm_error.vm_error().output(), error.output());
+            let failure = error.runtime_failure().unwrap();
+            assert_eq!(vm_error.runtime_failure(), Some(failure));
+            assert_eq!(failure.code.name(), "allocation-limit-exceeded");
+            let (_, pos) = map.resolve(failure.span).unwrap();
+            assert_eq!((pos.line(), pos.column()), (line, column));
+            assert_eq!(map.slice(failure.span), Some(expression));
+        } else {
+            let expected = "[[2], [3]]\n[[2], [3]]\n[[9], [3]]\n";
+            assert_eq!(result.unwrap(), expected);
+            assert_eq!(machine.unwrap(), expected);
+            let allocations = (limit / 8) as usize;
+            assert_eq!(
+                counts,
+                ArrayCounts {
+                    allocations,
+                    retains: 0,
+                    releases: allocations,
+                    frees: allocations,
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn fixed_row_copies_must_finish_each_row_before_advancing() {
+    let (ir, vm) = images("row:[[i64];2]=[array_copy([2]),array_copy([3])]; copy:=row;");
+    let copy = &ir["entry"]["top_level"][1]["op"]["bind"]["value"]["op"]["call"]["id"];
+    let body = format!("/functions/{copy}/body");
+    let outer = format!("{body}/2/op/for");
+    let rows = format!("{outer}/body");
+    let row = ir.pointer(&rows).unwrap();
+    let borrowed = &row[0]["op"]["bind"]["declaration"];
+    let length = &row[2]["op"]["bind"]["declaration"];
+    let partial = &row[3]["op"]["bind"]["declaration"];
+    reject_edits(
+        &ir,
+        &[
+            (
+                &format!("{outer}/initializer/op/bind/value/op/i64"),
+                json!(1),
+            ),
+            (&format!("{outer}/condition/op/less_i64/1/op/i64"), json!(1)),
+            (
+                &format!("{outer}/update/op/assign/value/op/add_i64/1/op/i64"),
+                json!(2),
+            ),
+            (
+                &format!("{rows}/4/op/for/body/2/op/bind/value/op/i64"),
+                json!(1),
+            ),
+            (
+                &format!("{rows}/4/op/for/body/5/op/bind/value/op"),
+                json!({"i64": 99}),
+            ),
+            // All three substituted reads have the expected type.
+            (
+                &format!("{rows}/4/op/for/body/0/op/bind/value/op/read"),
+                partial.clone(),
+            ),
+            (
+                &format!("{rows}/5/op/set_element/index/op/read"),
+                length.clone(),
+            ),
+            (
+                &format!("{rows}/5/op/set_element/value/op/read"),
+                borrowed.clone(),
+            ),
+        ],
+    );
+
+    let steps = format!("{body}/instructions");
+    // Slot 3 counts rows. The inner loop fills slot 6 from slot 4.
+    // Only the complete copy may be stored at the current index.
+    reject_edits(
+        &vm,
+        &[
+            (&format!("{steps}/4/op/i64"), json!(1)),
+            (&format!("{steps}/7/op/i64"), json!(1)),
+            (&format!("{steps}/34/op/load"), json!(6)),
+            (&format!("{steps}/38/op/i64"), json!(1)),
+            (&format!("{steps}/48/op"), json!({"i64": 99})),
+            (&format!("{steps}/51/op/load"), json!(5)),
+            (&format!("{steps}/58/op/load"), json!(5)),
+            (&format!("{steps}/60/op/load"), json!(4)),
+            (&format!("{steps}/63/op/i64"), json!(2)),
+            (&format!("{steps}/33/op/for"), json!(62)),
+            (&format!("{steps}/66/op/jump"), json!(30)),
+        ],
+    );
+}
+
+#[test]
 fn nested_displays_preserve_the_single_outer_newline() {
     for code in [
         r#"print([["x"]]);"#,

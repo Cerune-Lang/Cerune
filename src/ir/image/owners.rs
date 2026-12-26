@@ -281,8 +281,8 @@ impl Owners {
         Ok(())
     }
 
-    // The destination is inaccessible until all tag tests have passed.
-    // Each path replaces the placeholder exactly once.
+    // The verified tag arms or counted row loop replace each borrowed
+    // placeholder exactly once before the new owner is used.
     pub fn copy_seed(&mut self, slot: usize) -> Result<(), &'static str> {
         self.inspect()?;
         self.construct(0)?;
