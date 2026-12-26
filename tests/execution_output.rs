@@ -414,6 +414,94 @@ fn flush_failure_is_explicit_has_no_fabricated_source_and_never_replays_bytes() 
 }
 
 #[test]
+fn a_late_write_and_a_stop_keep_the_same_bytes_in_every_capture() {
+    let line = "桜\0\r\n".repeat(128);
+    let expected = format!("{line}\n").repeat(33);
+    let source = format!(
+        r#"mut i: i64 = 0;
+        while i < 33 {{ print("{}"); i = i + 1; }}"#,
+        r"桜\0\r\n".repeat(128)
+    );
+    for stop in [false, true] {
+        let tail = if stop {
+            r#"print(7 / 0); print("late");"#
+        } else {
+            ""
+        };
+        let text = format!("{source}\n{tail}");
+        let hir = compile_to_ir(&text).unwrap();
+        let mir = mir::lower(&hir).unwrap();
+        let ssa = mir::ssa::construct(&mir).unwrap();
+        let code = cerune_lang::bytecode::lower(&hir).unwrap();
+        let reference = ir_executor::run(&hir);
+        let failure = reference
+            .as_ref()
+            .err()
+            .map(|e| e.runtime_failure().unwrap());
+        assert_eq!(failure.is_some(), stop);
+        if let Some(failure) = failure {
+            assert_eq!(failure.code.name(), "division-by-zero");
+            assert_eq!(&text[failure.span.start()..failure.span.end()], "7 / 0");
+        }
+        let check = |s: &str, reason: Option<RuntimeFailure>| {
+            assert!(s == expected);
+            assert_eq!(reason, failure);
+        };
+        for result in [reference, ir_executor::run_with_trace(&hir, 1).0] {
+            match result {
+                Ok(s) => check(&s, None),
+                Err(e) => check(
+                    e.output(),
+                    Some(e.runtime_failure().expect("expected runtime failure")),
+                ),
+            }
+        }
+        match mir_executor::run(&mir) {
+            Ok(s) => check(&s, None),
+            Err(e) => check(
+                e.output(),
+                Some(e.runtime_failure().expect("expected runtime failure")),
+            ),
+        }
+        match ssa_executor::run(&ssa) {
+            Ok(s) => check(&s, None),
+            Err(e) => check(
+                e.output(),
+                Some(e.runtime_failure().expect("expected runtime failure")),
+            ),
+        }
+        match cerune_lang::run_bytecode(&code) {
+            Ok(s) => check(&s, None),
+            Err(e) => check(
+                e.vm_error().output(),
+                Some(e.runtime_failure().expect("expected runtime failure")),
+            ),
+        }
+    }
+}
+
+#[test]
+fn debug_keeps_captured_text_for_the_explicit_output_accessor() {
+    let hir = compile_to_ir(r#"print("private-marker"); print(1 / 0);"#).unwrap();
+    let mir = mir::lower(&hir).unwrap();
+    let ssa = mir::ssa::construct(&mir).unwrap();
+    let code = cerune_lang::bytecode::lower(&hir).unwrap();
+    let check = |error: &dyn std::fmt::Debug, output: &str| {
+        assert_eq!(output, "private-marker\n");
+        assert!(!format!("{error:?}").contains("private-marker"));
+        assert!(!format!("{error:#?}").contains("private-marker"));
+    };
+    let h = ir_executor::run(&hir).unwrap_err();
+    check(&h, h.output());
+    let m = mir_executor::run(&mir).unwrap_err();
+    check(&m, m.output());
+    let s = ssa_executor::run(&ssa).unwrap_err();
+    check(&s, s.output());
+    let b = cerune_lang::run_bytecode(&code).unwrap_err();
+    check(&b, b.vm_error().output());
+}
+
+#[test]
 fn runtime_failure_preserves_prior_output_and_capture_apis() {
     let hir = compile_to_ir(r#"print("before");print(1/0);print("after");"#).unwrap();
     let captured = ir_executor::run(&hir).unwrap_err();

@@ -642,17 +642,18 @@ fn execute_program(
         connection.network.as_deref_mut(),
         connection.trace.as_mut(),
     );
+    let captured = output.take_captured();
     if let Err(mut error) = result {
         error.redact_operands = connection
             .network
             .as_deref()
             .is_some_and(|net| net.can_receive());
-        error.output = output.captured().into();
+        error.output = captured.into_boxed_str();
         return Err(error);
     }
     #[cfg(test)]
     arrays.assert_empty();
-    Ok(output.captured().to_owned())
+    Ok(captured)
 }
 
 /// 定数式専用の引数なしフレーム。呼出し側が副作用を排除したIRだけを渡します。

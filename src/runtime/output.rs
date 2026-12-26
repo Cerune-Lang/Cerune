@@ -187,6 +187,12 @@ impl<W: Write> Output<W> {
 pub(crate) trait Sink {
     fn flush(&mut self, origin: Option<Origin>) -> Result<(), Failure>;
     fn write(&mut self, text: &str, origin: Option<Origin>) -> Result<(), Failure>;
+    // Called once, after the final frame and cleanup. Streaming sinks have
+    // already delivered their bytes to the writer.
+    fn take_captured(&mut self) -> String {
+        String::new()
+    }
+    #[cfg(test)]
     fn captured(&self) -> &str {
         ""
     }
@@ -228,7 +234,28 @@ impl Sink for Capture {
         self.0.push_str(text);
         Ok(())
     }
+    fn take_captured(&mut self) -> String {
+        // A final write can double the buffer. Release unused capacity before
+        // the caller keeps a long-lived result or a failure with prior output.
+        let mut text = std::mem::take(&mut self.0);
+        text.shrink_to_fit();
+        text
+    }
+    #[cfg(test)]
     fn captured(&self) -> &str {
         &self.0
     }
+}
+
+#[test]
+fn finishing_capture_hands_off_the_buffer_once() {
+    let mut capture = Capture(String::from("桜\0\r\n").into_boxed_str().into_string());
+    let buffer = capture.0.as_ptr();
+    let first = capture.take_captured();
+    assert_eq!(first.as_ptr(), buffer);
+    assert_eq!(first, "桜\0\r\n");
+    assert!(capture.take_captured().is_empty());
+    capture.write("next\n", None).unwrap();
+    assert_eq!(capture.take_captured(), "next\n");
+    assert_eq!(first, "桜\0\r\n");
 }
