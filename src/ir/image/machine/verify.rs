@@ -560,12 +560,13 @@ fn body(
     }
     let mut states = vec![None; steps.len()];
     let mut queue = VecDeque::new();
+    let copies = copies::inspect(b, &image.records, layouts)?;
     let initial = State {
         strings: if let Some(kind) = procedure.and_then(|p| p.helper).filter(|h| h.manager()) {
             manager::check(b, kind, functions, layouts, &image.records)?;
             None
         } else if owned {
-            dynamic::check(b, functions)?;
+            dynamic::check(b, functions, &copies)?;
             Some(strings::initial(b, procedure, functions, layouts)?)
         } else {
             None
@@ -576,7 +577,6 @@ fn body(
         floor: 0,
         initialized: Initialized::from_slots(0..params),
     };
-    let copies = copies::inspect(b, &image.records, layouts)?;
     initial.edge(0, &mut states, &mut queue)?;
     while let Some(pc) = queue.pop_front() {
         let mut state = states[pc].clone().expect("enqueued state");
@@ -627,7 +627,7 @@ fn body(
         }
         if let Some(owners) = &mut state.strings {
             if let Op::Store(slot) = *op
-                && copies.seeds.contains(&pc)
+                && copies.seeds.contains_key(&pc)
             {
                 owners.copy_seed(slot)?;
             } else if !matches!(op, Op::Assign(_) if pc>0 && copies.writes.contains_key(&(pc-1))) {

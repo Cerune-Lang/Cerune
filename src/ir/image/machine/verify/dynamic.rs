@@ -1,6 +1,7 @@
-//! Check initialization before the general stack walk. Only the loop's
-//! back edge and exit may target the interior of a construction.
-use super::super::{Body, Helper, Op, Procedure, Scalar, VmImage};
+//! Check initialization before the general stack walk. Only validated
+//! loop edges and enum copy branches may jump within a construction.
+use super::super::{BinaryOp, Body, Helper, Op, Procedure, Scalar, VmImage};
+use super::copies::Copies;
 use std::collections::HashSet;
 
 fn retains(op: &Op, functions: &[Procedure]) -> bool {
@@ -16,7 +17,11 @@ fn retains(op: &Op, functions: &[Procedure]) -> bool {
     }
 }
 
-pub(super) fn check(b: &Body, functions: &[Procedure]) -> Result<(), &'static str> {
+pub(super) fn check(
+    b: &Body,
+    functions: &[Procedure],
+    copies: &Copies,
+) -> Result<(), &'static str> {
     let mut writes = 0;
     let ops = b.instructions.iter().map(|s| &s.op).collect::<Vec<_>>();
     // Validate inner copies first. An outer loop may contain an entire
@@ -30,7 +35,7 @@ pub(super) fn check(b: &Body, functions: &[Procedure]) -> Result<(), &'static st
             Op::Initialize => writes += 1,
             Op::OpenSlot => writes -= 1,
             Op::Allocate(_) => {
-                let (end, count) = allocation(b, &ops, pc, &ends, functions)?;
+                let (end, count) = allocation(b, &ops, pc, &ends, functions, copies)?;
                 ends[pc] = Some(end);
                 writes -= count;
             }
@@ -39,7 +44,7 @@ pub(super) fn check(b: &Body, functions: &[Procedure]) -> Result<(), &'static st
     }
     for (pc, op) in ops.iter().enumerate() {
         if matches!(op, Op::OpenSlot) {
-            push(b, &ops, pc, &ends, functions)?;
+            push(b, &ops, pc, &ends, functions, copies)?;
         }
     }
     if writes != 0 {
@@ -54,6 +59,7 @@ fn allocation(
     pc: usize,
     ends: &[Option<usize>],
     functions: &[Procedure],
+    copies: &Copies,
 ) -> Result<(usize, i32), &'static str> {
     let (start, count, append) = match &ops[..pc] {
         [.., Op::Store(a), Op::Load(c)] if a == c => (pc - 1, *c, false),
@@ -105,7 +111,7 @@ fn allocation(
         return Err("invalid VM initialization step");
     }
     let mut allowed = vec![pc + 7, *exit - 1];
-    item(body, *dst, pc + 8, ends, functions, &mut allowed)?;
+    item(body, *dst, pc + 8, ends, functions, copies, &mut allowed)?;
     let mut end = *exit;
     if append {
         let tail = &ops[end..];
@@ -114,7 +120,15 @@ fn allocation(
             .position(|ops| matches!(ops, [Op::Load(s), Op::Load(_), Op::Initialize] if s == dst))
             .map(|i| i + 2)
             .ok_or("missing VM append element")?;
-        item(&tail[..=last], *dst, end, ends, functions, &mut allowed)?;
+        item(
+            &tail[..=last],
+            *dst,
+            end,
+            ends,
+            functions,
+            copies,
+            &mut allowed,
+        )?;
         end += last + 1;
     }
     reject_incoming(ops, start..end, &allowed)?;
@@ -129,6 +143,7 @@ fn push(
     pc: usize,
     ends: &[Option<usize>],
     functions: &[Procedure],
+    copies: &Copies,
 ) -> Result<(), &'static str> {
     let [
         Op::OpenSlot,
@@ -163,7 +178,13 @@ fn push(
     };
     let mut allowed = Vec::new();
     let copy = &before[guard + 1..];
+    // The enum temporary is mutable only during its exhaustive tag dispatch.
+    let enum_copy = copies.seeds.get(&(guard + 4)) == Some(&before.len());
     let copied = match copy {
+        [Op::Load(_), Op::Borrow(_), Op::Load(_), Op::Store(s), ..] if enum_copy => {
+            initializer_steps(copy, guard + 1, ends, functions, copies, &mut allowed)?;
+            s
+        }
         [Op::Load(_), Op::Store(s)] => s,
         [Op::Load(_), Op::Store(s), Op::Load(t), op] if s == t && retains(op, functions) => s,
         [
@@ -179,7 +200,7 @@ fn push(
             Op::DynamicLength(_),
             Op::I64(0),
             Op::Binary {
-                operator: crate::ir::BinaryOp::Subtract,
+                operator: BinaryOp::Subtract,
                 ty: Scalar::I64,
             },
             Op::Store(_),
@@ -193,11 +214,7 @@ fn push(
                 return Err("incomplete VM push row");
             }
             // Only the previously validated row copy may branch inside a push.
-            for (at, op) in before.iter().enumerate().skip(allocation) {
-                if matches!(op, Op::For(_) | Op::Jump(_)) {
-                    allowed.push(at);
-                }
-            }
+            row_branches(&before[allocation..], allocation, copies, &mut allowed);
             s
         }
         _ => return Err("invalid VM push copy"),
@@ -210,7 +227,7 @@ fn push(
         || test != flag
         || *end != pc + 4
         || b.slots.get(*test).is_none_or(|s| s.mutable)
-        || b.slots.get(*item).is_none_or(|s| s.mutable)
+        || b.slots.get(*item).is_none_or(|s| s.mutable != enum_copy)
         || b.instructions[prefix.len() + 7].if_condition.is_none()
         || (3..=7).any(|i| span(prefix.len() + i) != span(pc))
         || span(pc) != span(pc + 3)
@@ -242,12 +259,23 @@ fn reject_incoming(
     Ok(())
 }
 
+// The row's own allocation check has already verified these edges.
+fn row_branches(ops: &[&Op], start: usize, copies: &Copies, allowed: &mut Vec<usize>) {
+    for (i, op) in ops.iter().enumerate() {
+        let pc = start + i;
+        if matches!(op, Op::For(_) | Op::Jump(_)) || copies.arm_ends.contains_key(&pc) {
+            allowed.push(pc);
+        }
+    }
+}
+
 fn item(
     ops: &[&Op],
     target: usize,
     start: usize,
     ends: &[Option<usize>],
     functions: &[Procedure],
+    copies: &Copies,
     allowed: &mut Vec<usize>,
 ) -> Result<(), &'static str> {
     let [steps @ .., Op::Load(dst), Op::Load(value), Op::Initialize] = ops else {
@@ -261,6 +289,17 @@ fn item(
     {
         return Err("invalid VM element initializer");
     }
+    initializer_steps(steps, start, ends, functions, copies, allowed)
+}
+
+fn initializer_steps(
+    steps: &[&Op],
+    start: usize,
+    ends: &[Option<usize>],
+    functions: &[Procedure],
+    copies: &Copies,
+    allowed: &mut Vec<usize>,
+) -> Result<(), &'static str> {
     let mut i = 0;
     while i < steps.len() {
         match steps[i] {
@@ -269,13 +308,23 @@ fn item(
                 if end > steps.len() || i < 2 {
                     return Err("incomplete VM row initializer");
                 }
-                for (j, op) in steps[i..end].iter().enumerate() {
-                    if matches!(op, Op::For(_) | Op::Jump(_)) {
-                        allowed.push(start + i + j);
-                    }
-                }
+                row_branches(&steps[i..end], start + i, copies, allowed);
                 i = end;
             }
+            // The verifier paired this comparison and jump with one generated
+            // assignment. Its false edge must still land inside this element.
+            Op::Binary {
+                operator: BinaryOp::Equal,
+                ty: Scalar::I64,
+            } if copies
+                .arm_ends
+                .get(&(start + i + 1))
+                .is_some_and(|&end| end <= start + steps.len()) =>
+            {
+                allowed.push(start + i + 1);
+                i += 2;
+            }
+            Op::Assign(_) if i > 0 && copies.writes.contains_key(&(start + i - 1)) => i += 1,
             Op::Load(_)
             | Op::I64(_)
             | Op::Store(_)
@@ -290,7 +339,7 @@ fn item(
             | Op::Length(_)
             | Op::RangeCheck
             | Op::Binary {
-                operator: crate::ir::BinaryOp::Subtract,
+                operator: BinaryOp::Subtract,
                 ty: Scalar::I64,
             }
             | Op::Add(Scalar::I64) => i += 1,

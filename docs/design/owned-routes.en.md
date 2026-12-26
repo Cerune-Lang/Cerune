@@ -140,7 +140,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The development compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and 32 KiB of bundled modules. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
-| Current limits | Conversions involving floats, constant expressions that compute string or array lengths, copying fixed arrays containing dynamic rows, enum variants with a direct fixed array of strings, and copying arrays of enum values that own dynamic arrays. |
+| Current limits | Conversions involving floats, constant expressions that compute string or array lengths, copying fixed arrays containing dynamic rows, and enum variants with a direct fixed array of strings. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Compare aggregate values in a saved program
@@ -739,6 +739,17 @@ cerune run-image vm packet.vm.json --trace packet.vm.jsonl
 
 For `Missing`, the loader checks that the unused byte array has length zero. A copy tests the original tag for each variant and transfers fresh arrays for the selected fields. The destination becomes readable once the matching branch has written its result. [Loader tests](../../src/ir/image/tests/enum_arrays.rs) change the length to one or introduce a jump past the write. The loader rejects both changes before execution.
 
+[packets.ceru](../../experiments/images/packets.ceru) copies a dynamic array containing `Data` and `Missing`, then replaces the original first element with `Missing`. The copy keeps the first byte, 6.
+
+```text
+[Data{bytes: [6]}, Missing{}]
+[Missing{}, Missing{}]
+```
+
+The loop that builds the array checks each element’s tag and copies only the selected payload. The loader checks that every variant writes to the same temporary before the loop stores the element. It rejects images that read the unfinished array or jump past a required write.
+
+The [CLI test](../../tests/main_entry/images.rs) checks the point when both arrays are live. Each has two 24-byte elements and a payload with one `u8` in an 8-byte slot, for a total of 112 bytes. With `--array-heap-limit 112` the example prints both lines. At 111 bytes it stops at `rows` in `saved: = rows;`.
+
 IR 41 follows the same node order as IR 40. VM 35 declares the instruction order once in `instruction_fields`. Each row contains `[[node ID, file ID, start byte, end byte], condition ID, operation]`. A missing origin or condition uses `null`. Sashimi’s `object-pair` took 2,034,285 bytes as IR and 1,461,887 bytes as VM instructions.
 
 ### When bundled modules take the total over 32 KiB
@@ -910,7 +921,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–46 and VM formats 1–40 | Check copies of fixed arrays with dynamic rows and arrays of enums containing dynamic arrays |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–48 and VM formats 1–42 | Check copies of fixed arrays with dynamic rows |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

@@ -1031,6 +1031,43 @@ fn saved_forecast_counts_string_payloads_and_the_two_arrays() {
 }
 
 #[test]
+fn saved_packet_rows_copy_only_the_selected_payload() {
+    let src = include_str!("../../experiments/images/packets.ceru");
+    // Each live array holds two 24-byte packets and one 8-byte element.
+    // The original and its copy coexist until the assignment completes.
+    compare_heap(src, "--array-heap-limit", "111", false, "");
+    compare_heap(
+        src,
+        "--array-heap-limit",
+        "112",
+        true,
+        "[Data{bytes: [6]}, Missing{}]\n[Missing{}, Missing{}]\n",
+    );
+}
+
+#[test]
+fn saved_full_array_evaluates_a_packet_but_skips_the_payload_copy() {
+    let src = r#"enum P { Data{xs:[u8]}, Empty }
+mut m:[P]=array_repeat::<P>(P::Empty{},0);
+array_reserve(m,1);
+print(array_try_push(m,P::Data{xs:array_copy([3u8])}));
+print(array_try_push(m,P::Data{xs:array_copy([7u8,8u8])}));
+print(m);"#;
+    // The reserved slot (24), first argument (8) and its copy (8) need 40.
+    // With 32 still live the second argument needs 16, even though the array
+    // is full. At 48 the argument fits but an extra copy would not.
+    compare_heap(src, "--array-heap-limit", "39", false, "");
+    compare_heap(src, "--array-heap-limit", "40", false, "true\n");
+    compare_heap(
+        src,
+        "--array-heap-limit",
+        "48",
+        true,
+        "true\nfalse\n[Data{xs: [3]}]\n",
+    );
+}
+
+#[test]
 fn saved_series_copies_fields_before_replacement() {
     let src = include_str!("../../experiments/images/series.ceru");
     // Two readings occupy 16 bytes. The old value stays live until the

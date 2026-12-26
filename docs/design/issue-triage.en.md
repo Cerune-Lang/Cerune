@@ -46,8 +46,9 @@ The CLI and Rust API read the same [IR and VM images](owned-routes.en.md). The n
 - **Values and types** include [array copies](../../experiments/images/series.ceru), [integer conversions](../../experiments/images/instruction.ceru) and [types from bundled modules and their origins](../../experiments/images/optional_byte.ceru).
 - **Slice operations** include [borrowed arguments](../../experiments/images/borrowed_slice.ceru), [NUL searches](../../experiments/images/byte_search.ceru), [UTF-8 decoding](../../experiments/images/utf8_slice.ceru) and [section comparisons](../../experiments/images/section.ceru).
 - **Runtime inputs** include [lines](owned-routes.en.md#pass-lines-to-a-saved-program) enabled by `--allow-stdin` and [arguments](owned-routes.en.md#pass-arguments-to-a-saved-program) passed after `--`. Use Paletta’s configuration example to test [permission to create files](owned-routes.en.md#grant-file-access-to-a-saved-application).
+- **Array copies** keep the byte 6 in `Data` after the [packet example](../../experiments/images/packets.ceru) replaces the original first element with `Missing`. The [tests](../../src/ir/image/tests/enum_arrays.rs) compare the values and counts of allocations, retains, releases and frees before and after saving.
 
-**Next checks** cover [size limits and missing operations](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063), copying fixed arrays or arrays of enums containing dynamic arrays, and choosing which sources to distribute.
+**Next checks** cover [size limits and missing operations](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063), copying fixed arrays containing dynamic arrays, and choosing which sources to distribute.
 
 ## Order of checks for 0.x
 

@@ -7,6 +7,7 @@ struct Remaining<'a> {
     allocations: i32,
     writes: i32,
     functions: &'a [FunctionDefinition],
+    copies: &'a copies::Copies,
 }
 
 impl Remaining<'_> {
@@ -19,9 +20,73 @@ impl Remaining<'_> {
             _ => false,
         }
     }
+
+    fn copy_arm(&self, body: &[Statement]) -> bool {
+        let Some((last, prefix)) = body.split_last() else {
+            return false;
+        };
+        let S::Assignment { value, .. } = &last.kind else {
+            return false;
+        };
+        if !self.copies.writes.contains_key(&value.id) {
+            return false;
+        }
+        // Bindings can contain arbitrary expressions in source programs. A
+        // generated copy only reads fields and copies their array elements.
+        let mut valid = true;
+        crate::ir::visit_body(
+            prefix,
+            &mut |expr| {
+                valid &= matches!(
+                    expr.kind,
+                    E::Variable { .. }
+                        | E::Integer(_)
+                        | E::FieldAccess { .. }
+                        | E::Index { .. }
+                        | E::ArrayLength { .. }
+                        | E::ArrayAllocate { .. }
+                        | E::Construct { base: None, .. }
+                        | E::Binary {
+                            op: BinaryOp::Add
+                                | BinaryOp::Subtract
+                                | BinaryOp::Less
+                                | BinaryOp::Equal,
+                            ..
+                        }
+                );
+            },
+            &mut |_| {},
+        );
+        valid && self.initializer_steps(prefix)
+    }
+
+    fn initializer_steps(&self, steps: &[Statement]) -> bool {
+        steps.iter().enumerate().all(|(i, s)| match &s.kind {
+            S::Binding { .. } | S::ArrayRangeCheck { .. } => true,
+            S::For { .. } if i > 0 => {
+                matches!(
+                    &steps[i - 1].kind,
+                    S::Binding { value, mutable: false, borrowed: false, .. }
+                        if matches!(value.kind, E::ArrayAllocate { .. })
+                )
+            }
+            // Copies::inspect verified all tags, the source and the destination.
+            // Apply the same initializer rules to the active payload's copy.
+            S::If {
+                then_body,
+                else_body,
+                ..
+            } if else_body.is_empty() => self.copy_arm(then_body),
+            _ => self.retain(s),
+        })
+    }
 }
 
-pub(super) fn check(body: &[Statement], functions: &[FunctionDefinition]) -> Check {
+pub(super) fn check(
+    body: &[Statement],
+    functions: &[FunctionDefinition],
+    copies: &copies::Copies,
+) -> Check {
     let mut allocations = 0;
     let mut writes = 0;
     let mut opens = 0;
@@ -47,6 +112,7 @@ pub(super) fn check(body: &[Statement], functions: &[FunctionDefinition]) -> Che
         allocations,
         writes: writes - opens,
         functions,
+        copies,
     };
     if opens > 0 && guarded_pushes(body, &remaining)? != opens {
         return Err("array push without capacity check");
@@ -161,15 +227,7 @@ fn item(body: &[Statement], target: BindingId, remaining: &mut Remaining<'_>) ->
         return Err("missing initialization");
     };
     if !matches!(&last.kind,S::ArrayInitialize{array,value} if variable(array)==Some(target.0) && variable(value).is_some())
-        || steps.iter().enumerate().any(|(i, s)| match &s.kind {
-            S::Binding { .. } | S::ArrayRangeCheck { .. } => false,
-            _ if remaining.retain(s) => false,
-            S::For { .. } if i > 0 => {
-                !matches!(&steps[i-1].kind, S::Binding {value, mutable:false, borrowed:false,..}
-                if matches!(value.kind,E::ArrayAllocate {..}))
-            }
-            _ => true,
-        })
+        || !remaining.initializer_steps(steps)
     {
         return Err("invalid element initializer");
     }
@@ -230,6 +288,18 @@ fn guarded_pushes(body: &[Statement], remaining: &Remaining<'_>) -> Check<i32> {
                             if variable(value).is_none() {
                                 return Err("invalid push copy");
                             }
+                            *id
+                        }
+                        // Only the verified tag arms may follow a mutable enum seed.
+                        [read, seed, arms @ ..]
+                            if remaining.copies.seeds.contains(&seed.id)
+                                && matches!(&read.kind, S::Binding { value, .. } if variable(value).is_some())
+                                && arms.iter().all(|s| matches!(s.kind, S::If { .. }))
+                                && remaining.initializer_steps(arms) =>
+                        {
+                            let S::Binding { id, .. } = &seed.kind else {
+                                return Err("invalid push enum target");
+                            };
                             *id
                         }
                         // A dynamic row is copied into its own storage only when

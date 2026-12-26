@@ -78,7 +78,7 @@ pub(in crate::ir::image) fn verify(
             manager::check(f, kind == Helper::Retain, functions, layouts, records)?;
             continue;
         }
-        dynamic::check(&f.body, functions)?;
+        dynamic::check(&f.body, functions, &copies)?;
         if helper == Some(Helper::Replace) {
             let [release, ret] = f.body.as_slice() else {
                 return Err("invalid replacement body");
@@ -122,7 +122,7 @@ pub(in crate::ir::image) fn verify(
     if index_checks != 0 {
         return Err("slice index check outside its helper");
     }
-    dynamic::check(&program.statements, functions)?;
+    dynamic::check(&program.statements, functions, &copies)?;
     frame.block(&mut state, &program.statements, None)?;
     state.finish(false)?;
     if push {

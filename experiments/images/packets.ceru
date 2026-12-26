@@ -1,0 +1,10 @@
+enum Packet {
+    Data { bytes: [u8] },
+    Missing,
+}
+
+mut rows: [Packet] = array_copy([Packet::Data { bytes: array_copy([6u8]) }, Packet::Missing {}]);
+saved: = rows;
+rows[0] = Packet::Missing {};
+print(saved);
+print(rows);
