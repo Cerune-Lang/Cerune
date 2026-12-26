@@ -296,19 +296,20 @@ impl VmImage {
         layouts: Option<&[records::Layout]>,
     ) -> Result<Option<u16>, &'static str> {
         let mut data = records::Data::new(&self.constants, &self.source_text, &self.imports);
-        if std::iter::once(&self.entry)
+        // An explicit flush needs a new encoding even in a literal-only
+        // program. It cannot tell us whether ownership lowering ran.
+        for step in std::iter::once(&self.entry)
             .chain(self.functions.iter().map(|f| &f.body))
-            .any(|body| {
-                body.instructions
-                    .iter()
-                    .any(|s| matches!(s.op, Op::ConvertInteger { .. }))
-            })
+            .flat_map(|body| &body.instructions)
         {
-            data = data.max(records::Data::Extended);
+            data = data.max(match step.op {
+                Op::Flush => records::Data::Flush,
+                Op::ConvertInteger { .. } => records::Data::Extended,
+                _ => records::Data::Basic,
+            });
         }
         let required = self.operation_version();
         data = data.max(match required {
-            super::VM_FLUSH => records::Data::Flush,
             super::VM_PROCESS => records::Data::Process,
             super::VM_FILES.. => records::Data::Files,
             super::VM_ARGUMENTS => records::Data::Arguments,
@@ -952,7 +953,6 @@ impl Body {
         let ops = self.instructions.iter().map(|step| match step.op {
             Op::ArgumentCount | Op::ArgumentGet => super::VM_ARGUMENTS,
             Op::FileRead(_) | Op::FileWriteNew(_) => super::VM_FILES,
-            Op::Flush => super::VM_FLUSH,
             Op::ProcessRun { .. } => super::VM_PROCESS,
             Op::ReadLine => super::VM_STDIN,
             Op::DecodeUtf8 => super::VM_UTF8,

@@ -29,6 +29,23 @@ fn flush_requires_its_format_and_a_statement_position() {
     );
 }
 
+#[test]
+fn flush_preserves_the_ownership_rules_of_the_program() {
+    for code in [
+        r#"a: string = "hi"; print(a); flush();"#,
+        r#"fn hello() -> string { return "hi"; } print(hello()); flush();"#,
+        r#"fn send(s: string) -> void { print(s); flush(); } send("hi");"#,
+    ] {
+        images(code);
+    }
+    let (_, vm) = images(r#"a := concat("h", "i"); print(a); flush();"#);
+    let mut ops = vm["entry"]["instructions"].clone();
+    let steps = ops.as_array_mut().unwrap();
+    let release = steps.iter().position(|op| op[2] == "release").unwrap();
+    steps.drain(release - 1..=release);
+    reject_edits(&vm, &[("/entry/instructions", ops)]);
+}
+
 #[derive(Default)]
 struct FailingFlush {
     bytes: Vec<u8>,
