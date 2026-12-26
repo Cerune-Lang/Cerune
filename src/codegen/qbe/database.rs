@@ -18,7 +18,8 @@ pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
     }
     let mut types = BTreeSet::new();
     let mut sites = BTreeSet::new();
-    let section = m.target.unwrap().read_only_section();
+    let target = m.target.unwrap();
+    let tables = target.address_table_section();
     for i in m
         .instructions
         .iter()
@@ -39,7 +40,17 @@ pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
         };
         let name = site(origin);
         if sites.insert(name.clone()) {
-            writeln!(out,"section \"{section}\" data ${name} = align 8 {{ l {}, l {}, l {}, l {}, l ${}, l {} }}",origin.node.0,origin.span.source_id().index(),origin.span.start(),origin.span.end(),super::failure::symbol(origin),super::failure::suffix(origin).len()).unwrap();
+            writeln!(
+                out,
+                "{tables} data ${name} = align 8 {{ l {}, l {}, l {}, l {}, l ${}, l {} }}",
+                origin.node.0,
+                origin.span.source_id().index(),
+                origin.span.start(),
+                origin.span.end(),
+                super::failure::symbol(origin),
+                super::failure::suffix(origin).len()
+            )
+            .unwrap();
         }
     }
     for (name, value) in [
@@ -57,13 +68,14 @@ pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
             .replace("@ARRAY_LIMIT@", &m.array_heap_limit.unwrap().to_string())
             .replace("@STRING_LIMIT@", &m.string_heap_limit.unwrap().to_string()),
     );
-    emit_labels(out, section);
+    emit_labels(out, target);
     for (req, ret) in types {
         emit_run(m, out, req, ret, with_trace);
     }
 }
-fn emit_labels(out: &mut String, section: &str) {
+fn emit_labels(out: &mut String, target: Target) {
     use crate::runtime::db::{Code, Permission, Phase};
+    let section = target.read_only_section();
     let labels = Phase::LABELS
         .iter()
         .chain(Code::LABELS)
@@ -79,7 +91,8 @@ fn emit_labels(out: &mut String, section: &str) {
     }
     write!(
         out,
-        "section \"{section}\" data $cerune_db_labels = align 8 {{ "
+        "{} data $cerune_db_labels = align 8 {{ ",
+        target.address_table_section()
     )
     .unwrap();
     for i in 0..labels.len() {

@@ -3,7 +3,7 @@
 # call_depth_limit=128; not a physical stack/memory guarantee
 section ".rodata" data $cerune_call_site_0_5_79_89_text = { b 32, b 102, b 117, b 110, b 99, b 116, b 105, b 111, b 110, b 61, b 48, b 32, b 110, b 111, b 100, b 101, b 61, b 53, b 32, b 98, b 121, b 116, b 101, b 115, b 61, b 55, b 57, b 46, b 46, b 56, b 57, b 10 }
 section ".rodata" data $cerune_call_site_0_5_79_89_alloc = { b 99, b 101, b 114, b 117, b 110, b 101, b 58, b 32, b 114, b 117, b 110, b 116, b 105, b 109, b 101, b 45, b 118, b 49, b 32, b 99, b 111, b 100, b 101, b 61, b 97, b 108, b 108, b 111, b 99, b 97, b 116, b 105, b 111, b 110, b 45, b 102, b 97, b 105, b 108, b 101, b 100, b 32, b 110, b 111, b 100, b 101, b 61, b 53, b 32, b 98, b 121, b 116, b 101, b 115, b 61, b 55, b 57, b 46, b 46, b 56, b 57, b 10 }
-section ".rodata" data $cerune_call_site_0_5_79_89 = {l $cerune_call_site_0_5_79_89_text,l 32,l $cerune_call_site_0_5_79_89_alloc,l 62}
+section ".data.rel.ro" "aw" data $cerune_call_site_0_5_79_89 = {l $cerune_call_site_0_5_79_89_text,l 32,l $cerune_call_site_0_5_79_89_alloc,l 62}
 section ".rodata" data $cerune_call_header = { b 99, b 97, b 108, b 108, b 45, b 118, b 49, b 32, b 114, b 101, b 97, b 115, b 111, b 110, b 61, b 100, b 101, b 112, b 116, b 104, b 45, b 108, b 105, b 109, b 105, b 116, b 32, b 108, b 105, b 109, b 105, b 116, b 61, b 49, b 50, b 56 }
 section ".rodata" data $cerune_call_frame_prefix = { b 99, b 97, b 108, b 108, b 45, b 118, b 49, b 32, b 102, b 114, b 97, b 109, b 101, b 61 }
 function $cerune_call_write(l %p, l %n) {

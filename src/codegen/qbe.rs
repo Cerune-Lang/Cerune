@@ -52,6 +52,14 @@ impl Target {
             Self::X86_64PcWindowsMsvc => ".rdata",
         }
     }
+    // ELF PIE loaders relocate pointers before applying RELRO. Plain bytes
+    // and integers stay in read_only_section.
+    const fn address_table_section(self) -> &'static str {
+        match self {
+            Self::X86_64UnknownLinuxGnu => r#"section ".data.rel.ro" "aw""#,
+            Self::X86_64PcWindowsMsvc => r#"section ".rdata""#,
+        }
+    }
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "x86_64-unknown-linux-gnu" => Some(Self::X86_64UnknownLinuxGnu),
