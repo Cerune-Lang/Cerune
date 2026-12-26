@@ -63,6 +63,52 @@ fn session(cmd: &mut Command, changes: Vec<Value>) -> Vec<Value> {
 }
 
 #[test]
+fn project_let_rule_guides_diagnostics_and_requested_edits_in_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_project(root);
+    let math = uri(root, "src/math.ceru");
+    let outside = uri(root, "other.ceru");
+    let text = "pub fn one() -> i64 {\n    x: i64 = 1;\n    return x;\n}\n";
+    let shown = text.replace("x: i64", "let x: i64");
+    for (setting, current, expected, hint) in [
+        ("required", text, shown.as_str(), "--let show"),
+        ("forbidden", shown.as_str(), text, "--let hide"),
+    ] {
+        fs::write(
+            root.join("Cerune.toml"),
+            format!("{MANIFEST}\n[syntax]\nlet=\"{setting}\"\n"),
+        )
+        .unwrap();
+        let replies = session(
+            &mut project(root, "app"),
+            vec![
+                open(&math, current),
+                json!({"id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":math}}}),
+                edit(&math, 2, expected),
+                open(&outside, current),
+                json!({"id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":outside}}}),
+            ],
+        );
+        let events: Vec<_> = replies
+            .iter()
+            .filter(|r| r["params"]["uri"] == math)
+            .collect();
+        let error = &events[0]["params"]["diagnostics"][0];
+        assert!(error["message"].as_str().unwrap().contains(hint));
+        assert_eq!(error["range"]["start"], json!({"line":1,"character":4}));
+        assert_eq!(events[1]["params"]["diagnostics"], json!([]));
+        let reply = |id| &replies.iter().find(|r| r["id"] == id).unwrap()["result"];
+        assert_eq!(reply(2)[0]["newText"], expected);
+        assert_eq!(reply(3), &json!([]));
+        assert_eq!(
+            fs::read_to_string(root.join("src/math.ceru")).unwrap(),
+            GOOD
+        );
+    }
+}
+
+#[test]
 fn unsaved_import_rechecks_its_caller_and_closing_restores_disk() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("青 moon");

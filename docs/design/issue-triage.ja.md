@@ -19,7 +19,7 @@
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | OS とのコピーと貼付け | [現在の入力処理](gui.ja.md)では、Native は同じウィンドウ内でコピーできる。#255 は貼付けの要求と失敗時の選択範囲、#256 は表示先ごとの権限と取消を調べる。 |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
 | [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 提案。演算と構文 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数は検討中。通常の infer 省略と else if は実装済み。配列反復、条件式、波括弧については、書き方、整形結果、診断が指す位置を検討する。 |
-| [#646](https://github.com/Cerune-Lang/Cerune/issues/646) | 提案。プロジェクトの記法 | [現在の整形](formatting.ja.md)はファイルごとに `let` の有無を選べる。[7プロジェクトの調査](https://github.com/Cerune-Lang/Cerune/issues/646#issuecomment-8085189596)をもとに、プロジェクトで許す表記と違反箇所の示し方を検討する。 |
+| [#646](https://github.com/Cerune-Lang/Cerune/issues/646) | 開発版。プロジェクトの記法 | [カウンタの例](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` の必須・禁止・任意を指定し、診断位置と整形結果を確認できる。 |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | 上流確認。QBE | [Windows の引数制約](qbe-windows.ja.md)を最小例で再検証する。上流版と対象コミットを記録して判断する。 |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | 研究。セルフホスト | [Ribuné](compiler-roadmap.ja.md) で自身の関数をコンパイルする。Ouroboros では生成した世代、比較に選んだ経路、起動回数と時間を記録する。 |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | 設計。CPU と OS | RV64 は Sashimi の符号化が先。LiseOS の I/O は対象機器、許可と観測方法から決める。 |

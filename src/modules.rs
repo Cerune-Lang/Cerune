@@ -188,6 +188,24 @@ enum SourceAccess<'a> {
 }
 
 impl SourceAccess<'_> {
+    fn parse_user_file(
+        self,
+        path: &Path,
+        id: SourceId,
+        tokens: Vec<lexer::Token>,
+        entry: bool,
+    ) -> Result<parser::Module, Diagnostic> {
+        let (module, syntax) = parser::parse_module_with_syntax(tokens)?;
+        if let Self::Project(files, root) = self {
+            project::validate_module(
+                &module,
+                entry && matches!(root, project::ProjectRoot::Executable),
+            )?;
+            files.let_policy(path).check(id, &syntax.bindings)?;
+        }
+        Ok(module)
+    }
+
     fn resolve(self, path: &Path) -> std::io::Result<PathBuf> {
         match self {
             Self::Project(files, _) => files.resolve(path),
@@ -231,10 +249,7 @@ fn load_file(
                 token.span = token.span.with_source(id);
             }
         }
-        let module = parser::parse_module(tokens)?;
-        if let SourceAccess::Project(_, root) = access {
-            project::validate_module(&module, matches!(root, project::ProjectRoot::Executable))?;
-        }
+        let module = access.parse_user_file(&path, id, tokens, true)?;
         if !modular {
             let declarations = declarations::private_functions(&module.program);
             return Ok((module.program, declarations, false));
@@ -592,10 +607,8 @@ fn visit(
                 _ => path.to_string_lossy().into_owned(),
             };
             let id = sources.add(name, text);
-            let module = parser::parse_module(lexer::lex_source(sources.get(id).unwrap())?)?;
-            if matches!(access, SourceAccess::Project(..)) {
-                project::validate_module(&module, false)?;
-            }
+            let tokens = lexer::lex_source(sources.get(id).unwrap())?;
+            let module = access.parse_user_file(&path, id, tokens, false)?;
             if let Some(statement) = module.program.items.iter().find_map(|item| {
                 if let Item::Statement(s) = item {
                     Some(s)

@@ -27,6 +27,43 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 Choose a new directory under an existing parent. The CLI writes `src`, `tests`, and the manifests `Cerune.toml`, `Cerune.test.toml` and `Cerune.release.toml` from its bundled counter example. The directory can have any valid name. The template names the project `counter` and the application `count`. An existing file or directory produces an error before any write. The example prints `-1`, and all three test cases pass.
 
+## Choose a let spelling for a project
+
+With the development compiler, add these lines at the end of the `Cerune.toml` created above to agree on a spelling for declarations.
+
+```toml
+[syntax]
+let = "required"
+```
+
+| Setting | Accepted declarations | Requested editor formatting |
+| --- | --- | --- |
+| `"optional"` (default) | `n: = 4;` and `let n: = 4;` | Keep the current spelling |
+| `"required"` | `let n: = 4;` | Insert the prefix |
+| `"forbidden"` | `n: = 4;` | Remove the prefix |
+
+Try this version of `src/counter.ceru`.
+
+```cerune
+pub fn next(value: i64) -> i64 {
+    n: = value + 1;
+    return n;
+}
+```
+
+With `required`, the first check points at `n` on line 2. Preview the changes, then use `--write` to save them. The last command prints `5`.
+
+```sh
+cerune project check --manifest Cerune.toml --allow-read .
+cerune fmt src/counter.ceru --let show
+cerune fmt src/counter.ceru --let show --write
+cerune project run count --manifest Cerune.toml --allow-read .
+```
+
+This exercise moves the addition `value + 1` that can overflow. The `next-overflow` case in `Cerune.test.toml` still expects line 1, column 41. Run `project test` to see the mismatch, locate the start of the expression, then update the position in `stop` to `line = 2, column = 14`. After `--let hide`, it starts on line 2 at column 10. In both cases the four routes print `counting` and report `integer-overflow` at the same addition.
+
+`project list --manifest Cerune.toml --json` reports an explicit setting in `syntax.let`. Checks cover the entry and the files it loads in the selected project. Open a dependency as a project to check that package against its own settings. Existing projects that omit the table accept both spellings. See [how the compiler locates and checks each binding](formatting.en.md#checking-project-spelling).
+
 ## Register an existing application
 
 Start in the directory containing the sources. [Paletta](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/Cerune.toml) and [Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/Cerune.toml) show how to add files as a project grows.

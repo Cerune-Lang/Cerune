@@ -98,6 +98,9 @@ mod project_graph;
 #[path = "modules/project_check.rs"]
 mod project_check;
 
+#[path = "modules/project_let.rs"]
+mod project_let;
+
 #[path = "modules/project_permissions.rs"]
 mod project_permissions;
 

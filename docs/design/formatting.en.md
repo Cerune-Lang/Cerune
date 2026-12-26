@@ -10,6 +10,14 @@
 
 [`binding-else`](error-handling.en.md) follows the same policy. For `E::A { x: n } = v else { return; };`, `--let show` adds a leading `let` and `--let hide` removes only that prefix. Both spellings produce `StmtKind::BindingElse`. The `BindingSyntax` returned by `parse_module_with_syntax` records the original prefix and its location.
 
+## Checking project spelling
+
+The `[syntax]` setting in the [counter walkthrough](project-core.en.md#choose-a-let-spelling-for-a-project) uses the parser’s `BindingSyntax` for each declaration, `for` initializer, index and value in array iteration, and `binding-else`. In `mut let: = 1;`, the variable is named `let`. With `required`, the diagnostic points to `mut` so you can write `let mut let: = 1;`. With `forbidden`, it highlights just the prefix to remove.
+
+When parsing the entry and its relative imports, the loader reports the first violation with its file ID and position. This happens before type checking, execution, code generation and library packaging. The setting applies to files owned by the selected project. Relative imports inside a dependency belong to that dependency. Bundled modules keep their original spelling.
+
+`cerune fmt` and `cerune lsp` work on individual documents. When you request formatting from `cerune project lsp`, you get suggested edits for the project's spelling. You decide whether to apply and save them.
+
 ## Initial formatter
 
 Use `cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]` on one file.

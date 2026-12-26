@@ -27,6 +27,43 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 既存の親ディレクトリの下に、新しい名前を指定します。CLIに同梱したカウンタ例から `src`、`tests`、`Cerune.toml`、`Cerune.test.toml`、`Cerune.release.toml`を作成します。ディレクトリ名は自由で、ひな形のプロジェクト名は `counter`、アプリ名は `count` です。既存のファイルやディレクトリを指定すると、書込み前にエラーで終了します。上の例は `-1` を表示し、続くテストでは3ケースが通ります。
 
+## プロジェクトで使う let の表記を選ぶ
+
+開発版では、チームで変数宣言の書き方をそろえたいときに、上で作った `Cerune.toml` の末尾へ次の2行を追加できます。
+
+```toml
+[syntax]
+let = "required"
+```
+
+| `let` の設定 | 受け付ける宣言 | エディタに整形を依頼したとき |
+| --- | --- | --- |
+| `"optional"`（既定） | `n: = 4;` と `let n: = 4;` | 元の表記を保つ |
+| `"required"` | `let n: = 4;` | 先頭に `let` を付ける |
+| `"forbidden"` | `n: = 4;` | 先頭の `let` を取り除く |
+
+たとえば `src/counter.ceru` を次のように書き換えてみます。
+
+```cerune
+pub fn next(value: i64) -> i64 {
+    n: = value + 1;
+    return n;
+}
+```
+
+`required` で最初の検査を実行すると、2行目の `n` の位置に追加の案内が出ます。整形結果を確認し、`--write` を指定して保存すると、最後のコマンドは `5` を表示します。
+
+```sh
+cerune project check --manifest Cerune.toml --allow-read .
+cerune fmt src/counter.ceru --let show
+cerune fmt src/counter.ceru --let show --write
+cerune project run count --manifest Cerune.toml --allow-read .
+```
+
+この練習では、桁あふれが起きる式 `value + 1` も移動しました。`Cerune.test.toml` の `next-overflow` には、元の1行41列が記録されています。`project test` で位置の違いを確かめ、式の先頭を見てから `stop` の位置を `line = 2, column = 14` に更新してください。`--let hide` で整えた場合は2行10列です。どちらも4経路で `counting` を表示した後、同じ加算で `integer-overflow` が起きます。
+
+`project list --manifest Cerune.toml --json` の `syntax.let` で明示した設定を確認できます。検査の対象は、選んだプロジェクトに属する入口とそこから読むソースです。依存パッケージはそのパッケージを直接開いたときに自身の設定で検査します。設定のない既存プロジェクトでは両方の表記を使えます。[検査の仕組みと位置の読み方](formatting.ja.md#プロジェクトでの表記の検査)も参照してください。
+
 ## 既存のアプリを登録する
 
 ソースを置いたディレクトリから始めます。[Paletta](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/Cerune.toml) と [Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/Cerune.toml) では、次のファイルを使っています。

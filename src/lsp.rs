@@ -135,7 +135,14 @@ impl Server {
                     return Some(error(id, -32602, "Document is not open"));
                 };
                 if method == "textDocument/formatting" {
-                    doc.format()
+                    let style = cerune_lang::format::LetStyle::Preserve;
+                    #[cfg(any(unix, windows))]
+                    let style = self
+                        .project
+                        .as_ref()
+                        .filter(|_| doc.path.is_some())
+                        .map_or(style, project::Project::let_style);
+                    doc.format(style)
                 } else {
                     doc.symbols(uri)
                 }
