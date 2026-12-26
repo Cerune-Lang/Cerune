@@ -50,9 +50,11 @@ const DYNAMIC_BYTES: usize = 32 * 1024;
 const DISPLAY_BINDINGS: usize = 128;
 // Formats through IR 30 and VM 25 also cap the total source text at 16 KiB.
 const LEGACY_BYTES: usize = 16 * 1024;
-/// Maximum UTF-8 length for user files together. IR 42 and VM 36 allow
-/// this much again for verified standard modules. Earlier formats cap the sum.
+/// Maximum UTF-8 bytes per source file, including the entry passed on stdin.
 pub const MAX_SOURCE_BYTES: usize = 32 * 1024;
+/// Combined UTF-8 bytes for user files in a multi-file program.
+/// Verified standard modules have their own 32 KiB allowance.
+pub const MAX_PROJECT_SOURCE_BYTES: usize = 64 * 1024;
 
 // Older formats derive their byte allowance from the operations present.
 // A wide image has the same overall ceiling as a record or nested array.
@@ -141,8 +143,10 @@ const IR_PROCESS: u16 = 44;
 const VM_PROCESS: u16 = 38;
 const IR_FLUSH: u16 = 45;
 const VM_FLUSH: u16 = 39;
-const MAX_IR_FORMAT: u16 = IR_FLUSH;
-const MAX_VM_FORMAT: u16 = VM_FLUSH;
+const IR_MULTI_FILE: u16 = 46;
+const VM_MULTI_FILE: u16 = 40;
+const MAX_IR_FORMAT: u16 = IR_MULTI_FILE;
+const MAX_VM_FORMAT: u16 = VM_MULTI_FILE;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -785,6 +789,9 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
                 .map(encode_value)
                 .collect::<Result<_, _>>()?,
         }),
+        ExprKind::Variable { id, .. } if layout == NodeLayout::IndexedReads => Value::Read(
+            nodes::Read::Id(u32::try_from(id.0).map_err(|_| "binding id exceeds u32")?),
+        ),
         ExprKind::Variable { id, name } => Value::Read(nodes::Read::encode(
             layout,
             Binding::encode(*id, name, &expr.ty)?,
@@ -1055,7 +1062,7 @@ fn encode_statement(
             ty,
             value,
         } => Operation::Bind(nodes::Bind {
-            ordered: layout == NodeLayout::OrderedBindings,
+            ordered: layout.ordered_bindings(),
             declaration: Binding::encode(*id, name, ty)?,
             borrowed: *borrowed,
             mutable: *mutable,
@@ -1137,7 +1144,7 @@ fn encode(
     // Keep every source and helper ID. A large ID can require ordered
     // declarations even when the named encoding fits the byte limit.
     let layout = if matches!(format, Some((IR_STDIN.., _)))
-        && layout != NodeLayout::OrderedBindings
+        && !layout.ordered_bindings()
         && (data >= records::Data::Process
             || program.function_definitions.len() > function_limit(IR_BUNDLED)
             || ids.0 >= ir_node_limit(IR_BUNDLED)
@@ -1216,6 +1223,9 @@ struct Decoder<'a> {
     in_loop: bool,
     binding_ids: HashSet<BindingId>,
     bindings: HashMap<BindingId, (Binding, bool)>,
+    // A short read ID can refer to a long name many times. Bound the
+    // expanded names as well as the serialized input.
+    remaining_read_names: usize,
 }
 
 impl<'a> Decoder<'a> {
@@ -1246,6 +1256,7 @@ impl<'a> Decoder<'a> {
             process: None,
             split_index: false,
             bindings: HashMap::new(),
+            remaining_read_names: MAX_BYTES,
         }
     }
 
@@ -1807,8 +1818,7 @@ impl<'a> Decoder<'a> {
                 )
             }
             Value::Read(reference) => {
-                let reference = reference.binding(self.format_version)?;
-                let (binding, _) = self.resolve(&reference)?;
+                let (binding, reference) = reference.resolve(self)?;
                 if self.default_scope.is_some() && !self.temporary_values.contains_key(&binding) {
                     return Err("field default reads a local binding");
                 }

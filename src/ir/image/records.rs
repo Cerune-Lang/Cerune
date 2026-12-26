@@ -287,6 +287,7 @@ pub(super) enum Data {
     BundledAllowance,
     Process,
     Flush,
+    MultiFile,
 }
 
 impl Data {
@@ -297,7 +298,11 @@ impl Data {
     ) -> Self {
         let bytes = sources::total_bytes(entry, imports);
         if bytes > MAX_SOURCE_BYTES {
-            return Self::BundledAllowance;
+            return if sources::user_bytes(entry, imports) > MAX_SOURCE_BYTES {
+                Self::MultiFile
+            } else {
+                Self::BundledAllowance
+            };
         }
         // std:num reads decimal digits with the bundled byte lookup. Earlier
         // readers only accept that operation inside std:string.
@@ -375,6 +380,7 @@ impl Data {
             self
         };
         match required {
+            Self::MultiFile => Some((IR_MULTI_FILE, VM_MULTI_FILE)),
             Self::Flush => Some((IR_FLUSH, VM_FLUSH)),
             Self::Process => Some((IR_PROCESS, VM_PROCESS)),
             Self::BundledAllowance => Some((IR_BUNDLED, VM_BUNDLED)),

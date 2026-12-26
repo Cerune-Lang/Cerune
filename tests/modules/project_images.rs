@@ -53,6 +53,50 @@ fn replay_without_sources(w: Workspace, route: &str, bytes: &[u8], original: &Ou
 }
 
 #[test]
+fn replay_a_full_size_project_after_removing_its_sources() {
+    let padded = |source: &str| {
+        format!(
+            "{source}{}",
+            " ".repeat(image::MAX_SOURCE_BYTES - source.len())
+        )
+    };
+    let main = padded(
+        r#"import "counter.ceru" as c;
+fn main() -> void {
+    n := 6;
+    print(c::double(n));
+    flush();
+    print(c::divide(0));
+}"#,
+    );
+    let library = padded(
+        r#"pub fn double(n: i64) -> i64 { return n + n; }
+pub fn divide(n: i64) -> i64 { return 12 / n; }"#,
+    );
+    for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
+        let w = project();
+        w.put("src/main.ceru", &main);
+        w.put("src/counter.ceru", &library);
+        let original = run(
+            &w,
+            direct,
+            &["--diagnostic-format", "runtime-v1", "--trace", "original"],
+        );
+        assert!(!original.status.success());
+        assert_eq!(original.stdout, b"12\n");
+        let diagnostic = String::from_utf8_lossy(&original.stderr);
+        assert!(
+            diagnostic.contains("code=division-by-zero") && diagnostic.contains("file=2"),
+            "{diagnostic}"
+        );
+        let built = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+        assert!(built.status.success(), "{built:?}");
+        let bytes = fs::read(w.0.join(route)).unwrap();
+        replay_without_sources(w, route, &bytes, &original);
+    }
+}
+
+#[test]
 fn project_and_import_use_one_bundled_type_and_replay_the_same_stop() {
     for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
         let w = project();
