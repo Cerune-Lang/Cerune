@@ -588,6 +588,8 @@ clang --target=x86_64-pc-windows-msvc target/function_arguments.s -o target/func
 ./target/function_arguments.exe
 ```
 
+Linux x86-64 向けでは、診断文のバイト列を `.rodata` に、関数呼出しやデータベース操作の診断文を指すアドレス表を `.data.rel.ro` に置きます。RELRO が有効なとき、ローダーはアドレスを確定してから表を読み取り専用にします。リンク時に `-pie -Wl,-z,text` を付けると、読み取り専用の領域に書き換えが必要な場合に検出できます。Windows x64 向けでは両方を `.rdata` に置きます。
+
 生成物のコメントにターゲットとQBEの`-t`を残します。QBEとリンカの起動は利用側の操作です。ライブラリでは`compile_to_qbe_with_target(source, Some(codegen::qbe::Target::X86_64UnknownLinuxGnu))`、または`X86_64PcWindowsMsvc`を使います。[WindowsのABIと検証](../design/qbe-windows.ja.md)も参照してください。
 
 ### WATと直接アセンブリの文字列

@@ -588,6 +588,8 @@ clang --target=x86_64-pc-windows-msvc target/function_arguments.s -o target/func
 ./target/function_arguments.exe
 ```
 
+For Linux x86-64, Cerune emits the diagnostic bytes in `.rodata` and address tables for function calls and database operations in `.data.rel.ro`. The loader can update these addresses before applying read-only protection with RELRO. Use `-pie -Wl,-z,text` when linking to catch dynamic relocations in read-only sections. Windows x64 stores both in `.rdata`.
+
 The artifact records the target and QBE `-t` option in a comment. Invoking QBE and the linker belongs to the consumer. Library callers use `compile_to_qbe_with_target(source, Some(codegen::qbe::Target::X86_64UnknownLinuxGnu))`, or `X86_64PcWindowsMsvc`. See [Windows ABI and validation](../design/qbe-windows.en.md).
 
 ### WAT and direct assembly strings
