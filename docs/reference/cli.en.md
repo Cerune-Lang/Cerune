@@ -171,7 +171,7 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small calculations](../design/owned-routes.en.md) using integers, floating-point numbers, Booleans, string concatenation, fixed and dynamic arrays of up to eight dimensions, [record copies and updates](../../examples/packet_counter.ceru), [field defaults](../../examples/product_update_order.ceru) and [enums with guarded matches](../../examples/match_guards.ceru).
 
-File and stdin builds can also save the [bundled `std:option` example](../../experiments/images/optional_byte.ceru). Loading checks the bundled name, version and text. For relative paths follow the [registered application example](../design/owned-routes.en.md#locate-an-error-in-a-saved-application). The development compiler allows up to 64 files, with 32 KiB for the entry and dependencies together and another 32 KiB for bundled modules. See [image formats and limits](../design/owned-routes.en.md#when-bundled-modules-take-the-total-over-32-kib).
+File and stdin builds can also save the [bundled `std:option` example](../../experiments/images/optional_byte.ceru). Loading checks the bundled name, version and text. For relative paths follow the [registered application example](../design/owned-routes.en.md#locate-an-error-in-a-saved-application). The limit is 32 KiB per file. For a file or stdin, `build` reads at most 32,769 bytes and checks UTF-8 if the input fits. See [image formats and limits](../design/owned-routes.en.md#when-bundled-modules-take-the-total-over-32-kib).
 
 In a POSIX shell, try the [array example](../../experiments/images/display.ceru) with the pipeline below. The source limit counts UTF-8 bytes. Its output includes the full source, so redirect `--stdout` to a file or pipe. Verification tools should check the build exit status and stderr before forwarding a successful image ([up to 2 MiB depending on the format](../design/owned-routes.en.md#which-format-stores-65-print-statements)) to the next process. The loaded program has no stdin connection.
 
@@ -186,7 +186,9 @@ To let the program read lines, load the image from a file with `cerune run-image
 
 The development compiler also saves [programs containing `flush();`](../design/owned-routes.en.md#send-a-reply-before-waiting-for-input). Use it to send a reply before reading the next line.
 
-For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), the development compiler’s `project build` allows 32 KiB per file, 64 KiB for the entry and dependencies together and 32 KiB for bundled modules together.
+For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), the development compiler’s `project build` accepts up to 64 files including bundled modules. The limits are 32 KiB per file, 64 KiB for the entry and dependencies together and 32 KiB for bundled modules together.
+
+After `source too large`, the CLI reports the first oversized file’s ID, relative name, byte count and limit. It also shows any totals over their limits. For example, `user sources total 65537 bytes (limit 65536)` means that the entry and dependencies together exceed the limit by one byte.
 
 To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application) with the development compiler, choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.
 

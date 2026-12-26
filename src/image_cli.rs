@@ -1,7 +1,11 @@
 //! Build a new, self-contained image or run an explicitly selected image.
 use cerune_lang::{
-    bytecode::InstructionOrigin, diagnostic::render, ir::image, ir_executor, runtime,
-    source::SourceMap, vm,
+    bytecode::InstructionOrigin,
+    diagnostic::render,
+    ir::image,
+    ir_executor, runtime,
+    source::{SourceKind, SourceMap},
+    vm,
 };
 use std::{
     fs::File,
@@ -73,7 +77,7 @@ pub(super) fn build(
         "vm" => image::save_vm_with_sources(&ir, &sources, depth),
         _ => return Err(BUILD.into()),
     }
-    .map_err(|e| format!("cannot build {route} image: {e}"))?;
+    .map_err(|e| build_error(&route, e, &sources))?;
     let mut f: Box<dyn Write> = match output {
         Some(path) => {
             Box::new(File::create_new(path).map_err(|e| format!("cannot create image: {e}"))?)
@@ -83,6 +87,43 @@ pub(super) fn build(
     f.write_all(&bytes)
         .and_then(|_| f.flush())
         .map_err(|e| format!("incomplete image: {e}"))
+}
+
+// Report the first oversized file and the totals from the same source map
+// the writer checked. No file needs to be reopened for a diagnostic.
+fn build_error(route: &str, error: &str, sources: &SourceMap) -> String {
+    let mut message = format!("cannot build {route} image: {error}");
+    let mut user = 0;
+    let mut bundled = 0;
+    let mut oversized = None;
+    for file in sources.files() {
+        let bytes = file.text().len();
+        match file.kind() {
+            SourceKind::User => user += bytes,
+            SourceKind::Standard { .. } => bundled += bytes,
+        }
+        if bytes > image::MAX_SOURCE_BYTES && oversized.is_none() {
+            oversized = Some(file);
+        }
+    }
+    if let Some(file) = oversized {
+        message.push_str(&format!(
+            "; file {} {:?} has {} bytes (limit {})",
+            file.id().index(),
+            file.name(),
+            file.text().len(),
+            image::MAX_SOURCE_BYTES,
+        ));
+    }
+    for (kind, bytes, limit) in [
+        ("user sources", user, image::MAX_PROJECT_SOURCE_BYTES),
+        ("bundled modules", bundled, image::MAX_SOURCE_BYTES),
+    ] {
+        if bytes > limit {
+            message.push_str(&format!("; {kind} total {bytes} bytes (limit {limit})"));
+        }
+    }
+    message
 }
 
 fn compile_project(
@@ -111,16 +152,26 @@ fn compile_single(
     name: &str,
     reader: impl Read,
 ) -> Result<(cerune_lang::ir::Program, SourceMap), String> {
-    let mut text = String::new();
+    // The byte after the limit may be in the middle of a UTF-8 character.
+    let mut bytes = Vec::new();
     reader
         .take((image::MAX_SOURCE_BYTES + 1) as u64)
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .map_err(|e| format!("cannot read image source: {e}"))?;
-    if text.len() > image::MAX_SOURCE_BYTES {
-        return Err("source too large for an image".into());
+    if bytes.len() > image::MAX_SOURCE_BYTES {
+        return Err(format!(
+            "source too large for an image: {name:?} exceeds {} bytes",
+            image::MAX_SOURCE_BYTES
+        ));
     }
+    let text = std::str::from_utf8(&bytes).map_err(|e| {
+        format!(
+            "cannot read image source: invalid UTF-8 at byte {}",
+            e.valid_up_to()
+        )
+    })?;
     let (program, sources) =
-        cerune_lang::modules::parse_inline_with_sources(name, &text).map_err(|e| e.render())?;
+        cerune_lang::modules::parse_inline_with_sources(name, text).map_err(|e| e.render())?;
     let ir = cerune_lang::ir::builder::build(&program)
         .map_err(|d| render::render_compact_with_sources(&d, &sources))?;
     Ok((ir, sources))

@@ -53,6 +53,52 @@ fn replay_without_sources(w: Workspace, route: &str, bytes: &[u8], original: &Ou
 }
 
 #[test]
+fn image_source_limits_report_the_file_and_project_bytes_without_the_text() {
+    let file = image::MAX_SOURCE_BYTES;
+    let pad = |s: &str, length: usize| format!("{s}{}", " ".repeat(length - s.len()));
+    let main = r#"import "counter.ceru" as count;
+import "std:env" as env;
+fn main() -> void { print(count::next(env::arg_count())); }"#;
+    let counter = "pub fn next(n: i64) -> i64 { return n + 1; } // private_marker 月";
+    for route in ["ir", "vm"] {
+        for (entry_bytes, imported_bytes) in [(512, file + 1), (file, file + 1), (file, file)] {
+            let w = project();
+            w.put("src/main.ceru", &pad(main, entry_bytes));
+            w.put("src/counter.ceru", &pad(counter, imported_bytes));
+            // Keep each file within the limit, but exceed the combined size.
+            let mut total = entry_bytes + imported_bytes;
+            if imported_bytes == file {
+                w.put(
+                    "src/counter.ceru",
+                    &pad(&format!("import \"extra.ceru\" as e;\n{counter}"), file),
+                );
+                let extra = "pub fn extra() -> i64 { return 1; }";
+                w.put("src/extra.ceru", extra);
+                total += extra.len();
+            }
+            let out = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && out.stdout.is_empty(), "{err}");
+            assert!(!w.0.join(route).exists());
+            assert!(
+                err.contains("source too large") && !err.contains("private_marker"),
+                "{err}"
+            );
+            assert_eq!(
+                err.contains(r#""src/counter.ceru" has 32769 bytes (limit 32768)"#),
+                imported_bytes > file,
+                "{err}"
+            );
+            assert_eq!(
+                err.contains(&format!("user sources total {total} bytes (limit 65536)")),
+                total > image::MAX_PROJECT_SOURCE_BYTES,
+                "{err}"
+            );
+        }
+    }
+}
+
+#[test]
 fn replay_a_full_size_project_after_removing_its_sources() {
     let padded = |source: &str| {
         format!(
