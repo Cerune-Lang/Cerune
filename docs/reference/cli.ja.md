@@ -125,6 +125,7 @@ cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
+cerune inspect-image (ir|vm) (<file>|--image-stdin) [--json]
 cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
@@ -168,6 +169,8 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 ```
 
 ## 保存した計算を実行する
+
+開発版の `inspect-image` は保存ファイルを検査し、プログラムを起動する前に[同梱ソースと操作一覧](../design/owned-routes.ja.md#保存した命令とソースを実行前に調べる)を表示します。通常はタブ区切りで、`--json` を付けると `cerune-image-inspection-v1` の JSON が得られます。`--image-stdin` はパイプやファイルから保存データを受け取ります。形式や参照先が不正な場合は、標準エラーに理由を出し、終了コード 1 を返します。
 
 [1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は整数・浮動小数点数・真偽値・文字列連結・固定長配列・動的配列（最大8次元）・[`type` で宣言した値のコピーと更新](../../examples/packet_counter.ceru)・[フィールドの既定値](../../examples/product_update_order.ceru)・[`enum` と条件付き `match`](../../examples/match_guards.ceru)を使う[小さな計算](../design/owned-routes.ja.md)です。
 

@@ -34,6 +34,15 @@ mod strings;
 mod utf8;
 mod variants;
 
+fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
+    let image = load_ir(reader)?;
+    Ok((
+        Arc::unwrap_or_clone(image.program),
+        image.sources,
+        image.call_depth_limit,
+    ))
+}
+
 fn save(source: &str) -> (Vec<u8>, Vec<u8>) {
     // Match the CLI's source IDs for both single-file input and bundled imports.
     let (ast, sources) = crate::modules::parse_inline_with_sources("<memory>", source).unwrap();

@@ -125,6 +125,7 @@ cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>]
 cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
+cerune inspect-image (ir|vm) (<file>|--image-stdin) [--json]
 cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
@@ -168,6 +169,8 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 ```
 
 ## Run a saved program
+
+The development command `inspect-image` validates the file and lists [bundled sources and operations](../design/owned-routes.en.md#inspect-instructions-and-sources-before-running) without starting the program. Output uses tabs by default. Pass `--json` for `cerune-image-inspection-v1` or `--image-stdin` to read the image from a pipe or redirected file. An invalid format or reference yields a diagnostic on stderr and exit code 1.
 
 Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small calculations](../design/owned-routes.en.md) using integers, floating-point numbers, Booleans, string concatenation, fixed and dynamic arrays of up to eight dimensions, [record copies and updates](../../examples/packet_counter.ceru), [field defaults](../../examples/product_update_order.ceru) and [enums with guarded matches](../../examples/match_guards.ceru).
 

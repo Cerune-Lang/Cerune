@@ -443,3 +443,6 @@ fn pipe_modes_require_explicit_source_sharing_and_bounded_input() {
     }
     assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
 }
+
+#[path = "inspect_image.rs"]
+mod inspect_image;

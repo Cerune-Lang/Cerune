@@ -41,6 +41,8 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 | 47 / 41 | [Ribuné の3,625関数](owned-routes.ja.md#複数ファイルのアプリを保存する)を保存し、Windows・Linux 向けのアセンブリと、不正な入力での診断を再現する |
 | 48 / 42 | [Repolarium の画面](owned-routes.ja.md#git-の読取り中に画面を操作する)で Git の読取り中に選択を変更し、中断して再読込みする |
 
+開発版では `inspect-image` で[同梱ソース、保存時の上限、入出力の命令](owned-routes.ja.md#保存した命令とソースを実行前に調べる)を実行前に確認できます。
+
 [登録アプリの試験](../../tests/modules/project_images.rs)では停止理由、ソース位置、直前までの出力、実行記録を照合します。個々の機能は次の例で試せます。
 
 - **値と型**　[配列のコピー](../../experiments/images/series.ceru)、[整数変換](../../experiments/images/instruction.ceru)、[標準モジュールの型と出自](../../experiments/images/optional_byte.ceru)。

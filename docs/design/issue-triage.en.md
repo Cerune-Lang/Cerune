@@ -41,6 +41,8 @@ The CLI and Rust API read the same [IR and VM images](owned-routes.en.md). The n
 | 47 / 41 | Save [3,625 functions from Ribuné](owned-routes.en.md#save-a-multi-file-application) and reproduce Windows and Linux assembly and diagnostics for invalid input |
 | 48 / 42 | Switch repositories, cancel a scan and restart it on the [Repolarium board](owned-routes.en.md#keep-the-screen-responsive-while-git-runs) |
 
+The development command `inspect-image` lists [sources, limits and I/O instructions](owned-routes.en.md#inspect-instructions-and-sources-before-running) before execution.
+
 [Project tests](../../tests/modules/project_images.rs) compare stop reasons, source locations, prior output and traces. Try the following examples to inspect individual operations.
 
 - **Values and types** include [array copies](../../experiments/images/series.ceru), [integer conversions](../../experiments/images/instruction.ceru) and [types from bundled modules and their origins](../../experiments/images/optional_byte.ceru).

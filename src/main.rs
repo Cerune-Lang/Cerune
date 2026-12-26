@@ -120,6 +120,9 @@ fn run() -> Result<(), String> {
         return project_cli::run(args);
     };
     let (compiler_args, user_args) = program_arguments::split(&command, args)?;
+    if command == "inspect-image" {
+        return image_cli::inspect(compiler_args);
+    }
     if command == "build" {
         let route = project_build
             .as_ref()
@@ -1100,6 +1103,7 @@ fn print_help() {
            cerune project build native <name> --manifest <path> [--profile <name>] [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] (--plan | --allow-read <project-directory>) --target <triple> --linker <clang-path> -o <new-directory> [native build options]\n\
          Build and format:\n\
            cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>]\n\
+           cerune inspect-image (ir|vm) (<file>|--image-stdin) [--json]\n\
            cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\

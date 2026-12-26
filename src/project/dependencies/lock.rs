@@ -1,8 +1,8 @@
 //! Record dependency libraries as seen by the ordinary project loader.
 use super::{ProjectInput, ProjectSources, open_metadata};
 use crate::modules::ProjectChecker;
+pub(in crate::project) use crate::project::checked::digest;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -17,13 +17,6 @@ pub use review::{DependencyChange, DependencyLockDiff, dependency_lock_diff};
 
 const LOCK_LIMIT: u64 = 4 * 1024 * 1024;
 type Imports = BTreeMap<String, BTreeMap<String, String>>;
-
-pub(in crate::project) fn digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
 
 pub(super) fn key(path: &Path) -> io::Result<String> {
     let name = path
