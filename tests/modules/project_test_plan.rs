@@ -204,6 +204,9 @@ fn inspection_accepts_either_file_first_and_never_starts_a_suite() {
         let reordered = check(&["--json"]);
         assert!(reordered.status.success(), "{reordered:?}");
         assert_eq!(reordered.stdout, invoke(&w, action).stdout);
+        let selected = check(&["--case=--json"]);
+        assert!(!selected.status.success());
+        assert!(selected.stdout.is_empty());
         for option in ["--allow-read", "--case", "--route"] {
             let out = check(&[option, "."]);
             assert!(!out.status.success());

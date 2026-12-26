@@ -490,6 +490,16 @@ Set `schema = 1`. In each `[tests.<case>]`, `target` names a declared `test` or 
 
 For normal completion, set `termination = "normal"` and `stdout` in `[tests.<case>.expect]`. The expected bytes are the UTF-8 encoding of the decoded TOML string, including any final LF. For example, use `"true\n"`. Append `--json` for the `cerune-project-test-list-v1` inventory. The plan includes inputs and expectations. When any case uses `routes`, `cerune-project-test-plan-v2` shows an ordered array for every case. Existing single-route manifests produce `cerune-project-test-plan-v1` with a scalar `route`.
 
+### Add tests to an existing project
+
+The `project init` example uses `tests/`. To fit an existing project, follow these steps.
+
+1. Choose a location such as `test/`, `tests/` or the directory containing the implementation. Include that location in `[sources].roots`. Keep local dependency directories outside these roots.
+2. Register the `.ceru` entry under `[targets.<name>]`. Use the target name, input and expected result in the test manifest. [Cordette](https://github.com/Cerune-Lang/Cordette/blob/090f2a901818ddc9a3f5e197c80d7a4da3548b30/Cerune.toml) uses [one suite](https://github.com/Cerune-Lang/Cordette/blob/090f2a901818ddc9a3f5e197c80d7a4da3548b30/Cerune.test.toml) for a dedicated calendar test and cases that run the application.
+3. Use `project test list` to check case names and `plan` to check routes. Use `project check --sources` to inspect the sources reachable from each target.
+
+For example, `tests/total.ceru` can share a directory with `tests/total.test.mjs`. Register `total.ceru` as the entry for a test target. Cerune follows its imports, while `node --test` picks up `total.test.mjs` by name. At execution time Cerune checks that every registered entry exists, including targets outside the selection.
+
 ### Test an application with an empty SQLite database
 
 The `empty-catalog` case in the [SQLite test manifest](../../examples/sqlite/Cerune.test.toml) gives the table-counting application an empty database. Run this from the repository root to compare `0\n` on HIR, MIR, SSA and the VM.
@@ -583,6 +593,8 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 ```
 
 With only `--case`, the runner executes every route registered for that case. With only `--route`, it executes each case that declares that route. An empty selection is an error. The report uses `cerune-project-test-selection-v1`. In this example, `selected_runs` is 1 and `registered_runs` is 6. The `plan_sha256` identifies the same declarations as a full run.
+
+The development build also accepts `--case=next-overflow`. Use `=` for names that start with `-`. For example, `--case=--json --json` selects the case named `--json` and prints the result as JSON.
 
 ## Run selected cases and routes in order
 

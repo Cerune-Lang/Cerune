@@ -779,7 +779,7 @@ fn plan(args: &[String], json: bool) -> Result<(), String> {
 }
 
 fn test(args: &[String], json: bool) -> Result<(), String> {
-    const USAGE: &str = "usage: cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name>] [--route <route>] [--json] or cerune project test <list|plan> --manifest <path> --tests <path> [--json]";
+    const USAGE: &str = "usage: cerune project test --manifest <path> --tests <path> --allow-read <project-directory> [--case <name> | --case=<name>] [--route <route>] [--json] or cerune project test <list|plan> --manifest <path> --tests <path> [--json]";
     #[cfg(any(unix, windows))]
     if let [
         action,
@@ -816,7 +816,12 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
     let (mut manifest, mut tests, mut grant, mut case, mut route) = (None, None, None, None, None);
     let mut options = options.iter();
     while let Some(option) = options.next() {
-        let slot = match option.as_str() {
+        // Keep flag-shaped names such as --json in one argument.
+        let (option, attached) = match option.strip_prefix("--case=") {
+            Some(name) => ("--case", Some(name)),
+            None => (option.as_str(), None),
+        };
+        let slot = match option {
             "--manifest" => &mut manifest,
             "--tests" => &mut tests,
             "--allow-read" if action.is_none() => &mut grant,
@@ -824,11 +829,15 @@ fn test(args: &[String], json: bool) -> Result<(), String> {
             "--route" if action.is_none() => &mut route,
             _ => return Err(USAGE.into()),
         };
-        let value = options
-            .next()
-            .map(String::as_str)
-            .filter(|s| !s.is_empty() && !s.starts_with("--"))
-            .filter(|s| !matches!(option.as_str(), "--case" | "--route") || !s.starts_with('-'))
+        let value = attached
+            .or_else(|| {
+                options
+                    .next()
+                    .map(String::as_str)
+                    .filter(|s| !s.starts_with("--"))
+                    .filter(|s| !matches!(option, "--case" | "--route") || !s.starts_with('-'))
+            })
+            .filter(|s| !s.is_empty())
             .ok_or_else(|| format!("{option} needs a value"))?;
         if slot.replace(value).is_some() {
             return Err(format!("duplicate {option}"));

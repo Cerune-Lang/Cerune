@@ -490,6 +490,16 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 
 正常終了を期待するケースでは `[tests.<ケース名>.expect]` に `termination = "normal"` と `stdout` を書きます。期待出力はTOML文字列を復号したUTF-8の全バイトです。末尾のLFも `"true\n"` のように書きます。末尾に `--json` を付けると、`list` は `cerune-project-test-list-v1` で登録したケースを表示します。`plan` は入力と期待値も表示します。`routes` を使う設定では `cerune-project-test-plan-v2` の各ケースに実行順の配列が入り、単一経路の従来の設定では `cerune-project-test-plan-v1` の `route` が読めます。
 
+### 既存のプロジェクトにテストを置く
+
+`project init` の例では `tests/` に試験用のソースを置きます。既存のプロジェクトでは、次の順で配置を決められます。
+
+1. 既に使っている `test/` や `tests/`、実装の隣など、試験を置く場所を選びます。その場所を含むディレクトリを `[sources].roots` に指定します。ローカル依存のディレクトリは範囲から外します。
+2. `[targets.<名前>]` に入口の `.ceru` を登録し、テスト設定でその名前と入力、期待する結果を指定します。たとえば [Cordette](https://github.com/Cerune-Lang/Cordette/blob/090f2a901818ddc9a3f5e197c80d7a4da3548b30/Cerune.toml) は曜日計算を調べる専用の入口と、実際のアプリを使うケースを[同じ設定ファイル](https://github.com/Cerune-Lang/Cordette/blob/090f2a901818ddc9a3f5e197c80d7a4da3548b30/Cerune.test.toml)に登録しています。
+3. `project test list` でケース名、`plan` で経路を確認します。`project check --sources` では全ターゲットの入口と参照するソースを確認できます。
+
+同じ場所に `tests/total.ceru` と `tests/total.test.mjs` を置くこともできます。`total.ceru` を入口に登録すると、Cerune はそこから import をたどります。Node.js の `node --test` は `total.test.mjs` をファイル名から見つけます。Cerune は実行時に選択外のターゲットも含め、登録した全入口が存在することを確認します。
+
 ### 空のSQLiteデータベースでアプリを試す
 
 [SQLiteのテスト設定](../../examples/sqlite/Cerune.test.toml)の `empty-catalog` は、テーブル数を表示するアプリに空のDBを渡します。リポジトリのルートで次を実行すると、HIR・MIR・SSA・VMの各経路で `0\n` を照合できます。
@@ -583,6 +593,8 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 ```
 
 `--case` だけを指定すると、そのケースの全経路を実行します。`--route` だけなら、その経路を登録した全ケースを実行します。一致する組が0件ならエラーです。結果の形式は `cerune-project-test-selection-v1` です。上の例では `selected_runs` が1、`registered_runs` が6になり、`plan_sha256` で全件実行と同じ設定をたどれます。
+
+開発版では `--case=next-overflow` とも書けます。`-` で始まる名前には `=` を使います。たとえば `--case=--json --json` は、名前が `--json` のケースを実行し、結果を JSON で出力します。
 
 ## 指定したケースと経路を順番に試す
 
