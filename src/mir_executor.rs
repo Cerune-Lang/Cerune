@@ -44,13 +44,25 @@ pub enum ErrorKind {
     Runtime(FailureCode),
     InvalidMir(&'static str),
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ExecutionError {
     kind: ErrorKind,
     origin: Option<mir::SourceOrigin>,
     location: Option<Location>,
     output: String,
 }
+
+// Callers can read prior output explicitly via output(). Keep it out of logs.
+impl std::fmt::Debug for ExecutionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecutionError")
+            .field("kind", &self.kind)
+            .field("origin", &self.origin)
+            .field("location", &self.location)
+            .finish_non_exhaustive()
+    }
+}
+
 impl ExecutionError {
     fn trace_stop(&self) -> Option<Event> {
         use crate::runtime::trace::HostFailure;
@@ -84,6 +96,7 @@ impl ExecutionError {
     pub fn location(&self) -> Option<Location> {
         self.location
     }
+    /// 停止前の標準出力を返します。デバッグ表示では本文を省きます。
     pub fn output(&self) -> &str {
         &self.output
     }
@@ -542,13 +555,14 @@ pub(crate) fn finish_value<T>(
     result: Result<T>,
     state: State<'_>,
 ) -> std::result::Result<(T, String), ExecutionError> {
+    let output = state.output.take_captured();
     match result {
-        Ok(value) => Ok((value, state.output.captured().to_owned())),
+        Ok(value) => Ok((value, output)),
         Err(e) => Err(ExecutionError {
             kind: e.kind,
             origin: e.origin,
             location: e.location,
-            output: state.output.captured().to_owned(),
+            output,
         }),
     }
 }

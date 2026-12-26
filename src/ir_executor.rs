@@ -40,12 +40,23 @@ pub enum ErrorKind {
     Runtime(FailureCode),
     InvalidIr(&'static str),
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ExecutionError {
     kind: ErrorKind,
     origin: Option<Origin>,
     output: String,
 }
+
+// Callers can read prior output explicitly via output(). Keep it out of logs.
+impl std::fmt::Debug for ExecutionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecutionError")
+            .field("kind", &self.kind)
+            .field("origin", &self.origin)
+            .finish_non_exhaustive()
+    }
+}
+
 impl ExecutionError {
     fn trace_stop(&self) -> Option<Event> {
         use crate::runtime::trace::HostFailure;
@@ -76,6 +87,7 @@ impl ExecutionError {
     pub const fn origin(&self) -> Option<Origin> {
         self.origin
     }
+    /// 停止前の標準出力を返します。デバッグ表示では本文を省きます。
     pub fn output(&self) -> &str {
         &self.output
     }
@@ -537,6 +549,7 @@ impl Executor<'_, '_> {
             self.network.as_deref_mut(),
             trace.as_deref_mut(),
         );
+        let output = self.output.take_captured();
         match result {
             Ok(value) => {
                 #[cfg(test)]
@@ -544,13 +557,13 @@ impl Executor<'_, '_> {
                     self.heap.assert_empty();
                     self.arrays.assert_empty();
                 }
-                Ok((value, self.output.captured().to_owned()))
+                Ok((value, output))
             }
             Err(error) => {
                 let error = ExecutionError {
                     kind: error.kind,
                     origin: error.origin,
-                    output: self.output.captured().to_owned(),
+                    output,
                 };
                 if let Some(trace) = trace
                     && let Some(stop) = error.trace_stop()

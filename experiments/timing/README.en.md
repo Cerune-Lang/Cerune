@@ -126,3 +126,34 @@ Rust 1.98.0, 32-byte literal. Each cell goes from the [baseline](https://github.
 At 4,096 bytes the VM requested 86,721,497 bytes in total before and 3,846,409 after. At 4,097 bytes reuse is disabled and both versions requested 86,741,497 bytes. Peak working set includes compilation and preparation of all routes. We sampled `PeakWorkingSet64` every 10 ms and report the maximum across the timing processes. Peak working set varied between runs. The small differences here do not establish a reduction.
 
 Each run can keep 32 candidates of up to 4,096 bytes each. An instruction's origin selects a candidate. Sharing requires an exact byte match. Replacing an entry preserves any value held by an existing variable. Strings allocated by `concat` keep their existing lifetime and are released when the last owner drops them.
+
+## Returning captured output from the Rust API
+
+Calls such as `ir_executor::run` return a string on success. On failure use `output()` on the error, or `vm_error().output()` for the VM, to read all preceding output. Debug formatting omits the text. The executors used to copy the entire string. They now take the [capture buffer](../../src/runtime/output.rs) and request that it release spare capacity before returning it. The CLI streams to a writer.
+
+[The probe](capture.rs) prints 4,096 ASCII bytes and an LF per row. Run these commands at the repository root.
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern','cerune_lang=target/release/libcerune_lang.rlib','-L','dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/capture.rs -o target/capture.exe
+foreach ($n in 0,2047,2048,2049) { ./target/capture.exe $n }
+```
+
+The probe builds the expected output and all four programs before sampling. It warms up once and measures once for each combination of HIR, MIR, SSA or VM with normal completion or division by zero after printing. It checks all output bytes and compares the stop reason, node ID and source span.
+
+`peak_live_delta` measures the largest increase in live bytes requested from the Rust allocator since entering the API. The [counters](allocations.rs) replace the old size with the new one on reallocation. Temporary storage inside the allocator and OS overhead fall outside this count. `requested` sums the full size of each new request. `returned_capacity` reports the string capacity on success.
+
+Windows x64, Rust 1.98.0. We linked the same probe against [the previous library](https://github.com/Cerune-Lang/Cerune/commit/48c76125a74f15edf22c741a78b99b13bdc661db) and the updated library. Each range covers four routes and both outcomes.
+
+| Rows | Output bytes | Peak additional live bytes before | Peak additional live bytes after |
+| ---: | ---: | ---: | ---: |
+| 2,047 | 8,386,559 | 16,782,127 | 8,405,008–8,410,064 |
+| 2,048 | 8,390,656 | 16,786,224 | 8,405,008–8,410,064 |
+| 2,049 | 8,394,753 | 25,180,977 | 16,795,664–16,800,720 |
+
+Row 2,049 grew the buffer to 16,781,312 bytes. The returned string had capacity for 8,394,753 bytes. Request counts and cumulative sizes stayed the same for 2,047 and 2,049 rows. At exactly 2,048 rows the buffer was full. Each route saved one allocation request for the size of the output.
+
+Rows marked `stream` compare each write from APIs such as `run_with_output` against the prepared bytes. Across all three row counts, `peak_live_delta` ranged from 14,352 to 19,408 bytes in both versions. Use capture when the caller needs to read the result later, or stream when it can finish checking as it goes.
+
+We also sampled `PeakWorkingSet64` for the entire process every 5 ms over two runs per version. The highest readings were 32,276 → 24,012 KiB at 2,047 rows and 32,260 → 32,316 KiB at 2,049 rows. With the extra growth during printing, the second case showed no reduction in peak working set.

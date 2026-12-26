@@ -1,50 +1,13 @@
 //! Compile once, then time complete executions of an identical literal-reading loop.
 use cerune_lang::{bytecode, compile_to_ir, ir_executor, mir, mir_executor, ssa_executor, vm};
-use std::{env, time::Instant};
+use std::env;
+#[cfg(not(count_allocs))]
+use std::time::Instant;
 
 // Build with --cfg count_allocs only for the allocation study. This is a separate
 // executable so that counting never changes the allocator of the Cerune CLI.
 #[cfg(count_allocs)]
-mod allocations {
-    use std::{
-        alloc::{GlobalAlloc, Layout, System},
-        sync::atomic::{AtomicUsize, Ordering::Relaxed},
-    };
-    struct Counting;
-    #[global_allocator]
-    static ALLOCATOR: Counting = Counting;
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-    static BYTES: AtomicUsize = AtomicUsize::new(0);
-
-    fn record(size: usize) {
-        CALLS.fetch_add(1, Relaxed);
-        BYTES.fetch_add(size, Relaxed);
-    }
-
-    pub fn snapshot() -> (usize, usize) {
-        (CALLS.load(Relaxed), BYTES.load(Relaxed))
-    }
-
-    // SAFETY: all four calls pass their arguments straight to System. The counters
-    // perform no allocation and never read or retain pointers returned by System.
-    unsafe impl GlobalAlloc for Counting {
-        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-            record(l.size());
-            unsafe { System.alloc(l) }
-        }
-        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
-            record(l.size());
-            unsafe { System.alloc_zeroed(l) }
-        }
-        unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
-            record(n);
-            unsafe { System.realloc(p, l, n) }
-        }
-        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-            unsafe { System.dealloc(p, l) }
-        }
-    }
-}
+mod allocations;
 
 fn main() {
     let args = env::args().collect::<Vec<_>>();
@@ -71,18 +34,18 @@ fn main() {
     }
     for _ in 0..10 {
         #[cfg(count_allocs)]
-        let start = allocations::snapshot();
-        let t = Instant::now();
-        let result = run();
-        let ns = t.elapsed().as_nanos();
-        #[cfg(count_allocs)]
-        let counts = allocations::snapshot();
-        assert_eq!(result, expected);
-        #[cfg(count_allocs)]
-        println!("{mode} {n} {} {}", counts.0 - start.0, counts.1 - start.1);
+        {
+            let (result, calls, bytes, _) = allocations::measure(run);
+            assert_eq!(result, expected);
+            println!("{mode} {n} {calls} {bytes}");
+        }
         #[cfg(not(count_allocs))]
-        println!("{mode} {n} {ns}");
-        #[cfg(count_allocs)]
-        let _ = ns;
+        {
+            let t = Instant::now();
+            let result = run();
+            let ns = t.elapsed().as_nanos();
+            assert_eq!(result, expected);
+            println!("{mode} {n} {ns}");
+        }
     }
 }
