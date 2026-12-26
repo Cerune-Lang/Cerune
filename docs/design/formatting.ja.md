@@ -10,6 +10,14 @@
 
 [`binding-else`](error-handling.ja.md) にも同じ設定が効きます。`--let show` は `E::A { x: n } = v else { return; };` の先頭に `let` を付け、`--let hide` は接頭辞だけを取り除きます。どちらも構文木では `StmtKind::BindingElse` です。`parse_module_with_syntax` が返す `BindingSyntax` で、元の接頭辞の有無と位置を確認できます。
 
+## プロジェクトでの表記の検査
+
+[カウンタの手順](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ)の `[syntax]` は、パーサーが各束縛について記録した `BindingSyntax` に適用します。通常の変数宣言、`for` の初期化、配列反復の添字と値、`binding-else` が対象です。たとえば `mut let: = 1;` で変数名は `let` です。`required` なら `mut` の位置を示し、`let mut let: = 1;` に直せます。`forbidden` では取り除く接頭辞だけを示します。
+
+入口と相対 import を構文解析した時点で、ファイル番号と位置を付けて最初の違反を報告します。この検査は型検査、実行、コード生成、ライブラリの梱包の前に行います。設定はプロジェクトに所属するファイルで有効です。依存先が相対パスで読み込んだファイルも、その依存先に属します。同梱の標準モジュールは同梱時の表記を保ちます。
+
+`cerune fmt` と単一ファイルの `cerune lsp` は単独で使えます。`cerune project lsp` で編集中のファイルに整形を依頼すると、そのプロジェクトの表記に合わせた編集案を受け取れます。保存するかは利用者が選びます。
+
 ## fmtの初版
 
 `cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]` で単一ファイルを整形します。

@@ -12,6 +12,10 @@ use std::{
 
 /// Resolve and open only files authorized for this project invocation.
 pub trait ProjectInput {
+    /// Spelling rule for a resolved user source. Custom loaders accept both by default.
+    fn let_policy(&self, _path: &Path) -> crate::project::LetPolicy {
+        crate::project::LetPolicy::Optional
+    }
     fn resolve(&self, path: &Path) -> io::Result<PathBuf>;
     fn resolve_import(&self, from: &Path, path: &str) -> io::Result<PathBuf> {
         if path.starts_with("pkg:") {

@@ -18,6 +18,10 @@ struct Revisions<'a> {
 }
 
 impl ProjectInput for Revisions<'_> {
+    fn let_policy(&self, path: &Path) -> crate::project::LetPolicy {
+        self.files.let_policy(path)
+    }
+
     fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
         self.files.resolve(path)
     }

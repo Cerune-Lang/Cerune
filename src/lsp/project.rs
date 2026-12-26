@@ -48,6 +48,14 @@ pub(super) fn start(args: &[String]) -> Result<(), String> {
 }
 
 impl Project {
+    pub(super) fn let_style(&self) -> cerune_lang::format::LetStyle {
+        self.list
+            .syntax
+            .unwrap_or_default()
+            .let_prefix
+            .format_style()
+    }
+
     // Never canonicalize a client path on disk. The project loader chooses and
     // opens every imported source, even if a revision exists for the same name.
     pub(super) fn relative(&self, uri: &str) -> Option<PathBuf> {

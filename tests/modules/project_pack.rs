@@ -51,6 +51,26 @@ fn pack(w: &Workspace, output: &str) -> Output {
 }
 
 #[test]
+fn pack_checks_the_authors_spelling_before_creating_an_archive() {
+    let w = Workspace::new();
+    w.put(
+        "Cerune.toml",
+        &format!("{LIB}\n[syntax]\nlet=\"required\"\n"),
+    );
+    w.put(
+        "src/degrees.ceru",
+        "pub fn read() -> i64 { n: = 2; return n; }",
+    );
+    failure(pack(&w, "degrees.json"), "project requires 'let'");
+    assert!(!w.0.join("degrees.json").exists());
+    w.put(
+        "src/degrees.ceru",
+        "pub fn read() -> i64 { let n: = 2; return n; }",
+    );
+    ok(pack(&w, "degrees.json"));
+}
+
+#[test]
 fn public_libraries_and_transitive_sources_travel_together() {
     let author = Workspace::new();
     author.put(

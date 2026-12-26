@@ -104,6 +104,10 @@ pub(super) struct Recorder<'a> {
 }
 
 impl ProjectInput for Recorder<'_> {
+    fn let_policy(&self, path: &Path) -> crate::project::LetPolicy {
+        self.files.let_policy(path)
+    }
+
     fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
         let resolved = self.files.resolve(path)?;
         if path != resolved {

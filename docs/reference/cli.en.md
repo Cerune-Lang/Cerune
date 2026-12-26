@@ -233,6 +233,8 @@ A failed link retains records with failed status. Generation failure creates no 
 
 Use four-space indentation and LF endings while retaining comments and literals. Keep the original presence/absence of `infer` on initialized bindings; `--let` does not change it. Input is limited to 8 MiB; syntax, UTF-8 and save errors also exit 1. Saving uses a temporary file and refuses replacement of links, directories and read-only files. Configuration files, import sorting and recursive formatting are unsupported.
 
+The development compiler checks binding spelling in `project check` and other project commands using the [`syntax.let` setting](../design/project-core.en.md#choose-a-let-spelling-for-a-project). Standalone `fmt` uses the command’s `--let` option. Choose `show` for `required` or `hide` for `forbidden`. `fmt --check` compares all formatting, including spaces and line endings.
+
 See the [example](../../examples/formatting/README.en.md) and [design](../design/formatting.en.md) for semantic and origin checks.
 
 
@@ -288,7 +290,7 @@ Configure an [LSP 3.17](https://microsoft.github.io/language-server-protocol/spe
 | --- | --- |
 | Open or change | The first syntax or type error, or an empty list for a corrected revision. |
 | Show document symbols | Names and locations of functions declared in this document, excluding imported functions. |
-| Format document | The same edit as `cerune fmt --let preserve`. The editor applies and saves it. |
+| Format document | Single documents keep their `let` spelling. For files in the project, `project lsp` uses [`syntax.let`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). The editor applies and saves the edits. |
 | Close | Release the text and clear the diagnostics. |
 
 For example, in `print("青🌙");print(missing);` the underline covers `missing`, from offset 19 up to but excluding 26 in zero-based UTF-16 units. A late notification carrying an older revision leaves the newer text in place.

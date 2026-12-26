@@ -233,6 +233,8 @@ cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
 
 4空白、LF改行、コメント・リテラルの保持を基本とします。初期値を持つ束縛の`infer`有無は元のまま保持し、`--let`では切り替えません。読込み上限は8 MiBで、構文・UTF-8・保存エラーも終了1です。保存は一時ファイルを経由し、リンク・ディレクトリ・読取り専用ファイルへの置換を拒否します。設定ファイル・import整列・再帰的整形は未対応です。
 
+開発版の [`syntax.let` の設定](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ)は、`project check` などが束縛の表記を検査するときに使います。単体の `fmt` はコマンドで指定した `--let` を使います。`required` なら `show`、`forbidden` なら `hide` で修正できます。`fmt --check` は空白や改行も含めた整形結果と原文を比べます。
+
 [実行例](../../examples/formatting/README.md)と[設計](../design/formatting.ja.md)に意味と出自の検証を記載しています。
 
 
@@ -288,7 +290,7 @@ cerune emit-sources examples/modules/main.ceru -o sources.json
 | --- | --- |
 | 開く・編集する | 構文や型の最初の誤り。修正するとその版の診断一覧が空になります。 |
 | 文書内のシンボルを表示する | この文書で宣言した関数の名前と位置。標準モジュール内の関数は一覧から省きます。 |
-| 文書を整形する | `cerune fmt --let preserve` と同じ書き換え案。適用と保存はエディタで行います。 |
+| 文書を整形する | 単一文書は元の `let` の有無を保ちます。`project lsp` はプロジェクト内の文書に [`syntax.let`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) を適用します。編集案の適用と保存はエディタで行います。 |
 | 閉じる | 保存していた本文を解放し、診断を消します。 |
 
 たとえば `print("青🌙");print(missing);` の診断は `missing` に付きます。先頭を 0 として UTF-16 で 19 から 26 の手前までです。古い版が遅れて届いた場合は新しい版を維持します。

@@ -89,8 +89,8 @@ impl Document {
         })
     }
 
-    pub fn format(&self) -> Value {
-        let Ok(output) = format::format(&self.text, LetStyle::Preserve) else {
+    pub fn format(&self, style: LetStyle) -> Value {
+        let Ok(output) = format::format(&self.text, style) else {
             return Value::Null;
         };
         if output == self.text {

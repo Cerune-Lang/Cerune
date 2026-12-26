@@ -12,6 +12,7 @@ const MAX_BYTES: u64 = 65536;
 struct Manifest {
     schema: u32,
     project: Project,
+    syntax: Option<Syntax>,
     sources: Sources,
     #[serde(default)]
     dependencies: BTreeMap<String, LocalDependency>,
@@ -30,6 +31,64 @@ pub struct Project {
     pub lock_dependencies: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub run_permissions: bool,
+}
+
+/// Spellings accepted in source files belonging to the selected project.
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Syntax {
+    #[serde(default, rename = "let")]
+    pub let_prefix: LetPolicy,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LetPolicy {
+    #[default]
+    Optional,
+    Required,
+    Forbidden,
+}
+
+impl LetPolicy {
+    /// Choose edits for an explicit formatting request in this project.
+    pub fn format_style(self) -> crate::format::LetStyle {
+        use crate::format::LetStyle;
+        match self {
+            Self::Optional => LetStyle::Preserve,
+            Self::Required => LetStyle::Show,
+            Self::Forbidden => LetStyle::Hide,
+        }
+    }
+
+    pub(crate) fn check(
+        self,
+        id: crate::source::SourceId,
+        bindings: &[crate::parser::BindingSyntax],
+    ) -> Result<(), crate::diagnostic::Diagnostic> {
+        if self == Self::Optional {
+            return Ok(());
+        }
+        for binding in bindings {
+            let (span, message) = match (self, binding.let_span) {
+                (Self::Required, None) => (
+                    binding.start,
+                    "project requires 'let' before this binding. Use cerune fmt <file> --let show",
+                ),
+                (Self::Forbidden, Some(span)) => (
+                    span,
+                    "project forbids 'let' before this binding. Use cerune fmt <file> --let hide",
+                ),
+                _ => continue,
+            };
+            // Non-modular entries retain anonymous spans in the generated program.
+            return Err(crate::diagnostic::Diagnostic::new(
+                message,
+                span.with_source(id),
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -183,6 +242,8 @@ impl NativeProfile {
 pub struct TargetList {
     pub schema: &'static str,
     pub project: Project,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub syntax: Option<Syntax>,
     pub roots: Vec<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dependencies: BTreeMap<String, LocalDependency>,
@@ -614,6 +675,7 @@ fn validate_manifest(manifest: Manifest) -> Result<TargetList, String> {
     Ok(TargetList {
         schema: "cerune-project-list-v1",
         project: manifest.project,
+        syntax: manifest.syntax,
         roots,
         dependencies: manifest.dependencies,
         targets: manifest.targets,
