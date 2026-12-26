@@ -216,6 +216,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_LARGE_PROJECT => super::IR_LARGE_PROJECT,
         super::VM_EXTENDED_IDS.. => super::IR_ORDERED_BINDINGS,
         super::VM_BUNDLED => super::IR_BUNDLED,
         super::VM_ENUM_ARRAYS => super::IR_ENUM_ARRAYS,
@@ -390,8 +391,11 @@ impl VmImage {
     }
 
     fn byte_limit(&self) -> usize {
-        if self.vm_format_version >= super::VM_STDIN {
+        if self.vm_format_version == super::VM_LARGE_PROJECT {
             return super::MAX_BYTES;
+        }
+        if self.vm_format_version >= super::VM_STDIN {
+            return super::COMPACT_BYTES;
         }
         if self.vm_format_version == super::VM_UTF8 {
             return super::UTF8_BYTES;
@@ -1188,9 +1192,7 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
 }
 
 fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
-    if bytes.len() > super::MAX_BYTES {
-        return Err("image too large");
-    }
+    super::check_image_size(bytes, super::VM_LARGE_PROJECT)?;
     let image: VmImage = serde_json::from_slice(bytes).map_err(|_| "invalid VM image")?;
     if bytes.len() > image.byte_limit() {
         return Err("image too large");

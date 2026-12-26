@@ -1,5 +1,8 @@
 //! Source records are display data. Loading never opens a recorded path.
-use super::{MAX_PROJECT_SOURCE_BYTES, MAX_SOURCE_BYTES, SourceFile, SourceMap, image_source};
+use super::{
+    MAX_PROJECT_FILE_BYTES, MAX_PROJECT_SOURCE_BYTES, MAX_SOURCE_BYTES, SourceFile, SourceMap,
+    image_source,
+};
 use crate::{project::portable_relative, source::SourceKind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -88,7 +91,7 @@ impl SourceBytes {
         } else {
             (&mut self.user, MAX_PROJECT_SOURCE_BYTES)
         };
-        if bytes > MAX_SOURCE_BYTES || bytes > limit - *total {
+        if bytes > MAX_PROJECT_FILE_BYTES || bytes > limit - *total {
             return Err("source too large");
         }
         *total += bytes;
@@ -104,10 +107,14 @@ pub(super) struct Inputs<'a> {
 
 impl<'a> Inputs<'a> {
     pub(super) fn one(entry: &'a SourceFile) -> Result<Self, &'static str> {
+        Self::start(entry, MAX_SOURCE_BYTES)
+    }
+
+    fn start(entry: &'a SourceFile, file_limit: usize) -> Result<Self, &'static str> {
         if entry.kind() != SourceKind::User {
             return Err("expected a user entry source");
         }
-        if entry.text().len() > MAX_SOURCE_BYTES || entry.name().len() > super::WIDE_BYTES {
+        if entry.text().len() > file_limit || entry.name().len() > super::WIDE_BYTES {
             return Err("source too large");
         }
         Ok(Self {
@@ -118,7 +125,10 @@ impl<'a> Inputs<'a> {
 
     pub(super) fn from_map(map: &'a SourceMap) -> Result<Self, &'static str> {
         let mut files = map.files();
-        let mut inputs = Self::one(files.next().ok_or("missing entry source")?)?;
+        let mut inputs = Self::start(
+            files.next().ok_or("missing entry source")?,
+            super::user_file_byte_limit(map),
+        )?;
         let mut size = SourceBytes::default();
         size.add(inputs.entry.text().len(), false)?;
         for file in files {
@@ -141,6 +151,13 @@ impl<'a> Inputs<'a> {
         }
         Ok(inputs)
     }
+}
+
+pub(super) fn has_wide_user_file(entry: &str, imports: &[ImportedFile]) -> bool {
+    entry.len() > MAX_SOURCE_BYTES
+        || imports
+            .iter()
+            .any(|f| !f.is_standard() && f.text.len() > MAX_SOURCE_BYTES)
 }
 
 pub(super) fn user_bytes(entry: &str, imports: &[ImportedFile]) -> usize {
@@ -203,6 +220,9 @@ pub(super) fn restore(
             return Err("invalid image source id");
         }
     }
+    if size.user > MAX_SOURCE_BYTES && super::user_file_byte_limit(&map) == MAX_SOURCE_BYTES {
+        return Err("source too large");
+    }
     Ok(map)
 }
 
@@ -214,12 +234,13 @@ mod tests {
     fn charge_each_kind_of_source_for_its_own_utf8_bytes() {
         let mut counts = SourceBytes::default();
         assert_eq!(
-            counts.add(MAX_SOURCE_BYTES + 1, false),
+            counts.add(MAX_PROJECT_FILE_BYTES + 1, false),
             Err("source too large")
         );
-        counts.add(MAX_SOURCE_BYTES, false).unwrap();
-        for standard in [true, false] {
-            counts.add(MAX_SOURCE_BYTES - 3, standard).unwrap();
+        counts.add(MAX_PROJECT_FILE_BYTES, false).unwrap();
+        counts.add(MAX_PROJECT_FILE_BYTES, false).unwrap();
+        for (standard, remaining) in [(true, MAX_SOURCE_BYTES), (false, MAX_PROJECT_FILE_BYTES)] {
+            counts.add(remaining - 3, standard).unwrap();
             counts.add("月".len(), standard).unwrap();
             assert_eq!(counts.add(1, standard), Err("source too large"));
         }
@@ -235,7 +256,7 @@ mod tests {
                     standard_version: None,
                     text: match id {
                         2 => "月".into(),
-                        3 => " ".repeat(MAX_SOURCE_BYTES),
+                        3 | 4 => " ".repeat(MAX_PROJECT_FILE_BYTES),
                         _ => String::new(),
                     },
                 })
@@ -250,8 +271,8 @@ mod tests {
                 true,
             )
         };
-        assert!(read(MAX_SOURCE_BYTES - 3, MAX_FILES).is_ok());
-        assert!(read(MAX_SOURCE_BYTES - 2, MAX_FILES).is_err());
+        assert!(read(MAX_PROJECT_FILE_BYTES - 3, MAX_FILES).is_ok());
+        assert!(read(MAX_PROJECT_FILE_BYTES - 2, MAX_FILES).is_err());
         assert!(read(0, MAX_FILES + 1).is_err());
     }
 }

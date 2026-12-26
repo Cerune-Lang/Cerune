@@ -186,7 +186,7 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 開発版では [`flush();` を含むプログラム](../design/owned-routes.ja.md#次の入力を待つ前に返信する)も保存できます。次の行を読む前に相手へ返信を送るときに使います。
 
-開発版の `project build` で[複数のファイル](../design/owned-routes.ja.md#複数ファイルのアプリを保存する)を保存するときは、同梱モジュールを含めて最大64件です。1件32 KiB、入口と依存先の合計64 KiB、同梱モジュールの合計32 KiBが上限です。
+開発版の `project build` で[複数のファイル](../design/owned-routes.ja.md#複数ファイルのアプリを保存する)を保存するときは、同梱モジュールを含めて最大64件です。入口と依存先が計2件以上なら、1件64 KiB、合計192 KiBまでです。入口のみの場合と同梱モジュールの合計はそれぞれ32 KiBまでです。新しい IR 47・VM 41 は最大8 MiBで、再実行には対応する開発版を使います。
 
 `source too large` の後に、上限を超えた最初のファイルの番号、相対名、実際のバイト数と上限が表示されます。合計が上限を超えたときは、該当する合計も表示されます。例えば `user sources total 65537 bytes (limit 65536)` は、入口と依存先の本文を合わせて1バイト超えたことを示します。
 

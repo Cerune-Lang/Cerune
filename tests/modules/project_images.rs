@@ -54,7 +54,7 @@ fn replay_without_sources(w: Workspace, route: &str, bytes: &[u8], original: &Ou
 
 #[test]
 fn image_source_limits_report_the_file_and_project_bytes_without_the_text() {
-    let file = image::MAX_SOURCE_BYTES;
+    let file = image::MAX_PROJECT_FILE_BYTES;
     let pad = |s: &str, length: usize| format!("{s}{}", " ".repeat(length - s.len()));
     let main = r#"import "counter.ceru" as count;
 import "std:env" as env;
@@ -65,16 +65,22 @@ fn main() -> void { print(count::next(env::arg_count())); }"#;
             let w = project();
             w.put("src/main.ceru", &pad(main, entry_bytes));
             w.put("src/counter.ceru", &pad(counter, imported_bytes));
-            // Keep each file within the limit, but exceed the combined size.
+            // With a full entry, include a third full file to test both limits.
             let mut total = entry_bytes + imported_bytes;
-            if imported_bytes == file {
+            if entry_bytes == file {
                 w.put(
                     "src/counter.ceru",
-                    &pad(&format!("import \"extra.ceru\" as e;\n{counter}"), file),
+                    &pad(
+                        &format!("import \"extra.ceru\" as e;\n{counter}"),
+                        imported_bytes,
+                    ),
                 );
-                let extra = "pub fn extra() -> i64 { return 1; }";
-                w.put("src/extra.ceru", extra);
-                total += extra.len();
+                w.put(
+                    "src/extra.ceru",
+                    &pad("import \"last.ceru\" as last;", file),
+                );
+                w.put("src/last.ceru", " ");
+                total += file + 1;
             }
             let out = build(&w, route, &["--allow-read", ".", "--include-sources"]);
             let err = String::from_utf8_lossy(&out.stderr);
@@ -85,12 +91,12 @@ fn main() -> void { print(count::next(env::arg_count())); }"#;
                 "{err}"
             );
             assert_eq!(
-                err.contains(r#""src/counter.ceru" has 32769 bytes (limit 32768)"#),
+                err.contains(r#""src/counter.ceru" has 65537 bytes (limit 65536)"#),
                 imported_bytes > file,
                 "{err}"
             );
             assert_eq!(
-                err.contains(&format!("user sources total {total} bytes (limit 65536)")),
+                err.contains(&format!("user sources total {total} bytes (limit 196608)")),
                 total > image::MAX_PROJECT_SOURCE_BYTES,
                 "{err}"
             );
@@ -100,12 +106,13 @@ fn main() -> void { print(count::next(env::arg_count())); }"#;
 
 #[test]
 fn replay_a_full_size_project_after_removing_its_sources() {
-    let padded = |source: &str| {
-        format!(
-            "{source}{}",
-            " ".repeat(image::MAX_SOURCE_BYTES - source.len())
-        )
-    };
+    for limit in [image::MAX_SOURCE_BYTES, image::MAX_PROJECT_FILE_BYTES] {
+        replay_padded_project(limit);
+    }
+}
+
+fn replay_padded_project(limit: usize) {
+    let padded = |source: &str| format!("{source}{}", " ".repeat(limit - source.len()));
     let main = padded(
         r#"import "counter.ceru" as c;
 fn main() -> void {
@@ -122,7 +129,21 @@ pub fn divide(n: i64) -> i64 { return 12 / n; }"#,
     for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
         let w = project();
         w.put("src/main.ceru", &main);
-        w.put("src/counter.ceru", &library);
+        if limit == image::MAX_PROJECT_FILE_BYTES {
+            w.put(
+                "src/counter.ceru",
+                &padded(&format!(
+                    "import \"extra.ceru\" as extra;\n{}",
+                    library.trim_end()
+                )),
+            );
+            w.put(
+                "src/extra.ceru",
+                &padded("pub fn line() -> i64 { return 1; }"),
+            );
+        } else {
+            w.put("src/counter.ceru", &library);
+        }
         let original = run(
             &w,
             direct,

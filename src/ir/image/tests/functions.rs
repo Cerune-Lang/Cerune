@@ -1,6 +1,31 @@
 use super::*;
 
 #[test]
+fn helper_calls_allow_shared_targets_and_reject_cycles_and_unknown_ids() {
+    use crate::ir::image::functions::check_helper_calls;
+    let valid = [vec![1, 2, 1], vec![3], vec![3], vec![]];
+    assert_eq!(check_helper_calls(&valid), Ok(()));
+    for calls in [
+        vec![vec![0]],
+        vec![vec![usize::MAX]],
+        vec![vec![], vec![2], vec![1]],
+    ] {
+        assert_eq!(
+            check_helper_calls(&calls),
+            Err("recursive or unknown helper call")
+        );
+    }
+    let mut chain: Vec<_> = (1..4096).map(|id| vec![id]).collect();
+    chain.push(vec![]);
+    assert_eq!(check_helper_calls(&chain), Ok(()));
+    chain[4095].push(1);
+    assert_eq!(
+        check_helper_calls(&chain),
+        Err("recursive or unknown helper call")
+    );
+}
+
+#[test]
 fn overflow_in_called_function_preserves_prior_output_and_callee_origin() {
     let (image, original) = compiled(
         "fn next(value: i64) -> i64 {\n    return value + 1;\n}\nprint(7);\nprint(next(9223372036854775807));\nprint(9);",
