@@ -286,6 +286,7 @@ pub(super) enum Data {
     Equality,
     BundledAllowance,
     Process,
+    Flush,
 }
 
 impl Data {
@@ -374,6 +375,7 @@ impl Data {
             self
         };
         match required {
+            Self::Flush => Some((IR_FLUSH, VM_FLUSH)),
             Self::Process => Some((IR_PROCESS, VM_PROCESS)),
             Self::BundledAllowance => Some((IR_BUNDLED, VM_BUNDLED)),
             Self::Equality => Some((IR_EQUALITY, VM_EQUALITY)),
@@ -444,7 +446,7 @@ pub(super) fn program_arrays(
         }
     }
     let mut result = Ok(());
-    let mut writes_files = false;
+    let mut statements = Data::Basic;
     crate::ir::visit_program(
         program,
         &mut |e| {
@@ -466,17 +468,17 @@ pub(super) fn program_arrays(
             }
         },
         &mut |s| {
-            writes_files |= matches!(
-                s.kind,
-                StatementKind::FileWriteNew { .. } | StatementKind::FileWriteBytesNew { .. }
-            );
+            statements = statements.max(match s.kind {
+                StatementKind::Flush => Data::Flush,
+                StatementKind::FileWriteNew { .. } | StatementKind::FileWriteBytesNew { .. } => {
+                    Data::Files
+                }
+                _ => Data::Basic,
+            });
         },
     );
     result?;
-    if writes_files {
-        required = required.max(Data::Files);
-    }
-    Ok(data.max(required))
+    Ok(data.max(required).max(statements))
 }
 
 // sums::zero builds an empty dynamic payload from a one-element

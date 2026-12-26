@@ -3,14 +3,25 @@ use serde_json::json;
 
 #[test]
 fn validate_process_wrapper_even_when_unused() {
-    let (ir, vm) = save(r#"import "std:process::run" as child; print(7);"#);
+    for (tail, ir_version, vm_version) in [
+        ("", IR_PROCESS, VM_PROCESS),
+        ("flush();", IR_FLUSH, VM_FLUSH),
+    ] {
+        check_process_wrapper(tail, ir_version, vm_version);
+    }
+}
+
+fn check_process_wrapper(tail: &str, ir_version: u16, vm_version: u16) {
+    let (ir, vm) = save(&format!(
+        r#"import "std:process::run" as child; print(7);{tail}"#
+    ));
     load_vm(&vm[..]).unwrap();
     for (bytes, machine) in [(ir, false), (vm, true)] {
         let image: Json = serde_json::from_slice(&bytes).unwrap();
         let (key, version) = if machine {
-            ("vm_format_version", 38)
+            ("vm_format_version", vm_version)
         } else {
-            ("format_version", 44)
+            ("format_version", ir_version)
         };
         assert_eq!(image[key], version);
         assert_eq!(image["imports"][0]["name"], "std:process::run");

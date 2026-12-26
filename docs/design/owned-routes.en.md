@@ -137,7 +137,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
-| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. [UTF-8 source limits](#when-bundled-modules-take-the-total-over-32-kib) in IR 42–44 and VM 36–38 allow 32 KiB each for user files and bundled modules. IR 31–41 and VM 26–35 allow 32 KiB combined, earlier versions 16 KiB combined. IR 36–44 and VM 31–38 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats up to 128 KiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
+| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. [UTF-8 source limits](#when-bundled-modules-take-the-total-over-32-kib) in IR 42–45 and VM 36–39 allow 32 KiB each for user files and bundled modules. IR 31–41 and VM 26–35 allow 32 KiB combined, earlier versions 16 KiB combined. IR 36–45 and VM 31–39 allow 2 MiB of JSON. IR 35 and VM 30 allow 1 MiB. IR 34 and VM 29 allow 512 KiB and earlier formats up to 128 KiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
 | Current limits | Conversions involving floats, constant expressions that compute string or array lengths, copying fixed arrays containing dynamic rows, enum variants with a direct fixed array of strings, and copying arrays of enum values that own dynamic arrays. |
@@ -186,7 +186,7 @@ The builder reads sources under `--allow-read`. At run time you need the image, 
 
 ### Run a child process from a saved application
 
-The development compiler saves programs that import `std:process::run` in IR 44 and VM 38. For example, [Paletta](https://github.com/Cerune-Lang/Paletta) calls a compiler registered as `compiler` to compare test results. On Windows or Linux, follow Paletta’s instructions to prepare `process.json` and the inputs in `examples`. Review the operations in `project plan` and replace `<digest>` with the SHA-256 of the permissions file.
+The development compiler saves programs that import `std:process::run` starting with IR 44 and VM 38. For example, [Paletta](https://github.com/Cerune-Lang/Paletta) calls a compiler registered as `compiler` to compare test results. On Windows or Linux, follow Paletta’s instructions to prepare `process.json` and the inputs in `examples`. Review the operations in `project plan` and replace `<digest>` with the SHA-256 of the permissions file.
 
 ```text
 cerune project build ir paletta --manifest Cerune.toml --allow-read . --include-sources -o paletta.ir.json
@@ -241,7 +241,20 @@ cerune run-image vm lines.vm.json --diagnostic-format runtime-v1
 
 The image stores instructions, sources and limits. The caller supplies the input at each run. In Rust, pass the loaded program and an [`Input`](standard-io.en.md) to `ir_executor::run_with_resources` or `run_bytecode_with_resources`.
 
-The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–44 and VM 37–38 allow 2,048. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
+The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–45 and VM 37–39 allow 2,048. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
+
+### Send a reply before waiting for input
+
+The development compiler saves programs containing `flush();` in IR 45 and VM 39. A flush sends pending output at that point, so a peer can read a reply before sending the next line.
+
+```sh
+cerune build vm examples/io_protocol/explicit_flush.ceru --include-sources -o prompt.vm.json
+cerune run-image vm prompt.vm.json
+```
+
+[The example](../../examples/io_protocol/explicit_flush.ceru) flushes once in a function, twice in a loop and once after the final string. The image keeps the source span and node ID. [If a flush fails](../../src/ir/image/tests/flush.rs), execution stops at that statement. The runtime never resends earlier bytes.
+
+[stelle](https://github.com/Cerune-Lang/stelle/blob/bcf0c22857e813acf9f5dfbb4fc96d189a3ffca3/src/browser_bridge.ceru) sends its initial screen before reading the first input. [Tocori](https://github.com/Cerune-Lang/Tocori/blob/f18dad38c112807717ef7dbdd7d04f7c404e9d23/src/mascot.ceru) replies with the mascot’s state after each event. The [pipe test](../../tests/stdin_routes.rs) checks that replies arrive while the input is still open.
 
 ### Where did the type and length come from?
 
@@ -665,6 +678,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Source including bundled modules exceeds 32 KiB (development compiler) | 42 | 36 |
 | Compact declarations to fit in 2 MiB or larger IDs (development compiler) | 43 | 37 for larger function counts or node IDs |
 | Synchronous `std:process::run` (development compiler) | 44 | 38 |
+| Explicit `flush();` (development compiler) | 45 | 39 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -742,7 +756,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 34 | 29 | 0–4,095 | 0–1,023 |
 | 35 | 30 | 0–16,383 | 0–4,095 |
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
-| 43–44 | 37–38 | 0–65,535 | 0–16,383 |
+| 43–45 | 37–39 | 0–65,535 | 0–16,383 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
@@ -842,7 +856,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–41 and VM formats 1–35 | Check copies of fixed arrays with dynamic rows and arrays of enums containing dynamic arrays |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–45 and VM formats 1–39 | Check copies of fixed arrays with dynamic rows and arrays of enums containing dynamic arrays |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

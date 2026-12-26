@@ -184,6 +184,8 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 保存したプログラムで行を読むときは、JSON をファイルで渡し、`cerune run-image vm lines.vm.json --allow-stdin` と指定します。[2行を読み取る例](../design/owned-routes.ja.md#保存したプログラムに行を渡す)で、入力を許可した場合と省略した場合を試せます。
 
+開発版では [`flush();` を含むプログラム](../design/owned-routes.ja.md#次の入力を待つ前に返信する)も保存できます。次の行を読む前に相手へ返信を送るときに使います。
+
 開発版で[保存したアプリにファイル操作を許可する](../design/owned-routes.ja.md#保存したアプリにファイル操作を許可する)ときは、信頼できる JSON ファイルを選びます。`--manifest` と `--target` でアプリを指定し、`--permissions-sha256` に `project plan` で確認した許可一覧の SHA-256、`--file-root` に操作先を渡します。4項目をすべて省くと最初のファイル操作で `unconfigured` になります。
 
 [子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。

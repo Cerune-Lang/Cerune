@@ -166,6 +166,7 @@ enum Op {
     Add(Scalar),
     LessI64,
     Print(Scalar),
+    Flush,
     Write {
         ty: Scalar,
         quoted: bool,
@@ -295,15 +296,17 @@ impl VmImage {
         layouts: Option<&[records::Layout]>,
     ) -> Result<Option<u16>, &'static str> {
         let mut data = records::Data::new(&self.constants, &self.source_text, &self.imports);
-        if std::iter::once(&self.entry)
+        // An explicit flush needs a new encoding even in a literal-only
+        // program. It cannot tell us whether ownership lowering ran.
+        for step in std::iter::once(&self.entry)
             .chain(self.functions.iter().map(|f| &f.body))
-            .any(|body| {
-                body.instructions
-                    .iter()
-                    .any(|s| matches!(s.op, Op::ConvertInteger { .. }))
-            })
+            .flat_map(|body| &body.instructions)
         {
-            data = data.max(records::Data::Extended);
+            data = data.max(match step.op {
+                Op::Flush => records::Data::Flush,
+                Op::ConvertInteger { .. } => records::Data::Extended,
+                _ => records::Data::Basic,
+            });
         }
         let required = self.operation_version();
         data = data.max(match required {
@@ -690,6 +693,7 @@ impl Step {
                 ty: Scalar::from_machine(ty)?,
                 quoted: *quoted,
             },
+            I::Flush => Op::Flush,
             I::Print(ty) => Op::Print(Scalar::from_machine(ty)?),
             I::Add(ty) => Op::Add(Scalar::from_machine(ty)?),
             I::Less(bc::Type::Integer(IntegerType::I64)) => Op::LessI64,
@@ -906,6 +910,7 @@ impl Step {
                 ty: ty.machine(),
                 quoted,
             },
+            Op::Flush => I::Flush,
             Op::Print(ty) => I::Print(ty.machine()),
             Op::Add(ty) => I::Add(ty.machine()),
             Op::LessI64 => I::Less(bc::Type::Integer(IntegerType::I64)),
@@ -1129,7 +1134,7 @@ fn save_vm_from(
     let data = image.data_version(None)?;
     let old_nodes = node_limit(super::VM_BUNDLED);
     image.vm_format_version = if let Some(version @ super::VM_STDIN..) = data
-        && (data == Some(super::VM_PROCESS)
+        && (version >= super::VM_PROCESS
             || image.body_exceeds(super::function_limit(super::IR_BUNDLED), old_nodes)
             || constants_reach(&program.constant_definitions, old_nodes))
     {
@@ -1267,7 +1272,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     }
     let (slots, instructions) = image.entry.decode(&sources, &layouts)?;
     let definitions = records::restore(&image.records, &sources)?;
-    if image.vm_format_version == super::VM_PROCESS {
+    if image.vm_format_version >= super::VM_PROCESS && super::process::has_wrapper(&sources) {
         let types = super::process::Types::restore(&definitions, &sources)?;
         for step in instructions
             .iter()

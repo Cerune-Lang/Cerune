@@ -445,6 +445,9 @@ fn body(
             return Err("instruction does not match VM format");
         }
         match i.op {
+            Op::Flush if procedure.is_some_and(|f| f.helper.is_some()) => {
+                return Err("unexpected flush in generated VM helper");
+            }
             _ if record_display => {}
             Op::Write { ty, quoted } => output.write(ty, quoted)?,
             Op::Print(ty) => output.print(ty)?,
@@ -615,6 +618,7 @@ fn body(
                 | Op::Continue(_)
                 | Op::For(_)
                 | Op::Print(_)
+                | Op::Flush
                 | Op::Write { .. }
                 | Op::Return(_)
                 | Op::Halt => return Err("statement inside array assignment"),
@@ -1010,6 +1014,11 @@ fn body(
                 state.pop(Scalar::I64)?;
                 state.pop(Scalar::I64)?;
                 state.push(Scalar::Bool);
+            }
+            Op::Flush => {
+                if !state.stack.is_empty() {
+                    return Err("flush inside VM expression");
+                }
             }
             Op::Print(ty) | Op::Write { ty, .. } => state.pop(ty)?,
             Op::Call {

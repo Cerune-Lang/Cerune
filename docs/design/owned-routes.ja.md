@@ -137,7 +137,7 @@ triangular.ceru → 型を確認した HIR ┬→ sum.ir.json → 宣言と式�
 | 多次元配列 | 固定長と動的を組み合わせて最大8次元。固定長が連続する部分は長さの積が4,096まで。動的な行には実行時の配列用メモリ上限が適用される |
 | `type` で宣言した型 | 値の作成、既定値の評価、`..元の値` によるコピーと更新、フィールドの読取り、引数と戻り値。入れ子は8段、展開後の値は4,096要素まで |
 | `enum` と `match` | 値の大きさには選択肢番号と全選択肢のフィールドを含め、展開後の合計は4,096要素まで。条件付きの分岐、値を返す `match` 式、binding-else、`type` と `enum` の表示 |
-| 保存と実行の上限 | 入口・依存先・標準モジュールを含めて最大64件。[本文の上限](#標準モジュールを含めて32-kibを超える場合)は IR 42〜44・VM 36〜38 で利用者のファイルと標準モジュールが各32 KiB。IR 31〜41・VM 26〜35 は合計32 KiB、以前は合計16 KiB。JSON は IR 36〜44・VM 31〜38 で最大2 MiB、IR 35・VM 30 で最大1 MiB、IR 34・VM 29 で最大512 KiB、以前は最大128 KiB。呼出し深さは1〜128。ファイル名・本文・資源の上限も保存 |
+| 保存と実行の上限 | 入口・依存先・標準モジュールを含めて最大64件。[本文の上限](#標準モジュールを含めて32-kibを超える場合)は IR 42〜45・VM 36〜39 で利用者のファイルと標準モジュールが各32 KiB。IR 31〜41・VM 26〜35 は合計32 KiB、以前は合計16 KiB。JSON は IR 36〜45・VM 31〜39 で最大2 MiB、IR 35・VM 30 で最大1 MiB、IR 34・VM 29 で最大512 KiB、以前は最大128 KiB。呼出し深さは1〜128。ファイル名・本文・資源の上限も保存 |
 | 型引数と配列長 | 対応済みの型と命令に展開した `type`・`enum`・関数。明示した引数と推論に使った式の位置を保存 |
 | 定数 | 整数リテラル、整数定数の参照、符号反転、四則演算、剰余、ビット演算、シフト、ラップ演算。宣言と配列の型で使った位置を保存 |
 | 未対応の例 | 浮動小数点数との型変換、文字列や配列の長さを求める定数式、動的配列を含む固定長配列の一括コピー、文字列の固定長配列を直接持つ `enum`、動的配列を持つ列挙値を要素とする配列のコピー |
@@ -186,7 +186,7 @@ cerune run-image vm copy.vm.json --manifest Cerune.toml --target copy --permissi
 
 ### 保存したアプリで子プロセスを実行する
 
-開発版では `std:process::run` を含むプログラムを IR 44・VM 38 で保存できます。たとえば [Paletta](https://github.com/Cerune-Lang/Paletta) は `compiler` という名前でコンパイラを起動し、検証結果を比較します。Windows または Linux で、Paletta の手順に従って `process.json` と入力用の `examples` を用意します。`project plan` で許可する操作を確認し、`<digest>` を許可一覧の SHA-256 に置き換えてください。
+開発版では `std:process::run` を含むプログラムを IR 44・VM 38 以降で保存できます。たとえば [Paletta](https://github.com/Cerune-Lang/Paletta) は `compiler` という名前でコンパイラを起動し、検証結果を比較します。Windows または Linux で、Paletta の手順に従って `process.json` と入力用の `examples` を用意します。`project plan` で許可する操作を確認し、`<digest>` を許可一覧の SHA-256 に置き換えてください。
 
 ```text
 cerune project build ir paletta --manifest Cerune.toml --allow-read . --include-sources -o paletta.ir.json
@@ -241,7 +241,20 @@ cerune run-image vm lines.vm.json --diagnostic-format runtime-v1
 
 保存するのは命令とソース、各種上限です。実行者が毎回、入力元を指定します。Rust では `ir_executor::run_with_resources` または `run_bytecode_with_resources` に、読み込んだプログラムと[行入力](standard-io.ja.md)に使う `Input` を渡します。
 
-未使用の関数も保存します。必要な形式は `std:io` が IR 36・VM 31 以降、`std:env` と `std:num` が IR 37・VM 32 以降です。標準モジュールと補助関数を含む上限は IR 36〜42・VM 31〜36 で1,024関数、IR 43〜44・VM 37〜38 で2,048関数です。[読込み試験](../../src/ir/image/tests/input.rs)は同梱モジュールの版・本文、読取り命令の位置、上限を渡す引数と戻り値を検査します。[実行試験](../../tests/main_entry/image_pipe.rs)は空行、EOF、CRLF、NUL、不正な UTF-8、上限超過で、出力・停止位置・消費バイト数・記録をソース実行と照合します。
+未使用の関数も保存します。必要な形式は `std:io` が IR 36・VM 31 以降、`std:env` と `std:num` が IR 37・VM 32 以降です。標準モジュールと補助関数を含む上限は IR 36〜42・VM 31〜36 で1,024関数、IR 43〜45・VM 37〜39 で2,048関数です。[読込み試験](../../src/ir/image/tests/input.rs)は同梱モジュールの版・本文、読取り命令の位置、上限を渡す引数と戻り値を検査します。[実行試験](../../tests/main_entry/image_pipe.rs)は空行、EOF、CRLF、NUL、不正な UTF-8、上限超過で、出力・停止位置・消費バイト数・記録をソース実行と照合します。
+
+### 次の入力を待つ前に返信する
+
+開発版では `flush();` を含むプログラムを IR 45・VM 39 で保存します。`print` で書いた内容をその場で送り、相手が返信を受け取ってから次の行を送れるようにします。
+
+```sh
+cerune build vm examples/io_protocol/explicit_flush.ceru --include-sources -o prompt.vm.json
+cerune run-image vm prompt.vm.json
+```
+
+[この例](../../examples/io_protocol/explicit_flush.ceru)は関数で1回、ループで2回、最後の文字列の直後に1回、計4回出力を送ります。保存ファイルには命令の位置とノード番号が残ります。[送信に失敗した場合](../../src/ir/image/tests/flush.rs)は、その `flush();` の位置で停止します。実行器は書込み済みのバイトを再送せず、後続の処理を止めます。
+
+[stelle](https://github.com/Cerune-Lang/stelle/blob/bcf0c22857e813acf9f5dfbb4fc96d189a3ffca3/src/browser_bridge.ceru) は最初の入力を読む前に初期画面を送り、[Tocori](https://github.com/Cerune-Lang/Tocori/blob/f18dad38c112807717ef7dbdd7d04f7c404e9d23/src/mascot.ceru) は操作ごとにマスコットの状態を返します。[パイプの試験](../../tests/stdin_routes.rs)では、相手が入力を閉じる前に返信が届くことを確かめます。
 
 ### 型と配列長をどこで決めたか調べる
 
@@ -665,6 +678,7 @@ cerune run-image vm levels.vm.json
 | 標準モジュールを含む本文の合計が32 KiBを超える場合（開発版） | 42 | 36 |
 | 2 MiB に収めるために変数宣言を短くする場合、または大きな番号が必要な場合（開発版） | 43 | 37（関数数またはノード番号が増える場合） |
 | `std:process::run` の同期実行（開発版） | 44 | 38 |
+| `flush();` で出力を送る（開発版） | 45 | 39 |
 
 複数の行に当てはまる場合は、一番下の該当行を使います。同じ `for` でも、更新式が `i = i + 1` なら IR 10・VM 5、`i = i - 1` なら IR 11・VM 6 が必要です。読み込む側にもその形式への対応が必要です。 形式は各ファイルに残る内容で決まります。たとえば、使われないフィールドの既定値だけがレコード配列を含む場合、IR は式を残すため 26、VM は既定値の宣言位置だけを残すため 18 です。
 
@@ -742,7 +756,7 @@ IR 43 は IR 42 の `node_fields` に `;bind=id,name,ty,borrowed,mutable,value` 
 | 34 | 29 | 0–4,095 | 0–1,023 |
 | 35 | 30 | 0–16,383 | 0–4,095 |
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
-| 43–44 | 37–38 | 0–65,535 | 0–16,383 |
+| 43–45 | 37–39 | 0–65,535 | 0–16,383 |
 
 IR の BindingId はプログラム全体で数えます。VM は入口や関数ごとに、引数・ローカル変数・コンパイラが作る一時変数の置き場所を数えます。VM 18 までは各64個、VM 19 以降では各256個まで記録できます。
 
@@ -842,7 +856,7 @@ cerune run-image vm tests/fixtures/images/next.vm1.json --diagnostic-format runt
 
 | 対象 | 現在の検査 | 次に確かめること |
 | --- | --- | --- |
-| IR・VM | IR 形式 6〜41 と VM 形式 1〜35 で、CLI と Rust API からの出力、呼出し、停止位置を照合 | 動的配列を含む固定長配列や列挙値の配列をコピーする処理を検査する |
+| IR・VM | IR 形式 6〜45 と VM 形式 1〜39 で、CLI と Rust API からの出力、呼出し、停止位置を照合 | 動的配列を含む固定長配列や列挙値の配列をコピーする処理を検査する |
 | Native | `build` でリンクし、`release` で配布物の内容、必要なランタイム、出自を検査 | 入出力を追加したら、必要なライブラリとマニフェストを更新し、失敗時の出力と診断を比較 |
 | [Lean・K の検証実験](lean-k-verification.ja.md) | 分岐とループの例で、計算結果や停止位置を実行記録と照合 | 扱う命令を増やすたびに、正常な例と、誤った規則を検出できる例を追加 |
 
