@@ -133,7 +133,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 | Dynamic arrays | Arrays of numbers, booleans, strings or records. A record can itself contain dynamic arrays. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Read-only slices | Pass all or part of an array with `borrow`. Keep selected elements with `array_copy`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
-| I/O | Read lines and arguments. Read and create files with `std:fs` for text or `std:fs::bytes` for bytes. Run a child synchronously with `std:process::run`. Supply connections and arguments at run time. |
+| I/O | Read lines and arguments. Read and create files with `std:fs` for text or `std:fs::bytes` for bytes. Run a child synchronously with `std:process::run` or asynchronously with `std:process::task` in development builds. Supply connections and arguments at run time. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
@@ -157,6 +157,8 @@ cerune run-image vm section.vm.json
 Search for `aggregate-equality` in `emit-ir` to follow each `==` or `!=` from its source span to the generated function. The program evaluates the left operand once, then the right operand once. It compares array lengths and elements, record fields, or enum tags and the selected payload. The first mismatch ends the comparison.
 
 [Loader tests](../../src/ir/image/tests/equality.rs) check that both parameters have the same type, the result is `bool`, and the array loop resumes at the correct instruction. This support covers runtime comparisons. Saving comparisons in constant initializers such as `const SAME` in [the aggregate example](../../examples/aggregate_comparison.ceru) remains future work.
+
+The [nested enum tests](../../src/ir/image/tests/enum_arrays.rs) copy the rows only when the plan loads successfully. The inactive array must have length zero. For a field such as `empty().rows`, the loader also checks that the program retains the array before releasing its parent.
 
 ### Grant file access to a saved application
 
@@ -206,7 +208,29 @@ A mismatched entry or permissions file stops execution before the configuration 
 
 Each connected run can launch the child again. The [six-route tests](../../src/runtime/process/tests/execution.rs) supply identical scripted replies and compare output, call sites, order and behavior after a timeout. The [loader tests](../../src/ir/image/tests/process.rs) change the bundled source, call site, request and outcome types and borrow flags to check rejection.
 
-The [nested enum tests](../../src/ir/image/tests/enum_arrays.rs) copy the rows only when the plan loads successfully. The inactive array must have length zero. For a field such as `empty().rows`, the loader also checks that the program retains the array before releasing its parent.
+### Keep the screen responsive while Git runs
+
+The development compiler saves programs importing `std:process::task` as IR 48 and VM 42. On the [Repolarium board](https://github.com/Cerune-Lang/Repolarium/blob/492f04ca2c40ce487e68d4460533c3ff7a2c1126/src/board.ceru#L257), you can select another repository while Git reads the first one. On a timer tick the board checks the ticket and updates the row that requested the result.
+
+| Operation | What happens at run time |
+| --- | --- |
+| `start(request)` | Submit work to an approved target and return a ticket with its state. With no process connection the ticket has ID 0 and state `Unconfigured`. |
+| `wait(id)` | Wait for completion and return the state. The result stays available for the next `poll`. |
+| `cancel(id)` | Request cancellation. See [asynchronous operations](async-io.en.md) for the states before collection. |
+| `poll(id)` | Check the state and collect a completed or cancelled result once. The same ID then returns `Unknown`. |
+
+The image stores the program and its origins. Grant access [as for a synchronous call](#run-a-child-process-from-a-saved-application). Each run starts with an empty ticket table and can launch a fresh child at the call site.
+
+Try the example without a connection from the repository root. To try the VM, use `vm` in both commands and a fresh output path.
+
+```sh
+cerune build ir examples/process_execution/async_registered.ceru --include-sources -o task.json
+cerune run-image ir task.json
+# before
+# Unconfigured{}
+```
+
+[Loader tests](../../src/ir/image/tests/process.rs) change `wait` to `cancel`. Both functions have the same signature, but the new instruction conflicts with the recorded call site. [Execution tests](../../tests/modules/project_image_files.rs) compare output and traces against source execution for both approved and unapproved names.
 
 ### Pass arguments to a saved program
 
@@ -241,7 +265,7 @@ cerune run-image vm lines.vm.json --diagnostic-format runtime-v1
 
 The image stores instructions, sources and limits. The caller supplies the input at each run. In Rust, pass the loaded program and an [`Input`](standard-io.en.md) to `ir_executor::run_with_resources` or `run_bytecode_with_resources`.
 
-The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–46 and VM 37–40 allow 2,048. IR 47 and VM 41 allow 4,096. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
+The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–46 and VM 37–40 allow 2,048. IR 47–48 and VM 41–42 allow 4,096. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
 
 ### Send a reply before waiting for input
 
@@ -681,6 +705,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Explicit `flush();` (development compiler) | 45 | 39 |
 | User sources over 32 KiB through 64 KiB in total, up to 32 KiB each (development compiler) | 46 | 40 |
 | At least two user files with one over 32 KiB or a total over 64 KiB (development compiler) | 47 | 41 |
+| Starting, checking, waiting for, cancelling or collecting a child task with `std:process::task` (development compiler) | 48 | 42 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -722,7 +747,7 @@ IR 41 follows the same node order as IR 40. VM 35 declares the instruction order
 
 | Files counted | UTF-8 limit | What the reader checks |
 | --- | ---: | --- |
-| Entry, relative imports and packages | 32 KiB in IR 42–45 and VM 36–39, 64 KiB in IR 46 and VM 40, 192 KiB in IR 47 and VM 41 | File IDs, relative names and the start and end offsets of expressions |
+| Entry, relative imports and packages | 32 KiB in IR 42–45 and VM 36–39, 64 KiB in IR 46 and VM 40, 192 KiB in IR 47–48 and VM 41–42 | File IDs, relative names and the start and end offsets of expressions |
 | Bundled standard modules | 32 KiB combined | Identifier, version and text against the compiler’s own copy |
 
 Importing a module under several aliases adds its text only once. IR 42 declares `id,file,start,end,op;read=id,name,ty` in `node_fields`. The reader checks the ID, name and type of each variable read, such as `{"read":[0,"sea","i64"]}`, against its declaration. VM 36 uses the VM 35 instruction order.
@@ -755,7 +780,7 @@ The development compiler counts the UTF-8 bytes of the entry and its dependencie
 
 For example, files of 40 KiB and 8 KiB use IR 47 and VM 41. Two files of 24 KiB each use IR 46 and VM 40. The loader checks the format against the stored source lengths.
 
-IR 46 and 47 record a variable read as `{"read":3}`. The loader finds declaration 3, recovers its name and type, and checks how the expression uses it. Each node retains its ID, file and byte range. [Loader tests](../../src/ir/image/tests/sources.rs) reject unknown IDs, reads encoded for another version and inputs that would expand to more than 2 MiB of variable names. VM 40 and 41 keep the VM 39 instruction layout.
+IR 46–48 record a variable read as `{"read":3}`. The loader finds declaration 3, recovers its name and type, and checks how the expression uses it. Each node retains its ID, file and byte range. [Loader tests](../../src/ir/image/tests/sources.rs) reject unknown IDs, reads encoded for another version and inputs that would expand to more than 2 MiB of variable names. VM 40–42 keep the VM 39 instruction layout.
 
 Each [Luve](https://github.com/Cerune-Lang/Luve/tree/4858a6791583f1689fdff4943eb6ddfe12db34fd) application uses seven user files and seven bundled modules (12,889 bytes). These sizes in bytes were measured with `project build` and `--include-sources` on Windows.
 
@@ -785,13 +810,13 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 35 | 30 | 0–16,383 | 0–4,095 |
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
 | 43–46 | 37–40 | 0–65,535 | 0–16,383 |
-| 47 | 41 | 0–131,071 | 0–32,767 |
+| 47–48 | 41–42 | 0–131,071 | 0–32,767 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
 The [binding tests](../../src/ir/image/tests/origins.rs) spread 65 parameters across 17 functions taking at most four parameters each. This program uses IR 24 and VM 1. A single function with 65 slots requires VM 19. Where branches join, a read is valid only if every incoming path initialized that slot.
 
-JSON limits are 8 MiB for IR 47 and VM 41, 2 MiB for IR 36–46 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
+JSON limits are 8 MiB for IR 47–48 and VM 41–42, 2 MiB for IR 36–46 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
 
 The [sample window](../../examples/sample_window.ceru) has 57 functions including bundled modules and generated helpers. Its node IDs exceed 1,023, so it uses IR 34 and VM 29. The [capacity tests](../../src/ir/image/tests/large.rs) cover the increase from 64 to 128 functions and up to 512 KiB of JSON. Each VM body, including the entry, still fits within 2,050 instructions and 256 slots.
 

@@ -1,6 +1,7 @@
 //! Follow string and array operands in lockstep with the existing typed stack verifier.
 use super::super::{Body, Helper, Op, Owners, Procedure, Scalar, ValueType};
 use super::records::Layout;
+use crate::ir::image::process::{TASK_MODULE, Task};
 
 pub(super) fn initial(
     b: &Body,
@@ -151,6 +152,11 @@ pub(super) fn step(
                 }
             }
         }
+        Op::ProcessTask { operation, .. } => match operation {
+            Task::Start => state.inspect()?,
+            Task::Take => state.construct(0)?,
+            Task::Status | Task::Wait | Task::Cancel => {}
+        },
         Op::ArgumentGet | Op::ReadLine => state.construct(0)?,
         Op::FileRead(_) | Op::ProcessRun { .. } => {
             state.inspect()?;
@@ -349,7 +355,10 @@ fn unary_helper(body: &Body, function: Option<&Procedure>) -> bool {
         && matches!(arg.op, Op::Load(0))
         && matches!(borrow.op, Op::Borrow(1))
         && matches!(limit.op, Op::Load(1))
-        && matches!(read.op, Op::ReadLine | Op::ProcessRun { .. })
+        && matches!(
+            read.op,
+            Op::ReadLine | Op::ProcessRun { .. } | Op::ProcessTask { .. }
+        )
         && matches!(store.op, Op::Store(2))
         && matches!(result.op, Op::Load(2))
         && matches!(ret.op, Op::Return(true))
@@ -461,12 +470,13 @@ pub(super) fn index_interiors(
             }
             continue;
         }
-        if matches!(s.op, Op::ReadLine | Op::ProcessRun { .. }) {
-            let (module, expected) = if matches!(s.op, Op::ReadLine) {
-                ("std:io", "__cerune_read_line_utf8")
-            } else {
-                ("std:process::run", "__cerune_process_run")
-            };
+        let unary = match s.op {
+            Op::ReadLine => Some(("std:io", "__cerune_read_line_utf8")),
+            Op::ProcessRun { .. } => Some(("std:process::run", "__cerune_process_run")),
+            Op::ProcessTask { operation, .. } => Some((TASK_MODULE, operation.intrinsic())),
+            _ => None,
+        };
+        if let Some((module, expected)) = unary {
             let call = s
                 .origin
                 .as_ref()

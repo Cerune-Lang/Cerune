@@ -60,6 +60,8 @@ async_echo.ceru:10:9 → jobs::wait(ticket.id) → std:net::tcp::task → task.t
 
 C, LLVM, QBE, WAT and Native trace the operation back to a call in the importing file. Imports retain functions even when you use only a type. When there is no caller, the diagnostic points inside the standard module. `build native` checks these calls before reading runtime archives. Applications using asynchronous tasks can run on HIR, MIR, SSA and VM.
 
+The development compiler can [save applications using `std:process::task`](owned-routes.en.md#keep-the-screen-responsive-while-git-runs) in IR 48 or VM 42. Each run uses the supplied process grants and starts with an empty ticket table. Run applications that use asynchronous TCP from source.
+
 ## Run and inspect
 
 HIR, MIR, SSA and VM use the same runtime. Child process connections support Windows and Linux. C, LLVM, QBE, WAT and Native report unsupported asynchronous operations during generation.

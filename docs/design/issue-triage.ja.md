@@ -14,7 +14,7 @@
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 一部実装。標準 API と失敗 | [件数を保存する例](../../examples/files/count_report.ceru)で入力の不備、保存後のゼロ除算、既存ファイルへの保存を比較した。[操作ごとの判断表](error-handling.ja.md)を基に、部分書込みを値で知らせる API に必要な情報と利用例を検討する。 |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 一部実装。プロジェクト、テスト、CLI | [依存固定・権限・テスト行列・配布計画](project-core.ja.md)を使える。[更新試験](v1-readiness.ja.md)では C 関数を追加した後に古い承認値での起動を拒むことも検査する。 |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | 継続。外部操作と記録 | [TLS と HTTPS](secure-clients.ja.md)は手元のテスト応答で照合する。取消後の回収と、受信した本文が記録に混じらないことを継続して検査する。 |
-| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | 一部実装。保存と再実行 | 開発版で登録アプリ21本のうち20本を保存できた。[保存形式ごとの実行例と残る検証](#保存したアプリで確かめたこと)に、Ribuné の容量の測定結果を掲載。 |
+| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | 一部実装。保存と再実行 | 開発版で8リポジトリの登録アプリ21本すべてを IR・VM の両方で保存できた。[保存形式ごとの実行例と残る検証](#保存したアプリで確かめたこと)に、Ribuné の容量の測定結果を掲載。 |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 公開済み | [項目 4 の実機確認](language-roadmap.ja.md)が残る。IME の候補選択、複数画面、Retina、WSLg の結果を記録する。 |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | OS とのコピーと貼付け | [現在の入力処理](gui.ja.md)では、Native は同じウィンドウ内でコピーできる。#255 は貼付けの要求と失敗時の選択範囲、#256 は表示先ごとの権限と取消を調べる。 |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
@@ -39,6 +39,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 | 45 / 39 | `flush();` で[次の入力を待つ前に返信する](owned-routes.ja.md#次の入力を待つ前に返信する) |
 | 46 / 40 | [Luve の3本](owned-routes.ja.md#複数ファイルのアプリを保存する) を保存する。利用者ソースの合計は64 KiBまで、1ファイルは32 KiBまで |
 | 47 / 41 | [Ribuné の3,625関数](owned-routes.ja.md#複数ファイルのアプリを保存する)を保存し、Windows・Linux 向けのアセンブリと、不正な入力での診断を再現する |
+| 48 / 42 | [Repolarium の画面](owned-routes.ja.md#git-の読取り中に画面を操作する)で Git の読取り中に選択を変更し、中断して再読込みする |
 
 [登録アプリの試験](../../tests/modules/project_images.rs)では停止理由、ソース位置、直前までの出力、実行記録を照合します。個々の機能は次の例で試せます。
 
@@ -46,7 +47,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 - **区間の操作**　[関数に渡す読み取り専用スライス](../../experiments/images/borrowed_slice.ceru)、[NUL 検索](../../experiments/images/byte_search.ceru)、[UTF-8 の復号](../../experiments/images/utf8_slice.ceru)、[範囲の比較](../../experiments/images/section.ceru)。
 - **実行時の入力**　[行入力](owned-routes.ja.md#保存したプログラムに行を渡す)は `--allow-stdin` で許可し、[引数](owned-routes.ja.md#保存したプログラムに引数を渡す)は `--` の後に渡します。Paletta の設定作成で[新規ファイルへの保存許可](owned-routes.ja.md#保存したアプリにファイル操作を許可する)を試せます。
 
-**次に確かめること**　Repolarium の `board` はタスクを使うため、現在は保存時に止まります。[容量と未対応命令](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063)、動的配列を含む固定長配列や列挙値の配列のコピー、配布時に含めるソースの選定も残っています。
+**次に確かめること**　[容量と未対応命令](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063)、動的配列を含む固定長配列や列挙値の配列のコピー、配布時に含めるソースの選定も残っています。
 
 ## 0.x で確かめる順序
 

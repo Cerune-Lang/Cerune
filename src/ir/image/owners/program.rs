@@ -259,8 +259,19 @@ fn file_arguments(f: &FunctionDefinition, args: &[&Expr]) -> bool {
             })
 }
 
-// read_line and process.run both pass their sole argument through
-// one immutable read and return the newly owned result.
+fn unary_input(kind: &E) -> Option<&Expr> {
+    match kind {
+        E::ReadLine { max_bytes } => Some(max_bytes),
+        E::ProcessRun { request } => Some(request),
+        E::Task { arguments, .. } => match arguments.as_slice() {
+            [input] => Some(input),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+// Input and process helpers pass their sole argument through one immutable read.
 fn unary_helper(f: &FunctionDefinition, input: &Expr, result: BindingId) -> bool {
     let ([p], [read, _, ret]) = (f.parameters.as_slice(), f.body.as_slice()) else {
         return false;
@@ -669,9 +680,7 @@ impl Frame<'_> {
                         self.expr(state, name)?;
                         state.inspect()?;
                         state.construct(0)?;
-                    } else if let E::ReadLine { max_bytes: input }
-                    | E::ProcessRun { request: input } = &value.kind
-                    {
+                    } else if let Some(input) = unary_input(&value.kind) {
                         if *borrowed
                             || *mutable
                             || !self.function.is_some_and(|f| {
@@ -680,11 +689,13 @@ impl Frame<'_> {
                         {
                             return Err("invalid input or process helper");
                         }
-                        if matches!(value.kind, E::ProcessRun { .. }) {
+                        if self.managed(&input.ty) {
                             self.expr(state, input)?;
                             state.inspect()?;
                         }
-                        state.construct(0)?;
+                        if self.managed(&value.ty) {
+                            state.construct(0)?;
+                        }
                     } else if let E::StringFromUtf8Bytes { bytes, start, end } = &value.kind {
                         self.function
                             .and_then(|f| decode_range(f, &body[..pc], bytes, start, end))
