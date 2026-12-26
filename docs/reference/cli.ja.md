@@ -171,7 +171,7 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 [1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は整数・浮動小数点数・真偽値・文字列連結・固定長配列・動的配列（最大8次元）・[`type` で宣言した値のコピーと更新](../../examples/packet_counter.ceru)・[フィールドの既定値](../../examples/product_update_order.ceru)・[`enum` と条件付き `match`](../../examples/match_guards.ceru)を使う[小さな計算](../design/owned-routes.ja.md)です。
 
-単一ファイルや標準入力から [同梱の `std:option` を使う例](../../experiments/images/optional_byte.ceru)も保存できます。読込み時に同梱モジュールの名前、版、本文を照合します。相対パスで他のファイルを読むときは [登録アプリの例](../design/owned-routes.ja.md#保存したアプリの停止位置をたどる) を参照してください。最大64件です。開発版では、入口と依存先の本文に合計32 KiB、同梱の標準モジュールにさらに合計32 KiBを使えます。[保存形式と上限](../design/owned-routes.ja.md#標準モジュールを含めて32-kibを超える場合)を確認してください。
+単一ファイルや標準入力から [同梱の `std:option` を使う例](../../experiments/images/optional_byte.ceru)も保存できます。読込み時に同梱モジュールの名前、版、本文を照合します。相対パスで他のファイルを読むときは [登録アプリの例](../design/owned-routes.ja.md#保存したアプリの停止位置をたどる) を参照してください。1ファイルの上限は32 KiBです。ファイルと標準入力からの `build` は、先頭から最大32,769バイトを読み、上限内のときにUTF-8を検査します。[保存形式と上限](../design/owned-routes.ja.md#標準モジュールを含めて32-kibを超える場合)を確認してください。
 
 POSIX シェルでは [配列を表示する例](../../experiments/images/display.ceru) を次のように実行できます。上限は UTF-8 のバイト数で数えます。保存データにはソース全文が含まれるため、`--stdout` の出力先にはパイプかファイルを指定します。検証ツールでは最初のコマンドの終了コードと標準エラーを確認し、成功したときだけ[保存形式ごとの上限](../design/owned-routes.ja.md#同じ表示を65回書くとどの形式になるか)に収まるデータ（最大2 MiB）を次のプロセスへ渡します。実行するプログラムの標準入力は未接続です。
 
@@ -186,7 +186,9 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 開発版では [`flush();` を含むプログラム](../design/owned-routes.ja.md#次の入力を待つ前に返信する)も保存できます。次の行を読む前に相手へ返信を送るときに使います。
 
-開発版の `project build` で[複数のファイル](../design/owned-routes.ja.md#複数ファイルのアプリを保存する)を保存するときは、1件32 KiB、入口と依存先の合計64 KiB、同梱モジュールの合計32 KiBが上限です。
+開発版の `project build` で[複数のファイル](../design/owned-routes.ja.md#複数ファイルのアプリを保存する)を保存するときは、同梱モジュールを含めて最大64件です。1件32 KiB、入口と依存先の合計64 KiB、同梱モジュールの合計32 KiBが上限です。
+
+`source too large` の後に、上限を超えた最初のファイルの番号、相対名、実際のバイト数と上限が表示されます。合計が上限を超えたときは、該当する合計も表示されます。例えば `user sources total 65537 bytes (limit 65536)` は、入口と依存先の本文を合わせて1バイト超えたことを示します。
 
 開発版で[保存したアプリにファイル操作を許可する](../design/owned-routes.ja.md#保存したアプリにファイル操作を許可する)ときは、信頼できる JSON ファイルを選びます。`--manifest` と `--target` でアプリを指定し、`--permissions-sha256` に `project plan` で確認した許可一覧の SHA-256、`--file-root` に操作先を渡します。4項目をすべて省くと最初のファイル操作で `unconfigured` になります。
 

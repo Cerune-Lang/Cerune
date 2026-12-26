@@ -374,6 +374,39 @@ fn pass_images_between_processes_without_files() {
 }
 
 #[test]
+fn image_source_limits_do_not_mistake_a_split_character_for_invalid_utf8() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let limit = cerune_lang::ir::image::MAX_SOURCE_BYTES;
+    for route in ["ir", "vm"] {
+        let args = [
+            "build",
+            route,
+            "--source-stdin",
+            "--include-sources",
+            "--stdout",
+        ];
+        let program = |length: usize| format!("//{}月", " ".repeat(length - 5));
+        let exact = pipe(dir, &args, program(limit).as_bytes());
+        assert!(
+            exact.status.success() && !exact.stdout.is_empty(),
+            "{:?}",
+            exact.stderr
+        );
+        let too_long = pipe(dir, &args, program(limit + 2).as_bytes());
+        assert!(!too_long.status.success() && too_long.stdout.is_empty());
+        let diagnostic = String::from_utf8_lossy(&too_long.stderr);
+        assert!(
+            diagnostic.contains("source too large") && diagnostic.contains("32768"),
+            "{diagnostic}"
+        );
+        let invalid = pipe(dir, &args, b"//\xff");
+        assert!(!invalid.status.success() && invalid.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&invalid.stderr).contains("UTF-8"));
+    }
+}
+
+#[test]
 fn pipe_modes_require_explicit_source_sharing_and_bounded_input() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
