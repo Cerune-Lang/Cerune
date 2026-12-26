@@ -37,16 +37,27 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
         let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(report["syntax"]["let"], policy);
     }
-    for invalid in [
-        "let = \"show\"",
-        "let = true",
-        "lett = \"required\"",
-        "let = \"required\"\nlet = \"forbidden\"",
-    ] {
-        w.put("Cerune.toml", &format!("{MANIFEST}\n[syntax]\n{invalid}\n"));
+    w.put("Cerune.toml", &format!("{MANIFEST}\n[syntax]\n"));
+    let report: serde_json::Value = serde_json::from_slice(&list().stdout).unwrap();
+    assert_eq!(report["syntax"]["let"], "optional");
+    let reject = |text: &str| {
+        w.put("Cerune.toml", text);
         let out = list();
         assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
         assert!(String::from_utf8_lossy(&out.stderr).contains("invalid project manifest"));
+    };
+    for invalid in ["syntax = []", "syntax = [\"required\"]"] {
+        reject(&format!("{invalid}\n{MANIFEST}"));
+    }
+    for invalid in [
+        "[syntax]\nlet = { required = {} }",
+        "[syntax.let.required]",
+        "[syntax]\nlet = \"show\"",
+        "[syntax]\nlet = true",
+        "[syntax]\nlett = \"required\"",
+        "[syntax]\nlet = \"required\"\nlet = \"forbidden\"",
+    ] {
+        reject(&format!("{MANIFEST}\n{invalid}\n"));
     }
 }
 

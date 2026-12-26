@@ -35,13 +35,32 @@ pub struct Project {
 
 /// Spellings accepted in source files belonging to the selected project.
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "BTreeMap<String, String>")]
 pub struct Syntax {
-    #[serde(default, rename = "let")]
+    #[serde(rename = "let")]
     pub let_prefix: LetPolicy,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+// Derived struct and enum visitors also accept positional arrays and tagged
+// tables. The manifest spells each syntax option as a named string.
+impl TryFrom<BTreeMap<String, String>> for Syntax {
+    type Error = &'static str;
+
+    fn try_from(mut fields: BTreeMap<String, String>) -> Result<Self, Self::Error> {
+        let let_prefix = match fields.remove("let").as_deref() {
+            None | Some("optional") => LetPolicy::Optional,
+            Some("required") => LetPolicy::Required,
+            Some("forbidden") => LetPolicy::Forbidden,
+            _ => return Err("syntax.let must be optional, required or forbidden"),
+        };
+        if !fields.is_empty() {
+            return Err("unknown syntax option, expected let");
+        }
+        Ok(Self { let_prefix })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LetPolicy {
     #[default]
