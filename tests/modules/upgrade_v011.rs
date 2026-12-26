@@ -61,6 +61,69 @@ fn run(w: &Workspace, bin: &Path, args: &[&str]) -> Output {
     .unwrap()
 }
 
+// Only next-negative imports std:num. Updating the bundled parser changes
+// this one approval even with the original six project files. Check each
+// edition's source digest before comparing the rest of the test report.
+fn verify_count_input(w: &Workspace, bin: &Path, crlf: bool, report: &mut Value) {
+    let (old, current) = if crlf {
+        (
+            "58500b1f4280357df5c8cc0cb36af6762ba386e18b8c15742846743975cab78c",
+            "27765a63c53c54bc56da40f2df9bf0592942a3a54afd83b65e76bc8120c31a4c",
+        )
+    } else {
+        (
+            "cd6ca2c8db512a786ec77d5d5d78578acf79f65d89dcdc9984f1e9878822b673",
+            "ca9dd54117632c926e8416b44396e6dfa90f2b48b0a7bb5fda291ea8acda3c04",
+        )
+    };
+    let candidate = bin == Path::new(CANDIDATE);
+    let tested = report
+        .pointer_mut("/tests/next-negative/runs/0/result/source_sha256")
+        .expect("next-negative records the source digest");
+    assert_eq!(tested.take(), if candidate { current } else { old });
+    if candidate {
+        let start = |pin| {
+            run(
+                w,
+                bin,
+                &[
+                    "project",
+                    "run",
+                    "count",
+                    "--manifest",
+                    "Cerune.toml",
+                    "--allow-read",
+                    ".",
+                    "--route",
+                    "vm",
+                    "--source-sha256",
+                    pin,
+                    "--",
+                    "-2",
+                ],
+            )
+        };
+        let stale = start(old);
+        assert!(
+            !stale.status.success() && stale.stdout.is_empty(),
+            "{stale:?}"
+        );
+        let message = String::from_utf8(stale.stderr).unwrap();
+        assert!(
+            message.contains("project source SHA-256 mismatch")
+                && message.contains(old)
+                && message.contains(current),
+            "{message}"
+        );
+        let approved = start(current);
+        assert!(
+            approved.status.success() && approved.stderr.is_empty(),
+            "{approved:?}"
+        );
+        assert_eq!(approved.stdout, b"-1\n");
+    }
+}
+
 fn check(bin: &Path, crlf: bool) -> Value {
     let w = counter(crlf);
     let suite = run(
@@ -79,7 +142,7 @@ fn check(bin: &Path, crlf: bool) -> Value {
         ],
     );
     assert!(suite.status.success(), "{suite:?}");
-    let result: Value = serde_json::from_slice(&suite.stdout).unwrap();
+    let mut result: Value = serde_json::from_slice(&suite.stdout).unwrap();
     assert_eq!(result["schema"], "cerune-project-test-result-v2");
     assert_eq!(
         result["plan_sha256"],
@@ -148,6 +211,7 @@ fn check(bin: &Path, crlf: bool) -> Value {
             .collect();
         assert_eq!(records, expected, "{route:?}");
     }
+    verify_count_input(&w, bin, crlf, &mut result);
     result
 }
 

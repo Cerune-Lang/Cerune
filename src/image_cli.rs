@@ -293,11 +293,19 @@ impl Code {
         usage: &str,
         open: impl FnOnce() -> Result<R, String>,
     ) -> Result<Self, String> {
-        match route {
-            "ir" => Ok(Self::Ir(image::load_ir(open()?)?)),
-            "vm" => Ok(Self::Vm(image::load_vm(open()?)?)),
-            _ => Err(usage.into()),
-        }
+        let decoded = match route {
+            "ir" => image::load_ir(open()?).map(Self::Ir),
+            "vm" => image::load_vm(open()?).map(Self::Vm),
+            _ => return Err(usage.into()),
+        };
+        // A mismatch can also mean the image was edited. Recommend the
+        // original project, never the source text embedded in the image.
+        decoded.map_err(|reason| match reason {
+            "standard module version or text differs from this compiler" => {
+                format!("{reason}. Rebuild the image from trusted source files with this compiler.")
+            }
+            _ => reason.to_owned(),
+        })
     }
 }
 
