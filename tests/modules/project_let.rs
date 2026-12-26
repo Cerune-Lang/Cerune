@@ -192,26 +192,29 @@ fn main() -> void {
         for (let index: i64, let value: infer in [n]) { print(value + index); }
     }
 }"#;
-    w.put("src/main.ceru", valid);
-    let out = run(&w, "count");
-    assert!(out.status.success(), "{out:?}");
-    assert_eq!(out.stdout, b"2\n");
-    for (binding, position) in [
-        ("num::", "3:5"),
-        ("mut i", "4:10"),
-        ("index:", "5:14"),
-        ("value: infer", "5:30"),
-    ] {
-        w.put(
-            "src/main.ceru",
-            &valid.replace(&format!("let {binding}"), binding),
-        );
-        rejected(
-            run(&w, "count"),
-            "project requires 'let'",
-            "--let show",
-            &format!("src/main.ceru:{position} (file=1)"),
-        );
+    let compact = valid.replace("index: i64, let value: infer", "index:, let value:");
+    for (valid, element) in [(valid, "5:30"), (compact.as_str(), "5:26")] {
+        w.put("src/main.ceru", valid);
+        let out = run(&w, "count");
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"2\n");
+        for (binding, position) in [
+            ("num::", "3:5"),
+            ("mut i", "4:10"),
+            ("index:", "5:14"),
+            ("value:", element),
+        ] {
+            w.put(
+                "src/main.ceru",
+                &valid.replace(&format!("let {binding}"), binding),
+            );
+            rejected(
+                run(&w, "count"),
+                "project requires 'let'",
+                "--let show",
+                &format!("src/main.ceru:{position} (file=1)"),
+            );
+        }
     }
 }
 

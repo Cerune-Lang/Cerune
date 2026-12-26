@@ -11,7 +11,7 @@
 | `let x: = 0;` | 可 | 可 | 要修正 |
 | `let x: infer = 0;` | 可 | 可 | 要修正 |
 
-**構文プロファイル（Syntax Profile）** は、[言語の文法](../reference/language.ja.md#文法)で使える書き方のうち、プロジェクトで受け付けるものを選ぶ設定です。開発版で選べるのは [`Cerune.toml` の `[syntax].let`](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) です。`infer` はどちらの書き方でも同じ推論規則を使います。配列反復の `in` の前など、[型の指定が必要な位置](infer-omission.ja.md)も全プロジェクトで共通です。
+**構文プロファイル（Syntax Profile）** は、[言語の文法](../reference/language.ja.md#文法)で使える書き方のうち、プロジェクトで受け付けるものを選ぶ設定です。開発版で選べるのは [`Cerune.toml` の `[syntax].let`](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) です。例えば `let = "required"` では `for (let i:, let v: in a)` と書けます。添字にも要素にも `let` を付けたまま、[型を明記するか推論するか](infer-omission.ja.md)を選べます。
 
 ## どのファイルに適用するか
 

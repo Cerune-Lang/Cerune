@@ -81,8 +81,8 @@ for_statement :=
     expression ";" binding_assignment_clause ")" block
 
 for_each_statement :=
-    "for" "(" ("let"? IDENT ":" type_spec ",")?
-    "let"? "mut"? IDENT ":" type_spec "in" (expression | borrowed_slice) ")" block
+    "for" "(" ("let"? IDENT ":" type_spec? ",")?
+    "let"? "mut"? IDENT ":" type_spec? "in" (expression | borrowed_slice) ")" block
 
 block       := "{" (statement | binding_else)* "}"
 
@@ -175,7 +175,7 @@ doubled: = count * 2;
 
 `infer` explicitly requests type inference. It is not itself a runtime type.
 
-Ordinary bindings and for initializers may use `value: = expression;` with exactly the same inference. This combines with `mut` and optional `let`; the declaration colon remains required. Array iteration still needs a type specification such as `value: infer in values`. Omission does not extend to constants, parameters, results or fields. Formatting preserves inference spelling. See the [contract and verification](../design/infer-omission.en.md).
+`value: = expression;` takes its type from the initializer. Development builds also accept `for (value: in values)` for array iteration. The colon marks a declaration. `let` and `mut` follow the same rules as with explicit `infer`. Write the type on constants, function parameters, return values and fields. See [inference and source positions](../design/infer-omission.en.md).
 
 ## Comments
 
@@ -459,7 +459,9 @@ for (index: i64, mut value: infer in values) {
 print(values[1]); // 7
 ```
 
-Use `for (element: type in subject)` or `for (index: type, element: type in subject)` to visit a fixed or dynamic array from the beginning. Every binding requires an explicit type or `infer`. The index is immutable `i64`; the subject determines the element type. `for (v: u8 in [1])` is a type error; specify the subject as e.g. `[1u8]`. `in` is reserved.
+Iteration visits a fixed or dynamic array from the beginning. `in` is reserved. Development builds allow either or both bindings to omit `infer`, as in `for (i:, value: in values)` and `for (i: i64, value: in values)`. With v0.12.0, write a type or `infer` after each colon as shown above.
+
+The index is an immutable `i64`. The array determines the element type. For example, `for (v: u8 in [1])` fails because the array contains `i64` values. Write `[1u8]` for a `u8` element.
 
 Evaluate and copy the subject once on entry, in the outer scope. Changes to the original array inside the body do not affect this snapshot. Each element is also copied; `mut` permits changing that iteration's copy only. Bindings are body-local; duplicate declarations in that body and shadowing constants/import aliases are diagnosed.
 

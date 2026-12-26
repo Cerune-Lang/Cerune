@@ -20,14 +20,16 @@ Run the [example](../../examples/formatting/infer.ceru) to explore numeric and a
 | --- | --- | --- |
 | Ordinary binding at the top level, in a function or in a block | `let mut value: = 1;` | The initializer determines the type. The leading `let` is optional. Use `mut` to allow reassignment. |
 | `for` initializer | `for (mut i: = 0; i < 3; i = i + 1) {}` | The initializer is `0`. The update clause assigns to the existing variable. |
-| [Array iteration](../../examples/array_iteration.ceru) | `for (value: infer in values) {}` | Cerune uses the element type. Write `infer` or a type name before `in`. |
+| [Array iteration](array-iteration.en.md) | `for (i:, value: in values) {}` | The index is `i64`. The array supplies the element type. Development builds can infer each independently |
 | Constants, parameters, return types and fields | `fn twice(value: i64) -> i64 { return value * 2; }` | Specify the type in the declaration. |
 
-Ordinary bindings and `for` initializers both use `name: type = expression`. Cerune infers the type when the next token after the colon is `=`. An array iteration has no initializer, so `value: in` and `value: = in` are syntax errors.
+After a colon, `=` introduces the initializer. Inside an array loop, `,` ends the index binding and `in` ends the element binding. A type can appear in either position, as in `for (i: i64, value: in readings)` or `for (i:, value: u8 in readings)`. With v0.12.0, write `infer` or the type after both colons.
+
+`for (value: = in readings)` is a syntax error because `=` requires an initializer expression. `for (value in readings)` lacks the colon required for a declaration.
 
 ## Following types and source locations
 
-The parser returns `TypeSpec::Infer` for the omitted type and leaves `=` for the initializer parser. It records spans for the actual source text. Type resolution, HIR, MIR, SSA, the VM and the code generators use the same rules as for an explicit `infer`.
+The parser produces `TypeSpec::Infer` for either spelling. The token after an omitted type belongs to the initializer or the loop. For example, in `for (i:, v: in a)` the bindings span `i:` and `v:`. Type resolution, HIR, MIR, SSA, the VM and the code generators use the existing inference and iteration rules.
 
 - Use `emit-sources` to see the original spelling and `emit-ir` to inspect resolved types and node IDs. Both spellings preserve default integer types, numeric suffixes, aggregates, evaluation order, short circuiting, copying, mutability and type errors.
 - [`fmt --let`](formatting.en.md) adjusts the leading `let` and preserves the spelling of `infer`. An `--infer` option and writing resolved types back to source remain unimplemented.
@@ -35,10 +37,10 @@ The parser returns `TypeSpec::Infer` for the omitted type and leaves `=` for the
 
 ## Verification
 
-1. The [formatter tests](../../src/format/tests.rs) replace `infer` with equal-width spaces to keep offsets stable and compare the entire AST and IR.
+1. The [formatter tests](../../src/format/tests.rs) align the start and end of each binding using spaces, then compare the complete AST and IR. [Iteration tests](../../tests/array_iteration.rs) check the original expression and output before a stop in each spelling.
 2. Compare the [example](../../examples/formatting/infer.ceru), its explicit counterpart and each formatting policy across HIR, MIR, SSA, VM, C, LLVM, QBE, WAT, ASM and Object.
 3. Check invalid positions, type errors, stop reasons, prior output, diagnostic locations in each source, comment preservation and the result of formatting twice with the same settings.
 
 ## Related proposals
 
-Cerune supports the [`else if` statement](../../examples/else_if.ceru) discussed in [#105](https://github.com/Cerune-Lang/Cerune/issues/105). Omitting `infer` in array iteration and choosing a value with a conditional expression remain proposals.
+Cerune supports the [`else if` statement](../../examples/else_if.ceru) discussed in [#105](https://github.com/Cerune-Lang/Cerune/issues/105). A conditional expression that selects a value remains a proposal.

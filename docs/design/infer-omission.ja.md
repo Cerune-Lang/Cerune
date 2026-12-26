@@ -20,14 +20,16 @@ print(value);
 | --- | --- | --- |
 | 通常の束縛（トップレベル・関数・ブロック） | `let mut value: = 1;` | 初期値。先頭の `let` は任意で、再代入する変数に `mut` を付ける |
 | `for` の初期化 | `for (mut i: = 0; i < 3; i = i + 1) {}` | 初期値の `0`。更新節の `i = i + 1` は既存の変数への代入 |
-| [配列の反復](../../examples/array_iteration.ceru) | `for (value: infer in values) {}` | 配列の要素型。`in` の前には `infer` か型名を書く |
+| [配列の反復](array-iteration.ja.md) | `for (i:, value: in values) {}` | 添字は `i64`。要素は配列の要素型。開発版ではそれぞれの `infer` を省略できる |
 | 定数・引数・戻り値・フィールド | `fn twice(value: i64) -> i64 { return value * 2; }` | 宣言に型を明記する |
 
-通常の束縛と `for` の初期化は `name: 型 = 式` という共通の書き方です。`:` に続くトークンが `=` なら型を推論できます。配列の反復にはこの `=` がないため、`value: in` と `value: = in` は構文エラーになります。
+`:` の後の `=` は初期値の始まりを示します。配列の反復では `,` が添字の宣言の終わり、`in` が要素の宣言の終わりを示します。`for (i: i64, value: in readings)` や `for (i:, value: u8 in readings)` のように片方だけに型を書くこともできます。v0.12.0 では添字・要素ともに型名か `infer` を書きます。
+
+`for (value: = in readings)` と書くと、`=` の直後に初期値の式が必要なため構文エラーになります。`for (value in readings)` は宣言に必要な `:` が足りません。
 
 ## 型とソース位置をたどる
 
-パーサーは型を省略した位置で `TypeSpec::Infer` を返し、続く `=` から初期値を読みます。ソース位置は実際に書かれた文字から取得します。型の解決から HIR・MIR・SSA・VM・各コード生成先まで、明示した `infer` と同じ規則を使います。
+パーサーは `infer` を書いた場合も省いた場合も `TypeSpec::Infer` を返します。省略形の後に続く記号や `in` は初期化や反復を読むときに使います。例えば `for (i:, v: in a)` では `i:` と `v:` がそれぞれの宣言の範囲です。型の解決から HIR・MIR・SSA・VM・各コード生成先まで、既存の推論と反復の規則を使います。
 
 - `emit-sources` で元の表記を、`emit-ir` で解決後の型と式の番号を確認できます。整数の既定型、数値の接尾辞、複合値、評価順、短絡、コピー、再代入の可否、型エラーはどちらの表記でも同じです。
 - [`fmt --let`](formatting.ja.md) は束縛の先頭にある `let` の有無を調整し、`infer` の表記を保ちます。`--infer` と推論した型の書き戻しは未実装です。
@@ -35,10 +37,10 @@ print(value);
 
 ## 検証方法
 
-1. [整形テスト](../../src/format/tests.rs)では `infer` を同じ幅の空白に置き換え、位置を揃えて AST と IR 全体の一致を確認します。
+1. [整形テスト](../../src/format/tests.rs)では空白で各束縛の開始・終了位置を揃えて AST と IR 全体の一致を確認します。[配列の反復テスト](../../tests/array_iteration.rs)ではそれぞれの表記で実際に停止した式とそれまでの出力を照合します。
 2. [実行例](../../examples/formatting/infer.ceru)で省略形、明示形、各整形方針を HIR・MIR・SSA・VM・C・LLVM・QBE・WAT・ASM・Object で比較します。
 3. 省略できない位置と型エラー、停止理由と直前までの出力、元のソースと整形後の診断位置、コメントの保持、同じ設定で2回整形した結果の一致を確かめます。
 
 ## 関連する提案
 
-[#105](https://github.com/Cerune-Lang/Cerune/issues/105) で挙がった [`else if` 文](../../examples/else_if.ceru) は実装済みです。配列の反復で `infer` を省略する書き方と、条件によって値を選ぶ式は検討中です。
+[#105](https://github.com/Cerune-Lang/Cerune/issues/105) で挙がった [`else if` 文](../../examples/else_if.ceru) は実装済みです。条件によって値を選ぶ式は検討中です。
