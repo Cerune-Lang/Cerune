@@ -116,6 +116,18 @@ On all four targets the [archive test](../../../scripts/compiler-archive-smoke.c
 | [Copy a packet](../../../examples/packet_counter.ceru) | Save IR and VM instructions and rename the source. Both images reproduce the full `u64` values, Japanese text, NUL and CR/LF. |
 | [Array and string limits](../../../examples/project_limits/Cerune.test.toml) | Eight runs per case, including optimized SSA, check output at the exact limit. With one byte less, they check the reason, source location and output before the stop. |
 
+## Replay files saved with v0.12.0
+
+The [migration test](../../../tests/modules/upgrade_v012.rs) reads [IR 26](../../../tests/fixtures/images/hours.ir26.json) and [VM 21](../../../tests/fixtures/images/hours.vm21.json) produced by v0.12.0. The program prints 8 from the original array and 9 from the modified copy, then stops when reading a third element. Each extracted compiler also checks prior output, stop reason, source location and the [event sequence](../../../tests/fixtures/images/hours.jsonl).
+
+```sh
+cargo test --locked --test modules upgrade_v012::
+```
+
+After verifying the [release kit](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.12.0) SHA-256, set `CERUNE_V012_BIN` to the absolute path of the extracted executable and append `-- --include-ignored` to the command. The release and a development build can both report `0.12.0`, so the test also checks every byte of the old writer's IR and VM files. For [nine saved examples](https://github.com/Cerune-Lang/Cerune/tree/v0.12.0/experiments/images) and [packet counter](../../../examples/packet_counter.ceru) it compares source runs on both compilers, playback of old files and new builds.
+
+**Bundled modules** work from source in v0.12.0. Later development builds can save them and verify the bundled version and contents at load time. For example, opening an image saved before the `std:num` update with a compiler containing the new text prompts a rebuild in both `run-image` and `inspect-image`. Use trusted original project files, write a fresh image and compare its results with the earlier run.
+
 ## Run the v0.11.0 counter with a newer compiler
 
 The [migration test](../../../tests/modules/upgrade_v011.rs) pins six inputs from the [v0.11.0 counter](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/examples/project) by SHA-256. It creates temporary copies with LF and CRLF endings.
@@ -131,7 +143,7 @@ cargo test --locked --test modules upgrade_v011::
 | `trace-v1` | Compare the calls to `main` and `next` and the stop. Each CR before a call adds one byte to its source position |
 | [Copy app permissions](../../../examples/project_permissions/Cerune.permissions.toml) on Windows and Linux | Copy Japanese text, NUL and CRLF. After adding `ffi-targets`, the old SHA-256 must stop the app before it creates a file. A fresh approval must preserve the same bytes |
 
-To compare the [released compiler](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) too, set `CERUNE_V011_BIN` to the verified executable's absolute path and append `-- --include-ignored` to the command above. For each line ending, the test compares every field in the two `project test --json` results. On Windows and Linux it also compares the full `project plan --json` for the file-only request. With the updated request, v0.11.0 reports the offset of `ffi-targets`.
+To compare the [released compiler](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) too, set `CERUNE_V011_BIN` to the verified executable's absolute path and append `-- --include-ignored` to the command above. The development `std:num` imports `std:num::limits` and `std:ascii`. This changes the `source_sha256` of `next-negative` in `project test --json`. The test verifies each version’s digest for each line ending and requires every other field to match. With the old digest, `project run count` stops before any output. Review the new inputs with `project check --manifest Cerune.toml --allow-read . --sources --json`. Pass the approved digest to `--source-sha256` and the argument `-2` yields `-1`. On Windows and Linux it also compares the full `project plan --json` for the file-only request. With the updated request, v0.11.0 reports the offset of `ffi-targets`.
 
 ### When the Linux loader stops before startup
 

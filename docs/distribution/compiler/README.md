@@ -116,6 +116,18 @@ flowchart LR
 | [パケットのコピー](../../../examples/packet_counter.ceru) | IR と VM 命令を保存してから元のファイル名を変更する。読み戻したときに `u64` の桁、日本語、NUL、CR/LF まで一致する。 |
 | [配列と文字列の上限](../../../examples/project_limits/Cerune.test.toml) | 最適化を選んだ SSA を含む8通りで、ちょうど収まる場合の出力、1バイト足りない場合の停止理由・位置・直前までの出力を照合する。 |
 
+## v0.12.0 の保存ファイルを使う
+
+[移行試験](../../../tests/modules/upgrade_v012.rs)では、v0.12.0 が書いた [IR 26](../../../tests/fixtures/images/hours.ir26.json) と [VM 21](../../../tests/fixtures/images/hours.vm21.json) を新しいコンパイラで読みます。配列のコピー元から 8、変更後の配列から 9 を出力し、3 番目の要素を読んだときに停止します。展開した各コンパイラでも出力、停止理由、ソース位置、[実行記録](../../../tests/fixtures/images/hours.jsonl)を照合します。
+
+```sh
+cargo test --locked --test modules upgrade_v012::
+```
+
+[公開キット](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.12.0)の SHA-256 を照合したら、展開した実行ファイルの絶対パスを `CERUNE_V012_BIN` に設定し、上のコマンドの末尾に `-- --include-ignored` を加えます。旧版と開発版がともに `0.12.0` と表示されることがあるので、旧版で作った IR・VM の全バイトも確認します。[保存例 9 本](https://github.com/Cerune-Lang/Cerune/tree/v0.12.0/experiments/images)と[パケットの例](../../../examples/packet_counter.ceru)で、両版のソース実行、旧版の保存ファイルの再生、新しい版での再作成を比べます。
+
+**標準モジュールを使う場合**は、v0.12.0 ではソースから実行できます。保存に対応した開発版では、読込み時に同梱の版と本文を照合します。たとえば `std:num` の更新前に保存したファイルを更新後のコンパイラで開くと、`run-image` と `inspect-image` が再作成を案内します。信頼できる元のプロジェクトから新しいファイルを作り、移行前の結果と比べてください。
+
 ## v0.11.0 のプロジェクトを新しい版で試す
 
 [カウンターの移行試験](../../../tests/modules/upgrade_v011.rs)では、[v0.11.0 の6ファイル](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/examples/project)の内容を SHA-256 で確認し、LF 版と CRLF 版を一時領域に作ります。
@@ -131,7 +143,7 @@ cargo test --locked --test modules upgrade_v011::
 | `trace-v1` | `main` → `next` → 停止を照合。改行を CRLF にすると、2行目以降の呼出し位置に CR の分が加わる |
 | [コピーアプリの申告書](../../../examples/project_permissions/Cerune.permissions.toml)（Windows・Linux） | 日本語・NUL・CRLF を保存。申告に `ffi-targets` を加えると、以前の SHA-256 ではコピー先を作る前に停止。再確認した値で同じ内容を保存 |
 
-[公開版](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0)のコンパイラも照合する場合は、検証済みの実行ファイルの絶対パスを環境変数 `CERUNE_V011_BIN` に設定し、上のコマンドの末尾に `-- --include-ignored` を加えます。同じ改行の入力ごとに両版の `project test --json` の全項目を比較します。Windows・Linux ではファイルだけを申告したアプリの `project plan --json` も比較します。v0.11.0 で新しい申告書を読むと、エラー位置は `ffi-targets` の先頭になります。
+[公開版](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0)のコンパイラも照合する場合は、検証済みの実行ファイルの絶対パスを環境変数 `CERUNE_V011_BIN` に設定し、上のコマンドの末尾に `-- --include-ignored` を加えます。`project test --json` では `next-negative` の `source_sha256` が変わります。開発版の `std:num` は `std:num::limits` と `std:ascii` を読み込みます。試験は両版の確認値を改行ごとに照合し、残る項目の一致を確認します。古い確認値で `project run count` を実行すると出力前に止まります。`project check --manifest Cerune.toml --allow-read . --sources --json` で追加されたファイルと内容の確認値を点検し、承認した値を `--source-sha256` に渡すと、引数 `-2` に対して `-1` が表示されます。Windows・Linux ではファイルだけを申告したアプリの `project plan --json` も比較します。v0.11.0 で新しい申告書を読むと、エラー位置は `ffi-targets` の先頭になります。
 
 ### Linux でコンパイラが起動する前に止まったとき
 

@@ -43,6 +43,25 @@ Use [Paletta configuration](https://github.com/Cerune-Lang/Paletta/blob/04659c29
 2. Compare created bytes, pre-existing files, prior output, stop reason and location. Repeat from the same input with tracing enabled and compare outcomes and traces.
 3. Measure total source bytes and serialized JSON bytes. A VM build checks the IR first, so record which step stopped. For successful builds compare startup-to-exit time and peak resident memory.
 
+### Create a configuration file with Paletta
+
+We compared the Windows x64 kits for v0.12.0 and [development commit 17f5318f](https://github.com/Cerune-Lang/Cerune/commit/17f5318f577ef0bbd54166df953a58452563f668) on the Paletta revision above. Four cases covered fictional Windows and Linux paths, a file that already exists and a missing argument. Each run could only create `process.json` in a fresh directory, either empty or containing that file with the bytes `keep`.
+
+- All 80 runs (ten routes across the two versions, four cases, tracing on and off) produced the expected output and files. The pre-existing file retained `keep` after `already-exists` at bytes `190..237` in `std:fs`.
+- Traces matched across routes within each version. Three branches in `std:string` changed `NodeId` between versions. Compare file names and contents, byte ranges, branch outcomes and order to identify the same work across builds.
+- Sources including bundled modules totalled 21,727 bytes. The development kit wrote 1,564,409 bytes of IR and 1,252,733 bytes of VM instructions. v0.12.0 rejected bundled modules when saving an image, so only the development kit has measurements in the last two rows.
+
+Cells show the medians for **process launch through exit (ms) / peak working set (KiB)**. We passed `windows`, `C:\example folder\cerune.exe` and `C:\example folder\empty` with tracing off, warmed up each route once, then varied the order over seven runs per route. The slowest development MIR run took 421.51 ms. Check the spread again when repeating these measurements.
+
+| Execution | v0.12.0 | 17f5318f |
+| --- | ---: | ---: |
+| HIR | 63.58 / 16,820 | 64.57 / 16,852 |
+| MIR | 73.26 / 21,080 | 75.24 / 21,036 |
+| SSA | 119.89 / 33,832 | 125.76 / 33,900 |
+| VM | 66.04 / 18,448 | 61.74 / 18,452 |
+| IR 38 | — | 69.54 / 17,196 |
+| VM 33 | — | 61.39 / 13,896 |
+
 ## Implementation and proposed priority
 
 Required covers behavior proposed for a compatibility promise. Targets need evidence from applications before adoption. Research proceeds independently. The final column identifies the next check.
@@ -110,7 +129,8 @@ Use the v0.11.0 APIs, execution records and saved files to check upgrades.
 
 | Comparison | What the test checks |
 | --- | --- |
-| [v0.11.0 standard APIs](../../src/modules/compatibility.rs) | Load 26 modules and check [207 public declarations and 10 import aliases](../../tests/fixtures/standard-v0.11.0.txt). This detects changes to parameter types and variant order. Module examples test behavior. |
+| [Standard APIs](standard-modules.en.md#check-calls-and-types-from-previous-releases) | Load the 33 modules in v0.11.0 and v0.12.0 and check 240 public declarations and 15 aliases. |
+| [v0.12.0 IR 26 and VM 21](../../tests/modules/upgrade_v012.rs) | Run saved instructions that copy an array, update one copy and read past the end. Compare prior output, stop reason, location and all seven trace records. |
 | [v0.11.0 counter](../../tests/modules/upgrade_v011.rs) | Check counting and arguments, then the output before overflow, the reason and the location. Try LF and CRLF and six ways to run the program. [Distribution checks](../distribution/compiler/README.en.md) explain how to supply the old executable. |
 | [Image formats in development](owned-routes.en.md#how-the-writer-chooses-an-image-format) | Compare the prior output `7`, stop site and trace for [saved IR 6 and VM 1 programs](../../tests/main_entry/images.rs). In the [IR 10 and VM 5 loop](../../experiments/lean/for_control.ceru), check the update after `continue` and the return value after `break`. |
 | [Project calling C](../../examples/ffi/README.en.md) | The [archive test](../../scripts/ffi-archive-smoke.cjs) verifies the policy digest and requested names for `probe`. It checks call counts and results against the single-file run on HIR, MIR, SSA and VM. |

@@ -108,11 +108,18 @@ In the [record example](../../examples/path_record.ceru), NUL follows `src/星.c
 
 The subprocess execution module is named `std:process::run`. Update imports using the previous spelling `std:process/run` to the new name. The entire import string is matched as a reserved identifier. Types come from `std:process` and the execution function comes from `std:process::run`.
 
-## Check calls and types from v0.11.0
+## Check calls and types from previous releases
 
 Changing `max` from `u64` to `u32` in `std:net::tcp`'s `receive(name: string, max: u64) -> Outcome` would break programs that pass a `u64`.
 
-Run `cargo test --locked --lib modules::compatibility` to import and type-check each of the 26 standard modules available in [v0.11.0](https://github.com/Cerune-Lang/Cerune/tree/v0.11.0/src/standard) with the current compiler. The test compares [207 public declarations and the 10 aliases they use](../../tests/fixtures/standard-v0.11.0.txt) with the current sources. You can add functions and edit their bodies. Changes to parameter names, types, `borrow`, or enum variants print the module name and the old declaration. Route tests check results and stop locations.
+Run `cargo test --locked --lib modules::compatibility`. The [test](../../src/modules/compatibility.rs) imports and type-checks current modules under their published names.
+
+| Release | Modules | Public declarations | Aliases used in declarations |
+| --- | ---: | ---: | ---: |
+| [v0.11.0](../../tests/fixtures/standard-v0.11.0.txt) | 26 | 207 | 10 |
+| Total including the [v0.12.0 additions](../../tests/fixtures/standard-v0.12.0-additions.txt) | 33 | 240 | 15 |
+
+A change to a parameter name or type, a generic constraint, an array length, `borrow` or an enum variant reports the module and previous declaration. When updating function bodies, also check [execution results and stop locations](../../tests/modules/upgrade_v012.rs).
 
 ## SourceId and observation
 
