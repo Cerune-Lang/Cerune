@@ -1,0 +1,9 @@
+// ASCII code units, also single bytes in UTF-8.
+pub const NUL: u8 = 0;
+pub const TAB: u8 = 9;
+pub const LF: u8 = 10;
+pub const CR: u8 = 13;
+pub const SPACE: u8 = 32;
+pub const MINUS: u8 = 45;
+pub const ZERO: u8 = 48;
+pub const NINE: u8 = 57;

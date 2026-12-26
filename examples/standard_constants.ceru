@@ -1,0 +1,19 @@
+import "std:ascii" as ascii;
+import "std:bytes::units" as bytes;
+import "std:math::constants" as math;
+import "std:num::float::limits" as limits;
+import "std:time::units" as time;
+
+// 秒針の角度を1秒ごとに1分間、f64 で記録する場合のバイト数。
+const BYTES_PER_ANGLE: i64 = limits::F64_BITS / bytes::BITS_PER_BYTE;
+const TABLE_BYTES: i64 = time::SECONDS_PER_MINUTE * BYTES_PER_ANGLE;
+
+// ASCII の「30」を秒に直し、12時の位置から進んだ角度を求めます。
+digits: [u8; 2] = [51, 48];
+seconds: i64 = i64(digits[0] - ascii::ZERO) * 10 + i64(digits[1] - ascii::ZERO);
+turns: f64 = f64(seconds) / f64(time::SECONDS_PER_MINUTE);
+angle: f64 = turns * math::F64_TAU;
+
+print(seconds);
+if angle == math::F64_PI { print("half turn"); }
+print(TABLE_BYTES);

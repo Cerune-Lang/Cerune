@@ -21,4 +21,53 @@ pub const CASES: &[(&str, &str)] = &[
     "#,
         "true\ntrue\ntrue\ntrue\ntrue\n18446744073709551615\nfalse\n",
     ),
+    (
+        // 秒針の例と一緒に実行し、外部ツールの起動を1例分に抑えます。
+        concat!(
+            "import \"std:num::limits\" as ints;\n",
+            include_str!("../../examples/standard_constants.ceru"),
+            r#"
+            print([ints::I8_MIN, ints::I8_MAX]); print([ints::U8_MIN, ints::U8_MAX]);
+            print([ints::I16_MIN, ints::I16_MAX]); print([ints::U16_MIN, ints::U16_MAX]);
+            print([ints::I32_MIN, ints::I32_MAX]); print([ints::U32_MIN, ints::U32_MAX]);
+            print([ints::I64_MIN, ints::I64_MAX]); print([ints::U64_MIN, ints::U64_MAX]);
+
+            print([limits::F32_NEG_INFINITY < limits::F32_MIN,
+                   limits::F32_INFINITY > limits::F32_MAX,
+                   limits::F32_NAN != limits::F32_NAN,
+                   0.0f32 < limits::F32_MIN_SUBNORMAL,
+                   limits::F32_MIN_SUBNORMAL < limits::F32_MIN_POSITIVE]);
+            print([limits::F64_NEG_INFINITY < limits::F64_MIN,
+                   limits::F64_INFINITY > limits::F64_MAX,
+                   limits::F64_NAN != limits::F64_NAN,
+                   0.0f64 < limits::F64_MIN_SUBNORMAL,
+                   limits::F64_MIN_SUBNORMAL < limits::F64_MIN_POSITIVE]);
+
+            print([1.0f32 + limits::F32_EPSILON > 1.0f32,
+                   1.0f32 + limits::F32_EPSILON / 2.0f32 > 1.0f32,
+                   1.0f64 + limits::F64_EPSILON > 1.0f64,
+                   1.0f64 + limits::F64_EPSILON / 2.0f64 > 1.0f64]);
+            print([f64(math::F32_PI) > math::F64_PI, f64(math::F32_E) > math::F64_E,
+                   f64(math::F32_SQRT_2) > math::F64_SQRT_2, f64(math::F32_TAU) > math::F64_TAU]);
+
+            print([ascii::NUL, ascii::TAB, ascii::LF, ascii::CR, ascii::SPACE,
+                   ascii::MINUS, ascii::ZERO, ascii::NINE]);
+            print([bytes::BYTES_PER_KIB, bytes::BYTES_PER_MIB, bytes::BYTES_PER_GIB]);
+            print([time::SECONDS_PER_HOUR, time::MILLISECONDS_PER_MINUTE,
+                   time::MICROSECONDS_PER_SECOND, time::NANOSECONDS_PER_SECOND]);
+            "#
+        ),
+        concat!(
+            "30\nhalf turn\n480\n",
+            "[-128, 127]\n[0, 255]\n",
+            "[-32768, 32767]\n[0, 65535]\n",
+            "[-2147483648, 2147483647]\n[0, 4294967295]\n",
+            "[-9223372036854775808, 9223372036854775807]\n[0, 18446744073709551615]\n",
+            "[true, true, true, true, true]\n[true, true, true, true, true]\n",
+            "[true, false, true, false]\n[true, false, false, true]\n",
+            "[0, 9, 10, 13, 32, 45, 48, 57]\n",
+            "[1024, 1048576, 1073741824]\n",
+            "[3600, 60000, 1000000, 1000000000]\n",
+        ),
+    ),
 ];

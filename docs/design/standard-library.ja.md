@@ -35,6 +35,7 @@ cargo test --locked --lib modules::compatibility
 
 | モジュールと操作 | 入力、失敗時に残るもの、試験方法 |
 | --- | --- |
+| `num::limits`、`num::float::limits`、`math::constants`、`time::units`、`bytes::units`、`ascii` | [定数の型と値](../reference/language.ja.md#標準モジュールの定数)を調べ、必要な単位に換算します。 |
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
 | `bytes`、`string`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
@@ -46,6 +47,18 @@ cargo test --locked --lib modules::compatibility
 | `net::tcp`、`net::tcp::server`、`net::https` | 接続先と待受け先を登録します。[TCP](tcp-client.ja.md) では残った受信データと転送量を確認します。[TLS と HTTPS](secure-clients.ja.md) は `tls` を有効にし、テスト用応答で照合します。 |
 | `task` と、実行器のみの `process::task`、`net::tcp::task` | `task` は受付番号と状態の型を提供します。[非同期呼出し](async-io.ja.md)では取消を要求した後も結果を回収し、完了した送受信量を確認します。 |
 | `ffi`（実行器のみ） | [C 関数](c-ffi.ja.md)の名前と型を登録します。実行者が `--ffi-config` を指定します。[登録アプリ](../../examples/ffi/README.md)では `ffi-targets` の申告と `--permissions-sha256` の照合も必要です。 |
+
+## 共通の定数を選ぶ
+
+Cordette の予約画面は時刻を分で扱い、Whitebase は計測したナノ秒をミリ秒やマイクロ秒で表示します。どちらも時間の換算に使う倍率は一定です。そこで [`std:time::units`](../../src/standard/time_units.ceru) に倍率を置き、時計を読まずに利用できるようにしました。予約できる最終日や、単位を切り替える表示ルールは各アプリが決めます。
+
+[公開名と型の一覧](../reference/language.ja.md#標準モジュールの定数)にある値は、通常の `pub const` で定義します。たとえば Quantelia の角度計算と Nerune の乱数生成では、どちらも 1 周を 2π ラジアンとして扱うため [`F64_TAU`](../../src/standard/math_constants.ceru) が使えます。乱数の計算で法に使う 2147483647 は、`i32` の上限と同じ値でも、乱数のアルゴリズムに従って選びます。
+
+[`std:num`](../../src/standard/num.ceru) は [`std:ascii`](../../src/standard/ascii.ceru) で数字と負号を識別し、[`std:num::limits`](../../src/standard/num_limits.ceru) で整数の範囲を調べます。`emit-ir` で[定義式と参照した位置](constants.ja.md)を確認できます。
+
+`std:num::limits` には整数定数だけを置き、整数の範囲を使うプログラムを IR・VM ファイルに保存できるようにしました。[浮動小数点数の範囲](../../src/standard/num_float_limits.ceru)を使う場合は `std:num::float::limits` を指定します。
+
+以前の `std:num` を含む [IR・VM の保存ファイル](owned-routes.ja.md)は、読込み時の同梱ソースとの照合で不一致になるため、元のソースから作り直してください。
 
 ## 公開する API を決める
 

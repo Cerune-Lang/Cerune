@@ -17,6 +17,7 @@
 | 結果を調べる | `option`, `result`, `runtime` | [対応する式の失敗](runtime-diagnostics.ja.md)を理由と位置で調べる。停止までの出力や確定済みの更新は残る。 |
 | 描く | `draw`, `draw::space`, `draw::batch`, `gui`, `gui::drag` | [画面と入力](gui.ja.md)を再生し、同じ表示先で画素を照合する。 |
 | バイト列を読む・書く | `bytes` | 借りた範囲で先頭や末尾の一致と、最初に一致する位置を調べる。[整数を下位バイトから読み書きする](../../examples/files/little_endian_fields.ceru)。 |
+| 定数を使う | `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | [1 時間 30 分を分に換算する例](../reference/language.ja.md#標準モジュールの定数)で型と値を確認する。時計への接続は不要。 |
 | 数値を処理する | `math`, `collections`, `random` | [測定値の一部](../../examples/sample_window.ceru)を集計し、同じ乱数列を再現する。 |
 | 名前を調べる | `path` | [文字列とパスの例](../../examples/path_record.ceru)でファイル名と拡張子を読む。 |
 | 時間を測る | `time` | [反復計測](../../experiments/timing/README.md)で所要時間を読み、同じ時刻列で実行を再現する。 |

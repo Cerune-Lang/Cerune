@@ -35,6 +35,7 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 
 | Modules and operations | What to supply and what to check |
 | --- | --- |
+| `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | Check [constant types and values](../reference/language.en.md#standard-module-constants) and convert to the required units. |
 | `math`, `collections` | `sum` adds in order using the element type and stops on integer overflow. An out-of-range `get` returns `None`. Pass ascending integers to `lower_bound`. [Example](../../examples/sample_window.ceru) |
 | `bytes`, `string`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
 | `bytes::read_le`, `encode_u16_le`, `encode_u32_le`, `encode_u64_le` | Short reads return `None`. Encoders return fixed arrays. [Read ELF fields and write a file](../../examples/files/README.en.md) |
@@ -46,6 +47,18 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | `net::tcp`, `net::tcp::server`, `net::https` | Register destinations and listeners. Check the received prefix and transfer count for [TCP](tcp-client.en.md). Enable `tls` and compare [TLS and HTTPS](secure-clients.en.md) with synthetic responses. |
 | `task`, plus `process::task` and `net::tcp::task` (the latter two are executors only) | `task` supplies ticket and state types. Collect [asynchronous results](async-io.en.md) even after requesting cancellation and check completed transfers. |
 | `ffi` (executors only) | Register [C functions](c-ffi.en.md) by name and signature. The operator supplies `--ffi-config`. [Registered applications](../../examples/ffi/README.en.md) also use `ffi-targets` with `--permissions-sha256`. |
+
+## Choosing shared constants
+
+Cordette schedules reminders in minutes. Whitebase displays nanosecond measurements in milliseconds or microseconds. Both need fixed ratios, so [`std:time::units`](../../src/standard/time_units.ceru) provides them without reading a clock. Each app chooses its own scheduling cutoff or display rules.
+
+The [standard constants](../reference/language.en.md#standard-module-constants) use ordinary `pub const` declarations. Both Quantelia's angle calculations and Nerune's random sampling can use [`F64_TAU`](../../src/standard/math_constants.ceru) for a turn of 2π radians. The random number algorithm specifies its own modulus of 2147483647, even though that value also happens to be the largest `i32`.
+
+[`std:num`](../../src/standard/num.ceru) uses [`std:ascii`](../../src/standard/ascii.ceru) to recognize digits and the minus sign and [`std:num::limits`](../../src/standard/num_limits.ceru) to check integer ranges. Use `emit-ir` to inspect the [defining expression and reference locations](constants.en.md).
+
+`std:num::limits` contains only integer constants so programs using integer limits can be saved as IR and VM images. To use [floating-point limits](../../src/standard/num_float_limits.ceru), import `std:num::float::limits`.
+
+Rebuild [saved IR and VM images](owned-routes.en.md) containing the previous `std:num` from source. The loader checks embedded modules against the bundled sources, and the earlier module body no longer matches.
 
 ## Deciding what to publish
 

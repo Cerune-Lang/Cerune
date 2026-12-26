@@ -27,6 +27,15 @@ fn check(source: &str, expected: &str, args: &[&str]) {
     }
 }
 
+#[path = "../support/constant_cases.rs"]
+mod constant_cases;
+
+#[test]
+fn standard_constants_preserve_limits_rounding_and_units_on_each_route() {
+    let (source, expected) = constant_cases::CASES[2];
+    check(source, expected, &[]);
+}
+
 #[test]
 fn window_and_record_examples_use_observable_standard_sources() {
     check(

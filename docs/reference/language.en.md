@@ -514,6 +514,37 @@ Numbers, booleans, strings, arrays, structs, and sums are supported. Constant ex
 
 Constants cannot be assigned or shadowed by local bindings. Export with `pub const` and access through `alias::LIMIT`. Integer constants can also specify array type lengths; block-local declarations remain unsupported. See the [evaluation and observation contract](../design/constants.en.md) and [example](../../examples/constants.ceru).
 
+### Standard module constants
+
+For example, a scheduling app can express a session of one hour and thirty minutes as 90 minutes.
+
+```cerune
+import "std:time::units" as units;
+
+const SESSION_MINUTES: i64 = units::MINUTES_PER_HOUR + 30;
+print(SESSION_MINUTES);
+```
+
+Single files and projects use the same `pub const` declarations. The compiler evaluates these constants independently of the target OS and CPU. Reading them requires no clock or external host connection.
+
+| Import | Public names | Types and values |
+| --- | --- | --- |
+| `std:num::limits` | Append `MIN`, `MAX`, `BITS` to `I8_`, `U8_`, `I16_`, `U16_`, `I32_`, `U32_`, `I64_`, `U64_` | For n bits, signed values range from −2ⁿ⁻¹ to 2ⁿ⁻¹−1 and unsigned values from 0 to 2ⁿ−1. Limits have the corresponding integer type. Widths use `i64`. For example, `U8_MAX` is `255u8` and `U8_BITS` is `8i64` |
+| `std:num::float::limits` | Append `BITS`, `MANTISSA_DIGITS` to `F32_`, `F64_` | Both use `i64`. Widths are 32 and 64 bits respectively. Precision including the implicit leading 1 is 24 and 53 bits |
+| `std:num::float::limits` | Append `MIN`, `MAX`, `MIN_POSITIVE`, `MIN_SUBNORMAL`, `EPSILON`, `INFINITY`, `NEG_INFINITY`, `NAN` to `F32_`, `F64_` | In `f32` or `f64`, the most negative and most positive finite numbers, smallest positive normal and subnormal numbers, gap from 1 to its successor, positive and negative infinity, and NaN |
+| `std:math::constants` | Append `PI`, `TAU`, `E`, `SQRT_2` to `F32_`, `F64_` | π, 2π, Euler's number and √2. Each decimal literal rounds to its declared `f32` or `f64` type |
+| `std:time::units` | `SECONDS_PER_MINUTE`, `MINUTES_PER_HOUR`, `SECONDS_PER_HOUR`, `MILLISECONDS_PER_MINUTE` | `i64` values 60, 60, 3,600 and 60,000 respectively |
+| `std:time::units` | `MILLISECONDS_PER_SECOND`, `MICROSECONDS_PER_SECOND`, `NANOSECONDS_PER_SECOND` | `i64` values 1,000, 1,000,000 and 1,000,000,000 respectively |
+| `std:time::units` | `MICROSECONDS_PER_MILLISECOND`, `NANOSECONDS_PER_MICROSECOND`, `NANOSECONDS_PER_MILLISECOND` | `i64` values 1,000, 1,000 and 1,000,000 respectively |
+| `std:bytes::units` | `BITS_PER_BYTE`, `BYTES_PER_KIB`, `BYTES_PER_MIB`, `BYTES_PER_GIB` | `i64` values 8, 2¹⁰, 2²⁰ and 2³⁰ respectively |
+| `std:ascii` | `NUL`, `TAB`, `LF`, `CR`, `SPACE`, `ZERO`, `NINE`, `MINUS` | `u8` values 0, 9, 10, 13, 32, 48, 57 and 45 respectively. For example, `ZERO` is the byte for the character `0` |
+
+`F32_EPSILON` is 2⁻²³ and `F64_EPSILON` is 2⁻⁵². Use `x != x` to test for NaN. Its payload is unspecified.
+
+Time conversions use `i64` to support signed differences. For a `u64` difference between two `monotonic_ns()` readings, use `elapsed / u64(units::NANOSECONDS_PER_MILLISECOND)` to get milliseconds. The application chooses its calendar and time zone rules.
+
+[Saved IR and VM images](../design/owned-routes.en.md) can use integer constants such as the one in the example. Saving checks every imported constant declaration. Both `std:num::float::limits` and `std:math::constants` contain floating-point declarations, which currently support normal execution but not image creation.
+
 ## Modules and visibility
 
 ```cerune

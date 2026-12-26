@@ -183,6 +183,7 @@ Ordinary integer overflow stops execution. [wrapping.ceru](wrapping.ceru) detect
 | Example | What it demonstrates |
 | --- | --- |
 | [constants.ceru](constants.ceru) | u64 limits, strings, f32/struct/array constants, independent copies, and short circuiting |
+| [standard_constants.ceru](standard_constants.ceru) | Use standard constants to calculate the angle of a second hand and the storage for one minute of readings |
 | [modules/constants.ceru](modules/constants.ceru) | Import public settings computed using a private calibration constant |
 
 ### Product update expressions
@@ -300,6 +301,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `u64_values.ceru` | Starts with `u64 → 18446744073709551615 → 9223372036854775808 → 0`. Reassignment preserves copies; the high bit stays positive |
 | `sum_lookup.ceru` | `空\0\r\n\n6\n未登録\n`. IR shows variant tags, the subject copy, and branches |
 | `constants.ceru` | Starts with `128 → 18446744073709551615 → 9` (string byte length). Updating an array copy to `99` leaves both struct constants at `10`. IR shows initializers and evaluated values |
+| `standard_constants.ceru` | `30 → half turn → 480` ASCII “30” means 30 seconds. The hand turns halfway around the dial, and one `f64` angle per second takes 480 bytes per minute. |
 | `product_update.ceru` | Original/updated sequence: `9223372036854775808 / 9223372036854775809`; array element: `10 / 99` |
 | `product_update_order.ceru` | Starts with `base → default → replacement → 2`. Defaults run only when creating the base, never on updates or copies |
 | `function_arguments.ceru` | Starts with `引数の評価順`, `1` through `7`, then `28` |

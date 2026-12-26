@@ -1,0 +1,4 @@
+pub const BITS_PER_BYTE: i64 = 8;
+pub const BYTES_PER_KIB: i64 = 1024;
+pub const BYTES_PER_MIB: i64 = 1024 * BYTES_PER_KIB;
+pub const BYTES_PER_GIB: i64 = 1024 * BYTES_PER_MIB;

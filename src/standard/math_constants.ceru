@@ -1,0 +1,10 @@
+// Round each decimal literal directly to the declared precision.
+pub const F32_PI: f32 = 3.14159265358979323846f32;
+pub const F32_TAU: f32 = 6.28318530717958647693f32;
+pub const F32_E: f32 = 2.71828182845904523536f32;
+pub const F32_SQRT_2: f32 = 1.41421356237309504880f32;
+
+pub const F64_PI: f64 = 3.14159265358979323846f64;
+pub const F64_TAU: f64 = 6.28318530717958647693f64;
+pub const F64_E: f64 = 2.71828182845904523536f64;
+pub const F64_SQRT_2: f64 = 1.41421356237309504880f64;

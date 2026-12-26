@@ -9,6 +9,7 @@
 | 用途 | モジュール |
 | --- | --- |
 | 行入力・起動引数 | `std:io`・`std:env` |
+| [数値の範囲・数学定数・固定単位・ASCII](../reference/language.ja.md#標準モジュールの定数) | `std:num::limits`・`std:num::float::limits`・`std:math::constants`・`std:time::units`・`std:bytes::units`・`std:ascii` |
 | 数値・文字列・バイト列 | `std:num`・`std:num::float`・`std:string`・`std:bytes` |
 | 配列・数値計算・疑似乱数 | `std:collections`・`std:math`・`std:random` |
 | パスの文字列操作 | `std:path` |
