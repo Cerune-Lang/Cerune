@@ -1,8 +1,8 @@
-# Issue 一覧と次の作業（2026-12-26）
+# Issue 一覧と次の作業（2026-12-27）
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-2026-12-26 の時点で31件が進行中です。完了した #610 も検証結果をたどれるように残しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
+2026-12-27 時点で進行中の 29 件と、完了した #131・#610・#646・#657 の検証結果を掲載しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
 
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
@@ -10,7 +10,8 @@
 | [#610](https://github.com/Cerune-Lang/Cerune/issues/610) | 完了。出自付き Native 生成 | [100万1シンボルの検証](compiler-roadmap.ja.md)で Windows と Linux 両方の Object を生成し、リンク後に港の例を実行した。[本体への導入](https://github.com/Cerune-Lang/Cerune/pull/614)と[出自の照合](https://github.com/Cerune-Lang/Cerune/issues/610#issuecomment-7882987505)を参照。 |
 | [#103](https://github.com/Cerune-Lang/Cerune/issues/103) [#133](https://github.com/Cerune-Lang/Cerune/issues/133) [#268](https://github.com/Cerune-Lang/Cerune/issues/268) | 実装と測定 | [2,000 件の宣言と SSA の検査](compiler-roadmap.ja.md)で時間とメモリを計測した。[配列更新と文字列処理](../../experiments/timing/README.md)を実アプリでも計測し、停止位置と出力を比べる。 |
 | [#60](https://github.com/Cerune-Lang/Cerune/issues/60) [#94](https://github.com/Cerune-Lang/Cerune/issues/94) | 変換の観測 | [4種類の SSA 変換](compiler-roadmap.ja.md)を一つずつ指定できる。[観測結果](observation-bundle.ja.md)に残す元の命令と変更理由を新しい変換でも検査する。 |
-| [#131](https://github.com/Cerune-Lang/Cerune/issues/131) | 差分試験 | [Parallax #19](https://github.com/Cerune-Lang/Parallax/pull/19) で添字エラー後の出力を検査し、[#36](https://github.com/Cerune-Lang/Parallax/pull/36) でバイナリ読取りの位置まで拡張した。[Fracta #4](https://github.com/Cerune-Lang/Fracta/pull/4) の変換失敗を含め、v0.12.0 の Windows・Linux で [Fracta](https://github.com/Cerune-Lang/Fracta/tree/284b03da80232c0d242d2bc4a7bd290c1a4af062) 7件と [Parallax](https://github.com/Cerune-Lang/Parallax/tree/c33e43501f94774395a1e2cccbf8dee0319eb32f) 29件がそれぞれ通った。 |
+| [#131](https://github.com/Cerune-Lang/Cerune/issues/131) | 完了。差分試験 | [Parallax #19](https://github.com/Cerune-Lang/Parallax/pull/19) で添字エラー後の出力を検査し、[#36](https://github.com/Cerune-Lang/Parallax/pull/36) でバイナリ読取りの位置まで拡張した。[Fracta #4](https://github.com/Cerune-Lang/Fracta/pull/4) の変換失敗を含め、v0.12.0 の Windows・Linux で [Fracta](https://github.com/Cerune-Lang/Fracta/tree/284b03da80232c0d242d2bc4a7bd290c1a4af062) 7件と [Parallax](https://github.com/Cerune-Lang/Parallax/tree/c33e43501f94774395a1e2cccbf8dee0319eb32f) 29件がそれぞれ通った。 [引数 25 例と保存した IR・VM の検証](https://github.com/Cerune-Lang/Parallax/pull/53)も追加した。 |
+| [#657](https://github.com/Cerune-Lang/Cerune/issues/657) | 完了。標準モジュールの定数 | [6 モジュールで 74 件を公開](https://github.com/Cerune-Lang/Cerune/pull/662)。[定数の型と単位](../reference/language.ja.md#標準モジュールの定数)を確認できる。[Cordette の比較試験](https://github.com/Cerune-Lang/Cordette/pull/15)で予約計算 33 例を 4 経路・3 条件で照合した。 |
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 一部実装。標準 API と失敗 | [件数を保存する例](../../examples/files/count_report.ceru)で入力の不備、保存後のゼロ除算、既存ファイルへの保存を比較した。[操作ごとの判断表](error-handling.ja.md)を基に、部分書込みを値で知らせる API に必要な情報と利用例を検討する。 |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 一部実装。プロジェクト、テスト、CLI | [依存固定・権限・テスト行列・配布計画](project-core.ja.md)を使える。[更新試験](v1-readiness.ja.md)では C 関数を追加した後に古い承認値での起動を拒むことも検査する。 |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | 継続。外部操作と記録 | [TLS と HTTPS](secure-clients.ja.md)は手元のテスト応答で照合する。取消後の回収と、受信した本文が記録に混じらないことを継続して検査する。 |
@@ -18,8 +19,8 @@
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 公開済み | [項目 4 の実機確認](language-roadmap.ja.md)が残る。IME の候補選択、複数画面、Retina、WSLg の結果を記録する。 |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | OS とのコピーと貼付け | [現在の入力処理](gui.ja.md)では、Native は同じウィンドウ内でコピーできる。#255 は貼付けの要求と失敗時の選択範囲、#256 は表示先ごとの権限と取消を調べる。 |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
-| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 提案。演算と構文 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数は検討中。通常の infer 省略と else if は実装済み。配列反復、条件式、波括弧については、書き方、整形結果、診断が指す位置を検討する。 |
-| [#646](https://github.com/Cerune-Lang/Cerune/issues/646) | 開発版。プロジェクトの記法 | [カウンタの例](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` の必須・禁止・任意を指定し、診断位置と整形結果を確認できる。 |
+| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 提案。演算と構文 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数は検討中。開発版では[宣言や配列反復での `infer` 省略](infer-omission.ja.md)と `else if` を使える。条件式と波括弧について、書き方、整形結果、診断が指す位置を検討する。 |
+| [#646](https://github.com/Cerune-Lang/Cerune/issues/646) | 完了。プロジェクトの記法 | [カウンタの例](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` の必須・禁止・任意を指定し、診断位置と整形結果を確認できる。 |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | 上流確認。QBE | [Windows の引数制約](qbe-windows.ja.md)を最小例で再検証する。上流版と対象コミットを記録して判断する。 |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | 研究。セルフホスト | [Ribuné](compiler-roadmap.ja.md) で自身の関数をコンパイルする。Ouroboros では生成した世代、比較に選んだ経路、起動回数と時間を記録する。 |
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | 設計。CPU と OS | RV64 は Sashimi の符号化が先。LiseOS の I/O は対象機器、許可と観測方法から決める。 |
