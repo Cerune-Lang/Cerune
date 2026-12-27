@@ -6,11 +6,11 @@ Generate the [.ceru examples](../../../examples/host_calls/README.en.md) through
 
 ## Start
 
-Use Rust 1.98.0 and Node 20.20.2. Run each command successfully from the repository root. Tools and generated artifacts stay under target.
+Run these commands from the repository root with Rust 1.98.0 and Node 20.20.2. Choose a fresh output directory for `target/wat-library`. The browser shows the sample's source text, so the command includes `--include-sources`.
 
 ```sh
 npm install --prefix target/host-call-tools --no-audit --no-fund wabt@1.0.39 typescript@5.9.3 playwright@1.64.1
-cargo run --locked --example wat_library -- examples/host_calls/library.ceru target/wat-library step sum_to checked
+cargo run --locked --bin cerune -- emit-wat-library examples/host_calls/library.ceru --export step --export sum_to --export checked --include-sources -o target/wat-library
 node target/host-call-tools/node_modules/wabt/bin/wat2wasm target/wat-library/library.wat -o target/wat-library/library.wasm
 node experiments/host_calls/browser/serve.cjs target/wat-library
 ```

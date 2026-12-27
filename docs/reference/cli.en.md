@@ -146,6 +146,7 @@ cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-o <output.ll>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
+cerune emit-wat-library <file> --export <name> [--export <name> ...] [--include-sources] -o <new-directory>
 cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
 cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
 cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
@@ -528,6 +529,7 @@ cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
+cerune emit-wat-library <file> --export <name> [--export <name> ...] [--include-sources] -o <new-directory>
 cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
 cerune emit-bytecode <file> [-o <output.cebc>]
@@ -541,11 +543,12 @@ Each command emits the following artifact:
 | `emit-llvm` | LLVM IR | explicit Windows x64 / Linux x86-64 | `.ll` |
 | `emit-qbe` | QBE IR | explicit Windows x64 / Linux x86-64 | `.ssa` |
 | `emit-wat` | WebAssembly Text | WebAssembly | `.wat` |
+| `emit-wat-library` | [WAT exports, JS, types and origins](../design/wat-library.en.md) | WebAssembly | New directory |
 | `emit-asm` | native assembly | x86-64, Windows / Linux, respective calling conventions | `.s` |
 | `emit-obj` | Native object encoded by Cerune | explicit Windows x64 / Linux x86-64 | `.obj` / `.o` |
 | `emit-bytecode` | Cerune bytecode | Cerune VM | `.cebc` |
 
-Text-producing `emit-*` commands write their observations to standard output by default. With `-o`, the caller chooses the output path. Binary `emit-obj` requires `-o`.
+Text-producing `emit-*` commands write their observations to standard output by default. With `-o`, the caller chooses the output path. Use `-o` for the object file with `emit-obj` and for a new output directory with `emit-wat-library`.
 
 `emit-asm --target x86_64-unknown-linux-gnu` selects Linux; `--target x86_64-pc-windows-msvc` selects Windows. Omission preserves the fixed Windows default without inferring the host OS. `--annotate-origins` adds source comments and labels. See [native code observation](../design/native-code.en.md).
 
@@ -598,6 +601,8 @@ For Linux x86-64, Cerune emits the diagnostic bytes in `.rodata` and address tab
 The artifact records the target and QBE `-t` option in a comment. Invoking QBE and the linker belongs to the consumer. Library callers use `compile_to_qbe_with_target(source, Some(codegen::qbe::Target::X86_64UnknownLinuxGnu))`, or `X86_64PcWindowsMsvc`. See [Windows ABI and validation](../design/qbe-windows.en.md).
 
 ### WAT and direct assembly strings
+
+`emit-wat-library` selects one entry-module `pub fn` per `--export`. The parent of `-o` must exist. In addition to the four default files, `--include-sources` saves IR, bytecode, plain WAT and source text and paths including imports.
 
 `emit-wat` remains fixed to WebAssembly. `emit-asm` accepts explicit Windows/Linux selection and preserves Windows as its default.
 

@@ -2,7 +2,7 @@
 
 [English](wat-js-bindings.en.md)
 
-[WATライブラリ](wat-library.ja.md)の選択した公開宣言から、検査付きJSとTS宣言を生成します。初版はi32/f64の引数・結果です。一般のhost呼出し、複合値、専用CLI、IR/VMのJS公開は今回追加しません。
+[WATライブラリ](wat-library.ja.md)の選択した公開宣言から、検査付きJSとTS宣言を生成します。初版はi32/f64の引数・結果です。`emit-wat-library` で公開名を指定します。複合値や一般のホスト呼出し、IR・VM の JavaScript 公開は今後の検討項目です。
 
 ## 生成と利用
 

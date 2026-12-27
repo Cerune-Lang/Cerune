@@ -2,7 +2,7 @@
 
 [日本語](wat-js-bindings.ja.md)
 
-Generate checked JS and TS declarations from selected [WAT library](wat-library.en.md) exports. The initial argument/result types are i32/f64. General host calls, aggregates, a dedicated CLI and IR/VM exposure to JS are not added here.
+Generate checked JS and TS declarations from selected [WAT library](wat-library.en.md) exports. The initial argument/result types are i32/f64. Use `emit-wat-library` to select names. General host calls, aggregates and JavaScript access to IR and VM remain open.
 
 ## Generation and use
 

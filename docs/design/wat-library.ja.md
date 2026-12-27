@@ -2,7 +2,26 @@
 
 [English](wat-library.en.md)
 
-[#161](https://github.com/Cerune-Lang/Cerune/issues/161)の[比較設計](typed-host-calls.ja.md)に基づく、Rust APIの初版です。公開関数の選択・検査・WAT生成を実装しました。[検査付きJS・TS宣言の生成](wat-js-bindings.ja.md)と[HTML例](../../experiments/host_calls/browser/README.md)も利用できます。専用CLIは未実装です。
+[#161](https://github.com/Cerune-Lang/Cerune/issues/161)の[比較設計](typed-host-calls.ja.md)に基づく、Rust APIの初版です。公開関数の選択・検査・WAT生成を実装しました。[検査付きJS・TS宣言の生成](wat-js-bindings.ja.md)と[HTML例](../../experiments/host_calls/browser/README.md)も利用できます。
+
+## ブラウザから関数を呼ぶ
+
+Cerune のルートで `target` を用意し、新規ディレクトリ `target/web` を指定します。[この例](../../examples/host_calls/library.ceru)では位置の更新、合計、入力の検査に使う 3 関数を選びます。
+
+```sh
+cerune emit-wat-library examples/host_calls/library.ceru --export step --export sum_to --export checked -o target/web
+wat2wasm target/web/library.wat -o target/web/library.wasm
+```
+
+1 行目が Cerune の処理です。2 行目は [WABT](https://github.com/WebAssembly/wabt) でテキストを Wasm に変換します。[ブラウザの例](../../experiments/host_calls/browser/README.md)では、生成した `library.mjs` から Wasm を読み込みます。
+
+| ファイル | 用途 |
+| --- | --- |
+| `library.wat` | 選んだ関数と型変換の命令を読む |
+| `exports.json` | 公開する名前、引数と結果の型、ソース位置を確認する |
+| `library.mjs`、`library.d.mts` | JavaScript から呼び出し、TypeScript で引数と戻り値を確認する |
+
+生成過程を見たいときは、別の新規出力先を指定して `--include-sources` を加えます。`source.ceir`、`source.cebc`、`plain.wat` と、**読み込んだソースの本文とパスを含む** `sources.json` が加わります。配布前に依存先も含めて内容を確認してください。
 
 ## APIと生成過程
 
