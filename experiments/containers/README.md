@@ -50,20 +50,23 @@ python -B experiments/containers/compare.py run target/kit.tar.gz target/linked.
 | `environments` 内の `startup`、`libraries` | OS、イメージ、ローダーと共有ライブラリの指紋。Alpine の起動不可はここに記録する |
 | `execution.programs` | ゼロ除算は停止前の2行と node 3、168..183。共有ライブラリを意図的に欠いた場合は出力が空で `ffi-load-failed`、node 1、75..96。どちらも終了値 1 |
 | `execution.hypot`、`linked.ffi` | 数学関数、整数と浮動小数点の混合引数、バイト列。4 経路でトレースの有無による出力と、観測した呼出し順・位置・結果を照合 |
+| `execution.projects`、`execution.luve_exports_sha256` | `--projects` 指定時のプロジェクトごとの実行数と、Luve が返した全8応答の SHA-256。経路ごとに一連の応答を1件と数える |
 | `emitted`、`linked` | 生成物、GCC と ld の版、ELF が指定するローダーと直接必要なライブラリ、実行ファイルと出力の SHA-256 |
 
 [バイト列の例](../../examples/ffi/bytes.ceru)は 4 バイトの成功に続き、2 バイト処理後に C 側が -7 を返します。部分結果と解放結果 0 まで検査します。検査に失敗するとコマンドはエラーで終了し、最後まで確認できた実行だけを JSON に保存します。
 
 ## 周辺プロジェクトで再現する
 
-`run` の末尾に `--projects ..` を追加すると、同じ親ディレクトリにある次の公開プロジェクトから [指定したファイル](projects.py) を読みます。Ubuntu と Debian で各 32 件が通りました。登録テストの総数も検査するため、追試には表のコミットを使います。
+`run` の末尾に `--projects ..` を追加すると、同じ親ディレクトリにある次の公開プロジェクトから [指定したファイル](projects.py) を読みます。Ubuntu と Debian で各 44 件が通りました。登録テストの総数も検査するため、追試には表のコミットを使います。
 
 | 試したコミット | 4 経路で照合したもの |
 | --- | --- |
 | [Cordette](https://github.com/Cerune-Lang/Cordette/tree/edf69076ca1faaffb7e060444e3a6684e5ade967) | Discord ライブラリの権限とメンション、8 件 |
-| [Paletta](https://github.com/Cerune-Lang/Paletta/tree/6b9b5c16dddb6aa7877361d60ede4191cb807a76) | JSON と検証結果、8 件 |
-| [Luve](https://github.com/Cerune-Lang/Luve/tree/87e73acfcb7dbda8a420fb69cd435eb113ce9c46) | ツール入力と不正要求、8 件。事前に `vendor/Paletta` を指定コミットに用意し、依存ロックも照合 |
+| [Paletta](https://github.com/Cerune-Lang/Paletta/tree/6f7c8c565c9620c456c897316b583e01acd69889) | JSON、検証結果、Native と WAT の公開関数の比較と入力エラー、16 件 |
+| [Luve](https://github.com/Cerune-Lang/Luve/tree/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31) | ツール入力、不正要求、公開関数の比較結果の読取り、12 件 |
 | [Cisa](https://github.com/Cerune-Lang/Cisa/tree/894b6dea7cf9794cfcfd6f6d938cf4a98d351294) | 仮想 CPU の入れ子の呼出し、4 件 |
 | [Nerune](https://github.com/Cerune-Lang/Nerune/tree/1e3404adda57a15db3277b187c40089270274793) | 数値計算の検証用出力、4 件 |
+
+Luve のディレクトリで `git submodule update --init -- vendor/Paletta` を実行します。試験では依存ロックと許可一覧を確認し、`luve-exports` にテスト用の `native.json` と `wat.json` の読取りを許可します。[MCP の要求](https://github.com/Cerune-Lang/Luve/blob/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31/tests/exports.jsonl)に対して、宣言の一致件数、関数名の検索結果が空であること、ファイルの直接参照と検証ツールの呼出しを拒む応答まで、順序とバイト列を照合します。[以前の32件を追試する手順](https://github.com/Cerune-Lang/Cerune/tree/462add099d4f638ec1e42918347468dca288707f/experiments/containers)
 
 入力には確認済みの公開コードを使います。コンテナへの転送は標準入力で行い、各実行は一般ユーザー、読取り専用のルート、[ループバックのみ](https://docs.docker.com/engine/network/drivers/none/)、作業用 [tmpfs](https://docs.docker.com/engine/storage/tmpfs/) 160 MiB、メモリ 768 MiB、1 CPU、64 プロセス、150 秒までです。tmpfs はホストのスワップに書き出される場合があります。実際の Bot や認証情報は使わず、公開テスト用の小さな例に限定します。

@@ -211,12 +211,12 @@ cerune run-image vm copy.vm.json --manifest Cerune.toml --target copy --permissi
 
 ### 保存したアプリで子プロセスを実行する
 
-開発版では `std:process::run` を含むプログラムを IR 44・VM 38 以降で保存できます。たとえば [Paletta](https://github.com/Cerune-Lang/Paletta) は `compiler` という名前でコンパイラを起動し、検証結果を比較します。Windows または Linux で、Paletta の手順に従って `process.json` と入力用の `examples` を用意します。`project plan` で許可する操作を確認し、`<digest>` を許可一覧の SHA-256 に置き換えてください。
+開発版では `std:process::run` を含むプログラムを IR 44・VM 38 以降で保存できます。たとえば [Paletta](https://github.com/Cerune-Lang/Paletta) は `compiler` という名前でコンパイラを起動し、検証結果を比較します。Windows または Linux で、Paletta の手順に従って `target/process.json` と入力用の `examples` を用意します。`project plan` で許可する操作を確認し、`<digest>` を許可一覧の SHA-256 に置き換えてください。
 
 ```text
 cerune project build ir paletta --manifest Cerune.toml --allow-read . --include-sources -o paletta.ir.json
 cerune project plan paletta --manifest Cerune.toml --json
-cerune run-image ir paletta.ir.json --manifest Cerune.toml --target paletta --permissions-sha256 <digest> --file-root examples --process-config process.json -- list plan.json
+cerune run-image ir paletta.ir.json --manifest Cerune.toml --target paletta --permissions-sha256 <digest> --file-root examples --process-config target/process.json -- list plan.json
 ```
 
 実行者は保存ファイルと起動するプログラムを事前に確認します。`--permissions-sha256` は許可一覧の変更を検出します。保存ファイルにはソースと命令が含まれるため、ソースに書いた文字列も残ります。実行ファイルのパス、環境変数、資源の上限は起動時に渡す設定から取得します。

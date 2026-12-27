@@ -135,7 +135,7 @@ def compare(archive, root, builders, version):
         result = {"programs": checks.executions(out, inputs["stop.ceru"]),
                   "hypot": checks.ffi(out, "hypot", inputs["hypot.ceru"])}
         if root:
-            result["projects"] = projects.verify(out)
+            result["projects"], result["luve_exports_sha256"] = projects.verify(out)
         env["execution"] = result
         generated = checks.artifacts(out)
         env["emitted"] = hashes(generated)

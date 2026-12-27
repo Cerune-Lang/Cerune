@@ -62,7 +62,7 @@ Windows では開発版 [`1cf49dad`](https://github.com/Cerune-Lang/Cerune/commi
 
 ## Linux の環境を変えて試す
 
-[コンテナでの比較手順](../../experiments/containers/README.md)は Docker を使いたいときに選べます。公開キット v0.12.0 では、Cordette・Paletta・Luve・Cisa・Nerune の選択した 32 件が Ubuntu と Debian の両方で通りました。Alpine では配布キットの起動に必要な GNU ローダーが見つからず、同じ Object を現地でリンクした作例が動きました。
+[コンテナでの比較手順](../../experiments/containers/README.md)は Docker を使いたいときに選べます。公開キット v0.12.0 では、Cordette・Paletta・Luve・Cisa・Nerune の選択した 44 件が Ubuntu と Debian の両方で通りました。Alpine では配布キットの起動に必要な GNU ローダーが見つからず、同じ Object を現地でリンクした作例が動きました。
 
 | 次に調べたいこと | 使うプロジェクトと手順 |
 | --- | --- |

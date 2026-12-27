@@ -93,24 +93,26 @@ entry = "src/copy.ceru"
 
 `cerune project check --manifest Cerune.toml --allow-read .` で入口と参照先を検査します。起動前に `Cerune.permissions.toml` に[読み書きできるファイル名](../../examples/project_permissions/Cerune.permissions.toml)を登録します。
 
-アプリごとに非公開の `fn main() -> void` を1つ置き、共通の関数は各アプリから import します。[Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/README.md) では、MCP で何をしたいかに合わせて起動する名前を選びます。
+アプリごとに非公開の `fn main() -> void` を1つ置き、共通の関数は各アプリから import します。[Luve](https://github.com/Cerune-Lang/Luve/blob/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31/README.md) では、MCP で何をしたいかに合わせて起動する名前を選びます。
 
-| 目的 | アプリ名 | [読めるファイル](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/Cerune.permissions.toml) | 起動できる子プロセス |
+| 目的 | アプリ名 | [読めるファイル](https://github.com/Cerune-Lang/Luve/blob/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31/Cerune.permissions.toml) | 起動できる子プロセス |
 | --- | --- | --- | --- |
 | 言語仕様を調べる | `luve` | 日英の資料10件 | なし |
 | Cisa と LiseOS の結果を読む | `luve-evidence` | `program.record.json`、`liseos.entry.json` | なし |
-| 作例を検証する | `luve-check` | 資料10件、検証計画、作例2件 | `compiler` |
+| Native と WAT の公開関数を比べる | `luve-exports` | `native.json`、`wat.json` | なし |
+| 作例を検証する | `luve-check` | 資料10件、検証計画、作例4件 | `compiler` |
 
 サブモジュールを取得した Luve のディレクトリで、各アプリの起動計画を確認します。
 
 ```sh
 cerune project plan luve --manifest Cerune.toml --route vm
 cerune project plan luve-evidence --manifest Cerune.toml --route vm
+cerune project plan luve-exports --manifest Cerune.toml --route vm
 cerune project plan luve-check --manifest Cerune.toml --route vm
 cerune project graph luve-evidence --manifest Cerune.toml --allow-read .
 ```
 
-3つの計画に表示される `permissions-sha256` は、同じ許可ファイル全体を指します。各アプリに許可する操作は `file-read` と `process-target` の行で確認できます。最後のコマンドでは、`pkg:paletta::evidence` から[記録の照合処理](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/lib/evidence.ceru)をたどれます。
+4つの計画に表示される `permissions-sha256` は、同じ許可ファイル全体を指します。各アプリに許可する操作は `file-read` と `process-target` の行で確認できます。最後のコマンドでは、`pkg:paletta::evidence` から[記録の照合処理](https://github.com/Cerune-Lang/Paletta/blob/6f7c8c565c9620c456c897316b583e01acd69889/lib/evidence.ceru)をたどれます。
 
 ## 設定の書き方
 
