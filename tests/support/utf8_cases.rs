@@ -48,3 +48,22 @@ parts[1] = "new";
 print(saved);"#,
     "before\n海\0・・e\u{301}🚀\n",
 );
+
+// Neither the caller nor the range operations need a dynamic array or string.
+pub const RANGE: (&str, &str) = (
+    r#"import "std:string" as s;
+line: string = "前海\0\r\n海🚀";
+print(s::range_equals(line, 3, 9, "海\0\r\n"));
+print(s::range_equals(line, 9, 16, "海"));
+print(s::range_equals("e\u{301}", 0, 3, "é"));
+print(s::find_in(line, 6, 12, "海"));
+print(s::find_in(line, 6, 9, "海"));
+print(s::find_in(line, 6, 12, "海🚀"));
+print(s::find_in(line, 12, 16, "🚀"));
+print(s::find_in(line, 16, 16, ""));
+print(s::find_in(line, 13, 13, ""));
+print(s::valid_range(line, -9223372036854775808, 9223372036854775807));
+print(s::range_equals(line, 9223372036854775807, -9223372036854775808, ""));
+print(s::find_in(line, 1, 9223372036854775807, "海"));"#,
+    "true\nfalse\nfalse\nSome{value: 9}\nNone{}\nNone{}\nSome{value: 12}\nSome{value: 16}\nNone{}\nfalse\nfalse\nNone{}\n",
+);

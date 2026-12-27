@@ -14,6 +14,27 @@ Comparison uses the entire contents without Unicode normalization or case conver
 
 `emit-ir` shows `byte_at.string` and `convert.checked.i64->u8[string-index]`. The internal byte lookup returns `-1` outside the string. The conversion then stops at the subscript's NodeId and Span. The bundled `std:string::byte_at` uses the same syntax.
 
+### Compare part of a string in place
+
+[Reading a long JSON number in Paletta](https://github.com/Cerune-Lang/Cerune/issues/675#issuecomment-8117446621) took 65,528 bytes of scratch array space to extract 8,191 digits with `slice`. For comparisons, the [field search example](../../examples/string_range.ceru) keeps the input and the two offsets instead.
+
+`valid_range` checks order and bounds before examining the ends for UTF-8 continuation bytes. `range_equals` checks length before comparing bytes. `find_in` scans through the last position where the needle fits and returns a byte position relative to the original input. See the [Cerune implementations](../../src/standard/string.ceru).
+
+The [benchmark](../../experiments/timing/string_range.ceru) looks for 31 copies of `a` and a final `b` in 1,030 copies of `a` followed by `b`. Only the last of 1,000 candidate positions matches.
+
+- Extracting each candidate with `slice` needs a 256-byte scratch array and a 32-byte string at a time. Across the loop it writes 32,000 bytes to scratch arrays and copies another 32,000 bytes into the resulting strings.
+- `range_equals` reads the input directly. With literal inputs and both the array and string limits set to zero, all four executors returned one match.
+
+On Windows x64 we used the development build and Clang 22.1.8 with `-O2` for C. After preparing the input, the [timing run](../../experiments/timing/README.en.md) alternated the order and took the median of nine measurements after three warm-ups per method.
+
+| Route | Compare after `slice` | `range_equals` |
+| --- | ---: | ---: |
+| VM | 145.61 ms | 103.45 ms |
+| HIR | 438.51 ms | 361.59 ms |
+| MIR | 206.23 ms | 158.59 ms |
+| SSA | 267.17 ms | 191.95 ms |
+| Generated C | 0.221 ms | 0.060 ms |
+
 ### Storage for joining strings
 
 In the [station names example](../../examples/string_join.ceru), `str::join(borrow stations[1..3], "・")` returns `"品川・川崎"`. The two names occupy six bytes each. The separator adds three bytes, bringing the total to 15.

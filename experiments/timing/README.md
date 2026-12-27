@@ -168,3 +168,14 @@ cerune emit-c experiments/timing/string_join.ceru -o target/string-join.c
 clang -O2 target/string-join.c -o target/string-join.exe
 ./target/string-join.exe
 ```
+
+## 1,000 か所を比較する
+
+[文字列の範囲比較](string_range.ceru)は、入力の準備を終えてから、同じ 32 バイトの候補を取り出して比較する方法と、直接比較する方法を交互に実行します。各行の単位はナノ秒で、左が `slice` 後の比較、右が `range_equals` です。[測定結果](../../docs/design/strings.ja.md)には一時配列と文字列の使用量も載せています。開発版の Cerune を使って実行します。
+
+```sh
+cerune run-vm experiments/timing/string_range.ceru
+cerune emit-c experiments/timing/string_range.ceru -o target/string-range.c
+clang -O2 target/string-range.c -o target/string-range.exe
+./target/string-range.exe
+```

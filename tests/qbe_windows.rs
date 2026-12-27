@@ -253,6 +253,7 @@ mod execution {
             (utf8_cases::FIXED.0, 11, Some(utf8_cases::FIXED.1)),
             (utf8_cases::FIXED.0, 10, None),
             (utf8_cases::DYNAMIC.0, 5, Some(utf8_cases::DYNAMIC.1)),
+            (utf8_cases::RANGE.0, 0, Some(utf8_cases::RANGE.1)),
             (utf8_cases::JOIN.0, 21, Some(utf8_cases::JOIN.1)),
             (utf8_cases::JOIN.0, 20, None),
             (concat_cases::BORROWED_READS.0, 30, Some(concat_cases::BORROWED_READS.1)),
@@ -272,6 +273,9 @@ mod execution {
         ].into_iter().enumerate() {
             let mut program = compile_to_ir(source).unwrap();
             program.string_heap_limit = limit;
+            if source == utf8_cases::RANGE.0 {
+                program.array_heap_limit = 0;
+            }
             assert_eq!(ir_executor::run(&program).is_ok(), expected.is_some());
             h.compare(&format!("heap-{index}"), &program, expected);
         }

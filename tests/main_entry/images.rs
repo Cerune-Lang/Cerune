@@ -66,6 +66,11 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             "true\nSome{value: 2}\nNone{}\nNone{}\n",
         ),
         (
+            include_str!("../../examples/string_range.ceru"),
+            true,
+            "4\n21\n",
+        ),
+        (
             include_str!("../../examples/string_join.ceru"),
             true,
             "東京 → 品川 → 川崎 → 横浜\n品川・川崎\n東京,,横浜\n東京横浜\n",

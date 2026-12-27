@@ -117,6 +117,7 @@ print(s::validate_utf8_offset(block));"#, 64, Some("水\0A\r\n\n\n01234567A\0BCD
             (utf8_cases::DYNAMIC.0, 5, Some(utf8_cases::DYNAMIC.1), Some("56")),
             (utf8_cases::FIXED.0, 11, Some(utf8_cases::FIXED.1), Some("0")),
             (utf8_cases::FIXED.0, 10, None, Some("0")),
+            (utf8_cases::RANGE.0, 0, Some(utf8_cases::RANGE.1), Some("0")),
             (utf8_cases::JOIN.0, 21, Some(utf8_cases::JOIN.1), Some("216")),
             (utf8_cases::JOIN.0, 20, None, Some("216")),
             (utf8_cases::JOIN.0, 21, None, Some("215")),

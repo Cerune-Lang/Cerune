@@ -1,0 +1,46 @@
+import "std:string" as str;
+import "std:option" as opt;
+import "std:time" as time;
+
+// Look for overlapping matches in a line. Only the last candidate fits.
+fn count(line: string, key: string, direct: bool) -> i64 {
+    mut hits: i64 = 0;
+    width: = byte_len(key);
+    for (mut i: i64 = 0; i <= byte_len(line) - width; i = i + 1) {
+        if line[i] != key[0] { continue; }
+        if direct {
+            if str::range_equals(line, i, i + width, key) { hits = hits + 1; }
+        } else {
+            opt::Option::<string>::Some { value: text } = str::slice(line, i, i + width) else { return -1; };
+            if text == key { hits = hits + 1; }
+        }
+    }
+    return hits;
+}
+
+fn main() -> void {
+    key: string = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab";
+    // Prepare 1,030 copies of 'a' followed by 'b' before measuring.
+    mut line: string = "a";
+    for (mut i: i64 = 0; i < 10; i = i + 1) { line = concat(line, line); }
+    line = concat(line, "aaaaaab");
+    for (mut i: i64 = 0; i < 12; i = i + 1) {
+        range_first: bool = i % 2 == 0;
+        start: = time::monotonic_ns();
+        first: = count(line, key, range_first);
+        middle: = time::monotonic_ns();
+        second: = count(line, key, !range_first);
+        end: = time::monotonic_ns();
+        if first != 1 || second != 1 {
+            print("result mismatch");
+            return;
+        }
+        if i >= 3 {
+            if range_first {
+                print([end - middle, middle - start]);
+            } else {
+                print([middle - start, end - middle]);
+            }
+        }
+    }
+}

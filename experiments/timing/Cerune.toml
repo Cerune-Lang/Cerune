@@ -41,3 +41,7 @@ entry = "literals.ceru"
 [targets.string-join]
 kind = "application"
 entry = "string_join.ceru"
+
+[targets.string-range]
+kind = "application"
+entry = "string_range.ceru"

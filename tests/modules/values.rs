@@ -150,6 +150,15 @@ fn byte_field_failure_keeps_the_next_read_and_original_array() {
 }
 
 #[test]
+fn string_range_example_reports_absolute_field_offsets() {
+    check(
+        include_str!("../../examples/string_range.ceru"),
+        "4\n21\n",
+        &["--string-heap-limit", "0", "--array-heap-limit", "0"],
+    );
+}
+
+#[test]
 fn join_inserts_separators_between_fields_and_reuses_single_strings() {
     check(
         include_str!("../../examples/string_join.ceru"),

@@ -163,3 +163,31 @@ pub fn join(borrow parts: [string], separator: string) -> string {
     // Every part and separator contributes an entire valid UTF-8 sequence.
     return __cerune_string_from_utf8_bytes(data);
 }
+
+// Both offsets are byte positions in the original UTF-8 string. Check their
+// order and bounds before indexing or subtracting caller-supplied values.
+pub fn valid_range(text: string, start: i64, end: i64) -> bool {
+    if start < 0 || end < start || end > byte_len(text) { return false; }
+    return scalar_start(text, start) && scalar_start(text, end);
+}
+
+pub fn range_equals(text: string, start: i64, end: i64, expected: string) -> bool {
+    return valid_range(text, start, end)
+        && end - start == byte_len(expected)
+        && matches_at(text, start, expected);
+}
+
+// Keep positions absolute, including an empty match at the start of the range.
+pub fn find_in(text: string, start: i64, end: i64, needle: string) -> opt::Option<i64> {
+    if !valid_range(text, start, end) { return opt::Option::<i64>::None {}; }
+    size: i64 = byte_len(needle);
+    if size == 0 { return opt::Option::<i64>::Some { value: start }; }
+    last: i64 = end - size;
+    first: u8 = needle[0];
+    for (mut at: i64 = start; at <= last; at = at + 1) {
+        if text[at] == first && matches_at(text, at, needle) {
+            return opt::Option::<i64>::Some { value: at };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}

@@ -1,0 +1,16 @@
+// Report the byte position of each complete "print" field.
+import "std:string" as str;
+import "std:option" as opt;
+
+line: string = "海|print|printf|星|print";
+mut start: i64 = 0;
+while start < byte_len(line) {
+    end: i64 = match str::find_in(line, start, byte_len(line), "|") {
+        opt::Option::<i64>::Some { value: at } => at,
+        opt::Option::<i64>::None {} => byte_len(line),
+    };
+    if str::range_equals(line, start, end, "print") {
+        print(start);
+    }
+    start = end + 1;
+}
